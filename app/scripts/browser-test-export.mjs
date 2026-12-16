@@ -85,6 +85,8 @@ export async function exportChecks(h) {
     await page.getByRole('button', { name: 'File' }).click();
     assert.equal(await page.getByRole('menuitem', { name: 'Export glTF', exact: true }).getAttribute('aria-disabled'), 'true');
     await page.keyboard.press('Escape');
+    // The menu is gone before the first click of the drawing (else the click can close it).
+    await page.getByRole('menu').waitFor({ state: 'detached' });
     await drawPiece(page, RECT);
     await waitForStatus(page, '1 piece');
     await page.keyboard.press('v');
