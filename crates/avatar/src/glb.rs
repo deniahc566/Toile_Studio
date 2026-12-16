@@ -536,7 +536,7 @@ pub fn write(mesh: &Mesh, info: AssetInfo<'_>) -> Vec<u8> {
 }
 
 /// The GLB container: header, JSON chunk (padded with spaces), BIN chunk (padded with zeros).
-fn container(json: &[u8], bin: &[u8]) -> Vec<u8> {
+pub(crate) fn container(json: &[u8], bin: &[u8]) -> Vec<u8> {
     let json_length = json.len().next_multiple_of(4);
     let bin_length = bin.len().next_multiple_of(4);
     let total = 12 + 8 + json_length + if bin.is_empty() { 0 } else { 8 + bin_length };
@@ -558,7 +558,7 @@ fn container(json: &[u8], bin: &[u8]) -> Vec<u8> {
 }
 
 /// The shortest text that reads back as the same f32 (Rust's `Display` gives it).
-fn json_f32(v: f32) -> String {
+pub(crate) fn json_f32(v: f32) -> String {
     if v.is_finite() {
         format!("{v}")
     } else {
@@ -566,7 +566,7 @@ fn json_f32(v: f32) -> String {
     }
 }
 
-fn json_string(text: &str) -> String {
+pub(crate) fn json_string(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
     for c in text.chars() {

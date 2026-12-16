@@ -1,0 +1,208 @@
+//! A glTF binary (`.glb`) with several meshes, one material each, for the garment export
+//! (ticket 20). A small writer like [`crate::glb::write`], no `gltf` crate (about 500 KB of
+//! WebAssembly); the tests check its files against the `gltf` crate, and the app's browser test
+//! runs the Khronos glTF Validator on a real export.
+//!
+//! Units and axes are those of the rest of the 3D side: metres, y up, right-handed.
+//!
+//! **UVs** ([`grain_uv`]): a point of the pattern (mm, y down) goes to `u = p · weft`,
+//! `v = p · warp`, both divided by 1000: u runs along the weft, v along the warp, and one UV unit
+//! is one metre of fabric. With a grainline at 0° (warp pointing down the pattern, `weft = +x`)
+//! the UV is the pattern in metres, and in glTF's texture space (v down) the image is not flipped.
+//! A texture then repeats every metre of fabric; use a repeating sampler.
+
+use crate::glb::{AssetInfo, container, json_f32, json_string};
+use glam::Vec3;
+
+/// The warp and the weft of a grainline angle `a` (radians) in the pattern plane (mm, y down):
+/// warp = (−sin a, cos a), weft = (cos a, sin a). The same as `Grainline::warp` / `weft` in the
+/// engine.
+pub fn grain_axes(angle: f64) -> ([f64; 2], [f64; 2]) {
+    ([-angle.sin(), angle.cos()], [angle.cos(), angle.sin()])
+}
+
+/// The UV of a pattern point `pattern` (mm) for the unit vectors `warp` and `weft` of the piece's
+/// grain: `(p · weft, p · warp) / 1000`, so that one UV unit is one metre of fabric.
+pub fn grain_uv(pattern: [f32; 2], warp: [f64; 2], weft: [f64; 2]) -> [f32; 2] {
+    let (x, y) = (f64::from(pattern[0]), f64::from(pattern[1]));
+    [
+        ((x * weft[0] + y * weft[1]) / 1000.0) as f32,
+        ((x * warp[0] + y * warp[1]) / 1000.0) as f32,
+    ]
+}
+
+/// The linear value of an sRGB component (0–1), the transfer function of IEC 61966-2-1.
+pub fn srgb_to_linear(c: f32) -> f32 {
+    if c <= 0.040_45 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Smooth normals (area-weighted) of an indexed triangle mesh. A vertex that no triangle uses, or
+/// whose triangles have no area, gets +z (a glTF normal must have length 1).
+pub fn smooth_normals(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[f32; 3]> {
+    let mut sum = vec![Vec3::ZERO; positions.len()];
+    for t in indices.chunks_exact(3) {
+        let p = |i: u32| Vec3::from_array(positions[i as usize]);
+        let n = (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0]));
+        for &i in t {
+            sum[i as usize] += n;
+        }
+    }
+    sum.iter()
+        .map(|n| {
+            let n = n.normalize_or_zero();
+            if n == Vec3::ZERO { Vec3::Z } else { n }.to_array()
+        })
+        .collect()
+}
+
+/// A metallic-roughness material, double-sided or not.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Material {
+    pub name: String,
+    /// `baseColorFactor`: linear RGBA.
+    pub base_color: [f32; 4],
+    pub double_sided: bool,
+    pub roughness: f32,
+}
+
+/// One mesh of the scene, with the index of its material.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SceneMesh {
+    pub name: String,
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    /// `TEXCOORD_0`, if there is one (the avatar has none).
+    pub uvs: Option<Vec<[f32; 2]>>,
+    /// Three per triangle, counterclockwise seen from the front.
+    pub indices: Vec<u32>,
+    pub material: usize,
+}
+
+/// Writes the meshes, each as one node of the one scene, as a `.glb`. A mesh with no triangle is
+/// left out. Positions and normals must have the same length, every index must be below it, and
+/// `material` must be a valid index (else this panics: the caller builds them).
+pub fn write_scene(meshes: &[SceneMesh], materials: &[Material], info: AssetInfo<'_>) -> Vec<u8> {
+    let mut bin = Vec::new();
+    let mut views: Vec<String> = Vec::new();
+    let mut accessors: Vec<String> = Vec::new();
+    let mut nodes: Vec<String> = Vec::new();
+    let mut json_meshes: Vec<String> = Vec::new();
+
+    let mut add = |bytes: &[u8], target: u32, accessor: &dyn Fn(usize) -> String| {
+        let offset = bin.len();
+        bin.extend_from_slice(bytes);
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
+        views.push(format!(
+            r#"{{"buffer":0,"byteOffset":{offset},"byteLength":{},"target":{target}}}"#,
+            bytes.len()
+        ));
+        accessors.push(accessor(views.len() - 1));
+        accessors.len() - 1
+    };
+    const ARRAY_BUFFER: u32 = 34962;
+    const ELEMENT_ARRAY_BUFFER: u32 = 34963;
+
+    for mesh in meshes.iter().filter(|m| !m.indices.is_empty()) {
+        assert_eq!(mesh.positions.len(), mesh.normals.len());
+        assert!(mesh.material < materials.len());
+        let count = mesh.positions.len();
+        let (min, max) = bounds3(&mesh.positions);
+        let (nmin, nmax) = bounds3(&mesh.normals);
+        let vec3 = |v: [f32; 3]| format!("[{},{},{}]", json_f32(v[0]), json_f32(v[1]), json_f32(v[2]));
+        let bytes3 = |values: &[[f32; 3]]| -> Vec<u8> {
+            values.iter().flatten().flat_map(|v| v.to_le_bytes()).collect()
+        };
+        let position = add(&bytes3(&mesh.positions), ARRAY_BUFFER, &|view| {
+            format!(
+                r#"{{"bufferView":{view},"componentType":5126,"count":{count},"type":"VEC3","min":{},"max":{}}}"#,
+                vec3(min),
+                vec3(max)
+            )
+        });
+        let normal = add(&bytes3(&mesh.normals), ARRAY_BUFFER, &|view| {
+            format!(
+                r#"{{"bufferView":{view},"componentType":5126,"count":{count},"type":"VEC3","min":{},"max":{}}}"#,
+                vec3(nmin),
+                vec3(nmax)
+            )
+        });
+        let uv = mesh.uvs.as_ref().map(|uvs| {
+            assert_eq!(uvs.len(), count);
+            let bytes: Vec<u8> = uvs.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+            add(&bytes, ARRAY_BUFFER, &|view| {
+                format!(r#"{{"bufferView":{view},"componentType":5126,"count":{count},"type":"VEC2"}}"#)
+            })
+        });
+        let index_bytes: Vec<u8> = mesh.indices.iter().flat_map(|i| i.to_le_bytes()).collect();
+        let indices = add(&index_bytes, ELEMENT_ARRAY_BUFFER, &|view| {
+            format!(
+                r#"{{"bufferView":{view},"componentType":5125,"count":{},"type":"SCALAR"}}"#,
+                mesh.indices.len()
+            )
+        });
+        let texcoord = uv.map_or(String::new(), |uv| format!(r#","TEXCOORD_0":{uv}"#));
+        json_meshes.push(format!(
+            r#"{{"name":{},"primitives":[{{"attributes":{{"POSITION":{position},"NORMAL":{normal}{texcoord}}},"indices":{indices},"material":{},"mode":4}}]}}"#,
+            json_string(&mesh.name),
+            mesh.material
+        ));
+        nodes.push(format!(
+            r#"{{"name":{},"mesh":{}}}"#,
+            json_string(&mesh.name),
+            json_meshes.len() - 1
+        ));
+    }
+
+    let json_materials: Vec<String> = materials
+        .iter()
+        .map(|m| {
+            format!(
+                r#"{{"name":{},"doubleSided":{},"pbrMetallicRoughness":{{"baseColorFactor":[{},{},{},{}],"metallicFactor":0,"roughnessFactor":{}}}}}"#,
+                json_string(&m.name),
+                m.double_sided,
+                json_f32(m.base_color[0]),
+                json_f32(m.base_color[1]),
+                json_f32(m.base_color[2]),
+                json_f32(m.base_color[3]),
+                json_f32(m.roughness)
+            )
+        })
+        .collect();
+    let scene_nodes: Vec<String> = (0..nodes.len()).map(|i| i.to_string()).collect();
+    let json = format!(
+        concat!(
+            r#"{{"asset":{{"version":"2.0","generator":{generator},"copyright":{copyright}}},"#,
+            r#""scene":0,"scenes":[{{"nodes":[{scene_nodes}]}}],"nodes":[{nodes}],"#,
+            r#""meshes":[{meshes}],"materials":[{materials}],"accessors":[{accessors}],"#,
+            r#""bufferViews":[{views}],"buffers":[{{"byteLength":{bin_length}}}]}}"#
+        ),
+        generator = json_string(info.generator),
+        copyright = json_string(info.copyright),
+        scene_nodes = scene_nodes.join(","),
+        nodes = nodes.join(","),
+        meshes = json_meshes.join(","),
+        materials = json_materials.join(","),
+        accessors = accessors.join(","),
+        views = views.join(","),
+        bin_length = bin.len(),
+    );
+    container(json.as_bytes(), &bin)
+}
+
+fn bounds3(values: &[[f32; 3]]) -> ([f32; 3], [f32; 3]) {
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
+    for v in values {
+        for k in 0..3 {
+            min[k] = min[k].min(v[k]);
+            max[k] = max[k].max(v[k]);
+        }
+    }
+    if values.is_empty() { ([0.0; 3], [0.0; 3]) } else { (min, max) }
+}

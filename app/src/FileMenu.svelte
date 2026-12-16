@@ -1,29 +1,35 @@
 <!--
 The File menu: New project, Open project (the dialog of the projects on this device), Open file
 (a .toile file from the file picker), Open sample (a copy of the sample bodice, ticket 16), Export
-project (share sheet on iPad, else a download).
+project and Export glTF (.glb) of the draped garment, with or without the avatar (ticket 20); both
+go to the share sheet on iPad, else to a download.
 App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
 -->
 <script lang="ts">
+  import Box from '@lucide/svelte/icons/box';
   import FilePlus from '@lucide/svelte/icons/file-plus';
   import FileUp from '@lucide/svelte/icons/file-up';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Share from '@lucide/svelte/icons/share';
   import Shirt from '@lucide/svelte/icons/shirt';
-  import { Menu, MenuItem, MenuSeparator } from '@toile/ui';
+  import { Menu, MenuItem, MenuSeparator, toast } from '@toile/ui';
   import OpenProjectDialog from './OpenProjectDialog.svelte';
   import type { EngineStore } from './engine.svelte.js';
-  import { exportFile } from './export.js';
+  import { exportFile, exportGlbFile } from './export.js';
   import type { ProjectSession } from './projects.svelte.js';
   import { modShortcutLabel } from './shortcuts.js';
+  import type { ViewportView } from './viewport/viewport-view.svelte.js';
 
   interface Props {
     engine: EngineStore;
     projects: ProjectSession;
     onNewProject: () => void;
+    /** The 3D view, which makes the glTF file; and whether a piece is on the avatar to export. */
+    viewport?: Pick<ViewportView, 'exportGlb'>;
+    canExportGltf?: boolean;
     dialogOpen?: boolean;
   }
-  let { engine, projects, onNewProject, dialogOpen = $bindable(false) }: Props = $props();
+  let { engine, projects, onNewProject, viewport, canExportGltf = false, dialogOpen = $bindable(false) }: Props = $props();
 
   const ready = $derived(engine.status === 'ready');
   const project = $derived(engine.snapshot?.project ?? null);
@@ -47,6 +53,17 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
     const bytes = engine.save();
     if (bytes && project) void exportFile(bytes, project.name);
   }
+
+  async function exportGltf(avatar: boolean) {
+    if (!viewport || !project) return;
+    try {
+      const bytes = await viewport.exportGlb(avatar);
+      await exportGlbFile(bytes, project.name);
+    } catch (error) {
+      console.error(error);
+      toast(`Cannot export the glTF file. ${error instanceof Error ? error.message : ''}`.trim(), { tone: 'danger' });
+    }
+  }
 </script>
 
 <Menu label="File">
@@ -65,6 +82,8 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
   <MenuItem label="Open sample" icon={Shirt} disabled={!ready} onSelect={() => projects.openSample('bodice')} />
   <MenuSeparator />
   <MenuItem label="Export project" icon={Share} disabled={!ready || !project} onSelect={exportProject} />
+  <MenuItem label="Export glTF" icon={Box} disabled={!ready || !canExportGltf} onSelect={() => void exportGltf(false)} />
+  <MenuItem label="Export glTF with avatar" icon={Box} disabled={!ready || !canExportGltf} onSelect={() => void exportGltf(true)} />
 </Menu>
 
 <!-- The file picker (the Files app and iCloud Drive on iPad). -->

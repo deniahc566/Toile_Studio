@@ -255,7 +255,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     <header class="top">
       <h1 class="brand">Toile</h1>
       <div class="menus">
-        <FileMenu {engine} {projects} onNewProject={newProject} bind:dialogOpen={openDialog} />
+        <FileMenu {engine} {projects} onNewProject={newProject} viewport={viewportView} canExportGltf={canSimulate} bind:dialogOpen={openDialog} />
         <EditMenu {editor} />
         <Menu label="View">
           {#snippet trigger(props)}

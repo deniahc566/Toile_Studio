@@ -147,6 +147,15 @@ describe('File menu and the Open project dialog', () => {
     expect(copy.snapshot().project).toEqual(engine.snapshot?.project);
   });
 
+  it('Export glTF is off while no piece is on the avatar', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    await user.click(screen.getByRole('button', { name: 'File' }));
+    for (const name of ['Export glTF', 'Export glTF with avatar']) {
+      expect((await menuItem(name)).getAttribute('aria-disabled')).toBe('true');
+    }
+  });
+
   it('Open sample opens a copy of the sample bodice as a new stored project', async () => {
     const user = userEvent.setup();
     const { engine, projects, storage } = await renderApp();
@@ -183,6 +192,7 @@ describe('projectFileName', () => {
     expect(projectFileName('A/B: "C"?')).toBe('A-B- -C-.toile');
     expect(projectFileName('  ..hidden ')).toBe('hidden.toile');
     expect(projectFileName('')).toBe('Untitled.toile');
+    expect(projectFileName('Front bodice', 'glb')).toBe('Front bodice.glb');
     expect(projectFileName('x'.repeat(300))).toBe(`${'x'.repeat(100)}.toile`);
   });
 });
