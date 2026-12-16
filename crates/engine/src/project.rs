@@ -167,7 +167,7 @@ impl Project {
         ProjectSnapshot {
             name: self.name.clone(),
             piece_count: self.pieces.len(),
-            pieces: self.pieces.iter().map(|p| piece_snapshot(p)).collect(),
+            pieces: self.pieces.iter().map(piece_snapshot).collect(),
             seams: self.seam_snapshots(),
         }
     }

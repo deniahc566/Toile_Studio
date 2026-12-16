@@ -515,14 +515,13 @@ mod tests {
         // 200 × 50, from x = -100 to 100.
         let (mut engine, id, starts) = engine();
         engine
-            .apply(Command::SetFold {
-                segment: starts[3],
-            })
+            .apply(Command::SetFold { segment: starts[3] })
             .unwrap();
         let line = engine.cutting_outline(id).unwrap().unwrap();
         assert_eq!(extent(&line), (-110.0, -10.0, 110.0, 60.0));
         assert!(
-            line.iter().all(|q| q.x.abs() > 1.0 || q.y.abs() >= 10.0 - 1e-9),
+            line.iter()
+                .all(|q| q.x.abs() > 1.0 || q.y.abs() >= 10.0 - 1e-9),
             "no line along the fold: {line:?}"
         );
         // The right side's width is the mirrored left side's width too.
