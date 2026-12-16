@@ -6,7 +6,7 @@
 use toile_tokens::{Rgba, Theme, dark, light, stroke};
 
 /// A kind of line or mark on the canvas. The value is its index in [`Palette::strokes`] and in
-/// the shader's style table. Later tickets add seam allowance.
+/// the shader's style table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum StrokeStyle {
@@ -45,8 +45,13 @@ pub enum StrokeStyle {
     GrainWeft = 16,
     /// An edge of a piece's triangle mesh (ticket 11, Show mesh): thin and dim, under the outlines.
     Mesh = 17,
+    /// The cutting line of a piece with a seam allowance (ticket 07): `canvas-outline` at
+    /// [`ALLOWANCE_OPACITY`], `stroke-detail`. Solid: the design system's dash (4 3) needs dashes
+    /// in the shader.
+    Allowance = 18,
     // Seams (ticket 10): one style per color pair `seam-1` … `seam-8`, from 32. Ticket 08 uses
-    // 13 to 16, ticket 11 uses 17; 18 to 31 are free for other tickets.
+    // 13 to 16, ticket 11 uses 17, ticket 07 uses 18 (19 to 21 kept for it); 22 to 31 are free
+    // for other tickets.
     /// A seam band: [`SEAM_BAND_WIDTH`] px at [`SEAM_BAND_OPACITY`], drawn inside the edge (flag
     /// `SHIFT`). See [`SEAM_BANDS`].
     SeamBand1 = 32,
@@ -105,6 +110,8 @@ pub const HANDLE_SIZE: f32 = 7.0;
 pub const TARGET_SIZE: f32 = 13.0;
 /// The opacity of the Draw tool's rubber band (like the seam allowance: outline at 60 %).
 pub const DRAFT_OPACITY: f32 = 0.6;
+/// The opacity of the seam allowance's cutting line (design system: outline at 60 %).
+pub const ALLOWANCE_OPACITY: f32 = 0.6;
 /// The diameter of a curve handle, in CSS px.
 pub const CURVE_HANDLE_SIZE: f32 = 7.0;
 
@@ -200,6 +207,11 @@ macro_rules! palette {
         set(StrokeStyle::Grainline, $theme::AXIS_WARP, stroke::OUTLINE);
         set(StrokeStyle::GrainWeft, $theme::AXIS_WEFT, stroke::OUTLINE);
         set(StrokeStyle::Mesh, $theme::CANVAS_MESH, stroke::DETAIL);
+        set(
+            StrokeStyle::Allowance,
+            [r, g, b, a * ALLOWANCE_OPACITY],
+            stroke::DETAIL,
+        );
         Palette {
             background: $theme::CANVAS_BG,
             grid: $theme::CANVAS_GRID,
@@ -251,6 +263,15 @@ mod tests {
         let draft = dark.stroke(StrokeStyle::Draft);
         assert_eq!(draft.color[3], 0.6);
         assert_eq!(draft.width, toile_tokens::stroke::DETAIL);
+        // The seam allowance (ticket 07): the outline at 60 %, thin.
+        let [r, g, b, a] = light.stroke(StrokeStyle::Outline).color;
+        assert_eq!(
+            light.stroke(StrokeStyle::Allowance),
+            Stroke {
+                color: [r, g, b, a * 0.6],
+                width: toile_tokens::stroke::DETAIL
+            }
+        );
         assert_eq!(dark.stroke(StrokeStyle::HandleFill).color, dark.background);
         assert_eq!(dark.stroke(StrokeStyle::HandleFill).width, 4.0);
         // The Select tool's marks are in the selection color.
