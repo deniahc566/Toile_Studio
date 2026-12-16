@@ -37,17 +37,36 @@ export async function editChecks(h) {
     for (let i = 0; i < 40 && JSON.stringify(await labels(page)) !== JSON.stringify(expected); i++) await page.waitForTimeout(50);
     assert.deepEqual(await labels(page), expected, message);
   }
-  /** As assertColorNear, but for a thin line that covers part of a device pixel. */
-  function assertColorClose(image, ratio, [x, y], color, label, reach = 2) {
+  /**
+   * As assertColorNear, but for a thin line that covers part of a device pixel: a pixel is the line
+   * if it is `color` over `ground` with a coverage of 0.75 or more. The canvas blends in linear
+   * light, so the coverage is found there; the same check works on a light and a dark ground.
+   */
+  function assertColorClose(image, ratio, [x, y], color, ground, label, reach = 2) {
     const seen = [];
     for (let dy = -reach; dy <= reach; dy++) {
       for (let dx = -reach; dx <= reach; dx++) {
         const pixel = image.at(Math.floor(x * ratio) + dx, Math.floor(y * ratio) + dy);
-        if (near(pixel, color, 24)) return;
+        if (near(pixel, color, 24) || isCovered(pixel, color, ground, 0.75)) return;
         seen.push(pixel.join(','));
       }
     }
     assert.fail(`${label}: no pixel near (${x.toFixed(1)}, ${y.toFixed(1)}) is about ${color.join(',')}; seen ${[...new Set(seen)].join(' ')}`);
+  }
+  /** True if `pixel` is a blend of `color` over `ground` in linear light, with `min` of `color` or more. */
+  function isCovered(pixel, color, ground, min) {
+    const linear = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    const srgb = (v) => 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+    const [p, c, g] = [pixel, color, ground].map((rgb) => rgb.map(linear));
+    let dot = 0;
+    let length = 0;
+    for (let i = 0; i < 3; i++) {
+      dot += (p[i] - g[i]) * (c[i] - g[i]);
+      length += (c[i] - g[i]) ** 2;
+    }
+    const t = dot / length;
+    // The blend with that coverage must be the pixel (within 12 of 255 in each channel): the same hue.
+    return t >= min && g.every((gi, i) => Math.abs(srgb(gi + t * (c[i] - gi)) - pixel[i]) <= 12);
   }
   const value = (page, name) => page.getByRole('spinbutton', { name, exact: true }).inputValue();
   const undoLabel = async (page) => {
@@ -114,7 +133,7 @@ export async function editChecks(h) {
     const { context, page, problems, info, at, colors } = await openQuad();
     // The marquee around B and C, drawn while the button is down.
     const release = await drag(page, at, [92, -15], [113, 73]);
-    assertColorClose(await grab(page, info.ratio), info.ratio, at([92, 25]), colors['selection-line'], 'the marquee');
+    assertColorClose(await grab(page, info.ratio), info.ratio, at([92, 25]), colors['selection-line'], colors['canvas-bg'], 'the marquee');
     await release();
     await page.getByText('2 points are selected.').waitFor();
     await expectLabels(page, ['100.0 mm', '60.0 mm', '70.0 mm']);

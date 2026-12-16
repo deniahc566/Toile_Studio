@@ -14,7 +14,7 @@ npm install @toile/ui   # peer: svelte ^5.33
   import { ToileProvider, Button, toast } from '@toile/ui';
 </script>
 
-<ToileProvider theme="dark" density="auto">
+<ToileProvider theme="light" density="auto">
   <Button variant="primary" onclick={() => toast('Toile saved the pattern as tee-v3.dxf.', { tone: 'success' })}>
     Save pattern
   </Button>
@@ -23,14 +23,14 @@ npm install @toile/ui   # peer: svelte ^5.33
 
 - Put one `ToileProvider` at the root. It sets `data-theme` and `data-density` on `<html>`, so menus and dialogs that open in a portal get them too. It also gives tooltips their timing and shows the messages from `toast()`.
 - `density="auto"` uses touch density (44 pt controls, labels on the tool rail) when the device has a coarse pointer (`(any-pointer: coarse)`: a touch screen, also an iPad with a trackpad) and compact density (28 px) otherwise. People can set `compact` or `touch`.
-- Load IBM Plex Sans (400, 500, 600) and IBM Plex Mono (400, 500) from your own server, for example with `@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono`. The library does not load fonts.
+- Load IBM Plex Sans (400, 500, 600), IBM Plex Mono (400, 500) and Fraunces (variable: weight 400 to 500, optical size; the family name `Fraunces`, for the splash, empty states and dialog titles) from your own server, for example with `@fontsource/ibm-plex-sans`, `@fontsource/ibm-plex-mono` and `@fontsource-variable/fraunces` (the app's `src/fonts.css`). The library does not load fonts.
 - Put controls on `surface-panel` or `surface-raised`. On `surface-app` the control fill is the same as the ground in the light theme.
 
 ## Components
 
 | Group | Component | Notes |
 |---|---|---|
-| Root | `ToileProvider` | `theme` (`dark`, `light`), `density` (`auto`, `compact`, `touch`), both bindable. `getToileSettings()` reads them. |
+| Root | `ToileProvider` | `theme` (`light`: Ecru, the default; `dark`: Nocturne), `density` (`auto`, `compact`, `touch`), both bindable. `getToileSettings()` reads them. |
 | Actions | `Button` | `variant`: `default`, `primary`, `ghost`, `danger`; `icon`; `pressed` for a toggle command. |
 | | `IconButton` | Icon only. `label` is the accessible name and the tooltip; `shortcut` is shown in the tooltip. |
 | | `SegmentedControl` | Two to five choices. Always one choice; a click on the current choice does not clear it. |

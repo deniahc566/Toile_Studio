@@ -113,7 +113,7 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
       const manifest = await response.json();
       const chrome = await page.evaluate(() => {
         const style = getComputedStyle(document.documentElement);
-        return { panel: style.getPropertyValue('--surface-panel').trim(), app: style.getPropertyValue('--surface-app').trim() };
+        return { panel: style.getPropertyValue('--surface-panel').trim(), paper: style.getPropertyValue('--brand-ecru').trim() };
       });
       const { id, name, short_name, start_url, scope, display, orientation, theme_color, background_color } = manifest;
       assert.deepEqual(
@@ -127,7 +127,7 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
           display: 'standalone',
           orientation: 'any',
           theme_color: chrome.panel,
-          background_color: chrome.app,
+          background_color: chrome.paper,
         },
       );
       // Chromium reads the manifest without errors, and the app can be installed.
@@ -155,9 +155,10 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
       assert.equal(await meta('apple-mobile-web-app-status-bar-style'), 'default');
       assert.equal(await meta('apple-mobile-web-app-title'), 'Toile');
       assert.match(await meta('viewport'), /viewport-fit=cover/);
-      // theme-color follows the theme of the app.
+      // theme-color follows the theme of the app: Ecru first, then Nocturne. The splash ground is the manifest's background_color.
       assert.equal(await meta('theme-color'), chrome.panel);
-      await page.getByRole('radio', { name: 'Light' }).click();
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+      await page.getByRole('radio', { name: 'Dark' }).click();
       await page.waitForFunction(
         () => document.querySelector('meta[name="theme-color"]').content === getComputedStyle(document.documentElement).getPropertyValue('--surface-panel').trim(),
       );
@@ -175,7 +176,7 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
       const name = `toile ${site.url} ${version}`;
       assert.deepEqual(Object.keys(caches), [name]);
       assert.deepEqual(caches[name].sort(), build.assets.map((asset) => new URL(asset, site.url).href).sort());
-      for (const pattern of [/index\.html$/, /\.wasm$/, /mannequin-.*\.glb$/, /\.woff2$/, /index-.*\.js$/, /index-.*\.css$/, /storage-worker-.*\.js$/, /manifest\.webmanifest$/]) {
+      for (const pattern of [/index\.html$/, /\.wasm$/, /mannequin-.*\.glb$/, /\.woff2$/, /fraunces-latin-opsz-normal-.*\.woff2$/, /index-.*\.js$/, /index-.*\.css$/, /storage-worker-.*\.js$/, /manifest\.webmanifest$/]) {
         assert.ok(caches[name].some((url) => pattern.test(url)), `the cache has ${pattern}`);
       }
       assert.ok(!caches[name].some((url) => url.endsWith('.woff') || url.endsWith('sw.js')), 'no .woff, no sw.js');

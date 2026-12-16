@@ -26,17 +26,18 @@ describe('followThemeColor', () => {
   it('keeps <meta name="theme-color"> at the menu bar color of the theme', async () => {
     document.head.innerHTML = '<meta name="theme-color" content="#000000">';
     const root = document.documentElement;
-    root.style.setProperty('--surface-panel', '#1a1c1f');
+    // surface-panel in Ecru (light, the default), then in Nocturne (dark).
+    root.style.setProperty('--surface-panel', '#fdfdfb');
     const stop = followThemeColor(document);
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!;
-    expect(meta.content).toBe('#1a1c1f');
-    root.style.setProperty('--surface-panel', '#fcfdff');
-    root.dataset.theme = 'light';
-    await vi.waitFor(() => expect(meta.content).toBe('#fcfdff'));
-    stop();
-    root.style.setProperty('--surface-panel', '#1a1c1f');
+    expect(meta.content).toBe('#fdfdfb');
+    root.style.setProperty('--surface-panel', '#0e162c');
     root.dataset.theme = 'dark';
+    await vi.waitFor(() => expect(meta.content).toBe('#0e162c'));
+    stop();
+    root.style.setProperty('--surface-panel', '#fdfdfb');
+    root.dataset.theme = 'light';
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(meta.content).toBe('#fcfdff');
+    expect(meta.content).toBe('#0e162c');
   });
 });

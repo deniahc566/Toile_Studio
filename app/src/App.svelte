@@ -28,6 +28,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     type Theme,
     type Tool,
   } from '@toile/ui';
+  import AppSplash, { isStarting } from './AppSplash.svelte';
   import EditMenu from './EditMenu.svelte';
   import FileMenu from './FileMenu.svelte';
   import SaveStatus from './SaveStatus.svelte';
@@ -99,7 +100,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   /** The pane that the tabs show in portrait or a narrow window. */
   let paneTab: PaneTab = $state('2d');
 
-  let theme: Theme = $state('dark');
+  /** Ecru (light) is the default; Nocturne (dark) is for dark rooms. */
+  let theme: Theme = $state('light');
 
   const tools: Tool[] = [
     { id: 'select', label: 'Select', icon: SelectIcon, shortcut: 'V' },
@@ -112,6 +114,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   const toolLabel = $derived(tools.find((t) => t.id === patternView.tools.tool)?.label ?? '');
 
   const ready = $derived(engine.status === 'ready');
+  /** The splash shows while the engine and the GPU start and the last project opens (ticket 24). */
+  const starting = $derived(isStarting(engine.status, gpu.status, projects.restoring));
   const project = $derived(engine.snapshot?.project ?? null);
   const stateLabel = $derived(
     engine.status === 'loading'
@@ -244,7 +248,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
 <svelte:window {onkeydown} />
 
 <ToileProvider bind:theme>
-  <div class="app">
+  {#if starting}<AppSplash />{/if}
+  <div class="app" inert={starting}>
     <header class="top">
       <h1 class="brand">Toile</h1>
       <div class="menus">
@@ -290,8 +295,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
         label="Theme"
         bind:value={() => theme, (v) => (theme = v as Theme)}
         items={[
-          { value: 'dark', label: 'Dark' },
           { value: 'light', label: 'Light' },
+          { value: 'dark', label: 'Dark' },
         ]}
       />
     </header>
@@ -316,6 +321,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
               {meshes}
               {theme}
               onNewProject={newProject}
+              onOpenProject={projects.available ? () => (openDialog = true) : undefined}
               fitShortcut={shiftShortcutLabel('1')}
             />
           {/snippet}

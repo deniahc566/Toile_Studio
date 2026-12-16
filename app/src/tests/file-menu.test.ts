@@ -7,6 +7,7 @@ import { EngineStore } from '../engine.svelte.js';
 import { projectFileName } from '../export.js';
 import { GpuStore } from '../gpu.svelte.js';
 import { ProjectSession } from '../projects.svelte.js';
+import { openWasmGpu } from '../wasm-gpu.js';
 import { MemoryStorage } from './memory-storage.js';
 import { openNodeEngine } from './wasm-node.js';
 
@@ -40,6 +41,8 @@ async function renderApp() {
   render(App, { props: { engine, gpu, projects } });
   const ready = engine.load(async () => openNodeEngine());
   await projects.restore(ready);
+  // As main.ts: the GPU after the engine (jsdom has none). Then the splash goes.
+  await gpu.load(openWasmGpu);
   return { engine, projects, storage };
 }
 
