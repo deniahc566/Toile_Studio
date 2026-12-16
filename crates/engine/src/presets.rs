@@ -12,7 +12,7 @@
 //! - Shear: FAST `G` (N/m, from the bias extension: `G = 123 / EB5`) is the solver's shear; KES-FB1
 //!   `G` (gf/(cm·degree)) × 56.19 = N/m per radian.
 //! - Thickness, mm: as measured (KES-FB3 T0 or FAST-1 T2). Friction: not measured by these
-//!   instruments; 0.3 for all (ticket 15 uses it).
+//!   instruments; a typical value per fabric type (ticket 15 uses it).
 //!
 //! The README has the table of presets, sources and solver values; `crates/sim/tests/lab.rs`
 //! runs every preset through the lab tests.
@@ -141,14 +141,48 @@ pub fn preset(key: &str) -> Option<&'static FabricPreset> {
 }
 
 /// The library, in UI order (lightest first).
+///
+/// Data status: the hosts of the journals were blocked for the work on ticket 18, so only the
+/// numbers that a search excerpt quotes come from a source. Each preset says which values are
+/// measured and which are assumed; an assumed value is in the range that the named source or the
+/// ticket notes give for that fabric type. Replace an assumed value when its table can be read.
 pub const PRESETS: &[FabricPreset] = &[
-    // TODO(data): replace with published measurements.
+    FabricPreset {
+        key: "silk-satin",
+        name: "Silk satin",
+        color: "#e8dcc8",
+        source: "Bending B 0.03 gf·cm²/cm: the typical value for a silk satin in the Misciano \
+                 textile guide (a secondary source). Kim & Lee 2024, Fashion and Textiles 11:21 \
+                 (30 silks for Hanbok, KES-FB): a virtual drape agrees with the real one when B \
+                 < 0.089 gf·cm²/cm.",
+        assumed: "Weight 19 momme (81.8 g/m²; 1 momme = 4.3056 g/m²), a usual satin weight. \
+                  The same B in the warp and the weft. E100 2 % (warp) and 4 % (weft), shear \
+                  20 N/m, thickness 0.15 mm, friction 0.2: not measured, typical of a light \
+                  woven silk.",
+        weight: 81.8,
+        bending: Bending::Kes {
+            warp: 0.03,
+            weft: 0.03,
+        },
+        stretch: Stretch::E100 {
+            warp: 2.0,
+            weft: 4.0,
+        },
+        shear: Shear::Fast(20.0),
+        thickness: 0.15,
+        friction: 0.2,
+        drape: None,
+    },
     FabricPreset {
         key: "cotton-poplin",
         name: "Cotton poplin",
         color: "#f3f1ea",
-        source: "TODO",
-        assumed: "TODO",
+        source: "Range of published woven cotton shirting data in the notes of ticket 18: B \
+                 0.02–0.12 gf·cm²/cm, E100 a few percent (no elastane).",
+        assumed: "All values are assumed inside that range: B 0.08 (warp) and 0.05 (weft) \
+                  gf·cm²/cm, E100 3 % and 5 % (the example values of the ticket), shear 40 N/m, \
+                  weight 120 g/m², thickness 0.25 mm, friction 0.3. No table with all values of \
+                  one poplin could be read.",
         weight: 120.0,
         bending: Bending::Kes {
             warp: 0.08,
@@ -161,6 +195,79 @@ pub const PRESETS: &[FabricPreset] = &[
         shear: Shear::Fast(40.0),
         thickness: 0.25,
         friction: 0.3,
+        drape: None,
+    },
+    FabricPreset {
+        key: "cotton-jersey",
+        name: "Cotton jersey",
+        color: "#a7adb5",
+        source: "Bending range of cotton knits in a patent excerpt (KES-FB2): B 0.002–0.050 \
+                 gf·cm²/cm.",
+        assumed: "B 0.02 (wales, the warp) and 0.01 (courses, the weft) gf·cm²/cm, inside that \
+                  range. E100 8 % (wales) and 20 % (courses): a knit stretches much more than a \
+                  woven, most across the courses. Shear 10 N/m, weight 150 g/m², thickness \
+                  0.6 mm, friction 0.4: typical of a T-shirt single jersey, not measured.",
+        weight: 150.0,
+        bending: Bending::Kes {
+            warp: 0.02,
+            weft: 0.01,
+        },
+        stretch: Stretch::E100 {
+            warp: 8.0,
+            weft: 20.0,
+        },
+        shear: Shear::Fast(10.0),
+        thickness: 0.6,
+        friction: 0.4,
+        drape: None,
+    },
+    FabricPreset {
+        key: "wool-suiting",
+        name: "Wool suiting",
+        color: "#4a4f57",
+        source: "FAST fingerprint of woven worsted fabrics (CSIRO FAST guidance, quoted in drape \
+                 studies of outerwear fabrics): limp B < 5 µN·m, average 5–14 µN·m, stiff > 14 \
+                 µN·m.",
+        assumed: "B 10 (warp) and 8 (weft) µN·m, an average worsted. E100 2 % and 3 %, shear \
+                  30 N/m, weight 250 g/m², thickness 0.5 mm, friction 0.35: typical of a \
+                  worsted suiting, not measured.",
+        weight: 250.0,
+        bending: Bending::Fast {
+            warp: 10.0,
+            weft: 8.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 2.0,
+            weft: 3.0,
+        },
+        shear: Shear::Fast(30.0),
+        thickness: 0.5,
+        friction: 0.35,
+        drape: None,
+    },
+    FabricPreset {
+        key: "denim",
+        name: "Denim",
+        color: "#34425e",
+        source: "Bending length (ASTM D1388-14): Akter et al. 2021, Heliyon 7 e08532, four 3/1 \
+                 twill denims (cotton warp, core-spun weft with 2 % elastane): warp 3.8, 3.7, \
+                 3.5, 3.52 cm (mean 3.63), weft 3.4, 3.5, 2.9, 3.0 cm (mean 3.20).",
+        assumed: "Weight 340 g/m² (10 oz/yd², a mid-weight denim; the paper's weight could not be \
+                  read), so B = W g c³ keeps the measured bending lengths. E100 1.5 % (warp) and \
+                  4 % (weft), shear 120 N/m, thickness 0.9 mm, friction 0.4: typical of denim, \
+                  not measured.",
+        weight: 340.0,
+        bending: Bending::Length {
+            warp: 36.3,
+            weft: 32.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 1.5,
+            weft: 4.0,
+        },
+        shear: Shear::Fast(120.0),
+        thickness: 0.9,
+        friction: 0.4,
         drape: None,
     },
 ];

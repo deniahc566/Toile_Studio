@@ -16,9 +16,9 @@
 //! - [`Command::EditFabric`]: change a fabric's name, color and physical properties.
 //! - [`Command::DeleteFabric`]: delete a fabric; its pieces get the default fabric.
 //!
-//! File (version 7): the project has `"fabrics": [{ "id", "name", "preset", "color",
+//! File (version 8): the project has `"fabrics": [{ "id", "name", "preset", "color",
 //! "properties": { "stretchWarp", … } }]`, a piece has `"fabric": <FabricId>` if it has one. A
-//! file of version 1 to 6 has no fabrics: every piece has the default fabric.
+//! file of version 1 to 7 has no fabrics: every piece has the default fabric.
 //!
 //! Units of [`FabricProperties`] are the solver's (`toile_sim::Fabric`), except bending, which is
 //! in µN·m (the FAST unit; the solver takes N·m): stretch and shear N/m, density g/m², thickness
@@ -684,11 +684,11 @@ mod tests {
         assert_eq!(piece_fabrics(&undone), [Some(id), None]);
     }
 
-    /// A version 7 file (ticket 18): two fabrics, one from a preset; the first piece has the
+    /// A version 8 file (ticket 18): two fabrics, one from a preset; the first piece has the
     /// second fabric, the second piece the default fabric. Keep this test.
-    const VERSION_7: &str = r##"{
+    const VERSION_8: &str = r##"{
   "format": "toile",
-  "version": 7,
+  "version": 8,
   "nextId": 12,
   "project": {
     "name": "Shirt",
@@ -747,9 +747,9 @@ mod tests {
 }"##;
 
     #[test]
-    fn the_version_7_file_opens_with_its_fabrics() {
+    fn the_version_8_file_opens_with_its_fabrics() {
         let mut engine = Engine::new();
-        let snapshot = engine.load(VERSION_7.as_bytes()).unwrap();
+        let snapshot = engine.load(VERSION_8.as_bytes()).unwrap();
         let list = fabrics(&snapshot);
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].color, "#f3f1ea", "kept in lowercase");
@@ -776,8 +776,8 @@ mod tests {
 
     #[test]
     fn older_files_have_no_fabrics() {
-        let old = VERSION_7
-            .replace("\"version\": 7", "\"version\": 6")
+        let old = VERSION_8
+            .replace("\"version\": 8", "\"version\": 6")
             .replace(",\n        \"fabric\": 11", "");
         // Cut the fabrics list, the last field of the project.
         let start = old.find(",\n    \"fabrics\"").unwrap();
@@ -793,17 +793,17 @@ mod tests {
     fn damaged_fabrics_give_an_error() {
         let damaged = [
             // A piece's fabric that is not in the project.
-            VERSION_7.replace("\"fabric\": 11", "\"fabric\": 10"),
+            VERSION_8.replace("\"fabric\": 11", "\"fabric\": 10"),
             // Two things with one ID.
-            VERSION_7.replace("\"id\": 9,", "\"id\": 5,"),
-            VERSION_7.replace("\"color\": \"#34425e\"", "\"color\": \"navy\""),
-            VERSION_7.replace("\"density\": 400.0", "\"density\": -1.0"),
-            VERSION_7.replace("\"bendWarp\": 60.0", "\"bendWarp\": 0.0"),
-            VERSION_7.replace("\"name\": \"Heavy twill\"", "\"name\": \" \""),
-            VERSION_7.replace(", \"friction\": 0.3 }\n      }\n    ]", " }\n      }\n    ]"),
+            VERSION_8.replace("\"id\": 9,", "\"id\": 5,"),
+            VERSION_8.replace("\"color\": \"#34425e\"", "\"color\": \"navy\""),
+            VERSION_8.replace("\"density\": 400.0", "\"density\": -1.0"),
+            VERSION_8.replace("\"bendWarp\": 60.0", "\"bendWarp\": 0.0"),
+            VERSION_8.replace("\"name\": \"Heavy twill\"", "\"name\": \" \""),
+            VERSION_8.replace(", \"friction\": 0.3 }\n      }\n    ]", " }\n      }\n    ]"),
         ];
         for text in damaged {
-            assert_ne!(text, VERSION_7);
+            assert_ne!(text, VERSION_8);
             assert!(
                 matches!(
                     Engine::new().load(text.as_bytes()),
@@ -813,7 +813,7 @@ mod tests {
             );
         }
         // A preset that this version does not know: the fabric stays, without the link.
-        let unknown = VERSION_7.replace("\"preset\": \"cotton-poplin\"", "\"preset\": \"tweed\"");
+        let unknown = VERSION_8.replace("\"preset\": \"cotton-poplin\"", "\"preset\": \"tweed\"");
         let snapshot = Engine::new().load(unknown.as_bytes()).unwrap();
         assert_eq!(fabrics(&snapshot)[0].preset, None);
     }

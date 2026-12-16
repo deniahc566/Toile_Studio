@@ -6,7 +6,7 @@
 //! ```json
 //! {
 //!   "format": "toile",
-//!   "version": 7,
+//!   "version": 8,
 //!   "nextId": 10,
 //!   "project": {
 //!     "name": "Untitled",
@@ -53,7 +53,8 @@
 //! - Version 5 (ticket 14) adds `placement` to a piece (see `placement.rs`): its arrangement point
 //!   on the avatar and how it lies there, or `null`. An older file has no piece placed.
 //! - Version 6 (ticket 09) adds `fold` to a piece (see `piece/fold.rs`).
-//! - Version 7 (ticket 18) adds `fabrics` to the project and `fabric` to a piece (see
+//! - Version 7 is ticket 07 (seam allowance of a piece).
+//! - Version 8 (ticket 18) adds `fabrics` to the project and `fabric` to a piece (see
 //!   `fabric.rs`): the fabrics of the project and the fabric of each piece (written only for a
 //!   piece that has one). An older file has no fabrics: every piece has the default fabric.
 //!
@@ -96,7 +97,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 7;
+pub const FILE_VERSION: u32 = 8;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -114,10 +115,11 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 3 → 4 (ticket 11): a piece's `meshEdgeLength` (default: 20 mm).
 /// - 4 → 5 (ticket 14): a piece's `placement` on the avatar (default: not placed).
 /// - 5 → 6 (ticket 09): a piece's `fold` (default: none).
-/// - 6 → 7 (ticket 18): the project's `fabrics` and a piece's `fabric` (default: none, the
+/// - 6 → 7 (ticket 07): a piece's seam allowance (its step comes with ticket 07).
+/// - 7 → 8 (ticket 18): the project's `fabrics` and a piece's `fabric` (default: none, the
 ///   default fabric).
 const MIGRATIONS: &[Migration] = &[
-    no_change, no_change, no_change, no_change, no_change, no_change,
+    no_change, no_change, no_change, no_change, no_change, no_change, no_change,
 ];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
@@ -851,7 +853,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 7,
+                "version": 8,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -881,7 +883,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 7,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 8,"),
             "readable: {text}"
         );
     }

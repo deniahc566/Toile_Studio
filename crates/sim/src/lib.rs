@@ -12,6 +12,8 @@
 //! - [`CpuSolver`]: the reference (native tests, and the browser's GPU vs CPU check).
 //! - [`gpu::GpuCloth`]: the WGSL compute pipelines (`solver.wgsl`) on a wgpu device; the viewport
 //!   draws its position and normal buffers without a copy.
+//! - [`lab`]: the test pieces of the fabric lab (ticket 25), for the native lab tests and the
+//!   browser's GPU check of the cantilever (ticket 18).
 //!
 //! Units: metres, kilograms, seconds; y up (the 3D view's world).
 
@@ -20,6 +22,7 @@ mod cpu;
 pub mod energy;
 mod fabric;
 pub mod gpu;
+pub mod lab;
 mod params;
 pub mod place;
 mod setup;

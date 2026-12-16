@@ -23,11 +23,12 @@
 use std::f64::consts::PI;
 
 use glam::{DVec2, Vec3};
-use toile_engine::PieceId;
 use toile_engine::geometry::{Path, Point, Segment};
-use toile_mesher::{Mesh, MeshInput, mesh};
+use toile_engine::{FabricPreset, PRESETS};
+use toile_mesher::{MeshInput, mesh};
 use toile_sim::energy::hinge_energy;
-use toile_sim::{ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, is_calm};
+use toile_sim::lab::{Cantilever, grain, gravity, piece, strip, vertices};
+use toile_sim::{ClothSetup, CpuSolver, Fabric, SimParams, is_calm};
 
 /// Standard gravity: gram-force to newton.
 const GF: f64 = 9.80665e-3;
@@ -37,53 +38,6 @@ const READING: usize = 30;
 /// A load in gf/cm as N/m.
 fn gf_per_cm(load: f64) -> f64 {
     load * GF / 0.01
-}
-
-/// The solver's gravity, m/s².
-fn gravity() -> f64 {
-    SimParams::INTERACTIVE.gravity.length() as f64
-}
-
-/// The warp and the weft for a warp at `degrees` from the pattern's y axis (0: the grainline
-/// vertical, as on most pieces; the mesher's lattice rows run along x).
-fn grain(degrees: f64) -> (DVec2, DVec2) {
-    let a = degrees.to_radians();
-    (DVec2::new(a.sin(), a.cos()), DVec2::new(a.cos(), -a.sin()))
-}
-
-/// A strip along the unit vector `along` (pattern plane, mm): `s` from `from` to `to` along it,
-/// `t` from 0 to `width` across. Each `cut` (a value of `s`) is an internal line across the strip,
-/// so that a row of vertices lies exactly on it (a table edge, a clamp line, a gauge mark).
-fn strip(along: DVec2, from: f64, to: f64, width: f64, cuts: &[f64], h: f64) -> Mesh {
-    let across = DVec2::new(-along.y, along.x);
-    let at = |s: f64, t: f64| {
-        let p = along * s + across * t;
-        Point::new(p.x, p.y)
-    };
-    let mut stations = vec![from];
-    stations.extend_from_slice(cuts);
-    stations.push(to);
-    // Corners at every cut, so that the cut lines end on outline vertices.
-    let mut corners: Vec<Point> = stations.iter().map(|&s| at(s, 0.0)).collect();
-    corners.extend(stations.iter().rev().map(|&s| at(s, width)));
-    let outline = corners
-        .iter()
-        .enumerate()
-        .map(|(i, &start)| {
-            let to = corners[(i + 1) % corners.len()];
-            (start, Segment::Line { to })
-        })
-        .collect();
-    let mut input = MeshInput::new(outline, h);
-    input.internal_lines = cuts
-        .iter()
-        .map(|&s| Path {
-            start: at(s, 0.0),
-            segments: vec![Segment::Line { to: at(s, width) }],
-            closed: false,
-        })
-        .collect();
-    mesh(&input).unwrap()
 }
 
 /// A circle of radius `r` (mm) around the origin: four cubic arcs (within 0.03 % of the radius).
@@ -106,41 +60,14 @@ fn circle(r: f64) -> Vec<(Point, Segment)> {
         .collect()
 }
 
-/// A piece of `fabric` on `mesh` with these first positions and pins.
-fn piece(
-    mesh: &Mesh,
-    fabric: Fabric,
-    (warp, weft): (DVec2, DVec2),
-    positions: Vec<Vec3>,
-    pins: Vec<u32>,
-) -> ClothPiece<'_> {
-    ClothPiece {
-        piece: PieceId(1),
-        mesh,
-        generation: 1,
-        warp,
-        weft,
-        fabric,
-        positions,
-        pins,
-        gravity_start: None,
-    }
-}
-
-/// The mesh vertices for which `keep` holds of their pattern position.
-fn vertices(mesh: &Mesh, keep: impl Fn(DVec2) -> bool) -> Vec<u32> {
-    (0..mesh.vertex_count() as u32)
-        .filter(|&v| {
-            let p = mesh.positions[v as usize];
-            keep(DVec2::new(p.x, p.y))
-        })
-        .collect()
-}
-
-/// A solver and the slot of each mesh vertex.
+/// A solver, the slot of each mesh vertex, and the highest speeds of the last reading.
 struct Lab {
     solver: CpuSolver,
     slots: Vec<u32>,
+    /// The highest RMS speed and the highest vertex speed in the frames of the last reading
+    /// (m/s): a strip that swings is slow at the end of each swing, so one frame's speeds can be
+    /// calm while it moves (ticket 18 found a cantilever stopped there, 5° from its rest).
+    peak: (f32, f32),
 }
 
 impl Lab {
@@ -149,6 +76,7 @@ impl Lab {
         Self {
             solver: CpuSolver::new(setup, SimParams::INTERACTIVE),
             slots,
+            peak: (f32::MAX, f32::MAX),
         }
     }
 
@@ -163,13 +91,17 @@ impl Lab {
 
     /// Simulates one reading's worth of frames (0.5 s).
     fn advance(&mut self) {
+        self.peak = (0.0, 0.0);
         for _ in 0..READING {
             self.solver.frame();
+            self.peak.0 = self.peak.0.max(self.solver.rms_speed());
+            self.peak.1 = self.peak.1.max(self.solver.max_speed());
         }
     }
 
+    /// Calm in every frame of the last reading.
     fn is_calm(&self) -> bool {
-        is_calm(self.solver.rms_speed(), self.solver.max_speed())
+        is_calm(self.peak.0, self.peak.1)
     }
 }
 
@@ -200,115 +132,21 @@ fn settle(
 // Cantilever bending (ASTM D1388)
 // ---------------------------------------------------------------------------------------------
 
-/// The heavy elastica: an inextensible strip of length 1, clamped level at s = 0, bent by its own
-/// weight, with `alpha = w l³ / B`. `B θ'' = −w (l − s) cos θ`, θ(0) = 0, θ'(l) = 0 (θ downward),
-/// solved by shooting on θ'(0). The points (x, y) (y downward) at s = i / n.
-fn elastica(alpha: f64, n: usize) -> Vec<DVec2> {
-    let shoot = |k0: f64| {
-        let ds = 1.0 / n as f64;
-        let (mut theta, mut k) = (0.0f64, k0);
-        let mut p = DVec2::ZERO;
-        let mut points = vec![p];
-        // RK4 on (θ, θ', x, y).
-        let f = |s: f64, theta: f64, k: f64| {
-            [
-                k,
-                -alpha * (1.0 - s) * theta.cos(),
-                theta.cos(),
-                theta.sin(),
-            ]
-        };
-        for i in 0..n {
-            let s = i as f64 * ds;
-            let a = f(s, theta, k);
-            let b = f(s + ds / 2.0, theta + ds / 2.0 * a[0], k + ds / 2.0 * a[1]);
-            let c = f(s + ds / 2.0, theta + ds / 2.0 * b[0], k + ds / 2.0 * b[1]);
-            let d = f(s + ds, theta + ds * c[0], k + ds * c[1]);
-            let step = |j: usize| ds / 6.0 * (a[j] + 2.0 * b[j] + 2.0 * c[j] + d[j]);
-            theta += step(0);
-            k += step(1);
-            p += DVec2::new(step(2), step(3));
-            points.push(p);
-        }
-        (k, points)
-    };
-    // θ'(1) grows with θ'(0): bisect.
-    let (mut low, mut high) = (0.0, alpha);
-    for _ in 0..60 {
-        let middle = 0.5 * (low + high);
-        if shoot(middle).0 > 0.0 {
-            high = middle;
-        } else {
-            low = middle;
-        }
-    }
-    shoot(0.5 * (low + high)).1
-}
-
-/// The angle below the horizontal of the line from the clamp to the tip, degrees.
-fn chord_angle(points: &[DVec2]) -> f64 {
-    let tip = points[points.len() - 1];
-    tip.y.atan2(tip.x).to_degrees()
-}
-
-/// One cantilever: the strip at rest, approached from a start bent less and a start bent more
-/// than the expected shape (the elastica of `w l³ / B` × 0.7 and × 1.4); the low-frequency
-/// bending modes settle slowly in the solver, so the two runs bracket the rest angle. Returns the
-/// two angles, the seconds, and the vertex count.
+/// One cantilever ([`Cantilever`]): the strip at rest, approached from a start bent less and a
+/// start bent more than the expected shape (the elastica of `w l³ / B` × 0.7 and × 1.4); the
+/// low-frequency bending modes settle slowly in the solver, so the two runs bracket the rest
+/// angle. Returns the two angles, the seconds, and the vertex count.
 fn cantilever(fabric: Fabric, warp_strip: bool, h: f64) -> ([f64; 2], f64, usize) {
-    let bend = if warp_strip {
-        fabric.bend_warp
-    } else {
-        fabric.bend_weft
-    } as f64;
-    let w = fabric.density() as f64 * gravity();
-    let c = (bend / w).cbrt() * 1.0e3; // mm
-    let overhang = 2.0 * c;
-    let clamp = (4.0 * h).max(5.0);
-    let grain = grain(0.0);
-    let along = if warp_strip { grain.0 } else { grain.1 };
-    let across = DVec2::new(-along.y, along.x);
-    let mesh = strip(along, -clamp, overhang, 25.0, &[0.0], h);
-    let s_of = |p: DVec2| p.dot(along);
-    let pins = vertices(&mesh, |p| s_of(p) <= 1.0e-9);
-    let tip = vertices(&mesh, |p| s_of(p) >= overhang - 1.0e-9);
-    let alpha = (overhang * 1.0e-3).powi(3) * w / bend;
-    let mut angles = [0.0; 2];
+    let strip = Cantilever::new(fabric, warp_strip, h);
     let mut labs: Vec<Lab> = [0.7, 1.4]
         .iter()
-        .map(|&factor| {
-            let shape = elastica(alpha * factor, 400);
-            // The strip lies along +x at height 0, the table edge at x = 0; across is +z.
-            let positions = mesh
-                .positions
-                .iter()
-                .map(|p| {
-                    let p = DVec2::new(p.x, p.y);
-                    let (s, t) = (s_of(p), p.dot(across) * 1.0e-3);
-                    let q = if s <= 0.0 {
-                        DVec2::new(s * 1.0e-3, 0.0)
-                    } else {
-                        let u = (s / overhang * 400.0).min(400.0);
-                        let i = (u.floor() as usize).min(399);
-                        shape[i].lerp(shape[i + 1], u - i as f64) * overhang * 1.0e-3
-                    };
-                    Vec3::new(q.x as f32, -q.y as f32, t as f32)
-                })
-                .collect();
-            Lab::new(ClothSetup::build(&[piece(
-                &mesh,
-                fabric,
-                grain,
-                positions,
-                pins.clone(),
-            )]))
-        })
+        .map(|&factor| Lab::new(strip.setup(factor)))
         .collect();
-    let angle = |lab: &Lab| {
-        let p = lab.mean(&tip);
-        (-p.y as f64).atan2(p.x as f64).to_degrees()
-    };
-    // Both runs until they agree within 0.3° and are calm, 30 s at most.
+    let angle = |lab: &Lab| strip.angle(&lab.solver.x, &lab.slots);
+    let mut angles = [angle(&labs[0]), angle(&labs[1])];
+    // Both runs until they agree within 0.3°, each changes by less than 0.05° in 0.5 s, and both
+    // are calm; 30 s at most. The two runs swing to a common shape quickly and then creep
+    // together to the rest shape (ticket 18 found them calm and in agreement 5° from it).
     let mut seconds = 0.0;
     while seconds < 30.0 {
         std::thread::scope(|scope| {
@@ -317,63 +155,69 @@ fn cantilever(fabric: Fabric, warp_strip: bool, h: f64) -> ([f64; 2], f64, usize
             }
         });
         seconds += 0.5;
+        let last = angles;
         angles = [angle(&labs[0]), angle(&labs[1])];
-        if (angles[0] - angles[1]).abs() < 0.3 && labs.iter().all(Lab::is_calm) {
+        let still = (0..2).all(|i| (angles[i] - last[i]).abs() < 0.05);
+        if (angles[0] - angles[1]).abs() < 0.3 && still && labs.iter().all(Lab::is_calm) {
             break;
         }
     }
-    (angles, seconds, mesh.vertex_count())
+    (angles, seconds, strip.mesh.vertex_count())
 }
 
-fn check_cantilever(warp_strip: bool) {
-    let fabric = Fabric::COTTON;
-    let name = if warp_strip { "warp" } else { "weft" };
+/// The cantilever of `fabric` along the warp or the weft, at the mesh edges `c / d` for each `d`
+/// of `divisions` (c the bending length): 41.5° ±3° at each, and halving h changes the angle by
+/// less than 3°. Returns the angles.
+fn check_cantilever(name: &str, fabric: Fabric, warp_strip: bool, divisions: &[f64]) -> Vec<f64> {
+    let direction = if warp_strip { "warp" } else { "weft" };
     let bend = if warp_strip {
         fabric.bend_warp
     } else {
         fabric.bend_weft
     } as f64;
-    let c = (bend / (fabric.density() as f64 * gravity())).cbrt() * 1.0e3;
-    // l = 2c: w l³ / B = 8. ASTM D1388 uses 41.5°; the exact elastica gives the same to 0.1°.
-    let expected = chord_angle(&elastica(8.0, 400));
+    let c = Cantilever::bending_length(&fabric, warp_strip);
+    let expected = Cantilever::expected();
     assert!((expected - 41.5).abs() < 0.1, "elastica {expected}");
     let mut results = Vec::new();
-    for h in [c / 8.0, c / 16.0] {
+    for h in divisions.iter().map(|d| c / d) {
         let (angles, seconds, count) = cantilever(fabric, warp_strip, h);
         let angle = 0.5 * (angles[0] + angles[1]);
         println!(
-            "cantilever {name}: B {bend:.2e} N·m, c {c:.1} mm, overhang {:.1} mm, h {h:.2} mm \
-             ({count} vertices): {angle:.2}° (from below {:.2}°, from above {:.2}°, {seconds} s); \
-             expected {expected:.2}° (ASTM 41.5°)",
+            "cantilever {name} {direction}: B {bend:.2e} N·m, c {c:.1} mm, overhang {:.1} mm, h \
+             {h:.2} mm ({count} vertices): {angle:.2}° (from below {:.2}°, from above {:.2}°, \
+             {seconds} s); expected {expected:.2}° (ASTM 41.5°)",
             2.0 * c,
             angles[0],
             angles[1],
         );
         assert!(
             (angles[0] - angles[1]).abs() < 0.5,
-            "{name} h {h}: not at rest ({angles:?})"
+            "{name} {direction} h {h}: not at rest ({angles:?})"
         );
         assert!(
             (angle - expected).abs() < 3.0,
-            "{name} h {h}: {angle:.2}° instead of {expected:.2}°"
+            "{name} {direction} h {h}: {angle:.2}° instead of {expected:.2}°"
         );
         results.push(angle);
     }
-    println!(
-        "cantilever {name}: halving h changes the angle by {:.2}°",
-        results[1] - results[0]
-    );
-    assert!((results[1] - results[0]).abs() < 3.0);
+    if let [coarse, fine] = results[..] {
+        println!(
+            "cantilever {name} {direction}: halving h changes the angle by {:.2}°",
+            fine - coarse
+        );
+        assert!((fine - coarse).abs() < 3.0);
+    }
+    results
 }
 
 #[test]
 fn cantilever_warp_strip_falls_41_5_degrees_at_twice_its_bending_length() {
-    check_cantilever(true);
+    check_cantilever("cotton", Fabric::COTTON, true, &[8.0, 16.0]);
 }
 
 #[test]
 fn cantilever_weft_strip_falls_41_5_degrees_at_twice_its_bending_length() {
-    check_cantilever(false);
+    check_cantilever("cotton", Fabric::COTTON, false, &[8.0, 16.0]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -887,4 +731,190 @@ fn a_warp_or_a_weft_cylinder_stores_the_plate_energy_of_that_direction_at_any_gr
             assert!((0.9..1.1).contains(&ratio), "{degrees}° {name}: {ratio}");
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The presets of the fabric library (ticket 18)
+// ---------------------------------------------------------------------------------------------
+
+/// Each preset of the library in the solver's units.
+fn presets() -> Vec<(&'static FabricPreset, Fabric)> {
+    PRESETS
+        .iter()
+        .map(|preset| (preset, Fabric::from(&preset.properties())))
+        .collect()
+}
+
+/// Runs `test` for each preset, one thread each, in the library's order.
+fn each_preset<T: Send>(test: impl Fn(&'static FabricPreset, Fabric) -> T + Sync) -> Vec<T> {
+    let test = &test;
+    std::thread::scope(|scope| {
+        let threads: Vec<_> = presets()
+            .into_iter()
+            .map(|(preset, fabric)| scope.spawn(move || test(preset, fabric)))
+            .collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    })
+}
+
+/// The stretch tests of a preset at the mesh edge `h`: along the warp and the weft at 5, 20 and
+/// 100 gf/cm and at its measured load, the strain follows the stretch law within 5 %, and the
+/// measured point (E100 or EMT) comes back within 5 %; the middle half of a 45° bias strip gives
+/// its shear rigidity by `G = 123 / EB5` within 15 %.
+fn check_preset_stretch(preset: &FabricPreset, fabric: Fabric, h: f64) {
+    let points = preset.stretch_points();
+    for (direction, grain_degrees, k, (measured, measured_load)) in [
+        ("warp", 0.0, fabric.stretch_warp, points[0]),
+        ("weft", 90.0, fabric.stretch_weft, points[1]),
+    ] {
+        let mut loads = vec![gf_per_cm(5.0), gf_per_cm(20.0), gf_per_cm(100.0)];
+        if !loads.iter().any(|&l| (l - measured_load).abs() < 1.0e-6) {
+            loads.push(measured_load);
+        }
+        for load in loads {
+            let run = stretch(fabric, grain_degrees, load, h);
+            let expected = expected_strain(&fabric, k as f64, load);
+            println!(
+                "stretch {} {direction} {:.0} gf/cm, k {k:.0} N/m, h {h} mm ({} vertices, {} s): \
+                 strain {:.3} %; stretch law {:.3} % (with the strip's weight)",
+                preset.key,
+                load / gf_per_cm(1.0),
+                run.count,
+                run.seconds,
+                run.strain * 100.0,
+                expected * 100.0,
+            );
+            assert!(
+                (run.strain / expected - 1.0).abs() < 0.05,
+                "{} {direction} {load} N/m h {h}: {} instead of {expected}",
+                preset.key,
+                run.strain
+            );
+            if (load - measured_load).abs() < 1.0e-6 {
+                println!(
+                    "stretch {} {direction}: measured {:.2} % at {:.0} gf/cm, simulated {:.3} %",
+                    preset.key,
+                    measured * 100.0,
+                    load / gf_per_cm(1.0),
+                    run.strain * 100.0
+                );
+                assert!((run.strain / measured - 1.0).abs() < 0.05, "{}", preset.key);
+            }
+        }
+    }
+    // The bias strip: 123 / EB5 in the middle half of the gauge. Clamp to clamp it reads 10–35 %
+    // above G, the more the stiffer the threads are against the shear (k / G from 25 for
+    // `COTTON` to 240 for the silk): the clamps hold the strip's width, so the strip near them
+    // does not shear (a real FAST-3 bias strip has the same clamps).
+    let load = gf_per_cm(5.0);
+    let run = stretch(fabric, 45.0, load, h);
+    let g = fabric.shear as f64;
+    let fast = |strain: f64| 100.0 * load / 4.0 / (strain * 100.0);
+    let (clamps, middle) = (fast(run.strain), fast(run.middle));
+    println!(
+        "stretch {} bias 5 gf/cm, h {h} mm: EB5 {:.3} % clamp to clamp, {:.3} % in the middle \
+         half; 123 / EB5 = {clamps:.1} N/m clamp to clamp ({:+.0} %), {middle:.1} N/m in the \
+         middle ({:+.0} %); G {g} N/m",
+        preset.key,
+        run.strain * 100.0,
+        run.middle * 100.0,
+        (clamps / g - 1.0) * 100.0,
+        (middle / g - 1.0) * 100.0,
+    );
+    assert!(
+        (middle / g - 1.0).abs() < 0.15,
+        "{}: {middle} N/m",
+        preset.key
+    );
+}
+
+#[test]
+fn every_preset_cantilever_falls_41_5_degrees_at_twice_its_bending_length() {
+    // h = c / 8 here; the slow test below checks c / 16.
+    each_preset(|preset, fabric| {
+        check_cantilever(preset.key, fabric, true, &[8.0]);
+        check_cantilever(preset.key, fabric, false, &[8.0]);
+    });
+}
+
+#[test]
+fn every_preset_stretch_follows_its_measured_point_and_its_shear_rigidity() {
+    // h = 5 mm here; the slow test below checks 2.5 mm.
+    each_preset(|preset, fabric| check_preset_stretch(preset, fabric, 5.0));
+}
+
+/// The drape of a preset at the mesh edge `h`: printed, and within 10 points of the measured DC
+/// if its source gives one. The drape coefficient.
+fn check_preset_drape(preset: &FabricPreset, fabric: Fabric, h: f64) -> f64 {
+    let run = drape(fabric, h);
+    println!(
+        "drape {} (c {:.1} / {:.1} mm, {} g/m²), h {h} mm ({} vertices, {} s): DC {:.1} %, {} \
+         nodes; measured {}",
+        preset.key,
+        Cantilever::bending_length(&fabric, true),
+        Cantilever::bending_length(&fabric, false),
+        preset.weight,
+        run.count,
+        run.seconds,
+        run.coefficient * 100.0,
+        run.nodes,
+        preset
+            .drape
+            .map_or("none".to_string(), |dc| format!("{dc:.1} %")),
+    );
+    assert!((0.0..=1.0).contains(&run.coefficient));
+    if let Some(measured) = preset.drape {
+        assert!(
+            (run.coefficient * 100.0 - measured).abs() < 10.0,
+            "{} h {h}: DC {} against {measured} %",
+            preset.key,
+            run.coefficient * 100.0
+        );
+    }
+    run.coefficient
+}
+
+#[test]
+fn every_preset_drapes_and_a_heavy_fabric_drapes_differently_from_a_light_one() {
+    // At the app's default mesh edge (20 mm), where light fabrics drape too much (ticket 25),
+    // and the heaviest and stiffest preset (denim) against the lightest (silk satin) at 5 mm,
+    // the drape test's mesh for `COTTON`. The slow test below drapes every preset at 5 and
+    // 2.5 mm.
+    let default =
+        each_preset(|preset, fabric| (preset.key, check_preset_drape(preset, fabric, 20.0)));
+    let dc = |key: &str| default.iter().find(|r| r.0 == key).unwrap().1;
+    let (heavy, light) = (dc("denim"), dc("silk-satin"));
+    assert!(heavy - light > 0.3, "20 mm: denim {heavy} silk {light}");
+    let [heavy, light] = std::thread::scope(|scope| {
+        ["denim", "silk-satin"]
+            .map(|key| {
+                let preset = toile_engine::preset(key).unwrap();
+                scope.spawn(move || {
+                    check_preset_drape(preset, Fabric::from(&preset.properties()), 5.0)
+                })
+            })
+            .map(|t| t.join().unwrap())
+    });
+    assert!(heavy - light > 0.3, "5 mm: denim {heavy} silk {light}");
+}
+
+#[test]
+#[ignore = "slow (minutes): every preset on a mesh twice as fine"]
+fn every_preset_on_a_mesh_twice_as_fine() {
+    each_preset(|preset, fabric| {
+        check_cantilever(preset.key, fabric, true, &[8.0, 16.0]);
+        check_cantilever(preset.key, fabric, false, &[8.0, 16.0]);
+        check_preset_stretch(preset, fabric, 2.5);
+        let [coarse, fine] = [5.0, 2.5].map(|h| check_preset_drape(preset, fabric, h));
+        println!(
+            "drape {}: halving h changes DC by {:+.1} points",
+            preset.key,
+            (fine - coarse) * 100.0
+        );
+        assert!(
+            (fine - coarse).abs() < 0.10,
+            "{}: {coarse} vs {fine}",
+            preset.key
+        );
+    });
 }
