@@ -31,6 +31,7 @@ use toile_sim::{
 };
 use wasm_bindgen::prelude::*;
 
+use crate::cloth_drag::ClothHand;
 use crate::{Engine, ViewportCanvas, to_js};
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -70,7 +71,7 @@ export interface ClothMotion {
 #[derive(Debug, Default)]
 pub(crate) struct Simulation {
     pipelines: Option<ClothPipelines>,
-    cloth: Option<GpuCloth>,
+    pub(crate) cloth: Option<GpuCloth>,
     rest: RestWatch,
     at_rest: bool,
     last: Option<Motion>,
@@ -81,6 +82,8 @@ pub(crate) struct Simulation {
     sewn: Vec<Seam>,
     /// The avatar's collision field (ticket 15).
     body: BodyState,
+    /// The pointer's pick and drag (ticket 17, `cloth_drag.rs`).
+    pub(crate) hand: ClothHand,
 }
 
 /// Whether the cloth has a body to collide with.
@@ -282,6 +285,7 @@ impl ViewportCanvas {
     pub fn clear_cloth(&mut self) {
         self.sim.cloth = None;
         self.sim.sewn.clear();
+        self.sim.hand = ClothHand::default();
         if !self.sim.built_from.is_empty() {
             self.sim.built_from.clear();
             self.placed.invalidate();
@@ -344,11 +348,13 @@ impl ViewportCanvas {
         self.sim.at_rest = false;
     }
 
-    /// Puts the cloth back at its first position, still.
+    /// Puts the cloth back at its first position, still. A drag stays (the pointer still holds
+    /// the vertex).
     #[wasm_bindgen(js_name = resetCloth)]
     pub fn reset_cloth(&mut self) {
         self.wake_cloth();
         self.sim.last = None;
+        self.sim.hand.drop_pick();
         if let Some(cloth) = &mut self.sim.cloth {
             cloth.reset(&self.gpu.device, &self.gpu.queue);
         }
@@ -381,14 +387,15 @@ impl ViewportCanvas {
         })
     }
 
-    /// Runs the CPU reference from the cloth's first position for `frames` frames (tests):
-    /// positions like `readClothPositions`.
+    /// Runs the CPU reference from the cloth's first position for `frames` frames, with the
+    /// cloth's drag (tests): positions like `readClothPositions`.
     #[wasm_bindgen(js_name = clothReference)]
     pub fn cloth_reference(&self, frames: u32) -> Float32Array {
         let Some(cloth) = &self.sim.cloth else {
             return Float32Array::new_with_length(0);
         };
         let mut solver = CpuSolver::new(cloth.setup().clone(), *cloth.params());
+        solver.set_drag(cloth.drag());
         for _ in 0..frames {
             solver.frame();
         }

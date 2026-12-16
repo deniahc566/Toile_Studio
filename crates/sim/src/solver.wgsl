@@ -69,6 +69,16 @@ struct Spring {
 // One reading of the cloth's motion: x Σ m |v|², y Σ m, z max |v|², w the slot count.
 alias Motion = vec4<f32>;
 
+// A drag of one slot (ticket 17, drag.rs): goal xyz the target (m), w the spring stiffness (N/m;
+// 0: no drag). (`target` is a reserved word in WGSL.)
+struct Drag {
+    goal: vec4<f32>,
+    slot: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
+}
+
 // The avatar and the floor (ticket 15, body.rs).
 struct Body {
     // xyz: the position of grid node (0, 0, 0), m; w: 1 / the grid step.
@@ -118,6 +128,8 @@ const FAR: f32 = 1.0e9;
 @group(0) @binding(12) var<storage, read> contacts: array<Contact>;
 // The seam springs (ticket 16): `solve` reads them, `sew` raises the stiffness of the open ones.
 @group(0) @binding(13) var<storage, read_write> springs: array<Spring>;
+// Written by the CPU when the pointer moves (gpu.rs `set_drag`).
+@group(0) @binding(16) var<uniform> drag: Drag;
 
 // ---------------------------------------------------------------------------------------------
 // The body (ticket 15): the field, the floor, the contact (body.rs, energy.rs).
@@ -371,6 +383,11 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
     let xi = positions[i].xyz;
     var force = (inertia.xyz - xi) * k;
     var hessian = diagonal(k);
+    // The drag spring (ticket 17, cpu.rs): ½ k |x − target|².
+    if i == drag.slot && drag.goal.w > 0.0 {
+        force += (drag.goal.xyz - xi) * drag.goal.w;
+        hessian += diagonal(drag.goal.w);
+    }
     let first = adjacency[i];
     let last = adjacency[i + 1u];
     for (var e = first; e < last; e++) {

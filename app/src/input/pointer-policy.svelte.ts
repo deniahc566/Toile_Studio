@@ -1,4 +1,4 @@
-// The input rules of the canvases (the 2D pattern now, the 3D view later): which pointer draws or
+// The input rules of the canvases (the 2D pattern and the 3D view): which pointer draws or
 // edits, which only moves the view, which is a palm, and when a press is a long press. No DOM: a
 // pane gives it pointer samples and a sink that does the work (canvas-input.ts has the DOM part).
 // All canvases of the window share one InputSession, so pen mode and palm rejection are the same
@@ -21,7 +21,9 @@
 //   is a tap (it lifts), a drag (it moves more than pressSlop), or a gesture (a second pointer goes
 //   down). If it stays for LONG_PRESS_MS, it is a long press: the sink opens the context menu and
 //   never gets the pointer, so a long press does not also draw, drag or pan. In pen mode a finger
-//   has no tap and no long press: it pans when it moves, and does nothing when it lifts.
+//   has no tap and no long press: it pans when it moves, and does nothing when it lifts. A sink
+//   without longPress (the 3D view has no context menu) has no long press: a still press stays
+//   held until it is a tap, a drag or a gesture.
 // - Hover (a mouse or a pen that moves without a press, e.g. Apple Pencil hover): goes to the sink
 //   as a move, for the same highlight as the mouse. Nothing may depend on hover.
 
@@ -74,8 +76,11 @@ export interface PointerSink<P extends PointerSample> {
   up(p: P, route: PointerRoute): void;
   /** The browser stopped the pointer (pointercancel, lost capture), or the policy reset. */
   cancel(p: P, route: PointerRoute): void;
-  /** A finger or the pen stayed still for LONG_PRESS_MS at `p` (its down position): open the context menu there. */
-  longPress(p: P): void;
+  /**
+   * Optional. A finger or the pen stayed still for LONG_PRESS_MS at `p` (its down position): open
+   * the context menu there. Without it, a still press waits for a tap, a drag or a gesture.
+   */
+  longPress?(p: P): void;
   /**
    * Optional. One finger without pen mode starts to drag: true if a drag from `p` (its down
    * position) edits there (route 'edit'), false if it pans (route 'tools'). Asked once per press.
@@ -202,7 +207,9 @@ export class PointerPolicy<P extends PointerSample = PointerSample> {
     const route: PointerRoute = kind === 'touch' && this.session.penMode ? 'navigate' : 'tools';
     if (others.length === 0 && (kind === 'touch' || (kind === 'pen' && p.button === 0))) {
       const press = this.#track(p, kind, route, 'held', now);
-      if (route === 'tools') press.timer = this.#clock.setTimeout(() => this.#longPress(press), LONG_PRESS_MS);
+      if (route === 'tools' && this.#sink.longPress) {
+        press.timer = this.#clock.setTimeout(() => this.#longPress(press), LONG_PRESS_MS);
+      }
       return 'held';
     }
     if (!this.#sink.down(p, route)) return 'free';
@@ -330,6 +337,6 @@ export class PointerPolicy<P extends PointerSample = PointerSample> {
     if (this.#stale(press)) return this.#ignore(press);
     press.state = 'ignored'; // the rest of this press goes nowhere
     if (press.kind === 'pen') this.#lastPenLongPress = this.#clock.now();
-    this.#sink.longPress(press.down);
+    this.#sink.longPress?.(press.down);
   }
 }

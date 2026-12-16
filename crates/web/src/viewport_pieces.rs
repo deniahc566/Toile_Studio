@@ -411,7 +411,7 @@ fn point_visible(point: &ArrangementPoint, eye: DVec3) -> bool {
 
 /// Where the ray first meets the avatar (sphere tracing of the mannequin's signed distance), if
 /// it does within `max` metres.
-fn body_hit(origin: DVec3, direction: DVec3, max: f64) -> Option<f64> {
+pub(crate) fn body_hit(origin: DVec3, direction: DVec3, max: f64) -> Option<f64> {
     let mut t = 0.0;
     for _ in 0..256 {
         let d = mannequin::distance(origin + direction * t);
