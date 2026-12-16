@@ -4,7 +4,7 @@
 
 **Blocked by:** 13 Hanging cloth: first GPU solver, 14 Arrangement
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] A signed distance field (SDF) of the avatar is made once, off the main thread.
 - [x] Cloth vertices stay outside the avatar. Cloth thickness and friction have an effect.
