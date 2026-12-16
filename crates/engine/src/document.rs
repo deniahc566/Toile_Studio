@@ -24,6 +24,7 @@
 //!       "grainline": { "angle": 0.0, "placement": null },
 //!       "meshEdgeLength": 20.0,
 //!       "placement": { "point": "torso-front", "offset": 30.0, "shift": { "x": 0.0, "y": 0.0 }, "rotation": 0.0, "flip": false },
+//!       "allowance": { "width": 10.0, "segments": { "3": 15.0 } },
 //!       "fabric": 10
 //!     }],
 //!     "seams": [{
@@ -53,7 +54,9 @@
 //! - Version 5 (ticket 14) adds `placement` to a piece (see `placement.rs`): its arrangement point
 //!   on the avatar and how it lies there, or `null`. An older file has no piece placed.
 //! - Version 6 (ticket 09) adds `fold` to a piece (see `piece/fold.rs`).
-//! - Version 7 is ticket 07 (seam allowance of a piece).
+//! - Version 7 (ticket 07) adds `allowance` to a piece (see `piece/allowance.rs`): the seam
+//!   allowance of the piece and of single outline segments (by their start point), 0 to 100 mm.
+//!   An older file gets 10 mm and no segment widths.
 //! - Version 8 (ticket 18) adds `fabrics` to the project and `fabric` to a piece (see
 //!   `fabric.rs`): the fabrics of the project and the fabric of each piece (written only for a
 //!   piece that has one). An older file has no fabrics: every piece has the default fabric.
@@ -77,8 +80,9 @@
 //! Versions: 1 (tickets 03–05), 2 (ticket 10: seams), 3 (ticket 08: internal lines, notches,
 //! grainline), 4 (ticket 11: `meshEdgeLength` of each piece, default 20 mm), 5 (ticket 14:
 //! `placement` of each piece, default none), 6 (ticket 09: the `fold` of a piece, default none;
-//! its fixture test is in `fold.rs`), 7 (ticket 18: `fabrics` of the project and the `fabric` of
-//! a piece, default none; its fixture test is in `fabric.rs`).
+//! its fixture test is in `fold.rs`), 7 (ticket 07: `allowance` of each piece, default 10 mm),
+//! 8 (ticket 18: `fabrics` of the project and the `fabric` of a piece, default none; its
+//! fixture test is in `fabric.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -115,7 +119,7 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 3 → 4 (ticket 11): a piece's `meshEdgeLength` (default: 20 mm).
 /// - 4 → 5 (ticket 14): a piece's `placement` on the avatar (default: not placed).
 /// - 5 → 6 (ticket 09): a piece's `fold` (default: none).
-/// - 6 → 7 (ticket 07): a piece's seam allowance (its step comes with ticket 07).
+/// - 6 → 7 (ticket 07): a piece's seam `allowance` (default: 10 mm, no segment widths).
 /// - 7 → 8 (ticket 18): the project's `fabrics` and a piece's `fabric` (default: none, the
 ///   default fabric).
 const MIGRATIONS: &[Migration] = &[
@@ -602,6 +606,143 @@ mod tests {
         );
     }
 
+    /// A version 7 file (ticket 07): a piece with a seam allowance of 15 mm and two segments with
+    /// their own (5 mm and none), a piece with no allowance. Keep this test.
+    const VERSION_7: &str = r#"{
+  "format": "toile",
+  "version": 7,
+  "nextId": 11,
+  "project": {
+    "name": "Skirt",
+    "pieces": [
+      {
+        "id": 1,
+        "name": "Front",
+        "points": {
+          "2": { "x": 0.0, "y": 0.0 },
+          "3": { "x": 200.0, "y": 0.0 },
+          "4": { "x": 200.0, "y": 300.0 },
+          "5": { "x": 0.0, "y": 300.0 }
+        },
+        "outline": [
+          { "start": 2, "curve": { "type": "line" } },
+          { "start": 3, "curve": { "type": "line" } },
+          { "start": 4, "curve": { "type": "line" } },
+          { "start": 5, "curve": { "type": "line" } }
+        ],
+        "meshEdgeLength": 20.0,
+        "placement": null,
+        "allowance": { "width": 15.0, "segments": { "3": 5.0, "4": 0.0 } }
+      },
+      {
+        "id": 6,
+        "name": "Back",
+        "points": {
+          "7": { "x": 300.0, "y": 0.0 },
+          "8": { "x": 500.0, "y": 0.0 },
+          "9": { "x": 500.0, "y": 300.0 },
+          "10": { "x": 300.0, "y": 300.0 }
+        },
+        "outline": [
+          { "start": 7, "curve": { "type": "line" } },
+          { "start": 8, "curve": { "type": "line" } },
+          { "start": 9, "curve": { "type": "line" } },
+          { "start": 10, "curve": { "type": "line" } }
+        ],
+        "meshEdgeLength": 20.0,
+        "placement": null,
+        "allowance": { "width": 0.0, "segments": {} }
+      }
+    ]
+  }
+}"#;
+
+    #[test]
+    fn the_version_7_file_opens_with_its_seam_allowances() {
+        let mut engine = Engine::new();
+        let snapshot = engine.load(VERSION_7.as_bytes()).unwrap();
+        let front = engine.piece(PieceId(1)).unwrap();
+        assert_eq!(front.allowance().width(), 15.0);
+        assert_eq!(
+            front.allowance().segments().collect::<Vec<_>>(),
+            [(PointId(3), 5.0), (PointId(4), 0.0)]
+        );
+        assert_eq!(front.segment_allowance(PointId(2)), 15.0);
+        assert_eq!(
+            engine.cutting_outline(PieceId(1)).unwrap().unwrap(),
+            [
+                p(-15.0, -15.0),
+                p(205.0, -15.0),
+                p(205.0, 300.0),
+                p(-15.0, 300.0)
+            ]
+        );
+        assert!(!engine.piece(PieceId(6)).unwrap().has_allowance());
+        assert_eq!(snapshot.project.unwrap().pieces[1].allowance.width, 0.0);
+        let mut copy = Engine::new();
+        copy.load(&engine.save().unwrap()).unwrap();
+        assert_eq!(model(&copy), model(&engine));
+        // Both fields can be left out.
+        let short = VERSION_7.replace(r#""width": 15.0, "segments": { "3": 5.0, "4": 0.0 }"#, "");
+        assert_ne!(short, VERSION_7);
+        engine.load(short.as_bytes()).unwrap();
+        assert_eq!(
+            engine.piece(PieceId(1)).unwrap().allowance(),
+            &crate::Allowance::default()
+        );
+    }
+
+    #[test]
+    fn older_files_get_the_default_seam_allowance() {
+        let version_6 = VERSION_5.replace("\"version\": 5", "\"version\": 6");
+        for file in [
+            VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, &version_6,
+        ] {
+            let mut engine = Engine::new();
+            engine.load(file.as_bytes()).unwrap();
+            for piece in engine.pieces() {
+                assert_eq!(piece.allowance().width(), crate::DEFAULT_ALLOWANCE);
+                assert_eq!(piece.allowance().segments().count(), 0);
+            }
+            let saved: Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+            assert_eq!(saved["version"], json!(FILE_VERSION));
+            assert_eq!(
+                saved["project"]["pieces"][0]["allowance"],
+                json!({ "width": 10.0, "segments": {} })
+            );
+        }
+    }
+
+    #[test]
+    fn a_seam_allowance_that_is_not_valid_is_damaged() {
+        for (from, to) in [
+            (r#""width": 15.0"#, r#""width": -1"#),
+            (r#""width": 15.0"#, r#""width": 100.5"#),
+            (r#""width": 15.0"#, r#""width": "15""#),
+            (r#""width": 15.0"#, r#""width": null"#),
+            (r#""3": 5.0"#, r#""3": 101"#),
+            (r#""3": 5.0"#, r#""8": 5.0"#),
+            (r#""3": 5.0"#, r#""99": 5.0"#),
+            (r#""3": 5.0"#, r#""x": 5.0"#),
+        ] {
+            let text = VERSION_7.replacen(from, to, 1);
+            assert_ne!(text, VERSION_7);
+            let error = Engine::new().load(text.as_bytes()).unwrap_err();
+            assert!(matches!(error, LoadError::Damaged(_)), "{to}: {error:?}");
+        }
+        let error = Engine::new()
+            .load(
+                VERSION_7
+                    .replacen(r#""3": 5.0"#, r#""8": 5.0"#, 1)
+                    .as_bytes(),
+            )
+            .unwrap_err();
+        assert_eq!(
+            error.detail(),
+            "piece 1: a seam allowance is for point 8, which does not start an outline segment"
+        );
+    }
+
     #[test]
     fn older_files_get_the_default_mesh_edge_length() {
         for file in [VERSION_1, VERSION_2, VERSION_3] {
@@ -874,7 +1015,8 @@ mod tests {
                         "notches": [],
                         "grainline": { "angle": 0.0, "placement": null },
                         "meshEdgeLength": 20.0,
-                        "placement": null
+                        "placement": null,
+                        "allowance": { "width": 10.0, "segments": {} }
                     }],
                     "seams": [],
                     "fabrics": []

@@ -341,6 +341,18 @@ export class Editor implements EditHost, MarkHost {
     return this.#engine.dispatch({ type: 'unfold', piece });
   }
 
+  // ---- Seam allowance (ticket 07: allowance/allowance.ts) ----
+
+  /** Gives pieces a seam allowance, mm (0 to 100; 0: none). One undo step. */
+  setAllowance(pieces: PieceId[], width: number): boolean {
+    return pieces.length > 0 && this.#engine.dispatch({ type: 'setAllowance', pieces, width });
+  }
+
+  /** Gives outline segments a seam allowance of their own, mm, or (null) their piece's again. One undo step. */
+  setSegmentAllowance(segments: PointId[], width: number | null): boolean {
+    return segments.length > 0 && this.#engine.dispatch({ type: 'setSegmentAllowance', segments, width });
+  }
+
   /** What the Delete key deletes: the selected notches or points, the internal lines of the selected segments, else the selected pieces. */
   get deleteLabel(): string {
     const notches = this.selectedNotches.length;

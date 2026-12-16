@@ -265,6 +265,7 @@ impl PatternCanvas {
         self.renderer
             .update(device, queue, Layer::Pattern, pattern_key, |strokes| {
                 // Seam bands under the outlines, seam arrows over them (pattern_sew.rs).
+                crate::pattern_allowance::draw_allowances(strokes, &engine, fold_dash);
                 crate::pattern_sew::draw_seam_bands(strokes, &engine);
                 crate::pattern_fold::draw_fold_lines(strokes, &engine, fold_dash);
                 crate::pattern_edit::draw_pattern(strokes, &engine, selection, edit);

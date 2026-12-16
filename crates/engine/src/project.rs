@@ -74,6 +74,10 @@ impl Project {
             placement @ (Command::PlacePieces { .. }
             | Command::SetPlacement { .. }
             | Command::UnplacePieces { .. }) => self.apply_placement(placement),
+            // Seam allowance (ticket 07): allowance.rs.
+            allowance @ (Command::SetAllowance { .. } | Command::SetSegmentAllowance { .. }) => {
+                self.apply_allowance(allowance)
+            }
             // Fabrics (ticket 18): fabric.rs.
             fabric @ (Command::AddFabric { .. }
             | Command::SetPieceFabric { .. }
@@ -172,14 +176,14 @@ impl Project {
         ProjectSnapshot {
             name: self.name.clone(),
             piece_count: self.pieces.len(),
-            pieces: self.pieces.iter().map(|p| piece_snapshot(p)).collect(),
+            pieces: self.pieces.iter().map(piece_snapshot).collect(),
             seams: self.seam_snapshots(),
             fabrics: self.fabric_snapshots(),
         }
     }
 }
 
-fn piece_snapshot(piece: &Piece) -> PieceSnapshot {
+fn piece_snapshot(piece: &Arc<Piece>) -> PieceSnapshot {
     // The sizes of the whole piece: a folded piece with its mirrored half (ticket 09).
     let path = piece.full_path();
     let bounds = path.bounds();
@@ -199,6 +203,7 @@ fn piece_snapshot(piece: &Piece) -> PieceSnapshot {
         mesh_edge_length: piece.mesh_edge_length(),
         placement: piece.placement().cloned(),
         fold: piece.fold(),
+        allowance: crate::allowance::allowance_snapshot(piece),
         fabric: piece.fabric(),
     }
 }
