@@ -214,6 +214,9 @@ export async function foldChecks(h) {
     const { context, page, problems, info, color } = await openHalf();
     // Fold line in the context menu of the selected fold segment: on; off removes the fold.
     await page.mouse.click(...pageXY(info, [0, 10]));
+    // The segment is selected (its Fold line switch shows) before the right click: a right click on
+    // a piece that has nothing selected selects the whole piece, and its menu has no Fold line.
+    await page.getByRole('switch', { name: 'Fold line' }).waitFor();
     await page.mouse.click(...pageXY(info, [0, 10]), { button: 'right' });
     await page.getByRole('menu').waitFor();
     await shot(page, 'fold-menu');
