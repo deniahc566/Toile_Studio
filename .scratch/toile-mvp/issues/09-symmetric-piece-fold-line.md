@@ -4,7 +4,7 @@
 
 **Blocked by:** 05 Edit points and curves
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Mark a straight segment as a fold line. The mirrored half shows on the canvas.
 - [x] An edit on one half shows on the other half immediately.

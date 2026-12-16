@@ -71,6 +71,22 @@ export async function foldChecks(h) {
     return { share: on / (bottom - top), runs };
   }
 
+  /**
+   * The share of device pixel rows along x = 0 from y0 to y1 mm with a pixel of about `color`
+   * itself. A solid outline has such pixels; a dashed line in a lighter ink of the same hue does
+   * not, although `covers` can count it (in Ecru, indigo 500 lies between the paper and indigo 900).
+   */
+  function solidAlong(image, info, color, [y0, y1]) {
+    const x = Math.floor(pageXY(info, [0, 0])[0] * info.ratio);
+    const top = Math.ceil(pageXY(info, [0, y0])[1] * info.ratio);
+    const bottom = Math.floor(pageXY(info, [0, y1])[1] * info.ratio);
+    let on = 0;
+    for (let y = top; y < bottom; y++) {
+      if ([-1, 0, 1].some((dx) => near(image.at(x + dx, y), color, 24))) on += 1;
+    }
+    return on / (bottom - top);
+  }
+
   /** The share of device pixels with `color` in a rectangle (mm, [x0, y0, x1, y1]). */
   function share(image, info, color, [x0, y0, x1, y1]) {
     const [left, top] = pageXY(info, [x0, y0]).map((v) => Math.ceil(v * info.ratio));
@@ -146,7 +162,7 @@ export async function foldChecks(h) {
     const fold = dashesAlong(image, info, color['canvas-internal'], color['canvas-bg'], [-40, 60]);
     assert.ok(fold.share > 0.25 && fold.share < 0.95, `the fold line covers ${(fold.share * 100).toFixed(0)} % of its length`);
     assert.ok(fold.runs >= 4, `the fold line has ${fold.runs} dashes`);
-    assert.equal(dashesAlong(image, info, color['canvas-outline'], color['canvas-bg'], [-40, 60]).share, 0, 'no outline on the fold line');
+    assert.equal(solidAlong(image, info, color['canvas-outline'], [-40, 60]), 0, 'no outline on the fold line');
 
     // A click on the mirrored half selects the piece; a reload keeps the fold.
     await waitForSaved(page);
