@@ -7,11 +7,13 @@
 // The 2D canvas checks read pixels from screenshots and compare them with the canvas tokens (CSS variables).
 // Playwright is not a dependency: the test uses the copy on the machine (require('playwright')).
 // SCREENSHOTS=<folder> saves a screenshot of each view. ONLY=<text> runs only the checks whose name has <text>.
+// CHROMIUM=<file> runs another Chromium build (for example the one a CI runner gets).
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { extname, join, normalize, sep } from 'node:path';
+import { dirname, extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { viewportChecks } from './browser-test-3d.mjs';
@@ -66,7 +68,22 @@ async function serve({ wasmType = TYPES['.wasm'] } = {}) {
 // WebGPU canvas texture: without the last two switches Chromium loses the device at the first frame
 // ("Could not find SharedImageBackingFactory ... WebgpuSwapChainTexture").
 const WEBGPU_ARGS = ['--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--use-angle=vulkan', '--enable-features=Vulkan'];
-const browser = await chromium.launch({ args: WEBGPU_ARGS });
+const executablePath = process.env.CHROMIUM || undefined;
+
+/**
+ * ANGLE (which draws the page) and WebGPU must use the same Vulkan device, SwiftShader. On a machine
+ * with no Vulkan driver ANGLE cannot start and Chromium loses the WebGPU device at load ("A valid
+ * external Instance reference no longer exists"); with Mesa's lavapipe ANGLE draws on lavapipe and
+ * the WebGPU canvases come out black. So point the Vulkan loader at the SwiftShader that comes with
+ * Chromium, unless the machine already chose a driver.
+ */
+function vulkanEnv() {
+  if (process.env.VK_DRIVER_FILES || process.env.VK_ICD_FILENAMES) return undefined;
+  const icd = join(dirname(executablePath ?? chromium.executablePath()), 'vk_swiftshader_icd.json');
+  return existsSync(icd) ? { ...process.env, VK_DRIVER_FILES: icd } : undefined;
+}
+
+const browser = await chromium.launch({ args: WEBGPU_ARGS, executablePath, env: vulkanEnv() });
 const { server, url } = await serve();
 const results = [];
 
@@ -1347,7 +1364,7 @@ try {
   // Without WebGPU: Chromium without the WebGPU switches has navigator.gpu but no adapter here, and a
   // page without navigator.gpu is an old browser. The 2D pane shows a message; the rest works.
   {
-    const plain = await chromium.launch();
+    const plain = await chromium.launch({ executablePath });
     try {
       for (const [name, init, message] of [
         ['no adapter', null, 'WebGPU cannot start on this device.'],

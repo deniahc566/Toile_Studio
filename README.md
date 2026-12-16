@@ -245,3 +245,17 @@ For the service worker the site must be HTTPS (or `localhost`). The worker's sco
 | `assets/*` (names with a content hash) | `.js` JavaScript, `.wasm` `application/wasm`, `.woff2` `font/woff2`, `.glb` `model/gltf-binary` | `public, max-age=31536000, immutable` |
 
 No COOP/COEP headers are necessary (no wasm threads yet). An old `sw.js` that a CDN keeps for a long time only delays updates; the worker always gets the new `index.html` from the network first.
+
+`app/public/_headers` sets these headers on Cloudflare Pages and Netlify (they read the file and do not serve it; the service worker does not precache it).
+
+### Cloudflare Pages (GitHub Actions)
+
+`.github/workflows/ci.yml` runs on each push and pull request: job `check` (Rust, ui, app type check and unit tests, production build; `app/dist` is kept as the artifact `dist`) and job `browser` (the browser test in Chromium with software WebGPU). A push to `main` also runs job `deploy`, which sends `dist` to Cloudflare Pages with Wrangler (the first deploy makes the Pages project). It does not wait for `browser`.
+
+To turn on the deploy, in the GitHub repository settings:
+
+1. Secret `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with the permission "Account › Cloudflare Pages › Edit".
+2. Secret `CLOUDFLARE_ACCOUNT_ID`: the account ID (Cloudflare dashboard, Workers & Pages, right column).
+3. Optional variable `CLOUDFLARE_PAGES_PROJECT`: the project name (default `toile-studio`, so the site is `https://toile-studio.pages.dev`).
+
+Without the secrets, `deploy` stops with a notice and the checks still run. To deploy by hand: `npm run build`, then `npx wrangler pages deploy app/dist --project-name=toile-studio`.
