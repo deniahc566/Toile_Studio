@@ -2,9 +2,12 @@
 // state (zoom, pan) and draws; this class connects it to the DOM: canvas size, input, and one
 // requestAnimationFrame only when something changed (no render loop, for the iPad battery).
 // `view` is a copy of the view for the status bar. View changes are UI state, not commands.
-// Pointers that navigation does not take go to the tools (tools.svelte.ts).
+// The pointer policy (input/pointer-policy.svelte.ts: pen mode, palms, long press) decides first;
+// then pointers that navigation does not take go to the tools (tools.svelte.ts).
 import { isShortcutBlocked } from '@toile/ui';
 import { PatternCanvas, type Engine, type Gpu, type PieceId, type Theme, type ViewSnapshot } from '../generated/toile_web.js';
+import { blockPageGestures, capturePointer, contextMenuPointerType, dispatchContextMenu, penData } from '../input/canvas-input.js';
+import { InputSession, PointerPolicy } from '../input/pointer-policy.svelte.js';
 import { observeCanvasSize } from './canvas-size.js';
 import { Navigation } from './navigation.js';
 import { Tools, type ToolHost, type ToolPointer } from './tools.svelte.js';
@@ -24,13 +27,16 @@ export class PatternView {
   onerror: (error: unknown) => void = (error) => console.error(error);
   /** The active tool, grid snap and the outline that the user draws now. */
   readonly tools: Tools;
+  /** Pen mode and palm rejection, shared with the other canvases of the window. */
+  readonly input: InputSession;
 
   #canvas: PatternCanvas | null = null;
   #frame = 0;
   #theme: Theme = 'dark';
   #selection: PieceId[] = [];
 
-  constructor(host: ToolHost) {
+  constructor(host: ToolHost, input: InputSession = new InputSession()) {
+    this.input = input;
     this.tools = new Tools(host);
     this.tools.onchange = () => this.#request();
   }
@@ -175,6 +181,7 @@ export class PatternView {
       shiftKey: event.shiftKey,
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,
+      ...penData(event),
       ...position(event),
     });
     const tools = this.tools;
@@ -190,42 +197,66 @@ export class PatternView {
       this.panning = navigation.active ? 'active' : navigation.spaceHeld ? 'ready' : 'no';
     };
 
-    const onPointerDown = (event: PointerEvent) => {
-      const p = pointer(event);
-      if (navigation.pointerDown(p)) {
-        if (p.pointerType === 'touch') guard(() => tools.pointerDown(p)); // a finger can be a tap
-        element.setPointerCapture(event.pointerId);
-      } else {
+    // The policy holds a finger or the pen until it is a tap, a drag or a long press, and drops
+    // palms. What it passes on goes to navigation first (Space, middle button, fingers), else the tools.
+    const policy = new PointerPolicy<ToolPointer>(this.input, {
+      down: (p, route) => {
+        if (route === 'navigate') return navigation.pointerDown(p);
+        if (navigation.pointerDown(p)) {
+          if (p.pointerType === 'touch') guard(() => tools.pointerDown(p)); // a finger can be a tap
+          return true;
+        }
         let taken = false;
         guard(() => (taken = tools.pointerDown(p)));
-        if (!taken) return;
-      }
-      event.preventDefault();
+        return taken;
+      },
+      move: (p, route) => {
+        const panned = navigation.pointerMove(p);
+        if (route === 'tools') guard(() => tools.pointerMove(p, panned || navigation.active));
+      },
+      up: (p, route) => {
+        navigation.pointerUp(p);
+        if (route === 'tools') guard(() => tools.pointerUp(p));
+      },
+      cancel: (p, route) => {
+        navigation.pointerUp(p);
+        if (route === 'tools') tools.pointerCancel(p);
+      },
+      longPress: (p) => dispatchContextMenu(element, p.x, p.y),
+    });
+
+    const onPointerDown = (event: PointerEvent) => {
+      const result = policy.down(pointer(event));
+      if (result === 'free') return;
+      event.preventDefault(); // no mouse events after a touch
+      if (result === 'ignored') return; // a palm
+      capturePointer(element, event.pointerId);
       if (document.activeElement !== element) element.focus({ preventScroll: true });
       updateCursor();
     };
     const onPointerMove = (event: PointerEvent) => {
-      const p = pointer(event);
-      const panned = navigation.pointerMove(p);
-      if (panned) event.preventDefault();
-      guard(() => tools.pointerMove(p, panned || navigation.active));
+      policy.move(pointer(event));
+      updateCursor();
     };
     const onPointerUp = (event: PointerEvent) => {
-      navigation.pointerUp(event);
-      const p = pointer(event);
-      guard(() => tools.pointerUp(p));
+      policy.up(pointer(event));
       updateCursor();
     };
     const onPointerCancel = (event: PointerEvent) => {
-      navigation.pointerUp(event);
-      tools.pointerCancel(event);
+      policy.cancel(pointer(event));
       updateCursor();
     };
     const onPointerLeave = (event: PointerEvent) => guard(() => tools.pointerLeave(event));
-    // The context menu (ContextMenu around the canvas) opens for the piece under the pointer. A
-    // long press sends its contextmenu event to the canvas's parent, so listen on the window.
+    // The context menu (ContextMenu around the canvas) opens for the piece under the pointer. Its
+    // keys (Shift + F10) send the contextmenu event to the canvas's parent, so listen on the window.
+    // A long press is the policy's (dispatchContextMenu): the browser's own one for a finger or pen is dropped.
     const onContextMenu = (event: MouseEvent) => {
       if (event.target !== element && event.target !== element.parentElement) return;
+      if (!policy.allowsNativeContextMenu(contextMenuPointerType(event))) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
       const { x, y } = position(event);
       guard(() => tools.contextMenu(x, y));
     };
@@ -266,6 +297,7 @@ export class PatternView {
       updateCursor();
     };
     const onBlur = () => {
+      policy.reset();
       navigation.reset();
       updateCursor();
     };
@@ -291,9 +323,12 @@ export class PatternView {
     for (const [target, type, listener] of listeners) target.addEventListener(type, listener, options);
     // Capture: before the ContextMenu's own listener opens the menu.
     window.addEventListener('contextmenu', onContextMenu, { capture: true });
+    const stopGestures = blockPageGestures(element);
     return () => {
       for (const [target, type, listener] of listeners) target.removeEventListener(type, listener);
       window.removeEventListener('contextmenu', onContextMenu, { capture: true });
+      stopGestures();
+      policy.reset();
       navigation.reset();
       this.panning = 'no';
     };

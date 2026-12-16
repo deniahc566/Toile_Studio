@@ -19,8 +19,9 @@ export function longPress(ms = 500, tolerance = 8): Attachment<HTMLElement> {
       timer = undefined;
     };
     const down = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse' || !e.isPrimary) return;
-      cancel();
+      if (e.pointerType === 'mouse') return;
+      cancel(); // a second finger (a pinch) is not a long press
+      if (!e.isPrimary) return;
       pointerId = e.pointerId;
       x = e.clientX;
       y = e.clientY;

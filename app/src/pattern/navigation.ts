@@ -6,8 +6,9 @@
 //   wheel event with ctrlKey; Safari sends gesture events instead.
 // - Space + drag (mouse or pen), or the middle mouse button: pan.
 // - Touch: one finger pans, two fingers pan and pinch-zoom.
-// Ticket 03 gives the other pointers (primary button, pen, one finger) to the tools; ticket 06
-// adds the pen and palm rules.
+// Ticket 03 gives the other pointers (primary button, pen, one finger) to the tools. The pointer
+// policy (input/pointer-policy.svelte.ts) decides before: in pen mode fingers only come here, palms
+// go nowhere.
 
 export interface NavigationTarget {
   /** Moves the pattern by a pointer movement in CSS px. */

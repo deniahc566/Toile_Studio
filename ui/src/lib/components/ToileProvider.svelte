@@ -11,7 +11,10 @@ portal get them too), gives tooltips their timing, and shows the messages from `
 
   interface Props {
     theme?: Theme;
-    /** `auto` uses touch density on a coarse pointer (finger), compact density on a mouse or trackpad. */
+    /**
+     * `auto` uses touch density when the device has a coarse pointer (a touch screen), also with a
+     * mouse or trackpad (iPad with a keyboard: the other hand taps the toolbars); else compact.
+     */
     density?: DensitySetting;
     /** Show the messages from `toast()`. Default: true. */
     toaster?: boolean;
@@ -21,7 +24,7 @@ portal get them too), gives tooltips their timing, and shows the messages from `
 
   let coarse = $state(false);
   $effect(() => {
-    const query = window.matchMedia('(pointer: coarse)');
+    const query = window.matchMedia('(any-pointer: coarse)');
     coarse = query.matches;
     const update = (e: MediaQueryListEvent) => (coarse = e.matches);
     query.addEventListener('change', update);
