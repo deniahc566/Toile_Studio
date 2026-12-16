@@ -8,7 +8,7 @@ use crate::placement::{MAX_OFFSET_MM, MIN_OFFSET_MM};
 
 /// Why the engine refused a command. The state does not change. The message is for the user
 /// (ASD-STE100): what is wrong, then what to do.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum CommandError {
     NoProject,
     TooFewPoints,
@@ -77,6 +77,8 @@ pub enum CommandError {
     ColorNotValid,
     /// A physical property of a fabric out of its range.
     FabricValueNotValid(crate::fabric::FabricValue),
+    /// A measurement of a fabric that is missing or not valid (ticket 26, `measure.rs`).
+    MeasurementNotValid(crate::measure::MeasurementError),
 }
 
 /// The longest piece name, in characters.
@@ -207,6 +209,7 @@ impl fmt::Display for CommandError {
                     value.name()
                 )
             }
+            Self::MeasurementNotValid(error) => write!(f, "{error}"),
         }
     }
 }

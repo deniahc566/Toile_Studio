@@ -4,6 +4,7 @@ use crate::edit::{HandleEnd, SegmentKind};
 use crate::fabric::FabricProperties;
 use crate::geometry::Point;
 use crate::id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
+use crate::measure::FabricMeasurements;
 use crate::piece::GrainPlacement;
 use crate::placement::Placement;
 use crate::seam::EdgeSpan;
@@ -155,6 +156,17 @@ pub enum Command {
     },
     /// Delete a fabric of the project. Its pieces get the default fabric.
     DeleteFabric { fabric: FabricId },
+    /// Add a fabric that the user measured (ticket 26, `measure.rs`): its values come from the
+    /// measurements, its thickness and friction are given, its color is the fabric type's. The
+    /// fabric keeps the measurements. Put it on `pieces` (none: only add it).
+    AddMeasuredFabric {
+        name: String,
+        measurements: FabricMeasurements,
+        thickness: f64,
+        friction: f64,
+        #[serde(default)]
+        pieces: Vec<PieceId>,
+    },
 
     /// Start a gesture (a drag): the next edits change the project live, and
     /// `CommitGesture` makes them one undo step. An open gesture is committed first.

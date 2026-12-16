@@ -2,6 +2,9 @@
 //!
 //! - `fabricPresets()`: the presets of the library (`toile_engine::PRESETS`) for the inspector,
 //!   with their sources and their values in the solver's units.
+//! - `fabricTypes()` and `measureFabric(measurements)` (ticket 26): the fabric types of a measured
+//!   fabric, and the physical values and the problems of the user's measurements
+//!   (`toile_engine::measure`), for the Measure a fabric dialog.
 //! - The cloth and the placed pieces show each piece's fabric color (the `viewport-cloth` token
 //!   for a piece without a fabric): `ViewportCanvas::update_cloth_colors` gives the renderer one
 //!   part per piece of the cloth in each frame (it changes the GPU only when a color changes).
@@ -10,7 +13,10 @@
 
 use js_sys::Promise;
 use serde::Serialize;
-use toile_engine::{DEFAULT_PRESET, FabricProperties, PRESETS, PieceId};
+use toile_engine::{
+    DEFAULT_PRESET, FABRIC_TYPES, FabricMeasurements, FabricProperties, MeasuredValues,
+    MeasurementField, PRESETS, PieceId,
+};
 use toile_render::{ClothPart, fabric_color};
 use toile_sim::gpu::GpuCloth;
 use toile_sim::lab::Cantilever;
@@ -38,6 +44,58 @@ export interface FabricPreset {
   bendingLength: [number, number];
   /** The measured drape coefficient (%), if the source gives one. */
   drape: number | null;
+}
+
+/** A type of fabric for a measured fabric (ticket 26). Returned by fabricTypes(). */
+export interface FabricType {
+  /** The key that FabricMeasurements.fabricType takes. */
+  key: string;
+  name: string;
+  /** The library preset with the typical values. */
+  preset: string;
+  /** Typical values: thickness, mm, and friction. */
+  thickness: number;
+  friction: number;
+  /** A typical color, sRGB "#rrggbb" (the color of the measured fabric). */
+  color: string;
+}
+
+/** A measurement of FabricMeasurements by its field name ("stretchWarp.mass" is "stretchWarpMass"). */
+export type MeasurementField =
+  | "date" | "fabricType" | "square" | "overhangWarp" | "overhangWeft"
+  | "stretchWarpMass" | "stretchWarpLength" | "stretchWeftMass" | "stretchWeftLength" | "biasMass" | "biasLength";
+
+/** A measurement that is missing or not valid. `message` is for the user. */
+export interface MeasurementProblem {
+  field: MeasurementField;
+  /** True if the value is not typed (0). */
+  missing: boolean;
+  message: string;
+}
+
+/** The physical values of FabricMeasurements (ticket 26), in the units of FabricProperties; null if a measurement that a value needs is missing or not valid. Returned by measureFabric(). */
+export interface MeasuredValues {
+  /** g/m². */
+  density: number | null;
+  /** mm (half the overhang). */
+  bendingLengthWarp: number | null;
+  bendingLengthWeft: number | null;
+  /** µN·m. */
+  bendWarp: number | null;
+  bendWeft: number | null;
+  /** The load of each hanging test, N/m, and its strain (0.03 for 3 %). */
+  loadWarp: number | null;
+  loadWeft: number | null;
+  loadBias: number | null;
+  strainWarp: number | null;
+  strainWeft: number | null;
+  strainBias: number | null;
+  /** N/m. */
+  stretchWarp: number | null;
+  stretchWeft: number | null;
+  shear: number | null;
+  /** In the order of the fields. addMeasuredFabric refuses the measurements if there is one. */
+  problems: MeasurementProblem[];
 }
 
 /** Returned by ViewportCanvas.labCantilever() (browser test only). Angles in degrees below the horizontal. */
@@ -89,6 +147,74 @@ pub fn fabric_presets() -> Result<JsValue, JsError> {
         })
         .collect();
     to_js(&list)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FabricTypeInfo {
+    key: &'static str,
+    name: &'static str,
+    preset: &'static str,
+    thickness: f64,
+    friction: f64,
+    color: &'static str,
+}
+
+/// The fabric types of a measured fabric (ticket 26), in UI order.
+#[wasm_bindgen(js_name = fabricTypes, unchecked_return_type = "FabricType[]")]
+pub fn fabric_types() -> Result<JsValue, JsError> {
+    let list: Vec<FabricTypeInfo> = FABRIC_TYPES
+        .iter()
+        .map(|t| {
+            let preset = t.preset();
+            FabricTypeInfo {
+                key: t.key,
+                name: t.name,
+                preset: t.preset,
+                thickness: preset.thickness,
+                friction: preset.friction,
+                color: preset.color,
+            }
+        })
+        .collect();
+    to_js(&list)
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Problem {
+    field: MeasurementField,
+    missing: bool,
+    message: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Measured {
+    #[serde(flatten)]
+    values: MeasuredValues,
+    problems: Vec<Problem>,
+}
+
+/// The physical values of the user's measurements and their problems (ticket 26), as the engine
+/// computes them for `addMeasuredFabric`. Throws if `measurements` is not a FabricMeasurements.
+#[wasm_bindgen(js_name = measureFabric, unchecked_return_type = "MeasuredValues")]
+pub fn measure_fabric(
+    #[wasm_bindgen(unchecked_param_type = "FabricMeasurements")] measurements: JsValue,
+) -> Result<JsValue, JsError> {
+    let measurements: FabricMeasurements = serde_wasm_bindgen::from_value(measurements)
+        .map_err(|e| JsError::new(&format!("The measurements are not valid: {e}")))?;
+    let values = measurements.values();
+    let problems = values
+        .problems
+        .iter()
+        .map(|p| Problem {
+            field: p.field,
+            missing: p.problem == toile_engine::measure::Problem::Missing,
+            message: p.to_string(),
+        })
+        .collect();
+    to_js(&Measured { values, problems })
 }
 
 /// The key of the preset that a piece without a fabric has.
