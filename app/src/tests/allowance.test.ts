@@ -11,6 +11,7 @@ import { Editor } from '../editor.svelte.js';
 import { EngineStore } from '../engine.svelte.js';
 import { segmentAllowance } from '../allowance/allowance.js';
 import { openNodeEngine } from './wasm-node.js';
+import type { Engine } from '../generated/toile_web.js';
 
 /** A 100 × 50 mm rectangle: points 2 (0, 0), 3 (100, 0), 4 (100, 50), 5 (0, 50). */
 const rectangle = [
@@ -126,7 +127,8 @@ describe('seam allowance', () => {
 
   it('cuttingOutline gives the cutting line in mm for an export', async () => {
     const { engine } = await setup();
-    const core = openNodeEngine();
+    // The wasm Engine itself: cuttingOutline is not part of EngineCore (the app does not use it yet).
+    const core = openNodeEngine() as Engine;
     core.dispatch({ type: 'newProject' });
     core.dispatch({ type: 'addPiece', points: rectangle });
     expect(core.cuttingOutline(1)).toEqual([
