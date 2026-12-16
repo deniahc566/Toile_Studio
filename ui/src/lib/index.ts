@@ -40,6 +40,15 @@ export { default as Badge } from './components/Badge.svelte';
 export { default as StatusBar } from './components/StatusBar.svelte';
 export { default as MapLegend } from './components/MapLegend.svelte';
 
+// brand surfaces (engraving: splash, empty states, the Salon backdrop)
+export { default as Motif } from './components/Motif.svelte';
+export { default as Rule } from './components/Rule.svelte';
+export { default as ToileBackground } from './components/ToileBackground.svelte';
+export { default as EmptyState } from './components/EmptyState.svelte';
+export { default as Splash } from './components/Splash.svelte';
+export { motifNames, motifSvg, type MotifName } from './motifs/motifs.js';
+export { prepareMotif, motifParts } from './motifs/prepare.js';
+
 // icons
 export { default as ToolIcon } from './icons/ToolIcon.svelte';
 export * from './icons/index.js';

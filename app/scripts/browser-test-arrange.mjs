@@ -2,7 +2,8 @@
 // helpers. The piece is a 160 × 120 mm rectangle. The 3D canvas shows the placement points as
 // HTML markers (data-point) at the positions that Rust projects with the camera, so a tap at a
 // marker is a tap at the point. The checks read the canvas pixels from page screenshots: the
-// placed piece is the cloth color (warm ecru, and lime where selected), the avatar is neutral gray.
+// placed piece is the cloth color (brand-ecru, a near white, with a gilt tint and outline where
+// selected), the avatar is neutral gray.
 import assert from 'node:assert/strict';
 
 const RECT = [[-80, -60], [80, -60], [80, 60], [-80, 60]];
@@ -65,7 +66,7 @@ export async function arrangeChecks(h) {
     return sum / count;
   }
 
-  /** True for the cloth color (warm, not the neutral gray of the avatar and the ground). */
+  /** True for the selected cloth (the gilt tint makes it warm, not the neutral gray of the avatar and the ground). */
   const isCloth = ([r, , b]) => r - b >= 10 && r > 90;
   /** True for a neutral gray. */
   const isGray = ([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b) <= 8;
@@ -188,7 +189,11 @@ export async function arrangeChecks(h) {
     await waitForStatus(page, '1 piece');
     await waitForAvatar(page);
     await waitForPlaced(page, 1);
-    // Nothing is selected now (no highlight): the cloth is ecru.
+    // Nothing is selected now (no highlight): the cloth is brand-ecru, much lighter than the gray avatar.
+    const unselected = await picture(page);
+    assert.ok(difference(removed, unselected, point) > 10, 'the reloaded piece shows on the avatar');
+    // Selected again, it has the same place and size as before the reload.
+    await page.getByRole('treeitem', { name: 'Piece 1' }).click();
     const reloaded = cloth(await picture(page), point);
     assert.ok(Math.abs(reloaded.count - far.count) < far.count * 0.2, `the reloaded placement: ${describe(far)} -> ${describe(reloaded)}`);
     assert.deepEqual(problems, []);

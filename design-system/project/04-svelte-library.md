@@ -10,13 +10,14 @@
   import { ToileProvider } from '@toile/ui';
 </script>
 
-<ToileProvider theme="dark" density="auto">…</ToileProvider>
+<ToileProvider theme="light" density="auto">…</ToileProvider>
 ```
 
 - Use one `ToileProvider` at the root. It puts `data-theme` and `data-density` on `<html>`, so menus and dialogs in a portal get the theme too.
 - `density="auto"` gives touch density when the main pointer is a finger (iPad, phone) and compact density with a mouse or trackpad. People can choose either one.
-- Load IBM Plex Sans 400, 500, 600 and IBM Plex Mono 400, 500 from the product's own server.
-- Put controls on `surface-panel` or `surface-raised`, never on `surface-app`: in the light theme `surface-control` is the same color as `surface-app`.
+- `theme="light"` is Ecru (the default) and `theme="dark"` is Nocturne.
+- Load IBM Plex Sans 400, 500, 600, IBM Plex Mono 400, 500 and Fraunces (variable, optical size 9 to 144, weight 400 to 500) from the product's own server.
+- Put controls on `surface-panel` or `surface-raised`, never on `surface-app`: in Ecru, `surface-control` is too near `surface-app` to show the control.
 
 ## Components on this page and in the library
 
@@ -34,6 +35,9 @@
 | Tooltip, Dialog | `Tooltip`, `Dialog`, `ConfirmDialog` |
 | Toast, Badge, StatusBar, MapLegend | `toast()` with `Toaster`, `Badge`, `StatusBar`, `MapLegend` |
 | ToolIcons | `ToolIcon` and one component for each tool icon: `SelectIcon`, `DartIcon`, `SewIcon` … |
+| Motifs, Ornament | `Motif` (any motif by name, `currentColor`, optional `label` and `engrave`), `Rule`, `ToileBackground` (the faint repeat), the `.tl-plate`, `.tl-hatch` and `.tl-loading` classes |
+| EmptyState, Splash | `EmptyState` (plate, motif, title, text, actions), `Splash` (the mark draws itself) |
+| Salon | Not a component: the renderer draws the backdrop. `ToileBackground tone="salon"` gives the same look in HTML (the tech pack cover). |
 | PatternCanvas, Viewport | Not components. The app draws the canvases in wgpu with the same tokens (`build/tokens.rs`). Give the canvas element the `tl-surface` class. |
 
 ## Rules the library keeps

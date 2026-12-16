@@ -111,7 +111,7 @@ impl PatternCanvas {
             target_format,
             renderer,
             view: View::new(),
-            palette: Palette::for_theme(Theme::Dark),
+            palette: Palette::for_theme(Theme::Light),
             fitted: false,
             selection: Vec::new(),
             selection_version: 0,

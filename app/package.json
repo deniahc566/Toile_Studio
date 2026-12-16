@@ -16,6 +16,7 @@
     "test:browser": "node scripts/browser-test.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/fraunces": "5.3.2",
     "@fontsource/ibm-plex-mono": "5.3.0",
     "@fontsource/ibm-plex-sans": "5.3.0",
     "@lucide/svelte": "1.85.0",
