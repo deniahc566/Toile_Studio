@@ -4,7 +4,7 @@
 
 **Blocked by:** 05 Edit points and curves
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Allowance width for each piece, with an override for each segment. Zero means no allowance.
 - [x] The allowance outline shows on the canvas. Corners join correctly. The offset of a curve is accurate.
