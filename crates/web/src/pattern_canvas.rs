@@ -60,6 +60,8 @@ pub struct PatternCanvas {
     /// The Select tool's state: the selected points and segments, the marquee and the drag (see
     /// `pattern_edit.rs`).
     pub(crate) edit: crate::pattern_edit::EditState,
+    /// The Internal line and Grainline tools' state (see `pattern_marks.rs`).
+    pub(crate) marks: crate::pattern_marks::MarkState,
 }
 
 #[wasm_bindgen]
@@ -112,6 +114,7 @@ impl PatternCanvas {
             overlay_version: 0,
             snap: true,
             edit: Default::default(),
+            marks: Default::default(),
         })
     }
 
@@ -232,11 +235,12 @@ impl PatternCanvas {
                 crate::pattern_edit::draw_pattern(strokes, &engine, selection, edit)
             });
         drop(engine);
-        let draft = &self.draft;
+        let (draft, line) = (&self.draft, &self.marks.line);
         let overlay_key = (self.overlay_version, 0);
         self.renderer
             .update(device, queue, Layer::Overlay, overlay_key, |strokes| {
                 draw_draft(strokes, draft);
+                crate::pattern_marks::draw_line_draft(strokes, line);
                 edit.draw_marquee(strokes);
             });
 

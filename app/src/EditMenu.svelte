@@ -35,7 +35,8 @@
     icon={Trash2}
     shortcut={deleteShortcutLabel()}
     danger
-    disabled={editor.selected.length === 0 || (editor.selectedSegments.length > 0 && editor.selectedPoints.length === 0)}
+    disabled={editor.selected.length === 0 ||
+      (editor.selectedSegments.length > 0 && editor.selectedPoints.length === 0 && editor.selectedLines.length === 0)}
     onSelect={() => editor.deleteSelection()}
   />
 </Menu>

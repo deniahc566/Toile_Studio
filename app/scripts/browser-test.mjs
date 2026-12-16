@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { viewportChecks } from './browser-test-3d.mjs';
 import { editChecks } from './browser-test-edit.mjs';
+import { marksChecks } from './browser-test-marks.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -433,7 +434,7 @@ try {
   // waist at y = 450. Grid: minor 10 mm, major 100 mm at the fitted zoom.
   const MAJOR_LINE = [100, 305]; // on the 100 mm vertical line, inside the piece, 5 mm from horizontal lines
   const MINOR_LINE = [110, 305];
-  const INSIDE = [105, 305]; // inside the piece, 5 mm from all grid lines: no fill, so the background
+  const INSIDE = [125, 305]; // inside the piece, 5 mm from all grid lines and off the grainline (x = 105): no fill, so the background
   const OUTSIDE = [-25, 255]; // left of the piece, 5 mm from all grid lines
   const OUTLINE = [0, 265]; // the center front line, between two horizontal grid lines
 
@@ -1262,7 +1263,7 @@ try {
     const content = await readFile(await file.path());
     const json = JSON.parse(content.toString('utf8'));
     assert.equal(json.format, 'toile');
-    assert.equal(json.version, 1);
+    assert.equal(json.version, 2);
     assert.deepEqual(json.project.pieces.map((p) => p.name), ['Front']);
 
     await page.keyboard.press('ControlOrMeta+n');
@@ -1330,6 +1331,7 @@ try {
 
   // ---- Edit points and curves (ticket 05): browser-test-edit.mjs ----
   await editChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, assertColorNear, near, pieceValues, shot, axe });
+  await marksChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 08: browser-test-marks.mjs
 
   // Without WebGPU: Chromium without the WebGPU switches has navigator.gpu but no adapter here, and a
   // page without navigator.gpu is an old browser. The 2D pane shows a message; the rest works.

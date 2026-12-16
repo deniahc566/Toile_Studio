@@ -31,7 +31,7 @@ struct Frame {
     background: vec4<f32>,
     grid: vec4<f32>,
     grid_major: vec4<f32>,
-    styles: array<Style, 16>,
+    styles: array<Style, 32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;

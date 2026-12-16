@@ -11,6 +11,7 @@ mod document;
 mod gpu;
 mod pattern_canvas;
 mod pattern_edit;
+mod pattern_marks;
 mod pattern_tools;
 mod surface;
 mod viewport_canvas;
@@ -35,6 +36,18 @@ export type PieceId = number;
 
 /** A stable point ID, unique in the project (one counter for all pieces). A segment is known by the ID of its start point. */
 export type PointId = number;
+
+/** A stable internal line ID (ticket 08), from the same counter. */
+export type InternalLineId = number;
+
+/** A stable notch ID (ticket 08), from the same counter. */
+export type NotchId = number;
+
+/** Where the Grainline tool drew a grainline: its center and its length, mm. */
+export interface GrainPlacement {
+  center: Point;
+  length: number;
+}
 
 /** A straight segment or a cubic Bézier curve. */
 export type SegmentKind = "line" | "cubic";
@@ -69,6 +82,17 @@ export type Command =
   | { type: "deletePoints"; points: PointId[] }
   /** Scale the segment about its start point: the end point moves along the chord. */
   | { type: "setSegmentLength"; segment: PointId; length: number }
+  /** An internal line through the points, in order (2 or more), inside the piece or on its outline. Its points and segments take the point and segment commands above; deletePoints deletes a line with fewer than 2 points left. */
+  | { type: "addInternalLine"; piece: PieceId; points: Point[] }
+  | { type: "deleteInternalLines"; lines: InternalLineId[] }
+  /** A notch on an outline segment at a fraction (0 to 1) of its arc length from its start point. */
+  | { type: "addNotch"; segment: PointId; fraction: number }
+  | { type: "moveNotch"; notch: NotchId; segment: PointId; fraction: number }
+  | { type: "deleteNotches"; notches: NotchId[] }
+  /** The grain angle in degrees: 0 is along the pattern's y axis, a positive angle turns clockwise on the screen (45 is "/"). Kept in (-90, 90]. */
+  | { type: "setGrainAngle"; piece: PieceId; angle: number }
+  /** The angle and where the grainline is drawn (placement null: at the center of the piece). */
+  | { type: "setGrainline"; piece: PieceId; angle: number; placement?: GrainPlacement | null }
   /** A drag: the next edits are live, and commitGesture makes them one undo step. cancelGesture puts the project back. */
   | { type: "beginGesture" }
   | { type: "commitGesture" }
@@ -110,6 +134,44 @@ export interface PieceSnapshot {
   points: PointSnapshot[];
   /** The outline segments: segment i goes from points[i] to points[i + 1] (the last one to the first point). */
   segments: SegmentSnapshot[];
+  /** The internal lines (ticket 08), in drawing order. */
+  internalLines: InternalLineSnapshot[];
+  /** The notches, in the order they were added. */
+  notches: NotchSnapshot[];
+  grainline: GrainlineSnapshot;
+}
+
+/** An open path of its own points inside the piece. Its points and segments have the shape of the outline's. */
+export interface InternalLineSnapshot {
+  id: InternalLineId;
+  points: PointSnapshot[];
+  /** Segment i goes from points[i] to points[i + 1]. */
+  segments: SegmentSnapshot[];
+  /** The arc length, mm. */
+  length: number;
+}
+
+export interface NotchSnapshot {
+  id: NotchId;
+  /** The outline segment, by its start point. */
+  segment: PointId;
+  /** The fraction of the segment's arc length from its start point, 0 to 1 (what the file keeps). */
+  fraction: number;
+  /** The arc length from the segment's start point, mm. */
+  distance: number;
+  /** The position on the outline, mm. */
+  x: number;
+  y: number;
+}
+
+export interface GrainlineSnapshot {
+  /** Degrees in (-90, 90]: 0 is along the pattern's y axis (the warp vertical), a positive angle turns clockwise on the screen. */
+  angle: number;
+  /** Where the canvas draws it, mm. */
+  center: Point;
+  length: number;
+  /** True if it is at the center of the piece (not drawn with the Grainline tool). */
+  automatic: boolean;
 }
 
 export interface PointSnapshot {

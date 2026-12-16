@@ -16,7 +16,7 @@ use crate::command::Command;
 use crate::error::CommandError;
 use crate::geometry::Point;
 use crate::id::{IdSource, PointId};
-use crate::piece::Piece;
+use crate::piece::{Piece, SegmentAt};
 use crate::project::Project;
 
 /// The kind of an outline segment. Wire format: `"line"` or `"cubic"`.
@@ -94,17 +94,18 @@ impl Project {
             .ok_or(CommandError::PointNotFound(id))
     }
 
-    /// The index of the piece that has the segment, and the index of the segment in its outline.
-    fn piece_with_segment(&self, id: PointId) -> Result<(usize, usize), CommandError> {
+    /// The index of the piece that has the segment, and where the segment is in it (its outline
+    /// or an internal line).
+    fn piece_with_segment(&self, id: PointId) -> Result<(usize, SegmentAt), CommandError> {
         self.pieces
             .iter()
             .enumerate()
-            .find_map(|(i, piece)| piece.segment_index(id).map(|at| (i, at)))
+            .find_map(|(i, piece)| piece.locate_segment(id).map(|at| (i, at)))
             .ok_or(CommandError::SegmentNotFound(id))
     }
 
     /// Changes the piece at `index` with `edit`, then checks it. True if the piece changed.
-    fn change(
+    pub(crate) fn change(
         &mut self,
         index: usize,
         edit: impl FnOnce(&mut Piece) -> Result<bool, CommandError>,

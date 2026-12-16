@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::id::{PieceId, PointId};
+use crate::id::{InternalLineId, NotchId, PieceId, PointId};
 use crate::piece::MIN_SEGMENT_LENGTH;
 
 /// Why the engine refused a command. The state does not change. The message is for the user
@@ -24,6 +24,16 @@ pub enum CommandError {
     LengthNotValid,
     /// Deleting the points would leave fewer than 3 points in a piece.
     TooFewPointsLeft,
+    InternalLineNotFound(InternalLineId),
+    /// An internal line needs 2 or more points.
+    TooFewLinePoints,
+    /// An internal line would be outside its piece.
+    OutsidePiece,
+    NotchNotFound(NotchId),
+    /// A grainline angle that is not a number.
+    AngleNotValid,
+    /// A grainline placement that is too short or not at a valid position.
+    GrainlineNotValid,
 }
 
 /// The longest piece name, in characters.
@@ -68,6 +78,20 @@ impl fmt::Display for CommandError {
             Self::TooFewPointsLeft => write!(
                 f,
                 "A piece needs 3 or more points. Delete fewer points, or delete the piece."
+            ),
+            Self::InternalLineNotFound(id) => {
+                write!(f, "Internal line {} is not in the project.", id.0)
+            }
+            Self::TooFewLinePoints => write!(f, "An internal line needs 2 or more points."),
+            Self::OutsidePiece => write!(
+                f,
+                "An internal line must stay inside its piece. Keep its points inside the outline or on it."
+            ),
+            Self::NotchNotFound(id) => write!(f, "Notch {} is not in the project.", id.0),
+            Self::AngleNotValid => write!(f, "The angle is not valid. Type a number of degrees."),
+            Self::GrainlineNotValid => write!(
+                f,
+                "The grainline is too short or not at a valid position. Draw a longer grainline."
             ),
         }
     }

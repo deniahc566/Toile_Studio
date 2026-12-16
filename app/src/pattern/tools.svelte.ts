@@ -12,13 +12,15 @@
 // finger never reaches the tools, a palm reaches nothing, and a long press opens the context menu.
 //
 // With an EditHost and an EditCanvas, the Select tool also edits points and curves: see
-// select-tool.ts (ticket 05).
+// select-tool.ts (ticket 05). With a MarkHost and a MarkCanvas, the Internal line, Notch and
+// Grainline tools work: see mark-tools.svelte.ts (ticket 08).
 import { isShortcutBlocked } from '@toile/ui';
-import type { Command, DraftClick, DraftSnapshot, PieceId } from '../generated/toile_web.js';
+import type { Command, DraftClick, DraftSnapshot, LineDraftSnapshot, PieceId } from '../generated/toile_web.js';
 import type { PenData } from '../input/pointer-policy.svelte.js';
+import { MarkTools, NO_LINE, isMarkTool, type MarkCanvas, type MarkHost, type MarkToolId } from './mark-tools.svelte.js';
 import { SelectTool, type EditCanvas, type EditHost } from './select-tool.js';
 
-export type ToolId = 'select' | 'draw';
+export type ToolId = 'select' | 'draw' | MarkToolId;
 
 /** What the tools need from the Rust canvas (PatternCanvas). Positions are CSS px in the canvas. */
 export interface ToolCanvas {
@@ -92,22 +94,39 @@ export class Tools {
   #tap: Tap | null = null;
   /** Point and curve editing of the Select tool, if the host can edit them. */
   #select: SelectTool | null = null;
+  /** The Internal line, Notch and Grainline tools, if the host can add marks. */
+  #marks: MarkTools | null = null;
 
-  constructor(host: ToolHost, now: () => number = () => performance.now(), edit: EditHost | null = null) {
+  constructor(
+    host: ToolHost,
+    now: () => number = () => performance.now(),
+    edit: EditHost | null = null,
+    marks: MarkHost | null = null,
+  ) {
     this.#host = host;
     this.#now = now;
     if (edit) {
       this.#select = new SelectTool(edit, now, hitTolerance);
       this.#select.onchange = () => this.onchange();
     }
+    if (marks) {
+      this.#marks = new MarkTools(marks, hitTolerance, now);
+      this.#marks.onchange = () => this.onchange();
+    }
   }
 
-  /** The canvas to use, or null when there is none. `edit` is the same canvas, for point editing. */
-  attach(canvas: ToolCanvas | null, edit: EditCanvas | null = null): void {
+  /** The internal line that the user draws now (Internal line tool). */
+  get line(): LineDraftSnapshot {
+    return this.#marks?.line ?? NO_LINE;
+  }
+
+  /** The canvas to use, or null when there is none. `edit` and `marks` are the same canvas, for point editing and the mark tools. */
+  attach(canvas: ToolCanvas | null, edit: EditCanvas | null = null, marks: MarkCanvas | null = null): void {
     this.#canvas = canvas;
     canvas?.setSnap(this.snap);
     this.draft = canvas?.draft() ?? NO_DRAFT;
     this.#select?.attach(canvas ? edit : null);
+    this.#marks?.attach(canvas ? marks : null);
   }
 
   setTool(tool: ToolId): void {
@@ -115,6 +134,7 @@ export class Tools {
     this.cancel();
     this.#select?.cancel();
     this.#canvas?.draftLeave();
+    this.#marks?.leave();
     this.tool = tool;
     this.onchange();
   }
@@ -124,8 +144,9 @@ export class Tools {
     this.#canvas?.setSnap(on);
   }
 
-  /** Removes the points of the outline that the user draws now. */
+  /** Removes the points of the outline (and of the internal line) that the user draws now. */
   cancel(): void {
+    this.#marks?.cancel();
     if (!this.#canvas) return;
     this.#canvas.draftClear();
     this.#update();
@@ -151,6 +172,7 @@ export class Tools {
     }
     if (p.button !== 0 || !this.#canvas) return false;
     if (this.tool === 'select' && this.#select?.attached) this.#select.pointerDown(p);
+    else if (isMarkTool(this.tool) && this.#marks?.attached) return this.#marks.pointerDown(this.tool, p);
     else this.#click(p);
     return true;
   }
@@ -163,6 +185,7 @@ export class Tools {
       return;
     }
     if (!navigating && this.#select?.pointerMove(p)) return;
+    if (!navigating && isMarkTool(this.tool) && this.#marks?.pointerMove(this.tool, p)) return;
     if (navigating || this.tool !== 'draw' || !this.#canvas || !this.#host.canEdit) return;
     this.draft = this.#canvas.draftMove(p.x, p.y, hitTolerance(p.pointerType));
     this.onchange();
@@ -171,6 +194,7 @@ export class Tools {
   pointerUp(p: ToolPointer): void {
     if (p.pointerType !== 'touch') {
       this.#select?.pointerUp(p);
+      this.#marks?.pointerUp(p);
       return;
     }
     this.#touches.delete(p.pointerId);
@@ -183,12 +207,14 @@ export class Tools {
   /** pointercancel and lost pointer capture: not a tap. */
   pointerCancel(p: Pick<ToolPointer, 'pointerId'>): void {
     this.#select?.pointerCancel(p);
+    this.#marks?.pointerCancel(p);
     this.#touches.delete(p.pointerId);
     if (this.#tap?.pointerId === p.pointerId) this.#tap = null;
   }
 
   /** The mouse or the pen left the canvas: no rubber band. */
   pointerLeave(p: Pick<ToolPointer, 'pointerType'>): void {
+    if (p.pointerType !== 'touch' && this.tool === 'line') this.#marks?.leave();
     if (p.pointerType === 'touch' || this.tool !== 'draw' || !this.#canvas) return;
     this.#canvas.draftLeave();
     this.onchange();
@@ -206,6 +232,7 @@ export class Tools {
   keydown(event: KeyboardEvent): boolean {
     if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return false;
     if (this.#select?.keydown(event)) return true;
+    if (this.#marks?.keydown(this.tool, event)) return true;
     if (event.ctrlKey || event.metaKey || event.altKey || !this.#canvas || this.draft.pointCount === 0) return false;
     switch (event.key) {
       case 'Escape':
@@ -231,6 +258,10 @@ export class Tools {
       if (!this.#host.canEdit) return;
       if (canvas.draftClick(p.x, p.y, hitTolerance(p.pointerType)) === 'close') this.close();
       else this.#update();
+      return;
+    }
+    if (isMarkTool(this.tool)) {
+      this.#marks?.click(this.tool, p);
       return;
     }
     if (this.#select?.attached) {

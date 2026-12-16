@@ -6,7 +6,7 @@
 use toile_tokens::{Rgba, Theme, dark, light, stroke};
 
 /// A kind of line or mark on the canvas. The value is its index in [`Palette::strokes`] and in
-/// the shader's style table. Later tickets add seam allowance, internal lines, seams.
+/// the shader's style table. Later tickets add seam allowance, seams.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum StrokeStyle {
@@ -35,6 +35,14 @@ pub enum StrokeStyle {
     CurveHandleFill = 11,
     /// The marquee rectangle of the Select tool.
     Marquee = 12,
+    /// An internal line (ticket 08): `canvas-internal` at `stroke-detail`.
+    InternalLine = 13,
+    /// A notch (ticket 08): `canvas-notch` at `stroke-outline`, a T into the piece.
+    Notch = 14,
+    /// The grainline (ticket 08): a double arrow in `axis-warp` at `stroke-outline`.
+    Grainline = 15,
+    /// The short cross mark of the grainline, in `axis-weft` at `stroke-outline`.
+    GrainWeft = 16,
 }
 
 /// The side of a point handle, in CSS px. With the outline width as its border.
@@ -47,7 +55,7 @@ pub const DRAFT_OPACITY: f32 = 0.6;
 pub const CURVE_HANDLE_SIZE: f32 = 7.0;
 
 /// The number of entries in the style table (the shader has the same number).
-pub const STYLE_COUNT: usize = 16;
+pub const STYLE_COUNT: usize = 32;
 
 /// The color and width of one [`StrokeStyle`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -111,6 +119,14 @@ macro_rules! palette {
             CURVE_HANDLE_SIZE - 2.0 * stroke::OUTLINE,
         );
         set(StrokeStyle::Marquee, selection, stroke::DETAIL);
+        set(
+            StrokeStyle::InternalLine,
+            $theme::CANVAS_INTERNAL,
+            stroke::DETAIL,
+        );
+        set(StrokeStyle::Notch, $theme::CANVAS_NOTCH, stroke::OUTLINE);
+        set(StrokeStyle::Grainline, $theme::AXIS_WARP, stroke::OUTLINE);
+        set(StrokeStyle::GrainWeft, $theme::AXIS_WEFT, stroke::OUTLINE);
         Palette {
             background: $theme::CANVAS_BG,
             grid: $theme::CANVAS_GRID,
@@ -182,5 +198,44 @@ mod tests {
             light.background
         );
         assert!((StrokeStyle::Marquee as usize) < STYLE_COUNT);
+    }
+
+    #[test]
+    fn internal_lines_notches_and_grainlines_use_their_tokens() {
+        for (palette, internal, notch, warp, weft) in [
+            (
+                Palette::for_theme(Theme::Dark),
+                toile_tokens::dark::CANVAS_INTERNAL,
+                toile_tokens::dark::CANVAS_NOTCH,
+                toile_tokens::dark::AXIS_WARP,
+                toile_tokens::dark::AXIS_WEFT,
+            ),
+            (
+                Palette::for_theme(Theme::Light),
+                toile_tokens::light::CANVAS_INTERNAL,
+                toile_tokens::light::CANVAS_NOTCH,
+                toile_tokens::light::AXIS_WARP,
+                toile_tokens::light::AXIS_WEFT,
+            ),
+        ] {
+            let stroke = |color, width| Stroke { color, width };
+            assert_eq!(
+                palette.stroke(StrokeStyle::InternalLine),
+                stroke(internal, toile_tokens::stroke::DETAIL)
+            );
+            assert_eq!(
+                palette.stroke(StrokeStyle::Notch),
+                stroke(notch, toile_tokens::stroke::OUTLINE)
+            );
+            assert_eq!(
+                palette.stroke(StrokeStyle::Grainline),
+                stroke(warp, toile_tokens::stroke::OUTLINE)
+            );
+            assert_eq!(
+                palette.stroke(StrokeStyle::GrainWeft),
+                stroke(weft, toile_tokens::stroke::OUTLINE)
+            );
+        }
+        assert!((StrokeStyle::GrainWeft as usize) < STYLE_COUNT);
     }
 }

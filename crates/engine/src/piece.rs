@@ -2,6 +2,14 @@
 //! those points.
 
 mod edit;
+mod grain;
+mod lines;
+mod notches;
+
+pub use grain::{AUTOMATIC_LENGTH, GrainPlacement, Grainline, MIN_GRAIN_LENGTH, normalize_angle};
+pub(crate) use lines::SegmentAt;
+pub use lines::{InternalLine, ON_OUTLINE_TOLERANCE};
+pub use notches::{NOTCH_DEPTH, Notch};
 
 use std::collections::BTreeMap;
 
@@ -27,11 +35,20 @@ pub const MAX_COORDINATE: f64 = 100_000.0;
 pub struct Piece {
     id: PieceId,
     name: String,
-    /// All the points of the piece. The outline refers to them by ID; later, internal lines and
-    /// notches (ticket 08) refer to them too.
+    /// All the points of the piece. The outline and the internal lines refer to them by ID; a
+    /// point is in one of them only.
     points: BTreeMap<PointId, Point>,
     /// The closed outline. It goes clockwise on the screen (y is down) when the piece is made.
     outline: Vec<OutlineSegment>,
+    /// Open paths of points inside the outline (ticket 08, `lines.rs`).
+    #[serde(default)]
+    internal_lines: Vec<InternalLine>,
+    /// Marks on the outline (ticket 08, `notches.rs`).
+    #[serde(default)]
+    notches: Vec<Notch>,
+    /// The warp direction of the fabric (ticket 08, `grain.rs`).
+    #[serde(default)]
+    grainline: Grainline,
 }
 
 /// One segment of a closed outline: from the point `start` to the start point of the next
@@ -77,6 +94,9 @@ impl Piece {
             name,
             points: BTreeMap::new(),
             outline: Vec::with_capacity(ordered.len()),
+            internal_lines: Vec::new(),
+            notches: Vec::new(),
+            grainline: Grainline::default(),
         };
         for point in ordered {
             let point_id = ids.point();
@@ -176,12 +196,16 @@ impl Piece {
                 ));
             }
         }
-        Ok(())
+        self.check_loaded_marks()
+            .map_err(|error| format!("piece {id}: {error}"))
     }
 
-    /// The ID of the piece and the IDs of its points.
+    /// The ID of the piece and the IDs of its points, internal lines and notches.
     pub(crate) fn ids(&self) -> impl Iterator<Item = u64> + '_ {
-        std::iter::once(self.id.0).chain(self.points.keys().map(|p| p.0))
+        std::iter::once(self.id.0)
+            .chain(self.points.keys().map(|p| p.0))
+            .chain(self.internal_lines.iter().map(|l| l.id().0))
+            .chain(self.notches.iter().map(|n| n.id().0))
     }
 }
 

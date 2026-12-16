@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { Command, DraftClick, DraftSnapshot, EditHit, HandleEnd, PieceId, PointId } from '../generated/toile_web.js';
+import type { Command, DraftClick, DraftSnapshot, EditHit, HandleEnd, NotchId, PieceId, PointId } from '../generated/toile_web.js';
 import type { EditCanvas, EditHost } from '../pattern/select-tool.js';
 import { DOUBLE_CLICK_TIME } from '../pattern/select-tool.js';
 import { Tools, type ToolCanvas, type ToolPointer } from '../pattern/tools.svelte.js';
 
-/** A canvas with point 2 at x = 10, segment 3 at x = 50, a handle at x = 70, piece 1 at x = 90. */
+/** A canvas with point 2 at x = 10, segment 3 at x = 50, a handle at x = 70, piece 1 at x = 90, notch 7 at x = 110. */
 class FakeCanvas implements ToolCanvas, EditCanvas {
   calls: string[] = [];
   hits = new Map<number, EditHit>([
@@ -12,6 +12,7 @@ class FakeCanvas implements ToolCanvas, EditCanvas {
     [50, { kind: 'segment', piece: 1, segment: 3, t: 0.25 }],
     [70, { kind: 'handle', piece: 1, segment: 3, handle: 'start' }],
     [90, { kind: 'piece', piece: 1 }],
+    [110, { kind: 'notch', piece: 1, notch: 7 }],
   ]);
   inside: PointId[] = [2, 3];
 
@@ -57,6 +58,10 @@ class FakeCanvas implements ToolCanvas, EditCanvas {
     this.calls.push(`drag handle ${segment} ${handle}`);
     return true;
   }
+  dragNotchStart(notch: NotchId) {
+    this.calls.push(`drag notch ${notch}`);
+    return true;
+  }
   dragTo(x: number, y: number): Command {
     return { type: 'movePoints', points: [2], delta: { x, y } };
   }
@@ -70,6 +75,7 @@ class FakeHost implements EditHost {
   selected: PieceId[] = [];
   selectedPoints: PointId[] = [];
   selectedSegments: PointId[] = [];
+  selectedNotches: NotchId[] = [];
   edits: string[] = [];
   inserted: [PointId, number][] = [];
   get movingPoints() {
@@ -79,11 +85,19 @@ class FakeHost implements EditHost {
     this.selected = pieces;
     this.selectedPoints = [];
     this.selectedSegments = [];
+    this.selectedNotches = [];
   }
   selectEdit(points: PointId[], segments: PointId[], pieces: PieceId[] = []) {
     this.selectedPoints = points;
     this.selectedSegments = segments;
+    this.selectedNotches = [];
     this.selected = points.length || segments.length ? [...new Set([...pieces, 1])] : pieces;
+  }
+  selectNotches(notches: NotchId[], pieces: PieceId[] = []) {
+    this.selectedPoints = [];
+    this.selectedSegments = [];
+    this.selectedNotches = notches;
+    this.selected = notches.length ? [...new Set([...pieces, 1])] : pieces;
   }
   addPiece() {
     return true;
@@ -200,6 +214,26 @@ describe('Select tool: points and segments', () => {
     wait(100);
     click(tools, 50);
     expect(host.inserted).toEqual([[3, 0.25]]);
+  });
+
+  it('a click selects a notch (Shift adds and removes it) and a drag moves it along the outline', () => {
+    const { tools, host, canvas } = setup();
+    click(tools, 10);
+    click(tools, 110);
+    expect([host.selectedNotches, host.selectedPoints, host.selected]).toEqual([[7], [], [1]]);
+    click(tools, 110, { shiftKey: true });
+    expect(host.selectedNotches).toEqual([]);
+    tools.pointerDown(mouse(110));
+    tools.pointerMove(mouse(130));
+    tools.pointerUp(mouse(130));
+    expect(canvas.calls).toEqual(['drag notch 7', 'drag end']);
+    expect(host.edits).toEqual(['beginGesture', 'move 130', 'commitGesture']);
+    expect(host.selectedNotches).toEqual([7]);
+    // Esc puts back the project.
+    tools.pointerDown(mouse(110));
+    tools.pointerMove(mouse(140));
+    tools.keydown(key('Escape'));
+    expect(host.edits.slice(3)).toEqual(['beginGesture', 'move 140', 'cancelGesture']);
   });
 
   it('changing the tool cancels a drag', () => {

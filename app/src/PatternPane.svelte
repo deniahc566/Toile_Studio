@@ -20,6 +20,7 @@ long press is the pointer policy's (input/pointer-policy.svelte.ts), so the Cont
   import type { GpuStore } from './gpu.svelte.js';
   import LengthLabels from './pattern/LengthLabels.svelte';
   import type { PatternView } from './pattern/pattern-view.svelte.js';
+  import { markHint } from './pattern/mark-hints.js';
   import { deleteShortcutLabel } from './shortcuts.js';
 
   interface Props {
@@ -42,6 +43,11 @@ long press is the pointer policy's (input/pointer-policy.svelte.ts), so the Cont
       : tools.draft.pointCount > 0
         ? 'Click to add points. A piece needs 3 or more points. Esc cancels.'
         : 'Click or tap to add the first point of a piece.',
+  );
+  /** The hint of the tool, for the tools that place things (ticket 08: Internal line, Notch, Grainline). */
+  const hint = $derived(drawing ? drawHint : markHint(tools.tool, tools.line));
+  const snapHint = $derived(
+    !tools.snap || !view.view ? null : tools.tool === 'grain' ? 'Snap 15°' : tools.tool === 'notch' ? null : `Snap ${view.view.gridStep} mm`,
   );
 
   let canvas: HTMLCanvasElement | undefined = $state();
@@ -75,6 +81,7 @@ long press is the pointer policy's (input/pointer-policy.svelte.ts), so the Cont
 
   $effect(() => view.setSelection(editor.selected));
   $effect(() => view.setEditSelection(editor.selectedPoints, editor.selectedSegments));
+  $effect(() => view.setNotchSelection(editor.selectedNotches));
 </script>
 
 <section class="pane" aria-labelledby="pane-2d-title">
@@ -121,10 +128,10 @@ long press is the pointer policy's (input/pointer-policy.svelte.ts), so the Cont
         {/snippet}
       </ContextMenu>
       <LengthLabels labels={view.labels} />
-      {#if drawing && project}
+      {#if hint && project}
         <p class="draw-hint" data-testid="draw-hint">
-          {drawHint}
-          {#if tools.snap && view.view}<span class="tl-mono">Snap {view.view.gridStep} mm</span>{/if}
+          {hint}
+          {#if snapHint}<span class="tl-mono">{snapHint}</span>{/if}
         </p>
       {/if}
     {/if}
@@ -209,7 +216,10 @@ long press is the pointer policy's (input/pointer-policy.svelte.ts), so the Cont
     position: absolute;
     inset: 0;
   }
-  canvas[data-tool='draw'] {
+  canvas[data-tool='draw'],
+  canvas[data-tool='line'],
+  canvas[data-tool='notch'],
+  canvas[data-tool='grain'] {
     cursor: crosshair;
   }
   canvas[data-panning='ready'] {

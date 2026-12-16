@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::edit::{HandleEnd, SegmentKind};
 use crate::geometry::Point;
-use crate::id::{PieceId, PointId};
+use crate::id::{InternalLineId, NotchId, PieceId, PointId};
+use crate::piece::GrainPlacement;
 
 /// A request from the frontend to change the engine state.
 ///
@@ -48,6 +49,34 @@ pub enum Command {
     /// Give a segment a new length (mm): the segment is scaled about its start point, so its end
     /// point moves along the chord and a curve keeps its shape.
     SetSegmentLength { segment: PointId, length: f64 },
+
+    // Internal lines, notches and the grainline (ticket 08). See `marks.rs`. The points and
+    // segments of an internal line take the point and curve edits above.
+    /// Add an internal line to a piece through `points` (mm), in this order: 2 or more points,
+    /// inside the outline or on it. Its segments are straight lines.
+    AddInternalLine { piece: PieceId, points: Vec<Point> },
+    /// Delete internal lines and their points (one undo step for all of them).
+    DeleteInternalLines { lines: Vec<InternalLineId> },
+    /// Add a notch on an outline segment at `fraction` (0 to 1) of its arc length.
+    AddNotch { segment: PointId, fraction: f64 },
+    /// Put a notch at `fraction` of the arc length of an outline segment of its piece.
+    MoveNotch {
+        notch: NotchId,
+        segment: PointId,
+        fraction: f64,
+    },
+    /// Delete notches (one undo step for all of them).
+    DeleteNotches { notches: Vec<NotchId> },
+    /// Set the angle of a piece's grainline in degrees: 0 is along the pattern's y axis, a
+    /// positive angle turns clockwise on the screen (see `piece/grain.rs`). Keeps where it is drawn.
+    SetGrainAngle { piece: PieceId, angle: f64 },
+    /// Set a piece's grainline: its angle and where the canvas draws it (`None`: at the center
+    /// of the piece). The Grainline tool sends it.
+    SetGrainline {
+        piece: PieceId,
+        angle: f64,
+        placement: Option<GrainPlacement>,
+    },
 
     /// Start a gesture (a drag): the next edits change the project live, and
     /// `CommitGesture` makes them one undo step. An open gesture is committed first.

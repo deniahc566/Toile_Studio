@@ -237,7 +237,7 @@ describe('ProjectSession: open, open file, rename, delete', () => {
     engine.dispatch({ type: 'addPiece', points: square(0) });
     await settle();
     const before = engine.snapshot;
-    const newer = new TextDecoder().decode(projectBytes('New', 1)).replace('"version": 1', '"version": 2');
+    const newer = new TextDecoder().decode(projectBytes('New', 1)).replace(/"version": \d+/, '"version": 99');
     for (const [name, content] of [
       ['photo.toile', 'not a project'],
       ['cut.toile', '{"format":"toile","version":1,'],
@@ -253,7 +253,7 @@ describe('ProjectSession: open, open file, rename, delete', () => {
     expect(toasts.items.every((t) => t.duration === 0), 'danger messages stay').toBe(true);
     expect(engine.snapshot).toBe(before);
     expect(storage.names()).toEqual(['Untitled']);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('newer.toile: file version 2'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('newer.toile: file version 99'));
   });
 
   it('renames the open project (an undo step) and a project that is not open', async () => {

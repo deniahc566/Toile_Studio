@@ -17,9 +17,11 @@
 // - A drag on a point or a segment moves the selected points and the two points of each selected
 //   segment; the grabbed point snaps to the grid. A drag on a curve handle moves that handle.
 // - A double click (or a double tap) on a segment adds a point there.
+// - Internal lines (ticket 08): their points and segments work as those of outlines. A press on a
+//   notch selects it (Shift, Ctrl or ⌘ adds it); a drag moves it along its outline.
 // Fingers: a tap is a click (see tools.svelte.ts); a finger drag pans. Ticket 06 routes the pen and
 // fingers.
-import type { Command, EditHit, HandleEnd, PieceId, PointId } from '../generated/toile_web.js';
+import type { Command, EditHit, HandleEnd, NotchId, PieceId, PointId } from '../generated/toile_web.js';
 import type { ToolHost, ToolPointer } from './tools.svelte.js';
 
 /** What the Select tool needs from the Rust canvas (PatternCanvas). Positions are CSS px in the canvas. */
@@ -30,6 +32,7 @@ export interface EditCanvas {
   clearMarquee(): void;
   dragPointsStart(points: PointId[], grab: PointId, x: number, y: number): boolean;
   dragHandleStart(segment: PointId, handle: HandleEnd, x: number, y: number): boolean;
+  dragNotchStart(notch: NotchId): boolean;
   dragTo(x: number, y: number): Command | null | undefined;
   dragEnd(): void;
 }
@@ -42,6 +45,9 @@ export interface EditHost extends ToolHost {
   readonly movingPoints: PointId[];
   /** Sets the selection. The pieces of the points and segments are selected too. */
   selectEdit(points: PointId[], segments: PointId[], pieces?: PieceId[]): void;
+  readonly selectedNotches: NotchId[];
+  /** Selects notches (and their pieces); no points or segments. */
+  selectNotches(notches: NotchId[], pieces?: PieceId[]): void;
   /** Sends one command of a drag: the engine changes now, and a refused command shows no message. */
   liveEdit(command: Command): boolean;
   /** Adds a point on a segment at the parameter t and selects it. */
@@ -53,7 +59,7 @@ export const DRAG_SLOP = 4;
 /** The second click of a double click comes within this time, in ms. */
 export const DOUBLE_CLICK_TIME = 500;
 
-type Mode = 'press' | 'points' | 'handle' | 'marquee';
+type Mode = 'press' | 'points' | 'handle' | 'notch' | 'marquee';
 
 interface Press {
   pointerId: number;
@@ -154,6 +160,7 @@ export class SelectTool {
         break;
       case 'points':
       case 'handle':
+      case 'notch':
         canvas.dragEnd();
         this.#host.liveEdit({ type: 'commitGesture' });
         break;
@@ -186,7 +193,7 @@ export class SelectTool {
     const canvas = this.#canvas;
     this.#press = null;
     if (!press || !canvas) return;
-    if (press.mode === 'points' || press.mode === 'handle') {
+    if (press.mode === 'points' || press.mode === 'handle' || press.mode === 'notch') {
       canvas.dragEnd();
       this.#host.liveEdit({ type: 'cancelGesture' });
     } else if (press.mode === 'marquee') {
@@ -237,6 +244,20 @@ export class SelectTool {
       }
       case 'handle':
         return null;
+      case 'notch': {
+        const id = hit.notch;
+        const notches = host.selectedNotches;
+        const selected = notches.includes(id);
+        if (additive) {
+          if (!selected) host.selectNotches([...notches, id], host.selected);
+          return selected ? () => host.selectNotches(without(notches, id), host.selected) : null;
+        }
+        if (!selected) {
+          host.selectNotches([id]);
+          return null;
+        }
+        return () => host.selectNotches([id]);
+      }
       case 'piece': {
         const piece = hit.piece;
         const pieces = host.selected;
@@ -259,6 +280,10 @@ export class SelectTool {
     if (hit?.kind === 'handle' && canvas.dragHandleStart(hit.segment, hit.handle, press.x, press.y)) {
       host.liveEdit({ type: 'beginGesture' });
       return 'handle';
+    }
+    if (hit?.kind === 'notch' && canvas.dragNotchStart(hit.notch)) {
+      host.liveEdit({ type: 'beginGesture' });
+      return 'notch';
     }
     if (hit?.kind === 'point' || hit?.kind === 'segment') {
       const grab = hit.kind === 'point' ? hit.point : hit.segment;

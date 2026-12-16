@@ -1,6 +1,7 @@
 //! The Select tool part of `PatternCanvas` (ticket 05): the selected points and segments, the hit
-//! test for an edit (handle, point, segment, piece), the marquee, point and handle drags, the
-//! pattern layer with the point handles, and the length labels.
+//! test for an edit (handle, point, notch, segment, piece), the marquee, point and handle drags,
+//! the pattern layer with the point handles, and the length labels. The points and segments of
+//! internal lines (ticket 08) are edited like those of outlines; notches are in `pattern_marks.rs`.
 //!
 //! All of this is UI state, not commands. A drag gives JavaScript the command for each pointer
 //! move (`dragTo`); JavaScript sends it to `Engine.dispatch` between `beginGesture` and
@@ -9,7 +10,7 @@
 
 use serde::Serialize;
 use toile_engine::geometry::{Path, Point, Rect, Segment};
-use toile_engine::{Command, Engine, HandleEnd, PieceId, PointId};
+use toile_engine::{Command, Engine, HandleEnd, NotchId, PieceId, PointId};
 use toile_render::grid::snap_step;
 use toile_render::{StrokeStyle, Strokes};
 use wasm_bindgen::prelude::*;
@@ -19,10 +20,11 @@ use crate::to_js;
 
 #[wasm_bindgen(typescript_custom_section)]
 const EDIT_TYPES: &'static str = r#"
-/** What is under the pointer for the Select tool, the most specific first: a curve handle or a point (the nearer), a segment (with the parameter t of the nearest point on it), the inside of a piece. */
+/** What is under the pointer for the Select tool, the most specific first: a curve handle or a point (the nearer), a notch, a segment of an outline or an internal line (with the parameter t of the nearest point on it), the inside of a piece. */
 export type EditHit =
   | { kind: "handle"; piece: PieceId; segment: PointId; handle: HandleEnd }
   | { kind: "point"; piece: PieceId; point: PointId }
+  | { kind: "notch"; piece: PieceId; notch: NotchId }
   | { kind: "segment"; piece: PieceId; segment: PointId; t: number }
   | { kind: "piece"; piece: PieceId };
 
@@ -53,6 +55,10 @@ enum EditHit {
         piece: PieceId,
         point: PointId,
     },
+    Notch {
+        piece: PieceId,
+        notch: NotchId,
+    },
     Segment {
         piece: PieceId,
         segment: PointId,
@@ -78,13 +84,15 @@ pub(crate) struct EditState {
     /// have them are in the piece selection too (the app does that).
     points: Vec<PointId>,
     segments: Vec<PointId>,
+    /// The selected notches, sorted (ticket 08).
+    notches: Vec<NotchId>,
     /// The marquee, mm.
     marquee: Option<(Point, Point)>,
-    drag: Option<Drag>,
+    pub(crate) drag: Option<Drag>,
 }
 
 #[derive(Debug)]
-enum Drag {
+pub(crate) enum Drag {
     /// `grab` follows the pointer (and snaps to the grid); the other points move with it.
     Points {
         points: Vec<PointId>,
@@ -99,6 +107,8 @@ enum Drag {
         /// The handle position minus the pointer at the start, mm.
         offset: Point,
     },
+    /// A notch follows the pointer along its outline.
+    Notch { notch: NotchId },
 }
 
 impl EditState {
@@ -106,8 +116,19 @@ impl EditState {
         self.points.binary_search(&id).is_ok()
     }
 
-    fn has_segment(&self, id: PointId) -> bool {
+    pub(crate) fn has_segment(&self, id: PointId) -> bool {
         self.segments.binary_search(&id).is_ok()
+    }
+
+    pub(crate) fn has_notch(&self, id: NotchId) -> bool {
+        self.notches.binary_search(&id).is_ok()
+    }
+
+    /// Sets the selected notches (sorted). True if they changed.
+    pub(crate) fn set_notches(&mut self, notches: Vec<NotchId>) -> bool {
+        let changed = notches != self.notches;
+        self.notches = notches;
+        changed
     }
 
     /// The segments that the selection touches, in drawing order: the selected segments and the
@@ -115,8 +136,7 @@ impl EditState {
     fn touched_segments(&self, engine: &Engine) -> Vec<PointId> {
         let mut out = Vec::new();
         for piece in engine.pieces() {
-            for segment in piece.outline() {
-                let start = segment.start;
+            for (start, _, _) in piece.all_segments() {
                 let end = piece.segment_end(start);
                 if self.has_segment(start)
                     || self.has_point(start)
@@ -136,9 +156,10 @@ impl EditState {
     }
 }
 
-/// The pattern layer: the outlines, the selection, and on top the points and curve handles of
-/// the selected pieces. A selected piece without selected points or segments has a selection
-/// outline; with them, a normal outline with its selected segments in the selection color.
+/// The pattern layer: the outlines, the selection, the marks (internal lines, notches, grainlines),
+/// and on top the points and curve handles of the selected pieces. A selected piece without
+/// selected points, segments or notches has a selection outline; with them, a normal outline with
+/// its selected segments in the selection color.
 pub(crate) fn draw_pattern(
     strokes: &mut Strokes,
     engine: &Engine,
@@ -160,7 +181,9 @@ pub(crate) fn draw_pattern(
             .filter(|(start, _, _)| edit.has_segment(*start))
             .map(|(_, from, segment)| (from, segment))
             .collect();
-        let has_points = piece.outline().iter().any(|s| edit.has_point(s.start));
+        let has_points = piece.path_points().any(|id| edit.has_point(id))
+            || piece.all_segments().any(|(id, _, _)| edit.has_segment(id))
+            || piece.notches().iter().any(|n| edit.has_notch(n.id()));
         if parts.is_empty() && !has_points {
             strokes.path(&piece.path(), StrokeStyle::Selection);
             continue;
@@ -175,9 +198,12 @@ pub(crate) fn draw_pattern(
             strokes.path(&path, StrokeStyle::Selection);
         }
     }
+    for piece in engine.pieces() {
+        crate::pattern_marks::draw_marks(strokes, piece, edit);
+    }
     let touched = edit.touched_segments(engine);
     for piece in &selected {
-        for (start, from, segment) in piece.segments() {
+        for (start, from, segment) in piece.all_segments() {
             if let Segment::Cubic { ctrl1, ctrl2, to } = segment
                 && touched.contains(&start)
             {
@@ -185,9 +211,9 @@ pub(crate) fn draw_pattern(
                 strokes.curve_handle(to, ctrl2);
             }
         }
-        for segment in piece.outline() {
-            if let Some(at) = piece.point(segment.start) {
-                strokes.point_handle(at, edit.has_point(segment.start));
+        for id in piece.path_points() {
+            if let Some(at) = piece.point(id) {
+                strokes.point_handle(at, edit.has_point(id));
             }
         }
     }
@@ -242,11 +268,17 @@ impl PatternCanvas {
                 point: p.point,
             }),
             _ => engine
-                .segment_at(at, tolerance)
-                .map(|s| EditHit::Segment {
-                    piece: s.piece,
-                    segment: s.segment,
-                    t: s.t,
+                .notch_at(at, tolerance)
+                .map(|n| EditHit::Notch {
+                    piece: n.piece,
+                    notch: n.notch,
+                })
+                .or_else(|| {
+                    engine.segment_at(at, tolerance).map(|s| EditHit::Segment {
+                        piece: s.piece,
+                        segment: s.segment,
+                        t: s.t,
+                    })
                 })
                 .or_else(|| {
                     engine
@@ -332,8 +364,8 @@ impl PatternCanvas {
         Ok(true)
     }
 
-    /// The command that moves the dragged points or handle to the pointer at (x, y) CSS px, or
-    /// null if nothing moves. Send it to the engine in a gesture.
+    /// The command that moves the dragged points, handle or notch to the pointer at (x, y) CSS px,
+    /// or null if nothing moves. Send it to the engine in a gesture.
     #[wasm_bindgen(js_name = dragTo, unchecked_return_type = "Command | null")]
     pub fn drag_to(&self, x: f64, y: f64) -> Result<JsValue, JsError> {
         let at = self.view.to_mm([x, y]);
@@ -375,6 +407,10 @@ impl PatternCanvas {
                         position: target,
                     })
             }
+            Some(Drag::Notch { notch }) => {
+                let flatten = (0.25 / self.view.scale()).clamp(1e-3, 0.5);
+                crate::pattern_marks::notch_drag_command(&engine, *notch, at, flatten)
+            }
         };
         to_js(&command)
     }
@@ -400,7 +436,7 @@ impl PatternCanvas {
             } else {
                 -1.0
             };
-            for (start, from, segment) in piece.segments() {
+            for (start, from, segment) in piece.all_segments() {
                 if labels.len() == MAX_LABELS || !touched.contains(&start) {
                     continue;
                 }
