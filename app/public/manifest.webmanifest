@@ -9,8 +9,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "theme_color": "#1a1c1f",
-  "background_color": "#090b0e",
+  "theme_color": "#fdfdfb",
+  "background_color": "#fdfdfb",
   "categories": ["design", "productivity"],
   "icons": [
     { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },

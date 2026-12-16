@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { toasts } from '@toile/ui';
+import { tick } from 'svelte';
 import App from '../App.svelte';
+import { isStarting, SLOW_START_MS } from '../AppSplash.svelte';
 import { EngineStore, type EngineCore } from '../engine.svelte.js';
 import { GpuStore } from '../gpu.svelte.js';
 import { openWasmGpu } from '../wasm-gpu.js';
@@ -28,6 +30,75 @@ async function openMenu() {
 afterEach(() => toasts.clear());
 
 describe('App', () => {
+  it('starts in Ecru (the light theme); the theme switch gives Nocturne (dark)', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const root = document.documentElement;
+    expect(root.dataset.theme).toBe('light');
+    expect(root.style.colorScheme).toBe('light');
+    const theme = screen.getByRole('group', { name: 'Theme' });
+    expect(within(theme).getAllByRole('radio').map((radio) => radio.textContent?.trim())).toEqual(['Light', 'Dark']);
+    expect(within(theme).getByRole('radio', { name: 'Light' }).getAttribute('aria-checked')).toBe('true');
+    await user.click(within(theme).getByRole('radio', { name: 'Dark' }));
+    expect(root.dataset.theme).toBe('dark');
+  });
+
+  it('shows the splash while the engine and the GPU start; then the window and the No project empty state', async () => {
+    const engine = new EngineStore();
+    const gpu = new GpuStore();
+    render(App, { props: { engine, gpu } });
+    const app = document.querySelector<HTMLElement>('.app')!;
+    // The splash is one status region; the window behind it is inert.
+    expect(screen.getByRole('status', { name: 'Opening Toile' })).toBeTruthy();
+    expect(app.inert).toBe(true);
+    await engine.load(async () => openNodeEngine());
+    await tick();
+    expect(screen.getByTestId('splash')).toBeTruthy();
+    await gpu.load(openWasmGpu);
+    await tick();
+    expect(screen.queryByTestId('splash')).toBeNull();
+    expect(app.inert).toBe(false);
+    // The 2D pane: a plate with a motif, a title in the display serif, one sentence and the actions.
+    const empty = screen.getByRole('region', { name: 'No project' });
+    expect(within(empty).getByRole('heading', { level: 2, name: 'No project' })).toBeTruthy();
+    expect(empty.querySelector('.tl-empty__toile')).toBeTruthy();
+    expect(empty.querySelector('.tl-motif svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(empty.textContent).toContain('Start a new project.');
+    expect(within(empty).getByRole('button', { name: 'New project' })).toBeTruthy();
+    // No storage in this test: no Open project button.
+    expect(within(empty).queryByRole('button', { name: 'Open project' })).toBeNull();
+    expect(statusBar().textContent).toContain('No project');
+  });
+
+  it('the splash says why after 4 s, and goes when the engine stops', async () => {
+    vi.useFakeTimers();
+    try {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const engine = new EngineStore();
+      render(App, { props: { engine, gpu: new GpuStore() } });
+      const splash = screen.getByTestId('splash');
+      expect(splash.textContent).not.toContain('The 3D engine is not ready yet.');
+      await vi.advanceTimersByTimeAsync(SLOW_START_MS);
+      expect(splash.textContent).toContain('The 3D engine is not ready yet.');
+      await engine.load(() => Promise.reject(new Error('no wasm')));
+      await tick();
+      expect(screen.queryByTestId('splash')).toBeNull();
+      expect(screen.getByText('The engine stopped. Reload the page.')).toBeTruthy();
+      spy.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('isStarting: the engine loads, or the GPU or the last project after it', () => {
+    expect(isStarting('loading', 'loading', false)).toBe(true);
+    expect(isStarting('ready', 'loading', false)).toBe(true);
+    expect(isStarting('ready', 'ready', true)).toBe(true);
+    expect(isStarting('ready', 'ready', false)).toBe(false);
+    expect(isStarting('ready', 'unsupported', false)).toBe(false);
+    expect(isStarting('failed', 'loading', true)).toBe(false);
+  });
+
   it('shows the Toile window with its landmarks', async () => {
     await renderApp();
     expect(screen.getByRole('heading', { level: 1, name: 'Toile' })).toBeTruthy();
@@ -46,7 +117,10 @@ describe('App', () => {
     const engine = await renderApp();
     await user.click(await screen.findByRole('button', { name: 'New project' }));
     expect(statusBar().textContent).toContain('0 pieces');
-    expect(screen.getByText('The project has no pieces.')).toBeTruthy();
+    // The No pieces empty state. Without WebGPU there is no canvas, so no Draw piece button.
+    const empty = screen.getByRole('region', { name: 'No pieces' });
+    expect(within(empty).queryByRole('button', { name: 'Draw piece' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'No project' })).toBeNull();
     expect(engine.snapshot).toEqual({
       revision: 1,
       project: { name: 'Untitled', pieceCount: 0, pieces: [], seams: [] },
