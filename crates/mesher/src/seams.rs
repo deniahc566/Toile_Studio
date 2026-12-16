@@ -14,6 +14,12 @@
 //! fixed with different counts), its sides keep their counts and the simulation sews it by the
 //! fraction of length instead (`toile_sim`). Counts are derived data: nothing is saved.
 //!
+//! While the pattern is edited (ticket 19), a seam keeps the count it had ([`mesh_inputs_keeping`],
+//! [`SeamCounts`]) while it stays within [`KEEP_RATIO`] of the count a fresh mesh would get: an
+//! edit that makes one side a little longer or shorter re-meshes only the edited piece, not the
+//! piece on the other side of the seam too (the simulation then keeps that piece's state as it
+//! is). A fresh [`mesh_inputs`] (a project opened, the tests) does not depend on what came before.
+//!
 //! Folded pieces (ticket 09): seams name the real points of the drawn half; in the mesh of the
 //! full piece the edges of a real segment are those of the full outline segment `k` whose
 //! `PieceGeometry::segments[k]` is that segment, not mirrored ([`span_segments`]). Its mirror
@@ -22,15 +28,29 @@
 
 use std::collections::BTreeMap;
 
-use toile_engine::{EdgeSpan, Engine, Piece, PieceGeometry, PieceId};
+use toile_engine::{EdgeSpan, Engine, Piece, PieceGeometry, PieceId, SeamId};
 
 use crate::sample::{MAX_SEGMENT_EDGES, auto_edge_count};
 use crate::{Mesh, MeshInput};
 
+/// The edge count of each seam (both sides), as [`mesh_inputs_keeping`] chose it last.
+pub type SeamCounts = BTreeMap<SeamId, u32>;
+
+/// A seam keeps its last edge count while the count a fresh mesh would give it is at most this
+/// many times more, or less (ticket 19): its edges stay within 25 % of the fresh edge length.
+pub const KEEP_RATIO: f64 = 1.25;
+
 /// The mesh input of every piece of the open project, in piece order: [`MeshInput::from_piece`]
 /// with the edge counts that its seams need (see the module docs).
 pub fn mesh_inputs(engine: &Engine) -> Vec<(PieceId, MeshInput)> {
-    let mut counts = seam_edge_counts(engine);
+    mesh_inputs_keeping(engine, &mut SeamCounts::new())
+}
+
+/// [`mesh_inputs`], but a seam keeps its count in `kept` (the counts of the last call; updated)
+/// while the count of a fresh mesh is within [`KEEP_RATIO`] of it (ticket 19). The app keeps
+/// `kept` next to its mesh cache.
+pub fn mesh_inputs_keeping(engine: &Engine, kept: &mut SeamCounts) -> Vec<(PieceId, MeshInput)> {
+    let mut counts = seam_edge_counts_keeping(engine, kept);
     engine
         .pieces()
         .map(|piece| {
@@ -98,6 +118,16 @@ struct Side {
 /// The edge count of each full outline segment of each piece that a seam needs (`None`: the
 /// automatic count), by piece; a piece without seams is not in the map.
 pub fn seam_edge_counts(engine: &Engine) -> BTreeMap<PieceId, Vec<Option<u32>>> {
+    seam_edge_counts_keeping(engine, &mut SeamCounts::new())
+}
+
+/// [`seam_edge_counts`], keeping the counts of `kept` within [`KEEP_RATIO`] (see
+/// [`mesh_inputs_keeping`]); `kept` gets the count of every seam now.
+pub fn seam_edge_counts_keeping(
+    engine: &Engine,
+    kept: &mut SeamCounts,
+) -> BTreeMap<PieceId, Vec<Option<u32>>> {
+    let previous = std::mem::take(kept);
     let mut geometries: BTreeMap<PieceId, PieceGeometry> = BTreeMap::new();
     let mut fixed: BTreeMap<(PieceId, usize), u32> = BTreeMap::new();
     let mut side = |span: &EdgeSpan| -> Option<Side> {
@@ -125,10 +155,10 @@ pub fn seam_edge_counts(engine: &Engine) -> BTreeMap<PieceId, Vec<Option<u32>>> 
     let mut seams = Vec::new();
     for seam in engine.seams() {
         if let (Some(a), Some(b)) = (side(&seam.a), side(&seam.b)) {
-            seams.push((a, b));
+            seams.push((seam.id, a, b));
         }
     }
-    for (a, b) in &seams {
+    for (id, a, b) in &seams {
         // The fixed edges of each side, its free segments, and the count it would like.
         let split = |side: &Side| {
             let mut sum = 0;
@@ -155,12 +185,19 @@ pub fn seam_edge_counts(engine: &Engine) -> BTreeMap<PieceId, Vec<Option<u32>>> 
             (true, true) => continue,
             (true, false) => fixed_a,
             (false, true) => fixed_b,
-            (false, false) => want_a.max(want_b).max(least),
+            (false, false) => {
+                let fresh = want_a.max(want_b).max(least);
+                match previous.get(id) {
+                    Some(&last) if last >= least && keeps(last, fresh) => last,
+                    _ => fresh,
+                }
+            }
         };
         if count < least {
             // One side is fixed with fewer edges than the other side's segments need.
             continue;
         }
+        kept.insert(*id, count);
         for (side, free, already) in [(a, &free_a, fixed_a), (b, &free_b, fixed_b)] {
             let lengths: Vec<f64> = free.iter().map(|&i| side.lengths[i]).collect();
             for (&i, n) in free.iter().zip(share(count - already, &lengths)) {
@@ -183,6 +220,12 @@ pub fn seam_edge_counts(engine: &Engine) -> BTreeMap<PieceId, Vec<Option<u32>>> 
         }
     }
     counts
+}
+
+/// True if a seam can keep `last` edges where a fresh mesh would give it `fresh`.
+fn keeps(last: u32, fresh: u32) -> bool {
+    let ratio = f64::from(last) / f64::from(fresh.max(1));
+    (1.0 / KEEP_RATIO..=KEEP_RATIO).contains(&ratio)
 }
 
 /// `total` edges (at least one per segment) over segments of these lengths, in proportion to
@@ -232,6 +275,16 @@ fn share(total: u32, lengths: &[f64]) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_seam_keeps_its_count_within_a_quarter() {
+        assert!(keeps(13, 14));
+        assert!(keeps(13, 11));
+        assert!(keeps(4, 5));
+        assert!(!keeps(3, 4));
+        assert!(!keeps(13, 17));
+        assert!(!keeps(13, 10));
+    }
 
     #[test]
     fn a_total_is_shared_by_length_with_one_edge_or_more_each() {

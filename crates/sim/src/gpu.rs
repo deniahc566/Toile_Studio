@@ -19,7 +19,7 @@
 //! | 10 | body (uniform: the field's grid, the floor, friction range) | | | ✓ | ✓ | | | | |
 //! | 11 | field (`r16float` 3D texture, `textureLoad`) | | TEXTURE_BINDING, COPY_DST | r | r | | | | |
 //! | 12 | contacts (distance, friction, stiffness) | 16 B | STORAGE | r | r | | | | |
-//! | 13 | springs (seams, ticket 16: slots, weights, stiffness, last gap) | | STORAGE, COPY_DST | | r | | rw | | |
+//! | 13 | springs (seams, ticket 16: slots, weights, stiffness, last gap) | | STORAGE, COPY_DST, COPY_SRC | | r | | rw | | |
 //! | 16 | drag (uniform, 32 B; ticket 17) | | UNIFORM, COPY_DST | | ✓ | | | | |
 //!
 //! Storage buffers per stage: predict 4, solve 7, update 2, sew 2, normals 4, motion 3 (1 of the
@@ -42,6 +42,10 @@
 //! stiffness) when the pointer moves; `solve` adds the spring to the dragged slot's block. The
 //! pick that finds the slot reads the positions back once, when the pointer goes down
 //! ([`GpuCloth::read_positions`]).
+//!
+//! **A re-mesh** (ticket 19): [`GpuCloth::read_state`] reads the positions, the slots and the
+//! springs back in one copy; the new cloth starts from the state that [`crate::carry_state`] made
+//! of it ([`GpuCloth::set_state`]).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -55,6 +59,7 @@ use wgpu::util::DeviceExt;
 use crate::body::{Body, CONTACT_RANGE, FRICTION_SPEED, HARD_SHARE};
 use crate::drag::Drag;
 use crate::params::{REST_TIME, SimParams, is_calm};
+use crate::remesh::ClothState;
 use crate::setup::{ClothSetup, Contact, Spring};
 use crate::sew::seam_ramp;
 
@@ -734,7 +739,7 @@ impl GpuCloth {
         let springs = init(
             "cloth springs",
             bytemuck::cast_slice(&setup.springs),
-            storage | wgpu::BufferUsages::COPY_DST,
+            storage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
         );
         let motion = init(
             "cloth motion",
@@ -1047,6 +1052,98 @@ impl GpuCloth {
         queue.submit([encoder.finish()]);
     }
 
+    /// Starts from `state` (ticket 19: the cloth's state before a re-mesh, [`crate::carry_state`])
+    /// instead of the first positions, and makes its normals. A state that does not fit the setup
+    /// is ignored. Frames count from 0 again; [`GpuCloth::reset`] still goes back to the first
+    /// positions.
+    pub fn set_state(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, state: &ClothState) {
+        if !state.fits(&self.setup) {
+            return;
+        }
+        let positions: Vec<[f32; 4]> = state
+            .positions
+            .iter()
+            .map(|p| [p.x, p.y, p.z, 1.0])
+            .collect();
+        queue.write_buffer(&self.positions, 0, bytemuck::cast_slice(&positions));
+        let slots: Vec<SlotState> = state
+            .positions
+            .iter()
+            .zip(&state.velocities)
+            .zip(&self.setup.pinned)
+            .map(|((p, v), &pinned)| slot_state(*p, *v, pinned))
+            .collect();
+        queue.write_buffer(&self.slots, 0, bytemuck::cast_slice(&slots));
+        if !state.springs.is_empty() {
+            queue.write_buffer(&self.springs, 0, bytemuck::cast_slice(&state.springs));
+        }
+        self.frames = 0;
+        self.epoch += 1;
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("cloth state"),
+        });
+        self.encode(&mut encoder, 0);
+        queue.submit([encoder.finish()]);
+    }
+
+    /// Reads the cloth's state back (ticket 19): the positions, the slots (velocities) and the
+    /// springs, in one copy and one map. [`GpuCloth::parse_state`] makes a [`ClothState`] of the
+    /// bytes. Once per re-mesh, never in each frame.
+    pub fn read_state(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Readback {
+        let [positions, slots, springs] = self.state_sizes();
+        let size = (positions + slots + springs).max(16);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cloth state read"),
+            size,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("cloth state read"),
+        });
+        encoder.copy_buffer_to_buffer(&self.positions, 0, &buffer, 0, positions);
+        encoder.copy_buffer_to_buffer(&self.slots, 0, &buffer, positions, slots);
+        if springs > 0 {
+            encoder.copy_buffer_to_buffer(&self.springs, 0, &buffer, positions + slots, springs);
+        }
+        queue.submit([encoder.finish()]);
+        Readback::map(buffer)
+    }
+
+    /// The state in the bytes of [`GpuCloth::read_state`]; `None` if they are not this cloth's.
+    pub fn parse_state(&self, bytes: &[u8]) -> Option<ClothState> {
+        let [positions, slots, springs] = self.state_sizes().map(|n| n as usize);
+        if bytes.len() < positions + slots + springs {
+            return None;
+        }
+        let points: Vec<[f32; 4]> = bytemuck::pod_collect_to_vec(&bytes[..positions]);
+        let states: Vec<SlotState> =
+            bytemuck::pod_collect_to_vec(&bytes[positions..positions + slots]);
+        let springs: Vec<Spring> =
+            bytemuck::pod_collect_to_vec(&bytes[positions + slots..positions + slots + springs]);
+        Some(ClothState {
+            positions: points
+                .iter()
+                .map(|p| glam::Vec3::new(p[0], p[1], p[2]))
+                .collect(),
+            velocities: states
+                .iter()
+                .map(|s| glam::Vec3::new(s.velocity[0], s.velocity[1], s.velocity[2]))
+                .collect(),
+            springs,
+        })
+    }
+
+    /// The bytes of the positions, the slots and the springs.
+    fn state_sizes(&self) -> [u64; 3] {
+        let count = self.setup.vertex_count() as u64;
+        [
+            count * 16,
+            count * std::mem::size_of::<SlotState>() as u64,
+            (self.setup.springs.len() * std::mem::size_of::<Spring>()) as u64,
+        ]
+    }
+
     /// Reads the positions back (`vec4<f32>` per slot): for tests, and once when the pointer
     /// goes down for a drag (ticket 17); never in each frame.
     pub fn read_positions(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Readback {
@@ -1074,12 +1171,17 @@ fn first_slots(setup: &ClothSetup) -> Vec<SlotState> {
         .positions
         .iter()
         .zip(&setup.pinned)
-        .map(|(p, &pinned)| SlotState {
-            velocity: [0.0; 4],
-            previous: [p.x, p.y, p.z, 0.0],
-            inertia: [p.x, p.y, p.z, if pinned { -1.0 } else { 0.0 }],
-        })
+        .map(|(p, &pinned)| slot_state(*p, glam::Vec3::ZERO, pinned))
         .collect()
+}
+
+/// The state of a slot at `p` moving at `v` (the next `predict` makes the rest).
+fn slot_state(p: glam::Vec3, v: glam::Vec3, pinned: bool) -> SlotState {
+    SlotState {
+        velocity: [v.x, v.y, v.z, 0.0],
+        previous: [p.x, p.y, p.z, 0.0],
+        inertia: [p.x, p.y, p.z, if pinned { -1.0 } else { 0.0 }],
+    }
 }
 
 #[cfg(test)]
