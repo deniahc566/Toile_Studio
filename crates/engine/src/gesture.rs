@@ -1,0 +1,239 @@
+//! Gestures: many edits, one undo step.
+//!
+//! A drag changes the project live: each pointer move is a command, and the frontend draws the
+//! new geometry (the inspector, the 3D cloth in ticket 19). But the whole drag is one undo step.
+//! So the frontend sends `BeginGesture`, then the edits, then `CommitGesture`:
+//!
+//! - `BeginGesture` keeps a copy of the project (cheap: the pieces are shared `Arc`s).
+//! - An edit in a gesture changes the project and the revision as usual, but the history records
+//!   nothing.
+//! - `CommitGesture` records one undo step: the project before the gesture, with the label of the
+//!   first edit that changed something ("Move point"). If the project is the same as before
+//!   (a drag back to the start), there is no step.
+//! - `CancelGesture` (Esc) puts back the copy. No step.
+//! - `Undo` and `Redo` commit an open gesture first; `NewProject` drops it; `BeginGesture`
+//!   commits the one before.
+//!
+//! IDs that the gesture used (an added point) are not given again after a cancel: the ID counter
+//! is outside the project.
+
+use std::sync::Arc;
+
+use crate::Engine;
+use crate::error::CommandError;
+use crate::project::Project;
+
+#[derive(Debug)]
+pub(crate) struct Gesture {
+    /// The project at `BeginGesture`.
+    base: Project,
+    /// The label of the first edit in the gesture that changed the project.
+    label: Option<&'static str>,
+}
+
+impl Engine {
+    /// Starts a gesture (after committing an open one). True if the state changed.
+    pub(crate) fn begin_gesture(&mut self) -> Result<bool, CommandError> {
+        let base = self.project.clone().ok_or(CommandError::NoProject)?;
+        let committed = self.commit_gesture();
+        self.gesture = Some(Gesture { base, label: None });
+        Ok(committed)
+    }
+
+    /// Ends the open gesture with one undo step for its edits. True if it recorded a step.
+    pub(crate) fn commit_gesture(&mut self) -> bool {
+        let (Some(gesture), Some(project)) = (self.gesture.take(), &self.project) else {
+            return false;
+        };
+        if same(project, &gesture.base) {
+            return false;
+        }
+        self.history
+            .record(gesture.label.unwrap_or("Edit"), gesture.base);
+        true
+    }
+
+    /// Ends the open gesture and puts back the project as it was at its start. True if the
+    /// project changed.
+    pub(crate) fn cancel_gesture(&mut self) -> bool {
+        let (Some(gesture), Some(project)) = (self.gesture.take(), &mut self.project) else {
+            return false;
+        };
+        if same(project, &gesture.base) {
+            return false;
+        }
+        *project = gesture.base;
+        true
+    }
+
+    /// Records an edit that changed the project: an undo step, or in a gesture only its label.
+    pub(crate) fn record(&mut self, label: &'static str, before: Project) {
+        match &mut self.gesture {
+            Some(gesture) => {
+                gesture.label.get_or_insert(label);
+            }
+            None => self.history.record(label, before),
+        }
+    }
+}
+
+/// True if two projects have the same content. Unchanged pieces are the same `Arc`.
+fn same(a: &Project, b: &Project) -> bool {
+    a.name == b.name
+        && a.pieces.len() == b.pieces.len()
+        && a.pieces
+            .iter()
+            .zip(&b.pieces)
+            .all(|(x, y)| Arc::ptr_eq(x, y) || x == y)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::geometry::Point;
+    use crate::{Command, Engine, Piece, PointId};
+
+    fn p(x: f64, y: f64) -> Point {
+        Point::new(x, y)
+    }
+
+    fn engine() -> (Engine, PointId) {
+        let mut engine = Engine::new();
+        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::AddPiece {
+                points: vec![p(0.0, 0.0), p(100.0, 0.0), p(100.0, 50.0), p(0.0, 50.0)],
+            })
+            .unwrap();
+        let b = engine.pieces().next().unwrap().outline()[1].start;
+        (engine, b)
+    }
+
+    fn position(engine: &Engine, id: PointId) -> Point {
+        engine.pieces().find_map(|piece| piece.point(id)).unwrap()
+    }
+
+    fn model(engine: &Engine) -> Vec<Piece> {
+        engine.pieces().cloned().collect()
+    }
+
+    fn step(points: Vec<PointId>, dx: f64) -> Command {
+        Command::MovePoints {
+            points,
+            delta: p(dx, 0.0),
+        }
+    }
+
+    #[test]
+    fn a_drag_is_live_and_one_undo_step() {
+        let (mut engine, b) = engine();
+        let before = model(&engine);
+        let revision = engine.revision();
+        let begun = engine.apply(Command::BeginGesture).unwrap();
+        assert_eq!(begun.revision, revision, "begin changes nothing");
+        for i in 1..=5 {
+            let snapshot = engine.apply(step(vec![b], 2.0)).unwrap();
+            // Live: the snapshot and the pieces follow each move.
+            assert_eq!(position(&engine, b), p(100.0 + 2.0 * i as f64, 0.0));
+            assert_eq!(snapshot.revision, revision + i);
+            assert_eq!(snapshot.undo.as_deref(), Some("Add piece"), "no step yet");
+        }
+        let committed = engine.apply(Command::CommitGesture).unwrap();
+        assert_eq!(committed.undo.as_deref(), Some("Move point"));
+        assert_eq!(committed.revision, revision + 6);
+        let after = model(&engine);
+        engine.apply(Command::Undo).unwrap();
+        assert_eq!(model(&engine), before, "one undo goes back before the drag");
+        assert_eq!(engine.snapshot().undo.as_deref(), Some("Add piece"));
+        engine.apply(Command::Redo).unwrap();
+        assert_eq!(model(&engine), after);
+    }
+
+    #[test]
+    fn cancel_puts_back_the_project() {
+        let (mut engine, b) = engine();
+        let before = model(&engine);
+        engine.apply(Command::BeginGesture).unwrap();
+        engine.apply(step(vec![b], 7.0)).unwrap();
+        engine
+            .apply(Command::InsertPoint { segment: b, t: 0.5 })
+            .unwrap();
+        let inserted = engine.pieces().next().unwrap().outline()[2].start;
+        let revision = engine.revision();
+        let cancelled = engine.apply(Command::CancelGesture).unwrap();
+        assert_eq!(model(&engine), before);
+        assert_eq!(cancelled.revision, revision + 1);
+        assert_eq!(cancelled.undo.as_deref(), Some("Add piece"));
+        assert_eq!(cancelled.redo, None);
+        // The point ID of the cancelled insert is not given again.
+        engine
+            .apply(Command::InsertPoint { segment: b, t: 0.5 })
+            .unwrap();
+        assert!(engine.pieces().next().unwrap().outline()[2].start.0 > inserted.0);
+        // Nothing open: commit and cancel do nothing.
+        let snapshot = engine.snapshot();
+        assert_eq!(engine.apply(Command::CommitGesture).unwrap(), snapshot);
+        assert_eq!(engine.apply(Command::CancelGesture).unwrap(), snapshot);
+    }
+
+    #[test]
+    fn a_gesture_back_to_the_start_or_without_edits_makes_no_step() {
+        let (mut engine, b) = engine();
+        engine.apply(Command::BeginGesture).unwrap();
+        engine.apply(step(vec![b], 5.0)).unwrap();
+        engine.apply(step(vec![b], -5.0)).unwrap();
+        let revision = engine.revision();
+        let snapshot = engine.apply(Command::CommitGesture).unwrap();
+        assert_eq!(snapshot.undo.as_deref(), Some("Add piece"));
+        assert_eq!(snapshot.revision, revision);
+        engine.apply(Command::BeginGesture).unwrap();
+        engine.apply(Command::CommitGesture).unwrap();
+        assert_eq!(engine.history.len(), (1, 0));
+    }
+
+    #[test]
+    fn a_refused_edit_in_a_gesture_keeps_the_gesture() {
+        let (mut engine, b) = engine();
+        engine.apply(Command::BeginGesture).unwrap();
+        engine.apply(step(vec![b], 10.0)).unwrap();
+        // B onto A: refused, B stays at the last good position.
+        assert!(
+            engine
+                .apply(Command::SetPointPosition {
+                    point: b,
+                    position: p(0.0, 0.0)
+                })
+                .is_err()
+        );
+        assert_eq!(position(&engine, b), p(110.0, 0.0));
+        engine.apply(step(vec![b], 10.0)).unwrap();
+        engine.apply(Command::CommitGesture).unwrap();
+        assert_eq!(position(&engine, b), p(120.0, 0.0));
+        engine.apply(Command::Undo).unwrap();
+        assert_eq!(position(&engine, b), p(100.0, 0.0));
+    }
+
+    #[test]
+    fn undo_commits_an_open_gesture_and_new_project_drops_it() {
+        let (mut engine, b) = engine();
+        engine.apply(Command::BeginGesture).unwrap();
+        engine.apply(step(vec![b], 10.0)).unwrap();
+        let undone = engine.apply(Command::Undo).unwrap();
+        assert_eq!(position(&engine, b), p(100.0, 0.0));
+        assert_eq!(undone.redo.as_deref(), Some("Move point"));
+        // The gesture is closed: the next move is its own step.
+        engine.apply(step(vec![b], 1.0)).unwrap();
+        assert_eq!(engine.history.len(), (2, 0));
+        // A second BeginGesture commits the first.
+        engine.apply(Command::BeginGesture).unwrap();
+        engine.apply(step(vec![b], 1.0)).unwrap();
+        engine.apply(Command::BeginGesture).unwrap();
+        assert_eq!(engine.history.len(), (3, 0));
+        engine.apply(Command::NewProject).unwrap();
+        assert!(engine.gesture.is_none());
+        let mut empty = Engine::new();
+        assert_eq!(
+            empty.apply(Command::BeginGesture),
+            Err(crate::CommandError::NoProject)
+        );
+    }
+}

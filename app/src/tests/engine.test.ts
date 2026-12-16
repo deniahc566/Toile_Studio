@@ -30,9 +30,23 @@ describe('the wasm engine bridge (crates/web)', () => {
     const engine = openNodeEngine();
     engine.dispatch({ type: 'newProject' });
     const added = engine.dispatch({ type: 'addPiece', points: square });
-    expect(added.project?.pieces).toEqual([
+    expect(added.project?.pieces).toMatchObject([
       { id: 1, name: 'Piece 1', pointCount: 4, width: 100, height: 100, area: 10000, perimeter: 400 },
     ]);
+    expect(added.project?.pieces[0].points).toEqual([
+      { id: 2, x: 0, y: 0 },
+      { id: 3, x: 100, y: 0 },
+      { id: 4, x: 100, y: 100 },
+      { id: 5, x: 0, y: 100 },
+    ]);
+    expect(added.project?.pieces[0].segments[0]).toEqual({
+      start: 2,
+      end: 3,
+      kind: 'line',
+      ctrl1: null,
+      ctrl2: null,
+      length: 100,
+    });
     expect(added.undo).toBe('Add piece');
     const id = added.project!.pieces[0].id;
     expect(engine.dispatch({ type: 'renamePiece', piece: id, name: 'Front' }).project?.pieces[0].name).toBe('Front');
@@ -42,6 +56,34 @@ describe('the wasm engine bridge (crates/web)', () => {
     const redone = engine.dispatch({ type: 'redo' });
     expect(redone.project?.pieces[0].name).toBe('Front');
     expect(redone.redo).toBe('Delete piece');
+  });
+
+  it('edits points and curves, and records a whole gesture as one undo step', () => {
+    const engine = openNodeEngine();
+    engine.dispatch({ type: 'newProject' });
+    engine.dispatch({ type: 'addPiece', points: square });
+    engine.dispatch({ type: 'beginGesture' });
+    engine.dispatch({ type: 'movePoints', points: [3], delta: { x: 10, y: 0 } });
+    engine.dispatch({ type: 'movePoints', points: [3], delta: { x: 10, y: 5 } });
+    const moved = engine.dispatch({ type: 'commitGesture' });
+    expect(moved.project?.pieces[0].points[1]).toEqual({ id: 3, x: 120, y: 5 });
+    expect(moved.undo).toBe('Move point');
+    expect(engine.dispatch({ type: 'undo' }).project?.pieces[0].points[1]).toEqual({ id: 3, x: 100, y: 0 });
+    expect(engine.snapshot().undo).toBe('Add piece');
+
+    const curve = engine.dispatch({ type: 'convertSegment', segment: 2, kind: 'cubic' });
+    const first = curve.project?.pieces[0].segments[0];
+    expect(first?.kind).toBe('cubic');
+    expect(first?.ctrl1?.x).toBeCloseTo(100 / 3, 9);
+    expect(first?.ctrl2?.x).toBeCloseTo(200 / 3, 9);
+    const inserted = engine.dispatch({ type: 'insertPoint', segment: 2, t: 0.5 });
+    expect(inserted.project?.pieces[0].pointCount).toBe(5);
+    expect(inserted.project?.pieces[0].points[1]).toMatchObject({ x: 50, y: 0 });
+    const resized = engine.dispatch({ type: 'setSegmentLength', segment: 4, length: 150 });
+    expect(resized.project?.pieces[0].segments.find((s) => s.start === 4)?.length).toBeCloseTo(150, 9);
+    expect(() => engine.dispatch({ type: 'deletePoints', points: [2, 3, 4] })).toThrow(
+      'A piece needs 3 or more points. Delete fewer points, or delete the piece.',
+    );
   });
 
   it('throws an Error for an unknown command and keeps the state', () => {

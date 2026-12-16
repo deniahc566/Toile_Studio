@@ -38,6 +38,18 @@ export class EngineStore {
 
   /** Sends one command to the engine. Returns false if the engine is not ready or refuses the command. */
   dispatch(command: Command): boolean {
+    return this.#send(command, false);
+  }
+
+  /**
+   * Sends a live edit (one pointer move of a drag). As dispatch, but a refused command shows no
+   * message: the edit stops at the last valid position, and the next move tries again.
+   */
+  tryDispatch(command: Command): boolean {
+    return this.#send(command, true);
+  }
+
+  #send(command: Command, quiet: boolean): boolean {
     if (!this.#core) return false;
     try {
       this.snapshot = this.#core.dispatch(command);
@@ -47,7 +59,7 @@ export class EngineStore {
       if (error instanceof WebAssembly.RuntimeError) {
         this.#core = null;
         this.#fail('The engine stopped. Reload the page.', error);
-      } else {
+      } else if (!quiet) {
         console.error(error);
         toast(error instanceof Error ? error.message : String(error), { tone: 'danger' });
       }

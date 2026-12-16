@@ -1,6 +1,8 @@
 use serde::Serialize;
 
-use crate::id::PieceId;
+use crate::edit::SegmentKind;
+use crate::geometry::Point;
+use crate::id::{PieceId, PointId};
 
 /// What the frontend shows: a read-only copy of the engine state after a command.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -39,4 +41,32 @@ pub struct PieceSnapshot {
     pub area: f64,
     /// The length of the outline.
     pub perimeter: f64,
+    /// The outline points, in outline order.
+    pub points: Vec<PointSnapshot>,
+    /// The outline segments, in outline order: segment i goes from point i to point i + 1 (the
+    /// last one to the first point).
+    pub segments: Vec<SegmentSnapshot>,
+}
+
+/// One point of a piece. Wire format: `{ "id": 7, "x": 10.0, "y": 20.0 }` (mm).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PointSnapshot {
+    pub id: PointId,
+    pub x: f64,
+    pub y: f64,
+}
+
+/// One outline segment. Its ID is the ID of its start point.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SegmentSnapshot {
+    pub start: PointId,
+    pub end: PointId,
+    pub kind: SegmentKind,
+    /// The handles (control points) of a curve, in mm; `None` for a line. `ctrl1` belongs to the
+    /// start point, `ctrl2` to the end point.
+    pub ctrl1: Option<Point>,
+    pub ctrl2: Option<Point>,
+    /// The arc length, mm.
+    pub length: f64,
 }

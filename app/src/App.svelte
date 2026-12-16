@@ -27,6 +27,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import HistoryButtons from './HistoryButtons.svelte';
   import PatternPane from './PatternPane.svelte';
   import PiecesPanel from './PiecesPanel.svelte';
+  import PointPanel from './PointPanel.svelte';
   import { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
   import type { GpuStore } from './gpu.svelte.js';
@@ -187,6 +188,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
           {/if}
         </InspectorSection>
         <PiecesPanel {editor} />
+        <PointPanel {editor} />
       </Inspector>
     </div>
 

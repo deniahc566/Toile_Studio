@@ -1,6 +1,8 @@
 //! A pattern piece: a name, points with stable IDs, and a closed outline of segments between
 //! those points.
 
+mod edit;
+
 use std::collections::BTreeMap;
 
 use crate::error::{CommandError, MAX_NAME_LENGTH};

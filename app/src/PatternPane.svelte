@@ -17,6 +17,7 @@ origin + scale × (x, y). Right click or long press opens the context menu of th
   import type { EngineStore } from './engine.svelte.js';
   import { Engine } from './generated/toile_web.js';
   import type { GpuStore } from './gpu.svelte.js';
+  import LengthLabels from './pattern/LengthLabels.svelte';
   import type { PatternView } from './pattern/pattern-view.svelte.js';
   import { deleteShortcutLabel } from './shortcuts.js';
 
@@ -72,6 +73,7 @@ origin + scale × (x, y). Right click or long press opens the context menu of th
   });
 
   $effect(() => view.setSelection(editor.selected));
+  $effect(() => view.setEditSelection(editor.selectedPoints, editor.selectedSegments));
 </script>
 
 <section class="pane" aria-labelledby="pane-2d-title">
@@ -117,6 +119,7 @@ origin + scale × (x, y). Right click or long press opens the context menu of th
           <MenuItem label="Zoom to fit" icon={Scan} shortcut={fitShortcut} onSelect={() => view.zoomToFit()} />
         {/snippet}
       </ContextMenu>
+      <LengthLabels labels={view.labels} />
       {#if drawing && project}
         <p class="draw-hint" data-testid="draw-hint">
           {drawHint}

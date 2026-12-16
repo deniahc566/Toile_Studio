@@ -31,11 +31,11 @@
   />
   <MenuSeparator />
   <MenuItem
-    label={editor.selected.length > 1 ? 'Delete pieces' : 'Delete piece'}
+    label={editor.deleteLabel}
     icon={Trash2}
     shortcut={deleteShortcutLabel()}
     danger
-    disabled={editor.selected.length === 0}
-    onSelect={() => editor.deleteSelected()}
+    disabled={editor.selected.length === 0 || (editor.selectedSegments.length > 0 && editor.selectedPoints.length === 0)}
+    onSelect={() => editor.deleteSelection()}
   />
 </Menu>

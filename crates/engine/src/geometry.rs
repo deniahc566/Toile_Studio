@@ -314,7 +314,7 @@ fn cubic_area(p0: Point, p1: Point, p2: Point, p3: Point) -> f64 {
 }
 
 /// The derivative of a cubic Bézier curve at `t`.
-fn cubic_derivative(p0: Point, p1: Point, p2: Point, p3: Point, t: f64) -> Point {
+pub(crate) fn cubic_derivative(p0: Point, p1: Point, p2: Point, p3: Point, t: f64) -> Point {
     let u = 1.0 - t;
     p1.minus(p0)
         .scaled(3.0 * u * u)
@@ -324,7 +324,7 @@ fn cubic_derivative(p0: Point, p1: Point, p2: Point, p3: Point, t: f64) -> Point
 
 /// The arc length of a cubic Bézier curve: 5-node Gauss-Legendre quadrature, with the interval
 /// cut in two until the two halves agree to 1e-9 mm (relative).
-fn cubic_length(p0: Point, p1: Point, p2: Point, p3: Point) -> f64 {
+pub(crate) fn cubic_length(p0: Point, p1: Point, p2: Point, p3: Point) -> f64 {
     const NODES: [(f64, f64); 5] = [
         (-0.906_179_845_938_664, 0.236_926_885_056_189_1),
         (-0.538_469_310_105_683_1, 0.478_628_670_499_366_5),
@@ -368,7 +368,7 @@ pub fn cubic_point(p0: Point, p1: Point, p2: Point, p3: Point, t: f64) -> Point 
 /// The number of equal steps in t that keep a polyline within `tolerance` of a cubic curve.
 /// The chord error of a step h is at most max|B''| h² / 8, and max|B''| <= 6 max(|d1|, |d2|),
 /// with d1 and d2 the second differences of the control points.
-fn cubic_steps(p0: Point, p1: Point, p2: Point, p3: Point, tolerance: f64) -> usize {
+pub(crate) fn cubic_steps(p0: Point, p1: Point, p2: Point, p3: Point, tolerance: f64) -> usize {
     let d1 = (p0.x - 2.0 * p1.x + p2.x).hypot(p0.y - 2.0 * p1.y + p2.y);
     let d2 = (p1.x - 2.0 * p2.x + p3.x).hypot(p1.y - 2.0 * p2.y + p3.y);
     let steps = (0.75 * d1.max(d2) / tolerance).sqrt().ceil();

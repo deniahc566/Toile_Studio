@@ -4,10 +4,20 @@
 // `view` is a copy of the view for the status bar. View changes are UI state, not commands.
 // Pointers that navigation does not take go to the tools (tools.svelte.ts).
 import { isShortcutBlocked } from '@toile/ui';
-import { PatternCanvas, type Engine, type Gpu, type PieceId, type Theme, type ViewSnapshot } from '../generated/toile_web.js';
+import {
+  PatternCanvas,
+  type Engine,
+  type Gpu,
+  type LengthLabel,
+  type PieceId,
+  type PointId,
+  type Theme,
+  type ViewSnapshot,
+} from '../generated/toile_web.js';
 import { observeCanvasSize } from './canvas-size.js';
 import { Navigation } from './navigation.js';
-import { Tools, type ToolHost, type ToolPointer } from './tools.svelte.js';
+import type { EditHost } from './select-tool.js';
+import { Tools, type ToolPointer } from './tools.svelte.js';
 
 /** The zoom factor of Zoom in and Zoom out. */
 export const ZOOM_STEP = Math.SQRT2;
@@ -24,14 +34,17 @@ export class PatternView {
   onerror: (error: unknown) => void = (error) => console.error(error);
   /** The active tool, grid snap and the outline that the user draws now. */
   readonly tools: Tools;
+  /** The lengths of the segments that the selection touches, where the canvas shows them (after each frame). */
+  labels: LengthLabel[] = $state.raw([]);
 
   #canvas: PatternCanvas | null = null;
   #frame = 0;
   #theme: Theme = 'dark';
   #selection: PieceId[] = [];
+  #editSelection: { points: PointId[]; segments: PointId[] } = { points: [], segments: [] };
 
-  constructor(host: ToolHost) {
-    this.tools = new Tools(host);
+  constructor(host: EditHost) {
+    this.tools = new Tools(host, undefined, host);
     this.tools.onchange = () => this.#request();
   }
 
@@ -42,12 +55,13 @@ export class PatternView {
       canvas = new PatternCanvas(gpu, engine, element);
       canvas.setTheme(this.#theme);
       canvas.setSelection(this.#selection);
+      canvas.setEditSelection(this.#editSelection.points, this.#editSelection.segments);
     } catch (error) {
       this.#fail(error);
       return () => {};
     }
     this.#canvas = canvas;
-    this.tools.attach(canvas);
+    this.tools.attach(canvas, canvas);
     this.status = 'ready';
 
     const stopSize = observeCanvasSize(element, (size) => {
@@ -65,6 +79,7 @@ export class PatternView {
         this.#canvas = null;
         this.tools.attach(null);
         this.view = null;
+        this.labels = [];
         if (this.status === 'ready') this.status = 'idle';
       }
       canvas.free();
@@ -87,6 +102,18 @@ export class PatternView {
     this.#selection = pieces;
     try {
       this.#canvas?.setSelection(pieces);
+    } catch (error) {
+      this.#fail(error);
+      return;
+    }
+    this.#request();
+  }
+
+  /** The selected points and segments, for the canvas to draw. UI state, not a command. */
+  setEditSelection(points: PointId[], segments: PointId[]): void {
+    this.#editSelection = { points, segments };
+    try {
+      this.#canvas?.setEditSelection(points, segments);
     } catch (error) {
       this.#fail(error);
       return;
@@ -147,16 +174,23 @@ export class PatternView {
       try {
         // false: the surface was not ready (it is configured again); try in the next frame.
         if (!canvas.render()) this.#request();
+        else this.#updateLabels(canvas);
       } catch (error) {
         this.#fail(error);
       }
     });
   }
 
+  #updateLabels(canvas: PatternCanvas) {
+    const labels = canvas.lengthLabels();
+    if (JSON.stringify(labels) !== JSON.stringify(this.labels)) this.labels = labels;
+  }
+
   #fail(error: unknown) {
     this.#canvas = null;
     this.tools.attach(null);
     this.view = null;
+    this.labels = [];
     this.status = 'failed';
     this.onerror(error);
   }
@@ -199,6 +233,8 @@ export class PatternView {
         let taken = false;
         guard(() => (taken = tools.pointerDown(p)));
         if (!taken) return;
+        // A Select tool drag can leave the canvas: its release must still come here.
+        if (tools.tool === 'select') element.setPointerCapture(event.pointerId);
       }
       event.preventDefault();
       if (document.activeElement !== element) element.focus({ preventScroll: true });

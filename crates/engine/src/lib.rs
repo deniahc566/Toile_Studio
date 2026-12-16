@@ -13,21 +13,27 @@
 //! the end of this file pin it.
 
 mod command;
+mod curve;
 pub mod draft;
+mod edit;
 mod error;
 pub mod geometry;
+mod gesture;
 mod history;
+mod hit;
 mod id;
 mod piece;
 mod project;
 mod snapshot;
 
 pub use command::Command;
+pub use edit::{HandleEnd, SegmentKind};
 pub use error::{CommandError, MAX_NAME_LENGTH};
 pub use history::MAX_UNDO_STEPS;
+pub use hit::{HandleHit, PointHit, SegmentHit};
 pub use id::{PieceId, PointId};
 pub use piece::{Curve, MIN_AREA, MIN_SEGMENT_LENGTH, OutlineSegment, Piece};
-pub use snapshot::{PieceSnapshot, ProjectSnapshot, Snapshot};
+pub use snapshot::{PieceSnapshot, PointSnapshot, ProjectSnapshot, SegmentSnapshot, Snapshot};
 
 use geometry::Point;
 use history::History;
@@ -43,6 +49,8 @@ pub struct Engine {
     /// Outside the project and the history: an ID is never given twice in a session.
     ids: IdSource,
     revision: u64,
+    /// The open gesture (a drag): its edits become one undo step. See `gesture.rs`.
+    gesture: Option<gesture::Gesture>,
 }
 
 impl Engine {
@@ -58,22 +66,34 @@ impl Engine {
             Command::NewProject => {
                 self.project = Some(Project::new());
                 self.history.clear();
+                self.gesture = None;
                 true
             }
-            Command::Undo => match &mut self.project {
-                Some(project) => self.history.undo(project),
-                None => false,
-            },
-            Command::Redo => match &mut self.project {
-                Some(project) => self.history.redo(project),
-                None => false,
-            },
+            Command::Undo => {
+                let committed = self.commit_gesture();
+                committed
+                    | match &mut self.project {
+                        Some(project) => self.history.undo(project),
+                        None => false,
+                    }
+            }
+            Command::Redo => {
+                let committed = self.commit_gesture();
+                committed
+                    | match &mut self.project {
+                        Some(project) => self.history.redo(project),
+                        None => false,
+                    }
+            }
+            Command::BeginGesture => self.begin_gesture()?,
+            Command::CommitGesture => self.commit_gesture(),
+            Command::CancelGesture => self.cancel_gesture(),
             edit => {
                 let project = self.project.as_mut().ok_or(CommandError::NoProject)?;
                 let before = project.clone();
                 match project.apply(edit, &mut self.ids) {
                     Ok(Some(label)) => {
-                        self.history.record(label, before);
+                        self.record(label, before);
                         true
                     }
                     Ok(None) => false,
@@ -552,6 +572,65 @@ mod tests {
             ),
             (Command::Undo, json!({ "type": "undo" })),
             (Command::Redo, json!({ "type": "redo" })),
+            (
+                Command::MovePoints {
+                    points: vec![PointId(2), PointId(4)],
+                    delta: p(1.5, -2.0),
+                },
+                json!({ "type": "movePoints", "points": [2, 4], "delta": { "x": 1.5, "y": -2.0 } }),
+            ),
+            (
+                Command::SetPointPosition {
+                    point: PointId(2),
+                    position: p(10.0, 20.0),
+                },
+                json!({ "type": "setPointPosition", "point": 2, "position": { "x": 10.0, "y": 20.0 } }),
+            ),
+            (
+                Command::ConvertSegment {
+                    segment: PointId(2),
+                    kind: SegmentKind::Cubic,
+                },
+                json!({ "type": "convertSegment", "segment": 2, "kind": "cubic" }),
+            ),
+            (
+                Command::ConvertSegment {
+                    segment: PointId(2),
+                    kind: SegmentKind::Line,
+                },
+                json!({ "type": "convertSegment", "segment": 2, "kind": "line" }),
+            ),
+            (
+                Command::MoveHandle {
+                    segment: PointId(2),
+                    handle: HandleEnd::End,
+                    position: p(5.0, 6.0),
+                },
+                json!({ "type": "moveHandle", "segment": 2, "handle": "end", "position": { "x": 5.0, "y": 6.0 } }),
+            ),
+            (
+                Command::InsertPoint {
+                    segment: PointId(2),
+                    t: 0.5,
+                },
+                json!({ "type": "insertPoint", "segment": 2, "t": 0.5 }),
+            ),
+            (
+                Command::DeletePoints {
+                    points: vec![PointId(3)],
+                },
+                json!({ "type": "deletePoints", "points": [3] }),
+            ),
+            (
+                Command::SetSegmentLength {
+                    segment: PointId(2),
+                    length: 120.0,
+                },
+                json!({ "type": "setSegmentLength", "segment": 2, "length": 120.0 }),
+            ),
+            (Command::BeginGesture, json!({ "type": "beginGesture" })),
+            (Command::CommitGesture, json!({ "type": "commitGesture" })),
+            (Command::CancelGesture, json!({ "type": "cancelGesture" })),
         ];
         for (command, wire) in cases {
             assert_eq!(serde_json::to_value(&command).unwrap(), wire);
@@ -585,12 +664,34 @@ mod tests {
                     "pieceCount": 1,
                     "pieces": [{
                         "id": 1, "name": "Piece 1", "pointCount": 3,
-                        "width": 30.0, "height": 40.0, "area": 600.0, "perimeter": 120.0
+                        "width": 30.0, "height": 40.0, "area": 600.0, "perimeter": 120.0,
+                        "points": [
+                            { "id": 2, "x": 0.0, "y": 0.0 },
+                            { "id": 3, "x": 30.0, "y": 0.0 },
+                            { "id": 4, "x": 0.0, "y": 40.0 }
+                        ],
+                        "segments": [
+                            { "start": 2, "end": 3, "kind": "line", "ctrl1": null, "ctrl2": null, "length": 30.0 },
+                            { "start": 3, "end": 4, "kind": "line", "ctrl1": null, "ctrl2": null, "length": 50.0 },
+                            { "start": 4, "end": 2, "kind": "line", "ctrl1": null, "ctrl2": null, "length": 40.0 }
+                        ]
                     }]
                 },
                 "undo": "Add piece",
                 "redo": null
             })
+        );
+        // A curve has its handles in mm.
+        engine
+            .apply(Command::ConvertSegment {
+                segment: PointId(2),
+                kind: SegmentKind::Cubic,
+            })
+            .unwrap();
+        let wire = serde_json::to_value(engine.snapshot()).unwrap();
+        assert_eq!(
+            wire["project"]["pieces"][0]["segments"][0],
+            json!({ "start": 2, "end": 3, "kind": "cubic", "ctrl1": { "x": 10.0, "y": 0.0 }, "ctrl2": { "x": 20.0, "y": 0.0 }, "length": 30.0 })
         );
     }
 
