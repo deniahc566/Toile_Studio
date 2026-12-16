@@ -60,7 +60,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import { loadBodyField } from './viewport/body-field.js';
   import { cameraCommandFor, cameraCommands, type CameraCommand } from './viewport/camera-commands.js';
   import { ViewportView } from './viewport/viewport-view.svelte.js';
-  import { Simulation, isSimulateShortcut, simulationLabels } from './viewport/simulation.svelte.js';
+  import { Simulation, isSimulateShortcut } from './viewport/simulation.svelte.js';
   import type { Engine } from './generated/toile_web.js';
 
   interface Props {
@@ -381,7 +381,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
         {/if}
         {#if simulation.state !== 'off'}
           <span class="tl-statusbar__item" data-testid="simulation-status">
-            Cloth <b>{simulationLabels[simulation.state]}</b>
+            Cloth <b>{simulation.label}</b>
             {#if simulation.state === 'running' && simulation.frameMs !== null}<b>{simulation.frameMs}</b> ms{/if}
             {#if simulation.vertices > 0}<b>{simulation.vertices}</b> vertices{/if}
           </span>
