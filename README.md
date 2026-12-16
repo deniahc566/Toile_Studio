@@ -24,6 +24,7 @@ A browser and iPad app to make garment patterns in 2D and drape them in 3D. A Ru
 | `app/src/pattern/` | `PatternView` (draw on demand, input → navigation or tools), `Navigation` (wheel, pinch, pan gestures; pure), `Tools` (Select and Draw piece: clicks, taps, keys), canvas size (`ResizeObserver`), zoom label. |
 | `app/src/ViewportPane.svelte`, `app/src/viewport/` | The 3D pane. `ViewportView` (draw on demand, input → camera, avatar file), `OrbitNavigation` (pure), camera commands (View menu, keys 0–4). |
 | `app/src/layout/` | `PaneLayout`: 2D and 3D side by side with a split (landscape), or tabs (portrait, narrow window). |
+| `app/src/input/` | The input rules of all canvases: `PointerPolicy` (pen mode, palm rejection, long press, tools or navigation; no DOM) and `InputSession` (pen mode, one per window) in `pointer-policy.svelte.ts`; DOM helpers in `canvas-input.ts`. `PenModeStatus.svelte` shows pen mode in the status bar. |
 | `app/src/generated/` | wasm-bindgen output (git-ignored). Made by `npm run build:wasm -w @toile/app`. |
 | `app/scripts/` | `build-wasm.mjs` (cargo + wasm-bindgen), `browser-test.mjs` and `browser-test-3d.mjs` (Playwright). |
 | `ui/` | `@toile/ui`: the Svelte component library and `toile.css`. See `ui/README.md`. |
@@ -64,7 +65,7 @@ PatternPane ── PatternView.attach(canvas) ── new PatternCanvas(gpu, engi
 
 - wgpu 31 with only the WebGPU backend (`default-features = false`; WGSL goes to the browser as text). No WebGL fallback: without WebGPU the 2D pane shows a message and the rest of the app works. Native builds compile the same crates (clippy, tests); only the canvas surface is wasm32-only.
 - `PatternCanvas` reads the engine directly (`Rc<RefCell<toile_engine::Engine>>` shared with `Engine`). The renderer has two stroke layers: `Pattern` (pieces; built again when the revision or the selection changes) and `Overlay` (the draft: placed lines, rubber band, square point handles). A layer is built again only when its key or the stroke tolerance changes.
-- Input: `PatternView` gives a pointer to `Navigation` first (Space, middle button, fingers), else to `Tools`. A touch tap (under 10 px and 500 ms) is a click; one finger that moves pans. Hit tests are in Rust in mm (`Engine::piece_at`) with a tolerance in CSS px (mouse 6, pen 8, touch 16) converted through the view. Snap to grid uses the minor grid step on the screen (`grid_step` in `ViewSnapshot`, `data-grid-step` on the canvas).
+- Input: `PatternView` gives each pointer to the `PointerPolicy` first (see Input rules), then to `Navigation` (Space, middle button, fingers), else to `Tools`. A touch tap (under 10 px and 500 ms) is a click; one finger that moves pans. Hit tests are in Rust in mm (`Engine::piece_at`) with a tolerance in CSS px (mouse 6, pen 8, touch 16) converted through the view. Snap to grid uses the minor grid step on the screen (`grid_step` in `ViewSnapshot`, `data-grid-step` on the canvas).
 - The view (zoom, pan) is UI state: not a `Command`, not in undo. It lives in Rust (`toile_render::View`) next to the renderer. JS gets a `ViewSnapshot` after each change; the canvas has `data-zoom`, `data-scale`, `data-origin-x/y` for tests.
 - Units: mm, y down. Zoom 1 = real size at 96 CSS px per inch (`CSS_PX_PER_MM`). Device px = CSS px × the canvas pixel ratio.
 - Draw on demand: one `requestAnimationFrame` after a change, no loop. The canvas size comes from `ResizeObserver` (`device-pixel-content-box` where the browser has it, else round(CSS × devicePixelRatio)), clamped to the device's `maxTextureDimension2D`.
@@ -88,6 +89,22 @@ ViewportPane ── ViewportView.attach(canvas) ── new ViewportCanvas(gpu, c
 - Mesh buffers: positions and normals as `vec4<f32>` (16-byte stride), `u32` indices, so a solver's storage buffers can be drawn without a copy.
 - The avatar: `crates/avatar/assets/mannequin.glb` (≈ 270 KB, 1.75 m, A-pose), made by our own code from a signed distance field (surface nets): same license as Toile. Regenerate it with `cargo run -p toile-avatar --release --bin make-mannequin`; a test fails if the file and the generator differ. Vite copies it into `dist/assets/`.
 - Layout: wider than 959 px and landscape, the panes are side by side; the separator (role `separator`, arrow keys, Home, End, double-click) moves the split, each pane at least 240 px. Portrait or narrower: `@toile/ui` `Tabs` with `showAll` off; the panes stay mounted, so the canvases keep their views.
+
+## Input rules (Apple Pencil, touch, mouse)
+
+`app/src/input/pointer-policy.svelte.ts` decides for every canvas pointer before a tool or navigation sees it. One `InputSession` (made in `App.svelte`) is shared by all canvases.
+
+- Mouse: as before, at once. No long press (right click opens the context menu).
+- Pen mode: the first pen contact turns it on (status bar: "Pen mode", with a button that stops it until the next pen contact). In pen mode a finger only pans and zooms (route `navigate`: the tools never get it); the pen draws and edits. Without pen mode, a finger draws and edits (route `tools`: a tap is a click, one finger that moves pans).
+- Palm rejection: while a pen touches a canvas, and for 500 ms after the last pen event (contact or hover), a new finger is ignored until it lifts. A finger that already pans continues. When the pen touches down, a finger that has not moved yet is ignored (likely the palm).
+- Held press: a single finger, or the pen tip, goes to the pane only when it is a tap (it lifts), a drag (it moves more than 10 px for a finger, 6 px for a pen; then from its first position), or a gesture (a second pointer goes down). So the pen's click comes at its lift or at the start of its drag.
+- Long press: 500 ms without moving (finger without pen mode, or pen) sends a `contextmenu` event at the press point; the pane never gets that pointer (no point, drag or pan). This is the one long press path of a canvas: its `ContextMenu` has `longPress={false}`, and the browser's own `contextmenu` for a finger or pen long press is dropped.
+- Hover: a pen that moves without contact (Apple Pencil hover) goes to the tools like the mouse. Nothing may depend on hover.
+- Pointer data has `pressure`, `tiltX`, `tiltY` (not used yet).
+- Canvas CSS: the `tl-surface` class (`touch-action: none`, `overscroll-behavior: none`, no text selection, no callout, no tap highlight). `blockPageGestures` prevents Safari's gesture events on the canvas. `html` and `body` have `overscroll-behavior: none`; the app is `100dvh` high.
+- Density: `ToileProvider` `auto` uses touch density (44 pt) when `(any-pointer: coarse)` matches, so an iPad with a trackpad keeps touch-size toolbars.
+
+The 3D pane does not use `PointerPolicy` yet (its `OrbitNavigation` has its own touch and pen rules); ticket 17 moves it over. A new canvas: give it the `tl-surface` class, make a `PointerPolicy` with the shared `InputSession` and a sink (`down(p, route)`, `move`, `up`, `cancel`, `longPress`), send it every `pointerdown/move/up/cancel` and `lostpointercapture`, act on the `down()` result (`ignored`, `held`, `taken`, `free`), call `blockPageGestures`, `reset()` on blur and detach, and use `dispatchContextMenu` and `allowsNativeContextMenu` as `PatternView` does.
 
 ## Commands
 

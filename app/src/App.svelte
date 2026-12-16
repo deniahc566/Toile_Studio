@@ -27,12 +27,14 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import EditMenu from './EditMenu.svelte';
   import HistoryButtons from './HistoryButtons.svelte';
   import PatternPane from './PatternPane.svelte';
+  import PenModeStatus from './PenModeStatus.svelte';
   import PiecesPanel from './PiecesPanel.svelte';
   import { Editor } from './editor.svelte.js';
   import ViewportPane from './ViewportPane.svelte';
   import PaneLayout, { type PaneTab } from './layout/PaneLayout.svelte';
   import type { EngineStore } from './engine.svelte.js';
   import type { GpuStore } from './gpu.svelte.js';
+  import { InputSession } from './input/pointer-policy.svelte.js';
   import { PatternView } from './pattern/pattern-view.svelte.js';
   import type { ToolId } from './pattern/tools.svelte.js';
   import { formatZoom } from './pattern/zoom.js';
@@ -45,8 +47,10 @@ Everything on screen comes from the engine snapshot; every change goes through e
 
   /** The selection and the edit commands. */
   const editor = new Editor(() => engine);
+  /** Pen mode and palm rejection: one for all canvases (2D now, 3D later). */
+  const input = new InputSession();
   /** The 2D view (zoom and pan) and its tools: UI state, not commands. */
-  const patternView = new PatternView(editor);
+  const patternView = new PatternView(editor, input);
   const canZoom = $derived(patternView.view !== null);
   /** The 3D camera: UI state, not commands. */
   const viewportView = new ViewportView(loadSampleAvatar);
@@ -235,6 +239,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
         {#if patternView.view}
           <span class="tl-statusbar__item" data-testid="zoom">Zoom <b>{formatZoom(patternView.view.zoom)}</b></span>
         {/if}
+        <PenModeStatus {input} />
       </StatusBar>
     </footer>
   </div>

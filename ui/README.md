@@ -22,7 +22,7 @@ npm install @toile/ui   # peer: svelte ^5.33
 ```
 
 - Put one `ToileProvider` at the root. It sets `data-theme` and `data-density` on `<html>`, so menus and dialogs that open in a portal get them too. It also gives tooltips their timing and shows the messages from `toast()`.
-- `density="auto"` uses touch density (44 pt controls, labels on the tool rail) on a coarse pointer (finger) and compact density (28 px) on a mouse or trackpad. People can set `compact` or `touch`.
+- `density="auto"` uses touch density (44 pt controls, labels on the tool rail) when the device has a coarse pointer (`(any-pointer: coarse)`: a touch screen, also an iPad with a trackpad) and compact density (28 px) otherwise. People can set `compact` or `touch`.
 - Load IBM Plex Sans (400, 500, 600) and IBM Plex Mono (400, 500) from your own server, for example with `@fontsource/ibm-plex-sans` and `@fontsource/ibm-plex-mono`. The library does not load fonts.
 - Put controls on `surface-panel` or `surface-raised`. On `surface-app` the control fill is the same as the ground in the light theme.
 
@@ -43,7 +43,7 @@ npm install @toile/ui   # peer: svelte ^5.33
 | Navigation | `Tabs` | `items` and a `panel(value)` snippet. `showAll`: no tab list, every panel shows (the panels stay mounted). |
 | | `ToolRail` | Vertical toolbar, one active tool, arrow keys between tools, single-key shortcuts (not in text fields or dialogs). Touch density shows labels. |
 | | `Menu`, `MenuItem`, `MenuGroup`, `MenuSeparator` | Dropdown commands. `MenuItem` has `icon`, `shortcut` (a hint), `danger`, `onSelect`. |
-| | `ContextMenu` | Right click, long press 500 ms (finger, Apple Pencil), Shift + F10 or the Menu key. Use the same `MenuItem`s. |
+| | `ContextMenu` | Right click, long press 500 ms (finger, Apple Pencil; the `longPress` attachment is the one path, Bits UI's 700 ms press is off), Shift + F10 or the Menu key. Use the same `MenuItem`s. `longPress={false}` for an area that sends its own `contextmenu` for a long press (a canvas). |
 | | `TreeList` | Pieces, seams, layers. Multi-select (Shift, Cmd/Ctrl), WAI-ARIA tree keys. `selected` and `expanded` are bindable. |
 | Containers | `Inspector`, `InspectorSection`, `Prop` | Property panel. A field in a `Prop` gets the row label as its name. In a `pair`, give each field an `axis` and an `aria-label`, and put the unit in the row label: "Size (mm)". |
 | | `Tooltip` | The name and shortcut of a control. |
@@ -57,7 +57,7 @@ npm install @toile/ui   # peer: svelte ^5.33
 | Helpers | `longPress()`, `evaluate()`, `format()`, `roundTo()` | The long-press attachment and the number parsing that the components use. |
 | | `isShortcutBlocked(target)` | True when a shortcut must do nothing: text field, menu, list box or dialog. The ToolRail uses it; use it for app shortcuts too. |
 
-The `tl-surface` class turns off the browser's touch defaults (pan, double-tap zoom, loupe, callout) on your 2D and 3D canvases.
+The `tl-surface` class turns off the browser's touch defaults (pan, double-tap zoom, overscroll, text selection, loupe, callout, tap highlight) on your 2D and 3D canvases.
 
 ## Writing
 

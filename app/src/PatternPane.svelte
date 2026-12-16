@@ -3,7 +3,8 @@ The 2D pattern pane: the WebGPU canvas that the engine draws (crates/render), an
 Without WebGPU it shows a message, and the rest of the app works.
 The canvas has the view in data attributes (zoom; scale in CSS px per mm; the CSS position of the
 pattern origin; the grid step in mm), for tests and diagnostics: a pattern point (x, y) mm is at
-origin + scale × (x, y). Right click or long press opens the context menu of the piece there.
+origin + scale × (x, y). Right click or long press opens the context menu of the piece there; the
+long press is the pointer policy's (input/pointer-policy.svelte.ts), so the ContextMenu has none.
 -->
 <script lang="ts">
   import FilePlus from '@lucide/svelte/icons/file-plus';
@@ -90,7 +91,7 @@ origin + scale × (x, y). Right click or long press opens the context menu of th
   </div>
   <div class="view tl-canvas">
     {#if showCanvas}
-      <ContextMenu class="canvas-area">
+      <ContextMenu class="canvas-area" longPress={false}>
         <canvas
           bind:this={canvas}
           class="tl-surface"

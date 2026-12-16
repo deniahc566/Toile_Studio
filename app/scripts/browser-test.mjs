@@ -1,12 +1,13 @@
 // Browser test of the production build. Run `npm run build` first.
 // It serves dist/ with a plain static file server (like any host), opens it in Chromium and does
 // what a person does: start a new project from the menu and with the keyboard, then reads the status bar;
-// draw pieces with clicks and taps, select, rename, delete, undo and redo them.
+// draw pieces with clicks and taps, select, rename, delete, undo and redo them; Apple Pencil and touch
+// rules with synthetic PointerEvents (pen mode, palms, long press).
 // The 2D canvas checks read pixels from screenshots and compare them with the canvas tokens (CSS variables).
 // Playwright is not a dependency: the test uses the copy on the machine (require('playwright')).
 // SCREENSHOTS=<folder> saves a screenshot of each view. ONLY=<text> runs only the checks whose name has <text>.
 import assert from 'node:assert/strict';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { extname, join, normalize, sep } from 'node:path';
@@ -807,6 +808,279 @@ try {
     await waitForStatus(page, '1 piece');
     assert.deepEqual(await pieceValues(page), { width: '100.0 mm', height: '60.0 mm', area: '51.0 cm²', perimeter: '297.1 mm' });
     await shot(page, 'draw-touch');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  // ---- Apple Pencil and touch gestures (ticket 06) ----
+  // Synthetic PointerEvents on the canvas: Chromium has no real pen here. The rules are in
+  // app/src/input/pointer-policy.svelte.ts (unit tests in pointer-policy.test.ts).
+
+  const TOUCH_CONTEXT = { viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, hasTouch: true };
+  const PEN = 21;
+
+  /** Sends a synthetic PointerEvent to the 2D canvas at a page CSS position. */
+  async function sendPointer(page, type, pointerType, pointerId, [x, y], extra = {}) {
+    const pressed = type !== 'pointerup';
+    await page.evaluate(
+      ({ type, init }) => document.querySelector('canvas').dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, ...init })),
+      {
+        type,
+        init: {
+          pointerType,
+          pointerId,
+          isPrimary: true,
+          clientX: x,
+          clientY: y,
+          button: type === 'pointermove' ? -1 : 0,
+          buttons: pressed ? 1 : 0,
+          pressure: pressed ? 0.5 : 0,
+          ...extra,
+        },
+      },
+    );
+  }
+
+  async function tapWith(page, pointerType, pointerId, point) {
+    await sendPointer(page, 'pointerdown', pointerType, pointerId, point);
+    await sendPointer(page, 'pointerup', pointerType, pointerId, point);
+  }
+
+  /** Down, `hold` ms, up, at one point. */
+  async function holdWith(page, pointerType, pointerId, point, hold) {
+    await sendPointer(page, 'pointerdown', pointerType, pointerId, point);
+    await page.waitForTimeout(hold);
+    await sendPointer(page, 'pointerup', pointerType, pointerId, point);
+  }
+
+  /** A drag to the right in three steps of 10 CSS px. */
+  async function dragWith(page, pointerType, pointerId, [x, y]) {
+    await sendPointer(page, 'pointerdown', pointerType, pointerId, [x, y]);
+    for (const d of [10, 20, 30]) await sendPointer(page, 'pointermove', pointerType, pointerId, [x + d, y]);
+    await sendPointer(page, 'pointerup', pointerType, pointerId, [x + 30, y]);
+  }
+
+  /** The Draw tool's hint, as one line. */
+  async function drawHint(page) {
+    await afterFrames(page);
+    return (await page.getByTestId('draw-hint').innerText()).replace(/\s+/g, ' ').trim();
+  }
+
+  /** The largest ink (canvas-outline) within 3 device px of a page CSS point. */
+  function inkNear(image, ratio, [x, y], colors) {
+    let most = 0;
+    for (let dy = -3; dy <= 3; dy++) {
+      for (let dx = -3; dx <= 3; dx++) most = Math.max(most, inkOf(image.at(Math.floor(x * ratio) + dx, Math.floor(y * ratio) + dy), colors));
+    }
+    return most;
+  }
+
+  await check('Apple Pencil: the pen draws and hovers; then a finger tap adds no point, a finger drag pans, two fingers pinch, a palm is ignored', async () => {
+    const { context, page, problems } = await openDrawing(TOUCH_CONTEXT);
+    await page.keyboard.press('p');
+    const info = await canvasInfo(page);
+    const colors = await canvasColors(page);
+    const quad = QUAD.map(([x, y]) => [x - 60, y]);
+    assert.equal(await page.getByTestId('pen-mode').count(), 0, 'no pen mode before the pen');
+
+    // Pen hover (Apple Pencil hover: pointermove without buttons) shows the rubber band, as the mouse does.
+    await tapWith(page, 'pen', PEN, pageXY(info, quad[0]));
+    const band = [-75, 15]; // halfway to the hover point (-90, 30), 5 mm from the grid lines
+    assert.ok(inkNear(await grab(page, info.ratio), info.ratio, pageXY(info, band), colors) < 0.1, 'no rubber band there yet');
+    await sendPointer(page, 'pointermove', 'pen', PEN, pageXY(info, [-90, 30]), { buttons: 0, pressure: 0 });
+    assert.ok(inkNear(await grab(page, info.ratio), info.ratio, pageXY(info, band), colors) > 0.3, 'pen hover moves the rubber band');
+
+    for (const point of [...quad.slice(1), quad[0]]) await tapWith(page, 'pen', PEN, pageXY(info, point));
+    await waitForStatus(page, '1 piece');
+    assert.deepEqual(await pieceValues(page), { width: '100.0 mm', height: '60.0 mm', area: '51.0 cm²', perimeter: '297.1 mm' });
+    await page.getByTestId('pen-mode').waitFor();
+    assert.match(await statusBar(page), /Pen mode/);
+    await shot(page, 'pen-mode');
+
+    // Pen mode: a finger does not draw (after the palm time of the pen).
+    await page.waitForTimeout(600);
+    await tapWith(page, 'touch', 31, pageXY(info, [-30, 120]));
+    assert.match(await drawHint(page), /^Click or tap to add the first point of a piece\./, 'a finger tap adds no point');
+    // One finger pans.
+    const before = await canvasInfo(page);
+    await dragWith(page, 'touch', 32, pageXY(before, [-10, 120]));
+    const panned = await canvasInfo(page);
+    assert.ok(Math.abs(panned.originX - before.originX - 30) < 0.5 && Math.abs(panned.originY - before.originY) < 0.5, 'one-finger pan');
+    assert.match(await drawHint(page), /^Click or tap to add the first point/, 'the drag adds no point');
+    // Two fingers pinch: from 100 to 200 px apart.
+    const [cx, cy] = [panned.left + panned.width / 2, panned.top + panned.height / 2];
+    await sendPointer(page, 'pointerdown', 'touch', 33, [cx - 50, cy]);
+    await sendPointer(page, 'pointerdown', 'touch', 34, [cx + 50, cy], { isPrimary: false });
+    for (const d of [60, 80, 100]) {
+      await sendPointer(page, 'pointermove', 'touch', 33, [cx - d, cy]);
+      await sendPointer(page, 'pointermove', 'touch', 34, [cx + d, cy], { isPrimary: false });
+    }
+    await sendPointer(page, 'pointerup', 'touch', 33, [cx - 100, cy]);
+    await sendPointer(page, 'pointerup', 'touch', 34, [cx + 100, cy], { isPrimary: false });
+    const pinched = await canvasInfo(page);
+    assert.ok(Math.abs(pinched.zoom / panned.zoom - 2) < 0.01, `pinch: ${panned.zoom} -> ${pinched.zoom}`);
+
+    // A palm that touches down during a pen stroke does nothing (Select tool: the pen stroke selects).
+    await page.keyboard.press('v');
+    const start = await canvasInfo(page);
+    const [px, py] = pageXY(start, [-60, -40]);
+    await sendPointer(page, 'pointerdown', 'pen', PEN, [px, py]);
+    await sendPointer(page, 'pointermove', 'pen', PEN, [px + 20, py]);
+    await sendPointer(page, 'pointerdown', 'touch', 35, [px + 200, py + 100]);
+    for (const d of [20, 40, 60]) await sendPointer(page, 'pointermove', 'touch', 35, [px + 200 + d, py + 100]);
+    await sendPointer(page, 'pointerup', 'touch', 35, [px + 260, py + 100]);
+    await sendPointer(page, 'pointerup', 'pen', PEN, [px + 20, py]);
+    // A finger right after the pen lifts is a palm too.
+    await dragWith(page, 'touch', 36, [px + 200, py + 100]);
+    const after = await canvasInfo(page);
+    assert.deepEqual([after.originX, after.originY, after.zoom], [start.originX, start.originY, start.zoom], 'the palms did not pan');
+    assert.match(await statusBar(page), /1 piece/);
+    assert.equal(await page.evaluate(() => window.visualViewport?.scale ?? 1), 1, 'the page did not zoom');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Long press (finger, then pen) opens the context menu of the piece, and draws, drags or pans nothing; Stop pen mode', async () => {
+    const { context, page, problems } = await openDrawing(TOUCH_CONTEXT);
+    await page.keyboard.press('p');
+    const info = await canvasInfo(page);
+    const quad = QUAD.map(([x, y]) => [x - 60, y]);
+    // A session without a pen: a finger draws.
+    for (const point of [...quad, quad[0]]) await tapWith(page, 'touch', 41, pageXY(info, point));
+    await waitForStatus(page, '1 piece');
+    assert.equal(await page.getByTestId('pen-mode').count(), 0);
+    await page.keyboard.press('Escape');
+    assert.deepEqual((await pieceRows(page)).selected, []);
+    const inside = pageXY(info, [-10, 30]);
+
+    // A finger long press: the menu, the piece is selected, no point, no pan.
+    await holdWith(page, 'touch', 42, inside, 700);
+    await page.getByRole('menu').waitFor();
+    assert.deepEqual((await pieceRows(page)).selected, ['Piece 1']);
+    assert.equal((await page.getByRole('menuitem', { name: /Delete piece/ }).getAttribute('aria-disabled')) ?? 'false', 'false');
+    await shot(page, 'long-press-menu');
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    assert.match(await drawHint(page), /^Click or tap to add the first point/, 'the long press adds no point');
+    assert.deepEqual(await canvasInfo(page), info, 'the long press does not pan');
+
+    // A move beyond the slop before 500 ms is a pan, not a long press.
+    await sendPointer(page, 'pointerdown', 'touch', 43, inside);
+    await sendPointer(page, 'pointermove', 'touch', 43, [inside[0] + 30, inside[1]]);
+    await page.waitForTimeout(700);
+    await sendPointer(page, 'pointerup', 'touch', 43, [inside[0] + 30, inside[1]]);
+    assert.equal(await page.getByRole('menu').count(), 0, 'no menu after a pan');
+    const movedBy = await canvasInfo(page);
+    assert.ok(Math.abs(movedBy.originX - info.originX - 30) < 0.5, 'the finger panned');
+    await page.getByRole('button', { name: 'Zoom to fit' }).click();
+    await page.keyboard.press('Escape');
+
+    // The browser's own long press menu for a finger is dropped (one path): no menu.
+    await page.evaluate(() =>
+      document.querySelector('canvas').dispatchEvent(new PointerEvent('contextmenu', { bubbles: true, cancelable: true, pointerType: 'touch', clientX: 300, clientY: 300 })),
+    );
+    await page.waitForTimeout(100);
+    assert.equal(await page.getByRole('menu').count(), 0, 'no menu from a touch contextmenu event');
+
+    // A real (CDP) finger long press: one menu.
+    const fitted = await canvasInfo(page);
+    const cdp = await context.newCDPSession(page);
+    const [ix, iy] = pageXY(fitted, [-10, 30]);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: ix, y: iy, id: 0 }] });
+    await page.waitForTimeout(800);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.getByRole('menu').waitFor();
+    assert.equal(await page.getByRole('menu').count(), 1);
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    assert.match(await drawHint(page), /^Click or tap to add the first point/);
+
+    // A pen long press: the menu, no point; pen mode is on.
+    await page.keyboard.press('Escape'); // clear the selection
+    await holdWith(page, 'pen', PEN, [ix, iy], 700);
+    await page.getByRole('menu').waitFor();
+    assert.deepEqual((await pieceRows(page)).selected, ['Piece 1']);
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    assert.match(await drawHint(page), /^Click or tap to add the first point/, 'the pen long press adds no point');
+    await page.getByTestId('pen-mode').waitFor();
+
+    // Stop pen mode: a finger draws again.
+    await axe(page, 'pen mode in the status bar');
+    await page.getByRole('button', { name: 'Stop pen mode' }).tap();
+    assert.equal(await page.getByTestId('pen-mode').count(), 0);
+    await page.waitForTimeout(600);
+    await tapWith(page, 'touch', 44, pageXY(fitted, [-60, -40]));
+    assert.match(await drawHint(page), /A piece needs 3 or more points/, 'a finger tap adds a point');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('touch density on a coarse pointer (hasTouch + isMobile), compact with a mouse', async () => {
+    const touch = await openApp({ ...TOUCH_CONTEXT, isMobile: true });
+    assert.equal(await touch.page.evaluate(() => document.documentElement.dataset.density), 'touch');
+    const box = await touch.page.getByRole('radio', { name: 'Select' }).boundingBox();
+    assert.ok(box.width >= 44 && box.height >= 44, `tool button ${box.width}x${box.height}`);
+    assert.deepEqual(touch.problems, []);
+    await touch.context.close();
+    const mouse = await openApp();
+    assert.equal(await mouse.page.evaluate(() => document.documentElement.dataset.density), 'compact');
+    await mouse.context.close();
+  });
+
+  await check('2D canvas: no browser touch defaults (CSS), no page zoom by Safari gesture events, no rubber band', async () => {
+    const { context, page, problems } = await openCanvas(TOUCH_CONTEXT);
+    const css = await page.evaluate(() => {
+      const canvas = getComputedStyle(document.querySelector('canvas'));
+      const app = document.querySelector('.app').getBoundingClientRect();
+      return {
+        touchAction: canvas.touchAction,
+        overscroll: canvas.overscrollBehavior,
+        userSelect: canvas.userSelect,
+        webkitUserSelect: canvas.webkitUserSelect,
+        tapHighlight: canvas.webkitTapHighlightColor,
+        html: getComputedStyle(document.documentElement).overscrollBehavior,
+        body: getComputedStyle(document.body).overscrollBehavior,
+        bodyOverflow: getComputedStyle(document.body).overflow,
+        appHeight: app.height,
+        windowHeight: window.innerHeight,
+      };
+    });
+    assert.deepEqual(css, {
+      touchAction: 'none',
+      overscroll: 'none',
+      userSelect: 'none',
+      webkitUserSelect: 'none',
+      tapHighlight: 'rgba(0, 0, 0, 0)',
+      html: 'none',
+      body: 'none',
+      bodyOverflow: 'hidden',
+      appHeight: css.windowHeight,
+      windowHeight: css.windowHeight,
+    });
+    // Chromium does not know -webkit-touch-callout (Safari's loupe and callout): read the built CSS.
+    const assets = join(dist, 'assets');
+    const files = (await readdir(assets)).filter((f) => f.endsWith('.css'));
+    const surface = (await Promise.all(files.map((f) => readFile(join(assets, f), 'utf8')))).join('').match(/\.tl-surface\{[^}]*\}/)?.[0] ?? '';
+    for (const rule of ['touch-action:none', 'overscroll-behavior:none', '-webkit-user-select:none', '-webkit-touch-callout:none', '-webkit-tap-highlight-color:transparent']) {
+      assert.ok(surface.includes(rule), `.tl-surface has ${rule}: ${surface}`);
+    }
+    // Safari's gesture events are prevented on the canvas, also while fingers pinch (no page zoom).
+    const box = await canvasInfo(page);
+    const [cx, cy] = [box.left + box.width / 2, box.top + box.height / 2];
+    await sendPointer(page, 'pointerdown', 'touch', 51, [cx, cy]);
+    await sendPointer(page, 'pointerdown', 'touch', 52, [cx + 80, cy], { isPrimary: false });
+    const prevented = await page.evaluate(() =>
+      ['gesturestart', 'gesturechange', 'gestureend'].map((type) => {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.assign(event, { scale: 1.5, clientX: 300, clientY: 300 });
+        document.querySelector('canvas').dispatchEvent(event);
+        return event.defaultPrevented;
+      }),
+    );
+    await sendPointer(page, 'pointerup', 'touch', 51, [cx, cy]);
+    await sendPointer(page, 'pointerup', 'touch', 52, [cx + 80, cy], { isPrimary: false });
+    assert.deepEqual(prevented, [true, true, true]);
     assert.deepEqual(problems, []);
     await context.close();
   });

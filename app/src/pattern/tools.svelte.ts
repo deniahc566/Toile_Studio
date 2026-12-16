@@ -8,9 +8,11 @@
 //
 // Pointers: the mouse and the pen click with the primary button (Space + drag and the middle
 // button pan; see navigation.ts). A finger always pans and pinches; a short tap without movement
-// is a click. Ticket 06 adds palm rejection (no taps after the pen was used).
+// is a click. The pointer policy (input/pointer-policy.svelte.ts) decides before: in pen mode a
+// finger never reaches the tools, a palm reaches nothing, and a long press opens the context menu.
 import { isShortcutBlocked } from '@toile/ui';
 import type { Command, DraftClick, DraftSnapshot, PieceId } from '../generated/toile_web.js';
+import type { PenData } from '../input/pointer-policy.svelte.js';
 
 export type ToolId = 'select' | 'draw';
 
@@ -37,8 +39,8 @@ export interface ToolHost {
   addPiece(command: Command): boolean;
 }
 
-/** A pointer event; x and y are CSS px from the top-left corner of the canvas. */
-export interface ToolPointer {
+/** A pointer event; x and y are CSS px from the top-left corner of the canvas. Pen pressure and tilt are not used yet. */
+export interface ToolPointer extends PenData {
   pointerId: number;
   pointerType: string;
   button: number;

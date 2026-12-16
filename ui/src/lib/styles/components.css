@@ -393,7 +393,7 @@ body {
 @keyframes tl-dialog-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 4px)); } }
 
 /* canvases: the app's 2D and 3D surfaces (see Input: touch, Pencil, keyboard) */
-.tl-surface { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.tl-surface { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .tl-surface:focus-visible { outline: var(--stroke-focus) solid var(--focus-ring); outline-offset: -2px; }
 
 @media (prefers-reduced-motion: reduce) {
