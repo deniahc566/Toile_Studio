@@ -1,6 +1,7 @@
 <!--
 The File menu: New project, Open project (the dialog of the projects on this device), Open file
-(a .toile file from the file picker), Export project (share sheet on iPad, else a download).
+(a .toile file from the file picker), Open sample (a copy of the sample bodice, ticket 16), Export
+project (share sheet on iPad, else a download).
 App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
 -->
 <script lang="ts">
@@ -8,6 +9,7 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
   import FileUp from '@lucide/svelte/icons/file-up';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Share from '@lucide/svelte/icons/share';
+  import Shirt from '@lucide/svelte/icons/shirt';
   import { Menu, MenuItem, MenuSeparator } from '@toile/ui';
   import OpenProjectDialog from './OpenProjectDialog.svelte';
   import type { EngineStore } from './engine.svelte.js';
@@ -60,6 +62,7 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
     onSelect={() => (dialogOpen = true)}
   />
   <MenuItem label="Open file" icon={FileUp} disabled={!ready} onSelect={openFile} />
+  <MenuItem label="Open sample" icon={Shirt} disabled={!ready} onSelect={() => projects.openSample('bodice')} />
   <MenuSeparator />
   <MenuItem label="Export project" icon={Share} disabled={!ready || !project} onSelect={exportProject} />
 </Menu>

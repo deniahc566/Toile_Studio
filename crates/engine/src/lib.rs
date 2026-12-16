@@ -35,6 +35,7 @@ mod offset;
 mod piece;
 mod placement;
 mod project;
+pub mod sample;
 mod seam;
 mod snapshot;
 

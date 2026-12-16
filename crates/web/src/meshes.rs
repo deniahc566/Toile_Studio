@@ -70,11 +70,8 @@ impl Meshes {
             return;
         }
         self.synced = Some(engine.revision());
-        self.cache.update(
-            engine
-                .pieces()
-                .map(|piece| (piece.id(), MeshInput::from_piece(piece))),
-        );
+        // With the edge counts of the seams (ticket 16): both sides of a seam get the same.
+        self.cache.update(toile_mesher::mesh_inputs(engine));
     }
 
     /// The edges of the last mesh of every piece (a piece whose meshing failed has none).

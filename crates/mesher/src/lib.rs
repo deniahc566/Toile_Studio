@@ -9,12 +9,16 @@
 //! about the edge length (corners exact, counts can be forced per segment), a jittered hexagonal
 //! lattice inside, a constrained Delaunay triangulation (spade) with the outline and the internal
 //! lines as constraint edges, then Delaunay refinement of the band near the outline.
+//!
+//! Seams (ticket 16): [`mesh_inputs`] gives the two sides of each seam the same number of edges,
+//! so the simulation sews them vertex to vertex ([`span_segments`], [`span_vertices`]).
 
 mod cache;
 mod check;
 mod input;
 mod mesh;
 mod sample;
+mod seams;
 mod triangulate;
 
 use std::fmt;
@@ -23,6 +27,7 @@ pub use cache::{MeshCache, MeshJob, MeshState, PieceMeshStatus};
 pub use input::MeshInput;
 pub use mesh::{Mesh, Quality, angles};
 pub use sample::{MAX_SEGMENT_EDGES, auto_edge_count, sample_segment};
+pub use seams::{mesh_inputs, seam_edge_counts, span_segments, span_vertices};
 pub use triangulate::{ANGLE_LIMIT, MAX_VERTICES};
 
 use sample::sample_path;

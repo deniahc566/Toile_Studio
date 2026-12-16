@@ -1,4 +1,4 @@
-//! Toile sim: the cloth solver (tickets 13 and 15).
+//! Toile sim: the cloth solver (tickets 13, 15 and 16).
 //!
 //! Vertex Block Descent (VBD, Chen et al. 2024): implicit Euler, minimised vertex by vertex with a
 //! 3 × 3 Newton step, Gauss–Seidel over a graph colouring. Each vertex gathers the forces of its
@@ -12,6 +12,9 @@
 //! - [`Body`]: the avatar's signed distance field on a 1 cm grid (f16) and the floor, that the
 //!   cloth collides with (ticket 15); [`Contact`] per slot (contact distance from the fabric's
 //!   thickness, friction, stiffness).
+//! - [`sew`]: the seams (ticket 16). [`cloth_seams`] finds the seams between the pieces of the
+//!   cloth, [`ClothSetup::sewn`] makes a zero-length [`Spring`] per sewn pair of vertices whose
+//!   stiffness rises until the edges meet, and [`unpin_sewn`] takes the pins off sewn pieces.
 //! - [`CpuSolver`]: the reference (native tests, and the browser's GPU vs CPU check).
 //! - [`gpu::GpuCloth`]: the WGSL compute pipelines (`solver.wgsl`) on a wgpu device; the viewport
 //!   draws its position and normal buffers without a copy.
@@ -30,6 +33,7 @@ pub mod gpu;
 mod params;
 pub mod place;
 mod setup;
+pub mod sew;
 
 pub use body::Body;
 pub use cpu::CpuSolver;
@@ -38,5 +42,6 @@ pub use fabric::Fabric;
 pub use params::{REST_MAX_SPEED, REST_RMS_SPEED, REST_TIME, SimParams, is_calm};
 pub use setup::{
     ClothPiece, ClothSetup, Contact, Hinge, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE, MAX_ELEMENTS,
-    PieceSlots, Triangle, entry, split_entry,
+    PieceSlots, Spring, Triangle, entry, split_entry,
 };
+pub use sew::{ClothSeam, SewnSide, cloth_seams, unpin_sewn};

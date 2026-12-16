@@ -14,7 +14,9 @@
 //!    With the body (ticket 15), `E` has the contact term of the vertex
 //!    ([`crate::energy::add_contact`]: penalty and friction), and the step is kept out of the
 //!    body ([`crate::energy::keep_out`]);
-//! 3. update: `v = (x − x_prev) / h`.
+//! 3. update: `v = (x − x_prev) / h`;
+//! 4. sew (ticket 16): the stiffness of each seam spring that is still open and does not close
+//!    fast rises ([`crate::energy::sew_stiffness`]); the next step uses it.
 //!
 //! A drag (ticket 17, [`Drag`]) adds its spring `½ k |x − target|²` to the dragged vertex's block.
 //!
@@ -43,10 +45,11 @@ use crate::body::{CONTACT_RANGE, FRICTION_SPEED};
 use crate::drag::Drag;
 use crate::energy::{
     add_contact, contact_start, hinge_energy, hinge_sum, keep_out, membrane_energy, membrane_force,
-    solve3,
+    sew_stiffness, solve3, spring_gap,
 };
 use crate::params::SimParams;
-use crate::setup::{ClothSetup, KIND_HINGE, KIND_TRIANGLE, split_entry};
+use crate::setup::{ClothSetup, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE, Spring, split_entry};
+use crate::sew::seam_ramp;
 
 /// The cloth state on the CPU.
 #[derive(Debug, Clone)]
@@ -59,6 +62,9 @@ pub struct CpuSolver {
     pub v: Vec<Vec3>,
     previous: Vec<Vec3>,
     inertia: Vec<Vec3>,
+    /// The seam springs with their stiffness now and their last gap (state, see
+    /// [`crate::energy::sew_stiffness`]).
+    springs: Vec<Spring>,
     frames: u64,
     drag: Option<Drag>,
 }
@@ -70,11 +76,17 @@ impl CpuSolver {
             v: vec![Vec3::ZERO; setup.vertex_count()],
             previous: setup.positions.clone(),
             inertia: setup.positions.clone(),
+            springs: setup.springs.clone(),
             setup,
             params,
             frames: 0,
             drag: None,
         }
+    }
+
+    /// The seam springs with their stiffness now.
+    pub fn springs(&self) -> &[Spring] {
+        &self.springs
     }
 
     pub fn setup(&self) -> &ClothSetup {
@@ -164,6 +176,14 @@ impl CpuSolver {
                 (self.x[i] - self.previous[i]) / h
             };
         }
+        // 4. Seams (ticket 16): an open seam that does not close fast gets stiffer.
+        let ramp = seam_ramp(&self.params);
+        for spring in &mut self.springs {
+            let gap = spring_gap(spring, [0, 1, 2].map(|c| self.x[spring.v[c] as usize]));
+            let [k, open] = sew_stiffness(spring.stiffness, gap, ramp);
+            spring.stiffness[0] = k;
+            spring.stiffness[2] = open;
+        }
     }
 
     /// The new position of vertex `i`: one Newton step on its block. `None`: it does not move.
@@ -198,6 +218,13 @@ impl CpuSolver {
                 let w = hinge.w[corner as usize];
                 force -= hinge_sum(hinge, corners) * w;
                 hessian += Mat3::from_diagonal(Vec3::splat(w * w));
+            } else if kind == KIND_SPRING {
+                let spring = &self.springs[element as usize];
+                let gap = spring_gap(spring, [0, 1, 2].map(|c| x[spring.v[c] as usize]));
+                let w = spring.w[corner as usize];
+                let kw = spring.stiffness[0] * w;
+                force -= gap * kw;
+                hessian += Mat3::from_diagonal(Vec3::splat(kw * w));
             }
         }
         // The body and the floor (ticket 15), after the elements.
@@ -242,7 +269,7 @@ impl CpuSolver {
         self.v.iter().map(|v| v.length()).fold(0.0, f32::max)
     }
 
-    /// The elastic energy (membrane and bending), J.
+    /// The elastic energy (membrane, bending and seams at their stiffness now), J.
     pub fn elastic_energy(&self) -> f32 {
         let x = &self.x;
         let membrane: f32 = self
@@ -257,7 +284,17 @@ impl CpuSolver {
             .iter()
             .map(|h| hinge_energy(h, h.v.map(|v| x[v as usize])))
             .sum();
-        membrane + bending
+        let seams: f32 = self
+            .springs
+            .iter()
+            .map(|s| crate::energy::spring_energy(s, [0, 1, 2].map(|c| x[s.v[c] as usize])))
+            .sum();
+        membrane + bending + seams
+    }
+
+    /// The largest seam gap (the distance between two sewn points), metres; 0 without seams.
+    pub fn max_seam_gap(&self) -> f32 {
+        crate::sew::seam_gaps(&self.setup, &self.x).fold(0.0, f32::max)
     }
 
     /// The potential energy of gravity, J (zero at the origin).

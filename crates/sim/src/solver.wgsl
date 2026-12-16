@@ -5,7 +5,8 @@
 //
 // Every buffer is declared once here; each entry point's bind group layout (gpu.rs) has only the
 // bindings it uses. Storage buffers per entry point (WebGPU's default limit is 8 per stage):
-// predict 4, solve 6, update 2, normals 4, motion 3. The body's field is a texture (ticket 15).
+// predict 4, solve 7, update 2, sew 2, normals 4, motion 3. The body's field is a texture
+// (ticket 15).
 
 struct Params {
     // xyz: the gravity drop of one step, g h² (m); w: h (s).
@@ -14,8 +15,12 @@ struct Params {
     count: u32,
     // How much of its velocity a vertex keeps over one step, times h: (1 − air drag h) h.
     keep_h: f32,
-    _pad0: u32,
-    _pad1: u32,
+    // The seam spring count (ticket 16).
+    springs: u32,
+    _pad: u32,
+    // The seams' stiffness ramp (sew.rs `seam_ramp`): the growth of one step, the closed gap (m),
+    // the closing speed in one step (m), 0.
+    seam: vec4<f32>,
 }
 
 // The slots of one colour (one per colour, at a dynamic offset).
@@ -49,6 +54,16 @@ struct Triangle {
 struct Hinge {
     v: vec4<u32>,
     w: vec4<f32>,
+}
+
+// A seam spring (ticket 16, setup.rs `Spring`): the gap is Σ w_j x_j over its three slots (the
+// third has weight 0 when the spring has two corners).
+struct Spring {
+    // xyz: the slots; w: the corner count (2 or 3).
+    v: vec4<u32>,
+    w: vec4<f32>,
+    // x: the stiffness now (N/m), y: the full stiffness, z: the gap after the last step (m).
+    stiffness: vec4<f32>,
 }
 
 // One reading of the cloth's motion: x Σ m |v|², y Σ m, z max |v|², w the slot count.
@@ -87,6 +102,7 @@ struct Contact {
 
 const KIND_TRIANGLE: u32 = 0u;
 const KIND_HINGE: u32 = 1u;
+const KIND_SPRING: u32 = 2u;
 const ELEMENT_MASK: u32 = 0x0fffffffu;
 const WORKGROUP: u32 = 64u;
 const MOTION_WORKGROUP: u32 = 256u;
@@ -110,6 +126,8 @@ const FAR: f32 = 1.0e9;
 // The signed distance at the grid nodes (r16float; read with textureLoad, no sampler).
 @group(0) @binding(11) var field: texture_3d<f32>;
 @group(0) @binding(12) var<storage, read> contacts: array<Contact>;
+// The seam springs (ticket 16): `solve` reads them, `sew` raises the stiffness of the open ones.
+@group(0) @binding(13) var<storage, read_write> springs: array<Spring>;
 // Written by the CPU when the pointer moves (gpu.rs `set_drag`).
 @group(0) @binding(16) var<uniform> drag: Drag;
 
@@ -389,6 +407,14 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
             let w = hinge.w[corner];
             force -= sum * w;
             hessian += diagonal(w * w);
+        } else if kind == KIND_SPRING {
+            // A seam (ticket 16): energy.rs `spring_gap`.
+            let spring = springs[element];
+            let gap = spring_gap(spring);
+            let w = spring.w[corner];
+            let kw = spring.stiffness.x * w;
+            force -= gap * kw;
+            hessian += diagonal(kw * w);
         }
     }
     // The body and the floor (ticket 15), after the elements.
@@ -448,6 +474,37 @@ fn update(@builtin(global_invocation_id) id: vec3<u32>) {
         v = (positions[i].xyz - slots[i].previous.xyz) / params.gravity.w;
     }
     slots[i].velocity = vec4<f32>(v, 0.0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// 4. Sew: the stiffness of each open seam spring that does not close fast rises (ticket 16;
+// cpu.rs, step 4).
+
+// energy.rs `spring_gap`.
+fn spring_gap(spring: Spring) -> vec3<f32> {
+    return positions[spring.v.x].xyz * spring.w.x + positions[spring.v.y].xyz * spring.w.y
+        + positions[spring.v.z].xyz * spring.w.z;
+}
+
+// energy.rs `sew_stiffness`: the new stiffness and gap.
+fn sew_stiffness(k: vec4<f32>, gap: vec3<f32>, ramp: vec4<f32>) -> vec2<f32> {
+    let open = sqrt(dot(gap, gap));
+    if open > ramp.y && k.z - open < ramp.z {
+        return vec2<f32>(min(k.x * ramp.x, k.y), open);
+    }
+    return vec2<f32>(k.x, open);
+}
+
+@compute @workgroup_size(WORKGROUP)
+fn sew(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if i >= params.springs {
+        return;
+    }
+    let spring = springs[i];
+    let next = sew_stiffness(spring.stiffness, spring_gap(spring), params.seam);
+    springs[i].stiffness.x = next.x;
+    springs[i].stiffness.z = next.y;
 }
 
 // ---------------------------------------------------------------------------------------------
