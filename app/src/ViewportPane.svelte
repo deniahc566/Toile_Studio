@@ -11,6 +11,9 @@ one puts the selected pieces there. A drag on a selected placed piece moves it o
 <script lang="ts">
   import House from '@lucide/svelte/icons/house';
   import MapPin from '@lucide/svelte/icons/map-pin';
+  import Pause from '@lucide/svelte/icons/pause';
+  import Play from '@lucide/svelte/icons/play';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import { Button, IconButton } from '@toile/ui';
   import { untrack } from 'svelte';
@@ -21,6 +24,7 @@ one puts the selected pieces there. A drag on a selected placed piece moves it o
   import { ArrangeInput } from './viewport/arrange-input.js';
   import PlacementMarkers from './viewport/PlacementMarkers.svelte';
   import type { ViewportView } from './viewport/viewport-view.svelte.js';
+  import { simulateShortcutLabel, type Simulation } from './viewport/simulation.svelte.js';
 
   interface Props {
     engine: EngineStore;
@@ -30,8 +34,11 @@ one puts the selected pieces there. A drag on a selected placed piece moves it o
     editor: Editor;
     /** The hint of the Reset camera shortcut. */
     resetShortcut: string;
+    /** The cloth simulation (ticket 13), and whether there is something to simulate (a piece on the avatar). */
+    simulation?: Simulation;
+    canSimulate?: boolean;
   }
-  let { engine, gpu, view, editor, resetShortcut }: Props = $props();
+  let { engine, gpu, view, editor, resetShortcut, simulation, canSimulate = false }: Props = $props();
 
   /** Show placement points (the pane header): UI state. */
   let showPoints = $state(false);
@@ -103,6 +110,22 @@ one puts the selected pieces there. A drag on a selected placed piece moves it o
 <section class="pane" aria-labelledby="pane-3d-title">
   <div class="pane-header">
     <h2 class="pane-title" id="pane-3d-title">3D view</h2>
+    {#if showCanvas && simulation}
+      <IconButton
+        icon={simulation.running ? Pause : Play}
+        label={simulation.running ? 'Pause simulation' : 'Simulate'}
+        shortcut={simulateShortcutLabel()}
+        pressed={simulation.running}
+        disabled={!canSimulate && !simulation.running}
+        onclick={() => simulation.toggle()}
+      />
+      <IconButton
+        icon={RotateCcw}
+        label="Reset simulation"
+        disabled={!simulation.hasCloth}
+        onclick={() => simulation.reset()}
+      />
+    {/if}
     {#if showCanvas}
       <IconButton
         icon={MapPin}
@@ -126,6 +149,7 @@ one puts the selected pieces there. A drag on a selected placed piece moves it o
         bind:this={canvas}
         class="tl-surface"
         data-avatar={view.avatar}
+        data-simulation={simulation?.state}
         data-dragging={view.dragging ?? undefined}
         data-yaw={round(view.camera?.yaw, 3)}
         data-pitch={round(view.camera?.pitch, 3)}
@@ -168,6 +192,11 @@ one puts the selected pieces there. A drag on a selected placed piece moves it o
       {:else if showCanvas && view.avatar === 'failed'}
         <div class="notice" role="status">
           <p>The avatar did not load. Reload the page.</p>
+        </div>
+      {/if}
+      {#if showCanvas && simulation?.error}
+        <div class="notice" role="status">
+          <p>{simulation.error}</p>
         </div>
       {/if}
     </div>

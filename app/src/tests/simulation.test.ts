@@ -1,0 +1,233 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { ClothInfo, ClothMotion, ClothSync, Engine } from '../generated/toile_web.js';
+import {
+  Simulation,
+  isSimulateShortcut,
+  simulateShortcutLabel,
+  type ClothCanvas,
+  type SimulationHost,
+} from '../viewport/simulation.svelte.js';
+
+/** A wasm canvas stand-in: the cloth comes to rest after `restAfter` steps. */
+class FakeCanvas implements ClothCanvas {
+  hasCloth = false;
+  sync: ClothSync = 'rebuild';
+  busy = false;
+  frames = 0;
+  restAfter = 3;
+  builds = 0;
+  buildError: Error | null = null;
+  vertices = 120;
+
+  buildCloth(): ClothInfo {
+    if (this.buildError) throw this.buildError;
+    this.builds += 1;
+    this.hasCloth = this.vertices > 0;
+    this.frames = 0;
+    this.sync = 'current';
+    return { vertices: this.vertices, triangles: 200, colors: 7, pieces: 1, meshing: 0, failed: 0 };
+  }
+  clothSync(): ClothSync {
+    return this.sync;
+  }
+  clearCloth(): void {
+    this.hasCloth = false;
+  }
+  stepCloth(): boolean {
+    if (this.busy) return false;
+    this.frames += 1;
+    return true;
+  }
+  clothMotion(): ClothMotion {
+    return { frames: this.frames, rmsSpeed: 0.1, maxSpeed: 0.2, atRest: this.frames >= this.restAfter };
+  }
+  wakeCloth(): void {
+    this.restAfter = this.frames + 3;
+  }
+  resetCloth(): void {
+    this.frames = 0;
+  }
+  stepClothFrames(): void {}
+  readClothPositions(): Promise<Float32Array> {
+    return Promise.resolve(new Float32Array());
+  }
+  clothReference(): Float32Array {
+    return new Float32Array();
+  }
+}
+
+class FakeHost implements SimulationHost {
+  wasm: FakeCanvas | null = new FakeCanvas();
+  beforeFrame: (() => { draw: boolean; more: boolean }) | null = null;
+  requests = 0;
+  requestFrame(): void {
+    this.requests += 1;
+  }
+  /** Runs animation frames until the simulation asks for no more (at most `max`). */
+  frames(max = 100): number {
+    let count = 0;
+    while (count < max && this.beforeFrame?.().more) count += 1;
+    return count;
+  }
+}
+
+function setup() {
+  const host = new FakeHost();
+  const needed: boolean[] = [];
+  const engine = {} as Engine;
+  const simulation = new Simulation(host, () => engine, { setNeeded: (on) => needed.push(on) });
+  const stop = simulation.attach();
+  return { host, canvas: host.wasm!, simulation, needed, stop };
+}
+
+function setVisibility(value: DocumentVisibilityState) {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
+  document.dispatchEvent(new Event('visibilitychange'));
+}
+
+afterEach(() => setVisibility('visible'));
+
+describe('Simulation', () => {
+  it('waits for the meshes, builds the cloth, steps it in each frame until it is at rest', () => {
+    const { host, canvas, simulation, needed } = setup();
+    canvas.sync = 'meshing';
+    simulation.play();
+    expect(simulation.state).toBe('waiting');
+    expect(needed).toEqual([true]);
+    expect(canvas.builds).toBe(0);
+
+    // The meshes came (App calls sync when the mesh status changes).
+    canvas.sync = 'rebuild';
+    simulation.sync();
+    expect(simulation.state).toBe('running');
+    expect(simulation.vertices).toBe(120);
+    expect(host.requests).toBeGreaterThan(0);
+
+    expect(host.frames()).toBe(2);
+    expect(simulation.state).toBe('rest');
+    expect(canvas.frames).toBe(3);
+    // At rest: no more frames.
+    expect(host.beforeFrame!()).toEqual({ draw: false, more: false });
+    expect(canvas.frames).toBe(3);
+  });
+
+  it('draws only after a step: a busy GPU skips the frame', () => {
+    const { host, canvas, simulation } = setup();
+    simulation.play();
+    canvas.busy = true;
+    expect(host.beforeFrame!()).toEqual({ draw: false, more: true });
+    canvas.busy = false;
+    expect(host.beforeFrame!()).toEqual({ draw: true, more: true });
+  });
+
+  it('pauses and goes on; Reset puts the cloth back, paused', () => {
+    const { host, canvas, simulation } = setup();
+    simulation.toggle();
+    host.beforeFrame!();
+    simulation.toggle();
+    expect(simulation.state).toBe('paused');
+    expect(host.beforeFrame!().more).toBe(false);
+    expect(canvas.frames).toBe(1);
+    simulation.toggle();
+    expect(simulation.state).toBe('running');
+    expect(canvas.builds).toBe(1);
+    host.frames();
+    expect(simulation.state).toBe('rest');
+    // Simulate at rest: it runs again (and stops again).
+    simulation.play();
+    expect(simulation.state).toBe('running');
+    simulation.reset();
+    expect(simulation.state).toBe('paused');
+    expect(canvas.frames).toBe(0);
+  });
+
+  it('steps nothing while the page is hidden', () => {
+    const { host, canvas, simulation } = setup();
+    simulation.play();
+    setVisibility('hidden');
+    expect(host.beforeFrame!()).toEqual({ draw: false, more: false });
+    expect(canvas.frames).toBe(0);
+    const requests = host.requests;
+    setVisibility('visible');
+    expect(host.requests).toBe(requests + 1);
+    expect(host.beforeFrame!().draw).toBe(true);
+  });
+
+  it('builds the cloth again when the meshes change, and keeps it paused', () => {
+    const { canvas, simulation } = setup();
+    simulation.play();
+    simulation.pause();
+    canvas.sync = 'meshing';
+    simulation.sync();
+    expect(simulation.state).toBe('paused');
+    expect(canvas.builds).toBe(1);
+    canvas.sync = 'rebuild';
+    canvas.vertices = 300;
+    simulation.sync();
+    expect(canvas.builds).toBe(2);
+    expect(simulation.state).toBe('paused');
+    expect(simulation.vertices).toBe(300);
+  });
+
+  it('turns off when no piece is left, or when Pause comes before the meshes', () => {
+    const { canvas, simulation, needed } = setup();
+    simulation.play();
+    canvas.vertices = 0;
+    canvas.sync = 'rebuild';
+    simulation.sync();
+    expect(simulation.state).toBe('off');
+    expect(simulation.vertices).toBe(0);
+    expect(needed).toEqual([true, false]);
+
+    canvas.sync = 'meshing';
+    simulation.play();
+    expect(simulation.state).toBe('waiting');
+    simulation.toggle();
+    expect(simulation.state).toBe('off');
+  });
+
+  it('shows why the GPU cannot simulate', () => {
+    const { canvas, simulation } = setup();
+    canvas.buildError = new Error('This GPU cannot run the cloth simulation: it allows no dynamic uniform buffer');
+    simulation.play();
+    expect(simulation.state).toBe('off');
+    expect(simulation.error).toMatch(/cannot run the cloth simulation/);
+  });
+
+  it('builds the cloth on a new canvas (the 3D pane shown again)', () => {
+    const { host, simulation } = setup();
+    simulation.play();
+    const next = new FakeCanvas();
+    host.wasm = next;
+    expect(host.beforeFrame!().more).toBe(false);
+    expect(next.builds).toBe(1);
+    expect(simulation.state).toBe('running');
+  });
+
+  it('has a test hook only while attached', () => {
+    const { stop } = setup();
+    expect((globalThis as { __toileSimulation?: unknown }).__toileSimulation).toBeDefined();
+    stop();
+    expect((globalThis as { __toileSimulation?: unknown }).__toileSimulation).toBeUndefined();
+  });
+});
+
+describe('the Simulate shortcut', () => {
+  const key = (init: KeyboardEventInit, target: EventTarget = document.body) => {
+    const event = new KeyboardEvent('keydown', init);
+    Object.defineProperty(event, 'target', { value: target });
+    return event;
+  };
+
+  it('is Shift+Space on the page or a canvas', () => {
+    expect(isSimulateShortcut(key({ code: 'Space', key: ' ', shiftKey: true }))).toBe(true);
+    expect(isSimulateShortcut(key({ code: 'Space', key: ' ', shiftKey: true }, document.createElement('canvas')))).toBe(true);
+    expect(isSimulateShortcut(key({ code: 'Space', key: ' ' }))).toBe(false);
+    expect(isSimulateShortcut(key({ code: 'Space', key: ' ', shiftKey: true, metaKey: true }))).toBe(false);
+    // On a button, Space presses the button.
+    expect(isSimulateShortcut(key({ code: 'Space', key: ' ', shiftKey: true }, document.createElement('button')))).toBe(false);
+    expect(simulateShortcutLabel(true)).toBe('⇧Space');
+    expect(simulateShortcutLabel(false)).toBe('Shift+Space');
+  });
+});
+

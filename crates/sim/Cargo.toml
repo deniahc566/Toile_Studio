@@ -1,0 +1,17 @@
+[package]
+name = "toile-sim"
+description = "The cloth solver: Vertex Block Descent on the GPU (WGSL compute shaders, wgpu) and its CPU reference. Physical units: metres, kilograms, seconds."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+toile-engine.workspace = true
+toile-mesher.workspace = true
+glam.workspace = true
+bytemuck.workspace = true
+wgpu.workspace = true
+
+[dev-dependencies]
+# Validates the WGSL and its buffer layouts in native tests (the same naga that wgpu uses natively).
+naga = { version = "31", features = ["wgsl-in"] }

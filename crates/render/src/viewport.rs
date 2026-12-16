@@ -43,7 +43,8 @@ pub struct ViewportPalette {
     pub sky: Rgba,
     pub ground_light: Rgba,
     pub key: Rgba,
-    /// Placed pieces before they have a fabric (ticket 14): `brand-ecru`, the color of toile.
+    /// Placed pieces and the simulated cloth before they have a fabric (tickets 14, 13):
+    /// `brand-ecru`, the color of toile.
     pub cloth: Rgba,
     /// The selected pieces' highlight: `viewport-selection`.
     pub selection: Rgba,
@@ -160,6 +161,19 @@ pub struct MeshData<'a> {
     pub indices: &'a [u32],
 }
 
+/// A mesh whose buffers someone else writes (the cloth solver, every frame): the renderer draws
+/// them as they are, no copy.
+#[derive(Debug, Clone)]
+pub struct MeshBuffers {
+    /// `vec4<f32>` per vertex (w = 1), `VERTEX` usage.
+    pub positions: wgpu::Buffer,
+    /// `vec4<f32>` unit normal per vertex, `VERTEX` usage.
+    pub normals: wgpu::Buffer,
+    /// u32, three per triangle, `INDEX` usage.
+    pub indices: wgpu::Buffer,
+    pub index_count: u32,
+}
+
 /// A mesh on the GPU, with its material.
 #[derive(Debug)]
 pub struct GpuMesh {
@@ -193,6 +207,8 @@ pub struct ViewportRenderer {
     avatar: Option<GpuMesh>,
     /// The placed pieces (ticket 14), drawn after the avatar.
     pieces: Vec<GpuMesh>,
+    /// The simulated cloth (ticket 13): the solver's buffers.
+    cloth: Option<GpuMesh>,
 }
 
 impl ViewportRenderer {
@@ -345,6 +361,7 @@ impl ViewportRenderer {
             targets: None,
             avatar: None,
             pieces: Vec::new(),
+            cloth: None,
         }
     }
 
@@ -381,6 +398,42 @@ impl ViewportRenderer {
         self.avatar.is_some()
     }
 
+    /// Draws the cloth from the solver's buffers (or nothing with `None`), two-sided.
+    pub fn set_cloth(&mut self, device: &wgpu::Device, cloth: Option<MeshBuffers>, color: Rgba) {
+        self.cloth = cloth.map(|mesh| GpuMesh {
+            material: self.material(device, MaterialUniform::cloth(color, None), "cloth"),
+            positions: mesh.positions,
+            normals: mesh.normals,
+            indices: mesh.indices,
+            index_count: mesh.index_count,
+        });
+    }
+
+    pub fn has_cloth(&self) -> bool {
+        self.cloth.is_some()
+    }
+
+    fn material(
+        &self,
+        device: &wgpu::Device,
+        uniform: MaterialUniform,
+        label: &str,
+    ) -> wgpu::BindGroup {
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(label),
+            contents: bytemuck::bytes_of(&uniform),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: &self.material_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffer.as_entire_binding(),
+            }],
+        })
+    }
+
     fn upload(
         &self,
         device: &wgpu::Device,
@@ -398,7 +451,6 @@ impl ViewportRenderer {
                 usage,
             })
         };
-        let material = buffer(bytemuck::bytes_of(&material), wgpu::BufferUsages::UNIFORM);
         // An empty buffer cannot be bound: keep at least one element.
         let indices: &[u32] = if mesh.indices.is_empty() {
             &[0]
@@ -416,14 +468,7 @@ impl ViewportRenderer {
             ),
             indices: buffer(bytemuck::cast_slice(indices), wgpu::BufferUsages::INDEX),
             index_count: mesh.indices.len() as u32,
-            material: device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(label),
-                layout: &self.material_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: material.as_entire_binding(),
-                }],
-            }),
+            material: self.material(device, material, label),
         }
     }
 
@@ -517,7 +562,7 @@ impl ViewportRenderer {
         pass.set_pipeline(&self.ground_pipeline);
         pass.draw(0..3, 0..1);
         pass.set_pipeline(&self.mesh_pipeline);
-        for mesh in self.avatar.iter().chain(&self.pieces) {
+        for mesh in self.avatar.iter().chain(&self.pieces).chain(&self.cloth) {
             if mesh.index_count == 0 {
                 continue;
             }

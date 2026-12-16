@@ -96,6 +96,19 @@ describe('MeshStore', () => {
     expect(meshes.status).toBeNull();
   });
 
+  it('meshes while any reason needs the meshes (the 3D view and the simulation)', async () => {
+    const { meshes, runner, dispatch, round } = await setup();
+    dispatch({ type: 'addPiece', points: rectangle(0, 400, 300) });
+    meshes.setNeeded('3d', true);
+    meshes.setNeeded('simulation', true);
+    meshes.setNeeded('3d', false);
+    expect(meshes.active).toBe(true);
+    round();
+    expect(runner.jobs).toHaveLength(1);
+    meshes.setNeeded('simulation', false);
+    expect(meshes.active).toBe(false);
+  });
+
   it('meshes each piece once and again when it changes', async () => {
     const { engine, meshes, runner, dispatch, round } = await setup();
     dispatch({ type: 'addPiece', points: rectangle(0, 400, 300) });

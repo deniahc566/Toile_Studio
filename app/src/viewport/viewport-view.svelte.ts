@@ -38,9 +38,16 @@ export class ViewportView {
   placedCount = $state(0);
   /** Taps on placement points and pieces, and piece drags (ticket 14); set by the pane. */
   arrange: ArrangeInput | null = null;
+  /**
+   * Called in each frame before drawing (the simulation steps the cloth, ticket 13). `draw`: the
+   * scene changed; `more`: call again in the next frame.
+   */
+  beforeFrame: (() => { draw: boolean; more: boolean }) | null = null;
 
   #canvas: ViewportCanvas | null = null;
   #frame = 0;
+  /** Something changed since the last drawing. */
+  #dirty = false;
   #loadAvatar: () => Promise<Uint8Array>;
   #avatarFile: Promise<Uint8Array> | null = null;
   #selection: PieceId[] = [];
@@ -90,6 +97,16 @@ export class ViewportView {
 
   get canMove(): boolean {
     return this.camera !== null;
+  }
+
+  /** The wasm canvas while one draws (the simulation uses its cloth methods). */
+  get wasm(): ViewportCanvas | null {
+    return this.#canvas;
+  }
+
+  /** Draws again in the next frame. */
+  requestFrame(): void {
+    this.#request();
   }
 
   orbitBy(dx: number, dy: number): void {
@@ -208,17 +225,28 @@ export class ViewportView {
     this.#request();
   }
 
+  /** Draws in the next frame. */
   #request() {
+    this.#dirty = true;
+    this.#schedule();
+  }
+
+  /** One animation frame: the simulation steps (`beforeFrame`), and the canvas draws if something changed. */
+  #schedule() {
     if (this.#frame || !this.#canvas) return;
     this.#frame = requestAnimationFrame(() => {
       this.#frame = 0;
       const canvas = this.#canvas;
       if (!canvas) return;
       try {
+        const frame = this.beforeFrame?.() ?? { draw: false, more: false };
+        const draw = this.#dirty || frame.draw;
+        this.#dirty = false;
         // false: the surface was not ready (it is configured again); try in the next frame.
-        if (!canvas.render()) this.#request();
+        if (draw && !canvas.render()) this.#dirty = true;
         const placed = canvas.placedPieceCount();
         if (placed !== this.placedCount) this.placedCount = placed;
+        if (this.#dirty || frame.more) this.#schedule();
       } catch (error) {
         this.#fail(error);
       }

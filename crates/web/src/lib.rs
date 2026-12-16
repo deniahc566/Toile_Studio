@@ -15,6 +15,7 @@ mod pattern_edit;
 mod pattern_marks;
 mod pattern_sew;
 mod pattern_tools;
+mod simulation;
 mod surface;
 mod viewport_canvas;
 mod viewport_pieces;
