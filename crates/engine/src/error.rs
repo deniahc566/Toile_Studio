@@ -1,5 +1,6 @@
 use std::fmt;
 
+use crate::allowance::MAX_ALLOWANCE;
 use crate::id::{InternalLineId, NotchId, PieceId, PointId, SeamId};
 use crate::mesh_edge::{MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 use crate::piece::MIN_SEGMENT_LENGTH;
@@ -64,6 +65,10 @@ pub enum CommandError {
     SeamOnFold,
     /// The half of a folded piece on both sides of its fold line.
     AcrossFold,
+    /// A seam allowance outside the range (ticket 07).
+    AllowanceNotValid,
+    /// A seam allowance for the fold segment of a folded piece, which is not an edge.
+    AllowanceOnFold,
 }
 
 /// The longest piece name, in characters.
@@ -165,6 +170,14 @@ impl fmt::Display for CommandError {
                 "The fold line cannot be sewn. Select another edge, or delete the seam first."
             ),
             Self::AcrossFold => write!(f, "The piece must stay on one side of its fold line."),
+            Self::AllowanceNotValid => write!(
+                f,
+                "The seam allowance is not valid. Type a width from 0 to {MAX_ALLOWANCE} mm."
+            ),
+            Self::AllowanceOnFold => write!(
+                f,
+                "The fold line has no seam allowance: it is not a cut edge. Select another segment."
+            ),
         }
     }
 }

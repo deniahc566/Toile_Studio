@@ -510,9 +510,12 @@ impl Piece {
                 },
             };
             chain.push(OutlineSegment { start, curve });
+            // The image has the seam allowance of its segment (ticket 07).
+            piece.copy_allowance(segment.start, start);
         }
         piece.points.insert(fold_start, self.points[&fold_start]);
         piece.outline.splice(index..=index, chain);
+        piece.prune_allowance();
         // Each notch on a real segment gets an image on the reversed image of that segment.
         for notch in &self.notches {
             let Some(at) = self

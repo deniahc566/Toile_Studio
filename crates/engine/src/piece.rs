@@ -1,12 +1,14 @@
 //! A pattern piece: a name, points with stable IDs, and a closed outline of segments between
 //! those points.
 
+mod allowance;
 mod edit;
 mod fold;
 mod grain;
 mod lines;
 mod notches;
 
+pub use allowance::Allowance;
 pub use fold::{FullLine, FullNotch, FullSegment, Mirror, PieceGeometry};
 pub use grain::{AUTOMATIC_LENGTH, GrainPlacement, Grainline, MIN_GRAIN_LENGTH, normalize_angle};
 pub(crate) use lines::SegmentAt;
@@ -63,6 +65,10 @@ pub struct Piece {
     /// Files of versions 1 to 5 do not have it; a piece without a fold line does not write it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fold: Option<PointId>,
+    /// The seam allowance (ticket 07, `allowance.rs`). Files of versions 1 to 6 do not have it:
+    /// 10 mm.
+    #[serde(default)]
+    allowance: Allowance,
 }
 
 /// One segment of a closed outline: from the point `start` to the start point of the next
@@ -114,6 +120,7 @@ impl Piece {
             mesh_edge_length: crate::mesh_edge::DEFAULT_MESH_EDGE_LENGTH,
             placement: None,
             fold: None,
+            allowance: Allowance::default(),
         };
         for point in ordered {
             let point_id = ids.point();
@@ -237,6 +244,8 @@ impl Piece {
                 ));
             }
         }
+        self.check_loaded_allowance()
+            .map_err(|error| format!("piece {id}: {error}"))?;
         self.check_loaded_marks()
             .and_then(|()| self.check_loaded_fold())
             .map_err(|error| format!("piece {id}: {error}"))

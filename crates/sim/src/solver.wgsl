@@ -5,7 +5,7 @@
 //
 // Every buffer is declared once here; each entry point's bind group layout (gpu.rs) has only the
 // bindings it uses. Storage buffers per entry point (WebGPU's default limit is 8 per stage):
-// predict 3, solve 5, update 2, normals 4, motion 3.
+// predict 4, solve 6, update 2, normals 4, motion 3. The body's field is a texture (ticket 15).
 
 struct Params {
     // xyz: the gravity drop of one step, g h² (m); w: h (s).
@@ -64,11 +64,34 @@ struct Drag {
     _pad2: u32,
 }
 
+// The avatar and the floor (ticket 15, body.rs).
+struct Body {
+    // xyz: the position of grid node (0, 0, 0), m; w: 1 / the grid step.
+    origin: vec4<f32>,
+    // xyz: the nodes along x, y and z; w: 1 if the cloth collides, else 0.
+    size: vec4<u32>,
+    // x: the floor height (m); y: the static friction range of a step, FRICTION_SPEED h (m);
+    // z: CONTACT_RANGE (m); w: HARD_SHARE.
+    contact: vec4<f32>,
+}
+
+// How one slot touches the body (setup.rs `Contact`).
+struct Contact {
+    // m.
+    distance: f32,
+    friction: f32,
+    // N/m.
+    stiffness: f32,
+    _pad: f32,
+}
+
 const KIND_TRIANGLE: u32 = 0u;
 const KIND_HINGE: u32 = 1u;
 const ELEMENT_MASK: u32 = 0x0fffffffu;
 const WORKGROUP: u32 = 64u;
 const MOTION_WORKGROUP: u32 = 256u;
+// The distance outside the body's grid (body.rs `FAR`).
+const FAR: f32 = 1.0e9;
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<uniform> range: Range;
@@ -83,8 +106,168 @@ const MOTION_WORKGROUP: u32 = 256u;
 // vec4 per slot (w = 0): the normal vertex buffer of the 3D view.
 @group(0) @binding(8) var<storage, read_write> normals: array<vec4<f32>>;
 @group(0) @binding(9) var<storage, read_write> motion: array<Motion>;
+@group(0) @binding(10) var<uniform> body: Body;
+// The signed distance at the grid nodes (r16float; read with textureLoad, no sampler).
+@group(0) @binding(11) var field: texture_3d<f32>;
+@group(0) @binding(12) var<storage, read> contacts: array<Contact>;
 // Written by the CPU when the pointer moves (gpu.rs `set_drag`).
 @group(0) @binding(16) var<uniform> drag: Drag;
+
+// ---------------------------------------------------------------------------------------------
+// The body (ticket 15): the field, the floor, the contact (body.rs, energy.rs).
+
+fn node(i: u32, j: u32, k: u32) -> f32 {
+    return textureLoad(field, vec3<u32>(i, j, k), 0).x;
+}
+
+// body.rs `Body::sample`: xyz the gradient, w the signed distance (trilinear).
+fn body_distance(p: vec3<f32>) -> vec4<f32> {
+    let inv_cell = body.origin.w;
+    let g = (p - body.origin.xyz) * inv_cell;
+    let n = body.size.xyz;
+    let last = vec3<f32>(n - vec3<u32>(1u));
+    let inside = g.x >= 0.0 && g.y >= 0.0 && g.z >= 0.0 && g.x <= last.x && g.y <= last.y && g.z <= last.z;
+    if !inside {
+        return vec4<f32>(0.0, 0.0, 0.0, FAR);
+    }
+    let i = min(u32(floor(g.x)), n.x - 2u);
+    let j = min(u32(floor(g.y)), n.y - 2u);
+    let k = min(u32(floor(g.z)), n.z - 2u);
+    let t = g - vec3<f32>(f32(i), f32(j), f32(k));
+    let c000 = node(i, j, k);
+    let c100 = node(i + 1u, j, k);
+    let c010 = node(i, j + 1u, k);
+    let c110 = node(i + 1u, j + 1u, k);
+    let c001 = node(i, j, k + 1u);
+    let c101 = node(i + 1u, j, k + 1u);
+    let c011 = node(i, j + 1u, k + 1u);
+    let c111 = node(i + 1u, j + 1u, k + 1u);
+    let x00 = c000 + (c100 - c000) * t.x;
+    let x10 = c010 + (c110 - c010) * t.x;
+    let x01 = c001 + (c101 - c001) * t.x;
+    let x11 = c011 + (c111 - c011) * t.x;
+    let y0 = x00 + (x10 - x00) * t.y;
+    let y1 = x01 + (x11 - x01) * t.y;
+    let d = y0 + (y1 - y0) * t.z;
+    let dx0 = (c100 - c000) + ((c110 - c010) - (c100 - c000)) * t.y;
+    let dx1 = (c101 - c001) + ((c111 - c011) - (c101 - c001)) * t.y;
+    let dx = dx0 + (dx1 - dx0) * t.z;
+    let dy = (x10 - x00) + ((x11 - x01) - (x10 - x00)) * t.z;
+    let dz = y1 - y0;
+    return vec4<f32>(dx * inv_cell, dy * inv_cell, dz * inv_cell, d);
+}
+
+// body.rs `Body::obstacle`: the body or the floor, whichever is nearer: xyz the unit normal, w
+// the signed distance.
+fn obstacle(p: vec3<f32>) -> vec4<f32> {
+    let field = body_distance(p);
+    let floor = p.y - body.contact.x;
+    if floor < field.w {
+        return vec4<f32>(0.0, 1.0, 0.0, floor);
+    }
+    let g = field.xyz;
+    let gg = dot(g, g);
+    if !(gg > 1.0e-12) {
+        return vec4<f32>(0.0, 0.0, 0.0, FAR);
+    }
+    return vec4<f32>(g / sqrt(gg), field.w);
+}
+
+// energy.rs `contact_start`.
+fn contact_start(motion: vec3<f32>, gravity: vec3<f32>, o: vec4<f32>, c: Contact) -> vec3<f32> {
+    let n = o.xyz;
+    let normal = dot(n, motion);
+    let along = motion - n * normal;
+    let load = max(-dot(gravity, n), 0.0);
+    let budget = c.friction * load;
+    let slip = sqrt(dot(along, along));
+    var keep = 0.0;
+    if slip > budget {
+        keep = 1.0 - budget / slip;
+    }
+    return n * max(normal, 0.0) + along * keep;
+}
+
+// A vertex's Newton equation: H dx = force.
+struct Equation {
+    force: vec3<f32>,
+    hessian: mat3x3<f32>,
+}
+
+// energy.rs `solve3` (the same as the end of `solve`): xyz the solution, w 0 if H is singular.
+fn solve3(hessian: mat3x3<f32>, force: vec3<f32>) -> vec4<f32> {
+    let a00 = hessian[0].x;
+    let a10 = hessian[0].y;
+    let a20 = hessian[0].z;
+    let a01 = hessian[1].x;
+    let a11 = hessian[1].y;
+    let a21 = hessian[1].z;
+    let a02 = hessian[2].x;
+    let a12 = hessian[2].y;
+    let a22 = hessian[2].z;
+    let c00 = a11 * a22 - a12 * a21;
+    let c01 = a02 * a21 - a01 * a22;
+    let c02 = a01 * a12 - a02 * a11;
+    let c10 = a12 * a20 - a10 * a22;
+    let c11 = a00 * a22 - a02 * a20;
+    let c12 = a02 * a10 - a00 * a12;
+    let c20 = a10 * a21 - a11 * a20;
+    let c21 = a01 * a20 - a00 * a21;
+    let c22 = a00 * a11 - a01 * a10;
+    let det = a00 * c00 + a01 * c10 + a02 * c20;
+    if !(det > 1.0e-30) {
+        return vec4<f32>(0.0);
+    }
+    let inv = 1.0 / det;
+    return vec4<f32>(
+        (c00 * force.x + c01 * force.y + c02 * force.z) * inv,
+        (c10 * force.x + c11 * force.y + c12 * force.z) * inv,
+        (c20 * force.x + c21 * force.y + c22 * force.z) * inv,
+        1.0,
+    );
+}
+
+// energy.rs `add_contact`.
+fn add_contact(force: vec3<f32>, hessian: mat3x3<f32>, x: vec3<f32>, previous: vec3<f32>, o: vec4<f32>, c: Contact, epsilon: f32) -> Equation {
+    var out = Equation(force, hessian);
+    let depth = c.distance - o.w;
+    if !(depth > 0.0) {
+        return out;
+    }
+    let n = o.xyz;
+    let k = c.stiffness;
+    out.force = force + n * (k * depth);
+    out.hessian = hessian + outer(n, n * k);
+    let step = solve3(out.hessian, out.force);
+    if step.w == 0.0 {
+        return out;
+    }
+    let lambda = k * max(depth - dot(n, step.xyz), 0.0);
+    let dx = x - previous;
+    let u = dx - n * dot(n, dx);
+    let slip = sqrt(dot(u, u));
+    var weight: f32;
+    if slip < epsilon {
+        weight = (2.0 - slip / epsilon) / epsilon;
+    } else {
+        weight = 1.0 / slip;
+    }
+    let cf = c.friction * lambda * weight;
+    out.force = out.force - u * cf;
+    out.hessian = out.hessian + (diagonal(cf) - outer(n, n * cf));
+    return out;
+}
+
+// energy.rs `keep_out`.
+fn keep_out(step: vec3<f32>, o: vec4<f32>, c: Contact) -> vec3<f32> {
+    let n = o.xyz;
+    let least = body.contact.w * c.distance - o.w;
+    let normal = dot(n, step);
+    if normal < least {
+        return step + n * (least - normal);
+    }
+    return step;
+}
 
 // ---------------------------------------------------------------------------------------------
 // 1. Predict: the inertia target and the start point of the iterations (cpu.rs, step 1).
@@ -106,7 +289,16 @@ fn predict(@builtin(global_invocation_id) id: vec3<u32>) {
     let gravity = params.gravity.xyz;
     let start = x + slots[i].velocity.xyz * params.keep_h;
     slots[i].inertia = vec4<f32>(start + gravity, vertex.x / (h * h));
-    positions[i] = vec4<f32>(start + gravity * vertex.y, 1.0);
+    var first = start + gravity * vertex.y;
+    // A vertex on the body or the floor (ticket 15): energy.rs `contact_start`.
+    if body.size.w != 0u {
+        let o = obstacle(x);
+        let c = contacts[i];
+        if o.w < c.distance + body.contact.z {
+            first = x + contact_start(first - x, gravity, o, c);
+        }
+    }
+    positions[i] = vec4<f32>(first, 1.0);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -199,6 +391,14 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
             hessian += diagonal(w * w);
         }
     }
+    // The body and the floor (ticket 15), after the elements.
+    var o = vec4<f32>(0.0, 0.0, 0.0, FAR);
+    if body.size.w != 0u {
+        o = obstacle(xi);
+        let equation = add_contact(force, hessian, xi, slots[i].previous.xyz, o, contacts[i], body.contact.y);
+        force = equation.force;
+        hessian = equation.hessian;
+    }
     // energy.rs `solve3`: the adjugate over the determinant.
     let a00 = hessian[0].x;
     let a10 = hessian[0].y;
@@ -223,11 +423,14 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let inv = 1.0 / det;
-    let dx = vec3<f32>(
+    var dx = vec3<f32>(
         (c00 * force.x + c01 * force.y + c02 * force.z) * inv,
         (c10 * force.x + c11 * force.y + c12 * force.z) * inv,
         (c20 * force.x + c21 * force.y + c22 * force.z) * inv,
     );
+    if body.size.w != 0u {
+        dx = keep_out(dx, o, contacts[i]);
+    }
     positions[i] = vec4<f32>(xi + dx, 1.0);
 }
 

@@ -128,6 +128,9 @@ export async function foldChecks(h) {
       await page.mouse.click(...pageXY(info, [0, 10]));
       await page.getByRole('switch', { name: 'Fold line' }).click();
       await page.keyboard.press('Escape');
+      // A next click at (0, 10) within 500 ms would be a double click (DOUBLE_CLICK_TIME): it adds a
+      // point on the fold segment, which removes the fold.
+      await page.waitForTimeout(600);
     }
     return { ...opened, info, color: await colors(page) };
   }

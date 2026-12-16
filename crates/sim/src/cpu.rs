@@ -4,10 +4,16 @@
 //!
 //! One step of Vertex Block Descent (Chen et al. 2024), step length h:
 //! 1. predict: the inertia target `y = x + h v + h² g`; the iterations start at
-//!    `x + h v + s h² g`, `s` the vertex's [`ClothSetup::gravity_start`];
+//!    `x + h v + s h² g`, `s` the vertex's [`ClothSetup::gravity_start`]; a vertex that touches
+//!    the body or the floor (within its contact distance + [`crate::body::CONTACT_RANGE`]) starts
+//!    from that motion without its part into the body and with friction taken from its part along
+//!    the surface ([`crate::energy::contact_start`]);
 //! 2. `iterations` times, colour by colour: each vertex of the colour minimises the implicit Euler
 //!    energy `m / (2h²) |x − y|² + E(x)` over its own position with one Newton step on its 3 × 3
-//!    block (the others fixed): `x += H⁻¹ f` (gather: it reads its elements and their vertices);
+//!    block (the others fixed): `x += H⁻¹ f` (gather: it reads its elements and their vertices).
+//!    With the body (ticket 15), `E` has the contact term of the vertex
+//!    ([`crate::energy::add_contact`]: penalty and friction), and the step is kept out of the
+//!    body ([`crate::energy::keep_out`]);
 //! 3. update: `v = (x − x_prev) / h`.
 //!
 //! A drag (ticket 17, [`Drag`]) adds its spring `½ k |x − target|²` to the dragged vertex's block.
@@ -22,11 +28,23 @@
 //! step's acceleration) pumped energy into a hanging piece here: it pushes a vertex on the way
 //! down and never on the way up. So `s` is data: 0 for supported vertices, 1 for free ones (see
 //! [`crate::ClothPiece::placed`]).
+//!
+//! On the body (ticket 15) `s` stays the piece's: the body's support comes through the contact
+//! term in the iterations, as the pins' does through the membrane. Starting the vertices that
+//! touch the body with all of the step's gravity (as if the body carried them at once), while
+//! their neighbours start without, made a pinned piece on the body tremble at about 1 cm/s and
+//! never come to rest. What decides sliding is the start point (stiff membranes do not move far
+//! in their plane in the sweeps), so friction acts there as well as in the iterations: a free
+//! piece on a slope slides as `g (sin θ − μ cos θ)` and stops where `tan θ < μ` (`tests/body.rs`).
 
 use glam::{Mat3, Vec3};
 
+use crate::body::{CONTACT_RANGE, FRICTION_SPEED};
 use crate::drag::Drag;
-use crate::energy::{hinge_energy, hinge_sum, membrane_energy, membrane_force, solve3};
+use crate::energy::{
+    add_contact, contact_start, hinge_energy, hinge_sum, keep_out, membrane_energy, membrane_force,
+    solve3,
+};
 use crate::params::SimParams;
 use crate::setup::{ClothSetup, KIND_HINGE, KIND_TRIANGLE, split_entry};
 
@@ -115,7 +133,16 @@ impl CpuSolver {
             }
             let start = x + self.v[i] * (keep * h);
             self.inertia[i] = start + gravity;
-            self.x[i] = start + gravity * share[i];
+            let mut first = start + gravity * share[i];
+            // A vertex on the body or the floor (ticket 15): see `contact_start`.
+            if let Some(body) = &self.setup.body {
+                let obstacle = body.obstacle(x);
+                let contact = &self.setup.contacts[i];
+                if obstacle.w < contact.distance + CONTACT_RANGE {
+                    first = x + contact_start(first - x, gravity, obstacle, contact);
+                }
+            }
+            self.x[i] = first;
         }
         // 2. Block descent, colour by colour (no two vertices of a colour share an element, so
         //    the order inside a colour does not matter).
@@ -173,7 +200,22 @@ impl CpuSolver {
                 hessian += Mat3::from_diagonal(Vec3::splat(w * w));
             }
         }
-        solve3(hessian, force).map(|dx| xi + dx)
+        // The body and the floor (ticket 15), after the elements.
+        let Some(body) = &self.setup.body else {
+            return solve3(hessian, force).map(|dx| xi + dx);
+        };
+        let obstacle = body.obstacle(xi);
+        let contact = &self.setup.contacts[i];
+        (force, hessian) = add_contact(
+            force,
+            hessian,
+            xi,
+            self.previous[i],
+            obstacle,
+            contact,
+            FRICTION_SPEED * h,
+        );
+        solve3(hessian, force).map(|dx| xi + keep_out(dx, obstacle, contact))
     }
 
     /// ½ Σ m |v|², J.

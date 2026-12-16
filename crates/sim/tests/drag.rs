@@ -1,6 +1,8 @@
 //! Dragging the cloth (ticket 17): the pick finds the vertex under a ray, a dragged vertex follows
-//! its target, the cloth falls back after the release, and nothing becomes NaN with a far target
-//! or a stiff spring.
+//! its target, the cloth falls back after the release, nothing becomes NaN with a far target or a
+//! stiff spring, and the body (ticket 15) keeps a dragged vertex out.
+
+use std::sync::Arc;
 
 use glam::{DVec2, DVec3, Vec3};
 use toile_engine::PieceId;
@@ -8,7 +10,7 @@ use toile_engine::geometry::{Point, Segment};
 use toile_mesher::{Mesh, MeshInput, mesh};
 use toile_sim::drag::pick;
 use toile_sim::place::{initial_positions, top_corners};
-use toile_sim::{ClothPiece, ClothSetup, CpuSolver, Drag, Fabric, SimParams, is_calm};
+use toile_sim::{Body, ClothPiece, ClothSetup, CpuSolver, Drag, Fabric, SimParams, is_calm};
 
 /// A rectangle mesh, x from `x0`, y from 0 (mm, y down).
 fn rectangle(x0: f64, width: f64, height: f64, h: f64) -> Mesh {
@@ -306,4 +308,38 @@ fn a_far_target_or_a_stiff_spring_gives_no_nan() {
         ..Drag::new(slot, first)
     };
     assert_eq!(solver.set_drag(Some(soft)).unwrap().stiffness, 0.0);
+}
+
+#[test]
+fn a_dragged_vertex_stays_out_of_the_body() {
+    // A ball behind the hanging cloth (ticket 15's body): the pointer pulls a vertex into it, but
+    // the spring comes before the contact in the vertex's block, so the contact keeps it out.
+    let settled = settled();
+    let middle = settled.x.iter().copied().sum::<Vec3>() / settled.x.len() as f32;
+    let center = middle - Vec3::new(0.0, 0.0, 0.12);
+    let ball = move |p: DVec3| (p - center.as_dvec3()).length() - 0.08;
+    let body = Body::from_distance(
+        ball,
+        center.as_dvec3() - DVec3::splat(0.15),
+        center.as_dvec3() + DVec3::splat(0.15),
+        0.005,
+        0.0,
+    );
+    let mut solver = CpuSolver::new(
+        settled.setup().clone().with_body(Arc::new(body)),
+        SimParams::default(),
+    );
+    solver.x.clone_from(&settled.x);
+    let slot = pick_from_front(&solver, middle.x as f64, middle.y as f64).expect("on the cloth");
+    for frame in 0..90 {
+        let target = solver.x[slot as usize].lerp(center, ((frame + 1) as f32 / 30.0).min(1.0));
+        solver.set_drag(Some(Drag::new(slot, target)));
+        solver.frame();
+        let gap = ball(solver.x[slot as usize].as_dvec3());
+        assert!(gap > 0.0, "frame {frame}: {:.1} mm inside", -gap * 1000.0);
+    }
+    // It went as far as the ball lets it: onto its surface.
+    let gap = ball(solver.x[slot as usize].as_dvec3());
+    assert!(gap < 0.01, "{:.1} mm from the ball", gap * 1000.0);
+    assert!(solver.x.iter().all(|x| x.is_finite()));
 }

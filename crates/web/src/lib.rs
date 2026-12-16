@@ -11,6 +11,7 @@ mod cloth_drag;
 mod document;
 mod gpu;
 mod meshes;
+mod pattern_allowance;
 mod pattern_canvas;
 mod pattern_edit;
 mod pattern_fold;
@@ -117,6 +118,10 @@ export type Command =
   | { type: "setPlacement"; piece: PieceId; placement: Placement }
   /** Take pieces off the avatar ("Remove from avatar"). */
   | { type: "unplacePieces"; pieces: PieceId[] }
+  /** The seam allowance of pieces, mm (ticket 07; 0 to 100, 0: none). One undo step. */
+  | { type: "setAllowance"; pieces: PieceId[]; width: number }
+  /** Give outline segments (by their start points) a seam allowance of their own, mm, or (width null) their piece's again. One undo step. */
+  | { type: "setSegmentAllowance"; segments: PointId[]; width?: number | null }
   /** A drag: the next edits are live, and commitGesture makes them one undo step. cancelGesture puts the project back. */
   | { type: "beginGesture" }
   | { type: "commitGesture" }
@@ -171,6 +176,8 @@ export interface PieceSnapshot {
   placement: Placement | null;
   /** The fold line (ticket 09): an outline segment by its start point, or null. */
   fold: PointId | null;
+  /** The seam allowance (ticket 07): widths, and why there is no cutting line. */
+  allowance: AllowanceSnapshot;
 }
 
 /** An open path of its own points inside the piece. Its points and segments have the shape of the outline's. */

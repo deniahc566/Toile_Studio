@@ -31,12 +31,15 @@ export interface ClothInputHost {
 
 export type ViewportStatus = 'idle' | 'ready' | 'failed';
 export type AvatarStatus = 'idle' | 'loading' | 'ready' | 'failed';
+/** The avatar's collision field (ticket 15). "none": it could not be made; the cloth does not collide. */
+export type BodyStatus = 'idle' | 'loading' | 'ready' | 'none';
 
 export class ViewportView {
   /** The last camera, or null while no canvas draws. */
   camera: CameraSnapshot | null = $state.raw(null);
   status: ViewportStatus = $state('idle');
   avatar: AvatarStatus = $state('idle');
+  body: BodyStatus = $state('idle');
   /** What a drag does now (for the cursor). */
   dragging: ViewportDrag | null = $state(null);
   /** Called with an error that stopped the canvas (a WebAssembly.RuntimeError is a Rust panic). */
@@ -63,12 +66,20 @@ export class ViewportView {
   #dirty = false;
   #loadAvatar: () => Promise<Uint8Array>;
   #avatarFile: Promise<Uint8Array> | null = null;
+  #loadBody: (() => Promise<Uint8Array>) | null;
+  #bodyField: Promise<Uint8Array> | null = null;
   #selection: PieceId[] = [];
   #showPoints = false;
 
-  /** `loadAvatar` gets the avatar glTF binary file; it is called once (again after a failure). */
-  constructor(loadAvatar: () => Promise<Uint8Array>, input: InputSession = new InputSession()) {
+  /**
+   * `loadAvatar` gets the avatar glTF binary file; it is called once (again after a failure).
+   * `loadBody` makes the avatar's collision field (ticket 15, in a worker), once; without it the
+   * cloth does not collide. `input` is the window's pointer state (pen mode, palms), shared with
+   * the 2D canvas.
+   */
+  constructor(loadAvatar: () => Promise<Uint8Array>, loadBody: (() => Promise<Uint8Array>) | null = null, input: InputSession = new InputSession()) {
     this.#loadAvatar = loadAvatar;
+    this.#loadBody = loadBody;
     this.input = input;
   }
 
@@ -224,6 +235,36 @@ export class ViewportView {
       this.avatar = 'failed';
       console.warn(error);
     }
+    this.#changed();
+    if (this.avatar === 'ready') void this.#setBody(canvas);
+  }
+
+  /** Gives the canvas the avatar's collision field; the simulation waits for it (a frame wakes it). */
+  async #setBody(canvas: ViewportCanvas) {
+    this.body = 'loading';
+    let field: Uint8Array | undefined;
+    if (this.#loadBody) {
+      try {
+        this.#bodyField ??= this.#loadBody();
+        field = await this.#bodyField;
+      } catch (error) {
+        this.#bodyField = null;
+        console.warn('The avatar collision field could not be made:', error);
+      }
+    }
+    if (this.#canvas !== canvas) return;
+    try {
+      canvas.setBody(field);
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) {
+        this.#fail(error);
+        return;
+      }
+      console.warn(error);
+      field = undefined;
+      canvas.setBody(undefined);
+    }
+    this.body = field ? 'ready' : 'none';
     this.#changed();
   }
 
