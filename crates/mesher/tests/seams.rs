@@ -1,11 +1,13 @@
 //! Ticket 16: the meshes of the two sides of a seam have matching vertices: the same number along
 //! each side, spread by the fraction of its length, whatever the lengths and the mesh edge
-//! lengths of the two pieces.
+//! lengths of the two pieces. While the pattern is edited (ticket 19) a seam keeps its count.
 
 use toile_engine::geometry::Point;
 use toile_engine::sample::sample;
 use toile_engine::{Command, EdgeSpan, Engine, PieceId, PointId, Seam};
-use toile_mesher::{Mesh, mesh, mesh_inputs, span_segments, span_vertices};
+use toile_mesher::{
+    Mesh, SeamCounts, mesh, mesh_inputs, mesh_inputs_keeping, span_segments, span_vertices,
+};
 
 fn p(x: f64, y: f64) -> Point {
     Point::new(x, y)
@@ -236,4 +238,61 @@ fn a_folded_piece_sews_its_real_half_and_keeps_its_mesh_symmetric() {
     assert_eq!(count, front_mesh.segment_vertices(image).len());
     // 390 mm at 15 mm (the back's finer edge length): 26 edges.
     assert_eq!(count, 27);
+}
+
+#[test]
+fn while_the_pattern_is_edited_a_seam_keeps_its_count_so_only_the_edited_piece_is_meshed_again() {
+    // Ticket 19. The sample's front hem corner on the body's left (point 3) 10 mm down: its side
+    // seam is 270 mm instead of 260 mm, so a fresh mesh would give that seam 14 edges instead of
+    // 13, and mesh the back again too.
+    let mut engine = Engine::new();
+    engine.load(&sample("bodice").unwrap()).unwrap();
+    let mut kept = SeamCounts::new();
+    let first = mesh_inputs_keeping(&engine, &mut kept);
+    assert_eq!(first, mesh_inputs(&engine));
+    assert_eq!(kept.len(), 4);
+    let front = engine.pieces().next().unwrap();
+    let (front_id, corner) = (front.id(), front.outline()[3].start);
+    let move_corner = |engine: &mut Engine, y: f64| {
+        engine
+            .apply(Command::SetPointPosition {
+                point: corner,
+                position: p(260.0, y),
+            })
+            .unwrap();
+    };
+    let key = |inputs: &[(PieceId, toile_mesher::MeshInput)], piece: PieceId| {
+        inputs.iter().find(|(id, _)| *id == piece).unwrap().1.key()
+    };
+    let back_id = engine.pieces().nth(1).unwrap().id();
+
+    move_corner(&mut engine, 550.0);
+    let fresh = mesh_inputs(&engine);
+    assert_ne!(
+        key(&fresh, back_id),
+        key(&first, back_id),
+        "a fresh mesh changes the back"
+    );
+    let edited = mesh_inputs_keeping(&engine, &mut kept);
+    assert_eq!(
+        key(&edited, back_id),
+        key(&first, back_id),
+        "the back keeps its mesh"
+    );
+    assert_ne!(key(&edited, front_id), key(&first, front_id));
+    // The two sides still match.
+    let meshes: Vec<(PieceId, Mesh)> = edited
+        .iter()
+        .map(|(id, input)| (*id, mesh(input).unwrap()))
+        .collect();
+    for seam in engine.seams() {
+        check_matching(&engine, &meshes, seam, 0.04);
+    }
+
+    // Far beyond (100 mm longer: 18 edges fresh, 13 is less than 1 / 1.25 of it): the seam gets a
+    // fresh count, both pieces are meshed again.
+    move_corner(&mut engine, 640.0);
+    let far = mesh_inputs_keeping(&engine, &mut kept);
+    assert_eq!(far, mesh_inputs(&engine));
+    assert_ne!(key(&far, back_id), key(&first, back_id));
 }

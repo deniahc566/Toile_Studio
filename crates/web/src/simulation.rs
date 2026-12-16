@@ -21,18 +21,28 @@
 //! Each piece has its fabric (ticket 18, `fabric.rs`): its project fabric or the default preset,
 //! the warp and the weft from its grainline. A change of either builds the cloth again; a change
 //! of the fabric color only recolors it.
+//!
+//! Editing the pattern while the cloth simulates (ticket 19): when only the meshes of some pieces
+//! changed (`clothSync` says "remesh"), `readClothState()` reads the cloth's state back from the
+//! GPU once (the cloth does not step while the read is out), and the next `buildCloth(engine)`
+//! builds the cloth from the new meshes and starts it from that state moved to them
+//! (`toile_sim::carry_state`): the simulation goes on where the cloth is.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
+use glam::DVec2;
 use js_sys::{Float32Array, Promise};
 use serde::Serialize;
-use toile_engine::{FabricProperties, PieceId, Placement, Seam};
+use toile_engine::geometry::Point;
+use toile_engine::{FabricProperties, PieceId, Placement, PointId, Seam};
 use toile_mesher::MeshState;
 use toile_render::MeshBuffers;
 use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch};
 use toile_sim::{
-    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, cloth_seams, sew::seam_gaps,
-    unpin_sewn,
+    Body, Carried, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, carry_state, cloth_seams,
+    sew::seam_gaps, unpin_sewn,
 };
 use wasm_bindgen::prelude::*;
 
@@ -55,10 +65,24 @@ export interface ClothInfo {
   /** Placed pieces left out because their mesh is being made, or cannot be made. */
   meshing: number;
   failed: number;
+  /** The cloth went on from the state of the cloth before (ticket 19, after readClothState()), or null: it starts at its first position. */
+  carried: ClothCarried | null;
 }
 
-/** "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "meshing": wait, a mesh is being made. "body": wait, the avatar's collision field is not set yet (ViewportCanvas.setBody). */
-export type ClothSync = "current" | "rebuild" | "meshing" | "body";
+/** How buildCloth() moved the state of the cloth before to the new meshes (ticket 19). */
+export interface ClothCarried {
+  /** Pieces whose mesh did not change: each vertex keeps its state. */
+  kept: number;
+  /** Pieces meshed again: the state is mapped through the pattern. */
+  mapped: number;
+  /** Their new vertices outside the old outline. */
+  outside: number;
+  /** Pieces new in the cloth: at their first position. */
+  fresh: number;
+}
+
+/** "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "remesh" (ticket 19): only meshes changed; read the cloth's state (readClothState()), then call buildCloth() to go on from it. "meshing": wait, a mesh is being made. "body": wait, the avatar's collision field is not set yet (ViewportCanvas.setBody). */
+export type ClothSync = "current" | "rebuild" | "remesh" | "meshing" | "body";
 
 /** Returned by ViewportCanvas.clothMotion(). */
 export interface ClothMotion {
@@ -89,6 +113,24 @@ pub(crate) struct Simulation {
     body: BodyState,
     /// The pointer's pick and drag (ticket 17, `cloth_drag.rs`).
     pub(crate) hand: ClothHand,
+    /// The outline points of the cloth's pieces when it was built (ticket 19: a piece moved as a
+    /// whole in 2D is found where it was).
+    outlines: Vec<(PieceId, Vec<(PointId, Point)>)>,
+    /// Goes up when the cloth is built, reset or cleared: a state read before is not its state.
+    epoch: u64,
+    /// The cloth's state read back for a re-mesh (ticket 19).
+    carry: Rc<RefCell<Carry>>,
+}
+
+/// The cloth's state on its way back from the GPU (ticket 19).
+#[derive(Debug, Default)]
+enum Carry {
+    #[default]
+    None,
+    /// The read of the cloth of this epoch is out: the cloth does not step.
+    Reading(u64),
+    /// The bytes of the cloth of this epoch, until it steps again.
+    Ready(u64, Vec<u8>),
 }
 
 /// Whether the cloth has a body to collide with.
@@ -113,10 +155,34 @@ struct Built {
     warp: toile_engine::geometry::Point,
 }
 
+impl Built {
+    /// True if only the mesh differs (ticket 19: the cloth goes on from its state).
+    fn same_but_mesh(&self, other: &Self) -> bool {
+        self.piece == other.piece
+            && self.placement == other.placement
+            && self.fabric == other.fabric
+            && self.warp == other.warp
+    }
+}
+
 impl Simulation {
     /// True if the cloth has this piece (the 3D view then does not draw its placed preview).
     pub(crate) fn simulates(&self, piece: PieceId) -> bool {
         self.built_from.iter().any(|b| b.piece == piece)
+    }
+
+    /// True while the cloth's state is being read for a re-mesh (ticket 19): the cloth must not
+    /// step. A state that came back is dropped here: once the cloth steps it is not its state.
+    fn holds(&self) -> bool {
+        let mut carry = self.carry.borrow_mut();
+        match *carry {
+            Carry::Reading(epoch) if epoch == self.epoch => true,
+            Carry::None => false,
+            _ => {
+                *carry = Carry::None;
+                false
+            }
+        }
     }
 
     /// The system of the cloth, if there is one (ticket 18: its pieces' triangles get their
@@ -145,6 +211,27 @@ struct ClothInfo {
     seams: usize,
     meshing: usize,
     failed: usize,
+    carried: Option<ClothCarried>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ClothCarried {
+    kept: usize,
+    mapped: usize,
+    outside: usize,
+    fresh: usize,
+}
+
+impl From<Carried> for ClothCarried {
+    fn from(c: Carried) -> Self {
+        Self {
+            kept: c.kept,
+            mapped: c.mapped,
+            outside: c.outside,
+            fresh: c.fresh,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -190,6 +277,49 @@ fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
     (list, meshing, failed)
 }
 
+/// The outline points of the pieces of `list`.
+fn outlines(
+    engine: &toile_engine::Engine,
+    list: &[Built],
+) -> Vec<(PieceId, Vec<(PointId, Point)>)> {
+    list.iter()
+        .filter_map(|b| {
+            let piece = engine.piece(b.piece)?;
+            let points = piece
+                .outline()
+                .iter()
+                .filter_map(|s| Some((s.start, piece.point(s.start)?)))
+                .collect();
+            Some((b.piece, points))
+        })
+        .collect()
+}
+
+/// How far each piece moved as a whole between two outlines (all its points by the same step):
+/// the pieces that did, and the step (mm).
+fn moved_pieces(
+    before: &[(PieceId, Vec<(PointId, Point)>)],
+    after: &[(PieceId, Vec<(PointId, Point)>)],
+) -> Vec<(PieceId, DVec2)> {
+    after
+        .iter()
+        .filter_map(|(piece, points)| {
+            let (_, old) = before.iter().find(|(p, _)| p == piece)?;
+            let mut step: Option<DVec2> = None;
+            for (id, at) in points {
+                let (_, was) = old.iter().find(|(o, _)| o == id)?;
+                let d = DVec2::new(at.x - was.x, at.y - was.y);
+                match step {
+                    None => step = Some(d),
+                    Some(s) if s.distance(d) < 1.0e-6 => {}
+                    Some(_) => return None,
+                }
+            }
+            step.filter(|s| s.length() > 1.0e-6).map(|s| (*piece, s))
+        })
+        .collect()
+}
+
 /// The seams of the project whose two sides are on pieces of `list`.
 fn seams_between(engine: &Engine, list: &[Built]) -> Vec<Seam> {
     let has = |piece: PieceId| list.iter().any(|b| b.piece == piece);
@@ -210,10 +340,25 @@ impl ViewportCanvas {
     /// 16); a piece with no seam to another is pinned at its two top corners. Pieces without a
     /// placement or a current mesh are left out. Throws an `Error` whose message is for the user
     /// if this GPU cannot run the solver.
+    ///
+    /// After `readClothState()` (ticket 19), the new cloth starts from the old cloth's state moved
+    /// to the new meshes instead (`carried` in the result), running or paused as it was; Reset
+    /// still goes back to the first position.
     #[wasm_bindgen(js_name = buildCloth, unchecked_return_type = "ClothInfo")]
     pub fn build_cloth(&mut self, engine: &Engine) -> Result<JsValue, JsError> {
         let (built_from, meshing, failed) = current_pieces(engine);
         let sewn = seams_between(engine, &built_from);
+        // The old cloth's state, if it was read for this build (ticket 19).
+        let carry = match std::mem::take(&mut *self.sim.carry.borrow_mut()) {
+            Carry::Ready(epoch, bytes) if epoch == self.sim.epoch => self
+                .sim
+                .cloth
+                .as_ref()
+                .and_then(|cloth| Some((cloth.setup().clone(), cloth.parse_state(&bytes)?))),
+            _ => None,
+        };
+        let new_outlines = outlines(&engine.core.borrow(), &built_from);
+        let moved = moved_pieces(&self.sim.outlines, &new_outlines);
         let core = engine.core.borrow();
         let meshes = engine.meshes.borrow();
         let cache = &meshes.cache;
@@ -241,8 +386,12 @@ impl ViewportCanvas {
         self.clear_cloth();
         self.sim.built_from = built_from;
         self.sim.sewn = sewn;
+        self.sim.outlines = new_outlines;
         self.placed.invalidate();
-        let info = ClothInfo {
+        let carried = carry
+            .filter(|_| !setup.is_empty())
+            .map(|(old, state)| carry_state(&old, &state, &setup, &moved));
+        let mut info = ClothInfo {
             vertices: setup.vertex_count(),
             triangles: setup.triangle_count(),
             colors: setup.colors.len(),
@@ -250,6 +399,7 @@ impl ViewportCanvas {
             seams: seams.len(),
             meshing,
             failed,
+            carried: None,
         };
         if !setup.is_empty() {
             let device = &self.gpu.device;
@@ -260,7 +410,13 @@ impl ViewportCanvas {
             let pipelines = self.sim.pipelines.as_ref().expect("made above");
             let mut cloth = GpuCloth::new(device, pipelines, setup, SimParams::INTERACTIVE)
                 .map_err(|e| JsError::new(&e.to_string()))?;
-            cloth.reset(device, &self.gpu.queue);
+            match carried {
+                Some((state, carried)) if state.is_finite() => {
+                    cloth.set_state(device, &self.gpu.queue, &state);
+                    info.carried = Some(carried.into());
+                }
+                _ => cloth.reset(device, &self.gpu.queue),
+            }
             self.renderer.set_cloth(
                 device,
                 Some(MeshBuffers {
@@ -284,12 +440,54 @@ impl ViewportCanvas {
             "meshing"
         } else if matches!(self.sim.body, BodyState::Waiting) {
             "body"
-        } else if list != self.sim.built_from || seams_between(engine, &list) != self.sim.sewn {
-            "rebuild"
-        } else {
+        } else if list == self.sim.built_from && seams_between(engine, &list) == self.sim.sewn {
             "current"
+        } else if self.sim.cloth.is_some()
+            && seams_between(engine, &list) == self.sim.sewn
+            && list.len() == self.sim.built_from.len()
+            && list
+                .iter()
+                .zip(&self.sim.built_from)
+                .all(|(a, b)| a.same_but_mesh(b))
+        {
+            // The same pieces, placements, fabrics and seams: only meshes changed (ticket 19).
+            "remesh"
+        } else {
+            "rebuild"
         }
         .to_owned()
+    }
+
+    /// Reads the cloth's state back from the GPU for a re-mesh (ticket 19): one copy, mapped
+    /// without waiting. The cloth does not step until the next `buildCloth`, which starts the new
+    /// cloth from it, or until the cloth is reset or removed. Resolves to true when the state is
+    /// back, false if there is no cloth or it was reset, built again or removed meanwhile.
+    #[wasm_bindgen(js_name = readClothState, unchecked_return_type = "Promise<boolean>")]
+    pub fn read_cloth_state(&mut self) -> Promise {
+        let Some(cloth) = &self.sim.cloth else {
+            return Promise::resolve(&JsValue::FALSE);
+        };
+        let read = cloth.read_state(&self.gpu.device, &self.gpu.queue);
+        let epoch = self.sim.epoch;
+        let carry = self.sim.carry.clone();
+        *carry.borrow_mut() = Carry::Reading(epoch);
+        wasm_bindgen_futures::future_to_promise(async move {
+            let result = read.await;
+            let mut carry = carry.borrow_mut();
+            if !matches!(*carry, Carry::Reading(e) if e == epoch) {
+                return Ok(JsValue::FALSE);
+            }
+            match result {
+                Ok(bytes) => {
+                    *carry = Carry::Ready(epoch, bytes);
+                    Ok(JsValue::TRUE)
+                }
+                Err(e) => {
+                    *carry = Carry::None;
+                    Err(JsError::new(&format!("Cannot read the cloth: {e}")).into())
+                }
+            }
+        })
     }
 
     /// Sets the avatar's collision field (ticket 15): the bytes of `bodyField()`, or `undefined`
@@ -312,6 +510,9 @@ impl ViewportCanvas {
     pub fn clear_cloth(&mut self) {
         self.sim.cloth = None;
         self.sim.sewn.clear();
+        self.sim.outlines.clear();
+        self.sim.epoch += 1;
+        *self.sim.carry.borrow_mut() = Carry::None;
         self.sim.hand = ClothHand::default();
         if !self.sim.built_from.is_empty() {
             self.sim.built_from.clear();
@@ -333,13 +534,12 @@ impl ViewportCanvas {
     /// Draw with `render()` after it.
     #[wasm_bindgen(js_name = stepCloth)]
     pub fn step_cloth(&mut self) -> bool {
-        let Some(cloth) = &mut self.sim.cloth else {
-            return false;
-        };
-        if cloth.busy() {
+        if self.sim.cloth.as_ref().is_none_or(GpuCloth::busy) || self.sim.holds() {
             return false;
         }
-        cloth.step(&self.gpu.device, &self.gpu.queue, 1);
+        if let Some(cloth) = &mut self.sim.cloth {
+            cloth.step(&self.gpu.device, &self.gpu.queue, 1);
+        }
         true
     }
 
@@ -382,6 +582,8 @@ impl ViewportCanvas {
         self.wake_cloth();
         self.sim.last = None;
         self.sim.hand.drop_pick();
+        self.sim.epoch += 1;
+        *self.sim.carry.borrow_mut() = Carry::None;
         if let Some(cloth) = &mut self.sim.cloth {
             cloth.reset(&self.gpu.device, &self.gpu.queue);
         }
@@ -392,6 +594,9 @@ impl ViewportCanvas {
     /// Simulates `frames` frames in one submit, whether or not the GPU is busy (tests).
     #[wasm_bindgen(js_name = stepClothFrames)]
     pub fn step_cloth_frames(&mut self, frames: u32) {
+        if self.sim.holds() {
+            return;
+        }
         if let Some(cloth) = &mut self.sim.cloth {
             cloth.step(&self.gpu.device, &self.gpu.queue, frames);
         }
@@ -449,6 +654,28 @@ impl ViewportCanvas {
         Float32Array::from(&gaps[..])
     }
 
+    /// Where each slot is in the pattern (tests, ticket 19): its pattern x and y (mm) and its
+    /// piece's index in the cloth, 3 numbers per slot. Empty without a cloth.
+    #[wasm_bindgen(js_name = clothSlots)]
+    pub fn cloth_slots(&self) -> Float32Array {
+        let Some(cloth) = &self.sim.cloth else {
+            return Float32Array::new_with_length(0);
+        };
+        let setup = cloth.setup();
+        let mut floats = vec![0.0f32; setup.vertex_count() * 3];
+        for (index, piece) in setup.pieces.iter().enumerate() {
+            for &slot in &piece.slots {
+                let [x, y] = setup.pattern[slot as usize];
+                floats[slot as usize * 3..slot as usize * 3 + 3].copy_from_slice(&[
+                    x,
+                    y,
+                    index as f32,
+                ]);
+            }
+        }
+        Float32Array::from(&floats[..])
+    }
+
     /// How far the slots of `positions` (as `readClothPositions`) are from the body (tests): per
     /// slot the field's distance to the body or the floor (what the solver uses), the true signed
     /// distance to the mannequin (`toile_avatar::mannequin::distance`) and the slot's contact
@@ -481,4 +708,40 @@ impl ViewportCanvas {
 #[wasm_bindgen(js_name = bodyField)]
 pub fn body_field() -> Vec<u8> {
     Body::mannequin().to_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_piece_whose_points_all_moved_by_one_step_moved_as_a_whole() {
+        let outline = |piece: u64, points: &[(f64, f64)]| {
+            (
+                PieceId(piece),
+                points
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(x, y))| (PointId(i as u64), Point::new(x, y)))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let before = [
+            outline(1, &[(0.0, 0.0), (100.0, 0.0), (100.0, 50.0)]),
+            outline(2, &[(0.0, 0.0), (100.0, 0.0), (100.0, 50.0)]),
+            outline(3, &[(0.0, 0.0), (100.0, 0.0), (100.0, 50.0)]),
+        ];
+        let after = [
+            // All points 20 mm right and 5 mm up.
+            outline(1, &[(20.0, -5.0), (120.0, -5.0), (120.0, 45.0)]),
+            // One point moved: an edit, not a move.
+            outline(2, &[(0.0, 0.0), (110.0, 0.0), (100.0, 50.0)]),
+            // Not moved.
+            outline(3, &[(0.0, 0.0), (100.0, 0.0), (100.0, 50.0)]),
+        ];
+        let moved = moved_pieces(&before, &after);
+        assert_eq!(moved.len(), 1);
+        assert_eq!(moved[0].0, PieceId(1));
+        assert!(moved[0].1.distance(DVec2::new(20.0, -5.0)) < 1e-12);
+    }
 }

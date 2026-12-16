@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use js_sys::{Array, Float64Array, Object, Reflect};
 use serde::Serialize;
-use toile_mesher::{Mesh, MeshCache, MeshInput, MeshState};
+use toile_mesher::{Mesh, MeshCache, MeshInput, MeshState, SeamCounts};
 use toile_render::{StrokeStyle, Strokes};
 use wasm_bindgen::prelude::*;
 
@@ -57,6 +57,9 @@ export interface MeshStatus {
 pub struct Meshes {
     pub cache: MeshCache,
     synced: Option<u64>,
+    /// The seams' edge counts (ticket 19): a seam keeps its count while the pattern is edited,
+    /// so an edit re-meshes only the edited piece.
+    seam_counts: SeamCounts,
 }
 
 /// Shared by the engine and its canvases (main thread only).
@@ -70,8 +73,12 @@ impl Meshes {
             return;
         }
         self.synced = Some(engine.revision());
-        // With the edge counts of the seams (ticket 16): both sides of a seam get the same.
-        self.cache.update(toile_mesher::mesh_inputs(engine));
+        // With the edge counts of the seams (ticket 16): both sides of a seam get the same; a
+        // seam keeps its count within limits (ticket 19).
+        self.cache.update(toile_mesher::mesh_inputs_keeping(
+            engine,
+            &mut self.seam_counts,
+        ));
     }
 
     /// The edges of the last mesh of every piece (a piece whose meshing failed has none).

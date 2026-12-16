@@ -48,6 +48,7 @@ use crate::energy::{
     sew_stiffness, solve3, spring_gap,
 };
 use crate::params::SimParams;
+use crate::remesh::ClothState;
 use crate::setup::{ClothSetup, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE, Spring, split_entry};
 use crate::sew::seam_ramp;
 
@@ -81,6 +82,30 @@ impl CpuSolver {
             params,
             frames: 0,
             drag: None,
+        }
+    }
+
+    /// Starts from `state` instead of the first positions (ticket 19: the state of the cloth
+    /// before a re-mesh, [`crate::carry_state`]). A state that does not fit the setup is ignored.
+    /// Frames count from 0 again; Reset still goes back to the first positions.
+    pub fn set_state(&mut self, state: &ClothState) {
+        if !state.fits(&self.setup) {
+            return;
+        }
+        self.x.clone_from(&state.positions);
+        self.v.clone_from(&state.velocities);
+        self.previous.clone_from(&state.positions);
+        self.inertia.clone_from(&state.positions);
+        self.springs.clone_from(&state.springs);
+        self.frames = 0;
+    }
+
+    /// The state now (positions, velocities, seams).
+    pub fn state(&self) -> ClothState {
+        ClothState {
+            positions: self.x.clone(),
+            velocities: self.v.clone(),
+            springs: self.springs.clone(),
         }
     }
 
