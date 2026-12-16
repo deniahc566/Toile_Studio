@@ -1,8 +1,9 @@
 //! Where a piece is pinned, and a first position without the avatar.
 //!
 //! In the app a piece starts where the arrangement (ticket 14) put it
-//! ([`crate::ClothPiece::placed`]) and is pinned at its [`top_corners`] until the body holds the
-//! cloth (ticket 15; tickets 15–17 change the pins: the setup takes any list).
+//! ([`crate::ClothPiece::placed`]) and is pinned at its [`top_corners`]: the body (ticket 15)
+//! holds the cloth up only where it is not too steep, so a lone piece needs them until seams
+//! hold it (ticket 16; the setup takes any list of pins).
 //! [`initial_positions`] (a piece hanging flat in front of the avatar) is the first position of
 //! ticket 13 before the arrangement; only the native tests of the solver use it now, as a known
 //! start away from the body.

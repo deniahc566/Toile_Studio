@@ -696,6 +696,7 @@ dependencies = [
  "bytemuck",
  "glam",
  "naga",
+ "toile-avatar",
  "toile-engine",
  "toile-mesher",
  "wgpu",
