@@ -2,11 +2,23 @@
 //!
 //! JavaScript gives a `Command` as a plain object and gets a `Snapshot` back as a plain
 //! object (serde-wasm-bindgen, JSON-compatible). The engine itself stays free of web code.
-//! Later this crate also owns the WebGPU canvases (wgpu).
+//!
+//! This crate also owns the GPU: [`Gpu`] is the one WebGPU device of the app, and each canvas
+//! ([`PatternCanvas`]) has its own surface on that device. A canvas reads the engine directly
+//! (shared `Rc`), so the pattern never goes through JavaScript.
+
+mod gpu;
+mod pattern_canvas;
+
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use serde::Serialize;
 use toile_engine::Command;
 use wasm_bindgen::prelude::*;
+
+pub use gpu::Gpu;
+pub use pattern_canvas::PatternCanvas;
 
 // The TypeScript side of the wire format. Keep it equal to the serde shape of
 // `toile_engine::Command` and `toile_engine::Snapshot`; the engine tests pin that shape.
@@ -27,12 +39,31 @@ export interface ProjectSnapshot {
   name: string;
   pieceCount: number;
 }
+
+/** The 2D view (UI state, not a command). Returned by PatternCanvas.view(). */
+export interface ViewSnapshot {
+  /** 1 is 100 %: the pattern at its real size in CSS units (96 CSS px per inch). */
+  zoom: number;
+  /** CSS pixels per millimetre. */
+  scale: number;
+  /** Where the pattern origin (0, 0) is, in CSS px from the top-left corner of the canvas. x is right, y is down. */
+  originX: number;
+  originY: number;
+  /** The canvas content box, CSS px. */
+  width: number;
+  height: number;
+  /** The canvas backing store, device px. */
+  pixelWidth: number;
+  pixelHeight: number;
+}
+
+export type Theme = "dark" | "light";
 "#;
 
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_namespace = console, js_name = error)]
-    fn console_error(message: &str);
+    pub(crate) fn console_error(message: &str);
 }
 
 /// Writes Rust panics to the browser console. Without this, a panic shows only as
@@ -46,7 +77,9 @@ fn start() {
 #[wasm_bindgen]
 #[derive(Default)]
 pub struct Engine {
-    core: toile_engine::Engine,
+    /// Shared with the canvases, which read it when they draw. All of this runs on the main
+    /// thread and no call keeps a borrow, so the borrows never overlap.
+    pub(crate) core: Rc<RefCell<toile_engine::Engine>>,
 }
 
 #[wasm_bindgen]
@@ -59,7 +92,7 @@ impl Engine {
     /// The current state.
     #[wasm_bindgen(unchecked_return_type = "Snapshot")]
     pub fn snapshot(&self) -> Result<JsValue, JsError> {
-        to_js(&self.core.snapshot())
+        to_js(&self.core.borrow().snapshot())
     }
 
     /// Applies one command and returns the snapshot after it. Throws an `Error` if the
@@ -71,11 +104,11 @@ impl Engine {
     ) -> Result<JsValue, JsError> {
         let command: Command = serde_wasm_bindgen::from_value(command)
             .map_err(|e| JsError::new(&format!("The engine cannot read the command: {e}")))?;
-        to_js(&self.core.apply(command))
+        to_js(&self.core.borrow_mut().apply(command))
     }
 }
 
-fn to_js<T: Serialize>(value: &T) -> Result<JsValue, JsError> {
+pub(crate) fn to_js<T: Serialize>(value: &T) -> Result<JsValue, JsError> {
     value
         .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .map_err(|e| JsError::new(&e.to_string()))

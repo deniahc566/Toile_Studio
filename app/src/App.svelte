@@ -4,9 +4,10 @@ Everything on screen comes from the engine snapshot; every change goes through e
 -->
 <script lang="ts">
   import FilePlus from '@lucide/svelte/icons/file-plus';
-  import RotateCw from '@lucide/svelte/icons/rotate-cw';
+  import Scan from '@lucide/svelte/icons/scan';
+  import ZoomIn from '@lucide/svelte/icons/zoom-in';
+  import ZoomOut from '@lucide/svelte/icons/zoom-out';
   import {
-    Button,
     Inspector,
     InspectorSection,
     Menu,
@@ -21,10 +22,18 @@ Everything on screen comes from the engine snapshot; every change goes through e
     type Theme,
     type Tool,
   } from '@toile/ui';
+  import PatternPane from './PatternPane.svelte';
   import type { EngineStore } from './engine.svelte.js';
-  import { isModShortcut, modShortcutLabel } from './shortcuts.js';
+  import type { GpuStore } from './gpu.svelte.js';
+  import { PatternView } from './pattern/pattern-view.svelte.js';
+  import { formatZoom } from './pattern/zoom.js';
+  import { isModShortcut, isPlainKey, isShiftDigit, modShortcutLabel, shiftShortcutLabel } from './shortcuts.js';
 
-  let { engine }: { engine: EngineStore } = $props();
+  let { engine, gpu }: { engine: EngineStore; gpu: GpuStore } = $props();
+
+  /** The 2D view (zoom and pan): UI state, not commands. */
+  const patternView = new PatternView();
+  const canZoom = $derived(patternView.view !== null);
 
   let theme: Theme = $state('dark');
 
@@ -48,11 +57,32 @@ Everything on screen comes from the engine snapshot; every change goes through e
     engine.dispatch({ type: 'newProject' });
   }
 
+  /** Zoom commands of the View menu, with their shortcuts. */
+  const zoomCommands = [
+    { label: 'Zoom in', icon: ZoomIn, shortcut: '+', run: () => patternView.zoomIn() },
+    { label: 'Zoom out', icon: ZoomOut, shortcut: '−', run: () => patternView.zoomOut() },
+    { label: 'Zoom to fit', icon: Scan, shortcut: shiftShortcutLabel('1'), run: () => patternView.zoomToFit() },
+    { label: 'Zoom to 100 %', icon: undefined, shortcut: shiftShortcutLabel('0'), run: () => patternView.setZoom(1) },
+  ];
+
   function onkeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return;
-    if (isModShortcut(event, 'n')) {
+    const command = isModShortcut(event, 'n')
+      ? newProject
+      : !canZoom
+        ? null
+        : isPlainKey(event, ['+', '='])
+          ? zoomCommands[0].run
+          : isPlainKey(event, ['-', '_'])
+            ? zoomCommands[1].run
+            : isShiftDigit(event, '1')
+              ? zoomCommands[2].run
+              : isShiftDigit(event, '0')
+                ? zoomCommands[3].run
+                : null;
+    if (command) {
       event.preventDefault();
-      newProject();
+      command();
     }
   }
 </script>
@@ -76,6 +106,20 @@ Everything on screen comes from the engine snapshot; every change goes through e
             onSelect={newProject}
           />
         </Menu>
+        <Menu label="View">
+          {#snippet trigger(props)}
+            <button {...props} type="button" class="tl-btn tl-btn--ghost">View</button>
+          {/snippet}
+          {#each zoomCommands as command (command.label)}
+            <MenuItem
+              label={command.label}
+              icon={command.icon}
+              shortcut={command.shortcut}
+              disabled={!canZoom}
+              onSelect={command.run}
+            />
+          {/each}
+        </Menu>
       </div>
       {#if project}<span class="project-name">{project.name}</span>{/if}
       <span class="grow"></span>
@@ -95,24 +139,14 @@ Everything on screen comes from the engine snapshot; every change goes through e
       </nav>
 
       <main class="panes">
-        <section class="pane" aria-labelledby="pane-2d-title">
-          <h2 class="pane-title" id="pane-2d-title">2D pattern</h2>
-          <div class="view tl-canvas tl-surface">
-            {#if engine.status === 'failed'}
-              <div class="notice">
-                <p>The engine stopped. Reload the page.</p>
-                <Button icon={RotateCw} onclick={() => location.reload()}>Reload page</Button>
-              </div>
-            {:else if !project}
-              <div class="notice">
-                <p>Start a new project.</p>
-                <Button variant="primary" icon={FilePlus} disabled={!ready} onclick={newProject}>New project</Button>
-              </div>
-            {:else if project.pieceCount === 0}
-              <div class="notice"><p>The project has no pieces.</p></div>
-            {/if}
-          </div>
-        </section>
+        <PatternPane
+          {engine}
+          {gpu}
+          view={patternView}
+          {theme}
+          onNewProject={newProject}
+          fitShortcut={shiftShortcutLabel('1')}
+        />
         <section class="pane" aria-labelledby="pane-3d-title">
           <h2 class="pane-title" id="pane-3d-title">3D view</h2>
           <div class="view tl-viewport tl-surface"></div>
@@ -137,6 +171,9 @@ Everything on screen comes from the engine snapshot; every change goes through e
           <span class="tl-statusbar__item"><b>{project.pieceCount}</b> {project.pieceCount === 1 ? 'piece' : 'pieces'}</span>
         {/if}
         <span class="tl-statusbar__item">Tool <b>{toolLabel}</b></span>
+        {#if patternView.view}
+          <span class="tl-statusbar__item" data-testid="zoom">Zoom <b>{formatZoom(patternView.view.zoom)}</b></span>
+        {/if}
       </StatusBar>
     </footer>
   </div>
@@ -200,9 +237,13 @@ Everything on screen comes from the engine snapshot; every change goes through e
     min-height: 0;
     background: var(--surface-panel);
   }
+  /* The same height as the 2D pane header, which has a button (--tl-h follows the density). */
   .pane-title {
+    display: flex;
+    align-items: center;
+    min-height: var(--tl-h);
     margin: 0;
-    padding: var(--space-1) var(--space-3);
+    padding: 0 var(--space-3);
     font-size: 11px;
     line-height: 16px;
     font-weight: 600;
@@ -211,23 +252,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   }
   .view {
     position: relative;
-    display: grid;
-    place-items: center;
     overflow: hidden;
   }
-  .notice {
-    display: grid;
-    justify-items: center;
-    gap: var(--space-3);
-    max-width: 280px;
-    margin: var(--space-4);
-    padding: var(--space-4);
-    text-align: center;
-    background: var(--surface-raised);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-  }
-  .notice p,
   .empty {
     margin: 0;
   }

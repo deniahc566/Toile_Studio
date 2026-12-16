@@ -4,12 +4,17 @@ import userEvent from '@testing-library/user-event';
 import { toasts } from '@toile/ui';
 import App from '../App.svelte';
 import { EngineStore, type EngineCore } from '../engine.svelte.js';
+import { GpuStore } from '../gpu.svelte.js';
+import { openWasmGpu } from '../wasm-gpu.js';
 import { openNodeEngine } from './wasm-node.js';
 
+/** The app as main.ts starts it. jsdom has no WebGPU, so the 2D pane shows its message. */
 async function renderApp(open: () => Promise<EngineCore> = async () => openNodeEngine()) {
   const engine = new EngineStore();
-  render(App, { props: { engine } });
+  const gpu = new GpuStore();
+  render(App, { props: { engine, gpu } });
   await engine.load(open);
+  await gpu.load(openWasmGpu);
   return engine;
 }
 
@@ -67,6 +72,23 @@ describe('App', () => {
     await waitFor(() => expect(document.activeElement?.getAttribute('role')).toBe('menu'));
     await user.keyboard('{Control>}n{/Control}');
     expect(engine.snapshot?.revision).toBe(1);
+  });
+
+  it('shows a message in the 2D pane without WebGPU; the rest works', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const pane = within(screen.getByRole('region', { name: '2D pattern' }));
+    expect(pane.getByText('The 2D pattern cannot show.')).toBeTruthy();
+    expect(pane.getByText(/This browser does not have WebGPU/)).toBeTruthy();
+    expect(pane.queryByRole('button', { name: 'Zoom to fit' })).toBeNull();
+    expect(document.querySelector('canvas')).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'New project' }));
+    expect(statusBar().textContent).toContain('0 pieces');
+    // No zoom in the status bar, and the zoom commands are off.
+    expect(statusBar().textContent).not.toContain('Zoom');
+    await user.click(screen.getByRole('button', { name: 'View' }));
+    const fit = (await openMenu()).getByText('Zoom to fit').closest('[role="menuitem"]') as HTMLElement;
+    expect(fit.getAttribute('aria-disabled')).toBe('true');
   });
 
   it('shows an error when the engine does not start', async () => {

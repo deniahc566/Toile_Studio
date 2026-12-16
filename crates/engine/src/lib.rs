@@ -9,13 +9,20 @@
 //! the end of this file pin it.
 
 mod command;
+pub mod geometry;
 mod project;
+mod sample;
 mod snapshot;
 
 pub use command::Command;
 pub use snapshot::{ProjectSnapshot, Snapshot};
 
+use geometry::Path;
 use project::Project;
+use std::sync::LazyLock;
+
+/// The sample piece of ticket 02. Ticket 03 removes it.
+static SAMPLE_OUTLINE: LazyLock<Path> = LazyLock::new(sample::bodice_front);
 
 /// The state of one Toile session: the open project, if there is one.
 #[derive(Debug, Default)]
@@ -46,6 +53,19 @@ impl Engine {
             project: self.project.as_ref().map(Project::snapshot),
         }
     }
+
+    /// Increases by one for each command. A view that caches drawing data compares it.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The closed outlines of the pieces, in millimetres, for the 2D pattern view.
+    ///
+    /// For now this is one sample piece, with or without a project (ticket 02). Ticket 03
+    /// gives the outlines of the project's pieces here instead.
+    pub fn piece_outlines(&self) -> impl Iterator<Item = &Path> {
+        std::iter::once(&*SAMPLE_OUTLINE)
+    }
 }
 
 #[cfg(test)]
@@ -71,9 +91,23 @@ mod tests {
         let mut engine = Engine::new();
         let snapshot = engine.apply(Command::NewProject);
         assert_eq!(snapshot.revision, 1);
+        assert_eq!(engine.revision(), 1);
         let project = snapshot.project.expect("a project after NewProject");
         assert_eq!(project.piece_count, 0);
         assert_eq!(project.name, project::DEFAULT_NAME);
+    }
+
+    #[test]
+    fn the_pattern_view_gets_one_closed_sample_outline() {
+        let engine = Engine::new();
+        let outlines: Vec<&Path> = engine.piece_outlines().collect();
+        assert_eq!(outlines.len(), 1);
+        assert!(outlines[0].closed);
+        let bounds = outlines[0].bounds();
+        assert!(
+            bounds.width() > 100.0 && bounds.height() > 100.0,
+            "{bounds:?}"
+        );
     }
 
     #[test]

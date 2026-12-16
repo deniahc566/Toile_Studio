@@ -1,6 +1,6 @@
 [package]
 name = "toile-web"
-description = "The wasm-bindgen bridge that gives the Toile engine to JavaScript."
+description = "The wasm-bindgen bridge: gives the Toile engine and its WebGPU canvases to JavaScript."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -10,6 +10,11 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 toile-engine.workspace = true
+toile-render.workspace = true
 serde.workspace = true
 serde-wasm-bindgen.workspace = true
 wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+web-sys.workspace = true
+wgpu.workspace = true

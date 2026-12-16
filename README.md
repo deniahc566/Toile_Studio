@@ -7,13 +7,18 @@ A browser and iPad app to make garment patterns in 2D and drape them in 3D. A Ru
 | Path | What it is |
 |---|---|
 | `Cargo.toml` | Rust workspace. Crates are in `crates/`. |
-| `crates/engine/` | `toile-engine`: the one API for every frontend. `Command` in, `Snapshot` out. Pure Rust, no web code. Native unit tests. |
-| `crates/web/` | `toile-web`: the wasm-bindgen bridge. JS class `Engine` with `snapshot()` and `dispatch(command)`. The TypeScript types of the wire format are in its `lib.rs`. Later it also owns the WebGPU canvases (wgpu). |
+| `crates/engine/` | `toile-engine`: the one API for every frontend. `Command` in, `Snapshot` out. Geometry (`Path`: lines and cubic Béziers in mm). Pure Rust, no web or GPU code. Native unit tests. |
+| `crates/tokens/` | `toile-tokens`: the generated `build/tokens.rs` as a crate (`dark`, `light`, `stroke`, `Theme`). |
+| `crates/render/` | `toile-render`: draws engine data with wgpu. `View` (zoom, pan, mm ↔ px), `PatternRenderer` (grid + strokes, `pattern.wgsl`), `Palette` from the tokens. No web code; native tests (view math, WGSL validated with naga). |
+| `crates/web/` | `toile-web`: the wasm-bindgen bridge. JS classes `Engine` (`snapshot()`, `dispatch(command)`), `Gpu` (the one WebGPU device) and `PatternCanvas` (one surface per canvas). The TypeScript types of the wire format are in its `lib.rs`. |
 | `package.json` | npm workspace root (`ui`, `app`) with the one lockfile and the root commands. |
 | `app/` | `@toile/app`: Vite + Svelte 5 SPA in TypeScript (no SvelteKit). |
 | `app/src/App.svelte` | The window: menu bar, tool rail, 2D and 3D panes, inspector, status bar. |
 | `app/src/engine.svelte.ts` | `EngineStore`: engine status, the last snapshot, `dispatch()`. |
 | `app/src/wasm-engine.ts` | Loads the WebAssembly engine. |
+| `app/src/gpu.svelte.ts`, `app/src/wasm-gpu.ts` | `GpuStore`: WebGPU status (`loading`, `ready`, `unsupported`, `failed`, `lost`) and the shared `Gpu`. |
+| `app/src/PatternPane.svelte` | The 2D pane: the WebGPU canvas and its notices. |
+| `app/src/pattern/` | `PatternView` (draw on demand, input → view), `Navigation` (wheel, pinch, pan gestures; pure), canvas size (`ResizeObserver`), zoom label. |
 | `app/src/generated/` | wasm-bindgen output (git-ignored). Made by `npm run build:wasm -w @toile/app`. |
 | `app/scripts/` | `build-wasm.mjs` (cargo + wasm-bindgen), `browser-test.mjs` (Playwright). |
 | `ui/` | `@toile/ui`: the Svelte component library and `toile.css`. See `ui/README.md`. |
@@ -37,6 +42,26 @@ App.svelte ──engine.dispatch({ type: 'newProject' })──▶ EngineStore (a
 - `dispatch` throws an `Error` for an invalid command and the state does not change. A Rust panic is a `WebAssembly.RuntimeError`; then `EngineStore` stops the engine and shows "The engine stopped. Reload the page."
 - Everything runs on the main thread, so `dispatch` is synchronous. No COOP/COEP headers are necessary (no wasm threads).
 
+## 2D canvas (WebGPU)
+
+```
+main.ts ── Gpu.init() ──▶ GpuStore ──┐                       toile-web: Gpu (adapter, device, queue: one for all canvases)
+                                     ▼                                  │
+PatternPane ── PatternView.attach(canvas) ── new PatternCanvas(gpu, engine, canvas) ── one wgpu surface
+   input, ResizeObserver, theme ─▶ panBy / zoomAt / resize / setTheme ─▶ View (in Rust) ─▶ requestAnimationFrame ─▶ render()
+                                                                     toile-render: PatternRenderer draws engine.piece_outlines()
+```
+
+- wgpu 31 with only the WebGPU backend (`default-features = false`; WGSL goes to the browser as text). No WebGL fallback: without WebGPU the 2D pane shows a message and the rest of the app works. Native builds compile the same crates (clippy, tests); only the canvas surface is wasm32-only.
+- `PatternCanvas` reads the engine directly (`Rc<RefCell<toile_engine::Engine>>` shared with `Engine`). It draws again only when the engine revision or the stroke tolerance changes the instances.
+- The view (zoom, pan) is UI state: not a `Command`, not in undo. It lives in Rust (`toile_render::View`) next to the renderer. JS gets a `ViewSnapshot` after each change; the canvas has `data-zoom`, `data-scale`, `data-origin-x/y` for tests.
+- Units: mm, y down. Zoom 1 = real size at 96 CSS px per inch (`CSS_PX_PER_MM`). Device px = CSS px × the canvas pixel ratio.
+- Draw on demand: one `requestAnimationFrame` after a change, no loop. The canvas size comes from `ResizeObserver` (`device-pixel-content-box` where the browser has it, else round(CSS × devicePixelRatio)), clamped to the device's `maxTextureDimension2D`.
+- Strokes: segments as instanced quads with analytic antialiasing in the fragment shader (no MSAA). Widths are in CSS px (tokens), so a line has the same width at every zoom. Béziers are flattened on the CPU to 0.2 device px, again only when the zoom crosses a power of two. Later tickets add a `StrokeStyle` (seam, grain, mesh, selection) and its token, not a new pipeline.
+- The grid is procedural (a fullscreen triangle), pixel-snapped: lines at 1, 10, 100 mm … with a fade between levels, so it is never denser than 6 CSS px.
+- Colors are linear sRGB from the tokens, drawn to an `*-srgb` view of the canvas texture. A theme change calls `setTheme` and draws again.
+- The 3D pane (ticket 12) and the cloth solver (13) use the same `Gpu` device: add a second canvas class next to `PatternCanvas`.
+
 ## Commands
 
 Run them at the repo root.
@@ -56,7 +81,7 @@ Run them at the repo root.
 | `npm run test:browser -w @toile/app` | Serves `app/dist/` with a plain static server and tests it in Chromium. `SCREENSHOTS=<folder>` saves screenshots. |
 | `npm run dev -w @toile/ui` | The component gallery. |
 
-Needs: Rust with the `wasm32-unknown-unknown` target, the wasm-bindgen CLI at the same version as the `wasm-bindgen` crate (`=0.2.130`, the build script checks this), Node 22, and Playwright with Chromium for the browser test (it uses the copy on the machine; it is not a dependency). The browser test starts Chromium with software WebGPU (`--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader`) for the canvas tickets.
+Needs: Rust with the `wasm32-unknown-unknown` target, the wasm-bindgen CLI at the same version as the `wasm-bindgen` crate (`=0.2.130`, the build script checks this), Node 22, and Playwright with Chromium for the browser test (it uses the copy on the machine; it is not a dependency). The browser test starts Chromium with software WebGPU (`--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --use-angle=vulkan --enable-features=Vulkan`; without the Vulkan flags headless Chromium loses the device at the first canvas frame) and checks pixel colors on the canvas.
 
 ## Deploy
 

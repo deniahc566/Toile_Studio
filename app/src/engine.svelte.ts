@@ -19,6 +19,11 @@ export class EngineStore {
   snapshot: Snapshot | null = $state.raw(null);
   #core: EngineCore | null = null;
 
+  /** The engine object, for the canvases (they read the project in Rust). Null unless ready. */
+  get core(): EngineCore | null {
+    return this.#core;
+  }
+
   /** Starts the engine. On an error, the status is `failed` and a message shows. */
   async load(open: () => Promise<EngineCore>): Promise<void> {
     try {
@@ -48,6 +53,13 @@ export class EngineStore {
       }
       return false;
     }
+  }
+
+  /** Stops the engine after a Rust panic outside dispatch (a canvas). Its state is not safe after that. */
+  crash(error: unknown): void {
+    if (this.status === 'failed') return;
+    this.#core = null;
+    this.#fail('The engine stopped. Reload the page.', error);
   }
 
   #fail(message: string, error: unknown) {

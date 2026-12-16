@@ -15,3 +15,18 @@ export function isModShortcut(event: KeyboardEvent, key: string, apple = isApple
 export function modShortcutLabel(key: string, apple = isApple): string {
   return apple ? `⌘${key.toUpperCase()}` : `Ctrl+${key.toUpperCase()}`;
 }
+
+/** True for Shift + a digit key with no other modifier (by key position, so any keyboard layout works). */
+export function isShiftDigit(event: KeyboardEvent, digit: string): boolean {
+  return event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.code === `Digit${digit}`;
+}
+
+/** True for one of `keys` with no Ctrl, Command or Alt (Shift is free: "+" needs it on many layouts). */
+export function isPlainKey(event: KeyboardEvent, keys: string[]): boolean {
+  return !event.ctrlKey && !event.metaKey && !event.altKey && keys.includes(event.key);
+}
+
+/** The hint for Shift + key: "⇧1" or "Shift+1". */
+export function shiftShortcutLabel(key: string, apple = isApple): string {
+  return apple ? `⇧${key}` : `Shift+${key}`;
+}

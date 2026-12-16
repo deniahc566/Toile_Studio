@@ -1,0 +1,8 @@
+[package]
+name = "toile-tokens"
+description = "The Toile design tokens for Rust (generated build/tokens.rs): canvas colors and stroke widths."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]

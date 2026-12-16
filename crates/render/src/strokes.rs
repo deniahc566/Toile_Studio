@@ -1,0 +1,218 @@
+//! Lines on the canvas as GPU instances: one instance per straight piece of a polyline.
+//!
+//! Why this design (and not a CPU tessellator such as lyon, or MSAA):
+//! - Positions stay in millimetres. The vertex shader maps them to device pixels and makes a
+//!   quad around each piece, as wide as the style's width in CSS pixels. So zoom and pan only
+//!   change one uniform: no new geometry while the user zooms (important on iPad).
+//! - The fragment shader computes the distance to the segment and gives analytic
+//!   anti-aliasing at any device pixel ratio, without a multisampled target.
+//! - Where two pieces meet, the bisector of the angle splits the round join between them, so
+//!   each pixel is drawn once: translucent lines (seam bands, ticket 10) have no dark beads.
+//! - Curves are flattened on the CPU with a tolerance in device pixels; the polyline is made
+//!   again only when the zoom changes by a factor of two (see [`flatten_tolerance`]).
+//! - Later: dashes (seam allowance, fold line) need the distance along the path per instance;
+//!   the mesh overlay (ticket 11) is more instances of the same kind.
+
+use bytemuck::{Pod, Zeroable};
+use toile_engine::geometry::{Path, Point};
+
+use crate::palette::StrokeStyle;
+
+/// The flattening tolerance, in device pixels.
+const TOLERANCE_PX: f64 = 0.2;
+
+/// Flags of [`SegmentInstance::flags`].
+pub const JOIN_START: u32 = 1;
+pub const JOIN_END: u32 = 2;
+
+/// One straight piece of a line, as the stroke shader reads it (vertex buffer, step mode
+/// instance). Positions are in mm.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct SegmentInstance {
+    pub start: [f32; 2],
+    pub end: [f32; 2],
+    /// The point before `start`, if [`JOIN_START`] is set.
+    pub before: [f32; 2],
+    /// The point after `end`, if [`JOIN_END`] is set.
+    pub after: [f32; 2],
+    /// A [`StrokeStyle`].
+    pub style: u32,
+    pub flags: u32,
+}
+
+/// A flattening tolerance in mm, and a key that changes only when the zoom changes by a factor
+/// of two. `device_px_per_mm` is the larger of the two axes.
+pub fn flatten_tolerance(device_px_per_mm: f64) -> (f64, i32) {
+    let key = device_px_per_mm.max(1e-9).log2().ceil() as i32;
+    (TOLERANCE_PX / 2f64.powi(key), key)
+}
+
+/// Adds the instances of a path. Points closer than `tolerance` to the point before are
+/// skipped, so no instance has a zero length.
+pub fn add_path(out: &mut Vec<SegmentInstance>, path: &Path, style: StrokeStyle, tolerance: f64) {
+    let mut points: Vec<Point> = Vec::new();
+    path.flatten(tolerance, |point| {
+        if points
+            .last()
+            .is_none_or(|last| last.distance(point) > tolerance * 0.01)
+        {
+            points.push(point);
+        }
+    });
+    if path.closed
+        && points.len() > 1
+        && points[0].distance(points[points.len() - 1]) <= tolerance * 0.01
+    {
+        points.pop();
+    }
+    add_polyline(out, &points, path.closed, style);
+}
+
+fn add_polyline(
+    out: &mut Vec<SegmentInstance>,
+    points: &[Point],
+    closed: bool,
+    style: StrokeStyle,
+) {
+    let n = points.len();
+    if n < 2 {
+        return;
+    }
+    let f = |p: Point| [p.x as f32, p.y as f32];
+    let count = if closed && n > 2 { n } else { n - 1 };
+    let closed = count == n;
+    for i in 0..count {
+        let has_before = closed || i > 0;
+        let has_after = closed || i + 2 < n;
+        let before = if has_before {
+            points[(i + n - 1) % n]
+        } else {
+            points[i]
+        };
+        let after = if has_after {
+            points[(i + 2) % n]
+        } else {
+            points[(i + 1) % n]
+        };
+        out.push(SegmentInstance {
+            start: f(points[i]),
+            end: f(points[(i + 1) % n]),
+            before: f(before),
+            after: f(after),
+            style: style as u32,
+            flags: if has_before { JOIN_START } else { 0 } | if has_after { JOIN_END } else { 0 },
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use toile_engine::geometry::Segment;
+
+    fn p(x: f64, y: f64) -> Point {
+        Point::new(x, y)
+    }
+
+    fn triangle(closed: bool) -> Path {
+        Path {
+            start: p(0.0, 0.0),
+            segments: vec![
+                Segment::Line { to: p(10.0, 0.0) },
+                Segment::Line { to: p(10.0, 10.0) },
+            ],
+            closed,
+        }
+    }
+
+    #[test]
+    fn a_closed_path_joins_every_piece_with_its_neighbors() {
+        let mut out = Vec::new();
+        add_path(&mut out, &triangle(true), StrokeStyle::Outline, 0.1);
+        assert_eq!(out.len(), 3);
+        assert!(out.iter().all(|s| s.flags == JOIN_START | JOIN_END));
+        // Each piece starts where the one before ends, and knows its neighbors' far ends.
+        for i in 0..3 {
+            let (this, next) = (out[i], out[(i + 1) % 3]);
+            assert_eq!(this.end, next.start);
+            assert_eq!(this.after, next.end);
+            assert_eq!(next.before, this.start);
+        }
+        assert_eq!(out[2].end, [0.0, 0.0], "the closing piece");
+    }
+
+    #[test]
+    fn an_open_path_has_free_ends() {
+        let mut out = Vec::new();
+        add_path(&mut out, &triangle(false), StrokeStyle::Outline, 0.1);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].flags, JOIN_END);
+        assert_eq!(out[1].flags, JOIN_START);
+    }
+
+    #[test]
+    fn repeated_points_make_no_empty_pieces() {
+        let path = Path {
+            start: p(0.0, 0.0),
+            segments: vec![
+                Segment::Line { to: p(0.0, 0.0) },
+                Segment::Line { to: p(5.0, 0.0) },
+                Segment::Line { to: p(5.0, 0.0) },
+                Segment::Line { to: p(5.0, 5.0) },
+                Segment::Line { to: p(0.0, 0.0) },
+            ],
+            closed: true,
+        };
+        let mut out = Vec::new();
+        add_path(&mut out, &path, StrokeStyle::Outline, 0.1);
+        assert_eq!(out.len(), 3);
+        assert!(out.iter().all(|s| s.start != s.end));
+    }
+
+    #[test]
+    fn one_point_draws_nothing() {
+        let mut out = Vec::new();
+        let path = Path::closed(p(1.0, 1.0), vec![]);
+        add_path(&mut out, &path, StrokeStyle::Outline, 0.1);
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn curves_get_finer_when_the_zoom_doubles() {
+        let path = toile_engine::Engine::new()
+            .piece_outlines()
+            .next()
+            .unwrap()
+            .clone();
+        let count = |scale: f64| {
+            let mut out = Vec::new();
+            add_path(
+                &mut out,
+                &path,
+                StrokeStyle::Outline,
+                flatten_tolerance(scale).0,
+            );
+            out.len()
+        };
+        assert!(count(1.0) < count(8.0));
+        assert!(count(8.0) < count(64.0));
+    }
+
+    #[test]
+    fn the_tolerance_key_changes_at_powers_of_two() {
+        assert_eq!(flatten_tolerance(3.0).1, flatten_tolerance(4.0).1);
+        assert_ne!(flatten_tolerance(4.0).1, flatten_tolerance(4.1).1);
+        // The tolerance is at most TOLERANCE_PX device pixels at every scale in the bucket.
+        for scale in [0.3, 1.0, 3.0, 4.0, 100.0] {
+            let (tolerance, _) = flatten_tolerance(scale);
+            assert!(tolerance * scale <= TOLERANCE_PX + 1e-12);
+            assert!(tolerance * scale > TOLERANCE_PX / 2.0);
+        }
+    }
+
+    #[test]
+    fn the_instance_layout_is_40_bytes() {
+        assert_eq!(std::mem::size_of::<SegmentInstance>(), 40);
+    }
+}
