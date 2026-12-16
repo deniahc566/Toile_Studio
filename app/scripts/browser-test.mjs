@@ -17,6 +17,7 @@ import { inflateSync } from 'node:zlib';
 import { viewportChecks } from './browser-test-3d.mjs';
 import { editChecks } from './browser-test-edit.mjs';
 import { pwaChecks } from './browser-test-pwa.mjs';
+import { sewChecks } from './browser-test-sew.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -1264,7 +1265,7 @@ try {
     const content = await readFile(await file.path());
     const json = JSON.parse(content.toString('utf8'));
     assert.equal(json.format, 'toile');
-    assert.equal(json.version, 1);
+    assert.equal(json.version, 2);
     assert.deepEqual(json.project.pieces.map((p) => p.name), ['Front']);
 
     await page.keyboard.press('ControlOrMeta+n');
@@ -1332,6 +1333,7 @@ try {
 
   // ---- Edit points and curves (ticket 05): browser-test-edit.mjs ----
   await editChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, assertColorNear, near, pieceValues, shot, axe });
+  await sewChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, near, shot, axe, waitForSave, waitForSaved });
 
   // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
   await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });

@@ -60,6 +60,8 @@ pub struct PatternCanvas {
     /// The Select tool's state: the selected points and segments, the marquee and the drag (see
     /// `pattern_edit.rs`).
     pub(crate) edit: crate::pattern_edit::EditState,
+    /// The selected seams and the Sew tool's state (see `pattern_sew.rs`).
+    pub(crate) sew: crate::pattern_sew::SewState,
 }
 
 #[wasm_bindgen]
@@ -112,6 +114,7 @@ impl PatternCanvas {
             overlay_version: 0,
             snap: true,
             edit: Default::default(),
+            sew: Default::default(),
         })
     }
 
@@ -225,20 +228,24 @@ impl PatternCanvas {
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
         self.renderer.prepare(queue, &self.view, &self.palette);
         let engine = self.engine.borrow();
-        let (selection, edit) = (&self.selection, &self.edit);
+        let (selection, edit, sew) = (&self.selection, &self.edit, &self.sew);
         let pattern_key = (engine.revision(), self.selection_version);
         self.renderer
             .update(device, queue, Layer::Pattern, pattern_key, |strokes| {
-                crate::pattern_edit::draw_pattern(strokes, &engine, selection, edit)
+                // Seam bands under the outlines, seam arrows over them (pattern_sew.rs).
+                crate::pattern_sew::draw_seam_bands(strokes, &engine);
+                crate::pattern_edit::draw_pattern(strokes, &engine, selection, edit);
+                crate::pattern_sew::draw_seam_marks(strokes, &engine, sew);
             });
-        drop(engine);
         let draft = &self.draft;
-        let overlay_key = (self.overlay_version, 0);
+        let overlay_key = (self.overlay_version, engine.revision());
         self.renderer
             .update(device, queue, Layer::Overlay, overlay_key, |strokes| {
+                sew.draw_overlay(strokes, &engine);
                 draw_draft(strokes, draft);
                 edit.draw_marquee(strokes);
             });
+        drop(engine);
 
         let mut encoder = self
             .gpu

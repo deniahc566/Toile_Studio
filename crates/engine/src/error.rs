@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::id::{PieceId, PointId};
+use crate::id::{PieceId, PointId, SeamId};
 use crate::piece::MIN_SEGMENT_LENGTH;
 
 /// Why the engine refused a command. The state does not change. The message is for the user
@@ -24,6 +24,15 @@ pub enum CommandError {
     LengthNotValid,
     /// Deleting the points would leave fewer than 3 points in a piece.
     TooFewPointsLeft,
+    // Seams (ticket 10, seam.rs).
+    SeamNotFound(SeamId),
+    /// A side of a seam is not a run of outline segments: its two points are the same, or one of
+    /// them is not an outline point of its piece.
+    SpanNotValid,
+    /// The two sides of a seam on one piece have a segment in common.
+    SidesOverlap,
+    /// A seam with the same two sides exists: its tag number.
+    AlreadySewn(u32),
 }
 
 /// The longest piece name, in characters.
@@ -68,6 +77,19 @@ impl fmt::Display for CommandError {
             Self::TooFewPointsLeft => write!(
                 f,
                 "A piece needs 3 or more points. Delete fewer points, or delete the piece."
+            ),
+            Self::SeamNotFound(id) => write!(f, "Seam {} is not in the project.", id.0),
+            Self::SpanNotValid => write!(
+                f,
+                "The edge is not valid. Select a segment of an outline, or two different points of one outline."
+            ),
+            Self::SidesOverlap => write!(
+                f,
+                "The two sides of the seam overlap. Select two different edges."
+            ),
+            Self::AlreadySewn(number) => write!(
+                f,
+                "The two edges are already sewn together in seam S{number}."
             ),
         }
     }

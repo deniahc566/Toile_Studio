@@ -35,7 +35,59 @@ pub enum StrokeStyle {
     CurveHandleFill = 11,
     /// The marquee rectangle of the Select tool.
     Marquee = 12,
+    // Seams (ticket 10): one style per color pair `seam-1` … `seam-8`. They start at 32 so that
+    // other tickets can add styles from 13.
+    /// A seam band: [`SEAM_BAND_WIDTH`] px at [`SEAM_BAND_OPACITY`], drawn inside the edge (flag
+    /// `SHIFT`). See [`SEAM_BANDS`].
+    SeamBand1 = 32,
+    SeamBand2 = 33,
+    SeamBand3 = 34,
+    SeamBand4 = 35,
+    SeamBand5 = 36,
+    SeamBand6 = 37,
+    SeamBand7 = 38,
+    SeamBand8 = 39,
+    /// A seam direction arrow (flags `MARKER | ARROW`), [`SEAM_ARROW_SIZE`] px, solid. See
+    /// [`SEAM_MARKS`].
+    SeamMark1 = 40,
+    SeamMark2 = 41,
+    SeamMark3 = 42,
+    SeamMark4 = 43,
+    SeamMark5 = 44,
+    SeamMark6 = 45,
+    SeamMark7 = 46,
+    SeamMark8 = 47,
 }
+
+/// The band style of each seam color pair: `SEAM_BANDS[color]` is `seam-{color + 1}`.
+pub const SEAM_BANDS: [StrokeStyle; 8] = [
+    StrokeStyle::SeamBand1,
+    StrokeStyle::SeamBand2,
+    StrokeStyle::SeamBand3,
+    StrokeStyle::SeamBand4,
+    StrokeStyle::SeamBand5,
+    StrokeStyle::SeamBand6,
+    StrokeStyle::SeamBand7,
+    StrokeStyle::SeamBand8,
+];
+
+/// The arrow style of each seam color pair.
+pub const SEAM_MARKS: [StrokeStyle; 8] = [
+    StrokeStyle::SeamMark1,
+    StrokeStyle::SeamMark2,
+    StrokeStyle::SeamMark3,
+    StrokeStyle::SeamMark4,
+    StrokeStyle::SeamMark5,
+    StrokeStyle::SeamMark6,
+    StrokeStyle::SeamMark7,
+    StrokeStyle::SeamMark8,
+];
+
+/// The width of a seam band, in CSS px (design system: "a 6 px band at 35 % inside the edge").
+pub const SEAM_BAND_WIDTH: f32 = 6.0;
+pub const SEAM_BAND_OPACITY: f32 = 0.35;
+/// The length of a seam direction arrow, in CSS px.
+pub const SEAM_ARROW_SIZE: f32 = 11.0;
 
 /// The side of a point handle, in CSS px. With the outline width as its border.
 pub const HANDLE_SIZE: f32 = 7.0;
@@ -47,7 +99,7 @@ pub const DRAFT_OPACITY: f32 = 0.6;
 pub const CURVE_HANDLE_SIZE: f32 = 7.0;
 
 /// The number of entries in the style table (the shader has the same number).
-pub const STYLE_COUNT: usize = 16;
+pub const STYLE_COUNT: usize = 48;
 
 /// The color and width of one [`StrokeStyle`].
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -111,6 +163,24 @@ macro_rules! palette {
             CURVE_HANDLE_SIZE - 2.0 * stroke::OUTLINE,
         );
         set(StrokeStyle::Marquee, selection, stroke::DETAIL);
+        let seams = [
+            $theme::SEAM_1,
+            $theme::SEAM_2,
+            $theme::SEAM_3,
+            $theme::SEAM_4,
+            $theme::SEAM_5,
+            $theme::SEAM_6,
+            $theme::SEAM_7,
+            $theme::SEAM_8,
+        ];
+        for (index, [r, g, b, a]) in seams.into_iter().enumerate() {
+            set(
+                SEAM_BANDS[index],
+                [r, g, b, a * SEAM_BAND_OPACITY],
+                SEAM_BAND_WIDTH,
+            );
+            set(SEAM_MARKS[index], [r, g, b, a], SEAM_ARROW_SIZE);
+        }
         Palette {
             background: $theme::CANVAS_BG,
             grid: $theme::CANVAS_GRID,
@@ -182,5 +252,29 @@ mod tests {
             light.background
         );
         assert!((StrokeStyle::Marquee as usize) < STYLE_COUNT);
+    }
+
+    #[test]
+    fn seams_use_their_color_pairs() {
+        let light = Palette::for_theme(Theme::Light);
+        let dark = Palette::for_theme(Theme::Dark);
+        let [r, g, b, _] = toile_tokens::light::SEAM_3;
+        assert_eq!(
+            light.stroke(SEAM_BANDS[2]),
+            Stroke {
+                color: [r, g, b, 0.35],
+                width: 6.0
+            }
+        );
+        assert_eq!(
+            light.stroke(SEAM_MARKS[2]).color,
+            toile_tokens::light::SEAM_3
+        );
+        assert_eq!(dark.stroke(SEAM_MARKS[7]).color, toile_tokens::dark::SEAM_8);
+        assert_eq!(dark.stroke(SEAM_MARKS[0]).width, SEAM_ARROW_SIZE);
+        assert_eq!(StrokeStyle::SeamMark8 as usize, STYLE_COUNT - 1);
+        for (index, style) in SEAM_BANDS.iter().chain(&SEAM_MARKS).enumerate() {
+            assert_eq!(*style as usize, 32 + index);
+        }
     }
 }

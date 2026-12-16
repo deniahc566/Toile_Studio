@@ -11,7 +11,7 @@ use crate::snapshot::{PieceSnapshot, PointSnapshot, ProjectSnapshot, SegmentSnap
 
 pub(crate) const DEFAULT_NAME: &str = "Untitled";
 
-/// One garment project: its pieces, and later its seams, fabrics and avatar.
+/// One garment project: its pieces and seams, and later its fabrics and avatar.
 ///
 /// `Clone` is cheap: the pieces are shared until a command changes one (`Arc::make_mut`). The
 /// undo history keeps such copies.
@@ -25,6 +25,9 @@ pub(crate) struct Project {
     pub(crate) name: String,
     /// In the order they were added. The canvas draws them in this order (the last on top).
     pub(crate) pieces: Vec<Arc<Piece>>,
+    /// In the order they were made (ticket 10, `seam.rs`).
+    #[serde(default)]
+    pub(crate) seams: Vec<crate::seam::Seam>,
 }
 
 impl Project {
@@ -32,6 +35,7 @@ impl Project {
         Self {
             name: DEFAULT_NAME.to_owned(),
             pieces: Vec::new(),
+            seams: Vec::new(),
         }
     }
 
@@ -54,7 +58,7 @@ impl Project {
         command: Command,
         ids: &mut IdSource,
     ) -> Result<Option<&'static str>, CommandError> {
-        match command {
+        let label = match command {
             Command::RenameProject { name } => self.rename(&name),
             Command::AddPiece { points } => self.add_piece(&points, ids).map(Some),
             Command::RenamePiece { piece, name } => self.rename_piece(piece, &name),
@@ -67,9 +71,17 @@ impl Project {
             | Command::CancelGesture => {
                 unreachable!("the engine applies {command:?} itself")
             }
+            Command::AddSeam { .. } | Command::FlipSeam { .. } | Command::DeleteSeams { .. } => {
+                self.apply_seam(command, ids)
+            }
             // Point and curve edits: edit.rs.
             edit => self.apply_edit(edit, ids),
+        }?;
+        // A seam whose piece or end point is gone goes in the same step (seam.rs).
+        if label.is_some() {
+            self.remove_broken_seams();
         }
+        Ok(label)
     }
 
     fn rename(&mut self, name: &str) -> Result<Option<&'static str>, CommandError> {
@@ -132,6 +144,7 @@ impl Project {
             name: self.name.clone(),
             piece_count: self.pieces.len(),
             pieces: self.pieces.iter().map(|p| piece_snapshot(p)).collect(),
+            seams: self.seam_snapshots(),
         }
     }
 }

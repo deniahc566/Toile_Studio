@@ -6,7 +6,7 @@
 //! ```json
 //! {
 //!   "format": "toile",
-//!   "version": 1,
+//!   "version": 2,
 //!   "nextId": 6,
 //!   "project": {
 //!     "name": "Untitled",
@@ -19,6 +19,10 @@
 //!         { "start": 3, "curve": { "type": "cubic", "ctrl1": { "x": 0.0, "y": 10.0 }, "ctrl2": { "x": 10.0, "y": 0.0 } } },
 //!         { "start": 4, "curve": { "type": "line" } }
 //!       ]
+//!     }],
+//!     "seams": [{
+//!       "id": 5, "number": 1, "reversed": false,
+//!       "a": { "piece": 1, "from": 2, "to": 3 }, "b": { "piece": 1, "from": 4, "to": 2 }
 //!     }]
 //!   }
 //! }
@@ -62,7 +66,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 1;
+pub const FILE_VERSION: u32 = 2;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -73,14 +77,15 @@ pub const MAX_ID: u64 = (1 << 53) - 1;
 pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 
 /// `MIGRATIONS[i]` changes a version `i + 1` document into version `i + 2`.
-const MIGRATIONS: &[Migration] = &[];
+///
+/// - 1 → 2 (ticket 10): `project.seams` (default: none).
+const MIGRATIONS: &[Migration] = &[no_change];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
     "add one migration step for each new file version"
 );
 
 /// The step for a version that only adds fields with serde defaults.
-#[allow(dead_code)]
 fn no_change(_: &mut Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
@@ -256,6 +261,16 @@ fn check_project(project: &mut Project) -> Result<u64, String> {
             }
         }
     }
+    project.check_seams()?;
+    for seam in &project.seams {
+        let id = seam.id.0;
+        if id == 0 || id > MAX_ID {
+            return Err(format!("ID {id} is out of range"));
+        }
+        if !ids.insert(id) {
+            return Err(format!("ID {id} is used two times"));
+        }
+    }
     Ok(ids.into_iter().max().unwrap_or(0))
 }
 
@@ -263,7 +278,7 @@ fn check_project(project: &mut Project) -> Result<u64, String> {
 mod tests {
     use super::*;
     use crate::geometry::Point;
-    use crate::{Command, Curve, Piece, PieceId, PointId};
+    use crate::{Command, Curve, EdgeSpan, Piece, PieceId, PointId, SeamId};
     use serde_json::json;
 
     fn p(x: f64, y: f64) -> Point {
@@ -280,7 +295,8 @@ mod tests {
         engine.pieces().cloned().collect()
     }
 
-    /// A project with a name, two pieces (one renamed) and a gap in the IDs (a deleted piece).
+    /// A project with a name, two pieces (one renamed), a gap in the IDs (a deleted piece) and a
+    /// seam.
     fn sample() -> Engine {
         let mut engine = Engine::new();
         engine.apply(Command::NewProject).unwrap();
@@ -301,6 +317,21 @@ mod tests {
             .apply(Command::RenamePiece {
                 piece: PieceId(11),
                 name: "Back".into(),
+            })
+            .unwrap();
+        // A seam (ID 16): the right side of piece 1 to the left side of "Back".
+        engine
+            .apply(Command::AddSeam {
+                a: EdgeSpan {
+                    piece: PieceId(1),
+                    from: PointId(3),
+                    to: PointId(4),
+                },
+                b: EdgeSpan {
+                    piece: PieceId(11),
+                    from: PointId(15),
+                    to: PointId(12),
+                },
             })
             .unwrap();
         engine
@@ -380,6 +411,148 @@ mod tests {
         );
     }
 
+    /// A version 2 file (ticket 10: seams). Keep this test too.
+    const VERSION_2: &str = r#"{
+  "format": "toile",
+  "version": 2,
+  "nextId": 11,
+  "project": {
+    "name": "Skirt",
+    "pieces": [
+      {
+        "id": 1,
+        "name": "Front",
+        "points": {
+          "2": { "x": 0.0, "y": 0.0 },
+          "3": { "x": 100.0, "y": 0.0 },
+          "4": { "x": 100.0, "y": 100.0 }
+        },
+        "outline": [
+          { "start": 2, "curve": { "type": "line" } },
+          { "start": 3, "curve": { "type": "line" } },
+          { "start": 4, "curve": { "type": "line" } }
+        ]
+      },
+      {
+        "id": 5,
+        "name": "Back",
+        "points": {
+          "6": { "x": 200.0, "y": 0.0 },
+          "7": { "x": 300.0, "y": 0.0 },
+          "8": { "x": 300.0, "y": 100.0 }
+        },
+        "outline": [
+          { "start": 6, "curve": { "type": "line" } },
+          { "start": 7, "curve": { "type": "line" } },
+          { "start": 8, "curve": { "type": "line" } }
+        ]
+      }
+    ],
+    "seams": [
+      {
+        "id": 9,
+        "number": 1,
+        "a": { "piece": 1, "from": 2, "to": 3 },
+        "b": { "piece": 5, "from": 6, "to": 7 },
+        "reversed": true
+      },
+      {
+        "id": 10,
+        "number": 3,
+        "a": { "piece": 1, "from": 3, "to": 2 },
+        "b": { "piece": 5, "from": 7, "to": 6 },
+        "reversed": false
+      }
+    ]
+  }
+}"#;
+
+    #[test]
+    fn the_version_2_file_opens_with_its_seams() {
+        let mut engine = Engine::new();
+        let snapshot = engine.load(VERSION_2.as_bytes()).unwrap();
+        let seams = snapshot.project.unwrap().seams;
+        let tags: Vec<&str> = seams.iter().map(|s| s.tag.as_str()).collect();
+        assert_eq!(tags, ["S1", "S3"]);
+        assert_eq!(seams[0].id, SeamId(9));
+        assert!(seams[0].reversed);
+        assert_eq!((seams[0].a.length, seams[0].b.length), (100.0, 100.0));
+        // 3 → 4 → 2 walks over the end of the outline list.
+        assert_eq!(seams[1].a.segments, [PointId(3), PointId(4)]);
+        assert_eq!(seams[1].color, 2);
+        assert_eq!(engine.ids.next(), 11);
+        assert_eq!(engine.next_seam_number(), 2);
+        // A version 1 file has no seams.
+        let snapshot = Engine::new().load(VERSION_1.as_bytes()).unwrap();
+        assert!(snapshot.project.unwrap().seams.is_empty());
+        // Seams go through a save and a load.
+        let bytes = engine.save().unwrap();
+        let mut copy = Engine::new();
+        copy.load(&bytes).unwrap();
+        assert_eq!(copy.seams(), engine.seams());
+        assert_eq!(copy.save().unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_damaged_seam_does_not_open() {
+        let damaged = [
+            // A piece or a point that is not there.
+            VERSION_2.replace(
+                "\"b\": { \"piece\": 5, \"from\": 6",
+                "\"b\": { \"piece\": 50, \"from\": 6",
+            ),
+            VERSION_2.replace(
+                "\"b\": { \"piece\": 5, \"from\": 6",
+                "\"b\": { \"piece\": 5, \"from\": 60",
+            ),
+            // A point of the other piece.
+            VERSION_2.replace(
+                "\"b\": { \"piece\": 5, \"from\": 6",
+                "\"b\": { \"piece\": 5, \"from\": 2",
+            ),
+            // The same point at the two ends.
+            VERSION_2.replace(
+                "\"b\": { \"piece\": 5, \"from\": 6, \"to\": 7",
+                "\"b\": { \"piece\": 5, \"from\": 7, \"to\": 7",
+            ),
+            // Two sides on one piece that overlap.
+            VERSION_2.replace(
+                "\"b\": { \"piece\": 5, \"from\": 6, \"to\": 7",
+                "\"b\": { \"piece\": 1, \"from\": 4, \"to\": 3",
+            ),
+            // Tag numbers: 0, or two times the same.
+            VERSION_2.replace("\"number\": 3", "\"number\": 0"),
+            VERSION_2.replace("\"number\": 3", "\"number\": 1"),
+            // IDs: one that a point has, 0, too large.
+            VERSION_2.replace("\"id\": 10", "\"id\": 8"),
+            VERSION_2.replace("\"id\": 10", "\"id\": 9"),
+            VERSION_2.replace("\"id\": 10", "\"id\": 0"),
+            VERSION_2.replace("\"id\": 10", "\"id\": 9007199254740992"),
+            // Not the right shape.
+            VERSION_2.replace("\"seams\": [", "\"seams\": [7, "),
+            VERSION_2.replace("\"a\": { \"piece\": 1, \"from\": 2, \"to\": 3 },", ""),
+        ];
+        for text in &damaged {
+            assert_ne!(text, VERSION_2, "the replace found its text");
+            let error = Engine::new().load(text.as_bytes()).unwrap_err();
+            assert!(
+                matches!(error, LoadError::Damaged(_)),
+                "{error:?} for {text}"
+            );
+        }
+        // Without "reversed", a seam is not reversed.
+        let without = VERSION_2.replace(",\n        \"reversed\": true", "");
+        assert_ne!(without, VERSION_2);
+        let mut engine = Engine::new();
+        engine.load(without.as_bytes()).unwrap();
+        assert!(!engine.seams()[0].reversed);
+        // The ID counter continues after the largest seam ID.
+        let small = VERSION_2.replace("\"nextId\": 11", "\"nextId\": 3");
+        let mut engine = Engine::new();
+        engine.load(small.as_bytes()).unwrap();
+        assert_eq!(engine.ids.next(), 11);
+    }
+
     #[test]
     fn the_version_1_file_opens() {
         let mut engine = Engine::new();
@@ -414,7 +587,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 1,
+                "version": 2,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -431,13 +604,14 @@ mod tests {
                             { "start": 3, "curve": { "type": "line" } },
                             { "start": 4, "curve": { "type": "line" } }
                         ]
-                    }]
+                    }],
+                    "seams": []
                 }
             })
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 1,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 2,"),
             "readable: {text}"
         );
     }
@@ -455,7 +629,7 @@ mod tests {
         assert_eq!(model(&copy), model(&source));
         let added = model(&copy).last().unwrap().clone();
         assert!(added.ids().all(|id| !loaded.contains(&id)), "{added:?}");
-        assert_eq!(added.id(), PieceId(16));
+        assert_eq!(added.id(), PieceId(17));
     }
 
     #[test]
@@ -487,14 +661,14 @@ mod tests {
     fn a_file_from_a_newer_version_does_not_open() {
         let mut engine = sample();
         let before = engine.snapshot();
-        let newer = VERSION_1.replace("\"version\": 1", "\"version\": 2");
+        let newer = VERSION_1.replace("\"version\": 1", "\"version\": 3");
         let error = engine.load(newer.as_bytes()).unwrap_err();
-        assert_eq!(error, LoadError::NewerVersion(2));
+        assert_eq!(error, LoadError::NewerVersion(3));
         assert_eq!(
             error.to_string(),
             "The file is from a newer version of Toile. Update Toile, then open the file again."
         );
-        assert!(error.detail().contains("file version 2"));
+        assert!(error.detail().contains("file version 3"));
         assert_eq!(engine.snapshot(), before, "the open project stays");
         // Newer is newer, also if the rest is not what this engine knows.
         let future = json!({ "format": "toile", "version": 99, "everything": "new" });

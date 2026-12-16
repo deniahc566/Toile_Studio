@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::edit::{HandleEnd, SegmentKind};
 use crate::geometry::Point;
-use crate::id::{PieceId, PointId};
+use crate::id::{PieceId, PointId, SeamId};
+use crate::seam::EdgeSpan;
 
 /// A request from the frontend to change the engine state.
 ///
@@ -48,6 +49,15 @@ pub enum Command {
     /// Give a segment a new length (mm): the segment is scaled about its start point, so its end
     /// point moves along the chord and a curve keeps its shape.
     SetSegmentLength { segment: PointId, length: f64 },
+
+    // Seams (ticket 10). See `seam.rs`.
+    /// Sew two edges: a new seam with the next free tag ("S1", "S2" …). The engine chooses the
+    /// direction of side B (see `Seam::reversed`); `FlipSeam` changes it.
+    AddSeam { a: EdgeSpan, b: EdgeSpan },
+    /// Change the direction of side B of a seam: the other end of B goes to the start of A.
+    FlipSeam { seam: SeamId },
+    /// Delete seams (one undo step for all of them).
+    DeleteSeams { seams: Vec<SeamId> },
 
     /// Start a gesture (a drag): the next edits change the project live, and
     /// `CommitGesture` makes them one undo step. An open gesture is committed first.

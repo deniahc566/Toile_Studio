@@ -1,0 +1,235 @@
+<!--
+The seams of the project in the inspector (ticket 10): the seams list (tag, the two pieces, the
+two lengths; a danger Badge when the lengths are not equal), and the selected seam with Flip
+direction and Delete seam. The list is a listbox: click selects, Cmd/Ctrl-click adds or removes
+one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the selection.
+-->
+<script lang="ts">
+  import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
+  import Trash2 from '@lucide/svelte/icons/trash-2';
+  import { Badge, Button, InspectorSection, Prop } from '@toile/ui';
+  import { formatLength } from './format.js';
+  import type { SeamId, SeamSnapshot } from './generated/toile_web.js';
+  import type { Seams } from './seams.svelte.js';
+
+  interface Props {
+    seams: Seams;
+    /** Called when the person selects seams in the list (the app clears the piece selection). */
+    onselect?: () => void;
+  }
+  let { seams, onselect }: Props = $props();
+
+  const seam = $derived(seams.selectedSeams.length === 1 ? seams.selectedSeams[0] : null);
+
+  let focusId: SeamId | null = $state(null);
+  const tabId = $derived(
+    seams.list.some((s) => s.id === focusId) ? focusId : (seams.selected[0] ?? seams.list[0]?.id ?? null),
+  );
+  const rows = new Map<SeamId, HTMLElement>();
+
+  function register(id: SeamId) {
+    return (element: HTMLElement) => {
+      rows.set(id, element);
+      return () => {
+        if (rows.get(id) === element) rows.delete(id);
+      };
+    };
+  }
+
+  function choose(id: SeamId, add: boolean) {
+    const selected = seams.selected;
+    if (add) seams.select(selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id]);
+    else seams.select([id]);
+    onselect?.();
+  }
+
+  function moveTo(next: SeamSnapshot | undefined) {
+    if (!next) return;
+    focusId = next.id;
+    rows.get(next.id)?.focus();
+    choose(next.id, false);
+  }
+
+  function onkeydown(event: KeyboardEvent, index: number) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const list = seams.list;
+    switch (event.key) {
+      case 'ArrowDown':
+        moveTo(list[index + 1]);
+        break;
+      case 'ArrowUp':
+        moveTo(list[index - 1]);
+        break;
+      case 'Home':
+        moveTo(list[0]);
+        break;
+      case 'End':
+        moveTo(list[list.length - 1]);
+        break;
+      case ' ':
+        choose(list[index].id, false);
+        break;
+      case 'Delete':
+      case 'Backspace':
+        if (!seams.deleteSelected()) return;
+        rows.get(seams.list[Math.min(index, seams.list.length - 1)]?.id)?.focus();
+        break;
+      case 'Escape':
+        if (seams.selected.length === 0) return;
+        seams.clearSelection();
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function pieces(seam: SeamSnapshot): string {
+    const a = seams.pieceName(seam.a.piece);
+    return seam.a.piece === seam.b.piece ? a : `${a} – ${seams.pieceName(seam.b.piece)}`;
+  }
+</script>
+
+{#if seams.canEdit}
+  <InspectorSection title="Seams">
+    {#if seams.list.length > 0}
+      <ul class="seams" role="listbox" aria-label="Seams" aria-multiselectable="true">
+        {#each seams.list as row, index (row.id)}
+          <li
+            {@attach register(row.id)}
+            class="row tl-focusable"
+            role="option"
+            aria-selected={seams.selected.includes(row.id)}
+            tabindex={row.id === tabId ? 0 : -1}
+            data-testid="seam-row"
+            data-seam={row.id}
+            onfocus={() => (focusId = row.id)}
+            onclick={(event) => {
+              focusId = row.id;
+              choose(row.id, event.metaKey || event.ctrlKey);
+            }}
+            onkeydown={(event) => onkeydown(event, index)}
+          >
+            <span class="line">
+              <span class="tag tl-text-data-strong" style:--tag-color="var(--seam-{row.color + 1})">{row.tag}</span>
+              <span class="pieces">{pieces(row)}</span>
+              {#if row.unequal}<Badge tone="danger">Δ {formatLength(row.difference)}</Badge>{/if}
+            </span>
+            <span class="lengths tl-mono" data-testid="seam-lengths">
+              {formatLength(row.a.length)} · {formatLength(row.b.length)}
+            </span>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="tl-muted empty">No seams. Use Sew (S) to sew two edges.</p>
+    {/if}
+  </InspectorSection>
+
+  {#if seam}
+    <InspectorSection title="Seam">
+      <Prop label="Tag"><span class="value tl-mono" data-testid="seam-tag-value">{seam.tag}</span></Prop>
+      <Prop label="Side A">
+        <span class="value" data-testid="seam-side-a">{seams.pieceName(seam.a.piece)}, {formatLength(seam.a.length)}</span>
+      </Prop>
+      <Prop label="Side B">
+        <span class="value" data-testid="seam-side-b">{seams.pieceName(seam.b.piece)}, {formatLength(seam.b.length)}</span>
+      </Prop>
+      <Prop label="Difference">
+        <span class="value tl-mono" data-testid="seam-difference">{formatLength(seam.difference)}</span>
+      </Prop>
+      {#if seam.unequal}
+        <p class="problem" data-testid="seam-problem">
+          The lengths of seam {seam.tag} are not equal. Difference: {formatLength(seam.difference)}.
+        </p>
+      {/if}
+      <div class="actions">
+        <Button icon={ArrowRightLeft} onclick={() => seams.flip(seam.id)}>Flip direction</Button>
+        <Button variant="danger" icon={Trash2} onclick={() => seams.deleteSelected()}>Delete seam</Button>
+      </div>
+    </InspectorSection>
+  {:else if seams.selected.length > 1}
+    <InspectorSection title="Seam">
+      <p class="empty">{seams.selected.length} seams are selected.</p>
+      <div class="actions">
+        <Button variant="danger" icon={Trash2} onclick={() => seams.deleteSelected()}>Delete seams</Button>
+      </div>
+    </InspectorSection>
+  {/if}
+{/if}
+
+<style>
+  .seams {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: var(--space-1);
+    list-style: none;
+  }
+  .row {
+    display: grid;
+    gap: 2px;
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    color: var(--ink);
+  }
+  .row:hover {
+    background: var(--surface-control);
+  }
+  .row[aria-selected='true'] {
+    background: var(--selection-wash);
+    box-shadow: inset 0 0 0 1px var(--selection-line);
+  }
+  .line {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .tag {
+    flex: none;
+    padding: 0 var(--space-1);
+    border: var(--stroke-outline) solid var(--tag-color);
+    border-radius: var(--radius-xs);
+  }
+  .pieces {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lengths {
+    padding-left: var(--space-1);
+    color: var(--ink-muted);
+  }
+  .row[aria-selected='true'] .lengths {
+    color: var(--ink);
+  }
+  /* The danger badge keeps its contrast on the selection wash. */
+  .row :global(.tl-badge) {
+    flex: none;
+    background: var(--surface-panel);
+  }
+  .empty,
+  .problem {
+    margin: 0;
+  }
+  .problem {
+    color: var(--status-danger);
+  }
+  .value {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding-top: var(--space-2);
+  }
+</style>

@@ -17,7 +17,7 @@ pub mod strokes;
 pub mod view;
 pub mod viewport;
 
-pub use palette::{Palette, StrokeStyle};
+pub use palette::{Palette, SEAM_BANDS, SEAM_MARKS, StrokeStyle};
 pub use pattern::{Layer, LayerKey, PatternRenderer};
 pub use strokes::Strokes;
 pub use toile_tokens::Theme;

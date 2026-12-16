@@ -80,6 +80,7 @@ impl Engine {
 /// True if two projects have the same content. Unchanged pieces are the same `Arc`.
 fn same(a: &Project, b: &Project) -> bool {
     a.name == b.name
+        && a.seams == b.seams
         && a.pieces.len() == b.pieces.len()
         && a.pieces
             .iter()
