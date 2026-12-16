@@ -102,6 +102,11 @@ export class Tools {
     }
   }
 
+  /** The Select tool's point editing while the Select tool is active, else null. A finger edit drag goes to it (pattern-view.svelte.ts). */
+  get selectTool(): SelectTool | null {
+    return this.tool === 'select' && this.#select?.attached ? this.#select : null;
+  }
+
   /** The canvas to use, or null when there is none. `edit` is the same canvas, for point editing. */
   attach(canvas: ToolCanvas | null, edit: EditCanvas | null = null): void {
     this.#canvas = canvas;

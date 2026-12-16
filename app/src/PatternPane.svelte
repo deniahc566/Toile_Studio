@@ -5,12 +5,14 @@ The canvas has the view in data attributes (zoom; scale in CSS px per mm; the CS
 pattern origin; the grid step in mm), for tests and diagnostics: a pattern point (x, y) mm is at
 origin + scale × (x, y). Right click or long press opens the context menu of the piece there; the
 long press is the pointer policy's (input/pointer-policy.svelte.ts), so the ContextMenu has none.
+Its Select area item is the one-finger marquee: the next drag selects the points in an area.
 -->
 <script lang="ts">
   import FilePlus from '@lucide/svelte/icons/file-plus';
   import Magnet from '@lucide/svelte/icons/magnet';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import Scan from '@lucide/svelte/icons/scan';
+  import SquareDashed from '@lucide/svelte/icons/square-dashed';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { untrack } from 'svelte';
   import { Button, ContextMenu, IconButton, MenuItem, MenuSeparator, type Theme } from '@toile/ui';
@@ -117,10 +119,16 @@ long press is the pointer policy's (input/pointer-policy.svelte.ts), so the Cont
             onSelect={() => editor.deleteSelected()}
           />
           <MenuSeparator />
+          {#if tools.tool === 'select'}
+            <MenuItem label="Select area" icon={SquareDashed} disabled={!project} onSelect={() => view.selectArea()} />
+          {/if}
           <MenuItem label="Zoom to fit" icon={Scan} shortcut={fitShortcut} onSelect={() => view.zoomToFit()} />
         {/snippet}
       </ContextMenu>
       <LengthLabels labels={view.labels} />
+      {#if view.selectingArea}
+        <p class="draw-hint" data-testid="area-hint">Drag to select the points in an area. A tap or Esc cancels.</p>
+      {/if}
       {#if drawing && project}
         <p class="draw-hint" data-testid="draw-hint">
           {drawHint}
@@ -246,7 +254,7 @@ long press is the pointer policy's (input/pointer-policy.svelte.ts), so the Cont
   .notice p {
     margin: 0;
   }
-  /* The Draw tool's instructions, at the bottom: the user draws in the rest of the canvas. */
+  /* The Draw tool's instructions (and Select area's), at the bottom: the user draws in the rest of the canvas. */
   .draw-hint {
     position: absolute;
     left: var(--space-2);

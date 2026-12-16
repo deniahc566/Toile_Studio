@@ -9,6 +9,11 @@
 // - Pen mode: the first pen contact turns it on (InputSession.penMode). Then a finger only pans and
 //   zooms (route 'navigate'); the pen draws and edits. Without a pen, a finger draws and edits
 //   (route 'tools': a tap is a click). The user can turn pen mode off; the next pen contact turns it on.
+// - Finger edit drag (without pen mode): when one finger starts to drag, the sink says once, from
+//   the down position, if the drag edits there (dragEdits: e.g. a point under the finger). Then it
+//   is route 'edit' (the tools get it as a pen drag), else route 'tools' (it pans). Another pointer
+//   that goes down stops the edit (sink.cancel: the project goes back); a second finger then pans
+//   and pinches with the first finger, the pen makes it a palm.
 // - Palm rejection: while a pen touches a canvas, and for PALM_MS after the last pen event (contact
 //   or hover), a new finger is ignored until it lifts. A finger that already pans continues. When
 //   the pen touches down, a finger that has not moved yet is ignored from then on (likely the palm).
@@ -55,8 +60,10 @@ export interface PointerSample extends PenData {
 /**
  * Where a pointer goes. 'tools': the pane routes it as before (its navigation for Space, the
  * middle button and fingers, else the tools; a finger tap is a click). 'navigate': only pan and zoom.
+ * 'edit': a drag of one finger that edits (PointerSink.dragEdits): the tools get it as a pen drag,
+ * navigation does not.
  */
-export type PointerRoute = 'tools' | 'navigate';
+export type PointerRoute = 'tools' | 'navigate' | 'edit';
 
 /** What the pane does. The sink gets move, up and cancel only for a pointer that it got down for, and hover moves. */
 export interface PointerSink<P extends PointerSample> {
@@ -69,6 +76,11 @@ export interface PointerSink<P extends PointerSample> {
   cancel(p: P, route: PointerRoute): void;
   /** A finger or the pen stayed still for LONG_PRESS_MS at `p` (its down position): open the context menu there. */
   longPress(p: P): void;
+  /**
+   * Optional. One finger without pen mode starts to drag: true if a drag from `p` (its down
+   * position) edits there (route 'edit'), false if it pans (route 'tools'). Asked once per press.
+   */
+  dragEdits?(p: P): boolean;
 }
 
 /**
@@ -144,6 +156,8 @@ export class InputSession {
 
 interface Press<P> {
   down: P;
+  /** The last position (down or move). */
+  last: P;
   kind: Kind;
   route: PointerRoute;
   /** held: not given to the sink yet. passed: the sink has it. ignored: a palm, or a long press that opened the menu. */
@@ -178,6 +192,10 @@ export class PointerPolicy<P extends PointerSample = PointerSample> {
       this.#track(p, kind, 'tools', 'ignored', now);
       return 'ignored';
     }
+    // Another pointer during a finger edit drag: a pinch, or the pen. The edit stops.
+    for (const press of this.#presses.values()) {
+      if (press.route === 'edit' && press.state === 'passed') this.#stopEdit(press, kind === 'pen');
+    }
     const others = [...this.#presses.values()].filter((press) => press.state !== 'ignored');
     // A second pointer: a pinch, or two pointers at once. A held press is not a tap or a long press now.
     for (const press of others) if (press.state === 'held') this.#release(press);
@@ -201,10 +219,11 @@ export class PointerPolicy<P extends PointerSample = PointerSample> {
       if (kind !== 'touch') this.#sink.move(p, 'tools');
       return;
     }
+    press.last = p;
     if (press.state === 'held') {
       if (this.#stale(press)) return this.#ignore(press);
       if (Math.hypot(p.x - press.down.x, p.y - press.down.y) <= pressSlop(press.kind)) return;
-      this.#release(press);
+      this.#release(press, true);
     }
     if (press.state === 'passed') this.#sink.move(p, press.route);
   }
@@ -255,7 +274,7 @@ export class PointerPolicy<P extends PointerSample = PointerSample> {
   }
 
   #track(p: P, kind: Kind, route: PointerRoute, state: Press<P>['state'], at: number): Press<P> {
-    const press: Press<P> = { down: p, kind, route, state, at, timer: null };
+    const press: Press<P> = { down: p, last: p, kind, route, state, at, timer: null };
     this.#presses.set(p.pointerId, press);
     return press;
   }
@@ -274,15 +293,24 @@ export class PointerPolicy<P extends PointerSample = PointerSample> {
     if (press.state === 'passed') this.#sink.cancel(press.down, press.route);
   }
 
-  /** Gives a held press to the sink, at its down position. */
-  #release(press: Press<P>) {
+  /** Gives a held press to the sink, at its down position. `drag`: it moved more than pressSlop. */
+  #release(press: Press<P>, drag = false) {
     if (press.timer !== null) this.#clock.clearTimeout(press.timer);
     press.timer = null;
     if (this.#stale(press)) return this.#ignore(press);
     press.state = 'passed';
+    // A held press is the only pointer: one finger that starts to drag. Decided once, from where it went down.
+    if (drag && press.kind === 'touch' && press.route === 'tools' && this.#sink.dragEdits?.(press.down)) press.route = 'edit';
     if (this.#sink.down(press.down, press.route)) return;
     press.state = 'ignored'; // nothing uses it: its moves are hover moves
     this.#forget(press);
+  }
+
+  /** Another pointer went down during a finger edit drag: the edit stops. The finger pans now, or with the pen it is a palm. */
+  #stopEdit(press: Press<P>, palm: boolean) {
+    this.#sink.cancel(press.last, 'edit');
+    press.route = 'tools';
+    if (palm || !this.#sink.down(press.last, 'tools')) this.#ignore(press);
   }
 
   #ignore(press: Press<P>) {

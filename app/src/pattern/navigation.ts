@@ -8,7 +8,7 @@
 // - Touch: one finger pans, two fingers pan and pinch-zoom.
 // Ticket 03 gives the other pointers (primary button, pen, one finger) to the tools. The pointer
 // policy (input/pointer-policy.svelte.ts) decides before: in pen mode fingers only come here, palms
-// go nowhere.
+// go nowhere, and without pen mode a one-finger drag from a point goes to the Select tool (ticket 23).
 
 export interface NavigationTarget {
   /** Moves the pattern by a pointer movement in CSS px. */
