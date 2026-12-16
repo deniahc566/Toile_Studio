@@ -63,6 +63,11 @@ pub struct Piece {
     /// Files of versions 1 to 5 do not have it; a piece without a fold line does not write it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fold: Option<PointId>,
+    /// The fabric of the piece (ticket 18, `fabric.rs`): a fabric of the project, or none (the
+    /// default fabric). Files of versions 1 to 6 do not have it; a piece without a fabric does
+    /// not write it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fabric: Option<crate::id::FabricId>,
 }
 
 /// One segment of a closed outline: from the point `start` to the start point of the next
@@ -114,6 +119,7 @@ impl Piece {
             mesh_edge_length: crate::mesh_edge::DEFAULT_MESH_EDGE_LENGTH,
             placement: None,
             fold: None,
+            fabric: None,
         };
         for point in ordered {
             let point_id = ids.point();
@@ -187,6 +193,15 @@ impl Piece {
 
     pub(crate) fn set_placement(&mut self, placement: Option<crate::placement::Placement>) {
         self.placement = placement;
+    }
+
+    /// The fabric of the piece (ticket 18), or `None`: the default fabric.
+    pub fn fabric(&self) -> Option<crate::id::FabricId> {
+        self.fabric
+    }
+
+    pub(crate) fn set_fabric(&mut self, fabric: Option<crate::id::FabricId>) {
+        self.fabric = fabric;
     }
 }
 

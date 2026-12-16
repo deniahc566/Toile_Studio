@@ -28,6 +28,8 @@ pub struct ProjectSnapshot {
     pub pieces: Vec<PieceSnapshot>,
     /// In the order they were made (ticket 10).
     pub seams: Vec<crate::seam::SeamSnapshot>,
+    /// The fabrics of the project, in the order they were added (ticket 18).
+    pub fabrics: Vec<crate::fabric::FabricSnapshot>,
 }
 
 /// One piece as the pieces list and the inspector show it. Lengths in mm, area in mm².
@@ -60,6 +62,8 @@ pub struct PieceSnapshot {
     /// The fold line (ticket 09): an outline segment by its start point, or `None`. The sizes
     /// above are of the full piece (both halves); `points` and `segments` are the drawn half.
     pub fold: Option<PointId>,
+    /// The fabric of the piece (ticket 18), or `None`: the default fabric.
+    pub fabric: Option<crate::id::FabricId>,
 }
 
 /// One point of a piece. Wire format: `{ "id": 7, "x": 10.0, "y": 20.0 }` (mm).

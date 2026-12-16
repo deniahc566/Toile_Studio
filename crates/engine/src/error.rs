@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::id::{InternalLineId, NotchId, PieceId, PointId, SeamId};
+use crate::id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
 use crate::mesh_edge::{MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 use crate::piece::MIN_SEGMENT_LENGTH;
 use crate::placement::{MAX_OFFSET_MM, MIN_OFFSET_MM};
@@ -64,6 +64,14 @@ pub enum CommandError {
     SeamOnFold,
     /// The half of a folded piece on both sides of its fold line.
     AcrossFold,
+    // Fabrics (ticket 18, fabric.rs).
+    FabricNotFound(FabricId),
+    /// The library has no preset with this key.
+    PresetNotFound(String),
+    /// A color that is not `#rrggbb`.
+    ColorNotValid,
+    /// A physical property of a fabric out of its range.
+    FabricValueNotValid(crate::fabric::FabricValue),
 }
 
 /// The longest piece name, in characters.
@@ -165,6 +173,27 @@ impl fmt::Display for CommandError {
                 "The fold line cannot be sewn. Select another edge, or delete the seam first."
             ),
             Self::AcrossFold => write!(f, "The piece must stay on one side of its fold line."),
+            Self::FabricNotFound(id) => write!(f, "Fabric {} is not in the project.", id.0),
+            Self::PresetNotFound(key) => write!(
+                f,
+                "The fabric \"{key}\" is not in the library. Select a fabric of the library."
+            ),
+            Self::ColorNotValid => write!(
+                f,
+                "The color is not valid. Type a color code such as #1f2a44."
+            ),
+            Self::FabricValueNotValid(value) => {
+                let (min, max) = value.range();
+                let unit = match value.unit() {
+                    "" => String::new(),
+                    unit => format!(" {unit}"),
+                };
+                write!(
+                    f,
+                    "The {} is not valid. Type a value from {min} to {max}{unit}.",
+                    value.name()
+                )
+            }
         }
     }
 }

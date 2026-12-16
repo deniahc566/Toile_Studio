@@ -1,0 +1,840 @@
+//! Fabrics (ticket 18): the fabrics of a project, the fabric of a piece, and the library of
+//! presets that a fabric starts from.
+//!
+//! - A project has a list of [`Fabric`]s (a name, a color and its [`FabricProperties`] in
+//!   physical units). A piece refers to one of them (`Piece::fabric`), or to none: then it has the
+//!   default fabric, the preset [`DEFAULT_PRESET`] in the 3D view's cloth color (the
+//!   `viewport-cloth` token).
+//! - The library ([`PRESETS`], `presets.rs`) has fabrics measured in a textile lab and published
+//!   (KES-F, FAST or the cantilever bending length of ASTM D1388). Each preset keeps its source
+//!   and its measured values; [`FabricPreset::properties`] converts them to the solver's units.
+//!   `AddFabric` copies a preset into the project; then its values can change.
+//!
+//! Commands (one undo step each):
+//! - [`Command::AddFabric`]: a new fabric from a preset, put on pieces.
+//! - [`Command::SetPieceFabric`]: put a fabric of the project (or the default) on pieces.
+//! - [`Command::EditFabric`]: change a fabric's name, color and physical properties.
+//! - [`Command::DeleteFabric`]: delete a fabric; its pieces get the default fabric.
+//!
+//! File (version 7): the project has `"fabrics": [{ "id", "name", "preset", "color",
+//! "properties": { "stretchWarp", … } }]`, a piece has `"fabric": <FabricId>` if it has one. A
+//! file of version 1 to 6 has no fabrics: every piece has the default fabric.
+//!
+//! Units of [`FabricProperties`] are the solver's (`toile_sim::Fabric`), except bending, which is
+//! in µN·m (the FAST unit; the solver takes N·m): stretch and shear N/m, density g/m², thickness
+//! mm. The stretch stiffness is on the Green strain: a strip under a tension `T` (N/m) stretches
+//! by `λ = 1 + ε` with `T = k λ (λ² − 1) / 2` (see [`stretch_stiffness`]).
+
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+
+use crate::command::Command;
+use crate::error::CommandError;
+use crate::id::{FabricId, IdSource, PieceId};
+use crate::piece::clean_name;
+use crate::project::Project;
+
+pub use crate::presets::{
+    Bending, DEFAULT_PRESET, FabricPreset, PRESETS, Shear, Stretch, preset,
+};
+
+/// Standard gravity, m/s²: a gram-force is 9.80665 mN.
+pub const STANDARD_GRAVITY: f64 = 9.80665;
+
+/// The mechanical properties of a fabric in physical units (the solver's, but bending in µN·m).
+/// Warp and weft are the two thread directions; on a piece they come from its grainline. Wire and
+/// file format (camelCase): `{ "stretchWarp": 2900.0, "stretchWeft": 1600.0, "shear": 40.0,
+/// "bendWarp": 8.0, "bendWeft": 5.0, "density": 120.0, "thickness": 0.25, "friction": 0.3 }`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FabricProperties {
+    /// Membrane stiffness along the warp and along the weft, N/m (on the Green strain).
+    pub stretch_warp: f64,
+    pub stretch_weft: f64,
+    /// In-plane shear rigidity, N/m (FAST's G: per unit of engineering shear strain).
+    pub shear: f64,
+    /// Bending rigidity for a curvature along the warp and along the weft, µN·m (moment per metre
+    /// of width per unit of curvature, 1/m).
+    pub bend_warp: f64,
+    pub bend_weft: f64,
+    /// Areal density (weight), g/m².
+    pub density: f64,
+    /// Thickness, mm (ticket 15: the collision offset).
+    pub thickness: f64,
+    /// Coulomb friction coefficient against the avatar (ticket 15).
+    pub friction: f64,
+}
+
+/// The range of each value of [`FabricProperties`]: wider than any apparel fabric, narrow
+/// enough to keep the solver's numbers finite.
+pub const STRETCH_RANGE: (f64, f64) = (10.0, 1.0e6);
+pub const SHEAR_RANGE: (f64, f64) = (0.1, 1.0e5);
+pub const BEND_RANGE: (f64, f64) = (0.01, 1.0e4);
+pub const DENSITY_RANGE: (f64, f64) = (10.0, 2000.0);
+pub const THICKNESS_RANGE: (f64, f64) = (0.01, 20.0);
+pub const FRICTION_RANGE: (f64, f64) = (0.0, 2.0);
+
+/// One kind of value of [`FabricProperties`] (for an error message).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FabricValue {
+    Stretch,
+    Shear,
+    Bending,
+    Weight,
+    Thickness,
+    Friction,
+}
+
+impl FabricValue {
+    /// Its name in a sentence for the user.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Stretch => "stretch",
+            Self::Shear => "shear",
+            Self::Bending => "bending",
+            Self::Weight => "weight",
+            Self::Thickness => "thickness",
+            Self::Friction => "friction",
+        }
+    }
+
+    pub fn range(self) -> (f64, f64) {
+        match self {
+            Self::Stretch => STRETCH_RANGE,
+            Self::Shear => SHEAR_RANGE,
+            Self::Bending => BEND_RANGE,
+            Self::Weight => DENSITY_RANGE,
+            Self::Thickness => THICKNESS_RANGE,
+            Self::Friction => FRICTION_RANGE,
+        }
+    }
+
+    pub fn unit(self) -> &'static str {
+        match self {
+            Self::Stretch | Self::Shear => "N/m",
+            Self::Bending => "µN·m",
+            Self::Weight => "g/m²",
+            Self::Thickness => "mm",
+            Self::Friction => "",
+        }
+    }
+}
+
+impl FabricProperties {
+    /// The first value out of its range.
+    fn invalid(&self) -> Option<FabricValue> {
+        use FabricValue::*;
+        let checks = [
+            (Stretch, self.stretch_warp),
+            (Stretch, self.stretch_weft),
+            (Shear, self.shear),
+            (Bending, self.bend_warp),
+            (Bending, self.bend_weft),
+            (Weight, self.density),
+            (Thickness, self.thickness),
+            (Friction, self.friction),
+        ];
+        checks.into_iter().find_map(|(kind, value)| {
+            let (min, max) = kind.range();
+            (!(value.is_finite() && min <= value && value <= max)).then_some(kind)
+        })
+    }
+
+    pub(crate) fn check(&self) -> Result<(), CommandError> {
+        match self.invalid() {
+            Some(value) => Err(CommandError::FabricValueNotValid(value)),
+            None => Ok(()),
+        }
+    }
+
+    /// The bending length along the warp and the weft, mm: `c = (B / w)^(1/3)`, w the weight per
+    /// area (ASTM D1388: a strip over a table edge by `2c` falls 41.5°).
+    pub fn bending_lengths(&self) -> (f64, f64) {
+        let w = self.density * 1.0e-3 * STANDARD_GRAVITY;
+        let c = |b: f64| (b * 1.0e-6 / w).cbrt() * 1.0e3;
+        (c(self.bend_warp), c(self.bend_weft))
+    }
+}
+
+/// The solver's stretch stiffness (N/m, on the Green strain) for a measured point of a
+/// load–strain curve: a strip under the tension `load` (N/m) stretches `strain` (0.03 for 3 %).
+/// `k = 2T / (λ (λ² − 1))`, `λ = 1 + strain`, so that the solver's strip stretches exactly
+/// `strain` at `load` (the secant `T / strain` is too stiff by about 1.5 × the strain).
+pub fn stretch_stiffness(load: f64, strain: f64) -> f64 {
+    let stretch = 1.0 + strain;
+    2.0 * load / (stretch * (stretch * stretch - 1.0))
+}
+
+/// A load in gf/cm (the unit of FAST and KES) as N/m.
+pub fn gf_per_cm(load: f64) -> f64 {
+    load * STANDARD_GRAVITY * 1.0e-3 / 1.0e-2
+}
+
+/// One fabric of the project.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Fabric {
+    pub id: FabricId,
+    pub name: String,
+    /// The key of the preset it was made from (`None`: made another way, ticket 26).
+    #[serde(default)]
+    pub preset: Option<String>,
+    /// The color of the fabric in the 3D view, sRGB `#rrggbb` (lowercase).
+    pub color: String,
+    pub properties: FabricProperties,
+}
+
+/// One fabric as the inspector shows it. Wire format (camelCase):
+/// `{ "id", "name", "preset", "color", "properties", "pieces" }`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FabricSnapshot {
+    pub id: FabricId,
+    pub name: String,
+    pub preset: Option<String>,
+    pub color: String,
+    pub properties: FabricProperties,
+    /// The pieces that have this fabric, in drawing order.
+    pub pieces: Vec<PieceId>,
+}
+
+/// A color as `#rrggbb` in lowercase, if `text` is one (`#RGB` and `#RRGGBB`, any case).
+pub fn parse_color(text: &str) -> Option<String> {
+    let hex = text.trim().strip_prefix('#')?;
+    if !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let long = match hex.len() {
+        3 => hex.chars().flat_map(|c| [c, c]).collect(),
+        6 => hex.to_owned(),
+        _ => return None,
+    };
+    Some(format!("#{}", long.to_ascii_lowercase()))
+}
+
+/// The sRGB components of a `#rrggbb` color, 0–255.
+pub fn color_bytes(color: &str) -> Option<[u8; 3]> {
+    let hex = parse_color(color)?;
+    let byte = |i: usize| u8::from_str_radix(&hex[1 + 2 * i..3 + 2 * i], 16).ok();
+    Some([byte(0)?, byte(1)?, byte(2)?])
+}
+
+impl Project {
+    pub(crate) fn fabric(&self, id: FabricId) -> Option<&Fabric> {
+        self.fabrics.iter().find(|f| f.id == id)
+    }
+
+    /// The fabric commands. Returns the label of the undo step, or `None` if nothing changed.
+    pub(crate) fn apply_fabric(
+        &mut self,
+        command: Command,
+        ids: &mut IdSource,
+    ) -> Result<Option<&'static str>, CommandError> {
+        match command {
+            Command::AddFabric { preset, pieces } => {
+                self.add_fabric(&preset, &pieces, ids).map(Some)
+            }
+            Command::SetPieceFabric { pieces, fabric } => self.set_piece_fabric(&pieces, fabric),
+            Command::EditFabric {
+                fabric,
+                name,
+                color,
+                properties,
+            } => self.edit_fabric(fabric, &name, &color, properties),
+            Command::DeleteFabric { fabric } => self.delete_fabric(fabric),
+            other => unreachable!("not a fabric command: {other:?}"),
+        }
+    }
+
+    fn add_fabric(
+        &mut self,
+        key: &str,
+        pieces: &[PieceId],
+        ids: &mut IdSource,
+    ) -> Result<&'static str, CommandError> {
+        let preset = preset(key).ok_or_else(|| CommandError::PresetNotFound(key.to_owned()))?;
+        let indices = pieces
+            .iter()
+            .map(|&id| self.index_of(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let id = ids.fabric();
+        self.fabrics.push(Fabric {
+            id,
+            name: self.free_fabric_name(preset.name),
+            preset: Some(preset.key.to_owned()),
+            color: preset.color.to_owned(),
+            properties: preset.properties(),
+        });
+        for index in indices {
+            Arc::make_mut(&mut self.pieces[index]).set_fabric(Some(id));
+        }
+        Ok("Add fabric")
+    }
+
+    /// `name`, or "name 2", "name 3" … if a fabric has it.
+    fn free_fabric_name(&self, name: &str) -> String {
+        std::iter::once(name.to_owned())
+            .chain((2..).map(|n| format!("{name} {n}")))
+            .find(|candidate| self.fabrics.iter().all(|f| &f.name != candidate))
+            .expect("a free name")
+    }
+
+    fn set_piece_fabric(
+        &mut self,
+        pieces: &[PieceId],
+        fabric: Option<FabricId>,
+    ) -> Result<Option<&'static str>, CommandError> {
+        if let Some(id) = fabric
+            && self.fabric(id).is_none()
+        {
+            return Err(CommandError::FabricNotFound(id));
+        }
+        let mut changed = false;
+        for &piece in pieces {
+            let index = self.index_of(piece)?;
+            if self.pieces[index].fabric() != fabric {
+                Arc::make_mut(&mut self.pieces[index]).set_fabric(fabric);
+                changed = true;
+            }
+        }
+        Ok(changed.then_some("Set fabric"))
+    }
+
+    fn edit_fabric(
+        &mut self,
+        id: FabricId,
+        name: &str,
+        color: &str,
+        properties: FabricProperties,
+    ) -> Result<Option<&'static str>, CommandError> {
+        let index = self
+            .fabrics
+            .iter()
+            .position(|f| f.id == id)
+            .ok_or(CommandError::FabricNotFound(id))?;
+        let name = clean_name(name)?;
+        let color = parse_color(color).ok_or(CommandError::ColorNotValid)?;
+        properties.check()?;
+        let fabric = &mut self.fabrics[index];
+        let label = if fabric.properties != properties {
+            "Change fabric"
+        } else if fabric.color != color {
+            "Change fabric color"
+        } else if fabric.name != name {
+            "Rename fabric"
+        } else {
+            return Ok(None);
+        };
+        fabric.name = name;
+        fabric.color = color;
+        fabric.properties = properties;
+        Ok(Some(label))
+    }
+
+    fn delete_fabric(&mut self, id: FabricId) -> Result<Option<&'static str>, CommandError> {
+        let before = self.fabrics.len();
+        self.fabrics.retain(|f| f.id != id);
+        if self.fabrics.len() == before {
+            return Err(CommandError::FabricNotFound(id));
+        }
+        for piece in &mut self.pieces {
+            if piece.fabric() == Some(id) {
+                Arc::make_mut(piece).set_fabric(None);
+            }
+        }
+        Ok(Some("Delete fabric"))
+    }
+
+    pub(crate) fn fabric_snapshots(&self) -> Vec<FabricSnapshot> {
+        self.fabrics
+            .iter()
+            .map(|fabric| FabricSnapshot {
+                id: fabric.id,
+                name: fabric.name.clone(),
+                preset: fabric.preset.clone(),
+                color: fabric.color.clone(),
+                properties: fabric.properties,
+                pieces: self
+                    .pieces
+                    .iter()
+                    .filter(|p| p.fabric() == Some(fabric.id))
+                    .map(|p| p.id())
+                    .collect(),
+            })
+            .collect()
+    }
+
+    /// Checks the fabrics of a project file and cleans their names and colors: valid values, and
+    /// each piece's fabric is in the project. The IDs are checked with the others.
+    pub(crate) fn check_fabrics(&mut self) -> Result<(), String> {
+        for fabric in &mut self.fabrics {
+            let id = fabric.id.0;
+            fabric.name =
+                clean_name(&fabric.name).map_err(|e| format!("fabric {id}: name: {e}"))?;
+            fabric.color = parse_color(&fabric.color)
+                .ok_or_else(|| format!("fabric {id}: the color is not valid"))?;
+            if let Some(value) = fabric.properties.invalid() {
+                return Err(format!("fabric {id}: the {} is not valid", value.name()));
+            }
+            if let Some(key) = &fabric.preset
+                && preset(key).is_none()
+            {
+                // A preset that this version does not have: keep the fabric, drop the link.
+                fabric.preset = None;
+            }
+        }
+        for piece in &self.pieces {
+            if let Some(id) = piece.fabric()
+                && self.fabric(id).is_none()
+            {
+                return Err(format!(
+                    "piece {}: fabric {} is not in the project",
+                    piece.id().0,
+                    id.0
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// The IDs of the fabrics (for the unique ID check of a project file).
+    pub(crate) fn fabric_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.fabrics.iter().map(|f| f.id.0)
+    }
+}
+
+/// The properties and the color of a piece's fabric: its project fabric, or the default preset
+/// with no color (`None`: the 3D view's cloth color).
+pub fn piece_fabric<'a>(
+    fabrics: impl IntoIterator<Item = &'a Fabric>,
+    fabric: Option<FabricId>,
+) -> (FabricProperties, Option<&'a str>) {
+    fabric
+        .and_then(|id| fabrics.into_iter().find(|f| f.id == id))
+        .map_or_else(
+            || {
+                let preset = preset(DEFAULT_PRESET).expect("the default preset");
+                (preset.properties(), None)
+            },
+            |f| (f.properties, Some(f.color.as_str())),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geometry::Point;
+    use crate::{Engine, Snapshot};
+
+    fn engine_with_pieces(count: usize) -> (Engine, Vec<PieceId>) {
+        let mut engine = Engine::new();
+        engine.apply(Command::NewProject).unwrap();
+        for i in 0..count {
+            let x = i as f64 * 200.0;
+            engine
+                .apply(Command::AddPiece {
+                    points: vec![
+                        Point::new(x, 0.0),
+                        Point::new(x + 100.0, 0.0),
+                        Point::new(x + 100.0, 50.0),
+                    ],
+                })
+                .unwrap();
+        }
+        let ids = engine.pieces().map(|p| p.id()).collect();
+        (engine, ids)
+    }
+
+    fn fabrics(snapshot: &Snapshot) -> &[FabricSnapshot] {
+        &snapshot.project.as_ref().unwrap().fabrics
+    }
+
+    fn piece_fabrics(snapshot: &Snapshot) -> Vec<Option<FabricId>> {
+        let project = snapshot.project.as_ref().unwrap();
+        project.pieces.iter().map(|p| p.fabric).collect()
+    }
+
+    #[test]
+    fn the_stiffness_of_a_measured_point_gives_that_strain_under_the_solver_law() {
+        let load = gf_per_cm(100.0);
+        assert!((load - 98.0665).abs() < 1e-9);
+        for strain in [0.01, 0.03, 0.05, 0.2] {
+            let k = stretch_stiffness(load, strain);
+            let stretch: f64 = 1.0 + strain;
+            let tension = k * stretch * (stretch * stretch - 1.0) / 2.0;
+            assert!((tension - load).abs() < 1e-9 * load);
+            // Softer than the secant by about 1.5 × the strain.
+            assert!(k < load / strain);
+        }
+    }
+
+    #[test]
+    fn colors_are_kept_as_lowercase_rrggbb() {
+        assert_eq!(parse_color("#A1b2C3").as_deref(), Some("#a1b2c3"));
+        assert_eq!(parse_color(" #fa0 ").as_deref(), Some("#ffaa00"));
+        for bad in ["", "#", "a1b2c3", "#12345", "#1234567", "#ggg", "red"] {
+            assert_eq!(parse_color(bad), None, "{bad}");
+        }
+        assert_eq!(color_bytes("#ff8000"), Some([255, 128, 0]));
+    }
+
+    #[test]
+    fn add_fabric_copies_a_preset_onto_pieces_in_one_undo_step() {
+        let (mut engine, ids) = engine_with_pieces(3);
+        let key = PRESETS[0].key;
+        let snapshot = engine
+            .apply(Command::AddFabric {
+                preset: key.into(),
+                pieces: ids[..2].to_vec(),
+            })
+            .unwrap();
+        assert_eq!(snapshot.undo.as_deref(), Some("Add fabric"));
+        let list = fabrics(&snapshot);
+        assert_eq!(list.len(), 1);
+        let fabric = &list[0];
+        assert_eq!(fabric.name, PRESETS[0].name);
+        assert_eq!(fabric.preset.as_deref(), Some(key));
+        assert_eq!(fabric.color, PRESETS[0].color);
+        assert_eq!(fabric.properties, PRESETS[0].properties());
+        assert_eq!(fabric.pieces, ids[..2]);
+        assert_eq!(
+            piece_fabrics(&snapshot),
+            [Some(fabric.id), Some(fabric.id), None]
+        );
+        // A second copy of the same preset gets a free name.
+        let snapshot = engine
+            .apply(Command::AddFabric {
+                preset: key.into(),
+                pieces: vec![],
+            })
+            .unwrap();
+        assert_eq!(fabrics(&snapshot)[1].name, format!("{} 2", PRESETS[0].name));
+        // Undo takes away the copy, then the first fabric and its pieces' links.
+        engine.apply(Command::Undo).unwrap();
+        let undone = engine.apply(Command::Undo).unwrap();
+        assert!(fabrics(&undone).is_empty());
+        assert_eq!(piece_fabrics(&undone), [None, None, None]);
+        let redone = engine.apply(Command::Redo).unwrap();
+        assert_eq!(piece_fabrics(&redone)[0], Some(fabric.id), "the same ID");
+    }
+
+    #[test]
+    fn fabric_commands_refuse_what_is_not_there_or_not_valid() {
+        let (mut engine, ids) = engine_with_pieces(1);
+        let before = engine.snapshot();
+        assert_eq!(
+            engine.apply(Command::AddFabric {
+                preset: "tweed".into(),
+                pieces: ids.clone()
+            }),
+            Err(CommandError::PresetNotFound("tweed".into()))
+        );
+        assert_eq!(
+            engine.apply(Command::AddFabric {
+                preset: PRESETS[0].key.into(),
+                pieces: vec![PieceId(999)]
+            }),
+            Err(CommandError::PieceNotFound(PieceId(999)))
+        );
+        assert_eq!(
+            engine.apply(Command::SetPieceFabric {
+                pieces: ids.clone(),
+                fabric: Some(FabricId(999))
+            }),
+            Err(CommandError::FabricNotFound(FabricId(999)))
+        );
+        assert_eq!(engine.snapshot(), before);
+
+        let snapshot = engine
+            .apply(Command::AddFabric {
+                preset: PRESETS[0].key.into(),
+                pieces: ids.clone(),
+            })
+            .unwrap();
+        let fabric = fabrics(&snapshot)[0].clone();
+        let edit = |name: &str, color: &str, properties: FabricProperties| Command::EditFabric {
+            fabric: fabric.id,
+            name: name.into(),
+            color: color.into(),
+            properties,
+        };
+        assert_eq!(
+            engine.apply(edit("  ", &fabric.color, fabric.properties)),
+            Err(CommandError::EmptyName)
+        );
+        assert_eq!(
+            engine.apply(edit("Shirt", "blue", fabric.properties)),
+            Err(CommandError::ColorNotValid)
+        );
+        for broken in [
+            FabricProperties {
+                stretch_warp: 0.0,
+                ..fabric.properties
+            },
+            FabricProperties {
+                bend_weft: f64::NAN,
+                ..fabric.properties
+            },
+            FabricProperties {
+                density: 5000.0,
+                ..fabric.properties
+            },
+        ] {
+            assert!(matches!(
+                engine.apply(edit("Shirt", &fabric.color, broken)),
+                Err(CommandError::FabricValueNotValid(_))
+            ));
+        }
+        let message = CommandError::FabricValueNotValid(FabricValue::Weight).to_string();
+        assert_eq!(
+            message,
+            "The weight is not valid. Type a value from 10 to 2000 g/m²."
+        );
+    }
+
+    #[test]
+    fn edit_fabric_is_one_undo_step_with_a_label_for_what_changed() {
+        let (mut engine, ids) = engine_with_pieces(1);
+        let snapshot = engine
+            .apply(Command::AddFabric {
+                preset: PRESETS[0].key.into(),
+                pieces: ids,
+            })
+            .unwrap();
+        let fabric = fabrics(&snapshot)[0].clone();
+        let edit = |name: &str, color: &str, properties: FabricProperties| Command::EditFabric {
+            fabric: fabric.id,
+            name: name.into(),
+            color: color.into(),
+            properties,
+        };
+        let same = engine
+            .apply(edit(&fabric.name, &fabric.color.to_uppercase(), fabric.properties))
+            .unwrap();
+        assert_eq!(same.revision, snapshot.revision, "no change, no step");
+        let heavier = FabricProperties {
+            density: 300.0,
+            ..fabric.properties
+        };
+        for (command, label) in [
+            (edit(&fabric.name, "#112233", fabric.properties), "Change fabric color"),
+            (edit(" Shirt ", "#112233", fabric.properties), "Rename fabric"),
+            (edit("Shirt", "#112233", heavier), "Change fabric"),
+        ] {
+            let snapshot = engine.apply(command).unwrap();
+            assert_eq!(snapshot.undo.as_deref(), Some(label));
+        }
+        let after = fabrics(&engine.snapshot())[0].clone();
+        assert_eq!(
+            (after.name.as_str(), after.color.as_str(), after.properties),
+            ("Shirt", "#112233", heavier)
+        );
+        for _ in 0..3 {
+            engine.apply(Command::Undo).unwrap();
+        }
+        assert_eq!(fabrics(&engine.snapshot())[0], fabric);
+    }
+
+    #[test]
+    fn set_piece_fabric_and_delete_fabric() {
+        let (mut engine, ids) = engine_with_pieces(2);
+        let snapshot = engine
+            .apply(Command::AddFabric {
+                preset: PRESETS[0].key.into(),
+                pieces: vec![ids[0]],
+            })
+            .unwrap();
+        let id = fabrics(&snapshot)[0].id;
+        let snapshot = engine
+            .apply(Command::SetPieceFabric {
+                pieces: ids.clone(),
+                fabric: Some(id),
+            })
+            .unwrap();
+        assert_eq!(snapshot.undo.as_deref(), Some("Set fabric"));
+        assert_eq!(piece_fabrics(&snapshot), [Some(id), Some(id)]);
+        assert_eq!(fabrics(&snapshot)[0].pieces, ids);
+        // The same again: no step.
+        let same = engine
+            .apply(Command::SetPieceFabric {
+                pieces: ids.clone(),
+                fabric: Some(id),
+            })
+            .unwrap();
+        assert_eq!(same.revision, snapshot.revision);
+        // The default fabric.
+        let snapshot = engine
+            .apply(Command::SetPieceFabric {
+                pieces: vec![ids[1]],
+                fabric: None,
+            })
+            .unwrap();
+        assert_eq!(piece_fabrics(&snapshot), [Some(id), None]);
+        // Delete: the pieces get the default fabric; undo gives both back.
+        let snapshot = engine.apply(Command::DeleteFabric { fabric: id }).unwrap();
+        assert_eq!(snapshot.undo.as_deref(), Some("Delete fabric"));
+        assert!(fabrics(&snapshot).is_empty());
+        assert_eq!(piece_fabrics(&snapshot), [None, None]);
+        assert_eq!(
+            engine.apply(Command::DeleteFabric { fabric: id }),
+            Err(CommandError::FabricNotFound(id))
+        );
+        let undone = engine.apply(Command::Undo).unwrap();
+        assert_eq!(piece_fabrics(&undone), [Some(id), None]);
+    }
+
+    /// A version 7 file (ticket 18): two fabrics, one from a preset; the first piece has the
+    /// second fabric, the second piece the default fabric. Keep this test.
+    const VERSION_7: &str = r##"{
+  "format": "toile",
+  "version": 7,
+  "nextId": 12,
+  "project": {
+    "name": "Shirt",
+    "pieces": [
+      {
+        "id": 1,
+        "name": "Front",
+        "points": {
+          "2": { "x": 0.0, "y": 0.0 },
+          "3": { "x": 200.0, "y": 0.0 },
+          "4": { "x": 200.0, "y": 300.0 }
+        },
+        "outline": [
+          { "start": 2, "curve": { "type": "line" } },
+          { "start": 3, "curve": { "type": "line" } },
+          { "start": 4, "curve": { "type": "line" } }
+        ],
+        "meshEdgeLength": 20.0,
+        "placement": null,
+        "fabric": 11
+      },
+      {
+        "id": 5,
+        "name": "Back",
+        "points": {
+          "6": { "x": 300.0, "y": 0.0 },
+          "7": { "x": 500.0, "y": 0.0 },
+          "8": { "x": 500.0, "y": 300.0 }
+        },
+        "outline": [
+          { "start": 6, "curve": { "type": "line" } },
+          { "start": 7, "curve": { "type": "line" } },
+          { "start": 8, "curve": { "type": "line" } }
+        ],
+        "meshEdgeLength": 20.0,
+        "placement": null
+      }
+    ],
+    "fabrics": [
+      {
+        "id": 9,
+        "name": "Shirting",
+        "preset": "cotton-poplin",
+        "color": "#F3F1EA",
+        "properties": { "stretchWarp": 2900.0, "stretchWeft": 1700.0, "shear": 40.0, "bendWarp": 8.0, "bendWeft": 5.0, "density": 120.0, "thickness": 0.25, "friction": 0.3 }
+      },
+      {
+        "id": 11,
+        "name": "Heavy twill",
+        "preset": null,
+        "color": "#34425e",
+        "properties": { "stretchWarp": 5000.0, "stretchWeft": 3000.0, "shear": 80.0, "bendWarp": 60.0, "bendWeft": 40.0, "density": 400.0, "thickness": 0.9, "friction": 0.3 }
+      }
+    ]
+  }
+}"##;
+
+    #[test]
+    fn the_version_7_file_opens_with_its_fabrics() {
+        let mut engine = Engine::new();
+        let snapshot = engine.load(VERSION_7.as_bytes()).unwrap();
+        let list = fabrics(&snapshot);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].color, "#f3f1ea", "kept in lowercase");
+        assert_eq!(list[0].preset.as_deref(), Some("cotton-poplin"));
+        assert_eq!(list[0].pieces, []);
+        assert_eq!(list[1].pieces, [PieceId(1)]);
+        assert_eq!(list[1].properties.density, 400.0);
+        assert_eq!(piece_fabrics(&snapshot), [Some(FabricId(11)), None]);
+        // A save and load keep them; only a piece with a fabric writes it.
+        let bytes = engine.save().unwrap();
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert_eq!(text.matches("\"fabric\":").count(), 1);
+        let mut again = Engine::new();
+        assert_eq!(again.load(&bytes).unwrap().project, snapshot.project);
+        // New IDs continue after the fabric IDs.
+        let snapshot = engine
+            .apply(Command::AddFabric {
+                preset: DEFAULT_PRESET.into(),
+                pieces: vec![],
+            })
+            .unwrap();
+        assert_eq!(fabrics(&snapshot)[2].id, FabricId(12));
+    }
+
+    #[test]
+    fn older_files_have_no_fabrics() {
+        let old = VERSION_7
+            .replace("\"version\": 7", "\"version\": 6")
+            .replace(",\n        \"fabric\": 11", "");
+        // Cut the fabrics list, the last field of the project.
+        let start = old.find(",\n    \"fabrics\"").unwrap();
+        let old = format!("{}\n  }}\n}}", &old[..start]);
+        assert!(!old.contains("fabric"), "{old}");
+        let mut engine = Engine::new();
+        let snapshot = engine.load(old.as_bytes()).unwrap();
+        assert!(fabrics(&snapshot).is_empty());
+        assert_eq!(piece_fabrics(&snapshot), [None, None]);
+    }
+
+    #[test]
+    fn damaged_fabrics_give_an_error() {
+        let damaged = [
+            // A piece's fabric that is not in the project.
+            VERSION_7.replace("\"fabric\": 11", "\"fabric\": 10"),
+            // Two things with one ID.
+            VERSION_7.replace("\"id\": 9,", "\"id\": 5,"),
+            VERSION_7.replace("\"color\": \"#34425e\"", "\"color\": \"navy\""),
+            VERSION_7.replace("\"density\": 400.0", "\"density\": -1.0"),
+            VERSION_7.replace("\"bendWarp\": 60.0", "\"bendWarp\": 0.0"),
+            VERSION_7.replace("\"name\": \"Heavy twill\"", "\"name\": \" \""),
+            VERSION_7.replace(", \"friction\": 0.3 }\n      }\n    ]", " }\n      }\n    ]"),
+        ];
+        for text in damaged {
+            assert_ne!(text, VERSION_7);
+            assert!(
+                matches!(
+                    Engine::new().load(text.as_bytes()),
+                    Err(crate::LoadError::Damaged(_))
+                ),
+                "{text}"
+            );
+        }
+        // A preset that this version does not know: the fabric stays, without the link.
+        let unknown = VERSION_7.replace("\"preset\": \"cotton-poplin\"", "\"preset\": \"tweed\"");
+        let snapshot = Engine::new().load(unknown.as_bytes()).unwrap();
+        assert_eq!(fabrics(&snapshot)[0].preset, None);
+    }
+
+    #[test]
+    fn a_piece_without_a_fabric_has_the_default_preset_and_no_color() {
+        let (properties, color) = piece_fabric(&[], None);
+        assert_eq!(properties, preset(DEFAULT_PRESET).unwrap().properties());
+        assert_eq!(color, None);
+        let fabric = Fabric {
+            id: FabricId(4),
+            name: "Twill".into(),
+            preset: None,
+            color: "#334455".into(),
+            properties: FabricProperties {
+                density: 250.0,
+                ..properties
+            },
+        };
+        let (properties, color) = piece_fabric([&fabric], Some(FabricId(4)));
+        assert_eq!(properties.density, 250.0);
+        assert_eq!(color, Some("#334455"));
+    }
+}

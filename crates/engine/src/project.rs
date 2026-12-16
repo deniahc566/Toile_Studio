@@ -11,7 +11,7 @@ use crate::snapshot::{PieceSnapshot, PointSnapshot, ProjectSnapshot, SegmentSnap
 
 pub(crate) const DEFAULT_NAME: &str = "Untitled";
 
-/// One garment project: its pieces and seams, and later its fabrics and avatar.
+/// One garment project: its pieces, seams and fabrics, and later its avatar.
 ///
 /// `Clone` is cheap: the pieces are shared until a command changes one (`Arc::make_mut`). The
 /// undo history keeps such copies.
@@ -28,6 +28,9 @@ pub(crate) struct Project {
     /// In the order they were made (ticket 10, `seam.rs`).
     #[serde(default)]
     pub(crate) seams: Vec<crate::seam::Seam>,
+    /// In the order they were added (ticket 18, `fabric.rs`). A piece refers to one by its ID.
+    #[serde(default)]
+    pub(crate) fabrics: Vec<crate::fabric::Fabric>,
 }
 
 impl Project {
@@ -36,6 +39,7 @@ impl Project {
             name: DEFAULT_NAME.to_owned(),
             pieces: Vec::new(),
             seams: Vec::new(),
+            fabrics: Vec::new(),
         }
     }
 
@@ -70,6 +74,11 @@ impl Project {
             placement @ (Command::PlacePieces { .. }
             | Command::SetPlacement { .. }
             | Command::UnplacePieces { .. }) => self.apply_placement(placement),
+            // Fabrics (ticket 18): fabric.rs.
+            fabric @ (Command::AddFabric { .. }
+            | Command::SetPieceFabric { .. }
+            | Command::EditFabric { .. }
+            | Command::DeleteFabric { .. }) => self.apply_fabric(fabric, ids),
             Command::NewProject
             | Command::Undo
             | Command::Redo
@@ -165,6 +174,7 @@ impl Project {
             piece_count: self.pieces.len(),
             pieces: self.pieces.iter().map(|p| piece_snapshot(p)).collect(),
             seams: self.seam_snapshots(),
+            fabrics: self.fabric_snapshots(),
         }
     }
 }
@@ -189,6 +199,7 @@ fn piece_snapshot(piece: &Piece) -> PieceSnapshot {
         mesh_edge_length: piece.mesh_edge_length(),
         placement: piece.placement().cloned(),
         fold: piece.fold(),
+        fabric: piece.fabric(),
     }
 }
 

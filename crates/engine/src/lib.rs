@@ -21,6 +21,7 @@ mod document;
 pub mod draft;
 mod edit;
 mod error;
+pub mod fabric;
 mod fold;
 pub mod geometry;
 mod gesture;
@@ -32,6 +33,7 @@ mod marks;
 mod mesh_edge;
 mod piece;
 mod placement;
+mod presets;
 mod project;
 mod seam;
 mod snapshot;
@@ -42,7 +44,10 @@ pub use edit::{HandleEnd, SegmentKind};
 pub use error::{CommandError, MAX_NAME_LENGTH};
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
-pub use id::{InternalLineId, NotchId, PieceId, PointId, SeamId};
+pub use fabric::{
+    DEFAULT_PRESET, Fabric, FabricPreset, FabricProperties, FabricSnapshot, PRESETS, preset,
+};
+pub use id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
 pub use marks::{NotchHit, OutlineHit};
 pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 pub use piece::{
@@ -764,6 +769,44 @@ mod tests {
                 },
                 json!({ "type": "unplacePieces", "pieces": [1] }),
             ),
+            (
+                Command::AddFabric {
+                    preset: "denim".into(),
+                    pieces: vec![PieceId(1)],
+                },
+                json!({ "type": "addFabric", "preset": "denim", "pieces": [1] }),
+            ),
+            (
+                Command::SetPieceFabric {
+                    pieces: vec![PieceId(1)],
+                    fabric: Some(FabricId(9)),
+                },
+                json!({ "type": "setPieceFabric", "pieces": [1], "fabric": 9 }),
+            ),
+            (
+                Command::EditFabric {
+                    fabric: FabricId(9),
+                    name: "Denim".into(),
+                    color: "#34425e".into(),
+                    properties: FabricProperties {
+                        stretch_warp: 2900.0,
+                        stretch_weft: 1700.0,
+                        shear: 60.0,
+                        bend_warp: 60.0,
+                        bend_weft: 40.0,
+                        density: 400.0,
+                        thickness: 0.9,
+                        friction: 0.3,
+                    },
+                },
+                json!({ "type": "editFabric", "fabric": 9, "name": "Denim", "color": "#34425e", "properties": { "stretchWarp": 2900.0, "stretchWeft": 1700.0, "shear": 60.0, "bendWarp": 60.0, "bendWeft": 40.0, "density": 400.0, "thickness": 0.9, "friction": 0.3 } }),
+            ),
+            (
+                Command::DeleteFabric {
+                    fabric: FabricId(9),
+                },
+                json!({ "type": "deleteFabric", "fabric": 9 }),
+            ),
         ];
         for (command, wire) in cases {
             assert_eq!(serde_json::to_value(&command).unwrap(), wire);
@@ -814,7 +857,7 @@ mod tests {
         engine.apply(Command::NewProject).unwrap();
         assert_eq!(
             serde_json::to_value(engine.snapshot()).unwrap(),
-            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [] }, "undo": null, "redo": null })
+            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [] }, "undo": null, "redo": null })
         );
         engine
             .apply(add(vec![p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]))
@@ -844,9 +887,11 @@ mod tests {
                         "grainline": { "angle": 0.0, "center": { "x": 15.0, "y": 20.0 }, "length": 24.0, "automatic": true },
                         "meshEdgeLength": 20.0,
                         "placement": null,
-                        "fold": null
+                        "fold": null,
+                        "fabric": null
                     }],
-                    "seams": []
+                    "seams": [],
+                    "fabrics": []
                 },
                 "undo": "Add piece",
                 "redo": null
