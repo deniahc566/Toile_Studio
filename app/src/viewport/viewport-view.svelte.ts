@@ -68,6 +68,8 @@ export class ViewportView {
   #avatarFile: Promise<Uint8Array> | null = null;
   #loadBody: (() => Promise<Uint8Array>) | null;
   #bodyField: Promise<Uint8Array> | null = null;
+  /** The simulation asked for the field (ticket 29); nothing makes it before. */
+  #bodyWanted = $state(false);
   #selection: PieceId[] = [];
   #showPoints = false;
 
@@ -236,7 +238,23 @@ export class ViewportView {
       console.warn(error);
     }
     this.#changed();
-    if (this.avatar === 'ready') void this.#setBody(canvas);
+    if (this.avatar === 'ready' && this.#bodyWanted) void this.#setBody(canvas);
+  }
+
+  /**
+   * Starts making the avatar's collision field (ticket 29), once the avatar is shown; the first
+   * Simulate calls it. The field is kept for the session (a canvas shown again gets it at once).
+   */
+  prepareBody(): void {
+    if (this.#bodyWanted) return;
+    this.#bodyWanted = true;
+    const canvas = this.#canvas;
+    if (canvas && this.avatar === 'ready') void this.#setBody(canvas);
+  }
+
+  /** The field was asked for and is not made yet (the simulation shows "Preparing the avatar"). */
+  get bodyPending(): boolean {
+    return this.#bodyWanted && this.body !== 'ready' && this.body !== 'none';
   }
 
   /** Gives the canvas the avatar's collision field; the simulation waits for it (a frame wakes it). */
