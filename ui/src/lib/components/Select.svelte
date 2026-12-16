@@ -1,6 +1,7 @@
 <!--
 @component
-One choice from a list that is too long for a segmented control: a fabric, a size, an avatar.
+One choice from a list that is too long for a segmented control: a fabric, a size, an avatar. Items
+with a `group` show under a small heading ("My fabrics"), in the order of their first item.
 -->
 <script lang="ts">
   import { Select } from 'bits-ui';
@@ -12,6 +13,8 @@ One choice from a list that is too long for a segmented control: a fabric, a siz
     value: string;
     label: string;
     disabled?: boolean;
+    /** The heading of the item's group. Items without a group come first, with no heading. */
+    group?: string;
   }
   interface Props {
     items: Item[];
@@ -38,7 +41,28 @@ One choice from a list that is too long for a segmented control: a fabric, a siz
   const prop = getPropContext();
   const current = $derived(items.find((i) => i.value === value));
   const labelledBy = $derived(label ? labelId : prop?.labelId);
+  /** The items without a group, then each group. */
+  const groups = $derived.by(() => {
+    const list: { heading?: string; items: Item[] }[] = [{ items: [] }];
+    for (const item of items) {
+      let group = list.find((g) => g.heading === item.group);
+      if (!group) list.push((group = { heading: item.group, items: [] }));
+      group.items.push(item);
+    }
+    return list.filter((g) => g.items.length > 0);
+  });
 </script>
+
+{#snippet option(item: Item)}
+  <Select.Item class="tl-menu__item" value={item.value} label={item.label} disabled={item.disabled}>
+    {#snippet children({ selected })}
+      <span class="tl-menu__check">
+        {#if selected}<Check class="tl-icon" aria-hidden="true" />{/if}
+      </span>
+      <span class="tl-menu__text">{item.label}</span>
+    {/snippet}
+  </Select.Item>
+{/snippet}
 
 <div class={['tl-control', cls]}>
   {#if label}<span class="tl-label" id={labelId}>{label}</span>{/if}
@@ -60,15 +84,15 @@ One choice from a list that is too long for a segmented control: a fabric, a siz
         style="min-width: max(200px, var(--bits-select-anchor-width, 0px))"
       >
         <Select.Viewport>
-          {#each items as item (item.value)}
-            <Select.Item class="tl-menu__item" value={item.value} label={item.label} disabled={item.disabled}>
-              {#snippet children({ selected })}
-                <span class="tl-menu__check">
-                  {#if selected}<Check class="tl-icon" aria-hidden="true" />{/if}
-                </span>
-                <span class="tl-menu__text">{item.label}</span>
-              {/snippet}
-            </Select.Item>
+          {#each groups as group (group.heading ?? '')}
+            {#if group.heading}
+              <Select.Group>
+                <Select.GroupHeading class="tl-menu__group">{group.heading}</Select.GroupHeading>
+                {#each group.items as item (item.value)}{@render option(item)}{/each}
+              </Select.Group>
+            {:else}
+              {#each group.items as item (item.value)}{@render option(item)}{/each}
+            {/if}
           {/each}
         </Select.Viewport>
       </Select.Content>

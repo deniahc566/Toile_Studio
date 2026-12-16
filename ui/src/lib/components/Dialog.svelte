@@ -17,8 +17,10 @@ deletes, use ConfirmDialog.
     trigger?: Snippet<[TriggerProps]>;
     children?: Snippet;
     footer?: Snippet;
+    /** A class for the window, for a size of its own: a wider dialog with a guide. */
+    class?: string;
   }
-  let { open = $bindable(false), title, description, trigger, children, footer }: Props = $props();
+  let { open = $bindable(false), title, description, trigger, children, footer, class: cls }: Props = $props();
 </script>
 
 <Dialog.Root bind:open>
@@ -29,7 +31,7 @@ deletes, use ConfirmDialog.
   {/if}
   <Dialog.Portal>
     <Dialog.Overlay class="tl-scrim tl-scrim--fixed" />
-    <Dialog.Content class="tl-dialog tl-dialog--fixed">
+    <Dialog.Content class={['tl-dialog', 'tl-dialog--fixed', cls]}>
       <Dialog.Title class="tl-dialog__head" level={2}>{title}</Dialog.Title>
       {#if description}<Dialog.Description class="tl-dialog__body">{description}</Dialog.Description>{/if}
       {#if children}<div class="tl-dialog__body">{@render children()}</div>{/if}

@@ -386,6 +386,8 @@ body {
 /* floating layers: Bits UI portals them to <body>; data-theme and data-density live on <html> */
 .tl-scrim--fixed { position: fixed; inset: 0; z-index: 40; }
 .tl-dialog--fixed { position: fixed; left: 50%; top: 50%; z-index: 41; transform: translate(-50%, -50%); }
+/* a select, menu or tooltip in a dialog shows over it (Bits UI gives its wrapper this z-index) */
+.tl-menu, .tl-tooltip { z-index: 50; }
 .tl-dialog:focus-visible { outline: none; }
 .tl-toaster {
   position: fixed; left: 50%; bottom: calc(24px + var(--space-4)); z-index: 60; transform: translateX(-50%);

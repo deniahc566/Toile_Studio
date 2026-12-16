@@ -154,11 +154,11 @@ impl MeasurementField {
             Self::Square => "weight of the square",
             Self::OverhangWarp => "warp overhang",
             Self::OverhangWeft => "weft overhang",
-            Self::StretchWarpMass => "mass on the warp strip",
+            Self::StretchWarpMass => "weight on the warp strip",
             Self::StretchWarpLength => "distance on the warp strip",
-            Self::StretchWeftMass => "mass on the weft strip",
+            Self::StretchWeftMass => "weight on the weft strip",
             Self::StretchWeftLength => "distance on the weft strip",
-            Self::BiasMass => "mass on the bias strip",
+            Self::BiasMass => "weight on the bias strip",
             Self::BiasLength => "distance on the bias strip",
         }
     }
@@ -214,7 +214,7 @@ impl fmt::Display for MeasurementError {
             Problem::NoStretch => write!(
                 f,
                 "The {name} must be more than {MARK_DISTANCE} mm. Make sure the marks are \
-                 {MARK_DISTANCE} mm apart without the mass."
+                 {MARK_DISTANCE} mm apart without the weight."
             ),
             Problem::DateNotValid => write!(f, "The date is not valid. Use the form 2026-12-31."),
             Problem::TypeNotFound => {
@@ -665,8 +665,8 @@ mod tests {
                 "Type the weight of the square.",
                 "The weft overhang is not valid. Type a value more than 0 mm.",
                 "The distance on the weft strip must be more than 100 mm. Make sure the marks \
-                 are 100 mm apart without the mass.",
-                "The mass on the bias strip is not valid. Type a value more than 0 g.",
+                 are 100 mm apart without the weight.",
+                "The weight on the bias strip is not valid. Type a value more than 0 g.",
             ]
         );
         assert_eq!(empty.properties(0.25, 0.3), Err(values.problems[0]));
@@ -829,7 +829,7 @@ mod tests {
         assert_eq!(
             error.to_string(),
             "The distance on the bias strip must be more than 100 mm. Make sure the marks are \
-             100 mm apart without the mass."
+             100 mm apart without the weight."
         );
         let mut heavy = linen();
         heavy.square = 25.0;

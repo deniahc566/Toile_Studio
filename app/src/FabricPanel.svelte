@@ -4,8 +4,12 @@ project on the pieces, or the default fabric; "Library" adds a copy of a library
 measured in a textile lab) and puts it on the pieces. A fabric of the project has a name, a color
 (the swatches or a color code: the 3D view shows its pieces in it) and physical properties in
 real units. Each change is a command and one undo step; the project file keeps the fabrics.
+"Measure a fabric" (ticket 26) opens MeasureFabricDialog: a fabric from the user's own measurements.
+The Fabric list shows those under "My fabrics"; their section shows the measurements and the date.
 -->
 <script lang="ts">
+  import Ruler from '@lucide/svelte/icons/ruler';
+  import TriangleAlert from '@lucide/svelte/icons/triangle-exclamation-point';
   import Trash from '@lucide/svelte/icons/trash-2';
   import { Button, ColorSwatch, InspectorSection, NumberField, Prop, Select, TextField } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
@@ -20,9 +24,13 @@ real units. Each change is a command and one undo step; the project file keeps t
     parseColor,
     swatchName,
   } from './fabric/fabric.js';
+  import MeasureFabricDialog from './fabric/MeasureFabricDialog.svelte';
+  import { changedSinceMeasured, formatDate } from './fabric/measure.js';
   import {
     defaultFabricPreset,
     fabricPresets,
+    fabricTypes,
+    measureFabric,
     type FabricPreset,
     type FabricProperties,
     type FabricSnapshot,
@@ -51,8 +59,19 @@ real units. Each change is a command and one undo step; the project file keeps t
 
   const fabricItems = $derived([
     { value: 'default', label: `Default fabric (${defaultPreset?.name ?? 'library'})` },
-    ...fabrics.map((f) => ({ value: String(f.id), label: f.name })),
+    ...fabrics.map((f) => ({ value: String(f.id), label: f.name, group: f.measurements ? 'My fabrics' : 'Library fabrics' })),
   ]);
+  let measuring = $state(false);
+  /** The measurements of a measured fabric (ticket 26), and if its values changed since. */
+  const measured = $derived(
+    fabric?.measurements
+      ? {
+          ...fabric.measurements,
+          type: fabricTypes().find((t) => t.key === fabric.measurements?.fabricType)?.name ?? fabric.measurements.fabricType,
+          changed: changedSinceMeasured(fabric.properties, measureFabric(fabric.measurements)),
+        }
+      : null,
+  );
   const libraryItems = $derived(editor.canEdit ? library().map((p) => ({ value: p.key, label: p.name })) : []);
   /** Increases after each Add: the Library select shows its placeholder again. */
   let added = $state(0);
@@ -112,6 +131,9 @@ real units. Each change is a command and one undo step; the project file keeps t
         <Select items={libraryItems} value="" placeholder="Add a fabric" onchange={addFabric} />
       </Prop>
     {/key}
+    <div class="actions measure">
+      <Button icon={Ruler} onclick={() => (measuring = true)}>Measure a fabric</Button>
+    </div>
 
     {#if fabric}
       {#each [fabric] as current (current.id)}
@@ -242,8 +264,30 @@ real units. Each change is a command and one undo step; the project file keeps t
     {/if}
     {#if longEdge && edgeLimit != null}
       <p class="note warning" role="status">
+        <TriangleAlert class="tl-icon" aria-hidden="true" />
         If the mesh edge length is more than {edgeLimit} mm, this fabric drapes too much.
       </p>
+    {/if}
+    {#if measured}
+      <details class="source" data-testid="measurements">
+        <summary>Measurements</summary>
+        <p>Measured on {formatDate(measured.date)}. Fabric type: {measured.type}.</p>
+        <dl>
+          <dt>Square of 10 × 10 cm</dt>
+          <dd>{measured.square} g</dd>
+          <dt>Overhang at 41.5°</dt>
+          <dd>{measured.overhangWarp} mm (warp), {measured.overhangWeft} mm (weft)</dd>
+          <dt>Warp strip</dt>
+          <dd>{measured.stretchWarp.length} mm with {measured.stretchWarp.mass} g</dd>
+          <dt>Weft strip</dt>
+          <dd>{measured.stretchWeft.length} mm with {measured.stretchWeft.mass} g</dd>
+          <dt>Bias strip</dt>
+          <dd>{measured.bias.length} mm with {measured.bias.mass} g</dd>
+        </dl>
+        {#if measured.changed}
+          <p>You changed the values after the measurement.</p>
+        {/if}
+      </details>
     {/if}
     {#if source}
       <details class="source">
@@ -260,6 +304,7 @@ real units. Each change is a command and one undo step; the project file keeps t
       {/each}
     {/if}
   </InspectorSection>
+  <MeasureFabricDialog bind:open={measuring} {engine} pieces={editor.selected} />
 {/if}
 
 <style>
@@ -272,7 +317,15 @@ real units. Each change is a command and one undo step; the project file keeps t
     padding-top: var(--space-1);
     color: var(--ink-muted);
   }
+  /* ink text: the warning colour is for the icon, it is too light for small text */
   .warning {
+    display: flex;
+    gap: var(--space-1);
+    align-items: flex-start;
+    color: var(--ink);
+  }
+  .warning :global(.tl-icon) {
+    flex: none;
     color: var(--status-warning);
   }
   .source {
@@ -285,6 +338,19 @@ real units. Each change is a command and one undo step; the project file keeps t
   }
   .source p {
     margin: var(--space-1) 0 0;
+  }
+  .source dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--space-1) var(--space-2);
+    margin: var(--space-1) 0 0;
+  }
+  .source dd {
+    margin: 0;
+    color: var(--ink);
+  }
+  .measure {
+    padding-top: var(--space-1);
   }
   .actions {
     display: flex;
