@@ -15,6 +15,8 @@
 //! - [`CpuSolver`]: the reference (native tests, and the browser's GPU vs CPU check).
 //! - [`gpu::GpuCloth`]: the WGSL compute pipelines (`solver.wgsl`) on a wgpu device; the viewport
 //!   draws its position and normal buffers without a copy.
+//! - [`Drag`]: a spring that pulls one vertex toward the pointer (ticket 17), in both solvers;
+//!   [`drag::pick`] finds the vertex under a ray.
 //! - [`lab`]: the test pieces of the fabric lab (ticket 25), for the native lab tests and the
 //!   browser's GPU check of the cantilever (ticket 18).
 //!
@@ -23,6 +25,7 @@
 pub mod body;
 pub mod color;
 mod cpu;
+pub mod drag;
 pub mod energy;
 mod fabric;
 pub mod gpu;
@@ -33,6 +36,7 @@ mod setup;
 
 pub use body::Body;
 pub use cpu::CpuSolver;
+pub use drag::Drag;
 pub use fabric::Fabric;
 pub use params::{REST_MAX_SPEED, REST_RMS_SPEED, REST_TIME, SimParams, is_calm};
 pub use setup::{

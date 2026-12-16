@@ -19,9 +19,11 @@
 //! | 10 | body (uniform: the field's grid, the floor, friction range) | | | ✓ | ✓ | | | |
 //! | 11 | field (`r16float` 3D texture, `textureLoad`) | | TEXTURE_BINDING, COPY_DST | r | r | | | |
 //! | 12 | contacts (distance, friction, stiffness) | 16 B | STORAGE | r | r | | | |
+//! | 16 | drag (uniform, 32 B; ticket 17) | | UNIFORM, COPY_DST | | ✓ | | | |
 //!
-//! Storage buffers per stage: predict 4, solve 6, update 2, normals 4, motion 3 (tickets 16–17
-//! have 2 more in `solve`). The index buffer (u32, the triangles' corners) is for drawing only.
+//! Storage buffers per stage: predict 4, solve 6, update 2, normals 4, motion 3 (ticket 16 has
+//! 2 more in `solve`; ticket 17's drag is a uniform). The index buffer (u32, the triangles'
+//! corners) is for drawing only.
 //! The body's field (ticket 15) is a texture, not a storage buffer: it is made once per body and
 //! device ([`ClothPipelines`] keeps the last one, so a cloth built again does not upload it
 //! again) and filled by the first frame that uses it (a copy from a staging buffer).
@@ -30,7 +32,12 @@
 //! `iterations` × (`solve` once per colour, the colour's slot range at its dynamic offset),
 //! `update`; then `vertex_normals`. Every few frames also `measure_motion` and a copy of its 16
 //! bytes into a mappable buffer, mapped without waiting ([`GpuCloth::motion`] picks it up in a
-//! later frame; one read in flight). Nothing else comes back from the GPU.
+//! later frame; one read in flight). Nothing else comes back from the GPU in a frame.
+//!
+//! **A drag** (ticket 17, [`Drag`]): [`GpuCloth::set_drag`] writes the drag uniform (slot, target,
+//! stiffness) when the pointer moves; `solve` adds the spring to the dragged slot's block. The
+//! pick that finds the slot reads the positions back once, when the pointer goes down
+//! ([`GpuCloth::read_positions`]).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -42,6 +49,7 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
 use crate::body::{Body, CONTACT_RANGE, FRICTION_SPEED, HARD_SHARE};
+use crate::drag::Drag;
 use crate::params::{REST_TIME, SimParams, is_calm};
 use crate::setup::{ClothSetup, Contact};
 
@@ -53,12 +61,14 @@ pub const WORKGROUP: u32 = 64;
 pub const MOTION_WORKGROUP: u32 = 256;
 /// The most storage buffers one entry point binds (`solve`).
 pub const STORAGE_BUFFERS_PER_STAGE: u32 = 6;
-/// The largest binding number (`contacts`).
-const LAST_BINDING: u32 = 12;
+/// The largest binding number (the drag).
+const LAST_BINDING: u32 = DRAG_BINDING;
 /// Workgroup memory of `measure_motion`, bytes.
 const MOTION_WORKGROUP_BYTES: u32 = 3 * 4 * MOTION_WORKGROUP;
 /// Frames between two motion readings (a reading takes one or two frames to come back).
 pub const MOTION_EVERY: u64 = 6;
+/// The binding of the drag uniform (ticket 17).
+pub const DRAG_BINDING: u32 = 16;
 
 /// `Params` in the shader.
 #[repr(C)]
@@ -133,6 +143,29 @@ pub struct RangeUniform {
     pub pad: [u32; 2],
 }
 
+/// `Drag` in the shader (ticket 17): goal xyz the target (m), w the stiffness (N/m; 0: no drag).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct DragUniform {
+    pub goal: [f32; 4],
+    pub slot: u32,
+    pub pad: [u32; 3],
+}
+
+impl DragUniform {
+    /// The uniform of a drag (`None`: no drag).
+    pub fn new(drag: Option<Drag>) -> Self {
+        match drag {
+            Some(d) => Self {
+                goal: [d.target.x, d.target.y, d.target.z, d.stiffness],
+                slot: d.slot,
+                pad: [0; 3],
+            },
+            None => Self::zeroed(),
+        }
+    }
+}
+
 /// `Slot` in the shader.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
@@ -172,8 +205,8 @@ pub fn check_limits(limits: &wgpu::Limits) -> Result<(), LimitError> {
         "it allows no texture in a compute shader",
     )?;
     need(
-        limits.max_uniform_buffers_per_shader_stage >= 2,
-        "it allows fewer than 2 uniform buffers per shader stage",
+        limits.max_uniform_buffers_per_shader_stage >= 3,
+        "it allows fewer than 3 uniform buffers per shader stage",
     )?;
     need(
         limits.max_dynamic_uniform_buffers_per_pipeline_layout >= 1,
@@ -181,7 +214,7 @@ pub fn check_limits(limits: &wgpu::Limits) -> Result<(), LimitError> {
     )?;
     need(
         limits.max_bindings_per_bind_group > LAST_BINDING,
-        "it allows fewer than 13 bindings per bind group",
+        "it allows fewer than 17 bindings per bind group",
     )?;
     need(
         limits.max_compute_invocations_per_workgroup >= MOTION_WORKGROUP
@@ -338,6 +371,11 @@ fn binding_type(binding: u32) -> wgpu::BindingType {
             multisampled: false,
         },
         2 | 3 | 8 | 9 => storage(false),
+        DRAG_BINDING => wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<DragUniform>() as u64),
+        },
         _ => storage(true),
     }
 }
@@ -419,7 +457,7 @@ impl ClothPipelines {
 
 /// The bindings of each entry point (the table in the module docs).
 pub const PREDICT: [u32; 7] = [0, 2, 3, 4, 10, 11, 12];
-pub const SOLVE: [u32; 9] = [1, 2, 3, 5, 6, 7, 10, 11, 12];
+pub const SOLVE: [u32; 10] = [1, 2, 3, 5, 6, 7, 10, 11, 12, DRAG_BINDING];
 pub const UPDATE: [u32; 3] = [0, 2, 3];
 pub const NORMALS: [u32; 5] = [0, 2, 5, 6, 8];
 pub const MOTION: [u32; 4] = [0, 3, 4, 9];
@@ -572,6 +610,9 @@ pub struct GpuCloth {
     /// Bumped by `reset`: readings from before are dropped.
     epoch: u64,
     busy: Arc<AtomicBool>,
+    /// The drag uniform and the drag in it (ticket 17).
+    drag_buffer: wgpu::Buffer,
+    drag: Option<Drag>,
 }
 
 impl GpuCloth {
@@ -712,6 +753,11 @@ impl GpuCloth {
             range_offsets.push(offset as u32);
         }
         let uniforms = init("cloth uniforms", &uniforms, wgpu::BufferUsages::UNIFORM);
+        let drag_buffer = init(
+            "cloth drag",
+            bytemuck::bytes_of(&DragUniform::new(None)),
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        );
 
         let resource = |binding: u32| -> wgpu::BindingResource<'_> {
             match binding {
@@ -735,6 +781,7 @@ impl GpuCloth {
                 10 => body_uniform.as_entire_binding(),
                 11 => wgpu::BindingResource::TextureView(&body.view),
                 12 => contacts.as_entire_binding(),
+                DRAG_BINDING => drag_buffer.as_entire_binding(),
                 _ => motion.as_entire_binding(),
             }
         };
@@ -781,6 +828,8 @@ impl GpuCloth {
             reading: None,
             epoch: 0,
             busy: Arc::new(AtomicBool::new(false)),
+            drag_buffer,
+            drag: None,
         })
     }
 
@@ -917,7 +966,28 @@ impl GpuCloth {
         })
     }
 
-    /// Back to the first positions, at rest (and the normals of that shape).
+    /// Pulls a vertex toward a target (ticket 17), or lets it go (`None`), from the next
+    /// [`step`](GpuCloth::step) on. The drag is made safe first ([`Drag::for_setup`]); returns
+    /// the drag the solver uses. Only a 32-byte uniform write: call it at each pointer move.
+    pub fn set_drag(&mut self, queue: &wgpu::Queue, drag: Option<Drag>) -> Option<Drag> {
+        let drag = drag.and_then(|d| d.for_setup(&self.setup));
+        if drag != self.drag {
+            queue.write_buffer(
+                &self.drag_buffer,
+                0,
+                bytemuck::bytes_of(&DragUniform::new(drag)),
+            );
+            self.drag = drag;
+        }
+        drag
+    }
+
+    /// The drag that the solver uses now.
+    pub fn drag(&self) -> Option<Drag> {
+        self.drag
+    }
+
+    /// Back to the first positions, at rest (and the normals of that shape). A drag stays.
     pub fn reset(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         queue.write_buffer(
             &self.positions,
@@ -938,7 +1008,8 @@ impl GpuCloth {
         queue.submit([encoder.finish()]);
     }
 
-    /// Reads the positions back (`vec4<f32>` per slot): for tests, never in a frame.
+    /// Reads the positions back (`vec4<f32>` per slot): for tests, and once when the pointer
+    /// goes down for a drag (ticket 17); never in each frame.
     pub fn read_positions(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Readback {
         Readback::new(
             device,
@@ -1071,6 +1142,7 @@ mod tests {
         assert_eq!(size_of("Slot"), std::mem::size_of::<SlotState>());
         assert_eq!(size_of("Triangle"), std::mem::size_of::<crate::Triangle>());
         assert_eq!(size_of("Hinge"), std::mem::size_of::<crate::Hinge>());
+        assert_eq!(size_of("Drag"), std::mem::size_of::<DragUniform>());
         assert_eq!(size_of("Body"), std::mem::size_of::<BodyUniform>());
         assert_eq!(size_of("Contact"), std::mem::size_of::<Contact>());
     }

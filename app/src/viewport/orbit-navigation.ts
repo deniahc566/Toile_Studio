@@ -6,7 +6,8 @@
 // - Wheel: zoom toward the pointer. Trackpad pinch arrives as ctrl + wheel (Chrome, Edge,
 //   Firefox) or as Safari gesture events.
 // - Touch: one finger orbits; two fingers pan (midpoint) and zoom (pinch).
-// Ticket 17 gives the pen and a drag that starts on the cloth to the cloth instead.
+// It gets only the presses that move the camera: the pointer policy and ViewportInput (ticket 17)
+// decide first (pen mode, palms, a drag that starts on the cloth takes the cloth).
 
 export interface OrbitTarget {
   /** Turns the camera by a pointer movement in CSS px. */
