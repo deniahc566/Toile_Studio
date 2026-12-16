@@ -9,6 +9,8 @@
 
 mod gpu;
 mod pattern_canvas;
+mod surface;
+mod viewport_canvas;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -19,6 +21,7 @@ use wasm_bindgen::prelude::*;
 
 pub use gpu::Gpu;
 pub use pattern_canvas::PatternCanvas;
+pub use viewport_canvas::ViewportCanvas;
 
 // The TypeScript side of the wire format. Keep it equal to the serde shape of
 // `toile_engine::Command` and `toile_engine::Snapshot`; the engine tests pin that shape.

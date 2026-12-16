@@ -1,0 +1,240 @@
+//! The 3D viewport canvas: a WebGPU surface on the shared device, the orbit camera and the
+//! renderer. Like the 2D canvas, JavaScript gives it the size and the input and calls `render()`
+//! in a `requestAnimationFrame` callback when something changed; it does not draw in a loop.
+//!
+//! The camera is UI state (not a command). Until the person moves it, it keeps the avatar framed
+//! when the canvas size changes or the avatar loads.
+
+use std::rc::Rc;
+
+use glam::DVec3;
+use serde::Serialize;
+use toile_render::camera::{Frame, OrbitCamera, ViewPreset};
+use toile_render::{MeshData, ViewportPalette, ViewportRenderer};
+use wasm_bindgen::prelude::*;
+
+use crate::gpu::{Gpu, GpuShared};
+use crate::surface::CanvasSurface;
+use crate::to_js;
+
+#[wasm_bindgen(typescript_custom_section)]
+const VIEWPORT_TYPES: &'static str = r#"
+/** The 3D camera (UI state, not a command). Returned by ViewportCanvas.camera(). Metres, y up. */
+export interface CameraSnapshot {
+  /** Degrees around the vertical axis: 0 in front of the avatar, 90 at its left side, ±180 behind. */
+  yaw: number;
+  /** Degrees above (+) or below (−) the target. */
+  pitch: number;
+  /** Metres from the camera to the target. */
+  distance: number;
+  /** The point that the camera turns around and looks at, metres. */
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+  /** The canvas content box, CSS px. */
+  width: number;
+  height: number;
+  /** The canvas backing store, device px. */
+  pixelWidth: number;
+  pixelHeight: number;
+}
+
+/** The standard views. The names are the avatar's sides: "left" shows its left side. */
+export type ViewPreset = "front" | "back" | "left" | "right";
+
+/** The avatar after ViewportCanvas.setAvatar(). */
+export interface AvatarInfo {
+  vertexCount: number;
+  triangleCount: number;
+  /** Metres. */
+  height: number;
+}
+"#;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CameraSnapshot {
+    yaw: f64,
+    pitch: f64,
+    distance: f64,
+    target_x: f64,
+    target_y: f64,
+    target_z: f64,
+    width: f64,
+    height: f64,
+    pixel_width: u32,
+    pixel_height: u32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AvatarInfo {
+    vertex_count: usize,
+    triangle_count: usize,
+    height: f32,
+}
+
+#[wasm_bindgen]
+pub struct ViewportCanvas {
+    gpu: Rc<GpuShared>,
+    surface: CanvasSurface,
+    renderer: ViewportRenderer,
+    camera: OrbitCamera,
+    palette: ViewportPalette,
+    /// True after the person moved the camera; "Reset camera" clears it.
+    moved: bool,
+}
+
+#[wasm_bindgen]
+impl ViewportCanvas {
+    /// Draws the 3D scene on `canvas` with `gpu`'s device (the same device as the 2D canvas).
+    /// The canvas draws nothing until the first `resize`.
+    #[wasm_bindgen(constructor)]
+    pub fn new(gpu: &Gpu, canvas: web_sys::HtmlCanvasElement) -> Result<ViewportCanvas, JsError> {
+        let shared = gpu.shared.clone();
+        let surface = CanvasSurface::new(&shared, canvas)?;
+        let renderer = ViewportRenderer::new(&shared.device, surface.target_format);
+        Ok(ViewportCanvas {
+            gpu: shared,
+            surface,
+            renderer,
+            camera: OrbitCamera::new(),
+            palette: ViewportPalette::default(),
+            moved: false,
+        })
+    }
+
+    /// Sets the canvas size: its CSS content box and its size in device pixels (from a
+    /// ResizeObserver). The device size is clamped to the largest texture.
+    pub fn resize(&mut self, css_width: f64, css_height: f64, pixel_width: u32, pixel_height: u32) {
+        let max = self.gpu.device.limits().max_texture_dimension_2d;
+        let pixels = [pixel_width.min(max), pixel_height.min(max)];
+        self.camera.set_size([css_width, css_height], pixels);
+        if !self.camera.has_area() {
+            return;
+        }
+        self.surface.resize(&self.gpu, pixels);
+        if !self.moved {
+            self.camera.reset();
+        }
+    }
+
+    /// Shows the avatar from a glTF binary (`.glb`) file. Throws an `Error` if the file cannot be
+    /// read; then the scene does not change.
+    #[wasm_bindgen(js_name = setAvatar, unchecked_return_type = "AvatarInfo")]
+    pub fn set_avatar(&mut self, glb: &[u8]) -> Result<JsValue, JsError> {
+        let mesh = toile_avatar::glb::read(glb).map_err(|e| JsError::new(&e.to_string()))?;
+        let bounds = mesh.bounds().expect("a mesh that reads has vertices");
+        self.renderer.set_avatar(
+            &self.gpu.device,
+            Some(MeshData {
+                positions: &mesh.positions,
+                normals: &mesh.normals,
+                indices: &mesh.indices,
+            }),
+            self.palette.avatar,
+        );
+        self.camera.set_home(Frame {
+            min: bounds.min.as_dvec3(),
+            max: bounds.max.as_dvec3(),
+        });
+        if !self.moved {
+            self.camera.reset();
+        }
+        to_js(&AvatarInfo {
+            vertex_count: mesh.vertex_count(),
+            triangle_count: mesh.triangle_count(),
+            height: bounds.size().y,
+        })
+    }
+
+    /// Turns the camera around the target by a pointer movement in CSS pixels.
+    #[wasm_bindgen(js_name = orbitBy)]
+    pub fn orbit_by(&mut self, dx: f64, dy: f64) {
+        self.camera.orbit_by(dx, dy);
+        self.moved = true;
+    }
+
+    /// Moves the scene with the pointer, in CSS pixels.
+    #[wasm_bindgen(js_name = panBy)]
+    pub fn pan_by(&mut self, dx: f64, dy: f64) {
+        self.camera.pan_by(dx, dy);
+        self.moved = true;
+    }
+
+    /// Moves the camera closer (`factor` > 1) or farther; the point under (x, y) (CSS pixels from
+    /// the top-left corner of the canvas) stays there.
+    #[wasm_bindgen(js_name = zoomAt)]
+    pub fn zoom_at(&mut self, x: f64, y: f64, factor: f64) {
+        self.camera.zoom_at([x, y], factor);
+        self.moved = true;
+    }
+
+    /// The front of the avatar, framed, a little from above.
+    #[wasm_bindgen(js_name = resetCamera)]
+    pub fn reset_camera(&mut self) {
+        self.camera.reset();
+        self.moved = false;
+    }
+
+    /// Looks at the avatar from one side, level. Keeps the target and the distance.
+    #[wasm_bindgen(js_name = setView)]
+    pub fn set_view(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "ViewPreset")] preset: &str,
+    ) -> Result<(), JsError> {
+        let preset = ViewPreset::from_name(preset)
+            .ok_or_else(|| JsError::new(&format!("Unknown view: {preset}")))?;
+        self.camera.set_view(preset);
+        self.moved = true;
+        Ok(())
+    }
+
+    /// The camera, and the canvas size.
+    #[wasm_bindgen(unchecked_return_type = "CameraSnapshot")]
+    pub fn camera(&self) -> Result<JsValue, JsError> {
+        let target: DVec3 = self.camera.target();
+        let [width, height] = self.camera.size();
+        let [pixel_width, pixel_height] = self.camera.pixels();
+        to_js(&CameraSnapshot {
+            yaw: self.camera.yaw().to_degrees(),
+            pitch: self.camera.pitch().to_degrees(),
+            distance: self.camera.distance(),
+            target_x: target.x,
+            target_y: target.y,
+            target_z: target.z,
+            width,
+            height,
+            pixel_width,
+            pixel_height,
+        })
+    }
+
+    /// Draws one frame. Returns false if the canvas could not draw now (the surface must be
+    /// configured again); then call it again in the next frame.
+    pub fn render(&mut self) -> Result<bool, JsError> {
+        if !self.camera.has_area() {
+            return Ok(true);
+        }
+        let Some(frame) = self.surface.frame(&self.gpu)? else {
+            return Ok(false);
+        };
+        let mut encoder = self
+            .gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("viewport"),
+            });
+        self.renderer.render(
+            &self.gpu.device,
+            &self.gpu.queue,
+            &mut encoder,
+            &frame.texture,
+            &self.camera,
+            &self.palette,
+        );
+        self.gpu.queue.submit([encoder.finish()]);
+        self.gpu.queue.present(frame);
+        Ok(true)
+    }
+}

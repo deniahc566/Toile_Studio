@@ -1,0 +1,175 @@
+<!--
+The 3D pane: the WebGPU canvas with the avatar (crates/render viewport), on the same device as the
+2D pane, and the notices on it. Without WebGPU it shows a message, and the rest of the app works.
+The canvas has the camera in data attributes (degrees and metres; see CameraSnapshot), for tests
+and diagnostics.
+-->
+<script lang="ts">
+  import House from '@lucide/svelte/icons/house';
+  import RotateCw from '@lucide/svelte/icons/rotate-cw';
+  import { Button, IconButton } from '@toile/ui';
+  import type { EngineStore } from './engine.svelte.js';
+  import type { GpuStore } from './gpu.svelte.js';
+  import type { ViewportView } from './viewport/viewport-view.svelte.js';
+
+  interface Props {
+    engine: EngineStore;
+    gpu: GpuStore;
+    view: ViewportView;
+    /** The hint of the Reset camera shortcut. */
+    resetShortcut: string;
+  }
+  let { engine, gpu, view, resetShortcut }: Props = $props();
+
+  let canvas: HTMLCanvasElement | undefined = $state();
+
+  // The canvas uses the wasm module of the engine: after a Rust panic it stops too.
+  const showCanvas = $derived(engine.status === 'ready' && gpu.status === 'ready' && view.status !== 'failed');
+
+  $effect(() => {
+    view.onerror = (error) => {
+      // A Rust panic leaves the wasm memory in an unknown state: stop the engine too.
+      if (error instanceof WebAssembly.RuntimeError) engine.crash(error);
+      else console.error(error);
+    };
+  });
+
+  $effect(() => {
+    const device = gpu.gpu;
+    if (!canvas || !device) return;
+    return view.attach(canvas, device);
+  });
+
+  const round = (value: number | undefined, digits: number) => value?.toFixed(digits);
+</script>
+
+<section class="pane" aria-labelledby="pane-3d-title">
+  <div class="pane-header">
+    <h2 class="pane-title" id="pane-3d-title">3D view</h2>
+    {#if showCanvas}
+      <IconButton
+        icon={House}
+        label="Reset camera"
+        shortcut={resetShortcut}
+        disabled={!view.camera}
+        onclick={() => view.resetCamera()}
+      />
+    {/if}
+  </div>
+  <div class="view tl-viewport">
+    {#if showCanvas}
+      <canvas
+        bind:this={canvas}
+        class="tl-surface"
+        data-avatar={view.avatar}
+        data-dragging={view.dragging ?? undefined}
+        data-yaw={round(view.camera?.yaw, 3)}
+        data-pitch={round(view.camera?.pitch, 3)}
+        data-distance={round(view.camera?.distance, 4)}
+        data-target-x={round(view.camera?.targetX, 4)}
+        data-target-y={round(view.camera?.targetY, 4)}
+        data-target-z={round(view.camera?.targetZ, 4)}
+        tabindex="0"
+        aria-label="3D view canvas"
+      ></canvas>
+    {/if}
+    <div class="notices">
+      {#if engine.status === 'failed'}
+        <div class="notice" role="status">
+          <p><strong>The 3D view stopped.</strong></p>
+          <p>Reload the page.</p>
+        </div>
+      {:else if gpu.status === 'unsupported'}
+        <div class="notice" role="status">
+          <p><strong>The 3D view cannot show.</strong></p>
+          <p>This browser does not have WebGPU. Use Safari 26 or later, Chrome or Edge.</p>
+        </div>
+      {:else if gpu.status === 'failed'}
+        <div class="notice" role="status">
+          <p><strong>The 3D view cannot show.</strong></p>
+          <p>WebGPU cannot start on this device.</p>
+        </div>
+      {:else if gpu.status === 'lost' || view.status === 'failed'}
+        <div class="notice" role="status">
+          <p><strong>The 3D view stopped.</strong></p>
+          <p>The graphics device stopped. Reload the page.</p>
+          <Button icon={RotateCw} onclick={() => location.reload()}>Reload page</Button>
+        </div>
+      {:else if showCanvas && view.avatar === 'failed'}
+        <div class="notice" role="status">
+          <p>The avatar did not load. Reload the page.</p>
+        </div>
+      {/if}
+    </div>
+  </div>
+</section>
+
+<style>
+  .pane {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+    background: var(--surface-panel);
+  }
+  .pane-header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--tl-h);
+    padding: 0 var(--space-1) 0 var(--space-3);
+    border-bottom: 1px solid var(--line);
+  }
+  .pane-title {
+    flex: 1;
+    margin: 0;
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 600;
+    color: var(--ink-muted);
+  }
+  .view {
+    min-height: 0;
+  }
+  canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+  }
+  canvas[data-dragging] {
+    cursor: grabbing;
+  }
+  canvas[data-dragging='pan'] {
+    cursor: move;
+  }
+  /* The notices are at the top, so the avatar stays visible. */
+  .notices {
+    position: absolute;
+    inset: 0 0 auto;
+    display: grid;
+    justify-items: center;
+    gap: var(--space-2);
+    padding: var(--space-4);
+    pointer-events: none;
+  }
+  .notice {
+    display: grid;
+    justify-items: center;
+    gap: var(--space-2);
+    max-width: 320px;
+    padding: var(--space-3) var(--space-4);
+    text-align: center;
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    pointer-events: auto;
+  }
+  .notice p {
+    margin: 0;
+  }
+  .notice strong {
+    font-weight: 600;
+  }
+</style>

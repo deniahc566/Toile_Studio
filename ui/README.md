@@ -40,7 +40,7 @@ npm install @toile/ui   # peer: svelte ^5.33
 | | `Select` | One choice from a long list. |
 | | `Slider` | Native range input with the value shown in mono. Use `NumberField` for measurements. |
 | | `ColorSwatch` | Fabric or colorway color; the name is the tooltip and the accessible name. |
-| Navigation | `Tabs` | `items` and a `panel(value)` snippet. |
+| Navigation | `Tabs` | `items` and a `panel(value)` snippet. `showAll`: no tab list, every panel shows (the panels stay mounted). |
 | | `ToolRail` | Vertical toolbar, one active tool, arrow keys between tools, single-key shortcuts (not in text fields or dialogs). Touch density shows labels. |
 | | `Menu`, `MenuItem`, `MenuGroup`, `MenuSeparator` | Dropdown commands. `MenuItem` has `icon`, `shortcut` (a hint), `danger`, `onSelect`. |
 | | `ContextMenu` | Right click, long press 500 ms (finger, Apple Pencil), Shift + F10 or the Menu key. Use the same `MenuItem`s. |
