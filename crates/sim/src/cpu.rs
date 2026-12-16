@@ -15,8 +15,8 @@
 //!    ([`crate::energy::add_contact`]: penalty and friction), and the step is kept out of the
 //!    body ([`crate::energy::keep_out`]);
 //! 3. update: `v = (x − x_prev) / h`;
-//! 4. sew (ticket 16): the stiffness of each seam spring that is still open rises
-//!    ([`crate::energy::sew_stiffness`]); the next step uses it.
+//! 4. sew (ticket 16): the stiffness of each seam spring that is still open and does not close
+//!    fast rises ([`crate::energy::sew_stiffness`]); the next step uses it.
 //!
 //! The start point matters because with an interactive budget the sweeps are far from converged
 //! (the membrane is hundreds of times stiffer than the inertia term of one step): the vertices
@@ -46,7 +46,7 @@ use crate::energy::{
 };
 use crate::params::SimParams;
 use crate::setup::{ClothSetup, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE, Spring, split_entry};
-use crate::sew::seam_growth;
+use crate::sew::seam_ramp;
 
 /// The cloth state on the CPU.
 #[derive(Debug, Clone)]
@@ -59,7 +59,8 @@ pub struct CpuSolver {
     pub v: Vec<Vec3>,
     previous: Vec<Vec3>,
     inertia: Vec<Vec3>,
-    /// The seam springs with their stiffness now (it rises while a seam is open).
+    /// The seam springs with their stiffness now and their last gap (state, see
+    /// [`crate::energy::sew_stiffness`]).
     springs: Vec<Spring>,
     frames: u64,
 }
@@ -156,11 +157,13 @@ impl CpuSolver {
                 (self.x[i] - self.previous[i]) / h
             };
         }
-        // 4. Seams (ticket 16): an open seam gets stiffer.
-        let growth = seam_growth(&self.params);
+        // 4. Seams (ticket 16): an open seam that does not close fast gets stiffer.
+        let ramp = seam_ramp(&self.params);
         for spring in &mut self.springs {
             let gap = spring_gap(spring, [0, 1, 2].map(|c| self.x[spring.v[c] as usize]));
-            spring.stiffness[0] = sew_stiffness(spring.stiffness, gap, growth);
+            let [k, open] = sew_stiffness(spring.stiffness, gap, ramp);
+            spring.stiffness[0] = k;
+            spring.stiffness[2] = open;
         }
     }
 

@@ -17,8 +17,10 @@ struct Params {
     keep_h: f32,
     // The seam spring count (ticket 16).
     springs: u32,
-    // The factor by which an open seam's stiffness rises in one step (sew.rs `seam_growth`).
-    seam_growth: f32,
+    _pad: u32,
+    // The seams' stiffness ramp (sew.rs `seam_ramp`): the growth of one step, the closed gap (m),
+    // the closing speed in one step (m), 0.
+    seam: vec4<f32>,
 }
 
 // The slots of one colour (one per colour, at a dynamic offset).
@@ -60,7 +62,7 @@ struct Spring {
     // xyz: the slots; w: the corner count (2 or 3).
     v: vec4<u32>,
     w: vec4<f32>,
-    // x: the stiffness now (N/m), y: the full stiffness, z: the squared gap of a closed seam (m²).
+    // x: the stiffness now (N/m), y: the full stiffness, z: the gap after the last step (m).
     stiffness: vec4<f32>,
 }
 
@@ -458,7 +460,8 @@ fn update(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// 4. Sew: the stiffness of each open seam spring rises (ticket 16; cpu.rs, step 4).
+// 4. Sew: the stiffness of each open seam spring that does not close fast rises (ticket 16;
+// cpu.rs, step 4).
 
 // energy.rs `spring_gap`.
 fn spring_gap(spring: Spring) -> vec3<f32> {
@@ -466,12 +469,13 @@ fn spring_gap(spring: Spring) -> vec3<f32> {
         + positions[spring.v.z].xyz * spring.w.z;
 }
 
-// energy.rs `sew_stiffness`.
-fn sew_stiffness(k: vec4<f32>, gap: vec3<f32>, growth: f32) -> f32 {
-    if dot(gap, gap) > k.z {
-        return min(k.x * growth, k.y);
+// energy.rs `sew_stiffness`: the new stiffness and gap.
+fn sew_stiffness(k: vec4<f32>, gap: vec3<f32>, ramp: vec4<f32>) -> vec2<f32> {
+    let open = sqrt(dot(gap, gap));
+    if open > ramp.y && k.z - open < ramp.z {
+        return vec2<f32>(min(k.x * ramp.x, k.y), open);
     }
-    return k.x;
+    return vec2<f32>(k.x, open);
 }
 
 @compute @workgroup_size(WORKGROUP)
@@ -481,7 +485,9 @@ fn sew(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let spring = springs[i];
-    springs[i].stiffness.x = sew_stiffness(spring.stiffness, spring_gap(spring), params.seam_growth);
+    let next = sew_stiffness(spring.stiffness, spring_gap(spring), params.seam);
+    springs[i].stiffness.x = next.x;
+    springs[i].stiffness.z = next.y;
 }
 
 // ---------------------------------------------------------------------------------------------

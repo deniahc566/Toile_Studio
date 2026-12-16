@@ -19,7 +19,7 @@
 //! | 10 | body (uniform: the field's grid, the floor, friction range) | | | ✓ | ✓ | | | | |
 //! | 11 | field (`r16float` 3D texture, `textureLoad`) | | TEXTURE_BINDING, COPY_DST | r | r | | | | |
 //! | 12 | contacts (distance, friction, stiffness) | 16 B | STORAGE | r | r | | | | |
-//! | 13 | springs (seams, ticket 16: slots, weights, stiffness) | | STORAGE, COPY_DST | | r | | rw | | |
+//! | 13 | springs (seams, ticket 16: slots, weights, stiffness, last gap) | | STORAGE, COPY_DST | | r | | rw | | |
 //!
 //! Storage buffers per stage: predict 4, solve 7, update 2, sew 2, normals 4, motion 3 (1 of the
 //! default 8 is free in `solve`). The index buffer (u32, the triangles' corners) is for drawing
@@ -30,9 +30,9 @@
 //!
 //! **A frame** ([`GpuCloth::step`]): one compute pass; for each of the `substeps` steps: `predict`,
 //! `iterations` × (`solve` once per colour, the colour's slot range at its dynamic offset),
-//! `update`, and `sew` if the cloth has seams (the stiffness of the open ones rises: it is GPU
-//! state, so frames can be recorded many at a time); then `vertex_normals`. Every few frames also `measure_motion` and a copy of its 16
-//! bytes into a mappable buffer, mapped without waiting ([`GpuCloth::motion`] picks it up in a
+//! `update`, and `sew` if the cloth has seams (the stiffness of the open ones that close slowly
+//! rises: it is GPU state, so frames can be recorded many at a time); then `vertex_normals`.
+//! Every few frames also `measure_motion` and a copy of its 16 bytes into a mappable buffer, mapped without waiting ([`GpuCloth::motion`] picks it up in a
 //! later frame; one read in flight). Nothing else comes back from the GPU.
 
 use std::future::Future;
@@ -47,7 +47,7 @@ use wgpu::util::DeviceExt;
 use crate::body::{Body, CONTACT_RANGE, FRICTION_SPEED, HARD_SHARE};
 use crate::params::{REST_TIME, SimParams, is_calm};
 use crate::setup::{ClothSetup, Contact, Spring};
-use crate::sew::seam_growth;
+use crate::sew::seam_ramp;
 
 /// The WGSL source of the solver.
 pub const SHADER: &str = include_str!("solver.wgsl");
@@ -75,8 +75,9 @@ pub struct ParamsUniform {
     pub keep_h: f32,
     /// The seam spring count (ticket 16).
     pub springs: u32,
-    /// The growth of an open seam's stiffness in one step ([`seam_growth`]).
-    pub seam_growth: f32,
+    pub pad: u32,
+    /// The seams' stiffness ramp ([`seam_ramp`]).
+    pub seam: [f32; 4],
 }
 
 impl ParamsUniform {
@@ -90,7 +91,8 @@ impl ParamsUniform {
             count: count as u32,
             keep_h: keep * h,
             springs: springs as u32,
-            seam_growth: seam_growth(params),
+            pad: 0,
+            seam: seam_ramp(params),
         }
     }
 }
@@ -1138,9 +1140,12 @@ mod tests {
         assert_eq!(uniform.count, 7);
         assert_eq!(uniform.keep_h, (1.0 - params.air_damping * h) * h);
         assert_eq!(uniform.springs, 3);
-        // An open seam's stiffness doubles in SEAM_DOUBLING seconds.
+        // An open seam's stiffness doubles in SEAM_DOUBLING seconds while it closes slower than
+        // SEAM_SPEED.
         let steps = crate::sew::SEAM_DOUBLING / h;
-        assert!((uniform.seam_growth.powf(steps) - 2.0).abs() < 1e-4);
+        assert!((uniform.seam[0].powf(steps) - 2.0).abs() < 1e-4);
+        assert_eq!(uniform.seam[1], crate::sew::SEAM_CLOSED);
+        assert_eq!(uniform.seam[2], crate::sew::SEAM_SPEED * h);
     }
 
     #[test]

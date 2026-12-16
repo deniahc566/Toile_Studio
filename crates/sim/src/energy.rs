@@ -9,7 +9,8 @@
 //!   kept only when positive (it is negative under compression, where the cloth buckles).
 //! - Bending: the quadratic model of Bergou et al. 2006 (constant Hessian), see [`crate::Hinge`].
 //! - Seams (ticket 16): a zero-length spring per sewn pair, `½ k |Σ w_j x_j|²` (constant
-//!   Hessian), see [`crate::Spring`]; its stiffness rises while it is open ([`sew_stiffness`]).
+//!   Hessian), see [`crate::Spring`]; its stiffness rises while it is open and closes slowly
+//!   ([`sew_stiffness`]).
 //! - Inertia: `m / (2h²) |x − y|²`.
 //! - Contact with the body and the floor (ticket 15): [`contact_start`], [`add_contact`],
 //!   [`keep_out`].
@@ -83,15 +84,18 @@ pub fn spring_energy(spring: &Spring, x: [Vec3; 3]) -> f32 {
     0.5 * spring.stiffness[0] * gap.dot(gap)
 }
 
-/// The stiffness of a seam spring for the next step, after a step that ended with `gap`
-/// ([`spring_gap`]): while the gap is more than the closed distance (`stiffness[2]`, squared), it
-/// rises by `growth` up to the full stiffness (`stiffness[1]`); else it stays. The same
-/// operations as `sew_stiffness` in `solver.wgsl`.
-pub fn sew_stiffness(stiffness: [f32; 4], gap: Vec3, growth: f32) -> f32 {
-    if gap.dot(gap) > stiffness[2] {
-        (stiffness[0] * growth).min(stiffness[1])
+/// The stiffness of a seam spring for the next step and its gap, after a step that ended with
+/// `gap` ([`spring_gap`]; the new `stiffness[0]` and `stiffness[2]`). `ramp` is
+/// [`crate::sew::seam_ramp`]: while the gap is more than the closed distance (`ramp[1]`) and it
+/// closed by less than `ramp[2]` in the step (from `stiffness[2]`, the gap after the step before),
+/// the stiffness rises by `ramp[0]` up to the full stiffness (`stiffness[1]`); else it stays. The
+/// same operations as `sew_stiffness` in `solver.wgsl`.
+pub fn sew_stiffness(stiffness: [f32; 4], gap: Vec3, ramp: [f32; 4]) -> [f32; 2] {
+    let open = gap.dot(gap).sqrt();
+    if open > ramp[1] && stiffness[2] - open < ramp[2] {
+        [(stiffness[0] * ramp[0]).min(stiffness[1]), open]
     } else {
-        stiffness[0]
+        [stiffness[0], open]
     }
 }
 

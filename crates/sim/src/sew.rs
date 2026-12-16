@@ -14,19 +14,22 @@
 //!   difference is spread along the seam); otherwise (a segment in two seams that cannot both
 //!   match) each vertex is sewn to the place at the same fraction of the other side's length.
 //! - **Springs.** One [`crate::Spring`] per pair, with a zero rest length: its stiffness starts
-//!   soft ([`SEAM_START`] × the full stiffness) and, after each step, rises by the factor
-//!   [`seam_growth`] (doubling every [`SEAM_DOUBLING`] s) while its gap is more than
-//!   [`SEAM_CLOSED`], up to the full stiffness ([`SEAM_STIFFNESS`] per metre of seam). So the seams
-//!   pull the pieces together gently, and each part of a seam becomes as stiff as it must be to
-//!   stay closed. The colouring of [`crate::ClothSetup::sewn`] keeps the two ends of a spring in
+//!   far too soft to move the cloth ([`SEAM_START`] × the full stiffness) and, after each step,
+//!   rises (doubling every [`SEAM_DOUBLING`] s, [`seam_ramp`]) while its gap is more than
+//!   [`SEAM_CLOSED`] and closes slower than [`SEAM_SPEED`], up to the full stiffness
+//!   ([`SEAM_STIFFNESS`] per metre of seam). So the seams pull the pieces together at about that
+//!   speed, and each part of a seam becomes as stiff as it must be to stay closed. A ramp on time
+//!   alone (doubling while open) pulled the sample bodice's seams shut in 11 frames with vertices
+//!   at 7 m/s, which crumpled the cloth near the hem for good (6 times the elastic energy at
+//!   rest). The colouring of [`crate::ClothSetup::sewn`] keeps the two ends of a spring in
 //!   different colours.
 //! - **Pins** ([`unpin_sewn`]): a piece sewn to another piece of the cloth loses its pins. The
 //!   seams hold the garment together and the body holds it up (a bodice rests on the shoulders).
 //!   Its vertices start each step without gravity (`gravity_start` 0), as a pinned piece's do: the
 //!   garment is supported, and supported cloth that starts with gravity jitters (`cpu.rs`); with
-//!   1, the sample bodice kept moving at about 0.1 m/s rms and never came to rest. A piece with no seam to
-//!   another piece keeps its pins: alone it would slide off the body (ticket 15). A seam between
-//!   two edges of one piece (a dart) does not take the pins off.
+//!   1, the sample bodice kept moving at about 0.1 m/s rms and never came to rest. A piece with
+//!   no seam to another piece keeps its pins: alone it would slide off the body (ticket 15). A
+//!   seam between two edges of one piece (a dart) does not take the pins off.
 
 use glam::Vec3;
 use toile_engine::{EdgeSpan, Engine, SeamId};
@@ -39,18 +42,29 @@ use crate::setup::{ClothPiece, ClothSetup};
 /// The full stiffness of the seam springs per metre of seam, N/m²: a seam that carries a line
 /// load of 10 N/m (cloth pulled tight round the body) opens 0.1 mm at most.
 pub const SEAM_STIFFNESS: f32 = 1.0e5;
-/// The stiffness a seam spring starts with, as a share of its full stiffness: soft, so that the
-/// seams pull the pieces together gently (a 15 cm gap first pulls with about the cloth's weight).
-pub const SEAM_START: f32 = 1.0e-3;
+/// The stiffness a seam spring starts with, as a share of its full stiffness: far too soft to
+/// move the cloth (a cloth vertex's inertia in one step, `m / h²`, is a few N/m).
+pub const SEAM_START: f32 = 1.0e-5;
 /// How fast the stiffness of an open seam rises: it doubles in this many seconds.
 pub const SEAM_DOUBLING: f32 = 0.02;
+/// An open seam's stiffness rises only while its gap closes slower than this, m/s: the seams pull
+/// the pieces together at about this speed, not with a jerk.
+pub const SEAM_SPEED: f32 = 0.5;
 /// A seam is closed (its edges have met) where its gap is at most this, metres.
 pub const SEAM_CLOSED: f32 = 5.0e-4;
 
-/// The factor by which an open seam's stiffness rises in one step of `params`. Computed once on
-/// the CPU and given to the GPU (in the params uniform), so the two solvers use the same number.
-pub fn seam_growth(params: &SimParams) -> f32 {
-    2.0f32.powf(params.step() / SEAM_DOUBLING)
+/// The numbers of the seams' stiffness ramp for one step of `params`
+/// ([`crate::energy::sew_stiffness`]): the growth factor of one step, the closed gap (m), the
+/// closing speed in one step (m) and 0. Computed once on the CPU and given to the GPU (in the
+/// params uniform), so the two solvers use the same numbers.
+pub fn seam_ramp(params: &SimParams) -> [f32; 4] {
+    let h = params.step();
+    [
+        2.0f32.powf(h / SEAM_DOUBLING),
+        SEAM_CLOSED,
+        SEAM_SPEED * h,
+        0.0,
+    ]
 }
 
 /// One side of a seam in the cloth.

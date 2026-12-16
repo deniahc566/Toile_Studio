@@ -99,8 +99,10 @@ fn the_sample_bodice_sews_into_a_garment_that_rests_on_the_shoulders() {
     let mut calm_from = None;
     let mut rest = None;
     let mut nearest = f64::MAX;
-    for frame in 1..=360 {
+    let mut fastest = 0.0f32;
+    for frame in 1..=420 {
         solver.frame();
+        fastest = fastest.max(solver.max_speed());
         if closed.is_none() && solver.max_seam_gap() < 2.0 * SEAM_CLOSED {
             closed = Some(frame);
         }
@@ -121,19 +123,22 @@ fn the_sample_bodice_sews_into_a_garment_that_rests_on_the_shoulders() {
     let (low, high) = solver.x.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| {
         (lo.min(p.y), hi.max(p.y))
     });
+    let energy = solver.elastic_energy();
     println!(
-        "closed at frame {closed:?}, at rest at frame {rest:?}, seam gap {:.2} mm, nearest to the \
-         body {:.2} mm, y {low:.3}..{high:.3} m",
+        "closed at frame {closed:?}, at rest at frame {rest:?}, fastest vertex {fastest:.2} m/s, \
+         seam gap {:.2} mm, nearest to the body {:.2} mm, y {low:.3}..{high:.3} m, elastic energy \
+         {energy:.4} J",
         gap * 1000.0,
         nearest * 1000.0
     );
-    // The edges meet within half a second.
+    // The edges meet within a second (they close at about `SEAM_SPEED`, 0.5 m/s, from 27 cm apart
+    // at the shoulders).
     assert!(
-        closed.is_some_and(|f| f <= 30),
+        closed.is_some_and(|f| f <= 60),
         "closed at frame {closed:?}"
     );
-    // It comes to rest by the app's rule within 5 s, and is still at rest at 6 s.
-    assert!(rest.is_some_and(|f| f <= 300), "at rest at frame {rest:?}");
+    // It comes to rest by the app's rule within 6 s, and is still at rest at 7 s.
+    assert!(rest.is_some_and(|f| f <= 360), "at rest at frame {rest:?}");
     assert!(calm_from.is_some(), "not at rest at the end");
     // At rest the seams are closed: the gap is at most 1 mm everywhere.
     assert!(gap < 2.0 * SEAM_CLOSED, "seam gap {} mm", gap * 1000.0);
@@ -143,6 +148,11 @@ fn the_sample_bodice_sews_into_a_garment_that_rests_on_the_shoulders() {
     // about where it started (the pattern is 54 cm long).
     assert!(high > 1.45 && high < 1.56, "top at {high} m");
     assert!(low > 0.95, "hem at {low} m");
+    // Sewn without a jerk: no vertex near the speed of a ramp on time alone (7 m/s), and less
+    // crumpled at rest (that ramp left 0.009 J of membrane and bending energy; this one about
+    // 0.0015 J).
+    assert!(fastest < 5.0, "a vertex at {fastest} m/s");
+    assert!(energy < 0.004, "elastic energy {energy} J at rest");
 }
 
 /// A rectangle `width` × `height` mm at the origin (y down), as a new piece, and its points in
