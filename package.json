@@ -1,0 +1,18 @@
+{
+  "name": "toile",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "ui",
+    "app"
+  ],
+  "scripts": {
+    "build:deps": "npm run build -w @toile/ui && npm run build:wasm -w @toile/app",
+    "dev": "npm run build:deps && npm run dev -w @toile/app",
+    "build": "npm run build:deps && npm run build -w @toile/app",
+    "test:rust": "cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
+    "check:ui": "npm run check -w @toile/ui && npm test -w @toile/ui && npm run build -w @toile/ui",
+    "check:app": "npm run build:deps && npm run check -w @toile/app && npm test -w @toile/app && npm run build -w @toile/app && npm run test:browser -w @toile/app",
+    "check:all": "npm run test:rust && npm run check:ui && npm run check:app"
+  }
+}

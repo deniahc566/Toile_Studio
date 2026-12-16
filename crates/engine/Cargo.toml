@@ -1,0 +1,12 @@
+[package]
+name = "toile-engine"
+description = "The Toile engine: commands in, snapshots out. Pure Rust, no web dependencies."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

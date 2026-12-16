@@ -55,6 +55,7 @@ npm install @toile/ui   # peer: svelte ^5.33
 | | `MapLegend` | `continuous` (the perceptual map scale with numbers) or `fit` (three levels told apart by hatching and lightness). |
 | Icons | `ToolIcon`, `SelectIcon`, `DrawIcon`, `DartIcon`, `NotchIcon`, `SewIcon`, … | Garment tool icons on the Lucide grid. Use `@lucide/svelte` for the other icons. |
 | Helpers | `longPress()`, `evaluate()`, `format()`, `roundTo()` | The long-press attachment and the number parsing that the components use. |
+| | `isShortcutBlocked(target)` | True when a shortcut must do nothing: text field, menu, list box or dialog. The ToolRail uses it; use it for app shortcuts too. |
 
 The `tl-surface` class turns off the browser's touch defaults (pan, double-tap zoom, loupe, callout) on your 2D and 3D canvases.
 
@@ -65,7 +66,7 @@ All text follows ASD-STE100 (see the design system's Writing section). Labels ar
 ## Work on it
 
 ```sh
-npm install
+npm install            # at the repo root: ui/ is an npm workspace (one root lockfile)
 npm run dev            # gallery: every component in a Toile-like window (src/gallery)
 npm test               # vitest + Testing Library (jsdom)
 npm run check          # svelte-check, warnings fail

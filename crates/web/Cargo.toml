@@ -1,0 +1,15 @@
+[package]
+name = "toile-web"
+description = "The wasm-bindgen bridge that gives the Toile engine to JavaScript."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+toile-engine.workspace = true
+serde.workspace = true
+serde-wasm-bindgen.workspace = true
+wasm-bindgen.workspace = true

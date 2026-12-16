@@ -2,5 +2,9 @@ node_modules/
 target/
 dist/
 gallery-dist/
+# svelte-package temp output (ui/.svelte-kit is tracked by mistake: git rm -r --cached ui/.svelte-kit)
+.svelte-kit/
 *.log
 .DS_Store
+# wasm-bindgen output (npm run build:wasm)
+app/src/generated/

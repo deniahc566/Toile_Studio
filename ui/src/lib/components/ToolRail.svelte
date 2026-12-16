@@ -7,6 +7,7 @@ shows icons with tooltips; touch density also shows labels.
 <script lang="ts">
   import { Toolbar } from 'bits-ui';
   import Tooltip from './Tooltip.svelte';
+  import { isShortcutBlocked } from '../shortcuts.js';
   import type { IconComponent } from '../types.js';
 
   export interface Tool {
@@ -35,15 +36,9 @@ shows icons with tooltips; touch density also shows labels.
     onchange?.(id);
   }
 
-  function isTextTarget(target: EventTarget | null): boolean {
-    if (!(target instanceof HTMLElement)) return false;
-    if (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return true;
-    return Boolean(target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'));
-  }
-
   function onWindowKeydown(e: KeyboardEvent) {
     if (!shortcuts || e.defaultPrevented || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (isTextTarget(e.target)) return;
+    if (isShortcutBlocked(e.target)) return;
     const key = e.key.toLowerCase();
     const tool = tools.find((t): t is Tool => t !== 'separator' && t.shortcut?.toLowerCase() === key);
     if (!tool) return;

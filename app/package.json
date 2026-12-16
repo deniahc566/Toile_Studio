@@ -1,0 +1,36 @@
+{
+  "name": "@toile/app",
+  "version": "0.1.0",
+  "description": "The Toile web app: Svelte 5 SPA on the Toile engine (WebAssembly).",
+  "type": "module",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test": "vitest run",
+    "test:browser": "node scripts/browser-test.mjs"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-mono": "5.3.0",
+    "@fontsource/ibm-plex-sans": "5.3.0",
+    "@lucide/svelte": "1.85.0",
+    "@toile/ui": "0.1.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.2",
+    "@testing-library/svelte": "5.4.2",
+    "@testing-library/user-event": "14.6.13",
+    "@types/node": "22.20.7",
+    "axe-core": "4.14.1",
+    "jsdom": "31.0.1",
+    "svelte": "5.59.2",
+    "svelte-check": "4.7.9",
+    "typescript": "6.0.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
+  }
+}
