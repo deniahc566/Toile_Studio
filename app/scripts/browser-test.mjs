@@ -1334,6 +1334,7 @@ try {
   // ---- Edit points and curves (ticket 05): browser-test-edit.mjs ----
   await editChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, assertColorNear, near, pieceValues, shot, axe });
   await sewChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, near, shot, axe, waitForSave, waitForSaved });
+  await (await import('./browser-test-finger.mjs')).fingerChecks({ check, openDrawing, waitForStatus, canvasInfo, pageXY, grab, canvasColors, assertColorNear, near, pieceValues, shot, axe });
 
   // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
   await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });

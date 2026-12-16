@@ -45,7 +45,10 @@ function fakeClock() {
 function setup(session = new InputSession(), clock = fakeClock()) {
   const calls: string[] = [];
   const samples: PointerSample[] = [];
+  /** The down positions that dragEdits was asked about. */
+  const asked: string[] = [];
   let takes = true;
+  let edits = (_p: PointerSample) => false;
   const name = (p: PointerSample) => `${p.pointerType}#${p.pointerId} ${p.x},${p.y}`;
   const policy = new PointerPolicy(
     session,
@@ -59,6 +62,10 @@ function setup(session = new InputSession(), clock = fakeClock()) {
       up: (p, route) => void calls.push(`up ${name(p)} ${route}`),
       cancel: (p, route) => void calls.push(`cancel ${name(p)} ${route}`),
       longPress: (p) => void calls.push(`longPress ${name(p)}`),
+      dragEdits: (p) => {
+        asked.push(name(p));
+        return edits(p);
+      },
     },
     clock.clock,
   );
@@ -70,6 +77,9 @@ function setup(session = new InputSession(), clock = fakeClock()) {
     /** The calls since the last take(). */
     take: () => calls.splice(0),
     refuse: () => (takes = false),
+    asked,
+    /** The pane edits a drag that starts where `where` is true (e.g. a point there). */
+    editWhere: (where: (p: PointerSample) => boolean) => (edits = where),
   };
 }
 
@@ -393,5 +403,132 @@ describe('cancel, reset and pen data', () => {
     policy.down(pen(10, 10, { pressure: 0.7, tiltX: 30, tiltY: -10 }));
     policy.up(pen(10, 10));
     expect(samples[0]).toMatchObject({ pressure: 0.7, tiltX: 30, tiltY: -10 });
+  });
+});
+
+describe('finger edit drag (ticket 23)', () => {
+  /** The pane has a point at x < 50: a drag from there edits. */
+  const onPoint = (p: PointerSample) => p.x < 50;
+
+  it('one finger that drags from a point is route edit, from its first position; the pane is asked once', () => {
+    const { policy, take, asked, editWhere } = setup();
+    editWhere(onPoint);
+    policy.down(finger(1, 10, 10));
+    policy.move(finger(1, 15, 10));
+    expect(take(), 'held until the slop').toEqual([]);
+    policy.move(finger(1, 30, 10));
+    policy.move(finger(1, 80, 10)); // over empty canvas now: it still edits
+    policy.up(finger(1, 80, 10));
+    expect(take()).toEqual(['down touch#1 10,10 edit', 'move touch#1 30,10 edit', 'move touch#1 80,10 edit', 'up touch#1 80,10 edit']);
+    expect(asked).toEqual(['touch#1 10,10']);
+  });
+
+  it('one finger that drags from empty canvas pans (route tools), also when it moves over a point', () => {
+    const { policy, take, asked, editWhere } = setup();
+    editWhere(onPoint);
+    policy.down(finger(1, 100, 10));
+    policy.move(finger(1, 20, 10));
+    policy.move(finger(1, 10, 10));
+    policy.up(finger(1, 10, 10));
+    expect(take()).toEqual(['down touch#1 100,10 tools', 'move touch#1 20,10 tools', 'move touch#1 10,10 tools', 'up touch#1 10,10 tools']);
+    expect(asked).toEqual(['touch#1 100,10']);
+  });
+
+  it('a tap, a long press and a two-finger press are not drags: the pane is not asked', () => {
+    const { policy, take, asked, editWhere, wait } = setup();
+    editWhere(onPoint);
+    policy.down(finger(1, 10, 10));
+    policy.up(finger(1, 12, 10));
+    policy.down(finger(2, 10, 10));
+    wait(LONG_PRESS_MS);
+    policy.up(finger(2, 10, 10));
+    policy.down(finger(3, 10, 10));
+    policy.down(finger(4, 10, 40));
+    policy.move(finger(3, 10, 0));
+    expect(take()).toEqual([
+      'down touch#1 10,10 tools',
+      'up touch#1 12,10 tools',
+      'longPress touch#2 10,10',
+      'down touch#3 10,10 tools',
+      'down touch#4 10,40 tools',
+      'move touch#3 10,0 tools',
+    ]);
+    expect(asked).toEqual([]);
+  });
+
+  it('a second finger stops the edit (cancel: the project goes back); then both fingers pan and pinch', () => {
+    const { policy, take, editWhere } = setup();
+    editWhere(onPoint);
+    policy.down(finger(1, 10, 10));
+    policy.move(finger(1, 30, 10));
+    expect(policy.down(finger(2, 200, 10))).toBe('taken');
+    policy.move(finger(1, 20, 10));
+    policy.move(finger(2, 210, 10));
+    policy.up(finger(1, 20, 10));
+    policy.up(finger(2, 210, 10));
+    expect(take()).toEqual([
+      'down touch#1 10,10 edit',
+      'move touch#1 30,10 edit',
+      'cancel touch#1 30,10 edit',
+      'down touch#1 30,10 tools',
+      'down touch#2 200,10 tools',
+      'move touch#1 20,10 tools',
+      'move touch#2 210,10 tools',
+      'up touch#1 20,10 tools',
+      'up touch#2 210,10 tools',
+    ]);
+  });
+
+  it('the pen stops the edit; the finger is then a palm and the pen works as usual', () => {
+    const { policy, session, take, editWhere } = setup();
+    editWhere(onPoint);
+    policy.down(finger(1, 10, 10));
+    policy.move(finger(1, 30, 10));
+    expect(policy.down(pen(100, 100))).toBe('held');
+    expect(session.penMode).toBe(true);
+    policy.move(finger(1, 40, 10));
+    policy.up(finger(1, 40, 10));
+    policy.up(pen(100, 100));
+    expect(take()).toEqual([
+      'down touch#1 10,10 edit',
+      'move touch#1 30,10 edit',
+      'cancel touch#1 30,10 edit',
+      'down pen#2 100,100 tools',
+      'up pen#2 100,100 tools',
+    ]);
+  });
+
+  it('pen mode: a finger drag on a point pans (navigate); the pane is not asked', () => {
+    const { policy, take, asked, editWhere, wait } = setup();
+    editWhere(onPoint);
+    policy.down(pen(200, 200));
+    policy.up(pen(200, 200));
+    wait(PALM_MS);
+    take();
+    policy.down(finger(1, 10, 10));
+    policy.move(finger(1, 30, 10));
+    policy.up(finger(1, 30, 10));
+    expect(take()).toEqual(['down touch#1 10,10 navigate', 'move touch#1 30,10 navigate', 'up touch#1 30,10 navigate']);
+    expect(asked).toEqual([]);
+  });
+
+  it('the mouse and the pen drag as before (route tools): the pane is not asked', () => {
+    const { policy, take, asked, editWhere } = setup();
+    editWhere(() => true);
+    policy.down(mouse(10, 10));
+    policy.move(mouse(30, 10));
+    policy.up(mouse(30, 10));
+    policy.down(pen(10, 10));
+    policy.move(pen(30, 10));
+    policy.up(pen(30, 10));
+    expect(take()).toEqual([
+      'down mouse#1 10,10 tools',
+      'move mouse#1 30,10 tools',
+      'up mouse#1 30,10 tools',
+      'down pen#2 10,10 tools',
+      'move pen#2 30,10 tools',
+      'up pen#2 30,10 tools',
+    ]);
+    expect(asked).toEqual([]);
   });
 });

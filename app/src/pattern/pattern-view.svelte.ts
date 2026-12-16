@@ -3,7 +3,8 @@
 // requestAnimationFrame only when something changed (no render loop, for the iPad battery).
 // `view` is a copy of the view for the status bar. View changes are UI state, not commands.
 // The pointer policy (input/pointer-policy.svelte.ts: pen mode, palms, long press) decides first;
-// then pointers that navigation does not take go to the tools (tools.svelte.ts).
+// then pointers that navigation does not take go to the tools (tools.svelte.ts). A one-finger drag
+// from a point, a handle or a selected segment goes to the Select tool (route 'edit', ticket 23).
 import { isShortcutBlocked } from '@toile/ui';
 import {
   PatternCanvas,
@@ -18,7 +19,7 @@ import {
   type ViewSnapshot,
 } from '../generated/toile_web.js';
 import { blockPageGestures, capturePointer, contextMenuPointerType, dispatchContextMenu, penData } from '../input/canvas-input.js';
-import { InputSession, PointerPolicy } from '../input/pointer-policy.svelte.js';
+import { InputSession, PointerPolicy, type PointerSink } from '../input/pointer-policy.svelte.js';
 import { observeCanvasSize } from './canvas-size.js';
 import { Navigation } from './navigation.js';
 import type { EditHost } from './select-tool.js';
@@ -48,6 +49,8 @@ export class PatternView {
   seamTags: SeamTag[] = $state.raw([]);
   /** The seams (the Sew tool's host and the seam selection), if the app has them. */
   readonly seams: (SewHost & { readonly selected: SeamId[] }) | null;
+  /** True after Select area (the context menu): the next drag is a marquee. */
+  selectingArea = $state(false);
 
   #canvas: PatternCanvas | null = null;
   #frame = 0;
@@ -63,12 +66,20 @@ export class PatternView {
   ) {
     this.input = input;
     this.tools = new Tools(host, undefined, host);
-    this.tools.onchange = () => this.#request();
+    this.tools.onchange = () => {
+      this.selectingArea = this.tools.selectTool?.selectingArea ?? false;
+      this.#request();
+    };
     this.seams = seams;
     if (seams) {
       this.tools.sew = new SewTool(seams, hitTolerance);
       this.tools.sew.onchange = () => this.#request();
     }
+  }
+
+  /** Select area (context menu of the Select tool): the next drag, also of one finger, is a marquee. */
+  selectArea(): void {
+    this.tools.selectTool?.selectArea();
   }
 
   /** Draws the pattern of `engine` on `element`. Returns a function that stops it. */
@@ -269,33 +280,11 @@ export class PatternView {
       this.panning = navigation.active ? 'active' : navigation.spaceHeld ? 'ready' : 'no';
     };
 
-    // The policy holds a finger or the pen until it is a tap, a drag or a long press, and drops
-    // palms. What it passes on goes to navigation first (Space, middle button, fingers), else the tools.
-    const policy = new PointerPolicy<ToolPointer>(this.input, {
-      down: (p, route) => {
-        if (route === 'navigate') return navigation.pointerDown(p);
-        if (navigation.pointerDown(p)) {
-          if (p.pointerType === 'touch') guard(() => tools.pointerDown(p)); // a finger can be a tap
-          return true;
-        }
-        let taken = false;
-        guard(() => (taken = tools.pointerDown(p)));
-        return taken;
-      },
-      move: (p, route) => {
-        const panned = navigation.pointerMove(p);
-        if (route === 'tools') guard(() => tools.pointerMove(p, panned || navigation.active));
-      },
-      up: (p, route) => {
-        navigation.pointerUp(p);
-        if (route === 'tools') guard(() => tools.pointerUp(p));
-      },
-      cancel: (p, route) => {
-        navigation.pointerUp(p);
-        if (route === 'tools') tools.pointerCancel(p);
-      },
-      longPress: (p) => dispatchContextMenu(element, p.x, p.y),
-    });
+    // The policy holds a finger or the pen until it is a tap, a drag or a long press, and drops palms.
+    const policy = new PointerPolicy<ToolPointer>(
+      this.input,
+      patternPointerSink(navigation, tools, guard, (p) => dispatchContextMenu(element, p.x, p.y)),
+    );
 
     const onPointerDown = (event: PointerEvent) => {
       const result = policy.down(pointer(event));
@@ -405,4 +394,54 @@ export class PatternView {
       this.panning = 'no';
     };
   }
+}
+
+/**
+ * Where the 2D canvas sends what the pointer policy passes on: navigation first (Space, the middle
+ * button, fingers), else the tools. A finger edit drag (route 'edit') goes to the Select tool, as a
+ * pen drag does. `guard` runs a tool call (a Rust panic stops the canvas). Exported for the tests.
+ */
+export function patternPointerSink(
+  navigation: Navigation,
+  tools: Tools,
+  guard: (run: () => void) => void,
+  longPress: (p: ToolPointer) => void,
+): PointerSink<ToolPointer> {
+  return {
+    dragEdits: (p) => {
+      let edits = false;
+      guard(() => (edits = tools.selectTool?.dragEditsAt(p) ?? false));
+      return edits;
+    },
+    down: (p, route) => {
+      if (route === 'navigate') return navigation.pointerDown(p);
+      if (route === 'edit') {
+        guard(() => tools.selectTool?.pointerDown(p));
+        return true;
+      }
+      if (navigation.pointerDown(p)) {
+        if (p.pointerType === 'touch') guard(() => tools.pointerDown(p)); // a finger can be a tap
+        return true;
+      }
+      let taken = false;
+      guard(() => (taken = tools.pointerDown(p)));
+      return taken;
+    },
+    move: (p, route) => {
+      if (route === 'edit') return guard(() => void tools.selectTool?.pointerMove(p));
+      const panned = navigation.pointerMove(p);
+      if (route === 'tools') guard(() => tools.pointerMove(p, panned || navigation.active));
+    },
+    up: (p, route) => {
+      if (route === 'edit') return guard(() => tools.selectTool?.pointerUp(p));
+      navigation.pointerUp(p);
+      if (route === 'tools') guard(() => tools.pointerUp(p));
+    },
+    cancel: (p, route) => {
+      if (route === 'edit') return guard(() => tools.selectTool?.pointerCancel(p));
+      navigation.pointerUp(p);
+      if (route === 'tools') tools.pointerCancel(p);
+    },
+    longPress,
+  };
 }

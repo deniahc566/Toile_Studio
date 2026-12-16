@@ -17,8 +17,11 @@
 // - A drag on a point or a segment moves the selected points and the two points of each selected
 //   segment; the grabbed point snaps to the grid. A drag on a curve handle moves that handle.
 // - A double click (or a double tap) on a segment adds a point there.
-// Fingers: a tap is a click (see tools.svelte.ts); a finger drag pans. Ticket 06 routes the pen and
-// fingers.
+// - Select area (context menu): the next press that drags is a marquee, also from a point or a
+//   segment. A press without a drag, Esc or another tool stops it.
+// Fingers: a tap is a click (see tools.svelte.ts). Without pen mode, a finger drag that starts where
+// dragEditsAt is true comes here as a pen drag (route 'edit' of the pointer policy, ticket 23); any
+// other finger drag pans. In pen mode a finger only pans.
 import type { Command, EditHit, HandleEnd, PieceId, PointId } from '../generated/toile_web.js';
 import type { ToolHost, ToolPointer } from './tools.svelte.js';
 
@@ -63,6 +66,8 @@ interface Press {
   hit: EditHit | null;
   /** Shift, Ctrl or ⌘: add to the selection. */
   additive: boolean;
+  /** Select area was on: a drag is a marquee, a release without a drag does nothing. */
+  area: boolean;
   mode: Mode;
   /** The selection change that waits for the release (only if there was no drag). */
   onClick: (() => void) | null;
@@ -78,6 +83,7 @@ export class SelectTool {
   #tolerance: (pointerType: string) => number;
   #press: Press | null = null;
   #lastClick: { time: number; x: number; y: number; segment: PointId } | null = null;
+  #area = false;
 
   constructor(host: EditHost, now: () => number, tolerance: (pointerType: string) => number) {
     this.#host = host;
@@ -94,6 +100,39 @@ export class SelectTool {
     return this.#press !== null && this.#press.mode !== 'press';
   }
 
+  /** True after Select area, until the next press, Esc or another tool. */
+  get selectingArea(): boolean {
+    return this.#area;
+  }
+
+  /** Select area: the next press that drags is a marquee, from any place (a finger has no other way to make one). */
+  selectArea(): void {
+    if (!this.#canvas || !this.#host.canEdit) return;
+    this.cancel();
+    this.#area = true;
+    this.onchange();
+  }
+
+  /**
+   * True if a drag from `p` edits: a point, a curve handle or a selected segment is there (the hit
+   * tolerance of `p`), or Select area is on. A finger drag edits only there; elsewhere it pans.
+   */
+  dragEditsAt(p: ToolPointer): boolean {
+    const canvas = this.#canvas;
+    if (!canvas || !this.#host.canEdit) return false;
+    if (this.#area) return true;
+    const hit = canvas.editHit(p.x, p.y, this.#tolerance(p.pointerType));
+    switch (hit?.kind) {
+      case 'point':
+      case 'handle':
+        return true;
+      case 'segment':
+        return this.#host.selectedSegments.includes(hit.segment);
+      default:
+        return false;
+    }
+  }
+
   attach(canvas: EditCanvas | null): void {
     this.cancel();
     this.#canvas = canvas;
@@ -103,9 +142,10 @@ export class SelectTool {
   pointerDown(p: ToolPointer): void {
     const canvas = this.#canvas;
     if (!canvas || !this.#host.canEdit) return;
+    const area = this.#area;
     this.cancel();
     const hit = canvas.editHit(p.x, p.y, this.#tolerance(p.pointerType)) ?? null;
-    if (hit?.kind === 'segment' && this.#isDoubleClick(p, hit.segment)) {
+    if (!area && hit?.kind === 'segment' && this.#isDoubleClick(p, hit.segment)) {
       this.#lastClick = null;
       this.#host.insertPoint(hit.segment, hit.t);
       return;
@@ -119,8 +159,9 @@ export class SelectTool {
       y: p.y,
       hit,
       additive,
+      area,
       mode: 'press',
-      onClick: this.#selectOnPress(hit, p),
+      onClick: area ? null : this.#selectOnPress(hit, p),
     };
   }
 
@@ -180,11 +221,15 @@ export class SelectTool {
     this.pointerUp(p);
   }
 
-  /** Stops the press or the drag: a drag puts back the project (Esc, another tool). */
+  /** Stops the press or the drag: a drag puts back the project (Esc, another tool). Also stops Select area. */
   cancel(): void {
     const press = this.#press;
     const canvas = this.#canvas;
     this.#press = null;
+    if (this.#area) {
+      this.#area = false;
+      this.onchange();
+    }
     if (!press || !canvas) return;
     if (press.mode === 'points' || press.mode === 'handle') {
       canvas.dragEnd();
@@ -195,8 +240,12 @@ export class SelectTool {
     }
   }
 
-  /** During a drag, Esc cancels it and the other keys wait. Returns true if it used the key. */
+  /** During a drag, Esc cancels it and the other keys wait; Esc also stops Select area. Returns true if it used the key. */
   keydown(event: KeyboardEvent): boolean {
+    if (this.#area && event.key === 'Escape') {
+      this.cancel();
+      return true;
+    }
     if (!this.dragging) return false;
     if (event.key === 'Escape') this.cancel();
     return true;
@@ -256,6 +305,7 @@ export class SelectTool {
   #startDrag(press: Press, canvas: EditCanvas): Mode {
     const hit = press.hit;
     const host = this.#host;
+    if (press.area) return 'marquee';
     if (hit?.kind === 'handle' && canvas.dragHandleStart(hit.segment, hit.handle, press.x, press.y)) {
       host.liveEdit({ type: 'beginGesture' });
       return 'handle';

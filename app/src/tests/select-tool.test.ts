@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Command, DraftClick, DraftSnapshot, EditHit, HandleEnd, PieceId, PointId } from '../generated/toile_web.js';
+import { InputSession, PALM_MS, PointerPolicy, type PolicyClock } from '../input/pointer-policy.svelte.js';
+import { Navigation } from '../pattern/navigation.js';
+import { patternPointerSink } from '../pattern/pattern-view.svelte.js';
 import type { EditCanvas, EditHost } from '../pattern/select-tool.js';
 import { DOUBLE_CLICK_TIME } from '../pattern/select-tool.js';
 import { Tools, type ToolCanvas, type ToolPointer } from '../pattern/tools.svelte.js';
@@ -208,5 +211,147 @@ describe('Select tool: points and segments', () => {
     tools.pointerMove(mouse(30));
     tools.setTool('draw');
     expect(host.edits).toEqual(['beginGesture', 'move 30', 'cancelGesture']);
+  });
+});
+
+describe('Select area (context menu)', () => {
+  it('the next drag is a marquee, also from a point; then a drag from a point moves it again', () => {
+    const { tools, host, canvas } = setup();
+    tools.selectTool!.selectArea();
+    expect(tools.selectTool!.selectingArea).toBe(true);
+    tools.pointerDown(mouse(10));
+    tools.pointerMove(mouse(30, 20));
+    tools.pointerUp(mouse(30, 20));
+    expect(canvas.calls).toEqual(['marquee 10 0 30 20', 'rect 10 0 30 20', 'clear marquee']);
+    expect(host.selectedPoints).toEqual([2, 3]);
+    expect(host.edits).toEqual([]);
+    expect(tools.selectTool!.selectingArea).toBe(false);
+    tools.pointerDown(mouse(10));
+    tools.pointerMove(mouse(30));
+    tools.pointerUp(mouse(30));
+    expect(host.edits).toEqual(['beginGesture', 'move 30', 'commitGesture']);
+  });
+
+  it('a press without a drag, Esc or another tool stops it, and changes nothing', () => {
+    const { tools, host } = setup();
+    const select = tools.selectTool!;
+    select.selectArea();
+    click(tools, 10);
+    expect([select.selectingArea, host.selectedPoints]).toEqual([false, []]);
+    select.selectArea();
+    expect(tools.keydown(key('Escape'))).toBe(true);
+    expect(select.selectingArea).toBe(false);
+    expect(tools.keydown(key('Escape')), 'Esc is free again').toBe(false);
+    select.selectArea();
+    tools.setTool('draw');
+    expect(select.selectingArea).toBe(false);
+    expect(tools.selectTool, 'only while the Select tool is active').toBeNull();
+  });
+});
+
+describe('finger edit drags (ticket 23): the pointer policy, navigation and the Select tool as the 2D canvas joins them', () => {
+  /** The pattern canvas input of PatternView with fake time: `pans` has what navigation did. */
+  function fingers() {
+    const edit = setup();
+    let time = 0;
+    const clock: PolicyClock = { now: () => time, setTimeout: () => 0, clearTimeout: () => {} };
+    const pans: string[] = [];
+    const navigation = new Navigation({
+      panBy: (dx, dy) => void pans.push(`pan ${dx} ${dy}`),
+      zoomAt: (_x, _y, factor) => void pans.push(`zoom ${factor}`),
+    });
+    const sink = patternPointerSink(navigation, edit.tools, (run) => run(), () => void pans.push('menu'));
+    const session = new InputSession();
+    const policy = new PointerPolicy<ToolPointer>(session, sink, clock);
+    /** One finger: down at x, then moves to each x. */
+    const drag = (id: number, ...xs: number[]) => {
+      policy.down(finger(id, xs[0]!));
+      for (const x of xs.slice(1)) policy.move(finger(id, x));
+      policy.up(finger(id, xs.at(-1)!));
+    };
+    return { ...edit, policy, session, pans, drag, later: (ms: number) => (time += ms) };
+  }
+  const finger = (id: number, x: number, y = 0): ToolPointer => ({ ...mouse(x, y), pointerId: id, pointerType: 'touch' });
+
+  it('a drag from a point moves it as one gesture (one undo step); the view does not pan', () => {
+    const { host, pans, drag } = fingers();
+    drag(1, 10, 15, 30, 40);
+    expect(host.edits).toEqual(['beginGesture', 'move 30', 'move 40', 'commitGesture']);
+    expect(host.selectedPoints).toEqual([2]);
+    expect(pans).toEqual([]);
+  });
+
+  it('a drag from a curve handle moves it; from a segment only when the segment is selected', () => {
+    const { host, canvas, pans, drag } = fingers();
+    drag(1, 70, 90);
+    expect(canvas.calls).toEqual(['drag handle 3 start', 'drag end']);
+    drag(2, 50, 75);
+    expect(pans, 'not selected: it pans').toEqual(['pan 25 0']);
+    host.selectEdit([], [3]);
+    drag(3, 50, 75);
+    expect(host.edits).toEqual(['beginGesture', 'move 90', 'commitGesture', 'beginGesture', 'move 75', 'commitGesture']);
+    expect(pans).toEqual(['pan 25 0']);
+  });
+
+  it('a drag from a piece or empty canvas pans, and changes no selection', () => {
+    const { host, pans, drag } = fingers();
+    host.selectEdit([2], []);
+    drag(1, 90, 120, 130);
+    drag(2, 200, 185);
+    expect(pans).toEqual(['pan 30 0', 'pan 10 0', 'pan -15 0']);
+    expect(host.edits).toEqual([]);
+    expect(host.selectedPoints).toEqual([2]);
+  });
+
+  it('a tap on a point selects it (a click), with no edit', () => {
+    const { host, pans, drag } = fingers();
+    drag(1, 10);
+    expect(host.selectedPoints).toEqual([2]);
+    expect([host.edits, pans]).toEqual([[], []]);
+  });
+
+  it('a second finger cancels the edit (cancelGesture); then the two fingers pan and pinch', () => {
+    const { host, pans, policy } = fingers();
+    policy.down(finger(1, 10));
+    policy.move(finger(1, 30));
+    expect(host.edits).toEqual(['beginGesture', 'move 30']);
+    policy.down(finger(2, 110));
+    expect(host.edits).toEqual(['beginGesture', 'move 30', 'cancelGesture']);
+    policy.move(finger(2, 130));
+    expect(pans).toEqual(['pan 10 0', 'zoom 1.25']);
+    policy.up(finger(1, 30));
+    policy.up(finger(2, 130));
+    expect(host.edits, 'no edit and no tap after the cancel').toEqual(['beginGesture', 'move 30', 'cancelGesture']);
+    expect(host.selectedPoints, 'the press selected the point').toEqual([2]);
+  });
+
+  it('pen mode: a finger drag on a point pans', () => {
+    const { host, pans, policy, drag, later } = fingers();
+    policy.down({ ...mouse(200), pointerId: 9, pointerType: 'pen' });
+    policy.up({ ...mouse(200), pointerId: 9, pointerType: 'pen' });
+    later(PALM_MS);
+    drag(1, 10, 40);
+    expect(pans).toEqual(['pan 30 0']);
+    expect(host.edits).toEqual([]);
+  });
+
+  it('the Draw tool: a finger drag on a point pans', () => {
+    const { tools, host, pans, drag } = fingers();
+    tools.setTool('draw');
+    drag(1, 10, 40);
+    expect([pans, host.edits]).toEqual([['pan 30 0'], []]);
+  });
+
+  it('Select area: the next one-finger drag is a marquee, also from a point; the next one pans again', () => {
+    const { tools, host, canvas, pans, drag } = fingers();
+    tools.selectTool!.selectArea();
+    drag(1, 200, 220);
+    expect(canvas.calls).toEqual(['marquee 200 0 220 0', 'rect 200 0 220 0', 'clear marquee']);
+    expect(host.selectedPoints).toEqual([2, 3]);
+    tools.selectTool!.selectArea();
+    drag(2, 10, 30);
+    expect(host.edits, 'from a point: a marquee too').toEqual([]);
+    drag(3, 200, 230);
+    expect(pans).toEqual(['pan 30 0']);
   });
 });
