@@ -88,6 +88,17 @@ pub enum Command {
         placement: Option<GrainPlacement>,
     },
 
+    // The fold line of a symmetric piece (ticket 09). See `fold.rs`.
+    /// Make a straight outline segment the fold line of its piece: the piece is its outline and
+    /// the mirror image of it across the segment's line. A piece has one fold line: this replaces
+    /// the one before.
+    SetFold { segment: PointId },
+    /// The piece has no fold line again: only the drawn half stays.
+    ClearFold { piece: PieceId },
+    /// Make a folded piece a normal piece with the full outline: the mirrored half gets new
+    /// points, and copies of the internal lines and notches with new IDs.
+    Unfold { piece: PieceId },
+
     /// Give pieces a mesh edge length (mm, from 5 to 100): the target edge length of their
     /// triangle mesh (ticket 11, `mesh_edge.rs`). One undo step for all the pieces.
     SetMeshEdgeLength { pieces: Vec<PieceId>, length: f64 },

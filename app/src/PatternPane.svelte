@@ -19,6 +19,7 @@ Its Select area item is the one-finger marquee: the next drag selects the points
   import { Button, ContextMenu, IconButton, MenuItem, MenuSeparator, type Theme } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
+  import FoldMenuItems from './fold/FoldMenuItems.svelte';
   import { Engine } from './generated/toile_web.js';
   import type { GpuStore } from './gpu.svelte.js';
   import type { MeshStore } from './mesh/meshes.svelte.js';
@@ -141,6 +142,7 @@ Its Select area item is the one-finger marquee: the next drag selects the points
             disabled={editor.selected.length === 0}
             onSelect={() => editor.deleteSelected()}
           />
+          <FoldMenuItems {editor} />
           <MenuSeparator />
           {#if tools.tool === 'select'}
             <MenuItem label="Select area" icon={SquareDashed} disabled={!project} onSelect={() => view.selectArea()} />

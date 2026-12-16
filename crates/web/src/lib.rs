@@ -12,6 +12,7 @@ mod gpu;
 mod meshes;
 mod pattern_canvas;
 mod pattern_edit;
+mod pattern_fold;
 mod pattern_marks;
 mod pattern_sew;
 mod pattern_tools;
@@ -100,6 +101,11 @@ export type Command =
   | { type: "setGrainAngle"; piece: PieceId; angle: number }
   /** The angle and where the grainline is drawn (placement null: at the center of the piece). */
   | { type: "setGrainline"; piece: PieceId; angle: number; placement?: GrainPlacement | null }
+  /** A straight outline segment becomes the fold line of its piece (ticket 09): the piece is its outline and the mirror of it. Replaces the piece's fold line. */
+  | { type: "setFold"; segment: PointId }
+  | { type: "clearFold"; piece: PieceId }
+  /** A folded piece becomes a normal piece with the full outline; the mirrored half gets new IDs. */
+  | { type: "unfold"; piece: PieceId }
   /** The target edge length of the pieces' meshes, mm (5 to 100). One undo step. */
   | { type: "setMeshEdgeLength"; pieces: PieceId[]; length: number }
   /** A drag: the next edits are live, and commitGesture makes them one undo step. cancelGesture puts the project back. */
@@ -130,7 +136,7 @@ export interface ProjectSnapshot {
   seams: SeamSnapshot[];
 }
 
-/** One piece. Lengths in mm, area in mm². */
+/** One piece. Lengths in mm, area in mm². The sizes are of the full piece, also for a folded piece (ticket 09); its points and segments are the drawn half. */
 export interface PieceSnapshot {
   id: PieceId;
   name: string;
@@ -152,6 +158,8 @@ export interface PieceSnapshot {
   grainline: GrainlineSnapshot;
   /** The target edge length of the piece's mesh, mm (saved in the file). */
   meshEdgeLength: number;
+  /** The fold line (ticket 09): an outline segment by its start point, or null. */
+  fold: PointId | null;
 }
 
 /** An open path of its own points inside the piece. Its points and segments have the shape of the outline's. */

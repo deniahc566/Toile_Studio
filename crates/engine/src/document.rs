@@ -61,7 +61,8 @@
 //!    one for the new version.
 //!
 //! Versions: 1 (tickets 03–05), 2 (ticket 10: seams), 3 (ticket 08: internal lines, notches,
-//! grainline), 4 (ticket 11: `meshEdgeLength` of each piece, default 20 mm).
+//! grainline), 4 (ticket 11: `meshEdgeLength` of each piece, default 20 mm), 5 (ticket 09: the
+//! `fold` of a piece, default none; its fixture test is in `fold.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -80,7 +81,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 4;
+pub const FILE_VERSION: u32 = 5;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -96,7 +97,8 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 2 → 3 (ticket 08): a piece's `internalLines`, `notches` and `grainline` (defaults: none,
 ///   none, a vertical grainline at the center).
 /// - 3 → 4 (ticket 11): a piece's `meshEdgeLength` (default: 20 mm).
-const MIGRATIONS: &[Migration] = &[no_change, no_change, no_change];
+/// - 4 → 5 (ticket 09): a piece's `fold` (default: none).
+const MIGRATIONS: &[Migration] = &[no_change, no_change, no_change, no_change];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
     "add one migration step for each new file version"
@@ -279,6 +281,7 @@ fn check_project(project: &mut Project) -> Result<u64, String> {
         }
     }
     project.check_seams()?;
+    project.check_folds()?;
     for seam in &project.seams {
         let id = seam.id.0;
         if id == 0 || id > MAX_ID {
@@ -688,7 +691,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 4,
+                "version": 5,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -716,7 +719,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 4,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 5,"),
             "readable: {text}"
         );
     }

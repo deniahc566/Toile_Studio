@@ -85,6 +85,7 @@ impl Piece {
         if area.is_nan() || area < MIN_AREA {
             return Err(CommandError::NoArea);
         }
+        self.check_fold()?;
         self.check_marks()
     }
 

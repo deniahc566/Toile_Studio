@@ -38,7 +38,7 @@ pub struct PieceSnapshot {
     pub name: String,
     /// The number of outline points.
     pub point_count: usize,
-    /// The size of the bounding box.
+    /// The size of the bounding box (of the full piece, also for a folded piece).
     pub width: f64,
     pub height: f64,
     pub area: f64,
@@ -55,6 +55,9 @@ pub struct PieceSnapshot {
     pub grainline: GrainlineSnapshot,
     /// The target edge length of the piece's triangle mesh, mm (ticket 11).
     pub mesh_edge_length: f64,
+    /// The fold line (ticket 09): an outline segment by its start point, or `None`. The sizes
+    /// above are of the full piece (both halves); `points` and `segments` are the drawn half.
+    pub fold: Option<PointId>,
 }
 
 /// One point of a piece. Wire format: `{ "id": 7, "x": 10.0, "y": 20.0 }` (mm).

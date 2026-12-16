@@ -2,10 +2,12 @@
 //! those points.
 
 mod edit;
+mod fold;
 mod grain;
 mod lines;
 mod notches;
 
+pub use fold::{FullLine, FullNotch, FullSegment, Mirror, PieceGeometry};
 pub use grain::{AUTOMATIC_LENGTH, GrainPlacement, Grainline, MIN_GRAIN_LENGTH, normalize_angle};
 pub(crate) use lines::SegmentAt;
 pub use lines::{InternalLine, ON_OUTLINE_TOLERANCE};
@@ -53,6 +55,10 @@ pub struct Piece {
     /// versions 1 to 3 do not have it.
     #[serde(default = "crate::mesh_edge::default_mesh_edge_length")]
     mesh_edge_length: f64,
+    /// The fold line (ticket 09, `piece/fold.rs`): an outline segment by its start point, or none.
+    /// Files of versions 1 to 4 do not have it; a piece without a fold line does not write it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fold: Option<PointId>,
 }
 
 /// One segment of a closed outline: from the point `start` to the start point of the next
@@ -102,6 +108,7 @@ impl Piece {
             notches: Vec::new(),
             grainline: Grainline::default(),
             mesh_edge_length: crate::mesh_edge::DEFAULT_MESH_EDGE_LENGTH,
+            fold: None,
         };
         for point in ordered {
             let point_id = ids.point();
@@ -214,6 +221,7 @@ impl Piece {
             }
         }
         self.check_loaded_marks()
+            .and_then(|()| self.check_loaded_fold())
             .map_err(|error| format!("piece {id}: {error}"))
     }
 

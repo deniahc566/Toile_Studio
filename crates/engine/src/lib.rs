@@ -21,6 +21,7 @@ mod document;
 pub mod draft;
 mod edit;
 mod error;
+mod fold;
 pub mod geometry;
 mod gesture;
 mod history;
@@ -44,9 +45,9 @@ pub use id::{InternalLineId, NotchId, PieceId, PointId, SeamId};
 pub use marks::{NotchHit, OutlineHit};
 pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 pub use piece::{
-    AUTOMATIC_LENGTH, Curve, GrainPlacement, Grainline, InternalLine, MIN_AREA, MIN_GRAIN_LENGTH,
-    MIN_SEGMENT_LENGTH, NOTCH_DEPTH, Notch, ON_OUTLINE_TOLERANCE, OutlineSegment, Piece,
-    normalize_angle,
+    AUTOMATIC_LENGTH, Curve, FullLine, FullNotch, FullSegment, GrainPlacement, Grainline,
+    InternalLine, MIN_AREA, MIN_GRAIN_LENGTH, MIN_SEGMENT_LENGTH, Mirror, NOTCH_DEPTH, Notch,
+    ON_OUTLINE_TOLERANCE, OutlineSegment, Piece, PieceGeometry, normalize_angle,
 };
 pub use seam::{
     EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamSideSnapshot, SeamSnapshot, SpanGeometry,
@@ -160,7 +161,7 @@ impl Engine {
 
     /// The piece under a pointer at `at` (mm). An outline within `tolerance` mm wins (the nearest;
     /// on a tie, the piece on top); else the smallest piece that contains the point. Pieces have
-    /// no fill, but a click inside a piece selects it.
+    /// no fill, but a click inside a piece selects it. A folded piece is its full shape.
     pub fn piece_at(&self, at: Point, tolerance: f64) -> Option<PieceId> {
         if !at.is_finite() {
             return None;
@@ -169,7 +170,7 @@ impl Engine {
         let mut nearest: Option<(f64, PieceId)> = None;
         let mut smallest: Option<(f64, PieceId)> = None;
         for piece in self.pieces() {
-            let path = piece.path();
+            let path = piece.full_path();
             let distance = path.distance_to(at, flatten);
             if distance <= tolerance && nearest.is_none_or(|(d, _)| distance <= d) {
                 nearest = Some((distance, piece.id()));
@@ -784,7 +785,8 @@ mod tests {
                         "internalLines": [],
                         "notches": [],
                         "grainline": { "angle": 0.0, "center": { "x": 15.0, "y": 20.0 }, "length": 24.0, "automatic": true },
-                        "meshEdgeLength": 20.0
+                        "meshEdgeLength": 20.0,
+                        "fold": null
                     }],
                     "seams": []
                 },

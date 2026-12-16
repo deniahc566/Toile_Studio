@@ -35,6 +35,15 @@ pub struct Notch {
 }
 
 impl Notch {
+    /// A notch (the fold's unfold makes the images of notches, `fold.rs`).
+    pub(super) fn new(id: NotchId, segment: PointId, fraction: f64) -> Self {
+        Self {
+            id,
+            segment,
+            fraction,
+        }
+    }
+
     pub fn id(&self) -> NotchId {
         self.id
     }
@@ -83,7 +92,9 @@ impl Piece {
     }
 
     /// The outline position nearest to `at`: the segment (its start point), the fraction of its
-    /// arc length and the distance in mm. Curves are flattened to `tolerance` mm.
+    /// arc length and the distance in mm. Curves are flattened to `tolerance` mm. On a folded
+    /// piece: the full outline (a position on the mirrored half gives its real segment and
+    /// fraction; the fold segment is inside the piece).
     pub fn nearest_outline_position(
         &self,
         at: Point,
@@ -93,7 +104,8 @@ impl Piece {
             return None;
         }
         let mut best: Option<(PointId, f64, f64)> = None;
-        for (start, from, segment) in self.segments() {
+        // A folded piece: also its mirrored half, not the fold segment (ticket 09).
+        for (start, from, segment, _) in self.outline_segment_images() {
             let (t, distance) = segment.nearest(from, at, tolerance);
             if best.is_none_or(|b| distance < b.2) {
                 best = Some((start, fraction_at(&segment, from, t), distance));
@@ -239,6 +251,9 @@ impl Piece {
 fn check_place(piece: &Piece, segment: PointId, fraction: f64) -> Result<(), CommandError> {
     if piece.segment_index(segment).is_none() {
         return Err(CommandError::SegmentNotFound(segment));
+    }
+    if piece.fold() == Some(segment) {
+        return Err(CommandError::NotchOnFold);
     }
     if !(0.0..=1.0).contains(&fraction) {
         return Err(CommandError::PositionNotValid);

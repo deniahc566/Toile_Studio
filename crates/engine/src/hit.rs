@@ -1,7 +1,8 @@
 //! Hit tests of the Select tool: the point, the segment or the handle under the pointer, and the
 //! points in a marquee rectangle. Points and segments are on the outlines and on the internal
 //! lines (ticket 08; notches: `marks.rs`). Positions and tolerances are in mm; the canvas converts a
-//! tolerance in CSS px with its view. On a tie the piece on top (drawn last) wins.
+//! tolerance in CSS px with its view. On a tie the piece on top (drawn last) wins. On a folded
+//! piece (ticket 09) the mirrored half is hit too and gives the real IDs.
 
 use crate::Engine;
 use crate::edit::HandleEnd;
@@ -53,13 +54,11 @@ impl Engine {
     fn nearest_point(&self, at: Point, tolerance: f64, outline_only: bool) -> Option<PointHit> {
         let mut best: Option<PointHit> = None;
         for piece in self.pieces() {
-            for point in piece.path_points() {
+            // A folded piece: also the mirrored points, which give their real point.
+            for (point, position, _) in piece.point_images() {
                 if outline_only && piece.segment_index(point).is_none() {
                     continue;
                 }
-                let Some(position) = piece.point(point) else {
-                    continue;
-                };
                 let distance = position.distance(at);
                 if distance <= tolerance && best.is_none_or(|b| distance <= b.distance) {
                     best = Some(PointHit {
@@ -82,7 +81,8 @@ impl Engine {
         let flatten = (tolerance * 0.25).clamp(1e-3, 0.5);
         let mut best: Option<SegmentHit> = None;
         for piece in self.pieces() {
-            for (start, from, segment) in piece.all_segments() {
+            // A folded piece: also the mirrored segments (the same `t` on the real one).
+            for (start, from, segment, _) in piece.segment_images() {
                 let (t, distance) = segment.nearest(from, at, flatten);
                 if distance <= tolerance && best.is_none_or(|b| distance <= b.distance) {
                     best = Some(SegmentHit {
@@ -102,7 +102,7 @@ impl Engine {
     pub fn handle_at(&self, at: Point, tolerance: f64, segments: &[PointId]) -> Option<HandleHit> {
         let mut best: Option<HandleHit> = None;
         for piece in self.pieces() {
-            for (start, _, segment) in piece.all_segments() {
+            for (start, _, segment, _) in piece.segment_images() {
                 let Segment::Cubic { ctrl1, ctrl2, .. } = segment else {
                     continue;
                 };
@@ -131,13 +131,17 @@ impl Engine {
         let inside = |p: Point| {
             p.x >= rect.min.x && p.x <= rect.max.x && p.y >= rect.min.y && p.y <= rect.max.y
         };
-        self.pieces()
-            .flat_map(|piece| {
-                piece
-                    .path_points()
-                    .filter(|&id| piece.point(id).is_some_and(inside))
-            })
-            .collect()
+        // A folded piece: a point is inside if it or its mirror is (once).
+        let mut seen = std::collections::HashSet::new();
+        let mut points: Vec<PointId> = Vec::new();
+        for piece in self.pieces() {
+            for (id, at, _) in piece.point_images() {
+                if inside(at) && seen.insert(id) {
+                    points.push(id);
+                }
+            }
+        }
+        points
     }
 }
 
