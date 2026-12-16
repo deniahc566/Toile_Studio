@@ -96,6 +96,8 @@ pub(crate) struct Placed {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
     indices: Vec<u32>,
+    /// Its fabric's color (ticket 18), or `None`: the cloth color.
+    color: Option<[f32; 4]>,
 }
 
 /// A drag of a placed piece on its cylinder.
@@ -158,6 +160,7 @@ impl ViewportCanvas {
                     positions: positions.iter().map(|v| v.to_array()).collect(),
                     normals: normals.iter().map(|v| v.to_array()).collect(),
                     indices,
+                    color: crate::fabric::piece_color(&engine, piece.id()),
                 })
             })
             .collect();
@@ -173,6 +176,7 @@ impl ViewportCanvas {
                     indices: &placed.indices,
                 },
                 selected: self.placed.selection.binary_search(&placed.piece).is_ok(),
+                color: placed.color,
             })
             .collect();
         self.renderer

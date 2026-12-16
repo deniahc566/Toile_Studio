@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::edit::{HandleEnd, SegmentKind};
+use crate::fabric::FabricProperties;
 use crate::geometry::Point;
-use crate::id::{InternalLineId, NotchId, PieceId, PointId, SeamId};
+use crate::id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
 use crate::piece::GrainPlacement;
 use crate::placement::Placement;
 use crate::seam::EdgeSpan;
@@ -131,6 +132,29 @@ pub enum Command {
         #[serde(default)]
         width: Option<f64>,
     },
+    // Fabrics (ticket 18). See `fabric.rs`.
+    /// Add a fabric to the project: a copy of the library preset `preset` (its key), named after
+    /// it. Put it on `pieces` (none: only add it).
+    AddFabric {
+        preset: String,
+        #[serde(default)]
+        pieces: Vec<PieceId>,
+    },
+    /// Put a fabric of the project on pieces (`fabric: None`: the default fabric).
+    SetPieceFabric {
+        pieces: Vec<PieceId>,
+        #[serde(default)]
+        fabric: Option<FabricId>,
+    },
+    /// Give a fabric of the project a name, a color (`#rrggbb`) and physical properties.
+    EditFabric {
+        fabric: FabricId,
+        name: String,
+        color: String,
+        properties: FabricProperties,
+    },
+    /// Delete a fabric of the project. Its pieces get the default fabric.
+    DeleteFabric { fabric: FabricId },
 
     /// Start a gesture (a drag): the next edits change the project live, and
     /// `CommitGesture` makes them one undo step. An open gesture is committed first.

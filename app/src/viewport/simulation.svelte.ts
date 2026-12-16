@@ -7,13 +7,13 @@
 //   motion every few frames and the reading comes back without waiting. Then the frames stop.
 // - The seams between the placed pieces sew them together (ticket 16; a sewn piece has no pins).
 // - It pauses while the page is hidden, and builds the cloth again (at its first position) when
-//   a piece's mesh or placement changes, a piece is placed or removed from the avatar, or a seam
-//   between placed pieces is added, removed or changed. Live re-meshing that keeps the cloth's
-//   shape is ticket 19.
+//   a piece's mesh, placement, fabric or grainline changes, a piece is placed or removed from the
+//   avatar, or a seam between placed pieces is added, removed or changed (a fabric color change
+//   only recolors it, ticket 18). Live re-meshing that keeps the cloth's shape is ticket 19.
 // - While it runs (or is at rest), the user can take the cloth and pull it (ticket 17,
 //   viewport-input.ts): a drag wakes a cloth at rest, and the release lets it fall back.
 // The cloth is not part of the project: nothing here is saved or undone.
-import type { ClothDrag, ClothInfo, ClothMotion, ClothSync, Engine } from '../generated/toile_web.js';
+import type { ClothDrag, ClothInfo, ClothMotion, ClothSync, Engine, LabCantilever } from '../generated/toile_web.js';
 import { isApple } from '../shortcuts.js';
 
 /** "off": no cloth. "waiting": Simulate was pressed, the meshes (or the avatar's collision field) are being made. */
@@ -33,6 +33,7 @@ export interface ClothCanvas {
   stepClothFrames(frames: number): void;
   readClothPositions(): Promise<Float32Array>;
   clothReference(frames: number): Float32Array;
+  labCantilever(key: string, warp: boolean, frames: number): Promise<LabCantilever>;
   clothBodyDistances(positions: Float32Array): Float32Array;
   clothSeamGaps(positions: Float32Array): Float32Array;
   clothDrag?(): ClothDrag | null;
@@ -357,6 +358,14 @@ export class Simulation {
       position: async (slot: number): Promise<[number, number, number]> => {
         const gpu = await canvas().readClothPositions();
         return [gpu[slot * 4], gpu[slot * 4 + 1], gpu[slot * 4 + 2]];
+      },
+      /** The GPU positions of the cloth: x, y, z, 1 per vertex, m. */
+      positions: async (): Promise<number[]> => Array.from(await canvas().readClothPositions()),
+      /** The cantilever lab test of a library fabric on the GPU and the CPU (ticket 18). */
+      cantilever: (key: string, warp: boolean, frames: number): Promise<LabCantilever> => {
+        const wasm = this.#host.wasm;
+        if (!wasm) throw new Error('No 3D view');
+        return wasm.labCantilever(key, warp, frames);
       },
       /** The largest distance of a GPU vertex from its first position, m. */
       distanceFromStart: async (): Promise<number> => {
