@@ -168,6 +168,18 @@ impl Engine {
         self.project.as_ref()?.piece(id)
     }
 
+    /// The fabrics of the open project (ticket 18).
+    pub fn fabrics(&self) -> &[Fabric] {
+        self.project.as_ref().map_or(&[], |project| &project.fabrics)
+    }
+
+    /// The fabric of a piece for the solver and the 3D view: its project fabric's properties and
+    /// color, or the default preset and no color (the 3D view's cloth color).
+    pub fn piece_fabric(&self, id: PieceId) -> Option<(FabricProperties, Option<&str>)> {
+        let piece = self.piece(id)?;
+        Some(fabric::piece_fabric(self.fabrics(), piece.fabric()))
+    }
+
     /// The piece under a pointer at `at` (mm). An outline within `tolerance` mm wins (the nearest;
     /// on a tie, the piece on top); else the smallest piece that contains the point. Pieces have
     /// no fill, but a click inside a piece selects it. A folded piece is its full shape.
