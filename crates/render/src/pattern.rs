@@ -1,5 +1,7 @@
-//! The 2D pattern view on the GPU: the grid, then two layers of lines and handles.
+//! The 2D pattern view on the GPU: the grid, then three layers of lines and handles.
 //!
+//! - [`Layer::Mesh`]: the triangle meshes of the pieces (Show mesh), under everything else. It
+//!   changes when a mesh arrives, not with each edit, so a drag does not rebuild it.
 //! - [`Layer::Pattern`]: the piece outlines and the selection. It changes with the project.
 //! - [`Layer::Overlay`]: what a tool shows while the user works (the outline that the user draws
 //!   now). It changes with the pointer, so it has its own buffer and the pattern layer is not
@@ -77,12 +79,17 @@ impl FrameUniform {
     }
 }
 
-/// A layer of lines and handles. The pattern layer is drawn first, the overlay on top.
+/// A layer of lines and handles, drawn in the order of [`DRAW_ORDER`]: the mesh, the pattern,
+/// the overlay on top.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layer {
     Pattern = 0,
     Overlay = 1,
+    Mesh = 2,
 }
+
+/// The layers, first drawn first.
+pub const DRAW_ORDER: [Layer; 3] = [Layer::Mesh, Layer::Pattern, Layer::Overlay];
 
 /// The key of a layer's content: the layer makes its instances again when the key changes.
 /// For example (engine revision, selection version).
@@ -139,7 +146,7 @@ pub struct PatternRenderer {
     stroke_pipeline: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
-    layers: [LayerBuffer; 2],
+    layers: [LayerBuffer; 3],
     /// The flattening tolerance (mm) and its key, from the last `prepare`.
     tolerance: (f64, i32),
     scratch: Vec<SegmentInstance>,
@@ -252,7 +259,11 @@ impl PatternRenderer {
             stroke_pipeline,
             uniforms,
             bind_group,
-            layers: [LayerBuffer::new(device), LayerBuffer::new(device)],
+            layers: [
+                LayerBuffer::new(device),
+                LayerBuffer::new(device),
+                LayerBuffer::new(device),
+            ],
             tolerance: flatten_tolerance(1.0),
             scratch: Vec::new(),
         }
@@ -290,12 +301,12 @@ impl PatternRenderer {
         target.cached = Some((key, zoom_key));
     }
 
-    /// Records the draw calls: the grid (it paints every pixel), then the two layers.
+    /// Records the draw calls: the grid (it paints every pixel), then the layers.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_pipeline(&self.grid_pipeline);
         pass.draw(0..3, 0..1);
-        for layer in &self.layers {
+        for layer in DRAW_ORDER.map(|layer| &self.layers[layer as usize]) {
             if layer.count > 0 {
                 pass.set_pipeline(&self.stroke_pipeline);
                 pass.set_vertex_buffer(0, layer.buffer.slice(..));

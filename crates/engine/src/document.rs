@@ -6,7 +6,7 @@
 //! ```json
 //! {
 //!   "format": "toile",
-//!   "version": 1,
+//!   "version": 2,
 //!   "nextId": 6,
 //!   "project": {
 //!     "name": "Untitled",
@@ -18,7 +18,8 @@
 //!         { "start": 2, "curve": { "type": "line" } },
 //!         { "start": 3, "curve": { "type": "cubic", "ctrl1": { "x": 0.0, "y": 10.0 }, "ctrl2": { "x": 10.0, "y": 0.0 } } },
 //!         { "start": 4, "curve": { "type": "line" } }
-//!       ]
+//!       ],
+//!       "meshEdgeLength": 20.0
 //!     }]
 //!   }
 //! }
@@ -45,6 +46,8 @@
 //!    refers to pieces and points that exist).
 //! 5. Keep the fixture test of each older version (`VERSION_1`) and add one for the new version.
 //!
+//! Versions: 1 (tickets 03–05), 2 (ticket 11: `meshEdgeLength` of each piece, default 20 mm).
+//!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
 use std::collections::HashSet;
@@ -62,7 +65,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 1;
+pub const FILE_VERSION: u32 = 2;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -73,14 +76,16 @@ pub const MAX_ID: u64 = (1 << 53) - 1;
 pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 
 /// `MIGRATIONS[i]` changes a version `i + 1` document into version `i + 2`.
-const MIGRATIONS: &[Migration] = &[];
+const MIGRATIONS: &[Migration] = &[
+    // 1 → 2 (ticket 11): pieces get `meshEdgeLength`; the serde default is 20 mm.
+    no_change,
+];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
     "add one migration step for each new file version"
 );
 
 /// The step for a version that only adds fields with serde defaults.
-#[allow(dead_code)]
 fn no_change(_: &mut Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
@@ -347,6 +352,77 @@ mod tests {
   }
 }"#;
 
+    /// A version 2 file (ticket 11): each piece has its mesh edge length. Keep this test.
+    const VERSION_2: &str = r#"{
+  "format": "toile",
+  "version": 2,
+  "nextId": 6,
+  "project": {
+    "name": "Skirt",
+    "pieces": [
+      {
+        "id": 1,
+        "name": "Front",
+        "points": {
+          "2": { "x": 0.0, "y": 0.0 },
+          "3": { "x": 100.0, "y": 0.0 },
+          "4": { "x": 100.0, "y": 100.0 },
+          "5": { "x": 0.0, "y": 100.0 }
+        },
+        "outline": [
+          { "start": 2, "curve": { "type": "line" } },
+          { "start": 3, "curve": { "type": "line" } },
+          { "start": 4, "curve": { "type": "line" } },
+          { "start": 5, "curve": { "type": "line" } }
+        ],
+        "meshEdgeLength": 12.5
+      }
+    ]
+  }
+}"#;
+
+    #[test]
+    fn the_version_2_file_opens_with_its_mesh_edge_length() {
+        let mut engine = Engine::new();
+        let snapshot = engine.load(VERSION_2.as_bytes()).unwrap();
+        assert_eq!(snapshot.project.unwrap().pieces[0].mesh_edge_length, 12.5);
+        assert_eq!(engine.piece(PieceId(1)).unwrap().mesh_edge_length(), 12.5);
+        // And it goes through a save and load.
+        let mut copy = Engine::new();
+        copy.load(&engine.save().unwrap()).unwrap();
+        assert_eq!(model(&copy), model(&engine));
+    }
+
+    #[test]
+    fn a_version_1_file_gets_the_default_mesh_edge_length() {
+        let mut engine = Engine::new();
+        engine.load(VERSION_1.as_bytes()).unwrap();
+        for piece in engine.pieces() {
+            assert_eq!(piece.mesh_edge_length(), crate::DEFAULT_MESH_EDGE_LENGTH);
+        }
+        let saved: Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+        assert_eq!(saved["version"], json!(FILE_VERSION));
+        assert_eq!(saved["project"]["pieces"][1]["meshEdgeLength"], json!(20.0));
+    }
+
+    #[test]
+    fn a_mesh_edge_length_out_of_range_is_damaged() {
+        for bad in ["4.0", "100.5", "-1", "null", "\"20\""] {
+            let text = VERSION_2.replace(
+                "\"meshEdgeLength\": 12.5",
+                &format!("\"meshEdgeLength\": {bad}"),
+            );
+            assert_ne!(text, VERSION_2);
+            assert!(
+                matches!(
+                    Engine::new().load(text.as_bytes()),
+                    Err(LoadError::Damaged(_))
+                ),
+                "{bad}"
+            );
+        }
+    }
+
     #[test]
     fn save_and_load_give_the_same_project() {
         let source = sample();
@@ -414,7 +490,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 1,
+                "version": 2,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -430,14 +506,15 @@ mod tests {
                             { "start": 2, "curve": { "type": "line" } },
                             { "start": 3, "curve": { "type": "line" } },
                             { "start": 4, "curve": { "type": "line" } }
-                        ]
+                        ],
+                        "meshEdgeLength": 20.0
                     }]
                 }
             })
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 1,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 2,"),
             "readable: {text}"
         );
     }
@@ -487,14 +564,15 @@ mod tests {
     fn a_file_from_a_newer_version_does_not_open() {
         let mut engine = sample();
         let before = engine.snapshot();
-        let newer = VERSION_1.replace("\"version\": 1", "\"version\": 2");
+        let next = FILE_VERSION + 1;
+        let newer = VERSION_1.replace("\"version\": 1", &format!("\"version\": {next}"));
         let error = engine.load(newer.as_bytes()).unwrap_err();
-        assert_eq!(error, LoadError::NewerVersion(2));
+        assert_eq!(error, LoadError::NewerVersion(u64::from(next)));
         assert_eq!(
             error.to_string(),
             "The file is from a newer version of Toile. Update Toile, then open the file again."
         );
-        assert!(error.detail().contains("file version 2"));
+        assert!(error.detail().contains(&format!("file version {next}")));
         assert_eq!(engine.snapshot(), before, "the open project stays");
         // Newer is newer, also if the rest is not what this engine knows.
         let future = json!({ "format": "toile", "version": 99, "everything": "new" });

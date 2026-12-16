@@ -30,6 +30,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import PatternPane from './PatternPane.svelte';
   import PenModeStatus from './PenModeStatus.svelte';
   import PiecesPanel from './PiecesPanel.svelte';
+  import MeshPanel from './MeshPanel.svelte';
+  import { MeshStore } from './mesh/meshes.svelte.js';
   import PointPanel from './PointPanel.svelte';
   import { Editor } from './editor.svelte.js';
   import ViewportPane from './ViewportPane.svelte';
@@ -51,8 +53,15 @@ Everything on screen comes from the engine snapshot; every change goes through e
     gpu: GpuStore;
     /** The stored projects and autosave. Without it, nothing is saved (tests). */
     projects?: ProjectSession;
+    /** The pieces' meshes (Show mesh). Without it, nothing is meshed (tests). */
+    meshes?: MeshStore;
   }
-  let { engine, gpu, projects = new ProjectSession(engine, null) }: Props = $props();
+  let {
+    engine,
+    gpu,
+    projects = new ProjectSession(engine, null),
+    meshes = new MeshStore(() => engine, null),
+  }: Props = $props();
 
   /** The selection and the edit commands. */
   const editor = new Editor(() => engine);
@@ -105,6 +114,18 @@ Everything on screen comes from the engine snapshot; every change goes through e
     projects.newProject();
   }
 
+  // Meshes: a round after each project change while Show mesh is on; the canvas draws them.
+  $effect(() => {
+    void engine.snapshot;
+    meshes.update();
+  });
+  $effect(() => patternView.setShowMesh(meshes.show));
+  $effect(() => {
+    meshes.onchange = () => patternView.invalidate();
+  });
+  /** The mesh counts in the status bar: the selected pieces, or all. */
+  const meshCounts = $derived(meshes.show && meshes.status ? meshes.counts(editor.selected) : null);
+
   /** Zoom commands of the View menu, with their shortcuts. */
   const zoomCommands = [
     { label: 'Zoom in', icon: ZoomIn, shortcut: '+', run: () => patternView.zoomIn() },
@@ -142,7 +163,9 @@ Everything on screen comes from the engine snapshot; every change goes through e
     }
     const command = isModShortcut(event, 'n')
       ? newProject
-      : !canZoom
+      : isPlainKey(event, ['m', 'M']) && project
+        ? () => meshes.setShow(!meshes.show)
+        : !canZoom
         ? null
         : isPlainKey(event, ['+', '='])
           ? zoomCommands[0].run
@@ -182,6 +205,14 @@ Everything on screen comes from the engine snapshot; every change goes through e
               onSelect={command.run}
             />
           {/each}
+          <MenuSeparator />
+          <MenuItem
+            label="Show mesh"
+            shortcut="M"
+            checked={meshes.show}
+            disabled={!project}
+            onSelect={() => meshes.setShow(!meshes.show)}
+          />
           <MenuSeparator />
           {#each cameraCommands as command (command.label)}
             <MenuItem
@@ -223,6 +254,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
               {gpu}
               view={patternView}
               {editor}
+              {meshes}
               {theme}
               onNewProject={newProject}
               fitShortcut={shiftShortcutLabel('1')}
@@ -245,6 +277,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
         </InspectorSection>
         <PiecesPanel {editor} />
         <PointPanel {editor} />
+        <MeshPanel {editor} {engine} {meshes} />
       </Inspector>
     </div>
 
@@ -258,6 +291,15 @@ Everything on screen comes from the engine snapshot; every change goes through e
           <span class="tl-statusbar__item" data-testid="zoom">Zoom <b>{formatZoom(patternView.view.zoom)}</b></span>
         {/if}
         <PenModeStatus {input} />
+        {#if project && meshCounts}
+          <span class="tl-statusbar__item" data-testid="mesh-status">
+            {#if meshCounts.meshing > 0 || meshes.stopped}
+              Mesh <b>{meshes.stopped ? 'Stopped' : 'Meshing'}</b>
+            {/if}
+            <b>{meshCounts.vertices}</b> vertices <b>{meshCounts.triangles}</b> triangles
+            {#if meshCounts.failed > 0}· <b>{meshCounts.failed}</b> not meshed{/if}
+          </span>
+        {/if}
         {#if project}
           <span class="tl-statusbar__spacer"></span>
           <SaveStatus {projects} />

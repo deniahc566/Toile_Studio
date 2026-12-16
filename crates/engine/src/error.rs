@@ -1,6 +1,7 @@
 use std::fmt;
 
 use crate::id::{PieceId, PointId};
+use crate::mesh_edge::{MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 use crate::piece::MIN_SEGMENT_LENGTH;
 
 /// Why the engine refused a command. The state does not change. The message is for the user
@@ -24,6 +25,8 @@ pub enum CommandError {
     LengthNotValid,
     /// Deleting the points would leave fewer than 3 points in a piece.
     TooFewPointsLeft,
+    /// A mesh edge length outside the range (ticket 11).
+    MeshEdgeLengthNotValid,
 }
 
 /// The longest piece name, in characters.
@@ -68,6 +71,10 @@ impl fmt::Display for CommandError {
             Self::TooFewPointsLeft => write!(
                 f,
                 "A piece needs 3 or more points. Delete fewer points, or delete the piece."
+            ),
+            Self::MeshEdgeLengthNotValid => write!(
+                f,
+                "The mesh edge length is not valid. Type a length from {MIN_MESH_EDGE_LENGTH} to {MAX_MESH_EDGE_LENGTH} mm."
             ),
         }
     }

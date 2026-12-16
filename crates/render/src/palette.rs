@@ -35,6 +35,8 @@ pub enum StrokeStyle {
     CurveHandleFill = 11,
     /// The marquee rectangle of the Select tool.
     Marquee = 12,
+    /// An edge of a piece's triangle mesh (Show mesh): thin and dim, under the outlines.
+    Mesh = 13,
 }
 
 /// The side of a point handle, in CSS px. With the outline width as its border.
@@ -111,6 +113,7 @@ macro_rules! palette {
             CURVE_HANDLE_SIZE - 2.0 * stroke::OUTLINE,
         );
         set(StrokeStyle::Marquee, selection, stroke::DETAIL);
+        set(StrokeStyle::Mesh, $theme::CANVAS_MESH, stroke::DETAIL);
         Palette {
             background: $theme::CANVAS_BG,
             grid: $theme::CANVAS_GRID,
@@ -181,6 +184,9 @@ mod tests {
             light.stroke(StrokeStyle::CurveHandleFill).color,
             light.background
         );
-        assert!((StrokeStyle::Marquee as usize) < STYLE_COUNT);
+        assert!((StrokeStyle::Mesh as usize) < STYLE_COUNT);
+        let mesh = dark.stroke(StrokeStyle::Mesh);
+        assert_eq!(mesh.color, toile_tokens::dark::CANVAS_MESH);
+        assert_eq!(mesh.width, toile_tokens::stroke::DETAIL);
     }
 }

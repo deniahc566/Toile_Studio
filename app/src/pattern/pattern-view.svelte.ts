@@ -47,6 +47,7 @@ export class PatternView {
   #theme: Theme = 'dark';
   #selection: PieceId[] = [];
   #editSelection: { points: PointId[]; segments: PointId[] } = { points: [], segments: [] };
+  #showMesh = false;
 
   constructor(host: EditHost, input: InputSession = new InputSession()) {
     this.input = input;
@@ -62,6 +63,7 @@ export class PatternView {
       canvas.setTheme(this.#theme);
       canvas.setSelection(this.#selection);
       canvas.setEditSelection(this.#editSelection.points, this.#editSelection.segments);
+      canvas.setShowMesh(this.#showMesh);
     } catch (error) {
       this.#fail(error);
       return () => {};
@@ -95,6 +97,13 @@ export class PatternView {
   setTheme(theme: Theme): void {
     this.#theme = theme;
     this.#canvas?.setTheme(theme);
+    this.#request();
+  }
+
+  /** Show mesh: the canvas draws the pieces' meshes (the engine has them, see mesh/meshes.svelte.ts). */
+  setShowMesh(show: boolean): void {
+    this.#showMesh = show;
+    this.#canvas?.setShowMesh(show);
     this.#request();
   }
 

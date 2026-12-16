@@ -26,6 +26,7 @@ mod gesture;
 mod history;
 mod hit;
 mod id;
+mod mesh_edge;
 mod piece;
 mod project;
 mod snapshot;
@@ -37,6 +38,7 @@ pub use error::{CommandError, MAX_NAME_LENGTH};
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
 pub use id::{PieceId, PointId};
+pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 pub use piece::{Curve, MIN_AREA, MIN_SEGMENT_LENGTH, OutlineSegment, Piece};
 pub use snapshot::{PieceSnapshot, PointSnapshot, ProjectSnapshot, SegmentSnapshot, Snapshot};
 
@@ -639,6 +641,13 @@ mod tests {
                 },
                 json!({ "type": "setSegmentLength", "segment": 2, "length": 120.0 }),
             ),
+            (
+                Command::SetMeshEdgeLength {
+                    pieces: vec![PieceId(3)],
+                    length: 12.5,
+                },
+                json!({ "type": "setMeshEdgeLength", "pieces": [3], "length": 12.5 }),
+            ),
             (Command::BeginGesture, json!({ "type": "beginGesture" })),
             (Command::CommitGesture, json!({ "type": "commitGesture" })),
             (Command::CancelGesture, json!({ "type": "cancelGesture" })),
@@ -685,7 +694,8 @@ mod tests {
                             { "start": 2, "end": 3, "kind": "line", "ctrl1": null, "ctrl2": null, "length": 30.0 },
                             { "start": 3, "end": 4, "kind": "line", "ctrl1": null, "ctrl2": null, "length": 50.0 },
                             { "start": 4, "end": 2, "kind": "line", "ctrl1": null, "ctrl2": null, "length": 40.0 }
-                        ]
+                        ],
+                        "meshEdgeLength": 20.0
                     }]
                 },
                 "undo": "Add piece",

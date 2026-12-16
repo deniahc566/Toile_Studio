@@ -9,6 +9,7 @@
 
 mod document;
 mod gpu;
+mod meshes;
 mod pattern_canvas;
 mod pattern_edit;
 mod pattern_tools;
@@ -23,6 +24,7 @@ use toile_engine::Command;
 use wasm_bindgen::prelude::*;
 
 pub use gpu::Gpu;
+pub use meshes::{Meshes, SharedMeshes};
 pub use pattern_canvas::PatternCanvas;
 pub use viewport_canvas::ViewportCanvas;
 
@@ -69,6 +71,8 @@ export type Command =
   | { type: "deletePoints"; points: PointId[] }
   /** Scale the segment about its start point: the end point moves along the chord. */
   | { type: "setSegmentLength"; segment: PointId; length: number }
+  /** The target edge length of the pieces' meshes, mm (5 to 100). One undo step. */
+  | { type: "setMeshEdgeLength"; pieces: PieceId[]; length: number }
   /** A drag: the next edits are live, and commitGesture makes them one undo step. cancelGesture puts the project back. */
   | { type: "beginGesture" }
   | { type: "commitGesture" }
@@ -110,6 +114,8 @@ export interface PieceSnapshot {
   points: PointSnapshot[];
   /** The outline segments: segment i goes from points[i] to points[i + 1] (the last one to the first point). */
   segments: SegmentSnapshot[];
+  /** The target edge length of the piece's mesh, mm (saved in the file). */
+  meshEdgeLength: number;
 }
 
 export interface PointSnapshot {
@@ -172,6 +178,8 @@ pub struct Engine {
     /// Shared with the canvases, which read it when they draw. All of this runs on the main
     /// thread and no call keeps a borrow, so the borrows never overlap.
     pub(crate) core: Rc<RefCell<toile_engine::Engine>>,
+    /// The meshes of the pieces (derived data, see `meshes.rs`), shared with the canvases.
+    pub(crate) meshes: SharedMeshes,
 }
 
 #[wasm_bindgen]

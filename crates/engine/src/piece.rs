@@ -32,6 +32,10 @@ pub struct Piece {
     points: BTreeMap<PointId, Point>,
     /// The closed outline. It goes clockwise on the screen (y is down) when the piece is made.
     outline: Vec<OutlineSegment>,
+    /// The target edge length of the triangle mesh, mm (ticket 11, `mesh_edge.rs`). Files of
+    /// version 1 do not have it.
+    #[serde(default = "crate::mesh_edge::default_mesh_edge_length")]
+    mesh_edge_length: f64,
 }
 
 /// One segment of a closed outline: from the point `start` to the start point of the next
@@ -77,6 +81,7 @@ impl Piece {
             name,
             points: BTreeMap::new(),
             outline: Vec::with_capacity(ordered.len()),
+            mesh_edge_length: crate::mesh_edge::DEFAULT_MESH_EDGE_LENGTH,
         };
         for point in ordered {
             let point_id = ids.point();
@@ -133,6 +138,15 @@ impl Piece {
     pub(crate) fn set_name(&mut self, name: String) {
         self.name = name;
     }
+
+    /// The target edge length of the piece's triangle mesh, in mm.
+    pub fn mesh_edge_length(&self) -> f64 {
+        self.mesh_edge_length
+    }
+
+    pub(crate) fn set_mesh_edge_length(&mut self, length: f64) {
+        self.mesh_edge_length = length;
+    }
 }
 
 /// Loading a project file (`document.rs`).
@@ -156,6 +170,9 @@ impl Piece {
         }
         if self.outline.len() < 3 {
             return Err(format!("piece {id}: the outline has fewer than 3 points"));
+        }
+        if !crate::mesh_edge::is_valid_mesh_edge_length(self.mesh_edge_length) {
+            return Err(format!("piece {id}: the mesh edge length is not valid"));
         }
         let mut seen = std::collections::BTreeSet::new();
         for segment in &self.outline {

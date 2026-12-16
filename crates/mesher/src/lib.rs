@@ -1,0 +1,123 @@
+//! Toile mesher: a pattern piece becomes a triangle mesh for the cloth simulation.
+//!
+//! Pure Rust, no web or GPU code: the same code runs natively (tests) and in the mesh worker
+//! (wasm). [`mesh`] turns a [`MeshInput`] (closed outline, internal lines, edge length) into a
+//! [`Mesh`]; [`MeshCache`] keeps the meshes of a project next to the engine, out of the undo
+//! history and out of the file (meshes are derived data).
+//!
+//! The method (see [`triangulate`](crate::triangulate)): points along each outline segment at
+//! about the edge length (corners exact, counts can be forced per segment), a jittered hexagonal
+//! lattice inside, a constrained Delaunay triangulation (spade) with the outline and the internal
+//! lines as constraint edges, then Delaunay refinement of the band near the outline.
+
+mod cache;
+mod check;
+mod input;
+mod mesh;
+mod sample;
+mod triangulate;
+
+use std::fmt;
+
+pub use cache::{MeshCache, MeshJob, MeshState, PieceMeshStatus};
+pub use input::MeshInput;
+pub use mesh::{Mesh, Quality, angles};
+pub use sample::{MAX_SEGMENT_EDGES, auto_edge_count, sample_segment};
+pub use triangulate::{ANGLE_LIMIT, MAX_VERTICES};
+
+use sample::sample_path;
+use triangulate::{Polygons, triangulate};
+
+/// Why a piece has no mesh. The message ([`fmt::Display`]) is for the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MeshError {
+    /// The edge length is not a positive number.
+    EdgeLengthNotValid,
+    /// The outline has no area (fewer than three points, or all on one line).
+    NoArea,
+    /// The outline crosses or touches itself.
+    OutlineCrosses,
+    /// An internal line goes outside the outline, or crosses another internal line.
+    InternalLineCrosses,
+    /// The mesh would have more than [`MAX_VERTICES`] vertices.
+    TooLarge,
+    /// The input is damaged (a value that is not a number, a cut buffer): a bug, not a user error.
+    Input(String),
+}
+
+impl fmt::Display for MeshError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EdgeLengthNotValid => f.write_str("The mesh edge length is not valid."),
+            Self::NoArea => f.write_str("The piece has no area. Move its points apart."),
+            Self::OutlineCrosses => f.write_str(
+                "The outline crosses itself. Move the points so that the outline does not cross.",
+            ),
+            Self::InternalLineCrosses => f.write_str(
+                "An internal line goes outside the piece or crosses another line. Move its points.",
+            ),
+            Self::TooLarge => f.write_str(
+                "The piece is too large for this mesh edge length. Use a larger mesh edge length.",
+            ),
+            Self::Input(detail) => write!(f, "The piece could not be meshed ({detail})."),
+        }
+    }
+}
+
+impl std::error::Error for MeshError {}
+
+/// The mesh of one piece. Never panics on bad geometry: a crossing outline, a piece with no
+/// area or a piece too large for the edge length gives an error.
+pub fn mesh(input: &MeshInput) -> Result<Mesh, MeshError> {
+    let h = input.edge_length;
+    if !(h.is_finite() && h > 0.0) {
+        return Err(MeshError::EdgeLengthNotValid);
+    }
+    if input.outline.len() < 2 {
+        return Err(MeshError::NoArea);
+    }
+    let mut boundary = Vec::new();
+    let mut segment_starts = Vec::with_capacity(input.outline.len());
+    for (k, (from, segment)) in input.outline.iter().enumerate() {
+        if !from.is_finite() || !segment.end().is_finite() {
+            return Err(MeshError::Input("an outline point is not a number".into()));
+        }
+        segment_starts.push(boundary.len() as u32);
+        let length = segment.length(*from);
+        if !length.is_finite() {
+            return Err(MeshError::Input(
+                "an outline segment is not a number".into(),
+            ));
+        }
+        if length == 0.0 {
+            // Two outline points at the same place: the outline touches itself.
+            return Err(MeshError::OutlineCrosses);
+        }
+        let count = match input.segment_edges.get(k).copied().flatten() {
+            Some(count) => count.clamp(1, MAX_SEGMENT_EDGES),
+            None => auto_edge_count(*from, segment, h),
+        };
+        if boundary.len() + count as usize > MAX_VERTICES {
+            return Err(MeshError::TooLarge);
+        }
+        let samples = sample_segment(*from, segment, count);
+        boundary.extend_from_slice(&samples[..samples.len() - 1]);
+    }
+    let mut constraints = Vec::with_capacity(input.internal_lines.len());
+    for path in &input.internal_lines {
+        let length = path.length();
+        if !length.is_finite() {
+            return Err(MeshError::Input("an internal line is not a number".into()));
+        }
+        if length / h > MAX_VERTICES as f64 {
+            return Err(MeshError::TooLarge);
+        }
+        constraints.push(sample_path(path, h));
+    }
+    triangulate(Polygons {
+        boundary: &boundary,
+        segment_starts,
+        constraints: &constraints,
+        h,
+    })
+}

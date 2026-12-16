@@ -8,9 +8,11 @@ import { mount } from 'svelte';
 import App from './App.svelte';
 import { EngineStore } from './engine.svelte.js';
 import { GpuStore } from './gpu.svelte.js';
+import { MeshStore } from './mesh/meshes.svelte.js';
+import { WorkerMeshRunner } from './mesh/worker-runner.js';
 import { ProjectSession } from './projects.svelte.js';
 import { openProjectStorage } from './storage/worker-storage.js';
-import { newWasmEngine, openWasmEngine } from './wasm-engine.js';
+import { newWasmEngine, openWasmEngine, wasmModule } from './wasm-engine.js';
 import { openWasmGpu } from './wasm-gpu.js';
 
 const engine = new EngineStore();
@@ -18,7 +20,9 @@ const gpu = new GpuStore();
 // The projects in OPFS (a storage worker) and autosave. It saves at once when the page goes away.
 const projects = new ProjectSession(engine, openProjectStorage(), { scratch: newWasmEngine });
 projects.autosave.listen(window);
-mount(App, { target: document.getElementById('app')!, props: { engine, gpu, projects } });
+// Piece meshes are made in a worker with its own instance of the engine module (mesh/).
+const meshes = new MeshStore(() => engine, () => new WorkerMeshRunner(wasmModule));
+mount(App, { target: document.getElementById('app')!, props: { engine, gpu, projects, meshes } });
 const engineReady = engine.load(openWasmEngine);
 // Storage reads the last project while the engine loads; it opens when the engine is ready.
 void projects.restore(engineReady);

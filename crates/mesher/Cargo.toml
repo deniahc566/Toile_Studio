@@ -1,0 +1,13 @@
+[package]
+name = "toile-mesher"
+description = "Pattern pieces to triangle meshes: constrained Delaunay triangulation at the mesh edge length. Pure Rust, no web or GPU code."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+toile-engine.workspace = true
+# Constrained Delaunay triangulation and Ruppert/Chew refinement, with exact predicates.
+spade = { version = "2.15", default-features = false, features = ["std"] }
+# The exact orientation test of spade, for our own outline checks.
+robust = "1.2"

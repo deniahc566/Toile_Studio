@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 toile-engine.workspace = true
+toile-mesher.workspace = true
 toile-render.workspace = true
 toile-avatar.workspace = true
 glam.workspace = true

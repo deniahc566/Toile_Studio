@@ -46,6 +46,8 @@ pub struct PieceSnapshot {
     /// The outline segments, in outline order: segment i goes from point i to point i + 1 (the
     /// last one to the first point).
     pub segments: Vec<SegmentSnapshot>,
+    /// The target edge length of the piece's triangle mesh, mm (ticket 11).
+    pub mesh_edge_length: f64,
 }
 
 /// One point of a piece. Wire format: `{ "id": 7, "x": 10.0, "y": 20.0 }` (mm).
