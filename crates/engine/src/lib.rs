@@ -29,6 +29,7 @@ mod id;
 pub mod line_draft;
 mod marks;
 mod mesh_edge;
+mod offset;
 mod piece;
 mod project;
 mod seam;
