@@ -85,6 +85,7 @@ impl Piece {
         if area.is_nan() || area < MIN_AREA {
             return Err(CommandError::NoArea);
         }
+        self.check_fold()?;
         self.check_marks()
     }
 
@@ -180,7 +181,7 @@ impl Piece {
         let middle = first.end();
         let start = self.outline[index].start;
         self.split_notches(start, id, first.length(from), segment.length(from));
-        self.split_allowance(start, id);
+        self.copy_allowance(start, id);
         self.outline[index].curve = curve_of(from, first);
         self.points.insert(id, middle);
         self.outline.insert(

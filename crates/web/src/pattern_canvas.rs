@@ -191,7 +191,7 @@ impl PatternCanvas {
         let engine = self.engine.borrow();
         let bounds = engine
             .pieces()
-            .map(|piece| piece.path().bounds())
+            .map(|piece| piece.full_path().bounds())
             .reduce(Rect::union);
         self.view.fit(bounds);
     }
@@ -261,11 +261,13 @@ impl PatternCanvas {
         drop(meshes);
         let (selection, edit, sew) = (&self.selection, &self.edit, &self.sew);
         let pattern_key = (engine.revision(), self.selection_version);
+        let fold_dash = crate::pattern_fold::dash_unit(&self.view);
         self.renderer
             .update(device, queue, Layer::Pattern, pattern_key, |strokes| {
                 // Seam bands under the outlines, seam arrows over them (pattern_sew.rs).
-                crate::pattern_allowance::draw_allowances(strokes, &engine);
+                crate::pattern_allowance::draw_allowances(strokes, &engine, fold_dash);
                 crate::pattern_sew::draw_seam_bands(strokes, &engine);
+                crate::pattern_fold::draw_fold_lines(strokes, &engine, fold_dash);
                 crate::pattern_edit::draw_pattern(strokes, &engine, selection, edit);
                 crate::pattern_sew::draw_seam_marks(strokes, &engine, sew);
             });

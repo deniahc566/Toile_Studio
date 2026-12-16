@@ -156,6 +156,9 @@ impl Project {
                         .iter()
                         .position(|p| p.segment_index(segment).is_some())
                         .ok_or(CommandError::SegmentNotFound(segment))?;
+                    if self.pieces[index].fold() == Some(segment) {
+                        return Err(CommandError::AllowanceOnFold);
+                    }
                     targets.push((index, segment));
                 }
                 let mut changed = false;
@@ -504,6 +507,66 @@ mod tests {
         engine.apply(Command::Undo).unwrap();
         assert_eq!(line(&engine, id), first);
         assert_eq!(engine.cutting_line(PieceId(99)), None);
+    }
+
+    #[test]
+    fn a_folded_piece_has_its_cutting_line_around_both_halves_and_none_on_the_fold() {
+        // The rectangle folded on its left side (from (0, 50) to (0, 0)): the full piece is
+        // 200 × 50, from x = -100 to 100.
+        let (mut engine, id, starts) = engine();
+        engine
+            .apply(Command::SetFold {
+                segment: starts[3],
+            })
+            .unwrap();
+        let line = engine.cutting_outline(id).unwrap().unwrap();
+        assert_eq!(extent(&line), (-110.0, -10.0, 110.0, 60.0));
+        assert!(
+            line.iter().all(|q| q.x.abs() > 1.0 || q.y.abs() >= 10.0 - 1e-9),
+            "no line along the fold: {line:?}"
+        );
+        // The right side's width is the mirrored left side's width too.
+        engine
+            .apply(Command::SetSegmentAllowance {
+                segments: vec![starts[1]],
+                width: Some(25.0),
+            })
+            .unwrap();
+        let line = engine.cutting_outline(id).unwrap().unwrap();
+        assert_eq!(extent(&line), (-125.0, -10.0, 125.0, 60.0));
+        // The fold segment has no allowance.
+        assert_eq!(
+            engine.apply(Command::SetSegmentAllowance {
+                segments: vec![starts[3]],
+                width: Some(5.0),
+            }),
+            Err(CommandError::AllowanceOnFold)
+        );
+        // Only the fold segment with a width: no allowance at all.
+        engine
+            .apply(Command::SetAllowance {
+                pieces: vec![id],
+                width: 0.0,
+            })
+            .unwrap();
+        engine
+            .apply(Command::SetSegmentAllowance {
+                segments: vec![starts[1]],
+                width: None,
+            })
+            .unwrap();
+        assert!(!piece(&engine).has_allowance());
+
+        // Unfold: the mirrored right side gets the override of the real one.
+        engine.apply(Command::Undo).unwrap();
+        engine.apply(Command::Undo).unwrap();
+        engine.apply(Command::Unfold { piece: id }).unwrap();
+        let piece = piece(&engine);
+        assert_eq!(piece.fold(), None);
+        assert_eq!(piece.allowance().segments().count(), 2);
+        assert!(piece.allowance().segments().all(|(_, w)| w == 25.0));
+        let line = engine.cutting_outline(id).unwrap().unwrap();
+        assert_eq!(extent(&line), (-125.0, -10.0, 125.0, 60.0));
     }
 
     #[test]

@@ -6,6 +6,11 @@
 //! point is added on the segment, the two new segments keep the override; when points are
 //! deleted, the joined segment keeps the override of its first segment (the one whose start point
 //! stays), and the overrides of the segments that go are removed.
+//!
+//! A folded piece (ticket 09): the cutting line goes around the full piece
+//! ([`Piece::geometry`]), and a mirrored segment has the width of its real segment. The fold
+//! segment is not an edge (it is inside the full piece), so it has no allowance. Unfold gives the
+//! new mirrored segments the overrides of their real segments.
 
 use std::collections::BTreeMap;
 
@@ -18,7 +23,7 @@ use crate::id::PointId;
 use crate::offset::{AllowanceError, OffsetSegment, cutting_line};
 
 /// The seam allowance of a piece. File format: `{ "width": 10.0, "segments": { "7": 15.0 } }`
-/// (the keys are the start points of outline segments). Files of versions 1 to 5 do not have it:
+/// (the keys are the start points of outline segments). Files of versions 1 to 6 do not have it:
 /// the piece gets [`DEFAULT_ALLOWANCE`] and no overrides.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -65,11 +70,11 @@ impl Piece {
             .unwrap_or(self.allowance.width)
     }
 
-    /// True if some segment has a seam allowance wider than 0.
+    /// True if some edge has a seam allowance wider than 0 (the fold segment is not an edge).
     pub fn has_allowance(&self) -> bool {
         self.outline
             .iter()
-            .any(|s| self.segment_allowance(s.start) > 0.0)
+            .any(|s| Some(s.start) != self.fold && self.segment_allowance(s.start) > 0.0)
     }
 
     /// The cutting line: the outline offset by the seam allowance, as a closed polyline in mm
@@ -77,12 +82,15 @@ impl Piece {
     /// the largest distance between the polyline and the true offset of a curve, mm. With no
     /// allowance, the flattened outline.
     pub fn cutting_line(&self, tolerance: f64) -> Result<Vec<Point>, AllowanceError> {
-        let segments: Vec<OffsetSegment> = self
-            .segments()
-            .map(|(start, from, segment)| OffsetSegment {
+        let geometry = self.geometry();
+        let segments: Vec<OffsetSegment> = geometry
+            .outline
+            .segments_from()
+            .zip(&geometry.segments)
+            .map(|((from, segment), full)| OffsetSegment {
                 from,
                 segment,
-                width: self.segment_allowance(start),
+                width: self.segment_allowance(full.segment),
             })
             .collect();
         cutting_line(&segments, tolerance)
@@ -104,9 +112,10 @@ impl Piece {
         }
     }
 
-    /// The outline segment `segment` is cut at the new point `new`: the second part keeps the
-    /// override of the segment.
-    pub(crate) fn split_allowance(&mut self, segment: PointId, new: PointId) {
+    /// The new outline segment that starts at `new` gets the override of `segment`, if it has
+    /// one: the second part of a segment cut at the new point, or the image of a segment when a
+    /// piece is unfolded.
+    pub(crate) fn copy_allowance(&mut self, segment: PointId, new: PointId) {
         if let Some(&width) = self.allowance.segments.get(&segment) {
             self.allowance.segments.insert(new, width);
         }

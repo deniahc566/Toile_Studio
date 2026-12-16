@@ -6,6 +6,7 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Button, InspectorSection, PieceIcon, Prop, TextField, TreeList, type TreeNode } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
+  import FoldPiece from './fold/FoldPiece.svelte';
   import { formatArea, formatLength } from './format.js';
 
   let { editor }: { editor: Editor } = $props();
@@ -58,6 +59,7 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
       <Prop label="Perimeter">
         <span class="value tl-mono" data-testid="piece-perimeter">{formatLength(piece.perimeter)}</span>
       </Prop>
+      <FoldPiece {editor} {piece} />
       <div class="actions">
         <Button variant="danger" icon={Trash2} onclick={() => editor.deleteSelected()}>Delete piece</Button>
       </div>

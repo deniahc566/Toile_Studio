@@ -4,7 +4,7 @@
 
 **Blocked by:** 11 Mesh a piece, 12 3D viewport with avatar
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Simulate (play/pause, with a shortcut). A piece pinned at two points hangs under gravity.
 - [x] The solver runs in WGSL compute shaders: VBD first choice, XPBD as fallback. Anisotropic membrane and bending.

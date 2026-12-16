@@ -13,6 +13,7 @@ the selection before the field loses the focus: the text must go to the point th
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Button, InspectorSection, NumberField, Prop, SegmentedControl } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
+  import FoldToggle from './fold/FoldToggle.svelte';
   import type { HandleEnd, PointId, SegmentKind } from './generated/toile_web.js';
 
   let { editor }: { editor: Editor } = $props();
@@ -115,6 +116,7 @@ the selection before the field loses the focus: the text must go to the point th
           {@render handleFields(id, 'start', 'Start')}
           {@render handleFields(id, 'end', 'End')}
         {/if}
+        <FoldToggle {editor} segment={id} />
         <div class="actions">
           <Button icon={Plus} onclick={() => editor.insertPoint(id, 0.5)}>Add point</Button>
         </div>

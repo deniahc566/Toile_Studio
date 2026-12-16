@@ -13,6 +13,7 @@ mod meshes;
 mod pattern_allowance;
 mod pattern_canvas;
 mod pattern_edit;
+mod pattern_fold;
 mod pattern_marks;
 mod pattern_sew;
 mod pattern_tools;
@@ -103,6 +104,11 @@ export type Command =
   | { type: "setGrainAngle"; piece: PieceId; angle: number }
   /** The angle and where the grainline is drawn (placement null: at the center of the piece). */
   | { type: "setGrainline"; piece: PieceId; angle: number; placement?: GrainPlacement | null }
+  /** A straight outline segment becomes the fold line of its piece (ticket 09): the piece is its outline and the mirror of it. Replaces the piece's fold line. */
+  | { type: "setFold"; segment: PointId }
+  | { type: "clearFold"; piece: PieceId }
+  /** A folded piece becomes a normal piece with the full outline; the mirrored half gets new IDs. */
+  | { type: "unfold"; piece: PieceId }
   /** The target edge length of the pieces' meshes, mm (5 to 100). One undo step. */
   | { type: "setMeshEdgeLength"; pieces: PieceId[]; length: number }
   /** Put pieces on an arrangement point of the avatar (ticket 14; point null: each on the point its name suggests). A placed piece keeps its offset, rotation and flip; its shift goes back to 0. */
@@ -143,7 +149,7 @@ export interface ProjectSnapshot {
   seams: SeamSnapshot[];
 }
 
-/** One piece. Lengths in mm, area in mm². */
+/** One piece. Lengths in mm, area in mm². The sizes are of the full piece, also for a folded piece (ticket 09); its points and segments are the drawn half. */
 export interface PieceSnapshot {
   id: PieceId;
   name: string;
@@ -167,6 +173,8 @@ export interface PieceSnapshot {
   meshEdgeLength: number;
   /** Where the piece is on the avatar (ticket 14), or null: not in the 3D view. */
   placement: Placement | null;
+  /** The fold line (ticket 09): an outline segment by its start point, or null. */
+  fold: PointId | null;
   /** The seam allowance (ticket 07): widths, and why there is no cutting line. */
   allowance: AllowanceSnapshot;
 }

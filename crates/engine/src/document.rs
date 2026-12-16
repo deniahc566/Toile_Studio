@@ -6,7 +6,7 @@
 //! ```json
 //! {
 //!   "format": "toile",
-//!   "version": 6,
+//!   "version": 7,
 //!   "nextId": 10,
 //!   "project": {
 //!     "name": "Untitled",
@@ -35,6 +35,7 @@
 //! ```
 //!
 //! - `format` is always `"toile"`. `version` is [`FILE_VERSION`] when this engine writes the file.
+//! - A folded piece (ticket 09) also has `"fold"`: its fold segment by its start point.
 //! - `nextId` is the engine's ID counter, so new pieces and points never get an ID of the file.
 //!   If it is too small (a file edited by hand), the engine uses the largest ID + 1.
 //! - `project` is the serde shape of `Project` and its parts (camelCase; enums tagged with
@@ -47,7 +48,8 @@
 //!   length of its triangle mesh, 5 to 100 mm. An older file gets 20 mm.
 //! - Version 5 (ticket 14) adds `placement` to a piece (see `placement.rs`): its arrangement point
 //!   on the avatar and how it lies there, or `null`. An older file has no piece placed.
-//! - Version 6 (ticket 07) adds `allowance` to a piece (see `piece/allowance.rs`): the seam
+//! - Version 6 (ticket 09) adds `fold` to a piece (see `piece/fold.rs`).
+//! - Version 7 (ticket 07) adds `allowance` to a piece (see `piece/allowance.rs`): the seam
 //!   allowance of the piece and of single outline segments (by their start point), 0 to 100 mm.
 //!   An older file gets 10 mm and no segment widths.
 //!
@@ -69,8 +71,8 @@
 //!
 //! Versions: 1 (tickets 03–05), 2 (ticket 10: seams), 3 (ticket 08: internal lines, notches,
 //! grainline), 4 (ticket 11: `meshEdgeLength` of each piece, default 20 mm), 5 (ticket 14:
-//! `placement` of each piece, default none), 6 (ticket 07: `allowance` of each piece, default
-//! 10 mm).
+//! `placement` of each piece, default none), 6 (ticket 09: the `fold` of a piece, default none;
+//! its fixture test is in `fold.rs`), 7 (ticket 07: `allowance` of each piece, default 10 mm).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -89,7 +91,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 6;
+pub const FILE_VERSION: u32 = 7;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -106,8 +108,11 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 ///   none, a vertical grainline at the center).
 /// - 3 → 4 (ticket 11): a piece's `meshEdgeLength` (default: 20 mm).
 /// - 4 → 5 (ticket 14): a piece's `placement` on the avatar (default: not placed).
-/// - 5 → 6 (ticket 07): a piece's seam `allowance` (default: 10 mm, no segment widths).
-const MIGRATIONS: &[Migration] = &[no_change, no_change, no_change, no_change, no_change];
+/// - 5 → 6 (ticket 09): a piece's `fold` (default: none).
+/// - 6 → 7 (ticket 07): a piece's seam `allowance` (default: 10 mm, no segment widths).
+const MIGRATIONS: &[Migration] = &[
+    no_change, no_change, no_change, no_change, no_change, no_change,
+];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
     "add one migration step for each new file version"
@@ -290,6 +295,7 @@ fn check_project(project: &mut Project) -> Result<u64, String> {
         }
     }
     project.check_seams()?;
+    project.check_folds()?;
     for seam in &project.seams {
         let id = seam.id.0;
         if id == 0 || id > MAX_ID {
@@ -582,11 +588,11 @@ mod tests {
         );
     }
 
-    /// A version 6 file (ticket 07): a piece with a seam allowance of 15 mm and two segments with
+    /// A version 7 file (ticket 07): a piece with a seam allowance of 15 mm and two segments with
     /// their own (5 mm and none), a piece with no allowance. Keep this test.
-    const VERSION_6: &str = r#"{
+    const VERSION_7: &str = r#"{
   "format": "toile",
-  "version": 6,
+  "version": 7,
   "nextId": 11,
   "project": {
     "name": "Skirt",
@@ -634,9 +640,9 @@ mod tests {
 }"#;
 
     #[test]
-    fn the_version_6_file_opens_with_its_seam_allowances() {
+    fn the_version_7_file_opens_with_its_seam_allowances() {
         let mut engine = Engine::new();
-        let snapshot = engine.load(VERSION_6.as_bytes()).unwrap();
+        let snapshot = engine.load(VERSION_7.as_bytes()).unwrap();
         let front = engine.piece(PieceId(1)).unwrap();
         assert_eq!(front.allowance().width(), 15.0);
         assert_eq!(
@@ -659,8 +665,8 @@ mod tests {
         copy.load(&engine.save().unwrap()).unwrap();
         assert_eq!(model(&copy), model(&engine));
         // Both fields can be left out.
-        let short = VERSION_6.replace(r#""width": 15.0, "segments": { "3": 5.0, "4": 0.0 }"#, "");
-        assert_ne!(short, VERSION_6);
+        let short = VERSION_7.replace(r#""width": 15.0, "segments": { "3": 5.0, "4": 0.0 }"#, "");
+        assert_ne!(short, VERSION_7);
         engine.load(short.as_bytes()).unwrap();
         assert_eq!(
             engine.piece(PieceId(1)).unwrap().allowance(),
@@ -670,7 +676,10 @@ mod tests {
 
     #[test]
     fn older_files_get_the_default_seam_allowance() {
-        for file in [VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5] {
+        let version_6 = VERSION_5.replace("\"version\": 5", "\"version\": 6");
+        for file in [
+            VERSION_1, VERSION_2, VERSION_3, VERSION_4, VERSION_5, &version_6,
+        ] {
             let mut engine = Engine::new();
             engine.load(file.as_bytes()).unwrap();
             for piece in engine.pieces() {
@@ -698,14 +707,14 @@ mod tests {
             (r#""3": 5.0"#, r#""99": 5.0"#),
             (r#""3": 5.0"#, r#""x": 5.0"#),
         ] {
-            let text = VERSION_6.replacen(from, to, 1);
-            assert_ne!(text, VERSION_6);
+            let text = VERSION_7.replacen(from, to, 1);
+            assert_ne!(text, VERSION_7);
             let error = Engine::new().load(text.as_bytes()).unwrap_err();
             assert!(matches!(error, LoadError::Damaged(_)), "{to}: {error:?}");
         }
         let error = Engine::new()
             .load(
-                VERSION_6
+                VERSION_7
                     .replacen(r#""3": 5.0"#, r#""8": 5.0"#, 1)
                     .as_bytes(),
             )
@@ -967,7 +976,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 6,
+                "version": 7,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -997,7 +1006,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 6,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 7,"),
             "readable: {text}"
         );
     }

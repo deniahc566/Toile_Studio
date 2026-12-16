@@ -82,6 +82,10 @@ impl Project {
             | Command::CancelGesture => {
                 unreachable!("the engine applies {command:?} itself")
             }
+            // The fold line (ticket 09): fold.rs.
+            Command::SetFold { .. } | Command::ClearFold { .. } | Command::Unfold { .. } => {
+                self.apply_fold(command, ids)
+            }
             // Seams (ticket 10): seam.rs.
             Command::AddSeam { .. } | Command::FlipSeam { .. } | Command::DeleteSeams { .. } => {
                 self.apply_seam(command, ids)
@@ -170,7 +174,8 @@ impl Project {
 }
 
 fn piece_snapshot(piece: &Arc<Piece>) -> PieceSnapshot {
-    let path = piece.path();
+    // The sizes of the whole piece: a folded piece with its mirrored half (ticket 09).
+    let path = piece.full_path();
     let bounds = path.bounds();
     PieceSnapshot {
         id: piece.id(),
@@ -187,6 +192,7 @@ fn piece_snapshot(piece: &Arc<Piece>) -> PieceSnapshot {
         grainline: crate::marks::grainline_snapshot(piece),
         mesh_edge_length: piece.mesh_edge_length(),
         placement: piece.placement().cloned(),
+        fold: piece.fold(),
         allowance: crate::allowance::allowance_snapshot(piece),
     }
 }

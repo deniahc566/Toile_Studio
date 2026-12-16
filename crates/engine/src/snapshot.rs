@@ -38,7 +38,7 @@ pub struct PieceSnapshot {
     pub name: String,
     /// The number of outline points.
     pub point_count: usize,
-    /// The size of the bounding box.
+    /// The size of the bounding box (of the full piece, also for a folded piece).
     pub width: f64,
     pub height: f64,
     pub area: f64,
@@ -57,6 +57,9 @@ pub struct PieceSnapshot {
     pub mesh_edge_length: f64,
     /// Where the piece is on the avatar (ticket 14), or `None`: not in the 3D view.
     pub placement: Option<crate::placement::Placement>,
+    /// The fold line (ticket 09): an outline segment by its start point, or `None`. The sizes
+    /// above are of the full piece (both halves); `points` and `segments` are the drawn half.
+    pub fold: Option<PointId>,
     /// The seam allowance (ticket 07): the widths, and why there is no cutting line.
     pub allowance: crate::allowance::AllowanceSnapshot,
 }
