@@ -16,9 +16,9 @@
 
 pub mod arrange;
 pub mod glb;
-pub mod scene;
 pub mod json;
 pub mod mannequin;
+pub mod scene;
 
 use glam::Vec3;
 

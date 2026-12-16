@@ -114,9 +114,14 @@ pub fn write_scene(meshes: &[SceneMesh], materials: &[Material], info: AssetInfo
         let count = mesh.positions.len();
         let (min, max) = bounds3(&mesh.positions);
         let (nmin, nmax) = bounds3(&mesh.normals);
-        let vec3 = |v: [f32; 3]| format!("[{},{},{}]", json_f32(v[0]), json_f32(v[1]), json_f32(v[2]));
+        let vec3 =
+            |v: [f32; 3]| format!("[{},{},{}]", json_f32(v[0]), json_f32(v[1]), json_f32(v[2]));
         let bytes3 = |values: &[[f32; 3]]| -> Vec<u8> {
-            values.iter().flatten().flat_map(|v| v.to_le_bytes()).collect()
+            values
+                .iter()
+                .flatten()
+                .flat_map(|v| v.to_le_bytes())
+                .collect()
         };
         let position = add(&bytes3(&mesh.positions), ARRAY_BUFFER, &|view| {
             format!(
@@ -136,7 +141,9 @@ pub fn write_scene(meshes: &[SceneMesh], materials: &[Material], info: AssetInfo
             assert_eq!(uvs.len(), count);
             let bytes: Vec<u8> = uvs.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
             add(&bytes, ARRAY_BUFFER, &|view| {
-                format!(r#"{{"bufferView":{view},"componentType":5126,"count":{count},"type":"VEC2"}}"#)
+                format!(
+                    r#"{{"bufferView":{view},"componentType":5126,"count":{count},"type":"VEC2"}}"#
+                )
             })
         });
         let index_bytes: Vec<u8> = mesh.indices.iter().flat_map(|i| i.to_le_bytes()).collect();
@@ -204,5 +211,9 @@ fn bounds3(values: &[[f32; 3]]) -> ([f32; 3], [f32; 3]) {
             max[k] = max[k].max(v[k]);
         }
     }
-    if values.is_empty() { ([0.0; 3], [0.0; 3]) } else { (min, max) }
+    if values.is_empty() {
+        ([0.0; 3], [0.0; 3])
+    } else {
+        (min, max)
+    }
 }

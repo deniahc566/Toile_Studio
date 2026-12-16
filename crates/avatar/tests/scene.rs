@@ -24,10 +24,16 @@ fn a_rotated_grainline_puts_u_along_the_weft_and_v_along_the_warp() {
     assert!(close(warp[0] as f32, -1.0) && close(weft[1] as f32, 1.0));
     // One metre along the weft (pattern +y): u = 1, v = 0.
     let along_weft = grain_uv([0.0, 1000.0], warp, weft);
-    assert!(close(along_weft[0], 1.0) && close(along_weft[1], 0.0), "{along_weft:?}");
+    assert!(
+        close(along_weft[0], 1.0) && close(along_weft[1], 0.0),
+        "{along_weft:?}"
+    );
     // 200 mm against the warp (pattern +x): v = -0.2, u = 0.
     let along_x = grain_uv([200.0, 0.0], warp, weft);
-    assert!(close(along_x[0], 0.0) && close(along_x[1], -0.2), "{along_x:?}");
+    assert!(
+        close(along_x[0], 0.0) && close(along_x[1], -0.2),
+        "{along_x:?}"
+    );
 }
 
 #[test]
@@ -54,7 +60,12 @@ fn srgb_goes_to_linear_with_the_standard_curve() {
 }
 
 fn quad(name: &str, material: usize, uvs: bool) -> SceneMesh {
-    let positions = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]];
+    let positions = vec![
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+    ];
     let indices = vec![0, 1, 2, 0, 2, 3];
     SceneMesh {
         name: name.into(),
@@ -85,7 +96,11 @@ fn a_scene_reads_back_with_its_meshes_materials_uvs_and_normals() {
     let bytes = write_scene(
         &[quad("Front", 0, true), quad("Avatar", 1, false)],
         &materials,
-        AssetInfo { generator: "test", copyright: "", name: "" },
+        AssetInfo {
+            generator: "test",
+            copyright: "",
+            name: "",
+        },
     );
     let file = gltf::Gltf::from_slice(&bytes).unwrap();
     let document = &file.document;
@@ -94,13 +109,25 @@ fn a_scene_reads_back_with_its_meshes_materials_uvs_and_normals() {
     let primitive = mesh.primitives().next().unwrap();
     let reader = primitive.reader(|_| file.blob.as_deref());
     assert_eq!(reader.read_positions().unwrap().count(), 4);
-    assert_eq!(reader.read_normals().unwrap().next().unwrap(), [0.0, 0.0, 1.0]);
+    assert_eq!(
+        reader.read_normals().unwrap().next().unwrap(),
+        [0.0, 0.0, 1.0]
+    );
     let uvs: Vec<[f32; 2]> = reader.read_tex_coords(0).unwrap().into_f32().collect();
     assert_eq!(uvs[2], [1.0, 1.0]);
     let material = primitive.material();
     assert!(material.double_sided());
-    assert_eq!(material.pbr_metallic_roughness().base_color_factor(), [0.1, 0.2, 0.3, 1.0]);
-    let avatar = document.meshes().nth(1).unwrap().primitives().next().unwrap();
+    assert_eq!(
+        material.pbr_metallic_roughness().base_color_factor(),
+        [0.1, 0.2, 0.3, 1.0]
+    );
+    let avatar = document
+        .meshes()
+        .nth(1)
+        .unwrap()
+        .primitives()
+        .next()
+        .unwrap();
     assert!(avatar.get(&gltf::Semantic::TexCoords(0)).is_none());
     assert!(!avatar.material().double_sided());
 }

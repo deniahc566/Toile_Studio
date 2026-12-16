@@ -19,7 +19,9 @@ use std::collections::HashMap;
 
 use js_sys::{Promise, Uint8Array};
 use toile_avatar::glb::AssetInfo;
-use toile_avatar::scene::{Material, SceneMesh, grain_uv, smooth_normals, srgb_to_linear, write_scene};
+use toile_avatar::scene::{
+    Material, SceneMesh, grain_uv, smooth_normals, srgb_to_linear, write_scene,
+};
 use toile_engine::fabric::color_bytes;
 use toile_engine::{DEFAULT_PRESET, PieceId, placed_positions, preset};
 use wasm_bindgen::prelude::*;
@@ -62,9 +64,11 @@ impl ViewportCanvas {
         if parts.is_empty() && avatar.is_none() {
             return Err(JsError::new("No piece is placed on the avatar."));
         }
-        let read = self.sim.cloth.as_ref().map(|cloth| {
-            cloth.read_positions(&self.gpu.device, &self.gpu.queue)
-        });
+        let read = self
+            .sim
+            .cloth
+            .as_ref()
+            .map(|cloth| cloth.read_positions(&self.gpu.device, &self.gpu.queue));
         let palette_avatar = self.palette.avatar;
         Ok(wasm_bindgen_futures::future_to_promise(async move {
             let cloth: Vec<[f32; 3]> = match read {
@@ -106,16 +110,29 @@ impl ViewportCanvas {
                     .flat_map(|t| [t.v[0], t.v[1], t.v[2]])
                     .map(|slot| local[&slot])
                     .collect();
-                let pattern = slots.slots.iter().map(|&s| setup.pattern[s as usize]).collect();
+                let pattern = slots
+                    .slots
+                    .iter()
+                    .map(|&s| setup.pattern[s as usize])
+                    .collect();
                 (Source::Slots(slots.slots.clone()), pattern, indices)
             } else {
-                let Some(placement) = piece.placement() else { continue };
-                let Some(point) = placement.arrangement_point() else { continue };
-                let Some(mesh) = meshes.cache.mesh(id) else { continue };
+                let Some(placement) = piece.placement() else {
+                    continue;
+                };
+                let Some(point) = placement.arrangement_point() else {
+                    continue;
+                };
+                let Some(mesh) = meshes.cache.mesh(id) else {
+                    continue;
+                };
                 let positions = placed_positions(&mesh.positions, placement, point);
                 (
                     Source::Placed(positions.iter().map(|v| v.to_array()).collect()),
-                    mesh.positions.iter().map(|p| [p.x as f32, p.y as f32]).collect(),
+                    mesh.positions
+                        .iter()
+                        .map(|p| [p.x as f32, p.y as f32])
+                        .collect(),
                     mesh.triangles.iter().flatten().copied().collect(),
                 )
             };
