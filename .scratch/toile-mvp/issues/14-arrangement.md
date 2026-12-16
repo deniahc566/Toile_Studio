@@ -4,7 +4,7 @@
 
 **Blocked by:** 11 Mesh a piece, 12 3D viewport with avatar
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Arrangement points (front torso, back torso, left arm, right arm and more) show in 3D when the arrangement tool is active.
 - [x] The user puts a piece on a point with a tap in 3D or in the inspector.
