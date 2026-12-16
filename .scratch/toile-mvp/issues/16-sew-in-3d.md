@@ -4,7 +4,7 @@
 
 **Blocked by:** 10 Sew in 2D, 15 Collide with the avatar
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Seams from 2D become sewing constraints in the simulation. Their stiffness increases until the edges meet.
 - [x] The meshes of the two sides of a seam have matching vertices along the seam.
