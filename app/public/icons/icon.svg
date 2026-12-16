@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Toile</title>
+  <!--
+    The Toile app icon, and the source of the PNG icons (app/scripts/make-icons.mjs).
+    A plain weave of three warp threads and three weft threads on brand-indigo. The left warp thread
+    is brand-selvedge (the red selvedge line), the middle weft thread is lime-400 (the accent);
+    the others are brand-ecru. Grid: threads 56 wide, 44 apart, gaps of 10 at each crossing.
+    Everything is inside the maskable safe zone (a circle of radius 205 at the center).
+    #ground is the color of the full-bleed icons (maskable, apple-touch-icon): keep its id.
+  -->
+  <rect id="ground" width="512" height="512" rx="96" fill="#1a2444"/>
+  <!-- Weft threads (rows), under everything. -->
+  <rect x="96" y="128" width="320" height="56" fill="#f4eee0"/>
+  <rect x="96" y="228" width="320" height="56" fill="#baed3f"/>
+  <rect x="96" y="328" width="320" height="56" fill="#f4eee0"/>
+  <!-- Warp threads (columns), over the weft, with a gap on each side. -->
+  <rect x="118" y="96" width="76" height="320" fill="#1a2444"/>
+  <rect x="128" y="96" width="56" height="320" fill="#c5372f"/>
+  <rect x="218" y="96" width="76" height="320" fill="#1a2444"/>
+  <rect x="228" y="96" width="56" height="320" fill="#f4eee0"/>
+  <rect x="318" y="96" width="76" height="320" fill="#1a2444"/>
+  <rect x="328" y="96" width="56" height="320" fill="#f4eee0"/>
+  <!-- The crossings where the weft goes over the warp (plain weave: every second crossing). -->
+  <rect x="218" y="118" width="76" height="76" fill="#1a2444"/>
+  <rect x="218" y="128" width="76" height="56" fill="#f4eee0"/>
+  <rect x="118" y="218" width="76" height="76" fill="#1a2444"/>
+  <rect x="118" y="228" width="76" height="56" fill="#baed3f"/>
+  <rect x="318" y="218" width="76" height="76" fill="#1a2444"/>
+  <rect x="318" y="228" width="76" height="56" fill="#baed3f"/>
+  <rect x="218" y="318" width="76" height="76" fill="#1a2444"/>
+  <rect x="218" y="328" width="76" height="56" fill="#f4eee0"/>
+</svg>

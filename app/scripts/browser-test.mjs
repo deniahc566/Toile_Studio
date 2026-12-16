@@ -3,7 +3,7 @@
 // what a person does: start a new project from the menu and with the keyboard, then reads the status bar;
 // draw pieces with clicks and taps, select, rename, delete, undo and redo them; Apple Pencil and touch
 // rules with synthetic PointerEvents (pen mode, palms, long press); autosave, reload, the Open project
-// dialog, export and open a .toile file.
+// dialog, export and open a .toile file; install as an app (browser-test-pwa.mjs).
 // The 2D canvas checks read pixels from screenshots and compare them with the canvas tokens (CSS variables).
 // Playwright is not a dependency: the test uses the copy on the machine (require('playwright')).
 // SCREENSHOTS=<folder> saves a screenshot of each view. ONLY=<text> runs only the checks whose name has <text>.
@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { viewportChecks } from './browser-test-3d.mjs';
 import { editChecks } from './browser-test-edit.mjs';
+import { pwaChecks } from './browser-test-pwa.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -35,6 +36,7 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
   '.glb': 'model/gltf-binary',
 };
 
@@ -1330,6 +1332,9 @@ try {
 
   // ---- Edit points and curves (ticket 05): browser-test-edit.mjs ----
   await editChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, assertColorNear, near, pieceValues, shot, axe });
+
+  // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
+  await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });
 
   // Without WebGPU: Chromium without the WebGPU switches has navigator.gpu but no adapter here, and a
   // page without navigator.gpu is an old browser. The 2D pane shows a message; the rest works.

@@ -22,6 +22,9 @@ A browser and iPad app to make garment patterns in 2D and drape them in 3D. A Ru
 | `app/src/storage/` | The project storage: OPFS in a module worker (`storage-worker.ts`, `opfs-store.ts`, two slots per project in `slots.ts`) and its client (`worker-storage.ts`). |
 | `app/src/FileMenu.svelte`, `OpenProjectDialog.svelte`, `SaveStatus.svelte`, `export.ts` | The File menu, the Open project dialog, "Saved" in the status bar, export (share sheet or download). |
 | `app/src/PointPanel.svelte` | The inspector of the selected points and segments (ticket 05). |
+| `app/src/pwa/` | Install as an app: the service worker (`sw.ts`, its rules in `sw-core.ts`), the update message (`updates.svelte.ts`, `update-state.ts`), persistent storage (`persistence.svelte.ts`, `StorageNote.svelte`), `start.ts` (called by `main.ts`), and the build side (`precache.ts`). |
+| `app/vite/service-worker-plugin.ts` | Vite plugin: writes `dist/sw.js` and the build version after a production build. |
+| `app/public/` | Copied as is into `dist/`: `manifest.webmanifest` and `icons/` (`icon.svg` is the source; the PNGs are made by `make-icons`). |
 | `app/src/wasm-engine.ts` | Loads the WebAssembly engine. |
 | `app/src/gpu.svelte.ts`, `app/src/wasm-gpu.ts` | `GpuStore`: WebGPU status (`loading`, `ready`, `unsupported`, `failed`, `lost`) and the shared `Gpu`. |
 | `app/src/PatternPane.svelte` | The 2D pane: the WebGPU canvas and its notices. |
@@ -30,7 +33,7 @@ A browser and iPad app to make garment patterns in 2D and drape them in 3D. A Ru
 | `app/src/layout/` | `PaneLayout`: 2D and 3D side by side with a split (landscape), or tabs (portrait, narrow window). |
 | `app/src/input/` | The input rules of all canvases: `PointerPolicy` (pen mode, palm rejection, long press, tools or navigation; no DOM) and `InputSession` (pen mode, one per window) in `pointer-policy.svelte.ts`; DOM helpers in `canvas-input.ts`. `PenModeStatus.svelte` shows pen mode in the status bar. |
 | `app/src/generated/` | wasm-bindgen output (git-ignored). Made by `npm run build:wasm -w @toile/app`. |
-| `app/scripts/` | `build-wasm.mjs` (cargo + wasm-bindgen), `browser-test.mjs` with `browser-test-3d.mjs` and `browser-test-edit.mjs` (Playwright). |
+| `app/scripts/` | `build-wasm.mjs` (cargo + wasm-bindgen), `make-icons.mjs` (PNG icons from `icon.svg`), `browser-test.mjs` with `browser-test-3d.mjs`, `browser-test-edit.mjs` and `browser-test-pwa.mjs` (Playwright). |
 | `ui/` | `@toile/ui`: the Svelte component library and `toile.css`. See `ui/README.md`. |
 | `tokens/`, `scripts/build_tokens.py`, `build/` | Design tokens: source, generator, generated CSS and Rust (`build/tokens.rs`). Do not edit `build/`. |
 | `design-system/` | The design system pages (writing, input, tokens, library rules). Do not edit. |
@@ -67,6 +70,7 @@ App.svelte ──engine.dispatch({ type: 'newProject' })──▶ EngineStore (a
 - Autosave (`Autosave`): 500 ms after the last change (the key is the engine `revision`), and at once on `visibilitychange` to hidden and on `pagehide`; Mod+S saves at once. Before the engine gets another project (new, open, open file), `flush()` takes the bytes of the open one synchronously. The status bar shows "Saving", "Saved" or "Not saved".
 - `ProjectSession`: at start, storage reads the last project while the wasm loads, then it opens. New project is stored at once. The Open project dialog (File menu, Mod+O) lists the projects with Open, Rename (the open project: a `renameProject` command; another project: a scratch engine loads, renames and saves it) and Delete (a `ConfirmDialog`; if it is the open project, the last saved one opens, else a new project). Open file (`<input type="file" accept=".toile">`) opens a file as a new stored project. Export project (`export.ts`) uses the share sheet on a touch device when `navigator.canShare({ files })` is true, else a download.
 - Without OPFS (an old browser, some private modes) a warning shows, nothing is saved ("Not saved") and Export still works. Two tabs that change the same project are not handled: the last write wins.
+- Persistent storage (`app/src/pwa/persistence.svelte.ts`): at the first write of a session (`ProjectSession` asks, not at the start), `navigator.storage.persisted()`, then `persist()` if it is false. If the browser does not give it, a warning with "Export project" shows once on this device (`localStorage` key `toile.storage-warning`). The Open project dialog always shows the state under the list (`StorageNote`): "Projects are kept on this device", or the warning with Export project.
 
 ## Edit points and curves (ticket 05)
 
@@ -131,6 +135,20 @@ ViewportPane ── ViewportView.attach(canvas) ── new ViewportCanvas(gpu, c
 
 The 3D pane does not use `PointerPolicy` yet (its `OrbitNavigation` has its own touch and pen rules); ticket 17 moves it over. A new canvas: give it the `tl-surface` class, make a `PointerPolicy` with the shared `InputSession` and a sink (`down(p, route)`, `move`, `up`, `cancel`, `longPress`), send it every `pointerdown/move/up/cancel` and `lostpointercapture`, act on the `down()` result (`ignored`, `held`, `taken`, `free`), call `blockPageGestures`, `reset()` on blur and detach, and use `dispatchContextMenu` and `allowsNativeContextMenu` as `PatternView` does.
 
+## Install as an app (PWA)
+
+Toile can be added to the iPad Home Screen (Safari: Share, Add to Home Screen) or installed from Chrome and Edge. After one visit with the network, it opens without the network, with the last project.
+
+- `app/public/manifest.webmanifest`: name and short name "Toile", `display: standalone`, `orientation: any` (Split View, Stage Manager), `start_url`, `scope` and `id` `./` (it works under a sub-path), `theme_color` and `background_color` from the dark tokens (`surface-panel`, `surface-app`; a unit test compares them with `build/toile.css`). Icons: `icon.svg` (any), 192 and 512 PNG (any), 192 and 512 PNG (maskable).
+- `index.html`: the manifest, `theme-color` (it follows the theme: `start.ts`), the SVG favicon, `apple-touch-icon` (180 px), `apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style` `default` (readable in both themes; `black-translucent` would put white status bar text on the light theme), `apple-mobile-web-app-title`, and `viewport-fit=cover`. The app chrome (`.app` in `App.svelte`) has the `safe-area-inset-*` padding, and the messages stay above it.
+- Icons: `app/public/icons/icon.svg` is the one source: a plain weave on `brand-indigo`, the left warp thread `brand-selvedge`, the middle weft thread `lime-400`, the others `brand-ecru`. After a change to it, run `npm run make-icons -w @toile/app` (Chromium from the Playwright copy draws the PNGs) and commit the PNGs.
+- Service worker (`app/src/pwa/sw.ts`, made into `dist/sw.js` by `app/vite/service-worker-plugin.ts`, production builds only; `npm run dev` and the unit tests have none):
+  - The app shell is every file of `dist/` except `sw.js`, source maps and the `.woff` fonts that have a `.woff2` twin: HTML, JS, CSS, `.woff2`, the `.wasm`, the avatar `.glb`, the manifest and the icons (about 2 MB). `sw.js` starts with `self.__TOILE_BUILD__ = { version, assets }`. The version is a hash of the shell files (names and bytes) and the worker code; `index.html` gets it too (`<meta name="toile-version">`). The cache is `toile <scope> <version>`.
+  - Install: puts the whole shell into the new cache (if one file fails, the install fails and the old worker stays). Files in `assets/` have a content hash in the name, so they are copied from the old cache; the others are downloaded with `cache: no-cache`. Activate: deletes the caches of older versions of the same scope (other apps and a Toile at another path stay), then `clients.claim()`.
+  - Fetch: a shell file comes from the cache (cache first). A page load in the scope goes to the network first, else (no network, a 5xx, or more than 4 s) the cached `index.html`. Other requests (other origins, other paths, POST, files not in the shell) are not touched. Nothing is cached at run time; the projects are in OPFS, not in the cache.
+  - Updates (`updates.svelte.ts`, rules in `update-state.ts`): a new worker waits. The page asks its version: if it is the page's own build (the page came from the network), the worker takes over with no message and no reload. Else the message "A new version is available." stays with "Reload to update" (or until the person closes it). "Reload to update" flushes autosave, tells the worker to take over (`skip-waiting`), and reloads once at `controllerchange` (or after 5 s). The app also checks for a new `sw.js` when it comes back to the front after an hour.
+- `npm run test:browser` checks the manifest (Chromium reads it with no errors and the app is installable), the icons, that the worker controls the page, an offline reload and an offline start with the last project (no request reaches the server), the update message with a changed `sw.js`, the silent takeover, and persistent storage given or refused (an init script replaces `navigator.storage.persist`).
+
 ## Commands
 
 Run them at the repo root.
@@ -147,6 +165,7 @@ Run them at the repo root.
 | `npm run build` | `build:deps`, then the production build in `app/dist/`. |
 | `npm run preview -w @toile/app` | Serves `app/dist/`. |
 | `npm test -w @toile/app` | App unit tests (jsdom). They load the real wasm engine from `app/src/generated/`. |
+| `npm run make-icons -w @toile/app` | Makes the PNG icons in `app/public/icons/` from `icon.svg`. Commit them. |
 | `npm run test:browser -w @toile/app` | Serves `app/dist/` with a plain static server and tests it in Chromium. `SCREENSHOTS=<folder>` saves screenshots; `ONLY=<text>` runs only the checks whose name has the text. |
 | `npm run dev -w @toile/ui` | The component gallery. |
 
@@ -155,3 +174,15 @@ Needs: Rust with the `wasm32-unknown-unknown` target, the wasm-bindgen CLI at th
 ## Deploy
 
 `npm run build` writes a static folder, `app/dist/`. Asset URLs are relative, so it works from any folder of any static file server. The server must send `.wasm` files as `application/wasm` (most hosts do); with another type the app still works, but the browser cannot compile the module while it downloads.
+
+For the service worker the site must be HTTPS (or `localhost`). The worker's scope is the folder of `sw.js`, so serve all of `dist/` from one folder. What the host sends:
+
+| Files | Content-Type | Cache-Control |
+|---|---|---|
+| `sw.js` | `text/javascript` (a JavaScript type is required) | `no-cache` (the browser checks it at each page load; do not keep it in a CDN for long) |
+| `index.html` | `text/html` | `no-cache` |
+| `manifest.webmanifest` | `application/manifest+json` | `no-cache` |
+| `icons/*` | `image/png`, `image/svg+xml` | `no-cache` or short |
+| `assets/*` (names with a content hash) | `.js` JavaScript, `.wasm` `application/wasm`, `.woff2` `font/woff2`, `.glb` `model/gltf-binary` | `public, max-age=31536000, immutable` |
+
+No COOP/COEP headers are necessary (no wasm threads yet). An old `sw.js` that a CDN keeps for a long time only delays updates; the worker always gets the new `index.html` from the network first.
