@@ -1,5 +1,5 @@
 // The projects of this device: which stored project is open, autosave, and the commands of the
-// File menu and the Open project dialog (new, open, open file, rename, delete).
+// File menu and the Open project dialog (new, open, open file, open sample, rename, delete).
 //
 // The engine makes and reads the bytes (EngineStore.save and open); the storage keeps them
 // (ProjectStorage: OPFS in a worker). Changes to the engine are synchronous: before the engine
@@ -154,6 +154,16 @@ export class ProjectSession {
       return false;
     }
     return this.#load(bytes, file.name, (name) => ({ id: newProjectId(), name, modified: Date.now() }), false);
+  }
+
+  /**
+   * Opens a sample project (`toile_engine::sample`, e.g. `bodice`) as a new stored project: a copy,
+   * so a change does not change the sample. False if there is no such sample.
+   */
+  openSample(key: string): boolean {
+    const bytes = this.#engine.sample(key);
+    if (!bytes) return false;
+    return this.#load(bytes, 'The sample', (name) => ({ id: newProjectId(), name, modified: Date.now() }), false);
   }
 
   /** Renames a stored project. The open project gets a renameProject command (an undo step). */

@@ -5,10 +5,11 @@
 //   once per animation frame (only when the GPU finished the last frame, so a slow
 //   GPU gives slow motion, never a growing queue) until it comes to rest: the GPU measures the
 //   motion every few frames and the reading comes back without waiting. Then the frames stop.
+// - The seams between the placed pieces sew them together (ticket 16; a sewn piece has no pins).
 // - It pauses while the page is hidden, and builds the cloth again (at its first position) when
-//   a piece's mesh, placement, fabric or grainline changes, or a piece is placed or removed from
-//   the avatar (a fabric color change only recolors it, ticket 18). Live re-meshing that keeps the
-//   cloth's shape is ticket 19.
+//   a piece's mesh, placement, fabric or grainline changes, a piece is placed or removed from the
+//   avatar, or a seam between placed pieces is added, removed or changed (a fabric color change
+//   only recolors it, ticket 18). Live re-meshing that keeps the cloth's shape is ticket 19.
 // - While it runs (or is at rest), the user can take the cloth and pull it (ticket 17,
 //   viewport-input.ts): a drag wakes a cloth at rest, and the release lets it fall back.
 // The cloth is not part of the project: nothing here is saved or undone.
@@ -34,6 +35,7 @@ export interface ClothCanvas {
   clothReference(frames: number): Float32Array;
   labCantilever(key: string, warp: boolean, frames: number): Promise<LabCantilever>;
   clothBodyDistances(positions: Float32Array): Float32Array;
+  clothSeamGaps(positions: Float32Array): Float32Array;
   clothDrag?(): ClothDrag | null;
 }
 
@@ -90,6 +92,16 @@ export interface Comparison {
   maxMove: number;
   /** With a drag (ticket 17): the distance of the dragged vertex from the target at the first position and after the frames (CPU), m. */
   drag: { before: number; after: number } | null;
+}
+
+/** How far the seams of the cloth are open (window.__toileSimulation.seams), metres. */
+export interface SeamGaps {
+  /** The sewn pairs of points (springs). */
+  springs: number;
+  /** The largest distance between two sewn points. */
+  maxGap: number;
+  /** The mean distance between two sewn points. */
+  meanGap: number;
 }
 
 /** Where the cloth is against the body (window.__toileSimulation.contact), metres. */
@@ -383,6 +395,18 @@ export class Simulation {
           if (distances[i] < distances[i + 2] + 5e-4) touching++;
         }
         return { vertices: distances.length / 3, field, body, touching };
+      },
+      /** How far the seams of the GPU cloth are open (metres). */
+      seams: async (): Promise<SeamGaps> => {
+        const cloth = canvas();
+        const gaps = cloth.clothSeamGaps(await cloth.readClothPositions());
+        let maxGap = 0;
+        let sum = 0;
+        for (const gap of gaps) {
+          maxGap = Math.max(maxGap, Number.isFinite(gap) ? gap : Infinity);
+          sum += gap;
+        }
+        return { springs: gaps.length, maxGap, meanGap: gaps.length ? sum / gaps.length : 0 };
       },
       /** The GPU time of one frame, ms: `frames` frames in one submit, waited for. */
       benchmark: async (frames: number): Promise<number> => {

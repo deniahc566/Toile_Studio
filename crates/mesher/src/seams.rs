@@ -1,0 +1,248 @@
+//! Matching vertices along seams (ticket 16): the two sides of a seam get the same number of mesh
+//! edges, so the simulation sews them vertex to vertex.
+//!
+//! A seam side is a span of outline segments (`toile_engine::EdgeSpan`). [`mesh_inputs`] gives
+//! every piece's [`MeshInput`] with `segment_edges` set on the segments of its seams: for each
+//! seam, in the order the seams were made, the count `n` of the side that needs more edges (each
+//! segment at about its piece's mesh edge length, as [`auto_edge_count`] gives it), shared
+//! out on each side over its segments by their length. So the k-th vertex of one side is at about
+//! the same fraction of its length as the k-th vertex of the other side (exactly when each side
+//! is one segment), and a length difference is spread along the whole seam.
+//!
+//! A segment in two seams (seams can be M:N) keeps the count of the first seam; a later seam
+//! shares its count out over its other segments. If a seam cannot match (both sides are already
+//! fixed with different counts), its sides keep their counts and the simulation sews it by the
+//! fraction of length instead (`toile_sim`). Counts are derived data: nothing is saved.
+//!
+//! Folded pieces (ticket 09): seams name the real points of the drawn half; in the mesh of the
+//! full piece the edges of a real segment are those of the full outline segment `k` whose
+//! `PieceGeometry::segments[k]` is that segment, not mirrored ([`span_segments`]). Its mirror
+//! image gets the same count, so the mesh stays symmetric (it is not sewn: sewing the mirrored
+//! side too is a later choice).
+
+use std::collections::BTreeMap;
+
+use toile_engine::{EdgeSpan, Engine, Piece, PieceGeometry, PieceId};
+
+use crate::sample::{MAX_SEGMENT_EDGES, auto_edge_count};
+use crate::{Mesh, MeshInput};
+
+/// The mesh input of every piece of the open project, in piece order: [`MeshInput::from_piece`]
+/// with the edge counts that its seams need (see the module docs).
+pub fn mesh_inputs(engine: &Engine) -> Vec<(PieceId, MeshInput)> {
+    let mut counts = seam_edge_counts(engine);
+    engine
+        .pieces()
+        .map(|piece| {
+            let mut input = MeshInput::from_piece(piece);
+            if let Some(edges) = counts.remove(&piece.id()) {
+                input.segment_edges = edges;
+            }
+            (piece.id(), input)
+        })
+        .collect()
+}
+
+/// The full outline segments of a seam side, in outline order: indices into
+/// `geometry.segments` (the piece's [`PieceGeometry`]), which are the mesh's outline segments
+/// ([`Mesh::segment_vertices`]). `None` if the span does not resolve on the piece (a seam whose
+/// point is gone is removed after the next command).
+pub fn span_segments(
+    piece: &Piece,
+    geometry: &PieceGeometry,
+    span: &EdgeSpan,
+) -> Option<Vec<usize>> {
+    if span.piece != piece.id() {
+        return None;
+    }
+    piece
+        .span_segments(span.from, span.to)?
+        .iter()
+        .map(|&start| {
+            geometry
+                .segments
+                .iter()
+                .position(|s| !s.mirrored && s.segment == start)
+        })
+        .collect()
+}
+
+/// The mesh vertices along the outline segments `segments` (they follow each other, in outline
+/// order), from the start of the first to the end of the last. `None` if a segment is not in the
+/// mesh or the segments do not follow each other.
+pub fn span_vertices(mesh: &Mesh, segments: &[usize]) -> Option<Vec<u32>> {
+    let mut vertices: Vec<u32> = Vec::new();
+    for &k in segments {
+        let list = mesh.segment_vertices(k);
+        if list.len() < 2 {
+            return None;
+        }
+        match vertices.last() {
+            None => vertices.extend(list),
+            Some(&last) if last == list[0] => vertices.extend(&list[1..]),
+            Some(_) => return None,
+        }
+    }
+    (vertices.len() >= 2).then_some(vertices)
+}
+
+/// One side of a seam: its piece, its full outline segments, their lengths (mm) and their
+/// automatic edge counts.
+struct Side {
+    piece: PieceId,
+    segments: Vec<usize>,
+    lengths: Vec<f64>,
+    automatic: Vec<u32>,
+}
+
+/// The edge count of each full outline segment of each piece that a seam needs (`None`: the
+/// automatic count), by piece; a piece without seams is not in the map.
+pub fn seam_edge_counts(engine: &Engine) -> BTreeMap<PieceId, Vec<Option<u32>>> {
+    let mut geometries: BTreeMap<PieceId, PieceGeometry> = BTreeMap::new();
+    let mut fixed: BTreeMap<(PieceId, usize), u32> = BTreeMap::new();
+    let mut side = |span: &EdgeSpan| -> Option<Side> {
+        let piece = engine.piece(span.piece)?;
+        let geometry = geometries
+            .entry(span.piece)
+            .or_insert_with(|| piece.geometry());
+        let segments = span_segments(piece, geometry, span)?;
+        let all: Vec<_> = geometry.outline.segments_from().collect();
+        let h = piece.mesh_edge_length();
+        let (lengths, automatic) = segments
+            .iter()
+            .map(|&k| {
+                let (from, segment) = all[k];
+                (segment.length(from), auto_edge_count(from, &segment, h))
+            })
+            .unzip();
+        Some(Side {
+            piece: span.piece,
+            segments,
+            lengths,
+            automatic,
+        })
+    };
+    let mut seams = Vec::new();
+    for seam in engine.seams() {
+        if let (Some(a), Some(b)) = (side(&seam.a), side(&seam.b)) {
+            seams.push((a, b));
+        }
+    }
+    for (a, b) in &seams {
+        // The fixed edges of each side, its free segments, and the count it would like.
+        let split = |side: &Side| {
+            let mut sum = 0;
+            let mut want = 0;
+            let mut free = Vec::new();
+            for (i, &k) in side.segments.iter().enumerate() {
+                match fixed.get(&(side.piece, k)) {
+                    Some(&n) => {
+                        sum += n;
+                        want += n;
+                    }
+                    None => {
+                        want += side.automatic[i];
+                        free.push(i);
+                    }
+                }
+            }
+            (sum, free, want)
+        };
+        let (fixed_a, free_a, want_a) = split(a);
+        let (fixed_b, free_b, want_b) = split(b);
+        let least = (fixed_a + free_a.len() as u32).max(fixed_b + free_b.len() as u32);
+        let count = match (free_a.is_empty(), free_b.is_empty()) {
+            (true, true) => continue,
+            (true, false) => fixed_a,
+            (false, true) => fixed_b,
+            (false, false) => want_a.max(want_b).max(least),
+        };
+        if count < least {
+            // One side is fixed with fewer edges than the other side's segments need.
+            continue;
+        }
+        for (side, free, already) in [(a, &free_a, fixed_a), (b, &free_b, fixed_b)] {
+            let lengths: Vec<f64> = free.iter().map(|&i| side.lengths[i]).collect();
+            for (&i, n) in free.iter().zip(share(count - already, &lengths)) {
+                fixed.insert((side.piece, side.segments[i]), n);
+            }
+        }
+    }
+    // Per piece, the counts of the real segments and of their mirror images.
+    let mut counts: BTreeMap<PieceId, Vec<Option<u32>>> = BTreeMap::new();
+    for (&(piece, k), &n) in &fixed {
+        let geometry = &geometries[&piece];
+        let edges = counts
+            .entry(piece)
+            .or_insert_with(|| vec![None; geometry.segments.len()]);
+        let real = geometry.segments[k].segment;
+        for (j, segment) in geometry.segments.iter().enumerate() {
+            if segment.segment == real {
+                edges[j] = Some(n.min(MAX_SEGMENT_EDGES));
+            }
+        }
+    }
+    counts
+}
+
+/// `total` edges (at least one per segment) over segments of these lengths, in proportion to
+/// their lengths (the largest remainders get the rest; ties to the first).
+fn share(total: u32, lengths: &[f64]) -> Vec<u32> {
+    let sum: f64 = lengths.iter().sum();
+    let ideal: Vec<f64> = lengths
+        .iter()
+        .map(|&l| {
+            if sum > 0.0 {
+                f64::from(total) * l / sum
+            } else {
+                f64::from(total) / lengths.len() as f64
+            }
+        })
+        .collect();
+    let mut counts: Vec<u32> = ideal.iter().map(|&x| (x.floor() as u32).max(1)).collect();
+    let mut given: u32 = counts.iter().sum();
+    while given < total {
+        let i = (0..counts.len())
+            .max_by(|&i, &j| {
+                (ideal[i] - f64::from(counts[i]))
+                    .total_cmp(&(ideal[j] - f64::from(counts[j])))
+                    .then(j.cmp(&i))
+            })
+            .expect("one segment or more");
+        counts[i] += 1;
+        given += 1;
+    }
+    while given > total {
+        let Some(i) = (0..counts.len())
+            .filter(|&i| counts[i] > 1)
+            .min_by(|&i, &j| {
+                (ideal[i] - f64::from(counts[i]))
+                    .total_cmp(&(ideal[j] - f64::from(counts[j])))
+                    .then(i.cmp(&j))
+            })
+        else {
+            break;
+        };
+        counts[i] -= 1;
+        given -= 1;
+    }
+    counts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_total_is_shared_by_length_with_one_edge_or_more_each() {
+        assert_eq!(share(10, &[100.0]), [10]);
+        assert_eq!(share(10, &[50.0, 50.0]), [5, 5]);
+        assert_eq!(share(10, &[30.0, 70.0]), [3, 7]);
+        // A very short segment still gets one edge.
+        assert_eq!(share(10, &[1.0, 99.0]), [1, 9]);
+        assert_eq!(share(3, &[1.0, 1.0, 1.0]), [1, 1, 1]);
+        let counts = share(7, &[10.0, 20.0, 15.0]);
+        assert_eq!(counts.iter().sum::<u32>(), 7);
+        assert_eq!(counts, [2, 3, 2]);
+    }
+}

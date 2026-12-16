@@ -147,6 +147,21 @@ describe('File menu and the Open project dialog', () => {
     expect(copy.snapshot().project).toEqual(engine.snapshot?.project);
   });
 
+  it('Open sample opens a copy of the sample bodice as a new stored project', async () => {
+    const user = userEvent.setup();
+    const { engine, projects, storage } = await renderApp();
+    await user.click(screen.getByRole('button', { name: 'File' }));
+    await user.click(await menuItem('Open sample'));
+    await waitFor(() => expect(screen.getByText('Sample bodice', { selector: '.project-name' })).toBeTruthy());
+    const project = engine.snapshot!.project!;
+    expect(project.pieces.map((piece) => piece.name)).toEqual(['Front', 'Back']);
+    expect(project.seams).toHaveLength(4);
+    expect(statusBar().textContent).toContain('2 pieces');
+    // A new project: the stored projects stay, and the copy is stored at once.
+    expect(projects.current?.id).not.toBe('pa');
+    await waitFor(() => expect(storage.names()).toEqual(['Sample bodice', 'Skirt', 'Shirt']));
+  });
+
   it('Open file with a bad file shows an error that stays; the project stays', async () => {
     const { engine } = await renderApp();
     vi.spyOn(console, 'warn').mockImplementation(() => {});

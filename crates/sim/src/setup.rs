@@ -6,12 +6,14 @@
 //!   the slots `colors[c]`, a contiguous range, so one GPU dispatch updates `colors[c]` and the
 //!   threads read their own vertex at `start + thread`. [`PieceSlots::slots`] maps a mesh vertex
 //!   of a piece to its slot (ticket 19 moves the state of a re-meshed piece through it).
-//! - **Elements.** [`Triangle`]s (anisotropic membrane) and [`Hinge`]s (bending), in the layout
-//!   of the GPU storage buffers (`#[repr(C)]`, 16-byte aligned). Ticket 16 adds springs (seams).
+//! - **Elements.** [`Triangle`]s (anisotropic membrane), [`Hinge`]s (bending) and [`Spring`]s
+//!   (seams, ticket 16: [`ClothSetup::sewn`]), in the layout of the GPU storage buffers
+//!   (`#[repr(C)]`, 16-byte aligned). The colouring takes all three, so the two ends of a seam
+//!   spring never move in the same dispatch.
 //! - **Adjacency.** For each slot, the elements it is in (gather, never scatter): `adjacency[s]
 //!   .. adjacency[s + 1]` is the range of its entries in the same array; an entry is
-//!   [`entry`]`(kind, corner, element)`. Triangles first, then hinges, in element order: the CPU
-//!   and the GPU sum the forces in the same order.
+//!   [`entry`]`(kind, corner, element)`. Triangles first, then hinges, then springs, in element
+//!   order: the CPU and the GPU sum the forces in the same order.
 //! - **Body** (ticket 15): [`ClothSetup::with_body`] adds the avatar ([`Body`]); each slot has
 //!   its [`Contact`] numbers (from its piece's fabric) for the contact term.
 
@@ -28,11 +30,12 @@ use crate::body::{Body, CONTACT_STIFFNESS, SKIN_OFFSET};
 use crate::color::color_vertices;
 use crate::fabric::Fabric;
 use crate::place::top_corners;
+use crate::sew::{ClothSeam, SEAM_START, SEAM_STIFFNESS, SewnSide, pair_sides};
 
 /// Adjacency entry kinds (the top two bits of an entry).
 pub const KIND_TRIANGLE: u32 = 0;
 pub const KIND_HINGE: u32 = 1;
-/// Reserved for the seam springs of ticket 16.
+/// A seam spring (ticket 16).
 pub const KIND_SPRING: u32 = 2;
 const KIND_SHIFT: u32 = 30;
 const CORNER_SHIFT: u32 = 28;
@@ -78,6 +81,41 @@ pub struct Hinge {
     pub v: [u32; 4],
     /// The weights (cotangent weights scaled by the stiffness and the area), √(N·m)/m.
     pub w: [f32; 4],
+}
+
+/// One seam spring (48 bytes, the GPU layout; ticket 16): it pulls a vertex of one side of a seam
+/// to its place on the other side, the point at the same fraction of that side's length: a
+/// vertex (the meshes of the two sides have matching vertices), or a place between two vertices
+/// (if they do not match). Its energy is `½ k |g|²` with the gap `g = Σ w_j x_j`; the gradient
+/// for corner `c` is `k w_c g`, the Hessian `k w_c² I` (constant). `k` starts soft and rises
+/// while the gap is open and closes slowly ([`crate::energy::sew_stiffness`], after each step):
+/// the seam pulls the pieces together at a moderate speed, and is as stiff as it needs to be to
+/// stay closed.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct Spring {
+    /// The slots: the vertex of one side, then one or two vertices of the other side; the fourth
+    /// is the number of corners (2 or 3). With 2 corners the third slot is the second again, with
+    /// weight 0.
+    pub v: [u32; 4],
+    /// The weights: 1, then −(1 − t) and −t for a place at `t` between the two vertices; the
+    /// fourth is 0.
+    pub w: [f32; 4],
+    /// x: the stiffness now (N/m), y: the full stiffness (N/m), z: the gap after the last step (m;
+    /// 0 at the start), w: 0. x and z are state ([`crate::energy::sew_stiffness`]).
+    pub stiffness: [f32; 4],
+}
+
+impl Spring {
+    /// The number of corners (2 or 3).
+    pub fn corners(&self) -> usize {
+        self.v[3].clamp(2, 3) as usize
+    }
+
+    /// Its slots.
+    pub fn slots(&self) -> &[u32] {
+        &self.v[..self.corners()]
+    }
 }
 
 /// How one slot touches the body and the floor (16 bytes, the GPU layout).
@@ -150,8 +188,8 @@ impl<'a> ClothPiece<'a> {
     /// slides down the body to the floor (friction holds cloth on a slope of at most atan μ, 17°
     /// for cotton; `tests/body.rs`). With pins it falls onto the body and rests there (on an arm
     /// it wraps round it; at the front torso it hangs in front of the bust). Seams (ticket 16)
-    /// are what holds a garment on the body: once a piece is sewn, its pins can go (the setup
-    /// takes any list, empty included).
+    /// are what holds a garment on the body: [`crate::unpin_sewn`] takes the pins off a piece
+    /// sewn to another.
     pub fn placed(piece: &Piece, mesh: &'a Mesh, generation: u64) -> Option<Self> {
         let placement = piece.placement()?;
         let point = placement.arrangement_point()?;
@@ -192,6 +230,8 @@ pub struct ClothSetup {
     pub body: Option<Arc<Body>>,
     pub triangles: Vec<Triangle>,
     pub hinges: Vec<Hinge>,
+    /// The seam springs (ticket 16), at their first stiffness.
+    pub springs: Vec<Spring>,
     /// The slots of each colour, in dispatch order.
     pub colors: Vec<Range<u32>>,
     /// `slot_count + 1` offsets into this array, then the entries (see the module docs).
@@ -200,16 +240,28 @@ pub struct ClothSetup {
 }
 
 impl ClothSetup {
-    /// Builds the system of `pieces` (in this order). A piece whose positions do not match its
-    /// mesh is skipped.
+    /// Builds the system of `pieces` (in this order), without seams. A piece whose positions do
+    /// not match its mesh is skipped.
     pub fn build(pieces: &[ClothPiece<'_>]) -> ClothSetup {
+        Self::sewn(pieces, &[])
+    }
+
+    /// Builds the system of `pieces` with their seams (ticket 16; [`crate::cloth_seams`]): one
+    /// spring per pair of sewn points (see [`Spring`]). A seam on a skipped piece is left out.
+    pub fn sewn(pieces: &[ClothPiece<'_>], seams: &[ClothSeam]) -> ClothSetup {
         // 1. All vertices in piece order ("global" indices), elements on them.
         let mut globals = Builder::default();
+        let mut bases = Vec::with_capacity(pieces.len());
         for piece in pieces {
             if piece.positions.len() != piece.mesh.vertex_count() {
+                bases.push(None);
                 continue;
             }
+            bases.push(Some(globals.positions.len() as u32));
             globals.add_piece(piece);
+        }
+        for seam in seams {
+            globals.add_seam(seam, pieces, &bases);
         }
         let count = globals.positions.len();
 
@@ -220,7 +272,8 @@ impl ClothSetup {
                 .triangles
                 .iter()
                 .map(|t| &t.v[..3])
-                .chain(globals.hinges.iter().map(|h| &h.v[..])),
+                .chain(globals.hinges.iter().map(|h| &h.v[..]))
+                .chain(globals.springs.iter().map(Spring::slots)),
         );
         let color_count = colors.iter().max().map_or(0, |&c| c as usize + 1);
         let mut by_color: Vec<Vec<u32>> = vec![Vec::new(); color_count];
@@ -274,6 +327,14 @@ impl ClothSetup {
                     ..*h
                 })
                 .collect(),
+            springs: globals
+                .springs
+                .iter()
+                .map(|s| Spring {
+                    v: [slot(s.v[0]), slot(s.v[1]), slot(s.v[2]), s.v[3]],
+                    ..*s
+                })
+                .collect(),
             colors: ranges,
             adjacency: Vec::new(),
             pieces: globals
@@ -285,7 +346,7 @@ impl ClothSetup {
                 })
                 .collect(),
         };
-        setup.adjacency = adjacency(count, &setup.triangles, &setup.hinges);
+        setup.adjacency = adjacency(count, &setup.triangles, &setup.hinges, &setup.springs);
         setup
     }
 
@@ -333,6 +394,7 @@ impl ClothSetup {
             .iter()
             .map(|t| &t.v[..3])
             .chain(self.hinges.iter().map(|h| &h.v[..]))
+            .chain(self.springs.iter().map(Spring::slots))
     }
 
     /// The edges of the triangles (each once) with their rest length, metres.
@@ -367,10 +429,42 @@ struct Builder {
     contacts: Vec<Contact>,
     triangles: Vec<Triangle>,
     hinges: Vec<Hinge>,
+    springs: Vec<Spring>,
     pieces: Vec<PieceSlots>,
 }
 
 impl Builder {
+    /// The springs of one seam (see [`crate::sew`]), on global indices.
+    fn add_seam(&mut self, seam: &ClothSeam, pieces: &[ClothPiece<'_>], bases: &[Option<u32>]) {
+        let side = |side: &SewnSide| {
+            let piece = pieces.get(side.piece)?;
+            let base = (*bases.get(side.piece)?)?;
+            let positions = &piece.mesh.positions;
+            side.vertices
+                .iter()
+                .map(|&v| {
+                    let at = positions.get(v as usize)?;
+                    Some((base + v, [at.x, at.y]))
+                })
+                .collect::<Option<Vec<_>>>()
+        };
+        let (Some(a), Some(b)) = (side(&seam.a), side(&seam.b)) else {
+            return;
+        };
+        for pair in pair_sides(&a, &b) {
+            let [v0, v1, v2] = pair.vertices;
+            if v0 == v1 || v0 == v2 {
+                continue;
+            }
+            let full = SEAM_STIFFNESS * pair.length as f32;
+            self.springs.push(Spring {
+                v: [v0, v1, v2, if pair.t == 0.0 { 2 } else { 3 }],
+                w: [1.0, -(1.0 - pair.t as f32), -(pair.t as f32), 0.0],
+                stiffness: [full * SEAM_START, full, 0.0, 0.0],
+            });
+        }
+    }
+
     fn add_piece(&mut self, piece: &ClothPiece<'_>) {
         let mesh = piece.mesh;
         let base = self.positions.len() as u32;
@@ -522,7 +616,12 @@ fn hinge_weights([x0, x1, x2, x3]: [DVec2; 4], area: f64, stiffness: f64) -> [f6
 }
 
 /// The adjacency of the slots (see the module docs).
-fn adjacency(count: usize, triangles: &[Triangle], hinges: &[Hinge]) -> Vec<u32> {
+fn adjacency(
+    count: usize,
+    triangles: &[Triangle],
+    hinges: &[Hinge],
+    springs: &[Spring],
+) -> Vec<u32> {
     let mut lists: Vec<Vec<u32>> = vec![Vec::new(); count];
     for (t, triangle) in triangles.iter().enumerate() {
         for corner in 0..3 {
@@ -532,6 +631,11 @@ fn adjacency(count: usize, triangles: &[Triangle], hinges: &[Hinge]) -> Vec<u32>
     for (h, hinge) in hinges.iter().enumerate() {
         for corner in 0..4 {
             lists[hinge.v[corner] as usize].push(entry(KIND_HINGE, corner as u32, h as u32));
+        }
+    }
+    for (s, spring) in springs.iter().enumerate() {
+        for (corner, &slot) in spring.slots().iter().enumerate() {
+            lists[slot as usize].push(entry(KIND_SPRING, corner as u32, s as u32));
         }
     }
     let mut adjacency = Vec::with_capacity(count + 1 + lists.iter().map(Vec::len).sum::<usize>());

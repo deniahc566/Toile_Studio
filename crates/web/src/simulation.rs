@@ -2,10 +2,11 @@
 //! device; the viewport draws the solver's position and normal buffers as they are.
 //!
 //! The cloth is the pieces placed on the avatar (ticket 14): each starts where the 3D view shows
-//! it (`ClothPiece::placed`, from `toile_engine::placed_positions`) and hangs from its two top
-//! corners (a lone piece would slide off the body; seams, ticket 16, hold pieces together). A
-//! piece without a placement stays out. While the cloth is shown, the 3D view does not draw its
-//! pieces' placed preview (`simulates`).
+//! it (`ClothPiece::placed`, from `toile_engine::placed_positions`). The seams between them
+//! (ticket 16, `toile_sim::cloth_seams`) sew them together; a sewn piece has no pins (the seams
+//! and the body hold the garment), a piece with no seam to another placed piece hangs from its
+//! two top corners (alone it would slide off the body). A piece without a placement stays out.
+//! While the cloth is shown, the 3D view does not draw its pieces' placed preview (`simulates`).
 //!
 //! The cloth collides with the avatar and the floor (ticket 15): `bodyField()` makes the avatar's
 //! signed distance field (in a worker: app/src/viewport/body-field.ts), `setBody(bytes)` gives
@@ -25,11 +26,14 @@ use std::sync::Arc;
 
 use js_sys::{Float32Array, Promise};
 use serde::Serialize;
-use toile_engine::{FabricProperties, PieceId, Placement};
+use toile_engine::{FabricProperties, PieceId, Placement, Seam};
 use toile_mesher::MeshState;
 use toile_render::MeshBuffers;
 use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch};
-use toile_sim::{Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams};
+use toile_sim::{
+    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, cloth_seams, sew::seam_gaps,
+    unpin_sewn,
+};
 use wasm_bindgen::prelude::*;
 
 use crate::cloth_drag::ClothHand;
@@ -46,6 +50,8 @@ export interface ClothInfo {
   colors: number;
   /** Pieces in the cloth: the pieces placed on the avatar that have a mesh. */
   pieces: number;
+  /** Seams sewn in the cloth: those between two pieces of the cloth (ticket 16). */
+  seams: number;
   /** Placed pieces left out because their mesh is being made, or cannot be made. */
   meshing: number;
   failed: number;
@@ -76,6 +82,9 @@ pub(crate) struct Simulation {
     last: Option<Motion>,
     /// The pieces of the cloth, with what it was built from.
     built_from: Vec<Built>,
+    /// The seams between those pieces when it was built (a seam added, deleted or flipped builds
+    /// the cloth again).
+    sewn: Vec<Seam>,
     /// The avatar's collision field (ticket 15).
     body: BodyState,
     /// The pointer's pick and drag (ticket 17, `cloth_drag.rs`).
@@ -133,6 +142,7 @@ struct ClothInfo {
     triangles: usize,
     colors: usize,
     pieces: usize,
+    seams: usize,
     meshing: usize,
     failed: usize,
 }
@@ -180,19 +190,34 @@ fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
     (list, meshing, failed)
 }
 
+/// The seams of the project whose two sides are on pieces of `list`.
+fn seams_between(engine: &Engine, list: &[Built]) -> Vec<Seam> {
+    let has = |piece: PieceId| list.iter().any(|b| b.piece == piece);
+    engine
+        .core
+        .borrow()
+        .seams()
+        .iter()
+        .filter(|s| has(s.a.piece) && has(s.b.piece))
+        .cloned()
+        .collect()
+}
+
 #[wasm_bindgen]
 impl ViewportCanvas {
     /// Builds the cloth from the placed pieces' current meshes and shows it at its first
-    /// position: where the arrangement put each piece, pinned at its two top corners. Pieces
-    /// without a placement or a current mesh are left out. Throws an `Error` whose message is for
-    /// the user if this GPU cannot run the solver.
+    /// position: where the arrangement put each piece, sewn by the seams between them (ticket
+    /// 16); a piece with no seam to another is pinned at its two top corners. Pieces without a
+    /// placement or a current mesh are left out. Throws an `Error` whose message is for the user
+    /// if this GPU cannot run the solver.
     #[wasm_bindgen(js_name = buildCloth, unchecked_return_type = "ClothInfo")]
     pub fn build_cloth(&mut self, engine: &Engine) -> Result<JsValue, JsError> {
         let (built_from, meshing, failed) = current_pieces(engine);
+        let sewn = seams_between(engine, &built_from);
         let core = engine.core.borrow();
         let meshes = engine.meshes.borrow();
         let cache = &meshes.cache;
-        let pieces: Vec<ClothPiece<'_>> = built_from
+        let mut pieces: Vec<ClothPiece<'_>> = built_from
             .iter()
             .filter_map(|built| {
                 let piece = core.piece(built.piece)?;
@@ -203,7 +228,9 @@ impl ViewportCanvas {
             })
             .collect();
         debug_assert_eq!(pieces.len(), built_from.len());
-        let mut setup = ClothSetup::build(&pieces);
+        let seams = cloth_seams(&core, &pieces);
+        unpin_sewn(&mut pieces, &seams);
+        let mut setup = ClothSetup::sewn(&pieces, &seams);
         if let BodyState::Ready(body) = &self.sim.body {
             setup = setup.with_body(body.clone());
         }
@@ -213,12 +240,14 @@ impl ViewportCanvas {
 
         self.clear_cloth();
         self.sim.built_from = built_from;
+        self.sim.sewn = sewn;
         self.placed.invalidate();
         let info = ClothInfo {
             vertices: setup.vertex_count(),
             triangles: setup.triangle_count(),
             colors: setup.colors.len(),
             pieces: setup.pieces.len(),
+            seams: seams.len(),
             meshing,
             failed,
         };
@@ -255,7 +284,7 @@ impl ViewportCanvas {
             "meshing"
         } else if matches!(self.sim.body, BodyState::Waiting) {
             "body"
-        } else if list != self.sim.built_from {
+        } else if list != self.sim.built_from || seams_between(engine, &list) != self.sim.sewn {
             "rebuild"
         } else {
             "current"
@@ -282,6 +311,7 @@ impl ViewportCanvas {
     #[wasm_bindgen(js_name = clearCloth)]
     pub fn clear_cloth(&mut self) {
         self.sim.cloth = None;
+        self.sim.sewn.clear();
         self.sim.hand = ClothHand::default();
         if !self.sim.built_from.is_empty() {
             self.sim.built_from.clear();
@@ -398,6 +428,25 @@ impl ViewportCanvas {
         }
         let floats: Vec<f32> = solver.x.iter().flat_map(|p| [p.x, p.y, p.z, 1.0]).collect();
         Float32Array::from(&floats[..])
+    }
+
+    /// The gap of each seam spring at `positions` (as `readClothPositions`; tests): the distance
+    /// between its two sewn points, metres. Empty without a cloth or without seams.
+    #[wasm_bindgen(js_name = clothSeamGaps)]
+    pub fn cloth_seam_gaps(&self, positions: &[f32]) -> Float32Array {
+        let Some(cloth) = &self.sim.cloth else {
+            return Float32Array::new_with_length(0);
+        };
+        let x: Vec<glam::Vec3> = positions
+            .chunks_exact(4)
+            .map(|p| glam::Vec3::new(p[0], p[1], p[2]))
+            .collect();
+        let setup = cloth.setup();
+        if x.len() != setup.vertex_count() {
+            return Float32Array::new_with_length(0);
+        }
+        let gaps: Vec<f32> = seam_gaps(setup, &x).collect();
+        Float32Array::from(&gaps[..])
     }
 
     /// How far the slots of `positions` (as `readClothPositions`) are from the body (tests): per

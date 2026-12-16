@@ -15,6 +15,8 @@ export interface EngineCore {
   save(): Uint8Array | undefined;
   /** Opens a .toile file in place of the open project. Throws an Error (message for the user, `detail` for the console). */
   load(bytes: Uint8Array): Snapshot;
+  /** The .toile file of a sample project (`toile_engine::sample`), or undefined if there is no sample with this key. */
+  sample(key: string): Uint8Array | undefined;
 }
 
 export type EngineStatus = 'loading' | 'ready' | 'failed';
@@ -102,6 +104,18 @@ export class EngineStore {
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) this.crash(error);
       throw error;
+    }
+  }
+
+  /** The .toile file of a sample project. Null if there is no such sample or the engine is not ready. */
+  sample(key: string): Uint8Array | null {
+    if (!this.#core) return null;
+    try {
+      return this.#core.sample(key) ?? null;
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) this.crash(error);
+      else console.error(error);
+      return null;
     }
   }
 

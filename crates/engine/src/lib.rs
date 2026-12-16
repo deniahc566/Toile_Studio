@@ -37,6 +37,7 @@ mod piece;
 mod placement;
 mod presets;
 mod project;
+pub mod sample;
 mod seam;
 mod snapshot;
 
