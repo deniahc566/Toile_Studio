@@ -38,6 +38,10 @@ describe('precacheList', () => {
     ]);
   });
 
+  it('leaves out the host configuration files (_headers, _redirects), which the host does not serve', () => {
+    expect(precacheList(['_headers', '_redirects', 'index.html', 'icons/_headers'])).toEqual(['icons/_headers', 'index.html']);
+  });
+
   it('keeps a .woff font that has no .woff2 twin', () => {
     expect(precacheList(['assets/a-latin-400-AAAAAAAA.woff', 'assets/b-latin-400-BBBBBBBB.woff2'])).toEqual([
       'assets/a-latin-400-AAAAAAAA.woff',
