@@ -1,6 +1,7 @@
 use std::fmt;
 
-use crate::id::PieceId;
+use crate::id::{PieceId, PointId};
+use crate::piece::MIN_SEGMENT_LENGTH;
 
 /// Why the engine refused a command. The state does not change. The message is for the user
 /// (ASD-STE100): what is wrong, then what to do.
@@ -14,6 +15,15 @@ pub enum CommandError {
     PieceNotFound(PieceId),
     EmptyName,
     NameTooLong,
+    PointNotFound(PointId),
+    SegmentNotFound(PointId),
+    /// The command needs a curve (a cubic segment), and the segment is a straight line.
+    NotACurve,
+    /// A position on a segment (the parameter t) is not between its two points.
+    PositionNotValid,
+    LengthNotValid,
+    /// Deleting the points would leave fewer than 3 points in a piece.
+    TooFewPointsLeft,
 }
 
 /// The longest piece name, in characters.
@@ -38,6 +48,26 @@ impl fmt::Display for CommandError {
             Self::NameTooLong => write!(
                 f,
                 "The name is too long. Use {MAX_NAME_LENGTH} characters or fewer."
+            ),
+            Self::PointNotFound(id) => write!(f, "Point {} is not in the project.", id.0),
+            Self::SegmentNotFound(id) => {
+                write!(f, "No segment starts at point {} in the project.", id.0)
+            }
+            Self::NotACurve => write!(
+                f,
+                "The segment is a straight line. Change it to a curve first."
+            ),
+            Self::PositionNotValid => write!(
+                f,
+                "The position is not on the segment. Use a position between its two points."
+            ),
+            Self::LengthNotValid => write!(
+                f,
+                "The length is not valid. Type a length of {MIN_SEGMENT_LENGTH} mm or more."
+            ),
+            Self::TooFewPointsLeft => write!(
+                f,
+                "A piece needs 3 or more points. Delete fewer points, or delete the piece."
             ),
         }
     }

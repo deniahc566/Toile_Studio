@@ -30,6 +30,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import PatternPane from './PatternPane.svelte';
   import PenModeStatus from './PenModeStatus.svelte';
   import PiecesPanel from './PiecesPanel.svelte';
+  import PointPanel from './PointPanel.svelte';
   import { Editor } from './editor.svelte.js';
   import ViewportPane from './ViewportPane.svelte';
   import PaneLayout, { type PaneTab } from './layout/PaneLayout.svelte';
@@ -243,6 +244,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
           {/if}
         </InspectorSection>
         <PiecesPanel {editor} />
+        <PointPanel {editor} />
       </Inspector>
     </div>
 

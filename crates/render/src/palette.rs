@@ -23,6 +23,18 @@ pub enum StrokeStyle {
     /// The first point when a click there closes the outline: a larger handle.
     Target = 5,
     TargetFill = 6,
+    /// A point of a selected piece (Select tool): a square with a `selection-line` border,
+    /// filled with [`StrokeStyle::HandleFill`].
+    PointHandle = 7,
+    /// A selected point: a full `selection-line` square.
+    PointSelected = 8,
+    /// The line from a point to its curve handle.
+    HandleLine = 9,
+    /// A curve handle (control point): a round marker with a `selection-line` border.
+    CurveHandle = 10,
+    CurveHandleFill = 11,
+    /// The marquee rectangle of the Select tool.
+    Marquee = 12,
 }
 
 /// The side of a point handle, in CSS px. With the outline width as its border.
@@ -31,6 +43,8 @@ pub const HANDLE_SIZE: f32 = 7.0;
 pub const TARGET_SIZE: f32 = 13.0;
 /// The opacity of the Draw tool's rubber band (like the seam allowance: outline at 60 %).
 pub const DRAFT_OPACITY: f32 = 0.6;
+/// The diameter of a curve handle, in CSS px.
+pub const CURVE_HANDLE_SIZE: f32 = 7.0;
 
 /// The number of entries in the style table (the shader has the same number).
 pub const STYLE_COUNT: usize = 16;
@@ -86,6 +100,17 @@ macro_rules! palette {
             $theme::CANVAS_BG,
             TARGET_SIZE - 2.0 * stroke::OUTLINE,
         );
+        let selection = $theme::SELECTION_LINE;
+        set(StrokeStyle::PointHandle, selection, HANDLE_SIZE);
+        set(StrokeStyle::PointSelected, selection, HANDLE_SIZE);
+        set(StrokeStyle::HandleLine, selection, stroke::DETAIL);
+        set(StrokeStyle::CurveHandle, selection, CURVE_HANDLE_SIZE);
+        set(
+            StrokeStyle::CurveHandleFill,
+            $theme::CANVAS_BG,
+            CURVE_HANDLE_SIZE - 2.0 * stroke::OUTLINE,
+        );
+        set(StrokeStyle::Marquee, selection, stroke::DETAIL);
         Palette {
             background: $theme::CANVAS_BG,
             grid: $theme::CANVAS_GRID,
@@ -139,5 +164,23 @@ mod tests {
         assert_eq!(draft.width, toile_tokens::stroke::DETAIL);
         assert_eq!(dark.stroke(StrokeStyle::HandleFill).color, dark.background);
         assert_eq!(dark.stroke(StrokeStyle::HandleFill).width, 4.0);
+        // The Select tool's marks are in the selection color.
+        for style in [
+            StrokeStyle::PointHandle,
+            StrokeStyle::PointSelected,
+            StrokeStyle::HandleLine,
+            StrokeStyle::CurveHandle,
+            StrokeStyle::Marquee,
+        ] {
+            assert_eq!(
+                light.stroke(style).color,
+                toile_tokens::light::SELECTION_LINE
+            );
+        }
+        assert_eq!(
+            light.stroke(StrokeStyle::CurveHandleFill).color,
+            light.background
+        );
+        assert!((StrokeStyle::Marquee as usize) < STYLE_COUNT);
     }
 }

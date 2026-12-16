@@ -15,6 +15,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { viewportChecks } from './browser-test-3d.mjs';
+import { editChecks } from './browser-test-edit.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -1326,6 +1327,9 @@ try {
       other.server.close();
     }
   });
+
+  // ---- Edit points and curves (ticket 05): browser-test-edit.mjs ----
+  await editChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, assertColorNear, near, pieceValues, shot, axe });
 
   // Without WebGPU: Chromium without the WebGPU switches has navigator.gpu but no adapter here, and a
   // page without navigator.gpu is an old browser. The 2D pane shows a message; the rest works.

@@ -7,7 +7,7 @@ use crate::error::CommandError;
 use crate::geometry::Point;
 use crate::id::{IdSource, PieceId};
 use crate::piece::{Piece, clean_name};
-use crate::snapshot::{PieceSnapshot, ProjectSnapshot};
+use crate::snapshot::{PieceSnapshot, PointSnapshot, ProjectSnapshot, SegmentSnapshot};
 
 pub(crate) const DEFAULT_NAME: &str = "Untitled";
 
@@ -59,9 +59,16 @@ impl Project {
             Command::AddPiece { points } => self.add_piece(&points, ids).map(Some),
             Command::RenamePiece { piece, name } => self.rename_piece(piece, &name),
             Command::DeletePieces { pieces } => self.delete_pieces(&pieces),
-            Command::NewProject | Command::Undo | Command::Redo => {
+            Command::NewProject
+            | Command::Undo
+            | Command::Redo
+            | Command::BeginGesture
+            | Command::CommitGesture
+            | Command::CancelGesture => {
                 unreachable!("the engine applies {command:?} itself")
             }
+            // Point and curve edits: edit.rs.
+            edit => self.apply_edit(edit, ids),
         }
     }
 
@@ -140,5 +147,46 @@ fn piece_snapshot(piece: &Piece) -> PieceSnapshot {
         height: bounds.height(),
         area: path.signed_area().abs(),
         perimeter: path.length(),
+        points: piece_points(piece),
+        segments: piece_segments(piece),
     }
+}
+
+fn piece_points(piece: &Piece) -> Vec<PointSnapshot> {
+    piece
+        .outline()
+        .iter()
+        .filter_map(|s| {
+            let at = piece.point(s.start)?;
+            Some(PointSnapshot {
+                id: s.start,
+                x: at.x,
+                y: at.y,
+            })
+        })
+        .collect()
+}
+
+fn piece_segments(piece: &Piece) -> Vec<SegmentSnapshot> {
+    use crate::edit::SegmentKind;
+    use crate::geometry::Segment;
+    piece
+        .segments()
+        .map(|(start, from, segment)| {
+            let (kind, ctrl1, ctrl2) = match segment {
+                Segment::Line { .. } => (SegmentKind::Line, None, None),
+                Segment::Cubic { ctrl1, ctrl2, .. } => {
+                    (SegmentKind::Cubic, Some(ctrl1), Some(ctrl2))
+                }
+            };
+            SegmentSnapshot {
+                start,
+                end: piece.segment_end(start).unwrap_or(start),
+                kind,
+                ctrl1,
+                ctrl2,
+                length: segment.length(from),
+            }
+        })
+        .collect()
 }

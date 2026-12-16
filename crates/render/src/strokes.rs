@@ -11,7 +11,8 @@
 //! - Curves are flattened on the CPU with a tolerance in device pixels; the polyline is made
 //!   again only when the zoom changes by a factor of two (see [`flatten_tolerance`]).
 //! - Point handles are instances too: a zero-length piece with the [`MARKER`] flag is a square
-//!   (its side is the style's width), so handles need no second pipeline.
+//!   (its side is the style's width), so handles need no second pipeline. With [`MARKER`] |
+//!   [`ROUND`] it is a circle (curve handles).
 //! - Later: dashes (seam allowance, fold line) need the distance along the path per instance;
 //!   the mesh overlay (ticket 11) is more instances of the same kind.
 
@@ -29,6 +30,8 @@ pub const JOIN_END: u32 = 2;
 /// A square marker at `start`, as wide as the style's width; `end`, `before` and `after` are
 /// not used.
 pub const MARKER: u32 = 4;
+/// With [`MARKER`]: a round marker (a curve handle), as wide as the style's width.
+pub const ROUND: u32 = 8;
 
 /// One straight piece of a line, as the stroke shader reads it (vertex buffer, step mode
 /// instance). Positions are in mm.
@@ -85,6 +88,37 @@ impl<'a> Strokes<'a> {
         };
         add_marker(self.out, at, border);
         add_marker(self.out, at, fill);
+    }
+
+    /// A point of a selected piece (Select tool): hollow, or full when the point is selected.
+    pub fn point_handle(&mut self, at: Point, selected: bool) {
+        if selected {
+            add_marker(self.out, at, StrokeStyle::PointSelected);
+        } else {
+            add_marker(self.out, at, StrokeStyle::PointHandle);
+            add_marker(self.out, at, StrokeStyle::HandleFill);
+        }
+    }
+
+    /// A curve handle at `at`, with the line from its point `owner`.
+    pub fn curve_handle(&mut self, owner: Point, at: Point) {
+        if owner != at {
+            self.line(owner, at, StrokeStyle::HandleLine);
+        }
+        for style in [StrokeStyle::CurveHandle, StrokeStyle::CurveHandleFill] {
+            add_marker(self.out, at, style);
+            if let Some(last) = self.out.last_mut() {
+                last.flags |= ROUND;
+            }
+        }
+    }
+
+    /// The outline of a rectangle with corners `a` and `b`.
+    pub fn rectangle(&mut self, a: Point, b: Point, style: StrokeStyle) {
+        let corners = [a, Point::new(b.x, a.y), b, Point::new(a.x, b.y)];
+        if a.x != b.x && a.y != b.y {
+            add_polyline(self.out, &corners, true, style);
+        }
     }
 }
 
@@ -292,6 +326,32 @@ mod tests {
             assert!(tolerance * scale <= TOLERANCE_PX + 1e-12);
             assert!(tolerance * scale > TOLERANCE_PX / 2.0);
         }
+    }
+
+    #[test]
+    fn select_tool_marks() {
+        let mut out = Vec::new();
+        let mut strokes = Strokes::new(&mut out, 0.1);
+        strokes.point_handle(p(1.0, 1.0), false);
+        strokes.point_handle(p(2.0, 2.0), true);
+        strokes.curve_handle(p(0.0, 0.0), p(5.0, 0.0));
+        strokes.rectangle(p(0.0, 0.0), p(4.0, 3.0), StrokeStyle::Marquee);
+        strokes.rectangle(p(0.0, 0.0), p(0.0, 3.0), StrokeStyle::Marquee);
+        let styles: Vec<(u32, u32)> = out.iter().map(|s| (s.style, s.flags)).collect();
+        use StrokeStyle as S;
+        assert_eq!(
+            styles[..6],
+            [
+                (S::PointHandle as u32, MARKER),
+                (S::HandleFill as u32, MARKER),
+                (S::PointSelected as u32, MARKER),
+                (S::HandleLine as u32, 0),
+                (S::CurveHandle as u32, MARKER | ROUND),
+                (S::CurveHandleFill as u32, MARKER | ROUND),
+            ]
+        );
+        assert_eq!(out.len(), 10, "a closed rectangle; nothing for a flat one");
+        assert!(out[6..].iter().all(|s| s.style == S::Marquee as u32));
     }
 
     #[test]

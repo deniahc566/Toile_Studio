@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+use crate::edit::{HandleEnd, SegmentKind};
 use crate::geometry::Point;
-use crate::id::PieceId;
+use crate::id::{PieceId, PointId};
 
 /// A request from the frontend to change the engine state.
 ///
@@ -22,6 +23,39 @@ pub enum Command {
     RenamePiece { piece: PieceId, name: String },
     /// Delete pieces (one undo step for all of them).
     DeletePieces { pieces: Vec<PieceId> },
+
+    // Point and curve edits (ticket 05). A point ID is unique in the project, so a command names
+    // a point without its piece. A segment is named by its start point. See `edit.rs`.
+    /// Move points by `delta` (mm). The points can be in different pieces.
+    MovePoints { points: Vec<PointId>, delta: Point },
+    /// Put one point at `position` (mm).
+    SetPointPosition { point: PointId, position: Point },
+    /// Make a segment a straight line, or a cubic Bézier curve with its handles at 1/3 and 2/3 of
+    /// the chord.
+    ConvertSegment { segment: PointId, kind: SegmentKind },
+    /// Put one handle (control point) of a curve at `position` (mm).
+    MoveHandle {
+        segment: PointId,
+        handle: HandleEnd,
+        position: Point,
+    },
+    /// Add a point on a segment at the parameter `t` (0 < t < 1). The two new segments follow the
+    /// old one exactly (a curve is cut with de Casteljau's construction).
+    InsertPoint { segment: PointId, t: f64 },
+    /// Delete points. The segments on the two sides of a point become one. Each piece keeps 3 or
+    /// more points.
+    DeletePoints { points: Vec<PointId> },
+    /// Give a segment a new length (mm): the segment is scaled about its start point, so its end
+    /// point moves along the chord and a curve keeps its shape.
+    SetSegmentLength { segment: PointId, length: f64 },
+
+    /// Start a gesture (a drag): the next edits change the project live, and
+    /// `CommitGesture` makes them one undo step. An open gesture is committed first.
+    BeginGesture,
+    /// End the gesture: one undo step for its edits (none if the project is the same as before).
+    CommitGesture,
+    /// End the gesture and put back the project as it was at `BeginGesture` (Esc during a drag).
+    CancelGesture,
     /// Go back one change. Does nothing if there is nothing to undo.
     Undo,
     /// Do again the change that the last undo reverted. Does nothing if there is nothing to redo.

@@ -1,16 +1,45 @@
 // Editing the project from the UI: the selection, and the commands on it (undo, redo, rename,
-// delete). The selection is UI state: it is not a command and not in the undo history. The 2D
-// canvas draws it (PatternView.setSelection) and the pieces list shows it.
+// delete, and the point and curve edits of ticket 05). The selection is UI state: it is not a
+// command and not in the undo history. The 2D canvas draws it (PatternView.setSelection,
+// setEditSelection) and the pieces list and the inspector show it.
+//
+// The selection has pieces, points and segments (a segment by its start point). The pieces of
+// the selected points and segments are always selected too.
 import { isShortcutBlocked } from '@toile/ui';
 import type { EngineStore } from './engine.svelte.js';
-import type { Command, PieceId, PieceSnapshot } from './generated/toile_web.js';
-import type { ToolHost } from './pattern/tools.svelte.js';
+import type {
+  Command,
+  HandleEnd,
+  PieceId,
+  PieceSnapshot,
+  PointId,
+  PointSnapshot,
+  SegmentKind,
+  SegmentSnapshot,
+} from './generated/toile_web.js';
+import type { EditHost } from './pattern/select-tool.js';
 import { isApple, isModShiftShortcut, isModShortcut } from './shortcuts.js';
 
-export class Editor implements ToolHost {
+/** A point of the project, with its piece. */
+export interface PointInfo extends PointSnapshot {
+  piece: PieceId;
+}
+
+/** A segment of the project, with its piece. */
+export interface SegmentInfo extends SegmentSnapshot {
+  piece: PieceId;
+}
+
+/** The step of the arrow keys, mm (Shift: 10 times). */
+export const NUDGE_STEP = 1;
+
+export class Editor implements EditHost {
   #store: () => EngineStore;
   /** Can keep IDs that are not in the project now (after an undo): `selected` leaves them out, and a redo selects them again. */
   #selection: PieceId[] = $state([]);
+  /** The selected points and segments; the same rule as #selection. */
+  #points: PointId[] = $state([]);
+  #segments: PointId[] = $state([]);
 
   /** `engine` gives the engine store (a function, so a component can pass its prop). */
   constructor(engine: () => EngineStore) {
@@ -39,6 +68,44 @@ export class Editor implements ToolHost {
 
   readonly selected: PieceId[] = $derived(this.selectedPieces.map((piece) => piece.id));
 
+  /** Each point and segment of the project, by ID. */
+  readonly #index = $derived.by(() => {
+    const points = new Map<PointId, PointInfo>();
+    const segments = new Map<PointId, SegmentInfo>();
+    for (const piece of this.pieces) {
+      for (const point of piece.points) points.set(point.id, { ...point, piece: piece.id });
+      for (const segment of piece.segments) segments.set(segment.start, { ...segment, piece: piece.id });
+    }
+    return { points, segments };
+  });
+
+  /** A point of the project by ID. */
+  point(id: PointId): PointInfo | undefined {
+    return this.#index.points.get(id);
+  }
+
+  /** A segment of the project by its start point. */
+  segment(start: PointId): SegmentInfo | undefined {
+    return this.#index.segments.get(start);
+  }
+
+  /** The selected points that are in the project, in a selected piece. */
+  readonly selectedPointInfo: PointInfo[] = $derived(this.#present(this.#points, this.#index.points));
+  readonly selectedPoints: PointId[] = $derived(this.selectedPointInfo.map((point) => point.id));
+  /** The selected segments that are in the project, in a selected piece. */
+  readonly selectedSegmentInfo: SegmentInfo[] = $derived(this.#present(this.#segments, this.#index.segments));
+  readonly selectedSegments: PointId[] = $derived(this.selectedSegmentInfo.map((segment) => segment.start));
+
+  /** The points that a drag or the arrow keys move: the selected points and the two points of each selected segment. */
+  readonly movingPoints: PointId[] = $derived([
+    ...new Set([...this.selectedPoints, ...this.selectedSegmentInfo.flatMap((s) => [s.start, s.end])]),
+  ]);
+
+  #present<T extends { piece: PieceId }>(ids: PointId[], index: Map<PointId, T>): T[] {
+    const pieces = new Set(this.selected);
+    return ids.map((id) => index.get(id)).filter((item): item is T => item !== undefined && pieces.has(item.piece));
+  }
+
   /** What Undo reverts ("Add piece"), or null. */
   get undoLabel(): string | null {
     return this.#engine.snapshot?.undo ?? null;
@@ -57,12 +124,31 @@ export class Editor implements ToolHost {
     return this.#engine.status === 'ready' && this.redoLabel !== null;
   }
 
+  /** Selects pieces. Selected points and segments of other pieces are no longer selected. */
   select(pieces: PieceId[]): void {
-    this.#selection = [...new Set(pieces)];
+    const keep = new Set(pieces);
+    const index = this.#index;
+    this.#selection = [...keep];
+    this.#points = this.#points.filter((id) => keep.has(index.points.get(id)?.piece ?? -1));
+    this.#segments = this.#segments.filter((id) => keep.has(index.segments.get(id)?.piece ?? -1));
+  }
+
+  /** Selects points, segments and pieces. The pieces of the points and segments are selected too. */
+  selectEdit(points: PointId[], segments: PointId[], pieces: PieceId[] = []): void {
+    const index = this.#index;
+    const owners = new Set(pieces);
+    for (const id of points) owners.add(index.points.get(id)?.piece ?? -1);
+    for (const id of segments) owners.add(index.segments.get(id)?.piece ?? -1);
+    owners.delete(-1);
+    this.#selection = [...owners];
+    this.#points = [...new Set(points)];
+    this.#segments = [...new Set(segments)];
   }
 
   clearSelection(): void {
     this.#selection = [];
+    this.#points = [];
+    this.#segments = [];
   }
 
   undo(): boolean {
@@ -92,6 +178,70 @@ export class Editor implements ToolHost {
     return pieces.length > 0 && this.#engine.dispatch({ type: 'deletePieces', pieces });
   }
 
+  // ---- Points and curves (ticket 05) ----
+
+  /** Sends one command of a drag: the engine changes now, and a refused command shows no message. */
+  liveEdit(command: Command): boolean {
+    return this.#engine.tryDispatch(command);
+  }
+
+  /** Puts a point at (x, y) mm. */
+  movePoint(point: PointId, x: number, y: number): boolean {
+    return this.#engine.dispatch({ type: 'setPointPosition', point, position: { x, y } });
+  }
+
+  /** Moves the selected points (and the points of the selected segments) by (dx, dy) mm. */
+  nudge(dx: number, dy: number): boolean {
+    const points = this.movingPoints;
+    return points.length > 0 && this.#engine.dispatch({ type: 'movePoints', points, delta: { x: dx, y: dy } });
+  }
+
+  /** Gives a segment a length in mm: its end point moves along the segment. */
+  setSegmentLength(segment: PointId, length: number): boolean {
+    return this.#engine.dispatch({ type: 'setSegmentLength', segment, length });
+  }
+
+  /** Makes a segment a line or a curve. */
+  convertSegment(segment: PointId, kind: SegmentKind): boolean {
+    return this.#engine.dispatch({ type: 'convertSegment', segment, kind });
+  }
+
+  /** Puts a curve handle at (x, y) mm. */
+  moveHandle(segment: PointId, handle: HandleEnd, x: number, y: number): boolean {
+    return this.#engine.dispatch({ type: 'moveHandle', segment, handle, position: { x, y } });
+  }
+
+  /** Adds a point on a segment at the parameter t (0 < t < 1) and selects it. */
+  insertPoint(segment: PointId, t: number): boolean {
+    const before = new Set(this.#index.points.keys());
+    if (!this.#engine.dispatch({ type: 'insertPoint', segment, t })) return false;
+    const added = [...this.#index.points.keys()].filter((id) => !before.has(id));
+    this.selectEdit(added, []);
+    return true;
+  }
+
+  /** Deletes the selected points (one undo step). Each piece keeps 3 or more points. */
+  deletePoints(): boolean {
+    const points = this.selectedPoints;
+    if (points.length === 0 || !this.#engine.dispatch({ type: 'deletePoints', points })) return false;
+    this.#points = [];
+    return true;
+  }
+
+  /** What the Delete key deletes: the selected points, else the selected pieces. */
+  get deleteLabel(): string {
+    const points = this.selectedPoints.length;
+    if (points > 0) return points > 1 ? 'Delete points' : 'Delete point';
+    return this.selected.length > 1 ? 'Delete pieces' : 'Delete piece';
+  }
+
+  /** Deletes the selected points, else the selected pieces (with a selected segment only: nothing). */
+  deleteSelection(): boolean {
+    if (this.selectedPoints.length > 0) return this.deletePoints();
+    if (this.selectedSegments.length > 0) return false;
+    return this.deleteSelected();
+  }
+
   /**
    * The edit shortcuts: Mod+Z undo, Shift+Mod+Z (and Ctrl+Y off Apple devices) redo, Delete or
    * Backspace deletes the selected pieces, Esc clears the selection. Returns true if it used the
@@ -109,12 +259,29 @@ export class Editor implements ToolHost {
     }
     const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
     if (plain && (event.key === 'Delete' || event.key === 'Backspace') && this.selected.length > 0) {
-      return this.deleteSelected();
+      this.deleteSelection();
+      return true;
     }
     if (plain && event.key === 'Escape' && this.selected.length > 0) {
       this.clearSelection();
       return true;
     }
+    // Arrow keys move the selected points, while the canvas (or nothing) has the focus.
+    const arrow = ARROWS[event.key];
+    const target = event.target;
+    const onCanvas = target instanceof HTMLCanvasElement || target === document.body || target === null;
+    if (plain && arrow && onCanvas && this.movingPoints.length > 0) {
+      const step = event.shiftKey ? 10 * NUDGE_STEP : NUDGE_STEP;
+      this.nudge(arrow[0] * step, arrow[1] * step);
+      return true;
+    }
     return false;
   }
 }
+
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};

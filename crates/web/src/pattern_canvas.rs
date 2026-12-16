@@ -57,6 +57,9 @@ pub struct PatternCanvas {
     pub(crate) overlay_version: u64,
     /// True if new points snap to the grid.
     pub(crate) snap: bool,
+    /// The Select tool's state: the selected points and segments, the marquee and the drag (see
+    /// `pattern_edit.rs`).
+    pub(crate) edit: crate::pattern_edit::EditState,
 }
 
 #[wasm_bindgen]
@@ -108,6 +111,7 @@ impl PatternCanvas {
             draft: Draft::default(),
             overlay_version: 0,
             snap: true,
+            edit: Default::default(),
         })
     }
 
@@ -221,29 +225,19 @@ impl PatternCanvas {
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
         self.renderer.prepare(queue, &self.view, &self.palette);
         let engine = self.engine.borrow();
-        let selection = &self.selection;
+        let (selection, edit) = (&self.selection, &self.edit);
         let pattern_key = (engine.revision(), self.selection_version);
         self.renderer
             .update(device, queue, Layer::Pattern, pattern_key, |strokes| {
-                // Selected outlines last, so they are on top where pieces overlap.
-                let mut selected = Vec::new();
-                for piece in engine.pieces() {
-                    if selection.binary_search(&piece.id()).is_ok() {
-                        selected.push(piece.path());
-                    } else {
-                        strokes.path(&piece.path(), StrokeStyle::Outline);
-                    }
-                }
-                for path in &selected {
-                    strokes.path(path, StrokeStyle::Selection);
-                }
+                crate::pattern_edit::draw_pattern(strokes, &engine, selection, edit)
             });
         drop(engine);
         let draft = &self.draft;
         let overlay_key = (self.overlay_version, 0);
         self.renderer
             .update(device, queue, Layer::Overlay, overlay_key, |strokes| {
-                draw_draft(strokes, draft)
+                draw_draft(strokes, draft);
+                edit.draw_marquee(strokes);
             });
 
         let mut encoder = self

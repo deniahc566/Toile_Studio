@@ -97,7 +97,8 @@ fn grid_fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
 // ---------------------------------------------------------------------------------------------
 // Lines: one instance per straight piece, a quad around it in device pixels (triangle strip).
-// A marker (flag 4) is a square at `start`, as wide as the style's width: a point handle.
+// A marker (flag 4) is a square at `start`, as wide as the style's width: a point handle. With
+// flag 8 it is round (a curve handle).
 
 struct SegmentIn {
     @location(0) start: vec2<f32>,
@@ -105,7 +106,7 @@ struct SegmentIn {
     @location(2) before: vec2<f32>,
     @location(3) after: vec2<f32>,
     @location(4) style: u32,
-    // 1: join at start, 2: join at end, 4: a square marker.
+    // 1: join at start, 2: join at end, 4: a square marker, 4 + 8: a round marker.
     @location(5) flags: u32,
 }
 
@@ -120,7 +121,7 @@ struct StrokeOut {
     @location(4) @interpolate(flat) color: vec4<f32>,
     // Half the line width in device px, at least half a pixel.
     @location(5) @interpolate(flat) half_width: f32,
-    // 1 for a square marker, 0 for a line.
+    // 1 for a square marker, 2 for a round marker, 0 for a line.
     @location(6) @interpolate(flat) marker: u32,
 }
 
@@ -175,18 +176,19 @@ fn stroke_vs(@builtin(vertex_index) corner: u32, segment: SegmentIn) -> StrokeOu
     }
     out.color = vec4<f32>(style.color.rgb, style.color.a * min(width, 1.0));
     out.half_width = half_width;
-    out.marker = select(0u, 1u, (segment.flags & 4u) != 0u);
+    out.marker = select(0u, select(1u, 2u, (segment.flags & 8u) != 0u), (segment.flags & 4u) != 0u);
     return out;
 }
 
 @fragment
 fn stroke_fs(in: StrokeOut) -> @location(0) vec4<f32> {
     let p = in.position.xy;
-    if in.marker == 1u {
+    if in.marker != 0u {
         // A square: the distance is the larger of the two axes (the quad is axis-aligned, as the
-        // marker has no direction).
+        // marker has no direction). A round marker: the distance to the center.
         let offset = abs(p - in.start);
-        let coverage = clamp(in.half_width + 0.5 - max(offset.x, offset.y), 0.0, 1.0);
+        let distance_px = select(max(offset.x, offset.y), length(offset), in.marker == 2u);
+        let coverage = clamp(in.half_width + 0.5 - distance_px, 0.0, 1.0);
         if coverage <= 0.0 {
             discard;
         }

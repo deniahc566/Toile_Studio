@@ -10,6 +10,7 @@
 mod document;
 mod gpu;
 mod pattern_canvas;
+mod pattern_edit;
 mod pattern_tools;
 mod surface;
 mod viewport_canvas;
@@ -32,6 +33,15 @@ const PROTOCOL: &'static str = r#"
 /** A stable piece ID: it never changes and is never given again in a session. */
 export type PieceId = number;
 
+/** A stable point ID, unique in the project (one counter for all pieces). A segment is known by the ID of its start point. */
+export type PointId = number;
+
+/** A straight segment or a cubic Bézier curve. */
+export type SegmentKind = "line" | "cubic";
+
+/** The handle (control point) of a curve at its start point (ctrl1) or at its end point (ctrl2). */
+export type HandleEnd = "start" | "end";
+
 /** A point in the pattern plane, mm. x is right, y is down. */
 export interface Point {
   x: number;
@@ -47,6 +57,22 @@ export type Command =
   | { type: "addPiece"; points: Point[] }
   | { type: "renamePiece"; piece: PieceId; name: string }
   | { type: "deletePieces"; pieces: PieceId[] }
+  /** Move points (in any pieces) by delta, mm. */
+  | { type: "movePoints"; points: PointId[]; delta: Point }
+  | { type: "setPointPosition"; point: PointId; position: Point }
+  /** A line, or a curve with its handles at 1/3 and 2/3 of the chord. */
+  | { type: "convertSegment"; segment: PointId; kind: SegmentKind }
+  | { type: "moveHandle"; segment: PointId; handle: HandleEnd; position: Point }
+  /** Add a point at the parameter t (0 < t < 1); a curve keeps its shape. */
+  | { type: "insertPoint"; segment: PointId; t: number }
+  /** Each piece keeps 3 or more points. */
+  | { type: "deletePoints"; points: PointId[] }
+  /** Scale the segment about its start point: the end point moves along the chord. */
+  | { type: "setSegmentLength"; segment: PointId; length: number }
+  /** A drag: the next edits are live, and commitGesture makes them one undo step. cancelGesture puts the project back. */
+  | { type: "beginGesture" }
+  | { type: "commitGesture" }
+  | { type: "cancelGesture" }
   | { type: "undo" }
   | { type: "redo" };
 
@@ -80,6 +106,28 @@ export interface PieceSnapshot {
   area: number;
   /** The length of the outline. */
   perimeter: number;
+  /** The outline points, in outline order, mm. */
+  points: PointSnapshot[];
+  /** The outline segments: segment i goes from points[i] to points[i + 1] (the last one to the first point). */
+  segments: SegmentSnapshot[];
+}
+
+export interface PointSnapshot {
+  id: PointId;
+  x: number;
+  y: number;
+}
+
+export interface SegmentSnapshot {
+  /** The segment's ID: its start point. */
+  start: PointId;
+  end: PointId;
+  kind: SegmentKind;
+  /** The handles of a curve, mm (null for a line): ctrl1 belongs to the start point, ctrl2 to the end point. */
+  ctrl1: Point | null;
+  ctrl2: Point | null;
+  /** The arc length, mm. */
+  length: number;
 }
 
 /** The 2D view (UI state, not a command). Returned by PatternCanvas.view(). */

@@ -1,0 +1,433 @@
+//! The Select tool part of `PatternCanvas` (ticket 05): the selected points and segments, the hit
+//! test for an edit (handle, point, segment, piece), the marquee, point and handle drags, the
+//! pattern layer with the point handles, and the length labels.
+//!
+//! All of this is UI state, not commands. A drag gives JavaScript the command for each pointer
+//! move (`dragTo`); JavaScript sends it to `Engine.dispatch` between `beginGesture` and
+//! `commitGesture`, so the engine changes live and the drag is one undo step. Positions come in
+//! CSS px from the top-left corner of the canvas, tolerances in CSS px.
+
+use serde::Serialize;
+use toile_engine::geometry::{Path, Point, Rect, Segment};
+use toile_engine::{Command, Engine, HandleEnd, PieceId, PointId};
+use toile_render::grid::snap_step;
+use toile_render::{StrokeStyle, Strokes};
+use wasm_bindgen::prelude::*;
+
+use crate::pattern_canvas::PatternCanvas;
+use crate::to_js;
+
+#[wasm_bindgen(typescript_custom_section)]
+const EDIT_TYPES: &'static str = r#"
+/** What is under the pointer for the Select tool, the most specific first: a curve handle or a point (the nearer), a segment (with the parameter t of the nearest point on it), the inside of a piece. */
+export type EditHit =
+  | { kind: "handle"; piece: PieceId; segment: PointId; handle: HandleEnd }
+  | { kind: "point"; piece: PieceId; point: PointId }
+  | { kind: "segment"; piece: PieceId; segment: PointId; t: number }
+  | { kind: "piece"; piece: PieceId };
+
+/** The length of a segment on the canvas: the center of the label, CSS px from the top-left corner of the canvas. */
+export interface LengthLabel {
+  segment: PointId;
+  x: number;
+  y: number;
+  /** mm */
+  length: number;
+}
+"#;
+
+/// The distance from a segment to the center of its length label, CSS px (outside the piece).
+const LABEL_OFFSET: f64 = 14.0;
+/// The most length labels on the canvas.
+const MAX_LABELS: usize = 100;
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum EditHit {
+    Handle {
+        piece: PieceId,
+        segment: PointId,
+        handle: HandleEnd,
+    },
+    Point {
+        piece: PieceId,
+        point: PointId,
+    },
+    Segment {
+        piece: PieceId,
+        segment: PointId,
+        t: f64,
+    },
+    Piece {
+        piece: PieceId,
+    },
+}
+
+#[derive(Debug, Serialize)]
+struct LengthLabel {
+    segment: PointId,
+    x: f64,
+    y: f64,
+    length: f64,
+}
+
+/// The Select tool's state in the canvas.
+#[derive(Debug, Default)]
+pub(crate) struct EditState {
+    /// The selected points and segments (a segment by its start point), sorted. The pieces that
+    /// have them are in the piece selection too (the app does that).
+    points: Vec<PointId>,
+    segments: Vec<PointId>,
+    /// The marquee, mm.
+    marquee: Option<(Point, Point)>,
+    drag: Option<Drag>,
+}
+
+#[derive(Debug)]
+enum Drag {
+    /// `grab` follows the pointer (and snaps to the grid); the other points move with it.
+    Points {
+        points: Vec<PointId>,
+        grab: PointId,
+        /// The position of `grab` and of the pointer at the start, mm.
+        origin: Point,
+        pointer: Point,
+    },
+    Handle {
+        segment: PointId,
+        handle: HandleEnd,
+        /// The handle position minus the pointer at the start, mm.
+        offset: Point,
+    },
+}
+
+impl EditState {
+    fn has_point(&self, id: PointId) -> bool {
+        self.points.binary_search(&id).is_ok()
+    }
+
+    fn has_segment(&self, id: PointId) -> bool {
+        self.segments.binary_search(&id).is_ok()
+    }
+
+    /// The segments that the selection touches, in drawing order: the selected segments and the
+    /// two segments of each selected point. Their curve handles show, and their lengths.
+    fn touched_segments(&self, engine: &Engine) -> Vec<PointId> {
+        let mut out = Vec::new();
+        for piece in engine.pieces() {
+            for segment in piece.outline() {
+                let start = segment.start;
+                let end = piece.segment_end(start);
+                if self.has_segment(start)
+                    || self.has_point(start)
+                    || end.is_some_and(|e| self.has_point(e))
+                {
+                    out.push(start);
+                }
+            }
+        }
+        out
+    }
+
+    pub(crate) fn draw_marquee(&self, strokes: &mut Strokes) {
+        if let Some((a, b)) = self.marquee {
+            strokes.rectangle(a, b, StrokeStyle::Marquee);
+        }
+    }
+}
+
+/// The pattern layer: the outlines, the selection, and on top the points and curve handles of
+/// the selected pieces. A selected piece without selected points or segments has a selection
+/// outline; with them, a normal outline with its selected segments in the selection color.
+pub(crate) fn draw_pattern(
+    strokes: &mut Strokes,
+    engine: &Engine,
+    selection: &[PieceId],
+    edit: &EditState,
+) {
+    let mut selected = Vec::new();
+    for piece in engine.pieces() {
+        if selection.binary_search(&piece.id()).is_ok() {
+            selected.push(piece);
+        } else {
+            strokes.path(&piece.path(), StrokeStyle::Outline);
+        }
+    }
+    // Selected outlines last, so they are on top where pieces overlap.
+    for piece in &selected {
+        let parts: Vec<(Point, Segment)> = piece
+            .segments()
+            .filter(|(start, _, _)| edit.has_segment(*start))
+            .map(|(_, from, segment)| (from, segment))
+            .collect();
+        let has_points = piece.outline().iter().any(|s| edit.has_point(s.start));
+        if parts.is_empty() && !has_points {
+            strokes.path(&piece.path(), StrokeStyle::Selection);
+            continue;
+        }
+        strokes.path(&piece.path(), StrokeStyle::Outline);
+        for (from, segment) in parts {
+            let path = Path {
+                start: from,
+                segments: vec![segment],
+                closed: false,
+            };
+            strokes.path(&path, StrokeStyle::Selection);
+        }
+    }
+    let touched = edit.touched_segments(engine);
+    for piece in &selected {
+        for (start, from, segment) in piece.segments() {
+            if let Segment::Cubic { ctrl1, ctrl2, to } = segment
+                && touched.contains(&start)
+            {
+                strokes.curve_handle(from, ctrl1);
+                strokes.curve_handle(to, ctrl2);
+            }
+        }
+        for segment in piece.outline() {
+            if let Some(at) = piece.point(segment.start) {
+                strokes.point_handle(at, edit.has_point(segment.start));
+            }
+        }
+    }
+}
+
+#[wasm_bindgen]
+impl PatternCanvas {
+    /// Sets the selected points and segments (a segment by its start point). UI state.
+    #[wasm_bindgen(js_name = setEditSelection)]
+    pub fn set_edit_selection(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "PointId[]")] points: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "PointId[]")] segments: JsValue,
+    ) -> Result<(), JsError> {
+        let read = |value: JsValue| -> Result<Vec<PointId>, JsError> {
+            let mut ids: Vec<PointId> = serde_wasm_bindgen::from_value(value)
+                .map_err(|e| JsError::new(&format!("Not a list of point IDs: {e}")))?;
+            ids.sort_unstable();
+            ids.dedup();
+            Ok(ids)
+        };
+        let (points, segments) = (read(points)?, read(segments)?);
+        if points != self.edit.points || segments != self.edit.segments {
+            self.edit.points = points;
+            self.edit.segments = segments;
+            self.selection_version += 1;
+        }
+        Ok(())
+    }
+
+    /// What is under the pointer at (x, y) CSS px for the Select tool, or null. `tolerance` is in
+    /// CSS px. Curve handles count only where they show (the curves that the selection touches).
+    #[wasm_bindgen(js_name = editHit, unchecked_return_type = "EditHit | null")]
+    pub fn edit_hit(&self, x: f64, y: f64, tolerance: f64) -> Result<JsValue, JsError> {
+        let at = self.view.to_mm([x, y]);
+        let tolerance = tolerance / self.view.scale();
+        let engine = self.engine.borrow();
+        if !at.is_finite() {
+            return to_js(&None::<EditHit>);
+        }
+        let touched = self.edit.touched_segments(&engine);
+        let handle = engine.handle_at(at, tolerance, &touched);
+        let point = engine.point_at(at, tolerance);
+        let hit = match (handle, point) {
+            (Some(h), p) if p.is_none_or(|p| h.distance < p.distance) => Some(EditHit::Handle {
+                piece: h.piece,
+                segment: h.segment,
+                handle: h.handle,
+            }),
+            (_, Some(p)) => Some(EditHit::Point {
+                piece: p.piece,
+                point: p.point,
+            }),
+            _ => engine
+                .segment_at(at, tolerance)
+                .map(|s| EditHit::Segment {
+                    piece: s.piece,
+                    segment: s.segment,
+                    t: s.t,
+                })
+                .or_else(|| {
+                    engine
+                        .piece_at(at, tolerance)
+                        .map(|piece| EditHit::Piece { piece })
+                }),
+        };
+        to_js(&hit)
+    }
+
+    /// The outline points in the rectangle between two pointer positions (CSS px).
+    #[wasm_bindgen(js_name = pointsInRect, unchecked_return_type = "PointId[]")]
+    pub fn points_in_rect(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> Result<JsValue, JsError> {
+        let mut rect = Rect::at(self.view.to_mm([x0, y0]));
+        rect.include(self.view.to_mm([x1, y1]));
+        to_js(&self.engine.borrow().points_in(rect))
+    }
+
+    /// Shows the marquee between two pointer positions (CSS px).
+    #[wasm_bindgen(js_name = setMarquee)]
+    pub fn set_marquee(&mut self, x0: f64, y0: f64, x1: f64, y1: f64) {
+        self.edit.marquee = Some((self.view.to_mm([x0, y0]), self.view.to_mm([x1, y1])));
+        self.overlay_version += 1;
+    }
+
+    #[wasm_bindgen(js_name = clearMarquee)]
+    pub fn clear_marquee(&mut self) {
+        if self.edit.marquee.take().is_some() {
+            self.overlay_version += 1;
+        }
+    }
+
+    /// Starts a drag of `points` with the pointer at (x, y) CSS px: `grab` (one of them) follows
+    /// the pointer and snaps to the grid when snap is on. False if `grab` is not in the project.
+    #[wasm_bindgen(js_name = dragPointsStart)]
+    pub fn drag_points_start(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "PointId[]")] points: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "PointId")] grab: f64,
+        x: f64,
+        y: f64,
+    ) -> Result<bool, JsError> {
+        let points: Vec<PointId> = serde_wasm_bindgen::from_value(points)
+            .map_err(|e| JsError::new(&format!("Not a list of point IDs: {e}")))?;
+        let grab = PointId(grab as u64);
+        let origin = self.engine.borrow().pieces().find_map(|p| p.point(grab));
+        let Some(origin) = origin else {
+            self.edit.drag = None;
+            return Ok(false);
+        };
+        self.edit.drag = Some(Drag::Points {
+            points,
+            grab,
+            origin,
+            pointer: self.view.to_mm([x, y]),
+        });
+        Ok(true)
+    }
+
+    /// Starts a drag of a curve handle with the pointer at (x, y) CSS px. False if the segment
+    /// is not a curve in the project.
+    #[wasm_bindgen(js_name = dragHandleStart)]
+    pub fn drag_handle_start(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "PointId")] segment: f64,
+        #[wasm_bindgen(unchecked_param_type = "HandleEnd")] handle: JsValue,
+        x: f64,
+        y: f64,
+    ) -> Result<bool, JsError> {
+        let handle: HandleEnd = serde_wasm_bindgen::from_value(handle)
+            .map_err(|e| JsError::new(&format!("Not a handle: {e}")))?;
+        let segment = PointId(segment as u64);
+        let Some(position) = handle_position(&self.engine.borrow(), segment, handle) else {
+            self.edit.drag = None;
+            return Ok(false);
+        };
+        let pointer = self.view.to_mm([x, y]);
+        self.edit.drag = Some(Drag::Handle {
+            segment,
+            handle,
+            offset: Point::new(position.x - pointer.x, position.y - pointer.y),
+        });
+        Ok(true)
+    }
+
+    /// The command that moves the dragged points or handle to the pointer at (x, y) CSS px, or
+    /// null if nothing moves. Send it to the engine in a gesture.
+    #[wasm_bindgen(js_name = dragTo, unchecked_return_type = "Command | null")]
+    pub fn drag_to(&self, x: f64, y: f64) -> Result<JsValue, JsError> {
+        let at = self.view.to_mm([x, y]);
+        let engine = self.engine.borrow();
+        let command = match &self.edit.drag {
+            _ if !at.is_finite() => None,
+            None => None,
+            Some(Drag::Points {
+                points,
+                grab,
+                origin,
+                pointer,
+            }) => {
+                let mut target =
+                    Point::new(origin.x + at.x - pointer.x, origin.y + at.y - pointer.y);
+                if self.snap {
+                    target = target.snap_to_grid(snap_step(self.view.scale()));
+                }
+                engine
+                    .pieces()
+                    .find_map(|p| p.point(*grab))
+                    .filter(|current| *current != target)
+                    .map(|current| Command::MovePoints {
+                        points: points.clone(),
+                        delta: Point::new(target.x - current.x, target.y - current.y),
+                    })
+            }
+            Some(Drag::Handle {
+                segment,
+                handle,
+                offset,
+            }) => {
+                let target = Point::new(at.x + offset.x, at.y + offset.y);
+                handle_position(&engine, *segment, *handle)
+                    .filter(|current| *current != target)
+                    .map(|_| Command::MoveHandle {
+                        segment: *segment,
+                        handle: *handle,
+                        position: target,
+                    })
+            }
+        };
+        to_js(&command)
+    }
+
+    /// Ends the drag (after the last `dragTo`).
+    #[wasm_bindgen(js_name = dragEnd)]
+    pub fn drag_end(&mut self) {
+        self.edit.drag = None;
+    }
+
+    /// The length labels of the segments that the selection touches (the selected segments and
+    /// the two segments of each selected point), at the middle of each segment's length, outside
+    /// the piece.
+    #[wasm_bindgen(js_name = lengthLabels, unchecked_return_type = "LengthLabel[]")]
+    pub fn length_labels(&self) -> Result<JsValue, JsError> {
+        let engine = self.engine.borrow();
+        let touched = self.edit.touched_segments(&engine);
+        let mut labels = Vec::new();
+        for piece in engine.pieces() {
+            // The outside is on the left of the direction of travel for a clockwise outline.
+            let side = if piece.path().signed_area() >= 0.0 {
+                1.0
+            } else {
+                -1.0
+            };
+            for (start, from, segment) in piece.segments() {
+                if labels.len() == MAX_LABELS || !touched.contains(&start) {
+                    continue;
+                }
+                let length = segment.length(from);
+                let t = segment.t_at_length(from, 0.5 * length);
+                let middle = self.view.to_css(segment.point_at(from, t));
+                let out = segment
+                    .direction_at(from, t)
+                    .map_or(Point::default(), |d| Point::new(d.y * side, -d.x * side));
+                labels.push(LengthLabel {
+                    segment: start,
+                    x: middle[0] + out.x * LABEL_OFFSET,
+                    y: middle[1] + out.y * LABEL_OFFSET,
+                    length,
+                });
+            }
+        }
+        to_js(&labels)
+    }
+}
+
+/// The position of a curve handle, mm, or `None` if the segment is not a curve in the project.
+fn handle_position(engine: &Engine, segment: PointId, handle: HandleEnd) -> Option<Point> {
+    let (_, curve) = engine.pieces().find_map(|p| p.segment(segment))?;
+    match (curve, handle) {
+        (Segment::Cubic { ctrl1, .. }, HandleEnd::Start) => Some(ctrl1),
+        (Segment::Cubic { ctrl2, .. }, HandleEnd::End) => Some(ctrl2),
+        (Segment::Line { .. }, _) => None,
+    }
+}

@@ -10,9 +10,13 @@
 // button pan; see navigation.ts). A finger always pans and pinches; a short tap without movement
 // is a click. The pointer policy (input/pointer-policy.svelte.ts) decides before: in pen mode a
 // finger never reaches the tools, a palm reaches nothing, and a long press opens the context menu.
+//
+// With an EditHost and an EditCanvas, the Select tool also edits points and curves: see
+// select-tool.ts (ticket 05).
 import { isShortcutBlocked } from '@toile/ui';
 import type { Command, DraftClick, DraftSnapshot, PieceId } from '../generated/toile_web.js';
 import type { PenData } from '../input/pointer-policy.svelte.js';
+import { SelectTool, type EditCanvas, type EditHost } from './select-tool.js';
 
 export type ToolId = 'select' | 'draw';
 
@@ -86,22 +90,30 @@ export class Tools {
   #touches = new Set<number>();
   /** The finger that can still be a tap. */
   #tap: Tap | null = null;
+  /** Point and curve editing of the Select tool, if the host can edit them. */
+  #select: SelectTool | null = null;
 
-  constructor(host: ToolHost, now: () => number = () => performance.now()) {
+  constructor(host: ToolHost, now: () => number = () => performance.now(), edit: EditHost | null = null) {
     this.#host = host;
     this.#now = now;
+    if (edit) {
+      this.#select = new SelectTool(edit, now, hitTolerance);
+      this.#select.onchange = () => this.onchange();
+    }
   }
 
-  /** The canvas to use, or null when there is none. */
-  attach(canvas: ToolCanvas | null): void {
+  /** The canvas to use, or null when there is none. `edit` is the same canvas, for point editing. */
+  attach(canvas: ToolCanvas | null, edit: EditCanvas | null = null): void {
     this.#canvas = canvas;
     canvas?.setSnap(this.snap);
     this.draft = canvas?.draft() ?? NO_DRAFT;
+    this.#select?.attach(canvas ? edit : null);
   }
 
   setTool(tool: ToolId): void {
     if (tool === this.tool) return;
     this.cancel();
+    this.#select?.cancel();
     this.#canvas?.draftLeave();
     this.tool = tool;
     this.onchange();
@@ -138,7 +150,8 @@ export class Tools {
       return false;
     }
     if (p.button !== 0 || !this.#canvas) return false;
-    this.#click(p);
+    if (this.tool === 'select' && this.#select?.attached) this.#select.pointerDown(p);
+    else this.#click(p);
     return true;
   }
 
@@ -149,13 +162,17 @@ export class Tools {
       if (tap && tap.pointerId === p.pointerId && Math.hypot(p.x - tap.x, p.y - tap.y) > TAP_SLOP) this.#tap = null;
       return;
     }
+    if (!navigating && this.#select?.pointerMove(p)) return;
     if (navigating || this.tool !== 'draw' || !this.#canvas || !this.#host.canEdit) return;
     this.draft = this.#canvas.draftMove(p.x, p.y, hitTolerance(p.pointerType));
     this.onchange();
   }
 
   pointerUp(p: ToolPointer): void {
-    if (p.pointerType !== 'touch') return;
+    if (p.pointerType !== 'touch') {
+      this.#select?.pointerUp(p);
+      return;
+    }
     this.#touches.delete(p.pointerId);
     const tap = this.#tap;
     if (!tap || tap.pointerId !== p.pointerId) return;
@@ -165,6 +182,7 @@ export class Tools {
 
   /** pointercancel and lost pointer capture: not a tap. */
   pointerCancel(p: Pick<ToolPointer, 'pointerId'>): void {
+    this.#select?.pointerCancel(p);
     this.#touches.delete(p.pointerId);
     if (this.#tap?.pointerId === p.pointerId) this.#tap = null;
   }
@@ -187,6 +205,7 @@ export class Tools {
   /** Esc cancels the outline, Enter closes it, Backspace or Delete removes its last point. Returns true if it used the key. */
   keydown(event: KeyboardEvent): boolean {
     if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return false;
+    if (this.#select?.keydown(event)) return true;
     if (event.ctrlKey || event.metaKey || event.altKey || !this.#canvas || this.draft.pointCount === 0) return false;
     switch (event.key) {
       case 'Escape':
@@ -212,6 +231,10 @@ export class Tools {
       if (!this.#host.canEdit) return;
       if (canvas.draftClick(p.x, p.y, hitTolerance(p.pointerType)) === 'close') this.close();
       else this.#update();
+      return;
+    }
+    if (this.#select?.attached) {
+      this.#select.tap(p);
       return;
     }
     const piece = canvas.pieceAt(p.x, p.y, hitTolerance(p.pointerType));

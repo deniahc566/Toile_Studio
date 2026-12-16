@@ -18,6 +18,7 @@ long press is the pointer policy's (input/pointer-policy.svelte.ts), so the Cont
   import type { EngineStore } from './engine.svelte.js';
   import { Engine } from './generated/toile_web.js';
   import type { GpuStore } from './gpu.svelte.js';
+  import LengthLabels from './pattern/LengthLabels.svelte';
   import type { PatternView } from './pattern/pattern-view.svelte.js';
   import { deleteShortcutLabel } from './shortcuts.js';
 
@@ -73,6 +74,7 @@ long press is the pointer policy's (input/pointer-policy.svelte.ts), so the Cont
   });
 
   $effect(() => view.setSelection(editor.selected));
+  $effect(() => view.setEditSelection(editor.selectedPoints, editor.selectedSegments));
 </script>
 
 <section class="pane" aria-labelledby="pane-2d-title">
@@ -118,6 +120,7 @@ long press is the pointer policy's (input/pointer-policy.svelte.ts), so the Cont
           <MenuItem label="Zoom to fit" icon={Scan} shortcut={fitShortcut} onSelect={() => view.zoomToFit()} />
         {/snippet}
       </ContextMenu>
+      <LengthLabels labels={view.labels} />
       {#if drawing && project}
         <p class="draw-hint" data-testid="draw-hint">
           {drawHint}
