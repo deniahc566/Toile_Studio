@@ -1,0 +1,213 @@
+//! The fabric library and the pieces' fabrics in the 3D view (ticket 18).
+//!
+//! - `fabricPresets()`: the presets of the library (`toile_engine::PRESETS`) for the inspector,
+//!   with their sources and their values in the solver's units.
+//! - The cloth and the placed pieces show each piece's fabric color (the `viewport-cloth` token
+//!   for a piece without a fabric): `ViewportCanvas::update_cloth_colors` gives the renderer one
+//!   part per piece of the cloth in each frame (it changes the GPU only when a color changes).
+//! - `labCantilever()`: the cantilever lab test of ticket 25 on the GPU and on the CPU reference,
+//!   for the browser test (not used by the UI).
+
+use js_sys::Promise;
+use serde::Serialize;
+use toile_engine::{DEFAULT_PRESET, FabricProperties, PRESETS, PieceId};
+use toile_render::{ClothPart, fabric_color};
+use toile_sim::gpu::GpuCloth;
+use toile_sim::lab::Cantilever;
+use toile_sim::{CpuSolver, Fabric, SimParams};
+use wasm_bindgen::prelude::*;
+
+use crate::{ViewportCanvas, to_js};
+
+#[wasm_bindgen(typescript_custom_section)]
+const FABRIC_TYPES: &'static str = r##"
+/** A fabric of the library (ticket 18). Returned by fabricPresets(). */
+export interface FabricPreset {
+  /** The key that addFabric takes. */
+  key: string;
+  name: string;
+  /** A typical color, sRGB "#rrggbb". */
+  color: string;
+  /** Where the values come from (paper, table, fabric). */
+  source: string;
+  /** Which values are assumed, and why. */
+  assumed: string;
+  /** The values in the solver's units (bending in µN·m). */
+  properties: FabricProperties;
+  /** The bending lengths along the warp and the weft, mm. */
+  bendingLength: [number, number];
+  /** The measured drape coefficient (%), if the source gives one. */
+  drape: number | null;
+}
+
+/** Returned by ViewportCanvas.labCantilever() (browser test only). Angles in degrees below the horizontal. */
+export interface LabCantilever {
+  preset: string;
+  /** The bending length and the mesh edge, mm. */
+  bendingLength: number;
+  edge: number;
+  vertices: number;
+  frames: number;
+  /** The rest angle of the elastica (ASTM D1388: 41.5°). */
+  expected: number;
+  /** From a start bent less and a start bent more than the rest shape. */
+  gpu: [number, number];
+  cpu: [number, number];
+}
+"##;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PresetInfo {
+    key: &'static str,
+    name: &'static str,
+    color: &'static str,
+    source: &'static str,
+    assumed: &'static str,
+    properties: FabricProperties,
+    bending_length: (f64, f64),
+    drape: Option<f64>,
+}
+
+/// The presets of the fabric library, in the library's order (lightest first).
+#[wasm_bindgen(js_name = fabricPresets, unchecked_return_type = "FabricPreset[]")]
+pub fn fabric_presets() -> Result<JsValue, JsError> {
+    let list: Vec<PresetInfo> = PRESETS
+        .iter()
+        .map(|preset| {
+            let properties = preset.properties();
+            PresetInfo {
+                key: preset.key,
+                name: preset.name,
+                color: preset.color,
+                source: preset.source,
+                assumed: preset.assumed,
+                properties,
+                bending_length: properties.bending_lengths(),
+                drape: preset.drape,
+            }
+        })
+        .collect();
+    to_js(&list)
+}
+
+/// The key of the preset that a piece without a fabric has.
+#[wasm_bindgen(js_name = defaultFabricPreset)]
+pub fn default_fabric_preset() -> String {
+    DEFAULT_PRESET.to_owned()
+}
+
+/// The color of a piece in the 3D view (linear): its fabric's color, or `None` (the palette's
+/// cloth color).
+pub(crate) fn piece_color(engine: &toile_engine::Engine, piece: PieceId) -> Option<[f32; 4]> {
+    let (_, color) = engine.piece_fabric(piece)?;
+    toile_engine::fabric::color_bytes(color?).map(fabric_color)
+}
+
+/// The results of the GPU runs, read back.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LabResult {
+    preset: String,
+    bending_length: f64,
+    edge: f64,
+    vertices: usize,
+    frames: u32,
+    expected: f64,
+    gpu: [f64; 2],
+    cpu: [f64; 2],
+}
+
+impl ViewportCanvas {
+    /// Gives each piece of the cloth its fabric's color. Call it before each draw.
+    pub(crate) fn update_cloth_colors(&mut self) {
+        let Some(setup) = self.sim.cloth_setup() else {
+            return;
+        };
+        let engine = self.engine.borrow();
+        let parts: Vec<ClothPart> = setup
+            .pieces
+            .iter()
+            .map(|piece| ClothPart {
+                indices: piece.triangles.start * 3..piece.triangles.end * 3,
+                color: piece_color(&engine, piece.piece).unwrap_or(self.palette.cloth),
+            })
+            .collect();
+        drop(engine);
+        self.renderer.set_cloth_parts(&self.gpu.device, &parts);
+    }
+}
+
+#[wasm_bindgen]
+impl ViewportCanvas {
+    // ---- For tests only (the browser test's GPU check of the lab); not used by the UI.
+
+    /// The cantilever lab test of ticket 25 (`toile_sim::lab::Cantilever`) for the preset `key`,
+    /// a strip along the warp (`warp`) or the weft, at a mesh edge of 1/8 of its bending length:
+    /// `frames` frames on the GPU and on the CPU reference, from a start bent less and a start
+    /// bent more than the rest shape. Resolves to a `LabCantilever`. Does not touch the cloth.
+    #[wasm_bindgen(js_name = labCantilever, unchecked_return_type = "Promise<LabCantilever>")]
+    pub fn lab_cantilever(
+        &mut self,
+        key: &str,
+        warp: bool,
+        frames: u32,
+    ) -> Result<Promise, JsError> {
+        let fabric = Fabric::preset(key)
+            .ok_or_else(|| JsError::new(&format!("No fabric preset \"{key}\"")))?;
+        let c = Cantilever::bending_length(&fabric, warp);
+        let strip = Cantilever::new(fabric, warp, c / 8.0);
+        let params = SimParams::INTERACTIVE;
+        let device = self.gpu.device.clone();
+        let queue = self.gpu.queue.clone();
+        let pipelines = self.sim.pipelines(&device)?;
+        let mut cpu = [0.0; 2];
+        let mut cloths = Vec::new();
+        let mut reads = Vec::new();
+        let mut slots = Vec::new();
+        for (i, factor) in [0.7, 1.4].into_iter().enumerate() {
+            let setup = strip.setup(factor);
+            slots.push(setup.pieces[0].slots.clone());
+            let mut solver = CpuSolver::new(setup.clone(), params);
+            for _ in 0..frames {
+                solver.frame();
+            }
+            cpu[i] = strip.angle(&solver.x, &slots[i]);
+            let mut cloth = GpuCloth::new(&device, pipelines, setup, params)
+                .map_err(|e| JsError::new(&e.to_string()))?;
+            cloth.reset(&device, &queue);
+            cloth.step(&device, &queue, frames);
+            reads.push(cloth.read_positions(&device, &queue));
+            cloths.push(cloth);
+        }
+        let vertices = strip.mesh.vertex_count();
+        let preset = key.to_owned();
+        Ok(wasm_bindgen_futures::future_to_promise(async move {
+            // The strips' buffers stay until the reads are back.
+            let _cloths = cloths;
+            let mut gpu = [0.0; 2];
+            for (i, read) in reads.into_iter().enumerate() {
+                let bytes = read
+                    .await
+                    .map_err(|e| JsError::new(&format!("Cannot read the strip: {e}")))?;
+                let floats: Vec<f32> = bytemuck::pod_collect_to_vec(&bytes);
+                let x: Vec<glam::Vec3> = floats
+                    .chunks_exact(4)
+                    .map(|p| glam::Vec3::new(p[0], p[1], p[2]))
+                    .collect();
+                gpu[i] = strip.angle(&x, &slots[i]);
+            }
+            to_js(&LabResult {
+                preset,
+                bending_length: c,
+                edge: c / 8.0,
+                vertices,
+                frames,
+                expected: Cantilever::expected(),
+                gpu,
+                cpu,
+            })
+            .map_err(JsValue::from)
+        }))
+    }
+}

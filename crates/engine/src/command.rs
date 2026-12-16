@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::edit::{HandleEnd, SegmentKind};
-use crate::geometry::Point;
 use crate::fabric::FabricProperties;
+use crate::geometry::Point;
 use crate::id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
 use crate::piece::GrainPlacement;
 use crate::placement::Placement;

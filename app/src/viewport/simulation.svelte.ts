@@ -6,10 +6,11 @@
 //   GPU gives slow motion, never a growing queue) until it comes to rest: the GPU measures the
 //   motion every few frames and the reading comes back without waiting. Then the frames stop.
 // - It pauses while the page is hidden, and builds the cloth again (at its first position) when
-//   a piece's mesh or placement changes, or a piece is placed or removed from the avatar. Live
-//   re-meshing that keeps the cloth's shape is ticket 19.
+//   a piece's mesh, placement, fabric or grainline changes, or a piece is placed or removed from
+//   the avatar (a fabric color change only recolors it, ticket 18). Live re-meshing that keeps the
+//   cloth's shape is ticket 19.
 // The cloth is not part of the project: nothing here is saved or undone.
-import type { ClothInfo, ClothMotion, ClothSync, Engine } from '../generated/toile_web.js';
+import type { ClothInfo, ClothMotion, ClothSync, Engine, LabCantilever } from '../generated/toile_web.js';
 import { isApple } from '../shortcuts.js';
 
 /** "off": no cloth. "waiting": Simulate was pressed, the meshes are being made. */
@@ -29,6 +30,7 @@ export interface ClothCanvas {
   stepClothFrames(frames: number): void;
   readClothPositions(): Promise<Float32Array>;
   clothReference(frames: number): Float32Array;
+  labCantilever(key: string, warp: boolean, frames: number): Promise<LabCantilever>;
 }
 
 /** What the simulation needs from the 3D view (ViewportView). */
@@ -306,6 +308,14 @@ export class Simulation {
         }
         this.reset();
         return { frames, vertices: cpu.length / 4, maxDifference, maxMove };
+      },
+      /** The GPU positions of the cloth: x, y, z, 1 per vertex, m. */
+      positions: async (): Promise<number[]> => Array.from(await canvas().readClothPositions()),
+      /** The cantilever lab test of a library fabric on the GPU and the CPU (ticket 18). */
+      cantilever: (key: string, warp: boolean, frames: number): Promise<LabCantilever> => {
+        const wasm = this.#host.wasm;
+        if (!wasm) throw new Error('No 3D view');
+        return wasm.labCantilever(key, warp, frames);
       },
       /** The largest distance of a GPU vertex from its first position, m. */
       distanceFromStart: async (): Promise<number> => {

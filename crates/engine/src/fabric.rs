@@ -35,9 +35,7 @@ use crate::id::{FabricId, IdSource, PieceId};
 use crate::piece::clean_name;
 use crate::project::Project;
 
-pub use crate::presets::{
-    Bending, DEFAULT_PRESET, FabricPreset, PRESETS, Shear, Stretch, preset,
-};
+pub use crate::presets::{Bending, DEFAULT_PRESET, FabricPreset, PRESETS, Shear, Stretch, preset};
 
 /// Standard gravity, m/s²: a gram-force is 9.80665 mN.
 pub const STANDARD_GRAVITY: f64 = 9.80665;
@@ -610,7 +608,11 @@ mod tests {
             properties,
         };
         let same = engine
-            .apply(edit(&fabric.name, &fabric.color.to_uppercase(), fabric.properties))
+            .apply(edit(
+                &fabric.name,
+                &fabric.color.to_uppercase(),
+                fabric.properties,
+            ))
             .unwrap();
         assert_eq!(same.revision, snapshot.revision, "no change, no step");
         let heavier = FabricProperties {
@@ -618,8 +620,14 @@ mod tests {
             ..fabric.properties
         };
         for (command, label) in [
-            (edit(&fabric.name, "#112233", fabric.properties), "Change fabric color"),
-            (edit(" Shirt ", "#112233", fabric.properties), "Rename fabric"),
+            (
+                edit(&fabric.name, "#112233", fabric.properties),
+                "Change fabric color",
+            ),
+            (
+                edit(" Shirt ", "#112233", fabric.properties),
+                "Rename fabric",
+            ),
             (edit("Shirt", "#112233", heavier), "Change fabric"),
         ] {
             let snapshot = engine.apply(command).unwrap();
@@ -800,7 +808,10 @@ mod tests {
             VERSION_8.replace("\"density\": 400.0", "\"density\": -1.0"),
             VERSION_8.replace("\"bendWarp\": 60.0", "\"bendWarp\": 0.0"),
             VERSION_8.replace("\"name\": \"Heavy twill\"", "\"name\": \" \""),
-            VERSION_8.replace(", \"friction\": 0.3 }\n      }\n    ]", " }\n      }\n    ]"),
+            VERSION_8.replace(
+                ", \"friction\": 0.3 }\n      }\n    ]",
+                " }\n      }\n    ]",
+            ),
         ];
         for text in damaged {
             assert_ne!(text, VERSION_8);

@@ -104,9 +104,10 @@ impl FabricPreset {
                 let load = gf_per_cm(100.0);
                 [(warp / 100.0, load), (weft / 100.0, load)]
             }
-            Stretch::Emt { warp, weft, load } => {
-                [(warp / 100.0, gf_per_cm(load)), (weft / 100.0, gf_per_cm(load))]
-            }
+            Stretch::Emt { warp, weft, load } => [
+                (warp / 100.0, gf_per_cm(load)),
+                (weft / 100.0, gf_per_cm(load)),
+            ],
         }
     }
 

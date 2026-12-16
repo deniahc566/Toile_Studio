@@ -48,11 +48,11 @@ pub use command::Command;
 pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
 pub use edit::{HandleEnd, SegmentKind};
 pub use error::{CommandError, MAX_NAME_LENGTH};
-pub use history::MAX_UNDO_STEPS;
-pub use hit::{HandleHit, PointHit, SegmentHit};
 pub use fabric::{
     DEFAULT_PRESET, Fabric, FabricPreset, FabricProperties, FabricSnapshot, PRESETS, preset,
 };
+pub use history::MAX_UNDO_STEPS;
+pub use hit::{HandleHit, PointHit, SegmentHit};
 pub use id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
 pub use marks::{NotchHit, OutlineHit};
 pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
@@ -177,7 +177,9 @@ impl Engine {
 
     /// The fabrics of the open project (ticket 18).
     pub fn fabrics(&self) -> &[Fabric] {
-        self.project.as_ref().map_or(&[], |project| &project.fabrics)
+        self.project
+            .as_ref()
+            .map_or(&[], |project| &project.fabrics)
     }
 
     /// The fabric of a piece for the solver and the 3D view: its project fabric's properties and

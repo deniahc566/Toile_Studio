@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { ClothInfo, ClothMotion, ClothSync, Engine } from '../generated/toile_web.js';
+import type { ClothInfo, ClothMotion, ClothSync, Engine, LabCantilever } from '../generated/toile_web.js';
 import {
   Simulation,
   isSimulateShortcut,
@@ -53,6 +53,9 @@ class FakeCanvas implements ClothCanvas {
   }
   clothReference(): Float32Array {
     return new Float32Array();
+  }
+  labCantilever(): Promise<LabCantilever> {
+    return Promise.reject(new Error('Not in this test'));
   }
 }
 

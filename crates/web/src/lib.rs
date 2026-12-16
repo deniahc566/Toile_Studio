@@ -8,6 +8,7 @@
 //! (shared `Rc`), so the pattern never goes through JavaScript.
 
 mod document;
+mod fabric;
 mod gpu;
 mod meshes;
 mod pattern_allowance;
@@ -49,6 +50,27 @@ export type InternalLineId = number;
 
 /** A stable notch ID (ticket 08), from the same counter. */
 export type NotchId = number;
+
+/** A stable fabric ID (ticket 18), from the same counter. */
+export type FabricId = number;
+
+/** The physical properties of a fabric (ticket 18): the solver's units, except bending. */
+export interface FabricProperties {
+  /** Stretch stiffness along the warp and the weft, N/m (on the Green strain). */
+  stretchWarp: number;
+  stretchWeft: number;
+  /** Shear rigidity, N/m. */
+  shear: number;
+  /** Bending rigidity for a curvature along the warp and the weft, µN·m. */
+  bendWarp: number;
+  bendWeft: number;
+  /** Weight, g/m². */
+  density: number;
+  /** Thickness, mm. */
+  thickness: number;
+  /** Friction coefficient against the avatar. */
+  friction: number;
+}
 
 /** Where the Grainline tool drew a grainline: its center and its length, mm. */
 export interface GrainPlacement {
@@ -121,6 +143,14 @@ export type Command =
   | { type: "setAllowance"; pieces: PieceId[]; width: number }
   /** Give outline segments (by their start points) a seam allowance of their own, mm, or (width null) their piece's again. One undo step. */
   | { type: "setSegmentAllowance"; segments: PointId[]; width?: number | null }
+  /** Add a fabric to the project (ticket 18): a copy of the library preset `preset` (its key, see fabricPresets()), put on `pieces`. One undo step. */
+  | { type: "addFabric"; preset: string; pieces?: PieceId[] }
+  /** Put a fabric of the project on pieces (null: the default fabric). One undo step. */
+  | { type: "setPieceFabric"; pieces: PieceId[]; fabric?: FabricId | null }
+  /** Give a fabric a name, a color (#rrggbb) and physical properties. One undo step. */
+  | { type: "editFabric"; fabric: FabricId; name: string; color: string; properties: FabricProperties }
+  /** Delete a fabric; its pieces get the default fabric. One undo step. */
+  | { type: "deleteFabric"; fabric: FabricId }
   /** A drag: the next edits are live, and commitGesture makes them one undo step. cancelGesture puts the project back. */
   | { type: "beginGesture" }
   | { type: "commitGesture" }
@@ -147,6 +177,21 @@ export interface ProjectSnapshot {
   pieces: PieceSnapshot[];
   /** In the order they were made. See SeamSnapshot (pattern_sew.rs). */
   seams: SeamSnapshot[];
+  /** The fabrics of the project (ticket 18), in the order they were added. */
+  fabrics: FabricSnapshot[];
+}
+
+/** A fabric of the project (ticket 18). */
+export interface FabricSnapshot {
+  id: FabricId;
+  name: string;
+  /** The library preset it was made from (see fabricPresets()), or null. */
+  preset: string | null;
+  /** sRGB #rrggbb: the color of its pieces in the 3D view. */
+  color: string;
+  properties: FabricProperties;
+  /** The pieces that have this fabric, in drawing order. */
+  pieces: PieceId[];
 }
 
 /** One piece. Lengths in mm, area in mm². The sizes are of the full piece, also for a folded piece (ticket 09); its points and segments are the drawn half. */
@@ -177,6 +222,8 @@ export interface PieceSnapshot {
   fold: PointId | null;
   /** The seam allowance (ticket 07): widths, and why there is no cutting line. */
   allowance: AllowanceSnapshot;
+  /** The fabric of the piece (ticket 18), or null: the default fabric (defaultFabricPreset()). */
+  fabric: FabricId | null;
 }
 
 /** An open path of its own points inside the piece. Its points and segments have the shape of the outline's. */

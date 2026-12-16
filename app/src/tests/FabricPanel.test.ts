@@ -1,0 +1,132 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { flushSync } from 'svelte';
+import { toasts } from '@toile/ui';
+import FabricPanel from './FabricPanelHarness.svelte';
+import { Editor } from '../editor.svelte.js';
+import { EngineStore } from '../engine.svelte.js';
+import { bendingLengths, commonFabric, meshEdgeLimit, parseColor } from '../fabric/fabric.js';
+import { fabricPresets } from '../generated/toile_web.js';
+import { openNodeEngine } from './wasm-node.js';
+
+const square = (x: number) => [
+  { x, y: 0 },
+  { x: x + 100, y: 0 },
+  { x: x + 100, y: 100 },
+  { x, y: 100 },
+];
+
+/** Two pieces: 1 and 6. */
+async function setup() {
+  const engine = new EngineStore();
+  await engine.load(async () => openNodeEngine());
+  engine.dispatch({ type: 'newProject' });
+  engine.dispatch({ type: 'addPiece', points: square(0) });
+  engine.dispatch({ type: 'addPiece', points: square(200) });
+  const editor = new Editor(() => engine);
+  render(FabricPanel, { props: { editor, engine } });
+  return { engine, editor, user: userEvent.setup() };
+}
+
+const project = (engine: EngineStore) => engine.snapshot!.project!;
+
+afterEach(() => toasts.clear());
+
+describe('fabric helpers (ticket 18)', () => {
+  it('reads color codes, the common fabric and the bending lengths', () => {
+    expect(parseColor('#1F2A44')).toBe('#1f2a44');
+    expect(parseColor('abc')).toBe('#aabbcc');
+    expect(parseColor('navy')).toBeNull();
+    const piece = (fabric: number | null) => ({ fabric }) as never;
+    expect(commonFabric([piece(3), piece(3)])).toBe(3);
+    expect(commonFabric([piece(null)])).toBeNull();
+    expect(commonFabric([piece(3), piece(null)])).toBeUndefined();
+    // 11.768 µN·m at 150 g/m² is a bending length of 20 mm.
+    const properties = { bendWarp: 11.768, bendWeft: 11.768 / 8, density: 150 } as never;
+    const [warp, weft] = bendingLengths(properties);
+    expect(warp).toBeCloseTo(20, 2);
+    expect(weft).toBeCloseTo(10, 2);
+    expect(meshEdgeLimit(properties)).toBe(5);
+  });
+});
+
+describe('FabricPanel (ticket 18)', () => {
+  it('adds a library fabric to the selected piece, edits it in one undo step per change, and deletes it', async () => {
+    const { engine, editor, user } = await setup();
+    await engine.core; // ready
+    const denim = fabricPresets().find((p) => p.key === 'denim')!;
+    editor.select([1]);
+    flushSync();
+    expect(screen.getByText('Default fabric (Cotton poplin)')).toBeTruthy();
+    expect(screen.getByText(/These pieces have the default fabric: Cotton poplin/)).toBeTruthy();
+
+    // (The selects open in the browser test: bits-ui needs a real browser for that.)
+    engine.dispatch({ type: 'addFabric', preset: 'denim', pieces: editor.selected });
+    flushSync();
+    const fabric = project(engine).fabrics[0];
+    expect(fabric).toMatchObject({ name: 'Denim', preset: 'denim', color: denim.color, pieces: [1] });
+    expect(fabric.properties).toEqual(denim.properties);
+    expect(project(engine).pieces.map((p) => p.fabric)).toEqual([fabric.id, null]);
+    expect(engine.snapshot?.undo).toBe('Add fabric');
+    expect(screen.getByText('Add a fabric')).toBeTruthy();
+
+    const weight = screen.getByRole('spinbutton', { name: 'Weight' }) as HTMLInputElement;
+    expect(weight.value).toBe('340.0');
+    await user.clear(weight);
+    await user.type(weight, '400{Enter}');
+    expect(project(engine).fabrics[0].properties.density).toBe(400);
+    expect(engine.snapshot?.undo).toBe('Change fabric');
+
+    await user.click(screen.getByRole('button', { name: 'Navy #1f2a44' }));
+    expect(project(engine).fabrics[0].color).toBe('#1f2a44');
+    expect(engine.snapshot?.undo).toBe('Change fabric color');
+    expect(screen.getByRole('button', { name: 'Navy #1f2a44' }).getAttribute('aria-pressed')).toBe('true');
+
+    const code = screen.getByRole('textbox', { name: 'Color code' }) as HTMLInputElement;
+    await user.clear(code);
+    await user.type(code, 'blue{Enter}');
+    expect(screen.getByText('The color code is not valid. Type a code such as #1f2a44.')).toBeTruthy();
+    expect(project(engine).fabrics[0].color).toBe('#1f2a44');
+    await user.clear(code);
+    await user.type(code, '#8A3B32{Enter}');
+    expect(project(engine).fabrics[0].color).toBe('#8a3b32');
+
+    const name = screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
+    await user.clear(name);
+    await user.type(name, 'Raw denim{Enter}');
+    expect(project(engine).fabrics[0].name).toBe('Raw denim');
+    expect(engine.snapshot?.undo).toBe('Rename fabric');
+
+    engine.dispatch({ type: 'undo' });
+    expect(project(engine).fabrics[0].name).toBe('Denim');
+
+    await user.click(screen.getByRole('button', { name: 'Delete fabric' }));
+    expect(project(engine).fabrics).toEqual([]);
+    expect(project(engine).pieces[0].fabric).toBeNull();
+    expect(engine.snapshot?.undo).toBe('Delete fabric');
+  });
+
+  it('shows the fabric of more pieces, and the mesh edge note', async () => {
+    const { engine, editor, user } = await setup();
+    engine.dispatch({ type: 'addFabric', preset: 'silk-satin', pieces: [1] });
+    const silk = project(engine).fabrics[0];
+    editor.select([1, 6]);
+    flushSync();
+    expect(screen.getByText('Different fabrics')).toBeTruthy();
+    expect(screen.queryByRole('spinbutton', { name: 'Weight' })).toBeNull();
+
+    engine.dispatch({ type: 'setPieceFabric', pieces: editor.selected, fabric: silk.id });
+    flushSync();
+    expect(project(engine).pieces.map((p) => p.fabric)).toEqual([silk.id, silk.id]);
+    expect(engine.snapshot?.undo).toBe('Set fabric');
+    expect(screen.getByText('Silk satin')).toBeTruthy();
+    expect(screen.getByRole('spinbutton', { name: 'Weight' })).toBeTruthy();
+    // A silk drapes too much with the default 20 mm mesh edge.
+    expect(screen.getByRole('status').textContent).toMatch(/If the mesh edge length is more than \d+ mm, this fabric drapes too much./);
+
+    await user.click(screen.getByRole('button', { name: 'Delete fabric' }));
+    expect(project(engine).pieces.map((p) => p.fabric)).toEqual([null, null]);
+    expect(screen.getByText('Default fabric (Cotton poplin)')).toBeTruthy();
+  });
+});

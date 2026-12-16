@@ -237,6 +237,7 @@ impl ViewportCanvas {
             return Ok(false);
         };
         self.update_pieces();
+        self.update_cloth_colors();
         let mut encoder = self
             .gpu
             .device
