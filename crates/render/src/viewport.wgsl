@@ -28,6 +28,8 @@ struct Material {
     albedo: vec4<f32>,
     // x: rim light, y: specular strength, z: specular power, w: unused.
     params: vec4<f32>,
+    // A selected piece (ticket 14): rgb the selection color, a how much (0: not selected).
+    highlight: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -149,6 +151,9 @@ fn mesh_fs(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4
     let half_vector = normalize(light + to_eye);
     let specular = pow(max(dot(n, half_vector), 0.0), material.params.z) * material.params.y;
     let rim = pow(1.0 - max(dot(n, to_eye), 0.0), 3.0) * material.params.x;
-    let color = material.albedo.rgb * (hemisphere + frame.key.rgb * diffuse) + frame.key.rgb * specular + frame.sky.rgb * rim;
+    var color = material.albedo.rgb * (hemisphere + frame.key.rgb * diffuse) + frame.key.rgb * specular + frame.sky.rgb * rim;
+    // Selection: the selection color at the silhouette, a light tint elsewhere.
+    let edge = pow(1.0 - abs(dot(n, to_eye)), 2.0);
+    color = mix(color, material.highlight.rgb, material.highlight.a * (0.18 + 0.82 * edge));
     return vec4<f32>(color, 1.0);
 }

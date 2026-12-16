@@ -36,16 +36,21 @@ pub const HEIGHT: f64 = 1.75;
 /// The arm angle from the vertical, degrees.
 pub const ARM_ANGLE: f64 = 40.0;
 
+/// The heights of the hip, waist and bust lines, metres (rows of [`TORSO`]).
+pub(crate) const HIP_Y: f64 = 0.910;
+pub(crate) const WAIST_Y: f64 = 1.080;
+pub(crate) const BUST_Y: f64 = 1.260;
+
 /// The torso cross-sections from the crotch to the base of the neck: height y, half width rx,
 /// half depth rz, and the forward offset cz of the section center (metres).
 const TORSO: [[f64; 4]; 11] = [
     [0.810, 0.060, 0.050, -0.028],
     [0.860, 0.150, 0.098, -0.036],
-    [0.910, 0.175, 0.128, -0.040], // hip: 96 cm
+    [HIP_Y, 0.175, 0.128, -0.040], // hip: 96 cm
     [0.990, 0.158, 0.112, -0.020],
-    [1.080, 0.125, 0.095, -0.002], // waist: 70 cm
+    [WAIST_Y, 0.125, 0.095, -0.002], // waist: 70 cm
     [1.170, 0.138, 0.100, 0.006],
-    [1.260, 0.160, 0.116, 0.014], // bust: 88 cm
+    [BUST_Y, 0.160, 0.116, 0.014], // bust: 88 cm
     [1.340, 0.158, 0.106, 0.002],
     [1.410, 0.140, 0.084, -0.012],
     [1.465, 0.090, 0.066, -0.016],
@@ -70,6 +75,27 @@ pub fn distance(p: DVec3) -> f64 {
     d.max(-p.y)
 }
 
+/// The body without the arms (torso, neck, head, shoulders, legs): the same blends as
+/// [`distance`]. The arrangement points (`arrange.rs`) fit their cylinders to body parts.
+pub(crate) fn trunk_distance(p: DVec3) -> f64 {
+    let q = DVec3::new(p.x.abs(), p.y, p.z);
+    let mut d = torso(q);
+    d = smooth_min(d, neck_and_head(q), 0.04);
+    d = smooth_min(d, shoulder(q), 0.05);
+    let legs = smooth_min(leg(q), leg(DVec3::new(-q.x, q.y, q.z)), 0.04);
+    smooth_min(d, legs, 0.10).max(-p.y)
+}
+
+/// The left arm alone (the right one is its mirror image).
+pub(crate) fn arm_distance(p: DVec3) -> f64 {
+    arm(p)
+}
+
+/// The left leg alone (the right one is its mirror image).
+pub(crate) fn leg_distance(p: DVec3) -> f64 {
+    leg(p)
+}
+
 fn torso(p: DVec3) -> f64 {
     let (first, last) = (TORSO[0][0], TORSO[TORSO.len() - 1][0]);
     let y = p.y.clamp(first, last);
@@ -87,7 +113,7 @@ fn torso(p: DVec3) -> f64 {
 }
 
 /// rx, rz and cz at height `y` (within the table): Catmull-Rom through the table rows.
-fn torso_section(y: f64) -> [f64; 3] {
+pub(crate) fn torso_section(y: f64) -> [f64; 3] {
     let i = TORSO
         .windows(2)
         .position(|w| y <= w[1][0])
@@ -127,7 +153,7 @@ fn neck_and_head(p: DVec3) -> f64 {
 }
 
 /// The shoulder joint (left side).
-const SHOULDER: DVec3 = DVec3::new(0.178, 1.405, -0.012);
+pub(crate) const SHOULDER: DVec3 = DVec3::new(0.178, 1.405, -0.012);
 
 fn shoulder(p: DVec3) -> f64 {
     // Trapezius slope from the neck to the shoulder, then the deltoid.
@@ -145,15 +171,18 @@ fn shoulder(p: DVec3) -> f64 {
     smooth_min(slope, deltoid, 0.03)
 }
 
+/// The length of the upper arm, from the shoulder joint to the elbow, metres.
+pub(crate) const UPPER_ARM: f64 = 0.29;
+
 /// The arm direction (left arm), down and out.
-fn arm_direction() -> DVec3 {
+pub(crate) fn arm_direction() -> DVec3 {
     let angle = ARM_ANGLE.to_radians();
     DVec3::new(angle.sin(), -angle.cos(), 0.0)
 }
 
 fn arm(p: DVec3) -> f64 {
     let down = arm_direction();
-    let elbow = SHOULDER + down * 0.29;
+    let elbow = SHOULDER + down * UPPER_ARM;
     // The forearm turns a little forward.
     let forearm_dir = (down + DVec3::new(0.0, 0.0, 0.12)).normalize();
     let wrist = elbow + forearm_dir * 0.245;
@@ -173,9 +202,12 @@ fn arm(p: DVec3) -> f64 {
     smooth_min(smooth_min(upper, forearm, 0.03), hand, 0.025)
 }
 
+/// The hip joint and the knee (left leg).
+pub(crate) const HIP_JOINT: DVec3 = DVec3::new(0.090, 0.90, -0.014);
+pub(crate) const KNEE: DVec3 = DVec3::new(0.098, 0.485, 0.004);
+
 fn leg(p: DVec3) -> f64 {
-    let hip = DVec3::new(0.090, 0.90, -0.014);
-    let knee = DVec3::new(0.098, 0.485, 0.004);
+    let (hip, knee) = (HIP_JOINT, KNEE);
     let ankle = DVec3::new(0.102, 0.085, -0.018);
     let thigh = round_cone(p, hip, knee, 0.088, 0.050);
     // The top of the thigh is deeper than wide, and flush with the belly and the seat.

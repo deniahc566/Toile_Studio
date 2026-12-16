@@ -1,5 +1,5 @@
 //! The 3D viewport on the GPU: the ground (the neutral gradient and the floor grid) and lit
-//! meshes (the avatar now; the cloth from ticket 13 on).
+//! meshes (the avatar, the placed pieces of ticket 14; the simulated cloth from ticket 13 on).
 //!
 //! The caller owns the device, the surface and the frame (toile-web). For each frame it calls
 //! [`ViewportRenderer::render`] with the canvas texture. The renderer owns its multisampled color
@@ -43,6 +43,10 @@ pub struct ViewportPalette {
     pub sky: Rgba,
     pub ground_light: Rgba,
     pub key: Rgba,
+    /// Placed pieces before they have a fabric (ticket 14): `brand-ecru`, the color of toile.
+    pub cloth: Rgba,
+    /// The selected pieces' highlight: `viewport-selection`.
+    pub selection: Rgba,
 }
 
 impl Default for ViewportPalette {
@@ -58,6 +62,8 @@ impl Default for ViewportPalette {
             sky: [0.42, 0.42, 0.42, 1.0],
             ground_light: [0.12, 0.12, 0.12, 1.0],
             key: [0.78, 0.78, 0.78, 1.0],
+            cloth: shared::BRAND_ECRU,
+            selection: shared::VIEWPORT_SELECTION,
         }
     }
 }
@@ -113,16 +119,37 @@ impl FrameUniform {
 pub(crate) struct MaterialUniform {
     albedo: [f32; 4],
     params: [f32; 4],
+    /// rgb: the selection color, a: how much (0 for no selection).
+    highlight: [f32; 4],
 }
 
 impl MaterialUniform {
-    /// A matte surface with a soft rim (the avatar; cloth gets its own values later).
+    /// A matte surface with a soft rim (the avatar).
     pub(crate) fn matte(albedo: Rgba) -> Self {
         Self {
             albedo,
             params: [0.18, 0.08, 24.0, 0.0],
+            highlight: [0.0; 4],
         }
     }
+
+    /// Cloth (ticket 14: a placed piece): matte, almost no shine; a selected piece gets the
+    /// selection color at its silhouette and a light tint.
+    pub(crate) fn cloth(albedo: Rgba, selection: Option<Rgba>) -> Self {
+        let highlight = selection.map_or([0.0; 4], |[r, g, b, _]| [r, g, b, 1.0]);
+        Self {
+            albedo,
+            params: [0.12, 0.03, 12.0, 0.0],
+            highlight,
+        }
+    }
+}
+
+/// A placed piece for [`ViewportRenderer::set_pieces`] (ticket 14).
+#[derive(Debug, Clone, Copy)]
+pub struct PieceMesh<'a> {
+    pub mesh: MeshData<'a>,
+    pub selected: bool,
 }
 
 /// A triangle mesh as the renderer reads it. Positions in metres; one unit normal per position.
@@ -164,6 +191,8 @@ pub struct ViewportRenderer {
     material_layout: wgpu::BindGroupLayout,
     targets: Option<Targets>,
     avatar: Option<GpuMesh>,
+    /// The placed pieces (ticket 14), drawn after the avatar.
+    pieces: Vec<GpuMesh>,
 }
 
 impl ViewportRenderer {
@@ -315,12 +344,37 @@ impl ViewportRenderer {
             material_layout,
             targets: None,
             avatar: None,
+            pieces: Vec::new(),
         }
     }
 
     /// Uploads the avatar mesh (or removes it with `None`).
     pub fn set_avatar(&mut self, device: &wgpu::Device, mesh: Option<MeshData<'_>>, color: Rgba) {
-        self.avatar = mesh.map(|mesh| self.upload(device, mesh, color, "avatar"));
+        self.avatar =
+            mesh.map(|mesh| self.upload(device, mesh, MaterialUniform::matte(color), "avatar"));
+    }
+
+    /// Uploads the placed pieces (ticket 14) in the cloth color of `palette`; the selected ones
+    /// get its selection color. Replaces the pieces of the last call.
+    pub fn set_pieces(
+        &mut self,
+        device: &wgpu::Device,
+        pieces: &[PieceMesh<'_>],
+        palette: &ViewportPalette,
+    ) {
+        self.pieces = pieces
+            .iter()
+            .map(|piece| {
+                let selection = piece.selected.then_some(palette.selection);
+                let material = MaterialUniform::cloth(palette.cloth, selection);
+                self.upload(device, piece.mesh, material, "piece")
+            })
+            .collect();
+    }
+
+    /// The number of placed pieces it draws.
+    pub fn piece_count(&self) -> usize {
+        self.pieces.len()
     }
 
     pub fn has_avatar(&self) -> bool {
@@ -331,7 +385,7 @@ impl ViewportRenderer {
         &self,
         device: &wgpu::Device,
         mesh: MeshData<'_>,
-        color: Rgba,
+        material: MaterialUniform,
         label: &str,
     ) -> GpuMesh {
         let vec4 = |values: &[[f32; 3]], w: f32| -> Vec<[f32; 4]> {
@@ -344,10 +398,7 @@ impl ViewportRenderer {
                 usage,
             })
         };
-        let material = buffer(
-            bytemuck::bytes_of(&MaterialUniform::matte(color)),
-            wgpu::BufferUsages::UNIFORM,
-        );
+        let material = buffer(bytemuck::bytes_of(&material), wgpu::BufferUsages::UNIFORM);
         // An empty buffer cannot be bound: keep at least one element.
         let indices: &[u32] = if mesh.indices.is_empty() {
             &[0]
@@ -466,7 +517,7 @@ impl ViewportRenderer {
         pass.set_pipeline(&self.ground_pipeline);
         pass.draw(0..3, 0..1);
         pass.set_pipeline(&self.mesh_pipeline);
-        for mesh in self.avatar.iter() {
+        for mesh in self.avatar.iter().chain(&self.pieces) {
             if mesh.index_count == 0 {
                 continue;
             }
