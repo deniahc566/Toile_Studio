@@ -37,7 +37,7 @@ npm install @toile/ui   # peer: svelte ^5.33
 | | `Toggle` | On/off setting with its label. |
 | Inputs | `NumberField` | Measurements. Expressions (`400+12`), length units (`16in`, `41.2cm` into mm), arrow keys (Shift × 10, Alt × 0.1), Page Up/Down, scrub on the label, Enter applies, Escape puts back. `axis` colors the dot: warp, weft, bias. |
 | | `TextField` | `label`, `help`, `error` (marks the field, with an icon). |
-| | `Select` | One choice from a long list. |
+| | `Select` | One choice from a long list. An item's `group` puts it under a small heading ("My fabrics"). |
 | | `Slider` | Native range input with the value shown in mono. Use `NumberField` for measurements. |
 | | `ColorSwatch` | Fabric or colorway color; the name is the tooltip and the accessible name. |
 | Navigation | `Tabs` | `items` and a `panel(value)` snippet. `showAll`: no tab list, every panel shows (the panels stay mounted). |
@@ -47,7 +47,7 @@ npm install @toile/ui   # peer: svelte ^5.33
 | | `TreeList` | Pieces, seams, layers. Multi-select (Shift, Cmd/Ctrl), WAI-ARIA tree keys. `selected` and `expanded` are bindable. |
 | Containers | `Inspector`, `InspectorSection`, `Prop` | Property panel. A field in a `Prop` gets the row label as its name. In a `pair`, give each field an `axis` and an `aria-label`, and put the unit in the row label: "Size (mm)". |
 | | `Tooltip` | The name and shortcut of a control. |
-| | `Dialog` | A task in a window: title, description, fields, `footer`. |
+| | `Dialog` | A task in a window: title, description, fields, `footer`. `class` gives the window a size of its own (a wider dialog with a guide). |
 | | `ConfirmDialog` | A question before a command that deletes. The confirm label repeats the command ("Delete piece"), never "OK". |
 | Feedback | `toast()`, `Toaster` | Messages at the bottom. Danger messages stay until closed and are read out at once. Hover or focus stops the countdown. |
 | | `Badge` | `neutral`, `danger`, `warning`, `success`. Status tones always show an icon. |

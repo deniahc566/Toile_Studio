@@ -82,7 +82,8 @@ impl Project {
             fabric @ (Command::AddFabric { .. }
             | Command::SetPieceFabric { .. }
             | Command::EditFabric { .. }
-            | Command::DeleteFabric { .. }) => self.apply_fabric(fabric, ids),
+            | Command::DeleteFabric { .. }
+            | Command::AddMeasuredFabric { .. }) => self.apply_fabric(fabric, ids),
             Command::NewProject
             | Command::Undo
             | Command::Redo

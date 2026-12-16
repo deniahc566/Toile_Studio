@@ -10,12 +10,15 @@
 //!   Green strain `k = 2T / (λ (λ² − 1))`, `λ = 1 + ε` ([`stretch_stiffness`]), so that the
 //!   solver's strip stretches ε at T (the lab test of ticket 25). Not the secant `T / ε`.
 //! - Shear: FAST `G` (N/m, from the bias extension: `G = 123 / EB5`) is the solver's shear; KES-FB1
-//!   `G` (gf/(cm·degree)) × 56.19 = N/m per radian.
+//!   `G` (gf/(cm·degree)) × 56.19 = N/m per radian. A bias extension ε at a load T gives
+//!   `G = T / (4 ε)` ([`Shear::Bias`]; at 5 gf/cm this is FAST's `123 / EB5`).
 //! - Thickness, mm: as measured (KES-FB3 T0 or FAST-1 T2). Friction: not measured by these
 //!   instruments; a typical value per fabric type (ticket 15 uses it).
 //!
 //! The README has the table of presets, sources and solver values; `crates/sim/tests/lab.rs`
-//! runs every preset through the lab tests.
+//! runs every preset through the lab tests. A fabric that the user measures (ticket 26,
+//! `measure.rs`) goes through the same conversions: [`Bending::rigidity`], [`stretch_stiffness`]
+//! and [`Shear::rigidity`].
 
 use crate::fabric::{FabricProperties, STANDARD_GRAVITY, gf_per_cm, stretch_stiffness};
 
@@ -50,6 +53,41 @@ pub enum Shear {
     Fast(f64),
     /// KES-FB1 `G`, gf/(cm·degree).
     Kes(f64),
+    /// The extension of a 45° bias strip, %, at a load, gf/cm (FAST-3 EB5: at 5 gf/cm).
+    Bias { extension: f64, load: f64 },
+}
+
+impl Bending {
+    /// The bending rigidity along the warp and the weft, µN·m, of a fabric of `weight` g/m² (a
+    /// bending length needs the weight).
+    pub fn rigidity(self, weight: f64) -> (f64, f64) {
+        match self {
+            Self::Kes { warp, weft } => (warp * KES_BENDING, weft * KES_BENDING),
+            Self::Fast { warp, weft } => (warp, weft),
+            Self::Length { warp, weft } => {
+                // B = W g c³: g/m² → kg/m², mm → m, N·m → µN·m.
+                let b = |c: f64| weight * 1.0e-3 * STANDARD_GRAVITY * (c * 1.0e-3).powi(3);
+                (b(warp) * 1.0e6, b(weft) * 1.0e6)
+            }
+        }
+    }
+}
+
+impl Shear {
+    /// The shear rigidity, N/m.
+    ///
+    /// A bias extension: a tension `T` along the bias of a strip gives a shear stress `T / 2` on
+    /// the warp and the weft, and, if the threads do not stretch, a shear strain `γ = 2 ε`. So
+    /// `G = τ / γ = T / (4 ε)`; at 5 gf/cm (4.903 N/m) and ε = EB5 / 100 this is
+    /// `122.6 / EB5`, FAST's `G = 123 / EB5`. The solver's shear is this `G` (energy
+    /// `½ G γ²`, γ the engineering shear strain; the lab test of ticket 25).
+    pub fn rigidity(self) -> f64 {
+        match self {
+            Self::Fast(g) => g,
+            Self::Kes(g) => g * KES_SHEAR,
+            Self::Bias { extension, load } => gf_per_cm(load) / (4.0 * extension / 100.0),
+        }
+    }
 }
 
 /// One fabric of the library.
@@ -86,15 +124,7 @@ pub const KES_SHEAR: f64 = STANDARD_GRAVITY * 1.0e-3 / 1.0e-2 * 180.0 / std::f64
 impl FabricPreset {
     /// The bending rigidity along the warp and the weft, µN·m.
     pub fn bending_rigidity(&self) -> (f64, f64) {
-        match self.bending {
-            Bending::Kes { warp, weft } => (warp * KES_BENDING, weft * KES_BENDING),
-            Bending::Fast { warp, weft } => (warp, weft),
-            Bending::Length { warp, weft } => {
-                // B = W g c³: g/m² → kg/m², mm → m, N·m → µN·m.
-                let b = |c: f64| self.weight * 1.0e-3 * STANDARD_GRAVITY * (c * 1.0e-3).powi(3);
-                (b(warp) * 1.0e6, b(weft) * 1.0e6)
-            }
-        }
+        self.bending.rigidity(self.weight)
     }
 
     /// The measured strain (0–1) and its load (N/m), along the warp and the weft.
@@ -113,10 +143,7 @@ impl FabricPreset {
 
     /// The shear rigidity, N/m.
     pub fn shear_rigidity(&self) -> f64 {
-        match self.shear {
-            Shear::Fast(g) => g,
-            Shear::Kes(g) => g * KES_SHEAR,
-        }
+        self.shear.rigidity()
     }
 
     /// The preset in the solver's units (bending in µN·m).
@@ -297,6 +324,15 @@ mod tests {
         assert!((weft - warp / 8.0).abs() < 1e-9);
         let (c_warp, c_weft) = preset.properties().bending_lengths();
         assert!((c_warp - 20.0).abs() < 1e-9 && (c_weft - 10.0).abs() < 1e-9);
+        // A bias strip that stretches 3 % at 5 gf/cm: G = 4.903 N/m / (4 × 0.03) = 40.86 N/m,
+        // FAST's 123 / EB5 = 41.0 N/m (FAST rounds 122.6 to 123).
+        let g = Shear::Bias {
+            extension: 3.0,
+            load: 5.0,
+        }
+        .rigidity();
+        assert!((g - 40.861).abs() < 1e-3, "{g}");
+        assert!((g / (123.0 / 3.0) - 1.0).abs() < 0.004);
     }
 
     #[test]

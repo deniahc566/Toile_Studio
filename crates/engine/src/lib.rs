@@ -31,6 +31,7 @@ mod hit;
 mod id;
 pub mod line_draft;
 mod marks;
+pub mod measure;
 mod mesh_edge;
 mod offset;
 mod piece;
@@ -56,6 +57,10 @@ pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
 pub use id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
 pub use marks::{NotchHit, OutlineHit};
+pub use measure::{
+    FABRIC_TYPES, FabricMeasurements, FabricType, HangingTest, MeasuredValues, MeasurementError,
+    MeasurementField,
+};
 pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 pub use offset::{AllowanceError, MITER_LIMIT};
 pub use piece::{
@@ -850,6 +855,34 @@ mod tests {
                     fabric: FabricId(9),
                 },
                 json!({ "type": "deleteFabric", "fabric": 9 }),
+            ),
+            (
+                Command::AddMeasuredFabric {
+                    name: "Linen".into(),
+                    measurements: FabricMeasurements {
+                        date: "2026-12-16".into(),
+                        fabric_type: "medium-woven".into(),
+                        square: 1.85,
+                        overhang_warp: 50.0,
+                        overhang_weft: 44.0,
+                        stretch_warp: HangingTest {
+                            mass: 500.0,
+                            length: 102.5,
+                        },
+                        stretch_weft: HangingTest {
+                            mass: 500.0,
+                            length: 104.0,
+                        },
+                        bias: HangingTest {
+                            mass: 25.0,
+                            length: 102.0,
+                        },
+                    },
+                    thickness: 0.3,
+                    friction: 0.35,
+                    pieces: vec![PieceId(1)],
+                },
+                json!({ "type": "addMeasuredFabric", "name": "Linen", "measurements": { "date": "2026-12-16", "fabricType": "medium-woven", "square": 1.85, "overhangWarp": 50.0, "overhangWeft": 44.0, "stretchWarp": { "mass": 500.0, "length": 102.5 }, "stretchWeft": { "mass": 500.0, "length": 104.0 }, "bias": { "mass": 25.0, "length": 102.0 } }, "thickness": 0.3, "friction": 0.35, "pieces": [1] }),
             ),
         ];
         for (command, wire) in cases {

@@ -15,10 +15,13 @@
 //! - [`Command::SetPieceFabric`]: put a fabric of the project (or the default) on pieces.
 //! - [`Command::EditFabric`]: change a fabric's name, color and physical properties.
 //! - [`Command::DeleteFabric`]: delete a fabric; its pieces get the default fabric.
+//! - [`Command::AddMeasuredFabric`]: a new fabric from the user's own measurements (ticket 26,
+//!   `measure.rs`), put on pieces. The fabric keeps the measurements and their date.
 //!
 //! File (version 8): the project has `"fabrics": [{ "id", "name", "preset", "color",
 //! "properties": { "stretchWarp", … } }]`, a piece has `"fabric": <FabricId>` if it has one. A
-//! file of version 1 to 7 has no fabrics: every piece has the default fabric.
+//! file of version 1 to 7 has no fabrics: every piece has the default fabric. Version 9 (ticket
+//! 26) adds `"measurements"` to a measured fabric (written only for one that has them).
 //!
 //! Units of [`FabricProperties`] are the solver's (`toile_sim::Fabric`), except bending, which is
 //! in µN·m (the FAST unit; the solver takes N·m): stretch and shear N/m, density g/m², thickness
@@ -32,6 +35,7 @@ use serde::{Deserialize, Serialize};
 use crate::command::Command;
 use crate::error::CommandError;
 use crate::id::{FabricId, IdSource, PieceId};
+use crate::measure::FabricMeasurements;
 use crate::piece::clean_name;
 use crate::project::Project;
 
@@ -181,10 +185,14 @@ pub struct Fabric {
     /// The color of the fabric in the 3D view, sRGB `#rrggbb` (lowercase).
     pub color: String,
     pub properties: FabricProperties,
+    /// What the user measured to make it (ticket 26), as typed, with the date. An edit of the
+    /// properties keeps them: they are the record of the measurement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measurements: Option<FabricMeasurements>,
 }
 
 /// One fabric as the inspector shows it. Wire format (camelCase):
-/// `{ "id", "name", "preset", "color", "properties", "pieces" }`.
+/// `{ "id", "name", "preset", "color", "properties", "measurements", "pieces" }`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FabricSnapshot {
@@ -193,6 +201,8 @@ pub struct FabricSnapshot {
     pub preset: Option<String>,
     pub color: String,
     pub properties: FabricProperties,
+    /// The measurements it was made from (ticket 26), or `None`.
+    pub measurements: Option<FabricMeasurements>,
     /// The pieces that have this fabric, in drawing order.
     pub pieces: Vec<PieceId>,
 }
@@ -241,6 +251,15 @@ impl Project {
                 properties,
             } => self.edit_fabric(fabric, &name, &color, properties),
             Command::DeleteFabric { fabric } => self.delete_fabric(fabric),
+            Command::AddMeasuredFabric {
+                name,
+                measurements,
+                thickness,
+                friction,
+                pieces,
+            } => self
+                .add_measured_fabric(&name, measurements, thickness, friction, &pieces, ids)
+                .map(Some),
             other => unreachable!("not a fabric command: {other:?}"),
         }
     }
@@ -256,18 +275,56 @@ impl Project {
             .iter()
             .map(|&id| self.index_of(id))
             .collect::<Result<Vec<_>, _>>()?;
-        let id = ids.fabric();
-        self.fabrics.push(Fabric {
-            id,
+        let fabric = Fabric {
+            id: ids.fabric(),
             name: self.free_fabric_name(preset.name),
             preset: Some(preset.key.to_owned()),
             color: preset.color.to_owned(),
             properties: preset.properties(),
-        });
-        for index in indices {
+            measurements: None,
+        };
+        self.push_fabric(fabric, &indices);
+        Ok("Add fabric")
+    }
+
+    /// Adds a fabric and puts it on the pieces at `indices`.
+    fn push_fabric(&mut self, fabric: Fabric, indices: &[usize]) {
+        let id = fabric.id;
+        self.fabrics.push(fabric);
+        for &index in indices {
             Arc::make_mut(&mut self.pieces[index]).set_fabric(Some(id));
         }
-        Ok("Add fabric")
+    }
+
+    fn add_measured_fabric(
+        &mut self,
+        name: &str,
+        measurements: FabricMeasurements,
+        thickness: f64,
+        friction: f64,
+        pieces: &[PieceId],
+        ids: &mut IdSource,
+    ) -> Result<&'static str, CommandError> {
+        let name = clean_name(name)?;
+        let properties = measurements
+            .properties(thickness, friction)
+            .map_err(CommandError::MeasurementNotValid)?;
+        properties.check()?;
+        let fabric_type = measurements.fabric_type().expect("checked by properties()");
+        let indices = pieces
+            .iter()
+            .map(|&id| self.index_of(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let fabric = Fabric {
+            id: ids.fabric(),
+            name: self.free_fabric_name(&name),
+            preset: None,
+            color: fabric_type.preset().color.to_owned(),
+            properties,
+            measurements: Some(measurements),
+        };
+        self.push_fabric(fabric, &indices);
+        Ok("Add measured fabric")
     }
 
     /// `name`, or "name 2", "name 3" … if a fabric has it.
@@ -353,6 +410,7 @@ impl Project {
                 preset: fabric.preset.clone(),
                 color: fabric.color.clone(),
                 properties: fabric.properties,
+                measurements: fabric.measurements.clone(),
                 pieces: self
                     .pieces
                     .iter()
@@ -374,6 +432,11 @@ impl Project {
                 .ok_or_else(|| format!("fabric {id}: the color is not valid"))?;
             if let Some(value) = fabric.properties.invalid() {
                 return Err(format!("fabric {id}: the {} is not valid", value.name()));
+            }
+            if let Some(measurements) = &fabric.measurements {
+                measurements
+                    .check_loaded()
+                    .map_err(|e| format!("fabric {id}: measurements: {e}"))?;
             }
             if let Some(key) = &fabric.preset
                 && preset(key).is_none()
@@ -843,6 +906,7 @@ mod tests {
                 density: 250.0,
                 ..properties
             },
+            measurements: None,
         };
         let (properties, color) = piece_fabric([&fabric], Some(FabricId(4)));
         assert_eq!(properties.density, 250.0);

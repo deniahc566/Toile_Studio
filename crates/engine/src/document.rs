@@ -6,7 +6,7 @@
 //! ```json
 //! {
 //!   "format": "toile",
-//!   "version": 8,
+//!   "version": 9,
 //!   "nextId": 10,
 //!   "project": {
 //!     "name": "Untitled",
@@ -34,6 +34,10 @@
 //!     "fabrics": [{
 //!       "id": 10, "name": "Denim", "preset": "denim", "color": "#34425e",
 //!       "properties": { "stretchWarp": 2900.0, "stretchWeft": 1700.0, "shear": 60.0, "bendWarp": 60.0, "bendWeft": 40.0, "density": 400.0, "thickness": 0.9, "friction": 0.3 }
+//!     }, {
+//!       "id": 11, "name": "Linen", "preset": null, "color": "#f3f1ea",
+//!       "properties": { … },
+//!       "measurements": { "date": "2026-12-16", "fabricType": "medium-woven", "square": 1.85, "overhangWarp": 50.0, "overhangWeft": 44.0, "stretchWarp": { "mass": 500.0, "length": 102.5 }, "stretchWeft": { "mass": 500.0, "length": 104.0 }, "bias": { "mass": 25.0, "length": 102.0 } }
 //!     }]
 //!   }
 //! }
@@ -60,6 +64,9 @@
 //! - Version 8 (ticket 18) adds `fabrics` to the project and `fabric` to a piece (see
 //!   `fabric.rs`): the fabrics of the project and the fabric of each piece (written only for a
 //!   piece that has one). An older file has no fabrics: every piece has the default fabric.
+//! - Version 9 (ticket 26) adds `measurements` to a fabric that the user measured (see
+//!   `measure.rs`): what they typed and the date (written only for a fabric that has them). An
+//!   older file has no measured fabric.
 //!
 //! Load: bytes → JSON → check `format` and `version` → migrate an older version one step at a time
 //! ([`MIGRATIONS`]) → the typed project → check it (references, positions, unique IDs). Damaged
@@ -82,7 +89,8 @@
 //! `placement` of each piece, default none), 6 (ticket 09: the `fold` of a piece, default none;
 //! its fixture test is in `fold.rs`), 7 (ticket 07: `allowance` of each piece, default 10 mm),
 //! 8 (ticket 18: `fabrics` of the project and the `fabric` of a piece, default none; its
-//! fixture test is in `fabric.rs`).
+//! fixture test is in `fabric.rs`), 9 (ticket 26: the `measurements` of a fabric, default none;
+//! its fixture test is in `measure.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -101,7 +109,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 8;
+pub const FILE_VERSION: u32 = 9;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -122,8 +130,9 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 6 → 7 (ticket 07): a piece's seam `allowance` (default: 10 mm, no segment widths).
 /// - 7 → 8 (ticket 18): the project's `fabrics` and a piece's `fabric` (default: none, the
 ///   default fabric).
+/// - 8 → 9 (ticket 26): a fabric's `measurements` (default: none).
 const MIGRATIONS: &[Migration] = &[
-    no_change, no_change, no_change, no_change, no_change, no_change, no_change,
+    no_change, no_change, no_change, no_change, no_change, no_change, no_change, no_change,
 ];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
@@ -994,7 +1003,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 8,
+                "version": 9,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1025,7 +1034,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 8,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 9,"),
             "readable: {text}"
         );
     }

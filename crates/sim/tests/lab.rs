@@ -24,7 +24,7 @@ use std::f64::consts::PI;
 
 use glam::{DVec2, Vec3};
 use toile_engine::geometry::{Path, Point, Segment};
-use toile_engine::{FabricPreset, PRESETS};
+use toile_engine::{FabricMeasurements, FabricPreset, HangingTest, PRESETS};
 use toile_mesher::{MeshInput, mesh};
 use toile_sim::energy::hinge_energy;
 use toile_sim::lab::{Cantilever, grain, gravity, piece, strip, vertices};
@@ -762,7 +762,12 @@ fn each_preset<T: Send>(test: impl Fn(&'static FabricPreset, Fabric) -> T + Sync
 /// measured point (E100 or EMT) comes back within 5 %; the middle half of a 45° bias strip gives
 /// its shear rigidity by `G = 123 / EB5` within 15 %.
 fn check_preset_stretch(preset: &FabricPreset, fabric: Fabric, h: f64) {
-    let points = preset.stretch_points();
+    check_stretch_points(preset.key, preset.stretch_points(), fabric, h);
+}
+
+/// The stretch tests of [`check_preset_stretch`] for a fabric `name` with the measured points
+/// `points` (the strain and its load, N/m, along the warp and the weft).
+fn check_stretch_points(name: &str, points: [(f64, f64); 2], fabric: Fabric, h: f64) {
     for (direction, grain_degrees, k, (measured, measured_load)) in [
         ("warp", 0.0, fabric.stretch_warp, points[0]),
         ("weft", 90.0, fabric.stretch_weft, points[1]),
@@ -777,7 +782,7 @@ fn check_preset_stretch(preset: &FabricPreset, fabric: Fabric, h: f64) {
             println!(
                 "stretch {} {direction} {:.0} gf/cm, k {k:.0} N/m, h {h} mm ({} vertices, {} s): \
                  strain {:.3} %; stretch law {:.3} % (with the strip's weight)",
-                preset.key,
+                name,
                 load / gf_per_cm(1.0),
                 run.count,
                 run.seconds,
@@ -787,18 +792,18 @@ fn check_preset_stretch(preset: &FabricPreset, fabric: Fabric, h: f64) {
             assert!(
                 (run.strain / expected - 1.0).abs() < 0.05,
                 "{} {direction} {load} N/m h {h}: {} instead of {expected}",
-                preset.key,
+                name,
                 run.strain
             );
             if (load - measured_load).abs() < 1.0e-6 {
                 println!(
                     "stretch {} {direction}: measured {:.2} % at {:.0} gf/cm, simulated {:.3} %",
-                    preset.key,
+                    name,
                     measured * 100.0,
                     load / gf_per_cm(1.0),
                     run.strain * 100.0
                 );
-                assert!((run.strain / measured - 1.0).abs() < 0.05, "{}", preset.key);
+                assert!((run.strain / measured - 1.0).abs() < 0.05, "{}", name);
             }
         }
     }
@@ -815,17 +820,13 @@ fn check_preset_stretch(preset: &FabricPreset, fabric: Fabric, h: f64) {
         "stretch {} bias 5 gf/cm, h {h} mm: EB5 {:.3} % clamp to clamp, {:.3} % in the middle \
          half; 123 / EB5 = {clamps:.1} N/m clamp to clamp ({:+.0} %), {middle:.1} N/m in the \
          middle ({:+.0} %); G {g} N/m",
-        preset.key,
+        name,
         run.strain * 100.0,
         run.middle * 100.0,
         (clamps / g - 1.0) * 100.0,
         (middle / g - 1.0) * 100.0,
     );
-    assert!(
-        (middle / g - 1.0).abs() < 0.15,
-        "{}: {middle} N/m",
-        preset.key
-    );
+    assert!((middle / g - 1.0).abs() < 0.15, "{}: {middle} N/m", name);
 }
 
 #[test]
@@ -851,28 +852,30 @@ const PRESET_DRAPE_SECONDS: f64 = 40.0;
 /// The drape of a preset at the mesh edge `h`: printed, and within 10 points of the measured DC
 /// if its source gives one. The drape coefficient.
 fn check_preset_drape(preset: &FabricPreset, fabric: Fabric, h: f64) -> f64 {
+    check_fabric_drape(preset.key, fabric, h, preset.drape)
+}
+
+/// The drape of the fabric `name` at the mesh edge `h`: printed, and within 10 points of the
+/// `measured` DC (%) if there is one. The drape coefficient.
+fn check_fabric_drape(name: &str, fabric: Fabric, h: f64, measured: Option<f64>) -> f64 {
     let run = drape(fabric, h, PRESET_DRAPE_SECONDS);
     println!(
-        "drape {} (c {:.1} / {:.1} mm, {} g/m²), h {h} mm ({} vertices, {} s): DC {:.1} %, {} \
-         nodes; measured {}",
-        preset.key,
+        "drape {name} (c {:.1} / {:.1} mm, {} g/m²), h {h} mm ({} vertices, {} s): DC {:.1} %, \
+         {} nodes; measured {}",
         Cantilever::bending_length(&fabric, true),
         Cantilever::bending_length(&fabric, false),
-        preset.weight,
+        fabric.density_gsm,
         run.count,
         run.seconds,
         run.coefficient * 100.0,
         run.nodes,
-        preset
-            .drape
-            .map_or("none".to_string(), |dc| format!("{dc:.1} %")),
+        measured.map_or("none".to_string(), |dc| format!("{dc:.1} %")),
     );
     assert!((0.0..=1.0).contains(&run.coefficient));
-    if let Some(measured) = preset.drape {
+    if let Some(measured) = measured {
         assert!(
             (run.coefficient * 100.0 - measured).abs() < 10.0,
-            "{} h {h}: DC {} against {measured} %",
-            preset.key,
+            "{name} h {h}: DC {} against {measured} %",
             run.coefficient * 100.0
         );
     }
@@ -910,4 +913,94 @@ fn every_preset_on_a_mesh_twice_as_fine() {
             preset.key
         );
     });
+}
+
+// ---------------------------------------------------------------------------------------------
+// A fabric that the user measured (ticket 26)
+// ---------------------------------------------------------------------------------------------
+
+/// The worked example of ticket 26 (also in `toile_engine::measure`'s tests): a medium linen
+/// measured with a kitchen scale, a ruler and two masses.
+fn linen() -> FabricMeasurements {
+    FabricMeasurements {
+        date: "2026-12-16".into(),
+        fabric_type: "medium-woven".into(),
+        // A 10 × 10 cm square weighs 1.85 g.
+        square: 1.85,
+        // The 2.5 cm strips touch the 41.5° line at 50 mm (warp) and 44 mm (weft) over the edge.
+        overhang_warp: 50.0,
+        overhang_weft: 44.0,
+        // 5 cm strips, marks 100 mm apart: 500 g stretch them to 102.5 mm (warp) and 104 mm
+        // (weft); 25 g stretch the bias strip to 102 mm.
+        stretch_warp: HangingTest {
+            mass: 500.0,
+            length: 102.5,
+        },
+        stretch_weft: HangingTest {
+            mass: 500.0,
+            length: 104.0,
+        },
+        bias: HangingTest {
+            mass: 25.0,
+            length: 102.0,
+        },
+    }
+}
+
+#[test]
+fn a_measured_fabric_has_the_values_of_the_hand_calculation_and_passes_the_lab_tests() {
+    let measurements = linen();
+    let properties = measurements.properties(0.25, 0.3).unwrap();
+    // By hand (g = 9.80665 m/s²):
+    // - weight 1.85 g × 100 = 185 g/m², so w = 0.185 × 9.80665 = 1.81423 N/m²;
+    // - bending lengths c = 50 / 2 = 25 mm and 44 / 2 = 22 mm: B = w c³ = 1.81423 × 0.025³ =
+    //   28.347 µN·m and 1.81423 × 0.022³ = 19.318 µN·m;
+    // - 500 g on 5 cm = 100 gf/cm = 98.0665 N/m. Warp ε = 2.5 %: k = 2T / (λ (λ² − 1)) =
+    //   196.133 / (1.025 × 0.050625) = 3779.7 N/m; weft ε = 4 %: 196.133 / (1.04 × 0.0816) =
+    //   2311.2 N/m;
+    // - 25 g on 5 cm = 5 gf/cm = 4.9033 N/m, EB5 = 2 %: G = T / (4 ε) = 61.29 N/m (FAST
+    //   123 / EB5 = 61.5 N/m).
+    let expected = [
+        ("weight", properties.density, 185.0, 1e-9),
+        ("bending warp", properties.bend_warp, 28.347, 1e-3),
+        ("bending weft", properties.bend_weft, 19.318, 1e-3),
+        ("stretch warp", properties.stretch_warp, 3779.7, 0.1),
+        ("stretch weft", properties.stretch_weft, 2311.2, 0.1),
+        ("shear", properties.shear, 61.29, 0.01),
+    ];
+    for (name, found, value, tolerance) in expected {
+        println!("measured linen: {name} {found:.4} (by hand {value})");
+        assert!(
+            (found - value).abs() <= tolerance,
+            "{name}: {found} against {value}"
+        );
+    }
+    let fabric = Fabric::from(&properties);
+
+    // The lab tests of ticket 25, as for the presets: the cantilever falls 41.5° at the measured
+    // overhang (twice the bending length), the strips stretch as typed at the typed mass, the bias
+    // strip gives back G, and it drapes. One thread each.
+    let points = measurements.stretch_points().unwrap();
+    std::thread::scope(|scope| {
+        let warp = scope.spawn(|| check_cantilever("measured linen", fabric, true, &[8.0]));
+        let weft = scope.spawn(|| check_cantilever("measured linen", fabric, false, &[8.0]));
+        let stretch = scope.spawn(|| check_stretch_points("measured linen", points, fabric, 5.0));
+        let drape = scope.spawn(|| check_fabric_drape("measured linen", fabric, 20.0, None));
+        for (overhang, angles) in [
+            (measurements.overhang_warp, warp.join().unwrap()),
+            (measurements.overhang_weft, weft.join().unwrap()),
+        ] {
+            println!(
+                "measured linen: overhang {overhang} mm (c {:.1} mm) falls {:.2}° (41.5° ± 3°)",
+                overhang / 2.0,
+                angles[0]
+            );
+        }
+        stretch.join().unwrap();
+        drape.join().unwrap();
+    });
+    // The overhangs are twice the bending lengths that the cantilever used (the solver's gravity
+    // is 9.81 m/s², not 9.80665: c is 0.01 % shorter).
+    assert!((Cantilever::bending_length(&fabric, true) - 25.0).abs() < 0.01);
+    assert!((Cantilever::bending_length(&fabric, false) - 22.0).abs() < 0.01);
 }

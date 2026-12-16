@@ -74,6 +74,31 @@ export interface FabricProperties {
   friction: number;
 }
 
+/** One hanging test of ticket 26: a mass on a strip 5 cm wide and the distance between its two marks (100 mm without it). */
+export interface HangingTest {
+  /** The mass with its clip, g. */
+  mass: number;
+  /** The distance between the marks with the mass on the strip, mm. */
+  length: number;
+}
+
+/** What the user measured to make a fabric (ticket 26), as typed. 0 is "not typed". See measureFabric(). */
+export interface FabricMeasurements {
+  /** The day of the measurement, YYYY-MM-DD. */
+  date: string;
+  /** A key of fabricTypes(): the typical thickness, friction and color. */
+  fabricType: string;
+  /** The weight of a 10 × 10 cm square, g. */
+  square: number;
+  /** The overhang of a 2.5 cm strip when its tip touches the 41.5° line, mm. */
+  overhangWarp: number;
+  overhangWeft: number;
+  /** 5 cm strips along the warp, the weft and the 45° bias. */
+  stretchWarp: HangingTest;
+  stretchWeft: HangingTest;
+  bias: HangingTest;
+}
+
 /** Where the Grainline tool drew a grainline: its center and its length, mm. */
 export interface GrainPlacement {
   center: Point;
@@ -153,6 +178,8 @@ export type Command =
   | { type: "editFabric"; fabric: FabricId; name: string; color: string; properties: FabricProperties }
   /** Delete a fabric; its pieces get the default fabric. One undo step. */
   | { type: "deleteFabric"; fabric: FabricId }
+  /** Add a fabric from the user's measurements (ticket 26), put on `pieces`. The values come from the measurements (see measureFabric()), the color from the fabric type. The fabric keeps the measurements. One undo step. */
+  | { type: "addMeasuredFabric"; name: string; measurements: FabricMeasurements; thickness: number; friction: number; pieces?: PieceId[] }
   /** A drag: the next edits are live, and commitGesture makes them one undo step. cancelGesture puts the project back. */
   | { type: "beginGesture" }
   | { type: "commitGesture" }
@@ -192,6 +219,8 @@ export interface FabricSnapshot {
   /** sRGB #rrggbb: the color of its pieces in the 3D view. */
   color: string;
   properties: FabricProperties;
+  /** What the user measured to make it (ticket 26), or null. */
+  measurements: FabricMeasurements | null;
   /** The pieces that have this fabric, in drawing order. */
   pieces: PieceId[];
 }
