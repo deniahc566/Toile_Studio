@@ -112,13 +112,20 @@ export async function dragChecks(h) {
     });
   }
 
-  /** The lowest y (m) of the vertex at `slot` in the next 180 frames (3 s), or the first y lower than `y`. */
+  /**
+   * The lowest y (m) of the vertex at `slot` in the next 180 frames (3 s), or the first y lower
+   * than `y`. It stops when the cloth comes to rest (no more frames).
+   */
   async function fallsBelow(page, slot, y) {
     const start = await frames(page);
     let lowest = Infinity;
     while (lowest >= y && (await frames(page)) < start + 180) {
-      await framesFrom(page, await frames(page), 10);
+      const now = await frames(page);
+      await page.waitForFunction((n) => window.__toileSimulation.info().frames >= n || window.__toileSimulation.info().state !== 'running', now + 10, {
+        timeout: 60_000,
+      });
       lowest = Math.min(lowest, (await position(page, slot))[1]);
+      if ((await page.evaluate(() => window.__toileSimulation.info().state)) !== 'running') break;
     }
     return lowest;
   }

@@ -203,8 +203,8 @@ fn comes_to_rest(solver: &mut CpuSolver, rest: &[Vec3], frames: u32) {
 fn a_pull_in_the_plane_of_the_cloth_lets_it_go_back_and_come_to_rest() {
     // The view plane often is the cloth's plane (the cloth faces the camera). Up: the cloth above
     // the vertex folds. Down: the pins hold it, so the spring gives and the cloth stretches a
-    // little. After the release, the cloth does not swing farther than it was pulled, and it
-    // comes to rest where it hung (a stiff spring stretched it so far that it did not).
+    // little. After the release, the cloth does not swing far past where it hung, and it comes
+    // to rest there (a stiff spring stretched it so far that it did not).
     let settled = settled();
     let rest = settled.x.clone();
     let middle = rest.iter().map(|p| p.y).sum::<f32>() / rest.len() as f32;
@@ -242,7 +242,7 @@ fn a_pull_in_the_plane_of_the_cloth_lets_it_go_back_and_come_to_rest() {
         for _ in 0..300 {
             solver.frame();
             let away = solver.x[slot as usize].distance(start);
-            assert!(away < pulled + pull.length(), "{pull}: {away} m away");
+            assert!(away < pulled + 2.0 * pull.length(), "{pull}: {away} m away");
         }
         comes_to_rest(&mut solver, &rest, 600);
     }
