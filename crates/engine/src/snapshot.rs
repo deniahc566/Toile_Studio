@@ -55,6 +55,8 @@ pub struct PieceSnapshot {
     pub grainline: GrainlineSnapshot,
     /// The target edge length of the piece's triangle mesh, mm (ticket 11).
     pub mesh_edge_length: f64,
+    /// Where the piece is on the avatar (ticket 14), or `None`: not in the 3D view.
+    pub placement: Option<crate::placement::Placement>,
 }
 
 /// One point of a piece. Wire format: `{ "id": 7, "x": 10.0, "y": 20.0 }` (mm).

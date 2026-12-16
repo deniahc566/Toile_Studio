@@ -70,6 +70,24 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('MeshStore', () => {
+  it('meshes while something else needs the meshes (the 3D view, ticket 14), without Show mesh', async () => {
+    const { meshes, runner, dispatch, round } = await setup();
+    dispatch({ type: 'addPiece', points: rectangle(0, 400, 300) });
+    meshes.setNeeded('3d', true);
+    expect(meshes.active).toBe(true);
+    expect(meshes.show).toBe(false);
+    round();
+    expect(runner.jobs).toHaveLength(1);
+    runner.finish();
+    expect(meshes.counts().vertices).toBeGreaterThan(0);
+
+    meshes.setNeeded('3d', false);
+    expect(meshes.active).toBe(false);
+    dispatch({ type: 'addPiece', points: rectangle(500, 100, 100) });
+    round();
+    expect(runner.jobs).toHaveLength(0);
+  });
+
   it('meshes nothing while Show mesh is off', async () => {
     const { meshes, runner, dispatch, round } = await setup();
     dispatch({ type: 'addPiece', points: rectangle(0, 400, 300) });

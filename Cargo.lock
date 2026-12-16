@@ -662,8 +662,10 @@ dependencies = [
 name = "toile-engine"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "serde",
  "serde_json",
+ "toile-avatar",
 ]
 
 [[package]]
