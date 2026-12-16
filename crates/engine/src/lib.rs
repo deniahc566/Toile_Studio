@@ -11,8 +11,12 @@
 //! This crate is pure Rust: no web, GPU or file system code. `toile-web` is the bridge to
 //! JavaScript. The serde shape of `Command` and `Snapshot` is the wire format; the tests at
 //! the end of this file pin it.
+//!
+//! The engine also owns the project file: [`Engine::save`] gives the open project as bytes and
+//! [`Engine::load`] opens them again (`document.rs`: format, version, migrations).
 
 mod command;
+mod document;
 pub mod draft;
 mod error;
 pub mod geometry;
@@ -23,6 +27,7 @@ mod project;
 mod snapshot;
 
 pub use command::Command;
+pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
 pub use error::{CommandError, MAX_NAME_LENGTH};
 pub use history::MAX_UNDO_STEPS;
 pub use id::{PieceId, PointId};
@@ -531,6 +536,12 @@ mod tests {
     fn command_wire_format() {
         let cases = [
             (Command::NewProject, json!({ "type": "newProject" })),
+            (
+                Command::RenameProject {
+                    name: "Shirt".into(),
+                },
+                json!({ "type": "renameProject", "name": "Shirt" }),
+            ),
             (
                 Command::AddPiece {
                     points: vec![p(0.0, 0.0), p(10.5, 0.0), p(0.0, 20.0)],

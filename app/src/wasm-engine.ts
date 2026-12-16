@@ -8,3 +8,8 @@ export async function openWasmEngine(): Promise<EngineCore> {
   await init();
   return new Engine();
 }
+
+/** One more engine (after openWasmEngine): it changes a stored project that is not open. */
+export function newWasmEngine(): EngineCore {
+  return new Engine();
+}

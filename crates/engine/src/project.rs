@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use serde::{Deserialize, Serialize};
+
 use crate::command::Command;
 use crate::error::CommandError;
 use crate::geometry::Point;
@@ -13,7 +15,12 @@ pub(crate) const DEFAULT_NAME: &str = "Untitled";
 ///
 /// `Clone` is cheap: the pieces are shared until a command changes one (`Arc::make_mut`). The
 /// undo history keeps such copies.
-#[derive(Debug, Clone)]
+///
+/// The project file (`document.rs`) saves every field with serde: UI state never goes in here.
+/// A new field needs `#[serde(default)]` so older files load, and data made from other fields (a
+/// cache) needs `#[serde(skip)]`. See the rules in `document.rs`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Project {
     pub(crate) name: String,
     /// In the order they were added. The canvas draws them in this order (the last on top).
@@ -48,6 +55,7 @@ impl Project {
         ids: &mut IdSource,
     ) -> Result<Option<&'static str>, CommandError> {
         match command {
+            Command::RenameProject { name } => self.rename(&name),
             Command::AddPiece { points } => self.add_piece(&points, ids).map(Some),
             Command::RenamePiece { piece, name } => self.rename_piece(piece, &name),
             Command::DeletePieces { pieces } => self.delete_pieces(&pieces),
@@ -55,6 +63,15 @@ impl Project {
                 unreachable!("the engine applies {command:?} itself")
             }
         }
+    }
+
+    fn rename(&mut self, name: &str) -> Result<Option<&'static str>, CommandError> {
+        let name = clean_name(name)?;
+        if self.name == name {
+            return Ok(None);
+        }
+        self.name = name;
+        Ok(Some("Rename project"))
     }
 
     fn add_piece(

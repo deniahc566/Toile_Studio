@@ -2,7 +2,8 @@
 // It serves dist/ with a plain static file server (like any host), opens it in Chromium and does
 // what a person does: start a new project from the menu and with the keyboard, then reads the status bar;
 // draw pieces with clicks and taps, select, rename, delete, undo and redo them; Apple Pencil and touch
-// rules with synthetic PointerEvents (pen mode, palms, long press).
+// rules with synthetic PointerEvents (pen mode, palms, long press); autosave, reload, the Open project
+// dialog, export and open a .toile file.
 // The 2D canvas checks read pixels from screenshots and compare them with the canvas tokens (CSS variables).
 // Playwright is not a dependency: the test uses the copy on the machine (require('playwright')).
 // SCREENSHOTS=<folder> saves a screenshot of each view. ONLY=<text> runs only the checks whose name has <text>.
@@ -1128,6 +1129,190 @@ try {
 
   // ---- 3D view (ticket 12) ----
   await viewportChecks({ check, openApp, afterFrames, decodePng, shot });
+
+  // ---- Autosave and projects (ticket 04) ----
+
+  const saveState = (page) => page.evaluate(() => document.querySelector('[data-testid="save-state"]')?.dataset.state);
+
+  /** Waits until autosave has the last change: "Saving" (500 ms after the change at least), then "Saved". */
+  async function waitForSave(page) {
+    await page.waitForFunction(() => document.querySelector('[data-testid="save-state"]')?.dataset.state === 'saving', null, { timeout: 5_000 });
+    await waitForSaved(page);
+  }
+
+  async function waitForSaved(page) {
+    await page.waitForFunction(() => document.querySelector('[data-testid="save-state"]')?.textContent === 'Saved', null, { timeout: 10_000 });
+  }
+
+  async function openProjectDialog(page) {
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: /Open project/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Open project' });
+    await dialog.waitFor();
+    return dialog;
+  }
+
+  /** The names of the projects in the Open project dialog. */
+  async function projectRows(dialog) {
+    return dialog.getByRole('listitem').evaluateAll((rows) => rows.map((row) => row.querySelector('.name')?.textContent));
+  }
+
+  /** File > Open file, and the file picker gets `files`. */
+  async function openFile(page, file) {
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: /Open file/ }).click();
+    await (await chooser).setFiles(file);
+  }
+
+  await check('autosave: a piece is saved ("Saved") and is there again after a reload', async () => {
+    const { context, page, problems } = await openDrawing();
+    await waitForSaved(page);
+    await drawPiece(page, QUAD);
+    await waitForStatus(page, '1 piece');
+    await waitForSave(page);
+    await shot(page, 'autosave-saved');
+    await page.reload();
+    await waitForStatus(page, '1 piece');
+    assert.match(await statusBar(page), /^Project open 1 piece .*Saved$/);
+    assert.deepEqual((await pieceRows(page)).names, ['Piece 1']);
+    assert.equal(await page.getByRole('button', { name: 'Undo' }).isDisabled(), true, 'the undo history is not saved');
+    await page.waitForFunction(() => document.querySelector('canvas')?.dataset.zoom, null, { timeout: 10_000 });
+    const info = await canvasInfo(page);
+    const colors = await canvasColors(page);
+    assertColorNear(await grab(page, info.ratio), info.ratio, pageXY(info, ON_SLANT), colors['canvas-outline'], 'the piece after the reload');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Open project dialog: two projects; open, rename and delete; a reload opens the last one', async () => {
+    const { context, page, problems } = await openDrawing();
+    await drawPiece(page, QUAD);
+    await waitForStatus(page, '1 piece');
+    await waitForSave(page);
+    await page.keyboard.press('ControlOrMeta+n');
+    await waitForStatus(page, '0 pieces');
+    await waitForSaved(page);
+    await drawPiece(page, QUAD);
+    await drawPiece(page, QUAD.map(([x, y]) => [x - 120, y]));
+    await waitForStatus(page, '2 pieces');
+    await waitForSave(page);
+
+    let dialog = await openProjectDialog(page);
+    await page.waitForFunction(() => document.querySelectorAll('[role="dialog"] li').length === 2);
+    assert.deepEqual(await projectRows(dialog), ['Untitled', 'Untitled']);
+    const open = dialog.locator('li[aria-current="true"]');
+    assert.match(await open.innerText(), /Open now/);
+    // Rename the open project.
+    await open.getByRole('button', { name: 'Rename project' }).click();
+    const rename = page.getByRole('dialog', { name: 'Rename project' });
+    await rename.getByRole('textbox', { name: 'Name' }).fill('Skirt');
+    await rename.getByRole('button', { name: 'Rename project' }).click();
+    await rename.waitFor({ state: 'detached' });
+    await page.waitForFunction(() => [...document.querySelectorAll('[role="dialog"] li .name')].map((n) => n.textContent).join() === 'Skirt,Untitled');
+    assert.equal(await page.locator('.project-name').innerText(), 'Skirt');
+    await axe(page, 'Open project dialog');
+    await shot(page, 'open-project-dialog');
+    // Open the other project.
+    await dialog.getByRole('button', { name: /^Untitled/ }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await waitForStatus(page, '1 piece');
+    assert.equal(await page.locator('.project-name').innerText(), 'Untitled');
+
+    // A reload opens the project that was open last.
+    await page.reload();
+    await waitForStatus(page, '1 piece');
+    assert.equal(await page.locator('.project-name').innerText(), 'Untitled');
+
+    // Delete Skirt (Ctrl+O opens the dialog).
+    await page.keyboard.press('ControlOrMeta+o');
+    dialog = page.getByRole('dialog', { name: 'Open project' });
+    await dialog.waitFor();
+    await page.waitForFunction(() => document.querySelectorAll('[role="dialog"] li').length === 2);
+    await dialog.locator('li', { hasText: 'Skirt' }).getByRole('button', { name: 'Delete project' }).click();
+    const confirm = page.getByRole('alertdialog', { name: 'Delete the project' });
+    assert.match(await confirm.innerText(), /Toile deletes "Skirt" from this device\. You cannot undo this\./);
+    await shot(page, 'delete-project');
+    await confirm.getByRole('button', { name: 'Delete project' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('[role="dialog"] li').length === 1);
+    assert.deepEqual(await projectRows(dialog), ['Untitled']);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await page.reload();
+    await waitForStatus(page, '1 piece');
+    dialog = await openProjectDialog(page);
+    await page.waitForFunction(() => document.querySelectorAll('[role="dialog"] li').length === 1);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Export project downloads a .toile file; Open file opens it again as a new project', async () => {
+    const { context, page, problems } = await openDrawing();
+    await drawPiece(page, QUAD);
+    await waitForStatus(page, '1 piece');
+    const name = page.getByRole('textbox', { name: 'Name' });
+    await name.fill('Front');
+    await name.press('Enter');
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: /Export project/ }).click();
+    const file = await download;
+    assert.equal(file.suggestedFilename(), 'Untitled.toile');
+    const content = await readFile(await file.path());
+    const json = JSON.parse(content.toString('utf8'));
+    assert.equal(json.format, 'toile');
+    assert.equal(json.version, 1);
+    assert.deepEqual(json.project.pieces.map((p) => p.name), ['Front']);
+
+    await page.keyboard.press('ControlOrMeta+n');
+    await waitForStatus(page, '0 pieces');
+    await openFile(page, { name: 'Untitled.toile', mimeType: 'application/octet-stream', buffer: content });
+    await waitForStatus(page, '1 piece');
+    assert.deepEqual((await pieceRows(page)).names, ['Front']);
+    await waitForSaved(page);
+    const dialog = await openProjectDialog(page);
+    await page.waitForFunction(() => document.querySelectorAll('[role="dialog"] li').length === 3);
+    assert.deepEqual(problems, []);
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await context.close();
+  });
+
+  await check('Open file: a bad file or a file from a newer version shows an error that stays; the project stays', async () => {
+    const { context, page, problems } = await openDrawing();
+    await drawPiece(page, QUAD);
+    await waitForStatus(page, '1 piece');
+    await openFile(page, { name: 'notes.toile', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+    const messages = page.getByRole('region', { name: 'Messages' });
+    await messages.getByText('notes.toile: The file is not a Toile project.').waitFor();
+    const newer = JSON.stringify({ format: 'toile', version: 99, nextId: 1, project: { name: 'Future', pieces: [] } });
+    await openFile(page, { name: 'future.toile', mimeType: 'application/octet-stream', buffer: Buffer.from(newer) });
+    await messages.getByText('future.toile: The file is from a newer version of Toile. Update Toile, then open the file again.').waitFor();
+    assert.equal(await messages.getByText('notes.toile: The file is not a Toile project.').count(), 1, 'the first message stays');
+    await shot(page, 'open-file-errors');
+    assert.match(await statusBar(page), /1 piece/);
+    assert.deepEqual((await pieceRows(page)).names, ['Piece 1']);
+    assert.equal(await saveState(page), 'saved');
+    // The details are for developers, in the console.
+    assert.ok(problems.length === 2 && problems.every((p) => /console warning: (notes|future)\.toile: /.test(p)), problems.join('\n'));
+    await context.close();
+  });
+
+  await check('narrow window (Split View) 320x700: the Open project dialog fits the window', async () => {
+    const { context, page, problems } = await openApp({ viewport: { width: 320, height: 700 }, hasTouch: true, deviceScaleFactor: 2 });
+    await page.getByRole('button', { name: 'File' }).tap();
+    await page.getByRole('menuitem', { name: /New project/ }).tap();
+    await waitForStatus(page, '0 pieces');
+    await waitForSaved(page);
+    await assertFitsWindow(page);
+    await page.getByRole('button', { name: 'File' }).tap();
+    await page.getByRole('menuitem', { name: /Open project/ }).tap();
+    const box = await page.getByRole('dialog', { name: 'Open project' }).boundingBox();
+    assert.ok(box.x >= 0 && box.x + box.width <= 320 && box.y >= 0 && box.y + box.height <= 700, JSON.stringify(box));
+    await assertFitsWindow(page);
+    await shot(page, 'narrow-open-project');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
 
   await check('a server that sends .wasm with another type also works (slower fallback)', async () => {
     const other = await serve({ wasmType: 'application/octet-stream' });

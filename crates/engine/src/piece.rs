@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::{CommandError, MAX_NAME_LENGTH};
 use crate::geometry::{Path, Point, Segment};
 use crate::id::{IdSource, PieceId, PointId};
@@ -15,7 +17,11 @@ pub const MIN_AREA: f64 = 0.01;
 pub const MAX_COORDINATE: f64 = 100_000.0;
 
 /// One pattern piece. Its fields change only through commands.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// The project file (`document.rs`) saves every field with serde. A new field needs
+/// `#[serde(default)]` so older files load; see the rules in `document.rs`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Piece {
     id: PieceId,
     name: String,
@@ -29,15 +35,18 @@ pub struct Piece {
 /// One segment of a closed outline: from the point `start` to the start point of the next
 /// segment (after the last segment, the first). A segment is known by its start point, so a seam
 /// or a notch can refer to it as long as the point exists.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OutlineSegment {
     pub start: PointId,
     pub curve: Curve,
 }
 
 /// The shape of a segment between its two points: the kinds of [`Segment`], without the end
-/// point, which is a point of the piece.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// point, which is a point of the piece. File format: `{ "type": "line" }`,
+/// `{ "type": "cubic", "ctrl1": { "x": 1, "y": 2 }, "ctrl2": … }`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum Curve {
     /// A straight line.
     Line,
@@ -121,6 +130,56 @@ impl Piece {
 
     pub(crate) fn set_name(&mut self, name: String) {
         self.name = name;
+    }
+}
+
+/// Loading a project file (`document.rs`).
+impl Piece {
+    /// Checks a piece read from a file, which can be damaged or edited by hand: the engine and
+    /// the renderer expect what the commands keep. Removes spaces at the two ends of the name.
+    /// The error says what is wrong, for the developer console.
+    pub(crate) fn check_loaded(&mut self) -> Result<(), String> {
+        let id = self.id.0;
+        self.name = clean_name(&self.name).map_err(|e| format!("piece {id}: name: {e}"))?;
+        let in_range = |p: Point, max: f64| p.is_finite() && p.x.abs() <= max && p.y.abs() <= max;
+        if let Some((point, _)) = self
+            .points
+            .iter()
+            .find(|(_, p)| !in_range(**p, MAX_COORDINATE))
+        {
+            return Err(format!(
+                "piece {id}: point {} is not a valid position",
+                point.0
+            ));
+        }
+        if self.outline.len() < 3 {
+            return Err(format!("piece {id}: the outline has fewer than 3 points"));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for segment in &self.outline {
+            let start = segment.start.0;
+            if !self.points.contains_key(&segment.start) {
+                return Err(format!(
+                    "piece {id}: the outline uses point {start}, which is not in the piece"
+                ));
+            }
+            if !seen.insert(segment.start) {
+                return Err(format!("piece {id}: the outline uses point {start} twice"));
+            }
+            if let Curve::Cubic { ctrl1, ctrl2 } = segment.curve
+                && !(in_range(ctrl1, 2.0 * MAX_COORDINATE) && in_range(ctrl2, 2.0 * MAX_COORDINATE))
+            {
+                return Err(format!(
+                    "piece {id}: the curve after point {start} is not valid"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// The ID of the piece and the IDs of its points.
+    pub(crate) fn ids(&self) -> impl Iterator<Item = u64> + '_ {
+        std::iter::once(self.id.0).chain(self.points.keys().map(|p| p.0))
     }
 }
 
