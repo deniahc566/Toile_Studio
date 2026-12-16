@@ -88,12 +88,12 @@ export async function meshChecks(h) {
     await shot(page, 'mesh-shown');
     await axe(page, 'Show mesh on, the Mesh section of the inspector');
 
-    // The light theme has its own mesh color.
-    await page.getByRole('radio', { name: 'Light' }).click();
-    await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
-    assert.ok((await meshShare(page, info, INSIDE)) > 0.03, 'mesh lines in the light theme');
-    await shot(page, 'mesh-light');
+    // The dark theme (Nocturne) has its own mesh color.
     await page.getByRole('radio', { name: 'Dark' }).click();
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+    assert.ok((await meshShare(page, info, INSIDE)) > 0.03, 'mesh lines in the dark theme');
+    await shot(page, 'mesh-dark');
+    await page.getByRole('radio', { name: 'Light' }).click();
 
     // View > Show mesh is a checked item; it hides the mesh.
     await page.getByRole('button', { name: 'View' }).click();

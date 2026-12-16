@@ -41,6 +41,11 @@ pub struct InternalLine {
 }
 
 impl InternalLine {
+    /// An internal line (the fold's unfold makes the images of lines, `fold.rs`).
+    pub(super) fn new(id: InternalLineId, points: Vec<PointId>, curves: Vec<Curve>) -> Self {
+        Self { id, points, curves }
+    }
+
     pub fn id(&self) -> InternalLineId {
         self.id
     }

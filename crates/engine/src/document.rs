@@ -6,7 +6,7 @@
 //! ```json
 //! {
 //!   "format": "toile",
-//!   "version": 5,
+//!   "version": 6,
 //!   "nextId": 10,
 //!   "project": {
 //!     "name": "Untitled",
@@ -34,6 +34,7 @@
 //! ```
 //!
 //! - `format` is always `"toile"`. `version` is [`FILE_VERSION`] when this engine writes the file.
+//! - A folded piece (ticket 09) also has `"fold"`: its fold segment by its start point.
 //! - `nextId` is the engine's ID counter, so new pieces and points never get an ID of the file.
 //!   If it is too small (a file edited by hand), the engine uses the largest ID + 1.
 //! - `project` is the serde shape of `Project` and its parts (camelCase; enums tagged with
@@ -65,7 +66,8 @@
 //!
 //! Versions: 1 (tickets 03–05), 2 (ticket 10: seams), 3 (ticket 08: internal lines, notches,
 //! grainline), 4 (ticket 11: `meshEdgeLength` of each piece, default 20 mm), 5 (ticket 14:
-//! `placement` of each piece, default none).
+//! `placement` of each piece, default none), 6 (ticket 09: the `fold` of a piece, default none;
+//! its fixture test is in `fold.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -84,7 +86,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 5;
+pub const FILE_VERSION: u32 = 6;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -101,7 +103,8 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 ///   none, a vertical grainline at the center).
 /// - 3 → 4 (ticket 11): a piece's `meshEdgeLength` (default: 20 mm).
 /// - 4 → 5 (ticket 14): a piece's `placement` on the avatar (default: not placed).
-const MIGRATIONS: &[Migration] = &[no_change, no_change, no_change, no_change];
+/// - 5 → 6 (ticket 09): a piece's `fold` (default: none).
+const MIGRATIONS: &[Migration] = &[no_change, no_change, no_change, no_change, no_change];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
     "add one migration step for each new file version"
@@ -284,6 +287,7 @@ fn check_project(project: &mut Project) -> Result<u64, String> {
         }
     }
     project.check_seams()?;
+    project.check_folds()?;
     for seam in &project.seams {
         let id = seam.id.0;
         if id == 0 || id > MAX_ID {
@@ -827,7 +831,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 5,
+                "version": 6,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -856,7 +860,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 5,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 6,"),
             "readable: {text}"
         );
     }

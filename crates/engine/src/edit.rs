@@ -111,8 +111,11 @@ impl Project {
         edit: impl FnOnce(&mut Piece) -> Result<bool, CommandError>,
     ) -> Result<bool, CommandError> {
         let piece = Arc::make_mut(&mut self.pieces[index]);
+        let fold = piece.fold_ends();
         let changed = edit(piece)?;
         if changed {
+            // An edit that breaks the fold segment clears the fold (ticket 09, piece/fold.rs).
+            piece.settle_fold(fold);
             piece.check()?;
         }
         Ok(changed)

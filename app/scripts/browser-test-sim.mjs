@@ -103,6 +103,7 @@ export async function simulationChecks(h) {
     assert.equal(await page.getByTestId('simulation-status').count(), 0, 'no simulation status before Simulate');
     const before = await picture(page);
     const placed = clothPixels(before);
+    await shot(page, 'sim-placed');
     assert.ok(placed > 500, `the placed piece shows (${placed} px)`);
 
     await page.keyboard.press('Shift+Space');
@@ -112,6 +113,7 @@ export async function simulationChecks(h) {
     // The cloth starts where the piece was placed and replaces its preview.
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '0', CANVAS, { timeout: 10_000 });
     const start = await picture(page);
+    await shot(page, 'sim-start');
     await page.waitForFunction(() => window.__toileSimulation.info().frames >= 40, null, { timeout: 30_000 });
     const later = await picture(page);
     const vertices = (await hook(page)).vertices;

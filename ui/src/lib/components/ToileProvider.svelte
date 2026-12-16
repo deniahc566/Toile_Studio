@@ -10,6 +10,7 @@ portal get them too), gives tooltips their timing, and shows the messages from `
   import { setToileSettings, type Density, type DensitySetting, type Theme } from '../context.js';
 
   interface Props {
+    /** `light` is Ecru (the default), `dark` is Nocturne. */
     theme?: Theme;
     /**
      * `auto` uses touch density when the device has a coarse pointer (a touch screen), also with a
@@ -20,7 +21,7 @@ portal get them too), gives tooltips their timing, and shows the messages from `
     toaster?: boolean;
     children?: Snippet;
   }
-  let { theme = $bindable('dark'), density = $bindable('auto'), toaster = true, children }: Props = $props();
+  let { theme = $bindable('light'), density = $bindable('auto'), toaster = true, children }: Props = $props();
 
   let coarse = $state(false);
   $effect(() => {

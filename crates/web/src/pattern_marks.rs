@@ -71,11 +71,15 @@ struct LineDraftSnapshot {
 /// notches (a T from the outline into the piece) and its grainline (a double arrow in the warp
 /// color, with a short cross mark in the weft color).
 pub(crate) fn draw_marks(strokes: &mut Strokes, piece: &Piece, edit: &EditState) {
-    for line in piece.internal_lines() {
-        strokes.path(&piece.line_path(line), StrokeStyle::InternalLine);
+    // A folded piece (ticket 09): also the mirrored lines and notches, selected with their real one.
+    let lines = piece.line_images();
+    for (_, path, _) in &lines {
+        strokes.path(path, StrokeStyle::InternalLine);
     }
-    for line in piece.internal_lines() {
-        let path = piece.line_path(line);
+    for (id, path, _) in &lines {
+        let Some(line) = piece.internal_line(*id) else {
+            continue;
+        };
         for ((from, segment), start) in path.segments_from().zip(line.points()) {
             if edit.has_segment(*start) {
                 let part = Path {
@@ -87,11 +91,8 @@ pub(crate) fn draw_marks(strokes: &mut Strokes, piece: &Piece, edit: &EditState)
             }
         }
     }
-    for notch in piece.notches() {
-        let Some((on, inward)) = piece.notch_frame(notch) else {
-            continue;
-        };
-        let style = if edit.has_notch(notch.id()) {
+    for (notch, on, inward, _) in piece.notch_images() {
+        let style = if edit.has_notch(notch) {
             StrokeStyle::Selection
         } else {
             StrokeStyle::Notch
