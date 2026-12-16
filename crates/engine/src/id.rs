@@ -1,0 +1,44 @@
+//! Stable IDs of the things in a project. An ID never changes and is never used again in an
+//! engine session, also after undo and redo, so seams, notches, the selection and saved files
+//! can refer to pieces and points by ID.
+
+use serde::{Deserialize, Serialize};
+
+/// The ID of a piece. Wire format: a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PieceId(pub u64);
+
+/// The ID of a point of a piece. Wire format: a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PointId(pub u64);
+
+/// Gives new IDs: one counter for all kinds, so an ID is unique in the session. The engine keeps
+/// it outside the project and the undo history, so undo does not make an ID free again.
+#[derive(Debug, Clone)]
+pub(crate) struct IdSource {
+    next: u64,
+}
+
+impl Default for IdSource {
+    fn default() -> Self {
+        Self { next: 1 }
+    }
+}
+
+impl IdSource {
+    fn take(&mut self) -> u64 {
+        let id = self.next;
+        self.next += 1;
+        id
+    }
+
+    pub(crate) fn piece(&mut self) -> PieceId {
+        PieceId(self.take())
+    }
+
+    pub(crate) fn point(&mut self) -> PointId {
+        PointId(self.take())
+    }
+}

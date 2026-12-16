@@ -1,13 +1,19 @@
 //! The 2D pattern canvas: a WebGPU surface on a `<canvas>`, the view (zoom and pan) and the
 //! renderer. JavaScript gives it the canvas size and the input, and calls `render()` in a
 //! `requestAnimationFrame` callback when something changed; it does not draw in a loop.
+//!
+//! The canvas also keeps the UI state that it draws: the selection and the outline that the user
+//! draws now (see `pattern_tools.rs` for that part of its API).
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use serde::Serialize;
-use toile_engine::geometry::{Path, Rect};
-use toile_render::{Palette, PatternRenderer, Theme, View};
+use toile_engine::PieceId;
+use toile_engine::draft::Draft;
+use toile_engine::geometry::Rect;
+use toile_render::grid::snap_step;
+use toile_render::{Layer, Palette, PatternRenderer, StrokeStyle, Strokes, Theme, View};
 use wasm_bindgen::prelude::*;
 
 use crate::gpu::{Gpu, GpuShared};
@@ -25,21 +31,32 @@ struct ViewSnapshot {
     height: f64,
     pixel_width: u32,
     pixel_height: u32,
+    grid_step: f64,
 }
 
 #[wasm_bindgen]
 pub struct PatternCanvas {
     gpu: Rc<GpuShared>,
-    engine: Rc<RefCell<toile_engine::Engine>>,
+    pub(crate) engine: Rc<RefCell<toile_engine::Engine>>,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     /// The *Srgb view of the canvas texture that the renderer draws to.
     target_format: wgpu::TextureFormat,
     renderer: PatternRenderer,
-    view: View,
+    pub(crate) view: View,
     palette: Palette,
     /// True after the first "Zoom to fit" (when the canvas first has an area).
     fitted: bool,
+    /// The selected pieces (UI state, not a command), sorted.
+    pub(crate) selection: Vec<PieceId>,
+    /// Changes with `selection`, so the pattern layer is made again.
+    pub(crate) selection_version: u64,
+    /// The outline that the user draws now with the Draw tool.
+    pub(crate) draft: Draft,
+    /// Changes with `draft`, so the overlay layer is made again.
+    pub(crate) overlay_version: u64,
+    /// True if new points snap to the grid.
+    pub(crate) snap: bool,
 }
 
 #[wasm_bindgen]
@@ -86,6 +103,11 @@ impl PatternCanvas {
             view: View::new(),
             palette: Palette::for_theme(Theme::Dark),
             fitted: false,
+            selection: Vec::new(),
+            selection_version: 0,
+            draft: Draft::default(),
+            overlay_version: 0,
+            snap: true,
         })
     }
 
@@ -146,8 +168,8 @@ impl PatternCanvas {
     pub fn zoom_to_fit(&mut self) {
         let engine = self.engine.borrow();
         let bounds = engine
-            .piece_outlines()
-            .map(Path::bounds)
+            .pieces()
+            .map(|piece| piece.path().bounds())
             .reduce(Rect::union);
         self.view.fit(bounds);
     }
@@ -167,6 +189,7 @@ impl PatternCanvas {
             height,
             pixel_width,
             pixel_height,
+            grid_step: snap_step(self.view.scale()),
         })
     }
 
@@ -195,16 +218,33 @@ impl PatternCanvas {
             ..Default::default()
         });
 
+        let (device, queue) = (&self.gpu.device, &self.gpu.queue);
+        self.renderer.prepare(queue, &self.view, &self.palette);
         let engine = self.engine.borrow();
-        self.renderer.prepare(
-            &self.gpu.device,
-            &self.gpu.queue,
-            &self.view,
-            &self.palette,
-            engine.revision(),
-            engine.piece_outlines(),
-        );
+        let selection = &self.selection;
+        let pattern_key = (engine.revision(), self.selection_version);
+        self.renderer
+            .update(device, queue, Layer::Pattern, pattern_key, |strokes| {
+                // Selected outlines last, so they are on top where pieces overlap.
+                let mut selected = Vec::new();
+                for piece in engine.pieces() {
+                    if selection.binary_search(&piece.id()).is_ok() {
+                        selected.push(piece.path());
+                    } else {
+                        strokes.path(&piece.path(), StrokeStyle::Outline);
+                    }
+                }
+                for path in &selected {
+                    strokes.path(path, StrokeStyle::Selection);
+                }
+            });
         drop(engine);
+        let draft = &self.draft;
+        let overlay_key = (self.overlay_version, 0);
+        self.renderer
+            .update(device, queue, Layer::Overlay, overlay_key, |strokes| {
+                draw_draft(strokes, draft)
+            });
 
         let mut encoder = self
             .gpu
@@ -235,6 +275,29 @@ impl PatternCanvas {
         self.gpu.queue.submit([encoder.finish()]);
         self.gpu.queue.present(frame);
         Ok(true)
+    }
+}
+
+/// The outline that the user draws now: the placed lines, the rubber band to the pointer, and a
+/// handle on each point and at the pointer. The first point gets a large handle when a click
+/// there closes the outline.
+fn draw_draft(strokes: &mut Strokes, draft: &Draft) {
+    if let Some(path) = draft.path() {
+        strokes.path(&path, StrokeStyle::Outline);
+    }
+    if let Some((from, to)) = draft.rubber_band()
+        && from != to
+    {
+        strokes.line(from, to, StrokeStyle::Draft);
+    }
+    for (index, &point) in draft.points().iter().enumerate() {
+        strokes.handle(point, index == 0 && draft.closing());
+    }
+    if let Some(cursor) = draft.cursor()
+        && !draft.closing()
+        && draft.points().last() != Some(&cursor)
+    {
+        strokes.handle(cursor, false);
     }
 }
 

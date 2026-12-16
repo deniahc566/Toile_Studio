@@ -35,6 +35,12 @@ pub fn grid_levels(css_px_per_mm: f64) -> GridLevels {
     }
 }
 
+/// The grid snap step at a zoom of `css_px_per_mm`, in mm: the minor grid step, so points snap to
+/// the finest grid lines that the canvas shows.
+pub fn snap_step(css_px_per_mm: f64) -> f64 {
+    grid_levels(css_px_per_mm).minor_step
+}
+
 /// The width of a grid line in device pixels: one CSS pixel, rounded to whole device pixels
 /// so that lines are sharp.
 pub fn grid_line_width(pixel_ratio: f64) -> f64 {
@@ -98,5 +104,12 @@ mod tests {
         assert_eq!(grid_line_width(2.0), 2.0);
         assert_eq!(grid_line_width(3.0), 3.0);
         assert_eq!(grid_line_width(0.5), 1.0);
+    }
+
+    #[test]
+    fn points_snap_to_the_minor_grid_step() {
+        assert_eq!(snap_step(CSS_PX_PER_MM), 10.0, "100 %: 10 mm");
+        assert_eq!(snap_step(CSS_PX_PER_MM * 8.0), 1.0, "800 %: 1 mm");
+        assert_eq!(snap_step(0.5), 100.0);
     }
 }

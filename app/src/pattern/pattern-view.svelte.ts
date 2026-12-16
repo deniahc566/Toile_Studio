@@ -2,10 +2,12 @@
 // state (zoom, pan) and draws; this class connects it to the DOM: canvas size, input, and one
 // requestAnimationFrame only when something changed (no render loop, for the iPad battery).
 // `view` is a copy of the view for the status bar. View changes are UI state, not commands.
+// Pointers that navigation does not take go to the tools (tools.svelte.ts).
 import { isShortcutBlocked } from '@toile/ui';
-import { PatternCanvas, type Engine, type Gpu, type Theme, type ViewSnapshot } from '../generated/toile_web.js';
+import { PatternCanvas, type Engine, type Gpu, type PieceId, type Theme, type ViewSnapshot } from '../generated/toile_web.js';
 import { observeCanvasSize } from './canvas-size.js';
 import { Navigation } from './navigation.js';
+import { Tools, type ToolHost, type ToolPointer } from './tools.svelte.js';
 
 /** The zoom factor of Zoom in and Zoom out. */
 export const ZOOM_STEP = Math.SQRT2;
@@ -20,10 +22,18 @@ export class PatternView {
   panning: 'no' | 'ready' | 'active' = $state('no');
   /** Called with an error that stopped the canvas (a WebAssembly.RuntimeError is a Rust panic). */
   onerror: (error: unknown) => void = (error) => console.error(error);
+  /** The active tool, grid snap and the outline that the user draws now. */
+  readonly tools: Tools;
 
   #canvas: PatternCanvas | null = null;
   #frame = 0;
   #theme: Theme = 'dark';
+  #selection: PieceId[] = [];
+
+  constructor(host: ToolHost) {
+    this.tools = new Tools(host);
+    this.tools.onchange = () => this.#request();
+  }
 
   /** Draws the pattern of `engine` on `element`. Returns a function that stops it. */
   attach(element: HTMLCanvasElement, gpu: Gpu, engine: Engine): () => void {
@@ -31,11 +41,13 @@ export class PatternView {
     try {
       canvas = new PatternCanvas(gpu, engine, element);
       canvas.setTheme(this.#theme);
+      canvas.setSelection(this.#selection);
     } catch (error) {
       this.#fail(error);
       return () => {};
     }
     this.#canvas = canvas;
+    this.tools.attach(canvas);
     this.status = 'ready';
 
     const stopSize = observeCanvasSize(element, (size) => {
@@ -51,6 +63,7 @@ export class PatternView {
       this.#frame = 0;
       if (this.#canvas === canvas) {
         this.#canvas = null;
+        this.tools.attach(null);
         this.view = null;
         if (this.status === 'ready') this.status = 'idle';
       }
@@ -66,6 +79,18 @@ export class PatternView {
 
   /** The pattern changed: draw again. */
   invalidate(): void {
+    this.#request();
+  }
+
+  /** The selected pieces, for the canvas to draw. UI state, not a command. */
+  setSelection(pieces: PieceId[]): void {
+    this.#selection = pieces;
+    try {
+      this.#canvas?.setSelection(pieces);
+    } catch (error) {
+      this.#fail(error);
+      return;
+    }
     this.#request();
   }
 
@@ -130,6 +155,7 @@ export class PatternView {
 
   #fail(error: unknown) {
     this.#canvas = null;
+    this.tools.attach(null);
     this.view = null;
     this.status = 'failed';
     this.onerror(error);
@@ -142,29 +168,66 @@ export class PatternView {
       const rect = element.getBoundingClientRect();
       return { x: event.clientX - rect.left, y: event.clientY - rect.top };
     };
-    const pointer = (event: PointerEvent) => ({
+    const pointer = (event: PointerEvent): ToolPointer => ({
       pointerId: event.pointerId,
       pointerType: event.pointerType,
       button: event.button,
+      shiftKey: event.shiftKey,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
       ...position(event),
     });
+    const tools = this.tools;
+    // A Rust panic in a tool call stops the canvas, as in render().
+    const guard = (run: () => void) => {
+      try {
+        run();
+      } catch (error) {
+        this.#fail(error);
+      }
+    };
     const updateCursor = () => {
       this.panning = navigation.active ? 'active' : navigation.spaceHeld ? 'ready' : 'no';
     };
 
     const onPointerDown = (event: PointerEvent) => {
-      if (!navigation.pointerDown(pointer(event))) return;
+      const p = pointer(event);
+      if (navigation.pointerDown(p)) {
+        if (p.pointerType === 'touch') guard(() => tools.pointerDown(p)); // a finger can be a tap
+        element.setPointerCapture(event.pointerId);
+      } else {
+        let taken = false;
+        guard(() => (taken = tools.pointerDown(p)));
+        if (!taken) return;
+      }
       event.preventDefault();
-      element.setPointerCapture(event.pointerId);
       if (document.activeElement !== element) element.focus({ preventScroll: true });
       updateCursor();
     };
     const onPointerMove = (event: PointerEvent) => {
-      if (navigation.pointerMove(pointer(event))) event.preventDefault();
+      const p = pointer(event);
+      const panned = navigation.pointerMove(p);
+      if (panned) event.preventDefault();
+      guard(() => tools.pointerMove(p, panned || navigation.active));
     };
     const onPointerUp = (event: PointerEvent) => {
       navigation.pointerUp(event);
+      const p = pointer(event);
+      guard(() => tools.pointerUp(p));
       updateCursor();
+    };
+    const onPointerCancel = (event: PointerEvent) => {
+      navigation.pointerUp(event);
+      tools.pointerCancel(event);
+      updateCursor();
+    };
+    const onPointerLeave = (event: PointerEvent) => guard(() => tools.pointerLeave(event));
+    // The context menu (ContextMenu around the canvas) opens for the piece under the pointer. A
+    // long press sends its contextmenu event to the canvas's parent, so listen on the window.
+    const onContextMenu = (event: MouseEvent) => {
+      if (event.target !== element && event.target !== element.parentElement) return;
+      const { x, y } = position(event);
+      guard(() => tools.contextMenu(x, y));
     };
     // The middle button must not start the browser's autoscroll.
     const onMouseDown = (event: MouseEvent) => {
@@ -212,8 +275,10 @@ export class PatternView {
       [element, 'pointerdown', onPointerDown as EventListener],
       [element, 'pointermove', onPointerMove as EventListener],
       [element, 'pointerup', onPointerUp as EventListener],
-      [element, 'pointercancel', onPointerUp as EventListener],
-      [element, 'lostpointercapture', onPointerUp as EventListener],
+      [element, 'pointercancel', onPointerCancel as EventListener],
+      [element, 'lostpointercapture', onPointerCancel as EventListener],
+      [element, 'pointerleave', onPointerLeave as EventListener],
+
       [element, 'mousedown', onMouseDown as EventListener],
       [element, 'wheel', onWheel as EventListener],
       [element, 'gesturestart', onGestureStart],
@@ -224,8 +289,11 @@ export class PatternView {
       [window, 'blur', onBlur],
     ];
     for (const [target, type, listener] of listeners) target.addEventListener(type, listener, options);
+    // Capture: before the ContextMenu's own listener opens the menu.
+    window.addEventListener('contextmenu', onContextMenu, { capture: true });
     return () => {
       for (const [target, type, listener] of listeners) target.removeEventListener(type, listener);
+      window.removeEventListener('contextmenu', onContextMenu, { capture: true });
       navigation.reset();
       this.panning = 'no';
     };

@@ -2,28 +2,45 @@
 The 2D pattern pane: the WebGPU canvas that the engine draws (crates/render), and the notices on it.
 Without WebGPU it shows a message, and the rest of the app works.
 The canvas has the view in data attributes (zoom; scale in CSS px per mm; the CSS position of the
-pattern origin), for tests and diagnostics: a pattern point (x, y) mm is at origin + scale × (x, y).
+pattern origin; the grid step in mm), for tests and diagnostics: a pattern point (x, y) mm is at
+origin + scale × (x, y). Right click or long press opens the context menu of the piece there.
 -->
 <script lang="ts">
   import FilePlus from '@lucide/svelte/icons/file-plus';
+  import Magnet from '@lucide/svelte/icons/magnet';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import Scan from '@lucide/svelte/icons/scan';
-  import { Button, IconButton, type Theme } from '@toile/ui';
+  import Trash2 from '@lucide/svelte/icons/trash-2';
+  import { untrack } from 'svelte';
+  import { Button, ContextMenu, IconButton, MenuItem, MenuSeparator, type Theme } from '@toile/ui';
+  import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
   import { Engine } from './generated/toile_web.js';
   import type { GpuStore } from './gpu.svelte.js';
   import type { PatternView } from './pattern/pattern-view.svelte.js';
+  import { deleteShortcutLabel } from './shortcuts.js';
 
   interface Props {
     engine: EngineStore;
     gpu: GpuStore;
     view: PatternView;
+    editor: Editor;
     theme: Theme;
     onNewProject: () => void;
     /** The hint of the Zoom to fit shortcut. */
     fitShortcut: string;
   }
-  let { engine, gpu, view, theme, onNewProject, fitShortcut }: Props = $props();
+  let { engine, gpu, view, editor, theme, onNewProject, fitShortcut }: Props = $props();
+
+  const tools = $derived(view.tools);
+  const drawing = $derived(tools.tool === 'draw');
+  const drawHint = $derived(
+    tools.draft.canClose
+      ? 'Click the first point or use Enter to close the piece. Esc cancels.'
+      : tools.draft.pointCount > 0
+        ? 'Click to add points. A piece needs 3 or more points. Esc cancels.'
+        : 'Click or tap to add the first point of a piece.',
+  );
 
   let canvas: HTMLCanvasElement | undefined = $state();
 
@@ -42,7 +59,9 @@ pattern origin), for tests and diagnostics: a pattern point (x, y) mm is at orig
     const device = gpu.gpu;
     const core = engine.status === 'ready' ? engine.core : null;
     if (!canvas || !device || !(core instanceof Engine)) return;
-    return view.attach(canvas, device, core);
+    // Only these three make a new canvas: not the tool state that attach reads (snap, draft).
+    const element = canvas;
+    return untrack(() => view.attach(element, device, core));
   });
 
   $effect(() => view.setTheme(theme));
@@ -51,28 +70,59 @@ pattern origin), for tests and diagnostics: a pattern point (x, y) mm is at orig
     void engine.snapshot;
     view.invalidate();
   });
+
+  $effect(() => view.setSelection(editor.selected));
 </script>
 
 <section class="pane" aria-labelledby="pane-2d-title">
   <div class="pane-header">
     <h2 class="pane-title" id="pane-2d-title">2D pattern</h2>
     {#if showCanvas}
+      <IconButton
+        icon={Magnet}
+        label="Snap to grid"
+        pressed={tools.snap}
+        disabled={!view.view}
+        onclick={() => tools.setSnap(!tools.snap)}
+      />
       <IconButton icon={Scan} label="Zoom to fit" shortcut={fitShortcut} disabled={!view.view} onclick={() => view.zoomToFit()} />
     {/if}
   </div>
   <div class="view tl-canvas">
     {#if showCanvas}
-      <canvas
-        bind:this={canvas}
-        class="tl-surface"
-        data-panning={view.panning}
-        data-zoom={view.view?.zoom}
-        data-scale={view.view?.scale}
-        data-origin-x={view.view?.originX}
-        data-origin-y={view.view?.originY}
-        tabindex="0"
-        aria-label="2D pattern canvas"
-      ></canvas>
+      <ContextMenu class="canvas-area">
+        <canvas
+          bind:this={canvas}
+          class="tl-surface"
+          data-panning={view.panning}
+          data-tool={tools.tool}
+          data-zoom={view.view?.zoom}
+          data-scale={view.view?.scale}
+          data-origin-x={view.view?.originX}
+          data-origin-y={view.view?.originY}
+          data-grid-step={view.view?.gridStep}
+          tabindex="0"
+          aria-label="2D pattern canvas"
+        ></canvas>
+        {#snippet menu()}
+          <MenuItem
+            label={editor.selected.length > 1 ? 'Delete pieces' : 'Delete piece'}
+            icon={Trash2}
+            shortcut={deleteShortcutLabel()}
+            danger
+            disabled={editor.selected.length === 0}
+            onSelect={() => editor.deleteSelected()}
+          />
+          <MenuSeparator />
+          <MenuItem label="Zoom to fit" icon={Scan} shortcut={fitShortcut} onSelect={() => view.zoomToFit()} />
+        {/snippet}
+      </ContextMenu>
+      {#if drawing && project}
+        <p class="draw-hint" data-testid="draw-hint">
+          {drawHint}
+          {#if tools.snap && view.view}<span class="tl-mono">Snap {view.view.gridStep} mm</span>{/if}
+        </p>
+      {/if}
     {/if}
     <div class="notices">
       {#if engine.status === 'failed'}
@@ -105,10 +155,10 @@ pattern origin), for tests and diagnostics: a pattern point (x, y) mm is at orig
               New project
             </Button>
           </div>
-        {:else if project.pieceCount === 0}
-          <div class="notice">
+        {:else if project.pieceCount === 0 && !drawing}
+          <div class="notice passive">
             <p>The project has no pieces.</p>
-            {#if showCanvas}<p class="tl-muted">The sample piece is not in the project.</p>{/if}
+            {#if showCanvas}<p class="tl-muted">Select Draw piece (P), then click on the canvas.</p>{/if}
           </div>
         {/if}
       {/if}
@@ -151,6 +201,13 @@ pattern origin), for tests and diagnostics: a pattern point (x, y) mm is at orig
     width: 100%;
     height: 100%;
   }
+  .view :global(.canvas-area) {
+    position: absolute;
+    inset: 0;
+  }
+  canvas[data-tool='draw'] {
+    cursor: crosshair;
+  }
   canvas[data-panning='ready'] {
     cursor: grab;
   }
@@ -179,8 +236,29 @@ pattern origin), for tests and diagnostics: a pattern point (x, y) mm is at orig
     border-radius: var(--radius-md);
     pointer-events: auto;
   }
+  .notice.passive {
+    pointer-events: none;
+  }
   .notice p {
     margin: 0;
+  }
+  /* The Draw tool's instructions, at the bottom: the user draws in the rest of the canvas. */
+  .draw-hint {
+    position: absolute;
+    left: var(--space-2);
+    right: var(--space-2);
+    bottom: var(--space-2);
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    width: fit-content;
+    max-width: calc(100% - 2 * var(--space-2));
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    pointer-events: none;
   }
   .notice strong {
     font-weight: 600;

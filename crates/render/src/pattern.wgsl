@@ -97,6 +97,7 @@ fn grid_fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 
 // ---------------------------------------------------------------------------------------------
 // Lines: one instance per straight piece, a quad around it in device pixels (triangle strip).
+// A marker (flag 4) is a square at `start`, as wide as the style's width: a point handle.
 
 struct SegmentIn {
     @location(0) start: vec2<f32>,
@@ -104,7 +105,7 @@ struct SegmentIn {
     @location(2) before: vec2<f32>,
     @location(3) after: vec2<f32>,
     @location(4) style: u32,
-    // 1: join at start, 2: join at end.
+    // 1: join at start, 2: join at end, 4: a square marker.
     @location(5) flags: u32,
 }
 
@@ -119,6 +120,8 @@ struct StrokeOut {
     @location(4) @interpolate(flat) color: vec4<f32>,
     // Half the line width in device px, at least half a pixel.
     @location(5) @interpolate(flat) half_width: f32,
+    // 1 for a square marker, 0 for a line.
+    @location(6) @interpolate(flat) marker: u32,
 }
 
 // The unit direction from `a` to `b`. All joins use this function, so that the two pieces at a
@@ -172,12 +175,23 @@ fn stroke_vs(@builtin(vertex_index) corner: u32, segment: SegmentIn) -> StrokeOu
     }
     out.color = vec4<f32>(style.color.rgb, style.color.a * min(width, 1.0));
     out.half_width = half_width;
+    out.marker = select(0u, 1u, (segment.flags & 4u) != 0u);
     return out;
 }
 
 @fragment
 fn stroke_fs(in: StrokeOut) -> @location(0) vec4<f32> {
     let p = in.position.xy;
+    if in.marker == 1u {
+        // A square: the distance is the larger of the two axes (the quad is axis-aligned, as the
+        // marker has no direction).
+        let offset = abs(p - in.start);
+        let coverage = clamp(in.half_width + 0.5 - max(offset.x, offset.y), 0.0, 1.0);
+        if coverage <= 0.0 {
+            discard;
+        }
+        return vec4<f32>(in.color.rgb, in.color.a * coverage);
+    }
     // At a join, the piece before owns the pixels behind the join line, this piece the others.
     if dot(in.join_start, in.join_start) > 0.0 && dot(p - in.start, in.join_start) < 0.0 {
         discard;

@@ -1,17 +1,22 @@
-//! The 2D pattern view on the GPU: the grid and the piece outlines.
+//! The 2D pattern view on the GPU: the grid, then two layers of lines and handles.
+//!
+//! - [`Layer::Pattern`]: the piece outlines and the selection. It changes with the project.
+//! - [`Layer::Overlay`]: what a tool shows while the user works (the outline that the user draws
+//!   now). It changes with the pointer, so it has its own buffer and the pattern layer is not
+//!   made again for each pointer move.
 //!
 //! The caller owns the device, the surface and the frame (toile-web). For each frame it calls
-//! [`PatternRenderer::prepare`] (uniforms, and the line instances if the pattern or the zoom
-//! level changed), then [`PatternRenderer::draw`] in a render pass on a target of the format
-//! given to [`PatternRenderer::new`].
+//! [`PatternRenderer::prepare`] (uniforms), [`PatternRenderer::update`] for each layer (the
+//! layer makes its instances again only if its key or the zoom level changed), then
+//! [`PatternRenderer::draw`] in a render pass on a target of the format given to
+//! [`PatternRenderer::new`].
 
 use bytemuck::{Pod, Zeroable};
-use toile_engine::geometry::Path;
 use wgpu::util::DeviceExt;
 
 use crate::grid::{grid_levels, grid_line_width};
-use crate::palette::{Palette, STYLE_COUNT, StrokeStyle};
-use crate::strokes::{SegmentInstance, add_path, flatten_tolerance};
+use crate::palette::{Palette, STYLE_COUNT};
+use crate::strokes::{SegmentInstance, Strokes, flatten_tolerance};
 use crate::view::View;
 
 /// The WGSL source of the 2D pattern view.
@@ -72,6 +77,61 @@ impl FrameUniform {
     }
 }
 
+/// A layer of lines and handles. The pattern layer is drawn first, the overlay on top.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layer {
+    Pattern = 0,
+    Overlay = 1,
+}
+
+/// The key of a layer's content: the layer makes its instances again when the key changes.
+/// For example (engine revision, selection version).
+pub type LayerKey = (u64, u64);
+
+/// The instance buffer of one layer.
+#[derive(Debug)]
+struct LayerBuffer {
+    buffer: wgpu::Buffer,
+    count: u32,
+    /// The key and the flattening key of the instances in `buffer`.
+    cached: Option<(LayerKey, i32)>,
+}
+
+impl LayerBuffer {
+    fn new(device: &wgpu::Device) -> Self {
+        Self {
+            buffer: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("pattern segments"),
+                contents: bytemuck::bytes_of(&SegmentInstance::zeroed()),
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            }),
+            count: 0,
+            cached: None,
+        }
+    }
+
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        instances: &[SegmentInstance],
+    ) {
+        let bytes: &[u8] = bytemuck::cast_slice(instances);
+        if bytes.len() as u64 > self.buffer.size() {
+            self.buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("pattern segments"),
+                size: (bytes.len() as u64).next_power_of_two(),
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
+        if !bytes.is_empty() {
+            queue.write_buffer(&self.buffer, 0, bytes);
+        }
+        self.count = instances.len() as u32;
+    }
+}
+
 /// The pipelines and buffers of one 2D pattern canvas.
 #[derive(Debug)]
 pub struct PatternRenderer {
@@ -79,10 +139,9 @@ pub struct PatternRenderer {
     stroke_pipeline: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
-    segments: wgpu::Buffer,
-    segment_count: u32,
-    /// The pattern revision and the flattening key of the segments in `segments`.
-    cached: Option<(u64, i32)>,
+    layers: [LayerBuffer; 2],
+    /// The flattening tolerance (mm) and its key, from the last `prepare`.
+    tolerance: (f64, i32),
     scratch: Vec<SegmentInstance>,
 }
 
@@ -188,75 +247,60 @@ impl PatternRenderer {
             Some(wgpu::BlendState::ALPHA_BLENDING),
         );
 
-        let segments = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("pattern segments"),
-            contents: bytemuck::bytes_of(&SegmentInstance::zeroed()),
-            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        });
-
         Self {
             grid_pipeline,
             stroke_pipeline,
             uniforms,
             bind_group,
-            segments,
-            segment_count: 0,
-            cached: None,
+            layers: [LayerBuffer::new(device), LayerBuffer::new(device)],
+            tolerance: flatten_tolerance(1.0),
             scratch: Vec::new(),
         }
     }
 
-    /// Writes this frame's uniforms. Makes the line instances again if `revision` (the
-    /// engine revision) or the zoom level changed; `outlines` is only read then.
-    pub fn prepare<'a>(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        view: &View,
-        palette: &Palette,
-        revision: u64,
-        outlines: impl IntoIterator<Item = &'a Path>,
-    ) {
+    /// Writes this frame's uniforms, and finds the flattening tolerance for the zoom.
+    pub fn prepare(&mut self, queue: &wgpu::Queue, view: &View, palette: &Palette) {
         queue.write_buffer(
             &self.uniforms,
             0,
             bytemuck::bytes_of(&FrameUniform::new(view, palette)),
         );
-
         let scale = view.device_scale();
-        let (tolerance, key) = flatten_tolerance(scale[0].max(scale[1]));
-        if self.cached == Some((revision, key)) {
+        self.tolerance = flatten_tolerance(scale[0].max(scale[1]));
+    }
+
+    /// Makes the instances of `layer` again with `build` if `key` or the zoom level changed since
+    /// the last update; else does nothing. Call it after `prepare`.
+    pub fn update(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layer: Layer,
+        key: LayerKey,
+        build: impl FnOnce(&mut Strokes),
+    ) {
+        let (tolerance, zoom_key) = self.tolerance;
+        let target = &mut self.layers[layer as usize];
+        if target.cached == Some((key, zoom_key)) {
             return;
         }
         self.scratch.clear();
-        for outline in outlines {
-            add_path(&mut self.scratch, outline, StrokeStyle::Outline, tolerance);
-        }
-        let bytes: &[u8] = bytemuck::cast_slice(&self.scratch);
-        if bytes.len() as u64 > self.segments.size() {
-            self.segments = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("pattern segments"),
-                size: (bytes.len() as u64).next_power_of_two(),
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-        }
-        if !bytes.is_empty() {
-            queue.write_buffer(&self.segments, 0, bytes);
-        }
-        self.segment_count = self.scratch.len() as u32;
-        self.cached = Some((revision, key));
+        build(&mut Strokes::new(&mut self.scratch, tolerance));
+        target.upload(device, queue, &self.scratch);
+        target.cached = Some((key, zoom_key));
     }
 
-    /// Records the draw calls: the grid (it paints every pixel), then the lines.
+    /// Records the draw calls: the grid (it paints every pixel), then the two layers.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_bind_group(0, &self.bind_group, &[]);
         pass.set_pipeline(&self.grid_pipeline);
         pass.draw(0..3, 0..1);
-        if self.segment_count > 0 {
-            pass.set_pipeline(&self.stroke_pipeline);
-            pass.set_vertex_buffer(0, self.segments.slice(..));
-            pass.draw(0..4, 0..self.segment_count);
+        for layer in &self.layers {
+            if layer.count > 0 {
+                pass.set_pipeline(&self.stroke_pipeline);
+                pass.set_vertex_buffer(0, layer.buffer.slice(..));
+                pass.draw(0..4, 0..layer.count);
+            }
         }
     }
 }

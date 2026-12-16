@@ -1,17 +1,36 @@
 //! The colors and stroke widths of the 2D pattern view, from the design tokens.
 //! See design-system/project/components/PatternCanvas: pieces have no fill (the grid shows
-//! through), outlines are `canvas-outline` at `stroke-outline`.
+//! through), outlines are `canvas-outline` at `stroke-outline`, the selection is
+//! `selection-line` at `stroke-selection`, handles are squares filled with `canvas-bg`.
 
 use toile_tokens::{Rgba, Theme, dark, light, stroke};
 
-/// A kind of line on the canvas. The value is its index in [`Palette::strokes`] and in the
-/// shader's style table. Later tickets add seam allowance, internal lines, selection, seams.
+/// A kind of line or mark on the canvas. The value is its index in [`Palette::strokes`] and in
+/// the shader's style table. Later tickets add seam allowance, internal lines, seams.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum StrokeStyle {
-    /// A piece outline.
+    /// A piece outline, and the placed lines of the outline that the user draws now.
     Outline = 0,
+    /// The outline of a selected piece.
+    Selection = 1,
+    /// The "rubber band" of the Draw tool: from the last point to the pointer.
+    Draft = 2,
+    /// A point handle (a square marker): its border color and outer size.
+    Handle = 3,
+    /// The inside of a handle.
+    HandleFill = 4,
+    /// The first point when a click there closes the outline: a larger handle.
+    Target = 5,
+    TargetFill = 6,
 }
+
+/// The side of a point handle, in CSS px. With the outline width as its border.
+pub const HANDLE_SIZE: f32 = 7.0;
+/// The side of the handle of the first point when a click closes the outline, in CSS px.
+pub const TARGET_SIZE: f32 = 13.0;
+/// The opacity of the Draw tool's rubber band (like the seam allowance: outline at 60 %).
+pub const DRAFT_OPACITY: f32 = 0.6;
 
 /// The number of entries in the style table (the shader has the same number).
 pub const STYLE_COUNT: usize = 16;
@@ -39,10 +58,34 @@ macro_rules! palette {
             color: [0.0; 4],
             width: 0.0,
         }; STYLE_COUNT];
-        strokes[StrokeStyle::Outline as usize] = Stroke {
-            color: $theme::CANVAS_OUTLINE,
-            width: stroke::OUTLINE,
+        let outline = $theme::CANVAS_OUTLINE;
+        let mut set = |style: StrokeStyle, color: Rgba, width: f32| {
+            strokes[style as usize] = Stroke { color, width };
         };
+        set(StrokeStyle::Outline, outline, stroke::OUTLINE);
+        set(
+            StrokeStyle::Selection,
+            $theme::SELECTION_LINE,
+            stroke::SELECTION,
+        );
+        let [r, g, b, a] = outline;
+        set(
+            StrokeStyle::Draft,
+            [r, g, b, a * DRAFT_OPACITY],
+            stroke::DETAIL,
+        );
+        set(StrokeStyle::Handle, outline, HANDLE_SIZE);
+        set(
+            StrokeStyle::HandleFill,
+            $theme::CANVAS_BG,
+            HANDLE_SIZE - 2.0 * stroke::OUTLINE,
+        );
+        set(StrokeStyle::Target, outline, TARGET_SIZE);
+        set(
+            StrokeStyle::TargetFill,
+            $theme::CANVAS_BG,
+            TARGET_SIZE - 2.0 * stroke::OUTLINE,
+        );
         Palette {
             background: $theme::CANVAS_BG,
             grid: $theme::CANVAS_GRID,
@@ -84,5 +127,17 @@ mod tests {
             }
         );
         assert_ne!(dark, light);
+        assert_eq!(
+            light.stroke(StrokeStyle::Selection),
+            Stroke {
+                color: toile_tokens::light::SELECTION_LINE,
+                width: 2.0
+            }
+        );
+        let draft = dark.stroke(StrokeStyle::Draft);
+        assert_eq!(draft.color[3], 0.6);
+        assert_eq!(draft.width, toile_tokens::stroke::DETAIL);
+        assert_eq!(dark.stroke(StrokeStyle::HandleFill).color, dark.background);
+        assert_eq!(dark.stroke(StrokeStyle::HandleFill).width, 4.0);
     }
 }

@@ -1,0 +1,232 @@
+// The tools of the 2D canvas: what a click, a tap or a key does. Select picks pieces; Draw
+// places points and closes the outline into a piece.
+//
+// The logic that needs the pattern is in Rust (PatternCanvas): hit testing, grid snap, and the
+// outline that the user draws now (the "draft", UI state that the canvas draws). This class
+// decides which pointer is a click or a tap and sends it there. Only the finished outline is a
+// command (`addPiece`, one undo step).
+//
+// Pointers: the mouse and the pen click with the primary button (Space + drag and the middle
+// button pan; see navigation.ts). A finger always pans and pinches; a short tap without movement
+// is a click. Ticket 06 adds palm rejection (no taps after the pen was used).
+import { isShortcutBlocked } from '@toile/ui';
+import type { Command, DraftClick, DraftSnapshot, PieceId } from '../generated/toile_web.js';
+
+export type ToolId = 'select' | 'draw';
+
+/** What the tools need from the Rust canvas (PatternCanvas). Positions are CSS px in the canvas. */
+export interface ToolCanvas {
+  setSnap(on: boolean): void;
+  pieceAt(x: number, y: number, tolerance: number): PieceId | undefined;
+  draft(): DraftSnapshot;
+  draftMove(x: number, y: number, tolerance: number): DraftSnapshot;
+  draftLeave(): void;
+  draftClick(x: number, y: number, tolerance: number): DraftClick;
+  draftBack(): boolean;
+  draftClear(): void;
+  draftCommand(): Command | null;
+}
+
+/** What the tools need from the app (the Editor). */
+export interface ToolHost {
+  /** True if a project is open: the Draw tool needs one. */
+  readonly canEdit: boolean;
+  readonly selected: PieceId[];
+  select(pieces: PieceId[]): void;
+  /** Sends the addPiece command and selects the new piece. False if the engine refused it (it shows why). */
+  addPiece(command: Command): boolean;
+}
+
+/** A pointer event; x and y are CSS px from the top-left corner of the canvas. */
+export interface ToolPointer {
+  pointerId: number;
+  pointerType: string;
+  button: number;
+  x: number;
+  y: number;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+}
+
+/** The hit tolerance in CSS px: a finger is less precise than a pen or a mouse. */
+export function hitTolerance(pointerType: string): number {
+  return pointerType === 'touch' ? 16 : pointerType === 'pen' ? 8 : 6;
+}
+
+/** A tap moves less than this, in CSS px (else it is a pan). */
+export const TAP_SLOP = 10;
+/** A tap is shorter than this, in ms (a long press opens the context menu). */
+export const TAP_TIME = 500;
+
+export const NO_DRAFT: DraftSnapshot = { pointCount: 0, canClose: false, closing: false };
+
+interface Tap {
+  pointerId: number;
+  x: number;
+  y: number;
+  time: number;
+}
+
+export class Tools {
+  tool: ToolId = $state('select');
+  /** Grid snap for new points: UI state, not a command. */
+  snap = $state(true);
+  /** The outline that the user draws now, as the canvas has it. */
+  draft: DraftSnapshot = $state.raw(NO_DRAFT);
+  /** Called after a change that the canvas must draw. */
+  onchange: () => void = () => {};
+
+  #host: ToolHost;
+  #canvas: ToolCanvas | null = null;
+  #now: () => number;
+  /** The fingers on the canvas now. */
+  #touches = new Set<number>();
+  /** The finger that can still be a tap. */
+  #tap: Tap | null = null;
+
+  constructor(host: ToolHost, now: () => number = () => performance.now()) {
+    this.#host = host;
+    this.#now = now;
+  }
+
+  /** The canvas to use, or null when there is none. */
+  attach(canvas: ToolCanvas | null): void {
+    this.#canvas = canvas;
+    canvas?.setSnap(this.snap);
+    this.draft = canvas?.draft() ?? NO_DRAFT;
+  }
+
+  setTool(tool: ToolId): void {
+    if (tool === this.tool) return;
+    this.cancel();
+    this.#canvas?.draftLeave();
+    this.tool = tool;
+    this.onchange();
+  }
+
+  setSnap(on: boolean): void {
+    this.snap = on;
+    this.#canvas?.setSnap(on);
+  }
+
+  /** Removes the points of the outline that the user draws now. */
+  cancel(): void {
+    if (!this.#canvas) return;
+    this.#canvas.draftClear();
+    this.#update();
+  }
+
+  /** Closes the outline into a piece (Enter, or a click on the first point). False if it is not possible now. */
+  close(): boolean {
+    const canvas = this.#canvas;
+    const command = canvas?.draftCommand();
+    if (!canvas || !command) return false;
+    const added = this.#host.addPiece(command);
+    if (added) canvas.draftClear();
+    this.#update();
+    return added;
+  }
+
+  /** Returns true if the tool takes the pointer (then capture it and prevent its default). Fingers go to navigation; a tap comes at pointerUp. */
+  pointerDown(p: ToolPointer): boolean {
+    if (p.pointerType === 'touch') {
+      this.#touches.add(p.pointerId);
+      this.#tap = this.#touches.size === 1 ? { pointerId: p.pointerId, x: p.x, y: p.y, time: this.#now() } : null;
+      return false;
+    }
+    if (p.button !== 0 || !this.#canvas) return false;
+    this.#click(p);
+    return true;
+  }
+
+  /** `navigating`: navigation used this movement (a pan). */
+  pointerMove(p: ToolPointer, navigating = false): void {
+    if (p.pointerType === 'touch') {
+      const tap = this.#tap;
+      if (tap && tap.pointerId === p.pointerId && Math.hypot(p.x - tap.x, p.y - tap.y) > TAP_SLOP) this.#tap = null;
+      return;
+    }
+    if (navigating || this.tool !== 'draw' || !this.#canvas || !this.#host.canEdit) return;
+    this.draft = this.#canvas.draftMove(p.x, p.y, hitTolerance(p.pointerType));
+    this.onchange();
+  }
+
+  pointerUp(p: ToolPointer): void {
+    if (p.pointerType !== 'touch') return;
+    this.#touches.delete(p.pointerId);
+    const tap = this.#tap;
+    if (!tap || tap.pointerId !== p.pointerId) return;
+    this.#tap = null;
+    if (this.#now() - tap.time <= TAP_TIME && Math.hypot(p.x - tap.x, p.y - tap.y) <= TAP_SLOP) this.#click(p);
+  }
+
+  /** pointercancel and lost pointer capture: not a tap. */
+  pointerCancel(p: Pick<ToolPointer, 'pointerId'>): void {
+    this.#touches.delete(p.pointerId);
+    if (this.#tap?.pointerId === p.pointerId) this.#tap = null;
+  }
+
+  /** The mouse or the pen left the canvas: no rubber band. */
+  pointerLeave(p: Pick<ToolPointer, 'pointerType'>): void {
+    if (p.pointerType === 'touch' || this.tool !== 'draw' || !this.#canvas) return;
+    this.#canvas.draftLeave();
+    this.onchange();
+  }
+
+  /** A context menu opens at (x, y): the piece there is the selection for its commands. */
+  contextMenu(x: number, y: number): void {
+    if (!this.#canvas) return;
+    const piece = this.#canvas.pieceAt(x, y, hitTolerance('pen'));
+    if (piece === undefined) this.#host.select([]);
+    else if (!this.#host.selected.includes(piece)) this.#host.select([piece]);
+  }
+
+  /** Esc cancels the outline, Enter closes it, Backspace or Delete removes its last point. Returns true if it used the key. */
+  keydown(event: KeyboardEvent): boolean {
+    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return false;
+    if (event.ctrlKey || event.metaKey || event.altKey || !this.#canvas || this.draft.pointCount === 0) return false;
+    switch (event.key) {
+      case 'Escape':
+        this.cancel();
+        return true;
+      case 'Enter':
+        if (this.draft.canClose) this.close();
+        return true;
+      case 'Backspace':
+      case 'Delete':
+        this.#canvas.draftBack();
+        this.#update();
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  #click(p: ToolPointer) {
+    const canvas = this.#canvas;
+    if (!canvas) return;
+    if (this.tool === 'draw') {
+      if (!this.#host.canEdit) return;
+      if (canvas.draftClick(p.x, p.y, hitTolerance(p.pointerType)) === 'close') this.close();
+      else this.#update();
+      return;
+    }
+    const piece = canvas.pieceAt(p.x, p.y, hitTolerance(p.pointerType));
+    const selected = this.#host.selected;
+    if (p.ctrlKey || p.metaKey) {
+      if (piece !== undefined) {
+        this.#host.select(selected.includes(piece) ? selected.filter((id) => id !== piece) : [...selected, piece]);
+      }
+    } else if (p.shiftKey) {
+      if (piece !== undefined) this.#host.select([...selected, piece]);
+    } else {
+      this.#host.select(piece === undefined ? [] : [piece]);
+    }
+  }
+
+  #update() {
+    this.draft = this.#canvas?.draft() ?? NO_DRAFT;
+    this.onchange();
+  }
+}

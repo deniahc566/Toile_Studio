@@ -1,8 +1,10 @@
 //! Plane geometry of the pattern. Units are millimetres. The pattern plane has x to the right
 //! and y down, as on the screen and in SVG.
 
-/// A point (or a vector) in the pattern plane, in millimetres.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+use serde::{Deserialize, Serialize};
+
+/// A point (or a vector) in the pattern plane, in millimetres. Wire format: `{ "x": 1, "y": 2 }`.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Point {
     pub x: f64,
     pub y: f64,
@@ -24,6 +26,49 @@ impl Point {
     pub fn distance(self, other: Point) -> f64 {
         (other.x - self.x).hypot(other.y - self.y)
     }
+
+    pub fn is_finite(self) -> bool {
+        self.x.is_finite() && self.y.is_finite()
+    }
+
+    /// The nearest point on a square grid with lines every `step` mm through the origin.
+    pub fn snap_to_grid(self, step: f64) -> Point {
+        if !(step.is_finite() && step > 0.0) {
+            return self;
+        }
+        // + 0.0 makes -0.0 positive zero.
+        let snap = |v: f64| (v / step).round() * step + 0.0;
+        Point::new(snap(self.x), snap(self.y))
+    }
+
+    fn plus(self, other: Point) -> Point {
+        Point::new(self.x + other.x, self.y + other.y)
+    }
+
+    fn minus(self, other: Point) -> Point {
+        Point::new(self.x - other.x, self.y - other.y)
+    }
+
+    fn scaled(self, factor: f64) -> Point {
+        Point::new(self.x * factor, self.y * factor)
+    }
+
+    /// The z component of the cross product of two vectors.
+    fn cross(self, other: Point) -> f64 {
+        self.x * other.y - self.y * other.x
+    }
+}
+
+/// The distance from `point` to the line segment from `a` to `b`.
+pub fn distance_to_segment(point: Point, a: Point, b: Point) -> f64 {
+    let d = b.minus(a);
+    let length2 = d.x * d.x + d.y * d.y;
+    if length2 == 0.0 {
+        return point.distance(a);
+    }
+    let v = point.minus(a);
+    let t = (v.x * d.x + v.y * d.y) / length2;
+    point.distance(a.lerp(b, t.clamp(0.0, 1.0)))
 }
 
 /// An axis-aligned rectangle, in millimetres. `min` is the top-left corner (y is down).
@@ -165,6 +210,149 @@ impl Path {
             from = segment.end();
         }
     }
+
+    /// Each segment with the point where it starts. For a closed path, the straight closing line
+    /// from the end of the last segment to `start` comes last (if they are not the same point).
+    pub fn segments_from(&self) -> impl Iterator<Item = (Point, Segment)> + '_ {
+        let mut from = self.start;
+        let end = self.segments.last().map_or(self.start, Segment::end);
+        let closing =
+            (self.closed && end != self.start).then_some((end, Segment::Line { to: self.start }));
+        self.segments
+            .iter()
+            .map(move |segment| {
+                let item = (from, *segment);
+                from = segment.end();
+                item
+            })
+            .chain(closing)
+    }
+
+    /// The signed area that the path encloses with the straight line back to its start, in mm².
+    /// Positive if the path goes clockwise on the screen (y is down). Exact for curves too.
+    pub fn signed_area(&self) -> f64 {
+        let mut twice = 0.0;
+        for (from, segment) in self.segments_from() {
+            twice += match segment {
+                Segment::Line { to } => from.cross(to),
+                Segment::Cubic { ctrl1, ctrl2, to } => 2.0 * cubic_area(from, ctrl1, ctrl2, to),
+            };
+        }
+        // An open path closes with a straight line for the area.
+        if !self.closed {
+            let end = self.segments.last().map_or(self.start, Segment::end);
+            twice += end.cross(self.start);
+        }
+        0.5 * twice
+    }
+
+    /// The length of the path (the closing line of a closed path included), in mm.
+    pub fn length(&self) -> f64 {
+        self.segments_from()
+            .map(|(from, segment)| match segment {
+                Segment::Line { to } => from.distance(to),
+                Segment::Cubic { ctrl1, ctrl2, to } => cubic_length(from, ctrl1, ctrl2, to),
+            })
+            .sum()
+    }
+
+    /// True if `point` is inside the closed path (even-odd rule), with curves flattened to
+    /// `tolerance` mm.
+    pub fn contains(&self, point: Point, tolerance: f64) -> bool {
+        let polygon = self.polyline(tolerance);
+        let mut inside = false;
+        let n = polygon.len();
+        for i in 0..n {
+            let (a, b) = (polygon[i], polygon[(i + 1) % n]);
+            if (a.y > point.y) != (b.y > point.y) {
+                let x = a.x + (point.y - a.y) / (b.y - a.y) * (b.x - a.x);
+                if point.x < x {
+                    inside = !inside;
+                }
+            }
+        }
+        inside
+    }
+
+    /// The distance from `point` to the nearest point of the path (the closing line of a closed
+    /// path included), with curves flattened to `tolerance` mm.
+    pub fn distance_to(&self, point: Point, tolerance: f64) -> f64 {
+        let polyline = self.polyline(tolerance);
+        let n = polyline.len();
+        let count = if self.closed { n } else { n.saturating_sub(1) };
+        if n == 1 {
+            return point.distance(polyline[0]);
+        }
+        (0..count)
+            .map(|i| distance_to_segment(point, polyline[i], polyline[(i + 1) % n]))
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    fn polyline(&self, tolerance: f64) -> Vec<Point> {
+        let mut points = Vec::new();
+        self.flatten(tolerance, |point| points.push(point));
+        points
+    }
+}
+
+/// The signed area between a cubic curve and the origin: the integral of (x dy - y dx) / 2.
+/// The integrand is a polynomial of degree 5, so three Gauss-Legendre nodes give the exact value.
+fn cubic_area(p0: Point, p1: Point, p2: Point, p3: Point) -> f64 {
+    const NODES: [(f64, f64); 3] = [
+        (0.112_701_665_379_258_3, 5.0 / 18.0),
+        (0.5, 8.0 / 18.0),
+        (0.887_298_334_620_741_7, 5.0 / 18.0),
+    ];
+    NODES
+        .iter()
+        .map(|&(t, weight)| {
+            let point = cubic_point(p0, p1, p2, p3, t);
+            let velocity = cubic_derivative(p0, p1, p2, p3, t);
+            weight * 0.5 * point.cross(velocity)
+        })
+        .sum()
+}
+
+/// The derivative of a cubic Bézier curve at `t`.
+fn cubic_derivative(p0: Point, p1: Point, p2: Point, p3: Point, t: f64) -> Point {
+    let u = 1.0 - t;
+    p1.minus(p0)
+        .scaled(3.0 * u * u)
+        .plus(p2.minus(p1).scaled(6.0 * u * t))
+        .plus(p3.minus(p2).scaled(3.0 * t * t))
+}
+
+/// The arc length of a cubic Bézier curve: 5-node Gauss-Legendre quadrature, with the interval
+/// cut in two until the two halves agree to 1e-9 mm (relative).
+fn cubic_length(p0: Point, p1: Point, p2: Point, p3: Point) -> f64 {
+    const NODES: [(f64, f64); 5] = [
+        (-0.906_179_845_938_664, 0.236_926_885_056_189_1),
+        (-0.538_469_310_105_683_1, 0.478_628_670_499_366_5),
+        (0.0, 0.568_888_888_888_888_9),
+        (0.538_469_310_105_683_1, 0.478_628_670_499_366_5),
+        (0.906_179_845_938_664, 0.236_926_885_056_189_1),
+    ];
+    let speed = |t: f64| {
+        let d = cubic_derivative(p0, p1, p2, p3, t);
+        d.x.hypot(d.y)
+    };
+    let quadrature = |a: f64, b: f64| {
+        let (half, middle) = (0.5 * (b - a), 0.5 * (a + b));
+        half * NODES
+            .iter()
+            .map(|&(x, w)| w * speed(middle + half * x))
+            .sum::<f64>()
+    };
+    fn refine(q: &dyn Fn(f64, f64) -> f64, a: f64, b: f64, whole: f64, depth: u32) -> f64 {
+        let middle = 0.5 * (a + b);
+        let (left, right) = (q(a, middle), q(middle, b));
+        if depth == 0 || (left + right - whole).abs() <= 1e-9 * (1.0 + whole) {
+            left + right
+        } else {
+            refine(q, a, middle, left, depth - 1) + refine(q, middle, b, right, depth - 1)
+        }
+    }
+    refine(&quadrature, 0.0, 1.0, quadrature(0.0, 1.0), 20)
 }
 
 /// The point at `t` on a cubic Bézier curve.
@@ -322,13 +510,6 @@ mod tests {
         }
     }
 
-    fn distance_to_segment(point: Point, a: Point, b: Point) -> f64 {
-        let (dx, dy) = (b.x - a.x, b.y - a.y);
-        let length2 = dx * dx + dy * dy;
-        let t = (((point.x - a.x) * dx + (point.y - a.y) * dy) / length2).clamp(0.0, 1.0);
-        point.distance(a.lerp(b, t))
-    }
-
     #[test]
     fn a_degenerate_curve_gives_one_step() {
         let q = p(5.0, 5.0);
@@ -336,6 +517,115 @@ mod tests {
         assert_eq!(
             cubic_steps(q, q, q, p(100.0, 5.0), f64::MIN_POSITIVE),
             MAX_CURVE_STEPS
+        );
+    }
+
+    /// A cubic Bézier quarter of a circle of radius r around the origin, from (r, 0) to (0, r).
+    fn quarter_circle(r: f64) -> Segment {
+        let k = 4.0 / 3.0 * (std::f64::consts::SQRT_2 - 1.0) * r;
+        Segment::Cubic {
+            ctrl1: p(r, k),
+            ctrl2: p(k, r),
+            to: p(0.0, r),
+        }
+    }
+
+    /// The length and the shoelace area of a fine polyline of the path.
+    fn polyline_measures(path: &Path) -> (f64, f64) {
+        let mut polyline = points(path, 1e-5);
+        polyline.push(polyline[0]);
+        let length = polyline.windows(2).map(|w| w[0].distance(w[1])).sum();
+        let area = 0.5 * polyline.windows(2).map(|w| w[0].cross(w[1])).sum::<f64>();
+        (length, area)
+    }
+
+    #[test]
+    fn area_and_length_of_a_polygon() {
+        let path = square();
+        assert_eq!(
+            path.signed_area(),
+            100.0,
+            "clockwise on the screen: positive"
+        );
+        assert_eq!(path.length(), 40.0);
+        let mut reversed = path.clone();
+        reversed.segments = vec![
+            Segment::Line { to: p(0.0, 10.0) },
+            Segment::Line { to: p(10.0, 10.0) },
+            Segment::Line { to: p(10.0, 0.0) },
+        ];
+        assert_eq!(reversed.signed_area(), -100.0);
+        // An explicit closing segment gives the same values.
+        let mut explicit = square();
+        explicit.segments.push(Segment::Line { to: p(0.0, 0.0) });
+        assert_eq!((explicit.signed_area(), explicit.length()), (100.0, 40.0));
+    }
+
+    #[test]
+    fn area_and_length_of_curves_agree_with_a_fine_polyline() {
+        // A quarter disc: two radii and a curve.
+        let r = 100.0;
+        let quarter = Path::closed(
+            p(0.0, 0.0),
+            vec![Segment::Line { to: p(r, 0.0) }, quarter_circle(r)],
+        );
+        let (length, area) = polyline_measures(&quarter);
+        // The polyline is inside the curve, so it is a little shorter and smaller.
+        assert!(
+            (quarter.signed_area() - area).abs() < 1e-2,
+            "{} vs {area}",
+            quarter.signed_area()
+        );
+        assert!(
+            (quarter.length() - length).abs() < 1e-4,
+            "{} vs {length}",
+            quarter.length()
+        );
+        // And both are near the true circle (the cubic is 0.027 % too far out at most).
+        let pi = std::f64::consts::PI;
+        assert!((quarter.signed_area() / (pi * r * r / 4.0) - 1.0).abs() < 5e-4);
+        assert!((quarter.length() - 2.0 * r) / (pi * r / 2.0) - 1.0 < 5e-4);
+
+        // A curve that is a straight line has the length of the line.
+        let straight = Path {
+            start: p(0.0, 0.0),
+            segments: vec![Segment::Cubic {
+                ctrl1: p(10.0, 0.0),
+                ctrl2: p(20.0, 0.0),
+                to: p(30.0, 0.0),
+            }],
+            closed: false,
+        };
+        assert!((straight.length() - 30.0).abs() < 1e-9);
+        assert!(straight.signed_area().abs() < 1e-12);
+    }
+
+    #[test]
+    fn contains_and_distance() {
+        let path = square();
+        assert!(path.contains(p(5.0, 5.0), 0.1));
+        assert!(!path.contains(p(15.0, 5.0), 0.1));
+        assert!(!path.contains(p(-0.5, 5.0), 0.1));
+        assert_eq!(path.distance_to(p(5.0, 5.0), 0.1), 5.0);
+        assert_eq!(path.distance_to(p(-3.0, 5.0), 0.1), 3.0);
+        assert_eq!(path.distance_to(p(13.0, 14.0), 0.1), 5.0, "to the corner");
+        // The closing line counts: (0, 10) -> (0, 0).
+        assert_eq!(path.distance_to(p(1.0, 5.0), 0.1), 1.0);
+        let mut open = square();
+        open.closed = false;
+        assert_eq!(open.distance_to(p(1.0, 5.0), 0.1), 5.0);
+    }
+
+    #[test]
+    fn snap_to_grid_rounds_to_the_nearest_line() {
+        assert_eq!(p(14.9, -5.1).snap_to_grid(10.0), p(10.0, -10.0));
+        assert_eq!(p(-4.9, 0.4).snap_to_grid(10.0), p(0.0, 0.0));
+        assert!(p(-4.9, 0.4).snap_to_grid(10.0).x.is_sign_positive());
+        assert_eq!(p(1.26, 3.74).snap_to_grid(1.0), p(1.0, 4.0));
+        assert_eq!(p(1.26, 3.74).snap_to_grid(0.0), p(1.26, 3.74));
+        assert_eq!(
+            distance_to_segment(p(5.0, 5.0), p(1.0, 1.0), p(1.0, 1.0)),
+            32f64.sqrt()
         );
     }
 }

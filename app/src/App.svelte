@@ -8,6 +8,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import ZoomIn from '@lucide/svelte/icons/zoom-in';
   import ZoomOut from '@lucide/svelte/icons/zoom-out';
   import {
+    DrawIcon,
     Inspector,
     InspectorSection,
     Menu,
@@ -22,24 +23,33 @@ Everything on screen comes from the engine snapshot; every change goes through e
     type Theme,
     type Tool,
   } from '@toile/ui';
+  import EditMenu from './EditMenu.svelte';
+  import HistoryButtons from './HistoryButtons.svelte';
   import PatternPane from './PatternPane.svelte';
+  import PiecesPanel from './PiecesPanel.svelte';
+  import { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
   import type { GpuStore } from './gpu.svelte.js';
   import { PatternView } from './pattern/pattern-view.svelte.js';
+  import type { ToolId } from './pattern/tools.svelte.js';
   import { formatZoom } from './pattern/zoom.js';
   import { isModShortcut, isPlainKey, isShiftDigit, modShortcutLabel, shiftShortcutLabel } from './shortcuts.js';
 
   let { engine, gpu }: { engine: EngineStore; gpu: GpuStore } = $props();
 
-  /** The 2D view (zoom and pan): UI state, not commands. */
-  const patternView = new PatternView();
+  /** The selection and the edit commands. */
+  const editor = new Editor(() => engine);
+  /** The 2D view (zoom and pan) and its tools: UI state, not commands. */
+  const patternView = new PatternView(editor);
   const canZoom = $derived(patternView.view !== null);
 
   let theme: Theme = $state('dark');
 
-  const tools: Tool[] = [{ id: 'select', label: 'Select', icon: SelectIcon, shortcut: 'V' }];
-  let tool = $state('select');
-  const toolLabel = $derived(tools.find((t) => t.id === tool)?.label ?? '');
+  const tools: Tool[] = [
+    { id: 'select', label: 'Select', icon: SelectIcon, shortcut: 'V' },
+    { id: 'draw', label: 'Draw piece', icon: DrawIcon, shortcut: 'P' },
+  ];
+  const toolLabel = $derived(tools.find((t) => t.id === patternView.tools.tool)?.label ?? '');
 
   const ready = $derived(engine.status === 'ready');
   const project = $derived(engine.snapshot?.project ?? null);
@@ -54,6 +64,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   );
 
   function newProject() {
+    patternView.tools.cancel();
+    editor.clearSelection();
     engine.dispatch({ type: 'newProject' });
   }
 
@@ -67,6 +79,11 @@ Everything on screen comes from the engine snapshot; every change goes through e
 
   function onkeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return;
+    // The Draw tool's keys first (Esc, Enter, Backspace while drawing), then undo, redo, delete.
+    if (patternView.tools.keydown(event) || editor.keydown(event)) {
+      event.preventDefault();
+      return;
+    }
     const command = isModShortcut(event, 'n')
       ? newProject
       : !canZoom
@@ -106,6 +123,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
             onSelect={newProject}
           />
         </Menu>
+        <EditMenu {editor} />
         <Menu label="View">
           {#snippet trigger(props)}
             <button {...props} type="button" class="tl-btn tl-btn--ghost">View</button>
@@ -121,6 +139,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
           {/each}
         </Menu>
       </div>
+      <HistoryButtons {editor} />
       {#if project}<span class="project-name">{project.name}</span>{/if}
       <span class="grow"></span>
       <SegmentedControl
@@ -135,7 +154,11 @@ Everything on screen comes from the engine snapshot; every change goes through e
 
     <div class="body">
       <nav class="rail" aria-label="Tools">
-        <ToolRail {tools} bind:value={tool} label="2D tools" />
+        <ToolRail
+          {tools}
+          bind:value={() => patternView.tools.tool, (id) => patternView.tools.setTool(id as ToolId)}
+          label="2D tools"
+        />
       </nav>
 
       <main class="panes">
@@ -143,6 +166,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
           {engine}
           {gpu}
           view={patternView}
+          {editor}
           {theme}
           onNewProject={newProject}
           fitShortcut={shiftShortcutLabel('1')}
@@ -162,6 +186,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
             <p class="tl-muted empty">No project is open.</p>
           {/if}
         </InspectorSection>
+        <PiecesPanel {editor} />
       </Inspector>
     </div>
 

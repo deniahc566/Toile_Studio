@@ -7,18 +7,20 @@ A browser and iPad app to make garment patterns in 2D and drape them in 3D. A Ru
 | Path | What it is |
 |---|---|
 | `Cargo.toml` | Rust workspace. Crates are in `crates/`. |
-| `crates/engine/` | `toile-engine`: the one API for every frontend. `Command` in, `Snapshot` out. Geometry (`Path`: lines and cubic Béziers in mm). Pure Rust, no web or GPU code. Native unit tests. |
+| `crates/engine/` | `toile-engine`: the one API for every frontend. `Command` in, `Snapshot` out. Project, pieces (`piece.rs`), undo history (`history.rs`), stable IDs (`id.rs`), the outline being drawn (`draft.rs`, UI state), geometry (`Path`: lines and cubic Béziers in mm; area, length, hit tests). Pure Rust, no web or GPU code. Native unit tests. |
 | `crates/tokens/` | `toile-tokens`: the generated `build/tokens.rs` as a crate (`dark`, `light`, `stroke`, `Theme`). |
 | `crates/render/` | `toile-render`: draws engine data with wgpu. `View` (zoom, pan, mm ↔ px), `PatternRenderer` (grid + strokes, `pattern.wgsl`), `Palette` from the tokens. No web code; native tests (view math, WGSL validated with naga). |
-| `crates/web/` | `toile-web`: the wasm-bindgen bridge. JS classes `Engine` (`snapshot()`, `dispatch(command)`), `Gpu` (the one WebGPU device) and `PatternCanvas` (one surface per canvas). The TypeScript types of the wire format are in its `lib.rs`. |
+| `crates/web/` | `toile-web`: the wasm-bindgen bridge. JS classes `Engine` (`snapshot()`, `dispatch(command)`), `Gpu` (the one WebGPU device) and `PatternCanvas` (one surface per canvas; its tool methods are in `pattern_tools.rs`). The TypeScript types of the wire format are in its `lib.rs`. |
 | `package.json` | npm workspace root (`ui`, `app`) with the one lockfile and the root commands. |
 | `app/` | `@toile/app`: Vite + Svelte 5 SPA in TypeScript (no SvelteKit). |
 | `app/src/App.svelte` | The window: menu bar, tool rail, 2D and 3D panes, inspector, status bar. |
 | `app/src/engine.svelte.ts` | `EngineStore`: engine status, the last snapshot, `dispatch()`. |
+| `app/src/editor.svelte.ts` | `Editor`: the piece selection (UI state), undo, redo, rename, delete, and their keys. |
+| `app/src/PiecesPanel.svelte`, `EditMenu.svelte`, `HistoryButtons.svelte` | The pieces list and piece inspector, the Edit menu, the Undo and Redo buttons. |
 | `app/src/wasm-engine.ts` | Loads the WebAssembly engine. |
 | `app/src/gpu.svelte.ts`, `app/src/wasm-gpu.ts` | `GpuStore`: WebGPU status (`loading`, `ready`, `unsupported`, `failed`, `lost`) and the shared `Gpu`. |
 | `app/src/PatternPane.svelte` | The 2D pane: the WebGPU canvas and its notices. |
-| `app/src/pattern/` | `PatternView` (draw on demand, input → view), `Navigation` (wheel, pinch, pan gestures; pure), canvas size (`ResizeObserver`), zoom label. |
+| `app/src/pattern/` | `PatternView` (draw on demand, input → navigation or tools), `Navigation` (wheel, pinch, pan gestures; pure), `Tools` (Select and Draw piece: clicks, taps, keys), canvas size (`ResizeObserver`), zoom label. |
 | `app/src/generated/` | wasm-bindgen output (git-ignored). Made by `npm run build:wasm -w @toile/app`. |
 | `app/scripts/` | `build-wasm.mjs` (cargo + wasm-bindgen), `browser-test.mjs` (Playwright). |
 | `ui/` | `@toile/ui`: the Svelte component library and `toile.css`. See `ui/README.md`. |
@@ -41,6 +43,11 @@ App.svelte ──engine.dispatch({ type: 'newProject' })──▶ EngineStore (a
 - When you change `Command` or `Snapshot` in `crates/engine`, also change the TypeScript types in `crates/web/src/lib.rs`. The engine tests `command_wire_format` and `snapshot_wire_format` and `app/src/tests/engine.test.ts` pin the shape.
 - `dispatch` throws an `Error` for an invalid command and the state does not change. A Rust panic is a `WebAssembly.RuntimeError`; then `EngineStore` stops the engine and shows "The engine stopped. Reload the page."
 - Everything runs on the main thread, so `dispatch` is synchronous. No COOP/COEP headers are necessary (no wasm threads).
+- Commands: `newProject`, `addPiece { points }`, `renamePiece { piece, name }`, `deletePieces { pieces }`, `undo`, `redo`. The error message of a refused command is for the user (a toast).
+- Undo: the history keeps snapshots of the whole project (pieces are `Arc<Piece>`, so a step copies only the pieces it changes), at most 200 steps. Each command that changes the project is one step with a label (`Snapshot.undo`/`redo`, e.g. "Add piece"). A command that changes nothing makes no step and does not increase `revision`. `newProject` clears the history. A new command type needs no undo code.
+- IDs: `PieceId` and `PointId` are numbers from one counter in `Engine`, outside the project and the history, so undo and redo keep them and a new piece never gets the ID of an undone one.
+- A piece: points by ID, and a closed outline of segments between them (`Curve::Line` or `Curve::Cubic`). `addPiece` makes the outline clockwise on the screen; it refuses fewer than 3 points, two equal points that follow each other, and an outline without area.
+- UI state is not a command and not in undo: the view, the selection, the tool, snap to grid, and the outline being drawn (`Draft`, kept by `PatternCanvas`). Only the closed outline is a command (`addPiece`, one undo step).
 
 ## 2D canvas (WebGPU)
 
@@ -49,15 +56,16 @@ main.ts ── Gpu.init() ──▶ GpuStore ──┐                       toi
                                      ▼                                  │
 PatternPane ── PatternView.attach(canvas) ── new PatternCanvas(gpu, engine, canvas) ── one wgpu surface
    input, ResizeObserver, theme ─▶ panBy / zoomAt / resize / setTheme ─▶ View (in Rust) ─▶ requestAnimationFrame ─▶ render()
-                                                                     toile-render: PatternRenderer draws engine.piece_outlines()
+                                                                     toile-render: PatternRenderer draws engine.pieces(), the selection and the draft
 ```
 
 - wgpu 31 with only the WebGPU backend (`default-features = false`; WGSL goes to the browser as text). No WebGL fallback: without WebGPU the 2D pane shows a message and the rest of the app works. Native builds compile the same crates (clippy, tests); only the canvas surface is wasm32-only.
-- `PatternCanvas` reads the engine directly (`Rc<RefCell<toile_engine::Engine>>` shared with `Engine`). It draws again only when the engine revision or the stroke tolerance changes the instances.
+- `PatternCanvas` reads the engine directly (`Rc<RefCell<toile_engine::Engine>>` shared with `Engine`). The renderer has two stroke layers: `Pattern` (pieces; built again when the revision or the selection changes) and `Overlay` (the draft: placed lines, rubber band, square point handles). A layer is built again only when its key or the stroke tolerance changes.
+- Input: `PatternView` gives a pointer to `Navigation` first (Space, middle button, fingers), else to `Tools`. A touch tap (under 10 px and 500 ms) is a click; one finger that moves pans. Hit tests are in Rust in mm (`Engine::piece_at`) with a tolerance in CSS px (mouse 6, pen 8, touch 16) converted through the view. Snap to grid uses the minor grid step on the screen (`grid_step` in `ViewSnapshot`, `data-grid-step` on the canvas).
 - The view (zoom, pan) is UI state: not a `Command`, not in undo. It lives in Rust (`toile_render::View`) next to the renderer. JS gets a `ViewSnapshot` after each change; the canvas has `data-zoom`, `data-scale`, `data-origin-x/y` for tests.
 - Units: mm, y down. Zoom 1 = real size at 96 CSS px per inch (`CSS_PX_PER_MM`). Device px = CSS px × the canvas pixel ratio.
 - Draw on demand: one `requestAnimationFrame` after a change, no loop. The canvas size comes from `ResizeObserver` (`device-pixel-content-box` where the browser has it, else round(CSS × devicePixelRatio)), clamped to the device's `maxTextureDimension2D`.
-- Strokes: segments as instanced quads with analytic antialiasing in the fragment shader (no MSAA). Widths are in CSS px (tokens), so a line has the same width at every zoom. Béziers are flattened on the CPU to 0.2 device px, again only when the zoom crosses a power of two. Later tickets add a `StrokeStyle` (seam, grain, mesh, selection) and its token, not a new pipeline.
+- Strokes: segments as instanced quads with analytic antialiasing in the fragment shader (no MSAA). Widths are in CSS px (tokens), so a line has the same width at every zoom. Béziers are flattened on the CPU to 0.2 device px, again only when the zoom crosses a power of two. Later tickets add a `StrokeStyle` (seam, grain, mesh) and its token, not a new pipeline. A stroke with the `MARKER` flag is a square (point handles).
 - The grid is procedural (a fullscreen triangle), pixel-snapped: lines at 1, 10, 100 mm … with a fade between levels, so it is never denser than 6 CSS px.
 - Colors are linear sRGB from the tokens, drawn to an `*-srgb` view of the canvas texture. A theme change calls `setTheme` and draws again.
 - The 3D pane (ticket 12) and the cloth solver (13) use the same `Gpu` device: add a second canvas class next to `PatternCanvas`.
@@ -78,7 +86,7 @@ Run them at the repo root.
 | `npm run build` | `build:deps`, then the production build in `app/dist/`. |
 | `npm run preview -w @toile/app` | Serves `app/dist/`. |
 | `npm test -w @toile/app` | App unit tests (jsdom). They load the real wasm engine from `app/src/generated/`. |
-| `npm run test:browser -w @toile/app` | Serves `app/dist/` with a plain static server and tests it in Chromium. `SCREENSHOTS=<folder>` saves screenshots. |
+| `npm run test:browser -w @toile/app` | Serves `app/dist/` with a plain static server and tests it in Chromium. `SCREENSHOTS=<folder>` saves screenshots; `ONLY=<text>` runs only the checks whose name has the text. |
 | `npm run dev -w @toile/ui` | The component gallery. |
 
 Needs: Rust with the `wasm32-unknown-unknown` target, the wasm-bindgen CLI at the same version as the `wasm-bindgen` crate (`=0.2.130`, the build script checks this), Node 22, and Playwright with Chromium for the browser test (it uses the copy on the machine; it is not a dependency). The browser test starts Chromium with software WebGPU (`--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --use-angle=vulkan --enable-features=Vulkan`; without the Vulkan flags headless Chromium loses the device at the first canvas frame) and checks pixel colors on the canvas.

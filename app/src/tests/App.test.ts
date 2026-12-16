@@ -47,7 +47,12 @@ describe('App', () => {
     await user.click(await screen.findByRole('button', { name: 'New project' }));
     expect(statusBar().textContent).toContain('0 pieces');
     expect(screen.getByText('The project has no pieces.')).toBeTruthy();
-    expect(engine.snapshot).toEqual({ revision: 1, project: { name: 'Untitled', pieceCount: 0 } });
+    expect(engine.snapshot).toEqual({
+      revision: 1,
+      project: { name: 'Untitled', pieceCount: 0, pieces: [] },
+      undo: null,
+      redo: null,
+    });
   });
 
   it('starts a new project from File > New project', async () => {
@@ -99,5 +104,161 @@ describe('App', () => {
     expect(toasts.items.map((t) => [t.tone, t.text])).toEqual([['danger', 'The engine did not start. Reload the page.']]);
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
+  });
+});
+
+/** A new project with pieces made by commands (jsdom has no canvas to draw on). */
+async function renderWithPieces(count: number) {
+  const engine = await renderApp();
+  engine.dispatch({ type: 'newProject' });
+  for (let i = 0; i < count; i++) {
+    const x = i * 200;
+    const points = [
+      { x, y: 0 },
+      { x: x + 120, y: 0 },
+      { x: x + 120, y: 80 },
+      { x, y: 80 },
+    ];
+    expect(engine.dispatch({ type: 'addPiece', points })).toBe(true);
+  }
+  return engine;
+}
+
+const tree = () => screen.getByRole('tree', { name: 'Pieces' });
+const rows = () => within(tree()).getAllByRole('treeitem').map((row) => row.textContent?.trim());
+const nameField = () => screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
+
+describe('pieces', () => {
+  it('lists the pieces; a click selects one and the inspector shows it', async () => {
+    const user = userEvent.setup();
+    await renderWithPieces(2);
+    expect(rows()).toEqual(['Piece 1', 'Piece 2']);
+    expect(statusBar().textContent).toContain('2 pieces');
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+
+    await user.click(within(tree()).getByText('Piece 2'));
+    expect(within(tree()).getByRole('treeitem', { selected: true }).textContent).toContain('Piece 2');
+    expect(nameField().value).toBe('Piece 2');
+    expect(screen.getByTestId('piece-width').textContent).toBe('120.0 mm');
+    expect(screen.getByTestId('piece-height').textContent).toBe('80.0 mm');
+    expect(screen.getByTestId('piece-area').textContent).toBe('96.0 cm²');
+    expect(screen.getByTestId('piece-perimeter').textContent).toBe('400.0 mm');
+
+    // Two pieces selected: no name field, one delete button for both.
+    await user.keyboard('{Control>}');
+    await user.click(within(tree()).getByText('Piece 1'));
+    await user.keyboard('{/Control}');
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+    expect(screen.getByText('2 pieces are selected.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete pieces' })).toBeTruthy();
+  });
+
+  it('renames a piece with the Name field; Escape puts the name back; an empty name is refused', async () => {
+    const user = userEvent.setup();
+    const engine = await renderWithPieces(1);
+    await user.click(within(tree()).getByText('Piece 1'));
+    await user.clear(nameField());
+    await user.type(nameField(), '  Front bodice {Enter}');
+    expect(rows()).toEqual(['Front bodice']);
+    expect(nameField().value).toBe('Front bodice');
+    expect(engine.snapshot?.undo).toBe('Rename piece');
+
+    await user.clear(nameField());
+    await user.type(nameField(), 'Back{Escape}');
+    expect(nameField().value).toBe('Front bodice');
+    expect(rows()).toEqual(['Front bodice']);
+
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await user.clear(nameField());
+    await user.keyboard('{Enter}');
+    expect(toasts.items.map((t) => t.text)).toEqual(['The name is empty. Type a name.']);
+    expect(nameField().value).toBe('Front bodice');
+    spy.mockRestore();
+  });
+
+  it('undo and redo with the keys, the buttons and the Edit menu', async () => {
+    const user = userEvent.setup();
+    const engine = await renderWithPieces(2);
+    const undo = screen.getByRole('button', { name: 'Undo' }) as HTMLButtonElement;
+    const redo = screen.getByRole('button', { name: 'Redo' }) as HTMLButtonElement;
+    expect(redo.disabled).toBe(true);
+
+    await user.keyboard('{Control>}z{/Control}');
+    expect(rows()).toEqual(['Piece 1']);
+    expect(redo.disabled).toBe(false);
+    await user.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+    expect(rows()).toEqual(['Piece 1', 'Piece 2']);
+    await user.click(undo);
+    await user.click(undo);
+    expect(screen.queryByRole('tree')).toBeNull();
+    expect(screen.getByText('No pieces. Use Draw piece (P) to add a piece.')).toBeTruthy();
+    expect(undo.disabled).toBe(true);
+    await user.click(redo);
+    expect(rows()).toEqual(['Piece 1']);
+    await user.keyboard('{Control>}y{/Control}');
+    expect(rows()).toEqual(['Piece 1', 'Piece 2']);
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const menu = await openMenu();
+    const item = menu.getByText('Undo add piece').closest('[role="menuitem"]') as HTMLElement;
+    expect(within(item).getByText('Ctrl+Z')).toBeTruthy();
+    expect(menu.getByText('Redo').closest('[role="menuitem"]')?.getAttribute('aria-disabled')).toBe('true');
+    await user.click(item);
+    expect(rows()).toEqual(['Piece 1']);
+    expect(engine.snapshot?.redo).toBe('Add piece');
+  });
+
+  it('deletes the selected pieces with the Delete key, the inspector and the Edit menu', async () => {
+    const user = userEvent.setup();
+    await renderWithPieces(3);
+    await user.click(within(tree()).getByText('Piece 1'));
+    await user.keyboard('{Delete}');
+    expect(rows()).toEqual(['Piece 2', 'Piece 3']);
+
+    await user.click(within(tree()).getByText('Piece 2'));
+    await user.click(screen.getByRole('button', { name: 'Delete piece' }));
+    expect(rows()).toEqual(['Piece 3']);
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    let menu = await openMenu();
+    expect(menu.getByText('Delete piece').closest('[role="menuitem"]')?.getAttribute('aria-disabled')).toBe('true');
+    await user.keyboard('{Escape}');
+    // The menu gives the page its pointer events back a moment after it closes.
+    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'));
+    await user.click(within(tree()).getByText('Piece 3'));
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    menu = await openMenu();
+    await user.click(menu.getByText('Delete piece'));
+    expect(statusBar().textContent).toContain('0 pieces');
+
+    // Undo brings the piece back, selected as before. (A key in the menu does nothing: wait until it closes.)
+    await waitFor(() => expect(document.activeElement?.closest('[role="menu"]')).toBeNull());
+    await user.keyboard('{Control>}z{/Control}');
+    expect(rows()).toEqual(['Piece 3']);
+    expect(nameField().value).toBe('Piece 3');
+  });
+
+  it('Esc clears the selection; New project clears it too', async () => {
+    const user = userEvent.setup();
+    await renderWithPieces(1);
+    await user.click(within(tree()).getByText('Piece 1'));
+    expect(nameField()).toBeTruthy();
+    // Esc on the tree row (not a text field) clears the selection.
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+    await user.click(within(tree()).getByText('Piece 1'));
+    await user.keyboard('{Control>}n{/Control}');
+    expect(statusBar().textContent).toContain('0 pieces');
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+  });
+
+  it('P selects the Draw piece tool and V the Select tool', async () => {
+    const user = userEvent.setup();
+    await renderWithPieces(0);
+    await user.keyboard('p');
+    expect(statusBar().textContent).toContain('Tool Draw piece');
+    expect(screen.getByRole('radio', { name: 'Draw piece' }).getAttribute('aria-checked')).toBe('true');
+    await user.keyboard('v');
+    expect(statusBar().textContent).toContain('Tool Select');
   });
 });

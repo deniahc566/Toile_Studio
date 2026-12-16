@@ -1,0 +1,270 @@
+//! A pattern piece: a name, points with stable IDs, and a closed outline of segments between
+//! those points.
+
+use std::collections::BTreeMap;
+
+use crate::error::{CommandError, MAX_NAME_LENGTH};
+use crate::geometry::{Path, Point, Segment};
+use crate::id::{IdSource, PieceId, PointId};
+
+/// Two points that follow each other on an outline are at least this far apart, in mm.
+pub const MIN_SEGMENT_LENGTH: f64 = 0.01;
+/// The smallest area of a piece, in mm².
+pub const MIN_AREA: f64 = 0.01;
+/// The largest coordinate of a point, in mm (100 m from the origin).
+pub const MAX_COORDINATE: f64 = 100_000.0;
+
+/// One pattern piece. Its fields change only through commands.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Piece {
+    id: PieceId,
+    name: String,
+    /// All the points of the piece. The outline refers to them by ID; later, internal lines and
+    /// notches (ticket 08) refer to them too.
+    points: BTreeMap<PointId, Point>,
+    /// The closed outline. It goes clockwise on the screen (y is down) when the piece is made.
+    outline: Vec<OutlineSegment>,
+}
+
+/// One segment of a closed outline: from the point `start` to the start point of the next
+/// segment (after the last segment, the first). A segment is known by its start point, so a seam
+/// or a notch can refer to it as long as the point exists.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OutlineSegment {
+    pub start: PointId,
+    pub curve: Curve,
+}
+
+/// The shape of a segment between its two points: the kinds of [`Segment`], without the end
+/// point, which is a point of the piece.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Curve {
+    /// A straight line.
+    Line,
+    /// A cubic Bézier curve. The control points are offsets in mm: `ctrl1` from the start point
+    /// and `ctrl2` from the end point, so a handle moves with its point (ticket 05).
+    Cubic { ctrl1: Point, ctrl2: Point },
+}
+
+impl Piece {
+    /// A piece with a straight outline through `points`, in this order. The outline is closed:
+    /// do not repeat the first point at the end. If the points go counterclockwise on the
+    /// screen, the outline keeps the first point and takes the others in the opposite order.
+    pub(crate) fn polygon(
+        id: PieceId,
+        name: String,
+        points: &[Point],
+        ids: &mut IdSource,
+    ) -> Result<Piece, CommandError> {
+        check_polygon(points)?;
+        let mut ordered = points.to_vec();
+        if polygon_area(points) < 0.0 {
+            ordered[1..].reverse();
+        }
+        let mut piece = Piece {
+            id,
+            name,
+            points: BTreeMap::new(),
+            outline: Vec::with_capacity(ordered.len()),
+        };
+        for point in ordered {
+            let point_id = ids.point();
+            piece.points.insert(point_id, point);
+            piece.outline.push(OutlineSegment {
+                start: point_id,
+                curve: Curve::Line,
+            });
+        }
+        Ok(piece)
+    }
+
+    pub fn id(&self) -> PieceId {
+        self.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The position of one point of the piece, in mm.
+    pub fn point(&self, id: PointId) -> Option<Point> {
+        self.points.get(&id).copied()
+    }
+
+    pub fn outline(&self) -> &[OutlineSegment] {
+        &self.outline
+    }
+
+    /// The outline as a closed path, in mm, starting at the start point of the first segment.
+    pub fn path(&self) -> Path {
+        let position = |id: PointId| self.points[&id];
+        let count = self.outline.len();
+        let Some(first) = self.outline.first() else {
+            return Path::closed(Point::default(), Vec::new());
+        };
+        let segments = (0..count)
+            .map(|i| {
+                let from = position(self.outline[i].start);
+                let to = position(self.outline[(i + 1) % count].start);
+                match self.outline[i].curve {
+                    Curve::Line => Segment::Line { to },
+                    Curve::Cubic { ctrl1, ctrl2 } => Segment::Cubic {
+                        ctrl1: Point::new(from.x + ctrl1.x, from.y + ctrl1.y),
+                        ctrl2: Point::new(to.x + ctrl2.x, to.y + ctrl2.y),
+                        to,
+                    },
+                }
+            })
+            .collect();
+        Path::closed(position(first.start), segments)
+    }
+
+    pub(crate) fn set_name(&mut self, name: String) {
+        self.name = name;
+    }
+}
+
+/// The closing rules of a new straight outline: 3 or more points, valid positions, no two points
+/// that follow each other (the last and the first too) at the same position, and an area.
+/// The outline can cross itself; later tickets show a warning for that (meshing needs a simple
+/// outline).
+fn check_polygon(points: &[Point]) -> Result<(), CommandError> {
+    if points.len() < 3 {
+        return Err(CommandError::TooFewPoints);
+    }
+    if !points
+        .iter()
+        .all(|p| p.is_finite() && p.x.abs() <= MAX_COORDINATE && p.y.abs() <= MAX_COORDINATE)
+    {
+        return Err(CommandError::PointNotValid);
+    }
+    let n = points.len();
+    if (0..n).any(|i| points[i].distance(points[(i + 1) % n]) < MIN_SEGMENT_LENGTH) {
+        return Err(CommandError::ZeroLengthSegment);
+    }
+    if polygon_area(points).abs() < MIN_AREA {
+        return Err(CommandError::NoArea);
+    }
+    Ok(())
+}
+
+/// The signed area of a closed polygon (shoelace), positive if clockwise on the screen.
+fn polygon_area(points: &[Point]) -> f64 {
+    let n = points.len();
+    0.5 * (0..n)
+        .map(|i| {
+            let (a, b) = (points[i], points[(i + 1) % n]);
+            a.x * b.y - b.x * a.y
+        })
+        .sum::<f64>()
+}
+
+/// A piece name as the project keeps it: without spaces at the two ends, not empty, and not
+/// longer than [`MAX_NAME_LENGTH`] characters.
+pub(crate) fn clean_name(name: &str) -> Result<String, CommandError> {
+    let name = name.trim();
+    if name.is_empty() {
+        Err(CommandError::EmptyName)
+    } else if name.chars().count() > MAX_NAME_LENGTH {
+        Err(CommandError::NameTooLong)
+    } else {
+        Ok(name.to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(x: f64, y: f64) -> Point {
+        Point::new(x, y)
+    }
+
+    fn polygon(points: &[Point]) -> Result<Piece, CommandError> {
+        Piece::polygon(PieceId(1), "A".into(), points, &mut IdSource::default())
+    }
+
+    #[test]
+    fn a_polygon_gets_a_point_id_and_a_line_for_each_point() {
+        let piece = polygon(&[p(0.0, 0.0), p(100.0, 0.0), p(100.0, 50.0), p(0.0, 50.0)]).unwrap();
+        assert_eq!(piece.outline().len(), 4);
+        assert!(piece.outline().iter().all(|s| s.curve == Curve::Line));
+        let ids: Vec<u64> = piece.outline().iter().map(|s| s.start.0).collect();
+        assert_eq!(ids, [1, 2, 3, 4]);
+        assert_eq!(piece.point(PointId(3)), Some(p(100.0, 50.0)));
+        let path = piece.path();
+        assert!(path.closed);
+        assert_eq!(path.start, p(0.0, 0.0));
+        assert_eq!(
+            path.segments.len(),
+            4,
+            "the last segment goes back to the start"
+        );
+        assert_eq!(path.signed_area(), 5000.0);
+        assert_eq!(path.length(), 300.0);
+    }
+
+    #[test]
+    fn a_counterclockwise_polygon_is_made_clockwise_from_the_same_first_point() {
+        let piece = polygon(&[p(0.0, 0.0), p(0.0, 50.0), p(100.0, 50.0), p(100.0, 0.0)]).unwrap();
+        let path = piece.path();
+        assert_eq!(path.start, p(0.0, 0.0));
+        assert_eq!(path.segments[0].end(), p(100.0, 0.0));
+        assert_eq!(path.signed_area(), 5000.0);
+    }
+
+    #[test]
+    fn the_closing_rules() {
+        let triangle = [p(0.0, 0.0), p(10.0, 0.0), p(0.0, 10.0)];
+        assert!(polygon(&triangle).is_ok());
+        assert_eq!(polygon(&triangle[..2]), Err(CommandError::TooFewPoints));
+        assert_eq!(polygon(&[]), Err(CommandError::TooFewPoints));
+        // The same point twice in a row, also the last and the first.
+        assert_eq!(
+            polygon(&[p(0.0, 0.0), p(10.0, 0.0), p(10.0, 0.0), p(0.0, 10.0)]),
+            Err(CommandError::ZeroLengthSegment)
+        );
+        assert_eq!(
+            polygon(&[p(0.0, 0.0), p(10.0, 0.0), p(0.0, 10.0), p(0.0, 0.0)]),
+            Err(CommandError::ZeroLengthSegment)
+        );
+        // Points on one line.
+        assert_eq!(
+            polygon(&[p(0.0, 0.0), p(10.0, 10.0), p(20.0, 20.0)]),
+            Err(CommandError::NoArea)
+        );
+        for bad in [f64::NAN, f64::INFINITY, 1e9] {
+            assert_eq!(
+                polygon(&[p(0.0, 0.0), p(bad, 0.0), p(0.0, 10.0)]),
+                Err(CommandError::PointNotValid)
+            );
+        }
+    }
+
+    #[test]
+    fn a_cubic_segment_uses_offsets_from_its_points() {
+        let mut piece = polygon(&[p(0.0, 0.0), p(100.0, 0.0), p(100.0, 100.0)]).unwrap();
+        piece.outline[2].curve = Curve::Cubic {
+            ctrl1: p(-50.0, 0.0),
+            ctrl2: p(0.0, 50.0),
+        };
+        let path = piece.path();
+        assert_eq!(
+            path.segments[2],
+            Segment::Cubic {
+                ctrl1: p(50.0, 100.0),
+                ctrl2: p(0.0, 50.0),
+                to: p(0.0, 0.0)
+            }
+        );
+        assert!(path.signed_area() > 5000.0, "the curve bulges out");
+    }
+
+    #[test]
+    fn names_are_trimmed_and_not_empty() {
+        assert_eq!(clean_name("  Front  "), Ok("Front".to_owned()));
+        assert_eq!(clean_name(" \t"), Err(CommandError::EmptyName));
+        assert_eq!(clean_name(&"é".repeat(200)), Ok("é".repeat(200)));
+        assert_eq!(clean_name(&"x".repeat(201)), Err(CommandError::NameTooLong));
+    }
+}

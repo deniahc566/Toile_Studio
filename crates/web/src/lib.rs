@@ -9,6 +9,7 @@
 
 mod gpu;
 mod pattern_canvas;
+mod pattern_tools;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -24,20 +25,55 @@ pub use pattern_canvas::PatternCanvas;
 // `toile_engine::Command` and `toile_engine::Snapshot`; the engine tests pin that shape.
 #[wasm_bindgen(typescript_custom_section)]
 const PROTOCOL: &'static str = r#"
+/** A stable piece ID: it never changes and is never given again in a session. */
+export type PieceId = number;
+
+/** A point in the pattern plane, mm. x is right, y is down. */
+export interface Point {
+  x: number;
+  y: number;
+}
+
 /** A request to change the engine state. See toile_engine::Command. */
-export type Command = { type: "newProject" };
+export type Command =
+  | { type: "newProject" }
+  /** A straight closed outline through the points, in order (3 or more; do not repeat the first). */
+  | { type: "addPiece"; points: Point[] }
+  | { type: "renamePiece"; piece: PieceId; name: string }
+  | { type: "deletePieces"; pieces: PieceId[] }
+  | { type: "undo" }
+  | { type: "redo" };
 
 /** A read-only copy of the engine state after a command. See toile_engine::Snapshot. */
 export interface Snapshot {
-  /** Increases by one for each command that the engine applies. */
+  /** Increases by one for each command that changes the state. */
   revision: number;
   /** The open project, or null before the first newProject. */
   project: ProjectSnapshot | null;
+  /** What undo reverts ("Add piece"), or null if there is nothing to undo. */
+  undo: string | null;
+  /** What redo does again, or null if there is nothing to redo. */
+  redo: string | null;
 }
 
 export interface ProjectSnapshot {
   name: string;
   pieceCount: number;
+  /** In drawing order: the last piece is on top. */
+  pieces: PieceSnapshot[];
+}
+
+/** One piece. Lengths in mm, area in mm². */
+export interface PieceSnapshot {
+  id: PieceId;
+  name: string;
+  pointCount: number;
+  /** The size of the bounding box. */
+  width: number;
+  height: number;
+  area: number;
+  /** The length of the outline. */
+  perimeter: number;
 }
 
 /** The 2D view (UI state, not a command). Returned by PatternCanvas.view(). */
@@ -55,6 +91,8 @@ export interface ViewSnapshot {
   /** The canvas backing store, device px. */
   pixelWidth: number;
   pixelHeight: number;
+  /** The minor grid step at this zoom, mm: points snap to it. */
+  gridStep: number;
 }
 
 export type Theme = "dark" | "light";
@@ -96,7 +134,8 @@ impl Engine {
     }
 
     /// Applies one command and returns the snapshot after it. Throws an `Error` if the
-    /// value is not a valid command; then the state does not change.
+    /// value is not a valid command or the engine refuses it (the message is for the user);
+    /// then the state does not change.
     #[wasm_bindgen(unchecked_return_type = "Snapshot")]
     pub fn dispatch(
         &mut self,
@@ -104,7 +143,12 @@ impl Engine {
     ) -> Result<JsValue, JsError> {
         let command: Command = serde_wasm_bindgen::from_value(command)
             .map_err(|e| JsError::new(&format!("The engine cannot read the command: {e}")))?;
-        to_js(&self.core.borrow_mut().apply(command))
+        let snapshot = self
+            .core
+            .borrow_mut()
+            .apply(command)
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        to_js(&snapshot)
     }
 }
 

@@ -10,6 +10,8 @@
 //!   each pixel is drawn once: translucent lines (seam bands, ticket 10) have no dark beads.
 //! - Curves are flattened on the CPU with a tolerance in device pixels; the polyline is made
 //!   again only when the zoom changes by a factor of two (see [`flatten_tolerance`]).
+//! - Point handles are instances too: a zero-length piece with the [`MARKER`] flag is a square
+//!   (its side is the style's width), so handles need no second pipeline.
 //! - Later: dashes (seam allowance, fold line) need the distance along the path per instance;
 //!   the mesh overlay (ticket 11) is more instances of the same kind.
 
@@ -24,6 +26,9 @@ const TOLERANCE_PX: f64 = 0.2;
 /// Flags of [`SegmentInstance::flags`].
 pub const JOIN_START: u32 = 1;
 pub const JOIN_END: u32 = 2;
+/// A square marker at `start`, as wide as the style's width; `end`, `before` and `after` are
+/// not used.
+pub const MARKER: u32 = 4;
 
 /// One straight piece of a line, as the stroke shader reads it (vertex buffer, step mode
 /// instance). Positions are in mm.
@@ -46,6 +51,54 @@ pub struct SegmentInstance {
 pub fn flatten_tolerance(device_px_per_mm: f64) -> (f64, i32) {
     let key = device_px_per_mm.max(1e-9).log2().ceil() as i32;
     (TOLERANCE_PX / 2f64.powi(key), key)
+}
+
+/// Collects the instances of one layer of the canvas, in drawing order (later on top).
+#[derive(Debug)]
+pub struct Strokes<'a> {
+    out: &'a mut Vec<SegmentInstance>,
+    tolerance: f64,
+}
+
+impl<'a> Strokes<'a> {
+    /// `tolerance` is the flattening tolerance in mm (see [`flatten_tolerance`]).
+    pub fn new(out: &'a mut Vec<SegmentInstance>, tolerance: f64) -> Self {
+        Self { out, tolerance }
+    }
+
+    pub fn path(&mut self, path: &Path, style: StrokeStyle) {
+        add_path(self.out, path, style, self.tolerance);
+    }
+
+    /// One straight line, with free ends.
+    pub fn line(&mut self, from: Point, to: Point, style: StrokeStyle) {
+        add_polyline(self.out, &[from, to], false, style);
+    }
+
+    /// A point handle: a square with a border, filled with the canvas background. `large` is the
+    /// handle of a point that a click would close the outline on.
+    pub fn handle(&mut self, at: Point, large: bool) {
+        let (border, fill) = if large {
+            (StrokeStyle::Target, StrokeStyle::TargetFill)
+        } else {
+            (StrokeStyle::Handle, StrokeStyle::HandleFill)
+        };
+        add_marker(self.out, at, border);
+        add_marker(self.out, at, fill);
+    }
+}
+
+/// Adds a square marker at `at`; its side is the width of `style`.
+pub fn add_marker(out: &mut Vec<SegmentInstance>, at: Point, style: StrokeStyle) {
+    let p = [at.x as f32, at.y as f32];
+    out.push(SegmentInstance {
+        start: p,
+        end: p,
+        before: p,
+        after: p,
+        style: style as u32,
+        flags: MARKER,
+    });
 }
 
 /// Adds the instances of a path. Points closer than `tolerance` to the point before are
@@ -179,12 +232,42 @@ mod tests {
     }
 
     #[test]
+    fn a_marker_is_one_instance_without_joins() {
+        let mut out = Vec::new();
+        let mut strokes = Strokes::new(&mut out, 0.1);
+        strokes.handle(p(3.0, 4.0), false);
+        strokes.handle(p(5.0, 6.0), true);
+        strokes.line(p(0.0, 0.0), p(1.0, 0.0), StrokeStyle::Draft);
+        let styles: Vec<u32> = out.iter().map(|s| s.style).collect();
+        assert_eq!(
+            styles,
+            [
+                StrokeStyle::Handle as u32,
+                StrokeStyle::HandleFill as u32,
+                StrokeStyle::Target as u32,
+                StrokeStyle::TargetFill as u32,
+                StrokeStyle::Draft as u32
+            ]
+        );
+        assert!(out[..4].iter().all(|s| s.flags == MARKER));
+        assert_eq!((out[0].start, out[0].end), ([3.0, 4.0], [3.0, 4.0]));
+        assert_eq!(out[4].flags, 0, "a single line has free ends");
+    }
+
+    #[test]
     fn curves_get_finer_when_the_zoom_doubles() {
-        let path = toile_engine::Engine::new()
-            .piece_outlines()
-            .next()
-            .unwrap()
-            .clone();
+        let path = Path {
+            start: p(0.0, 80.0),
+            segments: vec![
+                Segment::Cubic {
+                    ctrl1: p(42.0, 80.0),
+                    ctrl2: p(70.0, 42.0),
+                    to: p(75.0, 0.0),
+                },
+                Segment::Line { to: p(190.0, 45.0) },
+            ],
+            closed: true,
+        };
         let count = |scale: f64| {
             let mut out = Vec::new();
             add_path(

@@ -1,17 +1,24 @@
-use crate::snapshot::ProjectSnapshot;
+use std::sync::Arc;
+
+use crate::command::Command;
+use crate::error::CommandError;
+use crate::geometry::Point;
+use crate::id::{IdSource, PieceId};
+use crate::piece::{Piece, clean_name};
+use crate::snapshot::{PieceSnapshot, ProjectSnapshot};
 
 pub(crate) const DEFAULT_NAME: &str = "Untitled";
 
 /// One garment project: its pieces, and later its seams, fabrics and avatar.
+///
+/// `Clone` is cheap: the pieces are shared until a command changes one (`Arc::make_mut`). The
+/// undo history keeps such copies.
 #[derive(Debug, Clone)]
 pub(crate) struct Project {
     pub(crate) name: String,
-    pub(crate) pieces: Vec<Piece>,
+    /// In the order they were added. The canvas draws them in this order (the last on top).
+    pub(crate) pieces: Vec<Arc<Piece>>,
 }
-
-/// One pattern piece. Ticket 03 gives it an outline.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Piece {}
 
 impl Project {
     pub(crate) fn new() -> Self {
@@ -21,10 +28,100 @@ impl Project {
         }
     }
 
+    pub(crate) fn piece(&self, id: PieceId) -> Option<&Piece> {
+        self.pieces.iter().map(Arc::as_ref).find(|p| p.id() == id)
+    }
+
+    fn index_of(&self, id: PieceId) -> Result<usize, CommandError> {
+        self.pieces
+            .iter()
+            .position(|p| p.id() == id)
+            .ok_or(CommandError::PieceNotFound(id))
+    }
+
+    /// Applies one change to the project. Returns the label of the undo step, or `None` if the
+    /// command changed nothing. On an error the project can be partly changed: the engine puts
+    /// back its copy.
+    pub(crate) fn apply(
+        &mut self,
+        command: Command,
+        ids: &mut IdSource,
+    ) -> Result<Option<&'static str>, CommandError> {
+        match command {
+            Command::AddPiece { points } => self.add_piece(&points, ids).map(Some),
+            Command::RenamePiece { piece, name } => self.rename_piece(piece, &name),
+            Command::DeletePieces { pieces } => self.delete_pieces(&pieces),
+            Command::NewProject | Command::Undo | Command::Redo => {
+                unreachable!("the engine applies {command:?} itself")
+            }
+        }
+    }
+
+    fn add_piece(
+        &mut self,
+        points: &[Point],
+        ids: &mut IdSource,
+    ) -> Result<&'static str, CommandError> {
+        let name = self.next_piece_name();
+        let piece = Piece::polygon(ids.piece(), name, points, ids)?;
+        self.pieces.push(Arc::new(piece));
+        Ok("Add piece")
+    }
+
+    /// "Piece n" with the smallest n that no piece has as its name.
+    fn next_piece_name(&self) -> String {
+        (1..)
+            .map(|n| format!("Piece {n}"))
+            .find(|name| self.pieces.iter().all(|p| p.name() != name))
+            .expect("a free name")
+    }
+
+    fn rename_piece(
+        &mut self,
+        id: PieceId,
+        name: &str,
+    ) -> Result<Option<&'static str>, CommandError> {
+        let index = self.index_of(id)?;
+        let name = clean_name(name)?;
+        if self.pieces[index].name() == name {
+            return Ok(None);
+        }
+        Arc::make_mut(&mut self.pieces[index]).set_name(name);
+        Ok(Some("Rename piece"))
+    }
+
+    fn delete_pieces(&mut self, ids: &[PieceId]) -> Result<Option<&'static str>, CommandError> {
+        for &id in ids {
+            self.index_of(id)?;
+        }
+        let before = self.pieces.len();
+        self.pieces.retain(|p| !ids.contains(&p.id()));
+        Ok(match before - self.pieces.len() {
+            0 => None,
+            1 => Some("Delete piece"),
+            _ => Some("Delete pieces"),
+        })
+    }
+
     pub(crate) fn snapshot(&self) -> ProjectSnapshot {
         ProjectSnapshot {
             name: self.name.clone(),
             piece_count: self.pieces.len(),
+            pieces: self.pieces.iter().map(|p| piece_snapshot(p)).collect(),
         }
+    }
+}
+
+fn piece_snapshot(piece: &Piece) -> PieceSnapshot {
+    let path = piece.path();
+    let bounds = path.bounds();
+    PieceSnapshot {
+        id: piece.id(),
+        name: piece.name().to_owned(),
+        point_count: piece.outline().len(),
+        width: bounds.width(),
+        height: bounds.height(),
+        area: path.signed_area().abs(),
+        perimeter: path.length(),
     }
 }

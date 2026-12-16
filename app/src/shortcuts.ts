@@ -30,3 +30,19 @@ export function isPlainKey(event: KeyboardEvent, keys: string[]): boolean {
 export function shiftShortcutLabel(key: string, apple = isApple): string {
   return apple ? `⇧${key}` : `Shift+${key}`;
 }
+
+/** True for Mod + Shift + key with no Alt: ⇧⌘Z on Apple devices, Ctrl+Shift+Z on the others. */
+export function isModShiftShortcut(event: KeyboardEvent, key: string, apple = isApple): boolean {
+  const mod = apple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  return mod && event.shiftKey && !event.altKey && event.key.toLowerCase() === key.toLowerCase();
+}
+
+/** The hint for Mod + Shift + key: "⇧⌘Z" or "Ctrl+Shift+Z". */
+export function modShiftShortcutLabel(key: string, apple = isApple): string {
+  return apple ? `⇧⌘${key.toUpperCase()}` : `Ctrl+Shift+${key.toUpperCase()}`;
+}
+
+/** The hint for the key that deletes the selection: "⌫" or "Del". */
+export function deleteShortcutLabel(apple = isApple): string {
+  return apple ? '⌫' : 'Del';
+}

@@ -1,9 +1,10 @@
 // Browser test of the production build. Run `npm run build` first.
 // It serves dist/ with a plain static file server (like any host), opens it in Chromium and does
-// what a person does: start a new project from the menu and with the keyboard, then reads the status bar.
+// what a person does: start a new project from the menu and with the keyboard, then reads the status bar;
+// draw pieces with clicks and taps, select, rename, delete, undo and redo them.
 // The 2D canvas checks read pixels from screenshots and compare them with the canvas tokens (CSS variables).
 // Playwright is not a dependency: the test uses the copy on the machine (require('playwright')).
-// SCREENSHOTS=<folder> saves a screenshot of each view.
+// SCREENSHOTS=<folder> saves a screenshot of each view. ONLY=<text> runs only the checks whose name has <text>.
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -18,6 +19,7 @@ const axeSource = await readFile(require.resolve('axe-core/axe.min.js'), 'utf8')
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const screenshots = process.env.SCREENSHOTS;
+const only = process.env.ONLY;
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -59,6 +61,7 @@ const { server, url } = await serve();
 const results = [];
 
 async function check(name, run) {
+  if (only && !name.includes(only)) return;
   try {
     await run();
     results.push(true);
@@ -216,7 +219,9 @@ async function grab(page, ratio) {
 async function canvasColors(page) {
   const hex = await page.evaluate(() => {
     const style = getComputedStyle(document.documentElement);
-    return Object.fromEntries(['canvas-bg', 'canvas-grid', 'canvas-grid-major', 'canvas-outline'].map((n) => [n, style.getPropertyValue(`--${n}`).trim()]));
+    return Object.fromEntries(
+      ['canvas-bg', 'canvas-grid', 'canvas-grid-major', 'canvas-outline', 'selection-line'].map((n) => [n, style.getPropertyValue(`--${n}`).trim()]),
+    );
   });
   return Object.fromEntries(
     Object.entries(hex).map(([name, value]) => {
@@ -262,12 +267,61 @@ function assertColorNear(image, ratio, [x, y], color, label, reach = 2) {
   assert.fail(`${label}: no pixel near (${x.toFixed(1)}, ${y.toFixed(1)}) is ${color.join(',')}; seen ${[...new Set(seen)].join(' ')}`);
 }
 
-/** Opens the app with WebGPU and waits until the canvas shows the pattern (a zoom in the status bar). */
+// The reference piece that the canvas checks draw (ticket 03 removed the sample piece): a front
+// bodice with straight lines, center front at x = 0 mm from y = 80 to 450, waist at y = 450. All
+// points are on the 10 mm grid, so grid snap gives them exactly.
+const REFERENCE = [[0, 80], [70, 0], [190, 40], [210, 230], [200, 450], [0, 450]];
+
+/** Opens the app with WebGPU and waits until the canvas shows (a zoom in the status bar). */
 async function openCanvas(contextOptions = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }) {
   const opened = await openApp(contextOptions);
   await opened.page.waitForFunction(() => document.querySelector('canvas')?.dataset.zoom, null, { timeout: 10_000 });
   await afterFrames(opened.page);
   return opened;
+}
+
+/** Clicks the points (mm) with the Draw tool, then closes the outline on the first point (or with Enter). */
+async function drawPiece(page, points, { close = 'first' } = {}) {
+  await page.keyboard.press('p');
+  const info = await canvasInfo(page);
+  for (const point of points) await page.mouse.click(...pageXY(info, point));
+  if (close === 'first') await page.mouse.click(...pageXY(info, points[0]));
+  else if (close === 'enter') await page.keyboard.press('Enter');
+}
+
+/** Starts a new project with the reference piece, then shows it as large as possible with nothing selected and the Select tool. */
+async function openCanvasWithPiece(contextOptions) {
+  const opened = await openCanvas(contextOptions);
+  const { page } = opened;
+  await page.keyboard.press('ControlOrMeta+n');
+  await waitForStatus(page, '0 pieces');
+  // At 18 % the piece fits around the origin at the center of the canvas.
+  for (let i = 0; i < 5; i++) await page.keyboard.press('-');
+  await drawPiece(page, REFERENCE);
+  await waitForStatus(page, '1 piece');
+  await page.keyboard.press('Escape'); // clear the selection: the outline is canvas-outline again
+  await page.keyboard.press('v');
+  await page.keyboard.press('Shift+1');
+  await afterFrames(page);
+  return opened;
+}
+
+/** The names in the pieces list, and the selected ones. */
+async function pieceRows(page) {
+  return page.evaluate(() => {
+    const rows = [...document.querySelectorAll('[role="tree"][aria-label="Pieces"] [role="treeitem"]')];
+    return {
+      names: rows.map((row) => row.textContent.trim()),
+      selected: rows.filter((row) => row.getAttribute('aria-selected') === 'true').map((row) => row.textContent.trim()),
+    };
+  });
+}
+
+/** The read-only values of the piece inspector. */
+async function pieceValues(page) {
+  return page.evaluate(() =>
+    Object.fromEntries(['width', 'height', 'area', 'perimeter'].map((n) => [n, document.querySelector(`[data-testid="piece-${n}"]`)?.textContent])),
+  );
 }
 
 /** Clicks Dark or Light and waits until the page has the theme. */
@@ -370,8 +424,8 @@ try {
 
   // ---- 2D canvas (ticket 02) ----
 
-  // Known places of the sample piece (crates/engine/src/sample.rs): center front at x = 0 mm from
-  // y = 80 to 450, waist at y = 450. Grid: minor 10 mm, major 100 mm at the fitted zoom.
+  // Known places of the reference piece (REFERENCE): center front at x = 0 mm from y = 80 to 450,
+  // waist at y = 450. Grid: minor 10 mm, major 100 mm at the fitted zoom.
   const MAJOR_LINE = [100, 305]; // on the 100 mm vertical line, inside the piece, 5 mm from horizontal lines
   const MINOR_LINE = [110, 305];
   const INSIDE = [105, 305]; // inside the piece, 5 mm from all grid lines: no fill, so the background
@@ -379,8 +433,8 @@ try {
   const OUTLINE = [0, 265]; // the center front line, between two horizontal grid lines
 
   for (const theme of ['Dark', 'Light']) {
-    await check(`2D canvas draws the grid and the sample piece in the ${theme.toLowerCase()} tokens`, async () => {
-      const { context, page, problems } = await openCanvas();
+    await check(`2D canvas draws the grid and a piece in the ${theme.toLowerCase()} tokens`, async () => {
+      const { context, page, problems } = await openCanvasWithPiece();
       if (theme === 'Light') await setTheme(page, 'Light');
       const info = await canvasInfo(page);
       assert.ok(info.scale * 10 >= 12, `minor lines fully shown at the fitted zoom (${info.scale} px/mm)`);
@@ -402,7 +456,7 @@ try {
   }
 
   await check('2D canvas: a theme change redraws the canvas at once', async () => {
-    const { context, page } = await openCanvas();
+    const { context, page } = await openCanvasWithPiece();
     const info = await canvasInfo(page);
     const dark = await canvasColors(page);
     await setTheme(page, 'Light');
@@ -417,7 +471,7 @@ try {
   });
 
   await check('2D canvas: the mouse wheel and trackpad pinch zoom around the pointer; the status bar shows the zoom', async () => {
-    const { context, page, problems } = await openCanvas();
+    const { context, page, problems } = await openCanvasWithPiece();
     const fitted = await zoomLabel(page);
     assert.match(fitted, /^Zoom \d+ %$/);
     const before = await canvasInfo(page);
@@ -463,7 +517,7 @@ try {
   });
 
   await check('2D canvas: Space + drag and the middle button pan', async () => {
-    const { context, page, problems } = await openCanvas();
+    const { context, page, problems } = await openCanvasWithPiece();
     const start = await canvasInfo(page);
     const [x, y] = pageXY(start, [100, 300]);
     // Space + drag (the canvas has the focus after a click).
@@ -515,7 +569,7 @@ try {
     const panned = await canvasInfo(page);
     assert.ok(Math.abs(panned.originX - pinched.originX - 30) < 0.5 && Math.abs(panned.originY - pinched.originY - 30) < 0.5, 'two-finger pan');
     assert.ok(Math.abs(panned.zoom - pinched.zoom) < 1e-9);
-    // One finger pans (no drawing tool yet).
+    // One finger pans (with the Select tool).
     await touch('touchStart', [[cx, cy]]);
     await touch('touchMove', [[cx + 15, cy - 5]]);
     await touch('touchEnd', []);
@@ -527,9 +581,237 @@ try {
     await context.close();
   });
 
+  // ---- Draw a piece (ticket 03) ----
+
+  // A piece with a slanted edge: A(0, 0) B(100, 0) C(100, 60) D(30, 60). Its axis-aligned edges are on
+  // grid lines; the pixel checks use a point on the edge D -> A between grid lines.
+  const QUAD = [[0, 0], [100, 0], [100, 60], [30, 60]];
+  const ON_SLANT = [22.5, 45];
+
+  /** A new project at 50 %: the QUAD fits around the origin. */
+  async function openDrawing(contextOptions) {
+    const opened = await openCanvas(contextOptions);
+    await opened.page.keyboard.press('ControlOrMeta+n');
+    await waitForStatus(opened.page, '0 pieces');
+    await opened.page.keyboard.press('-');
+    await opened.page.keyboard.press('-');
+    return opened;
+  }
+
+  await check('Draw piece (P): clicks add points, a click on the first point closes; the list, the inspector and the canvas show the piece', async () => {
+    const { context, page, problems } = await openDrawing();
+    // The tool and its shortcut in the tooltip.
+    await page.getByRole('radio', { name: 'Draw piece' }).hover();
+    await page.locator('.tl-tooltip', { hasText: 'Draw piece' }).waitFor();
+    assert.equal((await page.locator('.tl-tooltip kbd').innerText()).trim(), 'P');
+    await page.mouse.move(0, 0);
+    await page.keyboard.press('p');
+    assert.match(await statusBar(page), /Tool Draw piece/);
+    assert.equal(await page.evaluate(() => document.querySelector('canvas').dataset.tool), 'draw');
+    await page.getByTestId('draw-hint').getByText('Click or tap to add the first point of a piece.').waitFor();
+
+    const info = await canvasInfo(page);
+    assert.equal(await page.evaluate(() => Number(document.querySelector('canvas').dataset.gridStep)), 10, 'snap step 10 mm at 50 %');
+    const colors = await canvasColors(page);
+    // Clicks 2 mm away from the grid points: snap puts them on the grid.
+    for (const [x, y] of QUAD) await page.mouse.click(...pageXY(info, [x + 2, y - 2]));
+    await page.getByTestId('draw-hint').getByText(/Click the first point or use Enter to close the piece/).waitFor();
+    // The placed lines are drawn before the piece exists.
+    let image = await grab(page, info.ratio);
+    assertColorNear(image, info.ratio, pageXY(info, [65, 60]), colors['canvas-outline'], 'placed line C -> D');
+    await shot(page, 'draw-outline');
+    await page.mouse.click(...pageXY(info, [1, 1]));
+    await waitForStatus(page, '1 piece');
+
+    assert.deepEqual(await pieceRows(page), { names: ['Piece 1'], selected: ['Piece 1'] }, 'the new piece is selected');
+    assert.equal(await page.getByRole('textbox', { name: 'Name' }).inputValue(), 'Piece 1');
+    assert.deepEqual(await pieceValues(page), { width: '100.0 mm', height: '60.0 mm', area: '51.0 cm²', perimeter: '297.1 mm' });
+    image = await grab(page, info.ratio);
+    assertColorNear(image, info.ratio, pageXY(info, ON_SLANT), colors['selection-line'], 'selected outline');
+    await shot(page, 'draw-piece-selected');
+    await axe(page, 'a piece in the list and the inspector');
+
+    // Esc clears the selection: the outline color.
+    await page.keyboard.press('Escape');
+    assert.deepEqual((await pieceRows(page)).selected, []);
+    image = await grab(page, info.ratio);
+    assertColorNear(image, info.ratio, pageXY(info, ON_SLANT), colors['canvas-outline'], 'outline');
+    assert.ok(near(image.css(...pageXY(info, [55, 25])), colors['canvas-bg'], 1), 'no fill (between grid lines)');
+
+    // Undo and redo with the keys: the piece goes and comes back.
+    await page.keyboard.press('ControlOrMeta+z');
+    await waitForStatus(page, '0 pieces');
+    image = await grab(page, info.ratio);
+    assert.ok(near(image.css(...pageXY(info, ON_SLANT)), colors['canvas-bg'], 1), 'no outline after undo');
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await waitForStatus(page, '1 piece');
+    image = await grab(page, info.ratio);
+    assertColorNear(image, info.ratio, pageXY(info, ON_SLANT), colors['canvas-outline'], 'outline after redo');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Rename, undo and redo with the buttons and the Edit menu', async () => {
+    const { context, page, problems } = await openDrawing();
+    await drawPiece(page, QUAD);
+    await waitForStatus(page, '1 piece');
+    const name = page.getByRole('textbox', { name: 'Name' });
+    await name.fill('Front bodice');
+    await name.press('Enter');
+    assert.deepEqual((await pieceRows(page)).names, ['Front bodice']);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    assert.deepEqual((await pieceRows(page)).names, ['Piece 1']);
+    assert.equal(await name.inputValue(), 'Piece 1');
+    await page.getByRole('button', { name: 'Redo' }).click();
+    assert.deepEqual((await pieceRows(page)).names, ['Front bodice']);
+    await page.getByRole('button', { name: 'Edit' }).click();
+    await page.getByRole('menuitem', { name: /Undo rename piece/ }).click();
+    assert.deepEqual((await pieceRows(page)).names, ['Piece 1']);
+    await page.getByRole('button', { name: 'Edit' }).click();
+    await page.getByRole('menuitem', { name: /Undo add piece/ }).click();
+    await waitForStatus(page, '0 pieces');
+    assert.equal(await page.getByRole('button', { name: 'Undo' }).isDisabled(), true);
+    await shot(page, 'draw-undone');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Draw piece: Esc cancels, Backspace removes the last point, Enter closes', async () => {
+    const { context, page, problems } = await openDrawing();
+    await page.keyboard.press('p');
+    const info = await canvasInfo(page);
+    const colors = await canvasColors(page);
+    await page.mouse.click(...pageXY(info, QUAD[0]));
+    await page.mouse.click(...pageXY(info, QUAD[1]));
+    await page.getByTestId('draw-hint').getByText(/A piece needs 3 or more points/).waitFor();
+    // Enter with 2 points: no piece.
+    await page.keyboard.press('Enter');
+    assertColorNear(await grab(page, info.ratio), info.ratio, pageXY(info, [55, 0]), colors['canvas-outline'], 'placed line');
+    await page.keyboard.press('Escape');
+    await page.getByTestId('draw-hint').getByText('Click or tap to add the first point of a piece.').waitFor();
+    // The placed line is gone (the pointer is away from it, so no rubber band there).
+    await page.mouse.move(...pageXY(info, [-30, -30]));
+    assert.ok(!(await grab(page, info.ratio)).css(...pageXY(info, [55, 0])).every((v, i) => Math.abs(v - colors['canvas-outline'][i]) <= 2), 'Esc removes the outline');
+    assert.match(await statusBar(page), /0 pieces/);
+
+    for (const point of [...QUAD, [60, 90]]) await page.mouse.click(...pageXY(info, point));
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Enter');
+    await waitForStatus(page, '1 piece');
+    assert.deepEqual(await pieceValues(page), { width: '100.0 mm', height: '60.0 mm', area: '51.0 cm²', perimeter: '297.1 mm' });
+    assert.match(await statusBar(page), /Tool Draw piece/, 'the Draw tool stays active');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Snap to grid: on, points go to the grid; off, they stay where the click is', async () => {
+    const { context, page, problems } = await openDrawing();
+    const info = await canvasInfo(page);
+    const triangle = [[0, 0], [47, 0], [0, 33]];
+    await drawPiece(page, triangle);
+    await waitForStatus(page, '1 piece');
+    assert.deepEqual(await pieceValues(page), { width: '50.0 mm', height: '30.0 mm', area: '7.5 cm²', perimeter: '138.3 mm' });
+
+    const snap = page.getByRole('button', { name: 'Snap to grid' });
+    assert.equal(await snap.getAttribute('aria-pressed'), 'true');
+    await snap.click();
+    assert.equal(await snap.getAttribute('aria-pressed'), 'false');
+    const after = await canvasInfo(page);
+    assert.deepEqual([after.zoom, after.originX, after.originY], [info.zoom, info.originX, info.originY], 'the view stays the same');
+    assert.doesNotMatch(await page.getByTestId('draw-hint').innerText(), /Snap/);
+    await page.keyboard.press('Escape');
+    const offset = (point) => pageXY(info, [point[0] - 120, point[1] + 3]);
+    for (const point of triangle) await page.mouse.click(...offset(point));
+    await page.mouse.click(...offset(triangle[0]));
+    await waitForStatus(page, '2 pieces');
+    const values = await pieceValues(page);
+    const width = parseFloat(values.width);
+    const height = parseFloat(values.height);
+    assert.ok(Math.abs(width - 47) < 0.6 && Math.abs(height - 33) < 0.6, `snap off: ${JSON.stringify(values)}`);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Select tool: a click selects a piece; Delete, the context menu and the inspector delete it', async () => {
+    const { context, page, problems } = await openDrawing();
+    const info = await canvasInfo(page);
+    await drawPiece(page, QUAD);
+    await drawPiece(page, QUAD.map(([x, y]) => [x - 120, y]));
+    await waitForStatus(page, '2 pieces');
+    await page.keyboard.press('v');
+    await page.keyboard.press('Escape');
+    // A click inside a piece, then on its outline, selects it; on nothing clears the selection.
+    await page.mouse.click(...pageXY(info, [50, 30]));
+    assert.deepEqual((await pieceRows(page)).selected, ['Piece 1']);
+    await page.mouse.click(...pageXY(info, [-120 + 22.5, 45]));
+    assert.deepEqual((await pieceRows(page)).selected, ['Piece 2']);
+    await page.mouse.click(...pageXY(info, [50, -40]));
+    assert.deepEqual((await pieceRows(page)).selected, []);
+    // A click in the list selects it on the canvas too.
+    await page.getByRole('treeitem', { name: 'Piece 1' }).click();
+    const colors = await canvasColors(page);
+    assertColorNear(await grab(page, info.ratio), info.ratio, pageXY(info, ON_SLANT), colors['selection-line'], 'selected from the list');
+
+    // Delete key (the canvas has the focus after a click).
+    await page.mouse.click(...pageXY(info, [50, 30]));
+    await page.keyboard.press('Delete');
+    await waitForStatus(page, '1 piece');
+    await page.keyboard.press('ControlOrMeta+z');
+    await waitForStatus(page, '2 pieces');
+
+    // Context menu on a piece: it selects the piece and deletes it.
+    await page.mouse.click(...pageXY(info, [50, -40]));
+    await page.mouse.click(...pageXY(info, [-70, 30]), { button: 'right' });
+    await page.getByRole('menu').waitFor();
+    assert.deepEqual((await pieceRows(page)).selected, ['Piece 2']);
+    await shot(page, 'context-menu');
+    await page.getByRole('menuitem', { name: /Delete piece/ }).click();
+    await waitForStatus(page, '1 piece');
+    // On nothing, Delete piece is off.
+    await page.mouse.click(...pageXY(info, [50, -40]), { button: 'right' });
+    assert.equal(await page.getByRole('menuitem', { name: /Delete piece/ }).getAttribute('aria-disabled'), 'true');
+    await page.keyboard.press('Escape');
+    // The inspector.
+    await page.getByRole('treeitem', { name: 'Piece 1' }).click();
+    await page.getByRole('button', { name: 'Delete piece' }).click();
+    await waitForStatus(page, '0 pieces');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Draw piece with taps (touch): a tap adds a point, a one-finger drag still pans', async () => {
+    const { context, page, problems } = await openDrawing({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, hasTouch: true });
+    const cdp = await context.newCDPSession(page);
+    const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    const tap = async (point) => {
+      await touch('touchStart', [point]);
+      await touch('touchEnd', []);
+    };
+    await page.getByRole('radio', { name: 'Draw piece' }).tap();
+    const start = await canvasInfo(page);
+    // The 2D pane is narrow at this size: the QUAD 60 mm to the left stays on the canvas.
+    const quad = QUAD.map(([x, y]) => [x - 60, y]);
+    await tap(pageXY(start, quad[0]));
+    await tap(pageXY(start, quad[1]));
+    // A drag pans and adds no point.
+    const [cx, cy] = pageXY(start, [-10, 120]);
+    await touch('touchStart', [[cx, cy]]);
+    for (const d of [10, 20, 30]) await touch('touchMove', [[cx + d, cy]]);
+    await touch('touchEnd', []);
+    const panned = await canvasInfo(page);
+    assert.ok(Math.abs(panned.originX - start.originX - 30) < 0.5, 'one-finger pan');
+    await page.getByTestId('draw-hint').getByText(/A piece needs 3 or more points/).waitFor();
+    for (const point of [quad[2], quad[3], quad[0]]) await tap(pageXY(panned, point));
+    await waitForStatus(page, '1 piece');
+    assert.deepEqual(await pieceValues(page), { width: '100.0 mm', height: '60.0 mm', area: '51.0 cm²', perimeter: '297.1 mm' });
+    await shot(page, 'draw-touch');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   for (const ratio of [1, 1.5, 2, 3]) {
     await check(`2D canvas follows the pane size at devicePixelRatio ${ratio}: one canvas pixel per device pixel`, async () => {
-      const { context, page, problems } = await openCanvas({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: ratio });
+      const { context, page, problems } = await openCanvasWithPiece({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: ratio });
       for (const viewport of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }, { width: 1033, height: 701 }, { width: 320, height: 700 }]) {
         await page.setViewportSize(viewport);
         await page.waitForFunction(
