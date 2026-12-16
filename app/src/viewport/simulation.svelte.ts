@@ -7,13 +7,17 @@
 //   motion every few frames and the reading comes back without waiting. Then the frames stop.
 // - The seams between the placed pieces sew them together (ticket 16; a sewn piece has no pins).
 // - It pauses while the page is hidden, and builds the cloth again (at its first position) when
-//   a piece's mesh or placement changes, a piece is placed or removed from the avatar, or a seam
-//   between placed pieces is added, removed or changed. Live re-meshing that keeps the cloth's
-//   shape is ticket 19.
+//   a piece's placement changes, a piece is placed or removed from the avatar, or a seam between
+//   placed pieces is added, removed or changed.
+// - An edit of the pattern while the cloth simulates (ticket 19): the mesh worker meshes the edited
+//   piece again while the cloth goes on; when the new mesh is there (clothSync says "remesh"), the
+//   cloth's state is read back from the GPU once (the cloth holds still for the frame or two that
+//   takes), and the cloth is built from the new meshes and goes on from that state (Rust moves it
+//   to the new mesh: toile_sim::carry_state). A cloth at rest simulates again.
 // - While it runs (or is at rest), the user can take the cloth and pull it (ticket 17,
 //   viewport-input.ts): a drag wakes a cloth at rest, and the release lets it fall back.
 // The cloth is not part of the project: nothing here is saved or undone.
-import type { ClothDrag, ClothInfo, ClothMotion, ClothSync, Engine } from '../generated/toile_web.js';
+import type { ClothCarried, ClothDrag, ClothInfo, ClothMotion, ClothSync, Engine } from '../generated/toile_web.js';
 import { isApple } from '../shortcuts.js';
 
 /** "off": no cloth. "waiting": Simulate was pressed, the meshes (or the avatar's collision field) are being made. */
@@ -24,6 +28,8 @@ export interface ClothCanvas {
   readonly hasCloth: boolean;
   buildCloth(engine: Engine): ClothInfo;
   clothSync(engine: Engine): ClothSync;
+  /** Reads the cloth's state for a re-mesh (ticket 19); the next buildCloth goes on from it. */
+  readClothState(): Promise<boolean>;
   clearCloth(): void;
   stepCloth(): boolean;
   clothMotion(): ClothMotion;
@@ -35,6 +41,7 @@ export interface ClothCanvas {
   clothReference(frames: number): Float32Array;
   clothBodyDistances(positions: Float32Array): Float32Array;
   clothSeamGaps(positions: Float32Array): Float32Array;
+  clothSlots?(): Float32Array;
   clothDrag?(): ClothDrag | null;
 }
 
@@ -103,6 +110,14 @@ export interface SeamGaps {
   meanGap: number;
 }
 
+/** The cloth's vertices (window.__toileSimulation.slots): per slot its position (m) and where it is in the pattern. */
+export interface ClothSlots {
+  /** x, y, z per slot, metres. */
+  positions: number[];
+  /** Pattern x, y (mm) and the piece's index in the cloth, per slot. */
+  pattern: number[];
+}
+
 /** Where the cloth is against the body (window.__toileSimulation.contact), metres. */
 export interface BodyContact {
   vertices: number;
@@ -133,6 +148,13 @@ export class Simulation {
   #average = 0;
   #shown = 0;
   #frames = 0;
+  /** The cloth's state is being read for a re-mesh (ticket 19). */
+  #remeshing = false;
+  /** Cloths built, and how the last one went on from the cloth before (ticket 19; the test hook). */
+  #builds = 0;
+  #carried: ClothCarried | null = null;
+  /** The fastest vertex in the motion readings since the last build, m/s (the test hook). */
+  #fastest = 0;
 
   constructor(host: SimulationHost, engine: () => Engine | null, meshes: MeshNeed) {
     this.#host = host;
@@ -206,7 +228,29 @@ export class Simulation {
       this.state = 'waiting';
       return;
     }
-    if (sync === 'rebuild' || (fresh && sync === 'current')) this.#build(canvas, engine);
+    // Only meshes changed (ticket 19): go on from the cloth's state.
+    if (sync === 'remesh' && !fresh && this.state !== 'waiting') void this.#remesh(canvas);
+    else if (sync === 'rebuild' || sync === 'remesh' || (fresh && sync === 'current')) this.#build(canvas, engine);
+  }
+
+  /** Reads the cloth's state, then builds the cloth from the meshes then, going on from it. */
+  async #remesh(canvas: ClothCanvas) {
+    if (this.#remeshing) return;
+    this.#remeshing = true;
+    try {
+      await canvas.readClothState();
+    } catch (error) {
+      // Then the cloth starts again at its first position.
+      console.warn(error);
+    } finally {
+      this.#remeshing = false;
+    }
+    const engine = this.#engine();
+    if (this.state === 'off' || this.state === 'waiting' || !engine || this.#host.wasm !== canvas || this.#current() !== canvas) return;
+    // The meshes may have changed again meanwhile; a piece being meshed waits for its mesh (the
+    // cloth goes on, and the state that came back is dropped at its next step).
+    const sync = canvas.clothSync(engine);
+    if (sync === 'remesh' || sync === 'rebuild') this.#build(canvas, engine, true);
   }
 
   /** Pauses while the page is hidden. Returns a function that stops listening. */
@@ -226,7 +270,8 @@ export class Simulation {
     };
   }
 
-  #build(canvas: ClothCanvas, engine: Engine) {
+  /** Builds the cloth. `remesh`: after a re-mesh (ticket 19), a cloth at rest simulates again. */
+  #build(canvas: ClothCanvas, engine: Engine, remesh = false) {
     let info: ClothInfo;
     try {
       info = canvas.buildCloth(engine);
@@ -239,6 +284,9 @@ export class Simulation {
     this.#canvas = canvas;
     this.vertices = info.vertices;
     this.#frames = 0;
+    this.#builds += 1;
+    this.#carried = info.carried ?? null;
+    this.#fastest = 0;
     if (info.vertices === 0) {
       // Every piece failed to mesh (or there is none): nothing to simulate.
       if (info.meshing > 0) this.state = 'waiting';
@@ -248,7 +296,7 @@ export class Simulation {
       }
       return;
     }
-    if (this.state === 'waiting' || this.state === 'running') this.#run();
+    if (this.state === 'waiting' || this.state === 'running' || (remesh && this.state === 'rest' && info.carried)) this.#run();
     else {
       this.state = 'paused';
       this.#host.requestFrame();
@@ -299,6 +347,7 @@ export class Simulation {
     if (stepped) this.#timeFrame();
     const motion = canvas.clothMotion();
     this.#frames = motion.frames;
+    if (motion.maxSpeed !== null) this.#fastest = Math.max(this.#fastest, motion.maxSpeed);
     if (motion.atRest) {
       this.state = 'rest';
       return { draw: stepped, more: false };
@@ -327,7 +376,24 @@ export class Simulation {
       return current;
     };
     return {
-      info: () => ({ state: this.state, frames: this.#frames, vertices: this.vertices, frameMs: this.frameMs }),
+      info: () => ({
+        state: this.state,
+        frames: this.#frames,
+        vertices: this.vertices,
+        frameMs: this.frameMs,
+        builds: this.#builds,
+        carried: this.#carried,
+        fastest: this.#fastest,
+      }),
+      /** The GPU positions of the cloth and where each vertex is in the pattern (ticket 19). */
+      slots: async (): Promise<ClothSlots> => {
+        const cloth = canvas();
+        const gpu = await cloth.readClothPositions();
+        const slots = cloth.clothSlots?.() ?? new Float32Array();
+        const positions: number[] = [];
+        for (let i = 0; i < gpu.length; i += 4) positions.push(gpu[i], gpu[i + 1], gpu[i + 2]);
+        return { positions, pattern: [...slots] };
+      },
       /** Runs `frames` frames on the GPU and on the CPU reference from the first position (with the drag, if any). */
       compare: async (frames: number): Promise<Comparison> => {
         this.pause();

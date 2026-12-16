@@ -18,6 +18,10 @@ class FakeCanvas implements ClothCanvas {
   builds = 0;
   buildError: Error | null = null;
   vertices = 120;
+  /** The state reads for a re-mesh (ticket 19): call `finish` to let one come back. */
+  reads = 0;
+  #state: 'none' | 'reading' | 'ready' = 'none';
+  finish: (() => void) | null = null;
 
   buildCloth(): ClothInfo {
     if (this.buildError) throw this.buildError;
@@ -25,7 +29,19 @@ class FakeCanvas implements ClothCanvas {
     this.hasCloth = this.vertices > 0;
     this.frames = 0;
     this.sync = 'current';
-    return { vertices: this.vertices, triangles: 200, colors: 7, pieces: 1, seams: 0, meshing: 0, failed: 0 };
+    const carried = this.#state === 'ready' ? { kept: 1, mapped: 1, outside: 0, fresh: 0 } : null;
+    this.#state = 'none';
+    return { vertices: this.vertices, triangles: 200, colors: 7, pieces: 1, seams: 0, meshing: 0, failed: 0, carried };
+  }
+  readClothState(): Promise<boolean> {
+    this.reads += 1;
+    this.#state = 'reading';
+    return new Promise((resolve) => {
+      this.finish = () => {
+        this.#state = 'ready';
+        resolve(true);
+      };
+    });
   }
   clothSync(): ClothSync {
     return this.sync;
@@ -34,7 +50,8 @@ class FakeCanvas implements ClothCanvas {
     this.hasCloth = false;
   }
   stepCloth(): boolean {
-    if (this.busy) return false;
+    if (this.busy || this.#state === 'reading') return false;
+    this.#state = 'none';
     this.frames += 1;
     return true;
   }
@@ -187,6 +204,63 @@ describe('Simulation', () => {
     expect(canvas.builds).toBe(2);
     expect(simulation.state).toBe('paused');
     expect(simulation.vertices).toBe(300);
+  });
+
+  it('goes on from the cloth after a re-mesh: it reads its state once, then builds the cloth from it (ticket 19)', async () => {
+    const { host, canvas, simulation } = setup();
+    simulation.play();
+    host.beforeFrame!();
+    expect(canvas.frames).toBe(1);
+    // A piece was meshed again.
+    canvas.sync = 'remesh';
+    simulation.sync();
+    simulation.sync();
+    expect(canvas.reads).toBe(1);
+    expect(canvas.builds).toBe(1);
+    // The cloth holds still while its state is read.
+    expect(host.beforeFrame!()).toEqual({ draw: false, more: true });
+    canvas.finish!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(canvas.builds).toBe(2);
+    expect(simulation.state).toBe('running');
+    expect((globalThis as { __toileSimulation?: { info(): { carried: unknown } } }).__toileSimulation!.info().carried).toEqual({
+      kept: 1,
+      mapped: 1,
+      outside: 0,
+      fresh: 0,
+    });
+
+    // At rest, a re-mesh simulates again; paused, it stays paused.
+    host.frames();
+    expect(simulation.state).toBe('rest');
+    canvas.sync = 'remesh';
+    simulation.sync();
+    canvas.finish!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(canvas.builds).toBe(3);
+    expect(simulation.state).toBe('running');
+    simulation.pause();
+    canvas.sync = 'remesh';
+    simulation.sync();
+    canvas.finish!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(canvas.builds).toBe(4);
+    expect(simulation.state).toBe('paused');
+
+    // Another edit meanwhile: the piece is being meshed when the state comes back; no build (the
+    // cloth goes on until the mesh comes).
+    simulation.play();
+    canvas.sync = 'remesh';
+    simulation.sync();
+    canvas.sync = 'meshing';
+    canvas.finish!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(canvas.builds).toBe(4);
+    expect(host.beforeFrame!().draw).toBe(true);
   });
 
   it('turns off when no piece is left, or when Pause comes before the meshes', () => {

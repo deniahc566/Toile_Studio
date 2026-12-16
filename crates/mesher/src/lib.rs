@@ -11,7 +11,9 @@
 //! lines as constraint edges, then Delaunay refinement of the band near the outline.
 //!
 //! Seams (ticket 16): [`mesh_inputs`] gives the two sides of each seam the same number of edges,
-//! so the simulation sews them vertex to vertex ([`span_segments`], [`span_vertices`]).
+//! so the simulation sews them vertex to vertex ([`span_segments`], [`span_vertices`]);
+//! [`mesh_inputs_keeping`] keeps a seam's count while the pattern is edited (ticket 19), so an
+//! edit re-meshes only the edited piece.
 
 mod cache;
 mod check;
@@ -27,7 +29,10 @@ pub use cache::{MeshCache, MeshJob, MeshState, PieceMeshStatus};
 pub use input::MeshInput;
 pub use mesh::{Mesh, Quality, angles};
 pub use sample::{MAX_SEGMENT_EDGES, auto_edge_count, sample_segment};
-pub use seams::{mesh_inputs, seam_edge_counts, span_segments, span_vertices};
+pub use seams::{
+    KEEP_RATIO, SeamCounts, mesh_inputs, mesh_inputs_keeping, seam_edge_counts,
+    seam_edge_counts_keeping, span_segments, span_vertices,
+};
 pub use triangulate::{ANGLE_LIMIT, MAX_VERTICES};
 
 use sample::sample_path;

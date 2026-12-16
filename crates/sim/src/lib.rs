@@ -1,4 +1,4 @@
-//! Toile sim: the cloth solver (tickets 13, 15 and 16).
+//! Toile sim: the cloth solver (tickets 13, 15, 16, 17 and 19).
 //!
 //! Vertex Block Descent (VBD, Chen et al. 2024): implicit Euler, minimised vertex by vertex with a
 //! 3 × 3 Newton step, Gauss–Seidel over a graph colouring. Each vertex gathers the forces of its
@@ -20,6 +20,8 @@
 //!   draws its position and normal buffers without a copy.
 //! - [`Drag`]: a spring that pulls one vertex toward the pointer (ticket 17), in both solvers;
 //!   [`drag::pick`] finds the vertex under a ray.
+//! - [`remesh`]: the pattern is edited while the cloth simulates (ticket 19): [`carry_state`]
+//!   moves the [`ClothState`] (positions, velocities, seams) to the new meshes.
 //!
 //! Units: metres, kilograms, seconds; y up (the 3D view's world).
 
@@ -32,6 +34,7 @@ mod fabric;
 pub mod gpu;
 mod params;
 pub mod place;
+pub mod remesh;
 mod setup;
 pub mod sew;
 
@@ -40,6 +43,7 @@ pub use cpu::CpuSolver;
 pub use drag::Drag;
 pub use fabric::Fabric;
 pub use params::{REST_MAX_SPEED, REST_RMS_SPEED, REST_TIME, SimParams, is_calm};
+pub use remesh::{Carried, ClothState, carry_state};
 pub use setup::{
     ClothPiece, ClothSetup, Contact, Hinge, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE, MAX_ELEMENTS,
     PieceSlots, Spring, Triangle, entry, split_entry,
