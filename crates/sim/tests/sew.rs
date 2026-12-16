@@ -45,6 +45,11 @@ fn placed<'a>(
     let mut pieces: Vec<ClothPiece<'a>> = meshes
         .iter()
         .filter_map(|(id, mesh)| ClothPiece::placed(engine.piece(*id)?, mesh, 1))
+        .map(|piece| ClothPiece {
+            // The fabric these tests were tuned with (the default is cotton poplin since ticket 18).
+            fabric: Fabric::COTTON,
+            ..piece
+        })
         .collect();
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
@@ -182,7 +187,7 @@ fn flat(piece: PieceId, mesh: &Mesh, offset: f64) -> ClothPiece<'_> {
         generation: 1,
         warp: DVec2::Y,
         weft: DVec2::X,
-        fabric: Fabric::default(),
+        fabric: Fabric::COTTON,
         positions: mesh
             .positions
             .iter()
