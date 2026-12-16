@@ -62,6 +62,14 @@ body {
   outline-offset: 2px;
 }
 
+/* ---------- hatching ----------
+   The engraver's 45-degree lines. One motif for "not available" (disabled controls), "working"
+   (loading areas) and "tight" (the fit map). */
+:root { --tl-hatch: repeating-linear-gradient(-45deg, var(--hatch-line) 0 var(--stroke-hatch), transparent var(--stroke-hatch) var(--size-hatch-gap)); }
+.tl-hatch { background-image: var(--tl-hatch); }
+.tl-loading { background-image: var(--tl-hatch); animation: tl-hatch-move 900ms linear infinite; }
+@keyframes tl-hatch-move { to { background-position: 7.071px 0; } }
+
 /* ---------- button ---------- */
 .tl-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
@@ -81,7 +89,7 @@ body {
 .tl-btn--danger:hover { background: var(--status-danger); filter: brightness(1.08); }
 .tl-btn--icon { padding: 0; width: var(--tl-h); }
 .tl-btn[aria-pressed="true"] { background: var(--surface-selected); }
-.tl-btn:disabled, .tl-btn[aria-disabled="true"] { background: var(--surface-control); color: var(--ink-muted); cursor: not-allowed; filter: none; }
+.tl-btn:disabled, .tl-btn[aria-disabled="true"] { background: var(--surface-control) var(--tl-hatch); color: var(--ink-muted); cursor: not-allowed; filter: none; }
 .tl-kbd { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
 
 /* ---------- segmented control ---------- */
@@ -234,7 +242,8 @@ body {
   width: 400px; max-width: calc(100% - 32px); box-sizing: border-box; background: var(--surface-raised);
   border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-pop);
 }
-.tl-dialog__head { margin: 0; padding: var(--space-4) var(--space-4) var(--space-2); font-size: 20px; line-height: 26px; font-weight: 600; }
+.tl-dialog__head { margin: 0; padding: var(--space-4) var(--space-4) var(--space-2); font-family: var(--font-serif); font-optical-sizing: auto;
+  font-size: 20px; line-height: 26px; font-weight: 500; }
 .tl-dialog__body { margin: 0; padding: 0 var(--space-4) var(--space-4); color: var(--ink); }
 .tl-dialog__foot { display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line); }
 
@@ -402,6 +411,7 @@ body {
   }
 }
 .tl-field[data-disabled], .tl-field[data-disabled] input { color: var(--ink-muted); cursor: not-allowed; }
+.tl-field[data-disabled] { background-image: var(--tl-hatch); }
 .tl-field[data-disabled]:hover { border-color: transparent; }
 .tl-rail__group { display: contents; }
 .tl-section__body[hidden], .tl-tabpanel[hidden] { display: none; }
@@ -412,3 +422,62 @@ figure.tl-legend { margin: 0; }
 .tl-num { gap: var(--space-1); padding: 0 6px; }
 /* In a pair (W and H) the unit is not shown: put it in the row label ("Size (mm)"). Screen readers still get it. */
 .tl-prop__pair .tl-field__unit { display: none; }
+
+/* ---------- brand surfaces: engraving ----------
+   Art at the margins, precision on the cutting table. These classes are for the splash, empty
+   states, onboarding, the export flow, the tech pack cover and the Salon backdrop. Never inside the
+   pattern canvas, the inspector, menus or the tool rail. */
+.tl-motif { display: inline-block; color: var(--ornament-ink); line-height: 0; }
+.tl-motif > svg { display: block; width: 100%; height: auto; }
+.tl-rule { display: block; width: 100%; max-width: 320px; margin-inline: auto; }
+.tl-toile { position: absolute; inset: 0; display: block; color: var(--ornament-tint); pointer-events: none; }
+.tl-toile > svg { display: block; }
+.tl-toile--salon { color: var(--salon-ink); }
+
+/* a plate: a plain ground with a double engraved rule, so text never sits on the repeat */
+.tl-plate {
+  --tl-plate-ground: var(--surface-panel);
+  position: relative; background: var(--tl-plate-ground); border: 1px solid var(--ornament-ink);
+  box-shadow: 0 0 0 3px var(--tl-plate-ground), 0 0 0 4px var(--ornament-ink);
+}
+
+.tl-empty {
+  position: relative; display: grid; place-items: center; box-sizing: border-box; min-height: 100%;
+  padding: var(--space-8) var(--space-6); overflow: hidden; background: var(--surface-panel);
+}
+.tl-empty__toile { opacity: 0.7; }
+.tl-empty__plate {
+  display: grid; justify-items: center; gap: var(--space-3); max-width: 380px;
+  padding: var(--space-6) var(--space-8); text-align: center;
+}
+.tl-empty__art { width: 64px; }
+.tl-empty__title {
+  margin: 0; font-family: var(--font-serif); font-optical-sizing: auto; font-size: 32px; line-height: 36px;
+  font-weight: 400; color: var(--ink);
+}
+.tl-empty__text { margin: 0; max-width: 34ch; color: var(--ink-muted); }
+.tl-empty__actions { justify-content: center; margin-top: var(--space-1); }
+
+.tl-splash {
+  display: grid; justify-items: center; align-content: center; gap: var(--space-3); box-sizing: border-box;
+  min-height: 100%; padding: var(--space-8); background: var(--surface-panel); color: var(--ink); text-align: center;
+}
+.tl-splash__mark { width: 112px; }
+.tl-splash__name {
+  margin: var(--space-2) 0 0; font-family: var(--font-serif); font-optical-sizing: auto; font-size: 56px;
+  line-height: 56px; font-weight: 400; letter-spacing: -1px;
+}
+.tl-splash__rule { width: 220px; }
+.tl-splash__line { margin: 0; color: var(--ink-muted); }
+
+/* the engraving draws itself: every line has pathLength="1" (Motif engrave) */
+.tl-engrave [pathLength] { stroke-dasharray: 1; stroke-dashoffset: 1; animation: tl-engrave 1600ms var(--easing-standard) forwards; }
+@keyframes tl-engrave { to { stroke-dashoffset: 0; } }
+
+/* Salon: the presentation backdrop of the 3D view. The garment is still on neutral light; only the wall is toile. */
+.tl-viewport[data-backdrop="salon"] { background: var(--salon-ground); }
+
+@media (prefers-reduced-motion: reduce) {
+  .tl-engrave [pathLength] { animation: none; stroke-dashoffset: 0; }
+  .tl-loading { animation: none; }
+}

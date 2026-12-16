@@ -1,0 +1,35 @@
+<!-- @dsCard group="Brand" height=230 subtitle="Rule, plate, hatching" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ornament</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+</head>
+<body>
+<div id="root" class="tl-stack tl-pad" style="gap:var(--space-6)">
+  <div class="tl-row" style="gap:var(--space-8);align-items:flex-start">
+    <div class="tl-stack" style="width:280px">
+      <span class="tl-caption">Rule</span>
+      <span class="tl-motif tl-rule"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 10L138 10M182 10L312 10" stroke-width="0.8" /><path d="M20 13L134 13M186 13L300 13" stroke-width="0.4" /><path d="M146 10L160 4L174 10L160 16Z" stroke-width="0.9" /><path d="M153 10L160 7L167 10L160 13Z" stroke-width="0.6" /><circle cx="141" cy="10" r="1.3" stroke-width="0.7"/><circle cx="179" cy="10" r="1.3" stroke-width="0.7"/><circle cx="5" cy="10" r="1" stroke-width="0.7"/><circle cx="315" cy="10" r="1" stroke-width="0.7"/></svg></span>
+    </div>
+    <div class="tl-stack">
+      <span class="tl-caption">Plate</span>
+      <div class="tl-plate" style="padding:var(--space-4) var(--space-6);margin:4px"><span class="title">Export tech pack</span></div>
+    </div>
+  </div>
+  <div class="tl-row" style="gap:var(--space-8);align-items:flex-start">
+    <div class="tl-stack">
+      <span class="tl-caption">Hatching: disabled</span>
+      <div class="tl-row"><button class="tl-btn tl-btn--primary" disabled>Simulate</button><button class="tl-btn" disabled>Export</button></div>
+    </div>
+    <div class="tl-stack">
+      <span class="tl-caption">Hatching: loading</span>
+      <div class="tl-loading" role="progressbar" aria-label="Loading the avatar" style="width:220px;height:28px;border-radius:var(--radius-sm);box-shadow:inset 0 0 0 1px var(--line)"></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
