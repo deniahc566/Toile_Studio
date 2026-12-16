@@ -8,6 +8,7 @@ Delete, and "Open file" for a .toile file (the Files app and iCloud Drive on iPa
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Button, ConfirmDialog, Dialog, IconButton, TextField } from '@toile/ui';
   import type { ProjectInfo, ProjectSession } from './projects.svelte.js';
+  import StorageNote from './pwa/StorageNote.svelte';
 
   interface Props {
     open?: boolean;
@@ -75,6 +76,9 @@ Delete, and "Open file" for a .toile file (the Files app and iCloud Drive on iPa
     </ul>
   {:else}
     <p class="empty">No projects are on this device.</p>
+  {/if}
+  {#if projects.persistence}
+    <StorageNote persistence={projects.persistence} onExport={projects.current ? () => projects.exportProject() : null} />
   {/if}
   {#snippet footer()}
     <Button onclick={() => (open = false)}>Close</Button>

@@ -274,9 +274,16 @@ Everything on screen comes from the engine snapshot; every change goes through e
   .app {
     display: grid;
     grid-template-rows: auto 1fr auto;
+    box-sizing: border-box;
     height: 100vh;
     height: 100dvh;
+    /* viewport-fit=cover (Home Screen app): the chrome stays out of the rounded corners and the home indicator. */
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     background: var(--surface-app);
+  }
+  /* The messages stay above the status bar. */
+  :global(.tl-toaster) {
+    margin-bottom: env(safe-area-inset-bottom);
   }
   .top {
     display: flex;

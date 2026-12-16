@@ -8,6 +8,8 @@ import { toast } from '@toile/ui';
 import { untrack } from 'svelte';
 import { Autosave, AUTOSAVE_DELAY, type SaveJob } from './autosave.svelte.js';
 import type { EngineCore, EngineStore } from './engine.svelte.js';
+import { exportFile } from './export.js';
+import type { StoragePersistence } from './pwa/persistence.svelte.js';
 import { newProjectId, type ProjectInfo, type ProjectStorage } from './storage/types.js';
 
 export type { ProjectInfo } from './storage/types.js';
@@ -20,6 +22,8 @@ export interface SessionOptions {
   scratch?: () => EngineCore;
   /** Autosave delay in ms. */
   delay?: number;
+  /** Asks for persistent storage at the first write of the session (ticket 21). */
+  persistence?: StoragePersistence | null;
 }
 
 /** Why the engine has another project: the UI clears its state; after an open, it zooms to fit. */
@@ -35,6 +39,8 @@ export class ProjectSession {
   /** False if this browser cannot keep projects (no OPFS, or it failed). Then nothing is saved. */
   available: boolean = $state(true);
   readonly autosave: Autosave;
+  /** Whether the browser keeps the projects (persistent storage). Null: not asked (tests). */
+  readonly persistence: StoragePersistence | null;
   /** Called after the engine has another project. The UI clears the selection and the draft. */
   onreplace: (reason: ReplaceReason) => void = () => {};
 
@@ -50,6 +56,7 @@ export class ProjectSession {
     this.#storage = storage;
     this.#scratch = options.scratch ?? null;
     this.available = storage !== null;
+    this.persistence = options.persistence ?? null;
     this.autosave = new Autosave(() => this.#capture(), options.delay ?? AUTOSAVE_DELAY);
     this.autosave.onerror = (error) => {
       console.error(error);
@@ -203,6 +210,15 @@ export class ProjectSession {
     return true;
   }
 
+  /** Exports the open project (share sheet or download). Call it from a click. */
+  exportProject(): boolean {
+    const bytes = this.#engine.save();
+    const name = this.#engine.snapshot?.project?.name;
+    if (!bytes || name === undefined) return false;
+    void exportFile(bytes, name);
+    return true;
+  }
+
   /** Reads the project list again. */
   async refresh(): Promise<void> {
     if (!this.#storage) return;
@@ -248,6 +264,8 @@ export class ProjectSession {
     const snapshot = this.#engine.snapshot;
     const bytes = this.#engine.save();
     if (!storage || !info || !snapshot?.project || !bytes) return null;
+    // The first write of the session: ask the browser to keep the projects (once).
+    void this.persistence?.request(() => this.exportProject());
     const name = snapshot.project.name;
     return {
       revision: snapshot.revision,
