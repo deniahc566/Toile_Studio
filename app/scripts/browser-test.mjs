@@ -136,6 +136,16 @@ async function statusBar(page) {
 }
 
 async function axe(page, label) {
+  // Let transitions end first: right after a theme change a button's background is still on its
+  // way to the new color while its text already has it, and axe would measure that mix.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => {})),
+    ),
+  );
   await page.addScriptTag({ content: axeSource });
   const { violations, passes } = await page.evaluate(() =>
     window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } }),
