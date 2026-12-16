@@ -1,0 +1,1685 @@
+{
+  "$description": "Toile design tokens. Single source of truth (DTCG format). Edit this file, then run scripts/build_tokens.py.",
+  "primitive": {
+    "graphite": {
+      "0": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.995,
+            0.003,
+            255
+          ],
+          "alpha": 1
+        }
+      },
+      "50": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.975,
+            0.003,
+            255
+          ],
+          "alpha": 1
+        }
+      },
+      "100": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.945,
+            0.006,
+            255
+          ],
+          "alpha": 1
+        }
+      },
+      "150": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.915,
+            0.006,
+            255
+          ],
+          "alpha": 1
+        }
+      },
+      "200": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.885,
+            0.006,
+            255
+          ],
+          "alpha": 1
+        }
+      },
+      "300": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.8,
+            0.006,
+            255
+          ],
+          "alpha": 1
+        }
+      },
+      "400": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.7,
+            0.006,
+            255
+          ],
+          "alpha": 1
+        }
+      },
+      "500": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.6,
+            0.006,
+            255
+          ],
+          "alpha": 1
+        }
+      },
+      "600": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.5,
+            0.006,
+            255
+          ],
+          "alpha": 1
+        }
+      },
+      "700": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.4,
+            0.006,
+            255
+          ],
+          "alpha": 1
+        }
+      },
+      "750": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.35,
+            0.006,
+            255
+          ],
+          "alpha": 1
+        }
+      },
+      "800": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.31,
+            0.006,
+            255
+          ],
+          "alpha": 1
+        }
+      },
+      "850": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.265,
+            0.006,
+            255
+          ],
+          "alpha": 1
+        }
+      },
+      "900": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.225,
+            0.006,
+            255
+          ],
+          "alpha": 1
+        }
+      },
+      "950": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.185,
+            0.006,
+            255
+          ],
+          "alpha": 1
+        }
+      },
+      "1000": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.15,
+            0.006,
+            255
+          ],
+          "alpha": 1
+        }
+      }
+    },
+    "lime": {
+      "300": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.93,
+            0.17,
+            125
+          ],
+          "alpha": 1
+        }
+      },
+      "400": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.88,
+            0.2,
+            125
+          ],
+          "alpha": 1
+        }
+      },
+      "500": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.8,
+            0.2,
+            125
+          ],
+          "alpha": 1
+        }
+      },
+      "700": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.52,
+            0.14,
+            125
+          ],
+          "alpha": 1
+        }
+      },
+      "800": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.45,
+            0.12,
+            125
+          ],
+          "alpha": 1
+        }
+      }
+    },
+    "cobalt": {
+      "400": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.7,
+            0.15,
+            258
+          ],
+          "alpha": 1
+        }
+      },
+      "600": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.5,
+            0.19,
+            262
+          ],
+          "alpha": 1
+        }
+      }
+    },
+    "orange": {
+      "400": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.76,
+            0.15,
+            55
+          ],
+          "alpha": 1
+        }
+      },
+      "600": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.58,
+            0.17,
+            48
+          ],
+          "alpha": 1
+        }
+      }
+    },
+    "violet": {
+      "400": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.72,
+            0.15,
+            305
+          ],
+          "alpha": 1
+        }
+      },
+      "600": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.52,
+            0.2,
+            305
+          ],
+          "alpha": 1
+        }
+      }
+    },
+    "red": {
+      "400": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.7,
+            0.18,
+            25
+          ],
+          "alpha": 1
+        }
+      },
+      "600": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.53,
+            0.2,
+            27
+          ],
+          "alpha": 1
+        }
+      }
+    },
+    "amber": {
+      "400": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.83,
+            0.15,
+            80
+          ],
+          "alpha": 1
+        }
+      },
+      "600": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.6,
+            0.13,
+            70
+          ],
+          "alpha": 1
+        }
+      }
+    },
+    "teal": {
+      "400": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.78,
+            0.12,
+            180
+          ],
+          "alpha": 1
+        }
+      },
+      "600": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.52,
+            0.1,
+            185
+          ],
+          "alpha": 1
+        }
+      }
+    },
+    "chalk": {
+      "white": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.94,
+            0.012,
+            95
+          ],
+          "alpha": 1
+        }
+      }
+    },
+    "yellow": {
+      "300": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.88,
+            0.12,
+            95
+          ],
+          "alpha": 1
+        }
+      },
+      "700": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.55,
+            0.11,
+            85
+          ],
+          "alpha": 1
+        }
+      }
+    },
+    "pink": {
+      "300": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.82,
+            0.09,
+            355
+          ],
+          "alpha": 1
+        }
+      },
+      "700": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.55,
+            0.15,
+            355
+          ],
+          "alpha": 1
+        }
+      }
+    }
+  },
+  "theme": {
+    "dark": {
+      "surface": {
+        "app": {
+          "$type": "color",
+          "$value": "{primitive.graphite.1000}",
+          "$description": "Window ground behind panels."
+        },
+        "panel": {
+          "$type": "color",
+          "$value": "{primitive.graphite.900}",
+          "$description": "Panels, inspector, tool rail."
+        },
+        "raised": {
+          "$type": "color",
+          "$value": "{primitive.graphite.850}",
+          "$description": "Menus, popovers, dialogs, tooltips."
+        },
+        "control": {
+          "$type": "color",
+          "$value": "{primitive.graphite.800}",
+          "$description": "Resting fill of fields and secondary buttons."
+        },
+        "control-hover": {
+          "$type": "color",
+          "$value": "{primitive.graphite.750}",
+          "$description": "Hover and pressed fill of controls."
+        },
+        "selected": {
+          "$type": "color",
+          "$value": "{primitive.graphite.700}",
+          "$description": "Selected segment, active tool, pressed toggle button. Text on it uses ink, never ink-muted."
+        }
+      },
+      "line": {
+        "default": {
+          "$type": "color",
+          "$value": "{primitive.graphite.800}",
+          "$description": "Hairline dividers. Decorative only."
+        },
+        "strong": {
+          "$type": "color",
+          "$value": "{primitive.graphite.500}",
+          "$description": "Control borders that identify a field (3:1)."
+        }
+      },
+      "ink": {
+        "default": {
+          "$type": "color",
+          "$value": "{primitive.graphite.100}",
+          "$description": "Body text and labels on every surface."
+        },
+        "muted": {
+          "$type": "color",
+          "$value": "{primitive.graphite.400}",
+          "$description": "Secondary text, units, hints on every surface."
+        }
+      },
+      "accent": {
+        "fill": {
+          "$type": "color",
+          "$value": "{primitive.lime.400}",
+          "$description": "Primary button fill. One per view."
+        },
+        "fill-hover": {
+          "$type": "color",
+          "$value": "{primitive.lime.300}",
+          "$description": "Primary button hover."
+        },
+        "ink": {
+          "$type": "color",
+          "$value": "{primitive.lime.400}",
+          "$description": "Accent as text, icon or line on surfaces."
+        },
+        "on": {
+          "$type": "color",
+          "$value": "{primitive.graphite.1000}",
+          "$description": "Text and icons on accent.fill."
+        }
+      },
+      "focus": {
+        "ring": {
+          "$type": "color",
+          "$value": "{primitive.lime.400}",
+          "$description": "2px solid focus ring, 2px offset."
+        }
+      },
+      "selection": {
+        "line": {
+          "$type": "color",
+          "$value": "{primitive.lime.400}",
+          "$description": "Selected geometry on the canvas and in 3D."
+        },
+        "wash": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.88,
+              0.2,
+              125
+            ],
+            "alpha": 0.18
+          }
+        }
+      },
+      "axis": {
+        "warp": {
+          "$type": "color",
+          "$value": "{primitive.cobalt.400}",
+          "$description": "Warp direction (lengthwise grain). Lines and icons only."
+        },
+        "weft": {
+          "$type": "color",
+          "$value": "{primitive.orange.400}",
+          "$description": "Weft direction (crosswise grain). Lines and icons only."
+        },
+        "bias": {
+          "$type": "color",
+          "$value": "{primitive.violet.400}",
+          "$description": "Bias (45 degrees). Lines and icons only."
+        }
+      },
+      "status": {
+        "danger": {
+          "$type": "color",
+          "$value": "{primitive.red.400}",
+          "$description": "Errors and destructive actions. Always with an icon or word."
+        },
+        "warning": {
+          "$type": "color",
+          "$value": "{primitive.amber.400}",
+          "$description": "Warnings. Always with an icon or word."
+        },
+        "success": {
+          "$type": "color",
+          "$value": "{primitive.teal.400}",
+          "$description": "Completed states. Always with an icon or word."
+        },
+        "on-danger": {
+          "$type": "color",
+          "$value": "{primitive.graphite.1000}",
+          "$description": "Text on status.danger fill."
+        }
+      },
+      "canvas": {
+        "bg": {
+          "$type": "color",
+          "$value": "{primitive.graphite.950}",
+          "$description": "2D pattern canvas ground (the cutting mat)."
+        },
+        "grid": {
+          "$type": "color",
+          "$value": "{primitive.graphite.900}",
+          "$description": "Minor grid, 10 mm."
+        },
+        "grid-major": {
+          "$type": "color",
+          "$value": "{primitive.graphite.850}",
+          "$description": "Major grid, 100 mm."
+        },
+        "outline": {
+          "$type": "color",
+          "$value": "{primitive.chalk.white}",
+          "$description": "Piece outline, 1.5px solid."
+        },
+        "internal": {
+          "$type": "color",
+          "$value": "{primitive.yellow.300}",
+          "$description": "Internal lines and fold lines."
+        },
+        "notch": {
+          "$type": "color",
+          "$value": "{primitive.pink.300}",
+          "$description": "Notch marks."
+        }
+      },
+      "scrim": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0,
+            0,
+            0
+          ],
+          "alpha": 0.6
+        }
+      },
+      "shadow": {
+        "pop": {
+          "$type": "shadow",
+          "$description": "Menus, popovers and dialogs only. Panels use borders, not shadows.",
+          "$value": [
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0,
+                  0,
+                  0
+                ],
+                "alpha": 0.5
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 8,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 24,
+                "unit": "px"
+              },
+              "spread": {
+                "value": 0,
+                "unit": "px"
+              }
+            }
+          ]
+        }
+      },
+      "seam": {
+        "1": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.82,
+              0.1,
+              230
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S1: band and label on the canvas."
+        },
+        "2": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.82,
+              0.1,
+              165
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S2: band and label on the canvas."
+        },
+        "3": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.82,
+              0.1,
+              60
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S3: band and label on the canvas."
+        },
+        "4": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.82,
+              0.1,
+              310
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S4: band and label on the canvas."
+        },
+        "5": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.66,
+              0.1,
+              230
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S5: band and label on the canvas."
+        },
+        "6": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.66,
+              0.1,
+              165
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S6: band and label on the canvas."
+        },
+        "7": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.66,
+              0.1,
+              60
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S7: band and label on the canvas."
+        },
+        "8": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.66,
+              0.1,
+              310
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S8: band and label on the canvas."
+        }
+      }
+    },
+    "light": {
+      "surface": {
+        "app": {
+          "$type": "color",
+          "$value": "{primitive.graphite.100}",
+          "$description": "Window ground behind panels."
+        },
+        "panel": {
+          "$type": "color",
+          "$value": "{primitive.graphite.0}",
+          "$description": "Panels, inspector, tool rail."
+        },
+        "raised": {
+          "$type": "color",
+          "$value": "{primitive.graphite.0}",
+          "$description": "Menus, popovers, dialogs, tooltips."
+        },
+        "control": {
+          "$type": "color",
+          "$value": "{primitive.graphite.100}",
+          "$description": "Resting fill of fields and secondary buttons."
+        },
+        "control-hover": {
+          "$type": "color",
+          "$value": "{primitive.graphite.200}",
+          "$description": "Hover and pressed fill of controls."
+        },
+        "selected": {
+          "$type": "color",
+          "$value": "{primitive.graphite.0}",
+          "$description": "Selected segment, active tool, pressed toggle button. Text on it uses ink, never ink-muted."
+        }
+      },
+      "line": {
+        "default": {
+          "$type": "color",
+          "$value": "{primitive.graphite.200}",
+          "$description": "Hairline dividers. Decorative only."
+        },
+        "strong": {
+          "$type": "color",
+          "$value": "{primitive.graphite.500}",
+          "$description": "Control borders that identify a field (3:1)."
+        }
+      },
+      "ink": {
+        "default": {
+          "$type": "color",
+          "$value": "{primitive.graphite.950}",
+          "$description": "Body text and labels on every surface."
+        },
+        "muted": {
+          "$type": "color",
+          "$value": "{primitive.graphite.600}",
+          "$description": "Secondary text, units, hints on every surface."
+        }
+      },
+      "accent": {
+        "fill": {
+          "$type": "color",
+          "$value": "{primitive.lime.700}",
+          "$description": "Primary button fill. One per view."
+        },
+        "fill-hover": {
+          "$type": "color",
+          "$value": "{primitive.lime.800}",
+          "$description": "Primary button hover."
+        },
+        "ink": {
+          "$type": "color",
+          "$value": "{primitive.lime.700}",
+          "$description": "Accent as text, icon or line on surfaces."
+        },
+        "on": {
+          "$type": "color",
+          "$value": "{primitive.graphite.0}",
+          "$description": "Text and icons on accent.fill."
+        }
+      },
+      "focus": {
+        "ring": {
+          "$type": "color",
+          "$value": "{primitive.lime.700}",
+          "$description": "2px solid focus ring, 2px offset."
+        }
+      },
+      "selection": {
+        "line": {
+          "$type": "color",
+          "$value": "{primitive.lime.700}",
+          "$description": "Selected geometry on the canvas and in 3D."
+        },
+        "wash": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.52,
+              0.14,
+              125
+            ],
+            "alpha": 0.14
+          }
+        }
+      },
+      "axis": {
+        "warp": {
+          "$type": "color",
+          "$value": "{primitive.cobalt.600}",
+          "$description": "Warp direction (lengthwise grain). Lines and icons only."
+        },
+        "weft": {
+          "$type": "color",
+          "$value": "{primitive.orange.600}",
+          "$description": "Weft direction (crosswise grain). Lines and icons only."
+        },
+        "bias": {
+          "$type": "color",
+          "$value": "{primitive.violet.600}",
+          "$description": "Bias (45 degrees). Lines and icons only."
+        }
+      },
+      "status": {
+        "danger": {
+          "$type": "color",
+          "$value": "{primitive.red.600}",
+          "$description": "Errors and destructive actions. Always with an icon or word."
+        },
+        "warning": {
+          "$type": "color",
+          "$value": "{primitive.amber.600}",
+          "$description": "Warnings. Always with an icon or word."
+        },
+        "success": {
+          "$type": "color",
+          "$value": "{primitive.teal.600}",
+          "$description": "Completed states. Always with an icon or word."
+        },
+        "on-danger": {
+          "$type": "color",
+          "$value": "{primitive.graphite.0}",
+          "$description": "Text on status.danger fill."
+        }
+      },
+      "canvas": {
+        "bg": {
+          "$type": "color",
+          "$value": "{primitive.graphite.50}",
+          "$description": "2D pattern canvas ground (the cutting mat)."
+        },
+        "grid": {
+          "$type": "color",
+          "$value": "{primitive.graphite.150}",
+          "$description": "Minor grid, 10 mm."
+        },
+        "grid-major": {
+          "$type": "color",
+          "$value": "{primitive.graphite.200}",
+          "$description": "Major grid, 100 mm."
+        },
+        "outline": {
+          "$type": "color",
+          "$value": "{primitive.graphite.950}",
+          "$description": "Piece outline, 1.5px solid."
+        },
+        "internal": {
+          "$type": "color",
+          "$value": "{primitive.yellow.700}",
+          "$description": "Internal lines and fold lines."
+        },
+        "notch": {
+          "$type": "color",
+          "$value": "{primitive.pink.700}",
+          "$description": "Notch marks."
+        }
+      },
+      "scrim": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.15,
+            0.006,
+            255
+          ],
+          "alpha": 0.4
+        }
+      },
+      "shadow": {
+        "pop": {
+          "$type": "shadow",
+          "$description": "Menus, popovers and dialogs only. Panels use borders, not shadows.",
+          "$value": [
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0.15,
+                  0.006,
+                  255
+                ],
+                "alpha": 0.18
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 8,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 24,
+                "unit": "px"
+              },
+              "spread": {
+                "value": 0,
+                "unit": "px"
+              }
+            }
+          ]
+        }
+      },
+      "seam": {
+        "1": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.58,
+              0.12,
+              230
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S1: band and label on the canvas."
+        },
+        "2": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.58,
+              0.12,
+              165
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S2: band and label on the canvas."
+        },
+        "3": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.58,
+              0.12,
+              60
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S3: band and label on the canvas."
+        },
+        "4": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.58,
+              0.12,
+              310
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S4: band and label on the canvas."
+        },
+        "5": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.45,
+              0.12,
+              230
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S5: band and label on the canvas."
+        },
+        "6": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.45,
+              0.12,
+              165
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S6: band and label on the canvas."
+        },
+        "7": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.45,
+              0.12,
+              60
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S7: band and label on the canvas."
+        },
+        "8": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.45,
+              0.12,
+              310
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S8: band and label on the canvas."
+        }
+      }
+    }
+  },
+  "shared": {
+    "viewport": {
+      "top": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.5,
+            0,
+            0
+          ],
+          "alpha": 1
+        },
+        "$description": "3D viewport gradient top. Neutral in every theme."
+      },
+      "bottom": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.38,
+            0,
+            0
+          ],
+          "alpha": 1
+        },
+        "$description": "3D viewport gradient bottom. Neutral in every theme."
+      },
+      "selection": {
+        "$type": "color",
+        "$value": "{primitive.lime.400}",
+        "$description": "Selection in the 3D viewport. Bright lime in every theme, because the viewport ground never changes."
+      },
+      "halo": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.15,
+            0.006,
+            255
+          ],
+          "alpha": 0.55
+        },
+        "$description": "Dark halo under axis lines and selection in 3D, so they read on any fabric."
+      }
+    },
+    "map": {
+      "0": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.2588,
+            0.0392,
+            0.4078
+          ],
+          "alpha": 1,
+          "hex": "#420a68"
+        },
+        "$description": "Strain, stress and pressure map stop (inferno, 0.2 to 1.0)."
+      },
+      "1": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.5765,
+            0.149,
+            0.4039
+          ],
+          "alpha": 1,
+          "hex": "#932667"
+        },
+        "$description": "Strain, stress and pressure map stop (inferno, 0.2 to 1.0)."
+      },
+      "2": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.8667,
+            0.3176,
+            0.2275
+          ],
+          "alpha": 1,
+          "hex": "#dd513a"
+        },
+        "$description": "Strain, stress and pressure map stop (inferno, 0.2 to 1.0)."
+      },
+      "3": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.9882,
+            0.6471,
+            0.0392
+          ],
+          "alpha": 1,
+          "hex": "#fca50a"
+        },
+        "$description": "Strain, stress and pressure map stop (inferno, 0.2 to 1.0)."
+      },
+      "4": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.9882,
+            1.0,
+            0.6431
+          ],
+          "alpha": 1,
+          "hex": "#fcffa4"
+        },
+        "$description": "Strain, stress and pressure map stop (inferno, 0.2 to 1.0)."
+      }
+    },
+    "brand": {
+      "indigo": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.27,
+            0.06,
+            268
+          ],
+          "alpha": 1
+        },
+        "$description": "Selvedge brand surfaces only: landing, splash, app icon."
+      },
+      "selvedge": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.55,
+            0.18,
+            28
+          ],
+          "alpha": 1
+        },
+        "$description": "Selvedge brand surfaces only: landing, splash, app icon."
+      },
+      "ecru": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.95,
+            0.02,
+            90
+          ],
+          "alpha": 1
+        },
+        "$description": "Selvedge brand surfaces only: landing, splash, app icon."
+      }
+    }
+  },
+  "base": {
+    "space": {
+      "1": {
+        "$type": "dimension",
+        "$value": {
+          "value": 4,
+          "unit": "px"
+        }
+      },
+      "2": {
+        "$type": "dimension",
+        "$value": {
+          "value": 8,
+          "unit": "px"
+        }
+      },
+      "3": {
+        "$type": "dimension",
+        "$value": {
+          "value": 12,
+          "unit": "px"
+        }
+      },
+      "4": {
+        "$type": "dimension",
+        "$value": {
+          "value": 16,
+          "unit": "px"
+        }
+      },
+      "6": {
+        "$type": "dimension",
+        "$value": {
+          "value": 24,
+          "unit": "px"
+        }
+      },
+      "8": {
+        "$type": "dimension",
+        "$value": {
+          "value": 32,
+          "unit": "px"
+        }
+      },
+      "12": {
+        "$type": "dimension",
+        "$value": {
+          "value": 48,
+          "unit": "px"
+        }
+      }
+    },
+    "radius": {
+      "xs": {
+        "$type": "dimension",
+        "$value": {
+          "value": 2,
+          "unit": "px"
+        },
+        "$description": "Handles, badges."
+      },
+      "sm": {
+        "$type": "dimension",
+        "$value": {
+          "value": 4,
+          "unit": "px"
+        },
+        "$description": "Controls."
+      },
+      "md": {
+        "$type": "dimension",
+        "$value": {
+          "value": 6,
+          "unit": "px"
+        },
+        "$description": "Panels, menus, dialogs."
+      }
+    },
+    "size": {
+      "control-compact": {
+        "$type": "dimension",
+        "$value": {
+          "value": 28,
+          "unit": "px"
+        }
+      },
+      "control-touch": {
+        "$type": "dimension",
+        "$value": {
+          "value": 44,
+          "unit": "px"
+        }
+      },
+      "icon-compact": {
+        "$type": "dimension",
+        "$value": {
+          "value": 16,
+          "unit": "px"
+        }
+      },
+      "icon-touch": {
+        "$type": "dimension",
+        "$value": {
+          "value": 24,
+          "unit": "px"
+        }
+      },
+      "rail-compact": {
+        "$type": "dimension",
+        "$value": {
+          "value": 40,
+          "unit": "px"
+        }
+      },
+      "rail-touch": {
+        "$type": "dimension",
+        "$value": {
+          "value": 64,
+          "unit": "px"
+        }
+      },
+      "hit-min": {
+        "$type": "dimension",
+        "$value": {
+          "value": 44,
+          "unit": "px"
+        }
+      }
+    },
+    "stroke": {
+      "outline": {
+        "$type": "dimension",
+        "$value": {
+          "value": 1.5,
+          "unit": "px"
+        }
+      },
+      "detail": {
+        "$type": "dimension",
+        "$value": {
+          "value": 1,
+          "unit": "px"
+        }
+      },
+      "selection": {
+        "$type": "dimension",
+        "$value": {
+          "value": 2,
+          "unit": "px"
+        }
+      },
+      "focus": {
+        "$type": "dimension",
+        "$value": {
+          "value": 2,
+          "unit": "px"
+        }
+      }
+    },
+    "duration": {
+      "fast": {
+        "$type": "duration",
+        "$value": {
+          "value": 120,
+          "unit": "ms"
+        }
+      },
+      "base": {
+        "$type": "duration",
+        "$value": {
+          "value": 200,
+          "unit": "ms"
+        }
+      }
+    },
+    "easing": {
+      "standard": {
+        "$type": "cubicBezier",
+        "$value": [
+          0.2,
+          0,
+          0,
+          1
+        ]
+      }
+    },
+    "font": {
+      "family": {
+        "sans": {
+          "$type": "fontFamily",
+          "$value": [
+            "IBM Plex Sans",
+            "system-ui",
+            "sans-serif"
+          ]
+        },
+        "mono": {
+          "$type": "fontFamily",
+          "$value": [
+            "IBM Plex Mono",
+            "ui-monospace",
+            "monospace"
+          ]
+        }
+      }
+    },
+    "typography": {
+      "display": {
+        "$type": "typography",
+        "$description": "Empty states and splash titles.",
+        "$value": {
+          "fontFamily": "{base.font.family.sans}",
+          "fontSize": {
+            "value": 32,
+            "unit": "px"
+          },
+          "fontWeight": 600,
+          "lineHeight": 1.125,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      },
+      "title": {
+        "$type": "typography",
+        "$description": "Dialog and page titles.",
+        "$value": {
+          "fontFamily": "{base.font.family.sans}",
+          "fontSize": {
+            "value": 20,
+            "unit": "px"
+          },
+          "fontWeight": 600,
+          "lineHeight": 1.3,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      },
+      "heading": {
+        "$type": "typography",
+        "$description": "Panel and section headers.",
+        "$value": {
+          "fontFamily": "{base.font.family.sans}",
+          "fontSize": {
+            "value": 15,
+            "unit": "px"
+          },
+          "fontWeight": 600,
+          "lineHeight": 1.3333,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      },
+      "body": {
+        "$type": "typography",
+        "$description": "Default UI text, compact density.",
+        "$value": {
+          "fontFamily": "{base.font.family.sans}",
+          "fontSize": {
+            "value": 13,
+            "unit": "px"
+          },
+          "fontWeight": 400,
+          "lineHeight": 1.3846,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      },
+      "body-touch": {
+        "$type": "typography",
+        "$description": "Default UI text, touch density.",
+        "$value": {
+          "fontFamily": "{base.font.family.sans}",
+          "fontSize": {
+            "value": 15,
+            "unit": "px"
+          },
+          "fontWeight": 400,
+          "lineHeight": 1.3333,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      },
+      "label": {
+        "$type": "typography",
+        "$description": "Field labels, tabs, button text (compact).",
+        "$value": {
+          "fontFamily": "{base.font.family.sans}",
+          "fontSize": {
+            "value": 12,
+            "unit": "px"
+          },
+          "fontWeight": 500,
+          "lineHeight": 1.3333,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      },
+      "caption": {
+        "$type": "typography",
+        "$description": "Hints, legends, status bar.",
+        "$value": {
+          "fontFamily": "{base.font.family.sans}",
+          "fontSize": {
+            "value": 11,
+            "unit": "px"
+          },
+          "fontWeight": 400,
+          "lineHeight": 1.2727,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      },
+      "data": {
+        "$type": "typography",
+        "$description": "Measurements, coordinates, fabric values (tabular).",
+        "$value": {
+          "fontFamily": "{base.font.family.mono}",
+          "fontSize": {
+            "value": 12,
+            "unit": "px"
+          },
+          "fontWeight": 400,
+          "lineHeight": 1.3333,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      },
+      "data-strong": {
+        "$type": "typography",
+        "$description": "Emphasised values, seam length deltas.",
+        "$value": {
+          "fontFamily": "{base.font.family.mono}",
+          "fontSize": {
+            "value": 12,
+            "unit": "px"
+          },
+          "fontWeight": 500,
+          "lineHeight": 1.3333,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      },
+      "data-touch": {
+        "$type": "typography",
+        "$description": "Measurements at touch density.",
+        "$value": {
+          "fontFamily": "{base.font.family.mono}",
+          "fontSize": {
+            "value": 15,
+            "unit": "px"
+          },
+          "fontWeight": 400,
+          "lineHeight": 1.3333,
+          "letterSpacing": {
+            "value": 0,
+            "unit": "px"
+          }
+        }
+      }
+    }
+  }
+}

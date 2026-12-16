@@ -1,0 +1,34 @@
+<!-- @dsCard group="Foundations" height=300 subtitle="Compact and touch" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Density</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+.cols { display:grid; grid-template-columns: 1fr 1fr; gap: 0; }
+.col { padding: 16px; display:flex; flex-direction:column; gap: var(--tl-gap); align-items:flex-start; }
+.col + .col { border-left: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<div id="root" class="cols">
+  <div class="col" data-density="compact">
+    <span class="tl-label">Compact · mouse, trackpad, Pencil</span>
+    <div class="tl-row"><button class="tl-btn tl-btn--primary">Sew edges</button><button class="tl-btn">Cancel</button></div>
+    <label class="tl-field tl-num" style="width:200px"><span class="tl-num__scrub">W</span><input value="412.5" aria-label="Width"><span class="tl-field__unit">mm</span></label>
+    <div class="tl-seg" role="radiogroup" aria-label="View"><button class="tl-seg__item" role="radio" aria-checked="true">2D</button><button class="tl-seg__item" role="radio" aria-checked="false">3D</button><button class="tl-seg__item" role="radio" aria-checked="false">Split</button></div>
+    <label class="tl-switch-row"><button class="tl-switch" role="switch" aria-checked="true" aria-label="Snap"></button>Snap to grid</label>
+  </div>
+  <div class="col" data-density="touch">
+    <span class="tl-label">Touch · finger</span>
+    <div class="tl-row"><button class="tl-btn tl-btn--primary">Sew edges</button><button class="tl-btn">Cancel</button></div>
+    <label class="tl-field tl-num" style="width:200px"><span class="tl-num__scrub">W</span><input value="412.5" aria-label="Width"><span class="tl-field__unit">mm</span></label>
+    <div class="tl-seg" role="radiogroup" aria-label="View"><button class="tl-seg__item" role="radio" aria-checked="true">2D</button><button class="tl-seg__item" role="radio" aria-checked="false">3D</button><button class="tl-seg__item" role="radio" aria-checked="false">Split</button></div>
+    <label class="tl-switch-row"><button class="tl-switch" role="switch" aria-checked="true" aria-label="Snap"></button>Snap to grid</label>
+  </div>
+</div>
+</body>
+</html>

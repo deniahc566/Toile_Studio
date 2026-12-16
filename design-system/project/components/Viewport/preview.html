@@ -1,0 +1,44 @@
+<!-- @dsCard group="Canvas" height=340 subtitle="3D window chrome" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Viewport</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+</head>
+<body>
+<div id="root" class="tl-viewport" style="height:340px">
+  <svg viewBox="0 0 720 340" width="100%" height="340" aria-label="T-shirt with strain map" role="img" style="position:absolute;inset:0">
+    <defs>
+      <radialGradient id="strain" cx="50%" cy="34%" r="62%">
+        <stop offset="0" style="stop-color:var(--map-4)"/><stop offset=".22" style="stop-color:var(--map-3)"/>
+        <stop offset=".45" style="stop-color:var(--map-2)"/><stop offset=".7" style="stop-color:var(--map-1)"/>
+        <stop offset="1" style="stop-color:var(--map-0)"/>
+      </radialGradient>
+    </defs>
+    <path d="M300 60 Q360 84 420 60 L490 92 L470 150 L440 140 L440 300 L280 300 L280 140 L250 150 L230 92 Z" fill="url(#strain)"/>
+    <path class="select3d-halo" d="M420 60 L490 92 L470 150 L440 140"/><path class="select3d" d="M420 60 L490 92 L470 150 L440 140"/>
+    <g class="tl-gizmo" transform="translate(48 296)">
+      <line class="halo" x1="0" y1="0" x2="0" y2="-34"/><line class="halo" x1="0" y1="0" x2="34" y2="0"/><line class="halo" x1="0" y1="0" x2="24" y2="-24"/>
+      <line class="warp" x1="0" y1="0" x2="0" y2="-34"/><line class="weft" x1="0" y1="0" x2="34" y2="0"/><line class="bias" x1="0" y1="0" x2="24" y2="-24"/>
+    </g>
+  </svg>
+  <div class="tl-overlay" style="top:12px;left:12px">
+    <div class="tl-seg" role="radiogroup" aria-label="Map" style="background:transparent">
+      <button class="tl-seg__item" role="radio" aria-checked="true">Strain</button>
+      <button class="tl-seg__item" role="radio" aria-checked="false">Stress</button>
+      <button class="tl-seg__item" role="radio" aria-checked="false">Off</button>
+    </div>
+  </div>
+  <div class="tl-overlay" style="top:12px;right:12px">
+    <button class="tl-btn tl-btn--icon tl-btn--ghost" aria-label="Drape"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5c3 1.5 11 1.5 14 0v14c-3-1.5-11-1.5-14 0z"/><path d="M10 9.5v5l4-2.5z"/></svg></button>
+    <button class="tl-btn tl-btn--icon tl-btn--ghost" aria-label="Measure"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15.5L15.5 3l5.5 5.5L8.5 21z"/><path d="M7 11.5l2 2M10 8.5l2 2M13 5.5l2 2"/></svg></button>
+  </div>
+  <div class="tl-overlay" style="bottom:12px;right:12px;padding:8px 10px">
+    <div class="tl-legend"><div class="tl-legend__bar"></div><div class="tl-legend__ticks"><span>0 %</span><span>5</span><span>10</span><span>15</span><span>20 %</span></div></div>
+  </div>
+</div>
+</body>
+</html>

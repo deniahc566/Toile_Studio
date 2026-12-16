@@ -1,0 +1,50 @@
+<!-- @dsCard group="Navigation" height=560 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ToolRail</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+</head>
+<body>
+<div id="root" class="tl-row" style="align-items:flex-start;gap:24px;padding:16px">
+<nav class="tl-rail" data-density="compact" aria-label="Tools">
+  <button class="tl-rail__tool" aria-pressed="true" aria-label="Select"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5l12 7.5-5.5 1.5L10 18.5z"/></svg><span class="tl-rail__label">Select</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Draw"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18.5L7 6l11 2.5 1.5 10z"/><path d="M4 17.5h2v2H4zM6 5h2v2H6zM17 7.5h2v2h-2zM18.5 17.5h2v2h-2z" stroke-width="1"/></svg><span class="tl-rail__label">Draw</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Line"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M8 16c1.5-5 5-6.5 8-8"/></svg><span class="tl-rail__label">Line</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Dart"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5h18"/><path d="M8.5 5.5L12 19l3.5-13.5"/></svg><span class="tl-rail__label">Dart</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Pleat"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M12 4v16M19 4v16"/><path d="M5 12h5.5m0 0l-2-2m2 2l-2 2M12 12h5.5m0 0l-2-2m2 2l-2 2"/></svg><span class="tl-rail__label">Pleat</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Notch"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18"/><path d="M12 8v7M8.5 15h7"/></svg><span class="tl-rail__label">Notch</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Sew"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16M4 18.5h16"/><path d="M7 7.5v9M12 7.5v9M17 7.5v9" stroke-dasharray="2 2"/></svg><span class="tl-rail__label">Sew</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Grain"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/></svg><span class="tl-rail__label">Grain</span></button>
+  <span class="tl-rail__sep"></span>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Drape"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5c3 1.5 11 1.5 14 0v14c-3-1.5-11-1.5-14 0z"/><path d="M10 9.5v5l4-2.5z"/></svg><span class="tl-rail__label">Drape</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Measure"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15.5L15.5 3l5.5 5.5L8.5 21z"/><path d="M7 11.5l2 2M10 8.5l2 2M13 5.5l2 2"/></svg><span class="tl-rail__label">Measure</span></button>
+</nav>
+<nav class="tl-rail" data-density="touch" aria-label="Tools">
+  <button class="tl-rail__tool" aria-pressed="true" aria-label="Select"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5l12 7.5-5.5 1.5L10 18.5z"/></svg><span class="tl-rail__label">Select</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Draw"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18.5L7 6l11 2.5 1.5 10z"/><path d="M4 17.5h2v2H4zM6 5h2v2H6zM17 7.5h2v2h-2zM18.5 17.5h2v2h-2z" stroke-width="1"/></svg><span class="tl-rail__label">Draw</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Line"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M8 16c1.5-5 5-6.5 8-8"/></svg><span class="tl-rail__label">Line</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Dart"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.5h18"/><path d="M8.5 5.5L12 19l3.5-13.5"/></svg><span class="tl-rail__label">Dart</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Pleat"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M12 4v16M19 4v16"/><path d="M5 12h5.5m0 0l-2-2m2 2l-2 2M12 12h5.5m0 0l-2-2m2 2l-2 2"/></svg><span class="tl-rail__label">Pleat</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Notch"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18"/><path d="M12 8v7M8.5 15h7"/></svg><span class="tl-rail__label">Notch</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Sew"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16M4 18.5h16"/><path d="M7 7.5v9M12 7.5v9M17 7.5v9" stroke-dasharray="2 2"/></svg><span class="tl-rail__label">Sew</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Grain"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/></svg><span class="tl-rail__label">Grain</span></button>
+  <span class="tl-rail__sep"></span>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Drape"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5c3 1.5 11 1.5 14 0v14c-3-1.5-11-1.5-14 0z"/><path d="M10 9.5v5l4-2.5z"/></svg><span class="tl-rail__label">Drape</span></button>
+  <button class="tl-rail__tool" aria-pressed="false" aria-label="Measure"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15.5L15.5 3l5.5 5.5L8.5 21z"/><path d="M7 11.5l2 2M10 8.5l2 2M13 5.5l2 2"/></svg><span class="tl-rail__label">Measure</span></button>
+</nav>
+<p class="tl-caption" style="max-width:220px">Left: compact, icon only, label in a tooltip. Right: touch, icon and label, 64 px wide.</p>
+</div>
+<script>
+document.querySelectorAll('.tl-rail').forEach(function (r) {
+  r.addEventListener('click', function (e) {
+    var t = e.target.closest('.tl-rail__tool'); if (!t) return;
+    r.querySelectorAll('.tl-rail__tool').forEach(function (x) { x.setAttribute('aria-pressed', String(x === t)); });
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<!-- @dsCard group="Actions" height=112 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SegmentedControl</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+</head>
+<body>
+<div id="root" class="tl-stack tl-pad">
+  <div class="tl-seg" role="radiogroup" aria-label="Map">
+    <button class="tl-seg__item" role="radio" aria-checked="true">Strain</button>
+    <button class="tl-seg__item" role="radio" aria-checked="false">Stress</button>
+    <button class="tl-seg__item" role="radio" aria-checked="false">Pressure</button>
+    <button class="tl-seg__item" role="radio" aria-checked="false">Off</button>
+  </div>
+  <div class="tl-seg" role="radiogroup" aria-label="Units" data-density="touch">
+    <button class="tl-seg__item" role="radio" aria-checked="false">cm</button>
+    <button class="tl-seg__item" role="radio" aria-checked="true">mm</button>
+    <button class="tl-seg__item" role="radio" aria-checked="false">in</button>
+  </div>
+</div>
+<script>
+document.querySelectorAll('.tl-seg').forEach(function (g) {
+  g.addEventListener('click', function (e) {
+    var b = e.target.closest('.tl-seg__item'); if (!b) return;
+    g.querySelectorAll('.tl-seg__item').forEach(function (x) { x.setAttribute('aria-checked', String(x === b)); });
+  });
+});
+</script>
+</body>
+</html>

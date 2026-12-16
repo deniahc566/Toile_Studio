@@ -1,0 +1,30 @@
+<!-- @dsCard group="Actions" height=150 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Button</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+</head>
+<body>
+<div id="root" class="tl-stack tl-pad">
+  <div class="tl-row">
+    <button class="tl-btn tl-btn--primary">Sew edges</button>
+    <button class="tl-btn">Cancel</button>
+    <button class="tl-btn tl-btn--ghost">Show seams</button>
+    <button class="tl-btn tl-btn--danger">Delete piece</button>
+    <button class="tl-btn" disabled>Export</button>
+    <button class="tl-btn tl-btn--icon tl-btn--ghost" aria-label="Undo"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg></button>
+    <button class="tl-btn tl-btn--icon" aria-label="Show grainline" aria-pressed="true"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/></svg></button>
+  </div>
+  <div class="tl-row" data-density="touch">
+    <button class="tl-btn tl-btn--primary">Sew edges</button>
+    <button class="tl-btn">Cancel</button>
+    <button class="tl-btn tl-btn--icon tl-btn--ghost" aria-label="Undo"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg></button>
+    <span class="tl-caption">Touch density: 44 px</span>
+  </div>
+</div>
+</body>
+</html>

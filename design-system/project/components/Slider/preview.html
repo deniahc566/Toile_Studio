@@ -1,0 +1,24 @@
+<!-- @dsCard group="Inputs" height=120 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Slider</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+</head>
+<body>
+<div id="root" class="tl-stack tl-pad" style="max-width:360px">
+  <div class="tl-slider"><span class="tl-label" style="width:72px">Opacity</span><input type="range" min="0" max="100" value="64" aria-label="Fabric opacity"><span class="tl-mono" style="width:40px;text-align:right">64 %</span></div>
+  <div class="tl-slider" data-density="touch"><span class="tl-label" style="width:72px">Gravity</span><input type="range" min="0" max="100" value="30" aria-label="Gravity"><span class="tl-mono" style="width:56px;text-align:right">30 %</span></div>
+</div>
+<script>
+document.querySelectorAll('.tl-slider input').forEach(function (r) {
+  var out = r.parentNode.querySelector('.tl-mono');
+  function set() { r.style.setProperty('--tl-fill', r.value + '%'); out.textContent = r.value + ' %'; }
+  r.addEventListener('input', set); set();
+});
+</script>
+</body>
+</html>

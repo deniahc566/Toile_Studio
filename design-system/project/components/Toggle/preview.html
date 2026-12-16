@@ -1,0 +1,23 @@
+<!-- @dsCard group="Actions" height=150 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Toggle</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+</head>
+<body>
+<div id="root" class="tl-stack tl-pad">
+  <label class="tl-switch-row"><button class="tl-switch" role="switch" aria-checked="true" aria-label="Show seam allowance"></button>Show seam allowance</label>
+  <label class="tl-switch-row"><button class="tl-switch" role="switch" aria-checked="false" aria-label="Snap to grid"></button>Snap to grid</label>
+  <label class="tl-switch-row" data-density="touch"><button class="tl-switch" role="switch" aria-checked="true" aria-label="Show notches"></button>Show notches</label>
+</div>
+<script>
+document.querySelectorAll('.tl-switch').forEach(function (s) {
+  s.addEventListener('click', function () { s.setAttribute('aria-checked', String(s.getAttribute('aria-checked') !== 'true')); });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; }
+  body { background: var(--surface-app); }
+  .cover { position: relative; width: 960px; height: 288px; overflow: hidden; background: var(--surface-app); }
+  .cover svg { position: absolute; inset: 0; display: block; }
+  .lime  { fill: var(--lime-400); }
+  .cloth { fill: var(--brand-indigo); }
+  .warp  { fill: var(--cobalt-400); }
+  .weft  { fill: var(--orange-400); }
+  .text { position: absolute; left: 40px; bottom: 32px; max-width: 440px; font-family: var(--font-sans); }
+  .name { margin: 0; font-size: 120px; font-weight: 600; line-height: 0.92; letter-spacing: -0.02em; color: var(--ink); }
+  .tagline { margin: 16px 0 0 4px; font-size: 14px; font-weight: 400; line-height: 20px; color: var(--ink-muted); }
+</style>
+</head>
+<body>
+<div class="cover">
+  <!--
+    Blocks: lime-400 slab 160x272, cobalt-400 warp bar 24x192, brand-indigo cloth 264x176 bleeding right, orange-400 weft strip 264x32.
+    Arrangement: one tall slab bleeding off the top with satellites, bottoms aligned at y=256, space-4 (16px) gaps, all right of x=480.
+    Pattern: a literal motif, plain weave on the cloth: warp bars 8x24 and weft bars 24x8 alternate on a space-8 (32px) pitch, 40 units; Toile is a fabric tool and warp/weft are its signature colors.
+    Steps: space-2 8, space-4 16, space-6 24, space-8 32; radius none (the system is square at this scale).
+  -->
+  <svg width="960" height="288" viewBox="0 0 960 288" aria-hidden="true">
+    <rect class="lime"  x="496" y="-16" width="160" height="272"/>
+    <rect class="warp"  x="672" y="64"  width="24"  height="192"/>
+    <rect class="cloth" x="712" y="32"  width="264" height="176"/>
+    <rect class="weft"  x="712" y="224" width="264" height="32"/>
+    <rect class="warp" x="724" y="36" width="8" height="24"/>
+    <rect class="weft" x="748" y="44" width="24" height="8"/>
+    <rect class="warp" x="788" y="36" width="8" height="24"/>
+    <rect class="weft" x="812" y="44" width="24" height="8"/>
+    <rect class="warp" x="852" y="36" width="8" height="24"/>
+    <rect class="weft" x="876" y="44" width="24" height="8"/>
+    <rect class="warp" x="916" y="36" width="8" height="24"/>
+    <rect class="weft" x="940" y="44" width="24" height="8"/>
+    <rect class="weft" x="716" y="76" width="24" height="8"/>
+    <rect class="warp" x="756" y="68" width="8" height="24"/>
+    <rect class="weft" x="780" y="76" width="24" height="8"/>
+    <rect class="warp" x="820" y="68" width="8" height="24"/>
+    <rect class="weft" x="844" y="76" width="24" height="8"/>
+    <rect class="warp" x="884" y="68" width="8" height="24"/>
+    <rect class="weft" x="908" y="76" width="24" height="8"/>
+    <rect class="warp" x="948" y="68" width="8" height="24"/>
+    <rect class="warp" x="724" y="100" width="8" height="24"/>
+    <rect class="weft" x="748" y="108" width="24" height="8"/>
+    <rect class="warp" x="788" y="100" width="8" height="24"/>
+    <rect class="weft" x="812" y="108" width="24" height="8"/>
+    <rect class="warp" x="852" y="100" width="8" height="24"/>
+    <rect class="weft" x="876" y="108" width="24" height="8"/>
+    <rect class="warp" x="916" y="100" width="8" height="24"/>
+    <rect class="weft" x="940" y="108" width="24" height="8"/>
+    <rect class="weft" x="716" y="140" width="24" height="8"/>
+    <rect class="warp" x="756" y="132" width="8" height="24"/>
+    <rect class="weft" x="780" y="140" width="24" height="8"/>
+    <rect class="warp" x="820" y="132" width="8" height="24"/>
+    <rect class="weft" x="844" y="140" width="24" height="8"/>
+    <rect class="warp" x="884" y="132" width="8" height="24"/>
+    <rect class="weft" x="908" y="140" width="24" height="8"/>
+    <rect class="warp" x="948" y="132" width="8" height="24"/>
+    <rect class="warp" x="724" y="164" width="8" height="24"/>
+    <rect class="weft" x="748" y="172" width="24" height="8"/>
+    <rect class="warp" x="788" y="164" width="8" height="24"/>
+    <rect class="weft" x="812" y="172" width="24" height="8"/>
+    <rect class="warp" x="852" y="164" width="8" height="24"/>
+    <rect class="weft" x="876" y="172" width="24" height="8"/>
+    <rect class="warp" x="916" y="164" width="8" height="24"/>
+    <rect class="weft" x="940" y="172" width="24" height="8"/>
+  </svg>
+  <div class="text">
+    <h1 class="name">Toile</h1>
+    <p class="tagline">Draft the pattern. Sew it. See it drape.</p>
+  </div>
+</div>
+</body>
+</html>

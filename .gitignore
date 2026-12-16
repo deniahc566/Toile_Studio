@@ -1,0 +1,6 @@
+node_modules/
+target/
+dist/
+gallery-dist/
+*.log
+.DS_Store

@@ -1,0 +1,9 @@
+# Viewport
+
+The chrome of the 3D window: a neutral ground, floating controls and the axis gizmo.
+
+- The ground is always the `viewport-top` to `viewport-bottom` gradient, in every theme. It has no hue, so fabric colors read true.
+- Controls float in `tl-overlay` panels (translucent `surface-raised`, blur, 1 px `line`). Keep them at the edges, never over the garment centre.
+- Near the fabric, only selection and maps have color. Selection uses `viewport-selection` (bright lime in every theme) over a `viewport-halo` line. No brand color, no accent fills.
+- The axis gizmo draws warp, weft and bias in the axis colors, each over a `viewport-halo` line so it reads on any fabric.
+- A map shows its legend in an overlay at the bottom right (see MapLegend).

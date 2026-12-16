@@ -1,0 +1,38 @@
+<!-- @dsCard group="Containers" height=330 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>InspectorSection</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+</head>
+<body>
+<aside id="root" class="tl-inspector">
+  <section class="tl-section">
+    <button class="tl-section__head" aria-expanded="true"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>Physical properties</button>
+    <div class="tl-section__body">
+      <div class="tl-prop"><span class="tl-prop__label">Stretch</span><div class="tl-prop__pair">
+        <label class="tl-field tl-num"><span class="tl-num__scrub"><span class="tl-axis-dot tl-axis-dot--warp"></span></span><input value="62" aria-label="Stretch, warp"></label>
+        <label class="tl-field tl-num"><span class="tl-num__scrub"><span class="tl-axis-dot tl-axis-dot--weft"></span></span><input value="48" aria-label="Stretch, weft"></label></div></div>
+      <div class="tl-prop"><span class="tl-prop__label">Shear</span><label class="tl-field tl-num"><span class="tl-num__scrub"><span class="tl-axis-dot tl-axis-dot--bias"></span></span><input value="14" aria-label="Shear"><span class="tl-field__unit">N/m</span></label></div>
+      <div class="tl-prop"><span class="tl-prop__label">Weight</span><label class="tl-field tl-num"><input value="180" aria-label="Weight"><span class="tl-field__unit">g/m²</span></label></div>
+      <div class="tl-prop"><span class="tl-prop__label">Edge length</span><label class="tl-field tl-num"><input value="10" aria-label="Mesh edge length"><span class="tl-field__unit">mm</span></label></div>
+    </div>
+  </section>
+  <section class="tl-section">
+    <button class="tl-section__head" aria-expanded="false"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>Render</button>
+  </section>
+</aside>
+<script>
+document.querySelectorAll('.tl-section__head').forEach(function (h) {
+  h.addEventListener('click', function () {
+    var open = h.getAttribute('aria-expanded') === 'true';
+    h.setAttribute('aria-expanded', String(!open));
+    var b = h.nextElementSibling; if (b) b.hidden = open;
+  });
+});
+</script>
+</body>
+</html>

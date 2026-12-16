@@ -1,0 +1,223 @@
+/* Toile — generated from tokens/toile.tokens.json */
+:root, [data-theme="dark"] {
+  --graphite-0: #fcfdff;
+  --graphite-50: #f5f7f9;
+  --graphite-100: #eaedf1;
+  --graphite-150: #e0e3e7;
+  --graphite-200: #d6d9dd;
+  --graphite-300: #bbbec2;
+  --graphite-400: #9c9fa2;
+  --graphite-500: #7e8084;
+  --graphite-600: #616367;
+  --graphite-700: #46484b;
+  --graphite-750: #383b3e;
+  --graphite-800: #2e3033;
+  --graphite-850: #232528;
+  --graphite-900: #1a1c1f;
+  --graphite-950: #111315;
+  --graphite-1000: #090b0e;
+  --lime-300: #cefb74;
+  --lime-400: #baed3f;
+  --lime-500: #a1d206;
+  --lime-700: #587500;
+  --lime-800: #475f00;
+  --cobalt-400: #609efa;
+  --cobalt-600: #1e59cd;
+  --orange-400: #f99549;
+  --orange-600: #c25600;
+  --violet-400: #bb8aef;
+  --violet-600: #853dc2;
+  --red-400: #fa6863;
+  --red-600: #c51e21;
+  --amber-400: #fabb41;
+  --amber-600: #b17000;
+  --teal-400: #4ad0ba;
+  --teal-600: #007a70;
+  --chalk-white: #edebe2;
+  --yellow-300: #f0d777;
+  --yellow-700: #8f6b09;
+  --pink-300: #f4acc7;
+  --pink-700: #b14576;
+  --surface-app: var(--graphite-1000);
+  --surface-panel: var(--graphite-900);
+  --surface-raised: var(--graphite-850);
+  --surface-control: var(--graphite-800);
+  --surface-control-hover: var(--graphite-750);
+  --surface-selected: var(--graphite-700);
+  --line: var(--graphite-800);
+  --line-strong: var(--graphite-500);
+  --ink: var(--graphite-100);
+  --ink-muted: var(--graphite-400);
+  --accent-fill: var(--lime-400);
+  --accent-fill-hover: var(--lime-300);
+  --accent-ink: var(--lime-400);
+  --on-accent: var(--graphite-1000);
+  --focus-ring: var(--lime-400);
+  --selection-line: var(--lime-400);
+  --selection-wash: #baed3f2e;
+  --axis-warp: var(--cobalt-400);
+  --axis-weft: var(--orange-400);
+  --axis-bias: var(--violet-400);
+  --status-danger: var(--red-400);
+  --status-warning: var(--amber-400);
+  --status-success: var(--teal-400);
+  --on-danger: var(--graphite-1000);
+  --canvas-bg: var(--graphite-950);
+  --canvas-grid: var(--graphite-900);
+  --canvas-grid-major: var(--graphite-850);
+  --canvas-outline: var(--chalk-white);
+  --canvas-internal: var(--yellow-300);
+  --canvas-notch: var(--pink-300);
+  --scrim: #00000099;
+  --seam-1: #7bd0f9;
+  --seam-2: #82d9b4;
+  --seam-3: #f4b581;
+  --seam-4: #d8b2f5;
+  --seam-5: #479dc4;
+  --seam-6: #4ea683;
+  --seam-7: #bf8350;
+  --seam-8: #a581c0;
+  --viewport-top: #636363;
+  --viewport-bottom: #424242;
+  --viewport-selection: var(--lime-400);
+  --viewport-halo: #090b0e8c;
+  --map-0: #420a68;
+  --map-1: #932667;
+  --map-2: #dd513a;
+  --map-3: #fca50a;
+  --map-4: #fcffa4;
+  --brand-indigo: #1a2444;
+  --brand-selvedge: #c5372f;
+  --brand-ecru: #f4eee0;
+  --shadow-pop: 0px 8px 24px 0px #00000080;
+}
+[data-theme="light"] {
+  --surface-app: var(--graphite-100);
+  --surface-panel: var(--graphite-0);
+  --surface-raised: var(--graphite-0);
+  --surface-control: var(--graphite-100);
+  --surface-control-hover: var(--graphite-200);
+  --surface-selected: var(--graphite-0);
+  --line: var(--graphite-200);
+  --line-strong: var(--graphite-500);
+  --ink: var(--graphite-950);
+  --ink-muted: var(--graphite-600);
+  --accent-fill: var(--lime-700);
+  --accent-fill-hover: var(--lime-800);
+  --accent-ink: var(--lime-700);
+  --on-accent: var(--graphite-0);
+  --focus-ring: var(--lime-700);
+  --selection-line: var(--lime-700);
+  --selection-wash: #58750024;
+  --axis-warp: var(--cobalt-600);
+  --axis-weft: var(--orange-600);
+  --axis-bias: var(--violet-600);
+  --status-danger: var(--red-600);
+  --status-warning: var(--amber-600);
+  --status-success: var(--teal-600);
+  --on-danger: var(--graphite-0);
+  --canvas-bg: var(--graphite-50);
+  --canvas-grid: var(--graphite-150);
+  --canvas-grid-major: var(--graphite-200);
+  --canvas-outline: var(--graphite-950);
+  --canvas-internal: var(--yellow-700);
+  --canvas-notch: var(--pink-700);
+  --scrim: #090b0e66;
+  --seam-1: #0086b1;
+  --seam-2: #0a9068;
+  --seam-3: #ad6723;
+  --seam-4: #9064af;
+  --seam-5: #005e7d;
+  --seam-6: #006548;
+  --seam-7: #7f4400;
+  --seam-8: #6a3f86;
+  --shadow-pop: 0px 8px 24px 0px #090b0e2e;
+}
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --size-control-compact: 28px;
+  --size-control-touch: 44px;
+  --size-icon-compact: 16px;
+  --size-icon-touch: 24px;
+  --size-rail-compact: 40px;
+  --size-rail-touch: 64px;
+  --size-hit-min: 44px;
+  --stroke-outline: 1.5px;
+  --stroke-detail: 1px;
+  --stroke-selection: 2px;
+  --stroke-focus: 2px;
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+.tl-text-display { font-family: var(--font-sans); font-size: 32px; line-height: 36px; font-weight: 600; }
+.tl-text-title { font-family: var(--font-sans); font-size: 20px; line-height: 26px; font-weight: 600; }
+.tl-text-heading { font-family: var(--font-sans); font-size: 15px; line-height: 20px; font-weight: 600; }
+.tl-text-body { font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-weight: 400; }
+.tl-text-body-touch { font-family: var(--font-sans); font-size: 15px; line-height: 20px; font-weight: 400; }
+.tl-text-label { font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 500; }
+.tl-text-caption { font-family: var(--font-sans); font-size: 11px; line-height: 14px; font-weight: 400; }
+.tl-text-data { font-family: var(--font-mono); font-size: 12px; line-height: 16px; font-weight: 400; font-feature-settings: "tnum" 1, "zero" 1; }
+.tl-text-data-strong { font-family: var(--font-mono); font-size: 12px; line-height: 16px; font-weight: 500; font-feature-settings: "tnum" 1, "zero" 1; }
+.tl-text-data-touch { font-family: var(--font-mono); font-size: 15px; line-height: 20px; font-weight: 400; font-feature-settings: "tnum" 1, "zero" 1; }
+
+/* Wide-gamut screens (iPad, Mac): same tokens in Display P3. Out-of-sRGB chroma is restored here. */
+@media (color-gamut: p3) {
+  :root, [data-theme="dark"] {
+    --lime-300: color(display-p3 0.8431 0.9802 0.5267);
+    --lime-400: color(display-p3 0.7689 0.9236 0.3723);
+    --lime-500: color(display-p3 0.67 0.8189 0.2592);
+    --lime-700: color(display-p3 0.365 0.4575 0.0871);
+    --lime-800: color(display-p3 0.2959 0.3725 0.0689);
+    --cobalt-400: color(display-p3 0.4338 0.6152 0.954);
+    --cobalt-600: color(display-p3 0.1848 0.3443 0.7758);
+    --orange-400: color(display-p3 0.9209 0.6011 0.3459);
+    --orange-600: color(display-p3 0.7225 0.3477 0.0766);
+    --violet-400: color(display-p3 0.7028 0.5497 0.9138);
+    --violet-600: color(display-p3 0.4847 0.2543 0.7361);
+    --red-400: color(display-p3 0.913 0.4452 0.4098);
+    --red-600: color(display-p3 0.7104 0.1934 0.1682);
+    --amber-400: color(display-p3 0.9425 0.7438 0.3511);
+    --amber-600: color(display-p3 0.6565 0.4503 0.148);
+    --teal-400: color(display-p3 0.4477 0.8059 0.7322);
+    --teal-600: color(display-p3 0.1729 0.4743 0.4402);
+    --yellow-300: color(display-p3 0.9252 0.8461 0.5176);
+    --yellow-700: color(display-p3 0.5387 0.4267 0.1428);
+    --pink-300: color(display-p3 0.9137 0.6867 0.7767);
+    --pink-700: color(display-p3 0.645 0.2969 0.4572);
+    --viewport-selection: color(display-p3 0.7689 0.9236 0.3723);
+    --brand-indigo: color(display-p3 0.1097 0.1418 0.2566);
+    --brand-selvedge: color(display-p3 0.7117 0.2612 0.2147);
+    --selection-wash: color(display-p3 0.7689 0.9236 0.3723 / 0.18);
+    --seam-1: color(display-p3 0.5627 0.8093 0.9586);
+    --seam-2: color(display-p3 0.5905 0.8424 0.7151);
+    --seam-3: color(display-p3 0.9203 0.7194 0.536);
+    --seam-4: color(display-p3 0.8234 0.7046 0.943);
+    --seam-5: color(display-p3 0.3689 0.6094 0.7521);
+    --seam-6: color(display-p3 0.397 0.6415 0.522);
+    --seam-7: color(display-p3 0.7147 0.5237 0.3469);
+    --seam-8: color(display-p3 0.6248 0.5102 0.7372);
+  }
+  [data-theme="light"] {
+    --selection-wash: color(display-p3 0.365 0.4575 0.0871 / 0.14);
+    --seam-1: color(display-p3 0.2119 0.5174 0.6862);
+    --seam-2: color(display-p3 0.2528 0.5564 0.4196);
+    --seam-3: color(display-p3 0.6403 0.4162 0.1965);
+    --seam-4: color(display-p3 0.5394 0.4012 0.6686);
+    --seam-5: color(display-p3 0.0 0.3654 0.5245);
+    --seam-6: color(display-p3 0.0729 0.4041 0.2774);
+    --seam-7: color(display-p3 0.4818 0.2683 0.0039);
+    --seam-8: color(display-p3 0.3904 0.2546 0.5105);
+  }
+}

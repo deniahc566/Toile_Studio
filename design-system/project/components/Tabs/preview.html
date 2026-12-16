@@ -1,0 +1,27 @@
+<!-- @dsCard group="Navigation" height=96 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tabs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+</head>
+<body>
+<div id="root" style="padding-top:16px">
+  <div class="tl-tabs" role="tablist">
+    <button class="tl-tab" role="tab" aria-selected="true">Properties</button>
+    <button class="tl-tab" role="tab" aria-selected="false">Fabric</button>
+    <button class="tl-tab" role="tab" aria-selected="false">Measurements</button>
+  </div>
+</div>
+<script>
+var tl = document.querySelector('.tl-tabs');
+tl.addEventListener('click', function (e) {
+  var t = e.target.closest('.tl-tab'); if (!t) return;
+  tl.querySelectorAll('.tl-tab').forEach(function (x) { x.setAttribute('aria-selected', String(x === t)); });
+});
+</script>
+</body>
+</html>

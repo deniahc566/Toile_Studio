@@ -1,0 +1,61 @@
+<!-- @dsCard group="Canvas" height=400 subtitle="2D drawing rules" -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PatternCanvas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{background:var(--canvas-bg)} #root{display:block;width:100%;height:auto}
+</style>
+</head>
+<body>
+<svg id="root" class="tl-canvas" viewBox="0 0 720 400" width="720" height="400" role="img" aria-label="Front and back bodice with seams, notches and grainlines">
+  <defs>
+    <pattern id="minor" width="20" height="20" patternUnits="userSpaceOnUse"><path class="grid" d="M20 0H0V20"/></pattern>
+    <pattern id="major" width="200" height="200" patternUnits="userSpaceOnUse"><rect width="200" height="200" fill="url(#minor)"/><path class="grid-major" d="M200 0H0V200"/></pattern>
+  </defs>
+  <rect width="720" height="400" fill="url(#major)"/>
+
+  <!-- FRONT -->
+  <path class="allowance" d="M92 72 L150 48 L252 28 Q262 96 284 130 L276 314 L92 314 Z"/>
+  <path class="outline" d="M100 80 L152 58 L248 40 Q256 100 274 136 L266 304 L100 304 Z"/>
+  <path class="fold" d="M100 80 L100 304"/>
+  <text class="label-muted" x="106" y="296">Fold 180°</text>
+  <path class="seam-band s1" d="M155 63 L245 46"/>
+  <path class="seam-band s2" d="M268 142 L261 298"/>
+  <path class="internal" d="M170 304 L184 222 L198 304"/>
+  <line class="notch" x1="270" y1="220" x2="262" y2="220"/>
+  <line class="notch" x1="257" y1="92" x2="250" y2="95"/>
+  <path class="warp" d="M150 130 V 250"/><path class="warp-head" d="M150 122 l-5 10 h10z M150 258 l-5 -10 h10z"/>
+  <line class="weft" x1="140" y1="190" x2="160" y2="190"/>
+  <text class="label" x="112" y="114">Front</text>
+
+  <!-- BACK -->
+  <path class="allowance" d="M412 66 L476 44 L576 30 Q584 92 604 128 L598 324 L412 324 Z"/>
+  <path class="outline" d="M420 74 L478 54 L572 40 Q578 96 596 132 L590 314 L420 314 Z"/>
+  <path class="fold" d="M420 74 L420 314"/>
+  <path class="seam-band s1" d="M481 59 L569 46"/>
+  <path class="seam-band s2" d="M590 138 L584 308"/>
+  <path class="error" d="M596 132 L590 314"/>
+  <line class="notch" x1="592" y1="230" x2="584" y2="230"/>
+  <path class="warp" d="M500 140 V 260"/><path class="warp-head" d="M500 132 l-5 10 h10z M500 268 l-5 -10 h10z"/>
+  <line class="weft" x1="490" y1="200" x2="510" y2="200"/>
+  <text class="label" x="432" y="108">Back</text>
+
+  <!-- selection on back shoulder -->
+  <path class="select" d="M478 54 L572 40"/>
+  <rect class="handle" x="474" y="50" width="8" height="8"/>
+  <rect class="handle" x="568" y="36" width="8" height="8"/>
+  <text class="label" x="490" y="34">94.0 mm</text>
+
+  <!-- seam tags -->
+  <g><rect class="seam-tag s1" x="186" y="30" width="24" height="16" rx="2"/><text class="seam-tag-text" x="191" y="42">S1</text></g>
+  <g><rect class="seam-tag s2" x="282" y="208" width="24" height="16" rx="2"/><text class="seam-tag-text" x="287" y="220">S2</text></g>
+  <g><rect class="seam-tag s1" x="508" y="64" width="24" height="16" rx="2"/><text class="seam-tag-text" x="513" y="76">S1</text></g>
+  <g><rect class="seam-tag s2" x="604" y="208" width="98" height="16" rx="2" style="stroke:var(--status-danger)"/><text class="seam-tag-text" x="609" y="220">S2 Δ 3.4 mm</text></g>
+</svg>
+</body>
+</html>

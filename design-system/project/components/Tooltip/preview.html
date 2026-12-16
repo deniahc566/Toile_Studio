@@ -1,0 +1,20 @@
+<!-- @dsCard group="Containers" height=110 -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tooltip</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+</head>
+<body>
+<div id="root" class="tl-row tl-pad" style="align-items:flex-start;gap:24px">
+  <div class="tl-stack" style="align-items:flex-start;gap:6px">
+    <button class="tl-btn tl-btn--icon tl-btn--ghost" aria-label="Notch" aria-describedby="t1"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18"/><path d="M12 8v7M8.5 15h7"/></svg></button>
+    <div id="t1" role="tooltip" class="tl-tooltip">Add a notch <span class="tl-kbd">N</span></div>
+  </div>
+  <div id="t2" role="tooltip" class="tl-tooltip">Mesh edge length controls the drape detail. A small value is slower.</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,14 @@
+// Garment tool icons (generated wrappers around ToolIcon).
+export { default as SelectIcon } from './tools/SelectIcon.svelte';
+export { default as DrawIcon } from './tools/DrawIcon.svelte';
+export { default as InternalLineIcon } from './tools/InternalLineIcon.svelte';
+export { default as DartIcon } from './tools/DartIcon.svelte';
+export { default as PleatIcon } from './tools/PleatIcon.svelte';
+export { default as NotchIcon } from './tools/NotchIcon.svelte';
+export { default as SewIcon } from './tools/SewIcon.svelte';
+export { default as FoldLineIcon } from './tools/FoldLineIcon.svelte';
+export { default as GrainlineIcon } from './tools/GrainlineIcon.svelte';
+export { default as SeamAllowanceIcon } from './tools/SeamAllowanceIcon.svelte';
+export { default as DrapeIcon } from './tools/DrapeIcon.svelte';
+export { default as MeasureIcon } from './tools/MeasureIcon.svelte';
+export { default as PieceIcon } from './tools/PieceIcon.svelte';
