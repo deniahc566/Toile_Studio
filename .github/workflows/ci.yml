@@ -77,13 +77,9 @@ jobs:
         run: |
           npm install -g "playwright@${PLAYWRIGHT_VERSION}"
           npx -y "playwright@${PLAYWRIGHT_VERSION}" install --with-deps chromium
-          # Only the Vulkan loader: Chromium brings its own SwiftShader. Mesa's lavapipe
-          # (mesa-vulkan-drivers) makes the WebGPU draws come out black on the runner.
+          # Only the Vulkan loader, no Mesa drivers: the browser test points it at the SwiftShader
+          # that comes with Chromium, so the page and WebGPU draw on the same device.
           sudo apt-get install -y --no-install-recommends libvulkan1
-      - name: WebGPU probe (report only)
-        # Prints the Vulkan drivers, the adapter, a pixel and the browser's GPU log, to explain
-        # a red browser test. The dbus lines are noise on a runner.
-        run: DEBUG=pw:browser NODE_PATH="$(npm root -g)" node app/scripts/webgpu-probe.mjs 2>&1 | grep -v dbus || true
       - name: Browser test
         run: NODE_PATH="$(npm root -g)" node app/scripts/browser-test.mjs
 
