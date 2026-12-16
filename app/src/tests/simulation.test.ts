@@ -54,6 +54,9 @@ class FakeCanvas implements ClothCanvas {
   clothReference(): Float32Array {
     return new Float32Array();
   }
+  clothBodyDistances(): Float32Array {
+    return new Float32Array();
+  }
 }
 
 class FakeHost implements SimulationHost {
@@ -109,6 +112,20 @@ describe('Simulation', () => {
     // At rest: no more frames.
     expect(host.beforeFrame!()).toEqual({ draw: false, more: false });
     expect(canvas.frames).toBe(3);
+  });
+
+  it("waits for the avatar's collision field; a frame of the 3D view builds the cloth when it comes", () => {
+    const { host, canvas, simulation } = setup();
+    canvas.sync = 'body';
+    simulation.play();
+    expect(simulation.state).toBe('waiting');
+    expect(host.beforeFrame!()).toEqual({ draw: false, more: false });
+    expect(canvas.builds).toBe(0);
+    // ViewportView set the field (setBody) and asks for a frame.
+    canvas.sync = 'rebuild';
+    host.beforeFrame!();
+    expect(canvas.builds).toBe(1);
+    expect(simulation.state).toBe('running');
   });
 
   it('draws only after a step: a busy GPU skips the frame', () => {

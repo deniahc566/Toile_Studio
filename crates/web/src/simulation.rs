@@ -3,8 +3,13 @@
 //!
 //! The cloth is the pieces placed on the avatar (ticket 14): each starts where the 3D view shows
 //! it (`ClothPiece::placed`, from `toile_engine::placed_positions`) and hangs from its two top
-//! corners until the body holds it (ticket 15). A piece without a placement stays out. While the
-//! cloth is shown, the 3D view does not draw its pieces' placed preview (`simulates`).
+//! corners (a lone piece would slide off the body; seams, ticket 16, hold pieces together). A
+//! piece without a placement stays out. While the cloth is shown, the 3D view does not draw its
+//! pieces' placed preview (`simulates`).
+//!
+//! The cloth collides with the avatar and the floor (ticket 15): `bodyField()` makes the avatar's
+//! signed distance field (in a worker: app/src/viewport/body-field.ts), `setBody(bytes)` gives
+//! it to the canvas, and the cloth waits for it (`clothSync` says "body").
 //!
 //! JavaScript runs the loop (app/src/viewport/simulation.svelte.ts): in each animation frame
 //! `stepCloth()` (one frame of simulated time, only if the GPU finished the last one), then
@@ -12,13 +17,15 @@
 //! `atRest`. `clothSync(engine)` says when the meshes changed and `buildCloth(engine)` must run
 //! again. The cloth state is not part of the project: nothing here is saved or undone.
 
+use std::sync::Arc;
+
 use js_sys::{Float32Array, Promise};
 use serde::Serialize;
 use toile_engine::{PieceId, Placement};
 use toile_mesher::MeshState;
 use toile_render::MeshBuffers;
 use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch};
-use toile_sim::{ClothPiece, ClothSetup, CpuSolver, SimParams};
+use toile_sim::{Body, ClothPiece, ClothSetup, CpuSolver, SimParams};
 use wasm_bindgen::prelude::*;
 
 use crate::{Engine, ViewportCanvas, to_js};
@@ -39,8 +46,8 @@ export interface ClothInfo {
   failed: number;
 }
 
-/** "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "meshing": wait, a mesh is being made. */
-export type ClothSync = "current" | "rebuild" | "meshing";
+/** "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "meshing": wait, a mesh is being made. "body": wait, the avatar's collision field is not set yet (ViewportCanvas.setBody). */
+export type ClothSync = "current" | "rebuild" | "meshing" | "body";
 
 /** Returned by ViewportCanvas.clothMotion(). */
 export interface ClothMotion {
@@ -64,6 +71,19 @@ pub(crate) struct Simulation {
     last: Option<Motion>,
     /// The pieces of the cloth, with what it was built from.
     built_from: Vec<Built>,
+    /// The avatar's collision field (ticket 15).
+    body: BodyState,
+}
+
+/// Whether the cloth has a body to collide with.
+#[derive(Debug, Default)]
+enum BodyState {
+    /// `setBody` was not called yet: the cloth waits.
+    #[default]
+    Waiting,
+    Ready(Arc<Body>),
+    /// No field (it could not be made): the cloth falls through the avatar.
+    Without,
 }
 
 /// A piece of the cloth: its mesh generation and placement when the cloth was built (a change
@@ -154,7 +174,10 @@ impl ViewportCanvas {
             })
             .collect();
         debug_assert_eq!(pieces.len(), built_from.len());
-        let setup = ClothSetup::build(&pieces);
+        let mut setup = ClothSetup::build(&pieces);
+        if let BodyState::Ready(body) = &self.sim.body {
+            setup = setup.with_body(body.clone());
+        }
         drop(pieces);
         drop(meshes);
         drop(core);
@@ -201,12 +224,29 @@ impl ViewportCanvas {
         let (list, meshing, _) = current_pieces(engine);
         if meshing > 0 {
             "meshing"
+        } else if matches!(self.sim.body, BodyState::Waiting) {
+            "body"
         } else if list != self.sim.built_from {
             "rebuild"
         } else {
             "current"
         }
         .to_owned()
+    }
+
+    /// Sets the avatar's collision field (ticket 15): the bytes of `bodyField()`, or `undefined`
+    /// if it could not be made (then the cloth does not collide). Call it once per canvas, before
+    /// the cloth is built (`clothSync` says "body" until then). Throws an `Error` if the bytes
+    /// are not a field; then nothing changes.
+    #[wasm_bindgen(js_name = setBody)]
+    pub fn set_body(&mut self, field: Option<Vec<u8>>) -> Result<(), JsError> {
+        self.sim.body = match field {
+            Some(bytes) => BodyState::Ready(Arc::new(
+                Body::from_bytes(&bytes).map_err(|e| JsError::new(&e.to_string()))?,
+            )),
+            None => BodyState::Without,
+        };
+        Ok(())
     }
 
     /// Removes the cloth.
@@ -326,4 +366,37 @@ impl ViewportCanvas {
         let floats: Vec<f32> = solver.x.iter().flat_map(|p| [p.x, p.y, p.z, 1.0]).collect();
         Float32Array::from(&floats[..])
     }
+
+    /// How far the slots of `positions` (as `readClothPositions`) are from the body (tests): per
+    /// slot the field's distance to the body or the floor (what the solver uses), the true signed
+    /// distance to the mannequin (`toile_avatar::mannequin::distance`) and the slot's contact
+    /// distance, metres. Empty without a cloth or without the body.
+    #[wasm_bindgen(js_name = clothBodyDistances)]
+    pub fn cloth_body_distances(&self, positions: &[f32]) -> Float32Array {
+        let Some(cloth) = &self.sim.cloth else {
+            return Float32Array::new_with_length(0);
+        };
+        let setup = cloth.setup();
+        let Some(body) = &setup.body else {
+            return Float32Array::new_with_length(0);
+        };
+        let floats: Vec<f32> = positions
+            .chunks_exact(4)
+            .zip(&setup.contacts)
+            .flat_map(|(p, contact)| {
+                let p = glam::Vec3::new(p[0], p[1], p[2]);
+                let exact = toile_avatar::mannequin::distance(p.as_dvec3()) as f32;
+                [body.obstacle(p).w, exact, contact.distance]
+            })
+            .collect();
+        Float32Array::from(&floats[..])
+    }
+}
+
+/// The avatar's collision field (ticket 15): the signed distance field of the bundled mannequin
+/// (`toile_sim::Body::mannequin`), as bytes for `ViewportCanvas.setBody`. It takes about a second:
+/// the app calls it once, in a worker.
+#[wasm_bindgen(js_name = bodyField)]
+pub fn body_field() -> Vec<u8> {
+    Body::mannequin().to_bytes()
 }

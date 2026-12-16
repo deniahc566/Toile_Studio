@@ -12,7 +12,7 @@
 import type { ClothInfo, ClothMotion, ClothSync, Engine } from '../generated/toile_web.js';
 import { isApple } from '../shortcuts.js';
 
-/** "off": no cloth. "waiting": Simulate was pressed, the meshes are being made. */
+/** "off": no cloth. "waiting": Simulate was pressed, the meshes (or the avatar's collision field) are being made. */
 export type SimulationState = 'off' | 'waiting' | 'running' | 'paused' | 'rest';
 
 /** The part of the wasm ViewportCanvas that the simulation uses. */
@@ -29,6 +29,7 @@ export interface ClothCanvas {
   stepClothFrames(frames: number): void;
   readClothPositions(): Promise<Float32Array>;
   clothReference(frames: number): Float32Array;
+  clothBodyDistances(positions: Float32Array): Float32Array;
 }
 
 /** What the simulation needs from the 3D view (ViewportView). */
@@ -80,6 +81,17 @@ export interface Comparison {
   maxDifference: number;
   /** The largest distance a vertex moved from its first position (CPU), m. */
   maxMove: number;
+}
+
+/** Where the cloth is against the body (window.__toileSimulation.contact), metres. */
+export interface BodyContact {
+  vertices: number;
+  /** The nearest a vertex is to the body or the floor in the solver's field. */
+  field: number;
+  /** The nearest a vertex is to the true body surface (negative: inside). */
+  body: number;
+  /** Vertices within their contact distance (+ 0.5 mm) of the body or the floor. */
+  touching: number;
 }
 
 export class Simulation {
@@ -161,7 +173,9 @@ export class Simulation {
     if (!canvas || !engine) return;
     const sync = canvas.clothSync(engine);
     const fresh = canvas !== this.#canvas || !canvas.hasCloth;
-    if (sync === 'meshing' && (fresh || this.state === 'waiting')) {
+    // Wait for the meshes, or for the avatar's collision field (ticket 15; a frame of the 3D view
+    // calls sync again when it comes).
+    if ((sync === 'meshing' || sync === 'body') && (fresh || this.state === 'waiting')) {
       this.state = 'waiting';
       return;
     }
@@ -317,6 +331,24 @@ export class Simulation {
           distance = Math.max(distance, Math.hypot(gpu[i] - start[i], gpu[i + 1] - start[i + 1], gpu[i + 2] - start[i + 2]));
         }
         return distance;
+      },
+      /**
+       * Where the GPU cloth is against the body (metres): the nearest a vertex is to the body or
+       * the floor in the solver's field, the nearest to the true body surface (negative: inside),
+       * and how many vertices touch (within their contact distance + 0.5 mm in the field).
+       */
+      contact: async (): Promise<BodyContact> => {
+        const cloth = canvas();
+        const distances = cloth.clothBodyDistances(await cloth.readClothPositions());
+        let field = Infinity;
+        let body = Infinity;
+        let touching = 0;
+        for (let i = 0; i < distances.length; i += 3) {
+          field = Math.min(field, distances[i]);
+          body = Math.min(body, distances[i + 1]);
+          if (distances[i] < distances[i + 2] + 5e-4) touching++;
+        }
+        return { vertices: distances.length / 3, field, body, touching };
       },
       /** The GPU time of one frame, ms: `frames` frames in one submit, waited for. */
       benchmark: async (frames: number): Promise<number> => {
