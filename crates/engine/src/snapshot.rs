@@ -28,6 +28,8 @@ pub struct ProjectSnapshot {
     pub pieces: Vec<PieceSnapshot>,
     /// In the order they were made (ticket 10).
     pub seams: Vec<crate::seam::SeamSnapshot>,
+    /// The fabrics of the project, in the order they were added (ticket 18).
+    pub fabrics: Vec<crate::fabric::FabricSnapshot>,
 }
 
 /// One piece as the pieces list and the inspector show it. Lengths in mm, area in mm².
@@ -62,6 +64,8 @@ pub struct PieceSnapshot {
     pub fold: Option<PointId>,
     /// The seam allowance (ticket 07): the widths, and why there is no cutting line.
     pub allowance: crate::allowance::AllowanceSnapshot,
+    /// The fabric of the piece (ticket 18), or `None`: the default fabric.
+    pub fabric: Option<crate::id::FabricId>,
 }
 
 /// One point of a piece. Wire format: `{ "id": 7, "x": 10.0, "y": 20.0 }` (mm).

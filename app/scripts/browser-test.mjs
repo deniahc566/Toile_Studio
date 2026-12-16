@@ -1412,7 +1412,7 @@ try {
     const content = await readFile(await file.path());
     const json = JSON.parse(content.toString('utf8'));
     assert.equal(json.format, 'toile');
-    assert.equal(json.version, 7);
+    assert.equal(json.version, 8);
     assert.deepEqual(json.project.pieces.map((p) => p.name), ['Front']);
 
     await page.keyboard.press('ControlOrMeta+n');
@@ -1489,6 +1489,7 @@ try {
   await (await import('./browser-test-drag.mjs')).dragChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot }); // ticket 17
   await (await import('./browser-test-fold.mjs')).foldChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 09
   await (await import('./browser-test-allowance.mjs')).allowanceChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, shot, axe, waitForSaved }); // ticket 07
+  await (await import('./browser-test-fabric.mjs')).fabricChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 18
 
   // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
   await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });

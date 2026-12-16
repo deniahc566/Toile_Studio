@@ -180,7 +180,10 @@ fn a_piece_that_starts_inside_the_body_is_pushed_out_first() {
     // No offset: the cylinder is round and the arm is not, and the piece's top reaches into the
     // shoulder.
     let (engine, id, piece_mesh) = placed_mesh("arm-left", 0.0, 0.0);
-    let cloth = ClothPiece::placed(engine.piece(id).unwrap(), &piece_mesh, 1).unwrap();
+    let mut cloth = ClothPiece::placed(engine.piece(id).unwrap(), &piece_mesh, 1).unwrap();
+    // The test fabric of tickets 13 and 25. The default fabric (ticket 18, cotton poplin, lighter
+    // and less stiff in bending) swings on and comes to rest here only after about 17 s.
+    cloth.fabric = Fabric::COTTON;
     let contact = SKIN_OFFSET + cloth.fabric.thickness_mm * 0.5e-3;
     let inside = cloth
         .positions

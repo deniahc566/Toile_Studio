@@ -84,3 +84,74 @@ fn a_placed_piece_starts_where_the_arrangement_put_it_and_hangs_from_its_top_cor
         solver.max_speed()
     );
 }
+
+#[test]
+fn a_heavy_and_a_light_fabric_drape_differently_on_the_same_piece() {
+    // Ticket 18: the same placed piece (300 × 400 mm, the app's default 20 mm mesh edge) in denim
+    // (340 g/m², bending length 36 / 32 mm) and in silk satin (82 g/m², 15 mm), at rest.
+    let mut engine = Engine::new();
+    engine.apply(Command::NewProject).unwrap();
+    let corners = [
+        (-150.0, -200.0),
+        (150.0, -200.0),
+        (150.0, 200.0),
+        (-150.0, 200.0),
+    ];
+    engine
+        .apply(Command::AddPiece {
+            points: corners.iter().map(|&(x, y)| Point::new(x, y)).collect(),
+        })
+        .unwrap();
+    let id = engine.pieces().next().unwrap().id();
+    engine
+        .apply(Command::PlacePieces {
+            pieces: vec![id],
+            point: Some("torso-front".to_owned()),
+        })
+        .unwrap();
+    let piece = engine.piece(id).unwrap();
+    let piece_mesh = mesh(&MeshInput::from_piece(piece)).unwrap();
+    let rest = |key: &str| {
+        let mut cloth = ClothPiece::placed(piece, &piece_mesh, 1).unwrap();
+        cloth.fabric = toile_sim::Fabric::preset(key).unwrap();
+        let mut solver = CpuSolver::new(ClothSetup::build(&[cloth]), SimParams::INTERACTIVE);
+        let mut frames = 0;
+        while frames < 1800 {
+            for _ in 0..30 {
+                solver.frame();
+            }
+            frames += 30;
+            if frames >= 600 && is_calm(solver.rms_speed(), solver.max_speed()) {
+                break;
+            }
+        }
+        (solver.x.clone(), frames)
+    };
+    let ((heavy, heavy_frames), (light, light_frames)) = std::thread::scope(|scope| {
+        let heavy = scope.spawn(|| rest("denim"));
+        let light = scope.spawn(|| rest("silk-satin"));
+        (heavy.join().unwrap(), light.join().unwrap())
+    });
+    let distances: Vec<f32> = heavy
+        .iter()
+        .zip(&light)
+        .map(|(a, b)| a.distance(*b))
+        .collect();
+    let max = distances.iter().copied().fold(0.0, f32::max);
+    let mean = distances.iter().sum::<f32>() / distances.len() as f32;
+    let lowest = |x: &[glam::Vec3]| x.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+    println!(
+        "denim ({heavy_frames} frames) against silk satin ({light_frames} frames), {} vertices: \
+         mean distance {:.1} mm, max {:.1} mm; lowest point {:.3} m and {:.3} m",
+        distances.len(),
+        mean * 1.0e3,
+        max * 1.0e3,
+        lowest(&heavy),
+        lowest(&light),
+    );
+    assert!(heavy.iter().chain(&light).all(|x| x.is_finite()));
+    // Hanging from its two top corners (no body yet, ticket 15), the piece's weight sets most of
+    // its shape: the two differ by 26 mm at most, 3 mm on average (the browser test checks the
+    // same on the GPU).
+    assert!(max > 0.015, "the drapes differ by {max} m at most");
+}

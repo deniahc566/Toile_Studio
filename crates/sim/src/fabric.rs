@@ -1,6 +1,9 @@
 //! A fabric in physical units (research notes 5.3), not a 0–99 scale: the fabric library
-//! (ticket 18) fills [`Fabric`] from its presets and the inspector, and the solver reads it
+//! (ticket 18, `toile_engine::PRESETS`) and the inspector give a piece its
+//! [`toile_engine::FabricProperties`]; [`Fabric::from`] converts them, and the solver reads them
 //! through [`crate::ClothSetup`].
+
+use toile_engine::{DEFAULT_PRESET, FabricProperties, preset};
 
 /// The mechanical properties of a fabric. Warp and weft are the fabric's two thread directions;
 /// on a piece they come from its grainline (`Piece::grainline().warp()` / `weft()`).
@@ -29,7 +32,9 @@ pub struct Fabric {
 }
 
 impl Fabric {
-    /// A mid-weight woven cotton (shirting, about 140 g/m²): the default until ticket 18.
+    /// A mid-weight woven cotton (shirting, about 140 g/m²): the first solver default (ticket 13),
+    /// not from a measurement; the lab tests of ticket 25 keep it as their test fabric. The
+    /// default is now the default preset of the library ([`Fabric::default`]).
     ///
     /// Stretch: a 1 m wide strip stretches about 0.1 % under 1 N (woven cotton is 10³–10⁴ N/m;
     /// the warp is stiffer than the weft). Shear is much softer than stretch, as in every woven
@@ -47,14 +52,56 @@ impl Fabric {
         friction: 0.3,
     };
 
+    /// How much of the bending stiffness stays after a fold: not measured by the library's
+    /// sources and not used by the solver yet (ticket 27).
+    pub const BUCKLING_RATIO: f32 = 0.5;
+
     /// Kilograms per square metre.
     pub fn density(&self) -> f32 {
         self.density_gsm * 1.0e-3
     }
+
+    /// The preset of the fabric library with this key (`toile_engine::PRESETS`).
+    pub fn preset(key: &str) -> Option<Fabric> {
+        preset(key).map(|preset| Fabric::from(&preset.properties()))
+    }
 }
 
+/// The library's units are the solver's, except bending: µN·m there, N·m here.
+impl From<&FabricProperties> for Fabric {
+    fn from(properties: &FabricProperties) -> Self {
+        Fabric {
+            stretch_weft: properties.stretch_weft as f32,
+            stretch_warp: properties.stretch_warp as f32,
+            shear: properties.shear as f32,
+            bend_weft: (properties.bend_weft * 1.0e-6) as f32,
+            bend_warp: (properties.bend_warp * 1.0e-6) as f32,
+            buckling_ratio: Self::BUCKLING_RATIO,
+            density_gsm: properties.density as f32,
+            thickness_mm: properties.thickness as f32,
+            friction: properties.friction as f32,
+        }
+    }
+}
+
+/// The fabric of a piece that has none: the default preset of the library.
 impl Default for Fabric {
     fn default() -> Self {
-        Self::COTTON
+        Fabric::preset(DEFAULT_PRESET).expect("the default preset is in the library")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_library_converts_to_solver_units() {
+        let properties = toile_engine::preset("denim").unwrap().properties();
+        let fabric = Fabric::from(&properties);
+        assert_eq!(fabric.bend_warp, (properties.bend_warp * 1.0e-6) as f32);
+        assert_eq!(fabric.density_gsm, 340.0);
+        assert_eq!(Fabric::default(), Fabric::preset(DEFAULT_PRESET).unwrap());
+        assert!(Fabric::preset("tweed").is_none());
     }
 }

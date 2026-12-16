@@ -6,7 +6,7 @@
 //! ```json
 //! {
 //!   "format": "toile",
-//!   "version": 7,
+//!   "version": 8,
 //!   "nextId": 10,
 //!   "project": {
 //!     "name": "Untitled",
@@ -24,11 +24,16 @@
 //!       "grainline": { "angle": 0.0, "placement": null },
 //!       "meshEdgeLength": 20.0,
 //!       "placement": { "point": "torso-front", "offset": 30.0, "shift": { "x": 0.0, "y": 0.0 }, "rotation": 0.0, "flip": false },
-//!       "allowance": { "width": 10.0, "segments": { "3": 15.0 } }
+//!       "allowance": { "width": 10.0, "segments": { "3": 15.0 } },
+//!       "fabric": 10
 //!     }],
 //!     "seams": [{
 //!       "id": 5, "number": 1, "reversed": false,
 //!       "a": { "piece": 1, "from": 2, "to": 3 }, "b": { "piece": 1, "from": 4, "to": 2 }
+//!     }],
+//!     "fabrics": [{
+//!       "id": 10, "name": "Denim", "preset": "denim", "color": "#34425e",
+//!       "properties": { "stretchWarp": 2900.0, "stretchWeft": 1700.0, "shear": 60.0, "bendWarp": 60.0, "bendWeft": 40.0, "density": 400.0, "thickness": 0.9, "friction": 0.3 }
 //!     }]
 //!   }
 //! }
@@ -52,6 +57,9 @@
 //! - Version 7 (ticket 07) adds `allowance` to a piece (see `piece/allowance.rs`): the seam
 //!   allowance of the piece and of single outline segments (by their start point), 0 to 100 mm.
 //!   An older file gets 10 mm and no segment widths.
+//! - Version 8 (ticket 18) adds `fabrics` to the project and `fabric` to a piece (see
+//!   `fabric.rs`): the fabrics of the project and the fabric of each piece (written only for a
+//!   piece that has one). An older file has no fabrics: every piece has the default fabric.
 //!
 //! Load: bytes → JSON → check `format` and `version` → migrate an older version one step at a time
 //! ([`MIGRATIONS`]) → the typed project → check it (references, positions, unique IDs). Damaged
@@ -72,7 +80,9 @@
 //! Versions: 1 (tickets 03–05), 2 (ticket 10: seams), 3 (ticket 08: internal lines, notches,
 //! grainline), 4 (ticket 11: `meshEdgeLength` of each piece, default 20 mm), 5 (ticket 14:
 //! `placement` of each piece, default none), 6 (ticket 09: the `fold` of a piece, default none;
-//! its fixture test is in `fold.rs`), 7 (ticket 07: `allowance` of each piece, default 10 mm).
+//! its fixture test is in `fold.rs`), 7 (ticket 07: `allowance` of each piece, default 10 mm),
+//! 8 (ticket 18: `fabrics` of the project and the `fabric` of a piece, default none; its
+//! fixture test is in `fabric.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -91,7 +101,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 7;
+pub const FILE_VERSION: u32 = 8;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -110,8 +120,10 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 4 → 5 (ticket 14): a piece's `placement` on the avatar (default: not placed).
 /// - 5 → 6 (ticket 09): a piece's `fold` (default: none).
 /// - 6 → 7 (ticket 07): a piece's seam `allowance` (default: 10 mm, no segment widths).
+/// - 7 → 8 (ticket 18): the project's `fabrics` and a piece's `fabric` (default: none, the
+///   default fabric).
 const MIGRATIONS: &[Migration] = &[
-    no_change, no_change, no_change, no_change, no_change, no_change,
+    no_change, no_change, no_change, no_change, no_change, no_change, no_change,
 ];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
@@ -296,8 +308,14 @@ fn check_project(project: &mut Project) -> Result<u64, String> {
     }
     project.check_seams()?;
     project.check_folds()?;
-    for seam in &project.seams {
-        let id = seam.id.0;
+    project.check_fabrics()?;
+    let others: Vec<u64> = project
+        .seams
+        .iter()
+        .map(|seam| seam.id.0)
+        .chain(project.fabric_ids())
+        .collect();
+    for id in others {
         if id == 0 || id > MAX_ID {
             return Err(format!("ID {id} is out of range"));
         }
@@ -976,7 +994,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 7,
+                "version": 8,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1000,13 +1018,14 @@ mod tests {
                         "placement": null,
                         "allowance": { "width": 10.0, "segments": {} }
                     }],
-                    "seams": []
+                    "seams": [],
+                    "fabrics": []
                 }
             })
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 7,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 8,"),
             "readable: {text}"
         );
     }

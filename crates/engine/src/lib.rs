@@ -22,6 +22,7 @@ mod document;
 pub mod draft;
 mod edit;
 mod error;
+pub mod fabric;
 mod fold;
 pub mod geometry;
 mod gesture;
@@ -34,6 +35,7 @@ mod mesh_edge;
 mod offset;
 mod piece;
 mod placement;
+mod presets;
 mod project;
 pub mod sample;
 mod seam;
@@ -47,9 +49,12 @@ pub use command::Command;
 pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
 pub use edit::{HandleEnd, SegmentKind};
 pub use error::{CommandError, MAX_NAME_LENGTH};
+pub use fabric::{
+    DEFAULT_PRESET, Fabric, FabricPreset, FabricProperties, FabricSnapshot, PRESETS, preset,
+};
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
-pub use id::{InternalLineId, NotchId, PieceId, PointId, SeamId};
+pub use id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
 pub use marks::{NotchHit, OutlineHit};
 pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 pub use offset::{AllowanceError, MITER_LIMIT};
@@ -169,6 +174,20 @@ impl Engine {
 
     pub fn piece(&self, id: PieceId) -> Option<&Piece> {
         self.project.as_ref()?.piece(id)
+    }
+
+    /// The fabrics of the open project (ticket 18).
+    pub fn fabrics(&self) -> &[Fabric] {
+        self.project
+            .as_ref()
+            .map_or(&[], |project| &project.fabrics)
+    }
+
+    /// The fabric of a piece for the solver and the 3D view: its project fabric's properties and
+    /// color, or the default preset and no color (the 3D view's cloth color).
+    pub fn piece_fabric(&self, id: PieceId) -> Option<(FabricProperties, Option<&str>)> {
+        let piece = self.piece(id)?;
+        Some(fabric::piece_fabric(self.fabrics(), piece.fabric()))
     }
 
     /// The piece under a pointer at `at` (mm). An outline within `tolerance` mm wins (the nearest;
@@ -794,6 +813,44 @@ mod tests {
                 },
                 json!({ "type": "setSegmentAllowance", "segments": [2, 3], "width": null }),
             ),
+            (
+                Command::AddFabric {
+                    preset: "denim".into(),
+                    pieces: vec![PieceId(1)],
+                },
+                json!({ "type": "addFabric", "preset": "denim", "pieces": [1] }),
+            ),
+            (
+                Command::SetPieceFabric {
+                    pieces: vec![PieceId(1)],
+                    fabric: Some(FabricId(9)),
+                },
+                json!({ "type": "setPieceFabric", "pieces": [1], "fabric": 9 }),
+            ),
+            (
+                Command::EditFabric {
+                    fabric: FabricId(9),
+                    name: "Denim".into(),
+                    color: "#34425e".into(),
+                    properties: FabricProperties {
+                        stretch_warp: 2900.0,
+                        stretch_weft: 1700.0,
+                        shear: 60.0,
+                        bend_warp: 60.0,
+                        bend_weft: 40.0,
+                        density: 400.0,
+                        thickness: 0.9,
+                        friction: 0.3,
+                    },
+                },
+                json!({ "type": "editFabric", "fabric": 9, "name": "Denim", "color": "#34425e", "properties": { "stretchWarp": 2900.0, "stretchWeft": 1700.0, "shear": 60.0, "bendWarp": 60.0, "bendWeft": 40.0, "density": 400.0, "thickness": 0.9, "friction": 0.3 } }),
+            ),
+            (
+                Command::DeleteFabric {
+                    fabric: FabricId(9),
+                },
+                json!({ "type": "deleteFabric", "fabric": 9 }),
+            ),
         ];
         for (command, wire) in cases {
             assert_eq!(serde_json::to_value(&command).unwrap(), wire);
@@ -844,7 +901,7 @@ mod tests {
         engine.apply(Command::NewProject).unwrap();
         assert_eq!(
             serde_json::to_value(engine.snapshot()).unwrap(),
-            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [] }, "undo": null, "redo": null })
+            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [] }, "undo": null, "redo": null })
         );
         engine
             .apply(add(vec![p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]))
@@ -875,9 +932,11 @@ mod tests {
                         "meshEdgeLength": 20.0,
                         "placement": null,
                         "fold": null,
-                        "allowance": { "width": 10.0, "segments": [], "error": null }
+                        "allowance": { "width": 10.0, "segments": [], "error": null },
+                        "fabric": null
                     }],
-                    "seams": []
+                    "seams": [],
+                    "fabrics": []
                 },
                 "undo": "Add piece",
                 "redo": null
