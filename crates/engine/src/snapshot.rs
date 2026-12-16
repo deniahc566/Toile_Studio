@@ -60,6 +60,8 @@ pub struct PieceSnapshot {
     /// The fold line (ticket 09): an outline segment by its start point, or `None`. The sizes
     /// above are of the full piece (both halves); `points` and `segments` are the drawn half.
     pub fold: Option<PointId>,
+    /// The seam allowance (ticket 07): the widths, and why there is no cutting line.
+    pub allowance: crate::allowance::AllowanceSnapshot,
 }
 
 /// One point of a piece. Wire format: `{ "id": 7, "x": 10.0, "y": 20.0 }` (mm).

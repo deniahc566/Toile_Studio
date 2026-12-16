@@ -17,7 +17,7 @@ describe('the project file through the wasm bridge (crates/web)', () => {
     const bytes = engine.save()!;
     expect(bytes).toBeInstanceOf(Uint8Array);
     const file = JSON.parse(new TextDecoder().decode(bytes));
-    expect(file).toMatchObject({ format: 'toile', version: 6, nextId: 5, project: { name: 'Shirt' } });
+    expect(file).toMatchObject({ format: 'toile', version: 7, nextId: 5, project: { name: 'Shirt' } });
 
     const copy = openNodeEngine();
     const snapshot = copy.load(bytes);
@@ -54,7 +54,7 @@ describe('the project file through the wasm bridge (crates/web)', () => {
     })();
     expect(error).toBeInstanceOf(Error);
     expect(error?.message).toBe('The file is from a newer version of Toile. Update Toile, then open the file again.');
-    expect(error?.detail).toBe('file version 999; this engine opens version 6 or older');
+    expect(error?.detail).toBe('file version 999; this engine opens version 7 or older');
     expect(() => engine.load(new Uint8Array([1, 2, 3]))).toThrow('The file is not a Toile project.');
     expect(engine.snapshot()).toEqual(before);
   });

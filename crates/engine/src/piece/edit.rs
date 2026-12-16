@@ -181,6 +181,7 @@ impl Piece {
         let middle = first.end();
         let start = self.outline[index].start;
         self.split_notches(start, id, first.length(from), segment.length(from));
+        self.copy_allowance(start, id);
         self.outline[index].curve = curve_of(from, first);
         self.points.insert(id, middle);
         self.outline.insert(
@@ -238,6 +239,7 @@ impl Piece {
         self.points.retain(|id, _| !ids.contains(id));
         self.outline = outline;
         self.rehome_notches(notches);
+        self.prune_allowance();
         Ok(true)
     }
 
