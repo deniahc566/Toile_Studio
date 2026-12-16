@@ -3,6 +3,7 @@ use serde::Serialize;
 use crate::edit::SegmentKind;
 use crate::geometry::Point;
 use crate::id::{PieceId, PointId};
+pub use crate::marks::{GrainlineSnapshot, InternalLineSnapshot, NotchSnapshot};
 
 /// What the frontend shows: a read-only copy of the engine state after a command.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -48,6 +49,10 @@ pub struct PieceSnapshot {
     /// The outline segments, in outline order: segment i goes from point i to point i + 1 (the
     /// last one to the first point).
     pub segments: Vec<SegmentSnapshot>,
+    /// Internal lines, notches and the grainline (ticket 08).
+    pub internal_lines: Vec<InternalLineSnapshot>,
+    pub notches: Vec<NotchSnapshot>,
+    pub grainline: GrainlineSnapshot,
 }
 
 /// One point of a piece. Wire format: `{ "id": 7, "x": 10.0, "y": 20.0 }` (mm).

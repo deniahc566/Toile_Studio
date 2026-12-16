@@ -23,6 +23,7 @@ Its Select area item is the one-finger marquee: the next drag selects the points
   import LengthLabels from './pattern/LengthLabels.svelte';
   import SeamTags from './pattern/SeamTags.svelte';
   import type { PatternView } from './pattern/pattern-view.svelte.js';
+  import { markHint } from './pattern/mark-hints.js';
   import { sewHint } from './pattern/sew-tool.svelte.js';
   import { deleteShortcutLabel } from './shortcuts.js';
 
@@ -47,6 +48,11 @@ Its Select area item is the one-finger marquee: the next drag selects the points
       : tools.draft.pointCount > 0
         ? 'Click to add points. A piece needs 3 or more points. Esc cancels.'
         : 'Click or tap to add the first point of a piece.',
+  );
+  /** The hint of the tool, for the tools that place things (ticket 08: Internal line, Notch, Grainline). */
+  const hint = $derived(drawing ? drawHint : markHint(tools.tool, tools.line));
+  const snapHint = $derived(
+    !tools.snap || !view.view ? null : tools.tool === 'grain' ? 'Snap 15°' : tools.tool === 'notch' ? null : `Snap ${view.view.gridStep} mm`,
   );
 
   let canvas: HTMLCanvasElement | undefined = $state();
@@ -81,6 +87,7 @@ Its Select area item is the one-finger marquee: the next drag selects the points
   $effect(() => view.setSelection(editor.selected));
   $effect(() => view.setEditSelection(editor.selectedPoints, editor.selectedSegments));
   $effect(() => view.setSeamSelection(view.seams?.selected ?? []));
+  $effect(() => view.setNotchSelection(editor.selectedNotches));
 </script>
 
 <section class="pane" aria-labelledby="pane-2d-title">
@@ -134,10 +141,10 @@ Its Select area item is the one-finger marquee: the next drag selects the points
       {#if view.selectingArea}
         <p class="draw-hint" data-testid="area-hint">Drag to select the points in an area. A tap or Esc cancels.</p>
       {/if}
-      {#if drawing && project}
+      {#if hint && project}
         <p class="draw-hint" data-testid="draw-hint">
-          {drawHint}
-          {#if tools.snap && view.view}<span class="tl-mono">Snap {view.view.gridStep} mm</span>{/if}
+          {hint}
+          {#if snapHint}<span class="tl-mono">{snapHint}</span>{/if}
         </p>
       {:else if sewing && tools.sew && project && project.pieceCount > 0}
         <p class="draw-hint" data-testid="sew-hint">{sewHint(tools.sew.state)}</p>
@@ -225,7 +232,10 @@ Its Select area item is the one-finger marquee: the next drag selects the points
     inset: 0;
   }
   canvas[data-tool='draw'],
-  canvas[data-tool='sew'] {
+  canvas[data-tool='sew'],
+  canvas[data-tool='line'],
+  canvas[data-tool='notch'],
+  canvas[data-tool='grain'] {
     cursor: crosshair;
   }
   canvas[data-panning='ready'] {

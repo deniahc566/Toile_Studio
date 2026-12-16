@@ -26,6 +26,8 @@ mod gesture;
 mod history;
 mod hit;
 mod id;
+pub mod line_draft;
+mod marks;
 mod piece;
 mod project;
 mod seam;
@@ -37,12 +39,20 @@ pub use edit::{HandleEnd, SegmentKind};
 pub use error::{CommandError, MAX_NAME_LENGTH};
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
-pub use id::{PieceId, PointId, SeamId};
-pub use piece::{Curve, MIN_AREA, MIN_SEGMENT_LENGTH, OutlineSegment, Piece};
+pub use id::{InternalLineId, NotchId, PieceId, PointId, SeamId};
+pub use marks::{NotchHit, OutlineHit};
+pub use piece::{
+    AUTOMATIC_LENGTH, Curve, GrainPlacement, Grainline, InternalLine, MIN_AREA, MIN_GRAIN_LENGTH,
+    MIN_SEGMENT_LENGTH, NOTCH_DEPTH, Notch, ON_OUTLINE_TOLERANCE, OutlineSegment, Piece,
+    normalize_angle,
+};
 pub use seam::{
     EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamSideSnapshot, SeamSnapshot, SpanGeometry,
 };
-pub use snapshot::{PieceSnapshot, PointSnapshot, ProjectSnapshot, SegmentSnapshot, Snapshot};
+pub use snapshot::{
+    GrainlineSnapshot, InternalLineSnapshot, NotchSnapshot, PieceSnapshot, PointSnapshot,
+    ProjectSnapshot, SegmentSnapshot, Snapshot,
+};
 
 use geometry::Point;
 use history::History;
@@ -646,6 +656,66 @@ mod tests {
             (Command::BeginGesture, json!({ "type": "beginGesture" })),
             (Command::CommitGesture, json!({ "type": "commitGesture" })),
             (Command::CancelGesture, json!({ "type": "cancelGesture" })),
+            (
+                Command::AddInternalLine {
+                    piece: PieceId(1),
+                    points: vec![p(1.0, 2.0), p(3.0, 4.0)],
+                },
+                json!({ "type": "addInternalLine", "piece": 1, "points": [{ "x": 1.0, "y": 2.0 }, { "x": 3.0, "y": 4.0 }] }),
+            ),
+            (
+                Command::DeleteInternalLines {
+                    lines: vec![InternalLineId(7)],
+                },
+                json!({ "type": "deleteInternalLines", "lines": [7] }),
+            ),
+            (
+                Command::AddNotch {
+                    segment: PointId(2),
+                    fraction: 0.25,
+                },
+                json!({ "type": "addNotch", "segment": 2, "fraction": 0.25 }),
+            ),
+            (
+                Command::MoveNotch {
+                    notch: NotchId(8),
+                    segment: PointId(3),
+                    fraction: 0.5,
+                },
+                json!({ "type": "moveNotch", "notch": 8, "segment": 3, "fraction": 0.5 }),
+            ),
+            (
+                Command::DeleteNotches {
+                    notches: vec![NotchId(8)],
+                },
+                json!({ "type": "deleteNotches", "notches": [8] }),
+            ),
+            (
+                Command::SetGrainAngle {
+                    piece: PieceId(1),
+                    angle: 45.0,
+                },
+                json!({ "type": "setGrainAngle", "piece": 1, "angle": 45.0 }),
+            ),
+            (
+                Command::SetGrainline {
+                    piece: PieceId(1),
+                    angle: -45.0,
+                    placement: Some(GrainPlacement {
+                        center: p(10.0, 20.0),
+                        length: 50.0,
+                    }),
+                },
+                json!({ "type": "setGrainline", "piece": 1, "angle": -45.0, "placement": { "center": { "x": 10.0, "y": 20.0 }, "length": 50.0 } }),
+            ),
+            (
+                Command::SetGrainline {
+                    piece: PieceId(1),
+                    angle: 0.0,
+                    placement: None,
+                },
+                json!({ "type": "setGrainline", "piece": 1, "angle": 0.0, "placement": null }),
+            ),
         ];
         for (command, wire) in cases {
             assert_eq!(serde_json::to_value(&command).unwrap(), wire);
@@ -653,6 +723,18 @@ mod tests {
         }
         assert!(serde_json::from_value::<Command>(json!({ "type": "makeCoffee" })).is_err());
         assert!(serde_json::from_value::<Command>(json!({ "type": "addPiece" })).is_err());
+        // The placement of setGrainline can be left out.
+        assert_eq!(
+            serde_json::from_value::<Command>(
+                json!({ "type": "setGrainline", "piece": 1, "angle": 0.0 })
+            )
+            .unwrap(),
+            Command::SetGrainline {
+                piece: PieceId(1),
+                angle: 0.0,
+                placement: None
+            }
+        );
     }
 
     #[test]
@@ -689,7 +771,10 @@ mod tests {
                             { "start": 2, "end": 3, "kind": "line", "ctrl1": null, "ctrl2": null, "length": 30.0 },
                             { "start": 3, "end": 4, "kind": "line", "ctrl1": null, "ctrl2": null, "length": 50.0 },
                             { "start": 4, "end": 2, "kind": "line", "ctrl1": null, "ctrl2": null, "length": 40.0 }
-                        ]
+                        ],
+                        "internalLines": [],
+                        "notches": [],
+                        "grainline": { "angle": 0.0, "center": { "x": 15.0, "y": 20.0 }, "length": 24.0, "automatic": true }
                     }],
                     "seams": []
                 },
@@ -708,6 +793,34 @@ mod tests {
         assert_eq!(
             wire["project"]["pieces"][0]["segments"][0],
             json!({ "start": 2, "end": 3, "kind": "cubic", "ctrl1": { "x": 10.0, "y": 0.0 }, "ctrl2": { "x": 20.0, "y": 0.0 }, "length": 30.0 })
+        );
+        // Internal lines and notches (ticket 08).
+        engine
+            .apply(Command::AddInternalLine {
+                piece: PieceId(1),
+                points: vec![p(5.0, 5.0), p(5.0, 25.0)],
+            })
+            .unwrap();
+        engine
+            .apply(Command::AddNotch {
+                segment: PointId(4),
+                fraction: 0.25,
+            })
+            .unwrap();
+        let wire = serde_json::to_value(engine.snapshot()).unwrap();
+        let piece = &wire["project"]["pieces"][0];
+        assert_eq!(
+            piece["internalLines"],
+            json!([{
+                "id": 5,
+                "points": [{ "id": 6, "x": 5.0, "y": 5.0 }, { "id": 7, "x": 5.0, "y": 25.0 }],
+                "segments": [{ "start": 6, "end": 7, "kind": "line", "ctrl1": null, "ctrl2": null, "length": 20.0 }],
+                "length": 20.0
+            }])
+        );
+        assert_eq!(
+            piece["notches"],
+            json!([{ "id": 8, "segment": 4, "fraction": 0.25, "distance": 10.0, "x": 0.0, "y": 30.0 }])
         );
     }
 

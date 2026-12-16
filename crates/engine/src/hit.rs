@@ -1,5 +1,6 @@
 //! Hit tests of the Select tool: the point, the segment or the handle under the pointer, and the
-//! points in a marquee rectangle. Positions and tolerances are in mm; the canvas converts a
+//! points in a marquee rectangle. Points and segments are on the outlines and on the internal
+//! lines (ticket 08; notches: `marks.rs`). Positions and tolerances are in mm; the canvas converts a
 //! tolerance in CSS px with its view. On a tie the piece on top (drawn last) wins.
 
 use crate::Engine;
@@ -38,19 +39,32 @@ pub struct HandleHit {
 }
 
 impl Engine {
-    /// The nearest outline point within `tolerance` mm of `at`.
+    /// The nearest point (of an outline or an internal line) within `tolerance` mm of `at`.
     pub fn point_at(&self, at: Point, tolerance: f64) -> Option<PointHit> {
+        self.nearest_point(at, tolerance, false)
+    }
+
+    /// The nearest outline point within `tolerance` mm of `at`: internal line points are not
+    /// seen (the Sew tool, ticket 10, sews outlines only).
+    pub fn outline_point_at(&self, at: Point, tolerance: f64) -> Option<PointHit> {
+        self.nearest_point(at, tolerance, true)
+    }
+
+    fn nearest_point(&self, at: Point, tolerance: f64, outline_only: bool) -> Option<PointHit> {
         let mut best: Option<PointHit> = None;
         for piece in self.pieces() {
-            for segment in piece.outline() {
-                let Some(position) = piece.point(segment.start) else {
+            for point in piece.path_points() {
+                if outline_only && piece.segment_index(point).is_none() {
+                    continue;
+                }
+                let Some(position) = piece.point(point) else {
                     continue;
                 };
                 let distance = position.distance(at);
                 if distance <= tolerance && best.is_none_or(|b| distance <= b.distance) {
                     best = Some(PointHit {
                         piece: piece.id(),
-                        point: segment.start,
+                        point,
                         distance,
                     });
                 }
@@ -59,8 +73,8 @@ impl Engine {
         best
     }
 
-    /// The nearest outline segment within `tolerance` mm of `at`, with curves flattened to a
-    /// quarter of the tolerance.
+    /// The nearest segment (of an outline or an internal line) within `tolerance` mm of `at`,
+    /// with curves flattened to a quarter of the tolerance.
     pub fn segment_at(&self, at: Point, tolerance: f64) -> Option<SegmentHit> {
         if !at.is_finite() {
             return None;
@@ -68,7 +82,7 @@ impl Engine {
         let flatten = (tolerance * 0.25).clamp(1e-3, 0.5);
         let mut best: Option<SegmentHit> = None;
         for piece in self.pieces() {
-            for (start, from, segment) in piece.segments() {
+            for (start, from, segment) in piece.all_segments() {
                 let (t, distance) = segment.nearest(from, at, flatten);
                 if distance <= tolerance && best.is_none_or(|b| distance <= b.distance) {
                     best = Some(SegmentHit {
@@ -88,7 +102,7 @@ impl Engine {
     pub fn handle_at(&self, at: Point, tolerance: f64, segments: &[PointId]) -> Option<HandleHit> {
         let mut best: Option<HandleHit> = None;
         for piece in self.pieces() {
-            for (start, _, segment) in piece.segments() {
+            for (start, _, segment) in piece.all_segments() {
                 let Segment::Cubic { ctrl1, ctrl2, .. } = segment else {
                     continue;
                 };
@@ -111,7 +125,8 @@ impl Engine {
         best
     }
 
-    /// The outline points inside `rect` (edges included), in drawing order.
+    /// The points (of the outlines and the internal lines) inside `rect` (edges included), in
+    /// drawing order.
     pub fn points_in(&self, rect: Rect) -> Vec<PointId> {
         let inside = |p: Point| {
             p.x >= rect.min.x && p.x <= rect.max.x && p.y >= rect.min.y && p.y <= rect.max.y
@@ -119,10 +134,8 @@ impl Engine {
         self.pieces()
             .flat_map(|piece| {
                 piece
-                    .outline()
-                    .iter()
-                    .filter(|s| piece.point(s.start).is_some_and(inside))
-                    .map(|s| s.start)
+                    .path_points()
+                    .filter(|&id| piece.point(id).is_some_and(inside))
             })
             .collect()
     }

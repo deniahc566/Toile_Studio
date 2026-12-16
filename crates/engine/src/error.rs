@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::id::{PieceId, PointId, SeamId};
+use crate::id::{InternalLineId, NotchId, PieceId, PointId, SeamId};
 use crate::piece::MIN_SEGMENT_LENGTH;
 
 /// Why the engine refused a command. The state does not change. The message is for the user
@@ -33,6 +33,17 @@ pub enum CommandError {
     SidesOverlap,
     /// A seam with the same two sides exists: its tag number.
     AlreadySewn(u32),
+    // Internal lines, notches and the grainline (ticket 08, marks.rs).
+    InternalLineNotFound(InternalLineId),
+    /// An internal line needs 2 or more points.
+    TooFewLinePoints,
+    /// An internal line would be outside its piece.
+    OutsidePiece,
+    NotchNotFound(NotchId),
+    /// A grainline angle that is not a number.
+    AngleNotValid,
+    /// A grainline placement that is too short or not at a valid position.
+    GrainlineNotValid,
 }
 
 /// The longest piece name, in characters.
@@ -90,6 +101,20 @@ impl fmt::Display for CommandError {
             Self::AlreadySewn(number) => write!(
                 f,
                 "The two edges are already sewn together in seam S{number}."
+            ),
+            Self::InternalLineNotFound(id) => {
+                write!(f, "Internal line {} is not in the project.", id.0)
+            }
+            Self::TooFewLinePoints => write!(f, "An internal line needs 2 or more points."),
+            Self::OutsidePiece => write!(
+                f,
+                "An internal line must stay inside its piece. Keep its points inside the outline or on it."
+            ),
+            Self::NotchNotFound(id) => write!(f, "Notch {} is not in the project.", id.0),
+            Self::AngleNotValid => write!(f, "The angle is not valid. Type a number of degrees."),
+            Self::GrainlineNotValid => write!(
+                f,
+                "The grainline is too short or not at a valid position. Draw a longer grainline."
             ),
         }
     }

@@ -1,0 +1,230 @@
+// The tools of the marks of a piece (ticket 08): Internal line (I), Notch (N) and Grainline (G).
+//
+// As for the Draw tool, the logic that needs the pattern is in Rust (PatternCanvas: lineClick,
+// notchCommand, grainTo …); this class decides what a press, a move and a release mean.
+// - Internal line: each click adds a point inside the piece of the first point (or on its
+//   outline; near the outline it snaps to it). Enter, or a click on the last point (a double
+//   click), adds the line: one command (addInternalLine), one undo step; the second click of a
+//   double click on the last point adds nothing. Esc cancels, Backspace removes the last point. A
+//   click outside the piece adds nothing and says why.
+// - Notch: a click or a tap on an outline adds a notch at the nearest place (addNotch).
+// - Grainline: a drag on a piece draws its grainline from the press to the pointer (setGrainline);
+//   the angle snaps to 15° steps when snap is on. The drag is live and one undo step (a gesture);
+//   Esc cancels it. Fingers pan, so this tool needs the mouse or the pen.
+import type { Command, LineClick, LineDraftSnapshot, PieceId } from '../generated/toile_web.js';
+import { DOUBLE_CLICK_TIME } from './select-tool.js';
+import type { ToolPointer } from './tools.svelte.js';
+
+export type MarkToolId = 'line' | 'notch' | 'grain';
+
+export function isMarkTool(tool: string): tool is MarkToolId {
+  return tool === 'line' || tool === 'notch' || tool === 'grain';
+}
+
+/** What the mark tools need from the Rust canvas (PatternCanvas). Positions are CSS px in the canvas. */
+export interface MarkCanvas {
+  lineDraft(): LineDraftSnapshot;
+  lineMove(x: number, y: number, tolerance: number): LineDraftSnapshot;
+  lineLeave(): void;
+  lineClick(x: number, y: number, tolerance: number): LineClick;
+  lineBack(): boolean;
+  lineClear(): void;
+  lineCommand(): Command | null | undefined;
+  notchCommand(x: number, y: number, tolerance: number): Command | null | undefined;
+  grainStart(x: number, y: number, tolerance: number): PieceId | undefined;
+  grainTo(x: number, y: number): Command | null | undefined;
+  grainEnd(): void;
+}
+
+/** What the mark tools need from the app (the Editor). */
+export interface MarkHost {
+  /** True if a project is open. */
+  readonly canEdit: boolean;
+  /** Sends addInternalLine or addNotch (one undo step). False if the engine refused it (it shows why). */
+  addMark(command: Command): boolean;
+  /** Sends one command of a drag: the engine changes now, and a refused command shows no message. */
+  liveEdit(command: Command): boolean;
+  /** Says why a click did nothing. */
+  warn(message: string): void;
+}
+
+export const NO_LINE: LineDraftSnapshot = { pointCount: 0, canFinish: false, finishing: false, piece: null };
+
+export const LINE_OUTSIDE = 'An internal line must stay inside its piece. Click inside the outline or on it.';
+export const LINE_NO_PIECE = 'Click inside a piece to start an internal line.';
+export const NOTCH_NOT_ON_OUTLINE = 'Click on the outline of a piece to add a notch.';
+export const GRAIN_NO_PIECE = 'Press on a piece, then drag to draw its grainline.';
+
+export class MarkTools {
+  /** The internal line that the user draws now, as the canvas has it. */
+  line: LineDraftSnapshot = $state.raw(NO_LINE);
+  /** Called after a change that the canvas must draw. */
+  onchange: () => void = () => {};
+
+  #host: MarkHost;
+  #canvas: MarkCanvas | null = null;
+  #tolerance: (pointerType: string) => number;
+  #now: () => number;
+  /** The pointer of the Grainline tool's drag, and true once it sent a command. */
+  #grain: { pointerId: number; moved: boolean } | null = null;
+  /** Where and when a click finished a line: the second click of that double click adds nothing. */
+  #finished: { time: number; x: number; y: number } | null = null;
+
+  constructor(host: MarkHost, tolerance: (pointerType: string) => number, now: () => number = () => performance.now()) {
+    this.#host = host;
+    this.#tolerance = tolerance;
+    this.#now = now;
+  }
+
+  get attached(): boolean {
+    return this.#canvas !== null;
+  }
+
+  attach(canvas: MarkCanvas | null): void {
+    this.cancel();
+    this.#canvas = canvas;
+    this.line = canvas?.lineDraft() ?? NO_LINE;
+  }
+
+  /** Removes the points of the internal line and stops a grainline drag (Esc, another tool, another project). */
+  cancel(): void {
+    this.#cancelGrain();
+    if (!this.#canvas) return;
+    this.#canvas.lineClear();
+    this.#update();
+  }
+
+  /** Adds the internal line (Enter, or a click on its last point). False if it is not possible now. */
+  finish(): boolean {
+    const canvas = this.#canvas;
+    const command = canvas?.lineCommand();
+    if (!canvas || !command) return false;
+    const added = this.#host.addMark(command);
+    if (added) canvas.lineClear();
+    this.#update();
+    return added;
+  }
+
+  /** A press of the mouse or the pen with a mark tool. Returns true if the tool takes the pointer. */
+  pointerDown(tool: MarkToolId, p: ToolPointer): boolean {
+    if (!this.#canvas || !this.#host.canEdit) return false;
+    if (tool === 'grain') {
+      this.#cancelGrain();
+      const piece = this.#canvas.grainStart(p.x, p.y, this.#tolerance(p.pointerType));
+      if (piece === undefined) {
+        this.#host.warn(GRAIN_NO_PIECE);
+        return true;
+      }
+      this.#grain = { pointerId: p.pointerId, moved: false };
+      return true;
+    }
+    this.click(tool, p);
+    return true;
+  }
+
+  /** Returns true if a mark tool used the movement. */
+  pointerMove(tool: MarkToolId, p: ToolPointer): boolean {
+    const canvas = this.#canvas;
+    if (!canvas || !this.#host.canEdit) return false;
+    const grain = this.#grain;
+    if (grain) {
+      if (grain.pointerId !== p.pointerId) return true;
+      const command = canvas.grainTo(p.x, p.y);
+      if (command) {
+        if (!grain.moved) this.#host.liveEdit({ type: 'beginGesture' });
+        grain.moved = true;
+        this.#host.liveEdit(command);
+      }
+      return true;
+    }
+    if (tool !== 'line') return false;
+    this.line = canvas.lineMove(p.x, p.y, this.#tolerance(p.pointerType));
+    this.onchange();
+    return true;
+  }
+
+  pointerUp(p: Pick<ToolPointer, 'pointerId'>): void {
+    const grain = this.#grain;
+    if (!grain || grain.pointerId !== p.pointerId) return;
+    this.#grain = null;
+    this.#canvas?.grainEnd();
+    if (grain.moved) this.#host.liveEdit({ type: 'commitGesture' });
+  }
+
+  /** pointercancel and lost pointer capture: a grainline drag puts back the project. */
+  pointerCancel(p: Pick<ToolPointer, 'pointerId'>): void {
+    if (this.#grain?.pointerId === p.pointerId) this.#cancelGrain();
+  }
+
+  /** The mouse or the pen left the canvas: no line to the pointer. */
+  leave(): void {
+    if (!this.#canvas) return;
+    this.#canvas.lineLeave();
+    this.#update();
+  }
+
+  /** A click or a tap with the Internal line or the Notch tool. */
+  click(tool: MarkToolId, p: ToolPointer): void {
+    const canvas = this.#canvas;
+    if (!canvas || !this.#host.canEdit) return;
+    const tolerance = this.#tolerance(p.pointerType);
+    if (tool === 'notch') {
+      const command = canvas.notchCommand(p.x, p.y, tolerance);
+      if (command) this.#host.addMark(command);
+      else this.#host.warn(NOTCH_NOT_ON_OUTLINE);
+      return;
+    }
+    if (tool !== 'line') return;
+    const finished = this.#finished;
+    this.#finished = null;
+    if (finished && this.#now() - finished.time <= DOUBLE_CLICK_TIME && Math.hypot(p.x - finished.x, p.y - finished.y) <= tolerance) {
+      return;
+    }
+    const result = canvas.lineClick(p.x, p.y, tolerance);
+    if (result === 'finish') {
+      if (this.finish()) this.#finished = { time: this.#now(), x: p.x, y: p.y };
+      return;
+    }
+    if (result === 'outside') this.#host.warn(LINE_OUTSIDE);
+    else if (result === 'noPiece') this.#host.warn(LINE_NO_PIECE);
+    this.#update();
+  }
+
+  /** Esc, Enter, Backspace and Delete for the internal line; Esc cancels a grainline drag. Returns true if it used the key. */
+  keydown(tool: string, event: KeyboardEvent): boolean {
+    if (this.#grain) {
+      if (event.key === 'Escape') this.#cancelGrain();
+      return true;
+    }
+    if (tool !== 'line' || !this.#canvas || this.line.pointCount === 0) return false;
+    if (event.ctrlKey || event.metaKey || event.altKey) return false;
+    switch (event.key) {
+      case 'Escape':
+        this.cancel();
+        return true;
+      case 'Enter':
+        if (this.line.canFinish) this.finish();
+        return true;
+      case 'Backspace':
+      case 'Delete':
+        this.#canvas.lineBack();
+        this.#update();
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  #cancelGrain() {
+    const grain = this.#grain;
+    this.#grain = null;
+    if (!grain) return;
+    this.#canvas?.grainEnd();
+    if (grain.moved) this.#host.liveEdit({ type: 'cancelGesture' });
+  }
+
+  #update() {
+    this.line = this.#canvas?.lineDraft() ?? NO_LINE;
+    this.onchange();
+  }
+}

@@ -487,20 +487,21 @@ impl PatternCanvas {
 }
 
 impl PatternCanvas {
-    /// The point or the segment under (x, y) CSS px: a point within the tolerance wins.
+    /// The outline point or the outline segment under (x, y) CSS px: a point within the
+    /// tolerance wins. Internal lines (ticket 08) are not edges: the tool does not see them.
     fn pick_at(&self, engine: &Engine, x: f64, y: f64, tolerance: f64) -> Option<Pick> {
         let at = self.view.to_mm([x, y]);
         if !at.is_finite() {
             return None;
         }
         let tolerance = tolerance / self.view.scale();
-        if let Some(hit) = engine.point_at(at, tolerance) {
+        if let Some(hit) = engine.outline_point_at(at, tolerance) {
             return Some(Pick::Point {
                 piece: hit.piece,
                 point: hit.point,
             });
         }
-        engine.segment_at(at, tolerance).map(|hit| Pick::Segment {
+        engine.outline_at(at, tolerance).map(|hit| Pick::Segment {
             piece: hit.piece,
             segment: hit.segment,
         })

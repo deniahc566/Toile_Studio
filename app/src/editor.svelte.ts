@@ -3,13 +3,17 @@
 // command and not in the undo history. The 2D canvas draws it (PatternView.setSelection,
 // setEditSelection) and the pieces list and the inspector show it.
 //
-// The selection has pieces, points and segments (a segment by its start point). The pieces of
-// the selected points and segments are always selected too.
-import { isShortcutBlocked } from '@toile/ui';
+// The selection has pieces, points and segments (a segment by its start point), or notches. The
+// pieces of the selected points, segments and notches are always selected too. Internal lines
+// (ticket 08) have points and segments like outlines.
+import { isShortcutBlocked, toast } from '@toile/ui';
 import type { EngineStore } from './engine.svelte.js';
 import type {
   Command,
   HandleEnd,
+  InternalLineId,
+  NotchId,
+  NotchSnapshot,
   PieceId,
   PieceSnapshot,
   PointId,
@@ -17,29 +21,39 @@ import type {
   SegmentKind,
   SegmentSnapshot,
 } from './generated/toile_web.js';
+import type { MarkHost } from './pattern/mark-tools.svelte.js';
 import type { EditHost } from './pattern/select-tool.js';
 import { isApple, isModShiftShortcut, isModShortcut } from './shortcuts.js';
 
-/** A point of the project, with its piece. */
+/** A point of the project, with its piece (and its internal line, if it is a point of one). */
 export interface PointInfo extends PointSnapshot {
   piece: PieceId;
+  line?: InternalLineId;
 }
 
-/** A segment of the project, with its piece. */
+/** A segment of the project, with its piece (and its internal line, if it is a segment of one). */
 export interface SegmentInfo extends SegmentSnapshot {
+  piece: PieceId;
+  line?: InternalLineId;
+}
+
+/** A notch of the project, with its piece. */
+export interface NotchInfo extends NotchSnapshot {
   piece: PieceId;
 }
 
 /** The step of the arrow keys, mm (Shift: 10 times). */
 export const NUDGE_STEP = 1;
 
-export class Editor implements EditHost {
+export class Editor implements EditHost, MarkHost {
   #store: () => EngineStore;
   /** Can keep IDs that are not in the project now (after an undo): `selected` leaves them out, and a redo selects them again. */
   #selection: PieceId[] = $state([]);
   /** The selected points and segments; the same rule as #selection. */
   #points: PointId[] = $state([]);
   #segments: PointId[] = $state([]);
+  /** The selected notches (never with points or segments). */
+  #notches: NotchId[] = $state([]);
 
   /** `engine` gives the engine store (a function, so a component can pass its prop). */
   constructor(engine: () => EngineStore) {
@@ -72,11 +86,17 @@ export class Editor implements EditHost {
   readonly #index = $derived.by(() => {
     const points = new Map<PointId, PointInfo>();
     const segments = new Map<PointId, SegmentInfo>();
+    const notches = new Map<NotchId, NotchInfo>();
     for (const piece of this.pieces) {
       for (const point of piece.points) points.set(point.id, { ...point, piece: piece.id });
       for (const segment of piece.segments) segments.set(segment.start, { ...segment, piece: piece.id });
+      for (const line of piece.internalLines ?? []) {
+        for (const point of line.points) points.set(point.id, { ...point, piece: piece.id, line: line.id });
+        for (const segment of line.segments) segments.set(segment.start, { ...segment, piece: piece.id, line: line.id });
+      }
+      for (const notch of piece.notches ?? []) notches.set(notch.id, { ...notch, piece: piece.id });
     }
-    return { points, segments };
+    return { points, segments, notches };
   });
 
   /** A point of the project by ID. */
@@ -101,7 +121,15 @@ export class Editor implements EditHost {
     ...new Set([...this.selectedPoints, ...this.selectedSegmentInfo.flatMap((s) => [s.start, s.end])]),
   ]);
 
-  #present<T extends { piece: PieceId }>(ids: PointId[], index: Map<PointId, T>): T[] {
+  /** The selected notches that are in the project, in a selected piece. */
+  readonly selectedNotchInfo: NotchInfo[] = $derived(this.#present(this.#notches, this.#index.notches));
+  readonly selectedNotches: NotchId[] = $derived(this.selectedNotchInfo.map((notch) => notch.id));
+  /** The internal lines that have a selected segment. */
+  readonly selectedLines: InternalLineId[] = $derived([
+    ...new Set(this.selectedSegmentInfo.flatMap((s) => (s.line === undefined ? [] : [s.line]))),
+  ]);
+
+  #present<T extends { piece: PieceId }>(ids: number[], index: Map<number, T>): T[] {
     const pieces = new Set(this.selected);
     return ids.map((id) => index.get(id)).filter((item): item is T => item !== undefined && pieces.has(item.piece));
   }
@@ -131,6 +159,7 @@ export class Editor implements EditHost {
     this.#selection = [...keep];
     this.#points = this.#points.filter((id) => keep.has(index.points.get(id)?.piece ?? -1));
     this.#segments = this.#segments.filter((id) => keep.has(index.segments.get(id)?.piece ?? -1));
+    this.#notches = this.#notches.filter((id) => keep.has(index.notches.get(id)?.piece ?? -1));
   }
 
   /** Selects points, segments and pieces. The pieces of the points and segments are selected too. */
@@ -143,12 +172,25 @@ export class Editor implements EditHost {
     this.#selection = [...owners];
     this.#points = [...new Set(points)];
     this.#segments = [...new Set(segments)];
+    this.#notches = [];
+  }
+
+  /** Selects notches and pieces (no points or segments). The pieces of the notches are selected too. */
+  selectNotches(notches: NotchId[], pieces: PieceId[] = []): void {
+    const owners = new Set(pieces);
+    for (const id of notches) owners.add(this.#index.notches.get(id)?.piece ?? -1);
+    owners.delete(-1);
+    this.#selection = [...owners];
+    this.#points = [];
+    this.#segments = [];
+    this.#notches = [...new Set(notches)];
   }
 
   clearSelection(): void {
     this.#selection = [];
     this.#points = [];
     this.#segments = [];
+    this.#notches = [];
   }
 
   undo(): boolean {
@@ -228,16 +270,79 @@ export class Editor implements EditHost {
     return true;
   }
 
-  /** What the Delete key deletes: the selected points, else the selected pieces. */
+  // ---- Internal lines, notches and grainline (ticket 08) ----
+
+  /** Sends addInternalLine or addNotch (one undo step) and selects the piece. False if the engine refused it. */
+  addMark(command: Command): boolean {
+    if (!this.#engine.dispatch(command)) return false;
+    const piece =
+      command.type === 'addInternalLine' ? command.piece : command.type === 'addNotch' ? this.segment(command.segment)?.piece : undefined;
+    if (piece !== undefined) this.selectEdit([], [], [piece]);
+    return true;
+  }
+
+  /** Says why a click of a tool did nothing. */
+  warn(message: string): void {
+    toast(message, { tone: 'warning' });
+  }
+
+  /** Deletes internal lines (one undo step). */
+  deleteLines(lines: InternalLineId[] = this.selectedLines): boolean {
+    if (lines.length === 0 || !this.#engine.dispatch({ type: 'deleteInternalLines', lines })) return false;
+    this.#segments = this.#segments.filter((id) => this.#index.segments.has(id));
+    this.#points = this.#points.filter((id) => this.#index.points.has(id));
+    return true;
+  }
+
+  /** Deletes the selected notches (one undo step). */
+  deleteNotches(): boolean {
+    const notches = this.selectedNotches;
+    if (notches.length === 0 || !this.#engine.dispatch({ type: 'deleteNotches', notches })) return false;
+    this.#notches = [];
+    return true;
+  }
+
+  /** A notch by ID. */
+  notch(id: NotchId): NotchInfo | undefined {
+    return this.#index.notches.get(id);
+  }
+
+  /** Moves a notch along its segment to `distance` mm from the segment's start point. */
+  moveNotchTo(id: NotchId, distance: number): boolean {
+    const notch = this.notch(id);
+    const length = notch ? this.segment(notch.segment)?.length : undefined;
+    if (!notch || !length) return false;
+    const fraction = Math.min(1, Math.max(0, distance / length));
+    return this.#engine.dispatch({ type: 'moveNotch', notch: id, segment: notch.segment, fraction });
+  }
+
+  /** The grain angle in degrees: 0 along the pattern's y axis, 90 horizontal, 45 bias ("/"). */
+  setGrainAngle(piece: PieceId, angle: number): boolean {
+    return this.#engine.dispatch({ type: 'setGrainAngle', piece, angle });
+  }
+
+  /** Puts the grainline back at the center of the piece (its angle stays). */
+  centerGrainline(piece: PieceId): boolean {
+    const angle = this.pieces.find((p) => p.id === piece)?.grainline.angle ?? 0;
+    return this.#engine.dispatch({ type: 'setGrainline', piece, angle, placement: null });
+  }
+
+  /** What the Delete key deletes: the selected notches or points, the internal lines of the selected segments, else the selected pieces. */
   get deleteLabel(): string {
+    const notches = this.selectedNotches.length;
+    if (notches > 0) return notches > 1 ? 'Delete notches' : 'Delete notch';
     const points = this.selectedPoints.length;
     if (points > 0) return points > 1 ? 'Delete points' : 'Delete point';
+    const lines = this.selectedLines.length;
+    if (lines > 0) return lines > 1 ? 'Delete internal lines' : 'Delete internal line';
     return this.selected.length > 1 ? 'Delete pieces' : 'Delete piece';
   }
 
-  /** Deletes the selected points, else the selected pieces (with a selected segment only: nothing). */
+  /** Deletes the selected notches or points, else the internal lines of the selected segments, else the selected pieces (with selected outline segments only: nothing). */
   deleteSelection(): boolean {
+    if (this.selectedNotches.length > 0) return this.deleteNotches();
     if (this.selectedPoints.length > 0) return this.deletePoints();
+    if (this.selectedLines.length > 0) return this.deleteLines();
     if (this.selectedSegments.length > 0) return false;
     return this.deleteSelected();
   }

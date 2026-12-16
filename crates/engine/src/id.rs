@@ -19,6 +19,16 @@ pub struct PointId(pub u64);
 #[serde(transparent)]
 pub struct SeamId(pub u64);
 
+/// The ID of an internal line of a piece (ticket 08). Wire format: a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct InternalLineId(pub u64);
+
+/// The ID of a notch on a piece outline (ticket 08). Wire format: a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct NotchId(pub u64);
+
 /// Gives new IDs: one counter for all kinds, so an ID is unique in the session. The engine keeps
 /// it outside the project and the undo history, so undo does not make an ID free again.
 #[derive(Debug, Clone)]
@@ -51,7 +61,16 @@ impl IdSource {
         SeamId(self.take())
     }
 
-    /// The ID that the next `piece()`, `point()` or `seam()` gives. A project file keeps it.
+    pub(crate) fn line(&mut self) -> InternalLineId {
+        InternalLineId(self.take())
+    }
+
+    pub(crate) fn notch(&mut self) -> NotchId {
+        NotchId(self.take())
+    }
+
+    /// The ID that the next `piece()`, `point()`, `seam()`, `line()` or `notch()` gives. A
+    /// project file keeps it.
     pub(crate) fn next(&self) -> u64 {
         self.next
     }

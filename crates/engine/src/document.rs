@@ -6,8 +6,8 @@
 //! ```json
 //! {
 //!   "format": "toile",
-//!   "version": 2,
-//!   "nextId": 6,
+//!   "version": 3,
+//!   "nextId": 10,
 //!   "project": {
 //!     "name": "Untitled",
 //!     "pieces": [{
@@ -18,7 +18,10 @@
 //!         { "start": 2, "curve": { "type": "line" } },
 //!         { "start": 3, "curve": { "type": "cubic", "ctrl1": { "x": 0.0, "y": 10.0 }, "ctrl2": { "x": 10.0, "y": 0.0 } } },
 //!         { "start": 4, "curve": { "type": "line" } }
-//!       ]
+//!       ],
+//!       "internalLines": [{ "id": 6, "points": [7, 8], "curves": [{ "type": "line" }] }],
+//!       "notches": [{ "id": 9, "segment": 2, "fraction": 0.5 }],
+//!       "grainline": { "angle": 0.0, "placement": null }
 //!     }],
 //!     "seams": [{
 //!       "id": 5, "number": 1, "reversed": false,
@@ -33,6 +36,10 @@
 //!   If it is too small (a file edited by hand), the engine uses the largest ID + 1.
 //! - `project` is the serde shape of `Project` and its parts (camelCase; enums tagged with
 //!   `"type"`). UI state (selection, view, tool, draft) and the undo history are not in the file.
+//! - Version 2 (ticket 10) adds `seams` to the project (see `seam.rs`). A version 1 file has none.
+//! - Version 3 (ticket 08) adds `internalLines`, `notches` and `grainline` to a piece (see
+//!   `piece/lines.rs`, `piece/notches.rs`, `piece/grain.rs`). A version 1 or 2 file has none: no
+//!   internal lines, no notches, a vertical grainline at the center.
 //!
 //! Load: bytes → JSON → check `format` and `version` → migrate an older version one step at a time
 //! ([`MIGRATIONS`]) → the typed project → check it (references, positions, unique IDs). Damaged
@@ -47,7 +54,8 @@
 //! 3. A rename or a new structure: the migration step changes the JSON of the older version.
 //! 4. Add checks for the new data to `check_project` or `Piece::check_loaded` (for example, a seam
 //!    refers to pieces and points that exist).
-//! 5. Keep the fixture test of each older version (`VERSION_1`) and add one for the new version.
+//! 5. Keep the fixture test of each older version (`VERSION_1`, `VERSION_2`) and add one for the
+//!    new version.
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -66,7 +74,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 2;
+pub const FILE_VERSION: u32 = 3;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -79,7 +87,9 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// `MIGRATIONS[i]` changes a version `i + 1` document into version `i + 2`.
 ///
 /// - 1 → 2 (ticket 10): `project.seams` (default: none).
-const MIGRATIONS: &[Migration] = &[no_change];
+/// - 2 → 3 (ticket 08): a piece's `internalLines`, `notches` and `grainline` (defaults: none,
+///   none, a vertical grainline at the center).
+const MIGRATIONS: &[Migration] = &[no_change, no_change];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
     "add one migration step for each new file version"
@@ -482,6 +492,11 @@ mod tests {
         assert_eq!(seams[1].color, 2);
         assert_eq!(engine.ids.next(), 11);
         assert_eq!(engine.next_seam_number(), 2);
+        // A version 2 file has no marks (ticket 08): their defaults.
+        for piece in engine.pieces() {
+            assert!(piece.internal_lines().is_empty() && piece.notches().is_empty());
+            assert_eq!(*piece.grainline(), crate::Grainline::default());
+        }
         // A version 1 file has no seams.
         let snapshot = Engine::new().load(VERSION_1.as_bytes()).unwrap();
         assert!(snapshot.project.unwrap().seams.is_empty());
@@ -564,6 +579,11 @@ mod tests {
         let front = engine.piece(PieceId(1)).unwrap();
         assert_eq!(front.point(PointId(4)), Some(p(100.0, 100.0)));
         assert_eq!(front.outline()[0].curve, Curve::Line);
+        // Version 3 data has its defaults: no internal lines, no notches, a vertical grainline.
+        assert!(front.internal_lines().is_empty() && front.notches().is_empty());
+        assert_eq!(*front.grainline(), crate::Grainline::default());
+        assert_eq!(front.grain_direction(), p(0.0, 1.0));
+        assert!(project.pieces[0].grainline.automatic);
         assert!(project.pieces[0].area > 5000.0, "the curve bulges out");
         assert_eq!(
             engine.piece(PieceId(5)).unwrap().point(PointId(8)),
@@ -587,7 +607,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 2,
+                "version": 3,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -603,7 +623,10 @@ mod tests {
                             { "start": 2, "curve": { "type": "line" } },
                             { "start": 3, "curve": { "type": "line" } },
                             { "start": 4, "curve": { "type": "line" } }
-                        ]
+                        ],
+                        "internalLines": [],
+                        "notches": [],
+                        "grainline": { "angle": 0.0, "placement": null }
                     }],
                     "seams": []
                 }
@@ -611,7 +634,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 2,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 3,"),
             "readable: {text}"
         );
     }
@@ -661,14 +684,15 @@ mod tests {
     fn a_file_from_a_newer_version_does_not_open() {
         let mut engine = sample();
         let before = engine.snapshot();
-        let newer = VERSION_1.replace("\"version\": 1", "\"version\": 3");
+        let next = u64::from(FILE_VERSION) + 1;
+        let newer = VERSION_1.replace("\"version\": 1", &format!("\"version\": {next}"));
         let error = engine.load(newer.as_bytes()).unwrap_err();
-        assert_eq!(error, LoadError::NewerVersion(3));
+        assert_eq!(error, LoadError::NewerVersion(next));
         assert_eq!(
             error.to_string(),
             "The file is from a newer version of Toile. Update Toile, then open the file again."
         );
-        assert!(error.detail().contains("file version 3"));
+        assert!(error.detail().contains(&format!("file version {next}")));
         assert_eq!(engine.snapshot(), before, "the open project stays");
         // Newer is newer, also if the rest is not what this engine knows.
         let future = json!({ "format": "toile", "version": 99, "everything": "new" });
@@ -762,6 +786,252 @@ mod tests {
                     for piece in engine.pieces() {
                         let path = piece.path();
                         assert!(path.length().is_finite() && path.signed_area().is_finite());
+                    }
+                    assert!(engine.save().is_some());
+                }
+            }
+        }
+    }
+
+    /// A version 3 file as Toile wrote it (ticket 08): a piece with an internal line (a line and a
+    /// curve), two notches and a drawn grainline at 45°, a piece with only a grainline, and a seam
+    /// between them (ticket 10). Keep this test (add a migration step instead of changing it).
+    const VERSION_3: &str = r#"{
+  "format": "toile",
+  "version": 3,
+  "nextId": 17,
+  "project": {
+    "name": "Skirt",
+    "pieces": [
+      {
+        "id": 1,
+        "name": "Front",
+        "points": {
+          "2": { "x": 0.0, "y": 0.0 },
+          "3": { "x": 200.0, "y": 0.0 },
+          "4": { "x": 200.0, "y": 300.0 },
+          "5": { "x": 0.0, "y": 300.0 },
+          "7": { "x": 60.0, "y": 0.0 },
+          "8": { "x": 80.0, "y": 120.0 },
+          "9": { "x": 100.0, "y": 0.0 }
+        },
+        "outline": [
+          { "start": 2, "curve": { "type": "line" } },
+          { "start": 3, "curve": { "type": "line" } },
+          { "start": 4, "curve": { "type": "line" } },
+          { "start": 5, "curve": { "type": "line" } }
+        ],
+        "internalLines": [
+          {
+            "id": 6,
+            "points": [7, 8, 9],
+            "curves": [
+              { "type": "line" },
+              { "type": "cubic", "ctrl1": { "x": 0.0, "y": -40.0 }, "ctrl2": { "x": 0.0, "y": 40.0 } }
+            ]
+          }
+        ],
+        "notches": [
+          { "id": 10, "segment": 3, "fraction": 0.5 },
+          { "id": 11, "segment": 5, "fraction": 0.25 }
+        ],
+        "grainline": { "angle": 45.0, "placement": { "center": { "x": 150.0, "y": 200.0 }, "length": 120.0 } }
+      },
+      {
+        "id": 12,
+        "name": "Back",
+        "points": {
+          "13": { "x": 300.0, "y": 0.0 },
+          "14": { "x": 400.0, "y": 0.0 },
+          "15": { "x": 350.0, "y": 80.0 }
+        },
+        "outline": [
+          { "start": 13, "curve": { "type": "line" } },
+          { "start": 14, "curve": { "type": "line" } },
+          { "start": 15, "curve": { "type": "line" } }
+        ],
+        "grainline": { "angle": -90.0 }
+      }
+    ],
+    "seams": [
+      {
+        "id": 16,
+        "number": 1,
+        "a": { "piece": 1, "from": 2, "to": 3 },
+        "b": { "piece": 12, "from": 13, "to": 14 },
+        "reversed": true
+      }
+    ]
+  }
+}"#;
+
+    #[test]
+    fn the_version_3_file_opens_with_its_marks_and_seams() {
+        let mut engine = Engine::new();
+        let snapshot = engine.load(VERSION_3.as_bytes()).unwrap();
+        let front = engine.piece(PieceId(1)).unwrap();
+        let line = &front.internal_lines()[0];
+        assert_eq!(line.points(), [PointId(7), PointId(8), PointId(9)]);
+        assert_eq!(
+            line.curves()[1],
+            Curve::Cubic {
+                ctrl1: p(0.0, -40.0),
+                ctrl2: p(0.0, 40.0)
+            }
+        );
+        let notches: Vec<Point> = front
+            .notches()
+            .iter()
+            .map(|n| front.notch_frame(n).unwrap().0)
+            .collect();
+        assert_eq!(notches, [p(200.0, 150.0), p(0.0, 225.0)]);
+        assert_eq!(front.grainline().angle(), 45.0);
+        assert_eq!(
+            front.grainline_placement(),
+            crate::GrainPlacement {
+                center: p(150.0, 200.0),
+                length: 120.0
+            }
+        );
+        // The second piece: no internal lines or notches; -90° is kept as 90°.
+        let back = engine.piece(PieceId(12)).unwrap();
+        assert!(back.internal_lines().is_empty() && back.notches().is_empty());
+        assert_eq!(back.grainline().angle(), 90.0);
+        let project = snapshot.project.unwrap();
+        let wire = &project.pieces[0];
+        assert_eq!(
+            wire.internal_lines[0].segments[1].kind,
+            crate::SegmentKind::Cubic
+        );
+        assert_eq!((wire.notches[1].x, wire.notches[1].y), (0.0, 225.0));
+        // The seam (ticket 10) opens with the marks.
+        assert_eq!(project.seams.len(), 1);
+        assert_eq!(project.seams[0].id, SeamId(16));
+        assert_eq!(project.seams[0].tag, "S1");
+        assert!(project.seams[0].reversed);
+        assert_eq!(
+            (project.seams[0].a.length, project.seams[0].b.length),
+            (200.0, 100.0)
+        );
+        assert_eq!(engine.ids.next(), 17);
+        // New IDs continue after the file's, also those of lines, notches and seams.
+        engine
+            .apply(Command::AddNotch {
+                segment: PointId(2),
+                fraction: 0.5,
+            })
+            .unwrap();
+        let added = engine.piece(PieceId(1)).unwrap().notches()[2].id();
+        assert_eq!(added, crate::NotchId(17));
+    }
+
+    /// A project with marks: an internal line with a curve, notches and a drawn grainline.
+    fn sample_with_marks() -> Engine {
+        let mut engine = Engine::new();
+        engine.load(VERSION_3.as_bytes()).unwrap();
+        engine
+            .apply(Command::InsertPoint {
+                segment: PointId(7),
+                t: 0.5,
+            })
+            .unwrap();
+        engine
+            .apply(Command::SetGrainAngle {
+                piece: PieceId(12),
+                angle: 30.0,
+            })
+            .unwrap();
+        engine
+    }
+
+    #[test]
+    fn internal_lines_notches_and_grainlines_go_through_a_save_and_load() {
+        let source = sample_with_marks();
+        let bytes = source.save().unwrap();
+        let mut copy = Engine::new();
+        let snapshot = copy.load(&bytes).unwrap();
+        assert_eq!(model(&copy), model(&source));
+        assert_eq!(snapshot.project, source.snapshot().project);
+        assert_eq!(copy.save().unwrap(), bytes, "the same bytes again");
+        let file: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(file["version"], json!(FILE_VERSION));
+        assert_eq!(
+            file["project"]["pieces"][1]["grainline"],
+            json!({ "angle": 30.0, "placement": null })
+        );
+        assert_eq!(
+            file["project"]["pieces"][0]["notches"][0],
+            json!({ "id": 10, "segment": 3, "fraction": 0.5 })
+        );
+        assert_eq!(
+            file["project"]["pieces"][0]["internalLines"][0]["points"]
+                .as_array()
+                .unwrap()
+                .len(),
+            4
+        );
+    }
+
+    #[test]
+    fn damaged_marks_give_an_error() {
+        let damaged = [
+            // An internal line point that is not in the piece, or that the outline uses.
+            VERSION_3.replace("\"points\": [7, 8, 9]", "\"points\": [7, 8, 99]"),
+            VERSION_3.replace("\"points\": [7, 8, 9]", "\"points\": [7, 8, 3]"),
+            VERSION_3.replace("\"points\": [7, 8, 9]", "\"points\": [7, 8, 8]"),
+            // Not one curve fewer than the points.
+            VERSION_3.replace("\"points\": [7, 8, 9]", "\"points\": [7, 9]"),
+            // A point outside the piece, and a curve outside.
+            VERSION_3.replace("\"y\": 120.0", "\"y\": -120.0"),
+            VERSION_3.replace("\"y\": -40.0", "\"y\": -400.0"),
+            // A notch on a segment that is not on the outline, or not from 0 to 1.
+            VERSION_3.replace("\"segment\": 3", "\"segment\": 8"),
+            VERSION_3.replace("\"segment\": 3", "\"segment\": 98"),
+            VERSION_3.replace("\"fraction\": 0.5", "\"fraction\": 1.5"),
+            VERSION_3.replace("\"fraction\": 0.5", "\"fraction\": -0.1"),
+            VERSION_3.replace("\"fraction\": 0.5", "\"fraction\": null"),
+            // A grainline angle that is not a number, a placement too short.
+            VERSION_3.replace("\"angle\": 45.0", "\"angle\": \"45\""),
+            VERSION_3.replace("\"angle\": 45.0", "\"angle\": 1e999"),
+            VERSION_3.replace("\"length\": 120.0", "\"length\": 0.0"),
+            VERSION_3.replace("\"x\": 150.0", "\"x\": 1e9"),
+            // IDs used two times.
+            VERSION_3.replace("\"id\": 6,", "\"id\": 2,"),
+            VERSION_3.replace("\"id\": 11,", "\"id\": 10,"),
+            VERSION_3.replace("\"id\": 11,", "\"id\": 12,"),
+            // A seam ID that a notch has, and a seam side that ends on an internal line point.
+            VERSION_3.replace("\"id\": 16,", "\"id\": 10,"),
+            VERSION_3.replace("\"from\": 2, \"to\": 3", "\"from\": 2, \"to\": 7"),
+        ];
+        for text in &damaged {
+            assert_ne!(text, VERSION_3, "the replace found its text");
+            let error = Engine::new().load(text.as_bytes()).unwrap_err();
+            assert!(
+                matches!(error, LoadError::Damaged(_)),
+                "{error:?} for {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_cut_or_changed_byte_of_a_file_with_marks_gives_an_error_or_a_valid_project() {
+        let bytes = sample_with_marks().save().unwrap();
+        for end in (0..bytes.len()).step_by(7) {
+            assert!(Engine::new().load(&bytes[..end]).is_err(), "cut at {end}");
+        }
+        for i in 0..bytes.len() {
+            for replacement in *b"9\"-0" {
+                let mut changed = bytes.clone();
+                changed[i] = replacement;
+                let mut engine = Engine::new();
+                if engine.load(&changed).is_ok() {
+                    for piece in engine.pieces() {
+                        assert!(piece.check_marks().is_ok(), "the marks keep their rules");
+                        for notch in piece.notches() {
+                            assert!(piece.notch_frame(notch).is_some());
+                        }
+                        let _ = piece.internal_polylines(0.1);
+                        let _ = piece.grainline_placement();
                     }
                     assert!(engine.save().is_some());
                 }

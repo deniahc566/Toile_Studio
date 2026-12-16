@@ -8,11 +8,14 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import ZoomOut from '@lucide/svelte/icons/zoom-out';
   import {
     DrawIcon,
+    GrainlineIcon,
     Inspector,
     InspectorSection,
+    InternalLineIcon,
     Menu,
     MenuItem,
     MenuSeparator,
+    NotchIcon,
     Prop,
     SegmentedControl,
     SelectIcon,
@@ -32,6 +35,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import PenModeStatus from './PenModeStatus.svelte';
   import PiecesPanel from './PiecesPanel.svelte';
   import PointPanel from './PointPanel.svelte';
+  import MarksPanel from './MarksPanel.svelte';
   import SeamsPanel from './SeamsPanel.svelte';
   import { Seams } from './seams.svelte.js';
   import { Editor } from './editor.svelte.js';
@@ -78,6 +82,9 @@ Everything on screen comes from the engine snapshot; every change goes through e
     { id: 'select', label: 'Select', icon: SelectIcon, shortcut: 'V' },
     { id: 'draw', label: 'Draw piece', icon: DrawIcon, shortcut: 'P' },
     { id: 'sew', label: 'Sew', icon: SewIcon, shortcut: 'S' },
+    { id: 'line', label: 'Internal line', icon: InternalLineIcon, shortcut: 'I' },
+    { id: 'notch', label: 'Notch', icon: NotchIcon, shortcut: 'N' },
+    { id: 'grain', label: 'Grainline', icon: GrainlineIcon, shortcut: 'G' },
   ];
   const toolLabel = $derived(tools.find((t) => t.id === patternView.tools.tool)?.label ?? '');
 
@@ -252,6 +259,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
         </InspectorSection>
         <PiecesPanel {editor} />
         <PointPanel {editor} />
+        <MarksPanel {editor} />
         <SeamsPanel {seams} onselect={() => editor.clearSelection()} />
       </Inspector>
     </div>

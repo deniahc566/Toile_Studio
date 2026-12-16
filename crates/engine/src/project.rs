@@ -43,7 +43,7 @@ impl Project {
         self.pieces.iter().map(Arc::as_ref).find(|p| p.id() == id)
     }
 
-    fn index_of(&self, id: PieceId) -> Result<usize, CommandError> {
+    pub(crate) fn index_of(&self, id: PieceId) -> Result<usize, CommandError> {
         self.pieces
             .iter()
             .position(|p| p.id() == id)
@@ -71,9 +71,18 @@ impl Project {
             | Command::CancelGesture => {
                 unreachable!("the engine applies {command:?} itself")
             }
+            // Seams (ticket 10): seam.rs.
             Command::AddSeam { .. } | Command::FlipSeam { .. } | Command::DeleteSeams { .. } => {
                 self.apply_seam(command, ids)
             }
+            // Internal lines, notches and the grainline (ticket 08): marks.rs.
+            marks @ (Command::AddInternalLine { .. }
+            | Command::DeleteInternalLines { .. }
+            | Command::AddNotch { .. }
+            | Command::MoveNotch { .. }
+            | Command::DeleteNotches { .. }
+            | Command::SetGrainAngle { .. }
+            | Command::SetGrainline { .. }) => self.apply_marks(marks, ids),
             // Point and curve edits: edit.rs.
             edit => self.apply_edit(edit, ids),
         }?;
@@ -162,6 +171,9 @@ fn piece_snapshot(piece: &Piece) -> PieceSnapshot {
         perimeter: path.length(),
         points: piece_points(piece),
         segments: piece_segments(piece),
+        internal_lines: crate::marks::line_snapshots(piece),
+        notches: crate::marks::notch_snapshots(piece),
+        grainline: crate::marks::grainline_snapshot(piece),
     }
 }
 

@@ -17,12 +17,15 @@
 // - A drag on a point or a segment moves the selected points and the two points of each selected
 //   segment; the grabbed point snaps to the grid. A drag on a curve handle moves that handle.
 // - A double click (or a double tap) on a segment adds a point there.
+// - Internal lines (ticket 08): their points and segments work as those of outlines. A press on a
+//   notch selects it (Shift, Ctrl or ⌘ adds it); a drag moves it along its outline.
 // - Select area (context menu): the next press that drags is a marquee, also from a point or a
 //   segment. A press without a drag, Esc or another tool stops it.
 // Fingers: a tap is a click (see tools.svelte.ts). Without pen mode, a finger drag that starts where
-// dragEditsAt is true comes here as a pen drag (route 'edit' of the pointer policy, ticket 23); any
-// other finger drag pans. In pen mode a finger only pans.
-import type { Command, EditHit, HandleEnd, PieceId, PointId } from '../generated/toile_web.js';
+// dragEditsAt is true (a point or a handle, also of an internal line, a selected segment, a notch)
+// comes here as a pen drag (route 'edit' of the pointer policy, ticket 23); any other finger drag
+// pans. In pen mode a finger only pans.
+import type { Command, EditHit, HandleEnd, NotchId, PieceId, PointId } from '../generated/toile_web.js';
 import type { ToolHost, ToolPointer } from './tools.svelte.js';
 
 /** What the Select tool needs from the Rust canvas (PatternCanvas). Positions are CSS px in the canvas. */
@@ -33,6 +36,7 @@ export interface EditCanvas {
   clearMarquee(): void;
   dragPointsStart(points: PointId[], grab: PointId, x: number, y: number): boolean;
   dragHandleStart(segment: PointId, handle: HandleEnd, x: number, y: number): boolean;
+  dragNotchStart(notch: NotchId): boolean;
   dragTo(x: number, y: number): Command | null | undefined;
   dragEnd(): void;
 }
@@ -45,6 +49,9 @@ export interface EditHost extends ToolHost {
   readonly movingPoints: PointId[];
   /** Sets the selection. The pieces of the points and segments are selected too. */
   selectEdit(points: PointId[], segments: PointId[], pieces?: PieceId[]): void;
+  readonly selectedNotches: NotchId[];
+  /** Selects notches (and their pieces); no points or segments. */
+  selectNotches(notches: NotchId[], pieces?: PieceId[]): void;
   /** Sends one command of a drag: the engine changes now, and a refused command shows no message. */
   liveEdit(command: Command): boolean;
   /** Adds a point on a segment at the parameter t and selects it. */
@@ -56,7 +63,7 @@ export const DRAG_SLOP = 4;
 /** The second click of a double click comes within this time, in ms. */
 export const DOUBLE_CLICK_TIME = 500;
 
-type Mode = 'press' | 'points' | 'handle' | 'marquee';
+type Mode = 'press' | 'points' | 'handle' | 'notch' | 'marquee';
 
 interface Press {
   pointerId: number;
@@ -114,8 +121,9 @@ export class SelectTool {
   }
 
   /**
-   * True if a drag from `p` edits: a point, a curve handle or a selected segment is there (the hit
-   * tolerance of `p`), or Select area is on. A finger drag edits only there; elsewhere it pans.
+   * True if a drag from `p` edits: a point, a curve handle (of an outline or an internal line), a
+   * notch or a selected segment is there (the hit tolerance of `p`), or Select area is on. A finger
+   * drag edits only there; elsewhere it pans.
    */
   dragEditsAt(p: ToolPointer): boolean {
     const canvas = this.#canvas;
@@ -125,6 +133,7 @@ export class SelectTool {
     switch (hit?.kind) {
       case 'point':
       case 'handle':
+      case 'notch':
         return true;
       case 'segment':
         return this.#host.selectedSegments.includes(hit.segment);
@@ -195,6 +204,7 @@ export class SelectTool {
         break;
       case 'points':
       case 'handle':
+      case 'notch':
         canvas.dragEnd();
         this.#host.liveEdit({ type: 'commitGesture' });
         break;
@@ -231,7 +241,7 @@ export class SelectTool {
       this.onchange();
     }
     if (!press || !canvas) return;
-    if (press.mode === 'points' || press.mode === 'handle') {
+    if (press.mode === 'points' || press.mode === 'handle' || press.mode === 'notch') {
       canvas.dragEnd();
       this.#host.liveEdit({ type: 'cancelGesture' });
     } else if (press.mode === 'marquee') {
@@ -286,6 +296,20 @@ export class SelectTool {
       }
       case 'handle':
         return null;
+      case 'notch': {
+        const id = hit.notch;
+        const notches = host.selectedNotches;
+        const selected = notches.includes(id);
+        if (additive) {
+          if (!selected) host.selectNotches([...notches, id], host.selected);
+          return selected ? () => host.selectNotches(without(notches, id), host.selected) : null;
+        }
+        if (!selected) {
+          host.selectNotches([id]);
+          return null;
+        }
+        return () => host.selectNotches([id]);
+      }
       case 'piece': {
         const piece = hit.piece;
         const pieces = host.selected;
@@ -309,6 +333,10 @@ export class SelectTool {
     if (hit?.kind === 'handle' && canvas.dragHandleStart(hit.segment, hit.handle, press.x, press.y)) {
       host.liveEdit({ type: 'beginGesture' });
       return 'handle';
+    }
+    if (hit?.kind === 'notch' && canvas.dragNotchStart(hit.notch)) {
+      host.liveEdit({ type: 'beginGesture' });
+      return 'notch';
     }
     if (hit?.kind === 'point' || hit?.kind === 'segment') {
       const grab = hit.kind === 'point' ? hit.point : hit.segment;

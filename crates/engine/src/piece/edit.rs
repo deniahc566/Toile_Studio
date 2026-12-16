@@ -1,4 +1,6 @@
 //! The point and curve edits of one piece (ticket 05), and the segment geometry that they use.
+//! A segment is on the outline or on an internal line (ticket 08, [`SegmentAt`]); the edits work
+//! on both, and keep the notches in their places (`notches.rs`).
 //!
 //! The edit functions change the piece without checks and say if anything changed; the project
 //! (`crate::edit`) calls [`Piece::check`] after a change, and the engine puts back its copy of the
@@ -6,16 +8,21 @@
 
 use std::collections::BTreeSet;
 
-use super::{Curve, MAX_COORDINATE, MIN_AREA, MIN_SEGMENT_LENGTH, OutlineSegment, Piece};
+use super::lines::make_segment;
+use super::{
+    Curve, MAX_COORDINATE, MIN_AREA, MIN_SEGMENT_LENGTH, OutlineSegment, Piece, SegmentAt,
+};
 use crate::edit::{HandleEnd, SegmentKind};
 use crate::error::CommandError;
 use crate::geometry::{Point, Segment};
 use crate::id::PointId;
 
 impl Piece {
-    /// The segment that starts at the point `start`, as (start position, segment in mm).
+    /// The segment that starts at the point `start` (on the outline or an internal line), as
+    /// (start position, segment in mm).
     pub fn segment(&self, start: PointId) -> Option<(Point, Segment)> {
-        self.segment_index(start).map(|i| self.segment_at(i))
+        self.locate_segment(start)
+            .map(|at| self.segment_geometry(at))
     }
 
     /// Each outline segment in order: its ID (the start point), its start position and the
@@ -27,10 +34,10 @@ impl Piece {
         })
     }
 
-    /// The point at the end of the segment that starts at `start`.
+    /// The point at the end of the segment that starts at `start` (on the outline or an internal
+    /// line).
     pub fn segment_end(&self, start: PointId) -> Option<PointId> {
-        let index = self.segment_index(start)?;
-        Some(self.outline[(index + 1) % self.outline.len()].start)
+        Some(self.end_point(self.locate_segment(start)?))
     }
 
     /// The segment that ends at the point `end`: its start point.
@@ -48,15 +55,7 @@ impl Piece {
     fn segment_at(&self, index: usize) -> (Point, Segment) {
         let from = self.points[&self.outline[index].start];
         let to = self.points[&self.outline[(index + 1) % self.outline.len()].start];
-        let segment = match self.outline[index].curve {
-            Curve::Line => Segment::Line { to },
-            Curve::Cubic { ctrl1, ctrl2 } => Segment::Cubic {
-                ctrl1: add(from, ctrl1),
-                ctrl2: add(to, ctrl2),
-                to,
-            },
-        };
-        (from, segment)
+        (from, make_segment(from, to, self.outline[index].curve))
     }
 
     /// The rules that every piece keeps after an edit: 3 or more points; positions and handles
@@ -86,7 +85,7 @@ impl Piece {
         if area.is_nan() || area < MIN_AREA {
             return Err(CommandError::NoArea);
         }
-        Ok(())
+        self.check_marks()
     }
 
     /// Moves the points of this piece in `ids` by `delta`. Their handles move with them.
@@ -99,6 +98,7 @@ impl Piece {
                 *point = moved;
             }
         }
+        self.move_grainline_with(ids, delta);
         changed
     }
 
@@ -113,12 +113,12 @@ impl Piece {
         }
     }
 
-    /// Makes the segment at `index` a line, or a curve with its handles at 1/3 and 2/3 of the
+    /// Makes the segment at `at` a line, or a curve with its handles at 1/3 and 2/3 of the
     /// chord (so the curve looks the same as the line until a handle moves).
-    pub(crate) fn convert(&mut self, index: usize, kind: SegmentKind) -> bool {
-        let (from, segment) = self.segment_at(index);
+    pub(crate) fn convert(&mut self, at: SegmentAt, kind: SegmentKind) -> bool {
+        let (from, segment) = self.segment_geometry(at);
         let chord = sub(segment.end(), from);
-        let curve = &mut self.outline[index].curve;
+        let curve = self.curve_mut(at);
         match (kind, *curve) {
             (SegmentKind::Line, Curve::Line) | (SegmentKind::Cubic, Curve::Cubic { .. }) => false,
             (SegmentKind::Line, Curve::Cubic { .. }) => {
@@ -135,15 +135,15 @@ impl Piece {
         }
     }
 
-    /// Puts one handle of the curve at `index` at `position` (mm).
+    /// Puts one handle of the curve at `at` at `position` (mm).
     pub(crate) fn set_handle(
         &mut self,
-        index: usize,
+        at: SegmentAt,
         handle: HandleEnd,
         position: Point,
     ) -> Result<bool, CommandError> {
-        let (from, segment) = self.segment_at(index);
-        let Curve::Cubic { ctrl1, ctrl2 } = &mut self.outline[index].curve else {
+        let (from, segment) = self.segment_geometry(at);
+        let Curve::Cubic { ctrl1, ctrl2 } = self.curve_mut(at) else {
             return Err(CommandError::NotACurve);
         };
         let (offset, owner) = match handle {
@@ -156,21 +156,30 @@ impl Piece {
         Ok(changed)
     }
 
-    /// Adds the point `id` on the segment at `index`, at the parameter `t`. The two new segments
+    /// Adds the point `id` on the segment at `at`, at the parameter `t`. The two new segments
     /// follow the old segment exactly. The new point is between the two points of the segment in
-    /// the outline.
+    /// the outline (or the internal line). The notches on the segment keep their places.
     pub(crate) fn insert_point(
         &mut self,
-        index: usize,
+        at: SegmentAt,
         t: f64,
         id: PointId,
     ) -> Result<(), CommandError> {
         if !(t.is_finite() && t > 0.0 && t < 1.0) {
             return Err(CommandError::PositionNotValid);
         }
+        let index = match at {
+            SegmentAt::Outline(index) => index,
+            SegmentAt::Line(line, index) => {
+                self.insert_line_point(line, index, t, id);
+                return Ok(());
+            }
+        };
         let (from, segment) = self.segment_at(index);
         let (first, second) = segment.split(from, t);
         let middle = first.end();
+        let start = self.outline[index].start;
+        self.split_notches(start, id, first.length(from), segment.length(from));
         self.outline[index].curve = curve_of(from, first);
         self.points.insert(id, middle);
         self.outline.insert(
@@ -188,6 +197,7 @@ impl Piece {
     /// if all of them were lines, else a curve that keeps the first handle and the last handle (a
     /// line side gets a handle at 1/3 of the new chord).
     pub(crate) fn delete_points(&mut self, ids: &BTreeSet<PointId>) -> Result<bool, CommandError> {
+        let lines_changed = self.delete_line_points(ids);
         let n = self.outline.len();
         let kept = self
             .outline
@@ -195,11 +205,12 @@ impl Piece {
             .filter(|s| !ids.contains(&s.start))
             .count();
         if kept == n {
-            return Ok(false);
+            return Ok(lines_changed);
         }
         if kept < 3 {
             return Err(CommandError::TooFewPointsLeft);
         }
+        let notches = self.notches_to_rehome(ids);
         let deleted = |i: usize| ids.contains(&self.outline[i % n].start);
         let mut outline = Vec::with_capacity(kept);
         for i in (0..n).filter(|&i| !deleted(i)) {
@@ -225,21 +236,22 @@ impl Piece {
         }
         self.points.retain(|id, _| !ids.contains(id));
         self.outline = outline;
+        self.rehome_notches(notches);
         Ok(true)
     }
 
-    /// Scales the segment at `index` about its start point so that its length is `length`: the
+    /// Scales the segment at `at` about its start point so that its length is `length`: the
     /// end point moves along the chord, and the handles of a curve scale with it, so the length
     /// is exact and the shape stays the same. The next segment follows the end point.
     pub(crate) fn set_segment_length(
         &mut self,
-        index: usize,
+        at: SegmentAt,
         length: f64,
     ) -> Result<bool, CommandError> {
         if !(length.is_finite() && length >= MIN_SEGMENT_LENGTH) {
             return Err(CommandError::LengthNotValid);
         }
-        let (from, segment) = self.segment_at(index);
+        let (from, segment) = self.segment_geometry(at);
         let current = segment.length(from);
         if (length - current).abs() <= 1e-9 * length.max(1.0) {
             return Ok(false);
@@ -248,10 +260,10 @@ impl Piece {
             return Err(CommandError::LengthNotValid);
         }
         let factor = length / current;
-        let end = self.outline[(index + 1) % self.outline.len()].start;
+        let end = self.end_point(at);
         let to = add(from, scale(sub(segment.end(), from), factor));
         self.points.insert(end, to);
-        if let Curve::Cubic { ctrl1, ctrl2 } = &mut self.outline[index].curve {
+        if let Curve::Cubic { ctrl1, ctrl2 } = self.curve_mut(at) {
             *ctrl1 = scale(*ctrl1, factor);
             *ctrl2 = scale(*ctrl2, factor);
         }
@@ -260,7 +272,7 @@ impl Piece {
 }
 
 /// The curve of a segment that starts at `from`: the handles as offsets from their points.
-fn curve_of(from: Point, segment: Segment) -> Curve {
+pub(super) fn curve_of(from: Point, segment: Segment) -> Curve {
     match segment {
         Segment::Line { .. } => Curve::Line,
         Segment::Cubic { ctrl1, ctrl2, to } => Curve::Cubic {
@@ -272,7 +284,7 @@ fn curve_of(from: Point, segment: Segment) -> Curve {
 
 /// The curve that replaces a run of segments when the points between them are deleted: the
 /// handle of the first segment at the start, the handle of the last segment at the end.
-fn merged_curve(first: Curve, last: Curve, chord: Point) -> Curve {
+pub(super) fn merged_curve(first: Curve, last: Curve, chord: Point) -> Curve {
     let ctrl1 = match first {
         Curve::Cubic { ctrl1, .. } => Some(ctrl1),
         Curve::Line => None,

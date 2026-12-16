@@ -166,7 +166,7 @@ export async function editChecks(h) {
 
     await page.mouse.click(...at([55, 0]));
     assert.equal(await value(page, 'Length'), '100.0');
-    assert.equal(await page.getByRole('radio', { name: 'Line' }).getAttribute('aria-checked'), 'true');
+    assert.equal(await page.getByRole('radio', { name: 'Line', exact: true }).getAttribute('aria-checked'), 'true');
     await page.getByRole('radio', { name: 'Curve' }).click();
     assert.equal(await value(page, 'Start handle X'), '33.3');
     assert.equal(await undoLabel(page), 'Undo change to curve');

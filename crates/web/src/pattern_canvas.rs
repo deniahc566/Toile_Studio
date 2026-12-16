@@ -62,6 +62,8 @@ pub struct PatternCanvas {
     pub(crate) edit: crate::pattern_edit::EditState,
     /// The selected seams and the Sew tool's state (see `pattern_sew.rs`).
     pub(crate) sew: crate::pattern_sew::SewState,
+    /// The Internal line and Grainline tools' state (see `pattern_marks.rs`).
+    pub(crate) marks: crate::pattern_marks::MarkState,
 }
 
 #[wasm_bindgen]
@@ -115,6 +117,7 @@ impl PatternCanvas {
             snap: true,
             edit: Default::default(),
             sew: Default::default(),
+            marks: Default::default(),
         })
     }
 
@@ -237,12 +240,13 @@ impl PatternCanvas {
                 crate::pattern_edit::draw_pattern(strokes, &engine, selection, edit);
                 crate::pattern_sew::draw_seam_marks(strokes, &engine, sew);
             });
-        let draft = &self.draft;
+        let (draft, line) = (&self.draft, &self.marks.line);
         let overlay_key = (self.overlay_version, engine.revision());
         self.renderer
             .update(device, queue, Layer::Overlay, overlay_key, |strokes| {
                 sew.draw_overlay(strokes, &engine);
                 draw_draft(strokes, draft);
+                crate::pattern_marks::draw_line_draft(strokes, line);
                 edit.draw_marquee(strokes);
             });
         drop(engine);

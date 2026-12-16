@@ -6,7 +6,7 @@
 use toile_tokens::{Rgba, Theme, dark, light, stroke};
 
 /// A kind of line or mark on the canvas. The value is its index in [`Palette::strokes`] and in
-/// the shader's style table. Later tickets add seam allowance, internal lines, seams.
+/// the shader's style table. Later tickets add seam allowance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u32)]
 pub enum StrokeStyle {
@@ -35,8 +35,16 @@ pub enum StrokeStyle {
     CurveHandleFill = 11,
     /// The marquee rectangle of the Select tool.
     Marquee = 12,
-    // Seams (ticket 10): one style per color pair `seam-1` … `seam-8`. They start at 32 so that
-    // other tickets can add styles from 13.
+    /// An internal line (ticket 08): `canvas-internal` at `stroke-detail`.
+    InternalLine = 13,
+    /// A notch (ticket 08): `canvas-notch` at `stroke-outline`, a T into the piece.
+    Notch = 14,
+    /// The grainline (ticket 08): a double arrow in `axis-warp` at `stroke-outline`.
+    Grainline = 15,
+    /// The short cross mark of the grainline, in `axis-weft` at `stroke-outline`.
+    GrainWeft = 16,
+    // Seams (ticket 10): one style per color pair `seam-1` … `seam-8`, from 32. Ticket 08 uses
+    // 13 to 16; 17 to 31 are free for other tickets.
     /// A seam band: [`SEAM_BAND_WIDTH`] px at [`SEAM_BAND_OPACITY`], drawn inside the edge (flag
     /// `SHIFT`). See [`SEAM_BANDS`].
     SeamBand1 = 32,
@@ -181,6 +189,14 @@ macro_rules! palette {
             );
             set(SEAM_MARKS[index], [r, g, b, a], SEAM_ARROW_SIZE);
         }
+        set(
+            StrokeStyle::InternalLine,
+            $theme::CANVAS_INTERNAL,
+            stroke::DETAIL,
+        );
+        set(StrokeStyle::Notch, $theme::CANVAS_NOTCH, stroke::OUTLINE);
+        set(StrokeStyle::Grainline, $theme::AXIS_WARP, stroke::OUTLINE);
+        set(StrokeStyle::GrainWeft, $theme::AXIS_WEFT, stroke::OUTLINE);
         Palette {
             background: $theme::CANVAS_BG,
             grid: $theme::CANVAS_GRID,
@@ -276,5 +292,44 @@ mod tests {
         for (index, style) in SEAM_BANDS.iter().chain(&SEAM_MARKS).enumerate() {
             assert_eq!(*style as usize, 32 + index);
         }
+    }
+
+    #[test]
+    fn internal_lines_notches_and_grainlines_use_their_tokens() {
+        for (palette, internal, notch, warp, weft) in [
+            (
+                Palette::for_theme(Theme::Dark),
+                toile_tokens::dark::CANVAS_INTERNAL,
+                toile_tokens::dark::CANVAS_NOTCH,
+                toile_tokens::dark::AXIS_WARP,
+                toile_tokens::dark::AXIS_WEFT,
+            ),
+            (
+                Palette::for_theme(Theme::Light),
+                toile_tokens::light::CANVAS_INTERNAL,
+                toile_tokens::light::CANVAS_NOTCH,
+                toile_tokens::light::AXIS_WARP,
+                toile_tokens::light::AXIS_WEFT,
+            ),
+        ] {
+            let stroke = |color, width| Stroke { color, width };
+            assert_eq!(
+                palette.stroke(StrokeStyle::InternalLine),
+                stroke(internal, toile_tokens::stroke::DETAIL)
+            );
+            assert_eq!(
+                palette.stroke(StrokeStyle::Notch),
+                stroke(notch, toile_tokens::stroke::OUTLINE)
+            );
+            assert_eq!(
+                palette.stroke(StrokeStyle::Grainline),
+                stroke(warp, toile_tokens::stroke::OUTLINE)
+            );
+            assert_eq!(
+                palette.stroke(StrokeStyle::GrainWeft),
+                stroke(weft, toile_tokens::stroke::OUTLINE)
+            );
+        }
+        assert!((StrokeStyle::GrainWeft as usize) < StrokeStyle::SeamBand1 as usize);
     }
 }

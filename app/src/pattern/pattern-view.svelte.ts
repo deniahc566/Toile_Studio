@@ -11,6 +11,7 @@ import {
   type Engine,
   type Gpu,
   type LengthLabel,
+  type NotchId,
   type PieceId,
   type PointId,
   type SeamId,
@@ -22,6 +23,7 @@ import { blockPageGestures, capturePointer, contextMenuPointerType, dispatchCont
 import { InputSession, PointerPolicy, type PointerSink } from '../input/pointer-policy.svelte.js';
 import { observeCanvasSize } from './canvas-size.js';
 import { Navigation } from './navigation.js';
+import type { MarkHost } from './mark-tools.svelte.js';
 import type { EditHost } from './select-tool.js';
 import { SewTool, type SewHost } from './sew-tool.svelte.js';
 import { Tools, hitTolerance, type ToolPointer } from './tools.svelte.js';
@@ -58,14 +60,15 @@ export class PatternView {
   #selection: PieceId[] = [];
   #editSelection: { points: PointId[]; segments: PointId[] } = { points: [], segments: [] };
   #seamSelection: SeamId[] = [];
+  #notchSelection: NotchId[] = [];
 
   constructor(
-    host: EditHost,
+    host: EditHost & MarkHost,
     input: InputSession = new InputSession(),
     seams: (SewHost & { readonly selected: SeamId[] }) | null = null,
   ) {
     this.input = input;
-    this.tools = new Tools(host, undefined, host);
+    this.tools = new Tools(host, undefined, host, host);
     this.tools.onchange = () => {
       this.selectingArea = this.tools.selectTool?.selectingArea ?? false;
       this.#request();
@@ -91,12 +94,13 @@ export class PatternView {
       canvas.setSelection(this.#selection);
       canvas.setEditSelection(this.#editSelection.points, this.#editSelection.segments);
       canvas.setSeamSelection(this.#seamSelection);
+      canvas.setNotchSelection(this.#notchSelection);
     } catch (error) {
       this.#fail(error);
       return () => {};
     }
     this.#canvas = canvas;
-    this.tools.attach(canvas, canvas);
+    this.tools.attach(canvas, canvas, canvas);
     this.tools.sew?.attach(canvas);
     this.status = 'ready';
 
@@ -165,6 +169,18 @@ export class PatternView {
     this.#editSelection = { points, segments };
     try {
       this.#canvas?.setEditSelection(points, segments);
+    } catch (error) {
+      this.#fail(error);
+      return;
+    }
+    this.#request();
+  }
+
+  /** The selected notches, for the canvas to draw. UI state, not a command. */
+  setNotchSelection(notches: NotchId[]): void {
+    this.#notchSelection = notches;
+    try {
+      this.#canvas?.setNotchSelection(notches);
     } catch (error) {
       this.#fail(error);
       return;
