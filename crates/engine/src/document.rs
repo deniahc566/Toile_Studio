@@ -6,7 +6,7 @@
 //! ```json
 //! {
 //!   "format": "toile",
-//!   "version": 4,
+//!   "version": 6,
 //!   "nextId": 10,
 //!   "project": {
 //!     "name": "Untitled",
@@ -22,7 +22,8 @@
 //!       "internalLines": [{ "id": 6, "points": [7, 8], "curves": [{ "type": "line" }] }],
 //!       "notches": [{ "id": 9, "segment": 2, "fraction": 0.5 }],
 //!       "grainline": { "angle": 0.0, "placement": null },
-//!       "meshEdgeLength": 20.0
+//!       "meshEdgeLength": 20.0,
+//!       "placement": { "point": "torso-front", "offset": 30.0, "shift": { "x": 0.0, "y": 0.0 }, "rotation": 0.0, "flip": false }
 //!     }],
 //!     "seams": [{
 //!       "id": 5, "number": 1, "reversed": false,
@@ -33,6 +34,7 @@
 //! ```
 //!
 //! - `format` is always `"toile"`. `version` is [`FILE_VERSION`] when this engine writes the file.
+//! - A folded piece (ticket 09) also has `"fold"`: its fold segment by its start point.
 //! - `nextId` is the engine's ID counter, so new pieces and points never get an ID of the file.
 //!   If it is too small (a file edited by hand), the engine uses the largest ID + 1.
 //! - `project` is the serde shape of `Project` and its parts (camelCase; enums tagged with
@@ -43,6 +45,8 @@
 //!   internal lines, no notches, a vertical grainline at the center.
 //! - Version 4 (ticket 11) adds `meshEdgeLength` to a piece (see `mesh_edge.rs`): the target edge
 //!   length of its triangle mesh, 5 to 100 mm. An older file gets 20 mm.
+//! - Version 5 (ticket 14) adds `placement` to a piece (see `placement.rs`): its arrangement point
+//!   on the avatar and how it lies there, or `null`. An older file has no piece placed.
 //!
 //! Load: bytes → JSON → check `format` and `version` → migrate an older version one step at a time
 //! ([`MIGRATIONS`]) → the typed project → check it (references, positions, unique IDs). Damaged
@@ -61,8 +65,9 @@
 //!    one for the new version.
 //!
 //! Versions: 1 (tickets 03–05), 2 (ticket 10: seams), 3 (ticket 08: internal lines, notches,
-//! grainline), 4 (ticket 11: `meshEdgeLength` of each piece, default 20 mm), 5 (ticket 09: the
-//! `fold` of a piece, default none; its fixture test is in `fold.rs`).
+//! grainline), 4 (ticket 11: `meshEdgeLength` of each piece, default 20 mm), 5 (ticket 14:
+//! `placement` of each piece, default none), 6 (ticket 09: the `fold` of a piece, default none;
+//! its fixture test is in `fold.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -81,7 +86,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 5;
+pub const FILE_VERSION: u32 = 6;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -97,8 +102,9 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 2 → 3 (ticket 08): a piece's `internalLines`, `notches` and `grainline` (defaults: none,
 ///   none, a vertical grainline at the center).
 /// - 3 → 4 (ticket 11): a piece's `meshEdgeLength` (default: 20 mm).
-/// - 4 → 5 (ticket 09): a piece's `fold` (default: none).
-const MIGRATIONS: &[Migration] = &[no_change, no_change, no_change, no_change];
+/// - 4 → 5 (ticket 14): a piece's `placement` on the avatar (default: not placed).
+/// - 5 → 6 (ticket 09): a piece's `fold` (default: none).
+const MIGRATIONS: &[Migration] = &[no_change, no_change, no_change, no_change, no_change];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
     "add one migration step for each new file version"
@@ -440,6 +446,140 @@ mod tests {
         assert_eq!(model(&copy), model(&engine));
     }
 
+    /// A version 5 file (ticket 14): a piece placed on the avatar, one not placed. Keep this test.
+    const VERSION_5: &str = r#"{
+  "format": "toile",
+  "version": 5,
+  "nextId": 11,
+  "project": {
+    "name": "Bodice",
+    "pieces": [
+      {
+        "id": 1,
+        "name": "Front",
+        "points": {
+          "2": { "x": 0.0, "y": 0.0 },
+          "3": { "x": 200.0, "y": 0.0 },
+          "4": { "x": 200.0, "y": 300.0 },
+          "5": { "x": 0.0, "y": 300.0 }
+        },
+        "outline": [
+          { "start": 2, "curve": { "type": "line" } },
+          { "start": 3, "curve": { "type": "line" } },
+          { "start": 4, "curve": { "type": "line" } },
+          { "start": 5, "curve": { "type": "line" } }
+        ],
+        "meshEdgeLength": 20.0,
+        "placement": { "point": "torso-front", "offset": 42.5, "shift": { "x": 10.0, "y": -5.0 }, "rotation": 15.0, "flip": true }
+      },
+      {
+        "id": 6,
+        "name": "Back",
+        "points": {
+          "7": { "x": 300.0, "y": 0.0 },
+          "8": { "x": 500.0, "y": 0.0 },
+          "9": { "x": 500.0, "y": 300.0 },
+          "10": { "x": 300.0, "y": 300.0 }
+        },
+        "outline": [
+          { "start": 7, "curve": { "type": "line" } },
+          { "start": 8, "curve": { "type": "line" } },
+          { "start": 9, "curve": { "type": "line" } },
+          { "start": 10, "curve": { "type": "line" } }
+        ],
+        "meshEdgeLength": 20.0,
+        "placement": null
+      }
+    ]
+  }
+}"#;
+
+    #[test]
+    fn the_version_5_file_opens_with_its_placements() {
+        let mut engine = Engine::new();
+        engine.load(VERSION_5.as_bytes()).unwrap();
+        assert_eq!(
+            engine.piece(PieceId(1)).unwrap().placement(),
+            Some(&crate::Placement {
+                point: "torso-front".into(),
+                offset: 42.5,
+                shift: p(10.0, -5.0),
+                rotation: 15.0,
+                flip: true,
+            })
+        );
+        assert_eq!(engine.piece(PieceId(6)).unwrap().placement(), None);
+        let mut copy = Engine::new();
+        copy.load(&engine.save().unwrap()).unwrap();
+        assert_eq!(model(&copy), model(&engine));
+        // Only the point is needed; the rest has defaults.
+        let short = VERSION_5.replace(
+            r#", "offset": 42.5, "shift": { "x": 10.0, "y": -5.0 }, "rotation": 15.0, "flip": true"#,
+            "",
+        );
+        assert_ne!(short, VERSION_5);
+        engine.load(short.as_bytes()).unwrap();
+        assert_eq!(
+            engine.piece(PieceId(1)).unwrap().placement(),
+            Some(&crate::Placement::at("torso-front"))
+        );
+    }
+
+    #[test]
+    fn older_files_have_no_placements() {
+        for file in [VERSION_1, VERSION_2, VERSION_3, VERSION_4] {
+            let mut engine = Engine::new();
+            engine.load(file.as_bytes()).unwrap();
+            assert!(engine.pieces().all(|piece| piece.placement().is_none()));
+            let saved: Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+            assert_eq!(saved["version"], json!(FILE_VERSION));
+            assert_eq!(saved["project"]["pieces"][0]["placement"], json!(null));
+        }
+    }
+
+    #[test]
+    fn a_placement_that_is_not_valid_is_damaged() {
+        for (from, to) in [
+            (r#""point": "torso-front""#, r#""point": "elbow""#),
+            (r#""point": "torso-front""#, r#""point": 3"#),
+            (r#""offset": 42.5"#, r#""offset": 501"#),
+            (r#""offset": 42.5"#, r#""offset": -1"#),
+            (r#""rotation": 15.0"#, r#""rotation": "15""#),
+            (r#""x": 10.0, "y": -5.0"#, r#""x": 1e9, "y": -5.0"#),
+            (r#""flip": true"#, r#""flip": 1"#),
+        ] {
+            let text = VERSION_5.replace(from, to);
+            assert_ne!(text, VERSION_5);
+            let error = Engine::new().load(text.as_bytes()).unwrap_err();
+            assert!(matches!(error, LoadError::Damaged(_)), "{to}: {error:?}");
+        }
+        let error = Engine::new()
+            .load(VERSION_5.replace("torso-front", "elbow").as_bytes())
+            .unwrap_err();
+        assert_eq!(
+            error.detail(),
+            "piece 1: the placement point \"elbow\" is not on the avatar"
+        );
+        // A rotation out of range is kept in (-180, 180].
+        let mut engine = Engine::new();
+        engine
+            .load(
+                VERSION_5
+                    .replace(r#""rotation": 15.0"#, r#""rotation": 375.0"#)
+                    .as_bytes(),
+            )
+            .unwrap();
+        assert_eq!(
+            engine
+                .piece(PieceId(1))
+                .unwrap()
+                .placement()
+                .unwrap()
+                .rotation,
+            15.0
+        );
+    }
+
     #[test]
     fn older_files_get_the_default_mesh_edge_length() {
         for file in [VERSION_1, VERSION_2, VERSION_3] {
@@ -691,7 +831,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 5,
+                "version": 6,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -711,7 +851,8 @@ mod tests {
                         "internalLines": [],
                         "notches": [],
                         "grainline": { "angle": 0.0, "placement": null },
-                        "meshEdgeLength": 20.0
+                        "meshEdgeLength": 20.0,
+                        "placement": null
                     }],
                     "seams": []
                 }
@@ -719,7 +860,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 5,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 6,"),
             "readable: {text}"
         );
     }

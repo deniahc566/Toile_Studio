@@ -2,9 +2,23 @@
 // this class connects it to the DOM: canvas size, input, the avatar file, and one
 // requestAnimationFrame only when something changed (no render loop, for the iPad battery).
 // `camera` is a copy of the camera for the UI and the tests. Camera moves are UI state, not commands.
-import { ViewportCanvas, type CameraSnapshot, type Gpu, type ViewPreset } from '../generated/toile_web.js';
+// The canvas also draws the engine's placed pieces (ticket 14); `arrange` gets taps and piece drags.
+import {
+  ViewportCanvas,
+  type CameraSnapshot,
+  type Engine,
+  type Gpu,
+  type PieceId,
+  type PointMarker,
+  type ViewPreset,
+} from '../generated/toile_web.js';
 import { observeCanvasSize } from '../pattern/canvas-size.js';
+import type { ArrangeInput } from './arrange-input.js';
 import { KEY_ZOOM_STEP, OrbitNavigation, keyAction, type OrbitMode } from './orbit-navigation.js';
+
+/** A press that moves less than this (CSS px) is a tap: mouse and pen, then touch. */
+const TAP_SLOP = 5;
+const TOUCH_TAP_SLOP = 10;
 
 export type ViewportStatus = 'idle' | 'ready' | 'failed';
 export type AvatarStatus = 'idle' | 'loading' | 'ready' | 'failed';
@@ -18,11 +32,26 @@ export class ViewportView {
   dragging: OrbitMode | null = $state(null);
   /** Called with an error that stopped the canvas (a WebAssembly.RuntimeError is a Rust panic). */
   onerror: (error: unknown) => void = (error) => console.error(error);
+  /** The placement points where the canvas shows them, while they are shown (ticket 14). */
+  markers: PointMarker[] = $state.raw([]);
+  /** The placed pieces that the last frame drew. */
+  placedCount = $state(0);
+  /** Taps on placement points and pieces, and piece drags (ticket 14); set by the pane. */
+  arrange: ArrangeInput | null = null;
+  /**
+   * Called in each frame before drawing (the simulation steps the cloth, ticket 13). `draw`: the
+   * scene changed; `more`: call again in the next frame.
+   */
+  beforeFrame: (() => { draw: boolean; more: boolean }) | null = null;
 
   #canvas: ViewportCanvas | null = null;
   #frame = 0;
+  /** Something changed since the last drawing. */
+  #dirty = false;
   #loadAvatar: () => Promise<Uint8Array>;
   #avatarFile: Promise<Uint8Array> | null = null;
+  #selection: PieceId[] = [];
+  #showPoints = false;
 
   /** `loadAvatar` gets the avatar glTF binary file; it is called once (again after a failure). */
   constructor(loadAvatar: () => Promise<Uint8Array>) {
@@ -30,10 +59,11 @@ export class ViewportView {
   }
 
   /** Draws the 3D scene on `element` with the shared device. Returns a function that stops it. */
-  attach(element: HTMLCanvasElement, gpu: Gpu): () => void {
+  attach(element: HTMLCanvasElement, gpu: Gpu, engine: Engine): () => void {
     let canvas: ViewportCanvas;
     try {
-      canvas = new ViewportCanvas(gpu, element);
+      canvas = new ViewportCanvas(gpu, engine, element);
+      canvas.setSelection(this.#selection);
     } catch (error) {
       this.#fail(error);
       return () => {};
@@ -54,9 +84,11 @@ export class ViewportView {
       stopInput();
       cancelAnimationFrame(this.#frame);
       this.#frame = 0;
+      this.arrange?.cancel(canvas);
       if (this.#canvas === canvas) {
         this.#canvas = null;
         this.camera = null;
+        this.markers = [];
         if (this.status === 'ready') this.status = 'idle';
       }
       canvas.free();
@@ -65,6 +97,16 @@ export class ViewportView {
 
   get canMove(): boolean {
     return this.camera !== null;
+  }
+
+  /** The wasm canvas while one draws (the simulation uses its cloth methods). */
+  get wasm(): ViewportCanvas | null {
+    return this.#canvas;
+  }
+
+  /** Draws again in the next frame. */
+  requestFrame(): void {
+    this.#request();
   }
 
   orbitBy(dx: number, dy: number): void {
@@ -105,6 +147,45 @@ export class ViewportView {
     this.#changed();
   }
 
+  /** The project, its meshes or the selection changed: draw again. */
+  invalidate(): void {
+    this.#request();
+  }
+
+  /** The selected pieces (the 2D selection): highlighted in 3D. */
+  setSelection(pieces: PieceId[]): void {
+    this.#selection = pieces;
+    this.#call((canvas) => canvas.setSelection(pieces));
+    this.#request();
+  }
+
+  /** Shows the placement points as markers over the canvas (`markers`). */
+  setShowPoints(show: boolean): void {
+    if (this.#showPoints === show) return;
+    this.#showPoints = show;
+    this.#updateMarkers();
+  }
+
+  #updateMarkers() {
+    const canvas = this.#canvas;
+    if (!this.#showPoints || !canvas) {
+      if (this.markers.length > 0) this.markers = [];
+      return;
+    }
+    this.#call((c) => (this.markers = c.pointMarkers()));
+  }
+
+  /** Calls the canvas; an error stops it (a Rust panic stops the engine too). */
+  #call(run: (canvas: ViewportCanvas) => void) {
+    const canvas = this.#canvas;
+    if (!canvas) return;
+    try {
+      run(canvas);
+    } catch (error) {
+      this.#fail(error);
+    }
+  }
+
   async #showAvatar(canvas: ViewportCanvas) {
     this.avatar = 'loading';
     let file: Uint8Array;
@@ -140,18 +221,32 @@ export class ViewportView {
       this.#fail(error);
       return;
     }
+    this.#updateMarkers();
     this.#request();
   }
 
+  /** Draws in the next frame. */
   #request() {
+    this.#dirty = true;
+    this.#schedule();
+  }
+
+  /** One animation frame: the simulation steps (`beforeFrame`), and the canvas draws if something changed. */
+  #schedule() {
     if (this.#frame || !this.#canvas) return;
     this.#frame = requestAnimationFrame(() => {
       this.#frame = 0;
       const canvas = this.#canvas;
       if (!canvas) return;
       try {
+        const frame = this.beforeFrame?.() ?? { draw: false, more: false };
+        const draw = this.#dirty || frame.draw;
+        this.#dirty = false;
         // false: the surface was not ready (it is configured again); try in the next frame.
-        if (!canvas.render()) this.#request();
+        if (draw && !canvas.render()) this.#dirty = true;
+        const placed = canvas.placedPieceCount();
+        if (placed !== this.placedCount) this.placedCount = placed;
+        if (this.#dirty || frame.more) this.#schedule();
       } catch (error) {
         this.#fail(error);
       }
@@ -161,6 +256,7 @@ export class ViewportView {
   #fail(error: unknown) {
     this.#canvas = null;
     this.camera = null;
+    this.markers = [];
     this.status = 'failed';
     this.onerror(error);
   }
@@ -179,20 +275,66 @@ export class ViewportView {
       shiftKey: event.shiftKey,
       ...position(event),
     });
-    const updateCursor = () => (this.dragging = navigation.mode);
+    const updateCursor = () => (this.dragging = this.arrange?.dragging ? 'pan' : navigation.mode);
+    // Taps (ticket 14): presses that do not move, one pointer at a time.
+    const presses = new Map<number, { x: number; y: number; moved: boolean }>();
+    const arrangePointer = (event: PointerEvent) => ({
+      ...pointer(event),
+      modKey: event.ctrlKey || event.metaKey,
+    });
 
     const onPointerDown = (event: PointerEvent) => {
-      if (!navigation.pointerDown(pointer(event))) return;
+      const canvas = this.#canvas;
+      const p = arrangePointer(event);
+      let taken = false;
+      try {
+        taken = canvas !== null && presses.size === 0 && (this.arrange?.pointerDown(canvas, p) ?? false);
+      } catch (error) {
+        this.#fail(error);
+        return;
+      }
+      if (!taken && !navigation.pointerDown(p)) return;
+      for (const press of presses.values()) press.moved = true; // a second pointer: a gesture
+      presses.set(event.pointerId, { x: p.x, y: p.y, moved: presses.size > 0 });
       event.preventDefault();
       element.setPointerCapture(event.pointerId);
       if (document.activeElement !== element) element.focus({ preventScroll: true });
       updateCursor();
     };
     const onPointerMove = (event: PointerEvent) => {
-      if (navigation.pointerMove(pointer(event))) event.preventDefault();
+      const p = pointer(event);
+      const press = presses.get(event.pointerId);
+      const slop = event.pointerType === 'touch' ? TOUCH_TAP_SLOP : TAP_SLOP;
+      if (press && !press.moved && Math.hypot(p.x - press.x, p.y - press.y) > slop) press.moved = true;
+      const canvas = this.#canvas;
+      try {
+        if (canvas && this.arrange?.pointerMove(canvas, p)) {
+          event.preventDefault();
+          return;
+        }
+      } catch (error) {
+        this.#fail(error);
+        return;
+      }
+      if (navigation.pointerMove(p)) event.preventDefault();
     };
     const onPointerUp = (event: PointerEvent) => {
-      navigation.pointerUp(event);
+      const press = presses.get(event.pointerId);
+      presses.delete(event.pointerId);
+      const canvas = this.#canvas;
+      try {
+        const cancelled = event.type !== 'pointerup';
+        if (canvas && this.arrange?.pointerUp(canvas, event, cancelled)) {
+          updateCursor();
+          return;
+        }
+        navigation.pointerUp(event);
+        if (canvas && press && !press.moved && event.type === 'pointerup' && this.arrange) {
+          this.arrange.tap(canvas, arrangePointer(event));
+        }
+      } catch (error) {
+        this.#fail(error);
+      }
       updateCursor();
     };
     // The middle button must not start the browser's autoscroll; the right button pans.
@@ -218,6 +360,13 @@ export class ViewportView {
     // The app's + and − (2D zoom) see defaultPrevented and do nothing.
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      if (event.key === 'Escape' && this.arrange?.dragging) {
+        event.preventDefault();
+        this.arrange.cancel(this.#canvas);
+        presses.clear();
+        updateCursor();
+        return;
+      }
       const action = keyAction(event);
       if (!action) return;
       event.preventDefault();
@@ -227,6 +376,8 @@ export class ViewportView {
     };
     const onBlur = () => {
       navigation.reset();
+      this.arrange?.cancel(this.#canvas);
+      presses.clear();
       updateCursor();
     };
 

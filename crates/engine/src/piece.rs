@@ -55,8 +55,12 @@ pub struct Piece {
     /// versions 1 to 3 do not have it.
     #[serde(default = "crate::mesh_edge::default_mesh_edge_length")]
     mesh_edge_length: f64,
+    /// Where the piece is on the avatar (ticket 14, `placement.rs`); `None`: not placed. Files of
+    /// versions 1 to 4 do not have it.
+    #[serde(default)]
+    placement: Option<crate::placement::Placement>,
     /// The fold line (ticket 09, `piece/fold.rs`): an outline segment by its start point, or none.
-    /// Files of versions 1 to 4 do not have it; a piece without a fold line does not write it.
+    /// Files of versions 1 to 5 do not have it; a piece without a fold line does not write it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fold: Option<PointId>,
 }
@@ -108,6 +112,7 @@ impl Piece {
             notches: Vec::new(),
             grainline: Grainline::default(),
             mesh_edge_length: crate::mesh_edge::DEFAULT_MESH_EDGE_LENGTH,
+            placement: None,
             fold: None,
         };
         for point in ordered {
@@ -174,6 +179,15 @@ impl Piece {
     pub(crate) fn set_mesh_edge_length(&mut self, length: f64) {
         self.mesh_edge_length = length;
     }
+
+    /// Where the piece is on the avatar, or `None` if it is not placed (ticket 14).
+    pub fn placement(&self) -> Option<&crate::placement::Placement> {
+        self.placement.as_ref()
+    }
+
+    pub(crate) fn set_placement(&mut self, placement: Option<crate::placement::Placement>) {
+        self.placement = placement;
+    }
 }
 
 /// Loading a project file (`document.rs`).
@@ -200,6 +214,9 @@ impl Piece {
         }
         if !crate::mesh_edge::is_valid_mesh_edge_length(self.mesh_edge_length) {
             return Err(format!("piece {id}: the mesh edge length is not valid"));
+        }
+        if let Some(placement) = &mut self.placement {
+            crate::placement::check_loaded(placement).map_err(|e| format!("piece {id}: {e}"))?;
         }
         let mut seen = std::collections::BTreeSet::new();
         for segment in &self.outline {

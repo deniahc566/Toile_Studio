@@ -1,0 +1,297 @@
+// The cloth solver on the GPU (ticket 13): Vertex Block Descent, one dispatch per colour.
+// Keep it equal to the CPU reference (cpu.rs, energy.rs): the same operations in the same order,
+// so the two agree to rounding. Keep the structs equal to their Rust twins in gpu.rs and
+// setup.rs (a native test compares the sizes).
+//
+// Every buffer is declared once here; each entry point's bind group layout (gpu.rs) has only the
+// bindings it uses. Storage buffers per entry point (WebGPU's default limit is 8 per stage):
+// predict 3, solve 5, update 2, normals 4, motion 3.
+
+struct Params {
+    // xyz: the gravity drop of one step, g h² (m); w: h (s).
+    gravity: vec4<f32>,
+    // The slot count.
+    count: u32,
+    // How much of its velocity a vertex keeps over one step, times h: (1 − air drag h) h.
+    keep_h: f32,
+    _pad0: u32,
+    _pad1: u32,
+}
+
+// The slots of one colour (one per colour, at a dynamic offset).
+struct Range {
+    start: u32,
+    count: u32,
+    _pad0: u32,
+    _pad1: u32,
+}
+
+// The moving state of one slot.
+struct Slot {
+    // xyz: m/s.
+    velocity: vec4<f32>,
+    // xyz: the position at the start of the step.
+    previous: vec4<f32>,
+    // xyz: the inertia target y of the step; w: m / h², or −1 for a pinned slot.
+    inertia: vec4<f32>,
+}
+
+// The fixed data of one slot: x mass (kg), y the share of gravity in the start point, z 1 if
+// pinned, w unused.
+alias Vertex = vec4<f32>;
+
+struct Triangle {
+    v: vec4<u32>,
+    dm_inv: vec4<f32>,
+    stiffness: vec4<f32>,
+}
+
+struct Hinge {
+    v: vec4<u32>,
+    w: vec4<f32>,
+}
+
+// One reading of the cloth's motion: x Σ m |v|², y Σ m, z max |v|², w the slot count.
+alias Motion = vec4<f32>;
+
+const KIND_TRIANGLE: u32 = 0u;
+const KIND_HINGE: u32 = 1u;
+const ELEMENT_MASK: u32 = 0x0fffffffu;
+const WORKGROUP: u32 = 64u;
+const MOTION_WORKGROUP: u32 = 256u;
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var<uniform> range: Range;
+// vec4 per slot (w = 1): also the vertex buffer the 3D view draws.
+@group(0) @binding(2) var<storage, read_write> positions: array<vec4<f32>>;
+@group(0) @binding(3) var<storage, read_write> slots: array<Slot>;
+@group(0) @binding(4) var<storage, read> vertices: array<Vertex>;
+// slot count + 1 offsets into this array, then the entries (setup.rs).
+@group(0) @binding(5) var<storage, read> adjacency: array<u32>;
+@group(0) @binding(6) var<storage, read> triangles: array<Triangle>;
+@group(0) @binding(7) var<storage, read> hinges: array<Hinge>;
+// vec4 per slot (w = 0): the normal vertex buffer of the 3D view.
+@group(0) @binding(8) var<storage, read_write> normals: array<vec4<f32>>;
+@group(0) @binding(9) var<storage, read_write> motion: array<Motion>;
+
+// ---------------------------------------------------------------------------------------------
+// 1. Predict: the inertia target and the start point of the iterations (cpu.rs, step 1).
+
+@compute @workgroup_size(WORKGROUP)
+fn predict(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if i >= params.count {
+        return;
+    }
+    let x = positions[i].xyz;
+    let vertex = vertices[i];
+    slots[i].previous = vec4<f32>(x, 0.0);
+    if vertex.z != 0.0 {
+        slots[i].inertia = vec4<f32>(x, -1.0);
+        return;
+    }
+    let h = params.gravity.w;
+    let gravity = params.gravity.xyz;
+    let start = x + slots[i].velocity.xyz * params.keep_h;
+    slots[i].inertia = vec4<f32>(start + gravity, vertex.x / (h * h));
+    positions[i] = vec4<f32>(start + gravity * vertex.y, 1.0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// 2. Solve: one Newton step on each vertex of one colour (cpu.rs `solve_vertex`).
+
+fn outer(a: vec3<f32>, b: vec3<f32>) -> mat3x3<f32> {
+    return mat3x3<f32>(a * b.x, a * b.y, a * b.z);
+}
+
+fn diagonal(d: f32) -> mat3x3<f32> {
+    return mat3x3<f32>(vec3<f32>(d, 0.0, 0.0), vec3<f32>(0.0, d, 0.0), vec3<f32>(0.0, 0.0, d));
+}
+
+struct Block {
+    gradient: vec3<f32>,
+    hessian: mat3x3<f32>,
+}
+
+// energy.rs `membrane_force`.
+fn membrane(t: Triangle, corner: u32, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>) -> Block {
+    let a = t.dm_inv.x;
+    let b = t.dm_inv.y;
+    let c = t.dm_inv.z;
+    let d = t.dm_inv.w;
+    let e1 = x1 - x0;
+    let e2 = x2 - x0;
+    let fw = e1 * a + e2 * c;
+    let ff = e1 * b + e2 * d;
+    var g0 = c;
+    var g1 = d;
+    if corner == 0u {
+        g0 = -(a + c);
+        g1 = -(b + d);
+    } else if corner == 1u {
+        g0 = a;
+        g1 = b;
+    }
+    let kw = t.stiffness.x;
+    let kf = t.stiffness.y;
+    let ks = t.stiffness.z;
+    let s00 = kw * (0.5 * (dot(fw, fw) - 1.0));
+    let s11 = kf * (0.5 * (dot(ff, ff) - 1.0));
+    let s01 = ks * dot(fw, ff);
+    var out: Block;
+    out.gradient = fw * (s00 * g0 + s01 * g1) + ff * (s01 * g0 + s11 * g1);
+    let q = fw * g1 + ff * g0;
+    let stress = max(s00 * g0 * g0 + 2.0 * s01 * g0 * g1 + s11 * g1 * g1, 0.0);
+    out.hessian = outer(fw, fw * (kw * g0 * g0)) + outer(ff, ff * (kf * g1 * g1)) + outer(q, q * ks)
+        + diagonal(stress);
+    return out;
+}
+
+@compute @workgroup_size(WORKGROUP)
+fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= range.count {
+        return;
+    }
+    let i = range.start + id.x;
+    let inertia = slots[i].inertia;
+    let k = inertia.w;
+    if k < 0.0 {
+        return;
+    }
+    let xi = positions[i].xyz;
+    var force = (inertia.xyz - xi) * k;
+    var hessian = diagonal(k);
+    let first = adjacency[i];
+    let last = adjacency[i + 1u];
+    for (var e = first; e < last; e++) {
+        let entry = adjacency[e];
+        let kind = entry >> 30u;
+        let corner = (entry >> 28u) & 3u;
+        let element = entry & ELEMENT_MASK;
+        if kind == KIND_TRIANGLE {
+            let t = triangles[element];
+            let block = membrane(t, corner, positions[t.v.x].xyz, positions[t.v.y].xyz, positions[t.v.z].xyz);
+            force -= block.gradient;
+            hessian += block.hessian;
+        } else if kind == KIND_HINGE {
+            let hinge = hinges[element];
+            let sum = positions[hinge.v.x].xyz * hinge.w.x + positions[hinge.v.y].xyz * hinge.w.y
+                + positions[hinge.v.z].xyz * hinge.w.z + positions[hinge.v.w].xyz * hinge.w.w;
+            let w = hinge.w[corner];
+            force -= sum * w;
+            hessian += diagonal(w * w);
+        }
+    }
+    // energy.rs `solve3`: the adjugate over the determinant.
+    let a00 = hessian[0].x;
+    let a10 = hessian[0].y;
+    let a20 = hessian[0].z;
+    let a01 = hessian[1].x;
+    let a11 = hessian[1].y;
+    let a21 = hessian[1].z;
+    let a02 = hessian[2].x;
+    let a12 = hessian[2].y;
+    let a22 = hessian[2].z;
+    let c00 = a11 * a22 - a12 * a21;
+    let c01 = a02 * a21 - a01 * a22;
+    let c02 = a01 * a12 - a02 * a11;
+    let c10 = a12 * a20 - a10 * a22;
+    let c11 = a00 * a22 - a02 * a20;
+    let c12 = a02 * a10 - a00 * a12;
+    let c20 = a10 * a21 - a11 * a20;
+    let c21 = a01 * a20 - a00 * a21;
+    let c22 = a00 * a11 - a01 * a10;
+    let det = a00 * c00 + a01 * c10 + a02 * c20;
+    if !(det > 1.0e-30) {
+        return;
+    }
+    let inv = 1.0 / det;
+    let dx = vec3<f32>(
+        (c00 * force.x + c01 * force.y + c02 * force.z) * inv,
+        (c10 * force.x + c11 * force.y + c12 * force.z) * inv,
+        (c20 * force.x + c21 * force.y + c22 * force.z) * inv,
+    );
+    positions[i] = vec4<f32>(xi + dx, 1.0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// 3. Update: the velocities (cpu.rs, step 3).
+
+@compute @workgroup_size(WORKGROUP)
+fn update(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if i >= params.count {
+        return;
+    }
+    var v = vec3<f32>(0.0);
+    if slots[i].inertia.w >= 0.0 {
+        v = (positions[i].xyz - slots[i].previous.xyz) / params.gravity.w;
+    }
+    slots[i].velocity = vec4<f32>(v, 0.0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Normals for drawing: the area-weighted sum of the face normals around each vertex (gather).
+
+@compute @workgroup_size(WORKGROUP)
+fn vertex_normals(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if i >= params.count {
+        return;
+    }
+    var n = vec3<f32>(0.0);
+    let first = adjacency[i];
+    let last = adjacency[i + 1u];
+    for (var e = first; e < last; e++) {
+        let entry = adjacency[e];
+        if (entry >> 30u) == KIND_TRIANGLE {
+            let t = triangles[entry & ELEMENT_MASK];
+            let x0 = positions[t.v.x].xyz;
+            n += cross(positions[t.v.y].xyz - x0, positions[t.v.z].xyz - x0);
+        }
+    }
+    let length_squared = dot(n, n);
+    var normal = vec3<f32>(0.0, 0.0, 1.0);
+    if length_squared > 0.0 {
+        normal = n * inverseSqrt(length_squared);
+    }
+    normals[i] = vec4<f32>(normal, 0.0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Motion: Σ m |v|², Σ m and max |v|² in one workgroup (read back a few times a second to stop
+// the simulation at rest).
+
+var<workgroup> energy_sum: array<f32, MOTION_WORKGROUP>;
+var<workgroup> mass_sum: array<f32, MOTION_WORKGROUP>;
+var<workgroup> fastest: array<f32, MOTION_WORKGROUP>;
+
+@compute @workgroup_size(MOTION_WORKGROUP)
+fn measure_motion(@builtin(local_invocation_index) t: u32) {
+    var e = 0.0;
+    var m = 0.0;
+    var f = 0.0;
+    for (var i = t; i < params.count; i += MOTION_WORKGROUP) {
+        let mass = vertices[i].x;
+        let v = slots[i].velocity.xyz;
+        let s = dot(v, v);
+        e += mass * s;
+        m += mass;
+        f = max(f, s);
+    }
+    energy_sum[t] = e;
+    mass_sum[t] = m;
+    fastest[t] = f;
+    workgroupBarrier();
+    for (var stride = MOTION_WORKGROUP / 2u; stride > 0u; stride /= 2u) {
+        if t < stride {
+            energy_sum[t] += energy_sum[t + stride];
+            mass_sum[t] += mass_sum[t + stride];
+            fastest[t] = max(fastest[t], fastest[t + stride]);
+        }
+        workgroupBarrier();
+    }
+    if t == 0u {
+        motion[0] = vec4<f32>(energy_sum[0], mass_sum[0], fastest[0], f32(params.count));
+    }
+}

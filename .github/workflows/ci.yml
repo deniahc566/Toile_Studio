@@ -1,0 +1,121 @@
+# Checks every push and pull request. A push to main also deploys app/dist to Cloudflare Pages
+# (see "Deploy" in README.md: the secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, and the
+# optional variable CLOUDFLARE_PAGES_PROJECT).
+name: CI and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Keep equal to the wasm-bindgen crate version in Cargo.toml (the build script checks it).
+  WASM_BINDGEN_VERSION: 0.2.130
+  RUST_TOOLCHAIN: 1.97.0
+  PLAYWRIGHT_VERSION: 1.63.0
+
+jobs:
+  check:
+    name: Rust, ui and app checks, production build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ env.WASM_BINDGEN_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:rust
+      - run: npm run check:ui
+      - name: App type check, unit tests and production build
+        run: |
+          npm run build:deps
+          npm run check -w @toile/app
+          npm test -w @toile/app
+          npm run build -w @toile/app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: app/dist
+          include-hidden-files: true
+          retention-days: 7
+
+  browser:
+    name: Browser test (Chromium, software WebGPU)
+    needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: app/dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci # axe-core for the accessibility checks
+      - name: Install Playwright and Chromium (the test uses the copy on the machine)
+        run: |
+          npm install -g "playwright@${PLAYWRIGHT_VERSION}"
+          npx -y "playwright@${PLAYWRIGHT_VERSION}" install --with-deps chromium
+          # Only the Vulkan loader, no Mesa drivers: the browser test points it at the SwiftShader
+          # that comes with Chromium, so the page and WebGPU draw on the same device.
+          sudo apt-get install -y --no-install-recommends libvulkan1
+      - name: Browser test
+        run: NODE_PATH="$(npm root -g)" node app/scripts/browser-test.mjs
+
+  deploy:
+    name: Deploy to Cloudflare Pages
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT || 'toile-studio' }}
+    steps:
+      - name: Stop if the Cloudflare secrets are not set
+        id: secrets
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::No deploy: set the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets (see README, Deploy)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          name: dist
+          path: dist
+      - uses: actions/setup-node@v4
+        if: steps.secrets.outputs.ready == 'true'
+        with:
+          node-version: 22
+      - name: Make the Pages project (once; it is there after the first deploy)
+        if: steps.secrets.outputs.ready == 'true'
+        run: npx -y wrangler@4 pages project list | grep -qw "$PROJECT" || npx -y wrangler@4 pages project create "$PROJECT" --production-branch=main
+      - name: Deploy
+        if: steps.secrets.outputs.ready == 'true'
+        run: npx -y wrangler@4 pages deploy dist --project-name="$PROJECT" --branch=main --commit-hash="$GITHUB_SHA" --commit-dirty=true

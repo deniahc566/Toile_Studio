@@ -4,6 +4,7 @@ use crate::edit::{HandleEnd, SegmentKind};
 use crate::geometry::Point;
 use crate::id::{InternalLineId, NotchId, PieceId, PointId, SeamId};
 use crate::piece::GrainPlacement;
+use crate::placement::Placement;
 use crate::seam::EdgeSpan;
 
 /// A request from the frontend to change the engine state.
@@ -102,6 +103,23 @@ pub enum Command {
     /// Give pieces a mesh edge length (mm, from 5 to 100): the target edge length of their
     /// triangle mesh (ticket 11, `mesh_edge.rs`). One undo step for all the pieces.
     SetMeshEdgeLength { pieces: Vec<PieceId>, length: f64 },
+
+    // Placement on the avatar (ticket 14). See `placement.rs`.
+    /// Put pieces on an arrangement point of the avatar (`point: None`: each on the point that
+    /// its name suggests). A placed piece keeps its offset, rotation and flip; its shift is reset.
+    PlacePieces {
+        pieces: Vec<PieceId>,
+        #[serde(default)]
+        point: Option<String>,
+    },
+    /// Give one piece a placement (its point, offset, shift, rotation and flip). A 3D drag sends
+    /// it in a gesture.
+    SetPlacement {
+        piece: PieceId,
+        placement: Placement,
+    },
+    /// Take pieces off the avatar ("Remove from avatar").
+    UnplacePieces { pieces: Vec<PieceId> },
 
     /// Start a gesture (a drag): the next edits change the project live, and
     /// `CommitGesture` makes them one undo step. An open gesture is committed first.

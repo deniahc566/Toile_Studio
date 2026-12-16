@@ -771,11 +771,11 @@ mod tests {
         assert_eq!(after["project"]["pieces"][0]["fold"], json!(ids[3].0));
     }
 
-    /// A version 5 file (ticket 09): the piece is folded on the segment from point 5 (D -> A).
+    /// A version 6 file (ticket 09): the piece is folded on the segment from point 5 (D -> A).
     /// Keep this test (the fixture test of the version; see `document.rs`).
-    const VERSION_5: &str = r#"{
+    const VERSION_6: &str = r#"{
   "format": "toile",
-  "version": 5,
+  "version": 6,
   "nextId": 6,
   "project": {
     "name": "Bodice",
@@ -803,9 +803,9 @@ mod tests {
 }"#;
 
     #[test]
-    fn the_version_5_file_opens_with_its_fold() {
+    fn the_version_6_file_opens_with_its_fold() {
         let mut engine = Engine::new();
-        let snapshot = engine.load(VERSION_5.as_bytes()).unwrap();
+        let snapshot = engine.load(VERSION_6.as_bytes()).unwrap();
         let wire = snapshot_piece(&snapshot);
         assert_eq!(wire.fold, Some(PointId(5)));
         assert_eq!(wire.area, 20_000.0);
@@ -827,8 +827,8 @@ mod tests {
 
     #[test]
     fn older_files_open_with_no_fold() {
-        let old = VERSION_5
-            .replace("\"version\": 5", "\"version\": 4")
+        let old = VERSION_6
+            .replace("\"version\": 6", "\"version\": 5")
             .replace(",\n        \"fold\": 5", "");
         assert!(!old.contains("fold"));
         let mut engine = Engine::new();
@@ -839,17 +839,17 @@ mod tests {
     #[test]
     fn a_bad_fold_in_a_file_is_damaged() {
         use crate::LoadError;
-        let bad = |fold: &str| VERSION_5.replace("\"fold\": 5", &format!("\"fold\": {fold}"));
-        let curve = VERSION_5.replace(
+        let bad = |fold: &str| VERSION_6.replace("\"fold\": 5", &format!("\"fold\": {fold}"));
+        let curve = VERSION_6.replace(
             "{ \"start\": 5, \"curve\": { \"type\": \"line\" } }",
             "{ \"start\": 5, \"curve\": { \"type\": \"cubic\", \"ctrl1\": { \"x\": 0.0, \"y\": -30.0 }, \"ctrl2\": { \"x\": 0.0, \"y\": 30.0 } } }",
         );
-        let across = VERSION_5.replace(
+        let across = VERSION_6.replace(
             "\"3\": { \"x\": 100.0, \"y\": 0.0 }",
             "\"3\": { \"x\": -100.0, \"y\": 0.0 }",
         );
         for text in [bad("99"), bad("\"5\""), bad("-1"), curve, across] {
-            assert_ne!(text, VERSION_5);
+            assert_ne!(text, VERSION_6);
             assert!(
                 matches!(
                     Engine::new().load(text.as_bytes()),
@@ -860,7 +860,7 @@ mod tests {
         }
         // A seam on the fold segment.
         let mut engine = Engine::new();
-        engine.load(VERSION_5.as_bytes()).unwrap();
+        engine.load(VERSION_6.as_bytes()).unwrap();
         engine
             .apply(Command::ClearFold { piece: PieceId(1) })
             .unwrap();

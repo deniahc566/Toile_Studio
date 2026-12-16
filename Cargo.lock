@@ -662,8 +662,10 @@ dependencies = [
 name = "toile-engine"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "serde",
  "serde_json",
+ "toile-avatar",
 ]
 
 [[package]]
@@ -688,6 +690,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "toile-sim"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "naga",
+ "toile-engine",
+ "toile-mesher",
+ "wgpu",
+]
+
+[[package]]
 name = "toile-tokens"
 version = "0.1.0"
 
@@ -695,6 +709,7 @@ version = "0.1.0"
 name = "toile-web"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "glam",
  "js-sys",
  "serde",
@@ -703,6 +718,7 @@ dependencies = [
  "toile-engine",
  "toile-mesher",
  "toile-render",
+ "toile-sim",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
