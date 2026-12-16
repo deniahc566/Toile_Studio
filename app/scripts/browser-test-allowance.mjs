@@ -237,4 +237,35 @@ export async function allowanceChecks(h) {
     assert.deepEqual(problems, []);
     await context.close();
   });
+
+  await check('Seam allowance (ticket 28): Zoom to fit shows the whole cutting line of a piece with a 100 mm allowance, also after a reload', async () => {
+    const { context, page, problems, info } = await openRectangle();
+    await page.mouse.click(...pageXY(info, INSIDE));
+    const field = page.getByRole('spinbutton', { name: 'Seam allowance', exact: true });
+    await enter(field, '100');
+    await page.keyboard.press('Escape');
+    // The cutting line is the rectangle (-140, -130) to (140, 130) mm; all of it is in the canvas.
+    const inside = async (label) => {
+      const now = await canvasInfo(page);
+      const [left, top] = pageXY(now, [-140, -130]);
+      const [right, bottom] = pageXY(now, [140, 130]);
+      const box = await page.getByLabel('2D pattern canvas').boundingBox();
+      assert.ok(left >= box.x && top >= box.y && right <= box.x + box.width && bottom <= box.y + box.height,
+        `${label}: the cutting line is outside the canvas: ${[left, top, right, bottom]} in ${JSON.stringify(box)}`);
+      // And it is the fit, not a small view: it fills at least half of the canvas in one direction.
+      assert.ok(Math.max((right - left) / box.width, (bottom - top) / box.height) > 0.5, `${label}: too small`);
+    };
+    await page.keyboard.press('Shift+0');
+    await page.keyboard.press('Shift+1');
+    await page.waitForTimeout(300);
+    await inside('Zoom to fit');
+    await waitForSaved(page);
+    await page.reload();
+    await waitForStatus(page, '1 piece');
+    await page.waitForFunction(() => document.querySelector('canvas')?.dataset.zoom, null, { timeout: 10_000 });
+    await page.waitForTimeout(300);
+    await inside('after the reload');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
 }

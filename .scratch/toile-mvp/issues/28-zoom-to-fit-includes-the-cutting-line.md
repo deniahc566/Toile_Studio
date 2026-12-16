@@ -4,8 +4,8 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Zoom to fit uses the bounds of the cutting lines (ticket 07, `cuttingOutline`) where a piece has one, else the outline.
-- [ ] Also after a reload and when a project opens.
-- [ ] Browser check: a piece with a 100 mm allowance, Zoom to fit, the whole cutting line is inside the canvas.
+- [x] Zoom to fit uses the bounds of the cutting lines (ticket 07, `cuttingOutline`) where a piece has one, else the outline.
+- [x] Also after a reload and when a project opens.
+- [x] Browser check: a piece with a 100 mm allowance, Zoom to fit, the whole cutting line is inside the canvas.
