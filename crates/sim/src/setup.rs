@@ -12,15 +12,19 @@
 //!   .. adjacency[s + 1]` is the range of its entries in the same array; an entry is
 //!   [`entry`]`(kind, corner, element)`. Triangles first, then hinges, in element order: the CPU
 //!   and the GPU sum the forces in the same order.
+//! - **Body** (ticket 15): [`ClothSetup::with_body`] adds the avatar ([`Body`]); each slot has
+//!   its [`Contact`] numbers (from its piece's fabric) for the contact term.
 
 use std::collections::HashMap;
 use std::ops::Range;
+use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec2, Vec3};
 use toile_engine::{Piece, PieceId, placed_positions};
 use toile_mesher::Mesh;
 
+use crate::body::{Body, CONTACT_STIFFNESS, SKIN_OFFSET};
 use crate::color::color_vertices;
 use crate::fabric::Fabric;
 use crate::place::top_corners;
@@ -76,6 +80,32 @@ pub struct Hinge {
     pub w: [f32; 4],
 }
 
+/// How one slot touches the body and the floor (16 bytes, the GPU layout).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct Contact {
+    /// How far from the body the vertex rests, metres: [`SKIN_OFFSET`] plus half the fabric's
+    /// thickness.
+    pub distance: f32,
+    /// The fabric's friction coefficient against the body.
+    pub friction: f32,
+    /// The contact stiffness, N/m: [`CONTACT_STIFFNESS`] times the vertex's area.
+    pub stiffness: f32,
+    pub pad: f32,
+}
+
+impl Contact {
+    /// The contact of a vertex of `area` square metres of `fabric`.
+    pub fn new(fabric: &Fabric, area: f64) -> Contact {
+        Contact {
+            distance: SKIN_OFFSET + fabric.thickness_mm.max(0.0) * 0.5e-3,
+            friction: fabric.friction.max(0.0),
+            stiffness: (CONTACT_STIFFNESS as f64 * area) as f32,
+            pad: 0.0,
+        }
+    }
+}
+
 /// One piece in the system.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PieceSlots {
@@ -111,10 +141,17 @@ pub struct ClothPiece<'a> {
 impl<'a> ClothPiece<'a> {
     /// A piece placed on the avatar (ticket 14): it starts where the 3D view shows it
     /// (`toile_engine::placed_positions`, the same function as the preview), pinned at its two
-    /// highest outline corners ([`top_corners`]: a stand-in support until the body holds the
-    /// cloth, ticket 15), warp and weft from its grainline, the default fabric (ticket 18).
-    /// `None` if the piece has no placement (it stays out of the simulation) or its point is not
-    /// an arrangement point of the avatar.
+    /// highest outline corners ([`top_corners`]), warp and weft from its grainline, the default
+    /// fabric (ticket 18). `None` if the piece has no placement (it stays out of the simulation)
+    /// or its point is not an arrangement point of the avatar.
+    ///
+    /// The pins stay with the body (ticket 15): the arrangement points are on the sides of the
+    /// trunk, the arms and the thighs, which are about vertical, so a lone piece without pins
+    /// slides down the body to the floor (friction holds cloth on a slope of at most atan μ, 17°
+    /// for cotton; `tests/body.rs`). With pins it falls onto the body and rests there (on an arm
+    /// it wraps round it; at the front torso it hangs in front of the bust). Seams (ticket 16)
+    /// are what holds a garment on the body: once a piece is sewn, its pins can go (the setup
+    /// takes any list, empty included).
     pub fn placed(piece: &Piece, mesh: &'a Mesh, generation: u64) -> Option<Self> {
         let placement = piece.placement()?;
         let point = placement.arrangement_point()?;
@@ -149,6 +186,10 @@ pub struct ClothSetup {
     /// How much of a step's gravity drop each slot starts its iterations with, 0–1 (see
     /// `cpu.rs`): 0 for a supported vertex (the piece hangs from pins), 1 for a free one.
     pub gravity_start: Vec<f32>,
+    /// How each slot touches the body (ticket 15).
+    pub contacts: Vec<Contact>,
+    /// The avatar and the floor, if the cloth collides with them ([`ClothSetup::with_body`]).
+    pub body: Option<Arc<Body>>,
     pub triangles: Vec<Triangle>,
     pub hinges: Vec<Hinge>,
     /// The slots of each colour, in dispatch order.
@@ -212,6 +253,11 @@ impl ClothSetup {
                 .iter()
                 .map(|&g| globals.gravity_start[g as usize])
                 .collect(),
+            contacts: order
+                .iter()
+                .map(|&g| globals.contacts[g as usize])
+                .collect(),
+            body: None,
             triangles: globals
                 .triangles
                 .iter()
@@ -241,6 +287,17 @@ impl ClothSetup {
         };
         setup.adjacency = adjacency(count, &setup.triangles, &setup.hinges);
         setup
+    }
+
+    /// Adds the body: the cloth collides with it and with its floor. First positions nearer to
+    /// them than their contact distance (a piece placed with offset 0, or turned into an arm)
+    /// are moved out first, so that no vertex starts inside.
+    pub fn with_body(mut self, body: Arc<Body>) -> ClothSetup {
+        for (x, contact) in self.positions.iter_mut().zip(&self.contacts) {
+            *x = body.push_out(*x, contact.distance);
+        }
+        self.body = Some(body);
+        self
     }
 
     pub fn vertex_count(&self) -> usize {
@@ -307,6 +364,7 @@ struct Builder {
     masses: Vec<f32>,
     pinned: Vec<bool>,
     gravity_start: Vec<f32>,
+    contacts: Vec<Contact>,
     triangles: Vec<Triangle>,
     hinges: Vec<Hinge>,
     pieces: Vec<PieceSlots>,
@@ -333,6 +391,7 @@ impl Builder {
         self.pattern
             .extend(mesh.positions.iter().map(|p| [p.x as f32, p.y as f32]));
         let mut masses = vec![0.0f64; mesh.vertex_count()];
+        let mut vertex_areas = vec![0.0f64; mesh.vertex_count()];
         self.pinned
             .extend((0..mesh.vertex_count()).map(|v| piece.pins.contains(&(v as u32))));
         let share = piece
@@ -353,6 +412,7 @@ impl Builder {
             areas.push(area);
             for i in [i0, i1, i2] {
                 masses[i as usize] += density * area / 3.0;
+                vertex_areas[i as usize] += area / 3.0;
             }
             let (dm_inv, k) = if area > 1.0e-14 {
                 let dm_inv = [e2.y / det, -e2.x / det, -e1.y / det, e1.x / det];
@@ -375,6 +435,8 @@ impl Builder {
             });
         }
         self.masses.extend(masses.iter().map(|&m| m as f32));
+        self.contacts
+            .extend(vertex_areas.iter().map(|&area| Contact::new(fabric, area)));
 
         // Hinges: the inner edges (in two triangles).
         let mut edges: HashMap<(u32, u32), (usize, u32)> = HashMap::new();

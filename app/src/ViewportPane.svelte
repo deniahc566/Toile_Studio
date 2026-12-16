@@ -149,6 +149,7 @@ one puts the selected pieces there. A drag on a selected placed piece moves it o
         bind:this={canvas}
         class="tl-surface"
         data-avatar={view.avatar}
+        data-body={view.body}
         data-simulation={simulation?.state}
         data-dragging={view.dragging ?? undefined}
         data-yaw={round(view.camera?.yaw, 3)}

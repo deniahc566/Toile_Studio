@@ -1,8 +1,9 @@
-// Browser checks of ticket 13 (hanging cloth: the first GPU solver), run by browser-test.mjs with
-// its helpers. The cloth is a rectangle drawn in the 2D view and put on the avatar's front torso
-// (ticket 14, a tap on its placement point): it starts there and hangs from its two top corners.
-// window.__toileSimulation is the simulation's test hook (not in the UI): the state and frame
-// count, the GPU vs CPU check and the GPU time of a frame.
+// Browser checks of tickets 13 (hanging cloth: the first GPU solver) and 15 (collision with the
+// avatar), run by browser-test.mjs with its helpers. The cloth is a rectangle drawn in the 2D view
+// and put on the avatar's front torso or left arm (ticket 14, a tap on its placement point): it
+// starts there, hangs from its two top corners and falls onto the body. window.__toileSimulation
+// is the simulation's test hook (not in the UI): the state and frame count, the GPU vs CPU check,
+// where the cloth is against the body and the GPU time of a frame.
 import assert from 'node:assert/strict';
 
 /** 300 × 400 mm, the top edge at y = −200 (pattern y is down). */
@@ -22,8 +23,8 @@ export async function simulationChecks(h) {
   const { check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe } = h;
   const CANVAS = 'canvas[aria-label="3D view canvas"]';
 
-  /** A new project with `points` drawn and put on the front torso, the frames counted. */
-  async function openPiece(points = RECT, { zoomOut = 2 } = {}) {
+  /** A new project with `points` drawn and put on `point` (the front torso), the frames counted. */
+  async function openPiece(points = RECT, { zoomOut = 2, point = 'torso-front' } = {}) {
     // Device pixel ratio 1: SwiftShader draws the 3D view on the CPU, 4 × fewer pixels is faster.
     const opened = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     const { page } = opened;
@@ -36,7 +37,7 @@ export async function simulationChecks(h) {
     await waitForStatus(page, '1 piece');
     await page.keyboard.press('v');
     assert.equal(await page.getByRole('button', { name: 'Simulate', exact: true }).isDisabled(), true, 'nothing on the avatar yet');
-    await place(page, 'torso-front', 1);
+    await place(page, point, 1);
     return opened;
   }
 
@@ -48,6 +49,8 @@ export async function simulationChecks(h) {
   }
 
   const state = (page) => page.evaluate((sel) => document.querySelector(sel)?.dataset.simulation, CANVAS);
+  const contact = (page) => page.evaluate(() => window.__toileSimulation.contact());
+  const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
   const hook = (page) => page.evaluate(() => window.__toileSimulation.info());
   const status = async (page) => (await page.getByTestId('simulation-status').innerText()).replace(/\s+/g, ' ').trim();
 
@@ -131,6 +134,11 @@ export async function simulationChecks(h) {
     assert.ok(info.frames < 600, `${info.frames} frames`);
     const moved = await page.evaluate(() => window.__toileSimulation.distanceFromStart());
     assert.ok(moved > 0.01, `the cloth moved ${moved} m`);
+    // Ticket 15: no vertex inside the body (this piece hangs from its pins in front of the bust).
+    const against = await contact(page);
+    console.log(`      nearest to the body ${mm(against.body)} (field ${mm(against.field)}), ${against.touching} vertices touch`);
+    assert.equal(against.vertices, vertices);
+    assert.ok(against.body > 0, `a vertex is ${mm(-against.body)} inside the body`);
     // No more frames once at rest.
     await afterFrames(page);
     const frames = await page.evaluate(() => window.__toileFrames);
@@ -143,17 +151,50 @@ export async function simulationChecks(h) {
     await context.close();
   });
 
-  await check('the GPU solver matches the CPU reference (wasm) after 30 frames', async () => {
-    const { context, page, problems } = await openPiece();
+  await check('a piece on the left arm falls onto it and comes to rest on the body, no vertex inside (ticket 15)', async () => {
+    const { context, page, problems } = await openPiece(RECT, { point: 'arm-left' });
+    assert.equal(await page.locator(CANVAS).getAttribute('data-body'), 'ready', 'the collision field is made (in a worker)');
+    await page.keyboard.press('Shift+Space');
+    await waitForState(page, 'running');
+    await page.waitForFunction(() => window.__toileSimulation.info().frames >= 30, null, { timeout: 30_000 });
+    const falling = await contact(page);
+    assert.ok(falling.body > 0, `a vertex is ${mm(-falling.body)} inside the body after 30 frames`);
+    await waitForState(page, 'rest', 120_000);
+    const info = await hook(page);
+    const rest = await contact(page);
+    console.log(`      at rest after ${info.frames} frames; nearest to the body ${mm(rest.body)} (field ${mm(rest.field)}), ${rest.touching} of ${rest.vertices} vertices touch`);
+    assert.ok(info.frames < 600, `${info.frames} frames`);
+    // It lies on the arm: vertices at their contact distance (2 mm + half the thickness), none
+    // inside the body.
+    assert.ok(rest.touching >= 10, `${rest.touching} vertices touch the body`);
+    assert.ok(rest.body > 0.001, `a vertex is ${mm(rest.body)} from the body`);
+    assert.ok(rest.field > 0.001, `a vertex is ${mm(rest.field)} from the body in the field`);
+    await shot(page, 'sim-arm-rest');
+    // Seen from the avatar's left (View, Left: 3).
+    await page.locator(CANVAS).focus();
+    await page.keyboard.press('3');
+    await afterFrames(page);
+    await shot(page, 'sim-arm-rest-left');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('the GPU solver matches the CPU reference (wasm) after 40 frames, with the cloth on the body', async () => {
+    const { context, page, problems } = await openPiece(RECT, { point: 'arm-left' });
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'running');
-    const result = await page.evaluate(() => window.__toileSimulation.compare(30));
+    const result = await page.evaluate(() => window.__toileSimulation.compare(40));
     console.log(`      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference.toExponential(2)} m, max move ${(result.maxMove * 1000).toFixed(1)} mm`);
     assert.ok(result.maxMove > 0.01, `the cloth moved ${result.maxMove} m`);
     // f32 rounding (fused multiply-adds, the GPU's division) differs between the two; Gauss–Seidel
     // spreads it but damps it: well under a tenth of a millimetre while the cloth moved centimetres.
     assert.ok(result.maxDifference < 1e-4, `max difference ${result.maxDifference} m`);
     assert.equal(await state(page), 'paused');
+    // The comparison covers the contact: after 40 frames (run again on the GPU) the piece lies on the arm.
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await page.waitForFunction(() => window.__toileSimulation.info().frames >= 40, null, { timeout: 30_000 });
+    const against = await contact(page);
+    assert.ok(against.touching >= 5, `${against.touching} vertices touch the body`);
     assert.deepEqual(problems, []);
     await context.close();
   });

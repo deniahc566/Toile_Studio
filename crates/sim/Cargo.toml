@@ -6,6 +6,8 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The avatar's signed distance function (the collision body, ticket 15).
+toile-avatar.workspace = true
 toile-engine.workspace = true
 toile-mesher.workspace = true
 glam.workspace = true
