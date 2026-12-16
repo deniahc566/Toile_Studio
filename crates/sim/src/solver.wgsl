@@ -54,6 +54,16 @@ struct Hinge {
 // One reading of the cloth's motion: x Σ m |v|², y Σ m, z max |v|², w the slot count.
 alias Motion = vec4<f32>;
 
+// A drag of one slot (ticket 17, drag.rs): goal xyz the target (m), w the spring stiffness (N/m;
+// 0: no drag). (`target` is a reserved word in WGSL.)
+struct Drag {
+    goal: vec4<f32>,
+    slot: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
+}
+
 const KIND_TRIANGLE: u32 = 0u;
 const KIND_HINGE: u32 = 1u;
 const ELEMENT_MASK: u32 = 0x0fffffffu;
@@ -73,6 +83,8 @@ const MOTION_WORKGROUP: u32 = 256u;
 // vec4 per slot (w = 0): the normal vertex buffer of the 3D view.
 @group(0) @binding(8) var<storage, read_write> normals: array<vec4<f32>>;
 @group(0) @binding(9) var<storage, read_write> motion: array<Motion>;
+// Written by the CPU when the pointer moves (gpu.rs `set_drag`).
+@group(0) @binding(16) var<uniform> drag: Drag;
 
 // ---------------------------------------------------------------------------------------------
 // 1. Predict: the inertia target and the start point of the iterations (cpu.rs, step 1).
@@ -161,6 +173,11 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
     let xi = positions[i].xyz;
     var force = (inertia.xyz - xi) * k;
     var hessian = diagonal(k);
+    // The drag spring (ticket 17, cpu.rs): ½ k |x − target|².
+    if i == drag.slot && drag.goal.w > 0.0 {
+        force += (drag.goal.xyz - xi) * drag.goal.w;
+        hessian += diagonal(drag.goal.w);
+    }
     let first = adjacency[i];
     let last = adjacency[i + 1u];
     for (var e = first; e < last; e++) {
