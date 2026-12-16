@@ -66,6 +66,10 @@ impl Project {
             Command::SetMeshEdgeLength { pieces, length } => {
                 self.set_mesh_edge_length(&pieces, length)
             }
+            // Placement on the avatar (ticket 14): placement.rs.
+            placement @ (Command::PlacePieces { .. }
+            | Command::SetPlacement { .. }
+            | Command::UnplacePieces { .. }) => self.apply_placement(placement),
             Command::NewProject
             | Command::Undo
             | Command::Redo
@@ -178,6 +182,7 @@ fn piece_snapshot(piece: &Piece) -> PieceSnapshot {
         notches: crate::marks::notch_snapshots(piece),
         grainline: crate::marks::grainline_snapshot(piece),
         mesh_edge_length: piece.mesh_edge_length(),
+        placement: piece.placement().cloned(),
     }
 }
 

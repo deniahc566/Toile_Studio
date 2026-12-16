@@ -5,6 +5,7 @@
 //! The camera is UI state (not a command). Until the person moves it, it keeps the avatar framed
 //! when the canvas size changes or the avatar loads.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use glam::DVec3;
@@ -16,7 +17,8 @@ use wasm_bindgen::prelude::*;
 use crate::gpu::{Gpu, GpuShared};
 use crate::simulation::Simulation;
 use crate::surface::CanvasSurface;
-use crate::to_js;
+use crate::viewport_pieces::PlacedPieces;
+use crate::{Engine, SharedMeshes, to_js};
 
 #[wasm_bindgen(typescript_custom_section)]
 const VIEWPORT_TYPES: &'static str = r#"
@@ -80,20 +82,28 @@ pub struct ViewportCanvas {
     pub(crate) gpu: Rc<GpuShared>,
     surface: CanvasSurface,
     pub(crate) renderer: ViewportRenderer,
-    camera: OrbitCamera,
+    pub(crate) camera: OrbitCamera,
     pub(crate) palette: ViewportPalette,
     /// True after the person moved the camera; "Reset camera" clears it.
     moved: bool,
+    /// The engine and its meshes: the placed pieces (ticket 14, `viewport_pieces.rs`).
+    pub(crate) engine: Rc<RefCell<toile_engine::Engine>>,
+    pub(crate) meshes: SharedMeshes,
+    pub(crate) placed: PlacedPieces,
     /// The cloth (ticket 13, `simulation.rs`).
     pub(crate) sim: Simulation,
 }
 
 #[wasm_bindgen]
 impl ViewportCanvas {
-    /// Draws the 3D scene on `canvas` with `gpu`'s device (the same device as the 2D canvas).
-    /// The canvas draws nothing until the first `resize`.
+    /// Draws the 3D scene on `canvas` with `gpu`'s device (the same device as the 2D canvas):
+    /// the avatar and `engine`'s placed pieces. The canvas draws nothing until the first `resize`.
     #[wasm_bindgen(constructor)]
-    pub fn new(gpu: &Gpu, canvas: web_sys::HtmlCanvasElement) -> Result<ViewportCanvas, JsError> {
+    pub fn new(
+        gpu: &Gpu,
+        engine: &Engine,
+        canvas: web_sys::HtmlCanvasElement,
+    ) -> Result<ViewportCanvas, JsError> {
         let shared = gpu.shared.clone();
         let surface = CanvasSurface::new(&shared, canvas)?;
         let renderer = ViewportRenderer::new(&shared.device, surface.target_format);
@@ -104,6 +114,9 @@ impl ViewportCanvas {
             camera: OrbitCamera::new(),
             palette: ViewportPalette::default(),
             moved: false,
+            engine: engine.core.clone(),
+            meshes: engine.meshes.clone(),
+            placed: PlacedPieces::default(),
             sim: Simulation::default(),
         })
     }
@@ -223,6 +236,7 @@ impl ViewportCanvas {
         let Some(frame) = self.surface.frame(&self.gpu)? else {
             return Ok(false);
         };
+        self.update_pieces();
         let mut encoder = self
             .gpu
             .device

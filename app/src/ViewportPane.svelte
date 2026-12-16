@@ -3,16 +3,26 @@ The 3D pane: the WebGPU canvas with the avatar (crates/render viewport), on the 
 2D pane, and the notices on it. Without WebGPU it shows a message, and the rest of the app works.
 The canvas has the camera in data attributes (degrees and metres; see CameraSnapshot), for tests
 and diagnostics.
+
+Ticket 14: the canvas draws the placed pieces (the selection is the 2D selection). Show placement
+points (or a selection of pieces that are not on the avatar) shows the placement points; a tap on
+one puts the selected pieces there. A drag on a selected placed piece moves it on the avatar.
 -->
 <script lang="ts">
   import House from '@lucide/svelte/icons/house';
+  import MapPin from '@lucide/svelte/icons/map-pin';
   import Pause from '@lucide/svelte/icons/pause';
   import Play from '@lucide/svelte/icons/play';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import { Button, IconButton } from '@toile/ui';
+  import { untrack } from 'svelte';
+  import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
+  import { Engine } from './generated/toile_web.js';
   import type { GpuStore } from './gpu.svelte.js';
+  import { ArrangeInput } from './viewport/arrange-input.js';
+  import PlacementMarkers from './viewport/PlacementMarkers.svelte';
   import type { ViewportView } from './viewport/viewport-view.svelte.js';
   import { simulateShortcutLabel, type Simulation } from './viewport/simulation.svelte.js';
 
@@ -20,13 +30,21 @@ and diagnostics.
     engine: EngineStore;
     gpu: GpuStore;
     view: ViewportView;
+    /** The selection (the same in 2D and 3D). */
+    editor: Editor;
     /** The hint of the Reset camera shortcut. */
     resetShortcut: string;
     /** The cloth simulation (ticket 13), and whether there is something to simulate. */
     simulation?: Simulation;
     canSimulate?: boolean;
   }
-  let { engine, gpu, view, resetShortcut, simulation, canSimulate = false }: Props = $props();
+  let { engine, gpu, view, editor, resetShortcut, simulation, canSimulate = false }: Props = $props();
+
+  /** Show placement points (the pane header): UI state. */
+  let showPoints = $state(false);
+  /** A short message after a tap that did nothing. */
+  let message: string | null = $state(null);
+  let messageTimer: ReturnType<typeof setTimeout> | undefined;
 
   let canvas: HTMLCanvasElement | undefined = $state();
 
@@ -43,9 +61,48 @@ and diagnostics.
 
   $effect(() => {
     const device = gpu.gpu;
-    if (!canvas || !device) return;
-    return view.attach(canvas, device);
+    const core = engine.status === 'ready' ? engine.core : null;
+    if (!canvas || !device || !(core instanceof Engine)) return;
+    const element = canvas;
+    return untrack(() => view.attach(element, device, core));
   });
+
+  // The selected pieces that are not on the avatar: the points show, so a tap can put them there.
+  const unplaced = $derived(editor.selectedPieces.length > 0 && editor.selectedPieces.every((p) => !p.placement));
+  const pointsShown = $derived(showCanvas && editor.canEdit && (showPoints || unplaced));
+
+  $effect(() => view.setSelection(editor.selected));
+  $effect(() => view.setShowPoints(pointsShown));
+  $effect(() => {
+    void engine.snapshot;
+    view.invalidate();
+  });
+  $effect(() => {
+    view.arrange = new ArrangeInput({
+      selected: () => editor.selected,
+      select: (pieces) => editor.select(pieces),
+      pointsShown: () => pointsShown,
+      dispatch: (command) => engine.dispatch(command),
+      tryDispatch: (command) => engine.tryDispatch(command),
+      hint: (text) => {
+        message = text;
+        clearTimeout(messageTimer);
+        messageTimer = setTimeout(() => (message = null), 4000);
+      },
+    });
+    return () => {
+      view.arrange = null;
+      clearTimeout(messageTimer);
+    };
+  });
+
+  const pointsHint = $derived(
+    editor.selected.length === 0
+      ? 'Select a piece. Then tap a placement point.'
+      : editor.selected.length > 1
+        ? 'Tap a placement point to put the selected pieces on the avatar.'
+        : 'Tap a placement point to put the selected piece on the avatar.',
+  );
 
   const round = (value: number | undefined, digits: number) => value?.toFixed(digits);
 </script>
@@ -71,6 +128,13 @@ and diagnostics.
     {/if}
     {#if showCanvas}
       <IconButton
+        icon={MapPin}
+        label="Show placement points"
+        pressed={showPoints}
+        disabled={!editor.canEdit}
+        onclick={() => (showPoints = !showPoints)}
+      />
+      <IconButton
         icon={House}
         label="Reset camera"
         shortcut={resetShortcut}
@@ -93,9 +157,15 @@ and diagnostics.
         data-target-x={round(view.camera?.targetX, 4)}
         data-target-y={round(view.camera?.targetY, 4)}
         data-target-z={round(view.camera?.targetZ, 4)}
+        data-placed={view.placedCount}
+        data-points={pointsShown ? '' : undefined}
         tabindex="0"
         aria-label="3D view canvas"
       ></canvas>
+      <PlacementMarkers markers={view.markers} />
+      {#if message || pointsShown}
+        <p class="hint" data-testid="placement-hint">{message ?? pointsHint}</p>
+      {/if}
     {/if}
     <div class="notices">
       {#if engine.status === 'failed'}
@@ -172,6 +242,20 @@ and diagnostics.
   }
   canvas[data-dragging='pan'] {
     cursor: move;
+  }
+  /* The placement instructions, at the bottom (as the 2D pane's draw hint). */
+  .hint {
+    position: absolute;
+    left: var(--space-2);
+    bottom: var(--space-2);
+    width: fit-content;
+    max-width: calc(100% - 2 * var(--space-2));
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    pointer-events: none;
   }
   /* The notices are at the top, so the avatar stays visible. */
   .notices {

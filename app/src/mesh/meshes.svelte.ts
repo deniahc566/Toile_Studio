@@ -6,8 +6,8 @@
 // pieces whose mesh is out of date (at most MAX_JOBS out, one per piece), the runner meshes them
 // off the main thread, and each result goes back to the engine. Rounds are at most every
 // MESH_INTERVAL ms, so during a drag a piece is meshed again about 10 times a second (or as fast
-// as the worker goes), and once more for the final geometry. The simulation (ticket 13) needs
-// meshes too: `setNeeded(true)` runs meshing as `show` does, without drawing them.
+// as the worker goes), and once more for the final geometry. The 3D view (placed pieces, ticket
+// 14) and the simulation (ticket 13) also need meshes: they turn meshing on with `setNeeded`.
 import type { EngineStore } from '../engine.svelte.js';
 import type { MeshJob, MeshStatus, PieceId } from '../generated/toile_web.js';
 
@@ -50,8 +50,6 @@ export interface MeshCounts {
 export class MeshStore {
   /** Show mesh (View menu, M): the 2D canvas draws the meshes. Meshing runs while it is on. */
   show = $state(false);
-  /** Something else needs the meshes (the simulation): meshing runs while this or `show` is on. */
-  needed = $state(false);
   /** The meshes of the open project; null until the first round. */
   status: MeshStatus | null = $state.raw(null);
   /** Why meshing stopped (the mesh worker did not start), or null. */
@@ -64,6 +62,8 @@ export class MeshStore {
   #runner: MeshRunner | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #last = -Infinity;
+  /** Why meshing runs without Show mesh (for example '3d': the 3D view shows placed pieces). */
+  #needed = new Set<string>();
 
   /** `runner` makes the runner on the first job; without it, nothing is meshed (tests). */
   constructor(engine: () => EngineStore, runner: (() => MeshRunner) | null) {
@@ -82,9 +82,17 @@ export class MeshStore {
     this.update();
   }
 
-  setNeeded(needed: boolean): void {
-    this.needed = needed;
+  /** Meshing runs while Show mesh is on or something else needs the meshes (`reason` names it). */
+  setNeeded(reason: string, needed: boolean): void {
+    if (this.#needed.has(reason) === needed) return;
+    if (needed) this.#needed.add(reason);
+    else this.#needed.delete(reason);
     this.update();
+  }
+
+  /** True while meshing runs. */
+  get active(): boolean {
+    return this.show || this.#needed.size > 0;
   }
 
   /** The counts of the pieces in `pieces` (all pieces if it is empty). */
@@ -108,7 +116,7 @@ export class MeshStore {
 
   /** The project changed (or Show mesh): a round soon, at most every MESH_INTERVAL ms. */
   update(): void {
-    if (!(this.show || this.needed) || this.#timer !== null) return;
+    if (!this.active || this.#timer !== null) return;
     const wait = Math.max(0, this.#last + MESH_INTERVAL - performance.now());
     this.#timer = setTimeout(() => {
       this.#timer = null;
@@ -118,7 +126,7 @@ export class MeshStore {
 
   #round() {
     const core = this.#core;
-    if (!(this.show || this.needed) || !core) return;
+    if (!this.active || !core) return;
     this.#last = performance.now();
     this.#call(() => {
       if (this.#newRunner && this.stopped === null) {

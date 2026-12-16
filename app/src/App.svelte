@@ -36,6 +36,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import PenModeStatus from './PenModeStatus.svelte';
   import PiecesPanel from './PiecesPanel.svelte';
   import MeshPanel from './MeshPanel.svelte';
+  import PlacementPanel from './PlacementPanel.svelte';
   import { MeshStore } from './mesh/meshes.svelte.js';
   import PointPanel from './PointPanel.svelte';
   import MarksPanel from './MarksPanel.svelte';
@@ -93,7 +94,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
       const core = engine.status === 'ready' ? engine.core : null;
       return core && 'meshJobs' in core ? (core as unknown as Engine) : null;
     },
-    { setNeeded: (needed) => meshes.setNeeded(needed) },
+    { setNeeded: (needed) => meshes.setNeeded('simulation', needed) },
   );
   /** The pane that the tabs show in portrait or a narrow window. */
   let paneTab: PaneTab = $state('2d');
@@ -148,8 +149,14 @@ Everything on screen comes from the engine snapshot; every change goes through e
   });
   $effect(() => patternView.setShowMesh(meshes.show));
   $effect(() => {
-    meshes.onchange = () => patternView.invalidate();
+    meshes.onchange = () => {
+      patternView.invalidate();
+      viewportView.invalidate();
+    };
   });
+  // The 3D view draws the placed pieces from their meshes (ticket 14): meshing runs while one is placed.
+  const anyPlaced = $derived(project?.pieces.some((piece) => piece.placement) ?? false);
+  $effect(() => meshes.setNeeded('3d', anyPlaced));
   // The simulation: the page's visibility, and a new cloth when the meshes change.
   $effect(() => simulation.attach());
   $effect(() => {
@@ -315,6 +322,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
             <ViewportPane
               {engine}
               {gpu}
+              {editor}
               view={viewportView}
               resetShortcut={cameraCommands[0].shortcut}
               {simulation}
@@ -338,6 +346,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
         <MarksPanel {editor} />
         <SeamsPanel {seams} onselect={() => editor.clearSelection()} />
         <MeshPanel {editor} {engine} {meshes} />
+        <PlacementPanel {editor} {engine} />
       </Inspector>
     </div>
 
