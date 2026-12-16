@@ -34,7 +34,7 @@ one puts the selected pieces there. A drag on a selected placed piece moves it o
     editor: Editor;
     /** The hint of the Reset camera shortcut. */
     resetShortcut: string;
-    /** The cloth simulation (ticket 13), and whether there is something to simulate. */
+    /** The cloth simulation (ticket 13), and whether there is something to simulate (a piece on the avatar). */
     simulation?: Simulation;
     canSimulate?: boolean;
   }

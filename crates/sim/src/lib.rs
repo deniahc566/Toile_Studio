@@ -6,8 +6,9 @@
 //!
 //! - [`Fabric`]: the material in physical units (N/m, N·m, g/m², mm).
 //! - [`ClothSetup`]: the system built from the pieces' meshes (pure; shared by both solvers):
-//!   slots by colour, elements, adjacency, masses, pins. [`ClothPiece::hanging`] and
-//!   [`place`] give the first position and the pins of ticket 13.
+//!   slots by colour, elements, adjacency, masses, pins. [`ClothPiece::placed`] starts a piece
+//!   where the arrangement (ticket 14) put it; [`place`] has its pins and the avatar-free first
+//!   position of the native tests.
 //! - [`CpuSolver`]: the reference (native tests, and the browser's GPU vs CPU check).
 //! - [`gpu::GpuCloth`]: the WGSL compute pipelines (`solver.wgsl`) on a wgpu device; the viewport
 //!   draws its position and normal buffers without a copy.

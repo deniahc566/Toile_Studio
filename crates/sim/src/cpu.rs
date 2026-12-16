@@ -19,7 +19,7 @@
 //! edge-on (in its own plane) falls far too slowly. The paper's adaptive share (from the last
 //! step's acceleration) pumped energy into a hanging piece here: it pushes a vertex on the way
 //! down and never on the way up. So `s` is data: 0 for supported vertices, 1 for free ones (see
-//! [`crate::ClothPiece::hanging`]).
+//! [`crate::ClothPiece::placed`]).
 
 use glam::{Mat3, Vec3};
 

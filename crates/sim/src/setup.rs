@@ -18,12 +18,12 @@ use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec2, Vec3};
-use toile_engine::{Piece, PieceId};
+use toile_engine::{Piece, PieceId, placed_positions};
 use toile_mesher::Mesh;
 
 use crate::color::color_vertices;
 use crate::fabric::Fabric;
-use crate::place::{initial_positions, top_corners};
+use crate::place::top_corners;
 
 /// Adjacency entry kinds (the top two bits of an entry).
 pub const KIND_TRIANGLE: u32 = 0;
@@ -109,14 +109,19 @@ pub struct ClothPiece<'a> {
 }
 
 impl<'a> ClothPiece<'a> {
-    /// A piece of ticket 13: flat in front of the avatar ([`initial_positions`]), pinned at its two
-    /// top corners ([`top_corners`]), warp and weft from its grainline, the default fabric.
-    /// Ticket 14 replaces the positions with the arrangement, ticket 18 the fabric.
-    pub fn hanging(piece: &Piece, mesh: &'a Mesh, generation: u64) -> Self {
-        let grain = piece.grainline();
-        let positions = initial_positions(mesh);
+    /// A piece placed on the avatar (ticket 14): it starts where the 3D view shows it
+    /// (`toile_engine::placed_positions`, the same function as the preview), pinned at its two
+    /// highest outline corners ([`top_corners`]: a stand-in support until the body holds the
+    /// cloth, ticket 15), warp and weft from its grainline, the default fabric (ticket 18).
+    /// `None` if the piece has no placement (it stays out of the simulation) or its point is not
+    /// an arrangement point of the avatar.
+    pub fn placed(piece: &Piece, mesh: &'a Mesh, generation: u64) -> Option<Self> {
+        let placement = piece.placement()?;
+        let point = placement.arrangement_point()?;
+        let positions = placed_positions(&mesh.positions, placement, point);
         let pins = top_corners(mesh, &positions);
-        Self {
+        let grain = piece.grainline();
+        Some(Self {
             piece: piece.id(),
             mesh,
             generation,
@@ -126,7 +131,7 @@ impl<'a> ClothPiece<'a> {
             positions,
             pins,
             gravity_start: None,
-        }
+        })
     }
 }
 

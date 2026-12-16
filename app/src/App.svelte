@@ -157,7 +157,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   // The 3D view draws the placed pieces from their meshes (ticket 14): meshing runs while one is placed.
   const anyPlaced = $derived(project?.pieces.some((piece) => piece.placement) ?? false);
   $effect(() => meshes.setNeeded('3d', anyPlaced));
-  // The simulation: the page's visibility, and a new cloth when the meshes change.
+  // The simulation: the page's visibility, and a new cloth when the meshes or the placements
+  // change. It simulates the pieces on the avatar (ticket 14), so it needs one placed.
   $effect(() => simulation.attach());
   $effect(() => {
     void meshes.status;
@@ -170,7 +171,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
       }
     });
   });
-  const canSimulate = $derived(canMoveCamera && (project?.pieceCount ?? 0) > 0);
+  const canSimulate = $derived(canMoveCamera && anyPlaced);
   function runSimulationCommand(run: () => void) {
     paneTab = '3d';
     run();

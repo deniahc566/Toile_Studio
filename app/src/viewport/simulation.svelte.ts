@@ -1,11 +1,13 @@
 // The cloth simulation as the UI sees it (ticket 13). Rust (crates/web/src/simulation.rs) owns the
 // cloth on the GPU and the 3D view draws it; this class runs it:
-// - Simulate builds the cloth from the pieces' meshes (meshing runs while the simulation is on),
-//   then steps it once per animation frame (only when the GPU finished the last frame, so a slow
+// - Simulate builds the cloth from the meshes of the pieces placed on the avatar (ticket 14: each
+//   starts where the 3D view shows it; meshing runs while the simulation is on), then steps it
+//   once per animation frame (only when the GPU finished the last frame, so a slow
 //   GPU gives slow motion, never a growing queue) until it comes to rest: the GPU measures the
 //   motion every few frames and the reading comes back without waiting. Then the frames stop.
 // - It pauses while the page is hidden, and builds the cloth again (at its first position) when
-//   a piece's mesh changes. Live re-meshing that keeps the cloth's shape is ticket 19.
+//   a piece's mesh or placement changes, or a piece is placed or removed from the avatar. Live
+//   re-meshing that keeps the cloth's shape is ticket 19.
 // The cloth is not part of the project: nothing here is saved or undone.
 import type { ClothInfo, ClothMotion, ClothSync, Engine } from '../generated/toile_web.js';
 import { isApple } from '../shortcuts.js';

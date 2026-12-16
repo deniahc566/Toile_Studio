@@ -8,7 +8,7 @@
 
   interface Props {
     simulation: Simulation;
-    /** Something to simulate: a project with pieces and a 3D view. */
+    /** Something to simulate: a piece on the avatar and a 3D view. */
     available: boolean;
     /** Called before a command (the 3D pane shows in tabs). */
     onCommand?: () => void;

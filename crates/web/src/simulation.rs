@@ -1,6 +1,11 @@
 //! The cloth simulation in the 3D view (ticket 13): the GPU solver of toile-sim on the shared
 //! device; the viewport draws the solver's position and normal buffers as they are.
 //!
+//! The cloth is the pieces placed on the avatar (ticket 14): each starts where the 3D view shows
+//! it (`ClothPiece::placed`, from `toile_engine::placed_positions`) and hangs from its two top
+//! corners until the body holds it (ticket 15). A piece without a placement stays out. While the
+//! cloth is shown, the 3D view does not draw its pieces' placed preview (`simulates`).
+//!
 //! JavaScript runs the loop (app/src/viewport/simulation.svelte.ts): in each animation frame
 //! `stepCloth()` (one frame of simulated time, only if the GPU finished the last one), then
 //! `clothMotion()` (a motion reading comes back every few frames, without waiting) until it says
@@ -9,7 +14,7 @@
 
 use js_sys::{Float32Array, Promise};
 use serde::Serialize;
-use toile_engine::PieceId;
+use toile_engine::{PieceId, Placement};
 use toile_mesher::MeshState;
 use toile_render::MeshBuffers;
 use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch};
@@ -27,14 +32,14 @@ export interface ClothInfo {
   triangles: number;
   /** Graph colours: GPU dispatches per iteration. */
   colors: number;
-  /** Pieces in the cloth. */
+  /** Pieces in the cloth: the pieces placed on the avatar that have a mesh. */
   pieces: number;
-  /** Pieces left out because their mesh is being made, or cannot be made. */
+  /** Placed pieces left out because their mesh is being made, or cannot be made. */
   meshing: number;
   failed: number;
 }
 
-/** "current": the cloth is built from the current meshes. "rebuild": call buildCloth(). "meshing": wait, a mesh is being made. */
+/** "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "meshing": wait, a mesh is being made. */
 export type ClothSync = "current" | "rebuild" | "meshing";
 
 /** Returned by ViewportCanvas.clothMotion(). */
@@ -57,8 +62,24 @@ pub(crate) struct Simulation {
     rest: RestWatch,
     at_rest: bool,
     last: Option<Motion>,
-    /// The pieces and mesh generations of the cloth.
-    built_from: Vec<(PieceId, u64)>,
+    /// The pieces of the cloth, with what it was built from.
+    built_from: Vec<Built>,
+}
+
+/// A piece of the cloth: its mesh generation and placement when the cloth was built (a change
+/// of either builds the cloth again).
+#[derive(Debug, Clone, PartialEq)]
+struct Built {
+    piece: PieceId,
+    generation: u64,
+    placement: Placement,
+}
+
+impl Simulation {
+    /// True if the cloth has this piece (the 3D view then does not draw its placed preview).
+    pub(crate) fn simulates(&self, piece: PieceId) -> bool {
+        self.built_from.iter().any(|b| b.piece == piece)
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -81,8 +102,9 @@ struct ClothMotion {
     at_rest: bool,
 }
 
-/// The pieces with a current mesh (piece, generation), and the counts of the others.
-fn current_pieces(engine: &Engine) -> (Vec<(PieceId, u64)>, usize, usize) {
+/// The placed pieces with a current mesh, and the counts of the other placed pieces (meshing,
+/// failed). Pieces without a placement are not simulated.
+fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
     let core = engine.core.borrow();
     let mut meshes = engine.meshes.borrow_mut();
     meshes.sync(&core);
@@ -90,8 +112,18 @@ fn current_pieces(engine: &Engine) -> (Vec<(PieceId, u64)>, usize, usize) {
     let (mut list, mut meshing, mut failed) = (Vec::new(), 0, 0);
     for piece in core.pieces() {
         let id = piece.id();
+        let Some(placement) = piece
+            .placement()
+            .filter(|p| p.arrangement_point().is_some())
+        else {
+            continue;
+        };
         if cache.current_mesh(id).is_some() {
-            list.push((id, cache.generation(id)));
+            list.push(Built {
+                piece: id,
+                generation: cache.generation(id),
+                placement: placement.clone(),
+            });
         } else if cache.state(id) == Some(MeshState::Failed) {
             failed += 1;
         } else {
@@ -103,29 +135,25 @@ fn current_pieces(engine: &Engine) -> (Vec<(PieceId, u64)>, usize, usize) {
 
 #[wasm_bindgen]
 impl ViewportCanvas {
-    /// Builds the cloth from the pieces' current meshes and shows it at its first position
-    /// (hanging in front of the avatar from its two top corners). Pieces without a current mesh
-    /// are left out. Throws an `Error` whose message is for the user if this GPU cannot run the
-    /// solver.
+    /// Builds the cloth from the placed pieces' current meshes and shows it at its first
+    /// position: where the arrangement put each piece, pinned at its two top corners. Pieces
+    /// without a placement or a current mesh are left out. Throws an `Error` whose message is for
+    /// the user if this GPU cannot run the solver.
     #[wasm_bindgen(js_name = buildCloth, unchecked_return_type = "ClothInfo")]
     pub fn build_cloth(&mut self, engine: &Engine) -> Result<JsValue, JsError> {
-        let (_, meshing, failed) = current_pieces(engine);
+        let (built_from, meshing, failed) = current_pieces(engine);
         let core = engine.core.borrow();
         let meshes = engine.meshes.borrow();
         let cache = &meshes.cache;
-        let pieces: Vec<ClothPiece<'_>> = core
-            .pieces()
-            .filter_map(|piece| {
-                let mesh = cache.current_mesh(piece.id())?;
-                Some(ClothPiece::hanging(
-                    piece,
-                    mesh,
-                    cache.generation(piece.id()),
-                ))
+        let pieces: Vec<ClothPiece<'_>> = built_from
+            .iter()
+            .filter_map(|built| {
+                let piece = core.piece(built.piece)?;
+                let mesh = cache.current_mesh(built.piece)?;
+                ClothPiece::placed(piece, mesh, built.generation)
             })
             .collect();
-        let built_from: Vec<(PieceId, u64)> =
-            pieces.iter().map(|p| (p.piece, p.generation)).collect();
+        debug_assert_eq!(pieces.len(), built_from.len());
         let setup = ClothSetup::build(&pieces);
         drop(pieces);
         drop(meshes);
@@ -133,6 +161,7 @@ impl ViewportCanvas {
 
         self.clear_cloth();
         self.sim.built_from = built_from;
+        self.placed.invalidate();
         let info = ClothInfo {
             vertices: setup.vertex_count(),
             triangles: setup.triangle_count(),
@@ -184,7 +213,10 @@ impl ViewportCanvas {
     #[wasm_bindgen(js_name = clearCloth)]
     pub fn clear_cloth(&mut self) {
         self.sim.cloth = None;
-        self.sim.built_from.clear();
+        if !self.sim.built_from.is_empty() {
+            self.sim.built_from.clear();
+            self.placed.invalidate();
+        }
         self.sim.rest.clear();
         self.sim.at_rest = false;
         self.sim.last = None;
