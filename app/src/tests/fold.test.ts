@@ -10,7 +10,7 @@ import PointPanel from '../PointPanel.svelte';
 import { Editor } from '../editor.svelte.js';
 import { EngineStore } from '../engine.svelte.js';
 import { removedFoldsMessage, segmentFold } from '../fold/fold.js';
-import type { Snapshot } from '../generated/toile_web.js';
+import type { Command, Snapshot } from '../generated/toile_web.js';
 import { openNodeEngine } from './wasm-node.js';
 
 /** The right half of a 200 × 100 mm piece: points 2 (0, 0), 3 (100, 0), 4 (100, 100), 5 (0, 100). Segment 5 (x = 0) is the centre line. */
@@ -117,7 +117,7 @@ describe('fold line', () => {
         redo: null,
         project: { name: 'P', pieceCount: folds.length, seams: [], pieces: folds.map((fold, i) => ({ id: i + 1, fold })) },
       }) as unknown as Snapshot;
-    const move = { type: 'deletePoints', points: [2] } as const;
+    const move: Command = { type: 'deletePoints', points: [2] };
     expect(removedFoldsMessage(move, snapshot([5, 9]), snapshot([5, 9]))).toBeNull();
     expect(removedFoldsMessage(move, snapshot([5, 9]), snapshot([null, null]))).toBe(
       '2 fold lines were removed. A fold line must be a straight segment.',
