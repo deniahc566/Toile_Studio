@@ -45,6 +45,9 @@ pub enum StrokeStyle {
     GrainWeft = 16,
     /// An edge of a piece's triangle mesh (ticket 11, Show mesh): thin and dim, under the outlines.
     Mesh = 17,
+    /// The fold line of a folded piece (ticket 09): `canvas-internal` at `stroke-detail`, dashed
+    /// 8 3 2 3 px on the CPU (`toile-web`'s `pattern_fold.rs`). Ticket 09 uses 22 to 25.
+    FoldLine = 22,
     // Seams (ticket 10): one style per color pair `seam-1` … `seam-8`, from 32. Ticket 08 uses
     // 13 to 16, ticket 11 uses 17; 18 to 31 are free for other tickets.
     /// A seam band: [`SEAM_BAND_WIDTH`] px at [`SEAM_BAND_OPACITY`], drawn inside the edge (flag
@@ -200,6 +203,11 @@ macro_rules! palette {
         set(StrokeStyle::Grainline, $theme::AXIS_WARP, stroke::OUTLINE);
         set(StrokeStyle::GrainWeft, $theme::AXIS_WEFT, stroke::OUTLINE);
         set(StrokeStyle::Mesh, $theme::CANVAS_MESH, stroke::DETAIL);
+        set(
+            StrokeStyle::FoldLine,
+            $theme::CANVAS_INTERNAL,
+            stroke::DETAIL,
+        );
         Palette {
             background: $theme::CANVAS_BG,
             grid: $theme::CANVAS_GRID,
@@ -337,5 +345,28 @@ mod tests {
             );
         }
         assert!((StrokeStyle::GrainWeft as usize) < StrokeStyle::SeamBand1 as usize);
+    }
+
+    #[test]
+    fn the_fold_line_uses_the_internal_line_color() {
+        for (palette, internal) in [
+            (
+                Palette::for_theme(Theme::Dark),
+                toile_tokens::dark::CANVAS_INTERNAL,
+            ),
+            (
+                Palette::for_theme(Theme::Light),
+                toile_tokens::light::CANVAS_INTERNAL,
+            ),
+        ] {
+            assert_eq!(
+                palette.stroke(StrokeStyle::FoldLine),
+                Stroke {
+                    color: internal,
+                    width: toile_tokens::stroke::DETAIL
+                }
+            );
+        }
+        assert_eq!(StrokeStyle::FoldLine as usize, 22);
     }
 }

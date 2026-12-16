@@ -6,9 +6,12 @@ pattern origin; the grid step in mm), for tests and diagnostics: a pattern point
 origin + scale × (x, y). Right click or long press opens the context menu of the piece there; the
 long press is the pointer policy's (input/pointer-policy.svelte.ts), so the ContextMenu has none.
 Its Select area item is the one-finger marquee: the next drag selects the points in an area.
+Without a project, or with a project without pieces, the pane shows an empty state (a brand surface,
+ticket 24) in place of the canvas; the canvas itself, the cutting table, is never decorated.
 -->
 <script lang="ts">
   import FilePlus from '@lucide/svelte/icons/file-plus';
+  import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Magnet from '@lucide/svelte/icons/magnet';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import Scan from '@lucide/svelte/icons/scan';
@@ -16,9 +19,10 @@ Its Select area item is the one-finger marquee: the next drag selects the points
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Triangle from '@lucide/svelte/icons/triangle';
   import { untrack } from 'svelte';
-  import { Button, ContextMenu, IconButton, MenuItem, MenuSeparator, type Theme } from '@toile/ui';
+  import { Button, ContextMenu, DrawIcon, EmptyState, IconButton, MenuItem, MenuSeparator, type Theme } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
+  import FoldMenuItems from './fold/FoldMenuItems.svelte';
   import { Engine } from './generated/toile_web.js';
   import type { GpuStore } from './gpu.svelte.js';
   import type { MeshStore } from './mesh/meshes.svelte.js';
@@ -38,10 +42,12 @@ Its Select area item is the one-finger marquee: the next drag selects the points
     meshes: MeshStore;
     theme: Theme;
     onNewProject: () => void;
+    /** Opens the Open project dialog. Undefined if this browser cannot keep projects. */
+    onOpenProject?: () => void;
     /** The hint of the Zoom to fit shortcut. */
     fitShortcut: string;
   }
-  let { engine, gpu, view, editor, meshes, theme, onNewProject, fitShortcut }: Props = $props();
+  let { engine, gpu, view, editor, meshes, theme, onNewProject, onOpenProject, fitShortcut }: Props = $props();
 
   const tools = $derived(view.tools);
   const drawing = $derived(tools.tool === 'draw');
@@ -63,6 +69,18 @@ Its Select area item is the one-finger marquee: the next drag selects the points
 
   const project = $derived(engine.snapshot?.project ?? null);
   const showCanvas = $derived(engine.status === 'ready' && gpu.status === 'ready' && view.status !== 'failed');
+  /** A message at the top of the pane: the engine or the GPU stopped, or the browser has no WebGPU. */
+  const notice = $derived(
+    engine.status === 'failed' || gpu.status === 'unsupported' || gpu.status === 'failed' || gpu.status === 'lost' || view.status === 'failed',
+  );
+  /** The empty state: no project, or no pieces (not while the Draw tool draws the first piece). */
+  const empty = $derived(engine.status === 'failed' ? null : !project ? 'project' : project.pieceCount === 0 && !drawing ? 'pieces' : null);
+
+  /** Draw piece from the empty state: the tool, then the canvas has the focus (Esc and Enter work). */
+  function drawFirstPiece() {
+    tools.setTool('draw');
+    canvas?.focus();
+  }
 
   $effect(() => {
     view.onerror = (error) => {
@@ -141,6 +159,7 @@ Its Select area item is the one-finger marquee: the next drag selects the points
             disabled={editor.selected.length === 0}
             onSelect={() => editor.deleteSelected()}
           />
+          <FoldMenuItems {editor} />
           <MenuSeparator />
           {#if tools.tool === 'select'}
             <MenuItem label="Select area" icon={SquareDashed} disabled={!project} onSelect={() => view.selectArea()} />
@@ -162,43 +181,58 @@ Its Select area item is the one-finger marquee: the next drag selects the points
         <p class="draw-hint" data-testid="sew-hint">{sewHint(tools.sew.state)}</p>
       {/if}
     {/if}
-    <div class="notices">
-      {#if engine.status === 'failed'}
-        <div class="notice">
-          <p>The engine stopped. Reload the page.</p>
-          <Button icon={RotateCw} onclick={() => location.reload()}>Reload page</Button>
-        </div>
-      {:else if gpu.status === 'unsupported'}
-        <div class="notice" role="status">
-          <p><strong>The 2D pattern cannot show.</strong></p>
-          <p>This browser does not have WebGPU. Use Safari 26 or later, Chrome or Edge.</p>
-        </div>
-      {:else if gpu.status === 'failed'}
-        <div class="notice" role="status">
-          <p><strong>The 2D pattern cannot show.</strong></p>
-          <p>WebGPU cannot start on this device.</p>
-        </div>
-      {:else if gpu.status === 'lost' || view.status === 'failed'}
-        <div class="notice" role="status">
-          <p><strong>The 2D pattern stopped.</strong></p>
-          <p>The graphics device stopped. Reload the page.</p>
-          <Button icon={RotateCw} onclick={() => location.reload()}>Reload page</Button>
+    <div class="overlay">
+      {#if notice}
+        <div class="notices">
+          {#if engine.status === 'failed'}
+            <div class="notice">
+              <p>The engine stopped. Reload the page.</p>
+              <Button icon={RotateCw} onclick={() => location.reload()}>Reload page</Button>
+            </div>
+          {:else if gpu.status === 'unsupported'}
+            <div class="notice" role="status">
+              <p><strong>The 2D pattern cannot show.</strong></p>
+              <p>This browser does not have WebGPU. Use Safari 26 or later, Chrome or Edge.</p>
+            </div>
+          {:else if gpu.status === 'failed'}
+            <div class="notice" role="status">
+              <p><strong>The 2D pattern cannot show.</strong></p>
+              <p>WebGPU cannot start on this device.</p>
+            </div>
+          {:else}
+            <div class="notice" role="status">
+              <p><strong>The 2D pattern stopped.</strong></p>
+              <p>The graphics device stopped. Reload the page.</p>
+              <Button icon={RotateCw} onclick={() => location.reload()}>Reload page</Button>
+            </div>
+          {/if}
         </div>
       {/if}
-      {#if engine.status !== 'failed'}
-        {#if !project}
-          <div class="notice">
-            <p>Start a new project.</p>
-            <Button variant="primary" icon={FilePlus} disabled={engine.status !== 'ready'} onclick={onNewProject}>
-              New project
-            </Button>
-          </div>
-        {:else if project.pieceCount === 0 && !drawing}
-          <div class="notice passive">
-            <p>The project has no pieces.</p>
-            {#if showCanvas}<p class="tl-muted">Select Draw piece (P), then click on the canvas.</p>{/if}
-          </div>
-        {/if}
+      {#if empty === 'project'}
+        <div class="empty">
+          <EmptyState title="No project" motif="shears">
+            {onOpenProject ? 'Start a new project or open a project.' : 'Start a new project.'}
+            {#snippet actions()}
+              <Button variant="primary" icon={FilePlus} disabled={engine.status !== 'ready'} onclick={onNewProject}>New project</Button>
+              {#if onOpenProject}
+                <Button icon={FolderOpen} disabled={engine.status !== 'ready'} onclick={onOpenProject}>Open project</Button>
+              {/if}
+            {/snippet}
+          </EmptyState>
+        </div>
+      {:else if empty === 'pieces'}
+        <div class="empty">
+          {#if showCanvas}
+            <EmptyState title="No pieces" motif="dress-form">
+              Draw a piece with the Draw piece tool (P).
+              {#snippet actions()}
+                <Button variant="primary" icon={DrawIcon} onclick={drawFirstPiece}>Draw piece</Button>
+              {/snippet}
+            </EmptyState>
+          {:else}
+            <EmptyState title="No pieces" motif="dress-form" />
+          {/if}
+        </div>
       {/if}
     </div>
   </div>
@@ -256,15 +290,40 @@ Its Select area item is the one-finger marquee: the next drag selects the points
   canvas[data-panning='active'] {
     cursor: grabbing;
   }
-  /* The notices are at the top, so the pattern stays visible. */
-  .notices {
+  /* The notices are at the top, so the pattern stays visible. The empty state fills the rest of the pane. */
+  .overlay {
     position: absolute;
-    inset: 0 0 auto;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    pointer-events: none;
+  }
+  .notices {
     display: grid;
     justify-items: center;
     gap: var(--space-2);
     padding: var(--space-4);
-    pointer-events: none;
+  }
+  .empty {
+    flex: 1;
+    display: grid;
+    min-height: 0;
+    container-type: size;
+    pointer-events: auto;
+  }
+  /* A small pane: the plate without the repeat (under 320 px wide), without the motif (low panes). */
+  @container (width < 320px) {
+    .empty :global(.tl-empty__toile) {
+      display: none;
+    }
+  }
+  @container (height < 440px) {
+    .empty :global(.tl-empty__art) {
+      display: none;
+    }
+    .empty :global(.tl-empty) {
+      padding-block: var(--space-4);
+    }
   }
   .notice {
     display: grid;
@@ -277,9 +336,6 @@ Its Select area item is the one-finger marquee: the next drag selects the points
     border: 1px solid var(--line);
     border-radius: var(--radius-md);
     pointer-events: auto;
-  }
-  .notice.passive {
-    pointer-events: none;
   }
   .notice p {
     margin: 0;

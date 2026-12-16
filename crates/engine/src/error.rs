@@ -55,6 +55,15 @@ pub enum CommandError {
     PlacementOffsetNotValid,
     /// A placement shift or rotation that is not a valid number.
     PlacementNotValid,
+    // The fold line (ticket 09, fold.rs).
+    /// The segment is not a straight outline segment.
+    FoldNotValid,
+    /// A notch on the fold segment.
+    NotchOnFold,
+    /// A seam side over the fold segment.
+    SeamOnFold,
+    /// The half of a folded piece on both sides of its fold line.
+    AcrossFold,
 }
 
 /// The longest piece name, in characters.
@@ -143,6 +152,19 @@ impl fmt::Display for CommandError {
                 f,
                 "The position on the avatar is not valid. Type a number for the rotation and the shift."
             ),
+            Self::FoldNotValid => write!(
+                f,
+                "A fold line must be a straight segment of an outline. Change the segment to a line first."
+            ),
+            Self::NotchOnFold => write!(
+                f,
+                "A notch cannot be on the fold line. Use another segment, or delete the notch first."
+            ),
+            Self::SeamOnFold => write!(
+                f,
+                "The fold line cannot be sewn. Select another edge, or delete the seam first."
+            ),
+            Self::AcrossFold => write!(f, "The piece must stay on one side of its fold line."),
         }
     }
 }

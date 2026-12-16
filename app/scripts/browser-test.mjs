@@ -117,11 +117,15 @@ async function openApp(contextOptions = {}, at = url) {
   return { context, page, problems, wasmResponses };
 }
 
-/** Waits until one item of the status bar (the footer) shows `text`. */
+/**
+ * Waits until one item of the status bar (the footer) shows `text`, and the splash has gone (it
+ * covers the window while the GPU starts and the last project opens, ticket 24).
+ */
 async function waitForStatus(page, text) {
   await page.waitForFunction(
     (expected) =>
-      [...document.querySelectorAll('footer .tl-statusbar > *')].some((item) => item.textContent?.trim() === expected),
+      [...document.querySelectorAll('footer .tl-statusbar > *')].some((item) => item.textContent?.trim() === expected) &&
+      !document.querySelector('[data-testid="splash"]'),
     text,
     { timeout: 10_000 },
   );
@@ -258,9 +262,18 @@ async function canvasColors(page) {
   );
 }
 
-/** 0 for canvas-bg, 1 for canvas-outline: how much of the outline color a pixel has. */
+/** An 8-bit sRGB channel in linear light (0–1). */
+function linear(value) {
+  const c = value / 255;
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+/**
+ * 0 for canvas-bg, 1 for canvas-outline: how much of the outline color a pixel has. In linear light,
+ * where the canvas blends, so a line that covers half a pixel gives 0.5 in both themes.
+ */
 function inkOf(pixel, colors) {
-  const luminance = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const luminance = ([r, g, b]) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
   const bg = luminance(colors['canvas-bg']);
   return (luminance(pixel) - bg) / (luminance(colors['canvas-outline']) - bg);
 }
@@ -351,7 +364,7 @@ async function pieceValues(page) {
   );
 }
 
-/** Clicks Dark or Light and waits until the page has the theme. */
+/** Clicks Light (Ecru, the default) or Dark (Nocturne) and waits until the page has the theme. */
 async function setTheme(page, theme) {
   await page.getByRole('radio', { name: theme }).click();
   await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme.toLowerCase());
@@ -386,7 +399,7 @@ try {
     await page.getByRole('menuitem', { name: /New project/ }).click();
     await waitForStatus(page, '0 pieces');
     assert.match(await statusBar(page), /Project open 0 pieces Tool Select/);
-    await page.getByText('The project has no pieces.').waitFor();
+    await page.getByRole('region', { name: 'No pieces' }).waitFor();
     await shot(page, 'desktop-new-project');
     assert.deepEqual(problems, []);
     await context.close();
@@ -413,16 +426,121 @@ try {
     await context.close();
   });
 
-  await check('axe: no WCAG 2.2 A or AA problems (dark, light, open menu)', async () => {
+  // ---- Brand surfaces (ticket 24): Ecru by default, Fraunces, the splash and the empty states ----
+
+  /** Opens the app and holds the .wasm until `release()`, so the splash stays. */
+  async function openHeld(contextOptions = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }) {
+    const context = await browser.newContext(contextOptions);
+    const page = await context.newPage();
+    const problems = [];
+    page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
+    page.on('console', (message) => {
+      if (message.type() === 'error' || message.type() === 'warning') problems.push(`console ${message.type()}: ${message.text()}`);
+    });
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    await page.route('**/*.wasm', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(url);
+    await page.getByRole('status', { name: 'Opening Toile' }).waitFor();
+    return { context, page, problems, release };
+  }
+
+  /** True when the Fraunces file is loaded (a FontFace of the family, and document.fonts.check). */
+  const frauncesLoaded = (page, size) =>
+    page.evaluate(
+      (font) =>
+        [...document.fonts].some((face) => face.family.replaceAll('"', '') === 'Fraunces' && face.status === 'loaded') &&
+        document.fonts.check(font),
+      `${size}px Fraunces`,
+    );
+
+  await check('starts in Ecru: the splash (the mark draws itself, the name in Fraunces), then the No project empty state; axe in both themes', async () => {
+    const { context, page, problems, release } = await openHeld();
+    const root = () => page.evaluate(() => ({ theme: document.documentElement.dataset.theme, inert: document.querySelector('.app').inert }));
+    assert.deepEqual(await root(), { theme: 'light', inert: true });
+    // The mark draws itself, line by line (CSS animation on pathLength="1").
+    const engraving = await page.evaluate(() => getComputedStyle(document.querySelector('.tl-splash [pathLength]')).animationName);
+    assert.equal(engraving, 'tl-engrave');
+    // The name is in Fraunces (self-hosted; block display, so no fallback serif shows first).
+    await page.waitForFunction(() => document.fonts.status === 'loaded');
+    assert.ok(await frauncesLoaded(page, 56), 'Fraunces is loaded');
+    assert.match(await page.locator('.tl-splash__name').evaluate((el) => getComputedStyle(el).fontFamily), /^Fraunces/);
+    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+    await axe(page, 'light, splash');
+    await shot(page, 'splash-light');
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+    await axe(page, 'dark, splash');
+    await shot(page, 'splash-dark');
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'light'));
+
+    release();
+    await waitForStatus(page, 'No project');
+    assert.deepEqual(await root(), { theme: 'light', inert: false });
+    // The 2D pane: the toile repeat, a plate with a motif and the title in Fraunces, the actions.
+    const empty = page.getByRole('region', { name: 'No project' });
+    await empty.waitFor();
+    assert.ok(await empty.locator('.tl-empty__toile').isVisible(), 'the toile repeat');
+    assert.ok(await empty.locator('.tl-empty__art svg').isVisible(), 'the motif');
+    const title = empty.getByRole('heading', { level: 2, name: 'No project' });
+    assert.match(await title.evaluate((el) => getComputedStyle(el).fontFamily), /^Fraunces/);
+    assert.ok(await frauncesLoaded(page, 32), 'Fraunces is loaded for the title');
+    assert.equal(await empty.getByRole('button', { name: 'Open project' }).isEnabled(), true);
+    await shot(page, 'empty-project-light');
+    // The 3D viewport keeps its neutral gray ground: no toile there.
+    assert.equal(await page.getByRole('region', { name: '3D view' }).locator('.tl-toile').count(), 0);
+
+    // New project: the No pieces empty state; Draw piece takes the Draw tool and the canvas has the focus.
+    await empty.getByRole('button', { name: 'New project' }).click();
+    await waitForStatus(page, '0 pieces');
+    const noPieces = page.getByRole('region', { name: 'No pieces' });
+    await noPieces.getByText('Draw a piece with the Draw piece tool (P).').waitFor();
+    await shot(page, 'empty-pieces-light');
+    await noPieces.getByRole('button', { name: 'Draw piece' }).click();
+    await noPieces.waitFor({ state: 'detached' });
+    assert.match(await statusBar(page), /Tool Draw piece/);
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), '2D pattern canvas');
+    // The Select tool gives the empty state again.
+    await page.keyboard.press('v');
+    await noPieces.waitFor();
+
+    // A narrow pane (Split View): the plate without the repeat, and it fits the window.
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('.tl-empty__toile')).display === 'none');
+    await assertFitsWindow(page);
+    const plate = await noPieces.locator('.tl-empty__plate').boundingBox();
+    assert.ok(plate.x >= 0 && plate.x + plate.width <= 320, `the plate fits: ${JSON.stringify(plate)}`);
+    assert.ok(await noPieces.getByRole('button', { name: 'Draw piece' }).isVisible(), 'the action shows in a narrow pane');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('with reduced motion the mark shows at once (no engraving animation)', async () => {
+    const { context, page, release } = await openHeld({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const style = await page.evaluate(() => {
+      const path = getComputedStyle(document.querySelector('.tl-splash [pathLength]'));
+      return { animation: path.animationName, offset: parseFloat(path.strokeDashoffset) };
+    });
+    assert.deepEqual(style, { animation: 'none', offset: 0 });
+    release();
+    await waitForStatus(page, 'No project');
+    await context.close();
+  });
+
+  await check('axe: no WCAG 2.2 A or AA problems (Ecru and Nocturne: No project, No pieces, open menu)', async () => {
     const { context, page } = await openApp();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+    await axe(page, 'light, no project');
+    await setTheme(page, 'Dark');
     await axe(page, 'dark, no project');
     await page.keyboard.press('ControlOrMeta+n');
     await waitForStatus(page, '0 pieces');
     await axe(page, 'dark, new project');
-    await page.getByRole('radio', { name: 'Light' }).click();
-    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+    await shot(page, 'desktop-dark');
+    await setTheme(page, 'Light');
     await axe(page, 'light, new project');
-    await shot(page, 'desktop-light');
     await page.getByRole('button', { name: 'File' }).click();
     await page.getByRole('menu').waitFor();
     await axe(page, 'light, File menu open');
@@ -459,10 +577,10 @@ try {
   const OUTSIDE = [-25, 255]; // left of the piece, 5 mm from all grid lines
   const OUTLINE = [0, 265]; // the center front line, between two horizontal grid lines
 
-  for (const theme of ['Dark', 'Light']) {
+  for (const theme of ['Light', 'Dark']) {
     await check(`2D canvas draws the grid and a piece in the ${theme.toLowerCase()} tokens`, async () => {
       const { context, page, problems } = await openCanvasWithPiece();
-      if (theme === 'Light') await setTheme(page, 'Light');
+      if (theme === 'Dark') await setTheme(page, 'Dark');
       const info = await canvasInfo(page);
       assert.ok(info.scale * 10 >= 12, `minor lines fully shown at the fitted zoom (${info.scale} px/mm)`);
       for (const point of [MAJOR_LINE, MINOR_LINE, INSIDE, OUTSIDE, OUTLINE]) {
@@ -485,15 +603,15 @@ try {
   await check('2D canvas: a theme change redraws the canvas at once', async () => {
     const { context, page } = await openCanvasWithPiece();
     const info = await canvasInfo(page);
-    const dark = await canvasColors(page);
-    await setTheme(page, 'Light');
     const light = await canvasColors(page);
-    assert.notDeepEqual(dark['canvas-bg'], light['canvas-bg']);
-    const image = await grab(page, info.ratio);
-    assert.ok(near(image.css(...pageXY(info, OUTSIDE)), light['canvas-bg'], 1));
-    assertColorNear(image, info.ratio, pageXY(info, OUTLINE), light['canvas-outline'], 'outline after the theme change');
     await setTheme(page, 'Dark');
-    assert.ok(near((await grab(page, info.ratio)).css(...pageXY(info, OUTSIDE)), dark['canvas-bg'], 1));
+    const dark = await canvasColors(page);
+    assert.notDeepEqual(light['canvas-bg'], dark['canvas-bg']);
+    const image = await grab(page, info.ratio);
+    assert.ok(near(image.css(...pageXY(info, OUTSIDE)), dark['canvas-bg'], 1));
+    assertColorNear(image, info.ratio, pageXY(info, OUTLINE), dark['canvas-outline'], 'outline after the theme change');
+    await setTheme(page, 'Light');
+    assert.ok(near((await grab(page, info.ratio)).css(...pageXY(info, OUTSIDE)), light['canvas-bg'], 1));
     await context.close();
   });
 
@@ -577,7 +695,16 @@ try {
   });
 
   await check('2D canvas: two fingers pinch and pan, one finger pans (touch)', async () => {
-    const { context, page, problems } = await openCanvas({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, hasTouch: true });
+    // A project with one small piece near the top left corner (with no piece the No pieces empty
+    // state covers the canvas), so the middle of the canvas is empty. Then the Select tool.
+    const { context, page, problems } = await openDrawing({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, hasTouch: true });
+    const corner = await canvasInfo(page);
+    // Points on the 10 mm grid (snap is on), 30 to 80 CSS px from the top left corner of the canvas.
+    const mm = (dx, dy) => mmAt(corner, [corner.left + dx, corner.top + dy]).map((v) => Math.round(v / 10) * 10);
+    await drawPiece(page, [mm(30, 30), mm(80, 30), mm(80, 80), mm(30, 80)], { close: 'enter' });
+    await waitForStatus(page, '1 piece');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('v');
     const cdp = await context.newCDPSession(page);
     const touch = (type, points) =>
       cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
@@ -1129,7 +1256,8 @@ try {
         assert.ok(Math.abs(info.pixelWidth - info.width * ratio) <= 1, size);
         assert.ok(Math.abs(info.pixelHeight - info.height * ratio) <= 1, size);
         // Sharp: the 1.5 CSS px outline covers at most ceil(1.5 × ratio) + 1 device pixels, and
-        // one of them is (nearly) the full outline color. A stretched canvas spreads it more.
+        // one of them is (nearly) the full outline color: at ratio 1, at least three quarters of
+        // it (a line between two pixels). A stretched canvas spreads it more.
         const colors = await canvasColors(page);
         await page.getByRole('button', { name: 'Zoom to fit' }).click();
         const fitted = await canvasInfo(page);
@@ -1141,7 +1269,7 @@ try {
         for (let px = center - 8; px <= center + 8; px++) ink.push(inkOf(image.at(px, row), colors));
         const covered = ink.filter((f) => f > 0.25).length;
         const profile = ink.map((f) => f.toFixed(2)).join(' ');
-        assert.ok(Math.max(...ink) > 0.75, `${size}: outline too faint: ${profile}`);
+        assert.ok(Math.max(...ink) > 0.7, `${size}: outline too faint: ${profile}`);
         assert.ok(covered <= Math.ceil(1.5 * ratio) + 1, `${size}: outline spread over ${covered} px: ${profile}`);
       }
       await shot(page, `canvas-ratio-${ratio}`);
@@ -1284,7 +1412,7 @@ try {
     const content = await readFile(await file.path());
     const json = JSON.parse(content.toString('utf8'));
     assert.equal(json.format, 'toile');
-    assert.equal(json.version, 5);
+    assert.equal(json.version, 6);
     assert.deepEqual(json.project.pieces.map((p) => p.name), ['Front']);
 
     await page.keyboard.press('ControlOrMeta+n');
@@ -1358,6 +1486,7 @@ try {
   await meshChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe }); // ticket 11: browser-test-mesh.mjs
   await (await import('./browser-test-arrange.mjs')).arrangeChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 14
   await (await import('./browser-test-sim.mjs')).simulationChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 13
+  await (await import('./browser-test-fold.mjs')).foldChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 09
 
   // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
   await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });

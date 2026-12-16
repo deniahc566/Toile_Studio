@@ -36,18 +36,21 @@ impl MeshInput {
         }
     }
 
-    /// The input for a piece: its outline, its internal lines and its mesh edge length.
+    /// The input for a piece: its outline, its internal lines and its mesh edge length. A folded
+    /// piece (ticket 09) is meshed whole: the full outline and the mirrored lines of
+    /// `Piece::geometry` (its `segments` map each outline segment here back to a real one).
     pub fn from_piece(piece: &Piece) -> Self {
-        let outline = piece.segments().map(|(_, from, s)| (from, s)).collect();
-        // Ticket 16: put the seam edge counts in `segment_edges` here.
+        let geometry = piece.geometry();
+        let outline = geometry.outline.segments_from().collect();
+        // Ticket 16: put the seam edge counts in `segment_edges` here (by `geometry.segments`).
         let mut input = Self::new(outline, piece.mesh_edge_length());
         // The internal lines (ticket 08) as their exact paths, not `Piece::internal_polylines`:
         // the mesher samples each path at the edge length, and a flattened curve would give a
         // vertex at each of its many short pieces.
-        input.internal_lines = piece
-            .internal_lines()
-            .iter()
-            .map(|line| piece.line_path(line))
+        input.internal_lines = geometry
+            .internal_lines
+            .into_iter()
+            .map(|line| line.path)
             .collect();
         input
     }

@@ -1,15 +1,16 @@
 {
-  "$description": "Toile design tokens. Single source of truth (DTCG format). Edit this file, then run scripts/build_tokens.py.",
+  "$description": "Toile design tokens, Indigo colorway (themes: Ecru light, Nocturne dark). Single source of truth (DTCG format). Edit this file, then run scripts/build_tokens.py.",
   "primitive": {
-    "graphite": {
+    "ecru": {
+      "$description": "Paper: the cotton ground of the print. Near white, with a trace of warmth.",
       "0": {
         "$type": "color",
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.995,
-            0.003,
-            255
+            0.998,
+            0.0014,
+            90
           ],
           "alpha": 1
         }
@@ -19,9 +20,9 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.975,
-            0.003,
-            255
+            0.993,
+            0.0028,
+            90
           ],
           "alpha": 1
         }
@@ -31,21 +32,9 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.945,
-            0.006,
-            255
-          ],
-          "alpha": 1
-        }
-      },
-      "150": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.915,
-            0.006,
-            255
+            0.982,
+            0.004,
+            88
           ],
           "alpha": 1
         }
@@ -55,9 +44,9 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.885,
-            0.006,
-            255
+            0.968,
+            0.005,
+            86
           ],
           "alpha": 1
         }
@@ -67,143 +56,9 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.8,
-            0.006,
-            255
-          ],
-          "alpha": 1
-        }
-      },
-      "400": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.7,
-            0.006,
-            255
-          ],
-          "alpha": 1
-        }
-      },
-      "500": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.6,
-            0.006,
-            255
-          ],
-          "alpha": 1
-        }
-      },
-      "600": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.5,
-            0.006,
-            255
-          ],
-          "alpha": 1
-        }
-      },
-      "700": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.4,
-            0.006,
-            255
-          ],
-          "alpha": 1
-        }
-      },
-      "750": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.35,
-            0.006,
-            255
-          ],
-          "alpha": 1
-        }
-      },
-      "800": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.31,
-            0.006,
-            255
-          ],
-          "alpha": 1
-        }
-      },
-      "850": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.265,
-            0.006,
-            255
-          ],
-          "alpha": 1
-        }
-      },
-      "900": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.225,
-            0.006,
-            255
-          ],
-          "alpha": 1
-        }
-      },
-      "950": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.185,
-            0.006,
-            255
-          ],
-          "alpha": 1
-        }
-      },
-      "1000": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.15,
-            0.006,
-            255
-          ],
-          "alpha": 1
-        }
-      }
-    },
-    "lime": {
-      "300": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.93,
-            0.17,
-            125
+            0.935,
+            0.0058,
+            85
           ],
           "alpha": 1
         }
@@ -214,8 +69,8 @@
           "colorSpace": "oklch",
           "components": [
             0.88,
-            0.2,
-            125
+            0.0064,
+            83
           ],
           "alpha": 1
         }
@@ -225,9 +80,96 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.8,
-            0.2,
-            125
+            0.76,
+            0.006,
+            80
+          ],
+          "alpha": 1
+        }
+      },
+      "600": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.645,
+            0.0056,
+            78
+          ],
+          "alpha": 1
+        }
+      }
+    },
+    "indigo": {
+      "$description": "Ink: indigo printed on ecru, from a light tint (100) to the full ink (900).",
+      "100": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.88,
+            0.022,
+            262
+          ],
+          "alpha": 1
+        }
+      },
+      "200": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.81,
+            0.034,
+            262
+          ],
+          "alpha": 1
+        }
+      },
+      "300": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.72,
+            0.05,
+            263
+          ],
+          "alpha": 1
+        }
+      },
+      "400": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.63,
+            0.066,
+            264
+          ],
+          "alpha": 1
+        }
+      },
+      "500": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.55,
+            0.08,
+            265
+          ],
+          "alpha": 1
+        }
+      },
+      "600": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.47,
+            0.092,
+            266
           ],
           "alpha": 1
         }
@@ -237,9 +179,9 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.52,
-            0.14,
-            125
+            0.4,
+            0.105,
+            267
           ],
           "alpha": 1
         }
@@ -249,75 +191,162 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.45,
-            0.12,
-            125
+            0.335,
+            0.105,
+            268
+          ],
+          "alpha": 1
+        }
+      },
+      "900": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.285,
+            0.09,
+            268
           ],
           "alpha": 1
         }
       }
     },
-    "cobalt": {
+    "nuit": {
+      "$description": "Night: the indigo-dyed ground of the Nocturne theme, where ecru is the ink (a discharge print).",
+      "600": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.535,
+            0.05,
+            268
+          ],
+          "alpha": 1
+        }
+      },
+      "700": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.42,
+            0.052,
+            268
+          ],
+          "alpha": 1
+        }
+      },
+      "750": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.36,
+            0.052,
+            268
+          ],
+          "alpha": 1
+        }
+      },
+      "800": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.315,
+            0.052,
+            268
+          ],
+          "alpha": 1
+        }
+      },
+      "850": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.275,
+            0.05,
+            268
+          ],
+          "alpha": 1
+        }
+      },
+      "900": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.24,
+            0.048,
+            268
+          ],
+          "alpha": 1
+        }
+      },
+      "950": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.205,
+            0.045,
+            268
+          ],
+          "alpha": 1
+        }
+      },
+      "1000": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.17,
+            0.04,
+            268
+          ],
+          "alpha": 1
+        }
+      }
+    },
+    "gilt": {
+      "$description": "Gilt: the pointer. Selection and keyboard focus only.",
+      "300": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.86,
+            0.13,
+            90
+          ],
+          "alpha": 1
+        }
+      },
+      "700": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.58,
+            0.12,
+            86
+          ],
+          "alpha": 1
+        }
+      }
+    },
+    "madder": {
+      "$description": "Madder red (rouge garance): the second ink of the brand.",
       "400": {
         "$type": "color",
         "$value": {
           "colorSpace": "oklch",
           "components": [
             0.7,
-            0.15,
-            258
-          ],
-          "alpha": 1
-        }
-      },
-      "600": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.5,
-            0.19,
-            262
-          ],
-          "alpha": 1
-        }
-      }
-    },
-    "orange": {
-      "400": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.76,
-            0.15,
-            55
-          ],
-          "alpha": 1
-        }
-      },
-      "600": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.58,
-            0.17,
-            48
-          ],
-          "alpha": 1
-        }
-      }
-    },
-    "violet": {
-      "400": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.72,
-            0.15,
-            305
+            0.14,
+            28
           ],
           "alpha": 1
         }
@@ -328,22 +357,23 @@
           "colorSpace": "oklch",
           "components": [
             0.52,
-            0.2,
-            305
+            0.165,
+            26
           ],
           "alpha": 1
         }
       }
     },
-    "red": {
+    "vermilion": {
+      "$description": "Danger. Always with an icon or a word, never alone.",
       "400": {
         "$type": "color",
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.7,
-            0.18,
-            25
+            0.72,
+            0.16,
+            33
           ],
           "alpha": 1
         }
@@ -354,22 +384,23 @@
           "colorSpace": "oklch",
           "components": [
             0.53,
-            0.2,
-            27
+            0.19,
+            31
           ],
           "alpha": 1
         }
       }
     },
-    "amber": {
+    "ochre": {
+      "$description": "Warning.",
       "400": {
         "$type": "color",
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.83,
-            0.15,
-            80
+            0.8,
+            0.13,
+            68
           ],
           "alpha": 1
         }
@@ -381,21 +412,22 @@
           "components": [
             0.6,
             0.13,
-            70
+            64
           ],
           "alpha": 1
         }
       }
     },
-    "teal": {
+    "verdigris": {
+      "$description": "Success.",
       "400": {
         "$type": "color",
         "$value": {
           "colorSpace": "oklch",
           "components": [
             0.78,
-            0.12,
-            180
+            0.09,
+            185
           ],
           "alpha": 1
         }
@@ -406,74 +438,89 @@
           "colorSpace": "oklch",
           "components": [
             0.52,
-            0.1,
-            185
+            0.085,
+            190
           ],
           "alpha": 1
         }
       }
     },
-    "chalk": {
-      "white": {
+    "woad": {
+      "$description": "Warp (grain).",
+      "400": {
         "$type": "color",
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.94,
-            0.012,
-            95
-          ],
-          "alpha": 1
-        }
-      }
-    },
-    "yellow": {
-      "300": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.88,
+            0.7,
             0.12,
-            95
+            248
           ],
           "alpha": 1
         }
       },
-      "700": {
+      "600": {
         "$type": "color",
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.55,
-            0.11,
-            85
+            0.5,
+            0.15,
+            256
           ],
           "alpha": 1
         }
       }
     },
-    "pink": {
-      "300": {
+    "rust": {
+      "$description": "Weft (grain).",
+      "400": {
         "$type": "color",
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.82,
-            0.09,
-            355
+            0.76,
+            0.13,
+            50
           ],
           "alpha": 1
         }
       },
-      "700": {
+      "600": {
         "$type": "color",
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.55,
+            0.56,
             0.15,
-            355
+            45
+          ],
+          "alpha": 1
+        }
+      }
+    },
+    "aubergine": {
+      "$description": "Bias (grain).",
+      "400": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.8,
+            0.11,
+            318
+          ],
+          "alpha": 1
+        }
+      },
+      "600": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.6,
+            0.15,
+            322
           ],
           "alpha": 1
         }
@@ -481,536 +528,205 @@
     }
   },
   "theme": {
-    "dark": {
-      "surface": {
-        "app": {
-          "$type": "color",
-          "$value": "{primitive.graphite.1000}",
-          "$description": "Window ground behind panels."
-        },
-        "panel": {
-          "$type": "color",
-          "$value": "{primitive.graphite.900}",
-          "$description": "Panels, inspector, tool rail."
-        },
-        "raised": {
-          "$type": "color",
-          "$value": "{primitive.graphite.850}",
-          "$description": "Menus, popovers, dialogs, tooltips."
-        },
-        "control": {
-          "$type": "color",
-          "$value": "{primitive.graphite.800}",
-          "$description": "Resting fill of fields and secondary buttons."
-        },
-        "control-hover": {
-          "$type": "color",
-          "$value": "{primitive.graphite.750}",
-          "$description": "Hover and pressed fill of controls."
-        },
-        "selected": {
-          "$type": "color",
-          "$value": "{primitive.graphite.700}",
-          "$description": "Selected segment, active tool, pressed toggle button. Text on it uses ink, never ink-muted."
-        }
-      },
-      "line": {
-        "default": {
-          "$type": "color",
-          "$value": "{primitive.graphite.800}",
-          "$description": "Hairline dividers. Decorative only."
-        },
-        "strong": {
-          "$type": "color",
-          "$value": "{primitive.graphite.500}",
-          "$description": "Control borders that identify a field (3:1)."
-        }
-      },
-      "ink": {
-        "default": {
-          "$type": "color",
-          "$value": "{primitive.graphite.100}",
-          "$description": "Body text and labels on every surface."
-        },
-        "muted": {
-          "$type": "color",
-          "$value": "{primitive.graphite.400}",
-          "$description": "Secondary text, units, hints on every surface."
-        }
-      },
-      "accent": {
-        "fill": {
-          "$type": "color",
-          "$value": "{primitive.lime.400}",
-          "$description": "Primary button fill. One per view."
-        },
-        "fill-hover": {
-          "$type": "color",
-          "$value": "{primitive.lime.300}",
-          "$description": "Primary button hover."
-        },
-        "ink": {
-          "$type": "color",
-          "$value": "{primitive.lime.400}",
-          "$description": "Accent as text, icon or line on surfaces."
-        },
-        "on": {
-          "$type": "color",
-          "$value": "{primitive.graphite.1000}",
-          "$description": "Text and icons on accent.fill."
-        }
-      },
-      "focus": {
-        "ring": {
-          "$type": "color",
-          "$value": "{primitive.lime.400}",
-          "$description": "2px solid focus ring, 2px offset."
-        }
-      },
-      "selection": {
-        "line": {
-          "$type": "color",
-          "$value": "{primitive.lime.400}",
-          "$description": "Selected geometry on the canvas and in 3D."
-        },
-        "wash": {
-          "$type": "color",
-          "$value": {
-            "colorSpace": "oklch",
-            "components": [
-              0.88,
-              0.2,
-              125
-            ],
-            "alpha": 0.18
-          }
-        }
-      },
-      "axis": {
-        "warp": {
-          "$type": "color",
-          "$value": "{primitive.cobalt.400}",
-          "$description": "Warp direction (lengthwise grain). Lines and icons only."
-        },
-        "weft": {
-          "$type": "color",
-          "$value": "{primitive.orange.400}",
-          "$description": "Weft direction (crosswise grain). Lines and icons only."
-        },
-        "bias": {
-          "$type": "color",
-          "$value": "{primitive.violet.400}",
-          "$description": "Bias (45 degrees). Lines and icons only."
-        }
-      },
-      "status": {
-        "danger": {
-          "$type": "color",
-          "$value": "{primitive.red.400}",
-          "$description": "Errors and destructive actions. Always with an icon or word."
-        },
-        "warning": {
-          "$type": "color",
-          "$value": "{primitive.amber.400}",
-          "$description": "Warnings. Always with an icon or word."
-        },
-        "success": {
-          "$type": "color",
-          "$value": "{primitive.teal.400}",
-          "$description": "Completed states. Always with an icon or word."
-        },
-        "on-danger": {
-          "$type": "color",
-          "$value": "{primitive.graphite.1000}",
-          "$description": "Text on status.danger fill."
-        }
-      },
-      "canvas": {
-        "bg": {
-          "$type": "color",
-          "$value": "{primitive.graphite.950}",
-          "$description": "2D pattern canvas ground (the cutting mat)."
-        },
-        "grid": {
-          "$type": "color",
-          "$value": "{primitive.graphite.900}",
-          "$description": "Minor grid, 10 mm."
-        },
-        "grid-major": {
-          "$type": "color",
-          "$value": "{primitive.graphite.850}",
-          "$description": "Major grid, 100 mm."
-        },
-        "outline": {
-          "$type": "color",
-          "$value": "{primitive.chalk.white}",
-          "$description": "Piece outline, 1.5px solid."
-        },
-        "internal": {
-          "$type": "color",
-          "$value": "{primitive.yellow.300}",
-          "$description": "Internal lines and fold lines."
-        },
-        "notch": {
-          "$type": "color",
-          "$value": "{primitive.pink.300}",
-          "$description": "Notch marks."
-        },
-        "mesh": {
-          "$type": "color",
-          "$value": {
-            "colorSpace": "oklch",
-            "components": [
-              0.45,
-              0.012,
-              95
-            ],
-            "alpha": 1
-          },
-          "$description": "Mesh edges (Show mesh), 1px: dim chalk, under the outlines."
-        }
-      },
-      "scrim": {
-        "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0,
-            0,
-            0
-          ],
-          "alpha": 0.6
-        }
-      },
-      "shadow": {
-        "pop": {
-          "$type": "shadow",
-          "$description": "Menus, popovers and dialogs only. Panels use borders, not shadows.",
-          "$value": [
-            {
-              "color": {
-                "colorSpace": "oklch",
-                "components": [
-                  0,
-                  0,
-                  0
-                ],
-                "alpha": 0.5
-              },
-              "offsetX": {
-                "value": 0,
-                "unit": "px"
-              },
-              "offsetY": {
-                "value": 8,
-                "unit": "px"
-              },
-              "blur": {
-                "value": 24,
-                "unit": "px"
-              },
-              "spread": {
-                "value": 0,
-                "unit": "px"
-              }
-            }
-          ]
-        }
-      },
-      "seam": {
-        "1": {
-          "$type": "color",
-          "$value": {
-            "colorSpace": "oklch",
-            "components": [
-              0.82,
-              0.1,
-              230
-            ],
-            "alpha": 1
-          },
-          "$description": "Seam pair S1: band and label on the canvas."
-        },
-        "2": {
-          "$type": "color",
-          "$value": {
-            "colorSpace": "oklch",
-            "components": [
-              0.82,
-              0.1,
-              165
-            ],
-            "alpha": 1
-          },
-          "$description": "Seam pair S2: band and label on the canvas."
-        },
-        "3": {
-          "$type": "color",
-          "$value": {
-            "colorSpace": "oklch",
-            "components": [
-              0.82,
-              0.1,
-              60
-            ],
-            "alpha": 1
-          },
-          "$description": "Seam pair S3: band and label on the canvas."
-        },
-        "4": {
-          "$type": "color",
-          "$value": {
-            "colorSpace": "oklch",
-            "components": [
-              0.82,
-              0.1,
-              310
-            ],
-            "alpha": 1
-          },
-          "$description": "Seam pair S4: band and label on the canvas."
-        },
-        "5": {
-          "$type": "color",
-          "$value": {
-            "colorSpace": "oklch",
-            "components": [
-              0.66,
-              0.1,
-              230
-            ],
-            "alpha": 1
-          },
-          "$description": "Seam pair S5: band and label on the canvas."
-        },
-        "6": {
-          "$type": "color",
-          "$value": {
-            "colorSpace": "oklch",
-            "components": [
-              0.66,
-              0.1,
-              165
-            ],
-            "alpha": 1
-          },
-          "$description": "Seam pair S6: band and label on the canvas."
-        },
-        "7": {
-          "$type": "color",
-          "$value": {
-            "colorSpace": "oklch",
-            "components": [
-              0.66,
-              0.1,
-              60
-            ],
-            "alpha": 1
-          },
-          "$description": "Seam pair S7: band and label on the canvas."
-        },
-        "8": {
-          "$type": "color",
-          "$value": {
-            "colorSpace": "oklch",
-            "components": [
-              0.66,
-              0.1,
-              310
-            ],
-            "alpha": 1
-          },
-          "$description": "Seam pair S8: band and label on the canvas."
-        }
-      }
-    },
     "light": {
       "surface": {
         "app": {
           "$type": "color",
-          "$value": "{primitive.graphite.100}",
-          "$description": "Window ground behind panels."
+          "$value": "{primitive.ecru.200}",
+          "$description": "Window ground behind panels. Ecru: a shade of the paper. Nocturne: the deepest indigo."
         },
         "panel": {
           "$type": "color",
-          "$value": "{primitive.graphite.0}",
+          "$value": "{primitive.ecru.50}",
           "$description": "Panels, inspector, tool rail."
         },
         "raised": {
           "$type": "color",
-          "$value": "{primitive.graphite.0}",
+          "$value": "{primitive.ecru.0}",
           "$description": "Menus, popovers, dialogs, tooltips."
         },
         "control": {
           "$type": "color",
-          "$value": "{primitive.graphite.100}",
+          "$value": "{primitive.ecru.100}",
           "$description": "Resting fill of fields and secondary buttons."
         },
         "control-hover": {
           "$type": "color",
-          "$value": "{primitive.graphite.200}",
+          "$value": "{primitive.ecru.300}",
           "$description": "Hover and pressed fill of controls."
         },
         "selected": {
           "$type": "color",
-          "$value": "{primitive.graphite.0}",
-          "$description": "Selected segment, active tool, pressed toggle button. Text on it uses ink, never ink-muted."
+          "$value": "{primitive.indigo.100}",
+          "$description": "Selected segment, active tool, pressed toggle button: a light tint of the ink. Text on it uses ink, never ink-muted."
         }
       },
       "line": {
         "default": {
           "$type": "color",
-          "$value": "{primitive.graphite.200}",
-          "$description": "Hairline dividers. Decorative only."
+          "$value": "{primitive.indigo.100}",
+          "$description": "Hairline dividers: a light tint of the ink. Decorative only."
         },
         "strong": {
           "$type": "color",
-          "$value": "{primitive.graphite.500}",
+          "$value": "{primitive.indigo.500}",
           "$description": "Control borders that identify a field (3:1)."
         }
       },
       "ink": {
         "default": {
           "$type": "color",
-          "$value": "{primitive.graphite.950}",
-          "$description": "Body text and labels on every surface."
+          "$value": "{primitive.indigo.900}",
+          "$description": "Body text, labels and icons on every surface. Ecru: indigo ink. Nocturne: ecru ink."
         },
         "muted": {
           "$type": "color",
-          "$value": "{primitive.graphite.600}",
+          "$value": "{primitive.indigo.600}",
           "$description": "Secondary text, units, hints on every surface."
         }
       },
       "accent": {
         "fill": {
           "$type": "color",
-          "$value": "{primitive.lime.700}",
-          "$description": "Primary button fill. One per view."
+          "$value": "{primitive.indigo.800}",
+          "$description": "Primary button: a solid block of the ink. One per view."
         },
         "fill-hover": {
           "$type": "color",
-          "$value": "{primitive.lime.800}",
+          "$value": "{primitive.indigo.700}",
           "$description": "Primary button hover."
         },
         "ink": {
           "$type": "color",
-          "$value": "{primitive.lime.700}",
-          "$description": "Accent as text, icon or line on surfaces."
+          "$value": "{primitive.indigo.700}",
+          "$description": "Accent as text, icon or line on surfaces (links, the active tab)."
         },
         "on": {
           "$type": "color",
-          "$value": "{primitive.graphite.0}",
-          "$description": "Text and icons on accent.fill."
+          "$value": "{primitive.ecru.0}",
+          "$description": "Text and icons on accent.fill: the paper shows through the ink."
         }
       },
       "focus": {
         "ring": {
           "$type": "color",
-          "$value": "{primitive.lime.700}",
-          "$description": "2px solid focus ring, 2px offset."
+          "$value": "{primitive.gilt.700}",
+          "$description": "2px solid focus ring, 2px offset. Gilt, like the selection."
         }
       },
       "selection": {
         "line": {
           "$type": "color",
-          "$value": "{primitive.lime.700}",
-          "$description": "Selected geometry on the canvas and in 3D."
+          "$value": "{primitive.gilt.700}",
+          "$description": "Selected geometry on the canvas, the selected row's ring. Gilt points at what you work on."
         },
         "wash": {
           "$type": "color",
           "$value": {
             "colorSpace": "oklch",
             "components": [
-              0.52,
-              0.14,
-              125
+              0.58,
+              0.12,
+              86
             ],
-            "alpha": 0.14
-          }
+            "alpha": 0.16
+          },
+          "$description": "Fill behind selected rows and selected areas, under the hatching."
         }
       },
       "axis": {
         "warp": {
           "$type": "color",
-          "$value": "{primitive.cobalt.600}",
+          "$value": "{primitive.woad.600}",
           "$description": "Warp direction (lengthwise grain). Lines and icons only."
         },
         "weft": {
           "$type": "color",
-          "$value": "{primitive.orange.600}",
+          "$value": "{primitive.rust.600}",
           "$description": "Weft direction (crosswise grain). Lines and icons only."
         },
         "bias": {
           "$type": "color",
-          "$value": "{primitive.violet.600}",
+          "$value": "{primitive.aubergine.600}",
           "$description": "Bias (45 degrees). Lines and icons only."
         }
       },
       "status": {
         "danger": {
           "$type": "color",
-          "$value": "{primitive.red.600}",
+          "$value": "{primitive.vermilion.600}",
           "$description": "Errors and destructive actions. Always with an icon or word."
         },
         "warning": {
           "$type": "color",
-          "$value": "{primitive.amber.600}",
+          "$value": "{primitive.ochre.600}",
           "$description": "Warnings. Always with an icon or word."
         },
         "success": {
           "$type": "color",
-          "$value": "{primitive.teal.600}",
+          "$value": "{primitive.verdigris.600}",
           "$description": "Completed states. Always with an icon or word."
         },
         "on-danger": {
           "$type": "color",
-          "$value": "{primitive.graphite.0}",
+          "$value": "{primitive.ecru.0}",
           "$description": "Text on status.danger fill."
         }
       },
       "canvas": {
         "bg": {
           "$type": "color",
-          "$value": "{primitive.graphite.50}",
-          "$description": "2D pattern canvas ground (the cutting mat)."
+          "$value": "{primitive.ecru.50}",
+          "$description": "2D pattern canvas ground: the drafting paper."
         },
         "grid": {
           "$type": "color",
-          "$value": "{primitive.graphite.150}",
+          "$value": "{primitive.ecru.300}",
           "$description": "Minor grid, 10 mm."
         },
         "grid-major": {
           "$type": "color",
-          "$value": "{primitive.graphite.200}",
+          "$value": "{primitive.ecru.400}",
           "$description": "Major grid, 100 mm."
         },
         "outline": {
           "$type": "color",
-          "$value": "{primitive.graphite.950}",
-          "$description": "Piece outline, 1.5px solid."
+          "$value": "{primitive.indigo.900}",
+          "$description": "Piece outline, 1.5px solid, in the full ink."
         },
         "internal": {
           "$type": "color",
-          "$value": "{primitive.yellow.700}",
-          "$description": "Internal lines and fold lines."
+          "$value": "{primitive.indigo.500}",
+          "$description": "Internal lines and fold lines: a lighter tint of the ink, dashed."
         },
         "notch": {
           "$type": "color",
-          "$value": "{primitive.pink.700}",
-          "$description": "Notch marks."
+          "$value": "{primitive.indigo.900}",
+          "$description": "Notch marks: the full ink, like the outline they cut."
         },
         "mesh": {
           "$type": "color",
-          "$value": {
-            "colorSpace": "oklch",
-            "components": [
-              0.76,
-              0.012,
-              95
-            ],
-            "alpha": 1
-          },
-          "$description": "Mesh edges (Show mesh), 1px: dim chalk, under the outlines."
+          "$value": "{primitive.indigo.200}",
+          "$description": "Mesh edges (Show mesh), 1px: a faint tint, under the outlines."
+        }
+      },
+      "ornament": {
+        "ink": {
+          "$type": "color",
+          "$value": "{primitive.indigo.800}",
+          "$description": "Engraved lines of motifs, rules and cartouches on brand surfaces."
+        },
+        "tint": {
+          "$type": "color",
+          "$value": "{primitive.indigo.300}",
+          "$description": "Light engraving: the toile repeat behind empty states, hatching fills."
+        }
+      },
+      "hatch": {
+        "line": {
+          "$type": "color",
+          "$value": "{primitive.indigo.300}",
+          "$description": "45-degree hatching of disabled controls and loading areas."
         }
       },
       "scrim": {
@@ -1018,12 +734,13 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.15,
-            0.006,
-            255
+            0.17,
+            0.04,
+            268
           ],
           "alpha": 0.4
-        }
+        },
+        "$description": "Behind modal dialogs."
       },
       "shadow": {
         "pop": {
@@ -1034,9 +751,9 @@
               "color": {
                 "colorSpace": "oklch",
                 "components": [
-                  0.15,
-                  0.006,
-                  255
+                  0.17,
+                  0.04,
+                  268
                 ],
                 "alpha": 0.18
               },
@@ -1056,6 +773,33 @@
                 "value": 0,
                 "unit": "px"
               }
+            },
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0.17,
+                  0.04,
+                  268
+                ],
+                "alpha": 0.12
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 1,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 3,
+                "unit": "px"
+              },
+              "spread": {
+                "value": 0,
+                "unit": "px"
+              }
             }
           ]
         }
@@ -1066,9 +810,9 @@
           "$value": {
             "colorSpace": "oklch",
             "components": [
-              0.58,
-              0.12,
-              230
+              0.6,
+              0.11,
+              245
             ],
             "alpha": 1
           },
@@ -1079,9 +823,9 @@
           "$value": {
             "colorSpace": "oklch",
             "components": [
-              0.58,
-              0.12,
-              165
+              0.6,
+              0.11,
+              160
             ],
             "alpha": 1
           },
@@ -1092,9 +836,9 @@
           "$value": {
             "colorSpace": "oklch",
             "components": [
-              0.58,
-              0.12,
-              60
+              0.6,
+              0.11,
+              65
             ],
             "alpha": 1
           },
@@ -1105,9 +849,9 @@
           "$value": {
             "colorSpace": "oklch",
             "components": [
-              0.58,
-              0.12,
-              310
+              0.6,
+              0.11,
+              322
             ],
             "alpha": 1
           },
@@ -1118,9 +862,9 @@
           "$value": {
             "colorSpace": "oklch",
             "components": [
-              0.45,
-              0.12,
-              230
+              0.44,
+              0.11,
+              245
             ],
             "alpha": 1
           },
@@ -1131,9 +875,9 @@
           "$value": {
             "colorSpace": "oklch",
             "components": [
-              0.45,
-              0.12,
-              165
+              0.44,
+              0.11,
+              160
             ],
             "alpha": 1
           },
@@ -1144,9 +888,9 @@
           "$value": {
             "colorSpace": "oklch",
             "components": [
-              0.45,
-              0.12,
-              60
+              0.44,
+              0.11,
+              65
             ],
             "alpha": 1
           },
@@ -1157,9 +901,392 @@
           "$value": {
             "colorSpace": "oklch",
             "components": [
-              0.45,
-              0.12,
-              310
+              0.44,
+              0.11,
+              322
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S8: band and label on the canvas."
+        }
+      }
+    },
+    "dark": {
+      "surface": {
+        "app": {
+          "$type": "color",
+          "$value": "{primitive.nuit.1000}",
+          "$description": "Window ground behind panels. Ecru: a shade of the paper. Nocturne: the deepest indigo."
+        },
+        "panel": {
+          "$type": "color",
+          "$value": "{primitive.nuit.950}",
+          "$description": "Panels, inspector, tool rail."
+        },
+        "raised": {
+          "$type": "color",
+          "$value": "{primitive.nuit.900}",
+          "$description": "Menus, popovers, dialogs, tooltips."
+        },
+        "control": {
+          "$type": "color",
+          "$value": "{primitive.nuit.850}",
+          "$description": "Resting fill of fields and secondary buttons."
+        },
+        "control-hover": {
+          "$type": "color",
+          "$value": "{primitive.nuit.800}",
+          "$description": "Hover and pressed fill of controls."
+        },
+        "selected": {
+          "$type": "color",
+          "$value": "{primitive.nuit.750}",
+          "$description": "Selected segment, active tool, pressed toggle button: a light tint of the ink. Text on it uses ink, never ink-muted."
+        }
+      },
+      "line": {
+        "default": {
+          "$type": "color",
+          "$value": "{primitive.nuit.800}",
+          "$description": "Hairline dividers: a light tint of the ink. Decorative only."
+        },
+        "strong": {
+          "$type": "color",
+          "$value": "{primitive.nuit.600}",
+          "$description": "Control borders that identify a field (3:1)."
+        }
+      },
+      "ink": {
+        "default": {
+          "$type": "color",
+          "$value": "{primitive.ecru.100}",
+          "$description": "Body text, labels and icons on every surface. Ecru: indigo ink. Nocturne: ecru ink."
+        },
+        "muted": {
+          "$type": "color",
+          "$value": "{primitive.ecru.500}",
+          "$description": "Secondary text, units, hints on every surface."
+        }
+      },
+      "accent": {
+        "fill": {
+          "$type": "color",
+          "$value": "{primitive.ecru.100}",
+          "$description": "Primary button: a solid block of the ink. One per view."
+        },
+        "fill-hover": {
+          "$type": "color",
+          "$value": "{primitive.ecru.0}",
+          "$description": "Primary button hover."
+        },
+        "ink": {
+          "$type": "color",
+          "$value": "{primitive.ecru.100}",
+          "$description": "Accent as text, icon or line on surfaces (links, the active tab)."
+        },
+        "on": {
+          "$type": "color",
+          "$value": "{primitive.nuit.1000}",
+          "$description": "Text and icons on accent.fill: the paper shows through the ink."
+        }
+      },
+      "focus": {
+        "ring": {
+          "$type": "color",
+          "$value": "{primitive.gilt.300}",
+          "$description": "2px solid focus ring, 2px offset. Gilt, like the selection."
+        }
+      },
+      "selection": {
+        "line": {
+          "$type": "color",
+          "$value": "{primitive.gilt.300}",
+          "$description": "Selected geometry on the canvas, the selected row's ring. Gilt points at what you work on."
+        },
+        "wash": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.86,
+              0.13,
+              90
+            ],
+            "alpha": 0.16
+          },
+          "$description": "Fill behind selected rows and selected areas, under the hatching."
+        }
+      },
+      "axis": {
+        "warp": {
+          "$type": "color",
+          "$value": "{primitive.woad.400}",
+          "$description": "Warp direction (lengthwise grain). Lines and icons only."
+        },
+        "weft": {
+          "$type": "color",
+          "$value": "{primitive.rust.400}",
+          "$description": "Weft direction (crosswise grain). Lines and icons only."
+        },
+        "bias": {
+          "$type": "color",
+          "$value": "{primitive.aubergine.400}",
+          "$description": "Bias (45 degrees). Lines and icons only."
+        }
+      },
+      "status": {
+        "danger": {
+          "$type": "color",
+          "$value": "{primitive.vermilion.400}",
+          "$description": "Errors and destructive actions. Always with an icon or word."
+        },
+        "warning": {
+          "$type": "color",
+          "$value": "{primitive.ochre.400}",
+          "$description": "Warnings. Always with an icon or word."
+        },
+        "success": {
+          "$type": "color",
+          "$value": "{primitive.verdigris.400}",
+          "$description": "Completed states. Always with an icon or word."
+        },
+        "on-danger": {
+          "$type": "color",
+          "$value": "{primitive.nuit.1000}",
+          "$description": "Text on status.danger fill."
+        }
+      },
+      "canvas": {
+        "bg": {
+          "$type": "color",
+          "$value": "{primitive.nuit.950}",
+          "$description": "2D pattern canvas ground: the drafting paper."
+        },
+        "grid": {
+          "$type": "color",
+          "$value": "{primitive.nuit.900}",
+          "$description": "Minor grid, 10 mm."
+        },
+        "grid-major": {
+          "$type": "color",
+          "$value": "{primitive.nuit.850}",
+          "$description": "Major grid, 100 mm."
+        },
+        "outline": {
+          "$type": "color",
+          "$value": "{primitive.ecru.100}",
+          "$description": "Piece outline, 1.5px solid, in the full ink."
+        },
+        "internal": {
+          "$type": "color",
+          "$value": "{primitive.ecru.500}",
+          "$description": "Internal lines and fold lines: a lighter tint of the ink, dashed."
+        },
+        "notch": {
+          "$type": "color",
+          "$value": "{primitive.ecru.100}",
+          "$description": "Notch marks: the full ink, like the outline they cut."
+        },
+        "mesh": {
+          "$type": "color",
+          "$value": "{primitive.nuit.700}",
+          "$description": "Mesh edges (Show mesh), 1px: a faint tint, under the outlines."
+        }
+      },
+      "ornament": {
+        "ink": {
+          "$type": "color",
+          "$value": "{primitive.ecru.200}",
+          "$description": "Engraved lines of motifs, rules and cartouches on brand surfaces."
+        },
+        "tint": {
+          "$type": "color",
+          "$value": "{primitive.nuit.700}",
+          "$description": "Light engraving: the toile repeat behind empty states, hatching fills."
+        }
+      },
+      "hatch": {
+        "line": {
+          "$type": "color",
+          "$value": "{primitive.nuit.700}",
+          "$description": "45-degree hatching of disabled controls and loading areas."
+        }
+      },
+      "scrim": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0,
+            0,
+            0
+          ],
+          "alpha": 0.6
+        },
+        "$description": "Behind modal dialogs."
+      },
+      "shadow": {
+        "pop": {
+          "$type": "shadow",
+          "$description": "Menus, popovers and dialogs only. Panels use borders, not shadows.",
+          "$value": [
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0.17,
+                  0.04,
+                  268
+                ],
+                "alpha": 0.5
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 8,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 24,
+                "unit": "px"
+              },
+              "spread": {
+                "value": 0,
+                "unit": "px"
+              }
+            },
+            {
+              "color": {
+                "colorSpace": "oklch",
+                "components": [
+                  0.17,
+                  0.04,
+                  268
+                ],
+                "alpha": 0.4
+              },
+              "offsetX": {
+                "value": 0,
+                "unit": "px"
+              },
+              "offsetY": {
+                "value": 1,
+                "unit": "px"
+              },
+              "blur": {
+                "value": 3,
+                "unit": "px"
+              },
+              "spread": {
+                "value": 0,
+                "unit": "px"
+              }
+            }
+          ]
+        }
+      },
+      "seam": {
+        "1": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.86,
+              0.1,
+              245
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S1: band and label on the canvas."
+        },
+        "2": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.86,
+              0.1,
+              160
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S2: band and label on the canvas."
+        },
+        "3": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.86,
+              0.1,
+              65
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S3: band and label on the canvas."
+        },
+        "4": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.86,
+              0.1,
+              322
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S4: band and label on the canvas."
+        },
+        "5": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.7,
+              0.1,
+              245
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S5: band and label on the canvas."
+        },
+        "6": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.7,
+              0.1,
+              160
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S6: band and label on the canvas."
+        },
+        "7": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.7,
+              0.1,
+              65
+            ],
+            "alpha": 1
+          },
+          "$description": "Seam pair S7: band and label on the canvas."
+        },
+        "8": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.7,
+              0.1,
+              322
             ],
             "alpha": 1
           },
@@ -1181,7 +1308,7 @@
           ],
           "alpha": 1
         },
-        "$description": "3D viewport gradient top. Neutral in every theme."
+        "$description": "3D viewport gradient top. Neutral gray in every theme: the fabric color is the truth."
       },
       "bottom": {
         "$type": "color",
@@ -1198,93 +1325,121 @@
       },
       "selection": {
         "$type": "color",
-        "$value": "{primitive.lime.400}",
-        "$description": "Selection in the 3D viewport. Bright lime in every theme, because the viewport ground never changes."
+        "$value": "{primitive.gilt.300}",
+        "$description": "Selection in the 3D viewport: bright gilt in every theme, because the viewport ground never changes."
       },
       "halo": {
         "$type": "color",
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.15,
-            0.006,
-            255
+            0.17,
+            0.04,
+            268
           ],
-          "alpha": 0.55
+          "alpha": 0.5
         },
         "$description": "Dark halo under axis lines and selection in 3D, so they read on any fabric."
+      },
+      "cloth": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.94,
+            0.022,
+            86
+          ],
+          "alpha": 1
+        },
+        "$description": "Cloth in 3D before it has a fabric color: unbleached muslin, the cloth a toile is sewn in. Warmer than the ecru paper, so it reads against the neutral gray avatar."
+      }
+    },
+    "salon": {
+      "ground": {
+        "$type": "color",
+        "$value": "{primitive.ecru.100}",
+        "$description": "Salon backdrop (presentation mode only): the paper of the toile wallpaper behind the avatar."
+      },
+      "ink": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.8,
+            0.04,
+            263
+          ],
+          "alpha": 1
+        },
+        "$description": "Salon backdrop: the toile repeat, printed faint so the garment stays in front."
       }
     },
     "map": {
       "0": {
         "$type": "color",
         "$value": {
-          "colorSpace": "srgb",
+          "colorSpace": "oklch",
           "components": [
-            0.2588,
-            0.0392,
-            0.4078
+            0.96,
+            0.03,
+            88
           ],
-          "alpha": 1,
-          "hex": "#420a68"
+          "alpha": 1
         },
-        "$description": "Strain, stress and pressure map stop (inferno, 0.2 to 1.0)."
+        "$description": "Strain, stress and pressure map stop 0 of 4: an ink ramp, ecru (low). Lightness falls at every step."
       },
       "1": {
         "$type": "color",
         "$value": {
-          "colorSpace": "srgb",
+          "colorSpace": "oklch",
           "components": [
-            0.5765,
-            0.149,
-            0.4039
+            0.82,
+            0.12,
+            78
           ],
-          "alpha": 1,
-          "hex": "#932667"
+          "alpha": 1
         },
-        "$description": "Strain, stress and pressure map stop (inferno, 0.2 to 1.0)."
+        "$description": "Strain, stress and pressure map stop 1 of 4: an ink ramp, ochre. Lightness falls at every step."
       },
       "2": {
         "$type": "color",
         "$value": {
-          "colorSpace": "srgb",
+          "colorSpace": "oklch",
           "components": [
-            0.8667,
-            0.3176,
-            0.2275
+            0.64,
+            0.15,
+            38
           ],
-          "alpha": 1,
-          "hex": "#dd513a"
+          "alpha": 1
         },
-        "$description": "Strain, stress and pressure map stop (inferno, 0.2 to 1.0)."
+        "$description": "Strain, stress and pressure map stop 2 of 4: an ink ramp, madder. Lightness falls at every step."
       },
       "3": {
         "$type": "color",
         "$value": {
-          "colorSpace": "srgb",
+          "colorSpace": "oklch",
           "components": [
-            0.9882,
-            0.6471,
-            0.0392
+            0.46,
+            0.13,
+            345
           ],
-          "alpha": 1,
-          "hex": "#fca50a"
+          "alpha": 1
         },
-        "$description": "Strain, stress and pressure map stop (inferno, 0.2 to 1.0)."
+        "$description": "Strain, stress and pressure map stop 3 of 4: an ink ramp, aubergine. Lightness falls at every step."
       },
       "4": {
         "$type": "color",
         "$value": {
-          "colorSpace": "srgb",
+          "colorSpace": "oklch",
           "components": [
-            0.9882,
-            1.0,
-            0.6431
+            0.28,
+            0.1,
+            268
           ],
-          "alpha": 1,
-          "hex": "#fcffa4"
+          "alpha": 1
         },
-        "$description": "Strain, stress and pressure map stop (inferno, 0.2 to 1.0)."
+        "$description": "Strain, stress and pressure map stop 4 of 4: an ink ramp, indigo (high). Lightness falls at every step."
       }
     },
     "brand": {
@@ -1293,39 +1448,28 @@
         "$value": {
           "colorSpace": "oklch",
           "components": [
-            0.27,
-            0.06,
+            0.3,
+            0.1,
             268
           ],
           "alpha": 1
         },
-        "$description": "Selvedge brand surfaces only: landing, splash, app icon."
+        "$description": "Brand: the indigo ink of the toile. Splash, cover, app icon, landing page."
       },
-      "selvedge": {
+      "madder": {
         "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.55,
-            0.18,
-            28
-          ],
-          "alpha": 1
-        },
-        "$description": "Selvedge brand surfaces only: landing, splash, app icon."
+        "$value": "{primitive.madder.600}",
+        "$description": "Brand: the second ink (madder red). Splash, cover, app icon. Never in the working UI."
       },
       "ecru": {
         "$type": "color",
-        "$value": {
-          "colorSpace": "oklch",
-          "components": [
-            0.95,
-            0.02,
-            90
-          ],
-          "alpha": 1
-        },
-        "$description": "Selvedge brand surfaces only: landing, splash, app icon."
+        "$value": "{primitive.ecru.50}",
+        "$description": "Brand: the paper. Splash, cover, app icon."
+      },
+      "gilt": {
+        "$type": "color",
+        "$value": "{primitive.gilt.300}",
+        "$description": "Brand: a gilt highlight on the cover and the app icon."
       }
     }
   },
@@ -1456,6 +1600,14 @@
           "value": 44,
           "unit": "px"
         }
+      },
+      "hatch-gap": {
+        "$type": "dimension",
+        "$value": {
+          "value": 5,
+          "unit": "px"
+        },
+        "$description": "Hatching pitch: one line every 5 px, at 45 degrees."
       }
     },
     "stroke": {
@@ -1486,6 +1638,14 @@
           "value": 2,
           "unit": "px"
         }
+      },
+      "hatch": {
+        "$type": "dimension",
+        "$value": {
+          "value": 1,
+          "unit": "px"
+        },
+        "$description": "Hatching line width."
       }
     },
     "duration": {
@@ -1532,43 +1692,69 @@
             "ui-monospace",
             "monospace"
           ]
+        },
+        "serif": {
+          "$type": "fontFamily",
+          "$value": [
+            "Fraunces",
+            "Georgia",
+            "serif"
+          ],
+          "$description": "Display serif for brand surfaces, dialog titles and empty states."
         }
       }
     },
     "typography": {
+      "brand": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "{base.font.family.serif}",
+          "fontSize": {
+            "value": 56,
+            "unit": "px"
+          },
+          "fontWeight": 400,
+          "lineHeight": 1.0,
+          "letterSpacing": {
+            "value": -1,
+            "unit": "px"
+          }
+        },
+        "$description": "Splash and landing page: the name and the big lines. Fraunces, high optical size."
+      },
       "display": {
         "$type": "typography",
-        "$description": "Empty states and splash titles.",
         "$value": {
-          "fontFamily": "{base.font.family.sans}",
+          "fontFamily": "{base.font.family.serif}",
           "fontSize": {
             "value": 32,
             "unit": "px"
           },
-          "fontWeight": 600,
+          "fontWeight": 400,
           "lineHeight": 1.125,
           "letterSpacing": {
             "value": 0,
             "unit": "px"
           }
-        }
+        },
+        "$description": "Empty states and splash titles (Fraunces)."
       },
       "title": {
         "$type": "typography",
-        "$description": "Dialog and page titles.",
         "$value": {
-          "fontFamily": "{base.font.family.sans}",
+          "fontFamily": "{base.font.family.serif}",
           "fontSize": {
             "value": 20,
             "unit": "px"
           },
-          "fontWeight": 600,
+          "fontWeight": 500,
           "lineHeight": 1.3,
           "letterSpacing": {
             "value": 0,
             "unit": "px"
           }
-        }
+        },
+        "$description": "Dialog and page titles (Fraunces)."
       },
       "heading": {
         "$type": "typography",

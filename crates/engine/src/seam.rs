@@ -273,6 +273,13 @@ impl Project {
     ) -> Result<&'static str, CommandError> {
         let (piece_a, indices_a) = self.resolve(&a)?;
         let (piece_b, indices_b) = self.resolve(&b)?;
+        // The fold segment is inside the full piece: not an edge (ticket 09).
+        if [(piece_a, &indices_a), (piece_b, &indices_b)]
+            .iter()
+            .any(|(piece, indices)| piece.fold_index().is_some_and(|i| indices.contains(&i)))
+        {
+            return Err(CommandError::SeamOnFold);
+        }
         if a.piece == b.piece && indices_a.iter().any(|i| indices_b.contains(i)) {
             return Err(CommandError::SidesOverlap);
         }

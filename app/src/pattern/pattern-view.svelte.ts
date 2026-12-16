@@ -56,7 +56,7 @@ export class PatternView {
 
   #canvas: PatternCanvas | null = null;
   #frame = 0;
-  #theme: Theme = 'dark';
+  #theme: Theme = 'light';
   #selection: PieceId[] = [];
   #editSelection: { points: PointId[]; segments: PointId[] } = { points: [], segments: [] };
   #seamSelection: SeamId[] = [];

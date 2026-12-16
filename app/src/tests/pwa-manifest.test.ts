@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -11,11 +12,30 @@ const manifest = JSON.parse(read('public/manifest.webmanifest').toString('utf8')
 const html = read('index.html').toString('utf8');
 const tokens = read('../build/toile.css').toString('utf8');
 
-/** The value of a primitive token in the dark theme (the first block of toile.css). */
-function darkToken(name: string): string {
-  const value = new RegExp(`--${name}: (#[0-9a-f]{6});`).exec(tokens)?.[1];
+/** The tokens of Ecru, the light theme and the default (the first block of toile.css). */
+const ecru = tokens.slice(0, tokens.indexOf('[data-theme="dark"]'));
+
+/** The sRGB value of a token in Ecru, through its var() references. */
+function ecruToken(name: string): string {
+  const value = new RegExp(`--${name}: ([^;]+);`).exec(ecru)?.[1];
   if (!value) throw new Error(`no --${name} in build/toile.css`);
-  return value;
+  const reference = /^var\(--([\w-]+)\)$/.exec(value);
+  return reference ? ecruToken(reference[1]) : value;
+}
+
+/** The color of the top-left pixel of an 8-bit RGB or RGBA PNG (no interlace). */
+function pngCorner(bytes: Buffer): string {
+  const channels = bytes[25] === 2 ? 3 : bytes[25] === 6 ? 4 : 0;
+  if (bytes[24] !== 8 || bytes[28] !== 0 || !channels) throw new Error('not an 8-bit RGB or RGBA PNG');
+  const data: Buffer[] = [];
+  for (let offset = 8; offset < bytes.length; ) {
+    const length = bytes.readUInt32BE(offset);
+    if (bytes.toString('ascii', offset + 4, offset + 8) === 'IDAT') data.push(bytes.subarray(offset + 8, offset + 8 + length));
+    offset += 12 + length;
+  }
+  // Byte 0 is the filter of the first line; every filter predicts 0 for the first pixel.
+  const pixel = inflateSync(Buffer.concat(data)).subarray(1, 4);
+  return `#${[...pixel].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 }
 
 /** Width and height of a PNG (IHDR). */
@@ -37,13 +57,13 @@ describe('web app manifest', () => {
     });
   });
 
-  it('has the colors of the dark theme: the menu bar and the app ground', () => {
-    // surface-panel and surface-app (dark) are graphite-900 and graphite-1000.
-    expect(tokens).toMatch(/--surface-panel: var\(--graphite-900\);/);
-    expect(tokens).toMatch(/--surface-app: var\(--graphite-1000\);/);
-    expect(manifest.theme_color).toBe(darkToken('graphite-900'));
-    expect(manifest.background_color).toBe(darkToken('graphite-1000'));
-    expect(html).toContain(`<meta name="theme-color" content="${darkToken('graphite-900')}" />`);
+  it('has the colors of Ecru, the default theme: the menu bar and the ground of the splash (brand-ecru)', () => {
+    expect(manifest.theme_color).toBe(ecruToken('surface-panel'));
+    expect(manifest.background_color).toBe(ecruToken('brand-ecru'));
+    expect(ecruToken('brand-ecru')).toBe(ecruToken('surface-panel'));
+    expect(html).toContain(`<meta name="theme-color" content="${ecruToken('surface-panel')}" />`);
+    // No dark flash: the page starts in Ecru before the app sets the theme.
+    expect(html).toMatch(/<html lang="en" data-theme="light">/);
   });
 
   it('icons: 192 and 512 PNG, maskable, and the SVG, all in public/icons', () => {
@@ -56,12 +76,18 @@ describe('web app manifest', () => {
     expect(read(`public/${svg!.src}`).toString('utf8')).toMatch(/^<svg /);
   });
 
-  it('the brand colors of the icon come from the tokens', () => {
+  it('the icon is one ink on one paper: brand-indigo on brand-ecru, from the tokens', () => {
     const svg = read('public/icons/icon.svg').toString('utf8');
-    const colors = new Set(svg.match(/#[0-9a-f]{6}/g));
-    expect([...colors].sort()).toEqual(
-      [darkToken('brand-indigo'), darkToken('brand-selvedge'), darkToken('brand-ecru'), darkToken('lime-400')].sort(),
-    );
+    const colors = new Set(svg.match(/#[0-9a-fA-F]{6}/g));
+    expect([...colors].sort()).toEqual([ecruToken('brand-indigo'), ecruToken('brand-ecru')].sort());
+    // The full-bleed icons (maskable, apple-touch-icon) take the paper color of #ground.
+    expect(svg).toMatch(new RegExp(`<rect id="ground"[^>]*fill="${ecruToken('brand-ecru')}"`));
+  });
+
+  it('the maskable icons are full bleed: the corners have the paper color', () => {
+    for (const file of ['icon-maskable-192.png', 'icon-maskable-512.png', 'apple-touch-icon.png']) {
+      expect(pngCorner(read(`public/icons/${file}`)), file).toBe(ecruToken('brand-ecru'));
+    }
   });
 });
 
