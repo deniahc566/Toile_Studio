@@ -57,6 +57,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import { formatZoom } from './pattern/zoom.js';
   import { isModShortcut, isPlainKey, isShiftDigit, shiftShortcutLabel } from './shortcuts.js';
   import { loadSampleAvatar } from './viewport/avatar.js';
+  import { loadBodyField } from './viewport/body-field.js';
   import { cameraCommandFor, cameraCommands, type CameraCommand } from './viewport/camera-commands.js';
   import { ViewportView } from './viewport/viewport-view.svelte.js';
   import { Simulation, isSimulateShortcut, simulationLabels } from './viewport/simulation.svelte.js';
@@ -87,7 +88,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   const patternView = new PatternView(editor, input, seams);
   const canZoom = $derived(patternView.view !== null);
   /** The 3D camera: UI state, not commands. */
-  const viewportView = new ViewportView(loadSampleAvatar);
+  const viewportView = new ViewportView(loadSampleAvatar, loadBodyField);
   const canMoveCamera = $derived(viewportView.camera !== null);
   /** The cloth simulation in the 3D view (ticket 13): not part of the project. */
   const simulation = new Simulation(

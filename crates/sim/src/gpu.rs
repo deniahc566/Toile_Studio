@@ -16,9 +16,15 @@
 //! | 7 | hinges | | STORAGE | | r | | | |
 //! | 8 | normals `vec4` (w = 0) | 16 B | VERTEX, STORAGE | | | | rw | |
 //! | 9 | motion (one `vec4`) | | STORAGE, COPY_SRC | | | | | rw |
+//! | 10 | body (uniform: the field's grid, the floor, friction range) | | | ✓ | ✓ | | | |
+//! | 11 | field (`r16float` 3D texture, `textureLoad`) | | TEXTURE_BINDING, COPY_DST | r | r | | | |
+//! | 12 | contacts (distance, friction, stiffness) | 16 B | STORAGE | r | r | | | |
 //!
-//! Storage buffers per stage: predict 3, solve 5, update 2, normals 4, motion 3 (tickets 15–17
-//! have 3 more in `solve`). The index buffer (u32, the triangles' corners) is for drawing only.
+//! Storage buffers per stage: predict 4, solve 6, update 2, normals 4, motion 3 (tickets 16–17
+//! have 2 more in `solve`). The index buffer (u32, the triangles' corners) is for drawing only.
+//! The body's field (ticket 15) is a texture, not a storage buffer: it is made once per body and
+//! device ([`ClothPipelines`] keeps the last one, so a cloth built again does not upload it
+//! again) and filled by the first frame that uses it (a copy from a staging buffer).
 //!
 //! **A frame** ([`GpuCloth::step`]): one compute pass; for each of the `substeps` steps: `predict`,
 //! `iterations` × (`solve` once per colour, the colour's slot range at its dynamic offset),
@@ -29,14 +35,15 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
 
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
+use crate::body::{Body, CONTACT_RANGE, FRICTION_SPEED, HARD_SHARE};
 use crate::params::{REST_TIME, SimParams, is_calm};
-use crate::setup::ClothSetup;
+use crate::setup::{ClothSetup, Contact};
 
 /// The WGSL source of the solver.
 pub const SHADER: &str = include_str!("solver.wgsl");
@@ -45,7 +52,9 @@ pub const WORKGROUP: u32 = 64;
 /// Threads of the one `measure_motion` workgroup (`MOTION_WORKGROUP`).
 pub const MOTION_WORKGROUP: u32 = 256;
 /// The most storage buffers one entry point binds (`solve`).
-pub const STORAGE_BUFFERS_PER_STAGE: u32 = 5;
+pub const STORAGE_BUFFERS_PER_STAGE: u32 = 6;
+/// The largest binding number (`contacts`).
+const LAST_BINDING: u32 = 12;
 /// Workgroup memory of `measure_motion`, bytes.
 const MOTION_WORKGROUP_BYTES: u32 = 3 * 4 * MOTION_WORKGROUP;
 /// Frames between two motion readings (a reading takes one or two frames to come back).
@@ -74,6 +83,43 @@ impl ParamsUniform {
             count: count as u32,
             keep_h: keep * h,
             pad: [0; 2],
+        }
+    }
+}
+
+/// `Body` in the shader (ticket 15).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct BodyUniform {
+    /// xyz: grid node (0, 0, 0), m; w: 1 / the grid step.
+    pub origin: [f32; 4],
+    /// xyz: the nodes along x, y, z; w: 1 if the cloth collides.
+    pub size: [u32; 4],
+    /// x: the floor height, m; y: the static friction range of a step, `FRICTION_SPEED` h (m);
+    /// z: `CONTACT_RANGE` (m); w: `HARD_SHARE`.
+    pub contact: [f32; 4],
+}
+
+impl BodyUniform {
+    /// The same numbers as the CPU step (`Body::sample`, `CpuSolver`). `None`: no body.
+    pub fn new(body: Option<&Body>, params: &SimParams) -> Self {
+        let Some(body) = body else {
+            return Self {
+                origin: [0.0, 0.0, 0.0, 1.0],
+                size: [1, 1, 1, 0],
+                contact: [0.0; 4],
+            };
+        };
+        let [nx, ny, nz] = body.size;
+        Self {
+            origin: [body.origin.x, body.origin.y, body.origin.z, 1.0 / body.cell],
+            size: [nx, ny, nz, 1],
+            contact: [
+                body.floor,
+                FRICTION_SPEED * params.step(),
+                CONTACT_RANGE,
+                HARD_SHARE,
+            ],
         }
     }
 }
@@ -119,7 +165,11 @@ pub fn check_limits(limits: &wgpu::Limits) -> Result<(), LimitError> {
     };
     need(
         limits.max_storage_buffers_per_shader_stage >= STORAGE_BUFFERS_PER_STAGE,
-        "it allows fewer than 5 storage buffers per shader stage",
+        "it allows fewer than 6 storage buffers per shader stage",
+    )?;
+    need(
+        limits.max_sampled_textures_per_shader_stage >= 1,
+        "it allows no texture in a compute shader",
     )?;
     need(
         limits.max_uniform_buffers_per_shader_stage >= 2,
@@ -130,8 +180,8 @@ pub fn check_limits(limits: &wgpu::Limits) -> Result<(), LimitError> {
         "it allows no dynamic uniform buffer",
     )?;
     need(
-        limits.max_bindings_per_bind_group >= 10,
-        "it allows fewer than 10 bindings per bind group",
+        limits.max_bindings_per_bind_group > LAST_BINDING,
+        "it allows fewer than 13 bindings per bind group",
     )?;
     need(
         limits.max_compute_invocations_per_workgroup >= MOTION_WORKGROUP
@@ -156,6 +206,100 @@ pub struct ClothPipelines {
     /// The stride of the colour ranges in the uniform buffer (the device's uniform offset
     /// alignment).
     range_stride: u64,
+    /// The last body field made on this device (ticket 15): a cloth built again with the same
+    /// body uses it again.
+    body: Arc<Mutex<Option<Arc<BodyTexture>>>>,
+}
+
+/// A body's signed distance field on the GPU: an `r16float` 3D texture (no sampler: the shader
+/// interpolates with `textureLoad`), filled by the first frame that uses it from a staging
+/// buffer (rows padded to 256 bytes), because [`GpuCloth::new`] has no queue. Without a body:
+/// a 1 × 1 × 1 texture (WebGPU clears it to zero) that the shader does not read.
+#[derive(Debug)]
+struct BodyTexture {
+    body: Option<Arc<Body>>,
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    /// The field's bytes and their row length, until a frame copies them.
+    staging: Mutex<Option<(wgpu::Buffer, u32)>>,
+}
+
+impl BodyTexture {
+    fn new(device: &wgpu::Device, body: Option<&Arc<Body>>) -> Result<Self, LimitError> {
+        let [nx, ny, nz] = body.map_or([1, 1, 1], |b| b.size);
+        let max = device.limits().max_texture_dimension_3d;
+        if nx.max(ny).max(nz) > max {
+            return Err(LimitError(format!(
+                "the avatar's field needs a 3D texture of {nx} × {ny} × {nz}"
+            )));
+        }
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("body field"),
+            size: wgpu::Extent3d {
+                width: nx,
+                height: ny,
+                depth_or_array_layers: nz,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: wgpu::TextureFormat::R16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D3),
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let staging = body.map(|body| {
+            let row = nx as usize * 2;
+            let stride = row.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize);
+            let mut bytes = vec![0u8; stride * (ny * nz) as usize];
+            for (line, values) in body.values.chunks_exact(nx as usize).enumerate() {
+                let out = &mut bytes[line * stride..line * stride + row];
+                out.copy_from_slice(bytemuck::cast_slice(values));
+            }
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("body field staging"),
+                contents: &bytes,
+                usage: wgpu::BufferUsages::COPY_SRC,
+            });
+            (buffer, stride as u32)
+        });
+        Ok(Self {
+            body: body.cloned(),
+            texture,
+            view,
+            staging: Mutex::new(staging),
+        })
+    }
+
+    /// Records the copy of the field into the texture, the first time only.
+    fn upload(&self, encoder: &mut wgpu::CommandEncoder) {
+        let Some((buffer, stride)) = lock(&self.staging).take() else {
+            return;
+        };
+        let size = self.texture.size();
+        encoder.copy_buffer_to_texture(
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(stride),
+                    rows_per_image: Some(size.height),
+                },
+            },
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            size,
+        );
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 #[derive(Debug, Clone)]
@@ -182,6 +326,16 @@ fn binding_type(binding: u32) -> wgpu::BindingType {
             ty: wgpu::BufferBindingType::Uniform,
             has_dynamic_offset: true,
             min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<RangeUniform>() as u64),
+        },
+        10 => wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<BodyUniform>() as u64),
+        },
+        11 => wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D3,
+            multisampled: false,
         },
         2 | 3 | 8 | 9 => storage(false),
         _ => storage(true),
@@ -238,13 +392,34 @@ impl ClothPipelines {
             motion: kernel("measure_motion", &MOTION),
             range_stride: (limits.min_uniform_buffer_offset_alignment as u64)
                 .max(std::mem::size_of::<RangeUniform>() as u64),
+            body: Arc::default(),
         })
+    }
+
+    /// The GPU field of `body`: the last one if it is the same body, else a new one.
+    fn body_texture(
+        &self,
+        device: &wgpu::Device,
+        body: Option<&Arc<Body>>,
+    ) -> Result<Arc<BodyTexture>, LimitError> {
+        let Some(body) = body else {
+            return BodyTexture::new(device, None).map(Arc::new);
+        };
+        let mut last = lock(&self.body);
+        if let Some(texture) = last.as_ref()
+            && texture.body.as_ref().is_some_and(|b| Arc::ptr_eq(b, body))
+        {
+            return Ok(texture.clone());
+        }
+        let texture = Arc::new(BodyTexture::new(device, Some(body))?);
+        *last = Some(texture.clone());
+        Ok(texture)
     }
 }
 
 /// The bindings of each entry point (the table in the module docs).
-pub const PREDICT: [u32; 4] = [0, 2, 3, 4];
-pub const SOLVE: [u32; 6] = [1, 2, 3, 5, 6, 7];
+pub const PREDICT: [u32; 7] = [0, 2, 3, 4, 10, 11, 12];
+pub const SOLVE: [u32; 9] = [1, 2, 3, 5, 6, 7, 10, 11, 12];
 pub const UPDATE: [u32; 3] = [0, 2, 3];
 pub const NORMALS: [u32; 5] = [0, 2, 5, 6, 8];
 pub const MOTION: [u32; 4] = [0, 3, 4, 9];
@@ -382,6 +557,8 @@ pub struct GpuCloth {
     slots: wgpu::Buffer,
     motion: wgpu::Buffer,
     motion_read: wgpu::Buffer,
+    /// The body's field (ticket 15; a stand-in without a body).
+    body: Arc<BodyTexture>,
     predict: wgpu::BindGroup,
     solve: wgpu::BindGroup,
     update: wgpu::BindGroup,
@@ -499,6 +676,17 @@ impl GpuCloth {
             &[0; 16],
             storage | wgpu::BufferUsages::COPY_SRC,
         );
+        let contacts = init(
+            "cloth contacts",
+            bytemuck::cast_slice::<Contact, u8>(&setup.contacts),
+            storage,
+        );
+        let body = pipelines.body_texture(device, setup.body.as_ref())?;
+        let body_uniform = init(
+            "cloth body",
+            bytemuck::bytes_of(&BodyUniform::new(setup.body.as_deref(), &params)),
+            wgpu::BufferUsages::UNIFORM,
+        );
         let motion_read = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cloth motion read"),
             size: 16,
@@ -544,6 +732,9 @@ impl GpuCloth {
                 6 => triangles.as_entire_binding(),
                 7 => hinges.as_entire_binding(),
                 8 => normals.as_entire_binding(),
+                10 => body_uniform.as_entire_binding(),
+                11 => wgpu::BindingResource::TextureView(&body.view),
+                12 => contacts.as_entire_binding(),
                 _ => motion.as_entire_binding(),
             }
         };
@@ -579,6 +770,7 @@ impl GpuCloth {
             slots,
             motion,
             motion_read,
+            body,
             predict,
             solve,
             update,
@@ -667,6 +859,7 @@ impl GpuCloth {
 
     /// Records `frames` frames into `encoder` (one compute pass, then the normals).
     pub fn encode(&mut self, encoder: &mut wgpu::CommandEncoder, frames: u32) {
+        self.body.upload(encoder);
         let pipelines = &self.pipelines;
         let count = self.setup.vertex_count() as u32;
         let groups = count.div_ceil(WORKGROUP);
@@ -878,6 +1071,8 @@ mod tests {
         assert_eq!(size_of("Slot"), std::mem::size_of::<SlotState>());
         assert_eq!(size_of("Triangle"), std::mem::size_of::<crate::Triangle>());
         assert_eq!(size_of("Hinge"), std::mem::size_of::<crate::Hinge>());
+        assert_eq!(size_of("Body"), std::mem::size_of::<BodyUniform>());
+        assert_eq!(size_of("Contact"), std::mem::size_of::<Contact>());
     }
 
     #[test]

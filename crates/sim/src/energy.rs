@@ -9,10 +9,13 @@
 //!   kept only when positive (it is negative under compression, where the cloth buckles).
 //! - Bending: the quadratic model of Bergou et al. 2006 (constant Hessian), see [`crate::Hinge`].
 //! - Inertia: `m / (2h²) |x − y|²`.
+//! - Contact with the body and the floor (ticket 15): [`contact_start`], [`add_contact`],
+//!   [`keep_out`].
 
-use glam::{Mat3, Vec3};
+use glam::{Mat3, Vec3, Vec4};
 
-use crate::setup::{Hinge, Triangle};
+use crate::body::HARD_SHARE;
+use crate::setup::{Contact, Hinge, Triangle};
 
 /// The membrane energy of a triangle, J.
 pub fn membrane_energy(t: &Triangle, x: [Vec3; 3]) -> f32 {
@@ -64,6 +67,107 @@ pub fn hinge_energy(hinge: &Hinge, x: [Vec3; 4]) -> f32 {
 /// `Σ w_j x_j`: the gradient for corner `c` is `w_c` times this.
 pub fn hinge_sum(hinge: &Hinge, x: [Vec3; 4]) -> Vec3 {
     x[0] * hinge.w[0] + x[1] * hinge.w[1] + x[2] * hinge.w[2] + x[3] * hinge.w[3]
+}
+
+/// The start of a step for a vertex that touches the body or the floor when the step begins
+/// (ticket 15): `motion` is its start point minus its position (the velocity part and its share
+/// of the step's gravity drop, see `cpu.rs`), `gravity` the step's gravity drop g h², `obstacle`
+/// [`crate::Body::obstacle`] at the vertex. Returns the motion to start from. The same operations
+/// as `contact_start` in `solver.wgsl`.
+///
+/// The motion into the body goes (the body holds the vertex), and the motion along the surface
+/// loses what Coulomb friction from the cloth's weight takes in one step (μ times the weight's
+/// part into the surface; a vertex that friction holds does not start to slide). The sweeps of
+/// one step cannot move a stiff piece far along its own plane (see `cpu.rs`): the start point
+/// mostly decides how far it slides, so friction must be in it; [`add_contact`] then adds the
+/// friction of the actual normal force (the weight, and the pressure of cloth pulled over the
+/// body) in the iterations.
+pub fn contact_start(motion: Vec3, gravity: Vec3, obstacle: Vec4, contact: &Contact) -> Vec3 {
+    let n = obstacle.truncate();
+    let normal = n.dot(motion);
+    let along = motion - n * normal;
+    let load = (-gravity.dot(n)).max(0.0);
+    let budget = contact.friction * load;
+    let slip = along.dot(along).sqrt();
+    let keep = if slip > budget {
+        1.0 - budget / slip
+    } else {
+        0.0
+    };
+    n * normal.max(0.0) + along * keep
+}
+
+/// The Newton step `step` of a vertex at `obstacle` ([`crate::Body::obstacle`]) from the body or
+/// the floor (ticket 15), changed so that it ends no nearer than [`crate::body::HARD_SHARE`] of the
+/// vertex's contact distance (on the tangent plane at the vertex: the normal part of the step is
+/// raised if needed). The penalty of [`add_contact`] holds cloth that comes at the body at a
+/// reasonable speed, or that is pulled round it as tight as a garment is, within that range; this
+/// is the hard limit behind it, for a piece that is pulled very hard (one that starts crumpled
+/// after [`crate::Body::push_out`], wound round an arm): the penalty alone would let it into the
+/// arm as far as the pull is strong. The same operations as `keep_out` in `solver.wgsl`.
+pub fn keep_out(step: Vec3, obstacle: Vec4, contact: &Contact) -> Vec3 {
+    let n = obstacle.truncate();
+    let least = HARD_SHARE * contact.distance - obstacle.w;
+    let normal = n.dot(step);
+    if normal < least {
+        step + n * (least - normal)
+    } else {
+        step
+    }
+}
+
+/// Adds the contact of a vertex at `x` with the body or the floor (ticket 15) to its block: the
+/// force (minus the gradient) and the Hessian of its inertia and elements in, the same with the
+/// contact out (unchanged if it does not touch). `obstacle` is [`crate::Body::obstacle`] at `x`
+/// (unit normal n, signed distance d), `previous` the vertex at the start of the step, `epsilon`
+/// the step's static friction range ([`crate::body::FRICTION_SPEED`] × h, metres). The same
+/// operations as `add_contact` in `solver.wgsl`.
+///
+/// - Normal: a penalty `½ k (d₀ − d)²` while d < d₀ (the contact distance), Hessian `k n nᵀ`
+///   (Gauss–Newton: the body's curvature is left out).
+/// - Friction: lagged Coulomb friction as in IPC (Li et al. 2020) and VBD: the tangential motion
+///   of the step `u = (I − n nᵀ)(x − previous)` meets `−μ λ f₁(|u|)/|u| u`, with
+///   `f₁(y)/y = (2 − y/ε)/ε` below ε (static: a stiff spring back to where the step started) and
+///   `1/y` above (sliding: μ λ against the motion); Hessian `μ λ f₁(|u|)/|u| (I − n nᵀ)`.
+/// - λ, the normal force, is the one after this iteration's step (the Newton step of the block
+///   with the normal term, its normal part; zero if the vertex leaves), not the one at `x`: the
+///   iterate can be far inside the body after a step that did not touch it (the start point of
+///   a free piece's step has the step's gravity in it), and the penalty there is hundreds of
+///   times the cloth's weight; friction from it would stop any sliding.
+pub fn add_contact(
+    force: Vec3,
+    hessian: Mat3,
+    x: Vec3,
+    previous: Vec3,
+    obstacle: Vec4,
+    contact: &Contact,
+    epsilon: f32,
+) -> (Vec3, Mat3) {
+    let depth = contact.distance - obstacle.w;
+    if depth.is_nan() || depth <= 0.0 {
+        return (force, hessian);
+    }
+    let n = obstacle.truncate();
+    let k = contact.stiffness;
+    let force = force + n * (k * depth);
+    let hessian = hessian + outer(n, n * k);
+    let Some(step) = solve3(hessian, force) else {
+        return (force, hessian);
+    };
+    let lambda = k * (depth - n.dot(step)).max(0.0);
+    let dx = x - previous;
+    let u = dx - n * n.dot(dx);
+    let slip = u.dot(u).sqrt();
+    let weight = if slip < epsilon {
+        (2.0 - slip / epsilon) / epsilon
+    } else {
+        1.0 / slip
+    };
+    let c = contact.friction * lambda * weight;
+    (
+        force - u * c,
+        hessian + (Mat3::from_diagonal(Vec3::splat(c)) - outer(n, n * c)),
+    )
 }
 
 /// `a bᵀ`.
