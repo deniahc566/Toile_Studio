@@ -22,7 +22,10 @@ impl SimParams {
     /// The interactive budget: 60 frames per simulated second, 6 steps of 6 iterations (36
     /// sweeps; more steps of fewer sweeps converge better for stiff cloth than the reverse, down
     /// to about 30 steps, where f32 positions near 1.6 m lose the h² g of a step). Air drag
-    /// 2/s: a terminal speed of about 5 m/s, about what a cotton sheet has face-on.
+    /// 2/s is a damping of the motion, not air: the same in every direction, it gives a terminal
+    /// speed of g / 2 ≈ 5 m/s, where a 140 g/m² sheet falls face-on at about 1.4 m/s
+    /// (½ ρ_air C_d v² = its weight, C_d ≈ 1.2) and edge-on much faster. It changes only the
+    /// motion, not the shape at rest (the lab tests, `tests/lab.rs`, check the shape at rest).
     pub const INTERACTIVE: SimParams = SimParams {
         frame_time: 1.0 / 60.0,
         substeps: 6,
