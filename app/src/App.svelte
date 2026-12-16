@@ -3,7 +3,6 @@ The Toile window: menu bar, tool rail, 2D and 3D panes, inspector and status bar
 Everything on screen comes from the engine snapshot; every change goes through engine.dispatch().
 -->
 <script lang="ts">
-  import FilePlus from '@lucide/svelte/icons/file-plus';
   import Scan from '@lucide/svelte/icons/scan';
   import ZoomIn from '@lucide/svelte/icons/zoom-in';
   import ZoomOut from '@lucide/svelte/icons/zoom-out';
@@ -24,6 +23,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
     type Tool,
   } from '@toile/ui';
   import EditMenu from './EditMenu.svelte';
+  import FileMenu from './FileMenu.svelte';
+  import SaveStatus from './SaveStatus.svelte';
   import HistoryButtons from './HistoryButtons.svelte';
   import PatternPane from './PatternPane.svelte';
   import PiecesPanel from './PiecesPanel.svelte';
@@ -31,11 +32,18 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import type { EngineStore } from './engine.svelte.js';
   import type { GpuStore } from './gpu.svelte.js';
   import { PatternView } from './pattern/pattern-view.svelte.js';
+  import { ProjectSession } from './projects.svelte.js';
   import type { ToolId } from './pattern/tools.svelte.js';
   import { formatZoom } from './pattern/zoom.js';
-  import { isModShortcut, isPlainKey, isShiftDigit, modShortcutLabel, shiftShortcutLabel } from './shortcuts.js';
+  import { isModShortcut, isPlainKey, isShiftDigit, shiftShortcutLabel } from './shortcuts.js';
 
-  let { engine, gpu }: { engine: EngineStore; gpu: GpuStore } = $props();
+  interface Props {
+    engine: EngineStore;
+    gpu: GpuStore;
+    /** The stored projects and autosave. Without it, nothing is saved (tests). */
+    projects?: ProjectSession;
+  }
+  let { engine, gpu, projects = new ProjectSession(engine, null) }: Props = $props();
 
   /** The selection and the edit commands. */
   const editor = new Editor(() => engine);
@@ -60,13 +68,25 @@ Everything on screen comes from the engine snapshot; every change goes through e
         ? 'Engine stopped'
         : project
           ? 'Project open'
-          : 'No project',
+          : projects.restoring
+            ? 'Opening project'
+            : 'No project',
   );
 
-  function newProject() {
+  /** The Open project dialog (File > Open project, Mod+O). */
+  let openDialog = $state(false);
+
+  // The engine has another project (new, open, open file): the old selection and draft go.
+  // (The projects prop does not change.)
+  // svelte-ignore state_referenced_locally
+  projects.onreplace = (reason) => {
     patternView.tools.cancel();
     editor.clearSelection();
-    engine.dispatch({ type: 'newProject' });
+    if (reason === 'open') patternView.zoomToFit();
+  };
+
+  function newProject() {
+    projects.newProject();
   }
 
   /** Zoom commands of the View menu, with their shortcuts. */
@@ -82,6 +102,13 @@ Everything on screen comes from the engine snapshot; every change goes through e
     // The Draw tool's keys first (Esc, Enter, Backspace while drawing), then undo, redo, delete.
     if (patternView.tools.keydown(event) || editor.keydown(event)) {
       event.preventDefault();
+      return;
+    }
+    // Mod+O: the Open project dialog. Mod+S: save now (autosave saves anyway; no browser dialog).
+    if (isModShortcut(event, 'o') || isModShortcut(event, 's')) {
+      event.preventDefault();
+      if (event.key.toLowerCase() === 'o') openDialog = ready && projects.available;
+      else void projects.autosave.flush();
       return;
     }
     const command = isModShortcut(event, 'n')
@@ -111,18 +138,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     <header class="top">
       <h1 class="brand">Toile</h1>
       <div class="menus">
-        <Menu label="File">
-          {#snippet trigger(props)}
-            <button {...props} type="button" class="tl-btn tl-btn--ghost">File</button>
-          {/snippet}
-          <MenuItem
-            label="New project"
-            icon={FilePlus}
-            shortcut={modShortcutLabel('N')}
-            disabled={!ready}
-            onSelect={newProject}
-          />
-        </Menu>
+        <FileMenu {engine} {projects} onNewProject={newProject} bind:dialogOpen={openDialog} />
         <EditMenu {editor} />
         <Menu label="View">
           {#snippet trigger(props)}
@@ -198,6 +214,10 @@ Everything on screen comes from the engine snapshot; every change goes through e
         <span class="tl-statusbar__item">Tool <b>{toolLabel}</b></span>
         {#if patternView.view}
           <span class="tl-statusbar__item" data-testid="zoom">Zoom <b>{formatZoom(patternView.view.zoom)}</b></span>
+        {/if}
+        {#if project}
+          <span class="tl-statusbar__spacer"></span>
+          <SaveStatus {projects} />
         {/if}
       </StatusBar>
     </footer>

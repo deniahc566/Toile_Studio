@@ -9,6 +9,10 @@ export type { Command, Snapshot, ProjectSnapshot } from './generated/toile_web.j
 export interface EngineCore {
   snapshot(): Snapshot;
   dispatch(command: Command): Snapshot;
+  /** The open project as a .toile file, or undefined if no project is open. */
+  save(): Uint8Array | undefined;
+  /** Opens a .toile file in place of the open project. Throws an Error (message for the user, `detail` for the console). */
+  load(bytes: Uint8Array): Snapshot;
 }
 
 export type EngineStatus = 'loading' | 'ready' | 'failed';
@@ -52,6 +56,32 @@ export class EngineStore {
         toast(error instanceof Error ? error.message : String(error), { tone: 'danger' });
       }
       return false;
+    }
+  }
+
+  /** The open project as a .toile file. Null if no project is open or the engine is not ready. */
+  save(): Uint8Array | null {
+    if (!this.#core) return null;
+    try {
+      return this.#core.save() ?? null;
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) this.crash(error);
+      else console.error(error);
+      return null;
+    }
+  }
+
+  /**
+   * Opens a .toile file in place of the open project (not an undo step: the history is cleared).
+   * Throws an Error with a message for the user if the file cannot open; then nothing changes.
+   */
+  open(bytes: Uint8Array): void {
+    if (!this.#core) throw new Error('The engine is not ready. Reload the page.');
+    try {
+      this.snapshot = this.#core.load(bytes);
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) this.crash(error);
+      throw error;
     }
   }
 

@@ -41,4 +41,14 @@ impl IdSource {
     pub(crate) fn point(&mut self) -> PointId {
         PointId(self.take())
     }
+
+    /// The ID that the next `piece()` or `point()` gives. A project file keeps it.
+    pub(crate) fn next(&self) -> u64 {
+        self.next
+    }
+
+    /// A source that gives `next` first: the counter of a project file that the engine opens.
+    pub(crate) fn starting_at(next: u64) -> Self {
+        Self { next: next.max(1) }
+    }
 }

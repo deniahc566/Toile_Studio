@@ -7,6 +7,7 @@
 //! ([`PatternCanvas`]) has its own surface on that device. A canvas reads the engine directly
 //! (shared `Rc`), so the pattern never goes through JavaScript.
 
+mod document;
 mod gpu;
 mod pattern_canvas;
 mod pattern_tools;
@@ -37,6 +38,8 @@ export interface Point {
 /** A request to change the engine state. See toile_engine::Command. */
 export type Command =
   | { type: "newProject" }
+  /** Name the open project (an undo step). Engine.load(bytes) opens a .toile file: it is not a command. */
+  | { type: "renameProject"; name: string }
   /** A straight closed outline through the points, in order (3 or more; do not repeat the first). */
   | { type: "addPiece"; points: Point[] }
   | { type: "renamePiece"; piece: PieceId; name: string }
