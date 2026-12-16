@@ -327,6 +327,20 @@ export class Editor implements EditHost, MarkHost {
     return this.#engine.dispatch({ type: 'setGrainline', piece, angle, placement: null });
   }
 
+  // ---- Fold line (ticket 09: fold/fold.ts) ----
+
+  /** Makes a straight outline segment the fold line of its piece (on), or removes the piece's fold line (off). */
+  setFold(segment: PointId, on: boolean): boolean {
+    const piece = this.segment(segment)?.piece;
+    if (piece === undefined) return false;
+    return this.#engine.dispatch(on ? { type: 'setFold', segment } : { type: 'clearFold', piece });
+  }
+
+  /** Makes a folded piece a normal piece with the full outline (one undo step). */
+  unfold(piece: PieceId): boolean {
+    return this.#engine.dispatch({ type: 'unfold', piece });
+  }
+
   /** What the Delete key deletes: the selected notches or points, the internal lines of the selected segments, else the selected pieces. */
   get deleteLabel(): string {
     const notches = this.selectedNotches.length;

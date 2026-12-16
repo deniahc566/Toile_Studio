@@ -294,16 +294,14 @@ impl Engine {
         }
         let mut best: Option<NotchHit> = None;
         for piece in self.pieces() {
-            for notch in piece.notches() {
-                let Some((on, inward)) = piece.notch_frame(notch) else {
-                    continue;
-                };
+            // A folded piece: also the mirrored notches, which give their real notch.
+            for (notch, on, inward, _) in piece.notch_images() {
                 let tip = Point::new(on.x + inward.x * NOTCH_DEPTH, on.y + inward.y * NOTCH_DEPTH);
                 let distance = distance_to_segment(at, on, tip);
                 if distance <= tolerance && best.is_none_or(|b| distance <= b.distance) {
                     best = Some(NotchHit {
                         piece: piece.id(),
-                        notch: notch.id(),
+                        notch,
                         distance,
                     });
                 }
@@ -313,7 +311,8 @@ impl Engine {
     }
 
     /// The nearest position on an outline within `tolerance` mm of `at` (internal lines are not
-    /// outlines). On a tie, the piece on top.
+    /// outlines). On a tie, the piece on top. On a folded piece: the full outline (a position on
+    /// the mirrored half gives the real segment and the same fraction), not the fold segment.
     pub fn outline_at(&self, at: Point, tolerance: f64) -> Option<OutlineHit> {
         let flatten = (tolerance * 0.25).clamp(1e-3, 0.5);
         let mut best: Option<OutlineHit> = None;

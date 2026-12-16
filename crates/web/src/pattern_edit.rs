@@ -2,6 +2,8 @@
 //! test for an edit (handle, point, notch, segment, piece), the marquee, point and handle drags,
 //! the pattern layer with the point handles, and the length labels. The points and segments of
 //! internal lines (ticket 08) are edited like those of outlines; notches are in `pattern_marks.rs`.
+//! A folded piece (ticket 09) shows its mirrored half with its points and handles; a drag there
+//! moves the real ones mirrored (`pattern_fold.rs`).
 //!
 //! All of this is UI state, not commands. A drag gives JavaScript the command for each pointer
 //! move (`dragTo`); JavaScript sends it to `Engine.dispatch` between `beginGesture` and
@@ -10,7 +12,7 @@
 
 use serde::Serialize;
 use toile_engine::geometry::{Path, Point, Rect, Segment};
-use toile_engine::{Command, Engine, HandleEnd, NotchId, PieceId, PointId};
+use toile_engine::{Command, Engine, HandleEnd, Mirror, NotchId, PieceId, PointId};
 use toile_render::grid::snap_step;
 use toile_render::{StrokeStyle, Strokes};
 use wasm_bindgen::prelude::*;
@@ -100,12 +102,15 @@ pub(crate) enum Drag {
         /// The position of `grab` and of the pointer at the start, mm.
         origin: Point,
         pointer: Point,
+        /// The fold mirror when the drag started on the mirrored `grab` (ticket 09).
+        mirror: Option<Mirror>,
     },
     Handle {
         segment: PointId,
         handle: HandleEnd,
-        /// The handle position minus the pointer at the start, mm.
+        /// The handle position (mirrored with `mirror`) minus the pointer at the start, mm.
         offset: Point,
+        mirror: Option<Mirror>,
     },
     /// A notch follows the pointer along its outline.
     Notch { notch: NotchId },
@@ -171,24 +176,27 @@ pub(crate) fn draw_pattern(
         if selection.binary_search(&piece.id()).is_ok() {
             selected.push(piece);
         } else {
-            strokes.path(&piece.path(), StrokeStyle::Outline);
+            strokes.path(&piece.full_path(), StrokeStyle::Outline);
         }
     }
     // Selected outlines last, so they are on top where pieces overlap.
     for piece in &selected {
         let parts: Vec<(Point, Segment)> = piece
-            .segments()
-            .filter(|(start, _, _)| edit.has_segment(*start))
-            .map(|(_, from, segment)| (from, segment))
+            .segment_images()
+            .into_iter()
+            .filter(|(start, ..)| {
+                edit.has_segment(*start) && piece.outline().iter().any(|s| s.start == *start)
+            })
+            .map(|(_, from, segment, _)| (from, segment))
             .collect();
         let has_points = piece.path_points().any(|id| edit.has_point(id))
             || piece.all_segments().any(|(id, _, _)| edit.has_segment(id))
             || piece.notches().iter().any(|n| edit.has_notch(n.id()));
         if parts.is_empty() && !has_points {
-            strokes.path(&piece.path(), StrokeStyle::Selection);
+            strokes.path(&piece.full_path(), StrokeStyle::Selection);
             continue;
         }
-        strokes.path(&piece.path(), StrokeStyle::Outline);
+        strokes.path(&piece.full_path(), StrokeStyle::Outline);
         for (from, segment) in parts {
             let path = Path {
                 start: from,
@@ -203,7 +211,7 @@ pub(crate) fn draw_pattern(
     }
     let touched = edit.touched_segments(engine);
     for piece in &selected {
-        for (start, from, segment) in piece.all_segments() {
+        for (start, from, segment, _) in piece.segment_images() {
             if let Segment::Cubic { ctrl1, ctrl2, to } = segment
                 && touched.contains(&start)
             {
@@ -211,10 +219,8 @@ pub(crate) fn draw_pattern(
                 strokes.curve_handle(to, ctrl2);
             }
         }
-        for id in piece.path_points() {
-            if let Some(at) = piece.point(id) {
-                strokes.point_handle(at, edit.has_point(id));
-            }
+        for (id, at, _) in piece.point_images() {
+            strokes.point_handle(at, edit.has_point(id));
         }
     }
 }
@@ -324,16 +330,21 @@ impl PatternCanvas {
         let points: Vec<PointId> = serde_wasm_bindgen::from_value(points)
             .map_err(|e| JsError::new(&format!("Not a list of point IDs: {e}")))?;
         let grab = PointId(grab as u64);
-        let origin = self.engine.borrow().pieces().find_map(|p| p.point(grab));
-        let Some(origin) = origin else {
+        let engine = self.engine.borrow();
+        let Some(origin) = engine.pieces().find_map(|p| p.point(grab)) else {
+            drop(engine);
             self.edit.drag = None;
             return Ok(false);
         };
+        let pointer = self.view.to_mm([x, y]);
+        let mirror = crate::pattern_fold::drag_mirror(&engine, &points, grab, pointer);
+        drop(engine);
         self.edit.drag = Some(Drag::Points {
             points,
             grab,
             origin,
-            pointer: self.view.to_mm([x, y]),
+            pointer,
+            mirror,
         });
         Ok(true)
     }
@@ -356,10 +367,14 @@ impl PatternCanvas {
             return Ok(false);
         };
         let pointer = self.view.to_mm([x, y]);
+        let mirror =
+            crate::pattern_fold::handle_mirror(&self.engine.borrow(), segment, position, pointer);
+        let position = crate::pattern_fold::flip(mirror, position);
         self.edit.drag = Some(Drag::Handle {
             segment,
             handle,
             offset: Point::new(position.x - pointer.x, position.y - pointer.y),
+            mirror,
         });
         Ok(true)
     }
@@ -378,12 +393,15 @@ impl PatternCanvas {
                 grab,
                 origin,
                 pointer,
+                mirror,
             }) => {
-                let mut target =
-                    Point::new(origin.x + at.x - pointer.x, origin.y + at.y - pointer.y);
+                // From the mirrored half: the image follows the pointer and snaps (ticket 09).
+                let start = crate::pattern_fold::flip(*mirror, *origin);
+                let mut target = Point::new(start.x + at.x - pointer.x, start.y + at.y - pointer.y);
                 if self.snap {
                     target = target.snap_to_grid(snap_step(self.view.scale()));
                 }
+                let target = crate::pattern_fold::flip(*mirror, target);
                 engine
                     .pieces()
                     .find_map(|p| p.point(*grab))
@@ -397,8 +415,10 @@ impl PatternCanvas {
                 segment,
                 handle,
                 offset,
+                mirror,
             }) => {
                 let target = Point::new(at.x + offset.x, at.y + offset.y);
+                let target = crate::pattern_fold::flip(*mirror, target);
                 handle_position(&engine, *segment, *handle)
                     .filter(|current| *current != target)
                     .map(|_| Command::MoveHandle {
