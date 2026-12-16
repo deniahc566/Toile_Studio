@@ -15,6 +15,7 @@
 //! The engine also owns the project file: [`Engine::save`] gives the open project as bytes and
 //! [`Engine::load`] opens them again (`document.rs`: format, version, migrations).
 
+mod allowance;
 mod command;
 mod curve;
 mod document;
@@ -36,6 +37,9 @@ mod project;
 mod seam;
 mod snapshot;
 
+pub use allowance::{
+    AllowanceSnapshot, DEFAULT_ALLOWANCE, EXPORT_TOLERANCE, MAX_ALLOWANCE, SegmentAllowanceSnapshot,
+};
 pub use command::Command;
 pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
 pub use edit::{HandleEnd, SegmentKind};
@@ -45,10 +49,11 @@ pub use hit::{HandleHit, PointHit, SegmentHit};
 pub use id::{InternalLineId, NotchId, PieceId, PointId, SeamId};
 pub use marks::{NotchHit, OutlineHit};
 pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
+pub use offset::{AllowanceError, MITER_LIMIT};
 pub use piece::{
-    AUTOMATIC_LENGTH, Curve, GrainPlacement, Grainline, InternalLine, MIN_AREA, MIN_GRAIN_LENGTH,
-    MIN_SEGMENT_LENGTH, NOTCH_DEPTH, Notch, ON_OUTLINE_TOLERANCE, OutlineSegment, Piece,
-    normalize_angle,
+    AUTOMATIC_LENGTH, Allowance, Curve, GrainPlacement, Grainline, InternalLine, MIN_AREA,
+    MIN_GRAIN_LENGTH, MIN_SEGMENT_LENGTH, NOTCH_DEPTH, Notch, ON_OUTLINE_TOLERANCE, OutlineSegment,
+    Piece, normalize_angle,
 };
 pub use placement::{
     DEFAULT_OFFSET_MM, MAX_OFFSET_MM, MAX_SHIFT_MM, MIN_OFFSET_MM, Placement, placed_positions,
@@ -161,6 +166,13 @@ impl Engine {
 
     pub fn piece(&self, id: PieceId) -> Option<&Piece> {
         self.project.as_ref()?.piece(id)
+    }
+
+    /// The cutting line of a piece (ticket 07): its outline offset by the seam allowance, as a
+    /// closed polyline in mm, within [`EXPORT_TOLERANCE`] of the true offset (for an export).
+    /// With no allowance, the flattened outline. `None` if the piece is not in the project.
+    pub fn cutting_outline(&self, piece: PieceId) -> Option<Result<Vec<Point>, AllowanceError>> {
+        Some(self.piece(piece)?.cutting_line(EXPORT_TOLERANCE))
     }
 
     /// The piece under a pointer at `at` (mm). An outline within `tolerance` mm wins (the nearest;
@@ -764,6 +776,28 @@ mod tests {
                 },
                 json!({ "type": "unplacePieces", "pieces": [1] }),
             ),
+            // Seam allowance (ticket 07).
+            (
+                Command::SetAllowance {
+                    pieces: vec![PieceId(1), PieceId(5)],
+                    width: 12.5,
+                },
+                json!({ "type": "setAllowance", "pieces": [1, 5], "width": 12.5 }),
+            ),
+            (
+                Command::SetSegmentAllowance {
+                    segments: vec![PointId(2)],
+                    width: Some(0.0),
+                },
+                json!({ "type": "setSegmentAllowance", "segments": [2], "width": 0.0 }),
+            ),
+            (
+                Command::SetSegmentAllowance {
+                    segments: vec![PointId(2), PointId(3)],
+                    width: None,
+                },
+                json!({ "type": "setSegmentAllowance", "segments": [2, 3], "width": null }),
+            ),
         ];
         for (command, wire) in cases {
             assert_eq!(serde_json::to_value(&command).unwrap(), wire);
@@ -843,7 +877,8 @@ mod tests {
                         "notches": [],
                         "grainline": { "angle": 0.0, "center": { "x": 15.0, "y": 20.0 }, "length": 24.0, "automatic": true },
                         "meshEdgeLength": 20.0,
-                        "placement": null
+                        "placement": null,
+                        "allowance": { "width": 10.0, "segments": [], "error": null }
                     }],
                     "seams": []
                 },
@@ -890,6 +925,18 @@ mod tests {
         assert_eq!(
             piece["notches"],
             json!([{ "id": 8, "segment": 4, "fraction": 0.25, "distance": 10.0, "x": 0.0, "y": 30.0 }])
+        );
+        // A seam allowance of its own on one segment (ticket 07).
+        engine
+            .apply(Command::SetSegmentAllowance {
+                segments: vec![PointId(3)],
+                width: Some(15.0),
+            })
+            .unwrap();
+        let wire = serde_json::to_value(engine.snapshot()).unwrap();
+        assert_eq!(
+            wire["project"]["pieces"][0]["allowance"],
+            json!({ "width": 10.0, "segments": [{ "segment": 3, "width": 15.0 }], "error": null })
         );
         // A placement on the avatar (ticket 14).
         engine

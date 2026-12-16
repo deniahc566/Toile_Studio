@@ -401,7 +401,13 @@ mod tests {
     #[test]
     fn touching_and_overlapping_edges_are_not_simple() {
         // A vertex on another edge.
-        let touch = [p(0.0, 0.0), p(10.0, 0.0), p(5.0, 10.0), p(5.0, 0.0), p(2.0, 5.0)];
+        let touch = [
+            p(0.0, 0.0),
+            p(10.0, 0.0),
+            p(5.0, 10.0),
+            p(5.0, 0.0),
+            p(2.0, 5.0),
+        ];
         assert!(!is_simple(&touch));
         // An edge that goes back over the one before (a spike).
         let spike = [p(0.0, 0.0), p(10.0, 0.0), p(5.0, 0.0), p(5.0, 5.0)];

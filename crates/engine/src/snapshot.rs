@@ -57,6 +57,8 @@ pub struct PieceSnapshot {
     pub mesh_edge_length: f64,
     /// Where the piece is on the avatar (ticket 14), or `None`: not in the 3D view.
     pub placement: Option<crate::placement::Placement>,
+    /// The seam allowance (ticket 07): the widths, and why there is no cutting line.
+    pub allowance: crate::allowance::AllowanceSnapshot,
 }
 
 /// One point of a piece. Wire format: `{ "id": 7, "x": 10.0, "y": 20.0 }` (mm).

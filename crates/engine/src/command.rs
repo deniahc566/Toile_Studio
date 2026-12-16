@@ -110,6 +110,17 @@ pub enum Command {
     /// Take pieces off the avatar ("Remove from avatar").
     UnplacePieces { pieces: Vec<PieceId> },
 
+    // Seam allowance (ticket 07). See `allowance.rs`.
+    /// The seam allowance of pieces, mm (0 to 100; 0: none). One undo step for all the pieces.
+    SetAllowance { pieces: Vec<PieceId>, width: f64 },
+    /// Give outline segments (by their start points) a seam allowance of their own, mm, or
+    /// (`width: None`) the width of their piece again. One undo step.
+    SetSegmentAllowance {
+        segments: Vec<PointId>,
+        #[serde(default)]
+        width: Option<f64>,
+    },
+
     /// Start a gesture (a drag): the next edits change the project live, and
     /// `CommitGesture` makes them one undo step. An open gesture is committed first.
     BeginGesture,

@@ -70,6 +70,10 @@ impl Project {
             placement @ (Command::PlacePieces { .. }
             | Command::SetPlacement { .. }
             | Command::UnplacePieces { .. }) => self.apply_placement(placement),
+            // Seam allowance (ticket 07): allowance.rs.
+            allowance @ (Command::SetAllowance { .. } | Command::SetSegmentAllowance { .. }) => {
+                self.apply_allowance(allowance)
+            }
             Command::NewProject
             | Command::Undo
             | Command::Redo
@@ -183,6 +187,7 @@ fn piece_snapshot(piece: &Piece) -> PieceSnapshot {
         grainline: crate::marks::grainline_snapshot(piece),
         mesh_edge_length: piece.mesh_edge_length(),
         placement: piece.placement().cloned(),
+        allowance: crate::allowance::allowance_snapshot(piece),
     }
 }
 

@@ -1,5 +1,6 @@
 use std::fmt;
 
+use crate::allowance::MAX_ALLOWANCE;
 use crate::id::{InternalLineId, NotchId, PieceId, PointId, SeamId};
 use crate::mesh_edge::{MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 use crate::piece::MIN_SEGMENT_LENGTH;
@@ -55,6 +56,8 @@ pub enum CommandError {
     PlacementOffsetNotValid,
     /// A placement shift or rotation that is not a valid number.
     PlacementNotValid,
+    /// A seam allowance outside the range (ticket 07).
+    AllowanceNotValid,
 }
 
 /// The longest piece name, in characters.
@@ -142,6 +145,10 @@ impl fmt::Display for CommandError {
             Self::PlacementNotValid => write!(
                 f,
                 "The position on the avatar is not valid. Type a number for the rotation and the shift."
+            ),
+            Self::AllowanceNotValid => write!(
+                f,
+                "The seam allowance is not valid. Type a width from 0 to {MAX_ALLOWANCE} mm."
             ),
         }
     }
