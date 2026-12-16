@@ -1239,6 +1239,14 @@ try {
   for (const ratio of [1, 1.5, 2, 3]) {
     await check(`2D canvas follows the pane size at devicePixelRatio ${ratio}: one canvas pixel per device pixel`, async () => {
       const { context, page, problems } = await openCanvasWithPiece({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: ratio });
+      // No seam allowance (ticket 07): in a narrow window, after Zoom to fit, its dashed cutting
+      // line is a few device pixels from the outline, inside the window that measures the outline.
+      await page.locator('[role="tree"][aria-label="Pieces"] [role="treeitem"]').first().click();
+      const allowance = page.getByRole('spinbutton', { name: 'Seam allowance', exact: true });
+      await allowance.fill('0');
+      await allowance.press('Enter');
+      await allowance.blur();
+      await page.keyboard.press('Escape'); // clear the selection: the outline is canvas-outline again
       for (const viewport of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }, { width: 1033, height: 701 }, { width: 320, height: 700 }]) {
         await page.setViewportSize(viewport);
         await page.waitForFunction(
