@@ -8,3 +8,4 @@ gallery-dist/
 .DS_Store
 # wasm-bindgen output (npm run build:wasm)
 app/src/generated/
+.claude/

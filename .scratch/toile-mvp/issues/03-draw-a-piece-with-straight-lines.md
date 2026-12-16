@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 2D pattern canvas with WebGPU
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Draw tool in the tool rail, with a shortcut. Click or tap adds a point. Click on the first point or Enter closes the piece. Esc cancels.
 - [x] A closed piece shows in the pieces tree list. The user can select it on the canvas or in the list.
