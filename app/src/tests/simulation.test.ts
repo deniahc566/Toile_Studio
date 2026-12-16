@@ -66,6 +66,11 @@ class FakeHost implements SimulationHost {
   wasm: FakeCanvas | null = new FakeCanvas();
   beforeFrame: (() => { draw: boolean; more: boolean }) | null = null;
   requests = 0;
+  prepared = 0;
+  bodyPending = false;
+  prepareBody(): void {
+    this.prepared += 1;
+  }
   requestFrame(): void {
     this.requests += 1;
   }
@@ -129,6 +134,17 @@ describe('Simulation', () => {
     host.beforeFrame!();
     expect(canvas.builds).toBe(1);
     expect(simulation.state).toBe('running');
+  });
+
+  it('asks for the field at Simulate and says "Preparing the avatar" while it waits', () => {
+    const { host, canvas, simulation } = setup();
+    canvas.sync = 'body';
+    host.bodyPending = true;
+    simulation.play();
+    expect(host.prepared).toBeGreaterThan(0);
+    expect(simulation.label).toBe('Preparing the avatar');
+    host.bodyPending = false;
+    expect(simulation.label).toBe('Meshing');
   });
 
   it('draws only after a step: a busy GPU skips the frame', () => {

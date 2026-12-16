@@ -114,6 +114,53 @@ export async function simulationChecks(h) {
     return sum / count;
   }
 
+  await check('the body field is made at the first Simulate only: no body worker before, one after, none for later Simulates (ticket 29)', async () => {
+    const requests = [];
+    const opened = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const { context, page, problems } = opened;
+    page.on('request', (request) => {
+      if (/body-worker/.test(request.url())) requests.push(request.url());
+    });
+    // The page was loaded before the listener: the entries of the resource timing say the same.
+    const workerLoads = () => page.evaluate(() => performance.getEntriesByType('resource').filter((e) => /body-worker/.test(e.name)).length);
+    await page.evaluate(countFrames);
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
+    for (let i = 0; i < 2; i++) await page.keyboard.press('-');
+    await drawPiece(page, RECT);
+    await waitForStatus(page, '1 piece');
+    await page.keyboard.press('v');
+    await place(page, 'torso-front', 1);
+    await page.waitForTimeout(3000);
+    assert.equal(await workerLoads(), 0, 'no body worker script after start-up and drawing');
+    assert.equal(requests.length, 0, 'no body worker request after start-up and drawing');
+    assert.equal(await page.locator(CANVAS).getAttribute('data-body'), 'idle');
+    // Collect the status texts: the first Simulate shows that it prepares the avatar.
+    await page.evaluate(() => {
+      window.__toileTexts = new Set();
+      const read = () => {
+        const text = document.querySelector('[data-testid="simulation-status"]')?.textContent?.replace(/\s+/g, ' ').trim();
+        if (text) window.__toileTexts.add(text);
+      };
+      new MutationObserver(read).observe(document.body, { subtree: true, childList: true, characterData: true });
+      read();
+    });
+    await page.keyboard.press('Shift+Space');
+    await waitForState(page, 'running');
+    assert.equal(await workerLoads(), 1, 'one body worker script after the first Simulate');
+    const texts = await page.evaluate(() => [...window.__toileTexts]);
+    assert.ok(texts.some((text) => text.startsWith('Cloth Preparing the avatar')), `the status says that it prepares the avatar (saw: ${texts.join(' | ')})`);
+    assert.equal(await page.locator(CANVAS).getAttribute('data-body'), 'ready');
+    // A later Simulate does not wait and does not start another worker.
+    await page.keyboard.press('Shift+Space');
+    await waitForState(page, 'paused');
+    await page.getByRole('button', { name: 'Reset simulation' }).click();
+    await page.keyboard.press('Shift+Space');
+    await waitForState(page, 'running');
+    assert.equal(await workerLoads(), 1, 'no second body worker');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   await check('Simulate (Shift+Space): the placed piece becomes the cloth, moves, comes to rest, and then no frame is drawn', async () => {
     const { context, page, problems } = await openPiece();
     const button = page.getByRole('button', { name: 'Simulate', exact: true });
@@ -171,9 +218,9 @@ export async function simulationChecks(h) {
 
   await check('a piece on the left arm falls onto it and comes to rest on the body, no vertex inside (ticket 15)', async () => {
     const { context, page, problems } = await openPiece(RECT, { point: 'arm-left' });
-    assert.equal(await page.locator(CANVAS).getAttribute('data-body'), 'ready', 'the collision field is made (in a worker)');
     await page.keyboard.press('Shift+Space');
     await waitForState(page, 'running');
+    assert.equal(await page.locator(CANVAS).getAttribute('data-body'), 'ready', 'the collision field is made (in a worker) before the cloth runs');
     await page.waitForFunction(() => window.__toileSimulation.info().frames >= 30, null, { timeout: 30_000 });
     const falling = await contact(page);
     assert.ok(falling.body > 0, `a vertex is ${mm(-falling.body)} inside the body after 30 frames`);

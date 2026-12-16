@@ -45,6 +45,10 @@ export interface SimulationHost {
   requestFrame(): void;
   /** The cloth drag (ticket 17): the simulation says when a press can take the cloth. */
   cloth?: { draggable(): boolean; moved(): void } | null;
+  /** Starts making the avatar's collision field (ticket 29: only the first Simulate does). */
+  prepareBody?(): void;
+  /** The field was asked for and is not made yet. */
+  readonly bodyPending?: boolean;
 }
 
 /** Turns meshing on while the simulation needs meshes (MeshStore). */
@@ -54,6 +58,9 @@ export interface MeshNeed {
 
 /** The frame time in the status bar changes at most this often, ms. */
 const FRAME_TIME_INTERVAL = 250;
+
+/** The status text while the avatar's collision field is made (the first Simulate, ticket 29). */
+export const preparingLabel = 'Preparing the avatar';
 
 /** The labels of the states in the status bar. */
 export const simulationLabels: Record<SimulationState, string> = {
@@ -148,6 +155,11 @@ export class Simulation {
     };
   }
 
+  /** The status bar text: "Preparing the avatar" while the first Simulate waits for the collision field. */
+  get label(): string {
+    return this.state === 'waiting' && this.#host.bodyPending ? preparingLabel : simulationLabels[this.state];
+  }
+
   /** Running or about to run (the Simulate button shows Pause). */
   get running(): boolean {
     return this.state === 'running' || this.state === 'waiting';
@@ -173,6 +185,8 @@ export class Simulation {
       return;
     }
     this.state = 'waiting';
+    // The field is made while the meshes are (the first Simulate only; the view keeps it).
+    this.#host.prepareBody?.();
     this.#meshes.setNeeded(true);
     this.sync();
   }
@@ -202,6 +216,7 @@ export class Simulation {
     const fresh = canvas !== this.#canvas || !canvas.hasCloth;
     // Wait for the meshes, or for the avatar's collision field (ticket 15; a frame of the 3D view
     // calls sync again when it comes).
+    if (sync === 'body') this.#host.prepareBody?.();
     if ((sync === 'meshing' || sync === 'body') && (fresh || this.state === 'waiting')) {
       this.state = 'waiting';
       return;
