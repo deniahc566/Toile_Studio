@@ -1340,6 +1340,19 @@
           "alpha": 0.5
         },
         "$description": "Dark halo under axis lines and selection in 3D, so they read on any fabric."
+      },
+      "cloth": {
+        "$type": "color",
+        "$value": {
+          "colorSpace": "oklch",
+          "components": [
+            0.94,
+            0.022,
+            86
+          ],
+          "alpha": 1
+        },
+        "$description": "Cloth in 3D before it has a fabric color: unbleached muslin, the cloth a toile is sewn in. Warmer than the ecru paper, so it reads against the neutral gray avatar."
       }
     },
     "salon": {

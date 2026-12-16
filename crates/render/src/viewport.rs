@@ -44,7 +44,7 @@ pub struct ViewportPalette {
     pub ground_light: Rgba,
     pub key: Rgba,
     /// Placed pieces and the simulated cloth before they have a fabric (tickets 14, 13):
-    /// `brand-ecru`, the color of toile.
+    /// `viewport-cloth`, unbleached muslin, the cloth a toile is sewn in.
     pub cloth: Rgba,
     /// The selected pieces' highlight: `viewport-selection`.
     pub selection: Rgba,
@@ -63,7 +63,7 @@ impl Default for ViewportPalette {
             sky: [0.42, 0.42, 0.42, 1.0],
             ground_light: [0.12, 0.12, 0.12, 1.0],
             key: [0.78, 0.78, 0.78, 1.0],
-            cloth: shared::BRAND_ECRU,
+            cloth: shared::VIEWPORT_CLOTH,
             selection: shared::VIEWPORT_SELECTION,
         }
     }

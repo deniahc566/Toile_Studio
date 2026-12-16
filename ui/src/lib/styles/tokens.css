@@ -88,6 +88,7 @@
   --viewport-bottom: #424242;
   --viewport-selection: var(--gilt-300);
   --viewport-halo: #080e2180;
+  --viewport-cloth: #f2eadb;
   --salon-ground: var(--ecru-100);
   --salon-ink: #b0bed8;
   --map-0: #faf1dc;
@@ -228,6 +229,7 @@
     --aubergine-600: color(display-p3 0.6222 0.3823 0.6897);
     --viewport-selection: color(display-p3 0.9256 0.8095 0.4571);
     --viewport-halo: color(display-p3 0.0361 0.0548 0.1232 / 0.5);
+    --viewport-cloth: color(display-p3 0.9429 0.9205 0.865);
     --salon-ink: color(display-p3 0.7015 0.7444 0.8389);
     --map-0: color(display-p3 0.975 0.947 0.8698);
     --map-1: color(display-p3 0.9042 0.7381 0.446);

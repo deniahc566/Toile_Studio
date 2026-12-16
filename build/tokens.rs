@@ -11,6 +11,7 @@ pub mod shared {
     pub const VIEWPORT_BOTTOM: Rgba = [0.054872, 0.054872, 0.054872, 1.0000];
     pub const VIEWPORT_SELECTION: Rgba = [0.888190, 0.610832, 0.128600, 1.0000];
     pub const VIEWPORT_HALO: Rgba = [0.002438, 0.004445, 0.014980, 0.5000];
+    pub const VIEWPORT_CLOTH: Rgba = [0.885438, 0.826710, 0.708382, 1.0000];
     pub const SALON_GROUND: Rgba = [0.956946, 0.946640, 0.922072, 1.0000];
     pub const SALON_INK: Rgba = [0.435892, 0.516452, 0.688683, 1.0000];
     pub const MAP_0: Rgba = [0.957581, 0.881004, 0.712643, 1.0000];
