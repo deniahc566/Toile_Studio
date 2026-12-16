@@ -197,7 +197,10 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
       await again.goto(site.url);
       await waitForStatus(again, '1 piece');
       await shot(again, 'offline-start');
-      assert.deepEqual(site.requests, [], 'nothing went to the server');
+      // The browser's own update check of the worker script (a soft update some time after a
+      // navigation) does not come from the page, so the emulated offline mode does not stop it;
+      // on a slow machine it reaches the server before this line. It is not a request of the app.
+      assert.deepEqual(site.requests.filter((path) => path !== '/sw.js'), [], 'nothing of the app went to the server');
       await context.setOffline(false);
       assert.deepEqual(problems, []);
       await context.close();

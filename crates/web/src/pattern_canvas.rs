@@ -185,13 +185,13 @@ impl PatternCanvas {
         self.view.set_zoom_at(self.view.css_center(), zoom);
     }
 
-    /// Shows all the pieces, as large as possible.
+    /// Shows all the pieces with their cutting lines, as large as possible.
     #[wasm_bindgen(js_name = zoomToFit)]
     pub fn zoom_to_fit(&mut self) {
         let engine = self.engine.borrow();
         let bounds = engine
             .pieces()
-            .map(|piece| piece.full_path().bounds())
+            .map(|piece| crate::pattern_allowance::fit_bounds(&engine, piece))
             .reduce(Rect::union);
         self.view.fit(bounds);
     }
