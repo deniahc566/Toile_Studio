@@ -9,7 +9,7 @@
 //! `engine.cuttingOutline(piece)` gives the line for an export, within 0.01 mm.
 
 use toile_engine::PieceId;
-use toile_engine::geometry::{Path, Point, Segment};
+use toile_engine::geometry::{Path, Point, Rect, Segment};
 use toile_render::{StrokeStyle, Strokes};
 use wasm_bindgen::prelude::*;
 
@@ -47,6 +47,23 @@ pub(crate) fn draw_allowances(strokes: &mut Strokes, engine: &toile_engine::Engi
             }
         }
     }
+}
+
+/// The bounds that Zoom to fit shows for a piece: its cutting line (cached, see
+/// `Engine::cutting_line`) if it has one, else its outline (no allowance, or the cutting line
+/// has an error).
+pub(crate) fn fit_bounds(engine: &toile_engine::Engine, piece: &toile_engine::Piece) -> Rect {
+    let outline = piece.full_path().bounds();
+    if !piece.has_allowance() {
+        return outline;
+    }
+    let Some(Ok(line)) = engine.cutting_line(piece.id()) else {
+        return outline;
+    };
+    line.iter().fold(outline, |mut bounds, &point| {
+        bounds.include(point);
+        bounds
+    })
 }
 
 /// The dashes of a closed polyline: [`ALLOWANCE_DASHES`] with `unit` mm per CSS px, stretched a
@@ -164,5 +181,33 @@ mod tests {
             dashes(&rectangle, f64::NAN),
             [[rectangle.to_vec(), vec![rectangle[0]]].concat()]
         );
+    }
+
+    #[test]
+    fn fit_bounds_include_the_cutting_line_else_the_outline() {
+        use toile_engine::Command;
+        let mut engine = toile_engine::Engine::new();
+        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::AddPiece {
+                points: vec![p(0.0, 0.0), p(80.0, 0.0), p(80.0, 60.0), p(0.0, 60.0)],
+            })
+            .unwrap();
+        let piece = engine.pieces().next().unwrap().id();
+        let bounds = |engine: &toile_engine::Engine| {
+            fit_bounds(engine, engine.pieces().next().unwrap())
+        };
+        let near = |rect: Rect, min: [f64; 2], max: [f64; 2]| {
+            assert!((rect.min.x - min[0]).abs() < 0.1 && (rect.min.y - min[1]).abs() < 0.1, "{rect:?}");
+            assert!((rect.max.x - max[0]).abs() < 0.1 && (rect.max.y - max[1]).abs() < 0.1, "{rect:?}");
+        };
+        engine
+            .apply(Command::SetAllowance { pieces: vec![piece], width: 100.0 })
+            .unwrap();
+        near(bounds(&engine), [-100.0, -100.0], [180.0, 160.0]);
+        engine
+            .apply(Command::SetAllowance { pieces: vec![piece], width: 0.0 })
+            .unwrap();
+        near(bounds(&engine), [0.0, 0.0], [80.0, 60.0]);
     }
 }
