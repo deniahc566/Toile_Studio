@@ -8,6 +8,7 @@
 //! (sort and sweep), so n edges take about n log n plus the candidate pairs.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 
 use crate::geometry::Point;
 
@@ -20,7 +21,7 @@ const SNAP: f64 = 1e-6;
 /// ends and the next starts.
 pub(crate) fn is_simple(points: &[Point]) -> bool {
     let mut simple = true;
-    crossings(&Edges::new(&[points]), &mut |_| {
+    crossings(&Edges::new(&[points], &[]), &mut |_| {
         simple = false;
         false
     });
@@ -31,45 +32,52 @@ pub(crate) fn is_simple(points: &[Point]) -> bool {
 /// positive area (clockwise on the screen, y down), without the first point again at the end.
 /// It can touch itself at a point (two parts of the union that meet at one point), but it does
 /// not cross itself. `None` if it has no area.
-pub(crate) fn outer_boundary(rings: &[Vec<Point>]) -> Option<Vec<Point>> {
+pub(crate) fn outer_boundary(rings: &[Vec<Point>], open: &[Vec<Point>]) -> Option<Vec<Point>> {
     let rings: Vec<&[Point]> = rings.iter().map(Vec::as_slice).collect();
-    let edges = Edges::new(&rings);
+    let open: Vec<&[Point]> = open.iter().map(Vec::as_slice).collect();
+    let edges = Edges::new(&rings, &open);
     if edges.ends.is_empty() {
         return None;
     }
-    // Each edge's cut points: (parameter, point).
-    let mut cuts: Vec<Vec<(f64, Point)>> = edges
-        .ends
-        .iter()
-        .map(|&(a, b)| vec![(0.0, a), (1.0, b)])
-        .collect();
+    // Each edge's cuts: (edge, parameter, point), its two ends included.
+    let mut cuts: Vec<(usize, f64, Point)> = Vec::with_capacity(4 * edges.ends.len());
+    for (edge, &(a, b)) in edges.ends.iter().enumerate() {
+        cuts.push((edge, 0.0, a));
+        cuts.push((edge, 1.0, b));
+    }
     crossings(&edges, &mut |hit| {
-        cuts[hit.edge].push((hit.t, hit.point));
+        cuts.push((hit.edge, hit.t, hit.point));
         true
     });
+    cuts.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
     let mut graph = Graph::default();
-    for edge_cuts in &mut cuts {
-        edge_cuts.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let ids: Vec<usize> = edge_cuts.iter().map(|&(_, p)| graph.vertex(p)).collect();
-        for pair in ids.windows(2) {
-            graph.edge(pair[0], pair[1]);
+    let mut previous: Option<(usize, usize)> = None;
+    for &(edge, _, point) in &cuts {
+        let vertex = graph.vertex(point);
+        if let Some((previous_edge, previous_vertex)) = previous
+            && previous_edge == edge
+        {
+            graph.edge(previous_vertex, vertex);
         }
+        previous = Some((edge, vertex));
     }
     let ring = graph.outer_face()?;
     let polygon: Vec<Point> = ring.iter().map(|&v| graph.points[v]).collect();
     (polygon.len() >= 3 && area(&polygon) > 0.0).then_some(polygon)
 }
 
-/// The edges of closed polylines, and which ones follow each other.
+/// The edges of polylines, and which ones follow each other.
 struct Edges {
     /// The two ends of each edge.
     ends: Vec<(Point, Point)>,
-    /// For each edge, the edge after it in its polyline.
+    /// For each edge, the edge after it in its polyline (`usize::MAX` after the last edge of an
+    /// open polyline).
     next: Vec<usize>,
 }
 
 impl Edges {
-    fn new(rings: &[&[Point]]) -> Edges {
+    /// The edges of closed polylines (`rings`, 3 or more points) and open ones (2 or more).
+    fn new(rings: &[&[Point]], open: &[&[Point]]) -> Edges {
         let mut ends = Vec::new();
         let mut next = Vec::new();
         for ring in rings.iter().filter(|ring| ring.len() >= 3) {
@@ -78,6 +86,17 @@ impl Edges {
             for k in 0..m {
                 ends.push((ring[k], ring[(k + 1) % m]));
                 next.push(first + (k + 1) % m);
+            }
+        }
+        for line in open {
+            let first = ends.len();
+            for k in 1..line.len() {
+                ends.push((line[k - 1], line[k]));
+                next.push(if k + 1 < line.len() {
+                    first + k
+                } else {
+                    usize::MAX
+                });
             }
         }
         Edges { ends, next }
@@ -192,13 +211,25 @@ fn intersect(p1: Point, p2: Point, q1: Point, q2: Point) -> Vec<(bool, f64, Poin
     cuts
 }
 
+/// The 8 cells around a cell of the graph's grid.
+const NEIGHBOUR_CELLS: [(i64, i64); 8] = [
+    (-1, -1),
+    (-1, 0),
+    (-1, 1),
+    (0, -1),
+    (0, 1),
+    (1, -1),
+    (1, 0),
+    (1, 1),
+];
+
 /// A plane graph: vertices (points snapped together) and undirected edges.
 #[derive(Default)]
 struct Graph {
     points: Vec<Point>,
     neighbours: Vec<Vec<usize>>,
-    cells: HashMap<(i64, i64), Vec<usize>>,
-    edges: HashSet<(usize, usize)>,
+    cells: HashMap<(i64, i64), Vec<usize>, FastHash>,
+    edges: HashSet<(usize, usize), FastHash>,
 }
 
 impl Graph {
@@ -206,15 +237,14 @@ impl Graph {
     fn vertex(&mut self, point: Point) -> usize {
         let cell = |v: f64| (v / SNAP).floor() as i64;
         let (cx, cy) = (cell(point.x), cell(point.y));
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                if let Some(ids) = self.cells.get(&(cx + dx, cy + dy))
-                    && let Some(&id) = ids
-                        .iter()
-                        .find(|&&id| self.points[id].distance(point) <= SNAP)
-                {
-                    return id;
-                }
+        // Its own cell first: most points are the same point again.
+        for (dx, dy) in std::iter::once((0, 0)).chain(NEIGHBOUR_CELLS) {
+            if let Some(ids) = self.cells.get(&(cx + dx, cy + dy))
+                && let Some(&id) = ids
+                    .iter()
+                    .find(|&&id| self.points[id].distance(point) <= SNAP)
+            {
+                return id;
             }
         }
         let id = self.points.len();
@@ -292,6 +322,43 @@ impl Graph {
     }
 }
 
+/// A fast hash for small integer keys (the multiply-rotate hash of rustc, "FxHash"): the
+/// standard SipHash made the graph slow. The keys come from geometry, not from an attacker.
+type FastHash = BuildHasherDefault<FxHasher>;
+
+#[derive(Default)]
+struct FxHasher(u64);
+
+impl FxHasher {
+    fn add(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+}
+
+impl Hasher for FxHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.add(u64::from(byte));
+        }
+    }
+
+    fn write_u64(&mut self, word: u64) {
+        self.add(word);
+    }
+
+    fn write_i64(&mut self, word: i64) {
+        self.add(word as u64);
+    }
+
+    fn write_usize(&mut self, word: usize) {
+        self.add(word as u64);
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
 /// The ring without the parts that go out along an edge and back (u, v, u).
 fn without_spikes(mut ring: Vec<usize>) -> Vec<usize> {
     // A ring that starts at `start` and comes back to it: the last vertex is not repeated.
@@ -360,13 +427,13 @@ mod tests {
     fn a_square_is_simple_and_its_own_boundary() {
         let square = [p(0.0, 0.0), p(10.0, 0.0), p(10.0, 10.0), p(0.0, 10.0)];
         assert!(is_simple(&square));
-        let boundary = outer_boundary(&[square.to_vec()]).unwrap();
+        let boundary = outer_boundary(&[square.to_vec()], &[]).unwrap();
         assert_eq!(boundary.len(), 4);
         assert!(area(&boundary) > 0.0);
         // The other direction gives the same positive boundary.
         let mut reversed = square.to_vec();
         reversed.reverse();
-        assert_eq!(area(&outer_boundary(&[reversed]).unwrap()), 100.0);
+        assert_eq!(area(&outer_boundary(&[reversed], &[]).unwrap()), 100.0);
     }
 
     #[test]
@@ -374,7 +441,7 @@ mod tests {
         // A bow tie: the boundary goes around both triangles through the crossing.
         let bow = [p(0.0, 0.0), p(10.0, 10.0), p(10.0, 0.0), p(0.0, 10.0)];
         assert!(!is_simple(&bow));
-        let boundary = outer_boundary(&[bow.to_vec()]).unwrap();
+        let boundary = outer_boundary(&[bow.to_vec()], &[]).unwrap();
         assert_eq!(boundary.len(), 6, "{boundary:?}");
         assert!((area(&boundary) - 50.0).abs() < 1e-9);
     }
@@ -393,7 +460,7 @@ mod tests {
             p(0.0, 10.0),
         ];
         assert!(!is_simple(&looped));
-        let boundary = outer_boundary(&[looped.to_vec()]).unwrap();
+        let boundary = outer_boundary(&[looped.to_vec()], &[]).unwrap();
         assert!((area(&boundary) - 100.0).abs() < 1e-9, "{boundary:?}");
         assert!(is_simple(&boundary));
     }
@@ -412,7 +479,7 @@ mod tests {
         // An edge that goes back over the one before (a spike).
         let spike = [p(0.0, 0.0), p(10.0, 0.0), p(5.0, 0.0), p(5.0, 5.0)];
         assert!(!is_simple(&spike));
-        let boundary = outer_boundary(&[spike.to_vec()]).unwrap();
+        let boundary = outer_boundary(&[spike.to_vec()], &[]).unwrap();
         assert!((area(&boundary) - 12.5).abs() < 1e-9, "{boundary:?}");
         // Points on one line in a row are simple.
         let straight = [p(0.0, 0.0), p(5.0, 0.0), p(10.0, 0.0), p(10.0, 10.0)];
@@ -421,9 +488,9 @@ mod tests {
 
     #[test]
     fn no_area_gives_none() {
-        assert_eq!(outer_boundary(&[vec![p(0.0, 0.0), p(1.0, 0.0)]]), None);
+        assert_eq!(outer_boundary(&[vec![p(0.0, 0.0), p(1.0, 0.0)]], &[]), None);
         assert_eq!(
-            outer_boundary(&[vec![p(0.0, 0.0), p(1.0, 0.0), p(2.0, 0.0)]]),
+            outer_boundary(&[vec![p(0.0, 0.0), p(1.0, 0.0), p(2.0, 0.0)]], &[]),
             None
         );
     }

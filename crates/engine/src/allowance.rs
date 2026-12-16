@@ -4,13 +4,18 @@
 //! (`toile-web`, `pattern_allowance.rs`); the snapshot says what the inspector shows, and why a
 //! piece has no cutting line.
 
-use std::sync::Arc;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::{Arc, Weak};
 
 use serde::Serialize;
 
+use crate::Engine;
 use crate::command::Command;
 use crate::error::CommandError;
-use crate::id::PointId;
+use crate::geometry::Point;
+use crate::id::{PieceId, PointId};
+use crate::offset::AllowanceError;
 use crate::piece::Piece;
 use crate::project::Project;
 
@@ -18,7 +23,8 @@ use crate::project::Project;
 pub const DEFAULT_ALLOWANCE: f64 = 10.0;
 /// The largest seam allowance, in mm.
 pub const MAX_ALLOWANCE: f64 = 100.0;
-/// The tolerance of the cutting line that the snapshot checks, mm (as the canvas draws it).
+/// The tolerance of the cutting line that the snapshot checks and the canvas draws
+/// ([`Engine::cutting_line`]), mm.
 pub const SNAPSHOT_TOLERANCE: f64 = 0.05;
 /// The tolerance of [`crate::Engine::cutting_outline`], mm (for an export).
 pub const EXPORT_TOLERANCE: f64 = 0.01;
@@ -49,13 +55,59 @@ pub struct SegmentAllowanceSnapshot {
     pub width: f64,
 }
 
-pub(crate) fn allowance_snapshot(piece: &Piece) -> AllowanceSnapshot {
+/// A cutting line ([`Piece::cutting_line`]), shared.
+pub type CuttingLine = Result<Arc<[Point]>, AllowanceError>;
+
+thread_local! {
+    /// The cutting line of each piece at [`SNAPSHOT_TOLERANCE`], with the piece it is for. A
+    /// command that does not change a piece keeps its `Arc`, and a change makes a new one (with
+    /// `Arc::make_mut`, the old `Weak` no longer upgrades): so a drag makes the line of one piece
+    /// again, not of all of them. The snapshot and the canvas both use it.
+    static CUTTING_LINES: RefCell<HashMap<PieceId, (Weak<Piece>, CuttingLine)>> =
+        RefCell::default();
+}
+
+/// The cutting line of `piece` at [`SNAPSHOT_TOLERANCE`], from the cache if the piece did not
+/// change.
+pub(crate) fn cached_cutting_line(piece: &Arc<Piece>) -> CuttingLine {
+    CUTTING_LINES.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some((cached, line)) = cache.get(&piece.id())
+            && cached.upgrade().is_some_and(|p| Arc::ptr_eq(&p, piece))
+        {
+            return line.clone();
+        }
+        let line: CuttingLine = piece.cutting_line(SNAPSHOT_TOLERANCE).map(Arc::from);
+        if cache.len() >= 256 {
+            cache.retain(|_, (cached, _)| cached.strong_count() > 0);
+        }
+        cache.insert(piece.id(), (Arc::downgrade(piece), line.clone()));
+        line
+    })
+}
+
+impl Engine {
+    /// The cutting line of a piece (ticket 07): its outline offset by the seam allowance, as a
+    /// closed polyline in mm, within [`SNAPSHOT_TOLERANCE`] of the true offset (for the canvas;
+    /// kept until the piece changes). With no allowance, the flattened outline. `None` if the
+    /// piece is not in the project.
+    pub fn cutting_line(&self, piece: PieceId) -> Option<CuttingLine> {
+        let project = self.project.as_ref()?;
+        let piece = project.pieces.iter().find(|p| p.id() == piece)?;
+        Some(cached_cutting_line(piece))
+    }
+
+    /// The cutting line of a piece within [`EXPORT_TOLERANCE`] of the true offset, for an
+    /// export (made again each time). `None` if the piece is not in the project.
+    pub fn cutting_outline(&self, piece: PieceId) -> Option<Result<Vec<Point>, AllowanceError>> {
+        Some(self.piece(piece)?.cutting_line(EXPORT_TOLERANCE))
+    }
+}
+
+pub(crate) fn allowance_snapshot(piece: &Arc<Piece>) -> AllowanceSnapshot {
     let allowance = piece.allowance();
     let error = if piece.has_allowance() {
-        piece
-            .cutting_line(SNAPSHOT_TOLERANCE)
-            .err()
-            .map(|e| e.to_string())
+        cached_cutting_line(piece).err().map(|e| e.to_string())
     } else {
         None
     };
@@ -424,6 +476,34 @@ mod tests {
         }
         let result = engine.apply(Command::CommitGesture).unwrap();
         assert_eq!(result.undo.as_deref(), Some("Move point"));
+    }
+
+    #[test]
+    fn the_cutting_line_is_made_again_only_for_a_piece_that_changed() {
+        let (mut engine, id, starts) = engine();
+        engine
+            .apply(Command::AddPiece {
+                points: vec![p(200.0, 0.0), p(300.0, 0.0), p(300.0, 50.0)],
+            })
+            .unwrap();
+        let other = engine.pieces().nth(1).unwrap().id();
+        let line = |engine: &Engine, id| engine.cutting_line(id).unwrap().unwrap();
+        let (first, second) = (line(&engine, id), line(&engine, other));
+        assert!(Arc::ptr_eq(&first, &line(&engine, id)), "the same line");
+        engine
+            .apply(Command::MovePoints {
+                points: vec![starts[0]],
+                delta: p(-5.0, 0.0),
+            })
+            .unwrap();
+        let moved = line(&engine, id);
+        assert!(!Arc::ptr_eq(&first, &moved));
+        assert!(moved.iter().any(|q| q.x < -15.0), "{moved:?}");
+        assert!(Arc::ptr_eq(&second, &line(&engine, other)), "not changed");
+        // Undo gives the old piece: its line again.
+        engine.apply(Command::Undo).unwrap();
+        assert_eq!(line(&engine, id), first);
+        assert_eq!(engine.cutting_line(PieceId(99)), None);
     }
 
     #[test]

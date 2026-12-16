@@ -169,7 +169,7 @@ impl Project {
     }
 }
 
-fn piece_snapshot(piece: &Piece) -> PieceSnapshot {
+fn piece_snapshot(piece: &Arc<Piece>) -> PieceSnapshot {
     let path = piece.path();
     let bounds = path.bounds();
     PieceSnapshot {

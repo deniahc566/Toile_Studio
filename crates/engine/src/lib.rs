@@ -38,7 +38,8 @@ mod seam;
 mod snapshot;
 
 pub use allowance::{
-    AllowanceSnapshot, DEFAULT_ALLOWANCE, EXPORT_TOLERANCE, MAX_ALLOWANCE, SegmentAllowanceSnapshot,
+    AllowanceSnapshot, CuttingLine, DEFAULT_ALLOWANCE, EXPORT_TOLERANCE, MAX_ALLOWANCE,
+    SNAPSHOT_TOLERANCE, SegmentAllowanceSnapshot,
 };
 pub use command::Command;
 pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
@@ -166,13 +167,6 @@ impl Engine {
 
     pub fn piece(&self, id: PieceId) -> Option<&Piece> {
         self.project.as_ref()?.piece(id)
-    }
-
-    /// The cutting line of a piece (ticket 07): its outline offset by the seam allowance, as a
-    /// closed polyline in mm, within [`EXPORT_TOLERANCE`] of the true offset (for an export).
-    /// With no allowance, the flattened outline. `None` if the piece is not in the project.
-    pub fn cutting_outline(&self, piece: PieceId) -> Option<Result<Vec<Point>, AllowanceError>> {
-        Some(self.piece(piece)?.cutting_line(EXPORT_TOLERANCE))
     }
 
     /// The piece under a pointer at `at` (mm). An outline within `tolerance` mm wins (the nearest;

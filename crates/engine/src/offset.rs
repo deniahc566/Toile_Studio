@@ -122,21 +122,29 @@ pub fn cutting_line(
         return Err(AllowanceError::Failed);
     }
 
-    let mut rings = vec![flat_outline];
-    for (s, offset) in outline.iter().zip(&offsets) {
-        if s.width > 0.0 {
-            // The band, one quadrilateral per step: from the segment out along the normal to the
-            // offset and back. Where the curve turns tighter than the width, the normals cross
-            // and a step is two triangles; the union keeps what they cover.
-            for i in 1..offset.base.len() {
-                rings.push(dedup(vec![
-                    offset.base[i - 1],
-                    offset.base[i],
-                    offset.points[i],
-                    offset.points[i - 1],
-                ]));
+    // The piece is inside the bands' inner sides and the outline where it has no allowance (the
+    // outline itself would only add the same edges again).
+    let mut rings = Vec::new();
+    let mut open: Vec<Vec<Point>> = Vec::new();
+    let first_band = (0..n).find(|&i| outline[i].width > 0.0).expect("a width");
+    let mut run: Vec<Point> = Vec::new();
+    for i in (first_band..n).chain(0..first_band) {
+        let offset = &offsets[i];
+        if outline[i].width > 0.0 {
+            band(offset, &mut rings);
+            if run.len() >= 2 {
+                open.push(std::mem::take(&mut run));
             }
+            run.clear();
+        } else {
+            if run.last() == offset.base.first() {
+                run.pop();
+            }
+            run.extend_from_slice(&offset.base);
         }
+    }
+    if run.len() >= 2 {
+        open.push(run);
     }
     for c in 0..n {
         let next = (c + 1) % n;
@@ -147,7 +155,7 @@ pub fn cutting_line(
         }
     }
     rings.retain(|ring| ring.len() >= 3);
-    let mut result = boundary::outer_boundary(&rings).ok_or(AllowanceError::Failed)?;
+    let mut result = boundary::outer_boundary(&rings, &open).ok_or(AllowanceError::Failed)?;
     result = remove_collinear(result);
     if result.len() < 3 {
         return Err(AllowanceError::Failed);
@@ -203,6 +211,65 @@ impl Polyline {
             end_dir,
         }
     }
+}
+
+/// Adds the band of one offset to `rings`: the quadrilaterals between the segment and its
+/// offset, one per step, from the segment out along a normal to the offset and back. A run of
+/// convex quadrilaterals that follow each other is one ring (they do not overlap there: the same
+/// union with fewer edges). Where the curve turns tighter than the width, the normals cross, a
+/// step is two triangles, and it is a ring of its own; the union keeps what they cover.
+fn band(offset: &Polyline, rings: &mut Vec<Vec<Point>>) {
+    let (base, points) = (&offset.base, &offset.points);
+    let quad = |i: usize| [base[i - 1], base[i], points[i], points[i - 1]];
+    let mut run_start: Option<usize> = None;
+    let mut run_turn = 0.0;
+    let close = |from: usize, to: usize, rings: &mut Vec<Vec<Point>>| {
+        let ring = points[from..=to]
+            .iter()
+            .chain(base[from..=to].iter().rev())
+            .copied()
+            .collect();
+        rings.push(dedup(ring));
+    };
+    for i in 1..base.len() {
+        let turn = convex_turn(&quad(i));
+        match run_start {
+            Some(_) if turn != 0.0 && turn == run_turn => continue,
+            Some(start) => {
+                close(start, i - 1, rings);
+                run_start = None;
+            }
+            None => {}
+        }
+        if turn != 0.0 {
+            run_start = Some(i - 1);
+            run_turn = turn;
+        } else {
+            rings.push(dedup(quad(i).to_vec()));
+        }
+    }
+    if let Some(start) = run_start {
+        close(start, base.len() - 1, rings);
+    }
+}
+
+/// The sign of the turns of a convex quadrilateral (all four the same way), or 0 if it is not
+/// convex.
+fn convex_turn(quad: &[Point; 4]) -> f64 {
+    let mut sign = 0.0;
+    for k in 0..4 {
+        let (a, b, c) = (quad[k], quad[(k + 1) % 4], quad[(k + 2) % 4]);
+        let turn = cross(sub(b, a), sub(c, b));
+        if turn.abs() <= EPS * EPS {
+            return 0.0;
+        }
+        if sign == 0.0 {
+            sign = turn.signum();
+        } else if turn.signum() != sign {
+            return 0.0;
+        }
+    }
+    sign
 }
 
 /// A point of a segment at `t` and its offset.
