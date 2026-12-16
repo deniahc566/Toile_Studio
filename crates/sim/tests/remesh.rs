@@ -1,6 +1,9 @@
 //! Ticket 19: the pattern is edited while the cloth simulates. The edited piece is meshed again,
 //! its state moves to the new mesh (`carry_state`), and the simulation goes on from there: the
 //! cloth keeps its shape, other pieces keep their state, the seams stay sewn and nothing jumps.
+//!
+//! In the test fabric of tickets 13, 15 and 25 (as `sew.rs`), and the sample bodice's edit again
+//! in the app's default fabric (ticket 18, cotton poplin).
 
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
@@ -11,11 +14,30 @@ use toile_engine::geometry::Point;
 use toile_engine::sample::sample;
 use toile_engine::{Command, Engine, PieceId};
 use toile_mesher::{Mesh, MeshInput, SeamCounts, mesh, mesh_inputs_keeping};
-use toile_sim::sew::{SEAM_CLOSED, seam_gaps};
+use toile_sim::sew::{SEAM_CLOSED, SEAM_SPEED, seam_gaps};
 use toile_sim::{
-    Body, ClothPiece, ClothSetup, ClothState, CpuSolver, REST_TIME, SimParams, carry_state,
+    Body, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, REST_TIME, SimParams, carry_state,
     cloth_seams, is_calm, unpin_sewn,
 };
+
+/// The fabric of the cloth.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Cloth {
+    /// The test fabric of tickets 13, 15 and 25 (`Fabric::COTTON`), as in `sew.rs`.
+    Test,
+    /// The app's default fabric (ticket 18: the library's default preset, cotton poplin: stiffer
+    /// in stretch, lighter and softer in bending).
+    Default,
+}
+
+impl Cloth {
+    fn fabric(self) -> Fabric {
+        match self {
+            Cloth::Test => Fabric::COTTON,
+            Cloth::Default => Fabric::default(),
+        }
+    }
+}
 
 fn mannequin_body() -> Arc<Body> {
     static BODY: OnceLock<Arc<Body>> = OnceLock::new();
@@ -58,10 +80,14 @@ fn remesh(engine: &Engine, kept: &mut SeamCounts, before: &[PieceMesh]) -> Vec<P
 
 /// The cloth of the placed pieces as the app builds it: sewn, sewn pieces without pins, with the
 /// body.
-fn build(engine: &Engine, meshes: &[PieceMesh]) -> ClothSetup {
+fn build(engine: &Engine, meshes: &[PieceMesh], cloth: Cloth) -> ClothSetup {
     let mut pieces: Vec<ClothPiece<'_>> = meshes
         .iter()
         .filter_map(|m| ClothPiece::placed(engine.piece(m.piece)?, &m.mesh, m.generation))
+        .map(|piece| ClothPiece {
+            fabric: cloth.fabric(),
+            ..piece
+        })
         .collect();
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
@@ -94,17 +120,17 @@ struct Rested {
     state: ClothState,
 }
 
-fn rested_bodice() -> &'static Rested {
-    static RESTED: OnceLock<Rested> = OnceLock::new();
-    RESTED.get_or_init(|| {
+fn rested_bodice(cloth: Cloth) -> &'static Rested {
+    static RESTED: [OnceLock<Rested>; 2] = [OnceLock::new(), OnceLock::new()];
+    RESTED[cloth as usize].get_or_init(|| {
         let file = sample("bodice").unwrap();
         let mut engine = Engine::new();
         engine.load(&file).unwrap();
         let meshes = remesh(&engine, &mut SeamCounts::new(), &[]);
-        let setup = build(&engine, &meshes);
+        let setup = build(&engine, &meshes, cloth);
         let mut solver = CpuSolver::new(setup.clone(), SimParams::default());
         let rest = settle(&mut solver, 420);
-        println!("the bodice is at rest at frame {rest:?}");
+        println!("the bodice ({cloth:?} fabric) is at rest at frame {rest:?}");
         assert!(rest.is_some());
         Rested {
             file,
@@ -115,14 +141,14 @@ fn rested_bodice() -> &'static Rested {
 }
 
 /// The bodice at rest, opened again, with its meshes and the seams' counts as the app has them.
-fn open_rested() -> (Engine, SeamCounts, Vec<PieceMesh>, &'static Rested) {
-    let rested = rested_bodice();
+fn open_rested(cloth: Cloth) -> (Engine, SeamCounts, Vec<PieceMesh>, &'static Rested) {
+    let rested = rested_bodice(cloth);
     let mut engine = Engine::new();
     engine.load(&rested.file).unwrap();
     let mut kept = SeamCounts::new();
     let meshes = remesh(&engine, &mut kept, &[]);
     // The same meshes as the rested cloth's.
-    assert_eq!(build(&engine, &meshes).pattern, rested.setup.pattern);
+    assert_eq!(build(&engine, &meshes, cloth).pattern, rested.setup.pattern);
     (engine, kept, meshes, rested)
 }
 
@@ -211,10 +237,12 @@ fn run(solver: &mut CpuSolver, frames: usize) -> After {
     }
 }
 
-#[test]
-fn an_edit_that_keeps_the_seams_length_re_meshes_one_piece_and_the_garment_goes_on_from_its_state()
-{
-    let (mut engine, mut kept, meshes, rested) = open_rested();
+/// The sample bodice at rest, its front's hem corner on the body's left 10 mm out: only the front
+/// is meshed again, the state moves to it, and 120 frames go on from there. Checks what every
+/// fabric must do (one piece meshed again, the back's state kept, no jump, the shape kept, the
+/// seams closed again, on the shoulders, out of the body, at rest again); returns the 120 frames.
+fn the_hem_out(cloth: Cloth) -> After {
+    let (mut engine, mut kept, meshes, rested) = open_rested(cloth);
     // The front's hem corner on the body's left 10 mm out (the side seam stays about as long:
     // 260.2 → 260.8 mm).
     let front = move_point(&mut engine, "Front", 3, (270.0, 540.0));
@@ -228,7 +256,7 @@ fn an_edit_that_keeps_the_seams_length_re_meshes_one_piece_and_the_garment_goes_
             after.piece
         );
     }
-    let setup = build(&engine, &edited);
+    let setup = build(&engine, &edited, cloth);
     let started = Instant::now();
     let (state, carried) = carry_state(&rested.setup, &rested.state, &setup, &[]);
     let took = started.elapsed();
@@ -275,7 +303,7 @@ fn an_edit_that_keeps_the_seams_length_re_meshes_one_piece_and_the_garment_goes_
     let (old_low, old_high) = range(&stretches(&rested.setup, &rested.state.positions));
     let gap = max_gap(&setup, &state.positions);
     println!(
-        "carried in {took:?}: {same} of {count} front vertices unchanged, moved at most {:.3} mm; \
+        "{cloth:?} fabric: carried in {took:?}: {same} of {count} front vertices unchanged, moved at most {:.3} mm; \
          {} outside the old outline; stretch {low:.3}..{high:.3} (before {old_low:.3}..\
          {old_high:.3}); seam gap {:.2} mm",
         jump * 1000.0,
@@ -291,14 +319,14 @@ fn an_edit_that_keeps_the_seams_length_re_meshes_one_piece_and_the_garment_goes_
     // at the hem by the corner's step at most (and closes again, below).
     assert!(gap < 0.0105, "seam gap {} mm", gap * 1000.0);
 
-    // It goes on: no jerk, the seams close, it stays on the shoulders.
+    // It goes on: the seams close, it stays on the shoulders, it comes to rest again.
     let mut solver = CpuSolver::new(setup, SimParams::default());
     solver.set_state(&state);
     let after = run(&mut solver, 120);
     let top = solver.x.iter().map(|p| p.y).fold(f32::MIN, f32::max);
     let nearest = nearest_to_the_body(&solver.x);
     println!(
-        "after 120 frames: seams closed at frame {:?}, fastest vertex {:.3} m/s, seam gap {:.2} \
+        "{cloth:?} fabric: after 120 frames: seams closed at frame {:?}, fastest vertex {:.3} m/s, seam gap {:.2} \
          mm, moved at most {:.1} mm (rms {:.1} mm), top at {top:.3} m, nearest to the body \
          {:.2} mm",
         after.closed,
@@ -309,11 +337,29 @@ fn an_edit_that_keeps_the_seams_length_re_meshes_one_piece_and_the_garment_goes_
         nearest * 1000.0
     );
     assert!(after.closed.is_some_and(|f| f <= 60), "{:?}", after.closed);
-    assert!(after.fastest < 0.5, "a vertex at {} m/s", after.fastest);
     assert!(
         after.gap < 2.0 * SEAM_CLOSED,
         "seam gap {} mm",
         after.gap * 1000.0
+    );
+    assert!(top > 1.45, "top at {top} m");
+    assert!(nearest > 0.0, "{} mm into the body", -nearest * 1000.0);
+    // At rest again by the app's rule, within 6 s more.
+    let rest = settle(&mut solver, 360);
+    println!("{cloth:?} fabric: at rest again {rest:?} frames later");
+    assert!(rest.is_some());
+    after
+}
+
+#[test]
+fn an_edit_that_keeps_the_seams_length_re_meshes_one_piece_and_the_garment_goes_on_from_its_state()
+{
+    let after = the_hem_out(Cloth::Test);
+    // No jerk: the seam opened at the hem by the corner's step closes at the sew speed.
+    assert!(
+        after.fastest < SEAM_SPEED,
+        "a vertex at {} m/s",
+        after.fastest
     );
     // The cloth near the hem moves out with the wider hem; the rest stays where it was.
     assert!(
@@ -321,13 +367,33 @@ fn an_edit_that_keeps_the_seams_length_re_meshes_one_piece_and_the_garment_goes_
         "a vertex moved {} mm",
         after.moved * 1000.0
     );
-    assert!(top > 1.45, "top at {top} m");
-    assert!(nearest > 0.0, "{} mm into the body", -nearest * 1000.0);
+}
+
+#[test]
+fn in_the_default_fabric_the_edited_bodice_stays_sewn_and_comes_to_rest_again() {
+    let after = the_hem_out(Cloth::Default);
+    // The opened seam closes at the sew speed; it pulls the back's hem corner along, and the
+    // poplin, softer in bending, folds there anew (a few centimetres; still nothing like a jump).
+    assert!(
+        after.fastest < 2.0 * SEAM_SPEED,
+        "a vertex at {} m/s",
+        after.fastest
+    );
+    assert!(
+        after.moved < 0.08,
+        "a vertex moved {} mm",
+        after.moved * 1000.0
+    );
+    assert!(
+        after.rms_moved < 0.015,
+        "rms move {} mm",
+        after.rms_moved * 1000.0
+    );
 }
 
 #[test]
 fn an_edit_that_opens_a_seam_closes_it_again_without_a_jerk() {
-    let (mut engine, mut kept, meshes, rested) = open_rested();
+    let (mut engine, mut kept, meshes, rested) = open_rested(Cloth::Test);
     // The front's hem corner 10 mm down: its side seam is 10 mm longer than the back's (260 →
     // 270 mm). A fresh mesh would give that seam 14 edges instead of 13; it keeps 13, so the back
     // is not meshed again.
@@ -336,7 +402,7 @@ fn an_edit_that_opens_a_seam_closes_it_again_without_a_jerk() {
     for (before, after) in meshes.iter().zip(&edited) {
         assert_eq!(after.generation != before.generation, after.piece == front);
     }
-    let setup = build(&engine, &edited);
+    let setup = build(&engine, &edited, Cloth::Test);
     let (state, carried) = carry_state(&rested.setup, &rested.state, &setup, &[]);
     assert_eq!((carried.kept, carried.mapped), (1, 1));
     let opened = max_gap(&setup, &state.positions);
@@ -406,7 +472,7 @@ fn a_piece_meshed_again_keeps_its_3d_shape() {
     }
     let mut kept = SeamCounts::new();
     let meshes = remesh(&engine, &mut kept, &[]);
-    let setup = build(&engine, &meshes);
+    let setup = build(&engine, &meshes, Cloth::Test);
     let mut solver = CpuSolver::new(setup.clone(), SimParams::default());
     let rest = settle(&mut solver, 600);
     assert!(rest.is_some());
@@ -455,7 +521,7 @@ fn a_piece_meshed_again_keeps_its_3d_shape() {
         edited_engine.apply(command).unwrap();
         let mut kept = kept.clone();
         let edited = remesh(&edited_engine, &mut kept, &meshes);
-        let new_setup = build(&edited_engine, &edited);
+        let new_setup = build(&edited_engine, &edited, Cloth::Test);
         let (state, carried) = carry_state(&setup, &old, &new_setup, &moved);
         assert_eq!(carried.mapped, 1);
         // The same shape: every new vertex is on the old surface (or, outside the old outline,

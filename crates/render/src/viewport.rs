@@ -151,6 +151,31 @@ impl MaterialUniform {
 pub struct PieceMesh<'a> {
     pub mesh: MeshData<'a>,
     pub selected: bool,
+    /// The color of its fabric (ticket 18, linear: [`fabric_color`]); `None`: the palette's
+    /// cloth color.
+    pub color: Option<Rgba>,
+}
+
+/// A part of the cloth in its own color (ticket 18: the pieces' fabrics): a range of the cloth's
+/// indices (three per triangle) and a linear color ([`fabric_color`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClothPart {
+    pub indices: std::ops::Range<u32>,
+    pub color: Rgba,
+}
+
+/// A fabric color, sRGB bytes (`#rrggbb`: product data, not a token), as the linear color that
+/// the renderer takes (it draws into an *Srgb target), opaque.
+pub fn fabric_color(srgb: [u8; 3]) -> Rgba {
+    let linear = |c: u8| {
+        let c = c as f32 / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    [linear(srgb[0]), linear(srgb[1]), linear(srgb[2]), 1.0]
 }
 
 /// A triangle mesh as the renderer reads it. Positions in metres; one unit normal per position.
@@ -209,6 +234,11 @@ pub struct ViewportRenderer {
     pieces: Vec<GpuMesh>,
     /// The simulated cloth (ticket 13): the solver's buffers.
     cloth: Option<GpuMesh>,
+    /// The parts of the cloth in their fabric's color (ticket 18): index ranges and materials.
+    /// None: the whole cloth in its own material.
+    cloth_parts: Vec<(std::ops::Range<u32>, wgpu::BindGroup)>,
+    /// What `cloth_parts` was made from.
+    cloth_part_list: Vec<ClothPart>,
 }
 
 impl ViewportRenderer {
@@ -362,6 +392,8 @@ impl ViewportRenderer {
             avatar: None,
             pieces: Vec::new(),
             cloth: None,
+            cloth_parts: Vec::new(),
+            cloth_part_list: Vec::new(),
         }
     }
 
@@ -383,7 +415,8 @@ impl ViewportRenderer {
             .iter()
             .map(|piece| {
                 let selection = piece.selected.then_some(palette.selection);
-                let material = MaterialUniform::cloth(palette.cloth, selection);
+                let material =
+                    MaterialUniform::cloth(piece.color.unwrap_or(palette.cloth), selection);
                 self.upload(device, piece.mesh, material, "piece")
             })
             .collect();
@@ -398,8 +431,11 @@ impl ViewportRenderer {
         self.avatar.is_some()
     }
 
-    /// Draws the cloth from the solver's buffers (or nothing with `None`), two-sided.
+    /// Draws the cloth from the solver's buffers (or nothing with `None`), two-sided, in `color`
+    /// until [`Self::set_cloth_parts`] gives its parts their colors.
     pub fn set_cloth(&mut self, device: &wgpu::Device, cloth: Option<MeshBuffers>, color: Rgba) {
+        self.cloth_parts.clear();
+        self.cloth_part_list.clear();
         self.cloth = cloth.map(|mesh| GpuMesh {
             material: self.material(device, MaterialUniform::cloth(color, None), "cloth"),
             positions: mesh.positions,
@@ -411,6 +447,27 @@ impl ViewportRenderer {
 
     pub fn has_cloth(&self) -> bool {
         self.cloth.is_some()
+    }
+
+    /// Draws each part of the cloth in its color (ticket 18: each piece in its fabric's color);
+    /// indices outside the parts are not drawn. An empty list draws the whole cloth in the color
+    /// of [`Self::set_cloth`] again. The same list as the last call changes nothing (call it in
+    /// each frame).
+    pub fn set_cloth_parts(&mut self, device: &wgpu::Device, parts: &[ClothPart]) {
+        if parts == self.cloth_part_list {
+            return;
+        }
+        self.cloth_part_list = parts.to_vec();
+        self.cloth_parts = parts
+            .iter()
+            .map(|part| {
+                let material = MaterialUniform::cloth(part.color, None);
+                (
+                    part.indices.clone(),
+                    self.material(device, material, "cloth part"),
+                )
+            })
+            .collect();
     }
 
     fn material(
@@ -566,11 +623,22 @@ impl ViewportRenderer {
             if mesh.index_count == 0 {
                 continue;
             }
-            pass.set_bind_group(1, &mesh.material, &[]);
             pass.set_vertex_buffer(0, mesh.positions.slice(..));
             pass.set_vertex_buffer(1, mesh.normals.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            let is_cloth = self.cloth.as_ref().is_some_and(|c| std::ptr::eq(c, mesh));
+            if is_cloth && !self.cloth_parts.is_empty() {
+                for (range, material) in &self.cloth_parts {
+                    let range = range.start.min(mesh.index_count)..range.end.min(mesh.index_count);
+                    if !range.is_empty() {
+                        pass.set_bind_group(1, material, &[]);
+                        pass.draw_indexed(range, 0, 0..1);
+                    }
+                }
+            } else {
+                pass.set_bind_group(1, &mesh.material, &[]);
+                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            }
         }
         drop(pass);
         let size = target.size();
@@ -589,6 +657,15 @@ impl ViewportRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fabric_color_is_linear() {
+        assert_eq!(fabric_color([0, 0, 0]), [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(fabric_color([255, 255, 255]), [1.0, 1.0, 1.0, 1.0]);
+        // sRGB 0.5 is about 0.214 linear.
+        let [r, ..] = fabric_color([128, 0, 0]);
+        assert!((r - 0.2158).abs() < 1.0e-3, "{r}");
+    }
 
     fn module() -> naga::Module {
         naga::front::wgsl::parse_str(SHADER).expect("the WGSL parses")

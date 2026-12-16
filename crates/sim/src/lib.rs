@@ -20,6 +20,8 @@
 //!   draws its position and normal buffers without a copy.
 //! - [`Drag`]: a spring that pulls one vertex toward the pointer (ticket 17), in both solvers;
 //!   [`drag::pick`] finds the vertex under a ray.
+//! - [`lab`]: the test pieces of the fabric lab (ticket 25), for the native lab tests and the
+//!   browser's GPU check of the cantilever (ticket 18).
 //! - [`remesh`]: the pattern is edited while the cloth simulates (ticket 19): [`carry_state`]
 //!   moves the [`ClothState`] (positions, velocities, seams) to the new meshes.
 //!
@@ -32,6 +34,7 @@ pub mod drag;
 pub mod energy;
 mod fabric;
 pub mod gpu;
+pub mod lab;
 mod params;
 pub mod place;
 pub mod remesh;

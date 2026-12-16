@@ -18,6 +18,10 @@
 //! `atRest`. `clothSync(engine)` says when the meshes changed and `buildCloth(engine)` must run
 //! again. The cloth state is not part of the project: nothing here is saved or undone.
 //!
+//! Each piece has its fabric (ticket 18, `fabric.rs`): its project fabric or the default preset,
+//! the warp and the weft from its grainline. A change of either builds the cloth again; a change
+//! of the fabric color only recolors it.
+//!
 //! Editing the pattern while the cloth simulates (ticket 19): when only the meshes of some pieces
 //! changed (`clothSync` says "remesh"), `readClothState()` reads the cloth's state back from the
 //! GPU once (the cloth does not step while the read is out), and the next `buildCloth(engine)`
@@ -32,12 +36,12 @@ use glam::DVec2;
 use js_sys::{Float32Array, Promise};
 use serde::Serialize;
 use toile_engine::geometry::Point;
-use toile_engine::{PieceId, Placement, PointId, Seam};
+use toile_engine::{FabricProperties, PieceId, Placement, PointId, Seam};
 use toile_mesher::MeshState;
 use toile_render::MeshBuffers;
 use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch};
 use toile_sim::{
-    Body, Carried, ClothPiece, ClothSetup, CpuSolver, SimParams, carry_state, cloth_seams,
+    Body, Carried, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, carry_state, cloth_seams,
     sew::seam_gaps, unpin_sewn,
 };
 use wasm_bindgen::prelude::*;
@@ -140,13 +144,25 @@ enum BodyState {
     Without,
 }
 
-/// A piece of the cloth: its mesh generation and placement when the cloth was built (a change
-/// of either builds the cloth again).
+/// A piece of the cloth: its mesh generation, placement, fabric and warp when the cloth was
+/// built (a change of any builds the cloth again).
 #[derive(Debug, Clone, PartialEq)]
 struct Built {
     piece: PieceId,
     generation: u64,
     placement: Placement,
+    fabric: FabricProperties,
+    warp: toile_engine::geometry::Point,
+}
+
+impl Built {
+    /// True if only the mesh differs (ticket 19: the cloth goes on from its state).
+    fn same_but_mesh(&self, other: &Self) -> bool {
+        self.piece == other.piece
+            && self.placement == other.placement
+            && self.fabric == other.fabric
+            && self.warp == other.warp
+    }
 }
 
 impl Simulation {
@@ -167,6 +183,21 @@ impl Simulation {
                 false
             }
         }
+    }
+
+    /// The system of the cloth, if there is one (ticket 18: its pieces' triangles get their
+    /// fabric's color).
+    pub(crate) fn cloth_setup(&self) -> Option<&ClothSetup> {
+        self.cloth.as_ref().map(GpuCloth::setup)
+    }
+
+    /// The solver's pipelines on `device`, made at the first call.
+    pub(crate) fn pipelines(&mut self, device: &wgpu::Device) -> Result<&ClothPipelines, JsError> {
+        if self.pipelines.is_none() {
+            self.pipelines =
+                Some(ClothPipelines::new(device).map_err(|e| JsError::new(&e.to_string()))?);
+        }
+        Ok(self.pipelines.as_ref().expect("made above"))
     }
 }
 
@@ -229,10 +260,13 @@ fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
             continue;
         };
         if cache.current_mesh(id).is_some() {
+            let (fabric, _) = core.piece_fabric(id).expect("the piece is in the project");
             list.push(Built {
                 piece: id,
                 generation: cache.generation(id),
                 placement: placement.clone(),
+                fabric,
+                warp: piece.grainline().warp(),
             });
         } else if cache.state(id) == Some(MeshState::Failed) {
             failed += 1;
@@ -333,7 +367,9 @@ impl ViewportCanvas {
             .filter_map(|built| {
                 let piece = core.piece(built.piece)?;
                 let mesh = cache.current_mesh(built.piece)?;
-                ClothPiece::placed(piece, mesh, built.generation)
+                let mut cloth = ClothPiece::placed(piece, mesh, built.generation)?;
+                cloth.fabric = Fabric::from(&built.fabric);
+                Some(cloth)
             })
             .collect();
         debug_assert_eq!(pieces.len(), built_from.len());
@@ -412,9 +448,9 @@ impl ViewportCanvas {
             && list
                 .iter()
                 .zip(&self.sim.built_from)
-                .all(|(a, b)| a.piece == b.piece && a.placement == b.placement)
+                .all(|(a, b)| a.same_but_mesh(b))
         {
-            // The same pieces, placements and seams: only meshes changed (ticket 19).
+            // The same pieces, placements, fabrics and seams: only meshes changed (ticket 19).
             "remesh"
         } else {
             "rebuild"

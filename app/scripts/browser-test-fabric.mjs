@@ -1,0 +1,195 @@
+// Browser checks of ticket 18 (fabric library), run by browser-test.mjs with its helpers.
+// window.__toileSimulation is the simulation's test hook (not in the UI): `cantilever` runs the
+// cantilever lab test of ticket 25 for a library fabric on the GPU and on the CPU reference,
+// `positions` reads the cloth's GPU positions.
+import assert from 'node:assert/strict';
+
+/** 300 × 400 mm, the top edge at y = −200 (pattern y is down). */
+const RECT = [[-150, -200], [150, -200], [150, 200], [-150, 200]];
+const CANVAS = 'canvas[aria-label="3D view canvas"]';
+
+export async function fabricChecks(h) {
+  const { check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved } = h;
+
+  /** A new project with the 3D view ready (device pixel ratio 1: SwiftShader is faster). */
+  async function open3d() {
+    const opened = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    await opened.page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
+    return opened;
+  }
+
+  const state = (page) => page.evaluate((sel) => document.querySelector(sel)?.dataset.simulation, CANVAS);
+  const waitForState = (page, value, timeout = 20_000) =>
+    page.waitForFunction(([sel, v]) => document.querySelector(sel)?.dataset.simulation === v, [CANVAS, value], { timeout });
+  const waitForPlaced = (page, count) =>
+    page.waitForFunction(([sel, n]) => document.querySelector(sel)?.dataset.placed === String(n), [CANVAS, count], { timeout: 20_000 });
+
+  /** The 3D canvas pixels: `at(x, y)` in canvas CSS px, and its size. */
+  async function picture(page) {
+    await afterFrames(page);
+    const box = await page.evaluate((sel) => {
+      const r = document.querySelector(sel).getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    }, CANVAS);
+    const image = decodePng(await page.screenshot());
+    return { box, at: (x, y) => image.at(Math.floor(box.left + x), Math.floor(box.top + y)) };
+  }
+
+  /** The pixels (every 2 CSS px) that `test` takes for the cloth's color, inside the canvas border, in its top 3/4 (a toast can cover the bottom). */
+  function count(pic, test) {
+    let n = 0;
+    for (let y = 2; y < pic.box.height * 0.75; y += 2) {
+      for (let x = 2; x < pic.box.width - 2; x += 2) if (test(pic.at(x, y))) n++;
+    }
+    return n;
+  }
+  /** Where `test` takes pixels for the cloth: their count and box, and the canvas box (for a failure message). */
+  function where(pic, test) {
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    let n = 0;
+    let sample = null;
+    for (let y = 2; y < pic.box.height * 0.75; y += 2) {
+      for (let x = 2; x < pic.box.width - 2; x += 2) {
+        const p = pic.at(x, y);
+        if (!test(p)) continue;
+        n++;
+        sample ??= p;
+        box[0] = Math.min(box[0], x);
+        box[1] = Math.min(box[1], y);
+        box[2] = Math.max(box[2], x);
+        box[3] = Math.max(box[3], y);
+      }
+    }
+    return `${n} px in x ${box[0]}–${box[2]}, y ${box[1]}–${box[3]} (first ${sample}); canvas ${JSON.stringify(pic.box)}`;
+  }
+  /** Indigo and navy cloth: blue; the avatar and the ground are neutral gray. */
+  const blue = ([r, , b]) => b - r >= 15;
+  /** Ecru and champagne cloth: warm. */
+  const warm = ([r, , b]) => r - b >= 10 && r > 90;
+
+  /** The first item of the Edit menu: "Undo …" and the change it reverts. */
+  async function undoLabel(page) {
+    await page.getByRole('button', { name: 'Edit' }).click();
+    const item = await page.getByRole('menuitem', { name: /^Undo/ }).innerText();
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents !== 'none');
+    return item.split('\n')[0].trim();
+  }
+
+  /** Selects an item of an inspector select (bits-ui): opens it, clicks the option. */
+  async function choose(page, select, option) {
+    await page.getByRole('combobox', { name: select, exact: true }).click();
+    await page.getByRole('option', { name: option, exact: true }).click();
+    await page.getByRole('listbox').waitFor({ state: 'detached' });
+  }
+
+  await check('Fabric (ticket 18): the cantilever lab test of a library fabric on the GPU agrees with the CPU reference', async () => {
+    const { context, page, problems } = await open3d();
+    // Cotton poplin (the default fabric), a warp strip, 5 s: two starts, bent less and more.
+    const result = await page.evaluate(() => window.__toileSimulation.cantilever('cotton-poplin', true, 300));
+    const text = (a) => a.map((v) => `${v.toFixed(2)}°`).join(' / ');
+    console.log(
+      `      cantilever ${result.preset}: c ${result.bendingLength.toFixed(1)} mm, h ${result.edge.toFixed(2)} mm, ${result.vertices} vertices, ` +
+        `${result.frames} frames: GPU ${text(result.gpu)}, CPU ${text(result.cpu)}; expected ${result.expected.toFixed(2)}° (ASTM 41.5°)`,
+    );
+    for (let i = 0; i < 2; i++) {
+      assert.ok(Math.abs(result.gpu[i] - result.cpu[i]) < 0.3, `GPU ${result.gpu[i]} against CPU ${result.cpu[i]}`);
+    }
+    assert.ok(Math.abs(result.gpu[0] - result.gpu[1]) < 0.5, `the two starts meet: ${text(result.gpu)}`);
+    const angle = (result.gpu[0] + result.gpu[1]) / 2;
+    assert.ok(Math.abs(angle - result.expected) < 3, `${angle}° against ${result.expected}°`);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Fabric (ticket 18): a library fabric on a piece; its color in 3D; a heavy and a light fabric drape differently; undo; saved', async () => {
+    const { context, page, problems } = await open3d();
+    for (let i = 0; i < 2; i++) await page.keyboard.press('-');
+    await drawPiece(page, RECT);
+    await waitForStatus(page, '1 piece');
+    await page.keyboard.press('v');
+    const box = await page.locator('[data-point="torso-front"]').boundingBox({ timeout: 10_000 });
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await waitForPlaced(page, 1);
+
+    // The default fabric, then Denim from the library on the selected piece.
+    const fabricSelect = page.getByRole('combobox', { name: 'Fabric', exact: true });
+    assert.match(await fabricSelect.innerText(), /Default fabric \(Cotton poplin\)/);
+    await choose(page, 'Library', 'Denim');
+    assert.match(await fabricSelect.innerText(), /Denim/);
+    assert.equal(await undoLabel(page), 'Undo add fabric');
+    assert.equal(await page.getByRole('spinbutton', { name: 'Weight', exact: true }).inputValue(), '340.0');
+    assert.match(await page.getByTestId('bending-length').innerText(), /Bending length: 36\.3 mm \(warp\), 32\.0 mm \(weft\)\./);
+    await axe(page, 'fabric inspector');
+    await shot(page, 'fabric-inspector');
+
+    // Not selected (no selection tint): the placed piece shows in indigo, not in ecru.
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Escape');
+    await page.getByTestId('bending-length').waitFor({ state: 'detached' });
+    const placed = await picture(page);
+    console.log(`      placed piece: ${count(placed, blue)} blue px, ${count(placed, warm)} warm px`);
+    assert.ok(count(placed, blue) > 400, `the denim piece shows in its color (${count(placed, blue)} px)`);
+
+    // Drape in denim to rest, then in silk satin (a new fabric from the library): the cloth is
+    // built again with the new fabric and rests in another shape.
+    const simulate = page.getByRole('button', { name: 'Simulate', exact: true });
+    await simulate.click();
+    await waitForState(page, 'rest', 120_000);
+    const denim = await page.evaluate(() => window.__toileSimulation.positions());
+    const denimPicture = await picture(page);
+    assert.ok(count(denimPicture, blue) > 400, `the denim cloth shows in its color (${count(denimPicture, blue)} px)`);
+    await shot(page, 'fabric-denim');
+
+    await page.getByRole('treeitem', { name: 'Piece 1' }).click();
+    await choose(page, 'Library', 'Silk satin');
+    assert.match(await fabricSelect.innerText(), /Silk satin/);
+    await page.waitForFunction(() => window.__toileSimulation.info().frames === 0, null, { timeout: 10_000 });
+    assert.equal(await state(page), 'paused', 'the cloth is built again at its first position');
+    await simulate.click();
+    await waitForState(page, 'rest', 120_000);
+    const silk = await page.evaluate(() => window.__toileSimulation.positions());
+    assert.equal(silk.length, denim.length, 'the same mesh');
+    let max = 0;
+    let sum = 0;
+    for (let i = 0; i < silk.length; i += 4) {
+      const d = Math.hypot(silk[i] - denim[i], silk[i + 1] - denim[i + 1], silk[i + 2] - denim[i + 2]);
+      max = Math.max(max, d);
+      sum += d;
+    }
+    console.log(`      denim against silk satin at rest: ${silk.length / 4} vertices, max distance ${(max * 1000).toFixed(1)} mm, mean ${((sum / (silk.length / 4)) * 1000).toFixed(1)} mm`);
+    assert.ok(max > 0.015, `the drapes differ by ${max} m at most`);
+    await shot(page, 'fabric-silk');
+
+    // A color from the swatches: the cloth takes it at once, without a new build.
+    const frames = (await page.evaluate(() => window.__toileSimulation.info())).frames;
+    const champagne = await picture(page);
+    assert.ok(count(champagne, blue) < 100, `the silk is not blue: ${where(champagne, blue)}`);
+    await page.getByRole('button', { name: 'Navy #1f2a44' }).click();
+    assert.equal(await page.getByRole('button', { name: 'Navy #1f2a44' }).getAttribute('aria-pressed'), 'true');
+    await page.waitForFunction(() => {
+      const c = document.querySelector('canvas[aria-label="3D view canvas"]');
+      return c?.dataset.simulation === 'rest';
+    });
+    const navy = await picture(page);
+    assert.ok(count(navy, blue) > 400, `the cloth is navy now: ${where(navy, blue)}`);
+    assert.equal(await state(page), 'rest', 'a color change does not build the cloth again');
+    assert.equal((await page.evaluate(() => window.__toileSimulation.info())).frames, frames);
+
+    // Undo: the silk's own color again.
+    assert.equal(await undoLabel(page), 'Undo change fabric color');
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    assert.equal(await page.getByRole('button', { name: 'Champagne #e8dcc8' }).getAttribute('aria-pressed'), 'true');
+
+    // Saved with the project: after a reload the piece has the silk satin.
+    await waitForSaved(page);
+    await page.reload();
+    await waitForStatus(page, '1 piece');
+    await page.getByRole('treeitem', { name: 'Piece 1' }).click();
+    assert.match(await page.getByRole('combobox', { name: 'Fabric', exact: true }).innerText(), /Silk satin/);
+    assert.equal(await page.getByRole('spinbutton', { name: 'Weight', exact: true }).inputValue(), '81.8');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+}

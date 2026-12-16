@@ -1,0 +1,295 @@
+<!--
+The fabric of the selected pieces in the inspector (ticket 18). "Fabric" puts a fabric of the
+project on the pieces, or the default fabric; "Library" adds a copy of a library fabric (a preset
+measured in a textile lab) and puts it on the pieces. A fabric of the project has a name, a color
+(the swatches or a color code: the 3D view shows its pieces in it) and physical properties in
+real units. Each change is a command and one undo step; the project file keeps the fabrics.
+-->
+<script lang="ts">
+  import Trash from '@lucide/svelte/icons/trash-2';
+  import { Button, ColorSwatch, InspectorSection, NumberField, Prop, Select, TextField } from '@toile/ui';
+  import type { Editor } from './editor.svelte.js';
+  import type { EngineStore } from './engine.svelte.js';
+  import {
+    FABRIC_COLORS,
+    RANGES,
+    bendingLengths,
+    commonFabric,
+    fabricById,
+    meshEdgeLimit,
+    parseColor,
+    swatchName,
+  } from './fabric/fabric.js';
+  import {
+    defaultFabricPreset,
+    fabricPresets,
+    type FabricPreset,
+    type FabricProperties,
+    type FabricSnapshot,
+  } from './generated/toile_web.js';
+
+  let { editor, engine }: { editor: Editor; engine: EngineStore } = $props();
+
+  const pieces = $derived(editor.selectedPieces);
+  const fabrics = $derived(engine.snapshot?.project?.fabrics ?? []);
+  /** The fabric of all the selected pieces: an ID, null (default), or undefined (different). */
+  const common = $derived(commonFabric(pieces));
+  const fabric = $derived(fabricById(fabrics, common));
+
+  let presets: FabricPreset[] = [];
+  function library(): FabricPreset[] {
+    if (presets.length === 0) presets = fabricPresets();
+    return presets;
+  }
+  const defaultPreset = $derived(editor.canEdit ? library().find((p) => p.key === defaultFabricPreset()) : undefined);
+  /** The values that the selected pieces drape with. */
+  const properties = $derived(fabric?.properties ?? (common === null ? defaultPreset?.properties : undefined));
+  const lengths = $derived(properties ? bendingLengths(properties) : null);
+  const edgeLimit = $derived(properties ? meshEdgeLimit(properties) : null);
+  const longEdge = $derived(edgeLimit != null && pieces.some((piece) => piece.meshEdgeLength > edgeLimit));
+  const source = $derived(fabric?.preset ? library().find((p) => p.key === fabric.preset) : common === null ? defaultPreset : undefined);
+
+  const fabricItems = $derived([
+    { value: 'default', label: `Default fabric (${defaultPreset?.name ?? 'library'})` },
+    ...fabrics.map((f) => ({ value: String(f.id), label: f.name })),
+  ]);
+  const libraryItems = $derived(editor.canEdit ? library().map((p) => ({ value: p.key, label: p.name })) : []);
+  /** Increases after each Add: the Library select shows its placeholder again. */
+  let added = $state(0);
+  let colorError = $state('');
+
+  function setFabric(value: string) {
+    const ids = editor.selected;
+    if (ids.length === 0) return;
+    engine.dispatch({ type: 'setPieceFabric', pieces: ids, fabric: value === 'default' ? null : Number(value) });
+  }
+
+  function addFabric(key: string) {
+    if (key) engine.dispatch({ type: 'addFabric', preset: key, pieces: editor.selected });
+    added += 1;
+  }
+
+  function edit(current: FabricSnapshot, change: { name?: string; color?: string; properties?: Partial<FabricProperties> }) {
+    if (change.name !== undefined && change.name === current.name) return;
+    engine.dispatch({
+      type: 'editFabric',
+      fabric: current.id,
+      name: change.name ?? current.name,
+      color: change.color ?? current.color,
+      properties: { ...current.properties, ...change.properties },
+    });
+  }
+
+  function setColorCode(current: FabricSnapshot, text: string) {
+    const color = parseColor(text);
+    if (!color) {
+      colorError = 'The color code is not valid. Type a code such as #1f2a44.';
+      return;
+    }
+    colorError = '';
+    if (color !== current.color) edit(current, { color });
+  }
+
+  function remove(current: FabricSnapshot) {
+    engine.dispatch({ type: 'deleteFabric', fabric: current.id });
+  }
+
+  const fixed = (value: number, digits = 1) => value.toFixed(digits);
+</script>
+
+{#if editor.canEdit && pieces.length > 0}
+  <InspectorSection title="Fabric">
+    <Prop label="Fabric">
+      <Select
+        items={fabricItems}
+        value={common === undefined ? '' : common === null ? 'default' : String(common)}
+        placeholder="Different fabrics"
+        onchange={setFabric}
+      />
+    </Prop>
+    {#key added}
+      <Prop label="Library">
+        <Select items={libraryItems} value="" placeholder="Add a fabric" onchange={addFabric} />
+      </Prop>
+    {/key}
+
+    {#if fabric}
+      {#each [fabric] as current (current.id)}
+        <Prop label="Name">
+          <TextField
+            value={current.name}
+            onkeydown={(event) => event.key === 'Enter' && edit(current, { name: event.currentTarget.value })}
+            onblur={(event) => edit(current, { name: event.currentTarget.value })}
+          />
+        </Prop>
+        <Prop label="Color">
+          <div class="swatches tl-row" role="group" aria-label="Fabric color">
+            {#each FABRIC_COLORS as swatch (swatch.color)}
+              <ColorSwatch
+                color={swatch.color}
+                name={swatchName(swatch)}
+                pressed={current.color === swatch.color}
+                onclick={() => edit(current, { color: swatch.color })}
+              />
+            {/each}
+          </div>
+        </Prop>
+        <Prop label="Color code">
+          <TextField
+            value={current.color}
+            error={colorError || undefined}
+            onkeydown={(event) => event.key === 'Enter' && setColorCode(current, event.currentTarget.value)}
+            onblur={(event) => setColorCode(current, event.currentTarget.value)}
+          />
+        </Prop>
+        <Prop label="Weight">
+          <NumberField
+            aria-label="Weight"
+            unit="g/m²"
+            min={RANGES.density[0]}
+            max={RANGES.density[1]}
+            step={1}
+            precision={1}
+            bind:value={() => current.properties.density, (density) => edit(current, { properties: { density } })}
+          />
+        </Prop>
+        <Prop label="Stretch (N/m)" pair>
+          <NumberField
+            aria-label="Stretch, warp"
+            axis="warp"
+            unit="N/m"
+            min={RANGES.stretch[0]}
+            max={RANGES.stretch[1]}
+            step={10}
+            precision={0}
+            bind:value={() => current.properties.stretchWarp, (stretchWarp) => edit(current, { properties: { stretchWarp } })}
+          />
+          <NumberField
+            aria-label="Stretch, weft"
+            axis="weft"
+            unit="N/m"
+            min={RANGES.stretch[0]}
+            max={RANGES.stretch[1]}
+            step={10}
+            precision={0}
+            bind:value={() => current.properties.stretchWeft, (stretchWeft) => edit(current, { properties: { stretchWeft } })}
+          />
+        </Prop>
+        <Prop label="Shear">
+          <NumberField
+            aria-label="Shear"
+            axis="bias"
+            unit="N/m"
+            min={RANGES.shear[0]}
+            max={RANGES.shear[1]}
+            step={1}
+            precision={1}
+            bind:value={() => current.properties.shear, (shear) => edit(current, { properties: { shear } })}
+          />
+        </Prop>
+        <Prop label="Bending (µN·m)" pair>
+          <NumberField
+            aria-label="Bending, warp"
+            axis="warp"
+            unit="µN·m"
+            min={RANGES.bending[0]}
+            max={RANGES.bending[1]}
+            step={0.1}
+            precision={2}
+            bind:value={() => current.properties.bendWarp, (bendWarp) => edit(current, { properties: { bendWarp } })}
+          />
+          <NumberField
+            aria-label="Bending, weft"
+            axis="weft"
+            unit="µN·m"
+            min={RANGES.bending[0]}
+            max={RANGES.bending[1]}
+            step={0.1}
+            precision={2}
+            bind:value={() => current.properties.bendWeft, (bendWeft) => edit(current, { properties: { bendWeft } })}
+          />
+        </Prop>
+        <Prop label="Thickness">
+          <NumberField
+            aria-label="Thickness"
+            unit="mm"
+            min={RANGES.thickness[0]}
+            max={RANGES.thickness[1]}
+            step={0.01}
+            precision={2}
+            bind:value={() => current.properties.thickness, (thickness) => edit(current, { properties: { thickness } })}
+          />
+        </Prop>
+        <Prop label="Friction">
+          <NumberField
+            aria-label="Friction"
+            min={RANGES.friction[0]}
+            max={RANGES.friction[1]}
+            step={0.05}
+            precision={2}
+            bind:value={() => current.properties.friction, (friction) => edit(current, { properties: { friction } })}
+          />
+        </Prop>
+      {/each}
+    {:else if common === null && defaultPreset}
+      <p class="note">These pieces have the default fabric: {defaultPreset.name}. Add a fabric from the library to change it.</p>
+    {/if}
+
+    {#if lengths}
+      <p class="note" data-testid="bending-length">
+        Bending length: {fixed(lengths[0])} mm (warp), {fixed(lengths[1])} mm (weft).
+      </p>
+    {/if}
+    {#if longEdge && edgeLimit != null}
+      <p class="note warning" role="status">
+        If the mesh edge length is more than {edgeLimit} mm, this fabric drapes too much.
+      </p>
+    {/if}
+    {#if source}
+      <details class="source">
+        <summary>Source of the values</summary>
+        <p>{source.source}</p>
+        <p>{source.assumed}</p>
+      </details>
+    {/if}
+    {#if fabric}
+      {#each [fabric] as current (current.id)}
+        <div class="actions">
+          <Button icon={Trash} variant="danger" onclick={() => remove(current)}>Delete fabric</Button>
+        </div>
+      {/each}
+    {/if}
+  </InspectorSection>
+{/if}
+
+<style>
+  .swatches {
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+  .note {
+    margin: 0;
+    padding-top: var(--space-1);
+    color: var(--ink-muted);
+  }
+  .warning {
+    color: var(--status-warning);
+  }
+  .source {
+    padding-top: var(--space-1);
+    color: var(--ink-muted);
+  }
+  .source summary {
+    cursor: pointer;
+    color: var(--ink);
+  }
+  .source p {
+    margin: var(--space-1) 0 0;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    padding-top: var(--space-2);
+  }
+</style>

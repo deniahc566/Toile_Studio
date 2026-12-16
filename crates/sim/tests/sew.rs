@@ -36,8 +36,13 @@ fn bodice() -> (Engine, Vec<(PieceId, Mesh)>) {
     (engine, meshes)
 }
 
-/// The pieces of the cloth as the app takes them: the placed pieces of `meshes`, their seams, no
-/// pins on sewn pieces.
+/// The fabric of these tests: the test fabric of tickets 13, 15 and 25, which they were made with.
+/// With the default fabric (ticket 18, cotton poplin: stiffer in stretch, lighter) the bodice sews
+/// with a vertex at 8.3 m/s and the eased seam closes to 1.07 mm.
+const FABRIC: Fabric = Fabric::COTTON;
+
+/// The pieces of the cloth as the app takes them: the placed pieces of `meshes` (in [`FABRIC`]),
+/// their seams, no pins on sewn pieces.
 fn placed<'a>(
     engine: &Engine,
     meshes: &'a [(PieceId, Mesh)],
@@ -45,6 +50,10 @@ fn placed<'a>(
     let mut pieces: Vec<ClothPiece<'a>> = meshes
         .iter()
         .filter_map(|(id, mesh)| ClothPiece::placed(engine.piece(*id)?, mesh, 1))
+        .map(|piece| ClothPiece {
+            fabric: FABRIC,
+            ..piece
+        })
         .collect();
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
@@ -182,7 +191,7 @@ fn flat(piece: PieceId, mesh: &Mesh, offset: f64) -> ClothPiece<'_> {
         generation: 1,
         warp: DVec2::Y,
         weft: DVec2::X,
-        fabric: Fabric::default(),
+        fabric: FABRIC,
         positions: mesh
             .positions
             .iter()

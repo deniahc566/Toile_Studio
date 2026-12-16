@@ -36,6 +36,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import PatternPane from './PatternPane.svelte';
   import PenModeStatus from './PenModeStatus.svelte';
   import PiecesPanel from './PiecesPanel.svelte';
+  import FabricPanel from './FabricPanel.svelte';
   import MeshPanel from './MeshPanel.svelte';
   import PlacementPanel from './PlacementPanel.svelte';
   import { MeshStore } from './mesh/meshes.svelte.js';
@@ -353,6 +354,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
         <PointPanel {editor} />
         <MarksPanel {editor} />
         <SeamsPanel {seams} onselect={() => editor.clearSelection()} />
+        <FabricPanel {editor} {engine} />
         <MeshPanel {editor} {engine} {meshes} />
         <PlacementPanel {editor} {engine} />
       </Inspector>

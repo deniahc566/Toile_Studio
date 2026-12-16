@@ -1239,6 +1239,14 @@ try {
   for (const ratio of [1, 1.5, 2, 3]) {
     await check(`2D canvas follows the pane size at devicePixelRatio ${ratio}: one canvas pixel per device pixel`, async () => {
       const { context, page, problems } = await openCanvasWithPiece({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: ratio });
+      // No seam allowance (ticket 07): in a narrow window, after Zoom to fit, its dashed cutting
+      // line is a few device pixels from the outline, inside the window that measures the outline.
+      await page.locator('[role="tree"][aria-label="Pieces"] [role="treeitem"]').first().click();
+      const allowance = page.getByRole('spinbutton', { name: 'Seam allowance', exact: true });
+      await allowance.fill('0');
+      await allowance.press('Enter');
+      await allowance.blur();
+      await page.keyboard.press('Escape'); // clear the selection: the outline is canvas-outline again
       for (const viewport of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }, { width: 1033, height: 701 }, { width: 320, height: 700 }]) {
         await page.setViewportSize(viewport);
         await page.waitForFunction(
@@ -1412,7 +1420,7 @@ try {
     const content = await readFile(await file.path());
     const json = JSON.parse(content.toString('utf8'));
     assert.equal(json.format, 'toile');
-    assert.equal(json.version, 7);
+    assert.equal(json.version, 8);
     assert.deepEqual(json.project.pieces.map((p) => p.name), ['Front']);
 
     await page.keyboard.press('ControlOrMeta+n');
@@ -1488,6 +1496,7 @@ try {
   await (await import('./browser-test-sim.mjs')).simulationChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 13
   await (await import('./browser-test-drag.mjs')).dragChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot }); // ticket 17
   await (await import('./browser-test-remesh.mjs')).remeshChecks({ check, openDrawing, waitForStatus, canvasInfo, pageXY, afterFrames, shot }); // ticket 19
+  await (await import('./browser-test-fabric.mjs')).fabricChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 18
   await (await import('./browser-test-fold.mjs')).foldChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 09
   await (await import('./browser-test-allowance.mjs')).allowanceChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, shot, axe, waitForSaved }); // ticket 07
 
