@@ -61,6 +61,7 @@ export class PatternView {
   #editSelection: { points: PointId[]; segments: PointId[] } = { points: [], segments: [] };
   #seamSelection: SeamId[] = [];
   #notchSelection: NotchId[] = [];
+  #showMesh = false;
 
   constructor(
     host: EditHost & MarkHost,
@@ -95,6 +96,7 @@ export class PatternView {
       canvas.setEditSelection(this.#editSelection.points, this.#editSelection.segments);
       canvas.setSeamSelection(this.#seamSelection);
       canvas.setNotchSelection(this.#notchSelection);
+      canvas.setShowMesh(this.#showMesh);
     } catch (error) {
       this.#fail(error);
       return () => {};
@@ -131,6 +133,13 @@ export class PatternView {
   setTheme(theme: Theme): void {
     this.#theme = theme;
     this.#canvas?.setTheme(theme);
+    this.#request();
+  }
+
+  /** Show mesh: the canvas draws the pieces' meshes (the engine has them, see mesh/meshes.svelte.ts). */
+  setShowMesh(show: boolean): void {
+    this.#showMesh = show;
+    this.#canvas?.setShowMesh(show);
     this.#request();
   }
 

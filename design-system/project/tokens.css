@@ -68,6 +68,7 @@
   --canvas-outline: var(--chalk-white);
   --canvas-internal: var(--yellow-300);
   --canvas-notch: var(--pink-300);
+  --canvas-mesh: #57554e;
   --scrim: #00000099;
   --seam-1: #7bd0f9;
   --seam-2: #82d9b4;
@@ -122,6 +123,7 @@
   --canvas-outline: var(--graphite-950);
   --canvas-internal: var(--yellow-700);
   --canvas-notch: var(--pink-700);
+  --canvas-mesh: #b3b1a9;
   --scrim: #090b0e66;
   --seam-1: #0086b1;
   --seam-2: #0a9068;

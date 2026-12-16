@@ -28,6 +28,7 @@ mod hit;
 mod id;
 pub mod line_draft;
 mod marks;
+mod mesh_edge;
 mod piece;
 mod project;
 mod seam;
@@ -41,6 +42,7 @@ pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
 pub use id::{InternalLineId, NotchId, PieceId, PointId, SeamId};
 pub use marks::{NotchHit, OutlineHit};
+pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 pub use piece::{
     AUTOMATIC_LENGTH, Curve, GrainPlacement, Grainline, InternalLine, MIN_AREA, MIN_GRAIN_LENGTH,
     MIN_SEGMENT_LENGTH, NOTCH_DEPTH, Notch, ON_OUTLINE_TOLERANCE, OutlineSegment, Piece,
@@ -653,6 +655,13 @@ mod tests {
                 },
                 json!({ "type": "setSegmentLength", "segment": 2, "length": 120.0 }),
             ),
+            (
+                Command::SetMeshEdgeLength {
+                    pieces: vec![PieceId(3)],
+                    length: 12.5,
+                },
+                json!({ "type": "setMeshEdgeLength", "pieces": [3], "length": 12.5 }),
+            ),
             (Command::BeginGesture, json!({ "type": "beginGesture" })),
             (Command::CommitGesture, json!({ "type": "commitGesture" })),
             (Command::CancelGesture, json!({ "type": "cancelGesture" })),
@@ -774,7 +783,8 @@ mod tests {
                         ],
                         "internalLines": [],
                         "notches": [],
-                        "grainline": { "angle": 0.0, "center": { "x": 15.0, "y": 20.0 }, "length": 24.0, "automatic": true }
+                        "grainline": { "angle": 0.0, "center": { "x": 15.0, "y": 20.0 }, "length": 24.0, "automatic": true },
+                        "meshEdgeLength": 20.0
                     }],
                     "seams": []
                 },

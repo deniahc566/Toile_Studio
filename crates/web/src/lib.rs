@@ -9,6 +9,7 @@
 
 mod document;
 mod gpu;
+mod meshes;
 mod pattern_canvas;
 mod pattern_edit;
 mod pattern_marks;
@@ -25,6 +26,7 @@ use toile_engine::Command;
 use wasm_bindgen::prelude::*;
 
 pub use gpu::Gpu;
+pub use meshes::{Meshes, SharedMeshes};
 pub use pattern_canvas::PatternCanvas;
 pub use viewport_canvas::ViewportCanvas;
 
@@ -98,6 +100,8 @@ export type Command =
   | { type: "setGrainAngle"; piece: PieceId; angle: number }
   /** The angle and where the grainline is drawn (placement null: at the center of the piece). */
   | { type: "setGrainline"; piece: PieceId; angle: number; placement?: GrainPlacement | null }
+  /** The target edge length of the pieces' meshes, mm (5 to 100). One undo step. */
+  | { type: "setMeshEdgeLength"; pieces: PieceId[]; length: number }
   /** A drag: the next edits are live, and commitGesture makes them one undo step. cancelGesture puts the project back. */
   | { type: "beginGesture" }
   | { type: "commitGesture" }
@@ -146,6 +150,8 @@ export interface PieceSnapshot {
   /** The notches, in the order they were added. */
   notches: NotchSnapshot[];
   grainline: GrainlineSnapshot;
+  /** The target edge length of the piece's mesh, mm (saved in the file). */
+  meshEdgeLength: number;
 }
 
 /** An open path of its own points inside the piece. Its points and segments have the shape of the outline's. */
@@ -241,6 +247,8 @@ pub struct Engine {
     /// Shared with the canvases, which read it when they draw. All of this runs on the main
     /// thread and no call keeps a borrow, so the borrows never overlap.
     pub(crate) core: Rc<RefCell<toile_engine::Engine>>,
+    /// The meshes of the pieces (derived data, see `meshes.rs`), shared with the canvases.
+    pub(crate) meshes: SharedMeshes,
 }
 
 #[wasm_bindgen]

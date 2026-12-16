@@ -17,6 +17,7 @@ import { inflateSync } from 'node:zlib';
 import { viewportChecks } from './browser-test-3d.mjs';
 import { editChecks } from './browser-test-edit.mjs';
 import { marksChecks } from './browser-test-marks.mjs';
+import { meshChecks } from './browser-test-mesh.mjs';
 import { pwaChecks } from './browser-test-pwa.mjs';
 import { sewChecks } from './browser-test-sew.mjs';
 
@@ -1266,7 +1267,7 @@ try {
     const content = await readFile(await file.path());
     const json = JSON.parse(content.toString('utf8'));
     assert.equal(json.format, 'toile');
-    assert.equal(json.version, 3);
+    assert.equal(json.version, 4);
     assert.deepEqual(json.project.pieces.map((p) => p.name), ['Front']);
 
     await page.keyboard.press('ControlOrMeta+n');
@@ -1337,6 +1338,7 @@ try {
   await sewChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, near, shot, axe, waitForSave, waitForSaved });
   await (await import('./browser-test-finger.mjs')).fingerChecks({ check, openDrawing, waitForStatus, canvasInfo, pageXY, grab, canvasColors, assertColorNear, near, pieceValues, shot, axe });
   await marksChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 08: browser-test-marks.mjs
+  await meshChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe }); // ticket 11: browser-test-mesh.mjs
 
   // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
   await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });

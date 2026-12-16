@@ -14,12 +14,14 @@ Its Select area item is the one-finger marquee: the next drag selects the points
   import Scan from '@lucide/svelte/icons/scan';
   import SquareDashed from '@lucide/svelte/icons/square-dashed';
   import Trash2 from '@lucide/svelte/icons/trash-2';
+  import Triangle from '@lucide/svelte/icons/triangle';
   import { untrack } from 'svelte';
   import { Button, ContextMenu, IconButton, MenuItem, MenuSeparator, type Theme } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
   import { Engine } from './generated/toile_web.js';
   import type { GpuStore } from './gpu.svelte.js';
+  import type { MeshStore } from './mesh/meshes.svelte.js';
   import LengthLabels from './pattern/LengthLabels.svelte';
   import SeamTags from './pattern/SeamTags.svelte';
   import type { PatternView } from './pattern/pattern-view.svelte.js';
@@ -32,12 +34,14 @@ Its Select area item is the one-finger marquee: the next drag selects the points
     gpu: GpuStore;
     view: PatternView;
     editor: Editor;
+    /** Show mesh (a pane button). */
+    meshes: MeshStore;
     theme: Theme;
     onNewProject: () => void;
     /** The hint of the Zoom to fit shortcut. */
     fitShortcut: string;
   }
-  let { engine, gpu, view, editor, theme, onNewProject, fitShortcut }: Props = $props();
+  let { engine, gpu, view, editor, meshes, theme, onNewProject, fitShortcut }: Props = $props();
 
   const tools = $derived(view.tools);
   const drawing = $derived(tools.tool === 'draw');
@@ -100,6 +104,14 @@ Its Select area item is the one-finger marquee: the next drag selects the points
         pressed={tools.snap}
         disabled={!view.view}
         onclick={() => tools.setSnap(!tools.snap)}
+      />
+      <IconButton
+        icon={Triangle}
+        label="Show mesh"
+        shortcut="M"
+        pressed={meshes.show}
+        disabled={!project}
+        onclick={() => meshes.setShow(!meshes.show)}
       />
       <IconButton icon={Scan} label="Zoom to fit" shortcut={fitShortcut} disabled={!view.view} onclick={() => view.zoomToFit()} />
     {/if}

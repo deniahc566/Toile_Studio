@@ -97,8 +97,9 @@ impl Piece {
         }
     }
 
-    /// The internal lines as polylines in mm, for the mesher (ticket 11): each curve flattened so
-    /// that no point of the polyline is farther than `tolerance` mm from it. The first and the last
+    /// The internal lines as polylines in mm, for consumers that need straight pieces (the mesher,
+    /// ticket 11, samples [`Self::line_path`] itself): each curve flattened so that no point of
+    /// the polyline is farther than `tolerance` mm from it. The first and the last
     /// point of a polyline are the end points of the line. In the order of [`Self::internal_lines`].
     pub fn internal_polylines(&self, tolerance: f64) -> Vec<Vec<Point>> {
         self.internal_lines

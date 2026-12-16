@@ -43,8 +43,10 @@ pub enum StrokeStyle {
     Grainline = 15,
     /// The short cross mark of the grainline, in `axis-weft` at `stroke-outline`.
     GrainWeft = 16,
+    /// An edge of a piece's triangle mesh (ticket 11, Show mesh): thin and dim, under the outlines.
+    Mesh = 17,
     // Seams (ticket 10): one style per color pair `seam-1` … `seam-8`, from 32. Ticket 08 uses
-    // 13 to 16; 17 to 31 are free for other tickets.
+    // 13 to 16, ticket 11 uses 17; 18 to 31 are free for other tickets.
     /// A seam band: [`SEAM_BAND_WIDTH`] px at [`SEAM_BAND_OPACITY`], drawn inside the edge (flag
     /// `SHIFT`). See [`SEAM_BANDS`].
     SeamBand1 = 32,
@@ -197,6 +199,7 @@ macro_rules! palette {
         set(StrokeStyle::Notch, $theme::CANVAS_NOTCH, stroke::OUTLINE);
         set(StrokeStyle::Grainline, $theme::AXIS_WARP, stroke::OUTLINE);
         set(StrokeStyle::GrainWeft, $theme::AXIS_WEFT, stroke::OUTLINE);
+        set(StrokeStyle::Mesh, $theme::CANVAS_MESH, stroke::DETAIL);
         Palette {
             background: $theme::CANVAS_BG,
             grid: $theme::CANVAS_GRID,
@@ -267,7 +270,10 @@ mod tests {
             light.stroke(StrokeStyle::CurveHandleFill).color,
             light.background
         );
-        assert!((StrokeStyle::Marquee as usize) < STYLE_COUNT);
+        assert!((StrokeStyle::Mesh as usize) < StrokeStyle::SeamBand1 as usize);
+        let mesh = dark.stroke(StrokeStyle::Mesh);
+        assert_eq!(mesh.color, toile_tokens::dark::CANVAS_MESH);
+        assert_eq!(mesh.width, toile_tokens::stroke::DETAIL);
     }
 
     #[test]

@@ -53,6 +53,8 @@ pub struct PieceSnapshot {
     pub internal_lines: Vec<InternalLineSnapshot>,
     pub notches: Vec<NotchSnapshot>,
     pub grainline: GrainlineSnapshot,
+    /// The target edge length of the piece's triangle mesh, mm (ticket 11).
+    pub mesh_edge_length: f64,
 }
 
 /// One point of a piece. Wire format: `{ "id": 7, "x": 10.0, "y": 20.0 }` (mm).

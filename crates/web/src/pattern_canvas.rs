@@ -64,6 +64,9 @@ pub struct PatternCanvas {
     pub(crate) sew: crate::pattern_sew::SewState,
     /// The Internal line and Grainline tools' state (see `pattern_marks.rs`).
     pub(crate) marks: crate::pattern_marks::MarkState,
+    /// The engine's meshes, and whether the canvas shows them (Show mesh).
+    meshes: crate::SharedMeshes,
+    show_mesh: bool,
 }
 
 #[wasm_bindgen]
@@ -118,6 +121,8 @@ impl PatternCanvas {
             edit: Default::default(),
             sew: Default::default(),
             marks: Default::default(),
+            meshes: engine.meshes.clone(),
+            show_mesh: false,
         })
     }
 
@@ -140,6 +145,13 @@ impl PatternCanvas {
             self.fitted = true;
             self.zoom_to_fit();
         }
+    }
+
+    /// Shows or hides the triangle meshes of the pieces (under the outlines). The canvas draws
+    /// the meshes that the engine has; the app makes them (see `Engine.meshJobs`).
+    #[wasm_bindgen(js_name = setShowMesh)]
+    pub fn set_show_mesh(&mut self, show: bool) {
+        self.show_mesh = show;
     }
 
     /// "dark" or "light".
@@ -231,6 +243,22 @@ impl PatternCanvas {
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
         self.renderer.prepare(queue, &self.view, &self.palette);
         let engine = self.engine.borrow();
+        // The meshes change when a mesh arrives, not with each edit: their own layer and key.
+        let meshes = self.show_mesh.then(|| {
+            let mut meshes = self.meshes.borrow_mut();
+            meshes.sync(&engine);
+            meshes
+        });
+        let mesh_key = meshes
+            .as_ref()
+            .map_or((0, 0), |meshes| (meshes.cache.version(), 1));
+        self.renderer
+            .update(device, queue, Layer::Mesh, mesh_key, |strokes| {
+                if let Some(meshes) = &meshes {
+                    meshes.draw(strokes);
+                }
+            });
+        drop(meshes);
         let (selection, edit, sew) = (&self.selection, &self.edit, &self.sew);
         let pattern_key = (engine.revision(), self.selection_version);
         self.renderer

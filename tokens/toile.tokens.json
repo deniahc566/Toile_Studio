@@ -655,6 +655,19 @@
           "$type": "color",
           "$value": "{primitive.pink.300}",
           "$description": "Notch marks."
+        },
+        "mesh": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.45,
+              0.012,
+              95
+            ],
+            "alpha": 1
+          },
+          "$description": "Mesh edges (Show mesh), 1px: dim chalk, under the outlines."
         }
       },
       "scrim": {
@@ -985,6 +998,19 @@
           "$type": "color",
           "$value": "{primitive.pink.700}",
           "$description": "Notch marks."
+        },
+        "mesh": {
+          "$type": "color",
+          "$value": {
+            "colorSpace": "oklch",
+            "components": [
+              0.76,
+              0.012,
+              95
+            ],
+            "alpha": 1
+          },
+          "$description": "Mesh edges (Show mesh), 1px: dim chalk, under the outlines."
         }
       },
       "scrim": {

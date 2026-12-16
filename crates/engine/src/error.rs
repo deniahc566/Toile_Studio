@@ -1,6 +1,7 @@
 use std::fmt;
 
 use crate::id::{InternalLineId, NotchId, PieceId, PointId, SeamId};
+use crate::mesh_edge::{MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 use crate::piece::MIN_SEGMENT_LENGTH;
 
 /// Why the engine refused a command. The state does not change. The message is for the user
@@ -44,6 +45,8 @@ pub enum CommandError {
     AngleNotValid,
     /// A grainline placement that is too short or not at a valid position.
     GrainlineNotValid,
+    /// A mesh edge length outside the range (ticket 11).
+    MeshEdgeLengthNotValid,
 }
 
 /// The longest piece name, in characters.
@@ -115,6 +118,10 @@ impl fmt::Display for CommandError {
             Self::GrainlineNotValid => write!(
                 f,
                 "The grainline is too short or not at a valid position. Draw a longer grainline."
+            ),
+            Self::MeshEdgeLengthNotValid => write!(
+                f,
+                "The mesh edge length is not valid. Type a length from {MIN_MESH_EDGE_LENGTH} to {MAX_MESH_EDGE_LENGTH} mm."
             ),
         }
     }

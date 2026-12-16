@@ -6,7 +6,7 @@
 //! ```json
 //! {
 //!   "format": "toile",
-//!   "version": 3,
+//!   "version": 4,
 //!   "nextId": 10,
 //!   "project": {
 //!     "name": "Untitled",
@@ -21,7 +21,8 @@
 //!       ],
 //!       "internalLines": [{ "id": 6, "points": [7, 8], "curves": [{ "type": "line" }] }],
 //!       "notches": [{ "id": 9, "segment": 2, "fraction": 0.5 }],
-//!       "grainline": { "angle": 0.0, "placement": null }
+//!       "grainline": { "angle": 0.0, "placement": null },
+//!       "meshEdgeLength": 20.0
 //!     }],
 //!     "seams": [{
 //!       "id": 5, "number": 1, "reversed": false,
@@ -40,6 +41,8 @@
 //! - Version 3 (ticket 08) adds `internalLines`, `notches` and `grainline` to a piece (see
 //!   `piece/lines.rs`, `piece/notches.rs`, `piece/grain.rs`). A version 1 or 2 file has none: no
 //!   internal lines, no notches, a vertical grainline at the center.
+//! - Version 4 (ticket 11) adds `meshEdgeLength` to a piece (see `mesh_edge.rs`): the target edge
+//!   length of its triangle mesh, 5 to 100 mm. An older file gets 20 mm.
 //!
 //! Load: bytes → JSON → check `format` and `version` → migrate an older version one step at a time
 //! ([`MIGRATIONS`]) → the typed project → check it (references, positions, unique IDs). Damaged
@@ -54,8 +57,11 @@
 //! 3. A rename or a new structure: the migration step changes the JSON of the older version.
 //! 4. Add checks for the new data to `check_project` or `Piece::check_loaded` (for example, a seam
 //!    refers to pieces and points that exist).
-//! 5. Keep the fixture test of each older version (`VERSION_1`, `VERSION_2`) and add one for the
-//!    new version.
+//! 5. Keep the fixture test of each older version (`VERSION_1`, `VERSION_2`, `VERSION_3`) and add
+//!    one for the new version.
+//!
+//! Versions: 1 (tickets 03–05), 2 (ticket 10: seams), 3 (ticket 08: internal lines, notches,
+//! grainline), 4 (ticket 11: `meshEdgeLength` of each piece, default 20 mm).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -74,7 +80,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 3;
+pub const FILE_VERSION: u32 = 4;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -89,7 +95,8 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 1 → 2 (ticket 10): `project.seams` (default: none).
 /// - 2 → 3 (ticket 08): a piece's `internalLines`, `notches` and `grainline` (defaults: none,
 ///   none, a vertical grainline at the center).
-const MIGRATIONS: &[Migration] = &[no_change, no_change];
+/// - 3 → 4 (ticket 11): a piece's `meshEdgeLength` (default: 20 mm).
+const MIGRATIONS: &[Migration] = &[no_change, no_change, no_change];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
     "add one migration step for each new file version"
@@ -388,6 +395,80 @@ mod tests {
   }
 }"#;
 
+    /// A version 4 file (ticket 11): each piece has its mesh edge length (not the default here).
+    /// Keep this test.
+    const VERSION_4: &str = r#"{
+  "format": "toile",
+  "version": 4,
+  "nextId": 6,
+  "project": {
+    "name": "Skirt",
+    "pieces": [
+      {
+        "id": 1,
+        "name": "Front",
+        "points": {
+          "2": { "x": 0.0, "y": 0.0 },
+          "3": { "x": 100.0, "y": 0.0 },
+          "4": { "x": 100.0, "y": 100.0 },
+          "5": { "x": 0.0, "y": 100.0 }
+        },
+        "outline": [
+          { "start": 2, "curve": { "type": "line" } },
+          { "start": 3, "curve": { "type": "line" } },
+          { "start": 4, "curve": { "type": "line" } },
+          { "start": 5, "curve": { "type": "line" } }
+        ],
+        "meshEdgeLength": 12.5
+      }
+    ]
+  }
+}"#;
+
+    #[test]
+    fn the_version_4_file_opens_with_its_mesh_edge_length() {
+        let mut engine = Engine::new();
+        let snapshot = engine.load(VERSION_4.as_bytes()).unwrap();
+        assert_eq!(snapshot.project.unwrap().pieces[0].mesh_edge_length, 12.5);
+        assert_eq!(engine.piece(PieceId(1)).unwrap().mesh_edge_length(), 12.5);
+        // And it goes through a save and load.
+        let mut copy = Engine::new();
+        copy.load(&engine.save().unwrap()).unwrap();
+        assert_eq!(model(&copy), model(&engine));
+    }
+
+    #[test]
+    fn older_files_get_the_default_mesh_edge_length() {
+        for file in [VERSION_1, VERSION_2, VERSION_3] {
+            let mut engine = Engine::new();
+            engine.load(file.as_bytes()).unwrap();
+            for piece in engine.pieces() {
+                assert_eq!(piece.mesh_edge_length(), crate::DEFAULT_MESH_EDGE_LENGTH);
+            }
+            let saved: Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+            assert_eq!(saved["version"], json!(FILE_VERSION));
+            assert_eq!(saved["project"]["pieces"][1]["meshEdgeLength"], json!(20.0));
+        }
+    }
+
+    #[test]
+    fn a_mesh_edge_length_out_of_range_is_damaged() {
+        for bad in ["4.0", "100.5", "-1", "null", "\"20\""] {
+            let text = VERSION_4.replace(
+                "\"meshEdgeLength\": 12.5",
+                &format!("\"meshEdgeLength\": {bad}"),
+            );
+            assert_ne!(text, VERSION_4);
+            assert!(
+                matches!(
+                    Engine::new().load(text.as_bytes()),
+                    Err(LoadError::Damaged(_))
+                ),
+                "{bad}"
+            );
+        }
+    }
+
     #[test]
     fn save_and_load_give_the_same_project() {
         let source = sample();
@@ -607,7 +688,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 3,
+                "version": 4,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -626,7 +707,8 @@ mod tests {
                         ],
                         "internalLines": [],
                         "notches": [],
-                        "grainline": { "angle": 0.0, "placement": null }
+                        "grainline": { "angle": 0.0, "placement": null },
+                        "meshEdgeLength": 20.0
                     }],
                     "seams": []
                 }
@@ -634,7 +716,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 3,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 4,"),
             "readable: {text}"
         );
     }

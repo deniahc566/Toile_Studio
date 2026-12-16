@@ -88,6 +88,10 @@ pub enum Command {
         placement: Option<GrainPlacement>,
     },
 
+    /// Give pieces a mesh edge length (mm, from 5 to 100): the target edge length of their
+    /// triangle mesh (ticket 11, `mesh_edge.rs`). One undo step for all the pieces.
+    SetMeshEdgeLength { pieces: Vec<PieceId>, length: f64 },
+
     /// Start a gesture (a drag): the next edits change the project live, and
     /// `CommitGesture` makes them one undo step. An open gesture is committed first.
     BeginGesture,

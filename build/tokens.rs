@@ -54,6 +54,7 @@ pub mod dark {
     pub const CANVAS_OUTLINE: Rgba = [0.850516, 0.832431, 0.763443, 1.0000];
     pub const CANVAS_INTERNAL: Rgba = [0.872620, 0.678484, 0.183065, 1.0000];
     pub const CANVAS_NOTCH: Rgba = [0.901454, 0.413026, 0.570928, 1.0000];
+    pub const CANVAS_MESH: Rgba = [0.095743, 0.091489, 0.076016, 1.0000];
     pub const SCRIM: Rgba = [0.000000, 0.000000, 0.000000, 0.6000];
     pub const SEAM_1: Rgba = [0.199548, 0.634121, 0.943495, 1.0000];
     pub const SEAM_2: Rgba = [0.224250, 0.693741, 0.456572, 1.0000];
@@ -98,6 +99,7 @@ pub mod light {
     pub const CANVAS_OUTLINE: Rgba = [0.005565, 0.006437, 0.007686, 1.0000];
     pub const CANVAS_INTERNAL: Rgba = [0.273983, 0.148153, 0.002852, 1.0000];
     pub const CANVAS_NOTCH: Rgba = [0.441555, 0.059039, 0.180895, 1.0000];
+    pub const CANVAS_MESH: Rgba = [0.452036, 0.440147, 0.395260, 1.0000];
     pub const SCRIM: Rgba = [0.002873, 0.003442, 0.004274, 0.4000];
     pub const SEAM_1: Rgba = [0.000000, 0.237625, 0.440700, 1.0000];
     pub const SEAM_2: Rgba = [0.002939, 0.279229, 0.139192, 1.0000];

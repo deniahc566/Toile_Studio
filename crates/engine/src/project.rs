@@ -63,6 +63,9 @@ impl Project {
             Command::AddPiece { points } => self.add_piece(&points, ids).map(Some),
             Command::RenamePiece { piece, name } => self.rename_piece(piece, &name),
             Command::DeletePieces { pieces } => self.delete_pieces(&pieces),
+            Command::SetMeshEdgeLength { pieces, length } => {
+                self.set_mesh_edge_length(&pieces, length)
+            }
             Command::NewProject
             | Command::Undo
             | Command::Redo
@@ -174,6 +177,7 @@ fn piece_snapshot(piece: &Piece) -> PieceSnapshot {
         internal_lines: crate::marks::line_snapshots(piece),
         notches: crate::marks::notch_snapshots(piece),
         grainline: crate::marks::grainline_snapshot(piece),
+        mesh_edge_length: piece.mesh_edge_length(),
     }
 }
 
