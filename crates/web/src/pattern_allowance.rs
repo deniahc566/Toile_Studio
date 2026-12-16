@@ -194,19 +194,30 @@ mod tests {
             })
             .unwrap();
         let piece = engine.pieces().next().unwrap().id();
-        let bounds = |engine: &toile_engine::Engine| {
-            fit_bounds(engine, engine.pieces().next().unwrap())
-        };
+        let bounds =
+            |engine: &toile_engine::Engine| fit_bounds(engine, engine.pieces().next().unwrap());
         let near = |rect: Rect, min: [f64; 2], max: [f64; 2]| {
-            assert!((rect.min.x - min[0]).abs() < 0.1 && (rect.min.y - min[1]).abs() < 0.1, "{rect:?}");
-            assert!((rect.max.x - max[0]).abs() < 0.1 && (rect.max.y - max[1]).abs() < 0.1, "{rect:?}");
+            assert!(
+                (rect.min.x - min[0]).abs() < 0.1 && (rect.min.y - min[1]).abs() < 0.1,
+                "{rect:?}"
+            );
+            assert!(
+                (rect.max.x - max[0]).abs() < 0.1 && (rect.max.y - max[1]).abs() < 0.1,
+                "{rect:?}"
+            );
         };
         engine
-            .apply(Command::SetAllowance { pieces: vec![piece], width: 100.0 })
+            .apply(Command::SetAllowance {
+                pieces: vec![piece],
+                width: 100.0,
+            })
             .unwrap();
         near(bounds(&engine), [-100.0, -100.0], [180.0, 160.0]);
         engine
-            .apply(Command::SetAllowance { pieces: vec![piece], width: 0.0 })
+            .apply(Command::SetAllowance {
+                pieces: vec![piece],
+                width: 0.0,
+            })
             .unwrap();
         near(bounds(&engine), [0.0, 0.0], [80.0, 60.0]);
     }
