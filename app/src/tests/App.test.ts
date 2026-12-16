@@ -49,7 +49,7 @@ describe('App', () => {
     expect(screen.getByText('The project has no pieces.')).toBeTruthy();
     expect(engine.snapshot).toEqual({
       revision: 1,
-      project: { name: 'Untitled', pieceCount: 0, pieces: [] },
+      project: { name: 'Untitled', pieceCount: 0, pieces: [], seams: [] },
       undo: null,
       redo: null,
     });

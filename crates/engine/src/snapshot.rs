@@ -25,6 +25,8 @@ pub struct ProjectSnapshot {
     pub piece_count: usize,
     /// In drawing order: the last piece is on top.
     pub pieces: Vec<PieceSnapshot>,
+    /// In the order they were made (ticket 10).
+    pub seams: Vec<crate::seam::SeamSnapshot>,
 }
 
 /// One piece as the pieces list and the inspector show it. Lengths in mm, area in mm².

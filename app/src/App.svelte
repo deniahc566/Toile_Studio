@@ -16,6 +16,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     Prop,
     SegmentedControl,
     SelectIcon,
+    SewIcon,
     StatusBar,
     ToileProvider,
     ToolRail,
@@ -31,6 +32,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import PenModeStatus from './PenModeStatus.svelte';
   import PiecesPanel from './PiecesPanel.svelte';
   import PointPanel from './PointPanel.svelte';
+  import SeamsPanel from './SeamsPanel.svelte';
+  import { Seams } from './seams.svelte.js';
   import { Editor } from './editor.svelte.js';
   import ViewportPane from './ViewportPane.svelte';
   import PaneLayout, { type PaneTab } from './layout/PaneLayout.svelte';
@@ -58,8 +61,10 @@ Everything on screen comes from the engine snapshot; every change goes through e
   const editor = new Editor(() => engine);
   /** Pen mode and palm rejection: one for all canvases (2D now, 3D later). */
   const input = new InputSession();
+  /** The seam selection and the seam commands (ticket 10). */
+  const seams = new Seams(() => engine);
   /** The 2D view (zoom and pan) and its tools: UI state, not commands. */
-  const patternView = new PatternView(editor, input);
+  const patternView = new PatternView(editor, input, seams);
   const canZoom = $derived(patternView.view !== null);
   /** The 3D camera: UI state, not commands. */
   const viewportView = new ViewportView(loadSampleAvatar);
@@ -72,6 +77,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   const tools: Tool[] = [
     { id: 'select', label: 'Select', icon: SelectIcon, shortcut: 'V' },
     { id: 'draw', label: 'Draw piece', icon: DrawIcon, shortcut: 'P' },
+    { id: 'sew', label: 'Sew', icon: SewIcon, shortcut: 'S' },
   ];
   const toolLabel = $derived(tools.find((t) => t.id === patternView.tools.tool)?.label ?? '');
 
@@ -98,6 +104,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   projects.onreplace = (reason) => {
     patternView.tools.cancel();
     editor.clearSelection();
+    seams.clearSelection();
     if (reason === 'open') patternView.zoomToFit();
   };
 
@@ -123,7 +130,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   function onkeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return;
     // The Draw tool's keys first (Esc, Enter, Backspace while drawing), then undo, redo, delete.
-    if (patternView.tools.keydown(event) || editor.keydown(event)) {
+    if (patternView.tools.keydown(event) || seams.keydown(event, editor.selected.length > 0) || editor.keydown(event)) {
       event.preventDefault();
       return;
     }
@@ -245,6 +252,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
         </InspectorSection>
         <PiecesPanel {editor} />
         <PointPanel {editor} />
+        <SeamsPanel {seams} onselect={() => editor.clearSelection()} />
       </Inspector>
     </div>
 

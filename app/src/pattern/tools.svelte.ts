@@ -17,8 +17,9 @@ import { isShortcutBlocked } from '@toile/ui';
 import type { Command, DraftClick, DraftSnapshot, PieceId } from '../generated/toile_web.js';
 import type { PenData } from '../input/pointer-policy.svelte.js';
 import { SelectTool, type EditCanvas, type EditHost } from './select-tool.js';
+import type { SewTool } from './sew-tool.svelte.js';
 
-export type ToolId = 'select' | 'draw';
+export type ToolId = 'select' | 'draw' | 'sew';
 
 /** What the tools need from the Rust canvas (PatternCanvas). Positions are CSS px in the canvas. */
 export interface ToolCanvas {
@@ -82,6 +83,8 @@ export class Tools {
   draft: DraftSnapshot = $state.raw(NO_DRAFT);
   /** Called after a change that the canvas must draw. */
   onchange: () => void = () => {};
+  /** The Sew tool (ticket 10, sew-tool.svelte.ts), if the app can sew. */
+  sew: SewTool | null = null;
 
   #host: ToolHost;
   #canvas: ToolCanvas | null = null;
@@ -124,8 +127,9 @@ export class Tools {
     this.#canvas?.setSnap(on);
   }
 
-  /** Removes the points of the outline that the user draws now. */
+  /** Removes the points of the outline that the user draws now, and the Sew tool's side A. */
   cancel(): void {
+    this.sew?.cancel();
     if (!this.#canvas) return;
     this.#canvas.draftClear();
     this.#update();
@@ -163,6 +167,7 @@ export class Tools {
       return;
     }
     if (!navigating && this.#select?.pointerMove(p)) return;
+    if (!navigating && this.tool === 'sew') return this.sew?.hover(p);
     if (navigating || this.tool !== 'draw' || !this.#canvas || !this.#host.canEdit) return;
     this.draft = this.#canvas.draftMove(p.x, p.y, hitTolerance(p.pointerType));
     this.onchange();
@@ -189,6 +194,7 @@ export class Tools {
 
   /** The mouse or the pen left the canvas: no rubber band. */
   pointerLeave(p: Pick<ToolPointer, 'pointerType'>): void {
+    if (p.pointerType !== 'touch' && this.tool === 'sew') return this.sew?.leave();
     if (p.pointerType === 'touch' || this.tool !== 'draw' || !this.#canvas) return;
     this.#canvas.draftLeave();
     this.onchange();
@@ -206,6 +212,7 @@ export class Tools {
   keydown(event: KeyboardEvent): boolean {
     if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return false;
     if (this.#select?.keydown(event)) return true;
+    if (this.tool === 'sew' && this.sew?.keydown(event)) return true;
     if (event.ctrlKey || event.metaKey || event.altKey || !this.#canvas || this.draft.pointCount === 0) return false;
     switch (event.key) {
       case 'Escape':
@@ -227,6 +234,10 @@ export class Tools {
   #click(p: ToolPointer) {
     const canvas = this.#canvas;
     if (!canvas) return;
+    if (this.tool === 'sew') {
+      this.sew?.tap(p);
+      return;
+    }
     if (this.tool === 'draw') {
       if (!this.#host.canEdit) return;
       if (canvas.draftClick(p.x, p.y, hitTolerance(p.pointerType)) === 'close') this.close();

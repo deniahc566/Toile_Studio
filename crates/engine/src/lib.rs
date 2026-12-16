@@ -28,6 +28,7 @@ mod hit;
 mod id;
 mod piece;
 mod project;
+mod seam;
 mod snapshot;
 
 pub use command::Command;
@@ -36,8 +37,11 @@ pub use edit::{HandleEnd, SegmentKind};
 pub use error::{CommandError, MAX_NAME_LENGTH};
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
-pub use id::{PieceId, PointId};
+pub use id::{PieceId, PointId, SeamId};
 pub use piece::{Curve, MIN_AREA, MIN_SEGMENT_LENGTH, OutlineSegment, Piece};
+pub use seam::{
+    EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamSideSnapshot, SeamSnapshot, SpanGeometry,
+};
 pub use snapshot::{PieceSnapshot, PointSnapshot, ProjectSnapshot, SegmentSnapshot, Snapshot};
 
 use geometry::Point;
@@ -661,7 +665,7 @@ mod tests {
         engine.apply(Command::NewProject).unwrap();
         assert_eq!(
             serde_json::to_value(engine.snapshot()).unwrap(),
-            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [] }, "undo": null, "redo": null })
+            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [] }, "undo": null, "redo": null })
         );
         engine
             .apply(add(vec![p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]))
@@ -686,7 +690,8 @@ mod tests {
                             { "start": 3, "end": 4, "kind": "line", "ctrl1": null, "ctrl2": null, "length": 50.0 },
                             { "start": 4, "end": 2, "kind": "line", "ctrl1": null, "ctrl2": null, "length": 40.0 }
                         ]
-                    }]
+                    }],
+                    "seams": []
                 },
                 "undo": "Add piece",
                 "redo": null

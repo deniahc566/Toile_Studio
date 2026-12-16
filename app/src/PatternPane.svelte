@@ -19,7 +19,9 @@ long press is the pointer policy's (input/pointer-policy.svelte.ts), so the Cont
   import { Engine } from './generated/toile_web.js';
   import type { GpuStore } from './gpu.svelte.js';
   import LengthLabels from './pattern/LengthLabels.svelte';
+  import SeamTags from './pattern/SeamTags.svelte';
   import type { PatternView } from './pattern/pattern-view.svelte.js';
+  import { sewHint } from './pattern/sew-tool.svelte.js';
   import { deleteShortcutLabel } from './shortcuts.js';
 
   interface Props {
@@ -36,6 +38,7 @@ long press is the pointer policy's (input/pointer-policy.svelte.ts), so the Cont
 
   const tools = $derived(view.tools);
   const drawing = $derived(tools.tool === 'draw');
+  const sewing = $derived(tools.tool === 'sew' && tools.sew !== null);
   const drawHint = $derived(
     tools.draft.canClose
       ? 'Click the first point or use Enter to close the piece. Esc cancels.'
@@ -75,6 +78,7 @@ long press is the pointer policy's (input/pointer-policy.svelte.ts), so the Cont
 
   $effect(() => view.setSelection(editor.selected));
   $effect(() => view.setEditSelection(editor.selectedPoints, editor.selectedSegments));
+  $effect(() => view.setSeamSelection(view.seams?.selected ?? []));
 </script>
 
 <section class="pane" aria-labelledby="pane-2d-title">
@@ -120,12 +124,15 @@ long press is the pointer policy's (input/pointer-policy.svelte.ts), so the Cont
           <MenuItem label="Zoom to fit" icon={Scan} shortcut={fitShortcut} onSelect={() => view.zoomToFit()} />
         {/snippet}
       </ContextMenu>
+      <SeamTags tags={view.seamTags} seams={project?.seams ?? []} selected={view.seams?.selected ?? []} />
       <LengthLabels labels={view.labels} />
       {#if drawing && project}
         <p class="draw-hint" data-testid="draw-hint">
           {drawHint}
           {#if tools.snap && view.view}<span class="tl-mono">Snap {view.view.gridStep} mm</span>{/if}
         </p>
+      {:else if sewing && tools.sew && project && project.pieceCount > 0}
+        <p class="draw-hint" data-testid="sew-hint">{sewHint(tools.sew.state)}</p>
       {/if}
     {/if}
     <div class="notices">
@@ -209,7 +216,8 @@ long press is the pointer policy's (input/pointer-policy.svelte.ts), so the Cont
     position: absolute;
     inset: 0;
   }
-  canvas[data-tool='draw'] {
+  canvas[data-tool='draw'],
+  canvas[data-tool='sew'] {
     cursor: crosshair;
   }
   canvas[data-panning='ready'] {

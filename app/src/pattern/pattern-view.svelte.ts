@@ -12,6 +12,8 @@ import {
   type LengthLabel,
   type PieceId,
   type PointId,
+  type SeamId,
+  type SeamTag,
   type Theme,
   type ViewSnapshot,
 } from '../generated/toile_web.js';
@@ -20,7 +22,8 @@ import { InputSession, PointerPolicy } from '../input/pointer-policy.svelte.js';
 import { observeCanvasSize } from './canvas-size.js';
 import { Navigation } from './navigation.js';
 import type { EditHost } from './select-tool.js';
-import { Tools, type ToolPointer } from './tools.svelte.js';
+import { SewTool, type SewHost } from './sew-tool.svelte.js';
+import { Tools, hitTolerance, type ToolPointer } from './tools.svelte.js';
 
 /** The zoom factor of Zoom in and Zoom out. */
 export const ZOOM_STEP = Math.SQRT2;
@@ -41,17 +44,31 @@ export class PatternView {
   readonly input: InputSession;
   /** The lengths of the segments that the selection touches, where the canvas shows them (after each frame). */
   labels: LengthLabel[] = $state.raw([]);
+  /** Where the canvas shows the seam tags (after each frame). */
+  seamTags: SeamTag[] = $state.raw([]);
+  /** The seams (the Sew tool's host and the seam selection), if the app has them. */
+  readonly seams: (SewHost & { readonly selected: SeamId[] }) | null;
 
   #canvas: PatternCanvas | null = null;
   #frame = 0;
   #theme: Theme = 'dark';
   #selection: PieceId[] = [];
   #editSelection: { points: PointId[]; segments: PointId[] } = { points: [], segments: [] };
+  #seamSelection: SeamId[] = [];
 
-  constructor(host: EditHost, input: InputSession = new InputSession()) {
+  constructor(
+    host: EditHost,
+    input: InputSession = new InputSession(),
+    seams: (SewHost & { readonly selected: SeamId[] }) | null = null,
+  ) {
     this.input = input;
     this.tools = new Tools(host, undefined, host);
     this.tools.onchange = () => this.#request();
+    this.seams = seams;
+    if (seams) {
+      this.tools.sew = new SewTool(seams, hitTolerance);
+      this.tools.sew.onchange = () => this.#request();
+    }
   }
 
   /** Draws the pattern of `engine` on `element`. Returns a function that stops it. */
@@ -62,12 +79,14 @@ export class PatternView {
       canvas.setTheme(this.#theme);
       canvas.setSelection(this.#selection);
       canvas.setEditSelection(this.#editSelection.points, this.#editSelection.segments);
+      canvas.setSeamSelection(this.#seamSelection);
     } catch (error) {
       this.#fail(error);
       return () => {};
     }
     this.#canvas = canvas;
     this.tools.attach(canvas, canvas);
+    this.tools.sew?.attach(canvas);
     this.status = 'ready';
 
     const stopSize = observeCanvasSize(element, (size) => {
@@ -84,8 +103,10 @@ export class PatternView {
       if (this.#canvas === canvas) {
         this.#canvas = null;
         this.tools.attach(null);
+        this.tools.sew?.attach(null);
         this.view = null;
         this.labels = [];
+        this.seamTags = [];
         if (this.status === 'ready') this.status = 'idle';
       }
       canvas.free();
@@ -98,8 +119,21 @@ export class PatternView {
     this.#request();
   }
 
-  /** The pattern changed: draw again. */
+  /** The pattern changed: draw again. (An undo can remove the Sew tool's side A.) */
   invalidate(): void {
+    this.tools.sew?.refresh();
+    this.#request();
+  }
+
+  /** The selected seams, for the canvas to draw. UI state, not a command. */
+  setSeamSelection(seams: SeamId[]): void {
+    this.#seamSelection = seams;
+    try {
+      this.#canvas?.setSeamSelection(seams);
+    } catch (error) {
+      this.#fail(error);
+      return;
+    }
     this.#request();
   }
 
@@ -190,13 +224,17 @@ export class PatternView {
   #updateLabels(canvas: PatternCanvas) {
     const labels = canvas.lengthLabels();
     if (JSON.stringify(labels) !== JSON.stringify(this.labels)) this.labels = labels;
+    const tags = canvas.seamTags();
+    if (JSON.stringify(tags) !== JSON.stringify(this.seamTags)) this.seamTags = tags;
   }
 
   #fail(error: unknown) {
     this.#canvas = null;
     this.tools.attach(null);
+    this.tools.sew?.attach(null);
     this.view = null;
     this.labels = [];
+    this.seamTags = [];
     this.status = 'failed';
     this.onerror(error);
   }

@@ -2,6 +2,7 @@
 // `dispatch(command)`. The engine runs on the main thread, so dispatch is synchronous.
 import { toast } from '@toile/ui';
 import type { Command, Snapshot } from './generated/toile_web.js';
+import { removedSeamsMessage } from './seams.svelte.js';
 
 export type { Command, Snapshot, ProjectSnapshot } from './generated/toile_web.js';
 
@@ -56,7 +57,11 @@ export class EngineStore {
   #send(command: Command, quiet: boolean): boolean {
     if (!this.#core) return false;
     try {
+      const before = this.snapshot;
       this.snapshot = this.#core.dispatch(command);
+      // A delete can remove seams with their points or pieces: say so (seams.svelte.ts).
+      const removed = removedSeamsMessage(command, before, this.snapshot);
+      if (removed) toast(removed);
       return true;
     } catch (error) {
       // A Rust panic shows as a RuntimeError ("unreachable"). After a panic the engine state is not safe.

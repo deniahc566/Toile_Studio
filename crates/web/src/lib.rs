@@ -11,6 +11,7 @@ mod document;
 mod gpu;
 mod pattern_canvas;
 mod pattern_edit;
+mod pattern_sew;
 mod pattern_tools;
 mod surface;
 mod viewport_canvas;
@@ -69,6 +70,10 @@ export type Command =
   | { type: "deletePoints"; points: PointId[] }
   /** Scale the segment about its start point: the end point moves along the chord. */
   | { type: "setSegmentLength"; segment: PointId; length: number }
+  /** Sew two edges (ticket 10): a new seam with the next free tag. The engine chooses the direction of side B; flipSeam changes it. */
+  | { type: "addSeam"; a: EdgeSpan; b: EdgeSpan }
+  | { type: "flipSeam"; seam: SeamId }
+  | { type: "deleteSeams"; seams: SeamId[] }
   /** A drag: the next edits are live, and commitGesture makes them one undo step. cancelGesture puts the project back. */
   | { type: "beginGesture" }
   | { type: "commitGesture" }
@@ -93,6 +98,8 @@ export interface ProjectSnapshot {
   pieceCount: number;
   /** In drawing order: the last piece is on top. */
   pieces: PieceSnapshot[];
+  /** In the order they were made. See SeamSnapshot (pattern_sew.rs). */
+  seams: SeamSnapshot[];
 }
 
 /** One piece. Lengths in mm, area in mm². */

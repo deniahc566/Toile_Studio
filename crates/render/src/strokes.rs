@@ -13,6 +13,8 @@
 //! - Point handles are instances too: a zero-length piece with the [`MARKER`] flag is a square
 //!   (its side is the style's width), so handles need no second pipeline. With [`MARKER`] |
 //!   [`ROUND`] it is a circle (curve handles).
+//! - Seam bands (ticket 10) are lines moved half their width to one side ([`SHIFT`]); seam
+//!   directions are arrow markers ([`ARROW`]).
 //! - Later: dashes (seam allowance, fold line) need the distance along the path per instance;
 //!   the mesh overlay (ticket 11) is more instances of the same kind.
 
@@ -32,6 +34,12 @@ pub const JOIN_END: u32 = 2;
 pub const MARKER: u32 = 4;
 /// With [`MARKER`]: a round marker (a curve handle), as wide as the style's width.
 pub const ROUND: u32 = 8;
+/// A line moved half its width to the right of its direction on the screen: one edge of the line
+/// is on the path (a seam band inside a piece, ticket 10).
+pub const SHIFT: u32 = 16;
+/// With [`MARKER`]: an arrow head at `start` that points toward `end`, as long as the style's
+/// width (a seam direction, ticket 10).
+pub const ARROW: u32 = 32;
 
 /// One straight piece of a line, as the stroke shader reads it (vertex buffer, step mode
 /// instance). Positions are in mm.
@@ -113,6 +121,39 @@ impl<'a> Strokes<'a> {
         }
     }
 
+    /// A band beside `path`: a line moved half its width to the right of the direction of travel
+    /// on the screen (y is down), or to the left if `right` is false. One edge of the band is on
+    /// the path. For a clockwise outline the inside is on the right.
+    pub fn band(&mut self, path: &Path, style: StrokeStyle, right: bool) {
+        let mut points = flatten_points(path, self.tolerance);
+        if !right {
+            points.reverse();
+        }
+        let first = self.out.len();
+        add_polyline(self.out, &points, path.closed, style);
+        for instance in &mut self.out[first..] {
+            instance.flags |= SHIFT;
+        }
+    }
+
+    /// An arrow head at `at` that points in `direction` (a vector in mm, not zero).
+    pub fn arrow(&mut self, at: Point, direction: Point, style: StrokeStyle) {
+        let length = direction.x.hypot(direction.y);
+        if !(length > 0.0 && length.is_finite()) {
+            return;
+        }
+        let tip = Point::new(at.x + direction.x / length, at.y + direction.y / length);
+        let p = [at.x as f32, at.y as f32];
+        self.out.push(SegmentInstance {
+            start: p,
+            end: [tip.x as f32, tip.y as f32],
+            before: p,
+            after: p,
+            style: style as u32,
+            flags: MARKER | ARROW,
+        });
+    }
+
     /// The outline of a rectangle with corners `a` and `b`.
     pub fn rectangle(&mut self, a: Point, b: Point, style: StrokeStyle) {
         let corners = [a, Point::new(b.x, a.y), b, Point::new(a.x, b.y)];
@@ -138,6 +179,13 @@ pub fn add_marker(out: &mut Vec<SegmentInstance>, at: Point, style: StrokeStyle)
 /// Adds the instances of a path. Points closer than `tolerance` to the point before are
 /// skipped, so no instance has a zero length.
 pub fn add_path(out: &mut Vec<SegmentInstance>, path: &Path, style: StrokeStyle, tolerance: f64) {
+    let points = flatten_points(path, tolerance);
+    add_polyline(out, &points, path.closed, style);
+}
+
+/// The polyline of a path, without points closer than `tolerance` to the point before (and
+/// without the start again at the end of a closed path).
+fn flatten_points(path: &Path, tolerance: f64) -> Vec<Point> {
     let mut points: Vec<Point> = Vec::new();
     path.flatten(tolerance, |point| {
         if points
@@ -153,7 +201,7 @@ pub fn add_path(out: &mut Vec<SegmentInstance>, path: &Path, style: StrokeStyle,
     {
         points.pop();
     }
-    add_polyline(out, &points, path.closed, style);
+    points
 }
 
 fn add_polyline(
@@ -352,6 +400,34 @@ mod tests {
         );
         assert_eq!(out.len(), 10, "a closed rectangle; nothing for a flat one");
         assert!(out[6..].iter().all(|s| s.style == S::Marquee as u32));
+    }
+
+    #[test]
+    fn a_band_is_moved_to_one_side_and_an_arrow_has_a_direction() {
+        let mut out = Vec::new();
+        let mut strokes = Strokes::new(&mut out, 0.1);
+        let path = triangle(false);
+        strokes.band(&path, StrokeStyle::SeamBand2, true);
+        strokes.band(&path, StrokeStyle::SeamBand2, false);
+        strokes.arrow(p(5.0, 0.0), p(-3.0, 0.0), StrokeStyle::SeamMark2);
+        strokes.arrow(p(5.0, 0.0), p(0.0, 0.0), StrokeStyle::SeamMark2);
+        assert_eq!(
+            out.len(),
+            5,
+            "two pieces per band, one arrow, no arrow without a direction"
+        );
+        assert!(out[..4].iter().all(|s| s.flags & SHIFT != 0));
+        assert!(
+            out[..4]
+                .iter()
+                .all(|s| s.style == StrokeStyle::SeamBand2 as u32)
+        );
+        // To the left: the same polyline the other way round.
+        assert_eq!((out[0].start, out[1].end), ([0.0, 0.0], [10.0, 10.0]));
+        assert_eq!((out[2].start, out[3].end), ([10.0, 10.0], [0.0, 0.0]));
+        let arrow = out[4];
+        assert_eq!(arrow.flags, MARKER | ARROW);
+        assert_eq!((arrow.start, arrow.end), ([5.0, 0.0], [4.0, 0.0]));
     }
 
     #[test]

@@ -31,7 +31,7 @@ struct Frame {
     background: vec4<f32>,
     grid: vec4<f32>,
     grid_major: vec4<f32>,
-    styles: array<Style, 16>,
+    styles: array<Style, 48>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -98,7 +98,11 @@ fn grid_fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 // ---------------------------------------------------------------------------------------------
 // Lines: one instance per straight piece, a quad around it in device pixels (triangle strip).
 // A marker (flag 4) is a square at `start`, as wide as the style's width: a point handle. With
-// flag 8 it is round (a curve handle).
+// flag 8 it is round (a curve handle); with flag 32 it is an arrow head (a seam direction) that
+// points from `start` toward `end`, as long as the style's width.
+// Flag 16 moves a line half its width to the right of its direction on the screen, so one edge of
+// the line is on the path (a seam band inside a piece). The joins stay on the path's corners: the
+// corners of two lines moved by the same distance are on the same angle bisector.
 
 struct SegmentIn {
     @location(0) start: vec2<f32>,
@@ -106,7 +110,8 @@ struct SegmentIn {
     @location(2) before: vec2<f32>,
     @location(3) after: vec2<f32>,
     @location(4) style: u32,
-    // 1: join at start, 2: join at end, 4: a square marker, 4 + 8: a round marker.
+    // 1: join at start, 2: join at end, 4: a square marker, 4 + 8: a round marker,
+    // 4 + 32: an arrow head, 16: moved to the right by half its width.
     @location(5) flags: u32,
 }
 
@@ -121,8 +126,10 @@ struct StrokeOut {
     @location(4) @interpolate(flat) color: vec4<f32>,
     // Half the line width in device px, at least half a pixel.
     @location(5) @interpolate(flat) half_width: f32,
-    // 1 for a square marker, 2 for a round marker, 0 for a line.
+    // 1 for a square marker, 2 for a round marker, 3 for an arrow head, 0 for a line.
     @location(6) @interpolate(flat) marker: u32,
+    // How far the line is moved (flag 16), device px.
+    @location(7) @interpolate(flat) shift: vec2<f32>,
 }
 
 // The unit direction from `a` to `b`. All joins use this function, so that the two pieces at a
@@ -155,17 +162,23 @@ fn stroke_vs(@builtin(vertex_index) corner: u32, segment: SegmentIn) -> StrokeOu
     let width = style.width * frame.pixel_ratio;
     // A line thinner than one device pixel is one pixel wide and more transparent.
     let half_width = 0.5 * max(width, 1.0);
+    let is_marker = (segment.flags & 4u) != 0u;
     let along_dir = direction(start, end);
+    // To the right of the direction on the screen (y is down).
     let across_dir = vec2<f32>(-along_dir.y, along_dir.x);
-    // The quad covers the round ends and one pixel more for the anti-aliasing.
+    let shift = across_dir * select(0.0, half_width, (segment.flags & 16u) != 0u);
+    // The quad covers the round ends and one pixel more for the anti-aliasing. A marker is a
+    // square around `start` (an arrow's square turns with its direction).
     let reach = half_width + 1.0;
-    let along = select(-reach, distance(start, end) + reach, corner >= 2u);
+    let length = select(distance(start, end), 0.0, is_marker);
+    let along = select(-reach, length + reach, corner >= 2u);
     let across = select(-reach, reach, (corner & 1u) == 1u);
 
     var out: StrokeOut;
-    out.position = to_clip(start + along_dir * along + across_dir * across);
+    out.position = to_clip(start + shift + along_dir * along + across_dir * across);
     out.start = start;
     out.end = end;
+    out.shift = shift;
     out.join_start = vec2<f32>(0.0, 0.0);
     out.join_end = vec2<f32>(0.0, 0.0);
     if (segment.flags & 1u) != 0u {
@@ -176,13 +189,38 @@ fn stroke_vs(@builtin(vertex_index) corner: u32, segment: SegmentIn) -> StrokeOu
     }
     out.color = vec4<f32>(style.color.rgb, style.color.a * min(width, 1.0));
     out.half_width = half_width;
-    out.marker = select(0u, select(1u, 2u, (segment.flags & 8u) != 0u), (segment.flags & 4u) != 0u);
+    var marker = select(1u, 2u, (segment.flags & 8u) != 0u);
+    marker = select(marker, 3u, (segment.flags & 32u) != 0u);
+    out.marker = select(0u, marker, is_marker);
     return out;
+}
+
+// The coverage of an arrow head at `p`: a triangle with its tip `half_width` ahead of `start` in
+// the direction of `end`, and its base `half_width` behind, 1.6 × `half_width` wide.
+fn arrow_coverage(p: vec2<f32>, start: vec2<f32>, end: vec2<f32>, half_width: f32) -> f32 {
+    let along_dir = direction(start, end);
+    let d = p - start;
+    let u = dot(d, along_dir);
+    let v = abs(dot(d, vec2<f32>(-along_dir.y, along_dir.x)));
+    let h = half_width;
+    // The signed distance (positive outside) to the base, and to the side from the tip (h, 0) to
+    // the corner (-h, 0.8 h).
+    let base = -h - u;
+    let normal = normalize(vec2<f32>(0.8 * h, 2.0 * h));
+    let side = dot(vec2<f32>(u - h, v), normal);
+    return clamp(0.5 - max(base, side), 0.0, 1.0);
 }
 
 @fragment
 fn stroke_fs(in: StrokeOut) -> @location(0) vec4<f32> {
     let p = in.position.xy;
+    if in.marker == 3u {
+        let coverage = arrow_coverage(p, in.start, in.end, in.half_width);
+        if coverage <= 0.0 {
+            discard;
+        }
+        return vec4<f32>(in.color.rgb, in.color.a * coverage);
+    }
     if in.marker != 0u {
         // A square: the distance is the larger of the two axes (the quad is axis-aligned, as the
         // marker has no direction). A round marker: the distance to the center.
@@ -201,7 +239,8 @@ fn stroke_fs(in: StrokeOut) -> @location(0) vec4<f32> {
     if dot(in.join_end, in.join_end) > 0.0 && dot(p - in.end, in.join_end) >= 0.0 {
         discard;
     }
-    let d = p - in.start;
+    // The distance to the moved line; the joins above stay on the path.
+    let d = p - (in.start + in.shift);
     let segment = in.end - in.start;
     let t = clamp(dot(d, segment) / max(dot(segment, segment), 1.0e-12), 0.0, 1.0);
     let distance_px = length(d - segment * t);
