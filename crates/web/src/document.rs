@@ -1,6 +1,7 @@
 //! The project file for JavaScript: `engine.save()` gives the open project as a `.toile` file
 //! (bytes), `engine.load(bytes)` opens one. The engine owns the format (`toile_engine`,
-//! `document.rs`); the app only stores and moves the bytes.
+//! `document.rs`); the app only stores and moves the bytes. `engine.sample(key)` gives the file of a
+//! sample project (ticket 16, `toile_engine::sample`).
 
 use wasm_bindgen::prelude::*;
 
@@ -28,5 +29,12 @@ impl Engine {
                 Err(js.into())
             }
         }
+    }
+
+    /// The bytes of a `.toile` file of the sample project `key` (`"bodice"`: a front and a back
+    /// sewn at the shoulders and the sides), or `undefined` if there is no such sample. Open it
+    /// with `load`. It does not change this engine.
+    pub fn sample(&self, key: &str) -> Option<Vec<u8>> {
+        toile_engine::sample::sample(key)
     }
 }

@@ -25,7 +25,7 @@ class FakeCanvas implements ClothCanvas {
     this.hasCloth = this.vertices > 0;
     this.frames = 0;
     this.sync = 'current';
-    return { vertices: this.vertices, triangles: 200, colors: 7, pieces: 1, meshing: 0, failed: 0 };
+    return { vertices: this.vertices, triangles: 200, colors: 7, pieces: 1, seams: 0, meshing: 0, failed: 0 };
   }
   clothSync(): ClothSync {
     return this.sync;
@@ -55,6 +55,9 @@ class FakeCanvas implements ClothCanvas {
     return new Float32Array();
   }
   clothBodyDistances(): Float32Array {
+    return new Float32Array();
+  }
+  clothSeamGaps(): Float32Array {
     return new Float32Array();
   }
 }

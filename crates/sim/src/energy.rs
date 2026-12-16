@@ -8,6 +8,8 @@
 //!   semi-definite: the strain part `Σ ∂Eᵀ C ∂E` always is, and the stress part `(gᵀ S g) I` is
 //!   kept only when positive (it is negative under compression, where the cloth buckles).
 //! - Bending: the quadratic model of Bergou et al. 2006 (constant Hessian), see [`crate::Hinge`].
+//! - Seams (ticket 16): a zero-length spring per sewn pair, `½ k |Σ w_j x_j|²` (constant
+//!   Hessian), see [`crate::Spring`]; its stiffness rises while it is open ([`sew_stiffness`]).
 //! - Inertia: `m / (2h²) |x − y|²`.
 //! - Contact with the body and the floor (ticket 15): [`contact_start`], [`add_contact`],
 //!   [`keep_out`].
@@ -15,7 +17,7 @@
 use glam::{Mat3, Vec3, Vec4};
 
 use crate::body::HARD_SHARE;
-use crate::setup::{Contact, Hinge, Triangle};
+use crate::setup::{Contact, Hinge, Spring, Triangle};
 
 /// The membrane energy of a triangle, J.
 pub fn membrane_energy(t: &Triangle, x: [Vec3; 3]) -> f32 {
@@ -67,6 +69,30 @@ pub fn hinge_energy(hinge: &Hinge, x: [Vec3; 4]) -> f32 {
 /// `Σ w_j x_j`: the gradient for corner `c` is `w_c` times this.
 pub fn hinge_sum(hinge: &Hinge, x: [Vec3; 4]) -> Vec3 {
     x[0] * hinge.w[0] + x[1] * hinge.w[1] + x[2] * hinge.w[2] + x[3] * hinge.w[3]
+}
+
+/// The gap of a seam spring (ticket 16): `Σ w_j x_j`, from its place on the other side to its
+/// vertex, metres. The gradient for corner `c` is `k w_c` times this, the Hessian `k w_c² I`.
+pub fn spring_gap(spring: &Spring, x: [Vec3; 3]) -> Vec3 {
+    x[0] * spring.w[0] + x[1] * spring.w[1] + x[2] * spring.w[2]
+}
+
+/// The energy of a seam spring at its stiffness now, J.
+pub fn spring_energy(spring: &Spring, x: [Vec3; 3]) -> f32 {
+    let gap = spring_gap(spring, x);
+    0.5 * spring.stiffness[0] * gap.dot(gap)
+}
+
+/// The stiffness of a seam spring for the next step, after a step that ended with `gap`
+/// ([`spring_gap`]): while the gap is more than the closed distance (`stiffness[2]`, squared), it
+/// rises by `growth` up to the full stiffness (`stiffness[1]`); else it stays. The same
+/// operations as `sew_stiffness` in `solver.wgsl`.
+pub fn sew_stiffness(stiffness: [f32; 4], gap: Vec3, growth: f32) -> f32 {
+    if gap.dot(gap) > stiffness[2] {
+        (stiffness[0] * growth).min(stiffness[1])
+    } else {
+        stiffness[0]
+    }
 }
 
 /// The start of a step for a vertex that touches the body or the floor when the step begins
