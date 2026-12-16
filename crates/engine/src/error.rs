@@ -3,6 +3,7 @@ use std::fmt;
 use crate::id::{InternalLineId, NotchId, PieceId, PointId, SeamId};
 use crate::mesh_edge::{MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 use crate::piece::MIN_SEGMENT_LENGTH;
+use crate::placement::{MAX_OFFSET_MM, MIN_OFFSET_MM};
 
 /// Why the engine refused a command. The state does not change. The message is for the user
 /// (ASD-STE100): what is wrong, then what to do.
@@ -47,6 +48,13 @@ pub enum CommandError {
     GrainlineNotValid,
     /// A mesh edge length outside the range (ticket 11).
     MeshEdgeLengthNotValid,
+    // Placement on the avatar (ticket 14, placement.rs).
+    /// The avatar has no arrangement point with this key.
+    PlacementPointNotFound(String),
+    /// A placement offset outside the range.
+    PlacementOffsetNotValid,
+    /// A placement shift or rotation that is not a valid number.
+    PlacementNotValid,
 }
 
 /// The longest piece name, in characters.
@@ -122,6 +130,18 @@ impl fmt::Display for CommandError {
             Self::MeshEdgeLengthNotValid => write!(
                 f,
                 "The mesh edge length is not valid. Type a length from {MIN_MESH_EDGE_LENGTH} to {MAX_MESH_EDGE_LENGTH} mm."
+            ),
+            Self::PlacementPointNotFound(key) => write!(
+                f,
+                "The placement point \"{key}\" is not on the avatar. Select a placement point of the avatar."
+            ),
+            Self::PlacementOffsetNotValid => write!(
+                f,
+                "The offset is not valid. Type an offset from {MIN_OFFSET_MM} to {MAX_OFFSET_MM} mm."
+            ),
+            Self::PlacementNotValid => write!(
+                f,
+                "The position on the avatar is not valid. Type a number for the rotation and the shift."
             ),
         }
     }

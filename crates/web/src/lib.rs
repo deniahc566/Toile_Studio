@@ -17,6 +17,7 @@ mod pattern_sew;
 mod pattern_tools;
 mod surface;
 mod viewport_canvas;
+mod viewport_pieces;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -102,6 +103,12 @@ export type Command =
   | { type: "setGrainline"; piece: PieceId; angle: number; placement?: GrainPlacement | null }
   /** The target edge length of the pieces' meshes, mm (5 to 100). One undo step. */
   | { type: "setMeshEdgeLength"; pieces: PieceId[]; length: number }
+  /** Put pieces on an arrangement point of the avatar (ticket 14; point null: each on the point its name suggests). A placed piece keeps its offset, rotation and flip; its shift goes back to 0. */
+  | { type: "placePieces"; pieces: PieceId[]; point?: string | null }
+  /** Give one piece a placement (a 3D drag sends it in a gesture). See Placement (viewport_pieces.rs). */
+  | { type: "setPlacement"; piece: PieceId; placement: Placement }
+  /** Take pieces off the avatar ("Remove from avatar"). */
+  | { type: "unplacePieces"; pieces: PieceId[] }
   /** A drag: the next edits are live, and commitGesture makes them one undo step. cancelGesture puts the project back. */
   | { type: "beginGesture" }
   | { type: "commitGesture" }
@@ -152,6 +159,8 @@ export interface PieceSnapshot {
   grainline: GrainlineSnapshot;
   /** The target edge length of the piece's mesh, mm (saved in the file). */
   meshEdgeLength: number;
+  /** Where the piece is on the avatar (ticket 14), or null: not in the 3D view. */
+  placement: Placement | null;
 }
 
 /** An open path of its own points inside the piece. Its points and segments have the shape of the outline's. */

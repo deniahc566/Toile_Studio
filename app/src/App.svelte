@@ -35,6 +35,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import PenModeStatus from './PenModeStatus.svelte';
   import PiecesPanel from './PiecesPanel.svelte';
   import MeshPanel from './MeshPanel.svelte';
+  import PlacementPanel from './PlacementPanel.svelte';
   import { MeshStore } from './mesh/meshes.svelte.js';
   import PointPanel from './PointPanel.svelte';
   import MarksPanel from './MarksPanel.svelte';
@@ -135,8 +136,13 @@ Everything on screen comes from the engine snapshot; every change goes through e
   });
   $effect(() => patternView.setShowMesh(meshes.show));
   $effect(() => {
-    meshes.onchange = () => patternView.invalidate();
+    meshes.onchange = () => {
+      patternView.invalidate();
+      viewportView.invalidate();
+    };
   });
+  // The 3D view draws the placed pieces from their meshes (ticket 14): meshing runs while one is placed.
+  $effect(() => meshes.setNeeded('3d', project?.pieces.some((piece) => piece.placement) ?? false));
   /** The mesh counts in the status bar: the selected pieces, or all. */
   const meshCounts = $derived(meshes.show && meshes.status ? meshes.counts(editor.selected) : null);
 
@@ -275,7 +281,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
             />
           {/snippet}
           {#snippet viewport()}
-            <ViewportPane {engine} {gpu} view={viewportView} resetShortcut={cameraCommands[0].shortcut} />
+            <ViewportPane {engine} {gpu} {editor} view={viewportView} resetShortcut={cameraCommands[0].shortcut} />
           {/snippet}
         </PaneLayout>
       </main>
@@ -294,6 +300,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
         <MarksPanel {editor} />
         <SeamsPanel {seams} onselect={() => editor.clearSelection()} />
         <MeshPanel {editor} {engine} {meshes} />
+        <PlacementPanel {editor} {engine} />
       </Inspector>
     </div>
 

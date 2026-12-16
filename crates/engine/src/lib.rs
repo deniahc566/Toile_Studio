@@ -30,6 +30,7 @@ pub mod line_draft;
 mod marks;
 mod mesh_edge;
 mod piece;
+mod placement;
 mod project;
 mod seam;
 mod snapshot;
@@ -47,6 +48,9 @@ pub use piece::{
     AUTOMATIC_LENGTH, Curve, GrainPlacement, Grainline, InternalLine, MIN_AREA, MIN_GRAIN_LENGTH,
     MIN_SEGMENT_LENGTH, NOTCH_DEPTH, Notch, ON_OUTLINE_TOLERANCE, OutlineSegment, Piece,
     normalize_angle,
+};
+pub use placement::{
+    DEFAULT_OFFSET_MM, MAX_OFFSET_MM, MAX_SHIFT_MM, MIN_OFFSET_MM, Placement, placed_positions,
 };
 pub use seam::{
     EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamSideSnapshot, SeamSnapshot, SpanGeometry,
@@ -725,6 +729,40 @@ mod tests {
                 },
                 json!({ "type": "setGrainline", "piece": 1, "angle": 0.0, "placement": null }),
             ),
+            // Placement on the avatar (ticket 14).
+            (
+                Command::PlacePieces {
+                    pieces: vec![PieceId(1), PieceId(5)],
+                    point: Some("torso-front".into()),
+                },
+                json!({ "type": "placePieces", "pieces": [1, 5], "point": "torso-front" }),
+            ),
+            (
+                Command::PlacePieces {
+                    pieces: vec![PieceId(1)],
+                    point: None,
+                },
+                json!({ "type": "placePieces", "pieces": [1], "point": null }),
+            ),
+            (
+                Command::SetPlacement {
+                    piece: PieceId(1),
+                    placement: Placement {
+                        point: "arm-left".into(),
+                        offset: 45.0,
+                        shift: p(10.0, -20.0),
+                        rotation: 90.0,
+                        flip: true,
+                    },
+                },
+                json!({ "type": "setPlacement", "piece": 1, "placement": { "point": "arm-left", "offset": 45.0, "shift": { "x": 10.0, "y": -20.0 }, "rotation": 90.0, "flip": true } }),
+            ),
+            (
+                Command::UnplacePieces {
+                    pieces: vec![PieceId(1)],
+                },
+                json!({ "type": "unplacePieces", "pieces": [1] }),
+            ),
         ];
         for (command, wire) in cases {
             assert_eq!(serde_json::to_value(&command).unwrap(), wire);
@@ -732,6 +770,25 @@ mod tests {
         }
         assert!(serde_json::from_value::<Command>(json!({ "type": "makeCoffee" })).is_err());
         assert!(serde_json::from_value::<Command>(json!({ "type": "addPiece" })).is_err());
+        // The point of placePieces, and all but the point of a placement, can be left out.
+        assert_eq!(
+            serde_json::from_value::<Command>(json!({ "type": "placePieces", "pieces": [2] }))
+                .unwrap(),
+            Command::PlacePieces {
+                pieces: vec![PieceId(2)],
+                point: None
+            }
+        );
+        assert_eq!(
+            serde_json::from_value::<Command>(
+                json!({ "type": "setPlacement", "piece": 2, "placement": { "point": "hips-back" } })
+            )
+            .unwrap(),
+            Command::SetPlacement {
+                piece: PieceId(2),
+                placement: Placement::at("hips-back")
+            }
+        );
         // The placement of setGrainline can be left out.
         assert_eq!(
             serde_json::from_value::<Command>(
@@ -784,7 +841,8 @@ mod tests {
                         "internalLines": [],
                         "notches": [],
                         "grainline": { "angle": 0.0, "center": { "x": 15.0, "y": 20.0 }, "length": 24.0, "automatic": true },
-                        "meshEdgeLength": 20.0
+                        "meshEdgeLength": 20.0,
+                        "placement": null
                     }],
                     "seams": []
                 },
@@ -831,6 +889,18 @@ mod tests {
         assert_eq!(
             piece["notches"],
             json!([{ "id": 8, "segment": 4, "fraction": 0.25, "distance": 10.0, "x": 0.0, "y": 30.0 }])
+        );
+        // A placement on the avatar (ticket 14).
+        engine
+            .apply(Command::PlacePieces {
+                pieces: vec![PieceId(1)],
+                point: Some("torso-back".into()),
+            })
+            .unwrap();
+        let wire = serde_json::to_value(engine.snapshot()).unwrap();
+        assert_eq!(
+            wire["project"]["pieces"][0]["placement"],
+            json!({ "point": "torso-back", "offset": 30.0, "shift": { "x": 0.0, "y": 0.0 }, "rotation": 0.0, "flip": false })
         );
     }
 
