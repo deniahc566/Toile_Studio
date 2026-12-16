@@ -157,9 +157,11 @@ export async function fingerChecks(h) {
   await check('Finger marquee (ticket 23): long press on empty canvas, Select area, then one finger drags the area', async () => {
     const { context, page, problems, info, at } = await openTouchQuad();
     assert.equal(await page.getByTestId('area-hint').count(), 0);
-    // A long press opens the context menu; Select area.
+    // A long press opens the context menu; Select area. The finger stays down until the menu shows,
+    // as a person's does: on a busy software renderer the 500 ms timer can run late, and a fixed
+    // hold then lifts the finger first.
     await sendPointer(page, 'pointerdown', 'touch', 81, at(EMPTY));
-    await page.waitForTimeout(700);
+    await page.getByRole('menuitem', { name: 'Select area' }).waitFor();
     await sendPointer(page, 'pointerup', 'touch', 81, at(EMPTY));
     await page.getByRole('menuitem', { name: 'Select area' }).tap();
     await page.getByRole('menu').waitFor({ state: 'detached' });

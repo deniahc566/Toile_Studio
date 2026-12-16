@@ -1,0 +1,475 @@
+//! The cloth as the solvers read it ([`ClothSetup`]): one system for all the pieces, built once
+//! from their meshes (pure Rust, shared by the CPU reference and the GPU solver, so both run the
+//! same elements in the same order).
+//!
+//! - **Slots.** The vertices of all pieces, renumbered by colour: the vertices of colour `c` are
+//!   the slots `colors[c]`, a contiguous range, so one GPU dispatch updates `colors[c]` and the
+//!   threads read their own vertex at `start + thread`. [`PieceSlots::slots`] maps a mesh vertex
+//!   of a piece to its slot (ticket 19 moves the state of a re-meshed piece through it).
+//! - **Elements.** [`Triangle`]s (anisotropic membrane) and [`Hinge`]s (bending), in the layout
+//!   of the GPU storage buffers (`#[repr(C)]`, 16-byte aligned). Ticket 16 adds springs (seams).
+//! - **Adjacency.** For each slot, the elements it is in (gather, never scatter): `adjacency[s]
+//!   .. adjacency[s + 1]` is the range of its entries in the same array; an entry is
+//!   [`entry`]`(kind, corner, element)`. Triangles first, then hinges, in element order: the CPU
+//!   and the GPU sum the forces in the same order.
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+use bytemuck::{Pod, Zeroable};
+use glam::{DVec2, Vec3};
+use toile_engine::{Piece, PieceId, placed_positions};
+use toile_mesher::Mesh;
+
+use crate::color::color_vertices;
+use crate::fabric::Fabric;
+use crate::place::top_corners;
+
+/// Adjacency entry kinds (the top two bits of an entry).
+pub const KIND_TRIANGLE: u32 = 0;
+pub const KIND_HINGE: u32 = 1;
+/// Reserved for the seam springs of ticket 16.
+pub const KIND_SPRING: u32 = 2;
+const KIND_SHIFT: u32 = 30;
+const CORNER_SHIFT: u32 = 28;
+/// The largest element index an adjacency entry can hold.
+pub const MAX_ELEMENTS: u32 = (1 << CORNER_SHIFT) - 1;
+
+/// An adjacency entry: the element kind, the vertex's corner in it, the element index.
+pub const fn entry(kind: u32, corner: u32, element: u32) -> u32 {
+    (kind << KIND_SHIFT) | (corner << CORNER_SHIFT) | element
+}
+
+/// The kind, the corner and the element of an adjacency entry.
+pub const fn split_entry(entry: u32) -> (u32, u32, u32) {
+    (
+        entry >> KIND_SHIFT,
+        (entry >> CORNER_SHIFT) & 3,
+        entry & MAX_ELEMENTS,
+    )
+}
+
+/// One membrane triangle (48 bytes, the GPU layout).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct Triangle {
+    /// The slots of its corners (counterclockwise seen from the right side of the fabric); the
+    /// fourth is 0.
+    pub v: [u32; 4],
+    /// The inverse of the rest shape `[u1 − u0, u2 − u0]` in the warp/weft frame (metres), row
+    /// by row: `[a, b, c, d]`. The deformation gradient's warp column is `(x1 − x0) a + (x2 − x0) c`,
+    /// its weft column `(x1 − x0) b + (x2 − x0) d`.
+    pub dm_inv: [f32; 4],
+    /// Rest area × stiffness: warp, weft, shear (N·m); the fourth is 0.
+    pub stiffness: [f32; 4],
+}
+
+/// One bending hinge (32 bytes): the two triangles on an inner edge. Its energy is
+/// `½ |Σ w_j x_j|²` (the quadratic bending model of Bergou et al. 2006, flat rest shape); its
+/// gradient for corner `c` is `w_c Σ w_j x_j`, its Hessian `w_c² I` (constant).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct Hinge {
+    /// The two vertices of the edge, then the two opposite vertices.
+    pub v: [u32; 4],
+    /// The weights (cotangent weights scaled by the stiffness and the area), √(N·m)/m.
+    pub w: [f32; 4],
+}
+
+/// One piece in the system.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PieceSlots {
+    pub piece: PieceId,
+    /// The slot of each mesh vertex.
+    pub slots: Vec<u32>,
+    /// Its triangles in [`ClothSetup::triangles`].
+    pub triangles: Range<u32>,
+    /// The mesh generation it was built from (`MeshCache::generation`; ticket 19).
+    pub generation: u64,
+}
+
+/// What the setup needs to know about one piece.
+#[derive(Debug, Clone)]
+pub struct ClothPiece<'a> {
+    pub piece: PieceId,
+    /// The rest shape, mm (y down): the piece's mesh.
+    pub mesh: &'a Mesh,
+    pub generation: u64,
+    /// The warp and the weft, unit vectors in the pattern plane (mm, y down).
+    pub warp: DVec2,
+    pub weft: DVec2,
+    pub fabric: Fabric,
+    /// The first 3D position of each mesh vertex, metres (Reset puts them back).
+    pub positions: Vec<Vec3>,
+    /// Mesh vertices that stay where they are.
+    pub pins: Vec<u32>,
+    /// The share of gravity in the start point of its vertices (see `cpu.rs`); `None`: 0 if the
+    /// piece has pins (it hangs), else 1 (it falls).
+    pub gravity_start: Option<f32>,
+}
+
+impl<'a> ClothPiece<'a> {
+    /// A piece placed on the avatar (ticket 14): it starts where the 3D view shows it
+    /// (`toile_engine::placed_positions`, the same function as the preview), pinned at its two
+    /// highest outline corners ([`top_corners`]: a stand-in support until the body holds the
+    /// cloth, ticket 15), warp and weft from its grainline, the default fabric (ticket 18).
+    /// `None` if the piece has no placement (it stays out of the simulation) or its point is not
+    /// an arrangement point of the avatar.
+    pub fn placed(piece: &Piece, mesh: &'a Mesh, generation: u64) -> Option<Self> {
+        let placement = piece.placement()?;
+        let point = placement.arrangement_point()?;
+        let positions = placed_positions(&mesh.positions, placement, point);
+        let pins = top_corners(mesh, &positions);
+        let grain = piece.grainline();
+        Some(Self {
+            piece: piece.id(),
+            mesh,
+            generation,
+            warp: DVec2::new(grain.warp().x, grain.warp().y),
+            weft: DVec2::new(grain.weft().x, grain.weft().y),
+            fabric: Fabric::default(),
+            positions,
+            pins,
+            gravity_start: None,
+        })
+    }
+}
+
+/// The whole cloth system. Build it with [`ClothSetup::build`].
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ClothSetup {
+    /// The first position of each slot, metres.
+    pub positions: Vec<Vec3>,
+    /// The rest position of each slot in its piece's pattern, mm (y down).
+    pub pattern: Vec<[f32; 2]>,
+    /// The lumped mass of each slot, kg.
+    pub masses: Vec<f32>,
+    /// Pinned slots stay where they are.
+    pub pinned: Vec<bool>,
+    /// How much of a step's gravity drop each slot starts its iterations with, 0–1 (see
+    /// `cpu.rs`): 0 for a supported vertex (the piece hangs from pins), 1 for a free one.
+    pub gravity_start: Vec<f32>,
+    pub triangles: Vec<Triangle>,
+    pub hinges: Vec<Hinge>,
+    /// The slots of each colour, in dispatch order.
+    pub colors: Vec<Range<u32>>,
+    /// `slot_count + 1` offsets into this array, then the entries (see the module docs).
+    pub adjacency: Vec<u32>,
+    pub pieces: Vec<PieceSlots>,
+}
+
+impl ClothSetup {
+    /// Builds the system of `pieces` (in this order). A piece whose positions do not match its
+    /// mesh is skipped.
+    pub fn build(pieces: &[ClothPiece<'_>]) -> ClothSetup {
+        // 1. All vertices in piece order ("global" indices), elements on them.
+        let mut globals = Builder::default();
+        for piece in pieces {
+            if piece.positions.len() != piece.mesh.vertex_count() {
+                continue;
+            }
+            globals.add_piece(piece);
+        }
+        let count = globals.positions.len();
+
+        // 2. Colours, then slots by colour (and by global index within a colour).
+        let colors = color_vertices(
+            count,
+            globals
+                .triangles
+                .iter()
+                .map(|t| &t.v[..3])
+                .chain(globals.hinges.iter().map(|h| &h.v[..])),
+        );
+        let color_count = colors.iter().max().map_or(0, |&c| c as usize + 1);
+        let mut by_color: Vec<Vec<u32>> = vec![Vec::new(); color_count];
+        for (global, &color) in colors.iter().enumerate() {
+            by_color[color as usize].push(global as u32);
+        }
+        let mut slot_of = vec![0u32; count];
+        let mut order = Vec::with_capacity(count);
+        let mut ranges = Vec::with_capacity(color_count);
+        for list in &by_color {
+            let start = order.len() as u32;
+            for &global in list {
+                slot_of[global as usize] = order.len() as u32;
+                order.push(global);
+            }
+            ranges.push(start..order.len() as u32);
+        }
+
+        // 3. Everything in slot order.
+        let slot = |g: u32| slot_of[g as usize];
+        let mut setup = ClothSetup {
+            positions: order
+                .iter()
+                .map(|&g| globals.positions[g as usize])
+                .collect(),
+            pattern: order.iter().map(|&g| globals.pattern[g as usize]).collect(),
+            masses: order.iter().map(|&g| globals.masses[g as usize]).collect(),
+            pinned: order.iter().map(|&g| globals.pinned[g as usize]).collect(),
+            gravity_start: order
+                .iter()
+                .map(|&g| globals.gravity_start[g as usize])
+                .collect(),
+            triangles: globals
+                .triangles
+                .iter()
+                .map(|t| Triangle {
+                    v: [slot(t.v[0]), slot(t.v[1]), slot(t.v[2]), 0],
+                    ..*t
+                })
+                .collect(),
+            hinges: globals
+                .hinges
+                .iter()
+                .map(|h| Hinge {
+                    v: h.v.map(slot),
+                    ..*h
+                })
+                .collect(),
+            colors: ranges,
+            adjacency: Vec::new(),
+            pieces: globals
+                .pieces
+                .into_iter()
+                .map(|p| PieceSlots {
+                    slots: p.slots.iter().map(|&g| slot(g)).collect(),
+                    ..p
+                })
+                .collect(),
+        };
+        setup.adjacency = adjacency(count, &setup.triangles, &setup.hinges);
+        setup
+    }
+
+    pub fn vertex_count(&self) -> usize {
+        self.positions.len()
+    }
+
+    pub fn triangle_count(&self) -> usize {
+        self.triangles.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.positions.is_empty()
+    }
+
+    /// The adjacency entries of a slot.
+    pub fn entries(&self, slot: usize) -> &[u32] {
+        let start = self.adjacency[slot] as usize;
+        let end = self.adjacency[slot + 1] as usize;
+        &self.adjacency[start..end]
+    }
+
+    /// The triangles' corners for drawing (u32 indices into the slots).
+    pub fn draw_indices(&self) -> Vec<u32> {
+        self.triangles
+            .iter()
+            .flat_map(|t| [t.v[0], t.v[1], t.v[2]])
+            .collect()
+    }
+
+    /// Every element as the list of its slots (for the colouring check).
+    pub fn elements(&self) -> impl Iterator<Item = &[u32]> {
+        self.triangles
+            .iter()
+            .map(|t| &t.v[..3])
+            .chain(self.hinges.iter().map(|h| &h.v[..]))
+    }
+
+    /// The edges of the triangles (each once) with their rest length, metres.
+    pub fn rest_edges(&self) -> Vec<([u32; 2], f32)> {
+        let mut edges: Vec<[u32; 2]> = self
+            .triangles
+            .iter()
+            .flat_map(|t| [[t.v[0], t.v[1]], [t.v[1], t.v[2]], [t.v[2], t.v[0]]])
+            .map(|[a, b]| [a.min(b), a.max(b)])
+            .collect();
+        edges.sort_unstable();
+        edges.dedup();
+        edges
+            .into_iter()
+            .map(|[a, b]| {
+                let [ax, ay] = self.pattern[a as usize];
+                let [bx, by] = self.pattern[b as usize];
+                ([a, b], ((ax - bx).hypot(ay - by)) * 1.0e-3)
+            })
+            .collect()
+    }
+}
+
+/// The elements in piece order before the renumbering.
+#[derive(Debug, Default)]
+struct Builder {
+    positions: Vec<Vec3>,
+    pattern: Vec<[f32; 2]>,
+    masses: Vec<f32>,
+    pinned: Vec<bool>,
+    gravity_start: Vec<f32>,
+    triangles: Vec<Triangle>,
+    hinges: Vec<Hinge>,
+    pieces: Vec<PieceSlots>,
+}
+
+impl Builder {
+    fn add_piece(&mut self, piece: &ClothPiece<'_>) {
+        let mesh = piece.mesh;
+        let base = self.positions.len() as u32;
+        let fabric = &piece.fabric;
+        let density = fabric.density() as f64;
+        // Rest coordinates in metres: in the pattern plane, and in the warp/weft frame.
+        let plane: Vec<DVec2> = mesh
+            .positions
+            .iter()
+            .map(|p| DVec2::new(p.x, p.y) * 1.0e-3)
+            .collect();
+        let frame: Vec<DVec2> = plane
+            .iter()
+            .map(|&p| DVec2::new(p.dot(piece.warp), p.dot(piece.weft)))
+            .collect();
+
+        self.positions.extend_from_slice(&piece.positions);
+        self.pattern
+            .extend(mesh.positions.iter().map(|p| [p.x as f32, p.y as f32]));
+        let mut masses = vec![0.0f64; mesh.vertex_count()];
+        self.pinned
+            .extend((0..mesh.vertex_count()).map(|v| piece.pins.contains(&(v as u32))));
+        let share = piece
+            .gravity_start
+            .unwrap_or(if piece.pins.is_empty() { 1.0 } else { 0.0 });
+        self.gravity_start.extend(std::iter::repeat_n(
+            share.clamp(0.0, 1.0),
+            mesh.vertex_count(),
+        ));
+
+        let first_triangle = self.triangles.len() as u32;
+        let mut areas = Vec::with_capacity(mesh.triangle_count());
+        for &[i0, i1, i2] in &mesh.triangles {
+            let [u0, u1, u2] = [i0, i1, i2].map(|i| frame[i as usize]);
+            let (e1, e2) = (u1 - u0, u2 - u0);
+            let det = e1.x * e2.y - e2.x * e1.y;
+            let area = 0.5 * det.abs();
+            areas.push(area);
+            for i in [i0, i1, i2] {
+                masses[i as usize] += density * area / 3.0;
+            }
+            let (dm_inv, k) = if area > 1.0e-14 {
+                let dm_inv = [e2.y / det, -e2.x / det, -e1.y / det, e1.x / det];
+                (
+                    dm_inv.map(|v| v as f32),
+                    [
+                        (area * fabric.stretch_warp as f64) as f32,
+                        (area * fabric.stretch_weft as f64) as f32,
+                        (area * fabric.shear as f64) as f32,
+                        0.0,
+                    ],
+                )
+            } else {
+                ([0.0; 4], [0.0; 4])
+            };
+            self.triangles.push(Triangle {
+                v: [base + i0, base + i1, base + i2, 0],
+                dm_inv,
+                stiffness: k,
+            });
+        }
+        self.masses.extend(masses.iter().map(|&m| m as f32));
+
+        // Hinges: the inner edges (in two triangles).
+        let mut edges: HashMap<(u32, u32), (usize, u32)> = HashMap::new();
+        let mut pairs = Vec::new();
+        for (t, &[a, b, c]) in mesh.triangles.iter().enumerate() {
+            for (p, q, r) in [(a, b, c), (b, c, a), (c, a, b)] {
+                let key = (p.min(q), p.max(q));
+                match edges.remove(&key) {
+                    Some((other, opposite)) => pairs.push((key, r, opposite, t, other)),
+                    None => {
+                        edges.insert(key, (t, r));
+                    }
+                }
+            }
+        }
+        // Element order must not depend on the hash map: sort by the edge.
+        pairs.sort_unstable_by_key(|&(key, ..)| key);
+        for ((e0, e1), o0, o1, t0, t1) in pairs {
+            let weights = hinge_weights(
+                [
+                    plane[e0 as usize],
+                    plane[e1 as usize],
+                    plane[o0 as usize],
+                    plane[o1 as usize],
+                ],
+                areas[t0] + areas[t1],
+                bend_stiffness(fabric, frame[e1 as usize] - frame[e0 as usize]),
+            );
+            self.hinges.push(Hinge {
+                v: [base + e0, base + e1, base + o0, base + o1],
+                w: weights.map(|w| w as f32),
+            });
+        }
+
+        self.pieces.push(PieceSlots {
+            piece: piece.piece,
+            slots: (base..base + mesh.vertex_count() as u32).collect(),
+            triangles: first_triangle..self.triangles.len() as u32,
+            generation: piece.generation,
+        });
+    }
+}
+
+/// The bending stiffness across an edge (N·m): the curvature is perpendicular to the edge, so an
+/// edge along the weft bends the warp threads. `edge` is in the warp/weft frame.
+fn bend_stiffness(fabric: &Fabric, edge: DVec2) -> f64 {
+    let d = edge.normalize_or_zero();
+    // d = (along warp, along weft); the curvature direction is (−d.y, d.x).
+    fabric.bend_warp as f64 * d.y * d.y + fabric.bend_weft as f64 * d.x * d.x
+}
+
+/// The weights of a hinge `[e0, e1, o0, o1]` (edge e0–e1, o0 opposite in the first triangle, o1
+/// in the second): the cotangent weights `K` of Bergou et al. scaled so that the energy
+/// `½ |Σ w_j x_j|²` is `½ k / (A0 + A1) · |Σ K_j x_j|²`. With this scale a mesh bent into a
+/// cylinder of radius R stores `k / (2 R²)` joules per square metre, the plate energy (the paper's
+/// `3 / (A0 + A1)` is three times that; see the test `bending_matches_the_plate_energy`).
+fn hinge_weights([x0, x1, x2, x3]: [DVec2; 4], area: f64, stiffness: f64) -> [f64; 4] {
+    let cot = |a: DVec2, b: DVec2| a.dot(b) / a.perp_dot(b).abs().max(1.0e-18);
+    // Angles at x0 and x1 in the first (alpha, beta) and the second (gamma, delta) triangle.
+    let alpha = cot(x1 - x0, x2 - x0);
+    let beta = cot(x0 - x1, x2 - x1);
+    let gamma = cot(x1 - x0, x3 - x0);
+    let delta = cot(x0 - x1, x3 - x1);
+    let k = [
+        beta + delta,
+        alpha + gamma,
+        -(alpha + beta),
+        -(gamma + delta),
+    ];
+    let scale = (stiffness / area.max(1.0e-18)).sqrt();
+    k.map(|k| k * scale)
+}
+
+/// The adjacency of the slots (see the module docs).
+fn adjacency(count: usize, triangles: &[Triangle], hinges: &[Hinge]) -> Vec<u32> {
+    let mut lists: Vec<Vec<u32>> = vec![Vec::new(); count];
+    for (t, triangle) in triangles.iter().enumerate() {
+        for corner in 0..3 {
+            lists[triangle.v[corner] as usize].push(entry(KIND_TRIANGLE, corner as u32, t as u32));
+        }
+    }
+    for (h, hinge) in hinges.iter().enumerate() {
+        for corner in 0..4 {
+            lists[hinge.v[corner] as usize].push(entry(KIND_HINGE, corner as u32, h as u32));
+        }
+    }
+    let mut adjacency = Vec::with_capacity(count + 1 + lists.iter().map(Vec::len).sum::<usize>());
+    let mut offset = (count + 1) as u32;
+    for list in &lists {
+        adjacency.push(offset);
+        offset += list.len() as u32;
+    }
+    adjacency.push(offset);
+    for list in lists {
+        adjacency.extend(list);
+    }
+    adjacency
+}

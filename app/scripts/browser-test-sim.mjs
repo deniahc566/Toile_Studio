@@ -1,0 +1,247 @@
+// Browser checks of ticket 13 (hanging cloth: the first GPU solver), run by browser-test.mjs with
+// its helpers. The cloth is a rectangle drawn in the 2D view and put on the avatar's front torso
+// (ticket 14, a tap on its placement point): it starts there and hangs from its two top corners.
+// window.__toileSimulation is the simulation's test hook (not in the UI): the state and frame
+// count, the GPU vs CPU check and the GPU time of a frame.
+import assert from 'node:assert/strict';
+
+/** 300 × 400 mm, the top edge at y = −200 (pattern y is down). */
+const RECT = [[-150, -200], [150, -200], [150, 200], [-150, 200]];
+
+/** Counts requestAnimationFrame calls in window.__toileFrames (run in the page). */
+function countFrames() {
+  const request = window.requestAnimationFrame.bind(window);
+  window.__toileFrames = 0;
+  window.requestAnimationFrame = (callback) => {
+    window.__toileFrames += 1;
+    return request(callback);
+  };
+}
+
+export async function simulationChecks(h) {
+  const { check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe } = h;
+  const CANVAS = 'canvas[aria-label="3D view canvas"]';
+
+  /** A new project with `points` drawn and put on the front torso, the frames counted. */
+  async function openPiece(points = RECT, { zoomOut = 2 } = {}) {
+    // Device pixel ratio 1: SwiftShader draws the 3D view on the CPU, 4 × fewer pixels is faster.
+    const opened = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const { page } = opened;
+    // The app calls the global requestAnimationFrame each time: a wrapper set now counts them all.
+    await page.evaluate(countFrames);
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
+    // Smaller, so that a large piece fits in the 2D view.
+    for (let i = 0; i < zoomOut; i++) await page.keyboard.press('-');
+    await drawPiece(page, points);
+    await waitForStatus(page, '1 piece');
+    await page.keyboard.press('v');
+    assert.equal(await page.getByRole('button', { name: 'Simulate', exact: true }).isDisabled(), true, 'nothing on the avatar yet');
+    await place(page, 'torso-front', 1);
+    return opened;
+  }
+
+  /** Taps a placement point (the selected piece goes there) and waits until `count` placed pieces show. */
+  async function place(page, key, count) {
+    const box = await page.locator(`[data-point="${key}"]`).boundingBox({ timeout: 10_000 });
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForFunction(([sel, n]) => document.querySelector(sel)?.dataset.placed === String(n), [CANVAS, count], { timeout: 20_000 });
+  }
+
+  const state = (page) => page.evaluate((sel) => document.querySelector(sel)?.dataset.simulation, CANVAS);
+  const hook = (page) => page.evaluate(() => window.__toileSimulation.info());
+  const status = async (page) => (await page.getByTestId('simulation-status').innerText()).replace(/\s+/g, ' ').trim();
+
+  async function waitForState(page, expected, timeout = 20_000) {
+    await page.waitForFunction(([sel, value]) => document.querySelector(sel)?.dataset.simulation === value, [CANVAS, expected], { timeout });
+  }
+
+  /** The 3D canvas as pixels, `at(x, y)` in canvas CSS px. */
+  async function picture(page) {
+    await afterFrames(page);
+    const box = await page.evaluate((sel) => {
+      const r = document.querySelector(sel).getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height, ratio: window.devicePixelRatio };
+    }, CANVAS);
+    const image = decodePng(await page.screenshot());
+    return { box, at: (x, y) => image.at(Math.floor((box.left + x) * box.ratio), Math.floor((box.top + y) * box.ratio)) };
+  }
+
+  /** The canvas pixels in the cloth color (warm ecru; the avatar and the ground are neutral gray), every 2 CSS px. */
+  function clothPixels(picture) {
+    let count = 0;
+    for (let y = 0; y < picture.box.height; y += 2) {
+      for (let x = 0; x < picture.box.width; x += 2) {
+        const [r, , b] = picture.at(x, y);
+        if (r - b >= 10 && r > 90) count++;
+      }
+    }
+    return count;
+  }
+
+  /** Mean absolute difference (0–255) between two pictures of the canvas, on a 60 × 60 grid. */
+  function difference(a, b) {
+    let sum = 0;
+    let count = 0;
+    for (let i = 0; i < 60; i++) {
+      for (let j = 0; j < 60; j++) {
+        const x = ((i + 0.5) / 60) * a.box.width;
+        const y = ((j + 0.5) / 60) * a.box.height;
+        const p = a.at(x, y);
+        const q = b.at(x, y);
+        sum += Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]);
+        count += 3;
+      }
+    }
+    return sum / count;
+  }
+
+  await check('Simulate (Shift+Space): the placed piece becomes the cloth, moves, comes to rest, and then no frame is drawn', async () => {
+    const { context, page, problems } = await openPiece();
+    const button = page.getByRole('button', { name: 'Simulate', exact: true });
+    assert.equal(await button.isEnabled(), true);
+    assert.equal(await page.getByRole('button', { name: 'Reset simulation' }).isDisabled(), true);
+    assert.equal(await page.getByTestId('simulation-status').count(), 0, 'no simulation status before Simulate');
+    const before = await picture(page);
+    const placed = clothPixels(before);
+    assert.ok(placed > 500, `the placed piece shows (${placed} px)`);
+
+    await page.keyboard.press('Shift+Space');
+    await waitForState(page, 'running');
+    await page.getByRole('button', { name: 'Pause simulation' }).waitFor();
+    assert.match(await status(page), /^Cloth Simulating/);
+    // The cloth starts where the piece was placed and replaces its preview.
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '0', CANVAS, { timeout: 10_000 });
+    const start = await picture(page);
+    await page.waitForFunction(() => window.__toileSimulation.info().frames >= 40, null, { timeout: 30_000 });
+    const later = await picture(page);
+    const vertices = (await hook(page)).vertices;
+    assert.ok(vertices > 200, `${vertices} vertices`);
+    assert.match(await status(page), new RegExp(`Cloth Simulating (\\d+(\\.\\d)? ms )?${vertices} vertices`));
+    const shown = clothPixels(start);
+    console.log(`      cloth px: placed ${placed}, cloth ${shown}, after 40 frames ${clothPixels(later)}; picture change ${difference(start, later).toFixed(3)}`);
+    assert.ok(Math.abs(shown - placed) < 0.3 * placed, `the cloth shows where the piece was (${shown} px, placed ${placed} px)`);
+    assert.ok(difference(start, later) > 0.2, `the cloth moves (${difference(start, later).toFixed(3)})`);
+    await shot(page, 'sim-running');
+
+    await waitForState(page, 'rest', 120_000);
+    const info = await hook(page);
+    console.log(`      at rest after ${info.frames} frames (${(info.frames / 60).toFixed(1)} s simulated), ${vertices} vertices, ${info.frameMs} ms per frame`);
+    assert.match(await status(page), new RegExp(`^Cloth At rest ${vertices} vertices$`));
+    // At rest within a few simulated seconds, away from its first position.
+    assert.ok(info.frames < 600, `${info.frames} frames`);
+    const moved = await page.evaluate(() => window.__toileSimulation.distanceFromStart());
+    assert.ok(moved > 0.01, `the cloth moved ${moved} m`);
+    // No more frames once at rest.
+    await afterFrames(page);
+    const frames = await page.evaluate(() => window.__toileFrames);
+    await page.waitForTimeout(500);
+    assert.equal(await page.evaluate(() => window.__toileFrames), frames, 'requestAnimationFrame stopped');
+    assert.equal((await hook(page)).frames, info.frames, 'no step at rest');
+    await shot(page, 'sim-rest');
+    await axe(page, 'simulation at rest');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('the GPU solver matches the CPU reference (wasm) after 30 frames', async () => {
+    const { context, page, problems } = await openPiece();
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await waitForState(page, 'running');
+    const result = await page.evaluate(() => window.__toileSimulation.compare(30));
+    console.log(`      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference.toExponential(2)} m, max move ${(result.maxMove * 1000).toFixed(1)} mm`);
+    assert.ok(result.maxMove > 0.01, `the cloth moved ${result.maxMove} m`);
+    // f32 rounding (fused multiply-adds, the GPU's division) differs between the two; Gauss–Seidel
+    // spreads it but damps it: well under a tenth of a millimetre while the cloth moved centimetres.
+    assert.ok(result.maxDifference < 1e-4, `max difference ${result.maxDifference} m`);
+    assert.equal(await state(page), 'paused');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Pause, Reset simulation (menu) puts the cloth back; a hidden page pauses; an edit while paused builds the cloth again', async () => {
+    const { context, page, problems } = await openPiece();
+    await page.keyboard.press('Shift+Space');
+    await page.waitForFunction(() => window.__toileSimulation.info().frames >= 20, null, { timeout: 20_000 });
+
+    // Hidden: no frames; visible: it goes on.
+    const setVisibility = (value) =>
+      page.evaluate((v) => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, value);
+    await setVisibility('hidden');
+    await afterFrames(page);
+    const hidden = (await hook(page)).frames;
+    await page.waitForTimeout(400);
+    assert.equal((await hook(page)).frames, hidden, 'no step while hidden');
+    assert.equal(await state(page), 'running');
+    await setVisibility('visible');
+    await page.waitForFunction((n) => window.__toileSimulation.info().frames > n + 5, hidden, { timeout: 10_000 });
+
+    // Pause (Shift+Space): the frames stop, the cloth stays where it is.
+    await page.keyboard.press('Shift+Space');
+    await waitForState(page, 'paused');
+    assert.match(await status(page), /^Cloth Paused/);
+    const paused = (await hook(page)).frames;
+    await page.waitForTimeout(300);
+    assert.equal((await hook(page)).frames, paused);
+    assert.ok((await page.evaluate(() => window.__toileSimulation.distanceFromStart())) > 0.005);
+    const moved = await picture(page);
+
+    // Reset simulation in the Simulation menu.
+    await page.getByRole('button', { name: 'Simulation', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Reset simulation' }).click();
+    await afterFrames(page);
+    assert.ok((await page.evaluate(() => window.__toileSimulation.distanceFromStart())) < 1e-6, 'back at the first position');
+    assert.equal(await state(page), 'paused');
+    const reset = await picture(page);
+    assert.ok(difference(moved, reset) > 0.1, 'the picture changed');
+
+    // A second piece while paused: not on the avatar, it is not simulated; placed (front hips),
+    // the cloth is built again with both, at its first position.
+    const before = (await hook(page)).vertices;
+    // (Inside the first one in 2D, so that it fits in the view.)
+    await drawPiece(page, [[-100, -100], [100, -100], [100, 100], [-100, 100]]);
+    await waitForStatus(page, '2 pieces');
+    await page.keyboard.press('v');
+    await afterFrames(page);
+    assert.equal((await hook(page)).vertices, before, 'an unplaced piece is not simulated');
+    const hips = await page.locator('[data-point="hips-front"]').boundingBox({ timeout: 10_000 });
+    await page.mouse.click(hips.x + hips.width / 2, hips.y + hips.height / 2);
+    await page.waitForFunction((n) => window.__toileSimulation.info().vertices > n, before, { timeout: 20_000 });
+    assert.equal(await state(page), 'paused');
+    assert.ok((await page.evaluate(() => window.__toileSimulation.distanceFromStart())) < 1e-6);
+    await shot(page, 'sim-two-pieces');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('performance: the GPU time of a frame at about 5k and 20k vertices (SwiftShader)', async () => {
+    const big = [[-300, -400], [300, -400], [300, 400], [-300, 400]];
+    const { context, page, problems } = await openPiece(big, { zoomOut: 4 });
+    const field = page.getByRole('spinbutton', { name: 'Mesh edge length', exact: true });
+    const report = [];
+    for (const [edge, frames] of [['10', 5], ['5', 3]]) {
+      await field.fill(edge);
+      await page.keyboard.press('Enter');
+      if ((await state(page)) === 'off') {
+        await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+      }
+      await page.waitForFunction(
+        ([sel, edgeLength]) => {
+          const info = window.__toileSimulation?.info();
+          return info && info.vertices > (edgeLength === '5' ? 15_000 : 4_000) && document.querySelector(sel)?.dataset.simulation !== 'waiting';
+        },
+        [CANVAS, edge],
+        { timeout: 60_000 },
+      );
+      const { vertices } = await hook(page);
+      const ms = await page.evaluate((n) => window.__toileSimulation.benchmark(n), frames);
+      report.push(`${vertices} vertices: ${ms.toFixed(0)} ms per frame`);
+      assert.ok(Number.isFinite(ms) && ms > 0);
+    }
+    console.log(`      SwiftShader GPU time: ${report.join(', ')}`);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+}

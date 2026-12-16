@@ -4,7 +4,8 @@
 //!   keeps its place while it is meshed again) goes through `toile_engine::placed_positions` and
 //!   is drawn with the viewport's mesh pipeline, in the cloth color; the selected pieces (the same
 //!   selection as the 2D view) are highlighted. The GPU meshes are made again only when the engine
-//!   revision, the meshes or the selection change.
+//!   revision, the meshes or the selection change, or the cloth is built or removed. A piece in
+//!   the cloth (ticket 13) is not drawn here, nor picked or dragged: the cloth shows it.
 //! - Arrangement points ("placement points" in the UI): `pointMarkers()` gives their CSS
 //!   positions for the HTML markers over the canvas, with `visible` false for a point that faces
 //!   away or is behind the body; `placementPointAt(x, y)` picks the nearest visible one.
@@ -119,8 +120,16 @@ pub(crate) struct PlacedPieces {
     drag: Option<Drag>,
 }
 
+impl PlacedPieces {
+    /// Makes the placed pieces again at the next frame (the cloth was built or removed).
+    pub(crate) fn invalidate(&mut self) {
+        self.key = None;
+    }
+}
+
 impl ViewportCanvas {
-    /// Makes the placed pieces again if the project, the meshes or the selection changed.
+    /// Makes the placed pieces again if the project, the meshes or the selection changed. A
+    /// piece in the cloth (ticket 13) is not drawn here: the cloth shows it.
     pub(crate) fn update_pieces(&mut self) {
         let engine = self.engine.borrow();
         let mut meshes = self.meshes.borrow_mut();
@@ -136,6 +145,7 @@ impl ViewportCanvas {
         self.placed.key = Some(key);
         self.placed.pieces = engine
             .pieces()
+            .filter(|piece| !self.sim.simulates(piece.id()))
             .filter_map(|piece| {
                 let placement = piece.placement()?;
                 let point = placement.arrangement_point()?;
@@ -208,7 +218,8 @@ impl ViewportCanvas {
         Ok(())
     }
 
-    /// The number of placed pieces that the last frame drew (a piece shows once it has a mesh).
+    /// The number of placed pieces that the last frame drew (a piece shows once it has a mesh;
+    /// a piece in the cloth is not counted: the cloth shows it).
     #[wasm_bindgen(js_name = placedPieceCount)]
     pub fn placed_piece_count(&self) -> usize {
         self.renderer.piece_count()

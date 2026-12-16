@@ -1,0 +1,33 @@
+//! Toile sim: the cloth solver (ticket 13).
+//!
+//! Vertex Block Descent (VBD, Chen et al. 2024): implicit Euler, minimised vertex by vertex with a
+//! 3 × 3 Newton step, Gauss–Seidel over a graph colouring. Each vertex gathers the forces of its
+//! own elements (no scatter, no float atomics), so the GPU runs one dispatch per colour.
+//!
+//! - [`Fabric`]: the material in physical units (N/m, N·m, g/m², mm).
+//! - [`ClothSetup`]: the system built from the pieces' meshes (pure; shared by both solvers):
+//!   slots by colour, elements, adjacency, masses, pins. [`ClothPiece::placed`] starts a piece
+//!   where the arrangement (ticket 14) put it; [`place`] has its pins and the avatar-free first
+//!   position of the native tests.
+//! - [`CpuSolver`]: the reference (native tests, and the browser's GPU vs CPU check).
+//! - [`gpu::GpuCloth`]: the WGSL compute pipelines (`solver.wgsl`) on a wgpu device; the viewport
+//!   draws its position and normal buffers without a copy.
+//!
+//! Units: metres, kilograms, seconds; y up (the 3D view's world).
+
+pub mod color;
+mod cpu;
+pub mod energy;
+mod fabric;
+pub mod gpu;
+mod params;
+pub mod place;
+mod setup;
+
+pub use cpu::CpuSolver;
+pub use fabric::Fabric;
+pub use params::{REST_MAX_SPEED, REST_RMS_SPEED, REST_TIME, SimParams, is_calm};
+pub use setup::{
+    ClothPiece, ClothSetup, Hinge, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE, MAX_ELEMENTS,
+    PieceSlots, Triangle, entry, split_entry,
+};

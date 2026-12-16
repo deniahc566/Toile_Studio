@@ -15,6 +15,7 @@ use toile_render::{MeshData, ViewportPalette, ViewportRenderer};
 use wasm_bindgen::prelude::*;
 
 use crate::gpu::{Gpu, GpuShared};
+use crate::simulation::Simulation;
 use crate::surface::CanvasSurface;
 use crate::viewport_pieces::PlacedPieces;
 use crate::{Engine, SharedMeshes, to_js};
@@ -89,6 +90,8 @@ pub struct ViewportCanvas {
     pub(crate) engine: Rc<RefCell<toile_engine::Engine>>,
     pub(crate) meshes: SharedMeshes,
     pub(crate) placed: PlacedPieces,
+    /// The cloth (ticket 13, `simulation.rs`).
+    pub(crate) sim: Simulation,
 }
 
 #[wasm_bindgen]
@@ -114,6 +117,7 @@ impl ViewportCanvas {
             engine: engine.core.clone(),
             meshes: engine.meshes.clone(),
             placed: PlacedPieces::default(),
+            sim: Simulation::default(),
         })
     }
 
