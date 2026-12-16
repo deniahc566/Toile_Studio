@@ -79,7 +79,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
 
   /** The selection and the edit commands. */
   const editor = new Editor(() => engine);
-  /** Pen mode and palm rejection: one for all canvases (2D now, 3D later). */
+  /** Pen mode and palm rejection: one for all canvases (2D and 3D). */
   const input = new InputSession();
   /** The seam selection and the seam commands (ticket 10). */
   const seams = new Seams(() => engine);
@@ -87,7 +87,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   const patternView = new PatternView(editor, input, seams);
   const canZoom = $derived(patternView.view !== null);
   /** The 3D camera: UI state, not commands. */
-  const viewportView = new ViewportView(loadSampleAvatar, loadBodyField);
+  const viewportView = new ViewportView(loadSampleAvatar, loadBodyField, input);
   const canMoveCamera = $derived(viewportView.camera !== null);
   /** The cloth simulation in the 3D view (ticket 13): not part of the project. */
   const simulation = new Simulation(

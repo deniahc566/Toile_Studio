@@ -190,6 +190,37 @@ describe('long press', () => {
     expect(take().filter((c) => c.startsWith('longPress'))).toEqual([]);
   });
 
+  it('a sink without longPress (the 3D view) has none: a still press waits, then drags or taps', () => {
+    const calls: string[] = [];
+    const name = (p: PointerSample) => `${p.pointerType}#${p.pointerId} ${p.x},${p.y}`;
+    const { clock, wait } = fakeClock();
+    const policy = new PointerPolicy(
+      new InputSession(),
+      {
+        down: (p, route) => (calls.push(`down ${name(p)} ${route}`), true),
+        move: (p, route) => void calls.push(`move ${name(p)} ${route}`),
+        up: (p, route) => void calls.push(`up ${name(p)} ${route}`),
+        cancel: (p, route) => void calls.push(`cancel ${name(p)} ${route}`),
+      },
+      clock,
+    );
+    policy.down(finger(1, 50, 60));
+    wait(LONG_PRESS_MS * 3);
+    expect(calls).toEqual([]);
+    policy.move(finger(1, 80, 60));
+    policy.up(finger(1, 80, 60));
+    policy.down(pen(10, 10));
+    wait(LONG_PRESS_MS * 3);
+    policy.up(pen(10, 10));
+    expect(calls).toEqual([
+      'down touch#1 50,60 tools',
+      'move touch#1 80,60 tools',
+      'up touch#1 80,60 tools',
+      'down pen#2 10,10 tools',
+      'up pen#2 10,10 tools',
+    ]);
+  });
+
   it('works with the pen (a smaller slop), and the browser menu of the same press is dropped', () => {
     const { policy, take, wait } = setup();
     policy.down(pen(20, 20));

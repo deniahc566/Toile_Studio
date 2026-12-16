@@ -7,6 +7,7 @@
 //! ([`PatternCanvas`]) has its own surface on that device. A canvas reads the engine directly
 //! (shared `Rc`), so the pattern never goes through JavaScript.
 
+mod cloth_drag;
 mod document;
 mod gpu;
 mod meshes;

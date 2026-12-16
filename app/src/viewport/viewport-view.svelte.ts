@@ -3,6 +3,8 @@
 // requestAnimationFrame only when something changed (no render loop, for the iPad battery).
 // `camera` is a copy of the camera for the UI and the tests. Camera moves are UI state, not commands.
 // The canvas also draws the engine's placed pieces (ticket 14); `arrange` gets taps and piece drags.
+// Pointers go through the pointer policy (pen mode, palms; input/pointer-policy.svelte.ts), then
+// to ViewportInput: a placed piece, the cloth (ticket 17) or the camera (viewport-input.ts).
 import {
   ViewportCanvas,
   type CameraSnapshot,
@@ -12,13 +14,20 @@ import {
   type PointMarker,
   type ViewPreset,
 } from '../generated/toile_web.js';
+import { blockPageGestures, capturePointer } from '../input/canvas-input.js';
+import { InputSession, PointerPolicy } from '../input/pointer-policy.svelte.js';
 import { observeCanvasSize } from '../pattern/canvas-size.js';
 import type { ArrangeInput } from './arrange-input.js';
-import { KEY_ZOOM_STEP, OrbitNavigation, keyAction, type OrbitMode } from './orbit-navigation.js';
+import { KEY_ZOOM_STEP, OrbitNavigation, keyAction } from './orbit-navigation.js';
+import { ViewportInput, type ViewportDrag, type ViewportPointer } from './viewport-input.js';
 
-/** A press that moves less than this (CSS px) is a tap: mouse and pen, then touch. */
-const TAP_SLOP = 5;
-const TOUCH_TAP_SLOP = 10;
+/** The cloth simulation's part in the input (ticket 17); the simulation sets it. */
+export interface ClothInputHost {
+  /** True while a press can take the cloth (Simulate is on). */
+  draggable(): boolean;
+  /** The cloth was taken, moved or let go: simulate, also after it came to rest. */
+  moved(): void;
+}
 
 export type ViewportStatus = 'idle' | 'ready' | 'failed';
 export type AvatarStatus = 'idle' | 'loading' | 'ready' | 'failed';
@@ -32,7 +41,7 @@ export class ViewportView {
   avatar: AvatarStatus = $state('idle');
   body: BodyStatus = $state('idle');
   /** What a drag does now (for the cursor). */
-  dragging: OrbitMode | null = $state(null);
+  dragging: ViewportDrag | null = $state(null);
   /** Called with an error that stopped the canvas (a WebAssembly.RuntimeError is a Rust panic). */
   onerror: (error: unknown) => void = (error) => console.error(error);
   /** The placement points where the canvas shows them, while they are shown (ticket 14). */
@@ -41,6 +50,10 @@ export class ViewportView {
   placedCount = $state(0);
   /** Taps on placement points and pieces, and piece drags (ticket 14); set by the pane. */
   arrange: ArrangeInput | null = null;
+  /** The cloth drag (ticket 17); set by the simulation. */
+  cloth: ClothInputHost | null = null;
+  /** Pen mode and palm rejection, shared with the other canvases of the window. */
+  readonly input: InputSession;
   /**
    * Called in each frame before drawing (the simulation steps the cloth, ticket 13). `draw`: the
    * scene changed; `more`: call again in the next frame.
@@ -61,11 +74,13 @@ export class ViewportView {
   /**
    * `loadAvatar` gets the avatar glTF binary file; it is called once (again after a failure).
    * `loadBody` makes the avatar's collision field (ticket 15, in a worker), once; without it the
-   * cloth does not collide.
+   * cloth does not collide. `input` is the window's pointer state (pen mode, palms), shared with
+   * the 2D canvas.
    */
-  constructor(loadAvatar: () => Promise<Uint8Array>, loadBody: (() => Promise<Uint8Array>) | null = null) {
+  constructor(loadAvatar: () => Promise<Uint8Array>, loadBody: (() => Promise<Uint8Array>) | null = null, input: InputSession = new InputSession()) {
     this.#loadAvatar = loadAvatar;
     this.#loadBody = loadBody;
+    this.input = input;
   }
 
   /** Draws the 3D scene on `element` with the shared device. Returns a function that stops it. */
@@ -308,84 +323,63 @@ export class ViewportView {
       const rect = element.getBoundingClientRect();
       return { x: event.clientX - rect.left, y: event.clientY - rect.top };
     };
-    const pointer = (event: PointerEvent) => ({
+    const pointer = (event: PointerEvent): ViewportPointer => ({
       pointerId: event.pointerId,
       pointerType: event.pointerType,
       button: event.button,
       shiftKey: event.shiftKey,
+      modKey: event.ctrlKey || event.metaKey,
       ...position(event),
     });
-    const updateCursor = () => (this.dragging = this.arrange?.dragging ? 'pan' : navigation.mode);
-    // Taps (ticket 14): presses that do not move, one pointer at a time.
-    const presses = new Map<number, { x: number; y: number; moved: boolean }>();
-    const arrangePointer = (event: PointerEvent) => ({
-      ...pointer(event),
-      modKey: event.ctrlKey || event.metaKey,
+    const updateCursor = () => (this.dragging = input.dragging);
+    const input: ViewportInput = new ViewportInput(navigation, {
+      canvas: () => this.#canvas,
+      arrange: () => this.arrange,
+      clothDraggable: () => this.cloth?.draggable() ?? false,
+      clothMoved: () => {
+        this.cloth?.moved();
+        this.#request();
+      },
+      guard: (run) => {
+        try {
+          run();
+        } catch (error) {
+          this.#fail(error);
+        }
+      },
+      changed: () => updateCursor(),
     });
+    // The policy holds a finger or the pen until it is a tap, a drag or a gesture, and drops palms.
+    const policy = new PointerPolicy<ViewportPointer>(this.input, input);
 
     const onPointerDown = (event: PointerEvent) => {
-      const canvas = this.#canvas;
-      const p = arrangePointer(event);
-      let taken = false;
-      try {
-        taken = canvas !== null && presses.size === 0 && (this.arrange?.pointerDown(canvas, p) ?? false);
-      } catch (error) {
-        this.#fail(error);
-        return;
-      }
-      if (!taken && !navigation.pointerDown(p)) return;
-      for (const press of presses.values()) press.moved = true; // a second pointer: a gesture
-      presses.set(event.pointerId, { x: p.x, y: p.y, moved: presses.size > 0 });
-      event.preventDefault();
-      element.setPointerCapture(event.pointerId);
+      const result = policy.down(pointer(event));
+      if (result === 'free') return;
+      event.preventDefault(); // no mouse events after a touch
+      if (result === 'ignored') return; // a palm
+      capturePointer(element, event.pointerId);
       if (document.activeElement !== element) element.focus({ preventScroll: true });
       updateCursor();
     };
-    const onPointerMove = (event: PointerEvent) => {
-      const p = pointer(event);
-      const press = presses.get(event.pointerId);
-      const slop = event.pointerType === 'touch' ? TOUCH_TAP_SLOP : TAP_SLOP;
-      if (press && !press.moved && Math.hypot(p.x - press.x, p.y - press.y) > slop) press.moved = true;
-      const canvas = this.#canvas;
-      try {
-        if (canvas && this.arrange?.pointerMove(canvas, p)) {
-          event.preventDefault();
-          return;
-        }
-      } catch (error) {
-        this.#fail(error);
-        return;
-      }
-      if (navigation.pointerMove(p)) event.preventDefault();
-    };
+    const onPointerMove = (event: PointerEvent) => policy.move(pointer(event));
     const onPointerUp = (event: PointerEvent) => {
-      const press = presses.get(event.pointerId);
-      presses.delete(event.pointerId);
-      const canvas = this.#canvas;
-      try {
-        const cancelled = event.type !== 'pointerup';
-        if (canvas && this.arrange?.pointerUp(canvas, event, cancelled)) {
-          updateCursor();
-          return;
-        }
-        navigation.pointerUp(event);
-        if (canvas && press && !press.moved && event.type === 'pointerup' && this.arrange) {
-          this.arrange.tap(canvas, arrangePointer(event));
-        }
-      } catch (error) {
-        this.#fail(error);
-      }
+      policy.up(pointer(event));
+      updateCursor();
+    };
+    const onPointerCancel = (event: PointerEvent) => {
+      policy.cancel(pointer(event));
       updateCursor();
     };
     // The middle button must not start the browser's autoscroll; the right button pans.
     const onMouseDown = (event: MouseEvent) => {
       if (event.button === 1) event.preventDefault();
     };
+    // No context menu in the 3D view (a long press of a finger or the pen does nothing either).
     const onContextMenu = (event: Event) => event.preventDefault();
     const onWheel = (event: WheelEvent) => {
       const { x, y } = position(event);
-      const input = { x, y, deltaY: event.deltaY, deltaMode: event.deltaMode, ctrlKey: event.ctrlKey };
-      if (navigation.wheel(input)) event.preventDefault();
+      const wheel = { x, y, deltaY: event.deltaY, deltaMode: event.deltaMode, ctrlKey: event.ctrlKey };
+      if (navigation.wheel(wheel)) event.preventDefault();
     };
     const onGestureStart = (event: Event) => {
       if (navigation.gestureStart()) event.preventDefault();
@@ -400,11 +394,8 @@ export class ViewportView {
     // The app's + and − (2D zoom) see defaultPrevented and do nothing.
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
-      if (event.key === 'Escape' && this.arrange?.dragging) {
+      if (event.key === 'Escape' && input.escape()) {
         event.preventDefault();
-        this.arrange.cancel(this.#canvas);
-        presses.clear();
-        updateCursor();
         return;
       }
       const action = keyAction(event);
@@ -415,10 +406,8 @@ export class ViewportView {
       else this.orbitBy(action.dx, action.dy);
     };
     const onBlur = () => {
-      navigation.reset();
-      this.arrange?.cancel(this.#canvas);
-      presses.clear();
-      updateCursor();
+      policy.reset();
+      input.reset();
     };
 
     const options = { passive: false };
@@ -426,8 +415,8 @@ export class ViewportView {
       [element, 'pointerdown', onPointerDown as EventListener],
       [element, 'pointermove', onPointerMove as EventListener],
       [element, 'pointerup', onPointerUp as EventListener],
-      [element, 'pointercancel', onPointerUp as EventListener],
-      [element, 'lostpointercapture', onPointerUp as EventListener],
+      [element, 'pointercancel', onPointerCancel as EventListener],
+      [element, 'lostpointercapture', onPointerCancel as EventListener],
       [element, 'mousedown', onMouseDown as EventListener],
       [element, 'contextmenu', onContextMenu],
       [element, 'wheel', onWheel as EventListener],
@@ -438,9 +427,12 @@ export class ViewportView {
       [window, 'blur', onBlur],
     ];
     for (const [target, type, listener] of listeners) target.addEventListener(type, listener, options);
+    const stopGestures = blockPageGestures(element);
     return () => {
       for (const [target, type, listener] of listeners) target.removeEventListener(type, listener);
-      navigation.reset();
+      stopGestures();
+      policy.reset();
+      input.reset();
       this.dragging = null;
     };
   }

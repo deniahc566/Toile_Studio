@@ -8,8 +8,10 @@
 // - It pauses while the page is hidden, and builds the cloth again (at its first position) when
 //   a piece's mesh or placement changes, or a piece is placed or removed from the avatar. Live
 //   re-meshing that keeps the cloth's shape is ticket 19.
+// - While it runs (or is at rest), the user can take the cloth and pull it (ticket 17,
+//   viewport-input.ts): a drag wakes a cloth at rest, and the release lets it fall back.
 // The cloth is not part of the project: nothing here is saved or undone.
-import type { ClothInfo, ClothMotion, ClothSync, Engine } from '../generated/toile_web.js';
+import type { ClothDrag, ClothInfo, ClothMotion, ClothSync, Engine } from '../generated/toile_web.js';
 import { isApple } from '../shortcuts.js';
 
 /** "off": no cloth. "waiting": Simulate was pressed, the meshes (or the avatar's collision field) are being made. */
@@ -30,6 +32,7 @@ export interface ClothCanvas {
   readClothPositions(): Promise<Float32Array>;
   clothReference(frames: number): Float32Array;
   clothBodyDistances(positions: Float32Array): Float32Array;
+  clothDrag?(): ClothDrag | null;
 }
 
 /** What the simulation needs from the 3D view (ViewportView). */
@@ -37,6 +40,8 @@ export interface SimulationHost {
   readonly wasm: ClothCanvas | null;
   beforeFrame: (() => { draw: boolean; more: boolean }) | null;
   requestFrame(): void;
+  /** The cloth drag (ticket 17): the simulation says when a press can take the cloth. */
+  cloth?: { draggable(): boolean; moved(): void } | null;
 }
 
 /** Turns meshing on while the simulation needs meshes (MeshStore). */
@@ -81,6 +86,8 @@ export interface Comparison {
   maxDifference: number;
   /** The largest distance a vertex moved from its first position (CPU), m. */
   maxMove: number;
+  /** With a drag (ticket 17): the distance of the dragged vertex from the target at the first position and after the frames (CPU), m. */
+  drag: { before: number; after: number } | null;
 }
 
 /** Where the cloth is against the body (window.__toileSimulation.contact), metres. */
@@ -119,6 +126,13 @@ export class Simulation {
     this.#engine = engine;
     this.#meshes = meshes;
     host.beforeFrame = () => this.#frame();
+    host.cloth = {
+      draggable: () => (this.state === 'running' || this.state === 'rest') && this.#current() !== null,
+      // A drag (or its release) moves a cloth at rest again.
+      moved: () => {
+        if (this.state === 'rest') this.play();
+      },
+    };
   }
 
   /** Running or about to run (the Simulate button shows Pause). */
@@ -301,7 +315,7 @@ export class Simulation {
     };
     return {
       info: () => ({ state: this.state, frames: this.#frames, vertices: this.vertices, frameMs: this.frameMs }),
-      /** Runs `frames` frames on the GPU and on the CPU reference from the first position. */
+      /** Runs `frames` frames on the GPU and on the CPU reference from the first position (with the drag, if any). */
       compare: async (frames: number): Promise<Comparison> => {
         this.pause();
         const cloth = canvas();
@@ -318,8 +332,18 @@ export class Simulation {
           maxDifference = Math.max(maxDifference, Number.isFinite(d) ? d : Infinity);
           maxMove = Math.max(maxMove, m);
         }
+        const held = cloth.clothDrag?.() ?? null;
+        const lag = (x: Float32Array, at: number) => (held ? Math.hypot(x[at] - held.targetX, x[at + 1] - held.targetY, x[at + 2] - held.targetZ) : 0);
+        const drag = held ? { before: lag(start, held.slot * 4), after: lag(cpu, held.slot * 4) } : null;
         this.reset();
-        return { frames, vertices: cpu.length / 4, maxDifference, maxMove };
+        return { frames, vertices: cpu.length / 4, maxDifference, maxMove, drag };
+      },
+      /** The drag now (ticket 17), or null. */
+      drag: (): ClothDrag | null => canvas().clothDrag?.() ?? null,
+      /** The GPU position of one vertex (a slot), m. */
+      position: async (slot: number): Promise<[number, number, number]> => {
+        const gpu = await canvas().readClothPositions();
+        return [gpu[slot * 4], gpu[slot * 4 + 1], gpu[slot * 4 + 2]];
       },
       /** The largest distance of a GPU vertex from its first position, m. */
       distanceFromStart: async (): Promise<number> => {
