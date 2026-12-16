@@ -4,8 +4,8 @@
 //! file (no undo history).
 //!
 //! - `"bodice"`: a sleeveless bodice, a front and a back (mirror images of each other, the front
-//!   neckline lower), with a shoulder seam and a side seam on each side, the front on the front
-//!   torso and the back on the back torso. Simulate sews it into a garment on the avatar.
+//!   neckline lower; the back drawn to the right of the front), with a shoulder seam and a side
+//!   seam on each side, the front on the front torso and the back on the back torso. Simulate sews it into a garment on the avatar.
 
 use crate::geometry::Point;
 use crate::{Command, EdgeSpan, Engine, HandleEnd, PieceId, PointId, SegmentKind};
@@ -48,6 +48,9 @@ const ARMHOLES: [(usize, Xy, Xy); 2] = [
 /// The neckline (from point 7 to point 0): the handles' depth below the neck points, mm.
 const FRONT_NECK: f64 = 95.0;
 const BACK_NECK: f64 = 25.0;
+/// The back is drawn this far to the right of the front, mm (the pattern pieces do not overlap;
+/// the placement on the avatar does not depend on it).
+const BACK_SHIFT: f64 = 560.0;
 
 fn bodice(engine: &mut Engine) {
     apply(engine, Command::NewProject);
@@ -58,11 +61,14 @@ fn bodice(engine: &mut Engine) {
         },
     );
     let mut pieces = Vec::new();
-    for (name, neck) in [("Front", FRONT_NECK), ("Back", BACK_NECK)] {
+    for (name, neck, shift) in [("Front", FRONT_NECK, 0.0), ("Back", BACK_NECK, BACK_SHIFT)] {
         apply(
             engine,
             Command::AddPiece {
-                points: OUTLINE.iter().map(|&(x, y)| Point::new(x, y)).collect(),
+                points: OUTLINE
+                    .iter()
+                    .map(|&(x, y)| Point::new(x + shift, y))
+                    .collect(),
             },
         );
         let (id, points) = last_piece(engine);
@@ -92,7 +98,7 @@ fn bodice(engine: &mut Engine) {
                     Command::MoveHandle {
                         segment,
                         handle,
-                        position: Point::new(x, y),
+                        position: Point::new(x + shift, y),
                     },
                 );
             }

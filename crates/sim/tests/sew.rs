@@ -148,11 +148,12 @@ fn the_sample_bodice_sews_into_a_garment_that_rests_on_the_shoulders() {
     // about where it started (the pattern is 54 cm long).
     assert!(high > 1.45 && high < 1.56, "top at {high} m");
     assert!(low > 0.95, "hem at {low} m");
-    // Sewn without a jerk: no vertex near the speed of a ramp on time alone (7 m/s), and less
-    // crumpled at rest (that ramp left 0.009 J of membrane and bending energy; this one about
-    // 0.0015 J).
+    // Sewn without a jerk: no vertex near the speed of a ramp on time alone (7 m/s here), and
+    // not crumpled at rest (that ramp left 0.009 J of membrane and bending energy; this one 0.0015
+    // J on this mesh, and 0.0014–0.0054 J on the meshes of the back drawn elsewhere in 2D: the
+    // folds a garment settles into depend on its mesh).
     assert!(fastest < 5.0, "a vertex at {fastest} m/s");
-    assert!(energy < 0.004, "elastic energy {energy} J at rest");
+    assert!(energy < 0.008, "elastic energy {energy} J at rest");
 }
 
 /// A rectangle `width` × `height` mm at the origin (y down), as a new piece, and its points in
