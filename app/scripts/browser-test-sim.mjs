@@ -144,17 +144,29 @@ export async function simulationChecks(h) {
       new MutationObserver(read).observe(document.body, { subtree: true, childList: true, characterData: true });
       read();
     });
+    await page.evaluate(() => {
+      window.__long = [];
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) window.__long.push([Math.round(e.startTime), Math.round(e.duration)]);
+      }).observe({ type: 'longtask', buffered: true });
+      window.__pressed = performance.now();
+      new MutationObserver(() => {
+        if (window.__arrived === undefined && document.querySelector('canvas[aria-label="3D view canvas"]')?.dataset.body === 'ready') window.__arrived = performance.now();
+      }).observe(document.body, { subtree: true, attributes: true });
+    });
     await page.keyboard.press('Shift+Space');
     await waitForState(page, 'running');
     assert.equal(await workerLoads(), 1, 'one body worker script after the first Simulate');
     const texts = await page.evaluate(() => [...window.__toileTexts]);
     assert.ok(texts.some((text) => text.startsWith('Cloth Preparing the avatar')), `the status says that it prepares the avatar (saw: ${texts.join(' | ')})`);
     assert.equal(await page.locator(CANVAS).getAttribute('data-body'), 'ready');
+    await page.waitForTimeout(2000);
+    const long = await page.evaluate(() => ({ pressed: Math.round(window.__pressed), arrived: Math.round(window.__arrived), long: window.__long }));
+    console.log(`      Simulate at ${long.pressed} ms, field arrived at ${long.arrived} ms; long tasks (start, duration ms): ${JSON.stringify(long.long)}`);
     // A later Simulate does not wait and does not start another worker.
-    await page.keyboard.press('Shift+Space');
-    await waitForState(page, 'paused');
     await page.getByRole('button', { name: 'Reset simulation' }).click();
-    await page.keyboard.press('Shift+Space');
+    await waitForState(page, 'paused');
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'running');
     assert.equal(await workerLoads(), 1, 'no second body worker');
     assert.deepEqual(problems, []);
