@@ -5,11 +5,14 @@
 //!
 //! - [`Mesh`]: an indexed triangle mesh with smooth vertex normals.
 //! - [`glb`]: reads a mesh from glTF binary (`.glb`), and writes one ([`json`]: its JSON reader).
+//! - [`arrange`]: the arrangement points (ticket 14): where pieces go on the avatar, and how a
+//!   piece is wrapped on a cylinder around a body part.
 //! - [`mannequin`]: the procedural sample mannequin. `cargo run -p toile-avatar --bin
 //!   make-mannequin` writes it to `assets/mannequin.glb`, the file that the app loads.
 //!
 //! No web or GPU code: the app gives the `.glb` bytes, the renderer gets a [`Mesh`].
 
+pub mod arrange;
 pub mod glb;
 pub mod json;
 pub mod mannequin;
