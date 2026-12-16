@@ -13,6 +13,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     InspectorSection,
     Menu,
     MenuItem,
+    MenuSeparator,
     Prop,
     SegmentedControl,
     SelectIcon,
@@ -28,12 +29,17 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import PatternPane from './PatternPane.svelte';
   import PiecesPanel from './PiecesPanel.svelte';
   import { Editor } from './editor.svelte.js';
+  import ViewportPane from './ViewportPane.svelte';
+  import PaneLayout, { type PaneTab } from './layout/PaneLayout.svelte';
   import type { EngineStore } from './engine.svelte.js';
   import type { GpuStore } from './gpu.svelte.js';
   import { PatternView } from './pattern/pattern-view.svelte.js';
   import type { ToolId } from './pattern/tools.svelte.js';
   import { formatZoom } from './pattern/zoom.js';
   import { isModShortcut, isPlainKey, isShiftDigit, modShortcutLabel, shiftShortcutLabel } from './shortcuts.js';
+  import { loadSampleAvatar } from './viewport/avatar.js';
+  import { cameraCommandFor, cameraCommands, type CameraCommand } from './viewport/camera-commands.js';
+  import { ViewportView } from './viewport/viewport-view.svelte.js';
 
   let { engine, gpu }: { engine: EngineStore; gpu: GpuStore } = $props();
 
@@ -42,6 +48,11 @@ Everything on screen comes from the engine snapshot; every change goes through e
   /** The 2D view (zoom and pan) and its tools: UI state, not commands. */
   const patternView = new PatternView(editor);
   const canZoom = $derived(patternView.view !== null);
+  /** The 3D camera: UI state, not commands. */
+  const viewportView = new ViewportView(loadSampleAvatar);
+  const canMoveCamera = $derived(viewportView.camera !== null);
+  /** The pane that the tabs show in portrait or a narrow window. */
+  let paneTab: PaneTab = $state('2d');
 
   let theme: Theme = $state('dark');
 
@@ -77,11 +88,24 @@ Everything on screen comes from the engine snapshot; every change goes through e
     { label: 'Zoom to 100 %', icon: undefined, shortcut: shiftShortcutLabel('0'), run: () => patternView.setZoom(1) },
   ];
 
+  /** Camera commands show the 3D pane (in tabs). */
+  function runCameraCommand(command: CameraCommand) {
+    paneTab = '3d';
+    if (command.preset) viewportView.setView(command.preset);
+    else viewportView.resetCamera();
+  }
+
   function onkeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return;
     // The Draw tool's keys first (Esc, Enter, Backspace while drawing), then undo, redo, delete.
     if (patternView.tools.keydown(event) || editor.keydown(event)) {
       event.preventDefault();
+      return;
+    }
+    const cameraCommand = canMoveCamera ? cameraCommandFor(event) : null;
+    if (cameraCommand) {
+      event.preventDefault();
+      runCameraCommand(cameraCommand);
       return;
     }
     const command = isModShortcut(event, 'n')
@@ -137,6 +161,15 @@ Everything on screen comes from the engine snapshot; every change goes through e
               onSelect={command.run}
             />
           {/each}
+          <MenuSeparator />
+          {#each cameraCommands as command (command.label)}
+            <MenuItem
+              label={command.label}
+              shortcut={command.shortcut}
+              disabled={!canMoveCamera}
+              onSelect={() => runCameraCommand(command)}
+            />
+          {/each}
         </Menu>
       </div>
       <HistoryButtons {editor} />
@@ -162,19 +195,22 @@ Everything on screen comes from the engine snapshot; every change goes through e
       </nav>
 
       <main class="panes">
-        <PatternPane
-          {engine}
-          {gpu}
-          view={patternView}
-          {editor}
-          {theme}
-          onNewProject={newProject}
-          fitShortcut={shiftShortcutLabel('1')}
-        />
-        <section class="pane" aria-labelledby="pane-3d-title">
-          <h2 class="pane-title" id="pane-3d-title">3D view</h2>
-          <div class="view tl-viewport tl-surface"></div>
-        </section>
+        <PaneLayout bind:tab={paneTab}>
+          {#snippet pattern()}
+            <PatternPane
+              {engine}
+              {gpu}
+              view={patternView}
+              {editor}
+              {theme}
+              onNewProject={newProject}
+              fitShortcut={shiftShortcutLabel('1')}
+            />
+          {/snippet}
+          {#snippet viewport()}
+            <ViewportPane {engine} {gpu} view={viewportView} resetShortcut={cameraCommands[0].shortcut} />
+          {/snippet}
+        </PaneLayout>
       </main>
 
       <Inspector class="app-inspector">
@@ -251,33 +287,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   }
   .panes {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1px;
     min-height: 0;
-    background: var(--line);
-  }
-  .pane {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    min-height: 0;
-    background: var(--surface-panel);
-  }
-  /* The same height as the 2D pane header, which has a button (--tl-h follows the density). */
-  .pane-title {
-    display: flex;
-    align-items: center;
-    min-height: var(--tl-h);
-    margin: 0;
-    padding: 0 var(--space-3);
-    font-size: 11px;
-    line-height: 16px;
-    font-weight: 600;
-    color: var(--ink-muted);
-    border-bottom: 1px solid var(--line);
-  }
-  .view {
-    position: relative;
-    overflow: hidden;
+    min-width: 0;
   }
   .empty {
     margin: 0;
@@ -292,13 +303,6 @@ Everything on screen comes from the engine snapshot; every change goes through e
     overflow: auto;
   }
 
-  /* Portrait or a narrow window: 2D above 3D. (Ticket 12 changes this to tabs.) */
-  @media (orientation: portrait), (max-width: 959px) {
-    .panes {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: repeat(2, minmax(0, 1fr));
-    }
-  }
   /* Very narrow window (Split View, phone): the inspector goes under the panes. */
   @media (max-width: 719px) {
     .body {

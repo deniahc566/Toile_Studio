@@ -1,6 +1,6 @@
 [package]
 name = "toile-render"
-description = "Draws Toile engine data with wgpu: the 2D pattern view (grid, piece outlines) and its view math."
+description = "Draws Toile engine data with wgpu: the 2D pattern view (grid, piece outlines), the 3D viewport (floor, avatar) and their view and camera math."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -10,6 +10,7 @@ toile-engine.workspace = true
 toile-tokens.workspace = true
 wgpu.workspace = true
 bytemuck.workspace = true
+glam.workspace = true
 
 [dev-dependencies]
 # Validates the WGSL and its uniform layout in native tests (the same naga that wgpu uses natively).

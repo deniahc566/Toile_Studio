@@ -1,0 +1,18 @@
+[package]
+name = "toile-avatar"
+description = "The avatar: a triangle mesh in metres, read from glTF binary (GLB), and the generated sample mannequin."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+glam.workspace = true
+
+[dev-dependencies]
+# The reference for the reader in src/glb.rs, and a validator for the writer. Not in the app:
+# it adds about 500 KB to the WebAssembly module.
+gltf = { version = "1.4", default-features = false, features = ["utils"] }
+
+[[bin]]
+name = "make-mannequin"
+path = "src/bin/make-mannequin.rs"

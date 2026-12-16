@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
+import { viewportChecks } from './browser-test-3d.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -31,6 +32,7 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.json': 'application/json',
+  '.glb': 'model/gltf-binary',
 };
 
 /** A plain static file server on localhost. `wasmType` lets a check send .wasm with a wrong type. */
@@ -850,6 +852,9 @@ try {
     });
   }
 
+  // ---- 3D view (ticket 12) ----
+  await viewportChecks({ check, openApp, afterFrames, decodePng, shot });
+
   await check('a server that sends .wasm with another type also works (slower fallback)', async () => {
     const other = await serve({ wasmType: 'application/octet-stream' });
     try {
@@ -872,7 +877,7 @@ try {
         ['no adapter', null, 'WebGPU cannot start on this device.'],
         ['no navigator.gpu', () => delete Navigator.prototype.gpu, 'This browser does not have WebGPU. Use Safari 26 or later, Chrome or Edge.'],
       ]) {
-        await check(`without WebGPU (${name}): the 2D pane shows a message and the app works`, async () => {
+        await check(`without WebGPU (${name}): the 2D and 3D panes show a message and the app works`, async () => {
           const context = await plain.newContext();
           const page = await context.newPage();
           const errors = [];
@@ -880,8 +885,12 @@ try {
           if (init) await page.addInitScript(init);
           await page.goto(url);
           await waitForStatus(page, 'No project');
-          await page.getByText('The 2D pattern cannot show.').waitFor({ timeout: 10_000 });
-          await page.getByText(message).waitFor();
+          const pane2d = page.getByRole('region', { name: '2D pattern' });
+          const pane3d = page.getByRole('region', { name: '3D view' });
+          await pane2d.getByText('The 2D pattern cannot show.').waitFor({ timeout: 10_000 });
+          await pane2d.getByText(message).waitFor();
+          await pane3d.getByText('The 3D view cannot show.').waitFor();
+          await pane3d.getByText(message).waitFor();
           assert.equal(await page.locator('canvas').count(), 0);
           await page.getByRole('button', { name: 'File' }).click();
           await page.getByRole('menuitem', { name: /New project/ }).click();

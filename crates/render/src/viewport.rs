@@ -1,0 +1,571 @@
+//! The 3D viewport on the GPU: the ground (the neutral gradient and the floor grid) and lit
+//! meshes (the avatar now; the cloth from ticket 13 on).
+//!
+//! The caller owns the device, the surface and the frame (toile-web). For each frame it calls
+//! [`ViewportRenderer::render`] with the canvas texture. The renderer owns its multisampled color
+//! and depth textures and an *Srgb texture that they resolve into, sized to the camera, and copies
+//! that into the canvas texture. (Resolving into an *Srgb view of the canvas texture stores
+//! linear values in Chromium with SwiftShader: too dark. A copy between a format and its *Srgb
+//! twin keeps the bytes, on every browser.)
+//!
+//! - Two pipelines: `ground` (a fullscreen triangle) and `mesh` (indexed triangles, two-sided).
+//! - MSAA 4×, depth `Depth32Float` reversed (clear 0, test `Greater`), both discarded after the
+//!   resolve.
+//! - Vertex buffers: positions and normals are `vec4<f32>` (16-byte stride), u32 indices. A cloth
+//!   solver can write its storage buffers in this layout and draw them without a copy.
+
+use bytemuck::{Pod, Zeroable};
+use toile_tokens::{Rgba, shared};
+use wgpu::util::DeviceExt;
+
+use crate::camera::{OrbitCamera, key_light};
+
+/// The WGSL source of the 3D viewport.
+pub const SHADER: &str = include_str!("viewport.wgsl");
+/// Samples per pixel.
+pub const SAMPLE_COUNT: u32 = 4;
+pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// Width of the floor grid lines, CSS px.
+pub const GRID_LINE_WIDTH: f32 = 1.0;
+
+/// The colors of the 3D viewport. The same in both themes (design system: the 3D ground never
+/// changes, so fabric colors read true). Everything is neutral gray: no hue near the fabric.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewportPalette {
+    /// The `viewport-top` and `viewport-bottom` tokens.
+    pub background_top: Rgba,
+    pub background_bottom: Rgba,
+    /// Floor lines every 10 cm (alpha is their opacity) and every 1 m.
+    pub grid: Rgba,
+    pub grid_major: Rgba,
+    /// The avatar's color.
+    pub avatar: Rgba,
+    pub sky: Rgba,
+    pub ground_light: Rgba,
+    pub key: Rgba,
+}
+
+impl Default for ViewportPalette {
+    /// Linear sRGB. Only the background has tokens; the grid, the avatar and the lights are
+    /// neutral grays chosen to read on that background (no token yet).
+    fn default() -> Self {
+        Self {
+            background_top: shared::VIEWPORT_TOP,
+            background_bottom: shared::VIEWPORT_BOTTOM,
+            grid: [0.32, 0.32, 0.32, 0.35],
+            grid_major: [0.32, 0.32, 0.32, 0.7],
+            avatar: [0.52, 0.52, 0.52, 1.0],
+            sky: [0.42, 0.42, 0.42, 1.0],
+            ground_light: [0.12, 0.12, 0.12, 1.0],
+            key: [0.78, 0.78, 0.78, 1.0],
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub(crate) struct FrameUniform {
+    view_proj: [[f32; 4]; 4],
+    inverse_view_proj: [[f32; 4]; 4],
+    eye: [f32; 4],
+    light: [f32; 4],
+    viewport: [f32; 4],
+    background_top: [f32; 4],
+    background_bottom: [f32; 4],
+    grid: [f32; 4],
+    grid_major: [f32; 4],
+    sky: [f32; 4],
+    ground_light: [f32; 4],
+    key: [f32; 4],
+}
+
+impl FrameUniform {
+    pub(crate) fn new(camera: &OrbitCamera, palette: &ViewportPalette) -> Self {
+        let view_proj = camera.view_projection();
+        let pixels = camera.pixels();
+        let ratio = camera.pixel_ratio() as f32;
+        let eye = camera.eye().as_vec3();
+        let light = key_light(camera).as_vec3();
+        Self {
+            view_proj: view_proj.as_mat4().to_cols_array_2d(),
+            inverse_view_proj: view_proj.inverse().as_mat4().to_cols_array_2d(),
+            eye: eye.extend(1.0).to_array(),
+            light: light.extend(0.0).to_array(),
+            viewport: [
+                pixels[0] as f32,
+                pixels[1] as f32,
+                ratio,
+                (GRID_LINE_WIDTH * ratio).max(1.0),
+            ],
+            background_top: palette.background_top,
+            background_bottom: palette.background_bottom,
+            grid: palette.grid,
+            grid_major: palette.grid_major,
+            sky: palette.sky,
+            ground_light: palette.ground_light,
+            key: palette.key,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub(crate) struct MaterialUniform {
+    albedo: [f32; 4],
+    params: [f32; 4],
+}
+
+impl MaterialUniform {
+    /// A matte surface with a soft rim (the avatar; cloth gets its own values later).
+    pub(crate) fn matte(albedo: Rgba) -> Self {
+        Self {
+            albedo,
+            params: [0.18, 0.08, 24.0, 0.0],
+        }
+    }
+}
+
+/// A triangle mesh as the renderer reads it. Positions in metres; one unit normal per position.
+#[derive(Debug, Clone, Copy)]
+pub struct MeshData<'a> {
+    pub positions: &'a [[f32; 3]],
+    pub normals: &'a [[f32; 3]],
+    pub indices: &'a [u32],
+}
+
+/// A mesh on the GPU, with its material.
+#[derive(Debug)]
+pub struct GpuMesh {
+    positions: wgpu::Buffer,
+    normals: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    index_count: u32,
+    material: wgpu::BindGroup,
+}
+
+/// The multisampled color and the depth texture for one canvas size.
+#[derive(Debug)]
+struct Targets {
+    size: [u32; 2],
+    color: wgpu::TextureView,
+    depth: wgpu::TextureView,
+    resolved: wgpu::Texture,
+    resolved_view: wgpu::TextureView,
+}
+
+/// The pipelines and buffers of one 3D viewport canvas.
+#[derive(Debug)]
+pub struct ViewportRenderer {
+    format: wgpu::TextureFormat,
+    ground_pipeline: wgpu::RenderPipeline,
+    mesh_pipeline: wgpu::RenderPipeline,
+    frame: wgpu::Buffer,
+    frame_bind_group: wgpu::BindGroup,
+    material_layout: wgpu::BindGroupLayout,
+    targets: Option<Targets>,
+    avatar: Option<GpuMesh>,
+}
+
+impl ViewportRenderer {
+    /// `format` is the *Srgb format that the renderer draws in; the canvas texture has this
+    /// format or its twin without the *Srgb suffix.
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("viewport"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let uniform_entry = |size: usize| wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: wgpu::BufferSize::new(size as u64),
+            },
+            count: None,
+        };
+        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("viewport frame"),
+            entries: &[uniform_entry(std::mem::size_of::<FrameUniform>())],
+        });
+        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("viewport material"),
+            entries: &[uniform_entry(std::mem::size_of::<MaterialUniform>())],
+        });
+        let frame = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("viewport frame"),
+            size: std::mem::size_of::<FrameUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let frame_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("viewport frame"),
+            layout: &frame_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: frame.as_entire_binding(),
+            }],
+        });
+
+        let ground_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("viewport ground"),
+            bind_group_layouts: &[Some(&frame_layout)],
+            immediate_size: 0,
+        });
+        let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("viewport mesh"),
+            bind_group_layouts: &[Some(&frame_layout), Some(&material_layout)],
+            immediate_size: 0,
+        });
+        let targets = [Some(wgpu::ColorTargetState {
+            format,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        let multisample = wgpu::MultisampleState {
+            count: SAMPLE_COUNT,
+            ..Default::default()
+        };
+
+        let ground_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("viewport ground"),
+            layout: Some(&ground_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("ground_vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            // Behind everything, and it does not write depth: meshes always draw over it.
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample,
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("ground_fs"),
+                compilation_options: Default::default(),
+                targets: &targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let vec4_buffer = |location: u32| wgpu::VertexBufferLayout {
+            array_stride: 16,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: match location {
+                0 => &[wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 0,
+                    shader_location: 0,
+                }],
+                _ => &[wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 0,
+                    shader_location: 1,
+                }],
+            },
+        };
+        let mesh_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("viewport mesh"),
+            layout: Some(&mesh_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("mesh_vs"),
+                compilation_options: Default::default(),
+                buffers: &[Some(vec4_buffer(0)), Some(vec4_buffer(1))],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                // Two-sided (cloth); the shader flips the normal of back faces.
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Greater),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample,
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("mesh_fs"),
+                compilation_options: Default::default(),
+                targets: &targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        Self {
+            format,
+            ground_pipeline,
+            mesh_pipeline,
+            frame,
+            frame_bind_group,
+            material_layout,
+            targets: None,
+            avatar: None,
+        }
+    }
+
+    /// Uploads the avatar mesh (or removes it with `None`).
+    pub fn set_avatar(&mut self, device: &wgpu::Device, mesh: Option<MeshData<'_>>, color: Rgba) {
+        self.avatar = mesh.map(|mesh| self.upload(device, mesh, color, "avatar"));
+    }
+
+    pub fn has_avatar(&self) -> bool {
+        self.avatar.is_some()
+    }
+
+    fn upload(
+        &self,
+        device: &wgpu::Device,
+        mesh: MeshData<'_>,
+        color: Rgba,
+        label: &str,
+    ) -> GpuMesh {
+        let vec4 = |values: &[[f32; 3]], w: f32| -> Vec<[f32; 4]> {
+            values.iter().map(|&[x, y, z]| [x, y, z, w]).collect()
+        };
+        let buffer = |contents: &[u8], usage: wgpu::BufferUsages| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage,
+            })
+        };
+        let material = buffer(
+            bytemuck::bytes_of(&MaterialUniform::matte(color)),
+            wgpu::BufferUsages::UNIFORM,
+        );
+        // An empty buffer cannot be bound: keep at least one element.
+        let indices: &[u32] = if mesh.indices.is_empty() {
+            &[0]
+        } else {
+            mesh.indices
+        };
+        GpuMesh {
+            positions: buffer(
+                bytemuck::cast_slice(&vec4(mesh.positions, 1.0)),
+                wgpu::BufferUsages::VERTEX,
+            ),
+            normals: buffer(
+                bytemuck::cast_slice(&vec4(mesh.normals, 0.0)),
+                wgpu::BufferUsages::VERTEX,
+            ),
+            indices: buffer(bytemuck::cast_slice(indices), wgpu::BufferUsages::INDEX),
+            index_count: mesh.indices.len() as u32,
+            material: device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &self.material_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: material.as_entire_binding(),
+                }],
+            }),
+        }
+    }
+
+    /// Makes the multisampled color and depth textures again if the size changed.
+    fn ensure_targets(&mut self, device: &wgpu::Device, size: [u32; 2]) {
+        if self.targets.as_ref().is_some_and(|t| t.size == size) {
+            return;
+        }
+        let texture = |label: &str, format, sample_count, usage| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            })
+        };
+        let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let resolved = texture(
+            "viewport resolved",
+            self.format,
+            1,
+            attachment | wgpu::TextureUsages::COPY_SRC,
+        );
+        self.targets = Some(Targets {
+            size,
+            color: texture("viewport color", self.format, SAMPLE_COUNT, attachment)
+                .create_view(&Default::default()),
+            depth: texture("viewport depth", DEPTH_FORMAT, SAMPLE_COUNT, attachment)
+                .create_view(&Default::default()),
+            resolved_view: resolved.create_view(&Default::default()),
+            resolved,
+        });
+    }
+
+    /// Records one frame into `encoder`: the ground, then the meshes, copied into `target` (the
+    /// canvas texture: the format given to [`ViewportRenderer::new`] or its twin without *Srgb,
+    /// `COPY_DST` usage, the camera's pixel size).
+    pub fn render(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::Texture,
+        camera: &OrbitCamera,
+        palette: &ViewportPalette,
+    ) {
+        if !camera.has_area() {
+            return;
+        }
+        self.ensure_targets(device, camera.pixels());
+        queue.write_buffer(
+            &self.frame,
+            0,
+            bytemuck::bytes_of(&FrameUniform::new(camera, palette)),
+        );
+        let targets = self.targets.as_ref().expect("made above");
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("viewport"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &targets.color,
+                depth_slice: None,
+                resolve_target: Some(&targets.resolved_view),
+                ops: wgpu::Operations {
+                    // The ground paints every pixel.
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Discard,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &targets.depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(0.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_bind_group(0, &self.frame_bind_group, &[]);
+        pass.set_pipeline(&self.ground_pipeline);
+        pass.draw(0..3, 0..1);
+        pass.set_pipeline(&self.mesh_pipeline);
+        for mesh in self.avatar.iter() {
+            if mesh.index_count == 0 {
+                continue;
+            }
+            pass.set_bind_group(1, &mesh.material, &[]);
+            pass.set_vertex_buffer(0, mesh.positions.slice(..));
+            pass.set_vertex_buffer(1, mesh.normals.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+        }
+        drop(pass);
+        let size = target.size();
+        encoder.copy_texture_to_texture(
+            targets.resolved.as_image_copy(),
+            target.as_image_copy(),
+            wgpu::Extent3d {
+                width: size.width.min(targets.size[0]),
+                height: size.height.min(targets.size[1]),
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn module() -> naga::Module {
+        naga::front::wgsl::parse_str(SHADER).expect("the WGSL parses")
+    }
+
+    #[test]
+    fn the_shader_is_valid_wgsl() {
+        let module = module();
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .expect("the WGSL is valid");
+        for entry in ["ground_vs", "ground_fs", "mesh_vs", "mesh_fs"] {
+            assert!(
+                module.entry_points.iter().any(|e| e.name == entry),
+                "{entry}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_uniform_layouts_match_the_shader() {
+        let module = module();
+        let mut layouter = naga::proc::Layouter::default();
+        layouter.update(module.to_ctx()).unwrap();
+        let size_of = |name: &str| {
+            let (handle, _) = module
+                .types
+                .iter()
+                .find(|(_, ty)| ty.name.as_deref() == Some(name))
+                .unwrap();
+            layouter[handle].size as usize
+        };
+        assert_eq!(size_of("Frame"), std::mem::size_of::<FrameUniform>());
+        assert_eq!(size_of("Material"), std::mem::size_of::<MaterialUniform>());
+    }
+
+    #[test]
+    fn the_frame_uniform_follows_the_camera_and_the_tokens() {
+        let mut camera = OrbitCamera::new();
+        camera.set_size([400.0, 300.0], [800, 600]);
+        camera.reset();
+        let palette = ViewportPalette::default();
+        let frame = FrameUniform::new(&camera, &palette);
+        assert_eq!(frame.viewport, [800.0, 600.0, 2.0, 2.0]);
+        assert_eq!(frame.background_top, toile_tokens::shared::VIEWPORT_TOP);
+        assert_eq!(
+            frame.background_bottom,
+            toile_tokens::shared::VIEWPORT_BOTTOM
+        );
+        // The inverse really is the inverse.
+        let view_proj = glam::Mat4::from_cols_array_2d(&frame.view_proj);
+        let inverse = glam::Mat4::from_cols_array_2d(&frame.inverse_view_proj);
+        assert!((view_proj * inverse).abs_diff_eq(glam::Mat4::IDENTITY, 1e-4));
+        assert_eq!(frame.eye[..3], camera.eye().as_vec3().to_array());
+    }
+
+    #[test]
+    fn the_viewport_colors_are_neutral_gray() {
+        let palette = ViewportPalette::default();
+        for color in [
+            palette.background_top,
+            palette.background_bottom,
+            palette.grid,
+            palette.grid_major,
+            palette.avatar,
+            palette.sky,
+            palette.ground_light,
+            palette.key,
+        ] {
+            assert!(color[0] == color[1] && color[1] == color[2], "{color:?}");
+        }
+    }
+}
