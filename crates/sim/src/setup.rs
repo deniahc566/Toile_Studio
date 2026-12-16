@@ -480,12 +480,23 @@ impl Builder {
     }
 }
 
-/// The bending stiffness across an edge (N·m): the curvature is perpendicular to the edge, so an
-/// edge along the weft bends the warp threads. `edge` is in the warp/weft frame.
+/// The bending stiffness of the hinge on an edge (N·m). `edge` is in the warp/weft frame; `u` is
+/// the warp share of the direction across it (1 for an edge along the weft, which bends the warp
+/// threads). A hinge does not see only the curvature across its edge (an equilateral hinge
+/// measures `κ_along − 3 κ_across`), so the plain mix `bend_warp u + bend_weft (1 − u)` let the
+/// other direction in: a weft cylinder stored up to `bend_warp / 3 + 2 bend_weft / 3` (the
+/// cantilever test of `tests/lab.rs` found it). The share `u + 4u(1 − u)(2u − 1)` makes a warp
+/// and a weft cylinder exact on the mesher's hexagonal lattice in both orientations and on
+/// evenly spread edge directions (within 10 % at any grain angle, outline included); the two
+/// shares still add up to 1 (an isotropic fabric is unchanged). A share runs from −0.21 to 1.21,
+/// so the stiffness stays positive while the warp/weft bending ratio is between 1 / 5.8 and 5.8;
+/// beyond, it is clamped at 0.
 fn bend_stiffness(fabric: &Fabric, edge: DVec2) -> f64 {
     let d = edge.normalize_or_zero();
-    // d = (along warp, along weft); the curvature direction is (−d.y, d.x).
-    fabric.bend_warp as f64 * d.y * d.y + fabric.bend_weft as f64 * d.x * d.x
+    // d = (along warp, along weft); the direction across the edge is (−d.y, d.x).
+    let u = d.y * d.y;
+    let share = |u: f64| u + 4.0 * u * (1.0 - u) * (2.0 * u - 1.0);
+    (fabric.bend_warp as f64 * share(u) + fabric.bend_weft as f64 * share(1.0 - u)).max(0.0)
 }
 
 /// The weights of a hinge `[e0, e1, o0, o1]` (edge e0–e1, o0 opposite in the first triangle, o1

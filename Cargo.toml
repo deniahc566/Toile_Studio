@@ -28,3 +28,11 @@ glam = { version = "0.30", features = ["bytemuck"] }
 js-sys = "0.3"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = ["HtmlCanvasElement"] }
+
+# The cloth solver's tests (tests/lab.rs: the fabric lab tests run the CPU solver to rest) are
+# slow without optimisation: optimise toile-sim and its math in dev builds (tests, not wasm).
+[profile.dev.package.toile-sim]
+opt-level = 3
+
+[profile.dev.package.glam]
+opt-level = 3
