@@ -9,6 +9,7 @@
 
 mod cloth_drag;
 mod document;
+mod export;
 mod fabric;
 mod gpu;
 mod meshes;

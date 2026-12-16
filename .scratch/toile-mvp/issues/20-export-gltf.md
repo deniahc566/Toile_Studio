@@ -4,9 +4,9 @@
 
 **Blocked by:** 16 Sew in 3D
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Export the draped garment as .glb. Option: include the avatar.
-- [ ] UVs come from the pattern coordinates and the grainline. The fabric color is the material color.
-- [ ] Download on desktop. Share sheet on iPad, with a download as fallback.
-- [ ] Test: the file passes the Khronos glTF Validator with no errors.
+- [x] Export the draped garment as .glb. Option: include the avatar.
+- [x] UVs come from the pattern coordinates and the grainline. The fabric color is the material color.
+- [x] Download on desktop. Share sheet on iPad, with a download as fallback.
+- [x] Test: the file passes the Khronos glTF Validator with no errors.

@@ -131,6 +131,21 @@ export class ViewportView {
     return this.#canvas;
   }
 
+  /**
+   * The draped garment as a glTF binary (ticket 20): the cloth's current positions, or the placed
+   * pieces if nothing is simulated; with the avatar if `includeAvatar`. Throws if no canvas draws.
+   */
+  async exportGlb(includeAvatar: boolean): Promise<Uint8Array> {
+    const canvas = this.#canvas;
+    if (!canvas) throw new Error('The 3D view is not open.');
+    let avatar: Uint8Array | undefined;
+    if (includeAvatar) {
+      this.#avatarFile ??= this.#loadAvatar();
+      avatar = await this.#avatarFile;
+    }
+    return canvas.exportGlb(avatar);
+  }
+
   /** Draws again in the next frame. */
   requestFrame(): void {
     this.#request();
