@@ -4,6 +4,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
 -->
 <script lang="ts">
   import Scan from '@lucide/svelte/icons/scan';
+  import { untrack } from 'svelte';
   import ZoomIn from '@lucide/svelte/icons/zoom-in';
   import ZoomOut from '@lucide/svelte/icons/zoom-out';
   import {
@@ -39,6 +40,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import PointPanel from './PointPanel.svelte';
   import MarksPanel from './MarksPanel.svelte';
   import SeamsPanel from './SeamsPanel.svelte';
+  import SimulationMenu from './SimulationMenu.svelte';
   import { Seams } from './seams.svelte.js';
   import { Editor } from './editor.svelte.js';
   import ViewportPane from './ViewportPane.svelte';
@@ -54,6 +56,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import { loadSampleAvatar } from './viewport/avatar.js';
   import { cameraCommandFor, cameraCommands, type CameraCommand } from './viewport/camera-commands.js';
   import { ViewportView } from './viewport/viewport-view.svelte.js';
+  import { Simulation, isSimulateShortcut, simulationLabels } from './viewport/simulation.svelte.js';
+  import type { Engine } from './generated/toile_web.js';
 
   interface Props {
     engine: EngineStore;
@@ -82,6 +86,15 @@ Everything on screen comes from the engine snapshot; every change goes through e
   /** The 3D camera: UI state, not commands. */
   const viewportView = new ViewportView(loadSampleAvatar);
   const canMoveCamera = $derived(viewportView.camera !== null);
+  /** The cloth simulation in the 3D view (ticket 13): not part of the project. */
+  const simulation = new Simulation(
+    viewportView,
+    () => {
+      const core = engine.status === 'ready' ? engine.core : null;
+      return core && 'meshJobs' in core ? (core as unknown as Engine) : null;
+    },
+    { setNeeded: (needed) => meshes.setNeeded(needed) },
+  );
   /** The pane that the tabs show in portrait or a narrow window. */
   let paneTab: PaneTab = $state('2d');
 
@@ -137,6 +150,24 @@ Everything on screen comes from the engine snapshot; every change goes through e
   $effect(() => {
     meshes.onchange = () => patternView.invalidate();
   });
+  // The simulation: the page's visibility, and a new cloth when the meshes change.
+  $effect(() => simulation.attach());
+  $effect(() => {
+    void meshes.status;
+    void engine.snapshot;
+    untrack(() => {
+      try {
+        simulation.sync();
+      } catch (error) {
+        viewportView.onerror(error);
+      }
+    });
+  });
+  const canSimulate = $derived(canMoveCamera && (project?.pieceCount ?? 0) > 0);
+  function runSimulationCommand(run: () => void) {
+    paneTab = '3d';
+    run();
+  }
   /** The mesh counts in the status bar: the selected pieces, or all. */
   const meshCounts = $derived(meshes.show && meshes.status ? meshes.counts(editor.selected) : null);
 
@@ -167,6 +198,11 @@ Everything on screen comes from the engine snapshot; every change goes through e
       event.preventDefault();
       if (event.key.toLowerCase() === 'o') openDialog = ready && projects.available;
       else void projects.autosave.flush();
+      return;
+    }
+    if (isSimulateShortcut(event)) {
+      event.preventDefault();
+      if (canSimulate || simulation.running) runSimulationCommand(() => simulation.toggle());
       return;
     }
     const cameraCommand = canMoveCamera ? cameraCommandFor(event) : null;
@@ -237,6 +273,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
             />
           {/each}
         </Menu>
+        <SimulationMenu {simulation} available={canSimulate} onCommand={() => (paneTab = '3d')} />
       </div>
       <HistoryButtons {editor} />
       {#if project}<span class="project-name">{project.name}</span>{/if}
@@ -275,7 +312,14 @@ Everything on screen comes from the engine snapshot; every change goes through e
             />
           {/snippet}
           {#snippet viewport()}
-            <ViewportPane {engine} {gpu} view={viewportView} resetShortcut={cameraCommands[0].shortcut} />
+            <ViewportPane
+              {engine}
+              {gpu}
+              view={viewportView}
+              resetShortcut={cameraCommands[0].shortcut}
+              {simulation}
+              {canSimulate}
+            />
           {/snippet}
         </PaneLayout>
       </main>
@@ -314,6 +358,13 @@ Everything on screen comes from the engine snapshot; every change goes through e
             {/if}
             <b>{meshCounts.vertices}</b> vertices <b>{meshCounts.triangles}</b> triangles
             {#if meshCounts.failed > 0}· <b>{meshCounts.failed}</b> not meshed{/if}
+          </span>
+        {/if}
+        {#if simulation.state !== 'off'}
+          <span class="tl-statusbar__item" data-testid="simulation-status">
+            Cloth <b>{simulationLabels[simulation.state]}</b>
+            {#if simulation.state === 'running' && simulation.frameMs !== null}<b>{simulation.frameMs}</b> ms{/if}
+            {#if simulation.vertices > 0}<b>{simulation.vertices}</b> vertices{/if}
           </span>
         {/if}
         {#if project}

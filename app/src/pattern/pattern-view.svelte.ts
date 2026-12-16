@@ -366,8 +366,10 @@ export class PatternView {
     const onGestureEnd = () => navigation.gestureEnd();
 
     // Space pans while the canvas (or nothing) has the focus. On a button, Space presses the button.
+    // Shift+Space is Simulate (ticket 13).
     const spaceTarget = (event: KeyboardEvent) =>
       event.key === ' ' &&
+      !event.shiftKey &&
       !isShortcutBlocked(event.target) &&
       (event.target === element || event.target === document.body);
     const onKeyDown = (event: KeyboardEvent) => {

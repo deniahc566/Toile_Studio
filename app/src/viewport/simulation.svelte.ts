@@ -1,0 +1,334 @@
+// The cloth simulation as the UI sees it (ticket 13). Rust (crates/web/src/simulation.rs) owns the
+// cloth on the GPU and the 3D view draws it; this class runs it:
+// - Simulate builds the cloth from the pieces' meshes (meshing runs while the simulation is on),
+//   then steps it once per animation frame (only when the GPU finished the last frame, so a slow
+//   GPU gives slow motion, never a growing queue) until it comes to rest: the GPU measures the
+//   motion every few frames and the reading comes back without waiting. Then the frames stop.
+// - It pauses while the page is hidden, and builds the cloth again (at its first position) when
+//   a piece's mesh changes. Live re-meshing that keeps the cloth's shape is ticket 19.
+// The cloth is not part of the project: nothing here is saved or undone.
+import type { ClothInfo, ClothMotion, ClothSync, Engine } from '../generated/toile_web.js';
+import { isApple } from '../shortcuts.js';
+
+/** "off": no cloth. "waiting": Simulate was pressed, the meshes are being made. */
+export type SimulationState = 'off' | 'waiting' | 'running' | 'paused' | 'rest';
+
+/** The part of the wasm ViewportCanvas that the simulation uses. */
+export interface ClothCanvas {
+  readonly hasCloth: boolean;
+  buildCloth(engine: Engine): ClothInfo;
+  clothSync(engine: Engine): ClothSync;
+  clearCloth(): void;
+  stepCloth(): boolean;
+  clothMotion(): ClothMotion;
+  wakeCloth(): void;
+  resetCloth(): void;
+  // Test hooks.
+  stepClothFrames(frames: number): void;
+  readClothPositions(): Promise<Float32Array>;
+  clothReference(frames: number): Float32Array;
+}
+
+/** What the simulation needs from the 3D view (ViewportView). */
+export interface SimulationHost {
+  readonly wasm: ClothCanvas | null;
+  beforeFrame: (() => { draw: boolean; more: boolean }) | null;
+  requestFrame(): void;
+}
+
+/** Turns meshing on while the simulation needs meshes (MeshStore). */
+export interface MeshNeed {
+  setNeeded(needed: boolean): void;
+}
+
+/** The frame time in the status bar changes at most this often, ms. */
+const FRAME_TIME_INTERVAL = 250;
+
+/** The labels of the states in the status bar. */
+export const simulationLabels: Record<SimulationState, string> = {
+  off: 'Off',
+  waiting: 'Meshing',
+  running: 'Simulating',
+  paused: 'Paused',
+  rest: 'At rest',
+};
+
+/** The Simulate shortcut: Shift+Space (Space alone pans the 2D view), on the page or a canvas. */
+export function isSimulateShortcut(event: KeyboardEvent): boolean {
+  return (
+    event.code === 'Space' &&
+    event.shiftKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    (event.target === document.body || event.target instanceof HTMLCanvasElement)
+  );
+}
+
+/** The hint of the Simulate shortcut. */
+export function simulateShortcutLabel(apple = isApple): string {
+  return apple ? '⇧Space' : 'Shift+Space';
+}
+
+/** The results of the browser test's GPU vs CPU check (window.__toileSimulation.compare). */
+export interface Comparison {
+  frames: number;
+  vertices: number;
+  /** The largest distance between a GPU and a CPU vertex, m. */
+  maxDifference: number;
+  /** The largest distance a vertex moved from its first position (CPU), m. */
+  maxMove: number;
+}
+
+export class Simulation {
+  state: SimulationState = $state('off');
+  /** The cloth's vertex count (0 without a cloth). */
+  vertices = $state(0);
+  /** The time between two simulated frames, ms (a running average), or null. */
+  frameMs: number | null = $state(null);
+  /** Why the cloth cannot be simulated (for the user), or null. */
+  error: string | null = $state(null);
+
+  #host: SimulationHost;
+  #engine: () => Engine | null;
+  #meshes: MeshNeed;
+  /** The canvas the cloth was built on (a new canvas has none). */
+  #canvas: ClothCanvas | null = null;
+  #hidden = false;
+  #lastStep = 0;
+  #average = 0;
+  #shown = 0;
+  #frames = 0;
+
+  constructor(host: SimulationHost, engine: () => Engine | null, meshes: MeshNeed) {
+    this.#host = host;
+    this.#engine = engine;
+    this.#meshes = meshes;
+    host.beforeFrame = () => this.#frame();
+  }
+
+  /** Running or about to run (the Simulate button shows Pause). */
+  get running(): boolean {
+    return this.state === 'running' || this.state === 'waiting';
+  }
+
+  get hasCloth(): boolean {
+    return this.state !== 'off' && this.state !== 'waiting';
+  }
+
+  /** Simulate, or pause. */
+  toggle(): void {
+    if (this.running) this.pause();
+    else this.play();
+  }
+
+  play(): void {
+    if (this.running) return;
+    this.error = null;
+    const canvas = this.#current();
+    if (canvas) {
+      canvas.wakeCloth();
+      this.#run();
+      return;
+    }
+    this.state = 'waiting';
+    this.#meshes.setNeeded(true);
+    this.sync();
+  }
+
+  pause(): void {
+    if (this.state === 'waiting') this.#off();
+    else if (this.state === 'running') this.state = 'paused';
+  }
+
+  /** Puts the cloth back at its first position, paused. */
+  reset(): void {
+    const canvas = this.#current();
+    if (!canvas || !this.hasCloth) return;
+    canvas.resetCloth();
+    this.state = 'paused';
+    this.#frames = 0;
+    this.#host.requestFrame();
+  }
+
+  /** The meshes or the project changed: builds the cloth again if its meshes changed. */
+  sync(): void {
+    if (this.state === 'off') return;
+    const canvas = this.#host.wasm;
+    const engine = this.#engine();
+    if (!canvas || !engine) return;
+    const sync = canvas.clothSync(engine);
+    const fresh = canvas !== this.#canvas || !canvas.hasCloth;
+    if (sync === 'meshing' && (fresh || this.state === 'waiting')) {
+      this.state = 'waiting';
+      return;
+    }
+    if (sync === 'rebuild' || (fresh && sync === 'current')) this.#build(canvas, engine);
+  }
+
+  /** Pauses while the page is hidden. Returns a function that stops listening. */
+  attach(): () => void {
+    const onVisibility = () => {
+      this.#hidden = document.visibilityState === 'hidden';
+      this.#lastStep = 0;
+      if (!this.#hidden && this.state === 'running') this.#host.requestFrame();
+    };
+    onVisibility();
+    document.addEventListener('visibilitychange', onVisibility);
+    const hook = globalThis as { __toileSimulation?: unknown };
+    hook.__toileSimulation = this.#testHook();
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (hook.__toileSimulation) delete hook.__toileSimulation;
+    };
+  }
+
+  #build(canvas: ClothCanvas, engine: Engine) {
+    let info: ClothInfo;
+    try {
+      info = canvas.buildCloth(engine);
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      this.error = error instanceof Error ? error.message : String(error);
+      this.#off();
+      return;
+    }
+    this.#canvas = canvas;
+    this.vertices = info.vertices;
+    this.#frames = 0;
+    if (info.vertices === 0) {
+      // Every piece failed to mesh (or there is none): nothing to simulate.
+      if (info.meshing > 0) this.state = 'waiting';
+      else {
+        this.#off();
+        if (info.failed > 0) this.error = 'No piece can be meshed. Show mesh (M) says why.';
+      }
+      return;
+    }
+    if (this.state === 'waiting' || this.state === 'running') this.#run();
+    else {
+      this.state = 'paused';
+      this.#host.requestFrame();
+    }
+  }
+
+  #run() {
+    this.state = 'running';
+    this.#lastStep = 0;
+    this.#host.requestFrame();
+  }
+
+  #off() {
+    this.state = 'off';
+    this.vertices = 0;
+    this.frameMs = null;
+    this.#meshes.setNeeded(false);
+    const canvas = this.#host.wasm;
+    if (canvas?.hasCloth) {
+      canvas.clearCloth();
+      this.#host.requestFrame();
+    }
+    this.#canvas = null;
+  }
+
+  /** The canvas if it has this simulation's cloth. */
+  #current(): ClothCanvas | null {
+    const canvas = this.#host.wasm;
+    return canvas && canvas === this.#canvas && canvas.hasCloth ? canvas : null;
+  }
+
+  /**
+   * One animation frame of the 3D view, before it draws: steps the cloth if the GPU finished the
+   * last step (`draw`), and asks for the next frame while it runs (`more`).
+   */
+  #frame(): { draw: boolean; more: boolean } {
+    const idle = { draw: false, more: false };
+    if (this.state === 'off') return idle;
+    const canvas = this.#host.wasm;
+    if (!canvas) return idle;
+    if (canvas !== this.#canvas) {
+      // A new canvas (the 3D pane was shown again): build the cloth on it.
+      this.sync();
+      return idle;
+    }
+    if (this.state !== 'running' || this.#hidden) return idle;
+    const stepped = canvas.stepCloth();
+    if (stepped) this.#timeFrame();
+    const motion = canvas.clothMotion();
+    this.#frames = motion.frames;
+    if (motion.atRest) {
+      this.state = 'rest';
+      return { draw: stepped, more: false };
+    }
+    return { draw: stepped, more: true };
+  }
+
+  #timeFrame() {
+    const now = performance.now();
+    if (this.#lastStep > 0) {
+      const interval = now - this.#lastStep;
+      this.#average = this.#average > 0 ? this.#average * 0.9 + interval * 0.1 : interval;
+      if (now - this.#shown >= FRAME_TIME_INTERVAL) {
+        this.#shown = now;
+        this.frameMs = Math.round(this.#average * 10) / 10;
+      }
+    }
+    this.#lastStep = now;
+  }
+
+  /** For the browser test only (window.__toileSimulation); the UI does not use it. */
+  #testHook() {
+    const canvas = () => {
+      const current = this.#current();
+      if (!current) throw new Error('No cloth');
+      return current;
+    };
+    return {
+      info: () => ({ state: this.state, frames: this.#frames, vertices: this.vertices, frameMs: this.frameMs }),
+      /** Runs `frames` frames on the GPU and on the CPU reference from the first position. */
+      compare: async (frames: number): Promise<Comparison> => {
+        this.pause();
+        const cloth = canvas();
+        cloth.resetCloth();
+        cloth.stepClothFrames(frames);
+        const gpu = await cloth.readClothPositions();
+        const cpu = cloth.clothReference(frames);
+        const start = cloth.clothReference(0);
+        let maxDifference = 0;
+        let maxMove = 0;
+        for (let i = 0; i < cpu.length; i += 4) {
+          const d = Math.hypot(gpu[i] - cpu[i], gpu[i + 1] - cpu[i + 1], gpu[i + 2] - cpu[i + 2]);
+          const m = Math.hypot(start[i] - cpu[i], start[i + 1] - cpu[i + 1], start[i + 2] - cpu[i + 2]);
+          maxDifference = Math.max(maxDifference, Number.isFinite(d) ? d : Infinity);
+          maxMove = Math.max(maxMove, m);
+        }
+        this.reset();
+        return { frames, vertices: cpu.length / 4, maxDifference, maxMove };
+      },
+      /** The largest distance of a GPU vertex from its first position, m. */
+      distanceFromStart: async (): Promise<number> => {
+        const cloth = canvas();
+        const gpu = await cloth.readClothPositions();
+        const start = cloth.clothReference(0);
+        let distance = 0;
+        for (let i = 0; i < start.length; i += 4) {
+          distance = Math.max(distance, Math.hypot(gpu[i] - start[i], gpu[i + 1] - start[i + 1], gpu[i + 2] - start[i + 2]));
+        }
+        return distance;
+      },
+      /** The GPU time of one frame, ms: `frames` frames in one submit, waited for. */
+      benchmark: async (frames: number): Promise<number> => {
+        this.pause();
+        const cloth = canvas();
+        cloth.resetCloth();
+        await cloth.readClothPositions();
+        const start = performance.now();
+        cloth.stepClothFrames(frames);
+        await cloth.readClothPositions();
+        const ms = (performance.now() - start) / frames;
+        this.reset();
+        return ms;
+      },
+    };
+  }
+}

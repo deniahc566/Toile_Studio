@@ -40,6 +40,8 @@ pub struct ViewportPalette {
     pub grid_major: Rgba,
     /// The avatar's color.
     pub avatar: Rgba,
+    /// The cloth's color until fabrics have colors (ticket 18): unbleached muslin, the toile.
+    pub cloth: Rgba,
     pub sky: Rgba,
     pub ground_light: Rgba,
     pub key: Rgba,
@@ -55,6 +57,7 @@ impl Default for ViewportPalette {
             grid: [0.32, 0.32, 0.32, 0.35],
             grid_major: [0.32, 0.32, 0.32, 0.7],
             avatar: [0.52, 0.52, 0.52, 1.0],
+            cloth: [0.72, 0.66, 0.55, 1.0],
             sky: [0.42, 0.42, 0.42, 1.0],
             ground_light: [0.12, 0.12, 0.12, 1.0],
             key: [0.78, 0.78, 0.78, 1.0],
@@ -123,6 +126,14 @@ impl MaterialUniform {
             params: [0.18, 0.08, 24.0, 0.0],
         }
     }
+
+    /// Cloth: matte, a weaker rim and highlight.
+    pub(crate) fn cloth(albedo: Rgba) -> Self {
+        Self {
+            albedo,
+            params: [0.08, 0.03, 12.0, 0.0],
+        }
+    }
 }
 
 /// A triangle mesh as the renderer reads it. Positions in metres; one unit normal per position.
@@ -131,6 +142,19 @@ pub struct MeshData<'a> {
     pub positions: &'a [[f32; 3]],
     pub normals: &'a [[f32; 3]],
     pub indices: &'a [u32],
+}
+
+/// A mesh whose buffers someone else writes (the cloth solver, every frame): the renderer draws
+/// them as they are, no copy.
+#[derive(Debug, Clone)]
+pub struct MeshBuffers {
+    /// `vec4<f32>` per vertex (w = 1), `VERTEX` usage.
+    pub positions: wgpu::Buffer,
+    /// `vec4<f32>` unit normal per vertex, `VERTEX` usage.
+    pub normals: wgpu::Buffer,
+    /// u32, three per triangle, `INDEX` usage.
+    pub indices: wgpu::Buffer,
+    pub index_count: u32,
 }
 
 /// A mesh on the GPU, with its material.
@@ -164,6 +188,7 @@ pub struct ViewportRenderer {
     material_layout: wgpu::BindGroupLayout,
     targets: Option<Targets>,
     avatar: Option<GpuMesh>,
+    cloth: Option<GpuMesh>,
 }
 
 impl ViewportRenderer {
@@ -315,6 +340,7 @@ impl ViewportRenderer {
             material_layout,
             targets: None,
             avatar: None,
+            cloth: None,
         }
     }
 
@@ -325,6 +351,42 @@ impl ViewportRenderer {
 
     pub fn has_avatar(&self) -> bool {
         self.avatar.is_some()
+    }
+
+    /// Draws the cloth from the solver's buffers (or nothing with `None`), two-sided.
+    pub fn set_cloth(&mut self, device: &wgpu::Device, cloth: Option<MeshBuffers>, color: Rgba) {
+        self.cloth = cloth.map(|mesh| GpuMesh {
+            material: self.material(device, MaterialUniform::cloth(color), "cloth"),
+            positions: mesh.positions,
+            normals: mesh.normals,
+            indices: mesh.indices,
+            index_count: mesh.index_count,
+        });
+    }
+
+    pub fn has_cloth(&self) -> bool {
+        self.cloth.is_some()
+    }
+
+    fn material(
+        &self,
+        device: &wgpu::Device,
+        uniform: MaterialUniform,
+        label: &str,
+    ) -> wgpu::BindGroup {
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(label),
+            contents: bytemuck::bytes_of(&uniform),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: &self.material_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffer.as_entire_binding(),
+            }],
+        })
     }
 
     fn upload(
@@ -344,10 +406,6 @@ impl ViewportRenderer {
                 usage,
             })
         };
-        let material = buffer(
-            bytemuck::bytes_of(&MaterialUniform::matte(color)),
-            wgpu::BufferUsages::UNIFORM,
-        );
         // An empty buffer cannot be bound: keep at least one element.
         let indices: &[u32] = if mesh.indices.is_empty() {
             &[0]
@@ -365,14 +423,7 @@ impl ViewportRenderer {
             ),
             indices: buffer(bytemuck::cast_slice(indices), wgpu::BufferUsages::INDEX),
             index_count: mesh.indices.len() as u32,
-            material: device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(label),
-                layout: &self.material_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: material.as_entire_binding(),
-                }],
-            }),
+            material: self.material(device, MaterialUniform::matte(color), label),
         }
     }
 
@@ -466,7 +517,7 @@ impl ViewportRenderer {
         pass.set_pipeline(&self.ground_pipeline);
         pass.draw(0..3, 0..1);
         pass.set_pipeline(&self.mesh_pipeline);
-        for mesh in self.avatar.iter() {
+        for mesh in self.avatar.iter().chain(self.cloth.iter()) {
             if mesh.index_count == 0 {
                 continue;
             }

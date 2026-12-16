@@ -22,4 +22,4 @@ pub use pattern::{Layer, LayerKey, PatternRenderer};
 pub use strokes::Strokes;
 pub use toile_tokens::Theme;
 pub use view::View;
-pub use viewport::{MeshData, ViewportPalette, ViewportRenderer};
+pub use viewport::{MeshBuffers, MeshData, ViewportPalette, ViewportRenderer};

@@ -18,9 +18,16 @@ export class ViewportView {
   dragging: OrbitMode | null = $state(null);
   /** Called with an error that stopped the canvas (a WebAssembly.RuntimeError is a Rust panic). */
   onerror: (error: unknown) => void = (error) => console.error(error);
+  /**
+   * Called in each frame before drawing (the simulation steps the cloth). `draw`: the scene
+   * changed; `more`: call again in the next frame.
+   */
+  beforeFrame: (() => { draw: boolean; more: boolean }) | null = null;
 
   #canvas: ViewportCanvas | null = null;
   #frame = 0;
+  /** Something changed since the last drawing. */
+  #dirty = false;
   #loadAvatar: () => Promise<Uint8Array>;
   #avatarFile: Promise<Uint8Array> | null = null;
 
@@ -65,6 +72,17 @@ export class ViewportView {
 
   get canMove(): boolean {
     return this.camera !== null;
+  }
+
+  /** The wasm canvas while one draws (the simulation uses its cloth methods). */
+  get wasm(): ViewportCanvas | null {
+    return this.#canvas;
+  }
+
+  /** Draws again in the next frame. */
+  requestFrame(): void {
+    this.#dirty = true;
+    this.#request();
   }
 
   orbitBy(dx: number, dy: number): void {
@@ -140,6 +158,7 @@ export class ViewportView {
       this.#fail(error);
       return;
     }
+    this.#dirty = true;
     this.#request();
   }
 
@@ -150,8 +169,12 @@ export class ViewportView {
       const canvas = this.#canvas;
       if (!canvas) return;
       try {
+        const frame = this.beforeFrame?.() ?? { draw: false, more: false };
+        const draw = this.#dirty || frame.draw;
+        this.#dirty = false;
         // false: the surface was not ready (it is configured again); try in the next frame.
-        if (!canvas.render()) this.#request();
+        if (draw && !canvas.render()) this.#dirty = true;
+        if (this.#dirty || frame.more) this.#request();
       } catch (error) {
         this.#fail(error);
       }

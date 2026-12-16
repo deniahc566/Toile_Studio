@@ -78,6 +78,21 @@ describe('MeshStore', () => {
     expect(meshes.status).toBeNull();
   });
 
+  it('meshes while the simulation needs the meshes, without Show mesh', async () => {
+    const { meshes, runner, dispatch, round } = await setup();
+    dispatch({ type: 'addPiece', points: rectangle(0, 400, 300) });
+    meshes.setNeeded(true);
+    round();
+    expect(meshes.show).toBe(false);
+    expect(runner.jobs).toHaveLength(1);
+    runner.finish();
+    expect(meshes.counts().vertices).toBeGreaterThan(0);
+    meshes.setNeeded(false);
+    dispatch({ type: 'addPiece', points: rectangle(500, 100, 100) });
+    round();
+    expect(runner.jobs).toHaveLength(0);
+  });
+
   it('meshes each piece once and again when it changes', async () => {
     const { engine, meshes, runner, dispatch, round } = await setup();
     dispatch({ type: 'addPiece', points: rectangle(0, 400, 300) });

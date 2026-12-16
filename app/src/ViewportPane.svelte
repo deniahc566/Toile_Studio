@@ -6,11 +6,15 @@ and diagnostics.
 -->
 <script lang="ts">
   import House from '@lucide/svelte/icons/house';
+  import Pause from '@lucide/svelte/icons/pause';
+  import Play from '@lucide/svelte/icons/play';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import { Button, IconButton } from '@toile/ui';
   import type { EngineStore } from './engine.svelte.js';
   import type { GpuStore } from './gpu.svelte.js';
   import type { ViewportView } from './viewport/viewport-view.svelte.js';
+  import { simulateShortcutLabel, type Simulation } from './viewport/simulation.svelte.js';
 
   interface Props {
     engine: EngineStore;
@@ -18,8 +22,11 @@ and diagnostics.
     view: ViewportView;
     /** The hint of the Reset camera shortcut. */
     resetShortcut: string;
+    /** The cloth simulation (ticket 13), and whether there is something to simulate. */
+    simulation?: Simulation;
+    canSimulate?: boolean;
   }
-  let { engine, gpu, view, resetShortcut }: Props = $props();
+  let { engine, gpu, view, resetShortcut, simulation, canSimulate = false }: Props = $props();
 
   let canvas: HTMLCanvasElement | undefined = $state();
 
@@ -46,6 +53,22 @@ and diagnostics.
 <section class="pane" aria-labelledby="pane-3d-title">
   <div class="pane-header">
     <h2 class="pane-title" id="pane-3d-title">3D view</h2>
+    {#if showCanvas && simulation}
+      <IconButton
+        icon={simulation.running ? Pause : Play}
+        label={simulation.running ? 'Pause simulation' : 'Simulate'}
+        shortcut={simulateShortcutLabel()}
+        pressed={simulation.running}
+        disabled={!canSimulate && !simulation.running}
+        onclick={() => simulation.toggle()}
+      />
+      <IconButton
+        icon={RotateCcw}
+        label="Reset simulation"
+        disabled={!simulation.hasCloth}
+        onclick={() => simulation.reset()}
+      />
+    {/if}
     {#if showCanvas}
       <IconButton
         icon={House}
@@ -62,6 +85,7 @@ and diagnostics.
         bind:this={canvas}
         class="tl-surface"
         data-avatar={view.avatar}
+        data-simulation={simulation?.state}
         data-dragging={view.dragging ?? undefined}
         data-yaw={round(view.camera?.yaw, 3)}
         data-pitch={round(view.camera?.pitch, 3)}
@@ -98,6 +122,11 @@ and diagnostics.
       {:else if showCanvas && view.avatar === 'failed'}
         <div class="notice" role="status">
           <p>The avatar did not load. Reload the page.</p>
+        </div>
+      {/if}
+      {#if showCanvas && simulation?.error}
+        <div class="notice" role="status">
+          <p>{simulation.error}</p>
         </div>
       {/if}
     </div>

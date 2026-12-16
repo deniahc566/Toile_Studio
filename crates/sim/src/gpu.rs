@@ -1,0 +1,926 @@
+//! The solver on the GPU: `solver.wgsl` in five compute pipelines ([`ClothPipelines`], made once
+//! per device) and the buffers of one [`ClothSetup`] ([`GpuCloth`]).
+//!
+//! **Buffers** (one bind group per entry point, group 0; every layout has only what its entry
+//! point uses, so the storage buffers per stage stay within WebGPU's default 8):
+//!
+//! | binding | buffer | per slot | usage | predict | solve | update | normals | motion |
+//! |---|---|---|---|---|---|---|---|---|
+//! | 0 | params (uniform) | | | ✓ | | ✓ | ✓ | ✓ |
+//! | 1 | colour range (uniform, dynamic offset) | | | | ✓ | | | |
+//! | 2 | positions `vec4` (w = 1) | 16 B | VERTEX, STORAGE | rw | rw | r | r | |
+//! | 3 | slots (velocity, previous, inertia) | 48 B | STORAGE | rw | r | rw | | r |
+//! | 4 | vertices (mass, gravity share, pinned) | 16 B | STORAGE | r | | | | r |
+//! | 5 | adjacency (offsets, entries) | | STORAGE | | r | | r | |
+//! | 6 | triangles | | STORAGE | | r | | r | |
+//! | 7 | hinges | | STORAGE | | r | | | |
+//! | 8 | normals `vec4` (w = 0) | 16 B | VERTEX, STORAGE | | | | rw | |
+//! | 9 | motion (one `vec4`) | | STORAGE, COPY_SRC | | | | | rw |
+//!
+//! Storage buffers per stage: predict 3, solve 5, update 2, normals 4, motion 3 (tickets 15–17
+//! have 3 more in `solve`). The index buffer (u32, the triangles' corners) is for drawing only.
+//!
+//! **A frame** ([`GpuCloth::step`]): one compute pass; for each of the `substeps` steps: `predict`,
+//! `iterations` × (`solve` once per colour, the colour's slot range at its dynamic offset),
+//! `update`; then `vertex_normals`. Every few frames also `measure_motion` and a copy of its 16
+//! bytes into a mappable buffer, mapped without waiting ([`GpuCloth::motion`] picks it up in a
+//! later frame; one read in flight). Nothing else comes back from the GPU.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
+
+use bytemuck::{Pod, Zeroable};
+use wgpu::util::DeviceExt;
+
+use crate::params::{REST_TIME, SimParams, is_calm};
+use crate::setup::ClothSetup;
+
+/// The WGSL source of the solver.
+pub const SHADER: &str = include_str!("solver.wgsl");
+/// Threads per workgroup of the per-slot entry points (`WORKGROUP` in the shader).
+pub const WORKGROUP: u32 = 64;
+/// Threads of the one `measure_motion` workgroup (`MOTION_WORKGROUP`).
+pub const MOTION_WORKGROUP: u32 = 256;
+/// The most storage buffers one entry point binds (`solve`).
+pub const STORAGE_BUFFERS_PER_STAGE: u32 = 5;
+/// Workgroup memory of `measure_motion`, bytes.
+const MOTION_WORKGROUP_BYTES: u32 = 3 * 4 * MOTION_WORKGROUP;
+/// Frames between two motion readings (a reading takes one or two frames to come back).
+pub const MOTION_EVERY: u64 = 6;
+
+/// `Params` in the shader.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct ParamsUniform {
+    /// xyz: g h² (m); w: h (s).
+    pub gravity: [f32; 4],
+    pub count: u32,
+    /// (1 − air drag h) h.
+    pub keep_h: f32,
+    pub pad: [u32; 2],
+}
+
+impl ParamsUniform {
+    /// The same numbers as `CpuSolver::step`.
+    pub fn new(params: &SimParams, count: usize) -> Self {
+        let h = params.step();
+        let gravity = params.gravity * (h * h);
+        let keep = (1.0 - params.air_damping * h).max(0.0);
+        Self {
+            gravity: [gravity.x, gravity.y, gravity.z, h],
+            count: count as u32,
+            keep_h: keep * h,
+            pad: [0; 2],
+        }
+    }
+}
+
+/// `Range` in the shader.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct RangeUniform {
+    pub start: u32,
+    pub count: u32,
+    pub pad: [u32; 2],
+}
+
+/// `Slot` in the shader.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct SlotState {
+    pub velocity: [f32; 4],
+    pub previous: [f32; 4],
+    pub inertia: [f32; 4],
+}
+
+/// Why the solver cannot run on a device.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LimitError(pub String);
+
+impl std::fmt::Display for LimitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "This GPU cannot run the cloth simulation: {}", self.0)
+    }
+}
+
+impl std::error::Error for LimitError {}
+
+/// Checks that the device's limits fit the solver (they always do with WebGPU's defaults).
+pub fn check_limits(limits: &wgpu::Limits) -> Result<(), LimitError> {
+    let need = |ok: bool, what: &str| {
+        if ok {
+            Ok(())
+        } else {
+            Err(LimitError(what.to_owned()))
+        }
+    };
+    need(
+        limits.max_storage_buffers_per_shader_stage >= STORAGE_BUFFERS_PER_STAGE,
+        "it allows fewer than 5 storage buffers per shader stage",
+    )?;
+    need(
+        limits.max_uniform_buffers_per_shader_stage >= 2,
+        "it allows fewer than 2 uniform buffers per shader stage",
+    )?;
+    need(
+        limits.max_dynamic_uniform_buffers_per_pipeline_layout >= 1,
+        "it allows no dynamic uniform buffer",
+    )?;
+    need(
+        limits.max_bindings_per_bind_group >= 10,
+        "it allows fewer than 10 bindings per bind group",
+    )?;
+    need(
+        limits.max_compute_invocations_per_workgroup >= MOTION_WORKGROUP
+            && limits.max_compute_workgroup_size_x >= MOTION_WORKGROUP,
+        "its compute workgroups are smaller than 256 threads",
+    )?;
+    need(
+        limits.max_compute_workgroup_storage_size >= MOTION_WORKGROUP_BYTES,
+        "its compute workgroup memory is smaller than 3 KB",
+    )
+}
+
+/// The compute pipelines of the solver on one device (made once; every [`GpuCloth`] on the
+/// device uses them; cloning shares them).
+#[derive(Debug, Clone)]
+pub struct ClothPipelines {
+    predict: Kernel,
+    solve: Kernel,
+    update: Kernel,
+    normals: Kernel,
+    motion: Kernel,
+    /// The stride of the colour ranges in the uniform buffer (the device's uniform offset
+    /// alignment).
+    range_stride: u64,
+}
+
+#[derive(Debug, Clone)]
+struct Kernel {
+    layout: wgpu::BindGroupLayout,
+    pipeline: wgpu::ComputePipeline,
+    bindings: &'static [u32],
+}
+
+/// The type of each binding (see the table in the module docs).
+fn binding_type(binding: u32) -> wgpu::BindingType {
+    let storage = |read_only| wgpu::BindingType::Buffer {
+        ty: wgpu::BufferBindingType::Storage { read_only },
+        has_dynamic_offset: false,
+        min_binding_size: None,
+    };
+    match binding {
+        0 => wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<ParamsUniform>() as u64),
+        },
+        1 => wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: true,
+            min_binding_size: wgpu::BufferSize::new(std::mem::size_of::<RangeUniform>() as u64),
+        },
+        2 | 3 | 8 | 9 => storage(false),
+        _ => storage(true),
+    }
+}
+
+impl ClothPipelines {
+    /// Compiles the solver. Fails with a clear message if the device's limits are too small.
+    pub fn new(device: &wgpu::Device) -> Result<Self, LimitError> {
+        let limits = device.limits();
+        check_limits(&limits)?;
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("cloth solver"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let kernel = |entry: &'static str, bindings: &'static [u32]| {
+            let entries: Vec<wgpu::BindGroupLayoutEntry> = bindings
+                .iter()
+                .map(|&binding| wgpu::BindGroupLayoutEntry {
+                    binding,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: binding_type(binding),
+                    count: None,
+                })
+                .collect();
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some(entry),
+                entries: &entries,
+            });
+            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(entry),
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
+            });
+            let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&pipeline_layout),
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            });
+            Kernel {
+                layout,
+                pipeline,
+                bindings,
+            }
+        };
+        Ok(Self {
+            predict: kernel("predict", &PREDICT),
+            solve: kernel("solve", &SOLVE),
+            update: kernel("update", &UPDATE),
+            normals: kernel("vertex_normals", &NORMALS),
+            motion: kernel("measure_motion", &MOTION),
+            range_stride: (limits.min_uniform_buffer_offset_alignment as u64)
+                .max(std::mem::size_of::<RangeUniform>() as u64),
+        })
+    }
+}
+
+/// The bindings of each entry point (the table in the module docs).
+pub const PREDICT: [u32; 4] = [0, 2, 3, 4];
+pub const SOLVE: [u32; 6] = [1, 2, 3, 5, 6, 7];
+pub const UPDATE: [u32; 3] = [0, 2, 3];
+pub const NORMALS: [u32; 5] = [0, 2, 5, 6, 8];
+pub const MOTION: [u32; 4] = [0, 3, 4, 9];
+
+/// One reading of the cloth's motion (at the end of a frame).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Motion {
+    /// The frame it was measured after (frames since the start or the last reset).
+    pub frame: u64,
+    /// Mass-weighted RMS speed, m/s.
+    pub rms_speed: f32,
+    /// The fastest vertex, m/s.
+    pub max_speed: f32,
+}
+
+/// Decides when the cloth is at rest from readings that come every few frames: calm (see
+/// [`is_calm`]) in every reading over [`REST_TIME`] of simulated time.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RestWatch {
+    calm_since: Option<u64>,
+}
+
+impl RestWatch {
+    /// Takes a reading; returns true if the cloth is at rest.
+    pub fn observe(&mut self, motion: &Motion, frame_time: f32) -> bool {
+        if !is_calm(motion.rms_speed, motion.max_speed) {
+            self.calm_since = None;
+            return false;
+        }
+        let since = *self.calm_since.get_or_insert(motion.frame);
+        (motion.frame - since) as f32 * frame_time >= REST_TIME - 1.0e-4
+    }
+
+    pub fn clear(&mut self) {
+        self.calm_since = None;
+    }
+}
+
+/// A buffer read that is on its way (map_async). Poll it with [`Readback::take`] (never blocks)
+/// or await it.
+#[derive(Debug)]
+pub struct Readback {
+    buffer: wgpu::Buffer,
+    state: Arc<Mutex<ReadState>>,
+}
+
+#[derive(Debug, Default)]
+struct ReadState {
+    result: Option<Result<(), wgpu::BufferAsyncError>>,
+    waker: Option<Waker>,
+}
+
+impl Readback {
+    /// Copies `size` bytes of `source` into a new mappable buffer (one submit) and maps it.
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        source: &wgpu::Buffer,
+        size: u64,
+    ) -> Readback {
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cloth readback"),
+            size,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("cloth readback"),
+        });
+        encoder.copy_buffer_to_buffer(source, 0, &buffer, 0, size);
+        queue.submit([encoder.finish()]);
+        Readback::map(buffer)
+    }
+
+    /// Maps `buffer` (after the submit that filled it).
+    fn map(buffer: wgpu::Buffer) -> Readback {
+        let state = Arc::new(Mutex::new(ReadState::default()));
+        let done = state.clone();
+        buffer.map_async(wgpu::MapMode::Read, .., move |result| {
+            let mut state = done.lock().unwrap_or_else(|e| e.into_inner());
+            state.result = Some(result);
+            if let Some(waker) = state.waker.take() {
+                waker.wake();
+            }
+        });
+        Readback { buffer, state }
+    }
+
+    /// The bytes if the map is done (then the buffer is unmapped), `None` while it is not.
+    pub fn take(&self) -> Option<Result<Vec<u8>, wgpu::BufferAsyncError>> {
+        let result = self
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .result
+            .take()?;
+        Some(result.and_then(|()| {
+            let bytes = self
+                .buffer
+                .get_mapped_range(..)
+                .map(|view| view.to_vec())
+                .map_err(|_| wgpu::BufferAsyncError);
+            self.buffer.unmap();
+            bytes
+        }))
+    }
+}
+
+impl Future for Readback {
+    type Output = Result<Vec<u8>, wgpu::BufferAsyncError>;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        if let Some(result) = self.take() {
+            return Poll::Ready(result);
+        }
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).waker = Some(cx.waker().clone());
+        // The callback may have run between `take` and storing the waker.
+        match self.take() {
+            Some(result) => Poll::Ready(result),
+            None => Poll::Pending,
+        }
+    }
+}
+
+/// One cloth system on the GPU.
+#[derive(Debug)]
+pub struct GpuCloth {
+    pipelines: ClothPipelines,
+    setup: ClothSetup,
+    params: SimParams,
+    positions: wgpu::Buffer,
+    normals: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    index_count: u32,
+    slots: wgpu::Buffer,
+    motion: wgpu::Buffer,
+    motion_read: wgpu::Buffer,
+    predict: wgpu::BindGroup,
+    solve: wgpu::BindGroup,
+    update: wgpu::BindGroup,
+    normals_group: wgpu::BindGroup,
+    motion_group: wgpu::BindGroup,
+    /// The dynamic offset of each colour's range.
+    range_offsets: Vec<u32>,
+    frames: u64,
+    /// The motion read in flight, and the frame it measures.
+    reading: Option<(Readback, u64, u64)>,
+    /// Bumped by `reset`: readings from before are dropped.
+    epoch: u64,
+    busy: Arc<AtomicBool>,
+}
+
+impl GpuCloth {
+    /// Uploads `setup` (it must not be empty). The cloth starts at the setup's first positions.
+    pub fn new(
+        device: &wgpu::Device,
+        pipelines: &ClothPipelines,
+        setup: ClothSetup,
+        params: SimParams,
+    ) -> Result<Self, LimitError> {
+        let count = setup.vertex_count();
+        let limits = device.limits();
+        let largest = [
+            count * std::mem::size_of::<SlotState>(),
+            setup.adjacency.len() * 4,
+            setup.triangles.len() * std::mem::size_of::<crate::Triangle>(),
+            setup.hinges.len() * std::mem::size_of::<crate::Hinge>(),
+        ]
+        .into_iter()
+        .max()
+        .unwrap_or(0) as u64;
+        if largest
+            > limits
+                .max_storage_buffer_binding_size
+                .min(limits.max_buffer_size)
+        {
+            return Err(LimitError(format!(
+                "the cloth ({count} vertices) needs a {largest}-byte buffer"
+            )));
+        }
+        if count.div_ceil(WORKGROUP as usize) > limits.max_compute_workgroups_per_dimension as usize
+        {
+            return Err(LimitError(format!(
+                "the cloth has too many vertices ({count})"
+            )));
+        }
+
+        let init = |label: &str, contents: &[u8], usage: wgpu::BufferUsages| {
+            // An empty buffer cannot be bound: keep at least 16 bytes.
+            let padded;
+            let contents = if contents.len() < 16 {
+                padded = [contents, &[0u8; 16][contents.len()..]].concat();
+                &padded[..]
+            } else {
+                contents
+            };
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage,
+            })
+        };
+        let storage = wgpu::BufferUsages::STORAGE;
+        let positions = init(
+            "cloth positions",
+            bytemuck::cast_slice(&first_positions(&setup)),
+            storage
+                | wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::COPY_SRC
+                | wgpu::BufferUsages::COPY_DST,
+        );
+        let normals = init(
+            "cloth normals",
+            bytemuck::cast_slice(&vec![[0.0f32, 0.0, 1.0, 0.0]; count]),
+            storage | wgpu::BufferUsages::VERTEX,
+        );
+        let draw = setup.draw_indices();
+        let indices = init(
+            "cloth indices",
+            bytemuck::cast_slice(&draw),
+            wgpu::BufferUsages::INDEX,
+        );
+        let slots = init(
+            "cloth slots",
+            bytemuck::cast_slice(&first_slots(&setup)),
+            storage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
+        );
+        let vertices: Vec<[f32; 4]> = (0..count)
+            .map(|i| {
+                [
+                    setup.masses[i],
+                    setup.gravity_start[i],
+                    if setup.pinned[i] { 1.0 } else { 0.0 },
+                    0.0,
+                ]
+            })
+            .collect();
+        let vertices = init("cloth vertices", bytemuck::cast_slice(&vertices), storage);
+        let adjacency = init(
+            "cloth adjacency",
+            bytemuck::cast_slice(&setup.adjacency),
+            storage,
+        );
+        let triangles = init(
+            "cloth triangles",
+            bytemuck::cast_slice(&setup.triangles),
+            storage,
+        );
+        let hinges = init("cloth hinges", bytemuck::cast_slice(&setup.hinges), storage);
+        let motion = init(
+            "cloth motion",
+            &[0; 16],
+            storage | wgpu::BufferUsages::COPY_SRC,
+        );
+        let motion_read = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cloth motion read"),
+            size: 16,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        // The uniforms: the params at 0, the colour ranges after, one per stride.
+        let stride = pipelines.range_stride as usize;
+        let mut uniforms = vec![0u8; stride * (1 + setup.colors.len())];
+        uniforms[..std::mem::size_of::<ParamsUniform>()]
+            .copy_from_slice(bytemuck::bytes_of(&ParamsUniform::new(&params, count)));
+        let mut range_offsets = Vec::with_capacity(setup.colors.len());
+        for (c, colour) in setup.colors.iter().enumerate() {
+            let offset = stride * (1 + c);
+            let range = RangeUniform {
+                start: colour.start,
+                count: colour.end - colour.start,
+                pad: [0; 2],
+            };
+            uniforms[offset..offset + std::mem::size_of::<RangeUniform>()]
+                .copy_from_slice(bytemuck::bytes_of(&range));
+            range_offsets.push(offset as u32);
+        }
+        let uniforms = init("cloth uniforms", &uniforms, wgpu::BufferUsages::UNIFORM);
+
+        let resource = |binding: u32| -> wgpu::BindingResource<'_> {
+            match binding {
+                0 => wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &uniforms,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(std::mem::size_of::<ParamsUniform>() as u64),
+                }),
+                1 => wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &uniforms,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(std::mem::size_of::<RangeUniform>() as u64),
+                }),
+                2 => positions.as_entire_binding(),
+                3 => slots.as_entire_binding(),
+                4 => vertices.as_entire_binding(),
+                5 => adjacency.as_entire_binding(),
+                6 => triangles.as_entire_binding(),
+                7 => hinges.as_entire_binding(),
+                8 => normals.as_entire_binding(),
+                _ => motion.as_entire_binding(),
+            }
+        };
+        let group = |kernel: &Kernel| {
+            let entries: Vec<wgpu::BindGroupEntry<'_>> = kernel
+                .bindings
+                .iter()
+                .map(|&binding| wgpu::BindGroupEntry {
+                    binding,
+                    resource: resource(binding),
+                })
+                .collect();
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("cloth"),
+                layout: &kernel.layout,
+                entries: &entries,
+            })
+        };
+        let predict = group(&pipelines.predict);
+        let solve = group(&pipelines.solve);
+        let update = group(&pipelines.update);
+        let normals_group = group(&pipelines.normals);
+        let motion_group = group(&pipelines.motion);
+
+        Ok(Self {
+            pipelines: pipelines.clone(),
+            index_count: draw.len() as u32,
+            setup,
+            params,
+            positions,
+            normals,
+            indices,
+            slots,
+            motion,
+            motion_read,
+            predict,
+            solve,
+            update,
+            normals_group,
+            motion_group,
+            range_offsets,
+            frames: 0,
+            reading: None,
+            epoch: 0,
+            busy: Arc::new(AtomicBool::new(false)),
+        })
+    }
+
+    pub fn setup(&self) -> &ClothSetup {
+        &self.setup
+    }
+
+    pub fn params(&self) -> &SimParams {
+        &self.params
+    }
+
+    /// Frames simulated since the start or the last reset.
+    pub fn frames(&self) -> u64 {
+        self.frames
+    }
+
+    /// The positions (`vec4<f32>` per slot, w = 1): the vertex buffer to draw.
+    pub fn positions(&self) -> &wgpu::Buffer {
+        &self.positions
+    }
+
+    /// The unit normals (`vec4<f32>` per slot, w = 0), made at the end of every [`step`].
+    ///
+    /// [`step`]: GpuCloth::step
+    pub fn normals(&self) -> &wgpu::Buffer {
+        &self.normals
+    }
+
+    /// The triangles' corners (u32 slots).
+    pub fn indices(&self) -> &wgpu::Buffer {
+        &self.indices
+    }
+
+    pub fn index_count(&self) -> u32 {
+        self.index_count
+    }
+
+    /// True while the GPU has not finished the last [`GpuCloth::step`]. Step again only when it
+    /// is false, so the queue never grows: on a slow GPU the cloth moves in slow motion.
+    pub fn busy(&self) -> bool {
+        self.busy.load(Ordering::Acquire)
+    }
+
+    /// Simulates `frames` frames (one submit), and every [`MOTION_EVERY`] frames starts a motion
+    /// reading if none is in flight.
+    pub fn step(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frames: u32) {
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("cloth"),
+        });
+        self.encode(&mut encoder, frames);
+        let measure = self.reading.is_none()
+            && (self.frames / MOTION_EVERY) != ((self.frames - frames as u64) / MOTION_EVERY);
+        if measure {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("cloth motion"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&self.pipelines.motion.pipeline);
+            pass.set_bind_group(0, &self.motion_group, &[]);
+            pass.dispatch_workgroups(1, 1, 1);
+            drop(pass);
+            encoder.copy_buffer_to_buffer(&self.motion, 0, &self.motion_read, 0, 16);
+        }
+        self.busy.store(true, Ordering::Release);
+        queue.submit([encoder.finish()]);
+        let busy = self.busy.clone();
+        queue.on_submitted_work_done(move || busy.store(false, Ordering::Release));
+        if measure {
+            self.reading = Some((
+                Readback::map(self.motion_read.clone()),
+                self.frames,
+                self.epoch,
+            ));
+        }
+    }
+
+    /// Records `frames` frames into `encoder` (one compute pass, then the normals).
+    pub fn encode(&mut self, encoder: &mut wgpu::CommandEncoder, frames: u32) {
+        let pipelines = &self.pipelines;
+        let count = self.setup.vertex_count() as u32;
+        let groups = count.div_ceil(WORKGROUP);
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("cloth"),
+            timestamp_writes: None,
+        });
+        for _ in 0..frames {
+            for _ in 0..self.params.substeps.max(1) {
+                pass.set_pipeline(&pipelines.predict.pipeline);
+                pass.set_bind_group(0, &self.predict, &[]);
+                pass.dispatch_workgroups(groups, 1, 1);
+                pass.set_pipeline(&pipelines.solve.pipeline);
+                for _ in 0..self.params.iterations {
+                    for (colour, &offset) in self.setup.colors.iter().zip(&self.range_offsets) {
+                        let n = colour.end - colour.start;
+                        if n == 0 {
+                            continue;
+                        }
+                        pass.set_bind_group(0, &self.solve, &[offset]);
+                        pass.dispatch_workgroups(n.div_ceil(WORKGROUP), 1, 1);
+                    }
+                }
+                pass.set_pipeline(&pipelines.update.pipeline);
+                pass.set_bind_group(0, &self.update, &[]);
+                pass.dispatch_workgroups(groups, 1, 1);
+            }
+        }
+        pass.set_pipeline(&pipelines.normals.pipeline);
+        pass.set_bind_group(0, &self.normals_group, &[]);
+        pass.dispatch_workgroups(groups, 1, 1);
+        drop(pass);
+        self.frames += frames as u64;
+    }
+
+    /// The motion reading that came back since the last call, if any (never waits).
+    pub fn motion(&mut self) -> Option<Motion> {
+        let (readback, frame, epoch) = self.reading.as_ref()?;
+        let bytes = readback.take()?;
+        let (frame, epoch) = (*frame, *epoch);
+        self.reading = None;
+        let bytes = bytes.ok()?;
+        if epoch != self.epoch || bytes.len() < 16 {
+            return None;
+        }
+        let [energy, mass, fastest, _]: [f32; 4] = bytemuck::pod_read_unaligned(&bytes[..16]);
+        Some(Motion {
+            frame,
+            rms_speed: if mass > 0.0 {
+                (energy / mass).max(0.0).sqrt()
+            } else {
+                0.0
+            },
+            max_speed: fastest.max(0.0).sqrt(),
+        })
+    }
+
+    /// Back to the first positions, at rest (and the normals of that shape).
+    pub fn reset(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        queue.write_buffer(
+            &self.positions,
+            0,
+            bytemuck::cast_slice(&first_positions(&self.setup)),
+        );
+        queue.write_buffer(
+            &self.slots,
+            0,
+            bytemuck::cast_slice(&first_slots(&self.setup)),
+        );
+        self.frames = 0;
+        self.epoch += 1;
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("cloth reset"),
+        });
+        self.encode(&mut encoder, 0);
+        queue.submit([encoder.finish()]);
+    }
+
+    /// Reads the positions back (`vec4<f32>` per slot): for tests, never in a frame.
+    pub fn read_positions(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> Readback {
+        Readback::new(
+            device,
+            queue,
+            &self.positions,
+            (self.setup.vertex_count().max(1) * 16) as u64,
+        )
+    }
+}
+
+/// The first positions as `vec4` (w = 1).
+fn first_positions(setup: &ClothSetup) -> Vec<[f32; 4]> {
+    setup
+        .positions
+        .iter()
+        .map(|p| [p.x, p.y, p.z, 1.0])
+        .collect()
+}
+
+/// The first slot states: at rest, pinned slots marked.
+fn first_slots(setup: &ClothSetup) -> Vec<SlotState> {
+    setup
+        .positions
+        .iter()
+        .zip(&setup.pinned)
+        .map(|(p, &pinned)| SlotState {
+            velocity: [0.0; 4],
+            previous: [p.x, p.y, p.z, 0.0],
+            inertia: [p.x, p.y, p.z, if pinned { -1.0 } else { 0.0 }],
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn module() -> naga::Module {
+        naga::front::wgsl::parse_str(SHADER).expect("the WGSL parses")
+    }
+
+    #[test]
+    fn the_shader_is_valid_wgsl() {
+        let module = module();
+        let info = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .expect("the WGSL is valid");
+        // Each entry point uses exactly the bindings of its layout.
+        for (name, bindings) in [
+            ("predict", &PREDICT[..]),
+            ("solve", &SOLVE[..]),
+            ("update", &UPDATE[..]),
+            ("vertex_normals", &NORMALS[..]),
+            ("measure_motion", &MOTION[..]),
+        ] {
+            let index = module
+                .entry_points
+                .iter()
+                .position(|e| e.name == name)
+                .unwrap_or_else(|| panic!("{name}"));
+            let function = info.get_entry_point(index);
+            let mut used: Vec<u32> = module
+                .global_variables
+                .iter()
+                .filter(|(handle, _)| !function[*handle].is_empty())
+                .filter_map(|(_, var)| var.binding.as_ref().map(|b| b.binding))
+                .collect();
+            used.sort_unstable();
+            let mut expected = bindings.to_vec();
+            expected.sort_unstable();
+            assert_eq!(used, expected, "{name}");
+            let storage = expected
+                .iter()
+                .filter(|&&b| {
+                    matches!(
+                        binding_type(b),
+                        wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage { .. },
+                            ..
+                        }
+                    )
+                })
+                .count() as u32;
+            assert!(storage <= STORAGE_BUFFERS_PER_STAGE, "{name}");
+            // Read-write in the shader exactly where the layout says so.
+            for (_, var) in module.global_variables.iter() {
+                let Some(binding) = &var.binding else {
+                    continue;
+                };
+                if !expected.contains(&binding.binding) {
+                    continue;
+                }
+                if let naga::AddressSpace::Storage { access } = var.space {
+                    let writable = access.contains(naga::StorageAccess::STORE);
+                    assert_eq!(
+                        binding_type(binding.binding),
+                        wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Storage {
+                                read_only: !writable
+                            },
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        "binding {}",
+                        binding.binding
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_buffer_layouts_match_the_shader() {
+        let module = module();
+        let mut layouter = naga::proc::Layouter::default();
+        layouter.update(module.to_ctx()).unwrap();
+        let size_of = |name: &str| {
+            let (handle, _) = module
+                .types
+                .iter()
+                .find(|(_, ty)| ty.name.as_deref() == Some(name))
+                .unwrap_or_else(|| panic!("{name}"));
+            layouter[handle].size as usize
+        };
+        assert_eq!(size_of("Params"), std::mem::size_of::<ParamsUniform>());
+        assert_eq!(size_of("Range"), std::mem::size_of::<RangeUniform>());
+        assert_eq!(size_of("Slot"), std::mem::size_of::<SlotState>());
+        assert_eq!(size_of("Triangle"), std::mem::size_of::<crate::Triangle>());
+        assert_eq!(size_of("Hinge"), std::mem::size_of::<crate::Hinge>());
+    }
+
+    #[test]
+    fn the_default_limits_are_enough() {
+        assert_eq!(check_limits(&wgpu::Limits::default()), Ok(()));
+        let small = wgpu::Limits {
+            max_storage_buffers_per_shader_stage: 4,
+            ..wgpu::Limits::default()
+        };
+        assert!(
+            check_limits(&small)
+                .unwrap_err()
+                .to_string()
+                .contains("storage buffers")
+        );
+    }
+
+    #[test]
+    fn the_params_are_the_cpu_steps_numbers() {
+        let params = SimParams::INTERACTIVE;
+        let uniform = ParamsUniform::new(&params, 7);
+        let h = params.step();
+        assert_eq!(uniform.gravity[3], h);
+        assert_eq!(uniform.gravity[1], -9.81 * (h * h));
+        assert_eq!(uniform.count, 7);
+        assert_eq!(uniform.keep_h, (1.0 - params.air_damping * h) * h);
+    }
+
+    #[test]
+    fn rest_needs_calm_readings_for_half_a_second() {
+        let mut watch = RestWatch::default();
+        let reading = |frame, speed| Motion {
+            frame,
+            rms_speed: speed,
+            max_speed: speed,
+        };
+        let dt = 1.0 / 60.0;
+        assert!(!watch.observe(&reading(6, 0.1), dt));
+        assert!(!watch.observe(&reading(12, 0.001), dt));
+        assert!(!watch.observe(&reading(36, 0.001), dt));
+        assert!(watch.observe(&reading(42, 0.001), dt));
+        // A fast reading starts the wait again.
+        assert!(!watch.observe(&reading(48, 0.1), dt));
+        assert!(!watch.observe(&reading(54, 0.001), dt));
+    }
+}

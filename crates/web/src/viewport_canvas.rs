@@ -14,6 +14,7 @@ use toile_render::{MeshData, ViewportPalette, ViewportRenderer};
 use wasm_bindgen::prelude::*;
 
 use crate::gpu::{Gpu, GpuShared};
+use crate::simulation::Simulation;
 use crate::surface::CanvasSurface;
 use crate::to_js;
 
@@ -76,13 +77,15 @@ struct AvatarInfo {
 
 #[wasm_bindgen]
 pub struct ViewportCanvas {
-    gpu: Rc<GpuShared>,
+    pub(crate) gpu: Rc<GpuShared>,
     surface: CanvasSurface,
-    renderer: ViewportRenderer,
+    pub(crate) renderer: ViewportRenderer,
     camera: OrbitCamera,
-    palette: ViewportPalette,
+    pub(crate) palette: ViewportPalette,
     /// True after the person moved the camera; "Reset camera" clears it.
     moved: bool,
+    /// The cloth (ticket 13, `simulation.rs`).
+    pub(crate) sim: Simulation,
 }
 
 #[wasm_bindgen]
@@ -101,6 +104,7 @@ impl ViewportCanvas {
             camera: OrbitCamera::new(),
             palette: ViewportPalette::default(),
             moved: false,
+            sim: Simulation::default(),
         })
     }
 

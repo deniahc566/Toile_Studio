@@ -6,8 +6,8 @@
 // pieces whose mesh is out of date (at most MAX_JOBS out, one per piece), the runner meshes them
 // off the main thread, and each result goes back to the engine. Rounds are at most every
 // MESH_INTERVAL ms, so during a drag a piece is meshed again about 10 times a second (or as fast
-// as the worker goes), and once more for the final geometry. Later the 3D view and the
-// simulation (tickets 13, 14) also need meshes: they turn meshing on the same way as `show`.
+// as the worker goes), and once more for the final geometry. The simulation (ticket 13) needs
+// meshes too: `setNeeded(true)` runs meshing as `show` does, without drawing them.
 import type { EngineStore } from '../engine.svelte.js';
 import type { MeshJob, MeshStatus, PieceId } from '../generated/toile_web.js';
 
@@ -50,6 +50,8 @@ export interface MeshCounts {
 export class MeshStore {
   /** Show mesh (View menu, M): the 2D canvas draws the meshes. Meshing runs while it is on. */
   show = $state(false);
+  /** Something else needs the meshes (the simulation): meshing runs while this or `show` is on. */
+  needed = $state(false);
   /** The meshes of the open project; null until the first round. */
   status: MeshStatus | null = $state.raw(null);
   /** Why meshing stopped (the mesh worker did not start), or null. */
@@ -80,6 +82,11 @@ export class MeshStore {
     this.update();
   }
 
+  setNeeded(needed: boolean): void {
+    this.needed = needed;
+    this.update();
+  }
+
   /** The counts of the pieces in `pieces` (all pieces if it is empty). */
   counts(pieces: PieceId[] = []): MeshCounts {
     const counts: MeshCounts = { vertices: 0, triangles: 0, meshing: 0, failed: 0 };
@@ -101,7 +108,7 @@ export class MeshStore {
 
   /** The project changed (or Show mesh): a round soon, at most every MESH_INTERVAL ms. */
   update(): void {
-    if (!this.show || this.#timer !== null) return;
+    if (!(this.show || this.needed) || this.#timer !== null) return;
     const wait = Math.max(0, this.#last + MESH_INTERVAL - performance.now());
     this.#timer = setTimeout(() => {
       this.#timer = null;
@@ -111,7 +118,7 @@ export class MeshStore {
 
   #round() {
     const core = this.#core;
-    if (!this.show || !core) return;
+    if (!(this.show || this.needed) || !core) return;
     this.#last = performance.now();
     this.#call(() => {
       if (this.#newRunner && this.stopped === null) {

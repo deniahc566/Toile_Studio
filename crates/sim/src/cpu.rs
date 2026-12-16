@@ -1,0 +1,203 @@
+//! The CPU reference of the solver: the same algorithm, the same element order and the same
+//! colour order as `solver.wgsl`, in f32. Native tests check the physics with it; the browser test
+//! runs it in wasm next to the GPU and compares the positions.
+//!
+//! One step of Vertex Block Descent (Chen et al. 2024), step length h:
+//! 1. predict: the inertia target `y = x + h v + h² g`; the iterations start at
+//!    `x + h v + s h² g`, `s` the vertex's [`ClothSetup::gravity_start`];
+//! 2. `iterations` times, colour by colour: each vertex of the colour minimises the implicit Euler
+//!    energy `m / (2h²) |x − y|² + E(x)` over its own position with one Newton step on its 3 × 3
+//!    block (the others fixed): `x += H⁻¹ f` (gather: it reads its elements and their vertices);
+//! 3. update: `v = (x − x_prev) / h`.
+//!
+//! The start point matters because with an interactive budget the sweeps are far from converged
+//! (the membrane is hundreds of times stiffer than the inertia term of one step): the vertices
+//! move together mostly as the start point says. With gravity in it (`s = 1`), a free piece falls
+//! right in any direction, but a piece that hangs from pins jitters and stretches (the sweeps
+//! cannot carry the support from the pins in time); without (`s = 0`), a hanging piece comes to
+//! rest in one or two seconds with edges within 1–2.5 % of their length, but a free piece falling
+//! edge-on (in its own plane) falls far too slowly. The paper's adaptive share (from the last
+//! step's acceleration) pumped energy into a hanging piece here: it pushes a vertex on the way
+//! down and never on the way up. So `s` is data: 0 for supported vertices, 1 for free ones (see
+//! [`crate::ClothPiece::hanging`]).
+
+use glam::{Mat3, Vec3};
+
+use crate::energy::{hinge_energy, hinge_sum, membrane_energy, membrane_force, solve3};
+use crate::params::SimParams;
+use crate::setup::{ClothSetup, KIND_HINGE, KIND_TRIANGLE, split_entry};
+
+/// The cloth state on the CPU.
+#[derive(Debug, Clone)]
+pub struct CpuSolver {
+    setup: ClothSetup,
+    params: SimParams,
+    /// Positions, metres (slot order).
+    pub x: Vec<Vec3>,
+    /// Velocities, m/s.
+    pub v: Vec<Vec3>,
+    previous: Vec<Vec3>,
+    inertia: Vec<Vec3>,
+    frames: u64,
+}
+
+impl CpuSolver {
+    pub fn new(setup: ClothSetup, params: SimParams) -> Self {
+        Self {
+            x: setup.positions.clone(),
+            v: vec![Vec3::ZERO; setup.vertex_count()],
+            previous: setup.positions.clone(),
+            inertia: setup.positions.clone(),
+            setup,
+            params,
+            frames: 0,
+        }
+    }
+
+    pub fn setup(&self) -> &ClothSetup {
+        &self.setup
+    }
+
+    pub fn params(&self) -> &SimParams {
+        &self.params
+    }
+
+    /// Frames simulated since the start (or the last reset).
+    pub fn frames(&self) -> u64 {
+        self.frames
+    }
+
+    /// Back to the first positions, at rest.
+    pub fn reset(&mut self) {
+        *self = Self::new(self.setup.clone(), self.params);
+    }
+
+    /// Simulates one frame (`params.substeps` steps).
+    pub fn frame(&mut self) {
+        for _ in 0..self.params.substeps.max(1) {
+            self.step(self.params.step());
+        }
+        self.frames += 1;
+    }
+
+    /// One implicit Euler step of length `h`.
+    #[allow(clippy::needless_range_loop)] // the same loop as the shader's, slot by slot
+    pub fn step(&mut self, h: f32) {
+        let gravity = self.params.gravity * (h * h);
+        let share = &self.setup.gravity_start;
+        let keep = (1.0 - self.params.air_damping * h).max(0.0);
+        // 1. Predict.
+        for i in 0..self.x.len() {
+            let x = self.x[i];
+            self.previous[i] = x;
+            if self.setup.pinned[i] {
+                self.inertia[i] = x;
+                continue;
+            }
+            let start = x + self.v[i] * (keep * h);
+            self.inertia[i] = start + gravity;
+            self.x[i] = start + gravity * share[i];
+        }
+        // 2. Block descent, colour by colour (no two vertices of a colour share an element, so
+        //    the order inside a colour does not matter).
+        for _ in 0..self.params.iterations {
+            for c in 0..self.setup.colors.len() {
+                for i in self.setup.colors[c].clone() {
+                    let i = i as usize;
+                    if let Some(x) = self.solve_vertex(i, h) {
+                        self.x[i] = x;
+                    }
+                }
+            }
+        }
+        // 3. Velocities.
+        for i in 0..self.x.len() {
+            self.v[i] = if self.setup.pinned[i] {
+                Vec3::ZERO
+            } else {
+                (self.x[i] - self.previous[i]) / h
+            };
+        }
+    }
+
+    /// The new position of vertex `i`: one Newton step on its block. `None`: it does not move.
+    fn solve_vertex(&self, i: usize, h: f32) -> Option<Vec3> {
+        if self.setup.pinned[i] {
+            return None;
+        }
+        let x = &self.x;
+        let xi = x[i];
+        let k_inertia = self.setup.masses[i] / (h * h);
+        let mut force = (self.inertia[i] - xi) * k_inertia;
+        let mut hessian = Mat3::from_diagonal(Vec3::splat(k_inertia));
+        for &e in self.setup.entries(i) {
+            let (kind, corner, element) = split_entry(e);
+            if kind == KIND_TRIANGLE {
+                let t = &self.setup.triangles[element as usize];
+                let corners = [x[t.v[0] as usize], x[t.v[1] as usize], x[t.v[2] as usize]];
+                let (gradient, block) = membrane_force(t, corner, corners);
+                force -= gradient;
+                hessian += block;
+            } else if kind == KIND_HINGE {
+                let hinge = &self.setup.hinges[element as usize];
+                let corners = hinge.v.map(|v| x[v as usize]);
+                let w = hinge.w[corner as usize];
+                force -= hinge_sum(hinge, corners) * w;
+                hessian += Mat3::from_diagonal(Vec3::splat(w * w));
+            }
+        }
+        solve3(hessian, force).map(|dx| xi + dx)
+    }
+
+    /// ½ Σ m |v|², J.
+    pub fn kinetic_energy(&self) -> f32 {
+        self.v
+            .iter()
+            .zip(&self.setup.masses)
+            .map(|(v, m)| 0.5 * m * v.length_squared())
+            .sum()
+    }
+
+    /// The mass-weighted RMS speed, m/s.
+    pub fn rms_speed(&self) -> f32 {
+        let mass: f32 = self.setup.masses.iter().sum();
+        if mass > 0.0 {
+            (2.0 * self.kinetic_energy() / mass).sqrt()
+        } else {
+            0.0
+        }
+    }
+
+    /// The fastest vertex, m/s.
+    pub fn max_speed(&self) -> f32 {
+        self.v.iter().map(|v| v.length()).fold(0.0, f32::max)
+    }
+
+    /// The elastic energy (membrane and bending), J.
+    pub fn elastic_energy(&self) -> f32 {
+        let x = &self.x;
+        let membrane: f32 = self
+            .setup
+            .triangles
+            .iter()
+            .map(|t| membrane_energy(t, [0, 1, 2].map(|c| x[t.v[c] as usize])))
+            .sum();
+        let bending: f32 = self
+            .setup
+            .hinges
+            .iter()
+            .map(|h| hinge_energy(h, h.v.map(|v| x[v as usize])))
+            .sum();
+        membrane + bending
+    }
+
+    /// The potential energy of gravity, J (zero at the origin).
+    pub fn gravity_energy(&self) -> f32 {
+        let g = self.params.gravity;
+        self.x
+            .iter()
+            .zip(&self.setup.masses)
+            .map(|(x, m)| -m * g.dot(*x))
+            .sum()
+    }
+}
