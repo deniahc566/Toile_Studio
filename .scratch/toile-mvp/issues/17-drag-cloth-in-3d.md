@@ -4,7 +4,7 @@
 
 **Blocked by:** 13 Hanging cloth: first GPU solver
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Pointer down on the cloth takes the nearest vertex. Drag moves it in the view plane. Release lets it go.
 - [x] Works with mouse, touch and pen.
