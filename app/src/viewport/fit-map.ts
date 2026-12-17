@@ -29,6 +29,8 @@ export function fitLevel(scale: FitMapScale, strain: number): FitBin['kind'] {
 /** The part of the wasm ViewportCanvas that the test hook uses. */
 export interface FitMapCanvas {
   readonly fitMap: boolean;
+  /** Where the cloth is simulated: on the GPU (WebGPU) or in the cloth worker (ticket 41). */
+  readonly solver: 'gpu' | 'cpu';
   readClothPositions(): Promise<Float32Array>;
   readClothStrains(): Promise<Float32Array>;
   clothStrainReference(positions: Float32Array): Float32Array;
@@ -61,8 +63,18 @@ export function fitMapTestHook(canvas: () => FitMapCanvas | null) {
     /** The GPU and the CPU strain of the cloth at its positions now. */
     cloth: async (): Promise<ClothStrain> => {
       const c = current();
-      const positions = await c.readClothPositions();
-      const gpu = await c.readClothStrains();
+      let positions: Float32Array;
+      let gpu: Float32Array;
+      if (c.solver === 'gpu') {
+        // Both reads go out in this task, before an animation frame can step the cloth: they see
+        // the same positions (awaited one after the other, a frame could step between them).
+        [positions, gpu] = await Promise.all([c.readClothPositions(), c.readClothStrains()]);
+      } else {
+        // On the CPU (ticket 41) the strains are those of the frame shown, and the worker's
+        // positions come with the frames sent before them: read the positions first.
+        positions = await c.readClothPositions();
+        gpu = await c.readClothStrains();
+      }
       return {
         on: c.fitMap,
         gpu: [...gpu],
