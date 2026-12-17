@@ -1,8 +1,10 @@
 //! The avatar of a project (ticket 44): the mannequin's [`Shape`] for the project's measurements
 //! and its arrangement points. The default one ([`Avatar::sample`]) is the bundled
-//! `mannequin.glb`; the app makes another one in a worker (calibrating the shape and deriving
-//! its points take tens of milliseconds, the mesh more) and sends it to the page as bytes
-//! ([`Avatar::to_bytes`]): the page uses its points and its distance without making them again.
+//! `assets/mannequin.avatar` (its bytes; its mesh is `mannequin.glb`), made by `make-mannequin`:
+//! nothing is calibrated or derived for it at run time. The app makes another one in a worker
+//! (calibrating the shape and deriving its points take tens of milliseconds, the mesh more) and
+//! sends it to the page as bytes ([`Avatar::to_bytes`]): the page uses its points and its
+//! distance without making them again.
 
 use std::fmt;
 use std::sync::{Arc, OnceLock};
@@ -16,8 +18,14 @@ use crate::mannequin::{Factors, Measurements, Shape};
 const MAGIC: &[u8; 4] = b"TAVT";
 /// The format of the bytes.
 const FORMAT: u32 = 1;
-/// Floats per point: position, normal, cylinder origin, axis, radius, facing.
+/// Floats per point: position, normal, cylinder origin, axis, radius, facing. The points are in
+/// the order of [`KEYS`].
 const POINT_FLOATS: usize = 16;
+
+/// The default avatar's bytes (`assets/mannequin.avatar`, made by `make-mannequin`: the shape of
+/// [`Measurements::DEFAULT`] with factors of 1 and its points). A test checks that they are what
+/// the code makes today.
+pub const SAMPLE_AVATAR: &[u8] = include_bytes!("../assets/mannequin.avatar");
 
 /// A mannequin and its arrangement points.
 #[derive(Debug)]
@@ -53,13 +61,20 @@ impl Avatar {
         }
     }
 
-    /// The default avatar ([`Measurements::DEFAULT`]): the bundled `mannequin.glb`.
-    pub fn sample() -> Arc<Avatar> {
-        sample().clone()
+    /// The default avatar ([`Measurements::DEFAULT`]): [`SAMPLE_AVATAR`], read once; its mesh
+    /// is the bundled `mannequin.glb`.
+    pub fn sample() -> &'static Arc<Avatar> {
+        static SAMPLE: OnceLock<Arc<Avatar>> = OnceLock::new();
+        SAMPLE.get_or_init(|| {
+            Arc::new(Avatar::from_bytes(SAMPLE_AVATAR).expect("the bundled avatar reads"))
+        })
     }
 
-    pub(crate) fn sample_ref() -> &'static Avatar {
-        sample()
+    /// The default avatar as the code makes it (no bundled bytes): the shape of
+    /// [`Measurements::DEFAULT`] with factors of 1 (the base body; no calibration), its points
+    /// derived. `make-mannequin` writes its bytes.
+    pub fn make_sample() -> Avatar {
+        Avatar::of(Shape::with_factors(Measurements::DEFAULT, Factors::ONE))
     }
 
     pub fn shape(&self) -> &Shape {
@@ -88,7 +103,7 @@ impl Avatar {
     /// to the page.
     pub fn to_bytes(&self) -> Vec<u8> {
         let points = self.points();
-        let mut bytes = Vec::with_capacity(8 + 7 * 8 + 4 + points.len() * (1 + POINT_FLOATS * 4));
+        let mut bytes = Vec::with_capacity(8 + 7 * 8 + 4 + points.len() * POINT_FLOATS * 4);
         bytes.extend_from_slice(MAGIC);
         bytes.extend_from_slice(&FORMAT.to_le_bytes());
         let m = self.measurements();
@@ -98,8 +113,6 @@ impl Avatar {
         }
         bytes.extend_from_slice(&(points.len() as u32).to_le_bytes());
         for point in points {
-            let key = KEYS.iter().position(|k| *k == point.key).expect("a key") as u8;
-            bytes.push(key);
             let c = &point.cylinder;
             let floats = [
                 point.position.to_array(),
@@ -170,11 +183,7 @@ impl Avatar {
             return Err(AvatarError(format!("{count} points")));
         }
         let mut points = Vec::with_capacity(count);
-        for (index, expected) in KEYS.iter().enumerate() {
-            let key = take(1)?[0] as usize;
-            if key != index {
-                return Err(AvatarError(format!("point {index} has the key {key}")));
-            }
+        for key in KEYS {
             let mut floats = [0.0f32; POINT_FLOATS];
             for value in &mut floats {
                 *value = f32::from_le_bytes(take(4)?.try_into().expect("4 bytes"));
@@ -184,7 +193,7 @@ impl Avatar {
             }
             let v = |i: usize| Vec3::new(floats[i], floats[i + 1], floats[i + 2]);
             points.push(ArrangementPoint {
-                key: expected,
+                key,
                 position: v(0),
                 normal: v(3),
                 cylinder: Cylinder {
@@ -202,11 +211,6 @@ impl Avatar {
         avatar.points.set(points).expect("not made yet");
         Ok(avatar)
     }
-}
-
-fn sample() -> &'static Arc<Avatar> {
-    static SAMPLE: OnceLock<Arc<Avatar>> = OnceLock::new();
-    SAMPLE.get_or_init(|| Arc::new(Avatar::of(Shape::sample().clone())))
 }
 
 #[cfg(test)]
@@ -243,10 +247,15 @@ mod tests {
     }
 
     #[test]
-    fn the_sample_is_the_default() {
+    fn the_sample_is_the_default_made_today() {
+        // If this fails after a change in mannequin.rs or arrange.rs, run:
+        //   cargo run -p toile-avatar --release --bin make-mannequin
         let sample = Avatar::sample();
         assert_eq!(sample.measurements(), Measurements::DEFAULT);
         assert_eq!(sample.shape().factors(), Factors::ONE);
-        assert_eq!(sample.points(), arrange::points());
+        let made = Avatar::make_sample();
+        assert_eq!(sample.shape(), made.shape());
+        assert_eq!(made.to_bytes(), SAMPLE_AVATAR);
+        assert_eq!(sample.points(), made.points());
     }
 }

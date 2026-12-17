@@ -115,12 +115,12 @@ pub fn is_key(key: &str) -> bool {
 
 /// The arrangement points of the default mannequin ([`Shape::sample`]), in the order of [`KEYS`].
 pub fn points() -> &'static [ArrangementPoint] {
-    crate::Avatar::sample_ref().points()
+    crate::Avatar::sample().points()
 }
 
 /// The arrangement point of the default mannequin with this key.
 pub fn point(key: &str) -> Option<&'static ArrangementPoint> {
-    crate::Avatar::sample_ref().point(key)
+    crate::Avatar::sample().point(key)
 }
 
 /// The points on the avatar's right side, each the mirror image of its left twin (right, left).

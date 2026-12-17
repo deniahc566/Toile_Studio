@@ -24,7 +24,6 @@
 //! A test checks that the file and this code agree.
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
 
 use glam::{DVec2, DVec3};
 
@@ -305,10 +304,10 @@ impl Shape {
         }
     }
 
-    /// The default mannequin ([`Measurements::DEFAULT`]): the bundled `mannequin.glb`.
+    /// The default mannequin ([`Measurements::DEFAULT`]): the shape of [`crate::Avatar::sample`]
+    /// (the base body, factors of 1), whose mesh is the bundled `mannequin.glb`.
     pub fn sample() -> &'static Shape {
-        static SAMPLE: OnceLock<Shape> = OnceLock::new();
-        SAMPLE.get_or_init(|| Shape::new(Measurements::DEFAULT))
+        crate::Avatar::sample().shape()
     }
 
     pub fn measurements(&self) -> Measurements {

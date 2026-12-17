@@ -131,7 +131,7 @@ impl ViewportCanvas {
             placed: PlacedPieces::default(),
             sim: Simulation::default(),
             fit_source: None,
-            avatar: toile_avatar::Avatar::sample(),
+            avatar: toile_avatar::Avatar::sample().clone(),
         })
     }
 
@@ -163,7 +163,7 @@ impl ViewportCanvas {
                 toile_avatar::Avatar::from_bytes(&bytes)
                     .map_err(|e| JsError::new(&e.to_string()))?,
             ),
-            None => toile_avatar::Avatar::sample(),
+            None => toile_avatar::Avatar::sample().clone(),
         };
         if avatar.measurements() != self.avatar.measurements() {
             // The placed pieces move with their points; a drag of one ends.
