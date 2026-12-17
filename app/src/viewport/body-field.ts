@@ -20,12 +20,12 @@ export type BodyResponse =
   | { type: 'avatar'; glb: Uint8Array; shape: Uint8Array; ms: { shape: number; mesh: number } }
   | { type: 'error'; error: string };
 
-/** The avatar of measurements other than the default (ticket 44): the arguments of ViewportCanvas.setAvatar. */
+/** An avatar (ticket 44): the arguments of ViewportCanvas.setAvatar, its mesh and its shape and points. */
 export interface AvatarModel {
   glb: Uint8Array;
   shape: Uint8Array;
-  /** The worker's time to make the shape and its points, and the mesh, ms. */
-  ms: { shape: number; mesh: number };
+  /** The worker's time to make the shape and its points, and the mesh, ms; null: not made by the worker (the default, made by make-mannequin). */
+  ms: { shape: number; mesh: number } | null;
 }
 
 /** Runs one job in a new worker with `module` (the compiled engine module). */

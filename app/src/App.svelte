@@ -185,7 +185,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
     void meshes.status;
     void engine.snapshot;
     // A new avatar or collision field (ticket 44): the cloth is built again on it.
-    void viewportView.avatarVersion;
+    void viewportView.mannequin;
+    void viewportView.body;
     untrack(() => {
       try {
         simulation.sync();
