@@ -259,6 +259,69 @@ async function afterFrames(page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
+// ---- The 3D view and the cloth (browser-test-cpu.mjs) ----
+
+const CANVAS_3D = 'canvas[aria-label="3D view canvas"]';
+
+/** Metres as millimetres with two decimals ("12.34 mm"), for the logs. */
+const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
+
+/** The simulation's test hook (window.__toileSimulation): its info, and how far its seams are open. */
+const simulationInfo = (page) => page.evaluate(() => window.__toileSimulation.info());
+const seamGaps = (page) => page.evaluate(() => window.__toileSimulation.seams());
+
+/** The 3D canvas as pixels after the next frames: `at(x, y)` in canvas CSS px (with the device pixel ratio), and its box on the page. */
+async function picture3d(page) {
+  await afterFrames(page);
+  const box = await page.evaluate((sel) => {
+    const r = document.querySelector(sel).getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height, ratio: window.devicePixelRatio };
+  }, CANVAS_3D);
+  const image = decodePng(await page.screenshot());
+  return { box, at: (x, y) => image.at(Math.floor((box.left + x) * box.ratio), Math.floor((box.top + y) * box.ratio)) };
+}
+
+/** The colors of the cloth: the default fabric (ecru) is warm, denim is blue. */
+const warm = ([r, , b]) => r - b >= 10 && r > 90;
+const blue = ([r, , b]) => b - r >= 15;
+
+/** A page point on the cloth: the pixel of the cloth's color (`test`) nearest the middle of all of them, in the canvas's top 3/4. */
+async function onCloth(page, test) {
+  const pic = await picture3d(page);
+  const cloth = [];
+  for (let y = 2; y < pic.box.height * 0.75; y += 2) {
+    for (let x = 2; x < pic.box.width - 2; x += 2) if (test(pic.at(x, y))) cloth.push([x, y]);
+  }
+  assert.ok(cloth.length > 200, `the cloth shows (${cloth.length} px)`);
+  const mx = cloth.reduce((sum, p) => sum + p[0], 0) / cloth.length;
+  const my = cloth.reduce((sum, p) => sum + p[1], 0) / cloth.length;
+  let best = cloth[0];
+  for (const p of cloth) if (Math.hypot(p[0] - mx, p[1] - my) < Math.hypot(best[0] - mx, best[1] - my)) best = p;
+  return [pic.box.left + best[0], pic.box.top + best[1]];
+}
+
+/** Chromium without the WebGPU switches (the app draws with WebGL2, the cloth runs on the CPU), launched at the first openPlain. */
+let plainBrowser = null;
+
+/**
+ * A page of the app in the browser without WebGPU, open (no project), with its errors: console
+ * warnings are allowed (Chromium warns about WebGL). `init` runs in the page before the app.
+ */
+async function openPlain(init, contextOptions = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }) {
+  plainBrowser ??= pinLocale(await chromium.launch({ executablePath }));
+  const context = await plainBrowser.newContext(contextOptions);
+  const page = await context.newPage();
+  const problems = [];
+  page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() === 'error') problems.push(`console error: ${message.text()}`);
+  });
+  if (init) await page.addInitScript(init);
+  await page.goto(url);
+  await waitForStatus(page, 'No project');
+  return { context, page, problems };
+}
+
 /** A screenshot of the page as pixels; `at(x, y)` takes page CSS px. */
 async function grab(page, ratio) {
   await afterFrames(page);
@@ -1595,7 +1658,7 @@ try {
   // Without WebGPU (ticket 40): WebGL2 draws both panes; without WebGL2 too, the panes show a message.
   await (await import('./browser-test-webgl2.mjs')).webgl2Checks({
     check,
-    launchPlain: async () => pinLocale(await chromium.launch({ executablePath })),
+    openPlain,
     openWebGpu: (options) => browser.newContext(options),
     url,
     waitForStatus,
@@ -1613,19 +1676,24 @@ try {
   // Without WebGPU (ticket 41): the cloth simulates on the CPU in a worker.
   await (await import('./browser-test-cpu.mjs')).cpuClothChecks({
     check,
-    launchPlain: async () => pinLocale(await chromium.launch({ executablePath })),
-    url,
+    openPlain,
     waitForStatus,
+    waitForCanvasData,
     afterFrames,
-    decodePng,
     shot,
     axe,
     canvasInfo,
     pageXY,
     setField,
-    waitForCanvasData,
+    mm,
+    simulationInfo,
+    seamGaps,
+    picture3d,
+    onCloth,
+    blue,
   });
 } finally {
+  await plainBrowser?.close();
   await browser.close();
   server.close();
 }
