@@ -430,7 +430,7 @@ No COOP/COEP headers are necessary (no wasm threads yet). An old `sw.js` that a 
 To turn on the deploy, in the GitHub repository settings:
 
 1. Secret `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with the permission "Account › Cloudflare Pages › Edit".
-2. Secret `CLOUDFLARE_ACCOUNT_ID`: the account ID (Cloudflare dashboard, Workers & Pages, right column).
+2. Secret `CLOUDFLARE_ACCOUNT_ID`: the account ID (Cloudflare dashboard, Workers & Pages, right column). It is not a secret, so a repository variable of that name (Variables tab) works too.
 3. Optional variable `CLOUDFLARE_PAGES_PROJECT`: the project name (default `toile-studio`, so the site is `https://toile-studio.pages.dev`).
 
 Without the secrets, `deploy` stops with a notice and the checks still run. To deploy by hand: `npm run build`, then `npx wrangler pages deploy app/dist --project-name=toile-studio`.
