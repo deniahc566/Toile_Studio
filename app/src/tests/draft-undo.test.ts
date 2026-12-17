@@ -191,18 +191,20 @@ describe('the draft overlay (ticket 43)', () => {
     expect(screen.queryByRole('group')).toBeNull();
   });
 
-  it('Enter on a button presses that button: it does not go to the window as the draft key', async () => {
-    const { tools, tap } = await setup();
+  it('Enter on a focused button is that button\'s key, not the draft\'s (isShortcutBlocked); Esc is the draft\'s', async () => {
+    const { tools, canvas, tap } = await setup();
     render(DraftActionsHarness, { props: { tools } });
     tap([0, 0], [100, 0], [100, 100]);
     flushSync();
-    const keys: string[] = [];
-    const listen = (event: KeyboardEvent) => keys.push(event.key);
-    window.addEventListener('keydown', listen);
-    const remove = screen.getByRole('button', { name: 'Remove last point' });
-    remove.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    remove.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    window.removeEventListener('keydown', listen);
-    expect(keys).toEqual(['Escape']);
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    const keydown = (key: string) => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true });
+      cancel.dispatchEvent(event);
+      return tools.keydown(event);
+    };
+    expect(keydown('Enter'), 'Enter presses Cancel, it does not close the piece').toBe(false);
+    expect(canvas.points).toHaveLength(3);
+    expect(keydown('Escape')).toBe(true);
+    expect(canvas.points).toEqual([]);
   });
 });

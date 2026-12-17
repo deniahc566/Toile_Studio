@@ -1,5 +1,5 @@
 // App keyboard shortcuts with a modifier: Command (⌘) on Apple devices, Ctrl on the others.
-// Check isShortcutBlocked(event.target) from @toile/ui before you use these.
+// Check isShortcutBlocked(event.target, event) from @toile/ui before you use these.
 
 /** iPadOS Safari says "MacIntel", so this is also true on an iPad. */
 export const isApple: boolean =

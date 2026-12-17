@@ -450,7 +450,7 @@ export class Editor implements EditHost, MarkHost {
    * key (then prevent its default).
    */
   keydown(event: KeyboardEvent): boolean {
-    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return false;
+    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target, event)) return false;
     if (isModShortcut(event, 'z')) {
       this.undo();
       return true;

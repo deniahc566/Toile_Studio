@@ -319,7 +319,7 @@ export class Tools {
    * the internal line, Backspace or Delete removes the last point. Returns true if it used the key.
    */
   keydown(event: KeyboardEvent): boolean {
-    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return false;
+    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target, event)) return false;
     if (this.#select?.keydown(event)) return true;
     if (this.#marks?.keydown(event)) return true;
     if (event.ctrlKey || event.metaKey || event.altKey) return false;

@@ -27,6 +27,19 @@ describe('isShortcutBlocked', () => {
   });
 });
 
+describe('isShortcutBlocked with the key', () => {
+  const key = (k: string, init: KeyboardEventInit = {}) => new KeyboardEvent('keydown', { key: k, ...init });
+  it('a plain Enter or Space on a focused button presses that button', () => {
+    const button = element('<button>Cancel</button>', 'button');
+    expect(isShortcutBlocked(button, key('Enter'))).toBe(true);
+    expect(isShortcutBlocked(button, key(' '))).toBe(true);
+    expect(isShortcutBlocked(element('<div role="button" tabindex="0">Cancel</div>', 'div'), key('Enter'))).toBe(true);
+    expect(isShortcutBlocked(button, key(' ', { shiftKey: true })), 'Shift+Space is a shortcut').toBe(false);
+    expect(isShortcutBlocked(button, key('Escape'))).toBe(false);
+    expect(isShortcutBlocked(document.body, key('Enter'))).toBe(false);
+  });
+});
+
 describe('isTextField', () => {
   it('is true for the elements that take typed text', () => {
     expect(isTextField(element('<input />', 'input'))).toBe(true);

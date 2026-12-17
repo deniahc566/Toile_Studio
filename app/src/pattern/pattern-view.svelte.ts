@@ -376,7 +376,7 @@ export class PatternView {
     const spaceTarget = (event: KeyboardEvent) =>
       event.key === ' ' &&
       !event.shiftKey &&
-      !isShortcutBlocked(event.target) &&
+      !isShortcutBlocked(event.target, event) &&
       (event.target === element || event.target === document.body);
     const onKeyDown = (event: KeyboardEvent) => {
       if (!spaceTarget(event)) return;

@@ -59,7 +59,7 @@ export { toolIconNodes, toolIconNames, type ToolIconName, type IconNode } from '
 export { toast, toasts, ToastQueue, MAX_TOASTS } from './toast.svelte.js';
 export type { ToastItem, ToastOptions, ToastTone, ToastAction } from './toast.svelte.js';
 export { longPress } from './long-press.js';
-export { isShortcutBlocked, isTextField } from './shortcuts.js';
+export { isShortcutBlocked, isTextField, type ShortcutKey } from './shortcuts.js';
 export { evaluate, format, clamp, roundTo, decimalsOf } from './numeric.js';
 export { getToileSettings, getLocale, type ToileSettings, type Theme, type Density, type DensitySetting } from './context.js';
 export {

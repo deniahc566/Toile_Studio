@@ -245,7 +245,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return;
+    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target, event)) return;
     // The Draw tool's keys first (Esc, Enter, Backspace while drawing), then undo, redo, delete.
     if (patternView.tools.keydown(event) || seams.keydown(event, editor.selected.length > 0) || editor.keydown(event)) {
       event.preventDefault();
