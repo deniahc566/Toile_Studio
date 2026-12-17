@@ -137,4 +137,49 @@ export async function ipadChecks(h) {
     assert.deepEqual(problems, []);
     await context.close();
   });
+
+  await check('Press feedback and popovers (ticket 62): a button shrinks at pointer down; the File menu opens from its trigger in 120 ms and closes in 80 ms; with reduced motion nothing moves', async () => {
+    for (const motion of ['no-preference', 'reduce']) {
+      const { context, page, problems } = await openApp({ viewport: SIZES.pro, reducedMotion: motion });
+      // A button (a menu button opens its menu at pointer down: that is its feedback).
+      const button = toggle(page);
+      const pressAt = await button.boundingBox();
+      await page.mouse.move(pressAt.x + pressAt.width / 2, pressAt.y + pressAt.height / 2);
+      await page.mouse.down();
+      // The transition takes 120 ms; a busy machine draws its frames later.
+      await button.evaluate((el, reduce) => new Promise((resolve) => {
+        const end = performance.now() + 2000;
+        const step = () => (getComputedStyle(el).transform.startsWith(reduce ? 'none' : 'matrix(0.97') || performance.now() > end ? resolve() : requestAnimationFrame(step));
+        step();
+      }), motion === 'reduce');
+      const pressed = await button.evaluate((el) => getComputedStyle(el).transform);
+      await page.mouse.up();
+      await button.click(); // the inspector back
+      const file = page.getByRole('button', { name: 'File' });
+      const box = await file.boundingBox();
+      await file.click();
+      const menu = page.getByRole('menu');
+      await menu.waitFor();
+      if (motion === 'reduce') {
+        assert.equal(pressed, 'none', 'no size change with reduced motion');
+      } else {
+        assert.match(pressed, /^matrix\(0\.97, 0, 0, 0\.97/, `pressed: ${pressed}`);
+        const opened = await menu.evaluate((el) => ({
+          origin: getComputedStyle(el).transformOrigin,
+          animations: el.getAnimations().map((a) => [a.animationName, a.effect.getTiming().duration]),
+        }));
+        assert.deepEqual(opened.animations, [['tl-pop-in', 120]], 'it opens in 120 ms');
+        const [ox, oy] = opened.origin.split(' ').map(parseFloat);
+        const menuBox = await menu.boundingBox();
+        assert.ok(oy <= 8 && ox <= box.width, `it grows from the File button: origin ${opened.origin} in a ${menuBox.width} px menu`);
+        await page.keyboard.press('Escape');
+        const closing = await page.evaluate(() => document.querySelector('.tl-menu')?.getAnimations().map((a) => [a.animationName, a.effect.getTiming().duration]));
+        assert.deepEqual(closing, [['tl-pop-out', 80]], 'it closes faster than it opens');
+      }
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached' });
+      assert.deepEqual(problems, []);
+      await context.close();
+    }
+  });
 }

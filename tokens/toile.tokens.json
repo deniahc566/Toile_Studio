@@ -1662,6 +1662,14 @@
           "value": 200,
           "unit": "ms"
         }
+      },
+      "exit": {
+        "$type": "duration",
+        "$value": {
+          "value": 80,
+          "unit": "ms"
+        },
+        "$description": "A menu, popover or tooltip that closes: faster than it opened (duration-fast)."
       }
     },
     "easing": {
@@ -1673,6 +1681,16 @@
           0,
           1
         ]
+      },
+      "out": {
+        "$type": "cubicBezier",
+        "$value": [
+          0.23,
+          1,
+          0.32,
+          1
+        ],
+        "$description": "A strong ease-out for what enters: menus, popovers, the inspector sheet, a pressed control. It starts fast, so the UI answers at once."
       }
     },
     "font": {

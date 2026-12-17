@@ -84,7 +84,7 @@ body {
   color: var(--ink); background: var(--surface-control);
   border: 1px solid transparent; border-radius: var(--radius-sm);
   cursor: pointer; white-space: nowrap;
-  transition: background-color var(--duration-fast) var(--easing-standard);
+  transition: background-color var(--duration-fast) var(--easing-standard), transform var(--duration-fast) var(--easing-out);
 }
 .tl-btn:hover { background: var(--surface-control-hover); }
 .tl-btn--primary { background: var(--accent-fill); color: var(--on-accent); }
@@ -111,6 +111,11 @@ body {
 .tl-btn--icon:disabled, .tl-btn--icon[aria-disabled="true"] { background: transparent; color: var(--ink-muted); box-shadow: none; }
 .tl-btn--icon:disabled > *, .tl-btn--icon[aria-disabled="true"] > * { opacity: 0.5; }
 .tl-kbd { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
+/* Press feedback at pointer down (a finger has no hover): controls shrink a little, rows take the
+   pressed fill. iOS Safari applies :active once the page listens to touchstart (ToileProvider). */
+.tl-btn:active:not(:disabled, [aria-disabled="true"]), .tl-seg__item:active:not(:disabled), .tl-rail__tool:active, .tl-swatch:active { transform: scale(0.97); }
+.tl-seg__item, .tl-rail__tool, .tl-swatch { transition: transform var(--duration-fast) var(--easing-out); }
+.tl-menu__item:active:not([data-disabled]), .tl-tree__row:active { background: var(--surface-control-hover); }
 
 /* ---------- segmented control ---------- */
 .tl-seg { display: inline-flex; align-self: flex-start; padding: 2px; gap: 2px; background: var(--surface-control); border-radius: var(--radius-sm); }
@@ -247,7 +252,7 @@ body {
 .tl-inspector[hidden] { display: none; }
 .tl-inspector--sheet {
   position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; max-width: calc(100% - var(--space-12));
-  box-shadow: var(--shadow-pop); animation: tl-sheet-in var(--duration-base) var(--easing-standard);
+  box-shadow: var(--shadow-pop); animation: tl-sheet-in var(--duration-base) var(--easing-out);
 }
 @keyframes tl-sheet-in { from { opacity: 0; transform: translateX(var(--space-4)); } }
 .tl-section { border-bottom: 1px solid var(--line); }
@@ -464,12 +469,19 @@ body {
 }
 .tl-toast { max-width: min(560px, calc(100vw - 32px)); box-sizing: border-box; }
 .tl-toast__icon--info { color: var(--ink-muted); }
-.tl-menu[data-state="open"], .tl-tooltip[data-state="delayed-open"], .tl-tooltip[data-state="instant-open"] {
-  animation: tl-pop-in var(--duration-fast) var(--easing-standard);
+/* Menus, popovers and tooltips grow from their trigger (Bits UI gives the origin) with a strong
+   ease-out, and close faster than they open; Bits UI keeps them until the closing animation ends. */
+.tl-menu, .tl-popover, .tl-tooltip { transform-origin: var(--bits-floating-transform-origin, top center); }
+.tl-menu[data-state="open"], .tl-popover[data-state="open"], .tl-tooltip[data-state="delayed-open"], .tl-tooltip[data-state="instant-open"] {
+  animation: tl-pop-in var(--duration-fast) var(--easing-out);
+}
+.tl-menu[data-state="closed"], .tl-popover[data-state="closed"], .tl-tooltip[data-state="closed"] {
+  animation: tl-pop-out var(--duration-exit) var(--easing-standard) forwards;
 }
 .tl-dialog[data-state="open"] { animation: tl-dialog-in var(--duration-base) var(--easing-standard); }
 .tl-toast { animation: tl-toast-in var(--duration-base) var(--easing-standard); }
-@keyframes tl-pop-in { from { opacity: 0; transform: translateY(2px); } }
+@keyframes tl-pop-in { from { opacity: 0; transform: scale(0.96); } }
+@keyframes tl-pop-out { to { opacity: 0; transform: scale(0.98); } }
 @keyframes tl-toast-in { from { opacity: 0; transform: translateY(-4px); } }
 @keyframes tl-dialog-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 4px)); } }
 
@@ -481,6 +493,8 @@ body {
   [class*="tl-"], [class*="tl-"]::before, [class*="tl-"]::after {
     animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
   }
+  /* No size change at a press: the pressed fill shows it. */
+  .tl-btn:active:not(:disabled, [aria-disabled="true"]), .tl-seg__item:active, .tl-rail__tool:active, .tl-swatch:active { transform: none; filter: brightness(0.94); }
 }
 .tl-field[data-disabled], .tl-field[data-disabled] input { color: var(--ink-muted); cursor: not-allowed; }
 .tl-field[data-disabled] { background-image: var(--tl-hatch); }
