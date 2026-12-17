@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use glam::Vec3;
+use toile_sim::gpu::vec4_positions;
 use toile_sim::{Body, ClothSetup, CpuSolver, KIND_TRIANGLE, split_entry};
 use wasm_bindgen::prelude::*;
 
@@ -111,15 +112,14 @@ impl ClothRunner {
                 return Ok(Some(Reply::Read { id, bytes }));
             }
             Request::ReadPositions { id } => {
-                let floats: Vec<f32> = self
+                let positions = self
                     .solver
-                    .iter()
-                    .flat_map(|s| s.x.iter())
-                    .flat_map(|p| [p.x, p.y, p.z, 1.0])
-                    .collect();
+                    .as_ref()
+                    .map(|s| vec4_positions(&s.x))
+                    .unwrap_or_default();
                 return Ok(Some(Reply::Read {
                     id,
-                    bytes: bytemuck::cast_slice(&floats).to_vec(),
+                    bytes: bytemuck::cast_slice(&positions).to_vec(),
                 }));
             }
         }

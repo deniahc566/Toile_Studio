@@ -44,14 +44,14 @@ use serde::Serialize;
 use toile_engine::geometry::Point;
 use toile_engine::{FabricProperties, PieceId, Placement, PointId, Seam};
 use toile_mesher::MeshState;
-use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch};
+use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch, vec4_positions};
 use toile_sim::{
     Body, Carried, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, carry_state, cloth_seams,
     sew::seam_gaps, unpin_sewn,
 };
 use wasm_bindgen::prelude::*;
 
-use crate::cloth::Cloth;
+use crate::cloth::{Cloth, points};
 use crate::cloth_drag::ClothHand;
 use crate::cpu_cloth::{CpuCloth, WorkerLink};
 use crate::gpu::Api;
@@ -759,8 +759,9 @@ impl ViewportCanvas {
         for _ in 0..frames {
             solver.frame();
         }
-        let floats: Vec<f32> = solver.x.iter().flat_map(|p| [p.x, p.y, p.z, 1.0]).collect();
-        Float32Array::from(&floats[..])
+        Float32Array::from(bytemuck::cast_slice::<[f32; 4], f32>(&vec4_positions(
+            &solver.x,
+        )))
     }
 
     /// The gap of each seam spring at `positions` (as `readClothPositions`; tests): the distance
@@ -770,10 +771,7 @@ impl ViewportCanvas {
         let Some(cloth) = &self.sim.cloth else {
             return Float32Array::new_with_length(0);
         };
-        let x: Vec<glam::Vec3> = positions
-            .chunks_exact(4)
-            .map(|p| glam::Vec3::new(p[0], p[1], p[2]))
-            .collect();
+        let x = points(positions);
         let setup = cloth.setup();
         if x.len() != setup.vertex_count() {
             return Float32Array::new_with_length(0);

@@ -20,14 +20,14 @@ use glam::{DVec2, DVec3, Vec3};
 use js_sys::{Float32Array, Promise};
 use serde::Serialize;
 use toile_render::{FIT_SCALE, FitClothData, FitTriangle, StrainCloth};
-use toile_sim::gpu::Readback;
+use toile_sim::gpu::{Readback, vec4_positions};
 use toile_sim::lab::{grain, piece, strip};
 use toile_sim::strain::{slot_strains, triangle_adjacency};
 use toile_sim::{ClothSetup, Fabric};
 use wasm_bindgen::prelude::*;
 use wgpu::util::DeviceExt;
 
-use crate::cloth::Cloth;
+use crate::cloth::{Cloth, points};
 use crate::{ViewportCanvas, to_js};
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -100,14 +100,6 @@ pub(crate) type FitSource = (usize, usize);
 
 fn source(setup: &ClothSetup) -> FitSource {
     (setup.triangles.as_ptr() as usize, setup.triangles.len())
-}
-
-/// `vec4` positions (as `readClothPositions`) as points.
-fn points(positions: &[f32]) -> Vec<Vec3> {
-    positions
-        .chunks_exact(4)
-        .map(|p| Vec3::new(p[0], p[1], p[2]))
-        .collect()
 }
 
 impl ViewportCanvas {
@@ -269,9 +261,7 @@ impl ViewportCanvas {
         let device = &self.gpu.device;
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fit map strip"),
-            contents: bytemuck::cast_slice(
-                &x.iter().map(|p| [p.x, p.y, p.z, 1.0]).collect::<Vec<_>>(),
-            ),
+            contents: bytemuck::cast_slice(&vec4_positions(&x)),
             usage: wgpu::BufferUsages::STORAGE,
         });
         let (triangles, adjacency) = fit_data(&setup);

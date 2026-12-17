@@ -741,7 +741,7 @@ impl GpuCloth {
         let storage = wgpu::BufferUsages::STORAGE;
         let positions = init(
             "cloth positions",
-            bytemuck::cast_slice(&first_positions(&setup)),
+            bytemuck::cast_slice(&vec4_positions(&setup.positions)),
             storage
                 | wgpu::BufferUsages::VERTEX
                 | wgpu::BufferUsages::COPY_SRC
@@ -1102,7 +1102,7 @@ impl GpuCloth {
         queue.write_buffer(
             &self.positions,
             0,
-            bytemuck::cast_slice(&first_positions(&self.setup)),
+            bytemuck::cast_slice(&vec4_positions(&self.setup.positions)),
         );
         queue.write_buffer(
             &self.slots,
@@ -1124,12 +1124,11 @@ impl GpuCloth {
         if !state.fits(&self.setup) {
             return;
         }
-        let positions: Vec<[f32; 4]> = state
-            .positions
-            .iter()
-            .map(|p| [p.x, p.y, p.z, 1.0])
-            .collect();
-        queue.write_buffer(&self.positions, 0, bytemuck::cast_slice(&positions));
+        queue.write_buffer(
+            &self.positions,
+            0,
+            bytemuck::cast_slice(&vec4_positions(&state.positions)),
+        );
         let slots: Vec<SlotState> = state
             .positions
             .iter()
@@ -1244,13 +1243,10 @@ fn motion_start(setup: &ClothSetup) -> [[f32; 4]; 2] {
     [[0.0; 4], [0.0, energy_slack(&setup.masses), 0.0, 0.0]]
 }
 
-/// The first positions as `vec4` (w = 1).
-fn first_positions(setup: &ClothSetup) -> Vec<[f32; 4]> {
-    setup
-        .positions
-        .iter()
-        .map(|p| [p.x, p.y, p.z, 1.0])
-        .collect()
+/// Positions as the solver's buffer has them (and [`GpuCloth::read_positions`] gives them):
+/// `vec4<f32>` per slot, w = 1.
+pub fn vec4_positions(positions: &[glam::Vec3]) -> Vec<[f32; 4]> {
+    positions.iter().map(|p| [p.x, p.y, p.z, 1.0]).collect()
 }
 
 /// The first slot states: at rest, pinned slots marked.

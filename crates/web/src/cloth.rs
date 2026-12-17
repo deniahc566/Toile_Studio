@@ -2,6 +2,10 @@
 //! cloth worker without it ([`CpuCloth`], ticket 41). The simulation, the drag, the fit map and the
 //! export use this one interface; the two solvers compute the same positions.
 
+use std::future::Future;
+use std::pin::Pin;
+
+use glam::Vec3;
 use toile_render::MeshBuffers;
 use toile_sim::gpu::{GpuCloth, Motion};
 use toile_sim::{ClothSetup, ClothState, Drag, SimParams};
@@ -123,23 +127,31 @@ impl Cloth {
         }
     }
 
-    /// The positions that the 3D view shows, `vec4<f32>` per slot, for the drag's pick: the GPU
-    /// reads them back; on the CPU they are the last frame's, at once.
-    pub(crate) fn shown_positions(&self, gpu: &GpuShared) -> Read {
+    /// The positions that the 3D view shows, for the drag's pick: the GPU reads them back; on
+    /// the CPU they are the last frame's, at once.
+    pub(crate) fn shown_positions(
+        &self,
+        gpu: &GpuShared,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<Vec3>, String>>>> {
         match self {
-            Cloth::Gpu(cloth) => gpu_read(cloth.read_positions(&gpu.device, &gpu.queue)),
-            Cloth::Cpu(cloth) => {
-                let floats: Vec<f32> = cloth
-                    .positions()
-                    .iter()
-                    .flat_map(|p| [p.x, p.y, p.z, 1.0])
-                    .collect();
-                Box::pin(std::future::ready(Ok(
-                    bytemuck::cast_slice(&floats).to_vec()
-                )))
+            Cloth::Gpu(_) => {
+                let read = self.read_positions(gpu);
+                Box::pin(async move {
+                    let floats: Vec<f32> = bytemuck::pod_collect_to_vec(&read.await?);
+                    Ok(points(&floats))
+                })
             }
+            Cloth::Cpu(cloth) => Box::pin(std::future::ready(Ok(cloth.positions().to_vec()))),
         }
     }
+}
+
+/// `vec4` positions (as `readClothPositions` and [`toile_sim::gpu::vec4_positions`]) as points.
+pub(crate) fn points(positions: &[f32]) -> Vec<Vec3> {
+    positions
+        .chunks_exact(4)
+        .map(|p| Vec3::new(p[0], p[1], p[2]))
+        .collect()
 }
 
 fn gpu_read(read: toile_sim::gpu::Readback) -> Read {
