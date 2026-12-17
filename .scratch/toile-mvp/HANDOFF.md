@@ -1,4 +1,4 @@
-# Hand-off: Toile MVP (2026-12-17, updated after tickets 41 and 39)
+# Hand-off: Toile MVP (2026-12-17, updated after tickets 41, 39 and 42)
 
 Read this first in a new session. Then read `README.md` (the long technical notes) and the open tickets in `.scratch/toile-mvp/issues/`.
 
@@ -23,14 +23,15 @@ The stack:
 
 ## State at hand-off (updated 2026-12-17, second session)
 
-`main` = 7231108 (ticket 39 merged) or later. All merged work passed `npm run check:all`; CI on `main` passed in full (113 browser checks) at 2241f10.
+`main` = the merge of ticket 42 or later. All merged work passed `npm run check:all` (117 browser checks); CI on `main` passed in full at 09af630.
 
 ### Done
 
-Tickets 01–21, 23–26, 28–41 are done. The recent ones:
+Tickets 01–21, 23–26 and 28–42 are done. The recent ones:
 
 | Ticket | What it did |
 |---|---|
+| 42 | Solver stability: an energy check after each step (the kinetic energy pays for a gain; `limit_energy`, share 0.2) and an area term for triangles below 0.7 of their rest area, on the CPU and in `solver.wgsl` (a new `element_energy` pass). **Not met:** the GPU frame on SwiftShader is 10–30 % slower (budget 10 %); the area term's branch is the cost (SwiftShader runs both sides). The CPU path (ticket 41) is not slower. The user accepted it. Ticket 34's release test allows 90 frames (was 60) and a 10 % wider swing. The 5 mm lift passes but is chaotic (25.5 % stretch from another settled sheet). |
 | 39 | Vietnamese UI: catalogs `app/src/i18n/en.ts` and `vi.ts` (by key), engine messages are key + values, language switch, decimal comma. About 21 glossary rows were added during the work without a checked source ("Terms added during the work" in the ticket and in `design-system/project/01-writing.md`): the user should review them. |
 | 41 | The cloth on the CPU without WebGPU: the CPU solver in a Web Worker (`crates/web/src/cloth_worker.rs`, `cpu_cloth.rs`, `cloth_wire.rs`, `app/src/viewport/cloth-worker.ts`). WebAssembly SIMD is on (`.cargo/config.toml`). A slow CPU gets a larger mesh edge length proposed. The iPad numbers are for ticket 22. |
 | 40 | Drawing without WebGPU: WebGL2 through wgpu's GL backend. The status bar shows "Graphics WebGL2". |
@@ -42,8 +43,7 @@ CI fix (2241f10): the browser job now gets `app/src/generated` (artifact `wasm-g
 
 | Ticket | Notes |
 |---|---|
-| 42 Solver stability | An agent works on branch `ticket-42` in `.claude/worktrees/t42` (from `wip/ticket-42`). If the session ended first: read its ticket, `git log main..ticket-42`, finish, merge `main`, full check, merge. |
-| 27 Nonlinear stretch | After 42. |
+| 27 Nonlinear stretch | Next. Read the ticket 27 notes in README (Mesh size advice, Solver stability): shear stiffening in folds; the area term's cost on the GPU. |
 | 22 Verify the MVP on a real iPad | The user does it. Their iPad is an iPad Pro 12.9-inch (5th gen), iPadOS **17.5.1**, Safari 17.5, with no WebGPU. **The user keeps that version.** 40 and 41 are live: next try now, with the script in ticket 22 (record the frame time from the status bar, and memory). |
 
 ### Design-system artifact
@@ -53,11 +53,12 @@ The new design-system artifact "Toile" is slug `501ce70c-32e1-4584-b617-75670886
 ### Flaky checks (seen in this session)
 
 - "the T-shirt at 20 mm on the CPU" (ticket 41): a long task of 150–160 ms under load (SwiftShader drawing). Run it alone with `ONLY="T-shirt at 20 mm"`.
+- The fit map's drag check needed its test hook to read positions and strains in one task (24be99c); a race like it can hide in other hooks that await two reads.
 - "without WebGPU (no adapter): WebGL2 draws …": in CI the first variant gave 0.31–0.55 of 255 against WebGPU (limit 0.5); here it gives 0.07. If it fails again, look at the uploaded pictures.
 
 ## Order of work
 
-1. 42 (in progress), then 27.
+1. 27.
 2. 22 with the user (41 is live).
 3. Review with the user: the glossary rows added in ticket 39.
 
