@@ -1,5 +1,5 @@
-//! The 3D viewport canvas: a WebGPU surface on the shared device, the orbit camera and the
-//! renderer. Like the 2D canvas, JavaScript gives it the size and the input and calls `render()`
+//! The 3D viewport canvas: a surface (WebGPU on the app's device, or WebGL2 on its own: ticket
+//! 40), the orbit camera and the renderer. Like the 2D canvas, JavaScript gives it the size and the input and calls `render()`
 //! in a `requestAnimationFrame` callback when something changed; it does not draw in a loop.
 //!
 //! The camera is UI state (not a command). Until the person moves it, it keeps the avatar framed
@@ -11,13 +11,13 @@ use std::rc::Rc;
 use glam::DVec3;
 use serde::Serialize;
 use toile_render::camera::{Frame, OrbitCamera, ViewPreset};
-use toile_render::{MeshData, ViewportPalette, ViewportRenderer};
+use toile_render::{MeshData, ViewportPalette, ViewportRenderer, ViewportTarget};
 use wasm_bindgen::prelude::*;
 
 use crate::fit_map::FitSource;
 use crate::gpu::{Gpu, GpuShared};
 use crate::simulation::Simulation;
-use crate::surface::CanvasSurface;
+use crate::surface::{CanvasSurface, Use};
 use crate::viewport_pieces::PlacedPieces;
 use crate::{Engine, SharedMeshes, to_js};
 
@@ -99,16 +99,17 @@ pub struct ViewportCanvas {
 
 #[wasm_bindgen]
 impl ViewportCanvas {
-    /// Draws the 3D scene on `canvas` with `gpu`'s device (the same device as the 2D canvas):
-    /// the avatar and `engine`'s placed pieces. The canvas draws nothing until the first `resize`.
+    /// Draws the 3D scene on `canvas` with `gpu` (WebGPU: the same device as the 2D canvas;
+    /// WebGL2: a device of the canvas's own context): the avatar and `engine`'s placed pieces.
+    /// The canvas draws nothing until the first `resize`.
     #[wasm_bindgen(constructor)]
     pub fn new(
         gpu: &Gpu,
         engine: &Engine,
         canvas: web_sys::HtmlCanvasElement,
     ) -> Result<ViewportCanvas, JsError> {
-        let shared = gpu.shared.clone();
-        let surface = CanvasSurface::new(&shared, canvas)?;
+        let (shared, surface) = gpu.for_canvas(canvas)?;
+        let surface = CanvasSurface::new(&shared, surface, Use::CopyOrResolve)?;
         let renderer = ViewportRenderer::new(&shared.device, surface.target_format);
         Ok(ViewportCanvas {
             gpu: shared,
@@ -249,11 +250,16 @@ impl ViewportCanvas {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("viewport"),
             });
+        let view = (!self.surface.copies).then(|| self.surface.target_view(&frame));
+        let target = match &view {
+            Some(view) => ViewportTarget::Resolve(view),
+            None => ViewportTarget::Copy(&frame.texture),
+        };
         self.renderer.render(
             &self.gpu.device,
             &self.gpu.queue,
             &mut encoder,
-            &frame.texture,
+            target,
             &self.camera,
             &self.palette,
         );
