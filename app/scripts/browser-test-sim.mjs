@@ -353,7 +353,8 @@ export async function simulationChecks(h) {
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'running');
     const open = await seams(page);
-    await waitForState(page, 'rest', 240_000);
+    // About 1.6 times the frames of the bodice (240 s there): on a loaded machine SwiftShader needs it.
+    await waitForState(page, 'rest', 400_000);
     const info = await hook(page);
     const rest = await seams(page);
     const against = await contact(page);
