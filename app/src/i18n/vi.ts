@@ -272,6 +272,11 @@ export const vi: Record<MessageKey, string> = {
   'pieces.selected': 'Đã chọn {count} chi tiết.',
   'pieces.deletedOne': 'Toile đã xoá chi tiết \"{name}\".',
   'pieces.deletedMany': 'Toile đã xoá {count} chi tiết.',
+  'deleted.points': 'Toile đã xoá {count} điểm.',
+  'deleted.lines': 'Toile đã xoá {count} đường nội vi.',
+  'deleted.notches': 'Toile đã xoá {count} dấu bấm.',
+  'deleted.fabric': 'Toile đã xoá vải \"{name}\".',
+  'deleted.seams': 'Toile đã xoá {count} đường may.',
 
   'piece.title': 'Chi tiết',
   'piece.width': 'Chiều rộng',

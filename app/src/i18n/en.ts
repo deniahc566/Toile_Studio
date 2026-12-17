@@ -271,6 +271,11 @@ export const en = {
   'pieces.selected': '{count} pieces are selected.',
   'pieces.deletedOne': 'Toile deleted the piece \"{name}\".',
   'pieces.deletedMany': 'Toile deleted {count} pieces.',
+  'deleted.points': 'Toile deleted {count} {count|point|points}.',
+  'deleted.lines': 'Toile deleted {count} {count|internal line|internal lines}.',
+  'deleted.notches': 'Toile deleted {count} {count|notch|notches}.',
+  'deleted.fabric': 'Toile deleted the fabric \"{name}\".',
+  'deleted.seams': 'Toile deleted {count} {count|seam|seams}.',
 
   'piece.title': 'Piece',
   'piece.width': 'Width',

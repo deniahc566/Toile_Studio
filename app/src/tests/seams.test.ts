@@ -98,10 +98,14 @@ describe('Seams', () => {
     toasts.clear();
     engine.dispatch({ type: 'deletePoints', points: [first.points[2].id] });
     expect(seams.list).toEqual([]);
-    expect(messages()).toEqual([['info', 'Toile removed 1 seam.']]);
+    // And the delete's own message, with Undo (ticket 62).
+    expect(messages()).toEqual([
+      ['info', 'Toile removed 1 seam.'],
+      ['info', 'Toile deleted 1 point.'],
+    ]);
     engine.dispatch({ type: 'undo' });
     expect(seams.list).toHaveLength(1);
-    expect(messages(), 'no message for undo').toHaveLength(1);
+    expect(messages(), 'no message for undo').toHaveLength(2);
   });
 
   it('sews an edge of the mirrored half of a folded piece, with undo and redo (ticket 36)', async () => {
