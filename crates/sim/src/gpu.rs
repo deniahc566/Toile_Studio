@@ -680,8 +680,6 @@ pub struct GpuCloth {
     /// The drag uniform and the drag in it (ticket 17).
     drag_buffer: wgpu::Buffer,
     drag: Option<Drag>,
-    /// The energy check's slack (ticket 42, [`energy_slack`]).
-    slack: f32,
 }
 
 impl GpuCloth {
@@ -792,15 +790,16 @@ impl GpuCloth {
             bytemuck::cast_slice(&setup.springs),
             storage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
         );
-        let changes = init(
-            "cloth energy changes",
-            bytemuck::cast_slice(&vec![0.0f32; element_count(&setup)]),
-            storage,
-        );
-        let slack = energy_slack(&setup.masses);
+        // wgpu gives a new buffer zeroed. At least 48 bytes, as `init` keeps.
+        let changes = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cloth energy changes"),
+            size: (element_count(&setup) * 4).max(48) as u64,
+            usage: storage,
+            mapped_at_creation: false,
+        });
         let motion = init(
             "cloth motion",
-            bytemuck::cast_slice(&motion_start(slack)),
+            bytemuck::cast_slice(&motion_start(&setup)),
             storage | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
         );
         let contacts = init(
@@ -925,7 +924,6 @@ impl GpuCloth {
             busy: Arc::new(AtomicBool::new(false)),
             drag_buffer,
             drag: None,
-            slack,
         })
     }
 
@@ -1115,19 +1113,7 @@ impl GpuCloth {
             // The seams start soft again.
             queue.write_buffer(&self.springs, 0, bytemuck::cast_slice(&self.setup.springs));
         }
-        // The energy check starts again (ticket 42).
-        queue.write_buffer(
-            &self.motion,
-            16,
-            bytemuck::cast_slice(&motion_start(self.slack)[1]),
-        );
-        self.frames = 0;
-        self.epoch += 1;
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("cloth reset"),
-        });
-        self.encode(&mut encoder, 0);
-        queue.submit([encoder.finish()]);
+        self.restart(device, queue);
     }
 
     /// Starts from `state` (ticket 19: the cloth's state before a re-mesh, [`crate::carry_state`])
@@ -1155,16 +1141,22 @@ impl GpuCloth {
         if !state.springs.is_empty() {
             queue.write_buffer(&self.springs, 0, bytemuck::cast_slice(&state.springs));
         }
-        // The energy check starts again (ticket 42).
+        self.restart(device, queue);
+    }
+
+    /// The end of [`GpuCloth::reset`] and [`GpuCloth::set_state`], after the new positions,
+    /// slots and springs: the energy check starts again (ticket 42), frames count from 0 (a
+    /// reading from before is dropped), and the normals of the new shape are made.
+    fn restart(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         queue.write_buffer(
             &self.motion,
             16,
-            bytemuck::cast_slice(&motion_start(self.slack)[1]),
+            bytemuck::cast_slice(&motion_start(&self.setup)[1]),
         );
         self.frames = 0;
         self.epoch += 1;
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("cloth state"),
+            label: Some("cloth restart"),
         });
         self.encode(&mut encoder, 0);
         queue.submit([encoder.finish()]);
@@ -1247,9 +1239,9 @@ fn element_count(setup: &ClothSetup) -> usize {
 }
 
 /// The motion buffer at the start: no reading, and the energy check (ticket 42) with no excess and
-/// its slack.
-fn motion_start(slack: f32) -> [[f32; 4]; 2] {
-    [[0.0; 4], [0.0, slack, 0.0, 0.0]]
+/// the slack of the setup's masses ([`energy_slack`]).
+fn motion_start(setup: &ClothSetup) -> [[f32; 4]; 2] {
+    [[0.0; 4], [0.0, energy_slack(&setup.masses), 0.0, 0.0]]
 }
 
 /// The first positions as `vec4` (w = 1).
