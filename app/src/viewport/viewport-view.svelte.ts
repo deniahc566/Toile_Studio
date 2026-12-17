@@ -5,6 +5,8 @@
 // The canvas also draws the engine's placed pieces (ticket 14); `arrange` gets taps and piece drags.
 // Pointers go through the pointer policy (pen mode, palms; input/pointer-policy.svelte.ts), then
 // to ViewportInput: a placed piece, the cloth (ticket 17) or the camera (viewport-input.ts).
+// The fit map (ticket 33) is a view setting too: the canvas computes the strain on the GPU in each
+// frame it draws, so it follows the cloth while it runs, rests and is dragged.
 import {
   ViewportCanvas,
   type CameraSnapshot,
@@ -72,6 +74,7 @@ export class ViewportView {
   #bodyWanted = $state(false);
   #selection: PieceId[] = [];
   #showPoints = false;
+  #fitMap = false;
 
   /**
    * `loadAvatar` gets the avatar glTF binary file; it is called once (again after a failure).
@@ -91,6 +94,7 @@ export class ViewportView {
     try {
       canvas = new ViewportCanvas(gpu, engine, element);
       canvas.setSelection(this.#selection);
+      canvas.setFitMap(this.#fitMap);
     } catch (error) {
       this.#fail(error);
       return () => {};
@@ -198,6 +202,14 @@ export class ViewportView {
   setSelection(pieces: PieceId[]): void {
     this.#selection = pieces;
     this.#call((canvas) => canvas.setSelection(pieces));
+    this.#request();
+  }
+
+  /** Colors the cloth by its strain (the fit map, ticket 33), or by its fabrics. */
+  setFitMap(on: boolean): void {
+    if (this.#fitMap === on) return;
+    this.#fitMap = on;
+    this.#call((canvas) => canvas.setFitMap(on));
     this.#request();
   }
 

@@ -1,7 +1,9 @@
-// The 3D viewport: the ground (gradient background and floor grid), then lit meshes (the avatar;
-// later the cloth). World space: metres, y up. Depth is reversed: 1 near, 0 far.
+// The 3D viewport: the ground (gradient background and floor grid), then lit meshes (the avatar,
+// the placed pieces, the cloth), and the cloth's fit map (ticket 33). World space: metres, y up.
+// Depth is reversed: 1 near, 0 far.
 // Colors are linear sRGB; the render target is an *Srgb view, so the GPU encodes them.
-// Keep `Frame` and `Material` equal to `FrameUniform` and `MaterialUniform` in viewport.rs.
+// Keep `Frame`, `Material` and `Fit` equal to `FrameUniform`, `MaterialUniform` (viewport.rs) and
+// `FitUniform` (fit_map.rs).
 
 struct Frame {
     view_proj: mat4x4<f32>,
@@ -32,8 +34,21 @@ struct Material {
     highlight: vec4<f32>,
 }
 
+// The fit map (ticket 33): the strain color scale and the hatching of the fit levels.
+struct Fit {
+    // map-0 … map-4 (linear sRGB): the scale from 0 % to `scale.z`.
+    colors: array<vec4<f32>, 5>,
+    // x: the strain where "tight" starts, y: where "over" starts, z: the strain at map-4 (%), w: unused.
+    scale: vec4<f32>,
+    // x: the hatch line width, y: the distance between two lines (CSS px); z: how much of the
+    // lighting the map takes (0: flat colors, 1: lit like the cloth); w: unused.
+    hatch: vec4<f32>,
+}
+
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(1) @binding(0) var<uniform> material: Material;
+// The fit pipeline's group 1 has this in place of the material.
+@group(1) @binding(1) var<uniform> fit: Fit;
 
 fn srgb_encode(c: vec3<f32>) -> vec3<f32> {
     let low = c * 12.92;
@@ -137,23 +152,103 @@ fn mesh_vs(vertex: MeshIn) -> MeshOut {
     return out;
 }
 
-@fragment
-fn mesh_fs(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    var n = normalize(in.normal);
-    if !front {
-        n = -n;
-    }
-    let to_eye = normalize(frame.eye.xyz - in.world);
+// The normal toward the viewer's side of the face (two-sided).
+fn facing_normal(normal: vec3<f32>, front: bool) -> vec3<f32> {
+    let n = normalize(normal);
+    return select(-n, n, front);
+}
+
+// `albedo` lit by the hemisphere, the key light and a rim. `params`: x rim, y specular strength,
+// z specular power.
+fn lit(albedo: vec3<f32>, params: vec4<f32>, n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    let to_eye = normalize(frame.eye.xyz - world);
     let light = frame.light.xyz;
     let hemisphere = mix(frame.ground_light.rgb, frame.sky.rgb, n.y * 0.5 + 0.5);
     // A little wrap, so the shadow side is not flat.
     let diffuse = max((dot(n, light) + 0.15) / 1.15, 0.0);
     let half_vector = normalize(light + to_eye);
-    let specular = pow(max(dot(n, half_vector), 0.0), material.params.z) * material.params.y;
-    let rim = pow(1.0 - max(dot(n, to_eye), 0.0), 3.0) * material.params.x;
-    var color = material.albedo.rgb * (hemisphere + frame.key.rgb * diffuse) + frame.key.rgb * specular + frame.sky.rgb * rim;
+    let specular = pow(max(dot(n, half_vector), 0.0), params.z) * params.y;
+    let rim = pow(1.0 - max(dot(n, to_eye), 0.0), 3.0) * params.x;
+    return albedo * (hemisphere + frame.key.rgb * diffuse) + frame.key.rgb * specular + frame.sky.rgb * rim;
+}
+
+@fragment
+fn mesh_fs(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let n = facing_normal(in.normal, front);
+    var color = lit(material.albedo.rgb, material.params, n, in.world);
     // Selection: the selection color at the silhouette, a light tint elsewhere.
+    let to_eye = normalize(frame.eye.xyz - in.world);
     let edge = pow(1.0 - abs(dot(n, to_eye)), 2.0);
     color = mix(color, material.highlight.rgb, material.highlight.a * (0.18 + 0.82 * edge));
+    return vec4<f32>(color, 1.0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The fit map (ticket 33): the cloth in the color of its strain (one value per vertex, computed
+// in fit_map.wgsl from the same positions), with the hatching of the fit levels over it, so the
+// levels do not depend on color alone: "tight" has lines along one diagonal, "over" lines along
+// both. The hatching is in screen pixels, as in the legend (MapLegend).
+
+struct FitIn {
+    @location(0) position: vec4<f32>,
+    @location(1) normal: vec4<f32>,
+    // The strain at this vertex, %.
+    @location(2) strain: f32,
+}
+
+struct FitOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) strain: f32,
+}
+
+@vertex
+fn fit_vs(vertex: FitIn) -> FitOut {
+    var out: FitOut;
+    out.position = frame.view_proj * vec4<f32>(vertex.position.xyz, 1.0);
+    out.world = vertex.position.xyz;
+    out.normal = vertex.normal.xyz;
+    out.strain = vertex.strain;
+    return out;
+}
+
+// The color of a strain on the scale map-0 (0 %) … map-4 (`fit.scale.z`), stops evenly spaced,
+// mixed in sRGB like the legend's CSS gradient.
+fn fit_color(strain: f32) -> vec3<f32> {
+    let t = clamp(strain / fit.scale.z, 0.0, 1.0) * 4.0;
+    let i = min(u32(floor(t)), 3u);
+    let f = t - f32(i);
+    let low = srgb_encode(fit.colors[i].rgb);
+    let high = srgb_encode(fit.colors[i + 1u].rgb);
+    return srgb_decode(mix(low, high, f));
+}
+
+// How much of a hatch line covers this pixel: lines across `along` (device px), `gap` apart and
+// `width` wide, anti-aliased.
+fn hatch_lines(along: f32, gap: f32, width: f32) -> f32 {
+    let distance = abs(fract(along / gap + 0.5) - 0.5) * gap;
+    return clamp(0.5 * width - distance + 0.5, 0.0, 1.0);
+}
+
+@fragment
+fn fit_fs(in: FitOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let n = facing_normal(in.normal, front);
+    let albedo = fit_color(in.strain);
+    // The cloth's lighting, partly: the shape reads, the colors stay near the legend's.
+    var color = mix(albedo, lit(albedo, vec4<f32>(0.12, 0.03, 12.0, 0.0), n, in.world), fit.hatch.z);
+    let ratio = frame.viewport.z;
+    let gap = fit.hatch.y * ratio;
+    let width = fit.hatch.x * ratio;
+    let p = in.position.xy;
+    let rising = hatch_lines((p.x + p.y) * 0.70710677, gap, width);
+    let falling = hatch_lines((p.x - p.y) * 0.70710677, gap, width);
+    if in.strain >= fit.scale.y {
+        // Over: dense crossed lines in paper (map-0) on the dark end of the scale.
+        color = mix(color, fit.colors[0].rgb, max(rising, falling) * 0.85);
+    } else if in.strain >= fit.scale.x {
+        // Tight: lines along one diagonal in ink (map-4).
+        color = mix(color, fit.colors[4].rgb, falling * 0.8);
+    }
     return vec4<f32>(color, 1.0);
 }
