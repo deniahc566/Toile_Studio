@@ -54,7 +54,8 @@ pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
 pub use edit::{HandleEnd, SegmentKind};
 pub use error::{CommandError, MAX_NAME_LENGTH};
 pub use fabric::{
-    DEFAULT_PRESET, Fabric, FabricPreset, FabricProperties, FabricSnapshot, PRESETS, preset,
+    BendingFrom, DEFAULT_PRESET, Fabric, FabricPreset, FabricProperties, FabricSnapshot, PRESETS,
+    preset,
 };
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};

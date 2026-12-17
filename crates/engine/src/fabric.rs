@@ -40,7 +40,9 @@ use crate::mesh_edge::MIN_MESH_EDGE_LENGTH;
 use crate::piece::clean_name;
 use crate::project::Project;
 
-pub use crate::presets::{Bending, DEFAULT_PRESET, FabricPreset, PRESETS, Shear, Stretch, preset};
+pub use crate::presets::{
+    Bending, BendingFrom, DEFAULT_PRESET, FabricPreset, PRESETS, Shear, Stretch, preset,
+};
 
 /// Standard gravity, m/s²: a gram-force is 9.80665 mN.
 pub const STANDARD_GRAVITY: f64 = 9.80665;
