@@ -620,19 +620,20 @@ fn read_state(r: &mut Reader<'_>) -> Result<ClothState, WireError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use toile_sim::Fabric;
     use toile_sim::lab::{grain, piece, strip};
 
-    /// A small setup with every list filled: a strip, pinned at one corner.
+    /// A small setup with every list filled: an 80 × 30 mm strip, level 1 m up, pinned at one
+    /// corner (the worker's tests hold it above a ball).
     pub(crate) fn strip_setup() -> ClothSetup {
         let mesh = strip(glam::DVec2::X, 0.0, 80.0, 30.0, &[], 10.0);
         let (warp, weft) = grain(20.0);
         let positions = mesh
             .positions
             .iter()
-            .map(|p| Vec3::new(p.x as f32, -p.y as f32, 0.0) * 1.0e-3 + Vec3::Y)
+            .map(|p| Vec3::new(p.x as f32, 0.0, p.y as f32) * 1.0e-3 + Vec3::Y)
             .collect();
         ClothSetup::build(&[piece(
             &mesh,

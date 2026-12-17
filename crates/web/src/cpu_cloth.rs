@@ -149,6 +149,16 @@ impl Inbox {
     }
 }
 
+/// The text of `value`'s field `key` (an `Error`'s or an `ErrorEvent`'s "message"), else
+/// `fallback`.
+fn text_of(value: &JsValue, key: &str, fallback: &str) -> String {
+    js_sys::Reflect::get(value, &key.into())
+        .ok()
+        .and_then(|text| text.as_string())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| fallback.to_owned())
+}
+
 fn call_all(calls: impl IntoIterator<Item = Call>) {
     for (function, argument) in calls {
         let _ = function.call1(&JsValue::UNDEFINED, &argument);
@@ -170,10 +180,7 @@ impl WorkerLink {
                 let received = match data.dyn_ref::<js_sys::ArrayBuffer>() {
                     Some(buffer) => inbox.borrow_mut().receive(buffer),
                     // `{ type: "error", error }` from cloth-worker.ts.
-                    None => Err(js_sys::Reflect::get(&data, &"error".into())
-                        .ok()
-                        .and_then(|e| e.as_string())
-                        .unwrap_or_else(|| "The cloth worker stopped.".to_owned())),
+                    None => Err(text_of(&data, "error", "The cloth worker stopped.")),
                 };
                 match received {
                     Ok(call) => call_all(call),
@@ -188,11 +195,7 @@ impl WorkerLink {
             let inbox = inbox.clone();
             Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
                 event.prevent_default();
-                let message = js_sys::Reflect::get(&event, &"message".into())
-                    .ok()
-                    .and_then(|m| m.as_string())
-                    .filter(|m| !m.is_empty())
-                    .unwrap_or_else(|| "The cloth worker did not start.".to_owned());
+                let message = text_of(&event, "message", "The cloth worker did not start.");
                 let calls = inbox.borrow_mut().fail(message);
                 call_all(calls);
             })
@@ -229,10 +232,7 @@ impl WorkerLink {
             return;
         }
         if let Err(error) = post(&self.worker) {
-            let message = error
-                .dyn_ref::<js_sys::Error>()
-                .map(|e| String::from(e.message()))
-                .unwrap_or_else(|| "The cloth worker cannot take a message.".to_owned());
+            let message = text_of(&error, "message", "The cloth worker cannot take a message.");
             let calls = self.inbox.borrow_mut().fail(message);
             call_all(calls);
         }
@@ -291,11 +291,7 @@ impl WorkerLink {
         Box::pin(async move {
             let value = wasm_bindgen_futures::JsFuture::from(promise)
                 .await
-                .map_err(|e| {
-                    e.dyn_ref::<js_sys::Error>()
-                        .map(|e| String::from(e.message()))
-                        .unwrap_or_else(|| "The cloth worker stopped.".to_owned())
-                })?;
+                .map_err(|e| text_of(&e, "message", "The cloth worker stopped."))?;
             Ok(Uint8Array::new(&value).to_vec())
         })
     }

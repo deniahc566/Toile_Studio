@@ -175,28 +175,15 @@ impl ClothWorker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::{DVec2, DVec3, Vec3};
-    use toile_sim::lab::{grain, piece, strip};
-    use toile_sim::{ClothSetup, Drag, Fabric, SimParams};
+    use glam::{DVec3, Vec3};
+    use toile_sim::{ClothSetup, Drag, SimParams};
 
+    use crate::cloth_wire::tests::strip_setup;
     use crate::cloth_wire::{Frame, decode_state};
 
-    /// A strip held at one corner, level, above a ball (with the ball's collision field).
+    /// The wire's strip, held at one corner, level, above a ball (with the ball's collision field).
     fn strip_over_a_ball() -> ClothSetup {
-        let mesh = strip(DVec2::X, 0.0, 80.0, 30.0, &[], 10.0);
-        let (warp, weft) = grain(20.0);
-        let positions = mesh
-            .positions
-            .iter()
-            .map(|p| Vec3::new(p.x as f32, 0.0, p.y as f32) * 1.0e-3 + Vec3::Y)
-            .collect();
-        let mut setup = ClothSetup::build(&[piece(
-            &mesh,
-            Fabric::COTTON,
-            (warp, weft),
-            positions,
-            vec![0],
-        )]);
+        let mut setup = strip_setup();
         let centre = DVec3::new(0.05, 0.97, 0.0);
         setup.body = Some(Arc::new(Body::from_distance(
             |p| (p - centre).length() - 0.02,
