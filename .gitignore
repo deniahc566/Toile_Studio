@@ -9,3 +9,4 @@ gallery-dist/
 # wasm-bindgen output (npm run build:wasm)
 app/src/generated/
 .claude/
+app/test-failures/

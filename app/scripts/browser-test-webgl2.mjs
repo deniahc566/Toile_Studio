@@ -4,9 +4,13 @@
 // 17.5 on iPadOS 17). In both the app draws with WebGL2 (ANGLE on SwiftShader in headless Chromium):
 // the 2D pattern (the reference piece, the grid, in both themes) and the 3D view (the avatar and a
 // placed piece) are checked by their pixels, and against the same scene drawn with WebGPU (mean
-// difference below 0.5 of 255; 0.07 when written). Two more pages (a computer, an iPad) have neither
+// difference below 0.5 of 255; 0.07 when written). Simulate and the fit map are there (ticket 41:
+// the cloth on the CPU, browser-test-cpu.mjs). Two more pages (a computer, an iPad) have neither
 // WebGPU nor WebGL2: the panes show a message and the rest of the app works.
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const CANVAS_2D = 'canvas[aria-label="2D pattern canvas"]';
 const CANVAS_3D = 'canvas[aria-label="3D view canvas"]';
@@ -71,8 +75,9 @@ export async function webgl2Checks(h) {
   async function picture(page) {
     await afterFrames(page);
     const ratio = await page.evaluate(() => devicePixelRatio);
-    const image = decodePng(await page.screenshot());
-    return { image, ratio, css: (x, y) => image.at(Math.floor(x * ratio), Math.floor(y * ratio)) };
+    const png = await page.screenshot();
+    const image = decodePng(png);
+    return { png, image, ratio, css: (x, y) => image.at(Math.floor(x * ratio), Math.floor(y * ratio)) };
   }
 
   /** The 2D pixel checks of the WebGPU canvas, on the WebGL2 canvas. */
@@ -153,25 +158,43 @@ export async function webgl2Checks(h) {
   }
 
   /**
-   * Mean absolute difference (0–255) of two scene pictures in each canvas, every 2 CSS px. The 3D
-   * view's top 150 px (the WebGL2 note) and both canvases' bottom 120 px (toasts) are left out.
+   * Mean absolute difference (0–255) of two scene pictures in each canvas, every 2 CSS px. Both
+   * canvases' bottom 120 px (toasts) are left out.
    */
   function compare(a, b) {
+    /** The mean over the box, and over each band of 100 CSS px from its top (to find a difference). */
     const mean = (box, top, bottom) => {
       let sum = 0;
       let count = 0;
+      const bands = [];
       for (let y = box.y + top; y < box.y + box.height - bottom; y += 2) {
+        const band = Math.floor((y - box.y) / 100);
+        bands[band] ??= { sum: 0, count: 0 };
         for (let x = box.x + 2; x < box.x + box.width - 2; x += 2) {
           const p = a.css(x, y);
           const q = b.css(x, y);
-          sum += (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2])) / 3;
+          const d = (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2])) / 3;
+          sum += d;
           count++;
+          bands[band].sum += d;
+          bands[band].count++;
         }
       }
-      return sum / count;
+      return { mean: sum / count, bands: bands.map((band) => (band ? (band.sum / band.count).toFixed(2) : '-')).join(' ') };
     };
     assert.deepEqual([b.pattern, b.view], [a.pattern, a.view], 'the canvases are at the same places');
-    return { pattern: mean(a.pattern, 2, 120), view: mean(a.view, 150, 120) };
+    const pattern = mean(a.pattern, 2, 120);
+    const view = mean(a.view, 2, 120);
+    return { pattern: pattern.mean, view: view.mean, bands: `2D by 100 px from the top: ${pattern.bands}; 3D: ${view.bands}` };
+  }
+
+  /** Saves the two pictures of a failed comparison in app/test-failures/ (CI uploads it). */
+  function keepPictures(name, a, b) {
+    const folder = fileURLToPath(new URL('../test-failures/', import.meta.url));
+    mkdirSync(folder, { recursive: true });
+    const file = name.replace(/[^a-z0-9]+/gi, '-');
+    writeFileSync(join(folder, `${file}-webgpu.png`), a.png);
+    writeFileSync(join(folder, `${file}-webgl2.png`), b.png);
   }
 
   let reference = null;
@@ -192,25 +215,27 @@ export async function webgl2Checks(h) {
         await checkViewport(page, 'light');
         // The same scene as WebGPU draws it.
         reference ??= await webGpuReference();
-        const same = compare(reference, await scenePicture(page));
-        assert.ok(same.pattern < 0.5, `the 2D pattern as WebGPU draws it: mean difference ${same.pattern.toFixed(2)} of 255`);
-        assert.ok(same.view < 0.5, `the 3D view as WebGPU draws it: mean difference ${same.view.toFixed(2)} of 255`);
+        const scene = await scenePicture(page);
+        const same = compare(reference, scene);
+        if (!(same.pattern < 0.5 && same.view < 0.5)) keepPictures(name, reference, scene);
+        assert.ok(same.pattern < 0.5, `the 2D pattern as WebGPU draws it: mean difference ${same.pattern.toFixed(2)} of 255 (${same.bands})`);
+        assert.ok(same.view < 0.5, `the 3D view as WebGPU draws it: mean difference ${same.view.toFixed(2)} of 255 (${same.bands})`);
+        console.log(`      the same as WebGPU: 2D ${same.pattern.toFixed(2)}, 3D ${same.view.toFixed(2)} of 255`);
         await setTheme(page, 'Dark');
         await checkViewport(page, 'dark');
         await setTheme(page, 'Light');
 
-        // Simulate is off with a note; there is no fit map.
+        // Ticket 41: Simulate (the CPU solver) and the fit map are there, as with WebGPU, with no note.
         const simulate = pane3d.getByRole('button', { name: 'Simulate' });
-        assert.equal(await simulate.isDisabled(), true);
-        const note = 'The simulation needs WebGPU. Toile will run it on the CPU in a later version.';
-        assert.equal(await pane3d.getByRole('note').innerText(), note);
-        assert.equal(await page.locator(`#${await simulate.getAttribute('aria-describedby')}`).innerText(), note);
-        assert.equal(await pane3d.getByRole('button', { name: 'Fit map' }).count(), 0);
+        assert.equal(await simulate.isDisabled(), false);
+        assert.equal(await simulate.getAttribute('aria-describedby'), null);
+        assert.equal(await pane3d.getByRole('note').count(), 0);
+        assert.equal(await pane3d.getByRole('button', { name: 'Fit map' }).count(), 1);
         await page.getByRole('button', { name: 'View' }).click();
-        assert.equal(await page.getByRole('menuitem', { name: /Fit map/ }).count(), 0);
+        assert.equal(await page.getByRole('menuitemcheckbox', { name: 'Fit map' }).count(), 1);
         await page.keyboard.press('Escape');
         await page.getByRole('button', { name: 'Simulation', exact: true }).click();
-        assert.equal(await page.getByRole('menuitem', { name: /^Simulate/ }).getAttribute('aria-disabled'), 'true');
+        assert.equal(await page.getByRole('menuitem', { name: /^Simulate/ }).getAttribute('aria-disabled'), 'false');
         await page.keyboard.press('Escape');
         await page.getByRole('menu').waitFor({ state: 'detached' });
 

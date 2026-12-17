@@ -2,7 +2,8 @@
 //! plane.
 //!
 //! The GPU has the cloth's positions; reading them back in every frame would stall. So the pick
-//! reads them back once, when the pointer goes down:
+//! reads them back once, when the pointer goes down (without WebGPU, ticket 41, the page has the
+//! last frame's positions and the pick takes them at once):
 //!
 //! 1. `pickCloth(x, y, tolerance)` keeps the camera ray through (x, y) and copies the positions
 //!    into a mappable buffer (one submit). Its promise resolves when they are back (a frame or
@@ -129,7 +130,7 @@ impl ViewportCanvas {
             tolerance: tolerance.max(0.0),
             bytes: bytes.clone(),
         });
-        let read = cloth.read_positions(&self.gpu.device, &self.gpu.queue);
+        let read = cloth.shown_positions(&self.gpu);
         wasm_bindgen_futures::future_to_promise(async move {
             let result = read.await.ok();
             *bytes.borrow_mut() = Some(result);
@@ -204,7 +205,7 @@ impl ViewportCanvas {
         let normal = self.camera.backward();
         let grab = ray_plane(origin, direction, point, normal).unwrap_or(point);
         if cloth
-            .set_drag(&self.gpu.queue, Some(grip.drag(grip.point)))
+            .set_drag(&self.gpu, Some(grip.drag(grip.point)))
             .is_none()
         {
             return false;
@@ -229,7 +230,7 @@ impl ViewportCanvas {
         // A ray along the plane (it cannot happen with one pointer): the target stays.
         if let Some(at) = ray_plane(origin, direction, held.point, held.normal) {
             let target = held.point + (at - held.grab);
-            cloth.set_drag(&self.gpu.queue, Some(held.grip.drag(target.as_vec3())));
+            cloth.set_drag(&self.gpu, Some(held.grip.drag(target.as_vec3())));
         }
         true
     }
@@ -239,7 +240,7 @@ impl ViewportCanvas {
     pub fn release_cloth(&mut self) {
         self.sim.hand = ClothHand::default();
         if let Some(cloth) = &mut self.sim.cloth {
-            cloth.set_drag(&self.gpu.queue, None);
+            cloth.set_drag(&self.gpu, None);
         }
     }
 

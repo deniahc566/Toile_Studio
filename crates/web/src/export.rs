@@ -2,8 +2,9 @@
 //!
 //! The file (metres, y up, the avatar faces +z, like the 3D view):
 //! - one mesh and one node per piece, named after the piece: POSITION, NORMAL (smooth, per piece,
-//!   area-weighted), TEXCOORD_0 and indices. With a cloth the positions are the GPU's current
-//!   positions (read back), else the placed pieces (`placed_positions`). The two sides of a seam
+//!   area-weighted), TEXCOORD_0 and indices. With a cloth the positions are the solver's current
+//!   positions (read back from the GPU, or from the cloth worker without WebGPU: ticket 41), else
+//!   the placed pieces (`placed_positions`). The two sides of a seam
 //!   are different vertices (not welded), as in the simulation.
 //! - UVs from the pattern: `u = p · weft`, `v = p · warp` of the piece's grainline, in metres
 //!   (`toile_avatar::scene::grain_uv`; one UV unit is one metre of fabric). On the mirrored half
@@ -75,7 +76,7 @@ impl ViewportCanvas {
             .sim
             .cloth
             .as_ref()
-            .map(|cloth| cloth.read_positions(&self.gpu.device, &self.gpu.queue));
+            .map(|cloth| cloth.read_positions(&self.gpu));
         let palette_avatar = self.palette.avatar;
         Ok(wasm_bindgen_futures::future_to_promise(async move {
             let cloth: Vec<[f32; 3]> = match read {

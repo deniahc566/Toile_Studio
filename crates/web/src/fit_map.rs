@@ -11,6 +11,10 @@
 //! `fitMapScale()` gives the app the levels and the scale of the legend (`toile_render::
 //! FIT_SCALE`, the one table). The CPU reference is `toile_sim::strain`; the test hooks below
 //! compare the two (`browser-test-fit.mjs`).
+//!
+//! Without WebGPU (ticket 41) there is no kernel: the cloth is on the CPU, and the page computes
+//! the strain of the frame it draws with `toile_sim::strain` (the reference itself) and gives it
+//! to the renderer (`ViewportRenderer::set_fit_strains`), only when the positions changed.
 
 use glam::{DVec2, DVec3, Vec3};
 use js_sys::{Float32Array, Promise};
@@ -23,6 +27,7 @@ use toile_sim::{ClothSetup, Fabric};
 use wasm_bindgen::prelude::*;
 use wgpu::util::DeviceExt;
 
+use crate::cloth::Cloth;
 use crate::{ViewportCanvas, to_js};
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -109,9 +114,19 @@ impl ViewportCanvas {
     /// Gives the renderer the cloth's rest shape for the map if it needs it (call it before each
     /// `render`): after the cloth was built, or if the cloth's triangles changed.
     pub(crate) fn update_fit_map(&mut self) {
-        if self.renderer.fit_map() {
-            self.give_fit_cloth();
+        if !self.renderer.fit_map() {
+            return;
         }
+        if let Some(Cloth::Cpu(cloth)) = &mut self.sim.cloth {
+            if cloth.strained || !self.renderer.has_fit_strains() {
+                let strains = slot_strains(cloth.setup(), cloth.positions());
+                self.renderer
+                    .set_fit_strains(&self.gpu.device, &self.gpu.queue, &strains);
+                cloth.strained = false;
+            }
+            return;
+        }
+        self.give_fit_cloth();
     }
 
     /// Gives the renderer the cloth's rest shape if it has none or another one (also when the
@@ -156,6 +171,11 @@ impl ViewportCanvas {
     /// then one readback. %, one per slot; empty without a cloth.
     #[wasm_bindgen(js_name = readClothStrains, unchecked_return_type = "Promise<Float32Array>")]
     pub fn read_cloth_strains(&mut self) -> Promise {
+        if let Some(Cloth::Cpu(cloth)) = &self.sim.cloth {
+            // Without the kernel (ticket 41): the strains that the map draws, of the frame shown.
+            let strains = slot_strains(cloth.setup(), cloth.positions());
+            return Promise::resolve(&JsValue::from(Float32Array::from(&strains[..])));
+        }
         if !self.give_fit_cloth() {
             return Promise::resolve(&JsValue::from(Float32Array::new_with_length(0)));
         }

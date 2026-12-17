@@ -21,7 +21,8 @@ serde-wasm-bindgen.workspace = true
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 js-sys.workspace = true
-web-sys = { workspace = true, features = ["Document", "Element", "Window"] }
+# Worker and MessageEvent: the cloth worker without WebGPU (ticket 41, `cpu_cloth.rs`).
+web-sys = { workspace = true, features = ["Document", "Element", "Event", "MessageEvent", "Window", "Worker"] }
 wgpu.workspace = true
 
 # WebGL2 through wgpu's GL backend (ticket 40), next to WebGPU: only in the browser build. Native
