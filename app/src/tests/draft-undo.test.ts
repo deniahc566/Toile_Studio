@@ -1,65 +1,18 @@
 // Ticket 43: a draft without a keyboard. Undo and Redo act on the draft of the 2D tools first (the
 // Editor asks the Tools), the Edit menu's text says so, and the overlay's buttons do what the keys
-// do. The fake canvas has the rule of the Rust one
-// (crates/engine/src/draft.rs, tested there): a removed point comes back only at the same project
-// revision and before a new point.
+// do. When Redo may put a point back is Rust's rule (RedoStack, crates/engine/src/redo.rs): the
+// fake canvas only gives Rust's answer (`refusePutBack` after a change of the project).
 import { afterEach, describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
 import { Editor } from '../editor.svelte.js';
 import { EngineStore } from '../engine.svelte.js';
-import type { Command, DraftClick, DraftSnapshot } from '../generated/toile_web.js';
 import { setLocale } from '../i18n/i18n.svelte.js';
-import { Tools, type ToolCanvas, type ToolPointer } from '../pattern/tools.svelte.js';
+import { Tools, type ToolPointer } from '../pattern/tools.svelte.js';
+import { FakeToolCanvas } from './fake-canvas.js';
 import DraftActionsHarness from './DraftActionsHarness.svelte';
 import { openNodeEngine } from './wasm-node.js';
-
-class FakeCanvas implements ToolCanvas {
-  points: { x: number; y: number }[] = [];
-  removed: { x: number; y: number }[] = [];
-  removedAt = -1;
-  constructor(readonly revision: () => number) {}
-
-  setSnap() {}
-  pieceAt() {
-    return undefined;
-  }
-  draft(): DraftSnapshot {
-    const n = this.points.length;
-    return { pointCount: n, canClose: n >= 3, closing: false, canPutBack: this.removed.length > 0 && this.removedAt === this.revision() };
-  }
-  draftMove() {
-    return this.draft();
-  }
-  draftLeave() {}
-  draftClick(x: number, y: number): DraftClick {
-    this.points.push({ x, y });
-    this.removed = [];
-    return 'added';
-  }
-  draftBack() {
-    const point = this.points.pop();
-    if (!point) return false;
-    if (this.removedAt !== this.revision()) this.removed = [];
-    this.removedAt = this.revision();
-    this.removed.push(point);
-    return true;
-  }
-  draftPutBack() {
-    if (this.removedAt !== this.revision()) this.removed = [];
-    const point = this.removed.pop();
-    if (point) this.points.push(point);
-    return point !== undefined;
-  }
-  draftClear() {
-    this.points = [];
-    this.removed = [];
-  }
-  draftCommand(name: string): Command | null {
-    return this.points.length >= 3 ? { type: 'addPiece', name, points: this.points } : null;
-  }
-}
 
 const mouse = (x: number, y: number): ToolPointer => ({
   pointerId: 1,
@@ -81,7 +34,7 @@ async function setup() {
     () => tools.activeDraft,
   );
   const tools: Tools = new Tools(editor);
-  const canvas = new FakeCanvas(() => engine.snapshot?.revision ?? 0);
+  const canvas = new FakeToolCanvas();
   tools.attach(canvas);
   tools.setTool('draw');
   const tap = (...points: [number, number][]) => points.forEach(([x, y]) => tools.pointerDown(mouse(x, y)));
@@ -124,8 +77,9 @@ describe('Undo and Redo with a draft (ticket 43)', () => {
     expect(editor.redoText).toBe('Redo point');
     expect(editor.undo()).toBe(true);
     expect(engine.snapshot?.project?.pieceCount).toBe(0);
-    // The project changed: Redo cannot put a draft point back. (The app reads the draft again
-    // after each change: PatternView.invalidate.)
+    // The project changed: Rust no longer puts a draft point back. The app reads the draft again
+    // after each change (PatternView.invalidate), and Redo goes to the command.
+    canvas.refusePutBack = true;
     tools.refresh();
     expect(editor.redoText).toBe('Redo add piece');
     expect(editor.redo()).toBe(true);
@@ -140,12 +94,15 @@ describe('Undo and Redo with a draft (ticket 43)', () => {
     tap([200, 0], [300, 0]);
     editor.undo();
     engine.dispatch({ type: 'renamePiece', piece: engine.snapshot!.project!.pieces[0].id, name: 'Front' });
-    // Without refresh the draft says it can put back; Rust (here the fake) says no, and Redo has no command to redo.
+    canvas.refusePutBack = true;
+    // Without refresh the draft says it can put back; Rust says no, and Redo has no command to redo.
     expect(editor.redo()).toBe(false);
     expect(canvas.points).toHaveLength(1);
+    canvas.refusePutBack = false;
     editor.undo();
+    expect(tools.activeDraft?.redoLabel).toBe('draft.point');
     tap([50, 50]);
-    expect(tools.activeDraft?.redoLabel).toBeNull();
+    expect(tools.activeDraft?.redoLabel, 'a new point').toBeNull();
     expect(editor.redoText).toBe('Redo');
   });
 
@@ -189,6 +146,23 @@ describe('the draft overlay (ticket 43)', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(canvas.points).toEqual([]);
     expect(screen.queryByRole('group')).toBeNull();
+  });
+
+  it('a click that the browser moved onto a button from a tap next to it does nothing', async () => {
+    const { tools, canvas, tap } = await setup();
+    render(DraftActionsHarness, { props: { tools } });
+    tap([0, 0], [100, 0]);
+    flushSync();
+    const remove = screen.getByRole('button', { name: 'Remove last point' });
+    // Chromium's touch adjustment: the pointer went down on the canvas, the click comes to the button.
+    remove.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(canvas.points).toHaveLength(2);
+    // From the keyboard (detail 0), and after a press on the button, it acts.
+    remove.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+    expect(canvas.points).toHaveLength(1);
+    remove.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    remove.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(canvas.points).toHaveLength(0);
   });
 
   it('Enter on a focused button is that button\'s key, not the draft\'s (isShortcutBlocked); Esc is the draft\'s', async () => {

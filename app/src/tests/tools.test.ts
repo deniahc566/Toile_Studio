@@ -1,60 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Command, DraftClick, DraftSnapshot, PieceId } from '../generated/toile_web.js';
-import { TAP_SLOP, TAP_TIME, Tools, hitTolerance, type ToolCanvas, type ToolHost, type ToolPointer } from '../pattern/tools.svelte.js';
-import { overlayButtons, press } from './fake-canvas.js';
-
-/** A canvas that records the calls. Each click adds a point; a click at x = 0 with 3 points closes. */
-class FakeCanvas implements ToolCanvas {
-  calls: string[] = [];
-  points: { x: number; y: number }[] = [];
-  /** The points that draftBack removed, for draftPutBack (Rust also checks the project revision). */
-  removed: { x: number; y: number }[] = [];
-  snap = true;
-  /** The piece at each x (CSS px), for pieceAt. */
-  piecesAt = new Map<number, PieceId>();
-
-  setSnap(on: boolean) {
-    this.snap = on;
-  }
-  pieceAt(x: number, _y: number, tolerance: number) {
-    this.calls.push(`pieceAt ${x} ${tolerance}`);
-    return this.piecesAt.get(x);
-  }
-  draft(): DraftSnapshot {
-    return { pointCount: this.points.length, canClose: this.points.length >= 3, closing: false, canPutBack: this.removed.length > 0 };
-  }
-  draftMove(x: number, y: number, tolerance: number) {
-    this.calls.push(`move ${x} ${y} ${tolerance}`);
-    return this.draft();
-  }
-  draftLeave() {
-    this.calls.push('leave');
-  }
-  draftClick(x: number, y: number, tolerance: number): DraftClick {
-    this.calls.push(`click ${x} ${y} ${tolerance}`);
-    if (x === 0 && this.points.length >= 3) return 'close';
-    this.points.push({ x, y });
-    this.removed = [];
-    return 'added';
-  }
-  draftBack() {
-    const point = this.points.pop();
-    if (point) this.removed.push(point);
-    return point !== undefined;
-  }
-  draftPutBack() {
-    const point = this.removed.pop();
-    if (point) this.points.push(point);
-    return point !== undefined;
-  }
-  draftClear() {
-    this.points = [];
-    this.removed = [];
-  }
-  draftCommand(): Command | null {
-    return this.points.length >= 3 ? { type: 'addPiece', name: 'Piece', points: this.points } : null;
-  }
-}
+import type { Command, PieceId } from '../generated/toile_web.js';
+import { TAP_SLOP, TAP_TIME, Tools, hitTolerance, type ToolHost, type ToolPointer } from '../pattern/tools.svelte.js';
+import { FakeToolCanvas, overlayButtons, press } from './fake-canvas.js';
 
 class FakeHost implements ToolHost {
   canEdit = true;
@@ -74,7 +21,7 @@ function setup() {
   const host = new FakeHost();
   let time = 0;
   const tools = new Tools(host, () => time);
-  const canvas = new FakeCanvas();
+  const canvas = new FakeToolCanvas();
   tools.attach(canvas);
   let frames = 0;
   tools.onchange = () => frames++;
@@ -265,7 +212,7 @@ describe('snap', () => {
     expect(canvas.snap).toBe(true);
     tools.setSnap(false);
     expect(canvas.snap).toBe(false);
-    const other = new FakeCanvas();
+    const other = new FakeToolCanvas();
     tools.attach(other);
     expect(other.snap).toBe(false);
   });

@@ -399,6 +399,25 @@ function mmAt(info, [x, y]) {
   return [(x - info.left - info.originX) / info.scale, (y - info.top - info.originY) / info.scale];
 }
 
+// ---- Helpers of ticket 43 (browser-test-draft.mjs) ----
+
+/**
+ * The texts of Undo and Redo in the Edit menu ("Undo point", "Redo"). `tap`: open the menu with a
+ * tap (no mouse); `keepOpen`: leave it open to tap an item next; else Esc closes it.
+ */
+async function historyLabels(page, { tap = false, keepOpen = false } = {}) {
+  const edit = page.getByRole('button', { name: 'Edit', exact: true });
+  await (tap ? edit.tap() : edit.click());
+  const items = page.getByRole('menuitem');
+  await items.first().waitFor();
+  const [undo, redo] = (await items.allInnerTexts()).map((text) => text.split('\n')[0].trim());
+  if (!keepOpen) {
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+  }
+  return [undo, redo];
+}
+
 try {
   await check('the app and the engine load from a static server; .wasm is application/wasm', async () => {
     const { context, page, problems, wasmResponses } = await openApp();
@@ -1510,7 +1529,21 @@ try {
   await editChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, assertColorNear, near, pieceValues, shot, axe });
   await sewChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, near, shot, axe, waitForSave, waitForSaved });
   await (await import('./browser-test-finger.mjs')).fingerChecks({ check, openDrawing, waitForStatus, canvasInfo, pageXY, grab, canvasColors, assertColorNear, near, pieceValues, shot, axe });
-  await (await import('./browser-test-draft.mjs')).draftChecks({ check, openCanvas, waitForStatus, canvasInfo, pageXY, pieceValues, shot, axe, afterFrames }); // ticket 43
+  await (await import('./browser-test-draft.mjs')).draftChecks({
+    check,
+    openCanvas,
+    waitForStatus,
+    canvasInfo,
+    pageXY,
+    pieceValues,
+    shot,
+    axe,
+    afterFrames,
+    setTheme,
+    TOUCH_CONTEXT,
+    tapWith,
+    historyLabels,
+  }); // ticket 43
   await marksChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 08: browser-test-marks.mjs
   await meshChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe }); // ticket 11: browser-test-mesh.mjs
   await (await import('./browser-test-arrange.mjs')).arrangeChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 14

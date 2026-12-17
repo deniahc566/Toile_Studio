@@ -1,9 +1,9 @@
 // Browser checks of ticket 43 (cancel, undo a point and close a draft without a keyboard), run by
 // browser-test.mjs with its helpers. Synthetic touch and pen PointerEvents on the 2D canvas, as the
-// ticket 06 and 23 checks. The touch checks use no key until their last step.
+// ticket 06 and 23 checks (`tapWith`), and real taps where the browser must find the element under
+// the finger (`page.touchscreen`). The touch checks use no key until their last step.
 import assert from 'node:assert/strict';
 
-const TOUCH_CONTEXT = { viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, hasTouch: true };
 const PEN = 51;
 /** A triangle A B C (mm, on the grid) and a fourth point X. */
 const A = [-30, -20];
@@ -16,32 +16,11 @@ const LEFT = [[-40, -30], [-10, -30], [-10, 20], [-40, 20]];
 const RIGHT = [[10, -30], [40, -30], [40, 20], [10, 20]];
 
 export async function draftChecks(h) {
-  const { check, openCanvas, waitForStatus, canvasInfo, pageXY, pieceValues, shot, axe, afterFrames } = h;
+  const { check, openCanvas, waitForStatus, canvasInfo, pageXY, pieceValues, shot, axe, afterFrames, setTheme, TOUCH_CONTEXT, tapWith, historyLabels } = h;
 
-  /** Sends a synthetic PointerEvent to the 2D canvas at a page CSS position. */
-  async function sendPointer(page, type, pointerType, pointerId, [x, y]) {
-    const pressed = type !== 'pointerup';
-    await page.evaluate(
-      ({ type, init }) => document.querySelector('canvas').dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, ...init })),
-      {
-        type,
-        init: {
-          pointerType,
-          pointerId,
-          isPrimary: true,
-          clientX: x,
-          clientY: y,
-          button: type === 'pointermove' ? -1 : 0,
-          buttons: pressed ? 1 : 0,
-          pressure: pressed ? 0.5 : 0,
-        },
-      },
-    );
-  }
-
+  /** A synthetic tap (finger or pen) on the 2D canvas, then the frames that draw it. */
   async function tapAt(page, pointerType, pointerId, point) {
-    await sendPointer(page, 'pointerdown', pointerType, pointerId, point);
-    await sendPointer(page, 'pointerup', pointerType, pointerId, point);
+    await tapWith(page, pointerType, pointerId, point);
     await afterFrames(page);
   }
 
@@ -77,15 +56,6 @@ export async function draftChecks(h) {
   async function buttons(page) {
     return (await overlay(page).getByRole('button').allInnerTexts()).map((text) => text.trim());
   }
-  /** Taps Edit and gives the texts of Undo and Redo (the menu stays open). */
-  async function historyTexts(page) {
-    await page.getByRole('button', { name: 'Edit' }).tap();
-    const items = page.getByRole('menuitem');
-    await items.first().waitFor();
-    const texts = (await items.allInnerTexts()).map((text) => text.split('\n')[0].trim());
-    return texts.slice(0, 2);
-  }
-
   await check('Draft without a keyboard (ticket 43): finger taps, Remove last point, Undo, Edit > Redo point, Close piece; the hints name the buttons and their keys', async () => {
     const { context, page, problems, info, at } = await openTouchDrawing();
     assert.equal(await overlay(page).count(), 0, 'no draft: no overlay');
@@ -124,7 +94,7 @@ export async function draftChecks(h) {
     assert.deepEqual(await buttons(page), ['Remove last point', 'Cancel'], 'Undo: 2 points');
     assert.match(await hint(page), /A piece needs 3 or more points/);
     // Edit > Redo point puts C back.
-    assert.deepEqual(await historyTexts(page), ['Undo point', 'Redo point']);
+    assert.deepEqual(await historyLabels(page, { tap: true, keepOpen: true }), ['Undo point', 'Redo point']);
     await page.getByRole('menuitem', { name: /^Redo point/ }).tap();
     await page.getByRole('menu').waitFor({ state: 'detached' });
     assert.deepEqual(await buttons(page), ['Remove last point', 'Cancel', 'Close piece'], 'Redo: 3 points');
@@ -139,8 +109,7 @@ export async function draftChecks(h) {
     await overlay(page).waitFor();
     await page.keyboard.press('Escape');
     assert.equal(await overlay(page).count(), 0, 'Esc cancels the draft');
-    assert.deepEqual(await historyTexts(page), ['Undo add piece', 'Redo'], 'no draft: Undo is for the commands');
-    await page.keyboard.press('Escape');
+    assert.deepEqual(await historyLabels(page, { tap: true }), ['Undo add piece', 'Redo'], 'no draft: Undo is for the commands');
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -149,9 +118,12 @@ export async function draftChecks(h) {
     const { context, page, problems, at } = await openTouchDrawing();
     await tapAt(page, 'touch', 61, at(A));
     const box = await overlay(page).boundingBox();
-    // A tap just under the overlay and one just left of it go to the canvas.
-    await tapAt(page, 'touch', 61, [box.x + box.width / 2, box.y + box.height + 12]);
-    await tapAt(page, 'touch', 61, [box.x - 12, box.y + box.height / 2]);
+    // Real taps (the browser finds the element under the finger, and Chromium can move the click of
+    // a tap onto a button next to it) just under the overlay and just left of it: each adds a point
+    // and presses no button.
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height + 12);
+    await page.touchscreen.tap(box.x - 12, box.y + box.height / 2);
+    await afterFrames(page);
     assert.deepEqual(await buttons(page), ['Remove last point', 'Cancel', 'Close piece'], 'both taps added a point');
 
     // A real (CDP) finger long press: the context menu, no point.
@@ -205,7 +177,7 @@ export async function draftChecks(h) {
       'Side A: 1 edge, 50.0 mm. Click or tap an edge for side B, or the next edge to add it to side A. Select Cancel (Esc) to stop.',
     );
     // Undo steps back side A (not the last piece), Redo picks it again.
-    assert.deepEqual(await historyTexts(page), ['Undo edge', 'Redo']);
+    assert.deepEqual(await historyLabels(page, { tap: true, keepOpen: true }), ['Undo edge', 'Redo']);
     await page.getByRole('menuitem', { name: /^Undo edge/ }).tap();
     await page.getByRole('menu').waitFor({ state: 'detached' });
     assert.equal(await overlay(page).count(), 0);
@@ -226,8 +198,7 @@ export async function draftChecks(h) {
     assert.equal(await hint(page), 'Click or tap the last point, or select Add internal line (Enter). Select Cancel (Esc) to stop.');
     await button(page, 'Add internal line').tap();
     assert.equal(await overlay(page).count(), 0);
-    assert.deepEqual(await historyTexts(page), ['Undo add internal line', 'Redo']);
-    await page.keyboard.press('Escape');
+    assert.deepEqual(await historyLabels(page, { tap: true }), ['Undo add internal line', 'Redo']);
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -267,8 +238,7 @@ export async function draftChecks(h) {
         }
       }
       for (const theme of ['Light', 'Dark']) {
-        await page.getByRole('radio', { name: theme }).click();
-        await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme.toLowerCase());
+        await setTheme(page, theme);
         await axe(page, `draft overlay, ${theme.toLowerCase()}, ${density}`);
         await shot(page, `draft-actions-${theme.toLowerCase()}-${density}`);
       }
