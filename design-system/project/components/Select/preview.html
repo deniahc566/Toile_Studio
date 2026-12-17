@@ -1,4 +1,4 @@
-<!-- @dsCard group="Inputs" height=230 -->
+<!-- @dsCard group="Inputs" height=470 -->
 <!doctype html>
 <html lang="en">
 <head>
@@ -16,6 +16,22 @@
     <div class="tl-menu__item" role="option">Cotton jersey 180</div>
     <div class="tl-menu__item" role="option" aria-selected="true" data-active>Cotton poplin 110<span class="tl-kbd"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg></span></div>
     <div class="tl-menu__item" role="option">Denim 12 oz</div>
+  </div>
+  <label class="tl-stack" style="gap:4px"><span class="tl-label">Library (over 12 options)</span>
+    <button class="tl-field tl-select" role="combobox" aria-haspopup="dialog" aria-expanded="true" data-placeholder><span class="tl-select__value">Add a fabric</span><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></label>
+  <div class="tl-menu tl-select__menu" role="dialog" aria-label="Library" style="width:100%;max-width:none;max-height:220px">
+    <div class="tl-select__command">
+      <div class="tl-control tl-select__search"><div class="tl-field"><svg class="tl-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input type="search" role="combobox" aria-label="Search" placeholder="Search" value="cotton"></div></div>
+      <div class="tl-select__frame"><div class="tl-select__list" role="listbox" aria-label="Library">
+        <div class="tl-menu__group">Light wovens</div>
+        <div class="tl-menu__item" role="option" data-command-item data-selected><span class="tl-menu__check"></span><span class="tl-menu__text">Cotton voile</span></div>
+        <div class="tl-menu__group">Medium wovens</div>
+        <div class="tl-menu__item" role="option"><span class="tl-menu__check"></span><span class="tl-menu__text">Cotton poplin</span></div>
+        <div class="tl-menu__item" role="option"><span class="tl-menu__check"></span><span class="tl-menu__text">Cotton oxford</span></div>
+        <div class="tl-menu__group">Knits</div>
+        <div class="tl-menu__item" role="option"><span class="tl-menu__check"></span><span class="tl-menu__text">Cotton jersey</span></div>
+      </div></div>
+    </div>
   </div>
 </div>
 </body>

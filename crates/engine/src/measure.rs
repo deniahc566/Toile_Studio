@@ -46,7 +46,8 @@ pub const STRETCH_MASS: f64 = 500.0;
 pub const BIAS_MASS: f64 = 25.0;
 
 /// A type of fabric: the typical thickness, friction and color of a measured fabric come from
-/// the library preset of that type.
+/// the library preset of that type, and the library shows its presets under their type (ticket
+/// 45: `fabricTypeHeading.<key>` in the app's catalogs is the short heading).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FabricType {
     /// A stable key (saved in the measurements). The app's catalogs have its name
@@ -63,29 +64,35 @@ impl FabricType {
     }
 }
 
-/// The fabric types, in UI order (lightest first).
-pub const FABRIC_TYPES: &[FabricType] = &[
-    FabricType {
-        key: "light-woven",
-        preset: "silk-satin",
-    },
-    FabricType {
-        key: "medium-woven",
-        preset: "cotton-poplin",
-    },
-    FabricType {
-        key: "knit",
-        preset: "cotton-jersey",
-    },
-    FabricType {
-        key: "suiting",
-        preset: "wool-suiting",
-    },
-    FabricType {
-        key: "heavy-woven",
-        preset: "denim",
-    },
-];
+/// The light wovens: silk, voile, lawn.
+pub const LIGHT_WOVEN: FabricType = FabricType {
+    key: "light-woven",
+    preset: "silk-satin",
+};
+/// The medium wovens: shirting, poplin.
+pub const MEDIUM_WOVEN: FabricType = FabricType {
+    key: "medium-woven",
+    preset: "cotton-poplin",
+};
+/// The knits: jersey, interlock.
+pub const KNIT: FabricType = FabricType {
+    key: "knit",
+    preset: "cotton-jersey",
+};
+/// Suiting: wool, worsted.
+pub const SUITING: FabricType = FabricType {
+    key: "suiting",
+    preset: "wool-suiting",
+};
+/// The heavy wovens: denim, canvas, twill.
+pub const HEAVY_WOVEN: FabricType = FabricType {
+    key: "heavy-woven",
+    preset: "denim",
+};
+
+/// The fabric types, in UI order (lightest first). The library groups its presets by these too
+/// (ticket 45, [`FabricPreset::family`]).
+pub const FABRIC_TYPES: &[FabricType] = &[LIGHT_WOVEN, MEDIUM_WOVEN, KNIT, SUITING, HEAVY_WOVEN];
 
 /// The fabric type with this key.
 pub fn fabric_type(key: &str) -> Option<&'static FabricType> {
