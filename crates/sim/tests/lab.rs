@@ -1184,8 +1184,8 @@ const DRAPE_SEEDS: u64 = 5;
 
 /// Each preset's DC (%) at 5 mm, the median over [`DRAPE_SEEDS`] starts, as the slow tests
 /// `every_preset_drapes_at_5_mm_as_its_table_says` and `every_preset_on_a_mesh_twice_as_fine`
-/// measure it (they check this table within 3 points). The rows of ticket 45's presets and the
-/// knits' rows of ticket 64 come from the first of them.
+/// measure it (they check this table within 3 points). Every row comes from
+/// `every_preset_drapes_at_5_mm_as_its_table_says`.
 const DRAPE_AT_5_MM: [(&str, f64); 30] = [
     ("silk-organza", 90.7),
     ("polyester-chiffon", 44.4),
@@ -1368,9 +1368,9 @@ fn every_preset_drapes_within_10_points_of_its_drape_at_5_mm_at_20_30_and_40_mm_
 }
 
 /// The presets that the quick 10 mm test guards: the lightest, the softest (the shortest longer
-/// bending length), the stiffest (the longest) and the heaviest of the library (ticket 45: silk
-/// organza, rib knit, cotton canvas, wool coating). Tickets 38 and 42 found the faults at 10 mm in
-/// these corners: a stiff heavy skirt that gained energy, a light one that crushed a fold.
+/// bending length), the stiffest (the longest) and the heaviest of the library, as this function
+/// picks them from [`PRESETS`]. Tickets 38 and 42 found the faults at 10 mm in these corners: a
+/// stiff heavy skirt that gained energy, a light one that crushed a fold.
 fn extremes() -> Vec<&'static str> {
     let longer = |p: &&FabricPreset| {
         let (warp, weft) = p.properties().bending_lengths();

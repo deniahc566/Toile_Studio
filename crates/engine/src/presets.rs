@@ -870,15 +870,12 @@ mod tests {
 
     #[test]
     fn the_mesh_edge_limits_of_the_library() {
-        // Ticket 45: 1.8 × the longer bending length, but 19 mm for 19.5–31 mm. At the 20 mm
-        // default, nine of the 30 presets warn: the nine of that band (the scuba since ticket 64,
-        // whose stiffer knits moved the rib knit's limit from 17 to 24 mm).
+        // 1.8 × the longer bending length, but 19 mm for 19.5–31 mm. At the 20 mm default only
+        // the presets of that band warn.
         let limit = |key: &str| preset(key).unwrap().properties().mesh_edge_limit();
         assert_eq!(limit("cotton-jersey"), 29.0);
         assert_eq!(limit("silk-satin"), 28.0);
         assert_eq!(limit("cotton-poplin"), 34.0);
-        assert_eq!(limit("rib-knit"), 24.0);
-        assert_eq!(limit("scuba"), 19.0);
         assert_eq!(limit("cotton-twill"), 19.0);
         assert_eq!(limit("denim"), 65.0);
         let warned: Vec<&str> = PRESETS

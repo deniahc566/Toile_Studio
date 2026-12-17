@@ -122,8 +122,8 @@ export function bendingLengths(properties: FabricProperties): [number, number] {
  * a 5 mm mesh: the engine's rule (`FabricProperties::mesh_edge_limit`, tickets 38 and 45, fitted on
  * the drape lab of `crates/sim/tests/lab.rs`, which checks this same rule). With c the longer
  * bending length: 1.8 × c, rounded (a limp fabric drapes too stiffly on a coarser mesh), but 19 mm
- * for c from 19.5 to 31 mm (those drape too softly at 20 mm), at least 5 mm. At the 20 mm default
- * nine library fabrics warn: the nine of that band (19 mm; the scuba knit since ticket 64).
+ * for c from 19.5 to 31 mm (those drape too softly at 20 mm), at least 5 mm. Which library fabrics
+ * warn at the 20 mm default: the engine's test `the_mesh_edge_limits_of_the_library`.
  */
 export function meshEdgeLimit(properties: FabricProperties): number {
   return engineMeshEdgeLimit(properties);
