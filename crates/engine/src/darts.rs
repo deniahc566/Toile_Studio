@@ -1039,7 +1039,8 @@ mod tests {
             .apply(add_dart(PointId(3), 100.0, 20.0, 60.0))
             .unwrap();
         assert!(engine.pieces().next().unwrap().darts()[1].id().0 >= 16);
-        // Damaged: points out of order, a point in two, the wrong count, a bad length, an ID twice.
+        // Damaged: points out of order, a point in two, the wrong count, a bad length, an ID twice,
+        // an unknown kind, a fold on a leg.
         for (from, to) in [
             (
                 r#""start": 6, "apex": 7, "end": 8"#,
@@ -1054,6 +1055,8 @@ mod tests {
             (r#""length": 120.0"#, r#""length": -1.0"#),
             (r#""id": 14"#, r#""id": 9"#),
             (r#""kind": "knife""#, r#""kind": "accordion""#),
+            // A fold line on a leg.
+            (r#""darts": [{"#, r#""fold": 6, "darts": [{"#),
         ] {
             let text = VERSION_12.replace(from, to);
             assert_ne!(text, VERSION_12);

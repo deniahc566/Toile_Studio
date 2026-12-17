@@ -487,6 +487,12 @@ impl Piece {
         if self.outline[index].curve != Curve::Line {
             return Err(format!("the fold segment {} is not a line", fold.0));
         }
+        if self.run_segments().contains(&fold) {
+            return Err(format!(
+                "the fold segment {} is in a dart or a pleat",
+                fold.0
+            ));
+        }
         if self.mirror().is_none() {
             return Err(format!("the fold segment {} has no length", fold.0));
         }
@@ -499,8 +505,8 @@ impl Piece {
 
     /// The piece unfolded: a normal piece with the full outline. The real points, segments,
     /// internal lines and notches keep their IDs; the mirrored half gets new points, and copies of
-    /// the internal lines and notches with new IDs (from `ids`, in outline order, then notches,
-    /// then lines). The name, grainline and mesh edge length stay. A piece without a fold comes
+    /// the internal lines and notches with new IDs (from `ids`, in outline order, then the images
+    /// of the darts and pleats, then notches, then lines). The name, grainline and mesh edge length stay. A piece without a fold comes
     /// back unchanged. Also the new point of each outline point's image (the two fold ends are
     /// their own images), for the seams on the mirrored half (ticket 36).
     pub(crate) fn unfolded(&self, ids: &mut IdSource) -> (Piece, BTreeMap<PointId, PointId>) {
