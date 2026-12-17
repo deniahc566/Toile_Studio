@@ -8,7 +8,8 @@
 //! linear values in Chromium with SwiftShader: too dark. A copy between a format and its *Srgb
 //! twin keeps the bytes, on every browser.)
 //!
-//! - Two pipelines: `ground` (a fullscreen triangle) and `mesh` (indexed triangles, two-sided).
+//! - Three pipelines: `ground` (a fullscreen triangle), `mesh` (indexed triangles, two-sided) and
+//!   `fit` (the cloth's fit map, ticket 33: the mesh with its strain, see [`crate::fit_map`]).
 //! - MSAA 4×, depth `Depth32Float` reversed (clear 0, test `Greater`), both discarded after the
 //!   resolve.
 //! - Vertex buffers: positions and normals are `vec4<f32>` (16-byte stride), u32 indices. A cloth
@@ -19,6 +20,7 @@ use toile_tokens::{Rgba, shared};
 use wgpu::util::DeviceExt;
 
 use crate::camera::{OrbitCamera, key_light};
+use crate::fit_map::{FIT_SCALE, FitClothData, FitUniform, StrainCloth, StrainPipeline};
 
 /// The WGSL source of the 3D viewport.
 pub const SHADER: &str = include_str!("viewport.wgsl");
@@ -48,6 +50,9 @@ pub struct ViewportPalette {
     pub cloth: Rgba,
     /// The selected pieces' highlight: `viewport-selection`.
     pub selection: Rgba,
+    /// The fit map's scale (ticket 33): `map-0` (no strain) … `map-4`, the ink ramp of the
+    /// design system's maps.
+    pub map: [Rgba; 5],
 }
 
 impl Default for ViewportPalette {
@@ -65,6 +70,13 @@ impl Default for ViewportPalette {
             key: [0.78, 0.78, 0.78, 1.0],
             cloth: shared::VIEWPORT_CLOTH,
             selection: shared::VIEWPORT_SELECTION,
+            map: [
+                shared::MAP_0,
+                shared::MAP_1,
+                shared::MAP_2,
+                shared::MAP_3,
+                shared::MAP_4,
+            ],
         }
     }
 }
@@ -239,6 +251,14 @@ pub struct ViewportRenderer {
     cloth_parts: Vec<(std::ops::Range<u32>, wgpu::BindGroup)>,
     /// What `cloth_parts` was made from.
     cloth_part_list: Vec<ClothPart>,
+    /// The fit map (ticket 33): on or off, its pipeline and uniform, the strain kernel, and the
+    /// kernel's buffers for the cloth (made by [`Self::set_fit_cloth`], dropped with the cloth).
+    fit_map: bool,
+    fit_pipeline: wgpu::RenderPipeline,
+    fit_uniform: wgpu::Buffer,
+    fit_bind_group: wgpu::BindGroup,
+    strain: StrainPipeline,
+    fit_cloth: Option<StrainCloth>,
 }
 
 impl ViewportRenderer {
@@ -291,6 +311,32 @@ impl ViewportRenderer {
             label: Some("viewport mesh"),
             bind_group_layouts: &[Some(&frame_layout), Some(&material_layout)],
             immediate_size: 0,
+        });
+        let fit_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("viewport fit"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                ..uniform_entry(std::mem::size_of::<FitUniform>())
+            }],
+        });
+        let fit_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("viewport fit"),
+            bind_group_layouts: &[Some(&frame_layout), Some(&fit_layout)],
+            immediate_size: 0,
+        });
+        let fit_uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("viewport fit"),
+            size: std::mem::size_of::<FitUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let fit_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("viewport fit"),
+            layout: &fit_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 1,
+                resource: fit_uniform.as_entire_binding(),
+            }],
         });
         let targets = [Some(wgpu::ColorTargetState {
             format,
@@ -347,6 +393,20 @@ impl ViewportRenderer {
                 }],
             },
         };
+        let primitive = wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            front_face: wgpu::FrontFace::Ccw,
+            // Two-sided (cloth); the shader flips the normal of back faces.
+            cull_mode: None,
+            ..Default::default()
+        };
+        let depth_stencil = Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Greater),
+            stencil: Default::default(),
+            bias: Default::default(),
+        });
         let mesh_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("viewport mesh"),
             layout: Some(&mesh_layout),
@@ -356,24 +416,47 @@ impl ViewportRenderer {
                 compilation_options: Default::default(),
                 buffers: &[Some(vec4_buffer(0)), Some(vec4_buffer(1))],
             },
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                front_face: wgpu::FrontFace::Ccw,
-                // Two-sided (cloth); the shader flips the normal of back faces.
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Greater),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            primitive,
+            depth_stencil: depth_stencil.clone(),
             multisample,
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("mesh_fs"),
+                compilation_options: Default::default(),
+                targets: &targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        // The fit map: the cloth's positions and normals, and its strain (one f32 per slot).
+        let strain_buffer = wgpu::VertexBufferLayout {
+            array_stride: 4,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &[wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32,
+                offset: 0,
+                shader_location: 2,
+            }],
+        };
+        let fit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("viewport fit"),
+            layout: Some(&fit_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("fit_vs"),
+                compilation_options: Default::default(),
+                buffers: &[
+                    Some(vec4_buffer(0)),
+                    Some(vec4_buffer(1)),
+                    Some(strain_buffer),
+                ],
+            },
+            primitive,
+            depth_stencil,
+            multisample,
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fit_fs"),
                 compilation_options: Default::default(),
                 targets: &targets,
             }),
@@ -394,6 +477,12 @@ impl ViewportRenderer {
             cloth: None,
             cloth_parts: Vec::new(),
             cloth_part_list: Vec::new(),
+            fit_map: false,
+            fit_pipeline,
+            fit_uniform,
+            fit_bind_group,
+            strain: StrainPipeline::new(device),
+            fit_cloth: None,
         }
     }
 
@@ -436,6 +525,7 @@ impl ViewportRenderer {
     pub fn set_cloth(&mut self, device: &wgpu::Device, cloth: Option<MeshBuffers>, color: Rgba) {
         self.cloth_parts.clear();
         self.cloth_part_list.clear();
+        self.fit_cloth = None;
         self.cloth = cloth.map(|mesh| GpuMesh {
             material: self.material(device, MaterialUniform::cloth(color, None), "cloth"),
             positions: mesh.positions,
@@ -468,6 +558,47 @@ impl ViewportRenderer {
                 )
             })
             .collect();
+    }
+
+    /// Shows the fit map (ticket 33) on the cloth, or the fabric colors. The map needs the
+    /// cloth's rest shape: see [`Self::wants_fit_cloth`].
+    pub fn set_fit_map(&mut self, on: bool) {
+        self.fit_map = on;
+    }
+
+    pub fn fit_map(&self) -> bool {
+        self.fit_map
+    }
+
+    /// True if the map is on and the cloth has no rest shape for it yet: call
+    /// [`Self::set_fit_cloth`] (after each [`Self::set_cloth`]).
+    pub fn wants_fit_cloth(&self) -> bool {
+        self.fit_map && self.cloth.is_some() && self.fit_cloth.is_none()
+    }
+
+    /// Gives the strain kernel the rest shape of the cloth of the last [`Self::set_cloth`] (its
+    /// slots are the cloth's vertices), or drops it with `None`. Without a cloth it does nothing.
+    pub fn set_fit_cloth(&mut self, device: &wgpu::Device, data: Option<FitClothData<'_>>) {
+        self.fit_cloth = match (&self.cloth, data) {
+            (Some(cloth), Some(data)) => Some(StrainCloth::new(
+                device,
+                &self.strain,
+                &cloth.positions,
+                data,
+            )),
+            _ => None,
+        };
+    }
+
+    /// The strain kernel's buffers for the cloth, if it has them (the strain of each slot after
+    /// the last frame drawn with the map on, or [`StrainCloth::encode`]).
+    pub fn fit_cloth(&self) -> Option<&StrainCloth> {
+        self.fit_cloth.as_ref()
+    }
+
+    /// The strain kernel's pipeline (it can run on other buffers too: the browser test's strip).
+    pub fn strain_pipeline(&self) -> &StrainPipeline {
+        &self.strain
     }
 
     fn material(
@@ -590,6 +721,20 @@ impl ViewportRenderer {
             0,
             bytemuck::bytes_of(&FrameUniform::new(camera, palette)),
         );
+        // The fit map: the strain at the positions of this frame, before they are drawn.
+        let fit = if self.fit_map && self.cloth.is_some() {
+            self.fit_cloth.as_ref()
+        } else {
+            None
+        };
+        if let Some(fit) = fit {
+            queue.write_buffer(
+                &self.fit_uniform,
+                0,
+                bytemuck::bytes_of(&FitUniform::new(palette.map, &FIT_SCALE)),
+            );
+            fit.encode(encoder);
+        }
         let targets = self.targets.as_ref().expect("made above");
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("viewport"),
@@ -627,7 +772,14 @@ impl ViewportRenderer {
             pass.set_vertex_buffer(1, mesh.normals.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             let is_cloth = self.cloth.as_ref().is_some_and(|c| std::ptr::eq(c, mesh));
-            if is_cloth && !self.cloth_parts.is_empty() {
+            if let Some(fit) = fit.filter(|_| is_cloth) {
+                // The whole cloth in the color of its strain (not its fabrics').
+                pass.set_pipeline(&self.fit_pipeline);
+                pass.set_bind_group(1, &self.fit_bind_group, &[]);
+                pass.set_vertex_buffer(2, fit.strains().slice(..));
+                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                pass.set_pipeline(&self.mesh_pipeline);
+            } else if is_cloth && !self.cloth_parts.is_empty() {
                 for (range, material) in &self.cloth_parts {
                     let range = range.start.min(mesh.index_count)..range.end.min(mesh.index_count);
                     if !range.is_empty() {
@@ -680,7 +832,14 @@ mod tests {
         )
         .validate(&module)
         .expect("the WGSL is valid");
-        for entry in ["ground_vs", "ground_fs", "mesh_vs", "mesh_fs"] {
+        for entry in [
+            "ground_vs",
+            "ground_fs",
+            "mesh_vs",
+            "mesh_fs",
+            "fit_vs",
+            "fit_fs",
+        ] {
             assert!(
                 module.entry_points.iter().any(|e| e.name == entry),
                 "{entry}"
@@ -723,6 +882,18 @@ mod tests {
         let inverse = glam::Mat4::from_cols_array_2d(&frame.inverse_view_proj);
         assert!((view_proj * inverse).abs_diff_eq(glam::Mat4::IDENTITY, 1e-4));
         assert_eq!(frame.eye[..3], camera.eye().as_vec3().to_array());
+    }
+
+    #[test]
+    fn the_fit_map_colors_are_the_map_tokens() {
+        let palette = ViewportPalette::default();
+        assert_eq!(palette.map[0], toile_tokens::shared::MAP_0);
+        assert_eq!(palette.map[4], toile_tokens::shared::MAP_4);
+        // Lightness falls at every stop (the design system's ink ramp).
+        let luminance = |[r, g, b, _]: Rgba| 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        for pair in palette.map.windows(2) {
+            assert!(luminance(pair[0]) > luminance(pair[1]), "{pair:?}");
+        }
     }
 
     #[test]
