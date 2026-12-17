@@ -7,8 +7,7 @@ with a `group` show under a small heading ("My fabrics"), in the order of their 
   import { Select } from 'bits-ui';
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
-  import { getLocale, getPropContext } from '../context.js';
-  import { uiText } from '../i18n.js';
+  import { getPropContext, getUiText } from '../context.js';
 
   interface Item {
     value: string;
@@ -37,7 +36,7 @@ with a `group` show under a small heading ("My fabrics"), in the order of their 
     class: cls,
   }: Props = $props();
 
-  const locale = getLocale();
+  const ui = getUiText();
   const uid = $props.id();
   const labelId = `${uid}-label`;
   const prop = getPropContext();
@@ -75,7 +74,7 @@ with a `group` show under a small heading ("My fabrics"), in the order of their 
     {disabled}
   >
     <Select.Trigger class="tl-field tl-select" aria-labelledby={labelledBy}>
-      <span class="tl-select__value">{current?.label ?? placeholder ?? uiText(locale(), 'ui.selectOption')}</span>
+      <span class="tl-select__value">{current?.label ?? placeholder ?? ui.text('ui.selectOption')}</span>
       <ChevronDown class="tl-icon" aria-hidden="true" />
     </Select.Trigger>
     <Select.Portal>
