@@ -214,6 +214,18 @@ pub fn measure_fabric(
     to_js(&Measured { values, problems })
 }
 
+/// The longest mesh edge length (mm) with which a fabric of these values drapes as it should
+/// (`FabricProperties::mesh_edge_limit`, tickets 38 and 45: the drape lab's rule); the inspector
+/// warns above it. Throws if `properties` is not a FabricProperties.
+#[wasm_bindgen(js_name = meshEdgeLimit)]
+pub fn mesh_edge_limit(
+    #[wasm_bindgen(unchecked_param_type = "FabricProperties")] properties: JsValue,
+) -> Result<f64, JsError> {
+    let properties: FabricProperties = serde_wasm_bindgen::from_value(properties)
+        .map_err(|e| JsError::new(&format!("The fabric values are not valid: {e}")))?;
+    Ok(properties.mesh_edge_limit())
+}
+
 /// The key of the preset that a piece without a fabric has.
 #[wasm_bindgen(js_name = defaultFabricPreset)]
 pub fn default_fabric_preset() -> String {
@@ -266,7 +278,7 @@ impl ViewportCanvas {
     // ---- For tests only (the browser test's GPU check of the lab); not used by the UI.
 
     /// The cantilever lab test of ticket 25 (`toile_sim::lab::Cantilever`) for the preset `key`,
-    /// a strip along the warp (`warp`) or the weft, at a mesh edge of 1/8 of its bending length:
+    /// a strip along the warp (`warp`) or the weft, at the lab's mesh edge (`Cantilever::edge`):
     /// `frames` frames on the GPU and on the CPU reference, from a start bent less and a start
     /// bent more than the rest shape. Resolves to a `LabCantilever`. Does not touch the cloth.
     #[wasm_bindgen(js_name = labCantilever, unchecked_return_type = "Promise<LabCantilever>")]
@@ -279,7 +291,8 @@ impl ViewportCanvas {
         let fabric = Fabric::preset(key)
             .ok_or_else(|| JsError::new(&format!("No fabric preset \"{key}\"")))?;
         let c = Cantilever::bending_length(&fabric, warp);
-        let strip = Cantilever::new(fabric, warp, c / 8.0);
+        let edge = Cantilever::edge(&fabric, warp);
+        let strip = Cantilever::new(fabric, warp, edge);
         let params = SimParams::INTERACTIVE;
         let device = self.gpu.device.clone();
         let queue = self.gpu.queue.clone();
@@ -323,7 +336,7 @@ impl ViewportCanvas {
             to_js(&LabResult {
                 preset,
                 bending_length: c,
-                edge: c / 8.0,
+                edge,
                 vertices,
                 frames,
                 expected: Cantilever::expected(),

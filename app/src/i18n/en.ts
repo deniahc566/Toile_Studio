@@ -363,7 +363,7 @@ export const en = {
   'fabric.friction': 'Friction',
   'fabric.defaultNote': 'These pieces have the default fabric: {name}. Add a fabric from the library to change it.',
   'fabric.bendingLength': 'Bending length: {warp} mm (warp), {weft} mm (weft).',
-  'fabric.stiffEdge': 'If the mesh edge length is more than {limit} mm, this fabric drapes too stiffly.',
+  'fabric.coarseEdge': 'If the mesh edge length is more than {limit} mm, the drape of this fabric is not correct.',
   'fabric.measurements': 'Measurements',
   'fabric.measuredOn': 'Measured on {date}. Fabric type: {type}.',
   'fabric.square': 'Square of 10 × 10 cm',

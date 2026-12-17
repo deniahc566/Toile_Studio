@@ -364,7 +364,7 @@ export const vi: Record<MessageKey, string> = {
   'fabric.friction': 'Ma sát',
   'fabric.defaultNote': 'Các chi tiết này có vải mặc định: {name}. Để đổi vải, thêm một vải mẫu.',
   'fabric.bendingLength': 'Độ dài uốn: {warp} mm (sợi dọc), {weft} mm (sợi ngang).',
-  'fabric.stiffEdge': 'Nếu độ dài cạnh lưới lớn hơn {limit} mm, vải này rủ quá cứng.',
+  'fabric.coarseEdge': 'Nếu độ dài cạnh lưới lớn hơn {limit} mm, độ rủ của vải này không đúng.',
   'fabric.measurements': 'Số đo',
   'fabric.measuredOn': 'Ngày đo: {date}. Loại vải: {type}.',
   'fabric.square': 'Miếng vuông 10 × 10 cm',

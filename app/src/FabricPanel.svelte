@@ -312,7 +312,7 @@ puts it on the pieces (one undo step).
     {#if longEdge && edgeLimit != null}
       <p class="note warning" role="status">
         <TriangleAlert class="tl-icon" aria-hidden="true" />
-        {t('fabric.stiffEdge', { limit: edgeLimit })}
+        {t('fabric.coarseEdge', { limit: edgeLimit })}
       </p>
     {/if}
     {#if measured}

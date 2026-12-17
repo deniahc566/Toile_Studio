@@ -831,4 +831,36 @@ mod tests {
             assert!(PRESETS.iter().any(|p| p.family == *t), "{}", t.key);
         }
     }
+
+    #[test]
+    fn the_mesh_edge_limits_of_the_library() {
+        // Ticket 45: 1.8 × the longer bending length, but 19 mm for 19.5–31 mm. At the 20 mm
+        // default, nine of the 30 presets warn: the eight of that band and the rib knit.
+        let limit = |key: &str| preset(key).unwrap().properties().mesh_edge_limit();
+        assert_eq!(limit("cotton-jersey"), 20.0);
+        assert_eq!(limit("silk-satin"), 28.0);
+        assert_eq!(limit("cotton-poplin"), 34.0);
+        assert_eq!(limit("rib-knit"), 17.0);
+        assert_eq!(limit("cotton-twill"), 19.0);
+        assert_eq!(limit("denim"), 65.0);
+        let warned: Vec<&str> = PRESETS
+            .iter()
+            .filter(|p| p.properties().mesh_edge_limit() < 20.0)
+            .map(|p| p.key)
+            .collect();
+        assert_eq!(
+            warned,
+            [
+                "silk-organza",
+                "polyester-taffeta",
+                "linen",
+                "rib-knit",
+                "wool-coating",
+                "stretch-twill",
+                "cotton-twill",
+                "corduroy",
+                "velvet",
+            ]
+        );
+    }
 }

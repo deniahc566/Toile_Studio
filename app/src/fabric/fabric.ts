@@ -1,5 +1,5 @@
 // The fabric of the selected pieces in the inspector (ticket 18): pure helpers for FabricPanel.
-import { fabricTypes, type FabricPreset, type FabricProperties, type FabricSnapshot, type PieceSnapshot } from '../generated/toile_web.js';
+import { fabricTypes, meshEdgeLimit as engineMeshEdgeLimit, type FabricPreset, type FabricProperties, type FabricSnapshot, type PieceSnapshot } from '../generated/toile_web.js';
 import { engineText, t, type MessageKey } from '../i18n/i18n.svelte.js';
 
 /** The name of a library preset in the language in use (ticket 39: the catalogs have it, `preset.<key>.name`). */
@@ -41,9 +41,6 @@ export const RANGES = {
   thickness: [0.01, 20],
   friction: [0, 2],
 } as const;
-
-/** The smallest mesh edge length, mm (toile_engine::MIN_MESH_EDGE_LENGTH). */
-const MIN_EDGE = 5;
 
 /** Fabric colors for the swatches: product data, not tokens. The first five are the library's. `name`: a key of the catalogs. */
 export const FABRIC_COLORS: { name: MessageKey; color: string }[] = [
@@ -106,14 +103,13 @@ export function bendingLengths(properties: FabricProperties): [number, number] {
 }
 
 /**
- * The longest mesh edge length (mm) with which the fabric drapes as it should: 1.8 × its longer
- * bending length, rounded to the mm, at least the smallest edge. From the drape lab tests of
- * ticket 38 (`crates/sim/tests/lab.rs`, `mesh_edge_limit`): every library fabric drapes within 10
- * points of its 5 mm drape at 10 and 20 mm; on coarser meshes the drape is too stiff. The limits:
- * cotton jersey 20 mm, silk satin 28, wool suiting 29, cotton poplin 34, denim 65 (see the README
- * for the drapes between).
+ * The longest mesh edge length (mm) with which the fabric drapes within 10 points of its drape on
+ * a 5 mm mesh: the engine's rule (`FabricProperties::mesh_edge_limit`, tickets 38 and 45, fitted on
+ * the drape lab of `crates/sim/tests/lab.rs`, which checks this same rule). With c the longer
+ * bending length: 1.8 × c, rounded (a limp fabric drapes too stiffly on a coarser mesh), but 19 mm
+ * for c from 19.5 to 31 mm (those drape too softly at 20 mm), at least 5 mm. At the 20 mm default
+ * nine library fabrics warn: rib knit (17 mm) and the eight of that band (19 mm).
  */
 export function meshEdgeLimit(properties: FabricProperties): number {
-  const [warp, weft] = bendingLengths(properties);
-  return Math.max(MIN_EDGE, Math.round(1.8 * Math.max(warp, weft)));
+  return engineMeshEdgeLimit(properties);
 }
