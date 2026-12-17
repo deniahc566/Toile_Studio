@@ -282,6 +282,40 @@ describe('Simulation', () => {
     expect(host.beforeFrame!().draw).toBe(true);
   });
 
+  it('goes on from the cloth after a fabric or grainline change, running, paused or at rest (ticket 30)', async () => {
+    const { host, canvas, simulation } = setup();
+    simulation.play();
+    host.beforeFrame!();
+    canvas.sync = 'refabric';
+    simulation.sync();
+    simulation.sync();
+    expect(canvas.reads).toBe(1);
+    expect(host.beforeFrame!()).toEqual({ draw: false, more: true });
+    canvas.finish!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(canvas.builds).toBe(2);
+    expect(simulation.state).toBe('running');
+
+    host.frames();
+    expect(simulation.state).toBe('rest');
+    canvas.sync = 'refabric';
+    simulation.sync();
+    canvas.finish!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(canvas.builds).toBe(3);
+    expect(simulation.state).toBe('running');
+    simulation.pause();
+    canvas.sync = 'refabric';
+    simulation.sync();
+    canvas.finish!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(canvas.builds).toBe(4);
+    expect(simulation.state).toBe('paused');
+  });
+
   it('turns off when no piece is left, or when Pause comes before the meshes', () => {
     const { canvas, simulation, needed } = setup();
     simulation.play();

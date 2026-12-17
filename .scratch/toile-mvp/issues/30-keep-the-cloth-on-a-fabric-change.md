@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A fabric change keeps every vertex's position and velocity and the seams' state; the new stiffness, weight and friction apply from the next step. A cloth at rest simulates again.
-- [ ] A grainline change does the same (the mesh is the same; only the warp and weft directions change).
-- [ ] A fabric color change still only redraws.
-- [ ] Browser check: the sample bodice at rest in cotton poplin, then Denim: no vertex moves at the change, the cloth settles to a new shape, then Silk satin the same. GPU and CPU stay equal.
-- [ ] Unit tests for the new sync result, and a native test of the state carried over a fabric change.
+- [x] A fabric change keeps every vertex's position and velocity and the seams' state; the new stiffness, weight and friction apply from the next step. A cloth at rest simulates again.
+- [x] A grainline change does the same (the mesh is the same; only the warp and weft directions change).
+- [x] A fabric color change still only redraws.
+- [x] Browser check: the sample bodice at rest in cotton poplin, then Denim: no vertex moves at the change, the cloth settles to a new shape, then Silk satin the same. GPU and CPU stay equal.
+- [x] Unit tests for the new sync result, and a native test of the state carried over a fabric change.
