@@ -14,7 +14,9 @@
 //! - Drape (the principle of the Cusick drape tester, BS 5058 / ISO 9073-9): a circle 30 cm across
 //!   on a disc 18 cm across; the drape coefficient and its nodes; the drape coefficient rises with
 //!   the bending length. A preset's drape coefficient is the median of five starts (a drape has
-//!   several shapes at rest; ticket 32), and at the app's 20 mm it is within 10 points of 5 mm.
+//!   several shapes at rest; ticket 32), and at 10 mm and the app's 20 mm it is within 10 points
+//!   of 5 mm. The run lowers the cloth over 2 s (gravity rises from 0) before it waits for rest
+//!   (ticket 38). Coarser meshes drape too stiffly: the inspector's mesh edge warning.
 //! - The bending energy of a warp and a weft cylinder at any grain angle, for warp/weft bending
 //!   ratios from 1 / 20 to 20 (no solver run: quick).
 //!
@@ -572,9 +574,39 @@ fn lift(seed: u64, vertex: usize) -> f32 {
     ((unit - 0.5) * 2.0e-4) as f32
 }
 
+/// The seconds over which a drape run lowers the cloth: gravity rises from 0 to g in this time,
+/// and the run checks for rest only after it (ticket 38). Dropped flat at full gravity, a stiff
+/// skirt swings about the disc's edge faster than 6 steps of 6 sweeps follow: the sweeps do not
+/// carry the edge hinge's moment out along the skirt, so the steps add energy (denim at 10 mm:
+/// 7.8 mJ more than at the start after 0.4 s, where gravity has given 3.6 mJ; converged steps
+/// lose energy). The skirt then folds under the disc and blew up (denim) or stayed in a crushed fold
+/// (silk). Lowered over 2 s, every start comes to rest (see the README).
+const LOWER_SECONDS: f64 = 2.0;
+
+/// Lowers the cloth of `lab` onto its pins over [`LOWER_SECONDS`]: each frame runs with the
+/// gravity of that moment (a solver per frame, the state carried over, see
+/// [`CpuSolver::set_state`]).
+fn lower(lab: &mut Lab) {
+    let frames = (LOWER_SECONDS / lab.solver.params().frame_time as f64).round() as usize;
+    let params = *lab.solver.params();
+    for frame in 1..=frames {
+        let share = frame as f32 / frames as f32;
+        let mut solver = CpuSolver::new(
+            lab.solver.setup().clone(),
+            SimParams {
+                gravity: params.gravity * share,
+                ..params
+            },
+        );
+        solver.set_state(&lab.solver.state());
+        solver.frame();
+        lab.solver.set_state(&solver.state());
+    }
+}
+
 /// A circle 30 cm across, its vertices over the 18 cm disc pinned (an internal line on the disc's
-/// edge gives them a ring of vertices), the rest hanging, at rest or after `max_seconds`. It
-/// starts flat, each vertex raised by [`lift`] for the start `seed`.
+/// edge gives them a ring of vertices), the rest hanging, at rest or after `max_seconds` (after
+/// it is lowered, [`lower`]). It starts flat, each vertex raised by [`lift`] for the start `seed`.
 fn drape(fabric: Fabric, h: f64, max_seconds: f64, seed: u64) -> Drape {
     let mut input = MeshInput::new(circle(SAMPLE_RADIUS), h);
     let edge = circle(DISC_RADIUS);
@@ -605,7 +637,9 @@ fn drape(fabric: Fabric, h: f64, max_seconds: f64, seed: u64) -> Drape {
     let coefficient = |lab: &Lab| {
         (projected_area(&lab.solver.x, &triangles, 0.001, half) - disc) / (sample - disc)
     };
+    lower(&mut lab);
     let (value, seconds) = settle(&mut lab, coefficient, 0.002, max_seconds);
+    let seconds = seconds + LOWER_SECONDS;
     let outline: Vec<Vec3> = (0..mesh.boundary_len())
         .map(|v| lab.solver.x[lab.slots[v] as usize])
         .collect();
@@ -665,11 +699,12 @@ fn check_drape(scale: f32, edges: &[f64]) -> Vec<f64> {
 
 #[test]
 fn drape_coefficient_rises_with_the_bending_length() {
-    // The bending radius at the disc's edge is about 8 mm for this cotton (c 24 / 20 mm). From the
-    // flat start it drapes DC 70 % at h 5 mm, 66 % at 10 mm and 65 % at 20 mm (ticket 32: a hinge
-    // stores tan²(θ / 2); with sin²(θ / 2) h 10 mm gave 21 %, a fold over few edges was too
-    // cheap). At 10 mm a start raised by 0.1 mm can still end folded flat on the disc's edge (DC
-    // 14–24 %, see the README). The stiff fabric checks h against h / 2 here; the slow test below
+    // The bending radius at the disc's edge is about 8 mm for this cotton (c 24 / 20 mm). Dropped
+    // flat at full gravity it draped DC 70 % at h 5 mm, 66 % at 10 mm and 65 % at 20 mm (ticket
+    // 32: a hinge stores tan²(θ / 2); with sin²(θ / 2) h 10 mm gave 21 %, a fold over few edges
+    // was too cheap), and at 10 mm a start raised by 0.1 mm could end folded flat on the disc's
+    // edge (DC 14–24 %). Lowered (ticket 38): 74 % at 5 mm; the stiff fabric (× 4) 87.5 % at
+    // 10 mm and 89.4 % at 5 mm. The stiff fabric checks h against h / 2 here; the slow test below
     // checks the others.
     let [cotton, double, stiff] = std::thread::scope(|scope| {
         let cotton = scope.spawn(|| check_drape(1.0, &[5.0]));
@@ -931,9 +966,10 @@ fn every_preset_stretch_follows_its_measured_point_and_its_shear_rigidity() {
     each_preset(|preset, fabric| check_preset_stretch(preset, fabric, 5.0));
 }
 
-/// The longest a preset's drape runs, simulated seconds. The silk satin (light, its shear stiff
-/// for its weight) first hangs almost straight (DC 1 % after 8 s at h 5 mm), then its folds
-/// open slowly: DC 25 % at 16 s, 50 % at 28 s, then it stays within 3 points (ticket 18).
+/// The longest a preset's drape runs, simulated seconds. Dropped at full gravity, the silk satin
+/// (light, its shear stiff for its weight) first hung almost straight (DC 1 % after 8 s at h
+/// 5 mm), then its folds opened slowly: DC 25 % at 16 s, 50 % at 28 s (ticket 18). Lowered
+/// (ticket 38), every preset rests within 21 s at 5 mm and 7 s at 10 mm.
 const PRESET_DRAPE_SECONDS: f64 = 40.0;
 
 /// The starts of a preset's drape ([`lift`]): its DC is the median of these runs. A drape has
@@ -944,11 +980,11 @@ const DRAPE_SEEDS: u64 = 5;
 /// Each preset's DC (%) at 5 mm, the median over [`DRAPE_SEEDS`] starts, as the slow test
 /// `every_preset_on_a_mesh_twice_as_fine` measures it (it checks this table within 3 points).
 const DRAPE_AT_5_MM: [(&str, f64); 5] = [
-    ("silk-satin", 57.6),
-    ("cotton-poplin", 57.9),
-    ("cotton-jersey", 16.3),
-    ("wool-suiting", 50.9),
-    ("denim", 90.3),
+    ("silk-satin", 56.2),
+    ("cotton-poplin", 59.6),
+    ("cotton-jersey", 23.8),
+    ("wool-suiting", 51.3),
+    ("denim", 90.0),
 ];
 
 /// The DC of a preset at 5 mm, from [`DRAPE_AT_5_MM`] (%).
@@ -1030,6 +1066,66 @@ fn every_preset_drapes_at_20_mm_within_10_points_of_its_drape_at_5_mm() {
     // The heaviest and stiffest preset against the lightest.
     let (heavy, light) = (dc("denim"), dc("silk-satin"));
     assert!(heavy - light > 0.2, "20 mm: denim {heavy} silk {light}");
+}
+
+#[test]
+fn every_preset_drapes_at_10_mm_within_10_points_of_its_drape_at_5_mm() {
+    // Ticket 38: before the drape runs lowered the cloth ([`LOWER_SECONDS`]), denim at 10 mm blew
+    // up (DC 11–36 % and 6.5–7 m/s after 40 s in four of five starts) and silk stayed in a crushed
+    // fold in two of five (29 and 38 %). About a minute (25 drapes of 921 vertices).
+    for (key, dc) in
+        each_preset(|preset, fabric| (preset.key, check_preset_drape(preset, fabric, 10.0)))
+    {
+        let fine = drape_at_5_mm(key);
+        println!(
+            "drape {key}: DC {:.1} % at 10 mm, {fine:.1} % at 5 mm ({:+.1} points)",
+            dc * 100.0,
+            dc * 100.0 - fine
+        );
+        assert!((dc * 100.0 - fine).abs() < 10.0, "{key}: {dc} at 10 mm");
+    }
+}
+
+/// The longest mesh edge length (mm) with which a fabric drapes as it should: 1.8 × its longer
+/// bending length, rounded to the mm, at least 5 mm. The same rule as `meshEdgeLimit` in
+/// `app/src/fabric/fabric.ts` (the inspector's warning, ticket 38).
+fn mesh_edge_limit(fabric: &Fabric) -> f64 {
+    let longer =
+        Cantilever::bending_length(fabric, true).max(Cantilever::bending_length(fabric, false));
+    (1.8 * longer).round().max(5.0)
+}
+
+#[test]
+fn every_preset_drapes_within_10_points_at_30_and_40_mm_where_the_mesh_edge_warning_is_off() {
+    // Ticket 38: the inspector warns when a piece's mesh edge is longer than
+    // [`mesh_edge_limit`]. At 30 and 40 mm a preset under its limit drapes within 10 points of
+    // 5 mm (poplin at 30 mm, denim at both); the others are printed (the warning is on): coarse
+    // meshes drape too stiffly (the DC rises: jersey +11 points at 30 mm, silk, poplin and wool
+    // +10 to +16 at 40 mm). Quick.
+    let runs = each_preset(|preset, fabric| {
+        let limit = mesh_edge_limit(&fabric);
+        let dcs = [30.0, 40.0].map(|h| check_fabric_drape(preset.key, fabric, h, None));
+        (preset.key, limit, dcs)
+    });
+    for (key, limit, dcs) in runs {
+        let fine = drape_at_5_mm(key);
+        for (h, dc) in [30.0, 40.0].into_iter().zip(dcs) {
+            let warned = h > limit;
+            println!(
+                "drape {key}: DC {:.1} % at {h} mm, {fine:.1} % at 5 mm ({:+.1} points); limit \
+                 {limit} mm, warning {}",
+                dc * 100.0,
+                dc * 100.0 - fine,
+                if warned { "on" } else { "off" }
+            );
+            if !warned {
+                assert!(
+                    (dc * 100.0 - fine).abs() < 10.0,
+                    "{key}: {dc} at {h} mm, limit {limit}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
