@@ -24,7 +24,7 @@ its legend at the bottom right.
   import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
   import { Engine } from './generated/toile_web.js';
-  import type { GpuStore } from './gpu.svelte.js';
+  import { noWebGpuAdvice, type GpuStore } from './gpu.svelte.js';
   import { ArrangeInput } from './viewport/arrange-input.js';
   import FitMapLegend from './viewport/FitMapLegend.svelte';
   import { fitMapTestHook } from './viewport/fit-map.js';
@@ -209,7 +209,7 @@ its legend at the bottom right.
       {:else if gpu.status === 'unsupported'}
         <div class="notice" role="status">
           <p><strong>The 3D view cannot show.</strong></p>
-          <p>This browser does not have WebGPU. Use Safari 26 or later, Chrome or Edge.</p>
+          <p>{noWebGpuAdvice(navigator)}</p>
         </div>
       {:else if gpu.status === 'failed'}
         <div class="notice" role="status">
