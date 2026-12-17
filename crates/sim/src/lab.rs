@@ -87,6 +87,7 @@ pub fn piece(
         positions,
         pins,
         gravity_start: None,
+        layer: 0,
     }
 }
 

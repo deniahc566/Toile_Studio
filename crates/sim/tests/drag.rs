@@ -79,6 +79,7 @@ fn piece(mesh: &Mesh, x0: f32, fabric: Fabric, pins: Pins) -> ClothPiece<'_> {
         positions,
         pins,
         gravity_start: None,
+        layer: 0,
     }
 }
 

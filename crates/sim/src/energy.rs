@@ -768,7 +768,7 @@ mod tests {
             distance: 0.0021,
             friction: 0.3,
             stiffness: 1350.0,
-            pad: 0.0,
+            radius: 0.0,
         };
         let n = Vec3::new(0.0, 0.6, 0.8);
         let d = contact.distance + 6.0e-6;

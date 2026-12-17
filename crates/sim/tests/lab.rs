@@ -610,8 +610,8 @@ fn count_nodes(outline: &[Vec3]) -> usize {
 }
 
 /// What a drape run measured: the drape coefficient, the nodes, the seconds, the vertex count,
-/// whether it came to rest before the run's end, and the smallest area of a triangle at the end
-/// against its area flat.
+/// whether it came to rest before the run's end, the smallest area of a triangle at the end
+/// against its area flat, and the edges through the cloth at the end ([`crossings`], ticket 46).
 struct Drape {
     coefficient: f64,
     nodes: usize,
@@ -619,6 +619,60 @@ struct Drape {
     count: usize,
     at_rest: bool,
     smallest: f64,
+    crossings: usize,
+}
+
+/// The edges of a cloth (the mesh `mesh`, slot `slots[v]` of its vertex `v`, at `x`) that pass
+/// through one of its triangles far from them in the pattern (more than 20 mm from the edge's
+/// middle to the triangle's centre, flat): where the cloth folded through itself (ticket 46).
+fn crossings(mesh: &toile_mesher::Mesh, slots: &[u32], x: &[Vec3]) -> usize {
+    let at = |v: u32| x[slots[v as usize] as usize].as_dvec3();
+    let rest = |v: u32| {
+        let p = mesh.positions[v as usize];
+        DVec2::new(p.x, p.y)
+    };
+    let mut edges: Vec<(u32, u32)> = mesh
+        .triangles
+        .iter()
+        .flat_map(|t| (0..3).map(move |k| (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]))))
+        .collect();
+    edges.sort_unstable();
+    edges.dedup();
+    let mut count = 0;
+    for t in &mesh.triangles {
+        let [a, b, c] = t.map(at);
+        let (lo, hi) = (a.min(b).min(c), a.max(b).max(c));
+        let centre = (rest(t[0]) + rest(t[1]) + rest(t[2])) / 3.0;
+        for &(p, q) in &edges {
+            if t.contains(&p) || t.contains(&q) {
+                continue;
+            }
+            let (xp, xq) = (at(p), at(q));
+            if xp.min(xq).cmpgt(hi).any() || xp.max(xq).cmplt(lo).any() {
+                continue;
+            }
+            if ((rest(p) + rest(q)) * 0.5).distance(centre) < 20.0 {
+                continue;
+            }
+            // Möller–Trumbore: the segment p–q through the triangle.
+            let d = xq - xp;
+            let (e1, e2) = (b - a, c - a);
+            let pv = d.cross(e2);
+            let det = e1.dot(pv);
+            if det.abs() < 1.0e-18 {
+                continue;
+            }
+            let tv = xp - a;
+            let u = tv.dot(pv) / det;
+            let qv = tv.cross(e1);
+            let v = d.dot(qv) / det;
+            let s = e2.dot(qv) / det;
+            if u >= 0.0 && v >= 0.0 && u + v <= 1.0 && s > 0.0 && s < 1.0 {
+                count += 1;
+            }
+        }
+    }
+    count
 }
 
 /// The height (m) of a vertex at the start of the drape run `seed`: 0 for the seed 0 (flat), else
@@ -671,6 +725,18 @@ fn lower(lab: &mut Lab) {
 /// it is lowered, [`lower`], if `lowered`; else dropped flat at full gravity). It starts flat,
 /// each vertex raised by [`lift`] for the start `seed`.
 fn drape(fabric: Fabric, h: f64, max_seconds: f64, seed: u64, lowered: bool) -> Drape {
+    drape_run(fabric, h, max_seconds, seed, lowered, true)
+}
+
+/// [`drape`], with the cloth colliding with itself or not (ticket 46).
+fn drape_run(
+    fabric: Fabric,
+    h: f64,
+    max_seconds: f64,
+    seed: u64,
+    lowered: bool,
+    collide: bool,
+) -> Drape {
     let mut input = MeshInput::new(circle(SAMPLE_RADIUS), h);
     let edge = circle(DISC_RADIUS);
     input.internal_lines = vec![Path {
@@ -687,7 +753,10 @@ fn drape(fabric: Fabric, h: f64, max_seconds: f64, seed: u64, lowered: bool) -> 
         .collect();
     // The disc's edge is cubic arcs: within 0.03 mm of the circle.
     let pins = vertices(&mesh, |p| p.length() <= DISC_RADIUS + 0.05);
-    let setup = ClothSetup::build(&[piece(&mesh, fabric, grain(0.0), positions, pins)]);
+    let mut setup = ClothSetup::build(&[piece(&mesh, fabric, grain(0.0), positions, pins)]);
+    if !collide {
+        setup.collision = None;
+    }
     let mut lab = Lab::new(setup);
     let triangles: Vec<[u32; 3]> = mesh
         .triangles
@@ -730,6 +799,7 @@ fn drape(fabric: Fabric, h: f64, max_seconds: f64, seed: u64, lowered: bool) -> 
         count: mesh.vertex_count(),
         at_rest,
         smallest,
+        crossings: crossings(&mesh, &lab.slots, x),
     }
 }
 
@@ -1211,6 +1281,67 @@ fn every_preset_dropped_flat_at_10_mm_rests_uncrushed_within_10_points_of_its_dr
             assert!(run.smallest > 0.5, "{key} start {seed}: {}", run.smallest);
         }
         assert!((median - fine).abs() < 10.0, "{key}: {median} at 10 mm");
+    }
+}
+
+#[test]
+fn the_drape_at_10_mm_does_not_fold_through_itself() {
+    // Ticket 46 (README "Found, not fixed" of tickets 32 and 38: without self-collision a fold
+    // could close through the cloth and stay there): every preset at 10 mm, dropped flat (the
+    // hard start of ticket 42) and lowered, start 0, with and without the cloth colliding with
+    // itself. With it no edge of the cloth is through the cloth at rest. The five presets of
+    // tickets 32–42 (the lightest to the stiffest), one thread each.
+    let keys = [
+        "silk-satin",
+        "cotton-poplin",
+        "cotton-jersey",
+        "wool-suiting",
+        "denim",
+    ];
+    // Per preset: (lowered, colliding, the run) for each of the four runs.
+    type Runs = Vec<(bool, bool, Drape)>;
+    let all: Vec<(&str, Runs)> = std::thread::scope(|scope| {
+        let threads: Vec<_> = keys
+            .iter()
+            .map(|&key| {
+                scope.spawn(move || {
+                    let fabric = Fabric::preset(key).unwrap();
+                    let runs = [(false, true), (false, false), (true, true), (true, false)]
+                        .into_iter()
+                        .map(|(lowered, collide)| {
+                            let run =
+                                drape_run(fabric, 10.0, PRESET_DRAPE_SECONDS, 0, lowered, collide);
+                            (lowered, collide, run)
+                        })
+                        .collect();
+                    (key, runs)
+                })
+            })
+            .collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    for (key, runs) in all {
+        for (lowered, collide, run) in &runs {
+            println!(
+                "drape {key}, h 10 mm, {}, {}: DC {:.1} % after {} s{}, {} edges through the cloth",
+                if *lowered { "lowered" } else { "dropped flat" },
+                if *collide {
+                    "colliding with itself"
+                } else {
+                    "without self-collision"
+                },
+                run.coefficient * 100.0,
+                run.seconds,
+                if run.at_rest { "" } else { " (not at rest)" },
+                run.crossings,
+            );
+        }
+        for (lowered, collide, run) in &runs {
+            if *collide {
+                assert_eq!(run.crossings, 0, "{key} lowered {lowered}");
+                assert!(run.at_rest, "{key} lowered {lowered}: not at rest");
+            }
+        }
     }
 }
 

@@ -29,6 +29,12 @@
 //! A drag (tickets 17 and 34, [`Drag`]) adds the spring of each held vertex to its block
 //! ([`crate::drag::DragPoint::force`]: `k (target − x)` up to the drag's reach, then that force).
 //!
+//! The cloth collides with itself and its other pieces (ticket 46, [`crate::collide`]): before
+//! step 1 each slot finds its contacts at the positions the step starts from
+//! ([`ClothContacts::detect`]); in step 2 each iteration starts with a snapshot of the positions,
+//! and a slot adds its contacts to its block after its elements
+//! ([`crate::collide::add_cloth_contacts`]; the slots of its own colour from the snapshot).
+//!
 //! The start point matters because with an interactive budget the sweeps are far from converged
 //! (the membrane is hundreds of times stiffer than the inertia term of one step): the vertices
 //! move together mostly as the start point says. With gravity in it (`s = 1`), a free piece falls
@@ -51,6 +57,7 @@
 use glam::{Mat3, Vec3};
 
 use crate::body::{CONTACT_RANGE, FRICTION_SPEED};
+use crate::collide::{ClothContacts, add_cloth_contacts};
 use crate::drag::Drag;
 use crate::energy::{
     Limit, add_contact, contact_start, energy_slack, hinge_energy, hinge_force, keep_out,
@@ -86,11 +93,17 @@ pub struct CpuSolver {
     /// lowest it has had, and the slack, J.
     excess: f32,
     slack: f32,
+    /// The cloth's contacts with itself in the step (ticket 46), if it collides with itself.
+    contacts: Option<ClothContacts>,
 }
 
 impl CpuSolver {
     pub fn new(setup: ClothSetup, params: SimParams) -> Self {
         Self {
+            contacts: setup
+                .collision
+                .as_ref()
+                .map(|c| ClothContacts::new(&setup, c)),
             x: setup.positions.clone(),
             v: vec![Vec3::ZERO; setup.vertex_count()],
             previous: setup.positions.clone(),
@@ -168,6 +181,11 @@ impl CpuSolver {
         self.drag.as_ref()
     }
 
+    /// The cloth's contacts with itself in the last step (ticket 46), if it collides with itself.
+    pub fn contacts(&self) -> Option<&ClothContacts> {
+        self.contacts.as_ref()
+    }
+
     /// Simulates one frame (`params.substeps` steps).
     pub fn frame(&mut self) {
         for _ in 0..self.params.substeps.max(1) {
@@ -182,6 +200,10 @@ impl CpuSolver {
         let gravity = self.params.gravity * (h * h);
         let share = &self.setup.gravity_start;
         let keep = (1.0 - self.params.air_damping * h).max(0.0);
+        // 0. The cloth's contacts with itself (ticket 46), where the step starts.
+        if let (Some(contacts), Some(collision)) = (&mut self.contacts, &self.setup.collision) {
+            contacts.detect(&self.setup, collision, &self.x);
+        }
         // 1. Predict.
         for i in 0..self.x.len() {
             let x = self.x[i];
@@ -201,16 +223,25 @@ impl CpuSolver {
                     first = x + contact_start(first - x, gravity, obstacle, contact);
                 }
             }
+            // A vertex on the cloth (ticket 46): the same, against its nearest contact.
+            if let Some(contacts) = &self.contacts {
+                first = x + contacts.lists[i].start(first - x, gravity, &self.setup.contacts);
+            }
             self.x[i] = first;
         }
         // 2. Block descent, colour by colour (no two vertices of a colour share an element, so
         //    the order inside a colour does not matter).
         let ramp = seam_ramp(&self.params);
         for _ in 0..self.params.iterations {
+            // The positions before each colour's dispatch, for the cloth's contacts (ticket 46).
+            if let Some(contacts) = &mut self.contacts {
+                contacts.snapshot.copy_from_slice(&self.x);
+            }
             for c in 0..self.setup.colors.len() {
-                for i in self.setup.colors[c].clone() {
+                let colour = self.setup.colors[c].clone();
+                for i in colour.clone() {
                     let i = i as usize;
-                    if let Some(x) = self.solve_vertex(i, h, ramp) {
+                    if let Some(x) = self.solve_vertex(i, h, ramp, colour.clone()) {
                         self.x[i] = x;
                     }
                 }
@@ -325,8 +356,14 @@ impl CpuSolver {
     }
 
     /// The new position of vertex `i`: one Newton step on its block. `None`: it does not move.
-    /// `ramp` is [`seam_ramp`] (the seams' damper).
-    fn solve_vertex(&self, i: usize, h: f32, ramp: [f32; 4]) -> Option<Vec3> {
+    /// `ramp` is [`seam_ramp`] (the seams' damper), `colour` the slots of `i`'s colour.
+    fn solve_vertex(
+        &self,
+        i: usize,
+        h: f32,
+        ramp: [f32; 4],
+        colour: std::ops::Range<u32>,
+    ) -> Option<Vec3> {
         if self.setup.pinned[i] {
             return None;
         }
@@ -369,6 +406,24 @@ impl CpuSolver {
                 let (gradient, block) = spring_force(spring, corner, gap, before, ramp);
                 force -= gradient;
                 hessian += block;
+            }
+        }
+        // The cloth's contacts with itself (ticket 46), after the elements.
+        if let Some(contacts) = &self.contacts {
+            let list = &contacts.lists[i];
+            if list.count > 0 {
+                (force, hessian) = add_cloth_contacts(
+                    force,
+                    hessian,
+                    xi,
+                    list,
+                    x,
+                    &contacts.snapshot,
+                    &self.previous,
+                    &self.setup.contacts,
+                    colour,
+                    FRICTION_SPEED * h,
+                );
             }
         }
         // The body and the floor (ticket 15), after the elements.
