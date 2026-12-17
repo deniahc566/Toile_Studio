@@ -570,12 +570,6 @@ impl ViewportCanvas {
         self.wants_cloth_worker()
     }
 
-    /// Where the cloth is simulated: "gpu" (WebGPU) or "cpu" (the cloth worker, ticket 41).
-    #[wasm_bindgen(getter, unchecked_return_type = "\"gpu\" | \"cpu\"")]
-    pub fn solver(&self) -> String {
-        if self.gpu.cpu_solver() { "cpu" } else { "gpu" }.to_owned()
-    }
-
     /// Gives the canvas its cloth worker (ticket 41; without WebGPU only): a `Worker` running
     /// `cloth-worker.ts` that has the engine module. The canvas takes its messages and stops it
     /// when the canvas is freed or gets another. `onFrame` is called when a frame of the cloth

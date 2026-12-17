@@ -158,14 +158,21 @@ impl ViewportCanvas {
 
     // ---- For tests only (the browser test's GPU vs CPU check); not used by the UI.
 
-    /// The GPU's strain of each slot of the cloth (tests): the kernel runs on the positions now,
-    /// then one readback. %, one per slot; empty without a cloth.
+    /// The GPU's strain of each slot of the cloth (tests): the kernel runs on the solver's
+    /// positions now, then one readback. Without the kernel (ticket 41) the CPU reference's
+    /// strains of the worker's positions now (read back). %, one per slot; empty without a cloth.
     #[wasm_bindgen(js_name = readClothStrains, unchecked_return_type = "Promise<Float32Array>")]
     pub fn read_cloth_strains(&mut self) -> Promise {
         if let Some(Cloth::Cpu(cloth)) = &self.sim.cloth {
-            // Without the kernel (ticket 41): the strains that the map draws, of the frame shown.
-            let strains = slot_strains(cloth.setup(), cloth.positions());
-            return Promise::resolve(&JsValue::from(Float32Array::from(&strains[..])));
+            let read = cloth.read_positions();
+            let setup = cloth.setup().clone();
+            return wasm_bindgen_futures::future_to_promise(async move {
+                let bytes = read
+                    .await
+                    .map_err(|e| JsError::new(&format!("Cannot read the cloth: {e}")))?;
+                let floats: Vec<f32> = bytemuck::pod_collect_to_vec(&bytes);
+                Ok(Float32Array::from(&slot_strains(&setup, &points(&floats))[..]).into())
+            });
         }
         if !self.give_fit_cloth() {
             return Promise::resolve(&JsValue::from(Float32Array::new_with_length(0)));
