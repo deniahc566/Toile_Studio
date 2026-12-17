@@ -66,15 +66,21 @@ function startJob(
   );
 }
 
+/** A collision field and the worker's time to make it, ms. */
+export interface BodyField {
+  bytes: Uint8Array;
+  ms: number;
+}
+
 /** Makes the collision field of the avatar of `shape` (copied to the worker: the page keeps its bytes). */
-export function makeBodyField(module: () => Promise<WebAssembly.Module>, shape: Uint8Array): Promise<Uint8Array> {
+export function makeBodyField(module: () => Promise<WebAssembly.Module>, shape: Uint8Array): Promise<BodyField> {
   return new Promise((resolve, reject) =>
     startJob(
       module,
       (compiled) => ({ type: 'field', module: compiled, shape }),
       (message) => {
         if (message.type !== 'field') return false;
-        resolve(message.bytes);
+        resolve({ bytes: message.bytes, ms: message.ms });
         return true;
       },
       reject,
@@ -121,7 +127,7 @@ export function makeAvatarModel(module: () => Promise<WebAssembly.Module>, manne
 }
 
 /** The field of an avatar, made with the page's engine module. */
-export function loadBodyField(shape: Uint8Array): Promise<Uint8Array> {
+export function loadBodyField(shape: Uint8Array): Promise<BodyField> {
   return makeBodyField(wasmModule, shape);
 }
 

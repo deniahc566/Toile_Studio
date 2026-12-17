@@ -26,7 +26,7 @@ import {
   type PointMarker,
   type ViewPreset,
 } from '../generated/toile_web.js';
-import type { AvatarJob, AvatarModel } from './body-field.js';
+import type { AvatarJob, AvatarModel, BodyField } from './body-field.js';
 import { sampleAvatarShape, sampleMannequin } from './avatar.js';
 import { presetName } from '../fabric/fabric.js';
 import { blockPageGestures, capturePointer } from '../input/canvas-input.js';
@@ -75,7 +75,7 @@ interface Entry {
   model: Promise<AvatarModel>;
   /** undefined: the field could not be made (the cloth does not collide). */
   field: Promise<Uint8Array | undefined> | null;
-  /** The worker's times, set when its jobs finish. */
+  /** The workers' times, set where each job finishes. */
   times: Omit<AvatarTimes, 'mannequin'>;
 }
 
@@ -112,7 +112,7 @@ export class ViewportView {
   /** Something changed since the last drawing. */
   #dirty = false;
   #loadAvatar: () => Promise<Uint8Array>;
-  #loadBody: ((shape: Uint8Array) => Promise<Uint8Array>) | null;
+  #loadBody: ((shape: Uint8Array) => Promise<BodyField>) | null;
   #makeAvatar: ((mannequin: Mannequin) => AvatarJob) | null;
   /** The measurements of the project (ticket 44); null: the default. */
   #wanted: Mannequin | null = null;
@@ -141,7 +141,7 @@ export class ViewportView {
    */
   constructor(
     loadAvatar: () => Promise<Uint8Array>,
-    loadBody: ((shape: Uint8Array) => Promise<Uint8Array>) | null = null,
+    loadBody: ((shape: Uint8Array) => Promise<BodyField>) | null = null,
     input: InputSession = new InputSession(),
     startSolver: (() => Promise<Worker>) | null = null,
     makeAvatar: ((mannequin: Mannequin) => AvatarJob) | null = null,
@@ -392,11 +392,17 @@ export class ViewportView {
       const load = this.#loadBody;
       // On the shape, while the worker makes the mesh.
       entry.field = load
-        ? entry.shape.then((shape) => load(shape)).catch((error: unknown) => {
-            console.warn('The avatar collision field could not be made:', error);
-            entry.field = null;
-            return undefined;
-          })
+        ? entry.shape
+            .then((shape) => load(shape))
+            .then((field) => {
+              entry.times = { ...entry.times, field: field.ms };
+              return field.bytes;
+            })
+            .catch((error: unknown) => {
+              console.warn('The avatar collision field could not be made:', error);
+              entry.field = null;
+              return undefined;
+            })
         : Promise.resolve(undefined);
       const withFields = [...this.#cache.values()].filter((e) => e.field && e !== entry).reverse();
       for (const old of withFields.slice(KEEP_FIELDS - 1)) old.field = null;
