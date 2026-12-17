@@ -123,24 +123,33 @@ pub fn point(key: &str) -> Option<&'static ArrangementPoint> {
     crate::Avatar::sample_ref().point(key)
 }
 
+/// The points on the avatar's right side, each the mirror image of its left twin (right, left).
+pub const TWINS: [(&str, &str); 3] = [
+    ("arm-right", "arm-left"),
+    ("thigh-right-front", "thigh-left-front"),
+    ("thigh-right-back", "thigh-left-back"),
+];
+
 /// The arrangement points of `shape`, in the order of [`KEYS`].
 pub fn derive_points(shape: &Shape) -> Vec<ArrangementPoint> {
-    let mut made: Vec<ArrangementPoint> = Vec::with_capacity(KEYS.len());
-    for spec in specs(shape) {
-        let point = match spec.twin {
-            // The right side: the mirror image of the left one.
-            Some(twin) => {
-                let left = made
-                    .iter()
-                    .find(|p| p.key == twin)
-                    .expect("the left twin comes first");
-                mirrored(left, spec.key)
-            }
-            None => derive(shape, &spec),
-        };
-        made.push(point);
+    let mut made: Vec<ArrangementPoint> = bands(shape)
+        .iter()
+        .flat_map(|band| derive(shape, band))
+        .collect();
+    for (right, left) in TWINS {
+        let left = made
+            .iter()
+            .find(|p| p.key == left)
+            .expect("the left twin is derived");
+        made.push(mirrored(left, right));
     }
-    made
+    KEYS.map(|key| {
+        *made
+            .iter()
+            .find(|p| p.key == key)
+            .expect("every key is made")
+    })
+    .to_vec()
 }
 
 /// `point` mirrored to the other side of the avatar (x → −x), with the key `key`.
@@ -336,102 +345,73 @@ impl Part {
     }
 }
 
-/// What makes one point, for the avatar's left side or its middle.
-#[derive(Debug, Clone, Copy)]
-struct Spec {
-    key: &'static str,
+/// A band of a body part on the avatar's left side or its middle, and the points on it (a front
+/// and a back, or one side): the cylinder of each point holds the band, and the points of a band
+/// share its surface samples.
+#[derive(Debug, Clone)]
+struct Band {
     part: Part,
-    /// Mirror the result to the avatar's right side (x → −x).
-    mirror: bool,
-    /// The point on the left side whose mirror image this point is (it is not derived again).
-    twin: Option<&'static str>,
     /// A point of the part's bone line (inside the body) and the direction up the part.
     origin: DVec3,
     axis: DVec3,
-    /// The length of the bone line that the cylinder encloses, metres from `origin` along
-    /// `axis` (the part of the body that a piece at this point covers).
+    /// The length of the bone line that the cylinders hold, metres from `origin` along `axis`
+    /// (the part of the body that a piece at one of its points covers).
     band: [f64; 2],
-    /// Where the point is along the bone line, metres from `origin`.
+    /// Where the points are along the bone line, metres from `origin`.
     at: f64,
-    /// The side of the part that the point is on (made perpendicular to the axis).
-    side: DVec3,
+    /// Each point's key and the side of the part that it is on (made perpendicular to the axis).
+    sides: Vec<(&'static str, DVec3)>,
 }
 
-fn specs(shape: &Shape) -> Vec<Spec> {
+fn bands(shape: &Shape) -> Vec<Band> {
     let s = shape.scale();
     let [bust_y, waist_y, hip_y] =
         [Measurement::Bust, Measurement::Waist, Measurement::Hip].map(|m| shape.line_y(m));
     let (shoulder, upper_arm) = (shape.shoulder_joint(), shape.upper_arm());
     let (hip_joint, knee) = (shape.hip_joint(), shape.knee());
     let torso_center = |y: f64| DVec3::new(0.0, 0.0, shape.torso_center_z(y));
-    // The torso from the waist to the shoulders; the hips from the top of the thighs to the waist.
-    let torso_band = [waist_y, shoulder.y + 0.02 * s];
-    let hips_band = [hip_y - 0.06 * s, waist_y];
-    // The upper arm from above the elbow to below the armpit.
+    // The upper arm and the thigh: up the part.
     let arm_up = -mannequin::arm_direction();
-    let arm_out = arm_up.cross(DVec3::Z);
-    let arm_band = [-upper_arm + 0.02 * s, -0.08 * s];
-    // The thigh from above the knee to below the crotch.
     let thigh_up = (hip_joint - knee).normalize();
     let thigh_length = hip_joint.distance(knee);
-    let thigh_band = [-thigh_length + 0.03 * s, -0.12 * s];
-    let thigh_at = -thigh_length * 0.55;
-
-    let torso = |key, side| Spec {
-        key,
-        part: Part::Trunk,
-        mirror: false,
-        twin: None,
-        origin: torso_center(bust_y),
-        axis: DVec3::Y,
-        band: torso_band,
-        at: bust_y,
-        side,
-    };
-    let hips = |key, side| Spec {
-        key,
-        part: Part::Trunk,
-        mirror: false,
-        twin: None,
-        origin: torso_center(hip_y),
-        axis: DVec3::Y,
-        band: hips_band,
-        at: hip_y,
-        side,
-    };
-    let arm = |key, twin: Option<&'static str>| Spec {
-        key,
-        part: Part::Arm,
-        mirror: twin.is_some(),
-        twin,
-        origin: shoulder,
-        axis: arm_up,
-        band: arm_band,
-        at: -upper_arm * 0.5,
-        side: arm_out,
-    };
-    let thigh = |key, twin: Option<&'static str>, side| Spec {
-        key,
-        part: Part::Leg,
-        mirror: twin.is_some(),
-        twin,
-        origin: hip_joint,
-        axis: thigh_up,
-        band: thigh_band,
-        at: thigh_at,
-        side,
-    };
+    let front_back = |front, back| vec![(front, DVec3::Z), (back, -DVec3::Z)];
     vec![
-        torso("torso-front", DVec3::Z),
-        torso("torso-back", -DVec3::Z),
-        hips("hips-front", DVec3::Z),
-        hips("hips-back", -DVec3::Z),
-        arm("arm-left", None),
-        arm("arm-right", Some("arm-left")),
-        thigh("thigh-left-front", None, DVec3::Z),
-        thigh("thigh-left-back", None, -DVec3::Z),
-        thigh("thigh-right-front", Some("thigh-left-front"), DVec3::Z),
-        thigh("thigh-right-back", Some("thigh-left-back"), -DVec3::Z),
+        // The torso from the waist to the shoulders.
+        Band {
+            part: Part::Trunk,
+            origin: torso_center(bust_y),
+            axis: DVec3::Y,
+            band: [waist_y, shoulder.y + 0.02 * s],
+            at: bust_y,
+            sides: front_back("torso-front", "torso-back"),
+        },
+        // The hips from the top of the thighs to the waist.
+        Band {
+            part: Part::Trunk,
+            origin: torso_center(hip_y),
+            axis: DVec3::Y,
+            band: [hip_y - 0.06 * s, waist_y],
+            at: hip_y,
+            sides: front_back("hips-front", "hips-back"),
+        },
+        // The upper arm from above the elbow to below the armpit.
+        Band {
+            part: Part::Arm,
+            origin: shoulder,
+            axis: arm_up,
+            band: [-upper_arm + 0.02 * s, -0.08 * s],
+            at: -upper_arm * 0.5,
+            sides: vec![("arm-left", arm_up.cross(DVec3::Z))],
+        },
+        // The thigh from above the knee to below the crotch.
+        Band {
+            part: Part::Leg,
+            origin: hip_joint,
+            axis: thigh_up,
+            band: [-thigh_length + 0.03 * s, -0.12 * s],
+            at: -thigh_length * 0.55,
+            sides: front_back("thigh-left-front", "thigh-left-back"),
+        },
     ]
 }
 
@@ -441,69 +421,70 @@ const ANGLES: usize = 64;
 /// Rays start this far from the bone line, metres (outside every part).
 const REACH: f64 = 0.5;
 
-fn derive(shape: &Shape, spec: &Spec) -> ArrangementPoint {
-    let axis = spec.axis.normalize();
-    let facing = (spec.side - axis * spec.side.dot(axis)).normalize();
-    let across = axis.cross(facing);
-    let bone = |h: f64| spec.origin + axis * h;
+/// The points of one band: the outer surface of the part sampled once around its bone line (in
+/// the frame of the band's first side), then for each side the cylinder and the point.
+fn derive(shape: &Shape, band: &Band) -> Vec<ArrangementPoint> {
+    let axis = band.axis.normalize();
+    let frame = |side: DVec3| {
+        let facing = (side - axis * side.dot(axis)).normalize();
+        (facing, axis.cross(facing))
+    };
+    let bone = |h: f64| band.origin + axis * h;
 
     // The outer surface of the part around its bone line.
+    let (facing, across) = frame(band.sides[0].1);
     let mut samples = Vec::with_capacity((HEIGHTS + 1) * ANGLES);
     for i in 0..=HEIGHTS {
-        let h = spec.band[0] + (spec.band[1] - spec.band[0]) * i as f64 / HEIGHTS as f64;
+        let h = band.band[0] + (band.band[1] - band.band[0]) * i as f64 / HEIGHTS as f64;
         for j in 0..ANGLES {
             let angle = TAU * j as f64 / ANGLES as f64;
             let direction = facing * angle.cos() + across * angle.sin();
-            let reach = outer_surface(|p| spec.part.distance(shape, p), bone(h), direction, REACH)
+            let reach = outer_surface(|p| band.part.distance(shape, p), bone(h), direction, REACH)
                 .expect("the bone line is inside its part");
             samples.push(direction * reach);
         }
     }
-    // The cylinder touches the most prominent place on the point's side (plus the margin) and
-    // holds every sample: for a sample `forward` behind that tangent line and `lateral` to the
-    // side, a circle of radius r through the tangent place holds it if
-    // lateral² + forward² ≤ 2 r |forward|.
-    let front = samples
+    band.sides
         .iter()
-        .map(|s| s.dot(facing))
-        .fold(f64::MIN, f64::max)
-        + MARGIN;
-    let radius = samples
-        .iter()
-        .map(|s| {
-            let forward = s.dot(facing) - front;
-            let lateral = s.dot(across);
-            (lateral * lateral + forward * forward) / (-2.0 * forward)
+        .map(|&(key, side)| {
+            let (facing, across) = frame(side);
+            // The cylinder touches the most prominent place on the point's side (plus the
+            // margin) and holds every sample: for a sample `forward` behind that tangent line
+            // and `lateral` to the side, a circle of radius r through the tangent place holds it
+            // if lateral² + forward² ≤ 2 r |forward|.
+            let front = samples
+                .iter()
+                .map(|s| s.dot(facing))
+                .fold(f64::MIN, f64::max)
+                + MARGIN;
+            let radius = samples
+                .iter()
+                .map(|s| {
+                    let forward = s.dot(facing) - front;
+                    let lateral = s.dot(across);
+                    (lateral * lateral + forward * forward) / (-2.0 * forward)
+                })
+                .fold(0.0, f64::max)
+                // The samples are some millimetres apart: room for the surface between them.
+                + MARGIN;
+            let origin = bone(band.at) + facing * (front - radius);
+            // The point itself: on the surface of the whole body, on its side of the bone line.
+            let reach = outer_surface(|p| shape.distance(p), bone(band.at), facing, REACH)
+                .expect("the bone line is inside the body");
+            let position = bone(band.at) + facing * reach;
+            ArrangementPoint {
+                key,
+                position: position.as_vec3(),
+                normal: shape.gradient(position).normalize().as_vec3(),
+                cylinder: Cylinder {
+                    origin: origin.as_vec3(),
+                    axis: axis.as_vec3(),
+                    radius: radius as f32,
+                },
+                facing: facing.as_vec3(),
+            }
         })
-        .fold(0.0, f64::max)
-        // The samples are some millimetres apart: room for the surface between them.
-        + MARGIN;
-    let origin = bone(spec.at) + facing * (front - radius);
-
-    // The point itself: on the surface of the whole body, on the point's side of the bone line.
-    let reach = outer_surface(|p| shape.distance(p), bone(spec.at), facing, REACH)
-        .expect("the bone line is inside the body");
-    let position = bone(spec.at) + facing * reach;
-    let normal = shape.gradient(position).normalize();
-
-    let mirror = |v: DVec3| {
-        if spec.mirror {
-            DVec3::new(-v.x, v.y, v.z)
-        } else {
-            v
-        }
-    };
-    ArrangementPoint {
-        key: spec.key,
-        position: mirror(position).as_vec3(),
-        normal: mirror(normal).as_vec3(),
-        cylinder: Cylinder {
-            origin: mirror(origin).as_vec3(),
-            axis: mirror(axis).as_vec3(),
-            radius: radius as f32,
-        },
-        facing: mirror(facing).as_vec3(),
-    }
+        .collect()
 }
 
 #[cfg(test)]
@@ -597,44 +578,48 @@ mod tests {
 
     #[test]
     fn each_cylinder_encloses_its_part() {
-        for (spec, point) in specs(Shape::sample()).iter().zip(points()) {
-            let axis = point.cylinder.axis.as_dvec3();
-            let origin = point.cylinder.origin.as_dvec3();
-            let radius = f64::from(point.cylinder.radius);
-            assert!(radius > 0.03 && radius < 1.5, "{}: {radius} m", point.key);
-            // Sample the part again, finer than the derivation.
-            let up = spec.axis.normalize();
-            let facing = (spec.side - up * spec.side.dot(up)).normalize();
-            let across = up.cross(facing);
-            for i in 0..=30 {
-                let h = spec.band[0] + (spec.band[1] - spec.band[0]) * i as f64 / 30.0;
-                for j in 0..90 {
-                    let angle = TAU * j as f64 / 90.0;
-                    let direction = facing * angle.cos() + across * angle.sin();
-                    let start = spec.origin + up * h;
-                    let reach = outer_surface(
-                        |p| spec.part.distance(Shape::sample(), p),
-                        start,
-                        direction,
-                        REACH,
-                    )
-                    .unwrap();
-                    let mut surface = start + direction * reach;
-                    if spec.mirror {
-                        surface.x = -surface.x;
+        let shape = Shape::sample();
+        let point = |key: &str| points().iter().find(|p| p.key == key).unwrap();
+        for band in bands(shape) {
+            for &(key, side) in &band.sides {
+                let point = point(key);
+                let axis = point.cylinder.axis.as_dvec3();
+                let origin = point.cylinder.origin.as_dvec3();
+                let radius = f64::from(point.cylinder.radius);
+                assert!(radius > 0.03 && radius < 1.5, "{key}: {radius} m");
+                // Sample the part again, finer than the derivation.
+                let up = band.axis.normalize();
+                let facing = (side - up * side.dot(up)).normalize();
+                let across = up.cross(facing);
+                for i in 0..=30 {
+                    let h = band.band[0] + (band.band[1] - band.band[0]) * i as f64 / 30.0;
+                    for j in 0..90 {
+                        let angle = TAU * j as f64 / 90.0;
+                        let direction = facing * angle.cos() + across * angle.sin();
+                        let start = band.origin + up * h;
+                        let reach = outer_surface(
+                            |p| band.part.distance(shape, p),
+                            start,
+                            direction,
+                            REACH,
+                        )
+                        .unwrap();
+                        let relative = start + direction * reach - origin;
+                        let off_axis = (relative - axis * relative.dot(axis)).length();
+                        assert!(
+                            off_axis <= radius + 0.001,
+                            "{key}: a surface point {off_axis} m from the axis, radius {radius} m"
+                        );
                     }
-                    let relative = surface - origin;
-                    let off_axis = (relative - axis * relative.dot(axis)).length();
-                    assert!(
-                        off_axis <= radius + 0.001,
-                        "{}: a surface point {off_axis} m from the axis, radius {radius} m",
-                        point.key
-                    );
                 }
+                // The cylinder touches the part where it is most prominent on the point's side.
+                let point_reach = (point.position.as_dvec3() - origin).dot(point.facing.as_dvec3());
+                assert!(point_reach <= radius, "{key}");
             }
-            // The cylinder touches the part where it is most prominent on the point's side.
-            let point_reach = (point.position.as_dvec3() - origin).dot(point.facing.as_dvec3());
-            assert!(point_reach <= radius, "{}", point.key);
+        }
+        // The right side is the mirror image of the left: its cylinders hold the right parts.
+        for (right, left) in TWINS {
+            assert_eq!(*point(right), mirrored(point(left), right));
         }
     }
 
