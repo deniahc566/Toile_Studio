@@ -30,6 +30,7 @@ use glam::{DVec2, DVec3};
 
 use crate::Mesh;
 use crate::glb::AssetInfo;
+use crate::grid::{grid_size, sample_grid};
 
 /// The `asset` object of the `.glb`: who made it and its license.
 pub const ASSET_INFO: AssetInfo<'static> = AssetInfo {
@@ -616,50 +617,25 @@ impl Shape {
 
     fn surface_nets(&self) -> Mesh {
         let (min, max) = self.mesh_box();
-        let n = ((max - min) / CELL).ceil().as_uvec3() + 1;
-        let [nx, ny, nz] = [n.x as usize, n.y as usize, n.z as usize];
+        let [nx, ny, nz] = grid_size(min, max, CELL);
         let at =
             |i: usize, j: usize, k: usize| min + DVec3::new(i as f64, j as f64, k as f64) * CELL;
         let index = |i: usize, j: usize, k: usize| (k * ny + j) * nx + i;
-
-        // A coarse pass every COARSE nodes first; a node whose coarse cell has every corner more
-        // than BAND from the surface is at least BAND − half the coarse diagonal (3.3 cm) from
-        // it, more than one cell: it is in no cell that the surface crosses, so only its sign
-        // matters, and the coarse value's is right. The other nodes get the exact distance: the
-        // mesh is the one of the exact field, with about a third of the work.
-        const COARSE: usize = 3;
+        // A node far from the surface (every corner of its coarse cell more than BAND from it, so
+        // the node is at least BAND − half the coarse diagonal, 3.3 cm, from it: more than one
+        // cell) is in no cell that the surface crosses: only its sign matters, and the coarse
+        // interpolation's is right. The mesh is the one of the exact field, with about a third
+        // of the work.
         const BAND: f64 = 0.08;
-        let [cx, cy, cz] = [nx, ny, nz].map(|n| (n - 1).div_ceil(COARSE) + 1);
-        let mut coarse = vec![0.0f64; cx * cy * cz];
-        for k in 0..cz {
-            for j in 0..cy {
-                for i in 0..cx {
-                    coarse[(k * cy + j) * cx + i] =
-                        self.unit_distance(at(i * COARSE, j * COARSE, k * COARSE));
-                }
-            }
-        }
-        let coarse_at = |i: usize, j: usize, k: usize| coarse[(k * cy + j) * cx + i];
-        let mut field = vec![0.0f64; nx * ny * nz];
-        for k in 0..nz {
-            for j in 0..ny {
-                for i in 0..nx {
-                    let (ci, cj, ck) = (
-                        (i / COARSE).min(cx - 2),
-                        (j / COARSE).min(cy - 2),
-                        (k / COARSE).min(cz - 2),
-                    );
-                    let corners = [0, 1, 2, 3, 4, 5, 6, 7]
-                        .map(|c| coarse_at(ci + (c & 1), cj + ((c >> 1) & 1), ck + (c >> 2)));
-                    field[index(i, j, k)] = if corners.iter().all(|d| d.abs() > BAND) {
-                        // All of one sign (the surface is not in the coarse cell).
-                        corners[0]
-                    } else {
-                        self.unit_distance(at(i, j, k))
-                    };
-                }
-            }
-        }
+        let mut field = Vec::with_capacity(nx * ny * nz);
+        sample_grid(
+            |p| self.unit_distance(p),
+            min,
+            CELL,
+            [nx, ny, nz],
+            BAND,
+            |value| field.push(value),
+        );
         let inside = |i: usize, j: usize, k: usize| field[index(i, j, k)] < 0.0;
 
         // One vertex per cell that the surface crosses (cells are named by their lowest corner).

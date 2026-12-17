@@ -19,6 +19,7 @@
 
 pub mod arrange;
 pub mod glb;
+pub mod grid;
 pub mod json;
 pub mod mannequin;
 pub mod model;

@@ -21,12 +21,11 @@
 use std::fmt;
 
 use glam::{DVec3, Vec3, Vec4};
+use toile_avatar::grid::{grid_size, sample_grid};
 
 /// The grid step of the avatar's field, metres: the interpolation error is about 0.2 mm on the
 /// torso and under 1 mm on the forearm (radius 2.6 cm).
 pub const BODY_CELL: f64 = 0.01;
-/// How far apart, in fine cells, the nodes of the coarse pass of [`Body::from_distance`] are.
-const COARSE: usize = 3;
 /// A fine node whose coarse cell has every corner at least this far from the surface (metres)
 /// gets the coarse value: it is then at least 2.4 cm from the surface (half a coarse diagonal,
 /// 2.6 cm, less), more than any contact distance.
@@ -119,52 +118,12 @@ impl Body {
         cell: f64,
         floor: f32,
     ) -> Body {
-        let n = ((max - min) / cell).ceil().as_uvec3() + 1;
-        let [nx, ny, nz] = [n.x as usize, n.y as usize, n.z as usize];
-        let at =
-            |i: usize, j: usize, k: usize| min + DVec3::new(i as f64, j as f64, k as f64) * cell;
-        // The coarse nodes cover the fine grid (the last ones may lie past `max`).
-        let [cx, cy, cz] = [nx, ny, nz].map(|n| (n - 1).div_ceil(COARSE) + 1);
-        let mut coarse = vec![0.0f64; cx * cy * cz];
-        for k in 0..cz {
-            for j in 0..cy {
-                for i in 0..cx {
-                    coarse[(k * cy + j) * cx + i] =
-                        distance(at(i * COARSE, j * COARSE, k * COARSE));
-                }
-            }
-        }
-        let coarse_at = |i: usize, j: usize, k: usize| coarse[(k * cy + j) * cx + i];
-        let mut values = Vec::with_capacity(nx * ny * nz);
-        for k in 0..nz {
-            for j in 0..ny {
-                for i in 0..nx {
-                    let (ci, cj, ck) = (
-                        (i / COARSE).min(cx - 2),
-                        (j / COARSE).min(cy - 2),
-                        (k / COARSE).min(cz - 2),
-                    );
-                    let corners = [0, 1, 2, 3, 4, 5, 6, 7]
-                        .map(|c| coarse_at(ci + (c & 1), cj + ((c >> 1) & 1), ck + (c >> 2)));
-                    let far = corners.iter().all(|d| d.abs() > BAND);
-                    let value = if far {
-                        let t = DVec3::new(
-                            (i - ci * COARSE) as f64,
-                            (j - cj * COARSE) as f64,
-                            (k - ck * COARSE) as f64,
-                        ) / COARSE as f64;
-                        let x = |a: usize, b: usize| corners[a] + (corners[b] - corners[a]) * t.x;
-                        let (x00, x10, x01, x11) = (x(0, 1), x(2, 3), x(4, 5), x(6, 7));
-                        let y0 = x00 + (x10 - x00) * t.y;
-                        let y1 = x01 + (x11 - x01) * t.y;
-                        y0 + (y1 - y0) * t.z
-                    } else {
-                        distance(at(i, j, k))
-                    };
-                    values.push(f16_bits(value as f32));
-                }
-            }
-        }
+        let size = grid_size(min, max, cell);
+        let mut values = Vec::with_capacity(size.iter().product());
+        sample_grid(distance, min, cell, size, BAND, |value| {
+            values.push(f16_bits(value as f32));
+        });
+        let [nx, ny, nz] = size;
         Body {
             origin: min.as_vec3(),
             cell: cell as f32,
