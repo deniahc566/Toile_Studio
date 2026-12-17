@@ -6,13 +6,16 @@
 //!   positions (read back), else the placed pieces (`placed_positions`). The two sides of a seam
 //!   are different vertices (not welded), as in the simulation.
 //! - UVs from the pattern: `u = p · weft`, `v = p · warp` of the piece's grainline, in metres
-//!   (`toile_avatar::scene::grain_uv`; one UV unit is one metre of fabric).
+//!   (`toile_avatar::scene::grain_uv`; one UV unit is one metre of fabric). On the mirrored half
+//!   of a folded piece (ticket 36) a point has the UV of its mirror image on the drawn half
+//!   ([`pattern_uv`]): the fabric is mirrored there, as the cloth's warp in the simulation
+//!   (`toile_sim::mirrored_grain`), and the two halves meet at the fold line.
 //! - one material per piece: the fabric's color (sRGB `#rrggbb` as `baseColorFactor` in linear
 //!   RGB; the default fabric uses its preset's color), double-sided, not metallic.
 //! - with the avatar: one more mesh "Avatar", one-sided, no UVs, mid gray.
 //!
 //! A folded piece is its full shape (`Piece::geometry()`: the mesh is the full outline), so the
-//! export has both halves. The writer is in Rust (`toile_avatar::scene`, about 250 lines) so the
+//! export has both halves, with the mirrored UVs on the mirrored half. The writer is in Rust (`toile_avatar::scene`, about 250 lines) so the
 //! same code is tested natively and runs in the page; no JavaScript library and no `gltf` crate.
 
 use std::collections::HashMap;
@@ -23,7 +26,8 @@ use toile_avatar::scene::{
     Material, SceneMesh, grain_uv, smooth_normals, srgb_to_linear, write_scene,
 };
 use toile_engine::fabric::color_bytes;
-use toile_engine::{DEFAULT_PRESET, PieceId, placed_positions, preset};
+use toile_engine::geometry::Point;
+use toile_engine::{DEFAULT_PRESET, Mirror, PieceId, placed_positions, preset};
 use wasm_bindgen::prelude::*;
 
 use crate::ViewportCanvas;
@@ -38,6 +42,8 @@ struct Part {
     pattern: Vec<[f32; 2]>,
     warp: [f64; 2],
     weft: [f64; 2],
+    /// The fold line of a folded piece (`Piece::image_mirror`), or `None`.
+    mirror: Option<Mirror>,
     indices: Vec<u32>,
     /// Where the positions come from.
     source: Source,
@@ -145,6 +151,7 @@ impl ViewportCanvas {
                 pattern,
                 warp: [grain.warp().x, grain.warp().y],
                 weft: [grain.weft().x, grain.weft().y],
+                mirror: piece.image_mirror(),
                 indices,
                 source,
             });
@@ -168,6 +175,20 @@ fn fabric_name_and_color(engine: &toile_engine::Engine, id: PieceId) -> (String,
         preset.name.to_string(),
         color_bytes(preset.color).unwrap_or([0xe8, 0xdc, 0xc8]),
     )
+}
+
+/// The UV of a pattern point (mm) of a piece with this grain ([`grain_uv`]); on the mirrored half
+/// of a folded piece (`mirror`: positive there, `Piece::image_mirror`), the UV of its mirror image.
+fn pattern_uv(p: [f32; 2], warp: [f64; 2], weft: [f64; 2], mirror: Option<&Mirror>) -> [f32; 2] {
+    let at = Point::new(f64::from(p[0]), f64::from(p[1]));
+    let p = match mirror {
+        Some(mirror) if mirror.side(at) > 0.0 => {
+            let image = mirror.point(at);
+            [image.x as f32, image.y as f32]
+        }
+        _ => p,
+    };
+    grain_uv(p, warp, weft)
 }
 
 /// Builds the file from the parts and the cloth's positions (empty without a cloth).
@@ -194,7 +215,7 @@ fn build_glb(
         let uvs = part
             .pattern
             .iter()
-            .map(|&p| grain_uv(p, part.warp, part.weft))
+            .map(|&p| pattern_uv(p, part.warp, part.weft, part.mirror.as_ref()))
             .collect();
         materials.push(Material {
             name: format!("{} ({})", part.fabric, part.name),
@@ -241,4 +262,70 @@ fn build_glb(
             name: "",
         },
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use toile_avatar::scene::grain_axes;
+    use toile_engine::{Command, Engine};
+
+    /// Ticket 36: a folded piece on the bias. The mirrored half has the UVs of its mirror image:
+    /// the v axis (the warp) on it is the mirror image of the grainline's, and the two halves
+    /// meet at the fold line.
+    #[test]
+    fn the_uvs_of_the_mirrored_half_follow_the_mirrored_warp() {
+        let mut engine = Engine::new();
+        engine.apply(Command::NewProject).unwrap();
+        // The right half of a 400 × 300 mm rectangle, folded on x = 0, the grainline at 45°.
+        let corners = [(0.0, 0.0), (200.0, 0.0), (200.0, 300.0), (0.0, 300.0)];
+        engine
+            .apply(Command::AddPiece {
+                points: corners.iter().map(|&(x, y)| Point::new(x, y)).collect(),
+            })
+            .unwrap();
+        let piece = engine.pieces().next().unwrap();
+        let (id, fold) = (piece.id(), piece.outline()[3].start);
+        engine.apply(Command::SetFold { segment: fold }).unwrap();
+        engine
+            .apply(Command::SetGrainAngle {
+                piece: id,
+                angle: 45.0,
+            })
+            .unwrap();
+        let piece = engine.piece(id).unwrap();
+        let mirror = piece.image_mirror().unwrap();
+        let (warp, weft) = grain_axes(45f64.to_radians());
+        let grain = piece.grainline();
+        assert!(
+            (grain.warp().x - warp[0]).abs() < 1e-12 && (grain.warp().y - warp[1]).abs() < 1e-12
+        );
+        let uv = |x: f32, y: f32| pattern_uv([x, y], warp, weft, Some(&mirror));
+        // The drawn half as without a fold; the mirrored half as its image.
+        assert_eq!(uv(120.0, 80.0), grain_uv([120.0, 80.0], warp, weft));
+        assert_eq!(uv(-120.0, 80.0), grain_uv([120.0, 80.0], warp, weft));
+        assert_eq!(uv(0.0, 150.0), grain_uv([0.0, 150.0], warp, weft));
+        // Without the mirror, the bias would go on across the fold: another UV.
+        assert_ne!(
+            uv(-120.0, 80.0),
+            grain_uv([-120.0, 80.0], warp, weft),
+            "mirrored"
+        );
+        // On the mirrored half v (the warp) grows along the mirror image of the warp: a step
+        // along it is one step of v, none of u.
+        let image = mirror.vector(Point::new(warp[0], warp[1]));
+        let (a, b) = (
+            uv(-100.0, 100.0),
+            uv(
+                (-100.0 + 10.0 * image.x) as f32,
+                (100.0 + 10.0 * image.y) as f32,
+            ),
+        );
+        assert!((b[1] - a[1] - 0.01).abs() < 1e-6 && (b[0] - a[0]).abs() < 1e-6);
+        // Without a fold nothing is mirrored.
+        assert_eq!(
+            pattern_uv([-120.0, 80.0], warp, weft, None),
+            grain_uv([-120.0, 80.0], warp, weft)
+        );
+    }
 }

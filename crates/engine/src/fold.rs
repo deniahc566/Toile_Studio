@@ -286,6 +286,23 @@ mod tests {
     }
 
     #[test]
+    fn the_image_mirror_is_positive_on_the_mirrored_half() {
+        // Ticket 36. The half on the right of x = 0, folded on D -> A, then on a fold the other
+        // way round (the half on the left, folded on B -> C).
+        let (mut engine, id, ids) = half_rectangle();
+        assert_eq!(piece(&engine, id).image_mirror(), None);
+        set_fold(&mut engine, ids[3]);
+        let mirror = piece(&engine, id).image_mirror().unwrap();
+        assert!(mirror.side(p(-50.0, 50.0)) > 0.0 && mirror.side(p(50.0, 50.0)) < 0.0);
+        assert_eq!(mirror.point(p(30.0, 10.0)), p(-30.0, 10.0));
+        let (mut engine, id, ids) =
+            engine_with(&[p(-100.0, 0.0), p(0.0, 0.0), p(0.0, 100.0), p(-100.0, 100.0)]);
+        set_fold(&mut engine, ids[1]);
+        let mirror = piece(&engine, id).image_mirror().unwrap();
+        assert!(mirror.side(p(50.0, 50.0)) > 0.0 && mirror.side(p(-50.0, 50.0)) < 0.0);
+    }
+
+    #[test]
     fn a_folded_l_shape_and_a_curve() {
         // An L: the fold is the left side x = 0, from (0, 120) up to (0, 0).
         let (mut engine, id, ids) = engine_with(&[

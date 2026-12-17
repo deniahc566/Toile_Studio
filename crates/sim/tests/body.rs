@@ -300,6 +300,7 @@ fn on_a_slope(angle: f32, fabric: Fabric, frames: usize) -> (f32, f32) {
         generation: 1,
         warp: DVec2::new(0.0, 1.0),
         weft: DVec2::new(1.0, 0.0),
+        mirror: None,
         fabric,
         positions,
         pins: Vec::new(),

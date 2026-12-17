@@ -1,5 +1,6 @@
 //! Ticket 16: the seams of the pattern sew the pieces together in the simulation. Ticket 31: in
-//! the test fabric and in every fabric of the library, without a jerk.
+//! the test fabric and in every fabric of the library, without a jerk. Ticket 36: a seam between
+//! two folded pieces sews its mirror too, and the mirrored half has the mirrored grain.
 
 use std::sync::{Arc, OnceLock};
 
@@ -31,8 +32,13 @@ fn meshes(engine: &Engine) -> Vec<(PieceId, Mesh)> {
 
 /// The sample bodice and its meshes.
 fn bodice() -> (Engine, Vec<(PieceId, Mesh)>) {
+    open_sample("bodice")
+}
+
+/// A sample (`toile_engine::sample`) and its meshes.
+fn open_sample(key: &str) -> (Engine, Vec<(PieceId, Mesh)>) {
     let mut engine = Engine::new();
-    engine.load(&sample("bodice").unwrap()).unwrap();
+    engine.load(&sample(key).unwrap()).unwrap();
     let meshes = meshes(&engine);
     (engine, meshes)
 }
@@ -98,11 +104,19 @@ struct Sewn {
     energy: f32,
     /// The nearest vertex to the body (every 10 frames and at the end), m.
     nearest: f64,
+    /// At the end: the largest gap of each seam of the cloth (`cloth_seams`: the seams, then the
+    /// mirrors), m.
+    seams: Vec<f32>,
 }
 
 fn sew(fabric: Fabric) -> Sewn {
-    let (engine, meshes) = bodice();
+    sew_sample("bodice", fabric)
+}
+
+fn sew_sample(key: &str, fabric: Fabric) -> Sewn {
+    let (engine, meshes) = open_sample(key);
     let (pieces, seams) = placed(&engine, &meshes, fabric);
+    let sides = seams.clone();
     let setup = ClothSetup::sewn(&pieces, &seams).with_body(mannequin_body());
     let params = SimParams::default();
     let rest_frames = (REST_TIME / params.frame_time).round() as usize;
@@ -135,6 +149,19 @@ fn sew(fabric: Fabric) -> Sewn {
     let (low, high) = solver.x.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| {
         (lo.min(p.y), hi.max(p.y))
     });
+    let slots = &solver.setup().pieces;
+    let seams = sides
+        .iter()
+        .map(|seam| {
+            let at = |piece: usize, v: u32| solver.x[slots[piece].slots[v as usize] as usize];
+            seam.a
+                .vertices
+                .iter()
+                .zip(&seam.b.vertices)
+                .map(|(&a, &b)| at(seam.a.piece, a).distance(at(seam.b.piece, b)))
+                .fold(0.0, f32::max)
+        })
+        .collect();
     Sewn {
         closed,
         rest,
@@ -144,6 +171,7 @@ fn sew(fabric: Fabric) -> Sewn {
         high,
         energy: solver.elastic_energy(),
         nearest: nearest.min(nearest_to_the_body(&solver.x)),
+        seams,
     }
 }
 
@@ -159,6 +187,7 @@ impl Sewn {
             high,
             energy,
             nearest,
+            ..
         } = *self;
         println!(
             "{name}: closed at frame {closed:?}, at rest at frame {rest:?}, fastest vertex \
@@ -237,6 +266,125 @@ fn the_sample_bodice_sews_into_a_garment_that_rests_on_the_shoulders() {
     sew(Fabric::COTTON).check("test fabric");
 }
 
+/// Ticket 36: the folded bodice (the sample bodice drawn as two halves on fold lines) sews at
+/// the shoulder and the side of the drawn half with two seams; their mirrors sew the other side.
+/// It closes on both sides and rests on the shoulders as the bodice does.
+#[test]
+fn the_folded_bodice_sews_on_both_sides_and_rests() {
+    let (engine, meshes) = open_sample("folded-bodice");
+    let (pieces, seams) = placed(&engine, &meshes, Fabric::COTTON);
+    assert_eq!(pieces.len(), 2);
+    assert!(pieces.iter().all(|p| p.mirror.is_some()));
+    // Two seams and their two mirrors, each with as many vertices on its two sides.
+    let kinds: Vec<bool> = seams.iter().map(|s| s.mirror).collect();
+    assert_eq!(kinds, [false, false, true, true]);
+    for seam in &seams {
+        assert_eq!(seam.a.vertices.len(), seam.b.vertices.len(), "{seam:?}");
+    }
+    // A mirror has the vertices of the mirror images of the seam's: the meshes are symmetric.
+    let position = |piece: usize, v: u32| pieces[piece].mesh.positions[v as usize];
+    for (seam, mirror) in seams[..2].iter().zip(&seams[2..]) {
+        assert_eq!(seam.seam, mirror.seam);
+        for (side, image) in [(&seam.a, &mirror.a), (&seam.b, &mirror.b)] {
+            let fold = pieces[side.piece].mirror.unwrap();
+            assert_eq!(side.vertices.len(), image.vertices.len());
+            for (&v, &w) in side.vertices.iter().zip(&image.vertices) {
+                let (p, q) = (
+                    fold.point(position(side.piece, v)),
+                    position(image.piece, w),
+                );
+                assert!((p.x - q.x).abs() < 1e-6 && (p.y - q.y).abs() < 1e-6);
+            }
+        }
+    }
+    // The straight grain along the fold line: the same frame on both halves, so the mirrored
+    // half is the cloth of the bodice.
+    let setup = ClothSetup::sewn(&pieces, &seams);
+    assert_eq!(
+        setup.springs.len(),
+        seams.iter().map(|s| s.a.vertices.len()).sum::<usize>()
+    );
+
+    let sewn = sew_sample("folded-bodice", Fabric::COTTON);
+    sewn.check("folded bodice");
+    let gaps: Vec<String> = sewn
+        .seams
+        .iter()
+        .map(|g| format!("{:.2} mm", g * 1000.0))
+        .collect();
+    println!("folded bodice: the largest gap of each seam (S1, S2, their mirrors): {gaps:?}");
+    // Both sides closed: each seam and each mirror.
+    assert_eq!(sewn.seams.len(), 4);
+    assert!(sewn.seams.iter().all(|&g| g < 2.0 * SEAM_CLOSED));
+}
+
+/// Ticket 36: a folded piece with a bias grainline (45°): the triangles of the mirrored half
+/// have the mirror images of the warp and the weft (the weft turned back), the others the
+/// grainline's.
+#[test]
+fn a_bias_grainline_on_a_folded_piece_gives_mirrored_warp_directions() {
+    let mut engine = Engine::new();
+    engine.apply(Command::NewProject).unwrap();
+    // The right half of a 400 × 300 mm rectangle, folded on its left side (x = 0).
+    let (piece, points) = rectangle(&mut engine, 200.0, 300.0);
+    engine
+        .apply(Command::SetFold { segment: points[3] })
+        .unwrap();
+    engine
+        .apply(Command::SetGrainAngle { piece, angle: 45.0 })
+        .unwrap();
+    let meshes = meshes(&engine);
+    let mesh = &meshes[0].1;
+    let folded = engine.piece(piece).unwrap();
+    let grain = folded.grainline();
+    let (warp, weft) = (
+        DVec2::new(grain.warp().x, grain.warp().y),
+        DVec2::new(grain.weft().x, grain.weft().y),
+    );
+    // 45° clockwise on the screen from the pattern's y axis.
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    assert!((warp.x.abs() - half).abs() < 1e-9 && (warp.y.abs() - half).abs() < 1e-9);
+    let mirror = folded.image_mirror().unwrap();
+    let mut piece = flat(piece, mesh, 0.0, Fabric::COTTON);
+    piece.warp = warp;
+    piece.weft = weft;
+    piece.mirror = Some(mirror);
+    let setup = ClothSetup::build(&[piece]);
+    // The mirrored grain: x turned the other way.
+    let (warp_m, weft_m) = toile_sim::mirrored_grain(&mirror, warp, weft);
+    assert!((warp_m - DVec2::new(-warp.x, warp.y)).length() < 1e-12);
+    assert!((weft_m - DVec2::new(weft.x, -weft.y)).length() < 1e-12);
+    // In each triangle at rest (x = the pattern position), the deformation gradient's columns
+    // are the warp and the weft in the pattern plane: `F = [p1 − p0, p2 − p0] · dm_inv`.
+    let (mut drawn, mut mirrored) = (0, 0);
+    for triangle in &setup.triangles {
+        let [p0, p1, p2] = [0, 1, 2].map(|c| {
+            let [x, y] = setup.pattern[triangle.v[c] as usize];
+            DVec2::new(f64::from(x), f64::from(y)) * 1.0e-3
+        });
+        let (e1, e2) = (p1 - p0, p2 - p0);
+        let [a, b, c, d] = triangle.dm_inv.map(f64::from);
+        let (column_warp, column_weft) = (e1 * a + e2 * c, e1 * b + e2 * d);
+        let centre = (p0 + p1 + p2) * (1000.0 / 3.0);
+        let on_mirrored = mirror.side(Point::new(centre.x, centre.y)) > 0.0;
+        let (w, f) = if on_mirrored {
+            mirrored += 1;
+            (warp_m, weft_m)
+        } else {
+            drawn += 1;
+            (warp, weft)
+        };
+        assert!((column_warp - w).length() < 1e-4, "{column_warp} vs {w}");
+        assert!((column_weft - f).length() < 1e-4, "{column_weft} vs {f}");
+    }
+    // About half the triangles on each half.
+    let total = setup.triangles.len();
+    println!("{drawn} triangles on the drawn half, {mirrored} on the mirrored half");
+    assert!(drawn * 3 > total && mirrored * 3 > total);
+    // The mirrored warp is not the warp: on the bias the two halves differ.
+    assert!((warp_m - warp).length() > 1.0);
+}
+
 /// Ticket 31: the bodice sews as smoothly in each fabric of the library (one test each, so they
 /// run side by side).
 fn sews_in(key: &str) {
@@ -311,6 +459,7 @@ fn flat(piece: PieceId, mesh: &Mesh, offset: f64, fabric: Fabric) -> ClothPiece<
         generation: 1,
         warp: DVec2::Y,
         weft: DVec2::X,
+        mirror: None,
         fabric,
         positions: mesh
             .positions

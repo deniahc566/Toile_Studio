@@ -191,6 +191,26 @@ impl Piece {
         Mirror::through(a, b)
     }
 
+    /// The reflection across the fold line with [`Mirror::side`] positive on the mirrored half
+    /// and negative on the drawn half, or `None` if the piece is not folded (ticket 36: the
+    /// simulation and the export find the mirrored half with it).
+    pub fn image_mirror(&self) -> Option<Mirror> {
+        let (a, b) = self.fold_line()?;
+        let mirror = Mirror::through(a, b)?;
+        // The drawn half is on one side of the line (the rules): its farthest point says which.
+        let far = self
+            .outline
+            .iter()
+            .filter_map(|s| self.points.get(&s.start))
+            .map(|&p| mirror.side(p))
+            .max_by(|x, y| x.abs().total_cmp(&y.abs()))?;
+        if far <= 0.0 {
+            Some(mirror)
+        } else {
+            Mirror::through(b, a)
+        }
+    }
+
     /// The full outline as a closed path, mm: [`Piece::path`] for a piece without a fold line.
     /// See [`PieceGeometry::outline`].
     pub fn full_path(&self) -> Path {

@@ -108,8 +108,8 @@ pub(crate) struct Simulation {
     last: Option<Motion>,
     /// The pieces of the cloth, with what it was built from.
     built_from: Vec<Built>,
-    /// The seams between those pieces when it was built (a seam added, deleted or flipped builds
-    /// the cloth again).
+    /// The seams between those pieces when it was built, and their mirrors (a seam added,
+    /// deleted or flipped builds the cloth again).
     sewn: Vec<Seam>,
     /// The avatar's collision field (ticket 15).
     body: BodyState,
@@ -325,16 +325,16 @@ fn moved_pieces(
         .collect()
 }
 
-/// The seams of the project whose two sides are on pieces of `list`.
+/// The seams of the project whose two sides are on pieces of `list`, then the mirrors that are
+/// sewn too (ticket 36: a fold set or cleared sews or unpicks them).
 fn seams_between(engine: &Engine, list: &[Built]) -> Vec<Seam> {
     let has = |piece: PieceId| list.iter().any(|b| b.piece == piece);
-    engine
-        .core
-        .borrow()
-        .seams()
+    let core = engine.core.borrow();
+    core.seams()
         .iter()
-        .filter(|s| has(s.a.piece) && has(s.b.piece))
         .cloned()
+        .chain(core.mirror_seams())
+        .filter(|s| has(s.a.piece) && has(s.b.piece))
         .collect()
 }
 

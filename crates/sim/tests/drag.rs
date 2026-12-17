@@ -45,6 +45,7 @@ fn hanging(mesh: &Mesh) -> ClothSetup {
         generation: 1,
         warp: DVec2::new(0.0, 1.0),
         weft: DVec2::new(1.0, 0.0),
+        mirror: None,
         fabric: Fabric::COTTON,
         positions,
         pins,
