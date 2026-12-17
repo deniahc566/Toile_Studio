@@ -210,13 +210,14 @@ Words of the knit presets' source texts. No Vietnamese source was checked: the u
 | check (a value against a measurement) | kiểm chứng | common word; no source checked |
 | patent application | đơn sáng chế | plain words (the law's term is "đơn đăng ký sáng chế"); no source checked |
 
-### Terms added for ticket 46: the layers of the cloth (2026-12-17)
+### Terms added for ticket 46: the layers and the collision of the cloth (2026-12-17)
 
 No Vietnamese source was checked (no web access): the user should review them.
 
 | English | Tiếng Việt | Source |
 |---|---|---|
 | layer (of a piece in the cloth: "Layer", "Layer 1", "Change layer") | lớp ("Lớp", "Lớp 1", "Đổi lớp") | common word; unchecked (no source) |
+| cloth collision, to collide ("Collide cloth with cloth", "Change cloth collision") | va chạm vải, va chạm ("Va chạm vải với vải", "Đổi va chạm vải") | common word (physics); unchecked (no source) |
 
 ## In the code
 

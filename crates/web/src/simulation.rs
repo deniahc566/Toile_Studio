@@ -95,7 +95,7 @@ export interface ClothCarried {
   fresh: number;
 }
 
-/** "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "remesh" (ticket 19): only meshes changed; read the cloth's state (readClothState()), then call buildCloth() to go on from it. "refabric" (ticket 30): the same for a change of a piece's fabric or grainline (the mesh may change with it). "meshing": wait, a mesh is being made. "body": wait, the avatar's collision field is not set yet (ViewportCanvas.setBody). */
+/** "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "remesh" (ticket 19): only meshes changed; read the cloth's state (readClothState()), then call buildCloth() to go on from it. "refabric" (ticket 30): the same for a change of a piece's fabric or grainline (the mesh may change with it), of its layer or of the project's cloth collision (ticket 46). "meshing": wait, a mesh is being made. "body": wait, the avatar's collision field is not set yet (ViewportCanvas.setBody). */
 export type ClothSync = "current" | "rebuild" | "remesh" | "refabric" | "meshing" | "body";
 
 /** Returned by ViewportCanvas.clothMotion(). */
@@ -133,6 +133,8 @@ pub(crate) struct Simulation {
     body: BodyState,
     /// The measurements of the avatar the cloth was built on (ticket 44).
     built_avatar: Option<Measurements>,
+    /// Whether the cloth was built with the project's cloth collision on (ticket 46).
+    built_collision: bool,
     /// The pointer's pick and drag (ticket 17, `cloth_drag.rs`).
     pub(crate) hand: ClothHand,
     /// The outline points of the cloth's pieces when it was built (ticket 19: a piece moved as a
@@ -465,6 +467,12 @@ impl ViewportCanvas {
         let seams = cloth_seams(&core, &pieces);
         unpin_sewn(&mut pieces, &seams);
         let mut setup = ClothSetup::sewn(&pieces, &seams);
+        // The project's cloth collision off (ticket 46): the cloth collides with the body only,
+        // and its layers do not move it.
+        let collision = core.cloth_collision();
+        if !collision {
+            setup.collision = None;
+        }
         if let BodyState::Ready(body) = &self.sim.body {
             setup = setup.with_body(body.clone());
         }
@@ -475,6 +483,7 @@ impl ViewportCanvas {
         self.clear_cloth();
         self.sim.built_from = built_from;
         self.sim.built_avatar = Some(self.avatar.measurements());
+        self.sim.built_collision = collision;
         self.sim.sewn = sewn;
         self.sim.outlines = new_outlines;
         self.placed.invalidate();
@@ -515,6 +524,8 @@ impl ViewportCanvas {
         // The canvas shows the avatar of the project's measurements, and has its field.
         let project = engine.core.borrow().mannequin();
         let same_avatar = self.sim.cloth.is_none() || self.sim.built_avatar == Some(avatar);
+        let same_collision = self.sim.cloth.is_none()
+            || self.sim.built_collision == engine.core.borrow().cloth_collision();
         if meshing > 0 {
             "meshing"
         } else if project != avatar
@@ -524,9 +535,13 @@ impl ViewportCanvas {
             "body"
         } else if !same_avatar {
             "rebuild"
-        } else if list == self.sim.built_from && seams_between(engine, &list) == self.sim.sewn {
+        } else if list == self.sim.built_from
+            && seams_between(engine, &list) == self.sim.sewn
+            && same_collision
+        {
             "current"
         } else if self.sim.cloth.is_some()
+            && same_collision
             && seams_between(engine, &list) == self.sim.sewn
             && list.len() == self.sim.built_from.len()
             && list
@@ -544,8 +559,9 @@ impl ViewportCanvas {
                 .zip(&self.sim.built_from)
                 .all(|(a, b)| a.same_but_material(b))
         {
-            // The same pieces, placements and seams: a fabric or a grainline changed, perhaps
-            // with a mesh too (ticket 30). The cloth goes on from its state the same way.
+            // The same pieces, placements and seams: a fabric, a grainline, a layer or the cloth
+            // collision changed, perhaps with a mesh too (tickets 30 and 46). The cloth goes on
+            // from its state the same way.
             "refabric"
         } else {
             "rebuild"

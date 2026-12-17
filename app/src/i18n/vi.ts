@@ -23,6 +23,7 @@ export const vi: Record<MessageKey, string> = {
   'simulation.simulate': 'Chạy mô phỏng',
   'simulation.pause': 'Tạm dừng mô phỏng',
   'simulation.reset': 'Đặt lại mô phỏng',
+  'simulation.clothCollision': 'Va chạm vải với vải',
 
   'file.newProject': 'Tạo dự án mới',
   'file.openProject': 'Mở dự án',
@@ -595,6 +596,7 @@ export const vi: Record<MessageKey, string> = {
   'undo.addPiece': 'Thêm chi tiết',
   'undo.addPoint': 'Thêm điểm',
   'undo.centerGrainline': 'Đặt canh sợi vào giữa',
+  'undo.changeClothCollision': 'Đổi va chạm vải',
   'undo.changeFabric': 'Đổi vải',
   'undo.changeFabricColor': 'Đổi màu vải',
   'undo.changeGrainAngle': 'Đổi góc canh sợi',

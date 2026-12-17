@@ -3,10 +3,16 @@
 //! jacket over a front, a lining under it). 0 by default, at most [`MAX_LAYER`]. The cloth
 //! solver reads it (`toile_sim::ClothPiece::layer`); the engine only keeps and checks it.
 //!
-//! Command (one undo step for all the pieces, "Change layer"): [`Command::SetPieceLayer`].
+//! And the project's cloth collision (ticket 46): on (the default), the cloth collides with
+//! itself and with its other pieces (`toile_sim::collide`); off, only with the avatar, as before
+//! ticket 46. Off is faster (the README's "Self-collision and layers" has the cost).
 //!
-//! File (version 12): a piece on a layer above 0 has `"layer": 1` (written only then). A file
-//! without it (version 11 or older) opens with every piece on layer 0.
+//! Commands (one undo step each): [`Command::SetPieceLayer`] ("Change layer", for all the
+//! pieces) and [`Command::SetClothCollision`] ("Change cloth collision").
+//!
+//! File (version 12): a piece on a layer above 0 has `"layer": 1`, and a project without cloth
+//! collision has `"clothCollision": false` (each written only then). A file without them
+//! (version 11 or older) opens with every piece on layer 0 and the cloth collision on.
 
 use std::sync::Arc;
 
@@ -20,6 +26,16 @@ pub const MAX_LAYER: u32 = 9;
 /// The serde test of `Piece::layer`: a piece on layer 0 does not write it.
 pub(crate) fn is_bottom(layer: &u32) -> bool {
     *layer == 0
+}
+
+/// The serde default of `Project::cloth_collision`: on.
+pub(crate) fn on() -> bool {
+    true
+}
+
+/// The serde test of `Project::cloth_collision`: a project with it on does not write it.
+pub(crate) fn is_on(on: &bool) -> bool {
+    *on
 }
 
 impl Project {
@@ -47,6 +63,16 @@ impl Project {
             }
         }
         Ok(changed.then_some("undo.changeLayer"))
+    }
+
+    /// [`Command::SetClothCollision`]. Returns the label of the undo step, or `None` if nothing
+    /// changed.
+    pub(crate) fn apply_cloth_collision(&mut self, on: bool) -> Option<&'static str> {
+        if self.cloth_collision == on {
+            return None;
+        }
+        self.cloth_collision = on;
+        Some("undo.changeClothCollision")
     }
 }
 
@@ -99,10 +125,40 @@ mod tests {
             .collect()
     }
 
+    fn cloth_collision(engine: &Engine) -> bool {
+        engine.snapshot().project.unwrap().cloth_collision
+    }
+
     #[test]
     fn a_new_piece_is_on_layer_0() {
         let (engine, _, _) = engine_with_two_pieces();
         assert_eq!(layers(&engine), [0, 0]);
+    }
+
+    #[test]
+    fn a_new_project_has_cloth_collision_and_each_change_is_one_undo_step() {
+        let (mut engine, _, _) = engine_with_two_pieces();
+        assert!(cloth_collision(&engine));
+        assert!(engine.cloth_collision());
+        let snapshot = engine
+            .apply(Command::SetClothCollision { on: false })
+            .unwrap();
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.changeClothCollision"));
+        assert!(!cloth_collision(&engine));
+        assert!(!engine.cloth_collision());
+        // The same again: no step.
+        let revision = engine.revision();
+        engine
+            .apply(Command::SetClothCollision { on: false })
+            .unwrap();
+        assert_eq!(engine.revision(), revision);
+        engine.apply(Command::Undo).unwrap();
+        assert!(cloth_collision(&engine));
+        let snapshot = engine.apply(Command::Redo).unwrap();
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.changeClothCollision"));
+        assert!(!cloth_collision(&engine));
+        // Without a project: on.
+        assert!(Engine::new().cloth_collision());
     }
 
     #[test]
@@ -170,8 +226,8 @@ mod tests {
         );
     }
 
-    /// A version 12 file (ticket 46): a front on layer 0 and a pocket on layer 1. Keep this test
-    /// (the fixture test of the version; see `document.rs`).
+    /// A version 12 file (ticket 46): a front on layer 0, a pocket on layer 1, and the cloth
+    /// collision off. Keep this test (the fixture test of the version; see `document.rs`).
     const VERSION_12: &str = r#"{
   "format": "toile",
   "version": 12,
@@ -214,20 +270,36 @@ mod tests {
         "placement": { "point": "torso-front", "offset": 30.0, "shift": { "x": 0.0, "y": 0.0 }, "rotation": 0.0, "flip": false },
         "layer": 1
       }
-    ]
+    ],
+    "clothCollision": false
   }
 }"#;
 
     #[test]
-    fn the_version_12_file_opens_with_its_layers() {
+    fn the_version_12_file_opens_with_its_layers_and_cloth_collision() {
         let mut engine = Engine::new();
         engine.load(VERSION_12.as_bytes()).unwrap();
         assert_eq!(layers(&engine), [0, 1]);
-        // Saved again: the pocket writes its layer, the front (layer 0) does not.
+        assert!(!cloth_collision(&engine));
+        // Saved again: the pocket writes its layer, the front (layer 0) does not; the project
+        // writes its cloth collision while it is off.
         let file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
         assert_eq!(file["version"], json!(crate::FILE_VERSION));
         assert_eq!(file["project"]["pieces"][1]["layer"], json!(1));
         assert!(file["project"]["pieces"][0].get("layer").is_none());
+        assert_eq!(file["project"]["clothCollision"], json!(false));
+        engine
+            .apply(Command::SetClothCollision { on: true })
+            .unwrap();
+        let file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+        assert!(file["project"].get("clothCollision").is_none());
+        // Not a boolean: damaged data.
+        let text = VERSION_12.replace(r#""clothCollision": false"#, r#""clothCollision": 0"#);
+        assert_ne!(text, VERSION_12);
+        assert!(matches!(
+            Engine::new().load(text.as_bytes()),
+            Err(crate::LoadError::Damaged(_))
+        ));
         // A layer out of its range, or not a number, is damaged data.
         for to in [
             r#""layer": 10"#,
@@ -248,22 +320,25 @@ mod tests {
     }
 
     #[test]
-    fn an_older_file_opens_with_every_piece_on_layer_0() {
-        // A version 11 file: the same project without "layer".
+    fn an_older_file_opens_with_every_piece_on_layer_0_and_cloth_collision() {
+        // A version 11 file: the same project without "layer" and "clothCollision".
         let old = VERSION_12
             .replace(r#""version": 12"#, r#""version": 11"#)
-            .replace(",\n        \"layer\": 1", "");
-        assert!(!old.contains("\"layer\""));
+            .replace(",\n        \"layer\": 1", "")
+            .replace(",\n    \"clothCollision\": false", "");
+        assert!(!old.contains("\"layer\"") && !old.contains("clothCollision"));
         let mut engine = Engine::new();
         engine.load(old.as_bytes()).unwrap();
         assert_eq!(layers(&engine), [0, 0]);
+        assert!(cloth_collision(&engine));
         let file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
         assert_eq!(file["version"], json!(crate::FILE_VERSION));
         // A newer file is refused.
-        let newer = VERSION_12.replace(r#""version": 12"#, r#""version": 13"#);
+        let newer = crate::FILE_VERSION + 1;
+        let text = VERSION_12.replace(r#""version": 12"#, &format!(r#""version": {newer}"#));
         assert!(matches!(
-            Engine::new().load(newer.as_bytes()),
-            Err(crate::LoadError::NewerVersion(13))
+            Engine::new().load(text.as_bytes()),
+            Err(crate::LoadError::NewerVersion(n)) if n == u64::from(newer)
         ));
     }
 }

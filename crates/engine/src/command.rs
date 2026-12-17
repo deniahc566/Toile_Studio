@@ -136,6 +136,9 @@ pub enum Command {
     /// a piece of a higher layer stays outside one of a lower layer. One undo step for all the
     /// pieces.
     SetPieceLayer { pieces: Vec<PieceId>, layer: u32 },
+    /// Turn the project's cloth collision on or off (ticket 46, `layer.rs`): on, the cloth
+    /// collides with itself and with its other pieces; off, only with the avatar.
+    SetClothCollision { on: bool },
 
     // Seam allowance (ticket 07). See `allowance.rs`.
     /// The seam allowance of pieces, mm (0 to 100; 0: none). One undo step for all the pieces.

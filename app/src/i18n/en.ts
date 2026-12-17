@@ -22,6 +22,7 @@ export const en = {
   'simulation.simulate': 'Simulate',
   'simulation.pause': 'Pause simulation',
   'simulation.reset': 'Reset simulation',
+  'simulation.clothCollision': 'Collide cloth with cloth',
 
   'file.newProject': 'New project',
   'file.openProject': 'Open project',
@@ -594,6 +595,7 @@ export const en = {
   'undo.addPiece': 'Add piece',
   'undo.addPoint': 'Add point',
   'undo.centerGrainline': 'Center grainline',
+  'undo.changeClothCollision': 'Change cloth collision',
   'undo.changeFabric': 'Change fabric',
   'undo.changeFabricColor': 'Change fabric color',
   'undo.changeGrainAngle': 'Change grain angle',

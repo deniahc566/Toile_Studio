@@ -49,7 +49,8 @@
 //!
 //! - `format` is always `"toile"`. `version` is [`FILE_VERSION`] when this engine writes the file.
 //! - A folded piece (ticket 09) also has `"fold"`: its fold segment by its start point. A piece
-//!   above layer 0 (ticket 46) has `"layer"`.
+//!   above layer 0 (ticket 46) has `"layer"`, and a project without cloth collision (ticket 46)
+//!   has `"clothCollision": false`.
 //! - `nextId` is the engine's ID counter, so new pieces and points never get an ID of the file.
 //!   If it is too small (a file edited by hand), the engine uses the largest ID + 1.
 //! - `project` is the serde shape of `Project` and its parts (camelCase; enums tagged with
@@ -78,8 +79,9 @@
 //! - Version 11 (ticket 44) adds `mannequin` to the project (see `mannequin.rs`): the
 //!   measurements of the avatar, cm. An older file has the default measurements, the mannequin
 //!   of the older versions.
-//! - Version 12 (ticket 46) adds `layer` to a piece (see `layer.rs`; written only for a piece
-//!   above layer 0). An older file has every piece on layer 0.
+//! - Version 12 (ticket 46) adds `layer` to a piece and `clothCollision` to the project (see
+//!   `layer.rs`; written only for a piece above layer 0 and a project with the cloth collision
+//!   off). An older file has every piece on layer 0 and the cloth collision on.
 //!
 //! Load: bytes → JSON → check `format` and `version` → migrate an older version one step at a time
 //! ([`MIGRATIONS`]) → the typed project → check it (references, positions, unique IDs). Damaged
@@ -106,7 +108,8 @@
 //! its fixture test is in `measure.rs`), 10 (ticket 36: `mirrored` of a seam side, default false;
 //! its fixture test is in `seam.rs`), 11 (ticket 44: the project's `mannequin`, default the
 //! measurements of the older versions; its fixture test is in `mannequin.rs`), 12 (ticket 46: the
-//! `layer` of a piece, default 0; its fixture test is in `layer.rs`).
+//! `layer` of a piece, default 0, and the project's `clothCollision`, default on; its fixture
+//! test is in `layer.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -151,7 +154,8 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 9 → 10 (ticket 36): a seam side's `mirrored` (default: false, the drawn half).
 /// - 10 → 11 (ticket 44): the project's `mannequin` (default: the measurements of the mannequin
 ///   of the older versions, 175, 88, 70 and 96 cm).
-/// - 11 → 12 (ticket 46): a piece's `layer` (default: 0).
+/// - 11 → 12 (ticket 46): a piece's `layer` (default: 0) and the project's `clothCollision`
+///   (default: on).
 const MIGRATIONS: &[Migration] = &[
     no_change, no_change, no_change, no_change, no_change, no_change, no_change, no_change,
     no_change, no_change, no_change,

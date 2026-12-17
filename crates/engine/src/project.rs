@@ -32,6 +32,13 @@ pub(crate) struct Project {
     /// The mannequin's measurements (ticket 44, `mannequin.rs`). An older file has the default.
     #[serde(default)]
     pub(crate) mannequin: toile_avatar::Measurements,
+    /// Whether the cloth collides with itself and its other pieces (ticket 46, `layer.rs`). On by
+    /// default; written only when off.
+    #[serde(
+        default = "crate::layer::on",
+        skip_serializing_if = "crate::layer::is_on"
+    )]
+    pub(crate) cloth_collision: bool,
 }
 
 impl Project {
@@ -43,6 +50,7 @@ impl Project {
             seams: Vec::new(),
             fabrics: Vec::new(),
             mannequin: toile_avatar::Measurements::DEFAULT,
+            cloth_collision: true,
         }
     }
 
@@ -81,6 +89,7 @@ impl Project {
             mannequin @ Command::SetMannequin { .. } => self.apply_mannequin(mannequin),
             // The layer of a piece (ticket 46): layer.rs.
             layer @ Command::SetPieceLayer { .. } => self.apply_layer(layer),
+            Command::SetClothCollision { on } => Ok(self.apply_cloth_collision(on)),
             // Seam allowance (ticket 07): allowance.rs.
             allowance @ (Command::SetAllowance { .. } | Command::SetSegmentAllowance { .. }) => {
                 self.apply_allowance(allowance)
@@ -189,6 +198,7 @@ impl Project {
             seams: self.seam_snapshots(),
             fabrics: self.fabric_snapshots(),
             mannequin: self.mannequin,
+            cloth_collision: self.cloth_collision,
         }
     }
 }

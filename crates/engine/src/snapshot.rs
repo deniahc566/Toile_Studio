@@ -32,6 +32,8 @@ pub struct ProjectSnapshot {
     pub fabrics: Vec<crate::fabric::FabricSnapshot>,
     /// The mannequin's measurements, cm (ticket 44).
     pub mannequin: toile_avatar::Measurements,
+    /// Whether the cloth collides with itself and its other pieces (ticket 46).
+    pub cloth_collision: bool,
 }
 
 /// One piece as the pieces list and the inspector show it. Lengths in mm, area in mm².

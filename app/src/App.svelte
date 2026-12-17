@@ -337,7 +337,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
             />
           {/each}
         </Menu>
-        <SimulationMenu {simulation} available={canDrape} onCommand={() => (paneTab = '3d')} />
+        <SimulationMenu {simulation} {engine} available={canDrape} onCommand={() => (paneTab = '3d')} />
       </div>
       <HistoryButtons {editor} />
       {#if project}<span class="project-name">{project.name}</span>{/if}

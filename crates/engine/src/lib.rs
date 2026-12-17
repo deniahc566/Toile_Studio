@@ -204,6 +204,13 @@ impl Engine {
             .map_or(Measurements::DEFAULT, |project| project.mannequin)
     }
 
+    /// Whether the open project's cloth collides with itself (ticket 46); on without a project.
+    pub fn cloth_collision(&self) -> bool {
+        self.project
+            .as_ref()
+            .is_none_or(|project| project.cloth_collision)
+    }
+
     /// The fabric of a piece for the solver and the 3D view: its project fabric's properties and
     /// color, or the default preset and no color (the 3D view's cloth color).
     pub fn piece_fabric(&self, id: PieceId) -> Option<(FabricProperties, Option<&str>)> {
@@ -744,6 +751,10 @@ mod tests {
                 json!({ "type": "setPieceLayer", "pieces": [3, 4], "layer": 1 }),
             ),
             (
+                Command::SetClothCollision { on: false },
+                json!({ "type": "setClothCollision", "on": false }),
+            ),
+            (
                 Command::SetMannequin {
                     mannequin: Measurements {
                         height: 168.0,
@@ -994,7 +1005,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             serde_json::to_value(engine.snapshot()).unwrap(),
-            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 } }, "undo": null, "redo": null })
+            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 }, "clothCollision": true }, "undo": null, "redo": null })
         );
         engine
             .apply(add(vec![p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]))
@@ -1031,7 +1042,8 @@ mod tests {
                     }],
                     "seams": [],
                     "fabrics": [],
-                    "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 }
+                    "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 },
+                    "clothCollision": true
                 },
                 "undo": "undo.addPiece",
                 "redo": null

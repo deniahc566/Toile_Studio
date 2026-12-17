@@ -50,7 +50,7 @@ export async function collideChecks(h) {
     await context.close();
   });
 
-  await check('layers (ticket 46): the inspector and the pieces list menu put pieces on a layer, one undo step each; a layer change goes on from the cloth', async () => {
+  await check('layers (ticket 46): the inspector and the pieces list menu put pieces on a layer, one undo step each; a layer change goes on from the cloth; so does the Simulation menu\'s cloth collision', async () => {
     const { context, page, problems } = await openLayers();
     const field = page.getByRole('spinbutton', { name: 'Layer of the piece in the cloth', exact: true });
     const row = (n) => page.getByRole('treeitem', { name: new RegExp(`^Piece ${n}`) });
@@ -93,6 +93,21 @@ export async function collideChecks(h) {
     const after = await page.evaluate(() => window.__toileSimulation.info());
     assert.ok(after.carried, 'the cloth went on from its state');
     assert.deepEqual(await layers(), [0, 1]);
+    // The Simulation menu: the cloth collision is on; off is one undo step, and the cloth goes on
+    // from its state without it.
+    await page.getByRole('button', { name: 'Simulation', exact: true }).click();
+    const collide = page.getByRole('menuitemcheckbox', { name: 'Collide cloth with cloth', exact: true });
+    assert.equal(await collide.getAttribute('aria-checked'), 'true');
+    await axe(page, 'the Simulation menu');
+    await collide.click();
+    await page.getByRole('menu').first().waitFor({ state: 'detached' });
+    await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents !== 'none');
+    assert.equal(await undoLabel(page), 'Undo change cloth collision');
+    await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, after.builds, { timeout: 60_000 });
+    assert.ok((await page.evaluate(() => window.__toileSimulation.info())).carried, 'the cloth went on from its state');
+    await page.getByRole('button', { name: 'Simulation', exact: true }).click();
+    assert.equal(await collide.getAttribute('aria-checked'), 'false');
+    await page.keyboard.press('Escape');
     assert.deepEqual(problems, []);
     await context.close();
   });

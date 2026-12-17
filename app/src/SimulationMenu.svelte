@@ -1,20 +1,24 @@
-<!-- The Simulation menu of the menu bar (ticket 13): Simulate or pause, and reset. The key is in App. -->
+<!-- The Simulation menu of the menu bar (ticket 13): Simulate or pause, and reset. The key is in App. And the project's cloth collision (ticket 46): on, the cloth collides with itself and with its other pieces; off, only with the avatar (faster). -->
 <script lang="ts">
   import Pause from '@lucide/svelte/icons/pause';
   import Play from '@lucide/svelte/icons/play';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
-  import { Menu, MenuItem } from '@toile/ui';
+  import { Menu, MenuItem, MenuSeparator } from '@toile/ui';
+  import type { EngineStore } from './engine.svelte.js';
   import { simulateShortcutLabel, type Simulation } from './viewport/simulation.svelte.js';
   import { t } from './i18n/i18n.svelte.js';
 
   interface Props {
     simulation: Simulation;
+    /** Its project has the cloth collision setting (one undo step). */
+    engine: EngineStore;
     /** Something to simulate: a piece on the avatar and a 3D view. */
     available: boolean;
     /** Called before a command (the 3D pane shows in tabs). */
     onCommand?: () => void;
   }
-  let { simulation, available, onCommand = () => {} }: Props = $props();
+  let { simulation, engine, available, onCommand = () => {} }: Props = $props();
+  const project = $derived(engine.snapshot?.project ?? null);
 </script>
 
 <Menu label={t('menu.simulation')}>
@@ -39,5 +43,12 @@
       onCommand();
       simulation.reset();
     }}
+  />
+  <MenuSeparator />
+  <MenuItem
+    label={t('simulation.clothCollision')}
+    checked={project?.clothCollision ?? true}
+    disabled={!project}
+    onSelect={() => engine.dispatch({ type: 'setClothCollision', on: !(project?.clothCollision ?? true) })}
   />
 </Menu>
