@@ -34,7 +34,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use glam::{DVec2, Vec3};
 use toile_engine::geometry::{Path, Point, Segment};
-use toile_engine::{FabricMeasurements, FabricPreset, HangingTest, PRESETS};
+use toile_engine::{BendingFrom, FabricMeasurements, FabricPreset, HangingTest, PRESETS};
 use toile_mesher::{MeshInput, mesh};
 use toile_sim::energy::hinge_energy;
 use toile_sim::lab::{Cantilever, grain, gravity, piece, strip, vertices};
@@ -1243,10 +1243,11 @@ fn check_drape_at_5_mm(key: &str, dc: f64) {
 
 /// The drape of a preset at the mesh edge `h`, printed with the DC its source measured (if
 /// any) and the difference; within 10 points of it only when the preset's bending is measured too
-/// (`FabricPreset::bending_measured`: with an assumed bending the difference measures the
-/// assumption, ticket 45). The drape coefficient (the median of [`DRAPE_SEEDS`] starts).
+/// (`FabricPreset::bending_from`: a fitted bending drapes as measured by construction, and with an
+/// assumed one the difference measures the assumption). The drape coefficient (the median of
+/// [`DRAPE_SEEDS`] starts).
 fn check_preset_drape(preset: &FabricPreset, fabric: Fabric, h: f64) -> f64 {
-    let measured = preset.drape.map(|dc| (dc, preset.bending_measured));
+    let measured = preset.drape.map(|dc| (dc, preset.bending_from));
     check_fabric_drape(preset.key, fabric, h, measured)
 }
 
@@ -1269,9 +1270,14 @@ fn median(runs: &[Drape]) -> f64 {
 }
 
 /// The drape of the fabric `name` at the mesh edge `h` from each start of [`DRAPE_SEEDS`] (one
-/// thread each): printed, with the `measured` DC (%) and whether to check it (the median within 10
-/// points). The median drape coefficient.
-fn check_fabric_drape(name: &str, fabric: Fabric, h: f64, measured: Option<(f64, bool)>) -> f64 {
+/// thread each): printed, with the `measured` DC (%) and where the bending comes from (checked,
+/// the median within 10 points, for a measured bending). The median drape coefficient.
+fn check_fabric_drape(
+    name: &str,
+    fabric: Fabric,
+    h: f64,
+    measured: Option<(f64, BendingFrom)>,
+) -> f64 {
     let runs = drape_starts(fabric, h, true);
     for (seed, run) in runs.iter().enumerate() {
         println!(
@@ -1294,17 +1300,17 @@ fn check_fabric_drape(name: &str, fabric: Fabric, h: f64, measured: Option<(f64,
         median * 100.0,
         range.clone().fold(f64::MAX, f64::min),
         range.fold(f64::MIN, f64::max),
-        measured.map_or("none".to_string(), |(dc, checked)| format!(
+        measured.map_or("none".to_string(), |(dc, from)| format!(
             "{dc:.1} % ({:+.1} points, {})",
             median * 100.0 - dc,
-            if checked {
-                "checked"
-            } else {
-                "printed: the bending is not measured"
+            match from {
+                BendingFrom::Measured => "checked",
+                BendingFrom::FittedToDrape => "printed: the bending is fitted to it",
+                BendingFrom::Assumed => "printed: the bending is assumed",
             }
         )),
     );
-    if let Some((dc, true)) = measured {
+    if let Some((dc, BendingFrom::Measured)) = measured {
         assert!(
             (median * 100.0 - dc).abs() < 10.0,
             "{name} h {h}: DC {} against {dc} %",
@@ -1467,29 +1473,27 @@ fn every_preset_drapes_at_5_mm_as_its_table_says() {
 }
 
 #[test]
-fn every_knit_with_a_measured_drape_drapes_as_measured_at_5_mm() {
-    // Ticket 64, the knits' rule: a knit with a measured drape coefficient has its bending fitted
-    // so that it drapes as measured at 5 mm (the slow test above keeps [`DRAPE_AT_5_MM`]); so its
-    // drape is no independent check of its values, and the lab only prints the difference at the
-    // coarser edges. Quick: it reads the table.
-    let knits: Vec<&FabricPreset> = PRESETS.iter().filter(|p| p.family.key == "knit").collect();
-    let fitted: Vec<(&str, f64)> = knits
+fn every_preset_fitted_to_its_drape_drapes_as_measured_at_5_mm() {
+    // The rule of `BendingFrom::FittedToDrape`: [`DRAPE_AT_5_MM`] (which the slow test above
+    // keeps) within 1.5 points of the measured drape. Quick: it reads the table.
+    for preset in PRESETS
         .iter()
-        .filter_map(|p| p.drape.map(|dc| (p.key, dc)))
-        .collect();
-    assert_eq!(
-        fitted.iter().map(|f| f.0).collect::<Vec<_>>(),
-        ["cotton-jersey", "cotton-pique", "cotton-interlock"]
-    );
-    for (key, measured) in fitted {
-        let dc = drape_at_5_mm(key);
-        println!("drape {key}: {dc:.1} % at 5 mm, measured {measured:.1} %");
+        .filter(|p| p.bending_from == BendingFrom::FittedToDrape)
+    {
+        let measured = preset
+            .drape
+            .unwrap_or_else(|| panic!("{}: fitted to no drape", preset.key));
+        let dc = drape_at_5_mm(preset.key);
+        println!(
+            "drape {}: {dc:.1} % at 5 mm, measured {measured:.1} %",
+            preset.key
+        );
         assert!(
             (dc - measured).abs() < 1.5,
-            "{key}: {dc} at 5 mm, measured {measured}"
+            "{}: {dc} at 5 mm, measured {measured}",
+            preset.key
         );
     }
-    assert!(knits.iter().all(|p| !p.bending_measured));
 }
 
 #[test]
