@@ -29,6 +29,7 @@
 
 use serde::Serialize;
 use toile_engine::geometry::Point;
+use toile_engine::redo::RedoStack;
 use toile_engine::{Command, EdgeSpan, Engine, Piece, PieceId, PointId, SEAM_COLORS, Seam, SeamId};
 use toile_render::{SEAM_BANDS, SEAM_MARKS, StrokeStyle, Strokes};
 use wasm_bindgen::prelude::*;
@@ -198,9 +199,8 @@ pub(crate) struct SewState {
     hover: Option<Pick>,
     /// The picks before each click that changed them, the last click last (Undo, ticket 43).
     undo: Vec<Picks>,
-    /// The picks that Undo stepped back from (Redo), and the project revision then.
-    redo: Vec<Picks>,
-    redo_at: u64,
+    /// The picks that Undo stepped back from (Redo).
+    redo: RedoStack<Picks>,
 }
 
 /// What the Sew tool has picked: side A and the first point of a side.
@@ -241,10 +241,7 @@ impl SewState {
 
     /// What `step_forward` steps forward again at the project's `revision`, if anything.
     fn redo_step(&self, revision: u64) -> Option<&'static str> {
-        if self.redo_at != revision {
-            return None;
-        }
-        self.redo.last().map(|after| self.step_to(after))
+        self.redo.peek(revision).map(|after| self.step_to(after))
     }
 
     /// Undo (ticket 43): the picks before the last click that changed them. False if there is no
@@ -253,22 +250,15 @@ impl SewState {
         let Some(before) = self.undo.pop() else {
             return false;
         };
-        if self.redo_at != revision {
-            self.redo.clear();
-            self.redo_at = revision;
-        }
-        self.redo.push(self.picks());
+        self.redo.push(self.picks(), revision);
         self.set_picks(before, engine);
         true
     }
 
     /// Redo (ticket 43): the picks that `step_back` stepped back from. False if there are none,
-    /// or if a click changed the picks or the project changed since (then it forgets them).
+    /// or if a click changed the picks or the project changed since.
     fn step_forward(&mut self, engine: &Engine, revision: u64) -> bool {
-        if self.redo_at != revision {
-            self.redo.clear();
-        }
-        let Some(after) = self.redo.pop() else {
+        let Some(after) = self.redo.pop(revision) else {
             return false;
         };
         self.undo.push(self.picks());
@@ -1046,7 +1036,7 @@ mod tests {
         ));
     }
     #[test]
-    fn undo_steps_back_one_click_and_redo_steps_forward_while_nothing_else_changed() {
+    fn undo_steps_back_one_click_and_redo_steps_forward_until_a_new_click() {
         let (engine, [left, right], [l, r]) = engine();
         let mut sew = SewState::default();
         assert_eq!((sew.undo_step(), sew.redo_step(0)), (None, None));
@@ -1079,12 +1069,8 @@ mod tests {
         assert_eq!(sew.side_a, two_edges);
         assert!(!sew.step_forward(&engine, 7));
 
-        // The project changed: no Redo.
-        assert!(sew.step_back(&engine, 7));
-        assert_eq!(sew.redo_step(8), None);
-        assert!(!sew.step_forward(&engine, 8));
-        assert_eq!(sew.side_a, one_edge);
-        // A click that changes the picks: no Redo.
+        // A click that changes the picks: no Redo (the revision rule is RedoStack's, redo.rs).
+        assert!(sew.step_back(&engine, 8));
         assert!(sew.step_back(&engine, 8));
         sew.click(&engine, segment(left, l[3]), false);
         assert_eq!(sew.redo_step(8), None);

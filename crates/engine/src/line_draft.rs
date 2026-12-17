@@ -13,13 +13,14 @@
 //! click) finishes the line.
 //!
 //! Undo removes the last point and Redo puts it back while nothing else changed (ticket 43), as
-//! for the Draw tool's outline ([`crate::draft::Draft::put_back`]).
+//! for the Draw tool's outline ([`crate::draft::Draft::put_back`], [`RedoStack`]).
 
 use crate::Engine;
 use crate::command::Command;
 use crate::geometry::{Path, Point, Segment};
 use crate::id::PieceId;
 use crate::piece::MIN_SEGMENT_LENGTH;
+use crate::redo::RedoStack;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LineDraft {
@@ -29,11 +30,10 @@ pub struct LineDraft {
     cursor: Option<Point>,
     /// True when the cursor is on the last point and a click finishes the line.
     finishing: bool,
-    /// The points that `remove_last` removed (the last one removed last), for `put_back`.
-    removed: Vec<Point>,
-    /// The piece of the removed points, and the project revision when `removed` got its last point.
+    /// The points that `remove_last` removed, for `put_back`.
+    removed: RedoStack<Point>,
+    /// The piece of the removed points.
     removed_piece: Option<PieceId>,
-    removed_at: u64,
 }
 
 /// What a click did to the line draft.
@@ -157,11 +157,7 @@ impl LineDraft {
         let Some(point) = self.points.pop() else {
             return false;
         };
-        if self.removed_at != revision {
-            self.removed.clear();
-            self.removed_at = revision;
-        }
-        self.removed.push(point);
+        self.removed.push(point, revision);
         self.removed_piece = self.piece;
         if self.points.is_empty() {
             self.piece = None;
@@ -174,18 +170,13 @@ impl LineDraft {
 
     /// True if [`LineDraft::put_back`] can put a removed point back at the project's `revision`.
     pub fn can_put_back(&self, revision: u64) -> bool {
-        !self.removed.is_empty() && self.removed_at == revision
+        self.removed.can(revision)
     }
 
     /// Puts back the last point that [`LineDraft::remove_last`] removed (Redo), with its piece.
-    /// False if no point was removed, or if a point was added or the project changed since (then
-    /// it forgets them).
+    /// False if no point was removed, or if a point was added or the project changed since.
     pub fn put_back(&mut self, revision: u64) -> bool {
-        if !self.can_put_back(revision) {
-            self.removed.clear();
-            return false;
-        }
-        let Some(point) = self.removed.pop() else {
+        let Some(point) = self.removed.pop(revision) else {
             return false;
         };
         self.points.push(point);
@@ -346,9 +337,7 @@ mod tests {
         assert_eq!(draft.points(), [p(20.0, 20.0), p(100.0, 50.0)]);
         assert!(draft.can_finish());
         assert!(!draft.put_back(0));
-        // Not after the project changed, and not after a new point.
-        assert!(draft.remove_last(3));
-        assert!(!draft.put_back(4));
+        // Not after a new point (the revision rule is RedoStack's, redo.rs).
         assert!(draft.remove_last(4));
         assert_eq!(
             draft.click(&engine, p(30.0, 30.0), 1.0, None),
