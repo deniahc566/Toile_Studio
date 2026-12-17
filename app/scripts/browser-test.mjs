@@ -109,8 +109,8 @@ async function check(name, run) {
   }
 }
 
-/** Opens the app in a new context and waits until the engine is ready. */
-async function openApp(contextOptions = {}, at = url) {
+/** Opens the app in a new context and waits until the engine is ready (the status bar says `status`). */
+async function openApp(contextOptions = {}, at = url, status = 'No project') {
   const context = await browser.newContext(contextOptions);
   const page = await context.newPage();
   const problems = [];
@@ -123,7 +123,7 @@ async function openApp(contextOptions = {}, at = url) {
     if (new URL(response.url()).pathname.endsWith('.wasm')) wasmResponses.push(response);
   });
   await page.goto(at);
-  await waitForStatus(page, 'No project');
+  await waitForStatus(page, status);
   return { context, page, problems, wasmResponses };
 }
 
@@ -1559,7 +1559,7 @@ try {
   await (await import('./browser-test-fit.mjs')).fitMapChecks({ check, openDrawing, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 33
 
   // ---- Vietnamese (ticket 39) ----
-  await (await import('./browser-test-i18n.mjs')).i18nChecks({ check, browser, url, axe, shot, canvasInfo, pageXY, afterFrames });
+  await (await import('./browser-test-i18n.mjs')).i18nChecks({ check, openApp, waitForStatus, url, axe, shot, canvasInfo, pageXY, afterFrames });
 
   // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
   await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });
