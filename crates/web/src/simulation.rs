@@ -403,7 +403,9 @@ fn moved_pieces(
 }
 
 /// The seams of the project whose two sides are on pieces of `list`, then the mirrors that are
-/// sewn too (ticket 36: a fold set or cleared sews or unpicks them).
+/// sewn too (ticket 36: a fold set or cleared sews or unpicks them), then the seams of the darts
+/// and pleats (ticket 47: one added or deleted builds the cloth again; one moved or resized only
+/// meshes its piece again).
 fn seams_between(engine: &Engine, list: &[Built]) -> Vec<Seam> {
     let has = |piece: PieceId| list.iter().any(|b| b.piece == piece);
     let core = engine.core.borrow();
@@ -411,6 +413,7 @@ fn seams_between(engine: &Engine, list: &[Built]) -> Vec<Seam> {
         .iter()
         .cloned()
         .chain(core.mirror_seams())
+        .chain(core.dart_seams())
         .filter(|s| has(s.a.piece) && has(s.b.piece))
         .collect()
 }

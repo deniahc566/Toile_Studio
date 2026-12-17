@@ -62,6 +62,8 @@ pub struct PatternCanvas {
     pub(crate) sew: crate::pattern_sew::SewState,
     /// The Internal line and Grainline tools' state (see `pattern_marks.rs`).
     pub(crate) marks: crate::pattern_marks::MarkState,
+    /// The selected darts and pleats and the Dart tool's press (see `pattern_darts.rs`).
+    pub(crate) darts: crate::pattern_darts::DartState,
     /// The engine's meshes, and whether the canvas shows them (Show mesh).
     meshes: crate::SharedMeshes,
     show_mesh: bool,
@@ -96,6 +98,7 @@ impl PatternCanvas {
             edit: Default::default(),
             sew: Default::default(),
             marks: Default::default(),
+            darts: Default::default(),
             meshes: engine.meshes.clone(),
             show_mesh: false,
         })
@@ -216,7 +219,7 @@ impl PatternCanvas {
                 }
             });
         drop(meshes);
-        let (selection, edit, sew) = (&self.selection, &self.edit, &self.sew);
+        let (selection, edit, sew, darts) = (&self.selection, &self.edit, &self.sew, &self.darts);
         let pattern_key = (engine.revision(), self.selection_version);
         let fold_dash = crate::pattern_fold::dash_unit(&self.view);
         self.renderer
@@ -225,6 +228,7 @@ impl PatternCanvas {
                 crate::pattern_allowance::draw_allowances(strokes, &engine, fold_dash);
                 crate::pattern_sew::draw_seam_bands(strokes, &engine);
                 crate::pattern_fold::draw_fold_lines(strokes, &engine, fold_dash);
+                crate::pattern_darts::draw_darts(strokes, &engine, darts, fold_dash);
                 crate::pattern_edit::draw_pattern(strokes, &engine, selection, edit);
                 crate::pattern_sew::draw_seam_marks(strokes, &engine, sew);
             });
@@ -235,6 +239,7 @@ impl PatternCanvas {
                 sew.draw_overlay(strokes, &engine);
                 draw_draft(strokes, draft);
                 crate::pattern_marks::draw_line_draft(strokes, line);
+                crate::pattern_darts::draw_dart_press(strokes, darts);
                 edit.draw_marquee(strokes);
             });
         drop(engine);

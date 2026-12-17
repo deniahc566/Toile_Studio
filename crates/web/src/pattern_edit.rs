@@ -22,11 +22,13 @@ use crate::to_js;
 
 #[wasm_bindgen(typescript_custom_section)]
 const EDIT_TYPES: &'static str = r#"
-/** What is under the pointer for the Select tool, the most specific first: a curve handle or a point (the nearer), a notch, a segment of an outline or an internal line (with the parameter t of the nearest point on it), the inside of a piece. */
+/** What is under the pointer for the Select tool, the most specific first: a curve handle or a point (the nearer), a notch, a dart's centre line or a pleat's fold lines or a segment of an outline or an internal line (the nearer; a segment with the parameter t of the nearest point on it), the inside of a piece. */
 export type EditHit =
   | { kind: "handle"; piece: PieceId; segment: PointId; handle: HandleEnd }
   | { kind: "point"; piece: PieceId; point: PointId }
   | { kind: "notch"; piece: PieceId; notch: NotchId }
+  | { kind: "dart"; piece: PieceId; dart: DartId }
+  | { kind: "pleat"; piece: PieceId; pleat: PleatId }
   | { kind: "segment"; piece: PieceId; segment: PointId; t: number }
   | { kind: "piece"; piece: PieceId };
 
@@ -60,6 +62,14 @@ enum EditHit {
     Notch {
         piece: PieceId,
         notch: NotchId,
+    },
+    Dart {
+        piece: PieceId,
+        dart: toile_engine::DartId,
+    },
+    Pleat {
+        piece: PieceId,
+        pleat: toile_engine::PleatId,
     },
     Segment {
         piece: PieceId,
@@ -114,6 +124,14 @@ pub(crate) enum Drag {
     },
     /// A notch follows the pointer along its outline.
     Notch { notch: NotchId },
+    /// A dart or a pleat follows the pointer along its edge (ticket 47): its middle at the
+    /// pointer's place along the edge, less `offset` (mm, where it was grabbed).
+    Dart {
+        target: crate::pattern_darts::DragTarget,
+        offset: f64,
+        /// The fold mirror when the drag started on the mirrored half (the pointer is mirrored).
+        mirror: Option<Mirror>,
+    },
 }
 
 impl EditState {
@@ -280,11 +298,23 @@ impl PatternCanvas {
                     notch: n.notch,
                 })
                 .or_else(|| {
-                    engine.segment_at(at, tolerance).map(|s| EditHit::Segment {
-                        piece: s.piece,
-                        segment: s.segment,
-                        t: s.t,
-                    })
+                    // A dart or a pleat, or a segment: the nearer (ticket 47).
+                    let segment = engine.segment_at(at, tolerance);
+                    let dart = crate::pattern_darts::dart_at(&engine, at, tolerance)
+                        .filter(|(d, _)| segment.is_none_or(|s| *d < s.distance));
+                    match dart {
+                        Some((_, crate::pattern_darts::DartHit::Dart { piece, dart })) => {
+                            Some(EditHit::Dart { piece, dart })
+                        }
+                        Some((_, crate::pattern_darts::DartHit::Pleat { piece, pleat })) => {
+                            Some(EditHit::Pleat { piece, pleat })
+                        }
+                        None => segment.map(|s| EditHit::Segment {
+                            piece: s.piece,
+                            segment: s.segment,
+                            t: s.t,
+                        }),
+                    }
                 })
                 .or_else(|| {
                     engine
@@ -430,6 +460,14 @@ impl PatternCanvas {
             Some(Drag::Notch { notch }) => {
                 let flatten = (0.25 / self.view.scale()).clamp(1e-3, 0.5);
                 crate::pattern_marks::notch_drag_command(&engine, *notch, at, flatten)
+            }
+            Some(Drag::Dart {
+                target,
+                offset,
+                mirror,
+            }) => {
+                let at = crate::pattern_fold::flip(*mirror, at);
+                crate::pattern_darts::drag_command(&engine, *target, at, *offset, self.edge_snap())
             }
         };
         to_js(&command)

@@ -54,14 +54,14 @@ impl DartValue {
         }
     }
 
-    /// Its range and unit.
+    /// Its range, and its unit as the message writes it after the number (" mm", "°").
     pub fn range(self) -> ([f64; 2], &'static str) {
         match self {
-            Self::Width => (DART_WIDTH, "mm"),
-            Self::Length => (DART_LENGTH, "mm"),
+            Self::Width => (DART_WIDTH, " mm"),
+            Self::Length => (DART_LENGTH, " mm"),
             Self::Angle => (DART_ANGLE, "°"),
-            Self::Depth => (PLEAT_DEPTH, "mm"),
-            Self::FoldLength => (PLEAT_LENGTH, "mm"),
+            Self::Depth => (PLEAT_DEPTH, " mm"),
+            Self::FoldLength => (PLEAT_LENGTH, " mm"),
         }
     }
 }
