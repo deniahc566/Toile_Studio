@@ -226,7 +226,8 @@ body {
 }
 .tl-rail__tool:hover { color: var(--ink); background: var(--surface-control); }
 .tl-rail__tool[aria-pressed="true"], .tl-rail__tool[aria-checked="true"] { color: var(--accent-ink); background: var(--surface-selected); }
-.tl-rail__label { display: none; font-size: 11px; line-height: 13px; color: var(--ink); }
+/* Two short lines at most, broken between words and balanced ("Đường / nội vi", not "Đường nội / vi"). */
+.tl-rail__label { display: none; max-width: calc(var(--tl-rail) - 8px); font-size: 11px; line-height: 13px; color: var(--ink); text-align: center; overflow-wrap: normal; text-wrap: balance; }
 [data-density="touch"] .tl-rail__label { display: block; }
 [data-density="touch"] .tl-rail__tool { padding: var(--space-1) 0; }
 .tl-rail__sep { width: 60%; height: 1px; margin: var(--space-1) 0; background: var(--line); }
@@ -249,9 +250,22 @@ body {
 }
 .tl-section__head .tl-icon { color: var(--ink-muted); transition: transform var(--duration-fast) var(--easing-standard); }
 .tl-section__head[aria-expanded="false"] .tl-icon { transform: rotate(-90deg); }
-.tl-section__body { display: grid; gap: var(--space-1); padding: 0 var(--space-3) var(--space-3); }
-.tl-prop { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: var(--space-2); min-height: var(--tl-h); }
-.tl-prop__label { font-size: var(--tl-label); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The rows of a section share one label column (a subgrid): as wide as the longest label, at most
+   45 % of the section; a longer label goes on two lines, broken between words (a Vietnamese word
+   is a syllable), never cut. In an inspector under 260 px the label goes above its field. */
+.tl-inspector { container: inspector / inline-size; }
+.tl-section__body {
+  display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: var(--space-1) var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+}
+.tl-section__body > * { grid-column: 1 / -1; min-width: 0; }
+.tl-prop { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); align-items: center; gap: var(--space-1) var(--space-2); min-height: var(--tl-h); }
+.tl-section__body > .tl-prop { grid-template-columns: subgrid; }
+.tl-prop__label { font-size: var(--tl-label); line-height: var(--tl-lh); color: var(--ink-muted); overflow-wrap: normal; text-wrap: balance; }
+@container inspector (width < 260px) {
+  .tl-section__body, .tl-section__body > .tl-prop { grid-template-columns: minmax(0, 1fr); }
+  .tl-section__body > .tl-prop { row-gap: 0; padding-top: var(--space-1); }
+}
 .tl-prop__pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1); }
 
 /* ---------- tooltip ---------- */
