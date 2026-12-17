@@ -17,6 +17,10 @@
 //!   several shapes at rest; ticket 32), and at 10 mm and the app's 20 mm it is within 10 points
 //!   of 5 mm. The run lowers the cloth over 2 s (gravity rises from 0) before it waits for rest
 //!   (ticket 38). Coarser meshes drape too stiffly: the inspector's mesh edge warning.
+//!   Dropped flat at full gravity instead (ticket 42), every preset at 10 mm rests within 10
+//!   points of its DC at 5 mm, no triangle below half its area.
+//! - A stiff strip released flat (ticket 42): a denim strip clamped along one side gains no
+//!   energy at any mesh edge from 5 to 20 mm.
 //! - The bending energy of a warp and a weft cylinder at any grain angle, for warp/weft bending
 //!   ratios from 1 / 20 to 20 (no solver run: quick).
 //!
@@ -222,6 +226,59 @@ fn cantilever_warp_strip_falls_41_5_degrees_at_twice_its_bending_length() {
 #[test]
 fn cantilever_weft_strip_falls_41_5_degrees_at_twice_its_bending_length() {
     check_cantilever("cotton", Fabric::COTTON, false, &[8.0, 16.0]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// A stiff strip released flat (ticket 42)
+// ---------------------------------------------------------------------------------------------
+
+/// The strip release of ticket 38: a 60 × 60 mm strip of denim (the stiffest preset) clamped
+/// along one side (20 mm of it pinned), released flat at full gravity, at the mesh edge `h` with
+/// `params`. Returns the most its energy (kinetic, elastic and gravity) rose above the start in
+/// 3 s, and the most gravity gave it (the drop of its gravity energy), J.
+fn strip_release(h: f64, params: SimParams) -> (f64, f64) {
+    let fabric = Fabric::preset("denim").unwrap();
+    let mesh = strip(DVec2::new(1.0, 0.0), -20.0, 60.0, 60.0, &[0.0], h);
+    let positions = mesh
+        .positions
+        .iter()
+        .map(|p| Vec3::new((p.x * 1.0e-3) as f32, 0.0, (p.y * 1.0e-3) as f32))
+        .collect();
+    let pins = vertices(&mesh, |p| p.x <= 1.0e-9);
+    let setup = ClothSetup::build(&[piece(&mesh, fabric, grain(0.0), positions, pins)]);
+    let mut solver = CpuSolver::new(setup, params);
+    let energy = |s: &CpuSolver| {
+        s.kinetic_energy() as f64 + s.elastic_energy() as f64 + s.gravity_energy() as f64
+    };
+    let (start, start_gravity) = (energy(&solver), solver.gravity_energy() as f64);
+    let (mut gain, mut given) = (f64::MIN, 0.0f64);
+    for _ in 0..180 {
+        solver.frame();
+        gain = gain.max(energy(&solver) - start);
+        given = given.max(start_gravity - solver.gravity_energy() as f64);
+    }
+    assert!(solver.x.iter().all(|x| x.is_finite()));
+    (gain, given)
+}
+
+#[test]
+fn a_stiff_strip_released_flat_gains_no_energy_at_any_mesh_edge() {
+    // Ticket 42 (found by ticket 38): at 6 steps of 6 sweeps the strip swung as a stiff flap
+    // about the clamp's line of hinges, 45° past the vertical, and gained 0.29, 0.84, 1.24, 1.13
+    // and 0.78 mJ at 5, 7, 10, 14 and 20 mm, where gravity gives it about 0.3 mJ (converged, at
+    // 6 × 100 sweeps, it gained 0.07 mJ at 10 mm). The energy check of each step
+    // (energy.rs `limit_energy`) takes off what a step gains, within its slack (16 nJ here).
+    for h in [5.0, 7.0, 10.0, 14.0, 20.0] {
+        let (gain, given) = strip_release(h, SimParams::INTERACTIVE);
+        println!(
+            "strip release, denim, h {h} mm: the energy rose at most {:+.4} mJ above the start; \
+             gravity gave {:.3} mJ",
+            gain * 1.0e3,
+            given * 1.0e3
+        );
+        assert!(given > 2.0e-4, "h {h}: gravity gave {given} J");
+        assert!(gain < 1.0e-6, "h {h}: gained {gain} J");
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -551,12 +608,16 @@ fn count_nodes(outline: &[Vec3]) -> usize {
         .count()
 }
 
-/// What a drape run measured: the drape coefficient, the nodes, the seconds, the vertex count.
+/// What a drape run measured: the drape coefficient, the nodes, the seconds, the vertex count,
+/// whether it came to rest before the run's end, and the smallest area of a triangle at the end
+/// against its area flat.
 struct Drape {
     coefficient: f64,
     nodes: usize,
     seconds: f64,
     count: usize,
+    at_rest: bool,
+    smallest: f64,
 }
 
 /// The height (m) of a vertex at the start of the drape run `seed`: 0 for the seed 0 (flat), else
@@ -606,8 +667,9 @@ fn lower(lab: &mut Lab) {
 
 /// A circle 30 cm across, its vertices over the 18 cm disc pinned (an internal line on the disc's
 /// edge gives them a ring of vertices), the rest hanging, at rest or after `max_seconds` (after
-/// it is lowered, [`lower`]). It starts flat, each vertex raised by [`lift`] for the start `seed`.
-fn drape(fabric: Fabric, h: f64, max_seconds: f64, seed: u64) -> Drape {
+/// it is lowered, [`lower`], if `lowered`; else dropped flat at full gravity). It starts flat,
+/// each vertex raised by [`lift`] for the start `seed`.
+fn drape(fabric: Fabric, h: f64, max_seconds: f64, seed: u64, lowered: bool) -> Drape {
     let mut input = MeshInput::new(circle(SAMPLE_RADIUS), h);
     let edge = circle(DISC_RADIUS);
     input.internal_lines = vec![Path {
@@ -637,17 +699,36 @@ fn drape(fabric: Fabric, h: f64, max_seconds: f64, seed: u64) -> Drape {
     let coefficient = |lab: &Lab| {
         (projected_area(&lab.solver.x, &triangles, 0.001, half) - disc) / (sample - disc)
     };
-    lower(&mut lab);
+    if lowered {
+        lower(&mut lab);
+    }
     let (value, seconds) = settle(&mut lab, coefficient, 0.002, max_seconds);
-    let seconds = seconds + LOWER_SECONDS;
+    let at_rest = seconds < max_seconds;
+    let seconds = seconds + if lowered { LOWER_SECONDS } else { 0.0 };
     let outline: Vec<Vec3> = (0..mesh.boundary_len())
         .map(|v| lab.solver.x[lab.slots[v] as usize])
         .collect();
+    let x = &lab.solver.x;
+    let smallest = mesh
+        .triangles
+        .iter()
+        .map(|t| {
+            let [a, b, c] = t.map(|v| {
+                let p = mesh.positions[v as usize];
+                DVec2::new(p.x, p.y) * 1.0e-3
+            });
+            let flat = (b - a).perp_dot(c - a).abs();
+            let [a, b, c] = t.map(|v| x[lab.slots[v as usize] as usize]);
+            (b - a).cross(c - a).length() as f64 / flat
+        })
+        .fold(f64::MAX, f64::min);
     Drape {
         coefficient: value,
         nodes: count_nodes(&outline),
         seconds,
         count: mesh.vertex_count(),
+        at_rest,
+        smallest,
     }
 }
 
@@ -669,7 +750,7 @@ fn check_drape(scale: f32, edges: &[f64]) -> Vec<f64> {
     let runs: Vec<Drape> = std::thread::scope(|scope| {
         let threads: Vec<_> = edges
             .iter()
-            .map(|&h| scope.spawn(move || drape(fabric, h, 15.0, 0)))
+            .map(|&h| scope.spawn(move || drape(fabric, h, 15.0, 0, true)))
             .collect();
         threads.into_iter().map(|t| t.join().unwrap()).collect()
     });
@@ -1002,16 +1083,22 @@ fn check_preset_drape(preset: &FabricPreset, fabric: Fabric, h: f64) -> f64 {
     check_fabric_drape(preset.key, fabric, h, preset.drape)
 }
 
+/// The drape runs of a fabric at the mesh edge `h` from each start of [`DRAPE_SEEDS`] (one thread
+/// each), lowered or dropped flat ([`drape`]).
+fn drape_starts(fabric: Fabric, h: f64, lowered: bool) -> Vec<Drape> {
+    std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..DRAPE_SEEDS)
+            .map(|seed| scope.spawn(move || drape(fabric, h, PRESET_DRAPE_SECONDS, seed, lowered)))
+            .collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    })
+}
+
 /// The drape of the fabric `name` at the mesh edge `h` from each start of [`DRAPE_SEEDS`] (one
 /// thread each): printed, and the median within 10 points of the `measured` DC (%) if there is
 /// one. The median drape coefficient.
 fn check_fabric_drape(name: &str, fabric: Fabric, h: f64, measured: Option<f64>) -> f64 {
-    let runs: Vec<Drape> = std::thread::scope(|scope| {
-        let threads: Vec<_> = (0..DRAPE_SEEDS)
-            .map(|seed| scope.spawn(move || drape(fabric, h, PRESET_DRAPE_SECONDS, seed)))
-            .collect();
-        threads.into_iter().map(|t| t.join().unwrap()).collect()
-    });
+    let runs = drape_starts(fabric, h, true);
     for (seed, run) in runs.iter().enumerate() {
         println!(
             "drape {name} (c {:.1} / {:.1} mm, {} g/m²), h {h} mm, start {seed} ({} vertices, {} \
@@ -1086,6 +1173,46 @@ fn every_preset_drapes_at_10_mm_within_10_points_of_its_drape_at_5_mm() {
     }
 }
 
+#[test]
+fn every_preset_dropped_flat_at_10_mm_rests_uncrushed_within_10_points_of_its_drape_at_5_mm() {
+    // Ticket 42: dropped flat at full gravity, not lowered: the skirt swings about the disc's
+    // edge faster than the sweeps follow (see [`LOWER_SECONDS`]). Before, denim blew up in four
+    // starts of five and silk rested in a crushed fold in two (29 and 38 %, a triangle at a few
+    // percent of its area). The energy check of the steps and the membrane's area term
+    // (energy.rs `limit_energy`, `membrane_energy`) make every start rest, no triangle below half
+    // its area, the median within 10 points of the lowered drape at 5 mm. About a minute.
+    for (key, runs) in each_preset(|preset, fabric| (preset.key, drape_starts(fabric, 10.0, false)))
+    {
+        for (seed, run) in runs.iter().enumerate() {
+            println!(
+                "drape {key} dropped flat, h 10 mm, start {seed} ({} vertices, {} s{}): DC {:.1} \
+                 %, {} nodes, smallest triangle {:.0} % of its area",
+                run.count,
+                run.seconds,
+                if run.at_rest { "" } else { ", not at rest" },
+                run.coefficient * 100.0,
+                run.nodes,
+                run.smallest * 100.0,
+            );
+        }
+        let mut values: Vec<f64> = runs.iter().map(|run| run.coefficient * 100.0).collect();
+        values.sort_by(f64::total_cmp);
+        let (median, fine) = (values[values.len() / 2], drape_at_5_mm(key));
+        println!(
+            "drape {key} dropped flat: DC {median:.1} % at 10 mm (from {:.1} to {:.1} %), {fine:.1} \
+             % at 5 mm lowered ({:+.1} points)",
+            values[0],
+            values[values.len() - 1],
+            median - fine
+        );
+        for (seed, run) in runs.iter().enumerate() {
+            assert!(run.at_rest, "{key} start {seed}: not at rest");
+            assert!(run.smallest > 0.5, "{key} start {seed}: {}", run.smallest);
+        }
+        assert!((median - fine).abs() < 10.0, "{key}: {median} at 10 mm");
+    }
+}
+
 /// The longest mesh edge length (mm) with which a fabric drapes as it should: 1.8 × its longer
 /// bending length, rounded to the mm, at least 5 mm. The same rule as `meshEdgeLimit` in
 /// `app/src/fabric/fabric.ts` (the inspector's warning, ticket 38).
@@ -1138,7 +1265,7 @@ fn every_preset_on_a_mesh_twice_as_fine() {
         // The 5 mm DC is the table that the quick 20 mm test uses; one start at 2.5 mm (14 000
         // vertices).
         let coarse = check_preset_drape(preset, fabric, 5.0);
-        let fine = drape(fabric, 2.5, PRESET_DRAPE_SECONDS, 0);
+        let fine = drape(fabric, 2.5, PRESET_DRAPE_SECONDS, 0, true);
         println!(
             "drape {} (h 2.5 mm, start 0, {} vertices, {} s): DC {:.1} %, {} nodes; halving h \
              changes DC by {:+.1} points",

@@ -2,7 +2,8 @@
 //! a small patch around the grabbed point, the grabbed point follows the pointer, the cloth does
 //! not overstretch when pins hold it back, it comes to rest after the release as fast as with
 //! ticket 17's drag and without swinging, nothing becomes NaN with a far target or a stiff
-//! spring, and the body (ticket 15) keeps a dragged patch out.
+//! spring, and the body (ticket 15) keeps a dragged patch out. A lift that folds a sheet on a
+//! 5 mm mesh does not run away (ticket 42).
 //!
 //! Ticket 17's drag (one vertex, a spring of 50 N/m) is the reference of "today":
 //! `Grip::vertex` with `drag_with(target, 50, 100)` (a reach of 2 m: no limit). The tests print
@@ -174,6 +175,23 @@ fn max_stretch(solver: &CpuSolver) -> f32 {
         .fold(f32::MIN, f32::max)
 }
 
+/// The smallest area of a triangle against its rest area (ticket 42: a closing fold must not
+/// crush a triangle).
+fn smallest_area(solver: &CpuSolver) -> f32 {
+    let x = &solver.x;
+    solver
+        .setup()
+        .triangles
+        .iter()
+        .map(|t| {
+            let [a, b, c, d] = t.dm_inv;
+            let e1 = x[t.v[1] as usize] - x[t.v[0] as usize];
+            let e2 = x[t.v[2] as usize] - x[t.v[0] as usize];
+            (e1 * a + e2 * c).cross(e1 * b + e2 * d).length()
+        })
+        .fold(f32::MAX, f32::min)
+}
+
 /// Which drag a test pulls with.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Hand {
@@ -222,6 +240,8 @@ struct Pulled {
     max_lag: f32,
     /// The largest triangle stretch ([`max_stretch`]).
     max_stretch: f32,
+    /// The smallest triangle area ([`smallest_area`]).
+    smallest: f32,
 }
 
 /// Moves the pointer's target from the grabbed point by `pull` at 0.2 m/s, then holds it there
@@ -229,17 +249,19 @@ struct Pulled {
 fn pull(solver: &mut CpuSolver, held: &Held, pull: Vec3, hold: u32) -> Pulled {
     let start = held.grip.point;
     let frames = (pull.length() / 0.2 * 60.0).round() as u32;
-    let (mut max_lag, mut max_stretch_seen) = (0.0f32, 0.0f32);
+    let (mut max_lag, mut max_stretch_seen, mut smallest) = (0.0f32, 0.0f32, f32::MAX);
     for frame in 0..frames + hold {
         let target = start + pull * ((frame + 1) as f32 / frames as f32).min(1.0);
         solver.set_drag(Some(held.drag(target)));
         solver.frame();
         max_lag = max_lag.max(held.grip.point_at(&solver.x).distance(target));
         max_stretch_seen = max_stretch_seen.max(max_stretch(solver));
+        smallest = smallest.min(smallest_area(solver));
     }
     Pulled {
         max_lag,
         max_stretch: max_stretch_seen,
+        smallest,
     }
 }
 
@@ -539,6 +561,34 @@ fn with_a_pinned_edge_no_triangle_stretches_more_than_25_percent_whatever_the_pu
             assert!(patch < 0.25, "{name} {what}: {} %", patch * 100.0);
         }
     }
+}
+
+#[test]
+fn a_lift_on_a_5_mm_mesh_folds_the_cloth_without_running_away() {
+    // Ticket 42 (found by ticket 34): the bottom of a poplin sheet on a 5 mm mesh, its top edge
+    // pinned, lifted 5 cm and pushed 10 cm forward. The cloth above folds; the fold closed faster
+    // than the sweeps follow, the steps gained energy and a triangle crushed instead of folding
+    // further: the patch fell 42 cm behind the pointer and the cloth stretched 235 %. With the
+    // energy check of each step and the membrane's area term it folds and follows.
+    let settled = sheet(Fabric::default(), 5.0, Pins::Edge);
+    let mut solver = settled.clone();
+    let held = Held::new(&solver, bottom(&settled), Hand::Patch);
+    let pulled = pull(&mut solver, &held, Vec3::new(0.0, 0.05, 0.1), 60);
+    println!(
+        "cotton poplin, 5 mm, bottom up 5 cm and forward 10 cm: at most {:.1} mm behind, largest \
+         stretch {:.1} %, smallest triangle {:.0} % of its area",
+        pulled.max_lag * 1000.0,
+        pulled.max_stretch * 100.0,
+        pulled.smallest * 100.0
+    );
+    assert!(solver.x.iter().all(|x| x.is_finite()));
+    assert!(
+        pulled.max_stretch < 0.25,
+        "{} %",
+        pulled.max_stretch * 100.0
+    );
+    assert!(pulled.smallest > 0.5, "{}", pulled.smallest);
+    assert!(pulled.max_lag < 0.025, "{} m behind", pulled.max_lag);
 }
 
 #[test]

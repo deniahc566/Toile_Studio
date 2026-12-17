@@ -6,7 +6,9 @@
 //!   `½ k_warp E_ww² + ½ k_weft E_ff² + 2 G E_wf²` (Green strain E = ½ (FᵀF − I), F the 3 × 2
 //!   deformation gradient, no Poisson coupling). The Hessian block is made positive
 //!   semi-definite: the strain part `Σ ∂Eᵀ C ∂E` always is, and the stress part `(gᵀ S g) I` is
-//!   kept only when positive (it is negative under compression, where the cloth buckles).
+//!   kept only when positive (it is negative under compression, where the cloth buckles). Below
+//!   [`AREA_FLOOR`] of its rest area a triangle also has an area term (ticket 42), see
+//!   [`membrane_energy`].
 //! - Bending (ticket 32): per hinge `½ S² tan²(θ / 2)`, the discrete-shell energy with
 //!   `2 tan(θ / 2)` in the place of the angle, measured through the cotangent weights of
 //!   Bergou et al. 2006, see [`crate::Hinge`] and [`hinge_energy`].
@@ -23,14 +25,39 @@ use glam::{Mat3, Vec3, Vec4};
 use crate::body::HARD_SHARE;
 use crate::setup::{Contact, Hinge, Spring, Triangle};
 
-/// The membrane energy of a triangle, J.
+/// The share of its rest area below which a triangle's area term starts (ticket 42).
+pub const AREA_FLOOR: f32 = 0.7;
+
+/// The membrane energy of a triangle, J: StVK, and below [`AREA_FLOOR`] (A) of its rest area
+/// the area term `k (A − J)² / J`, J the area ratio `|f_w × f_f|`, k the smaller of the warp and
+/// weft stiffness (times the rest area, as [`Triangle::stiffness`]).
+///
+/// StVK pushes back less and less below a stretch of 1/√3 (0.58), to nothing at 0: a fold that
+/// closed fast crushed a triangle instead of folding further (a stiff 5 mm sheet lifted by a
+/// corner, a silk drape at 10 mm dropped flat). The area term grows without bound as the area
+/// goes to zero; it does not touch a triangle that keeps 70 % of its area (no drape of the lab
+/// comes near), so the laws of the cloth are the same. Cheap: its test uses the dot products
+/// that StVK needs (`J² = |f_w|² |f_f|² − (f_w · f_f)²`).
 pub fn membrane_energy(t: &Triangle, x: [Vec3; 3]) -> f32 {
     let (fw, ff) = deformation(t, x);
-    let e00 = 0.5 * (fw.dot(fw) - 1.0);
-    let e11 = 0.5 * (ff.dot(ff) - 1.0);
-    let e01 = 0.5 * fw.dot(ff);
+    let ww = fw.dot(fw);
+    let wf = fw.dot(ff);
+    let fff = ff.dot(ff);
+    let e00 = 0.5 * (ww - 1.0);
+    let e11 = 0.5 * (fff - 1.0);
+    let e01 = 0.5 * wf;
     let [kw, kf, ks, _] = t.stiffness;
-    0.5 * kw * e00 * e00 + 0.5 * kf * e11 * e11 + 2.0 * ks * e01 * e01
+    let stvk = 0.5 * kw * e00 * e00 + 0.5 * kf * e11 * e11 + 2.0 * ks * e01 * e01;
+    if ww * fff - wf * wf >= AREA_FLOOR * AREA_FLOOR {
+        return stvk;
+    }
+    let j = fw.cross(ff).length();
+    if j > 0.0 {
+        let gap = AREA_FLOOR - j;
+        stvk + kw.min(kf) * gap * gap / j
+    } else {
+        stvk
+    }
 }
 
 /// The warp and weft columns of the deformation gradient.
@@ -51,16 +78,34 @@ pub fn membrane_force(t: &Triangle, corner: u32, x: [Vec3; 3]) -> (Vec3, Mat3) {
         _ => (c, d),
     };
     let [kw, kf, ks, _] = t.stiffness;
-    let s00 = kw * (0.5 * (fw.dot(fw) - 1.0));
-    let s11 = kf * (0.5 * (ff.dot(ff) - 1.0));
-    let s01 = ks * fw.dot(ff);
-    let gradient = fw * (s00 * g0 + s01 * g1) + ff * (s01 * g0 + s11 * g1);
+    let ww = fw.dot(fw);
+    let wf = fw.dot(ff);
+    let fff = ff.dot(ff);
+    let s00 = kw * (0.5 * (ww - 1.0));
+    let s11 = kf * (0.5 * (fff - 1.0));
+    let s01 = ks * wf;
+    let mut gradient = fw * (s00 * g0 + s01 * g1) + ff * (s01 * g0 + s11 * g1);
     let q = fw * g1 + ff * g0;
     let stress = (s00 * g0 * g0 + 2.0 * s01 * g0 * g1 + s11 * g1 * g1).max(0.0);
-    let hessian = outer(fw, fw * (kw * g0 * g0))
+    let mut hessian = outer(fw, fw * (kw * g0 * g0))
         + outer(ff, ff * (kf * g1 * g1))
         + outer(q, q * ks)
         + Mat3::from_diagonal(Vec3::splat(stress));
+    // The area term (ticket 42, see `membrane_energy`): `∇J = (u × n) / J` with `n = f_w × f_f`
+    // and `u = g0 f_f − g1 f_w`; with `φ(J) = (A − J)² / J`, the gradient `k φ'(J) ∇J` and the
+    // Gauss–Newton block `k φ''(J) ∇J ∇Jᵀ` (`φ' = 1 − A² / J²`, `φ'' = 2 A² / J³`; the part with
+    // the Hessian of J is left out: J is convex in one vertex and φ' < 0, so it is negative).
+    if ww * fff - wf * wf < AREA_FLOOR * AREA_FLOOR {
+        let n = fw.cross(ff);
+        let j = n.length();
+        if j > 0.0 {
+            let k = kw.min(kf);
+            let grow = (ff * g0 - fw * g1).cross(n) / j;
+            let floor = AREA_FLOOR * AREA_FLOOR;
+            gradient += grow * (k * (1.0 - floor / (j * j)));
+            hessian += outer(grow, grow * (k * (2.0 * floor / (j * j * j))));
+        }
+    }
     (gradient, hessian)
 }
 
@@ -287,6 +332,83 @@ pub fn add_contact(
     )
 }
 
+/// How far above the lowest energy it has had a cloth may go before [`limit_energy`] takes
+/// energy off, J per kg of cloth (the energy of lifting it by 1 µm): the f32 rounding of the
+/// step's energy, and the creep of a strip near rest, stay within it.
+pub const ENERGY_SLACK: f32 = 1.0e-5;
+
+/// The most of its kinetic energy a cloth gives to [`limit_energy`] in one step: the rest of the
+/// excess waits for the next steps. A burst in one place (a fold that snaps through) then slows
+/// the cloth over a few steps instead of stopping it in one.
+pub const ENERGY_SHARE: f32 = 0.1;
+
+/// The slack of [`limit_energy`] for a cloth of these slot masses, J.
+pub fn energy_slack(masses: &[f32]) -> f32 {
+    ENERGY_SLACK * masses.iter().sum::<f32>()
+}
+
+/// What the energy check does to the velocities after a step (ticket 42, [`limit_energy`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Limit {
+    /// Nothing.
+    Keep,
+    /// `v = a + s (v − a)`, `a` the velocity the step started from (after the air's drag): the
+    /// step's change of velocity scaled by `s`.
+    Change(f32),
+    /// `v = s v`: every velocity scaled by `s`.
+    All(f32),
+}
+
+/// The energy check after a step (ticket 42): `excess` is how far the cloth's energy is above
+/// the lowest it has had, J, before the step plus how much it changed in the step (the sum of
+/// what each slot owns, see `cpu.rs`); `sums` the kinetic energy of the velocity `a` that the
+/// step started from, the cross term and that of the step's change of velocity
+/// `[½ Σ m |a|², Σ m a · (v − a), ½ Σ m |v − a|²]` (the kinetic energy at the end is their sum);
+/// `slack` is [`energy_slack`]. Returns what to do to the velocities and the excess after the
+/// step. When the excess is more than the slack, the kinetic energy pays for the part above
+/// it: from the step's change of velocity if that is enough (the root in [0, 1] of the kinetic
+/// energy as a quadratic in the change's scale), else from every velocity. The same operations
+/// as `limit_energy` in `solver.wgsl`.
+///
+/// The sweeps of a step are far from converged with an interactive budget, and an unconverged
+/// implicit Euler step is not dissipative: the residual force does work. A stiff flap that swings
+/// about a line of hinges (a denim strip at 10 mm, released flat) gained up to 1.2 mJ, four
+/// times what gravity gives it, and a fold that closed fast ran away. The gain comes from what
+/// the sweeps did in the step, so it is taken first from the step's change of velocity: the
+/// motion the cloth had (a fall, a push) goes on. Scaling every velocity stopped the whole cloth
+/// at a burst in one place: a push in the plane of a sheet at 10 mm fell 42 mm behind the pointer
+/// when the cloth snapped through (16 mm before ticket 42, 16 mm with this). Without the slack
+/// (from each step's own gain) a cantilever near rest froze 0.7° from where the other start
+/// rested: the rounding of an f32 step (the strip moved by a few nanometres a step) took all its
+/// motion, and with it the creep toward rest.
+pub fn limit_energy(excess: f32, sums: [f32; 3], slack: f32) -> (Limit, f32) {
+    let excess = excess.max(0.0);
+    let over = excess - slack;
+    let [a, b, c] = sums;
+    let kinetic = a + b + c;
+    if !(over > 0.0 && kinetic > 0.0) {
+        return (Limit::Keep, excess);
+    }
+    let share = std::env::var("T42_SHARE").ok().and_then(|v| v.parse().ok()).unwrap_or(ENERGY_SHARE); // PROBE42
+    let paid = if std::env::var("T42_V").is_ok() && a <= kinetic - over && c > 0.0 { over } else { over.min(share * kinetic) }; // PROBE42
+    let goal = kinetic - paid;
+    if a <= goal && c > 0.0 {
+        // A + B s + C s² = goal, the larger root (A ≤ goal < A + B + C: it is in [0, 1)).
+        let d = goal - a;
+        let root = (b * b + 4.0 * c * d).sqrt();
+        let s = if b < 0.0 {
+            (root - b) / (2.0 * c)
+        } else if b + root > 0.0 {
+            2.0 * d / (b + root)
+        } else {
+            0.0
+        };
+        (Limit::Change(s.min(1.0)), excess - paid)
+    } else {
+        (Limit::All((goal / kinetic).sqrt()), excess - paid)
+    }
+}
+
 /// `a bᵀ`.
 pub fn outer(a: Vec3, b: Vec3) -> Mat3 {
     Mat3::from_cols(a * b.x, a * b.y, a * b.z)
@@ -392,6 +514,86 @@ mod tests {
                     (column - exact).length() <= 2.0e-2 * exact.length().max(1.0e-2),
                     "corner {corner} axis {axis}: {column} vs {exact}"
                 );
+            }
+        }
+    }
+
+    /// The test triangle squeezed along the warp to `warp` of its length (and a little along
+    /// the weft, sheared, out of plane), turned and moved: its area ratio and positions.
+    fn squeezed(warp: f32) -> (f32, [Vec3; 3]) {
+        let turn = glam::Quat::from_euler(glam::EulerRot::XYZ, 0.4, -0.2, 0.7);
+        let at = Vec3::new(0.3, 0.9, -0.1);
+        let local = [
+            Vec3::ZERO,
+            Vec3::new(0.02 * warp, 0.0005, 0.0003),
+            Vec3::new(0.001, 0.03 * 0.95, -0.0004),
+        ];
+        let x = local.map(|p| turn * p + at);
+        let t = triangle();
+        let (fw, ff) = deformation(&t, x);
+        (fw.cross(ff).length(), x)
+    }
+
+    #[test]
+    fn a_crushed_triangle_pushes_back_without_bound() {
+        // Ticket 42: StVK alone stores less and less below a stretch of 1/√3, nothing at 0; with
+        // the area term the energy rises without bound as the area goes to zero.
+        let t = triangle();
+        let mut last = 0.0;
+        for warp in [0.8f32, 0.6, 0.4, 0.2, 0.05, 0.01] {
+            let (j, x) = squeezed(warp);
+            let energy = membrane_energy(&t, x);
+            assert!(energy > last, "{warp}: {energy} J after {last} J");
+            last = energy;
+            // The force on the squeezed corner opens the triangle along the warp.
+            let (g, block) = membrane_force(&t, 1, x);
+            let open = (x[1] - x[0]).normalize();
+            if j < AREA_FLOOR {
+                assert!(g.dot(open) < 0.0, "{warp}: {g}");
+            }
+            assert!(g.is_finite() && block.is_finite());
+            for d in [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(1.0, -2.0, 0.5)] {
+                assert!(d.dot(block * d) >= 0.0);
+            }
+        }
+        assert!(last > 20.0 * membrane_energy(&t, squeezed(0.4).1));
+        // Above the floor nothing changes: the energy is StVK's.
+        let (j, x) = squeezed(0.9);
+        assert!(j > AREA_FLOOR);
+        let (fw, ff) = deformation(&t, x);
+        let [kw, kf, ks, _] = t.stiffness;
+        let (e00, e11, e01) = (
+            0.5 * (fw.dot(fw) - 1.0),
+            0.5 * (ff.dot(ff) - 1.0),
+            0.5 * fw.dot(ff),
+        );
+        let stvk = 0.5 * kw * e00 * e00 + 0.5 * kf * e11 * e11 + 2.0 * ks * e01 * e01;
+        assert_eq!(membrane_energy(&t, x), stvk);
+    }
+
+    #[test]
+    fn the_area_term_matches_finite_differences() {
+        let t = triangle();
+        for warp in [0.5f32, 0.2] {
+            let (j, x) = squeezed(warp);
+            assert!(j < AREA_FLOOR - 0.05, "{j}");
+            let eps = 1.0e-5f32;
+            for corner in 0..3u32 {
+                let (g, _) = membrane_force(&t, corner, x);
+                for axis in 0..3 {
+                    let mut plus = x;
+                    let mut minus = x;
+                    plus[corner as usize][axis] += eps;
+                    minus[corner as usize][axis] -= eps;
+                    let numeric = (membrane_energy(&t, plus) as f64
+                        - membrane_energy(&t, minus) as f64)
+                        / (2.0 * eps as f64);
+                    assert!(
+                        (numeric - g[axis] as f64).abs() <= 5.0e-3 * g.length() as f64,
+                        "{warp} corner {corner} axis {axis}: {numeric} vs {}",
+                        g[axis]
+                    );
+                }
             }
         }
     }
@@ -579,6 +781,73 @@ mod tests {
         // A step that stays outside does not see the body.
         let (f, hm) = add_contact(-force, hessian, x, x, obstacle, &contact, 1.0e-6);
         assert_eq!((f, hm), (-force, hessian));
+    }
+
+    #[test]
+    fn the_energy_check_takes_the_gain_above_the_slack_from_the_step_or_from_all() {
+        // Ticket 42. The kinetic energy for the start velocity `a` and the step's change `d` of
+        // two slots, the change scaled by `s`; `slow` is a step that slowed them down.
+        let (m, a, d) = (
+            [0.002f32, 0.003],
+            [Vec3::new(0.1, -0.2, 0.05), Vec3::new(0.0, 0.3, -0.1)],
+            [Vec3::new(0.05, 0.02, 0.0), Vec3::new(0.01, 0.04, -0.03)],
+        );
+        let slow = [a[0] * -0.2, a[1] * -0.2];
+        let kinetic = |d: [Vec3; 2], s: f32| -> f32 {
+            (0..2)
+                .map(|i| 0.5 * m[i] * (a[i] + d[i] * s).length_squared())
+                .sum()
+        };
+        let sums = |d: [Vec3; 2]| -> [f32; 3] {
+            [
+                (0..2).map(|i| 0.5 * m[i] * a[i].dot(a[i])).sum::<f32>(),
+                (0..2).map(|i| m[i] * a[i].dot(d[i])).sum(),
+                (0..2).map(|i| 0.5 * m[i] * d[i].dot(d[i])).sum(),
+            ]
+        };
+        let slack = 1.0e-6;
+        // Within the slack: nothing, the excess is kept; a loss below zero is forgotten.
+        assert_eq!(limit_energy(0.8e-6, sums(d), slack), (Limit::Keep, 0.8e-6));
+        assert_eq!(limit_energy(-1.0e-3, sums(d), slack), (Limit::Keep, 0.0));
+        // The step sped the cloth up by more than the gain: its change pays.
+        let gain = 0.25 * (kinetic(d, 1.0) - kinetic(d, 0.0));
+        let (limit, left) = limit_energy(gain + slack, sums(d), slack);
+        let Limit::Change(s) = limit else {
+            panic!("{limit:?}")
+        };
+        assert!(s > 0.0 && s < 1.0, "{s}");
+        assert!((kinetic(d, 1.0) - kinetic(d, s) - gain).abs() < 1.0e-3 * gain);
+        assert!((left - slack).abs() < 1.0e-9);
+        // The step slowed the cloth down: every velocity pays.
+        let gain = 0.05 * kinetic(slow, 1.0);
+        let (limit, left) = limit_energy(gain + slack, sums(slow), slack);
+        let Limit::All(s) = limit else {
+            panic!("{limit:?}")
+        };
+        assert!((kinetic(slow, 1.0) * (1.0 - s * s) - gain).abs() < 1.0e-3 * gain);
+        assert!((left - slack).abs() < 1.0e-9);
+        // More than a tenth of the kinetic energy: a tenth goes, the rest stays in the excess.
+        let big = kinetic(slow, 1.0) + 1.0e-3;
+        let (limit, left) = limit_energy(big, sums(slow), slack);
+        let Limit::All(s) = limit else {
+            panic!("{limit:?}")
+        };
+        assert!((s * s - (1.0 - ENERGY_SHARE)).abs() < 1.0e-6, "{s}");
+        assert!(
+            (left - (big - ENERGY_SHARE * kinetic(slow, 1.0))).abs() < 1.0e-9,
+            "{left}"
+        );
+        // The same for a step that sped the cloth up, from its change.
+        let big = kinetic(d, 1.0) + 1.0e-3;
+        let (limit, left) = limit_energy(big, sums(d), slack);
+        let Limit::Change(s) = limit else {
+            panic!("{limit:?}")
+        };
+        assert!((kinetic(d, s) - (1.0 - ENERGY_SHARE) * kinetic(d, 1.0)).abs() < 1.0e-8);
+        assert!(
+            (left - (big - ENERGY_SHARE * kinetic(d, 1.0))).abs() < 1.0e-9,
+            "{left}"
+        );
     }
 
     #[test]
