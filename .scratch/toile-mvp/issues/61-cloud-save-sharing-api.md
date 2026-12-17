@@ -4,7 +4,7 @@
 
 **Blocked by:** See the queue in HANDOFF.md.
 
-**Status:** ready-for-agent (queued)
+**Status:** dropped: the user does not need it ("Lưu đám mây, chia sẻ, api => không cần đâu", 2026-12-17)
 
 - [ ] Design first (say what was chosen and why: the hosting, accounts, cost, privacy): projects stored in the cloud with sign-in, synced between devices, with conflict handling (the engine's commands make it possible to merge or to keep both).
 - [ ] Share: a link that opens a project read-only in the browser (the 3D garment and the pattern).
