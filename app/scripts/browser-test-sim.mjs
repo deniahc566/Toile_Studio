@@ -9,6 +9,8 @@
 // engine in node and opened with File > Open file) sews on both sides of its fold lines.
 import assert from 'node:assert/strict';
 import { openProjectFile, sampleFile } from './node-engine.mjs';
+// The status bar's count format, from the library (ticket 62: one rounding path).
+import { formatCount } from '../../ui/dist/i18n.js';
 import { openSample } from './browser-test-window.mjs';
 
 /** 300 × 400 mm, the top edge at y = −200 (pattern y is down). */
@@ -71,7 +73,7 @@ export async function simulationChecks(h) {
   const hook = (page) => page.evaluate(() => window.__toileSimulation.info());
   const status = async (page) => (await page.getByTestId('simulation-status').innerText()).replace(/\s+/g, ' ').trim();
   /** A count as the status bar writes it, after the spaces are made plain: 1509 -> "1 509". */
-  const count = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ' ');
+  const count = (n) => formatCount(n).replace(/\s/g, ' ');
 
   async function waitForState(page, expected, timeout = 20_000) {
     await page.waitForFunction(([sel, value]) => document.querySelector(sel)?.dataset.simulation === value, [CANVAS, expected], { timeout });

@@ -4,11 +4,11 @@ saved in the file, one undo step for all the selected pieces) and, while Show me
 mesh counts or why the piece cannot be meshed.
 -->
 <script lang="ts">
-  import { InspectorSection, NumberField, Prop } from '@toile/ui';
+  import { InspectorSection, NumberField, Prop, formatCount } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
   import type { MeshStore } from './mesh/meshes.svelte.js';
-  import { count, engineText, t } from './i18n/i18n.svelte.js';
+  import { engineText, t } from './i18n/i18n.svelte.js';
 
   /** The engine's range of the mesh edge length, mm (toile_engine::MIN_MESH_EDGE_LENGTH and MAX_). */
   const MIN_EDGE = 5;
@@ -46,8 +46,8 @@ mesh counts or why the piece cannot be meshed.
       />
     </Prop>
     {#if meshes.show && counts}
-      <Prop label={t('mesh.vertices')}><span class="value tl-mono" data-testid="mesh-vertices">{count(counts.vertices)}</span></Prop>
-      <Prop label={t('mesh.triangles')}><span class="value tl-mono" data-testid="mesh-triangles">{count(counts.triangles)}</span></Prop>
+      <Prop label={t('mesh.vertices')}><span class="value tl-mono" data-testid="mesh-vertices">{formatCount(counts.vertices)}</span></Prop>
+      <Prop label={t('mesh.triangles')}><span class="value tl-mono" data-testid="mesh-triangles">{formatCount(counts.triangles)}</span></Prop>
     {/if}
     {#each errors as piece (piece.id)}
       <p class="error" role="status">

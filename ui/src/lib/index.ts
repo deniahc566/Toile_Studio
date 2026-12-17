@@ -70,7 +70,6 @@ export {
   formatCount,
   formatNumber,
   formatPlain,
-  THOUSANDS,
   interpolate,
   uiCatalogs,
   uiText,
