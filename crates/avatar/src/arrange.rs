@@ -113,16 +113,6 @@ pub fn is_key(key: &str) -> bool {
     KEYS.contains(&key)
 }
 
-/// The arrangement points of the default mannequin ([`Shape::sample`]), in the order of [`KEYS`].
-pub fn points() -> &'static [ArrangementPoint] {
-    crate::Avatar::sample().points()
-}
-
-/// The arrangement point of the default mannequin with this key.
-pub fn point(key: &str) -> Option<&'static ArrangementPoint> {
-    crate::Avatar::sample().point(key)
-}
-
 /// The points on the avatar's right side, each the mirror image of its left twin (right, left).
 pub const TWINS: [(&str, &str); 3] = [
     ("arm-right", "arm-left"),
@@ -506,6 +496,19 @@ fn derive(shape: &Shape, band: &Band) -> Vec<ArrangementPoint> {
 mod tests {
     use super::*;
 
+    /// The default avatar's points, and its distance.
+    fn points() -> &'static [ArrangementPoint] {
+        crate::Avatar::sample().points()
+    }
+
+    fn sample_point(key: &str) -> Option<&'static ArrangementPoint> {
+        crate::Avatar::sample().point(key)
+    }
+
+    fn body_distance(p: DVec3) -> f64 {
+        Shape::sample().distance(p)
+    }
+
     /// A rectangle of `width` × `height` mm as a grid of points every `step` mm (a mesh's
     /// vertices), with the rectangle's outline in order first.
     fn grid(width: f64, height: f64, step: f64) -> Vec<DVec2> {
@@ -540,9 +543,9 @@ mod tests {
         assert_eq!(points.len(), KEYS.len());
         for (point, key) in points.iter().zip(KEYS) {
             assert_eq!(point.key, key);
-            assert_eq!(super::point(key), Some(point));
+            assert_eq!(sample_point(key), Some(point));
         }
-        assert_eq!(super::point("elbow"), None);
+        assert_eq!(sample_point("elbow"), None);
         assert!(!is_key("Torso-front"));
     }
 
@@ -550,7 +553,7 @@ mod tests {
     fn each_point_is_on_the_surface_and_faces_out() {
         for point in points() {
             let position = point.position.as_dvec3();
-            let distance = mannequin::distance(position);
+            let distance = body_distance(position);
             assert!(distance.abs() < 0.002, "{}: {distance} m", point.key);
             assert!((point.normal.length() - 1.0).abs() < 1e-4, "{}", point.key);
             assert!(
@@ -561,8 +564,8 @@ mod tests {
                 point.facing
             );
             // Outside the body along the normal, inside behind it.
-            assert!(mannequin::distance(position + point.normal.as_dvec3() * 0.01) > 0.005);
-            assert!(mannequin::distance(position - point.normal.as_dvec3() * 0.01) < 0.0);
+            assert!(body_distance(position + point.normal.as_dvec3() * 0.01) > 0.005);
+            assert!(body_distance(position - point.normal.as_dvec3() * 0.01) < 0.0);
             // The axis is a unit vector across the facing.
             assert!((point.cylinder.axis.length() - 1.0).abs() < 1e-5);
             assert!(point.cylinder.axis.dot(point.facing).abs() < 1e-5);
@@ -571,7 +574,7 @@ mod tests {
 
     #[test]
     fn the_points_are_where_their_names_say() {
-        let at = |key: &str| super::point(key).unwrap();
+        let at = |key: &str| sample_point(key).unwrap();
         let (front, back) = (at("torso-front"), at("torso-back"));
         assert!(front.position.z > 0.08 && back.position.z < -0.08);
         assert!((front.position.y - 1.26).abs() < 0.01, "at the bust line");
@@ -594,7 +597,7 @@ mod tests {
     #[test]
     fn each_cylinder_encloses_its_part() {
         let shape = Shape::sample();
-        let point = |key: &str| points().iter().find(|p| p.key == key).unwrap();
+        let point = |key: &str| sample_point(key).unwrap();
         for band in bands(shape) {
             for &(key, side) in &band.sides {
                 let point = point(key);
@@ -641,7 +644,7 @@ mod tests {
 
     #[test]
     fn a_wrapped_piece_keeps_its_lengths() {
-        let point = super::point("arm-left").unwrap();
+        let point = sample_point("arm-left").unwrap();
         let (width, height) = (200.0, 120.0);
         let corners = [
             DVec2::new(0.0, 0.0),
@@ -724,7 +727,7 @@ mod tests {
 
     #[test]
     fn rotation_and_shift_move_the_piece_on_the_cylinder() {
-        let point = super::point("torso-front").unwrap();
+        let point = sample_point("torso-front").unwrap();
         let piece = [DVec2::new(0.0, 0.0), DVec2::new(100.0, 0.0)];
         // Turned 90° counterclockwise (seen from outside), the top edge goes up the axis.
         let turned = point.wrap(
@@ -753,7 +756,7 @@ mod tests {
 
     #[test]
     fn a_ray_meets_the_cylinder_on_its_near_side() {
-        let point = super::point("torso-front").unwrap();
+        let point = sample_point("torso-front").unwrap();
         let radius = point.wrap_radius(DEFAULT_OFFSET_MM);
         let target = point.on_cylinder(0.03, -0.05, radius);
         let eye = target + point.facing.as_dvec3() * 2.0 + DVec3::new(0.1, 0.2, 0.0);
@@ -785,7 +788,7 @@ mod tests {
                 let placed = point.wrap(&piece, &wrap);
                 let closest = placed
                     .iter()
-                    .map(|p| mannequin::distance(p.as_dvec3()))
+                    .map(|p| body_distance(p.as_dvec3()))
                     .fold(f64::MAX, f64::min);
                 assert!(
                     closest > least,

@@ -442,7 +442,7 @@ impl ViewportCanvas {
             .filter_map(|built| {
                 let piece = core.piece(built.piece)?;
                 let mesh = cache.current_mesh(built.piece)?;
-                let mut cloth = ClothPiece::placed_on(piece, mesh, built.generation, &self.avatar)?;
+                let mut cloth = ClothPiece::placed(piece, mesh, built.generation, &self.avatar)?;
                 cloth.fabric = Fabric::from(&built.fabric);
                 Some(cloth)
             })

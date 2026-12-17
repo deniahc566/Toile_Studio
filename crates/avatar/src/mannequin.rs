@@ -795,21 +795,6 @@ pub fn arm_direction() -> DVec3 {
     DVec3::new(angle.sin(), -angle.cos(), 0.0)
 }
 
-/// The signed distance of the default mannequin ([`Shape::sample`]), metres.
-pub fn distance(p: DVec3) -> f64 {
-    Shape::sample().distance(p)
-}
-
-/// The gradient of [`distance`]: the outward normal of the default mannequin on its surface.
-pub fn gradient(p: DVec3) -> DVec3 {
-    Shape::sample().gradient(p)
-}
-
-/// The mesh of the default mannequin: the bundled `mannequin.glb`.
-pub fn generate() -> Mesh {
-    Shape::sample().generate()
-}
-
 /// The distance from `from` (inside) to the outermost surface along the ray `direction`: marches
 /// in from `reach` metres away, then bisects the last step `halvings` times. `None` if the start
 /// is inside, or the ray finds no inside before it comes back to `from`.
@@ -984,7 +969,7 @@ mod tests {
             shoulder + arm_direction() * 0.4,
             shoulder * DVec3::new(-1.0, 1.0, 1.0) + arm_direction() * DVec3::new(-0.4, 0.4, 0.4),
         ] {
-            assert!(distance(inside) < 0.0, "{inside}");
+            assert!(Shape::sample().distance(inside) < 0.0, "{inside}");
         }
         for outside in [
             DVec3::new(0.0, 1.8, 0.0),
@@ -993,7 +978,7 @@ mod tests {
             DVec3::new(0.0, -0.01, 0.0),
             DVec3::new(0.0, 1.1, 0.2),
         ] {
-            assert!(distance(outside) > 0.0, "{outside}");
+            assert!(Shape::sample().distance(outside) > 0.0, "{outside}");
         }
     }
 
@@ -1013,7 +998,7 @@ mod tests {
         }
         let p = DVec3::new(0.12, 1.2, 0.05);
         let d = tall.distance(p * 1.1);
-        assert!((d - distance(p) * 1.1).abs() < 2e-4, "{d}");
+        assert!((d - Shape::sample().distance(p) * 1.1).abs() < 2e-4, "{d}");
         assert!((tall.line_y(Measurement::Bust) - 1.26 * 1.1).abs() < 1e-12);
     }
 

@@ -190,7 +190,8 @@ pub struct ClothPiece<'a> {
 }
 
 impl<'a> ClothPiece<'a> {
-    /// A piece placed on the avatar (ticket 14): it starts where the 3D view shows it
+    /// A piece placed on `avatar` (ticket 14; ticket 44: the mannequin of the project's
+    /// measurements and its arrangement points): it starts where the 3D view shows it
     /// (`toile_engine::placed_positions`, the same function as the preview), pinned at its two
     /// highest outline corners ([`top_corners`]), warp and weft from its grainline, the default
     /// fabric (ticket 18). `None` if the piece has no placement (it stays out of the simulation)
@@ -203,25 +204,14 @@ impl<'a> ClothPiece<'a> {
     /// it wraps round it; at the front torso it hangs in front of the bust). Seams (ticket 16)
     /// are what holds a garment on the body: [`crate::unpin_sewn`] takes the pins off a piece
     /// sewn to another.
-    pub fn placed(piece: &Piece, mesh: &'a Mesh, generation: u64) -> Option<Self> {
-        Self::placed_on(
-            piece,
-            mesh,
-            generation,
-            toile_avatar::Avatar::sample().as_ref(),
-        )
-    }
-
-    /// The same on `avatar` (ticket 44: the mannequin of the project's measurements and its
-    /// arrangement points); [`Self::placed`] is on the default mannequin.
-    pub fn placed_on(
+    pub fn placed(
         piece: &Piece,
         mesh: &'a Mesh,
         generation: u64,
         avatar: &toile_avatar::Avatar,
     ) -> Option<Self> {
         let placement = piece.placement()?;
-        let point = placement.arrangement_point_on(avatar)?;
+        let point = placement.arrangement_point(avatar)?;
         let positions = placed_positions(&mesh.positions, placement, point);
         let pins = top_corners(mesh, &positions);
         let grain = piece.grainline();

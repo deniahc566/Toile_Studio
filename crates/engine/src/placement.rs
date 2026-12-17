@@ -75,15 +75,9 @@ impl Placement {
         }
     }
 
-    /// The arrangement point of the default mannequin, or `None` if the avatar has no point
-    /// with this key.
-    pub fn arrangement_point(&self) -> Option<&'static ArrangementPoint> {
-        arrange::point(&self.point)
-    }
-
     /// The arrangement point on `avatar` (ticket 44: the mannequin of the project's
     /// measurements), or `None` if the avatar has no point with this key.
-    pub fn arrangement_point_on<'a>(&self, avatar: &'a Avatar) -> Option<&'a ArrangementPoint> {
+    pub fn arrangement_point<'a>(&self, avatar: &'a Avatar) -> Option<&'a ArrangementPoint> {
         avatar.point(&self.point)
     }
 
@@ -128,7 +122,7 @@ pub(crate) fn normalize_rotation(degrees: f64) -> f64 {
 
 /// THE function that puts a piece on the avatar: the 3D positions (metres, y up) of a piece's
 /// mesh vertices (`toile_mesher::Mesh::positions`, pattern mm) for its placement at `point`
-/// (`placement.arrangement_point()`). Same length and order as `positions`.
+/// (`placement.arrangement_point(avatar)`). Same length and order as `positions`.
 ///
 /// The center of the bounding box of `positions` goes to the point (plus the shift); pattern x
 /// bends around the point's wrap cylinder at `radius + offset` (arc length kept), pattern y runs
@@ -559,7 +553,7 @@ mod tests {
             Point::new(100.0, 150.0),
         ];
         let placement = Placement::at("torso-front");
-        let point = placement.arrangement_point().unwrap();
+        let point = placement.arrangement_point(Avatar::sample()).unwrap();
         let placed = placed_positions(&positions, &placement, point);
         assert_eq!(placed.len(), positions.len());
         let radius = point.wrap_radius(placement.offset) as f32;

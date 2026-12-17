@@ -18,7 +18,8 @@ use glam::{DVec3, Vec3};
 use serde::Serialize;
 use toile_avatar::Shape;
 use toile_avatar::arrange::{self, ArrangementPoint};
-use toile_engine::{PieceId, Placement, placed_positions};
+use toile_engine::{Piece, PieceId, Placement, placed_positions};
+use toile_mesher::{Mesh, MeshCache};
 use toile_render::PieceMesh;
 use toile_render::viewport::MeshData;
 use wasm_bindgen::prelude::*;
@@ -119,6 +120,22 @@ impl PlacedPieces {
 }
 
 impl ViewportCanvas {
+    /// Where a placed piece is on the canvas's avatar: the 3D positions of its last mesh
+    /// (`toile_engine::placed_positions`), and the mesh. `None` if the piece is not placed, its
+    /// point is not on the avatar, or it has no mesh yet.
+    pub(crate) fn placed_positions_of<'m>(
+        &self,
+        piece: &Piece,
+        cache: &'m MeshCache,
+    ) -> Option<(Vec<Vec3>, &'m Mesh)> {
+        let placement = piece.placement()?;
+        let point = placement.arrangement_point(&self.avatar)?;
+        let mesh = cache.mesh(piece.id())?;
+        Some((placed_positions(&mesh.positions, placement, point), mesh))
+    }
+}
+
+impl ViewportCanvas {
     /// Makes the placed pieces again if the project, the meshes or the selection changed. A
     /// piece in the cloth (ticket 13) is not drawn here: the cloth shows it.
     pub(crate) fn update_pieces(&mut self) {
@@ -130,7 +147,6 @@ impl ViewportCanvas {
             meshes.cache.version(),
             self.placed.selection_version,
         );
-        let avatar = self.avatar.clone();
         if self.placed.key == Some(key) {
             return;
         }
@@ -139,10 +155,7 @@ impl ViewportCanvas {
             .pieces()
             .filter(|piece| !self.sim.simulates(piece.id()))
             .filter_map(|piece| {
-                let placement = piece.placement()?;
-                let point = placement.arrangement_point_on(&avatar)?;
-                let mesh = meshes.cache.mesh(piece.id())?;
-                let positions = placed_positions(&mesh.positions, placement, point);
+                let (positions, mesh) = self.placed_positions_of(piece, &meshes.cache)?;
                 let indices: Vec<u32> = mesh.triangles.iter().flatten().copied().collect();
                 let normals = normals(&positions, &indices);
                 Some(Placed {
@@ -288,7 +301,7 @@ impl ViewportCanvas {
         let Some(placement) = engine.piece(hit).and_then(|p| p.placement()).cloned() else {
             return false;
         };
-        let Some(&point) = placement.arrangement_point_on(&self.avatar) else {
+        let Some(&point) = placement.arrangement_point(&self.avatar) else {
             return false;
         };
         let (origin, direction) = self.camera.ray([x, y]);
@@ -462,7 +475,8 @@ mod tests {
     #[test]
     fn the_camera_sees_the_points_on_its_side() {
         let visible = |eye: DVec3| -> Vec<&str> {
-            arrange::points()
+            toile_avatar::Avatar::sample()
+                .points()
                 .iter()
                 .filter(|p| point_visible(Shape::sample(), p, eye))
                 .map(|p| p.key)

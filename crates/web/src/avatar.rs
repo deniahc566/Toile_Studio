@@ -12,7 +12,7 @@
 
 use serde::Serialize;
 use toile_avatar::{Avatar, Measurement, glb, mannequin};
-use toile_engine::{Mannequin, placed_positions};
+use toile_engine::Mannequin;
 use toile_sim::Body;
 use wasm_bindgen::prelude::*;
 
@@ -77,7 +77,7 @@ pub fn avatar_mesh(shape: &[u8]) -> Result<Vec<u8>, JsError> {
 pub fn body_field(shape: Option<Vec<u8>>) -> Result<Vec<u8>, JsError> {
     let body = match shape {
         Some(bytes) => Body::of_shape(avatar_of(&bytes)?.shape()),
-        None => Body::mannequin(),
+        None => Body::of_shape(toile_avatar::Shape::sample()),
     };
     Ok(body.to_bytes())
 }
@@ -142,10 +142,7 @@ impl ViewportCanvas {
         let placed = engine
             .pieces()
             .filter_map(|piece| {
-                let placement = piece.placement()?;
-                let point = placement.arrangement_point_on(&self.avatar)?;
-                let mesh = meshes.cache.mesh(piece.id())?;
-                let positions = placed_positions(&mesh.positions, placement, point);
+                let (positions, _) = self.placed_positions_of(piece, &meshes.cache)?;
                 let middle = positions.iter().copied().sum::<glam::Vec3>() / positions.len() as f32;
                 Some(PlacedAt {
                     piece: piece.id(),

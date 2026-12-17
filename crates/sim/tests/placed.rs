@@ -1,6 +1,7 @@
 //! The start of the app's cloth: a piece placed on the avatar (ticket 14) starts where the 3D view
 //! shows it and hangs from its two top corners; a piece without a placement is not simulated.
 
+use toile_avatar::Avatar;
 use toile_engine::geometry::Point;
 use toile_engine::{Command, Engine, placed_positions};
 use toile_mesher::{MeshInput, mesh};
@@ -37,7 +38,9 @@ fn a_placed_piece_starts_where_the_arrangement_put_it_and_hangs_from_its_top_cor
     let piece_mesh = mesh(&MeshInput::from_piece(engine.piece(id).unwrap())).unwrap();
 
     // Not on the avatar: not simulated.
-    assert!(ClothPiece::placed(engine.piece(id).unwrap(), &piece_mesh, 1).is_none());
+    assert!(
+        ClothPiece::placed(engine.piece(id).unwrap(), &piece_mesh, 1, Avatar::sample()).is_none()
+    );
 
     engine
         .apply(Command::PlacePieces {
@@ -46,12 +49,12 @@ fn a_placed_piece_starts_where_the_arrangement_put_it_and_hangs_from_its_top_cor
         })
         .unwrap();
     let piece = engine.piece(id).unwrap();
-    let cloth = ClothPiece::placed(piece, &piece_mesh, 1).expect("placed");
+    let cloth = ClothPiece::placed(piece, &piece_mesh, 1, Avatar::sample()).expect("placed");
     let placement = piece.placement().unwrap();
     let expected = placed_positions(
         &piece_mesh.positions,
         placement,
-        placement.arrangement_point().unwrap(),
+        placement.arrangement_point(Avatar::sample()).unwrap(),
     );
     // The same positions as the 3D view's preview.
     assert_eq!(cloth.positions, expected);
@@ -122,7 +125,7 @@ fn a_heavy_and_a_light_fabric_drape_differently_on_the_same_piece() {
     let piece = engine.piece(id).unwrap();
     let piece_mesh = mesh(&MeshInput::from_piece(piece)).unwrap();
     let rest = |key: &str| {
-        let mut cloth = ClothPiece::placed(piece, &piece_mesh, 1).unwrap();
+        let mut cloth = ClothPiece::placed(piece, &piece_mesh, 1, Avatar::sample()).unwrap();
         cloth.fabric = toile_sim::Fabric::preset(key).unwrap();
         let mut solver = CpuSolver::new(ClothSetup::build(&[cloth]), SimParams::INTERACTIVE);
         let mut frames = 0;

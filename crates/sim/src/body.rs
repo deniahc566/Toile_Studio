@@ -8,9 +8,9 @@
 //!   to rounding. Subnormal halves are stored as zero (a GPU may flush them).
 //! - **Made once.** [`Body::from_distance`] samples a signed distance function on the grid; a
 //!   coarse pass skips the nodes far from the surface (they get the coarse value, which is far
-//!   enough: no cloth touches them). [`Body::mannequin`] is the field of the bundled avatar
-//!   (`toile_avatar::mannequin::distance`, the function its `.glb` was made from): about 0.2 s
-//!   natively; [`Body::of_shape`] the field of a mannequin of other measurements (ticket 44).
+//!   enough: no cloth touches them). [`Body::of_shape`] is the field of a mannequin
+//!   (`toile_avatar::Shape::distance`, the function its mesh is made from; ticket 44: of the
+//!   project's measurements): about 0.1–0.2 s natively.
 //!   The app makes it in a worker ([`Body::to_bytes`] crosses to the page).
 //! - **The floor**: the plane y = [`Body::floor`], a second obstacle (a piece that slides off the
 //!   body lands on it and comes to rest).
@@ -101,11 +101,6 @@ impl fmt::Display for BodyError {
 impl std::error::Error for BodyError {}
 
 impl Body {
-    /// The field of the bundled avatar (the default mannequin), the floor at y = 0.
-    pub fn mannequin() -> Body {
-        Body::of_shape(toile_avatar::Shape::sample())
-    }
-
     /// The field of a mannequin of the project's measurements (ticket 44), the floor at y = 0.
     /// The grid is the shape's box (`Shape::bounds`) with [`FIELD_ROOM`] round it: for the
     /// default, x ±0.80, y −0.03–1.80, z −0.26–0.29, 161 × 184 × 56 nodes; larger for a larger
