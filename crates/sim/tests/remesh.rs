@@ -474,7 +474,7 @@ fn a_piece_meshed_again_keeps_its_3d_shape() {
     let meshes = remesh(&engine, &mut kept, &[]);
     let setup = build(&engine, &meshes, Cloth::Test);
     let mut solver = CpuSolver::new(setup.clone(), SimParams::default());
-    let rest = settle(&mut solver, 600);
+    let rest = settle(&mut solver, 420);
     assert!(rest.is_some());
     let old = solver.state();
 
@@ -557,4 +557,83 @@ fn a_piece_meshed_again_keeps_its_3d_shape() {
             after.rms_moved * 1000.0
         );
     }
+}
+
+/// The bodice's cloth with `fabric` on every piece and the grainline's warp turned by `turn`
+/// radians, from the same meshes (ticket 30: a fabric or grainline change keeps the mesh).
+fn build_with(engine: &Engine, meshes: &[PieceMesh], fabric: Fabric, turn: f64) -> ClothSetup {
+    let mut pieces: Vec<ClothPiece<'_>> = meshes
+        .iter()
+        .filter_map(|m| ClothPiece::placed(engine.piece(m.piece)?, &m.mesh, m.generation))
+        .map(|mut piece| {
+            piece.fabric = fabric;
+            let (s, c) = turn.sin_cos();
+            let w = piece.warp;
+            piece.warp = DVec2::new(w.x * c - w.y * s, w.x * s + w.y * c);
+            piece.weft = DVec2::new(-piece.warp.y, piece.warp.x);
+            piece
+        })
+        .collect();
+    let seams = cloth_seams(engine, &pieces);
+    unpin_sewn(&mut pieces, &seams);
+    ClothSetup::sewn(&pieces, &seams).with_body(mannequin_body())
+}
+
+/// Ticket 30: the carried state over a fabric or grainline change is the state itself (the mesh
+/// is the same), the new material applies from the next step, and the garment settles again.
+fn material_change(fabric: Fabric, turn: f64, limit: usize) {
+    let (engine, _, meshes, rested) = open_rested(Cloth::Default);
+    let setup = build_with(&engine, &meshes, fabric, turn);
+    assert_eq!(setup.pattern, rested.setup.pattern);
+    if turn == 0.0 {
+        assert_ne!(setup.masses, rested.setup.masses, "the new density applies");
+    }
+    let (state, carried) = carry_state(&rested.setup, &rested.state, &setup, &[]);
+    assert_eq!(carried.kept, setup.pieces.len());
+    assert_eq!(carried.mapped + carried.fresh + carried.outside, 0);
+    // Every vertex's position and velocity, and every seam spring's stiffness, as they were.
+    assert_eq!(state.positions, rested.state.positions);
+    assert_eq!(state.velocities, rested.state.velocities);
+    assert_eq!(state.springs.len(), rested.state.springs.len());
+    for (a, b) in state.springs.iter().zip(&rested.state.springs) {
+        assert_eq!(a.stiffness[0], b.stiffness[0]);
+    }
+    // The cloth goes on from there with the new fabric: it moves, no vertex jumps, and it rests
+    // again on the shoulders, sewn.
+    let mut solver = CpuSolver::new(setup.clone(), SimParams::default());
+    solver.set_state(&state);
+    let before = state.positions.clone();
+    solver.frame();
+    let first = solver
+        .state()
+        .positions
+        .iter()
+        .zip(&before)
+        .map(|(a, b)| a.distance(*b))
+        .fold(0.0, f32::max);
+    assert!(first < 0.01, "a vertex jumped {} mm", first * 1000.0);
+    let rest = settle(&mut solver, limit);
+    println!("new fabric: at rest at frame {rest:?} (limit {limit})");
+    assert!(rest.is_some(), "the cloth does not come to rest");
+    let end = solver.state().positions;
+    assert!(max_gap(&setup, &end) < 0.001);
+    assert!(nearest_to_the_body(&end) > -0.001);
+    let moved = end
+        .iter()
+        .zip(&before)
+        .map(|(a, b)| a.distance(*b))
+        .fold(0.0, f32::max);
+    println!("the cloth settled {} mm from where it was", moved * 1000.0);
+    assert!(moved > 0.0005, "the new fabric changes nothing");
+}
+
+#[test]
+fn a_fabric_change_keeps_the_cloths_state_and_it_settles_to_a_new_shape() {
+    material_change(Fabric::preset("denim").unwrap(), 0.0, 600);
+    material_change(Fabric::preset("silk-satin").unwrap(), 0.0, 1800);
+}
+
+#[test]
+fn a_grainline_change_keeps_the_cloths_state_and_it_settles_to_a_new_shape() {
+    material_change(Fabric::default(), 0.5, 1800);
 }

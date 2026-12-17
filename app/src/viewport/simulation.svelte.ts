@@ -246,8 +246,10 @@ export class Simulation {
       return;
     }
     // Only meshes changed (ticket 19): go on from the cloth's state.
-    if (sync === 'remesh' && !fresh && this.state !== 'waiting') void this.#remesh(canvas);
-    else if (sync === 'rebuild' || sync === 'remesh' || (fresh && sync === 'current')) this.#build(canvas, engine);
+    // Only the fabric or grainline changed (ticket 30): the same.
+    const goesOn = sync === 'remesh' || sync === 'refabric';
+    if (goesOn && !fresh && this.state !== 'waiting') void this.#remesh(canvas);
+    else if (sync === 'rebuild' || goesOn || (fresh && sync === 'current')) this.#build(canvas, engine);
   }
 
   /** Reads the cloth's state, then builds the cloth from the meshes then, going on from it. */
@@ -267,7 +269,7 @@ export class Simulation {
     // The meshes may have changed again meanwhile; a piece being meshed waits for its mesh (the
     // cloth goes on, and the state that came back is dropped at its next step).
     const sync = canvas.clothSync(engine);
-    if (sync === 'remesh' || sync === 'rebuild') this.#build(canvas, engine, true);
+    if (sync === 'remesh' || sync === 'refabric' || sync === 'rebuild') this.#build(canvas, engine, true);
   }
 
   /** Pauses while the page is hidden. Returns a function that stops listening. */

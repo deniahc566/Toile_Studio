@@ -19,8 +19,10 @@
 //! again. The cloth state is not part of the project: nothing here is saved or undone.
 //!
 //! Each piece has its fabric (ticket 18, `fabric.rs`): its project fabric or the default preset,
-//! the warp and the weft from its grainline. A change of either builds the cloth again; a change
-//! of the fabric color only recolors it.
+//! the warp and the weft from its grainline. A change of either keeps the cloth's state and goes
+//! on with the new material (ticket 30, `clothSync` says "refabric"; `Reset`, a placement change
+//! or a piece placed or removed builds the cloth from its first position); a change of the fabric
+//! color only recolors it.
 //!
 //! Editing the pattern while the cloth simulates (ticket 19): when only the meshes of some pieces
 //! changed (`clothSync` says "remesh"), `readClothState()` reads the cloth's state back from the
@@ -81,8 +83,8 @@ export interface ClothCarried {
   fresh: number;
 }
 
-/** "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "remesh" (ticket 19): only meshes changed; read the cloth's state (readClothState()), then call buildCloth() to go on from it. "meshing": wait, a mesh is being made. "body": wait, the avatar's collision field is not set yet (ViewportCanvas.setBody). */
-export type ClothSync = "current" | "rebuild" | "remesh" | "meshing" | "body";
+/** "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "remesh" (ticket 19): only meshes changed; read the cloth's state (readClothState()), then call buildCloth() to go on from it. "refabric" (ticket 30): the same for a change of a piece's fabric or grainline (the mesh may change with it). "meshing": wait, a mesh is being made. "body": wait, the avatar's collision field is not set yet (ViewportCanvas.setBody). */
+export type ClothSync = "current" | "rebuild" | "remesh" | "refabric" | "meshing" | "body";
 
 /** Returned by ViewportCanvas.clothMotion(). */
 export interface ClothMotion {
@@ -158,10 +160,13 @@ struct Built {
 impl Built {
     /// True if only the mesh differs (ticket 19: the cloth goes on from its state).
     fn same_but_mesh(&self, other: &Self) -> bool {
-        self.piece == other.piece
-            && self.placement == other.placement
-            && self.fabric == other.fabric
-            && self.warp == other.warp
+        self.same_but_material(other) && self.fabric == other.fabric && self.warp == other.warp
+    }
+
+    /// True if the piece and its placement are the same: its mesh, fabric and warp may differ
+    /// (ticket 30: the cloth goes on from its state with the new material).
+    fn same_but_material(&self, other: &Self) -> bool {
+        self.piece == other.piece && self.placement == other.placement
     }
 }
 
@@ -452,6 +457,17 @@ impl ViewportCanvas {
         {
             // The same pieces, placements, fabrics and seams: only meshes changed (ticket 19).
             "remesh"
+        } else if self.sim.cloth.is_some()
+            && seams_between(engine, &list) == self.sim.sewn
+            && list.len() == self.sim.built_from.len()
+            && list
+                .iter()
+                .zip(&self.sim.built_from)
+                .all(|(a, b)| a.same_but_material(b))
+        {
+            // The same pieces, placements and seams: a fabric or a grainline changed, perhaps
+            // with a mesh too (ticket 30). The cloth goes on from its state the same way.
+            "refabric"
         } else {
             "rebuild"
         }
@@ -713,6 +729,63 @@ pub fn body_field() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn built() -> Built {
+        Built {
+            piece: PieceId(1),
+            generation: 1,
+            placement: Placement {
+                point: "torso-front".to_owned(),
+                offset: 30.0,
+                shift: Point::new(0.0, 0.0),
+                rotation: 0.0,
+                flip: false,
+            },
+            fabric: toile_engine::preset(toile_engine::DEFAULT_PRESET)
+                .expect("the default preset exists")
+                .properties(),
+            warp: Point::new(0.0, 1.0),
+        }
+    }
+
+    #[test]
+    fn a_change_of_the_mesh_only_is_a_remesh_and_a_change_of_material_is_not() {
+        let before = built();
+        let mut meshed = before.clone();
+        meshed.generation += 1;
+        assert!(before.same_but_mesh(&meshed));
+        assert!(before.same_but_material(&meshed));
+
+        // Another fabric (a preset, an edited value) or another grainline: the same piece and
+        // placement (ticket 30: "refabric"), but not a re-mesh.
+        let mut stiffer = before.clone();
+        stiffer.fabric.stretch_warp *= 2.0;
+        assert!(!before.same_but_mesh(&stiffer));
+        assert!(before.same_but_material(&stiffer));
+        let mut denser = before.clone();
+        denser.fabric.density += 50.0;
+        assert!(before.same_but_material(&denser));
+        let mut turned = before.clone();
+        turned.warp = Point::new(1.0, 0.0);
+        assert!(!before.same_but_mesh(&turned));
+        assert!(before.same_but_material(&turned));
+        // Mesh and fabric together are still a change of material.
+        turned.generation += 1;
+        assert!(before.same_but_material(&turned));
+    }
+
+    #[test]
+    fn another_piece_or_another_placement_is_neither() {
+        let before = built();
+        let mut other = before.clone();
+        other.piece = PieceId(2);
+        assert!(!before.same_but_material(&other));
+        assert!(!before.same_but_mesh(&other));
+        let mut moved = before.clone();
+        moved.placement.rotation = 15.0;
+        assert_ne!(before.placement, moved.placement);
+        assert!(!before.same_but_material(&moved));
+    }
 
     #[test]
     fn a_piece_whose_points_all_moved_by_one_step_moved_as_a_whole() {
