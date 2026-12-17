@@ -57,7 +57,7 @@ impl Project {
                 changed = true;
             }
         }
-        Ok(changed.then_some("Change mesh edge length"))
+        Ok(changed.then_some("undo.changeMeshEdgeLength"))
     }
 }
 
@@ -70,7 +70,11 @@ mod tests {
 
     fn engine_with_two_pieces() -> (Engine, PieceId, PieceId) {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         for x in [0.0, 200.0] {
             engine
                 .apply(Command::AddPiece {
@@ -79,6 +83,7 @@ mod tests {
                         Point::new(x + 100.0, 0.0),
                         Point::new(x + 100.0, 50.0),
                     ],
+                    name: "Piece".into(),
                 })
                 .unwrap();
         }
@@ -107,7 +112,7 @@ mod tests {
                 length: 12.5,
             })
             .unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Change mesh edge length"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.changeMeshEdgeLength"));
         assert_eq!(lengths(&engine), [12.5, 12.5]);
         let pieces = &snapshot.project.unwrap().pieces;
         assert_eq!(pieces[1].mesh_edge_length, 12.5);
@@ -171,7 +176,7 @@ mod tests {
         }
         assert_eq!(
             CommandError::MeshEdgeLengthNotValid.to_string(),
-            "The mesh edge length is not valid. Type a length from 5 to 100 mm."
+            "error.meshEdgeLengthNotValid { max: 100, min: 5 }"
         );
     }
 

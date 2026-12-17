@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use js_sys::{Array, Float64Array, Object, Reflect};
 use serde::Serialize;
-use toile_mesher::{Mesh, MeshCache, MeshInput, MeshState, SeamCounts};
+use toile_mesher::{Mesh, MeshCache, MeshError, MeshInput, MeshState, SeamCounts};
 use toile_render::{StrokeStyle, Strokes};
 use wasm_bindgen::prelude::*;
 
@@ -20,7 +20,7 @@ use crate::{Engine, to_js};
 
 #[wasm_bindgen(typescript_custom_section)]
 const MESH_PROTOCOL: &'static str = r#"
-/** One piece to mesh: run meshPiece(input) in the mesh worker, then give the bytes to Engine.acceptMesh(id, bytes), or the error message to Engine.failMesh(id, message). */
+/** One piece to mesh: run meshPiece(input) in the mesh worker, then give the bytes to Engine.acceptMesh(id, bytes), or the key of the error message to Engine.failMesh(id, key). */
 export interface MeshJob {
   id: number;
   piece: PieceId;
@@ -37,7 +37,7 @@ export interface PieceMeshStatus {
   /** The counts of the last mesh (0 if there is none). */
   vertices: number;
   triangles: number;
-  /** Why the current geometry has no mesh, for the user. */
+  /** Why the current geometry has no mesh, for the user: a key of the app's catalogs (ticket 39: "mesh.outlineCrosses"). */
   error: string | null;
 }
 
@@ -152,8 +152,8 @@ impl Engine {
         Ok(self.meshes.borrow_mut().cache.accept(id as u64, mesh))
     }
 
-    /// Stores the error of job `id` (a message for the user). Returns false if the job was
-    /// cancelled or its piece is gone.
+    /// Stores the error of job `id` (the key of a message for the user, ticket 39). Returns false
+    /// if the job was cancelled or its piece is gone.
     #[wasm_bindgen(js_name = failMesh)]
     pub fn fail_mesh(&self, id: f64, message: String) -> bool {
         self.meshes.borrow_mut().cache.fail(id as u64, message)
@@ -195,13 +195,18 @@ impl Engine {
 }
 
 /// Meshes one piece (in the mesh worker): `input` is a `MeshJob.input`, the result the bytes for
-/// `Engine.acceptMesh`. Throws an `Error` whose message is for the user if the piece cannot be
-/// meshed (its outline crosses itself, it is too large for its edge length).
+/// `Engine.acceptMesh`. Throws an `Error` if the piece cannot be meshed (its outline crosses
+/// itself, it is too large for its edge length): its `key` is the message for the user (ticket
+/// 39, the app's catalogs), its `message` is for the console.
 #[wasm_bindgen(js_name = meshPiece)]
-pub fn mesh_piece(input: &[f64]) -> Result<Vec<u8>, JsError> {
-    let input = MeshInput::from_numbers(input)
-        .map_err(|detail| JsError::new(&toile_mesher::MeshError::Input(detail).to_string()))?;
-    let mesh = toile_mesher::mesh(&input).map_err(|error| JsError::new(&error.to_string()))?;
+pub fn mesh_piece(input: &[f64]) -> Result<Vec<u8>, JsValue> {
+    let error = |error: MeshError| {
+        crate::message_error(
+            &toile_engine::Message::new(error.key()).text("detail", error.to_string()),
+        )
+    };
+    let input = MeshInput::from_numbers(input).map_err(|detail| error(MeshError::Input(detail)))?;
+    let mesh = toile_mesher::mesh(&input).map_err(error)?;
     Ok(mesh.to_bytes())
 }
 
@@ -214,13 +219,22 @@ mod tests {
     #[test]
     fn the_cache_follows_the_project() {
         let mut engine = toile_engine::Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         let points = vec![
             Point::new(0.0, 0.0),
             Point::new(200.0, 0.0),
             Point::new(200.0, 100.0),
         ];
-        engine.apply(Command::AddPiece { points }).unwrap();
+        engine
+            .apply(Command::AddPiece {
+                points,
+                name: "Piece".into(),
+            })
+            .unwrap();
         let mut meshes = Meshes::default();
         meshes.sync(&engine);
         let jobs = meshes.cache.jobs(4);

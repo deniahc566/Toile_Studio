@@ -24,7 +24,10 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::fabric::{FabricProperties, FabricValue, gf_per_cm, preset, stretch_stiffness};
+use crate::fabric::{
+    Direction, FabricProperties, FabricValue, gf_per_cm, preset, stretch_stiffness,
+};
+use crate::message::Message;
 use crate::presets::{Bending, FabricPreset, Shear};
 
 /// The size of the square for the weight, cm (a side).
@@ -46,10 +49,9 @@ pub const BIAS_MASS: f64 = 25.0;
 /// the library preset of that type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FabricType {
-    /// A stable key (saved in the measurements).
+    /// A stable key (saved in the measurements). The app's catalogs have its name
+    /// (`fabricType.<key>`: "Medium woven: shirting, poplin").
     pub key: &'static str,
-    /// For the UI: "Medium woven: shirting, poplin".
-    pub name: &'static str,
     /// The key of the library preset with the typical values.
     pub preset: &'static str,
 }
@@ -65,27 +67,22 @@ impl FabricType {
 pub const FABRIC_TYPES: &[FabricType] = &[
     FabricType {
         key: "light-woven",
-        name: "Light woven: silk, voile, lawn",
         preset: "silk-satin",
     },
     FabricType {
         key: "medium-woven",
-        name: "Medium woven: shirting, poplin",
         preset: "cotton-poplin",
     },
     FabricType {
         key: "knit",
-        name: "Knit: jersey, interlock",
         preset: "cotton-jersey",
     },
     FabricType {
         key: "suiting",
-        name: "Suiting: wool, worsted",
         preset: "wool-suiting",
     },
     FabricType {
         key: "heavy-woven",
-        name: "Heavy woven: denim, canvas, twill",
         preset: "denim",
     },
 ];
@@ -146,20 +143,20 @@ pub enum MeasurementField {
 }
 
 impl MeasurementField {
-    /// Its name in a sentence for the user.
-    pub fn name(self) -> &'static str {
+    /// The key of its name in a sentence for the user (ticket 39: the app has the text).
+    pub fn key(self) -> &'static str {
         match self {
-            Self::Date => "date",
-            Self::FabricType => "fabric type",
-            Self::Square => "weight of the square",
-            Self::OverhangWarp => "warp overhang",
-            Self::OverhangWeft => "weft overhang",
-            Self::StretchWarpMass => "weight on the warp strip",
-            Self::StretchWarpLength => "distance on the warp strip",
-            Self::StretchWeftMass => "weight on the weft strip",
-            Self::StretchWeftLength => "distance on the weft strip",
-            Self::BiasMass => "weight on the bias strip",
-            Self::BiasLength => "distance on the bias strip",
+            Self::Date => "measure.field.date",
+            Self::FabricType => "measure.field.fabricType",
+            Self::Square => "measure.field.square",
+            Self::OverhangWarp => "measure.field.overhangWarp",
+            Self::OverhangWeft => "measure.field.overhangWeft",
+            Self::StretchWarpMass => "measure.field.stretchWarpMass",
+            Self::StretchWarpLength => "measure.field.stretchWarpLength",
+            Self::StretchWeftMass => "measure.field.stretchWeftMass",
+            Self::StretchWeftLength => "measure.field.stretchWeftLength",
+            Self::BiasMass => "measure.field.biasMass",
+            Self::BiasLength => "measure.field.biasLength",
         }
     }
 
@@ -171,6 +168,27 @@ impl MeasurementField {
         }
     }
 }
+
+/// The keys of the measurement messages and of the field names in them.
+pub const KEYS: &[&str] = &[
+    "measure.missing",
+    "measure.notPositive",
+    "measure.noStretch",
+    "measure.dateNotValid",
+    "measure.typeNotFound",
+    "measure.outOfRange",
+    "measure.field.date",
+    "measure.field.fabricType",
+    "measure.field.square",
+    "measure.field.overhangWarp",
+    "measure.field.overhangWeft",
+    "measure.field.stretchWarpMass",
+    "measure.field.stretchWarpLength",
+    "measure.field.stretchWeftMass",
+    "measure.field.stretchWeftLength",
+    "measure.field.biasMass",
+    "measure.field.biasLength",
+];
 
 /// What is wrong with one measurement.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -189,71 +207,67 @@ pub enum Problem {
     /// the engine found).
     OutOfRange {
         value: FabricValue,
-        direction: Option<&'static str>,
+        direction: Option<Direction>,
         found: f64,
     },
 }
 
-/// A measurement that is missing or not valid. The message is for the user (ASD-STE100).
+/// A measurement that is missing or not valid. [`MeasurementError::message`] is for the user.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MeasurementError {
     pub field: MeasurementField,
     pub problem: Problem,
 }
 
-impl fmt::Display for MeasurementError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let name = self.field.name();
+impl MeasurementError {
+    /// The message for the user (ticket 39): what is wrong, then what to do.
+    pub fn message(&self) -> Message {
+        let field = self.field.key();
         match self.problem {
-            Problem::Missing => write!(f, "Type the {name}."),
-            Problem::NotPositive => write!(
-                f,
-                "The {name} is not valid. Type a value more than 0 {}.",
-                self.field.unit()
-            ),
-            Problem::NoStretch => write!(
-                f,
-                "The {name} must be more than {MARK_DISTANCE} mm. Make sure the marks are \
-                 {MARK_DISTANCE} mm apart without the weight."
-            ),
-            Problem::DateNotValid => write!(f, "The date is not valid. Use the form 2026-12-31."),
-            Problem::TypeNotFound => {
-                write!(f, "The fabric type is not valid. Select a fabric type.")
-            }
+            Problem::Missing => Message::new("measure.missing").key("field", field),
+            Problem::NotPositive => Message::new("measure.notPositive")
+                .key("field", field)
+                .text("unit", self.field.unit()),
+            Problem::NoStretch => Message::new("measure.noStretch")
+                .key("field", field)
+                .number("distance", MARK_DISTANCE),
+            Problem::DateNotValid => Message::new("measure.dateNotValid"),
+            Problem::TypeNotFound => Message::new("measure.typeNotFound"),
             Problem::OutOfRange {
                 value,
                 direction,
                 found,
             } => {
                 let (min, max) = value.range();
-                let unit = value.unit();
-                let what = match direction {
-                    Some(direction) => format!("{direction} {}", value.name()),
-                    None => value.name().to_owned(),
-                };
-                write!(
-                    f,
-                    "The {what} is {} {unit}. Toile accepts values from {min} to {max} {unit}. \
-                     Measure the {name} again.",
-                    significant(found)
-                )
+                Message::new("measure.outOfRange")
+                    .key("value", value.key_along(direction))
+                    .number("found", significant(found))
+                    .number("min", min)
+                    .number("max", max)
+                    .text("unit", value.unit())
+                    .key("field", field)
             }
         }
     }
 }
 
+/// For logs: the key and the values ([`MeasurementError::message`]).
+impl fmt::Display for MeasurementError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.message().fmt(f)
+    }
+}
+
 impl std::error::Error for MeasurementError {}
 
-/// A number with 3 significant digits, for a message.
-fn significant(value: f64) -> String {
-    if !value.is_finite() {
-        return value.to_string();
+/// A number rounded to 3 significant digits, for a message.
+fn significant(value: f64) -> f64 {
+    if !value.is_finite() || value == 0.0 {
+        return value;
     }
-    if value == 0.0 {
-        return "0".into();
-    }
-    let digits = (2 - value.abs().log10().floor() as i32).max(0) as usize;
-    format!("{value:.digits$}")
+    let digits = (2 - value.abs().log10().floor() as i32).max(0);
+    let scale = 10f64.powi(digits);
+    (value * scale).round() / scale
 }
 
 /// The physical values that the measurements give, in the units of [`FabricProperties`]. A value
@@ -303,7 +317,7 @@ fn typed(value: f64, field: MeasurementField, problems: &mut Vec<MeasurementErro
 fn in_range(
     found: f64,
     value: FabricValue,
-    direction: Option<&'static str>,
+    direction: Option<Direction>,
     field: MeasurementField,
     problems: &mut Vec<MeasurementError>,
 ) -> f64 {
@@ -416,8 +430,18 @@ impl FabricMeasurements {
                 problems,
             ))
         };
-        let bend_warp = bend(bending_length_warp, "warp", OverhangWarp, &mut problems);
-        let bend_weft = bend(bending_length_weft, "weft", OverhangWeft, &mut problems);
+        let bend_warp = bend(
+            bending_length_warp,
+            Direction::Warp,
+            OverhangWarp,
+            &mut problems,
+        );
+        let bend_weft = bend(
+            bending_length_weft,
+            Direction::Weft,
+            OverhangWeft,
+            &mut problems,
+        );
 
         // Stretch: k = 2T / (λ (λ² − 1)).
         let (load_warp, strain_warp) = hanging(
@@ -446,14 +470,14 @@ impl FabricMeasurements {
         let stretch_warp = stiffness(
             load_warp,
             strain_warp,
-            "warp",
+            Direction::Warp,
             StretchWarpLength,
             &mut problems,
         );
         let stretch_weft = stiffness(
             load_weft,
             strain_weft,
-            "weft",
+            Direction::Weft,
             StretchWeftLength,
             &mut problems,
         );
@@ -662,11 +686,10 @@ mod tests {
         assert_eq!(
             messages,
             [
-                "Type the weight of the square.",
-                "The weft overhang is not valid. Type a value more than 0 mm.",
-                "The distance on the weft strip must be more than 100 mm. Make sure the marks \
-                 are 100 mm apart without the weight.",
-                "The weight on the bias strip is not valid. Type a value more than 0 g.",
+                "measure.missing { field: measure.field.square }",
+                "measure.notPositive { field: measure.field.overhangWeft, unit: \"mm\" }",
+                "measure.noStretch { distance: 100, field: measure.field.stretchWeftLength }",
+                "measure.notPositive { field: measure.field.biasMass, unit: \"g\" }",
             ]
         );
         assert_eq!(empty.properties(0.25, 0.3), Err(values.problems[0]));
@@ -680,13 +703,7 @@ mod tests {
             .iter()
             .map(|p| p.to_string())
             .collect();
-        assert_eq!(
-            messages,
-            [
-                "The date is not valid. Use the form 2026-12-31.",
-                "The fabric type is not valid. Select a fabric type.",
-            ]
-        );
+        assert_eq!(messages, ["measure.dateNotValid", "measure.typeNotFound",]);
     }
 
     #[test]
@@ -698,8 +715,8 @@ mod tests {
         assert_eq!(problems[0].field, MeasurementField::Square);
         assert_eq!(
             problems[0].to_string(),
-            "The weight is 2500 g/m². Toile accepts values from 10 to 2000 g/m². Measure the \
-             weight of the square again."
+            "measure.outOfRange { field: measure.field.square, found: 2500, max: 2000, min: 10, \
+             unit: \"g/m²\", value: fabricValue.weight }"
         );
         // A weft strip that stretches to 3 times its length under 500 g: k = 2 × 98.07 /
         // (3 × 8) = 8.17 N/m, less than 10.
@@ -709,8 +726,8 @@ mod tests {
         assert_eq!(problems.len(), 1);
         assert_eq!(
             problems[0].to_string(),
-            "The weft stretch is 8.17 N/m. Toile accepts values from 10 to 1000000 N/m. \
-             Measure the distance on the weft strip again."
+            "measure.outOfRange { field: measure.field.stretchWeftLength, found: 8.17, \
+             max: 1000000, min: 10, unit: \"N/m\", value: fabricValue.stretch.weft }"
         );
         // A tiny overhang: B far below 0.01 µN·m.
         let mut limp = linen();
@@ -721,7 +738,7 @@ mod tests {
             problem.problem,
             Problem::OutOfRange {
                 value: FabricValue::Bending,
-                direction: Some("warp"),
+                direction: Some(Direction::Warp),
                 ..
             }
         ));
@@ -757,7 +774,11 @@ mod tests {
 
     fn engine_with_a_piece() -> (Engine, PieceId) {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::AddPiece {
                 points: vec![
@@ -765,6 +786,7 @@ mod tests {
                     Point::new(100.0, 0.0),
                     Point::new(100.0, 50.0),
                 ],
+                name: "Piece".into(),
             })
             .unwrap();
         let id = engine.pieces().next().unwrap().id();
@@ -789,7 +811,7 @@ mod tests {
     fn add_measured_fabric_keeps_the_measurements_in_one_undo_step() {
         let (mut engine, piece) = engine_with_a_piece();
         let snapshot = engine.apply(add(linen(), vec![piece])).unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Add measured fabric"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.addMeasuredFabric"));
         let fabric = &fabrics(&snapshot)[0];
         assert_eq!(fabric.name, "Linen");
         assert_eq!(fabric.preset, None);
@@ -828,8 +850,7 @@ mod tests {
         let error = engine.apply(add(short, vec![piece])).unwrap_err();
         assert_eq!(
             error.to_string(),
-            "The distance on the bias strip must be more than 100 mm. Make sure the marks are \
-             100 mm apart without the weight."
+            "measure.noStretch { distance: 100, field: measure.field.biasLength }"
         );
         let mut heavy = linen();
         heavy.square = 25.0;
@@ -847,7 +868,7 @@ mod tests {
         };
         assert_eq!(
             engine.apply(thick).unwrap_err().to_string(),
-            "The thickness is not valid. Type a value from 0.01 to 20 mm."
+            "error.fabricValueNotValid { max: 20, min: 0.01, unit: \" mm\", value: fabricValue.thickness }"
         );
         assert_eq!(
             engine.apply(add(linen(), vec![PieceId(99)])),
@@ -922,6 +943,7 @@ mod tests {
         engine
             .apply(Command::AddFabric {
                 preset: "denim".into(),
+                name: "Denim".into(),
                 pieces: vec![],
             })
             .unwrap();

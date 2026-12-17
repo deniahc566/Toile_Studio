@@ -6,6 +6,7 @@ a tolerance for a finger (arrange-input.ts). The inspector's Placement section d
 with the keyboard.
 -->
 <script lang="ts">
+  import { placementPointName } from '../i18n/i18n.svelte.js';
   import type { PointMarker } from '../generated/toile_web.js';
 
   let { markers }: { markers: PointMarker[] } = $props();
@@ -23,7 +24,7 @@ with the keyboard.
       style:transform="translate({marker.x - 6}px, {marker.y - 6}px)"
     >
       <span class="dot"></span>
-      <span class="label">{marker.label}</span>
+      <span class="label">{placementPointName(marker.key)}</span>
     </div>
   {/each}
 </div>

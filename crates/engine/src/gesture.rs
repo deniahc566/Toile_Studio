@@ -49,7 +49,7 @@ impl Engine {
             return false;
         }
         self.history
-            .record(gesture.label.unwrap_or("Edit"), gesture.base);
+            .record(gesture.label.unwrap_or("undo.edit"), gesture.base);
         true
     }
 
@@ -100,10 +100,15 @@ mod tests {
 
     fn engine() -> (Engine, PointId) {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::AddPiece {
                 points: vec![p(0.0, 0.0), p(100.0, 0.0), p(100.0, 50.0), p(0.0, 50.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         let b = engine.pieces().next().unwrap().outline()[1].start;
@@ -137,15 +142,19 @@ mod tests {
             // Live: the snapshot and the pieces follow each move.
             assert_eq!(position(&engine, b), p(100.0 + 2.0 * i as f64, 0.0));
             assert_eq!(snapshot.revision, revision + i);
-            assert_eq!(snapshot.undo.as_deref(), Some("Add piece"), "no step yet");
+            assert_eq!(
+                snapshot.undo.as_deref(),
+                Some("undo.addPiece"),
+                "no step yet"
+            );
         }
         let committed = engine.apply(Command::CommitGesture).unwrap();
-        assert_eq!(committed.undo.as_deref(), Some("Move point"));
+        assert_eq!(committed.undo.as_deref(), Some("undo.movePoint"));
         assert_eq!(committed.revision, revision + 6);
         let after = model(&engine);
         engine.apply(Command::Undo).unwrap();
         assert_eq!(model(&engine), before, "one undo goes back before the drag");
-        assert_eq!(engine.snapshot().undo.as_deref(), Some("Add piece"));
+        assert_eq!(engine.snapshot().undo.as_deref(), Some("undo.addPiece"));
         engine.apply(Command::Redo).unwrap();
         assert_eq!(model(&engine), after);
     }
@@ -164,7 +173,7 @@ mod tests {
         let cancelled = engine.apply(Command::CancelGesture).unwrap();
         assert_eq!(model(&engine), before);
         assert_eq!(cancelled.revision, revision + 1);
-        assert_eq!(cancelled.undo.as_deref(), Some("Add piece"));
+        assert_eq!(cancelled.undo.as_deref(), Some("undo.addPiece"));
         assert_eq!(cancelled.redo, None);
         // The point ID of the cancelled insert is not given again.
         engine
@@ -185,7 +194,7 @@ mod tests {
         engine.apply(step(vec![b], -5.0)).unwrap();
         let revision = engine.revision();
         let snapshot = engine.apply(Command::CommitGesture).unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Add piece"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.addPiece"));
         assert_eq!(snapshot.revision, revision);
         engine.apply(Command::BeginGesture).unwrap();
         engine.apply(Command::CommitGesture).unwrap();
@@ -221,7 +230,7 @@ mod tests {
         engine.apply(step(vec![b], 10.0)).unwrap();
         let undone = engine.apply(Command::Undo).unwrap();
         assert_eq!(position(&engine, b), p(100.0, 0.0));
-        assert_eq!(undone.redo.as_deref(), Some("Move point"));
+        assert_eq!(undone.redo.as_deref(), Some("undo.movePoint"));
         // The gesture is closed: the next move is its own step.
         engine.apply(step(vec![b], 1.0)).unwrap();
         assert_eq!(engine.history.len(), (2, 0));
@@ -230,7 +239,11 @@ mod tests {
         engine.apply(step(vec![b], 1.0)).unwrap();
         engine.apply(Command::BeginGesture).unwrap();
         assert_eq!(engine.history.len(), (3, 0));
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         assert!(engine.gesture.is_none());
         let mut empty = Engine::new();
         assert_eq!(
@@ -246,6 +259,7 @@ mod tests {
         engine
             .apply(Command::AddFabric {
                 preset: "denim".to_owned(),
+                name: "Denim".into(),
                 pieces: vec![],
             })
             .unwrap();
@@ -256,6 +270,7 @@ mod tests {
         engine
             .apply(Command::AddFabric {
                 preset: "denim".to_owned(),
+                name: "Denim".into(),
                 pieces: vec![],
             })
             .unwrap();

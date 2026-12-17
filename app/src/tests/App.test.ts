@@ -9,6 +9,7 @@ import { EngineStore, type EngineCore } from '../engine.svelte.js';
 import { GpuStore } from '../gpu.svelte.js';
 import { openWasmGpu } from '../wasm-gpu.js';
 import { openNodeEngine } from './wasm-node.js';
+import { LOCALE_KEY, setLocale } from '../i18n/i18n.svelte.js';
 
 /** The app as main.ts starts it. jsdom has no WebGPU, so the 2D pane shows its message. */
 async function renderApp(open: () => Promise<EngineCore> = async () => openNodeEngine()) {
@@ -27,7 +28,10 @@ async function openMenu() {
   return within(await screen.findByRole('menu', { hidden: true }));
 }
 
-afterEach(() => toasts.clear());
+afterEach(() => {
+  toasts.clear();
+  setLocale('en', null);
+});
 
 describe('App', () => {
   it('starts in Ecru (the light theme); the theme switch gives Nocturne (dark)', async () => {
@@ -41,6 +45,38 @@ describe('App', () => {
     expect(within(theme).getByRole('radio', { name: 'Light' }).getAttribute('aria-checked')).toBe('true');
     await user.click(within(theme).getByRole('radio', { name: 'Dark' }));
     expect(root.dataset.theme).toBe('dark');
+  });
+
+  it('the language switch next to the theme switch gives Vietnamese at once; <html lang> follows; the choice is kept (ticket 39)', async () => {
+    const user = userEvent.setup();
+    localStorage.removeItem(LOCALE_KEY);
+    const engine = await renderApp();
+    engine.dispatch({ type: 'newProject', name: 'Untitled' });
+    engine.dispatch({ type: 'addPiece', name: 'Piece', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 100 }] });
+    await tick();
+    const root = document.documentElement;
+    expect(root.lang).toBe('en');
+    const language = screen.getByRole('group', { name: 'Language' });
+    expect(within(language).getAllByRole('radio').map((radio) => radio.textContent?.trim())).toEqual(['English', 'Tiếng Việt']);
+    await user.click(within(language).getByRole('radio', { name: 'Tiếng Việt' }));
+    expect(root.lang).toBe('vi');
+    expect(localStorage.getItem(LOCALE_KEY)).toBe('vi');
+    // The menus, the status bar, the inspector and the undo label show in Vietnamese.
+    expect(screen.getByRole('group', { name: 'Ngôn ngữ' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tệp' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hoàn tác' })).toBeTruthy();
+    expect(statusBar().textContent).toContain('1 chi tiết');
+    expect(statusBar().textContent).toContain('Công cụ Chọn');
+    await user.click(screen.getByRole('button', { name: 'Sửa' }));
+    const menu = await openMenu();
+    expect(menu.getByText('Hoàn tác: thêm chi tiết')).toBeTruthy();
+    await user.keyboard('{Escape}');
+    // A new piece gets its default name in the language in use; the first piece keeps its name.
+    engine.dispatch({ type: 'addPiece', name: 'Chi tiết', points: [{ x: 200, y: 0 }, { x: 300, y: 0 }, { x: 200, y: 100 }] });
+    expect(engine.snapshot?.project?.pieces.map((piece) => piece.name)).toEqual(['Piece 1', 'Chi tiết 1']);
+    await user.click(within(screen.getByRole('group', { name: 'Ngôn ngữ' })).getByRole('radio', { name: 'English' }));
+    expect(root.lang).toBe('en');
+    expect(localStorage.getItem(LOCALE_KEY)).toBe('en');
   });
 
   it('shows the splash while the engine and the GPU start; then the window and the No project empty state', async () => {
@@ -184,7 +220,7 @@ describe('App', () => {
 /** A new project with pieces made by commands (jsdom has no canvas to draw on). */
 async function renderWithPieces(count: number) {
   const engine = await renderApp();
-  engine.dispatch({ type: 'newProject' });
+  engine.dispatch({ type: 'newProject', name: 'Untitled' });
   for (let i = 0; i < count; i++) {
     const x = i * 200;
     const points = [
@@ -193,7 +229,7 @@ async function renderWithPieces(count: number) {
       { x: x + 120, y: 80 },
       { x, y: 80 },
     ];
-    expect(engine.dispatch({ type: 'addPiece', points })).toBe(true);
+    expect(engine.dispatch({ type: 'addPiece', name: 'Piece', points })).toBe(true);
   }
   return engine;
 }
@@ -235,7 +271,7 @@ describe('pieces', () => {
     await user.type(nameField(), '  Front bodice {Enter}');
     expect(rows()).toEqual(['Front bodice']);
     expect(nameField().value).toBe('Front bodice');
-    expect(engine.snapshot?.undo).toBe('Rename piece');
+    expect(engine.snapshot?.undo).toBe('undo.renamePiece');
 
     await user.clear(nameField());
     await user.type(nameField(), 'Back{Escape}');
@@ -279,7 +315,7 @@ describe('pieces', () => {
     expect(menu.getByText('Redo').closest('[role="menuitem"]')?.getAttribute('aria-disabled')).toBe('true');
     await user.click(item);
     expect(rows()).toEqual(['Piece 1']);
-    expect(engine.snapshot?.redo).toBe('Add piece');
+    expect(engine.snapshot?.redo).toBe('undo.addPiece');
   });
 
   it('deletes the selected pieces with the Delete key, the inspector and the Edit menu', async () => {

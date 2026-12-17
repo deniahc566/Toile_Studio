@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { toasts } from '@toile/ui';
-import { AppUpdates, UPDATE_ACTION, UPDATE_CHECK_INTERVAL, UPDATE_MESSAGE, type WorkerContainer } from '../pwa/updates.svelte.js';
+import { AppUpdates, updateAction, UPDATE_CHECK_INTERVAL, updateMessage, type WorkerContainer } from '../pwa/updates.svelte.js';
 
 /** A service worker that answers the version question like sw.ts. */
 class FakeWorker extends EventTarget {
@@ -60,7 +60,7 @@ function setup(pageVersion = 'v1') {
 }
 
 const messages = () => toasts.items.map((t) => t.text);
-const updateToast = () => toasts.items.find((t) => t.text === UPDATE_MESSAGE);
+const updateToast = () => toasts.items.find((t) => t.text === updateMessage());
 
 afterEach(() => {
   for (const app of updates.splice(0)) app.dispose();
@@ -77,7 +77,7 @@ describe('AppUpdates', () => {
     expect(container.register).toHaveBeenCalledWith('./sw.js');
     await vi.waitFor(() => expect(app.state).toEqual({ kind: 'available', version: 'v2' }));
     const item = updateToast()!;
-    expect(item.action?.label).toBe(UPDATE_ACTION);
+    expect(item.action?.label).toBe(updateAction());
     expect(item.duration).toBe(0);
 
     item.action!.run();
@@ -111,7 +111,7 @@ describe('AppUpdates', () => {
     registration.installing = null;
     registration.waiting = next;
     next.become('installed');
-    await vi.waitFor(() => expect(messages()).toEqual([UPDATE_MESSAGE]));
+    await vi.waitFor(() => expect(messages()).toEqual([updateMessage()]));
   });
 
   it('a waiting worker of the page build takes over without a message and without a reload', async () => {

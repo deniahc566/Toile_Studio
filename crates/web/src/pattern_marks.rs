@@ -418,10 +418,15 @@ mod tests {
     #[test]
     fn a_notch_drag_follows_the_outline() {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::AddPiece {
                 points: vec![p(0.0, 0.0), p(100.0, 0.0), p(100.0, 100.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         let piece = engine.pieces().next().unwrap();

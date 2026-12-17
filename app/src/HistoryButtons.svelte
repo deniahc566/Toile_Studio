@@ -5,13 +5,14 @@
   import { IconButton } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import { modShiftShortcutLabel, modShortcutLabel } from './shortcuts.js';
+  import { t } from './i18n/i18n.svelte.js';
 
   let { editor }: { editor: Editor } = $props();
 </script>
 
 <div class="tl-row history">
-  <IconButton icon={Undo2} label="Undo" shortcut={modShortcutLabel('Z')} disabled={!editor.canUndo} onclick={() => editor.undo()} />
-  <IconButton icon={Redo2} label="Redo" shortcut={modShiftShortcutLabel('Z')} disabled={!editor.canRedo} onclick={() => editor.redo()} />
+  <IconButton icon={Undo2} label={t('history.undo')} shortcut={modShortcutLabel('Z')} disabled={!editor.canUndo} onclick={() => editor.undo()} />
+  <IconButton icon={Redo2} label={t('history.redo')} shortcut={modShiftShortcutLabel('Z')} disabled={!editor.canRedo} onclick={() => editor.redo()} />
 </div>
 
 <style>

@@ -115,11 +115,13 @@ impl Draft {
         self.closing = false;
     }
 
-    /// The command that makes the piece, when the outline has 3 or more points. The engine
-    /// checks the other closing rules (no zero-length segment, an area).
-    pub fn command(&self) -> Option<Command> {
+    /// The command that makes the piece, when the outline has 3 or more points. `name` is the
+    /// default name without its number, in the language of the user (`Command::AddPiece`). The
+    /// engine checks the other closing rules (no zero-length segment, an area).
+    pub fn command(&self, name: &str) -> Option<Command> {
         self.can_close().then(|| Command::AddPiece {
             points: self.points.clone(),
+            name: name.to_owned(),
         })
     }
 
@@ -169,9 +171,10 @@ mod tests {
         assert_eq!(draft.click(p(-1.0, 1.0), CLOSE, None), DraftClick::Close);
         assert_eq!(draft.points().len(), 3, "closing adds no point");
         assert_eq!(
-            draft.command(),
+            draft.command("Piece"),
             Some(Command::AddPiece {
-                points: vec![p(0.0, 0.0), p(100.0, 0.0), p(100.0, 50.0)]
+                points: vec![p(0.0, 0.0), p(100.0, 0.0), p(100.0, 50.0)],
+                name: "Piece".into(),
             })
         );
     }
@@ -180,7 +183,7 @@ mod tests {
     fn the_first_point_does_not_close_before_3_points() {
         let mut draft = draft(&[p(0.0, 0.0), p(100.0, 0.0)]);
         assert!(!draft.can_close());
-        assert_eq!(draft.command(), None);
+        assert_eq!(draft.command("Piece"), None);
         draft.hover(p(0.5, 0.0), CLOSE, None);
         assert!(!draft.closing());
         // A click on the first point would make a zero-length segment.

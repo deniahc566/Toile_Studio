@@ -38,7 +38,7 @@ export class MemoryStorage implements ProjectStorage {
   async read(id: string): Promise<StoredProject> {
     this.#check('read');
     const project = this.saved.get(id);
-    if (!project) throw new Error('The project is not on this device, or its data is damaged.');
+    if (!project) throw new Error('storage.notFound');
     return { info: project.info, bytes: project.bytes.slice() };
   }
 

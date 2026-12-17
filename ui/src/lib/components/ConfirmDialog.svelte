@@ -6,6 +6,8 @@ A question before a command that cannot be undone, or that deletes work. The tit
 -->
 <script lang="ts">
   import { AlertDialog } from 'bits-ui';
+  import { getLocale } from '../context.js';
+  import { uiText } from '../i18n.js';
 
   interface Props {
     open?: boolean;
@@ -22,11 +24,12 @@ A question before a command that cannot be undone, or that deletes work. The tit
     title,
     description,
     confirmLabel,
-    cancelLabel = 'Cancel',
+    cancelLabel,
     tone = 'danger',
     onconfirm,
     oncancel,
   }: Props = $props();
+  const locale = getLocale();
 </script>
 
 <AlertDialog.Root bind:open>
@@ -36,7 +39,7 @@ A question before a command that cannot be undone, or that deletes work. The tit
       <AlertDialog.Title class="tl-dialog__head" level={2}>{title}</AlertDialog.Title>
       <AlertDialog.Description class="tl-dialog__body">{description}</AlertDialog.Description>
       <div class="tl-dialog__foot">
-        <AlertDialog.Cancel class="tl-btn" onclick={() => oncancel?.()}>{cancelLabel}</AlertDialog.Cancel>
+        <AlertDialog.Cancel class="tl-btn" onclick={() => oncancel?.()}>{cancelLabel ?? uiText(locale(), 'ui.cancel')}</AlertDialog.Cancel>
         <AlertDialog.Action
           class={['tl-btn', tone === 'danger' ? 'tl-btn--danger' : 'tl-btn--primary']}
           onclick={() => {

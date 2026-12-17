@@ -50,7 +50,7 @@ function isNotFound(error: unknown): boolean {
 }
 
 function checkId(id: string): void {
-  if (!PROJECT_ID.test(id)) throw new Error('The project ID is not valid.');
+  if (!PROJECT_ID.test(id)) throw new Error('storage.idNotValid');
 }
 
 /** The newest good slot of a project, and which slot file it is. */
@@ -95,7 +95,7 @@ export class OpfsStore {
   async read(id: string): Promise<StoredProject> {
     checkId(id);
     const newest = await this.#newest(id);
-    if (!newest) throw new Error('The project is not on this device, or its data is damaged.');
+    if (!newest) throw new Error('storage.notFound');
     return { info: info(id, newest.copy), bytes: newest.copy.bytes };
   }
 
@@ -145,7 +145,7 @@ export class OpfsStore {
 
   async putFabric(fabric: MyFabric): Promise<void> {
     const entry = checkFabric(fabric);
-    if (!entry) throw new Error('The fabric is not valid.');
+    if (!entry) throw new Error('storage.fabricNotValid');
     await this.#changeFabrics((list) => {
       const at = list.findIndex((f) => f.id === entry.id);
       if (at < 0) list.push(entry);
@@ -155,7 +155,7 @@ export class OpfsStore {
 
   async renameFabric(id: string, name: string): Promise<void> {
     const clean = name.trim();
-    if (!clean || clean.length > NAME_LENGTH) throw new Error('The name is not valid.');
+    if (!clean || clean.length > NAME_LENGTH) throw new Error('storage.nameNotValid');
     await this.#changeFabrics((list) => {
       const fabric = list.find((f) => f.id === id);
       if (fabric) fabric.name = clean;
@@ -216,7 +216,7 @@ export class OpfsStore {
     const handle = await (await folder.getFileHandle(name, { create: true })).createSyncAccessHandle();
     try {
       const written = handle.write(data, { at: 0 });
-      if (written !== data.length) throw new Error('The browser did not write all the data.');
+      if (written !== data.length) throw new Error('storage.writeIncomplete');
       await handle.truncate(data.length);
       await handle.flush();
     } finally {

@@ -144,7 +144,7 @@ export async function editChecks(h) {
     await page.getByText(REFUSED).first().waitFor();
     assert.deepEqual(await pieceValues(page), { width: '100.0 mm', height: '60.0 mm', area: '51.0 cm²', perimeter: '297.1 mm' });
     assert.equal(problems.length, 1, 'the refusal is in the console');
-    assert.match(problems.shift(), /A piece needs 3 or more points/);
+    assert.match(problems.shift(), /error\.tooFewPointsLeft/, 'the refusal in the console is its key (ticket 39)');
 
     // Shift + click removes B from the selection; Delete removes C.
     await page.keyboard.down('Shift');

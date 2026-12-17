@@ -1,6 +1,7 @@
 // Measure a fabric (ticket 26): pure helpers for MeasureFabricDialog and the Fabric section. The
 // engine converts the measurements (toile_engine::measure, `measureFabric()` in wasm); this file
 // only holds the form's defaults and the text.
+import { locale, num } from '../i18n/i18n.svelte.js';
 import type {
   FabricMeasurements,
   FabricProperties,
@@ -27,7 +28,7 @@ export function isoDate(date: Date): string {
 export function formatDate(iso: string): string {
   const [year, month, day] = iso.split('-').map(Number);
   if (!year || !month || !day) return iso;
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(year, month - 1, day));
+  return new Intl.DateTimeFormat(locale(), { dateStyle: 'medium' }).format(new Date(year, month - 1, day));
 }
 
 /** A new form: the masses of the method, nothing measured yet (0). */
@@ -62,14 +63,14 @@ export function gfPerCm(load: number): number {
   return load / (9.80665e-3 / 1e-2);
 }
 
-/** A number with `digits` decimals, or an em dash if there is none. */
+/** A number with `digits` decimals in the language in use, or an em dash if there is none. */
 export function fixed(value: number | null | undefined, digits: number): string {
-  return value == null ? '—' : value.toFixed(digits);
+  return value == null ? '—' : num(value, digits);
 }
 
-/** A strain (0.03) as a percent with 2 decimals ("3.00"), or an em dash. */
+/** A strain (0.03) as a percent with 2 decimals ("3.00", "3,00" in Vietnamese), or an em dash. */
 export function percent(strain: number | null | undefined): string {
-  return strain == null ? '—' : (strain * 100).toFixed(2);
+  return strain == null ? '—' : num(strain * 100, 2);
 }
 
 /** The values that the measurements give, as FabricProperties without thickness and friction (null if one is missing). */

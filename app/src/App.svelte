@@ -26,9 +26,11 @@ Everything on screen comes from the engine snapshot; every change goes through e
     ToolRail,
     isShortcutBlocked,
     toast,
+    type Locale,
     type Theme,
     type Tool,
   } from '@toile/ui';
+  import { locale, setLocale, t, type MessageKey } from './i18n/i18n.svelte.js';
   import AppSplash, { isStarting } from './AppSplash.svelte';
   import EditMenu from './EditMenu.svelte';
   import FileMenu from './FileMenu.svelte';
@@ -115,14 +117,14 @@ Everything on screen comes from the engine snapshot; every change goes through e
   /** Ecru (light) is the default; Nocturne (dark) is for dark rooms. */
   let theme: Theme = $state('light');
 
-  const tools: Tool[] = [
-    { id: 'select', label: 'Select', icon: SelectIcon, shortcut: 'V' },
-    { id: 'draw', label: 'Draw piece', icon: DrawIcon, shortcut: 'P' },
-    { id: 'sew', label: 'Sew', icon: SewIcon, shortcut: 'S' },
-    { id: 'line', label: 'Internal line', icon: InternalLineIcon, shortcut: 'I' },
-    { id: 'notch', label: 'Notch', icon: NotchIcon, shortcut: 'N' },
-    { id: 'grain', label: 'Grainline', icon: GrainlineIcon, shortcut: 'G' },
-  ];
+  const tools: Tool[] = $derived([
+    { id: 'select', label: t('tool.select'), icon: SelectIcon, shortcut: 'V' },
+    { id: 'draw', label: t('tool.draw'), icon: DrawIcon, shortcut: 'P' },
+    { id: 'sew', label: t('tool.sew'), icon: SewIcon, shortcut: 'S' },
+    { id: 'line', label: t('tool.line'), icon: InternalLineIcon, shortcut: 'I' },
+    { id: 'notch', label: t('tool.notch'), icon: NotchIcon, shortcut: 'N' },
+    { id: 'grain', label: t('tool.grain'), icon: GrainlineIcon, shortcut: 'G' },
+  ]);
   const toolLabel = $derived(tools.find((t) => t.id === patternView.tools.tool)?.label ?? '');
 
   const ready = $derived(engine.status === 'ready');
@@ -130,15 +132,17 @@ Everything on screen comes from the engine snapshot; every change goes through e
   const starting = $derived(isStarting(engine.status, gpu.status, projects.restoring));
   const project = $derived(engine.snapshot?.project ?? null);
   const stateLabel = $derived(
-    engine.status === 'loading'
-      ? 'Engine not ready'
-      : engine.status === 'failed'
-        ? 'Engine stopped'
-        : project
-          ? 'Project open'
-          : projects.restoring
-            ? 'Opening project'
-            : 'No project',
+    t(
+      engine.status === 'loading'
+        ? 'state.engineNotReady'
+        : engine.status === 'failed'
+          ? 'state.engineStopped'
+          : project
+            ? 'state.projectOpen'
+            : projects.restoring
+              ? 'state.openingProject'
+              : 'state.noProject',
+    ),
   );
 
   /** The Open project dialog (File > Open project, Mod+O). */
@@ -215,12 +219,12 @@ Everything on screen comes from the engine snapshot; every change goes through e
   /** The mesh counts in the status bar: the selected pieces, or all. */
   const meshCounts = $derived(meshes.show && meshes.status ? meshes.counts(editor.selected) : null);
 
-  /** Zoom commands of the View menu, with their shortcuts. */
-  const zoomCommands = [
-    { label: 'Zoom in', icon: ZoomIn, shortcut: '+', run: () => patternView.zoomIn() },
-    { label: 'Zoom out', icon: ZoomOut, shortcut: '−', run: () => patternView.zoomOut() },
-    { label: 'Zoom to fit', icon: Scan, shortcut: shiftShortcutLabel('1'), run: () => patternView.zoomToFit() },
-    { label: 'Zoom to 100 %', icon: undefined, shortcut: shiftShortcutLabel('0'), run: () => patternView.setZoom(1) },
+  /** Zoom commands of the View menu, with their shortcuts (`label`: a key of the catalogs). */
+  const zoomCommands: { label: MessageKey; icon: typeof ZoomIn | undefined; shortcut: string; run: () => void }[] = [
+    { label: 'zoom.in', icon: ZoomIn, shortcut: '+', run: () => patternView.zoomIn() },
+    { label: 'zoom.out', icon: ZoomOut, shortcut: '−', run: () => patternView.zoomOut() },
+    { label: 'zoom.fit', icon: Scan, shortcut: shiftShortcutLabel('1'), run: () => patternView.zoomToFit() },
+    { label: 'zoom.actual', icon: undefined, shortcut: shiftShortcutLabel('0'), run: () => patternView.setZoom(1) },
   ];
 
   /** Fit map (View menu, 3D pane header): turned on, it shows the 3D pane (in tabs). */
@@ -286,7 +290,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
 
 <svelte:window {onkeydown} />
 
-<ToileProvider bind:theme>
+<ToileProvider bind:theme locale={locale()}>
   {#if starting}<AppSplash />{/if}
   <div class="app" inert={starting}>
     <header class="top">
@@ -294,13 +298,13 @@ Everything on screen comes from the engine snapshot; every change goes through e
       <div class="menus">
         <FileMenu {engine} {projects} onNewProject={newProject} viewport={viewportView} canExportGltf={canSimulate} bind:dialogOpen={openDialog} />
         <EditMenu {editor} />
-        <Menu label="View">
+        <Menu label={t('menu.view')}>
           {#snippet trigger(props)}
-            <button {...props} type="button" class="tl-btn tl-btn--ghost">View</button>
+            <button {...props} type="button" class="tl-btn tl-btn--ghost">{t('menu.view')}</button>
           {/snippet}
           {#each zoomCommands as command (command.label)}
             <MenuItem
-              label={command.label}
+              label={t(command.label)}
               icon={command.icon}
               shortcut={command.shortcut}
               disabled={!canZoom}
@@ -309,17 +313,17 @@ Everything on screen comes from the engine snapshot; every change goes through e
           {/each}
           <MenuSeparator />
           <MenuItem
-            label="Show mesh"
+            label={t('view.showMesh')}
             shortcut="M"
             checked={meshes.show}
             disabled={!project}
             onSelect={() => meshes.setShow(!meshes.show)}
           />
           <MenuSeparator />
-          <MenuItem label="Fit map" checked={viewSettings.fitMap} disabled={!canMoveCamera} onSelect={toggleFitMap} />
+          <MenuItem label={t('view.fitMap')} checked={viewSettings.fitMap} disabled={!canMoveCamera} onSelect={toggleFitMap} />
           {#each cameraCommands as command (command.label)}
             <MenuItem
-              label={command.label}
+              label={t(command.label)}
               shortcut={command.shortcut}
               disabled={!canMoveCamera}
               onSelect={() => runCameraCommand(command)}
@@ -332,21 +336,29 @@ Everything on screen comes from the engine snapshot; every change goes through e
       {#if project}<span class="project-name">{project.name}</span>{/if}
       <span class="grow"></span>
       <SegmentedControl
-        label="Theme"
+        label={t('settings.theme')}
         bind:value={() => theme, (v) => (theme = v as Theme)}
         items={[
-          { value: 'light', label: 'Light' },
-          { value: 'dark', label: 'Dark' },
+          { value: 'light', label: t('settings.light') },
+          { value: 'dark', label: t('settings.dark') },
+        ]}
+      />
+      <SegmentedControl
+        label={t('settings.language')}
+        bind:value={() => locale(), (v) => setLocale(v as Locale)}
+        items={[
+          { value: 'en', label: t('language.en') },
+          { value: 'vi', label: t('language.vi') },
         ]}
       />
     </header>
 
     <div class="body">
-      <nav class="rail" aria-label="Tools">
+      <nav class="rail" aria-label={t('tool.tools')}>
         <ToolRail
           {tools}
           bind:value={() => patternView.tools.tool, (id) => patternView.tools.setTool(id as ToolId)}
-          label="2D tools"
+          label={t('tool.tools2d')}
         />
       </nav>
 
@@ -381,12 +393,12 @@ Everything on screen comes from the engine snapshot; every change goes through e
       </main>
 
       <Inspector class="app-inspector">
-        <InspectorSection title="Project">
+        <InspectorSection title={t('project.title')}>
           {#if project}
-            <Prop label="Name"><span class="value">{project.name}</span></Prop>
-            <Prop label="Pieces"><span class="value tl-mono">{project.pieceCount}</span></Prop>
+            <Prop label={t('project.name')}><span class="value">{project.name}</span></Prop>
+            <Prop label={t('project.pieces')}><span class="value tl-mono">{project.pieceCount}</span></Prop>
           {:else}
-            <p class="tl-muted empty">No project is open.</p>
+            <p class="tl-muted empty">{t('project.none')}</p>
           {/if}
         </InspectorSection>
         <PiecesPanel {editor} {myFabrics} />
@@ -402,31 +414,31 @@ Everything on screen comes from the engine snapshot; every change goes through e
     <footer>
       <StatusBar state={engine.status === 'failed' ? 'error' : 'idle'} {stateLabel}>
         {#if project}
-          <span class="tl-statusbar__item"><b>{project.pieceCount}</b> {project.pieceCount === 1 ? 'piece' : 'pieces'}</span>
+          <span class="tl-statusbar__item"><b>{project.pieceCount}</b> {t('status.pieces', { count: project.pieceCount })}</span>
         {/if}
-        <span class="tl-statusbar__item">Tool <b>{toolLabel}</b></span>
+        <span class="tl-statusbar__item">{t('status.tool')} <b>{toolLabel}</b></span>
         {#if patternView.view}
-          <span class="tl-statusbar__item" data-testid="zoom">Zoom <b>{formatZoom(patternView.view.zoom)}</b></span>
+          <span class="tl-statusbar__item" data-testid="zoom">{t('status.zoom')} <b>{formatZoom(patternView.view.zoom)}</b></span>
         {/if}
         <PenModeStatus {input} />
         {#if webgl2}
           <!-- Ticket 40: WebGPU is the normal case, so only WebGL2 shows. -->
-          <span class="tl-statusbar__item" data-testid="graphics-status">Graphics <b>WebGL2</b></span>
+          <span class="tl-statusbar__item" data-testid="graphics-status">{t('status.graphics')} <b>WebGL2</b></span>
         {/if}
         {#if project && meshCounts}
           <span class="tl-statusbar__item" data-testid="mesh-status">
             {#if meshCounts.meshing > 0 || meshes.stopped}
-              Mesh <b>{meshes.stopped ? 'Stopped' : 'Meshing'}</b>
+              {t('status.mesh')} <b>{t(meshes.stopped ? 'status.meshStopped' : 'status.meshing')}</b>
             {/if}
-            <b>{meshCounts.vertices}</b> vertices <b>{meshCounts.triangles}</b> triangles
-            {#if meshCounts.failed > 0}· <b>{meshCounts.failed}</b> not meshed{/if}
+            <b>{meshCounts.vertices}</b> {t('status.vertices')} <b>{meshCounts.triangles}</b> {t('status.triangles')}
+            {#if meshCounts.failed > 0}· <b>{meshCounts.failed}</b> {t('status.notMeshed')}{/if}
           </span>
         {/if}
         {#if simulation.state !== 'off'}
           <span class="tl-statusbar__item" data-testid="simulation-status">
-            Cloth <b>{simulation.label}</b>
+            {t('status.cloth')} <b>{simulation.label}</b>
             {#if simulation.state === 'running' && simulation.frameMs !== null}<b>{simulation.frameMs}</b> ms{/if}
-            {#if simulation.vertices > 0}<b>{simulation.vertices}</b> vertices{/if}
+            {#if simulation.vertices > 0}<b>{simulation.vertices}</b> {t('status.vertices')}{/if}
           </span>
         {/if}
         {#if project}

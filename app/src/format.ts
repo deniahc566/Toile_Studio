@@ -1,13 +1,15 @@
-// Measurements as the inspector shows them. The engine gives mm and mm².
+// Measurements as the inspector shows them, in the language in use (ticket 39: "412,5 mm" in
+// Vietnamese). The engine gives mm and mm². Files keep a decimal point: not these.
+import { num } from './i18n/i18n.svelte.js';
 
 /** "412.5 mm": one decimal. */
 export function formatLength(mm: number): string {
-  return `${mm.toFixed(1)} mm`;
+  return `${num(mm, 1)} mm`;
 }
 
 /** "740.0 cm²": pattern pieces are easier to read in cm² than in mm². */
 export function formatArea(mm2: number): string {
-  return `${(mm2 / 100).toFixed(1)} cm²`;
+  return `${num(mm2 / 100, 1)} cm²`;
 }
 
 /** "Add piece" -> "add piece", for "Undo add piece". */

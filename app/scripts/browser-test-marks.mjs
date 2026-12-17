@@ -210,7 +210,7 @@ export async function marksChecks(h) {
     assertNoMark(image, info, [40, 37.5], colors['canvas-internal'], 'the line is deleted');
     assert.equal(await undoLabel(page), 'Undo delete internal line');
     assert.deepEqual(
-      problems.filter((p) => !p.includes('inside its piece')),
+      problems.filter((p) => !p.includes('error.outsidePiece')),
       [],
     );
     await context.close();

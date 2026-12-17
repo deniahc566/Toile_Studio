@@ -185,8 +185,8 @@ impl Project {
         }
         Ok(match changed {
             0 => None,
-            1 => Some("Place piece"),
-            _ => Some("Place pieces"),
+            1 => Some("undo.placePiece"),
+            _ => Some("undo.placePieces"),
         })
     }
 
@@ -203,9 +203,9 @@ impl Project {
         let was_placed = self.pieces[index].placement().is_some();
         Arc::make_mut(&mut self.pieces[index]).set_placement(Some(placement));
         Ok(Some(if was_placed {
-            "Change placement"
+            "undo.changePlacement"
         } else {
-            "Place piece"
+            "undo.placePiece"
         }))
     }
 
@@ -217,7 +217,7 @@ impl Project {
                 changed = true;
             }
         }
-        Ok(changed.then_some("Remove from avatar"))
+        Ok(changed.then_some("undo.removeFromAvatar"))
     }
 }
 
@@ -240,7 +240,11 @@ mod tests {
 
     fn engine_with_pieces(names: &[&str]) -> (Engine, Vec<PieceId>) {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         for (i, name) in names.iter().enumerate() {
             let x = i as f64 * 300.0;
             engine
@@ -251,6 +255,7 @@ mod tests {
                         Point::new(x + 200.0, 300.0),
                         Point::new(x, 300.0),
                     ],
+                    name: "Piece".into(),
                 })
                 .unwrap();
             let id = engine.pieces().last().unwrap().id();
@@ -283,7 +288,7 @@ mod tests {
                 point: Some("torso-front".into()),
             })
             .unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Place piece"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.placePiece"));
         assert_eq!(
             snapshot.project.unwrap().pieces[0].placement,
             Some(Placement::at("torso-front"))
@@ -295,7 +300,7 @@ mod tests {
                 point: None,
             })
             .unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Place pieces"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.placePieces"));
         let points: Vec<String> = ids
             .iter()
             .map(|&id| placement(&engine, id).unwrap().point)
@@ -342,7 +347,7 @@ mod tests {
                 placement: changed.clone(),
             })
             .unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Place piece"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.placePiece"));
         engine
             .apply(Command::PlacePieces {
                 pieces: ids.clone(),
@@ -379,7 +384,7 @@ mod tests {
                 },
             })
             .unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Change placement"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.changePlacement"));
         assert_eq!(placement(&engine, id).unwrap().rotation, -90.0);
         assert_eq!(normalize_rotation(180.0), 180.0);
         assert_eq!(normalize_rotation(-180.0), 180.0);
@@ -455,7 +460,7 @@ mod tests {
         );
         assert_eq!(
             CommandError::PlacementPointNotFound("elbow".into()).to_string(),
-            "The placement point \"elbow\" is not on the avatar. Select a placement point of the avatar."
+            "error.placementPointNotFound { point: \"elbow\" }"
         );
     }
 
@@ -473,7 +478,7 @@ mod tests {
                 pieces: vec![ids[0]],
             })
             .unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Remove from avatar"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.removeFromAvatar"));
         assert_eq!(placement(&engine, ids[0]), None);
         assert!(placement(&engine, ids[1]).is_some());
         // Not placed: no step.
@@ -511,7 +516,7 @@ mod tests {
                 .unwrap();
         }
         let snapshot = engine.apply(Command::CommitGesture).unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Change placement"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.changePlacement"));
         assert_eq!(placement(&engine, id).unwrap().shift, Point::new(50.0, 0.0));
         engine.apply(Command::Undo).unwrap();
         assert_eq!(placement(&engine, id), Some(Placement::at("torso-front")));

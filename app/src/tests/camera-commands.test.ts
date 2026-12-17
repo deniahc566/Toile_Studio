@@ -6,7 +6,7 @@ const key = (code: string, mods: Partial<KeyboardEvent> = {}) =>
 
 describe('camera shortcuts', () => {
   it('maps the digits 0 to 4 (and the number pad) to the camera commands', () => {
-    expect(key('Digit0')?.label).toBe('Reset camera');
+    expect(key('Digit0')?.label).toBe('camera.reset');
     expect(key('Digit1')?.preset).toBe('front');
     expect(key('Numpad2')?.preset).toBe('back');
     expect(key('Digit3')?.preset).toBe('left');

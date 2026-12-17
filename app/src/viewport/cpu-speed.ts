@@ -3,6 +3,7 @@
 // proposes a larger mesh edge length for the pieces on the avatar, once a page load (a toast with
 // a button). The time of a frame grows about as the vertex count, so as 1 / edge².
 import type { PieceId } from '../generated/toile_web.js';
+import { t } from '../i18n/i18n.svelte.js';
 
 /** A frame simulates 1/60 s. A CPU frame slower than this, ms, moves the cloth at less than half its speed. */
 export const SLOW_FRAME_MS = 2000 / 60;
@@ -30,12 +31,12 @@ export function proposeEdgeLength(
   return { length, pieces: pieces.filter((piece) => piece.meshEdgeLength < length).map((piece) => piece.id) };
 }
 
-/** The toast's text. */
+/** The toast's text, in the language in use. */
 export function slowMessage(frameMs: number): string {
-  return `The simulation is slow on this device: ${Math.round(frameMs)} ms for each frame. A larger mesh edge length makes it faster.`;
+  return t('simulation.slow', { ms: Math.round(frameMs) });
 }
 
-/** The toast's button. */
+/** The toast's button, in the language in use. */
 export function useEdgeLabel(length: number): string {
-  return `Use ${length} mm`;
+  return t('simulation.useEdge', { length });
 }

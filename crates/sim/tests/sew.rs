@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use glam::{DVec2, Vec3};
 use toile_avatar::mannequin;
 use toile_engine::geometry::Point;
-use toile_engine::sample::sample;
+use toile_engine::sample::{SampleNames, sample};
 use toile_engine::{Command, EdgeSpan, Engine, PRESETS, PieceId, PointId};
 use toile_mesher::{Mesh, mesh, mesh_inputs};
 use toile_sim::color::is_valid_coloring;
@@ -38,7 +38,9 @@ fn bodice() -> (Engine, Vec<(PieceId, Mesh)>) {
 /// A sample (`toile_engine::sample`) and its meshes.
 fn open_sample(key: &str) -> (Engine, Vec<(PieceId, Mesh)>) {
     let mut engine = Engine::new();
-    engine.load(&sample(key).unwrap()).unwrap();
+    engine
+        .load(&sample(key, &SampleNames::new("Sample bodice", "Front", "Back")).unwrap())
+        .unwrap();
     let meshes = meshes(&engine);
     (engine, meshes)
 }
@@ -323,7 +325,11 @@ fn the_folded_bodice_sews_on_both_sides_and_rests() {
 #[test]
 fn a_bias_grainline_on_a_folded_piece_gives_mirrored_warp_directions() {
     let mut engine = Engine::new();
-    engine.apply(Command::NewProject).unwrap();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
     // The right half of a 400 × 300 mm rectangle, folded on its left side (x = 0).
     let (piece, points) = rectangle(&mut engine, 200.0, 300.0);
     engine
@@ -440,6 +446,7 @@ fn rectangle(engine: &mut Engine, width: f64, height: f64) -> (PieceId, Vec<Poin
                 .iter()
                 .map(|&(x, y)| Point::new(x, y))
                 .collect(),
+            name: "Piece".into(),
         })
         .unwrap();
     let piece = engine.pieces().last().unwrap();
@@ -481,7 +488,11 @@ fn a_longer_side_is_eased_onto_a_shorter_one_along_the_whole_seam() {
     // A's right side, 300 mm, sewn to B's left side, 330 mm, top to top. B lies 20 mm to the
     // right of A, flat, without gravity: only the seam moves them.
     let mut engine = Engine::new();
-    engine.apply(Command::NewProject).unwrap();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
     let (a, pa) = rectangle(&mut engine, 200.0, 300.0);
     let (b, pb) = rectangle(&mut engine, 200.0, 330.0);
     engine

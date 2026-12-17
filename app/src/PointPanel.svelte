@@ -16,6 +16,7 @@ the selection before the field loses the focus: the text must go to the point th
   import SegmentAllowanceField from './allowance/SegmentAllowanceField.svelte';
   import FoldToggle from './fold/FoldToggle.svelte';
   import type { HandleEnd, PointId, SegmentKind } from './generated/toile_web.js';
+  import { t } from './i18n/i18n.svelte.js';
 
   let { editor }: { editor: Editor } = $props();
 
@@ -44,12 +45,12 @@ the selection before the field loses the focus: the text must go to the point th
   }
 </script>
 
-{#snippet handleFields(id: PointId, end: HandleEnd, name: string)}
-  <Prop label="{name} handle (mm)" pair>
+{#snippet handleFields(id: PointId, end: HandleEnd)}
+  <Prop label={t(end === 'start' ? 'point.startHandle' : 'point.endHandle')} pair>
     <NumberField
       axis="weft"
       label="X"
-      aria-label="{name} handle X"
+      aria-label={t(end === 'start' ? 'point.startHandleX' : 'point.endHandleX')}
       unit="mm"
       step={STEP}
       bind:value={() => handle(id, end).x, (x) => moveHandle(id, end, 'x', x)}
@@ -57,7 +58,7 @@ the selection before the field loses the focus: the text must go to the point th
     <NumberField
       axis="warp"
       label="Y"
-      aria-label="{name} handle Y"
+      aria-label={t(end === 'start' ? 'point.startHandleY' : 'point.endHandleY')}
       unit="mm"
       step={STEP}
       bind:value={() => handle(id, end).y, (y) => moveHandle(id, end, 'y', y)}
@@ -68,8 +69,8 @@ the selection before the field loses the focus: the text must go to the point th
 {#if editor.canEdit}
   {#if point !== null}
     {#each [point] as id (id)}
-      <InspectorSection title="Point">
-        <Prop label="Position (mm)" pair>
+      <InspectorSection title={t('point.title')}>
+        <Prop label={t('point.position')} pair>
           <NumberField
             axis="weft"
             label="X"
@@ -88,14 +89,14 @@ the selection before the field loses the focus: the text must go to the point th
           />
         </Prop>
         <div class="actions">
-          <Button variant="danger" icon={Trash2} onclick={() => editor.deletePoints()}>Delete point</Button>
+          <Button variant="danger" icon={Trash2} onclick={() => editor.deletePoints()}>{t('undo.deletePoint')}</Button>
         </div>
       </InspectorSection>
     {/each}
   {:else if segment !== null}
     {#each [segment] as id (id)}
-      <InspectorSection title="Segment">
-        <Prop label="Length">
+      <InspectorSection title={t('segment.title')}>
+        <Prop label={t('segment.length')}>
           <NumberField
             unit="mm"
             step={STEP}
@@ -103,37 +104,37 @@ the selection before the field loses the focus: the text must go to the point th
             bind:value={() => editor.segment(id)?.length ?? 0, (length) => editor.setSegmentLength(id, length)}
           />
         </Prop>
-        <Prop label="Type">
+        <Prop label={t('segment.type')}>
           <SegmentedControl
-            label="Segment type"
+            label={t('segment.typeLabel')}
             items={[
-              { value: 'line', label: 'Line' },
-              { value: 'cubic', label: 'Curve' },
+              { value: 'line', label: t('segment.line') },
+              { value: 'cubic', label: t('segment.curve') },
             ]}
             bind:value={() => editor.segment(id)?.kind ?? 'line', (kind) => editor.convertSegment(id, kind as SegmentKind)}
           />
         </Prop>
         {#if editor.segment(id)?.kind === 'cubic'}
-          {@render handleFields(id, 'start', 'Start')}
-          {@render handleFields(id, 'end', 'End')}
+          {@render handleFields(id, 'start')}
+          {@render handleFields(id, 'end')}
         {/if}
         <SegmentAllowanceField {editor} segment={id} />
         <FoldToggle {editor} segment={id} />
         <div class="actions">
-          <Button icon={Plus} onclick={() => editor.insertPoint(id, 0.5)}>Add point</Button>
+          <Button icon={Plus} onclick={() => editor.insertPoint(id, 0.5)}>{t('undo.addPoint')}</Button>
         </div>
       </InspectorSection>
     {/each}
   {:else if count > 0}
-    <InspectorSection title="Points">
+    <InspectorSection title={t('points.title')}>
       <p class="empty">
-        {#if points.length > 0}{points.length} {points.length === 1 ? 'point is' : 'points are'} selected.{/if}
-        {#if segments.length > 0}{segments.length} {segments.length === 1 ? 'segment is' : 'segments are'} selected.{/if}
+        {#if points.length > 0}{t('points.selected', { count: points.length })}{/if}
+        {#if segments.length > 0}{t('segments.selected', { count: segments.length })}{/if}
       </p>
       {#if points.length > 0}
         <div class="actions">
           <Button variant="danger" icon={Trash2} onclick={() => editor.deletePoints()}>
-            {points.length > 1 ? 'Delete points' : 'Delete point'}
+            {t(points.length > 1 ? 'undo.deletePoints' : 'undo.deletePoint')}
           </Button>
         </div>
       {/if}

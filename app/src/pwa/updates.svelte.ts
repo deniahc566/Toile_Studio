@@ -3,11 +3,14 @@
 // "Reload to update" flushes autosave, tells the waiting worker to take over, and reloads once
 // when it controls the page.
 import { toast, toasts } from '@toile/ui';
+import { t } from '../i18n/i18n.svelte.js';
 import type { VersionAnswer, WorkerMessage } from './build-info.js';
 import { INITIAL_UPDATE_STATE, stepUpdate, type UpdateEffect, type UpdateEvent, type UpdateState } from './update-state.js';
 
-export const UPDATE_MESSAGE = 'A new version is available.';
-export const UPDATE_ACTION = 'Reload to update';
+/** "A new version is available.", in the language in use. */
+export const updateMessage = (): string => t('pwa.update');
+/** "Reload to update", in the language in use. */
+export const updateAction = (): string => t('pwa.reload');
 
 /** How long a worker has to tell its version, and to take over after "Reload to update". */
 const ANSWER_TIMEOUT = 3000;
@@ -132,7 +135,7 @@ export class AppUpdates {
     switch (effect) {
       case 'show':
         if (this.#toast === null) {
-          this.#toast = toast(UPDATE_MESSAGE, { tone: 'info', duration: 0, action: { label: UPDATE_ACTION, run: () => this.accept() } });
+          this.#toast = toast(updateMessage(), { tone: 'info', duration: 0, action: { label: updateAction(), run: () => this.accept() } });
         }
         break;
       case 'hide':

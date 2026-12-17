@@ -16,9 +16,9 @@ const square = (x: number) => [
 /** The .toile bytes of a project with a name and `pieces` squares. */
 function projectBytes(name: string, pieces: number): Uint8Array {
   const core = openNodeEngine();
-  core.dispatch({ type: 'newProject' });
+  core.dispatch({ type: 'newProject', name: 'Untitled' });
   core.dispatch({ type: 'renameProject', name });
-  for (let i = 0; i < pieces; i++) core.dispatch({ type: 'addPiece', points: square(i * 200) });
+  for (let i = 0; i < pieces; i++) core.dispatch({ type: 'addPiece', name: 'Piece', points: square(i * 200) });
   return core.save()!;
 }
 
@@ -118,7 +118,7 @@ describe('ProjectSession: start', () => {
     expect(session.newProject()).toBe(true);
     expect(pieceCount(engine)).toBe(0);
     expect(session.current).toBeNull();
-    engine.dispatch({ type: 'addPiece', points: square(0) });
+    engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(0) });
     await settle();
     expect(session.autosave.state).toBe('off');
     expect(storage.writes).toEqual([]);
@@ -149,7 +149,7 @@ describe('ProjectSession: autosave', () => {
     expect(storage.last).toBe(id);
     expect(session.projects.map((p) => p.id)).toEqual([id]);
 
-    engine.dispatch({ type: 'addPiece', points: square(0) });
+    engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(0) });
     flushSync();
     expect(session.autosave.state).toBe('saving');
     await vi.advanceTimersByTimeAsync(499);
@@ -174,14 +174,14 @@ describe('ProjectSession: autosave', () => {
     session.newProject();
     await settle();
     storage.failing.set('write', 'The device has no space for the project.');
-    engine.dispatch({ type: 'addPiece', points: square(0) });
+    engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(0) });
     await settle();
-    engine.dispatch({ type: 'addPiece', points: square(200) });
+    engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(200) });
     await settle();
     expect(session.autosave.state).toBe('failed');
     expect(messages()).toEqual([['danger', 'Toile cannot save the project. Export the project to keep your work.']]);
     storage.failing.clear();
-    engine.dispatch({ type: 'addPiece', points: square(400) });
+    engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(400) });
     await settle();
     expect(session.autosave.state).toBe('saved');
   });
@@ -194,7 +194,7 @@ describe('ProjectSession: open, open file, rename, delete', () => {
     const { engine, session } = await setup(storage);
     session.newProject();
     const first = session.current!.id;
-    engine.dispatch({ type: 'addPiece', points: square(0) });
+    engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(0) });
     flushSync();
     expect(await session.open('pa')).toBe(true);
     expect(projectName(engine)).toBe('Shirt');
@@ -234,7 +234,7 @@ describe('ProjectSession: open, open file, rename, delete', () => {
     const { engine, session, storage } = await setup();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     session.newProject();
-    engine.dispatch({ type: 'addPiece', points: square(0) });
+    engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(0) });
     await settle();
     const before = engine.snapshot;
     const newer = new TextDecoder().decode(projectBytes('New', 1)).replace(/"version": \d+/, '"version": 999');
@@ -265,7 +265,7 @@ describe('ProjectSession: open, open file, rename, delete', () => {
     const id = session.current!.id;
     expect(await session.rename(id, '  Dress ')).toBe(true);
     expect(projectName(engine)).toBe('Dress');
-    expect(engine.snapshot?.undo).toBe('Rename project');
+    expect(engine.snapshot?.undo).toBe('undo.renameProject');
     expect(session.current?.name).toBe('Dress');
     await settle();
     expect(storage.names()).toEqual(['Dress', 'Shirt']);
@@ -296,7 +296,7 @@ describe('ProjectSession: open, open file, rename, delete', () => {
 
     session.newProject();
     await settle();
-    engine.dispatch({ type: 'addPiece', points: square(0) });
+    engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(0) });
     flushSync();
     expect(await session.remove(session.current!.id)).toBe(true);
     await settle();

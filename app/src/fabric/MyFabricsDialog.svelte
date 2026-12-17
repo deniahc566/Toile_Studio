@@ -5,6 +5,7 @@ Delete asks once: "Delete" then "Keep". A project that has a copy of the fabric 
 here goes to storage at once (MyFabrics); it is not an undo step of a project.
 -->
 <script lang="ts">
+  import { t } from '../i18n/i18n.svelte.js';
   import Trash from '@lucide/svelte/icons/trash-2';
   import { Button, Dialog, TextField } from '@toile/ui';
   import { fabricDate } from './my-fabrics.js';
@@ -44,31 +45,31 @@ here goes to storage at once (MyFabrics); it is not an undo step of a project.
 <Dialog
   bind:open
   class="my-fabrics-dialog"
-  title="My fabrics"
-  description="These fabrics are on this device. You can add them to any project. A project that has a copy keeps it."
+  title={t('fabric.mine')}
+  description={t('myFabrics.description')}
 >
   {#if myFabrics.items.length === 0}
-    <p class="empty">No fabrics yet. Use Save to My fabrics on a fabric of the project.</p>
+    <p class="empty">{t('myFabrics.empty')}</p>
   {:else}
     <ul class="list" data-testid="my-fabrics-list">
       {#each myFabrics.items as fabric (fabric.id)}
         <li class="row">
           <span class="chip" style:background-color={fabric.color} aria-hidden="true"></span>
           <TextField
-            aria-label={`Name of ${fabric.name}`}
+            aria-label={t('myFabrics.nameOf', { name: fabric.name })}
             value={names[fabric.id] ?? fabric.name}
             oninput={(event) => (names[fabric.id] = event.currentTarget.value)}
             onkeydown={(event) => event.key === 'Enter' && rename(fabric.id, fabric.name)}
             onblur={() => rename(fabric.id, fabric.name)}
           />
-          <span class="date tl-muted">{fabric.measurements ? 'Measured' : 'Saved'} {formatDate(fabricDate(fabric))}</span>
+          <span class="date tl-muted">{t(fabric.measurements ? 'myFabrics.measured' : 'myFabrics.saved', { date: formatDate(fabricDate(fabric)) })}</span>
           {#if asking === fabric.id}
-            <span class="ask" role="group" aria-label={`Delete ${fabric.name}?`}>
-              <Button variant="danger" onclick={() => remove(fabric.id)}>Delete</Button>
-              <Button onclick={() => (asking = null)}>Keep</Button>
+            <span class="ask" role="group" aria-label={t('myFabrics.askDelete', { name: fabric.name })}>
+              <Button variant="danger" onclick={() => remove(fabric.id)}>{t('common.delete')}</Button>
+              <Button onclick={() => (asking = null)}>{t('common.keep')}</Button>
             </span>
           {:else}
-            <Button icon={Trash} aria-label={`Delete ${fabric.name}`} onclick={() => (asking = fabric.id)}>Delete</Button>
+            <Button icon={Trash} aria-label={t('myFabrics.deleteNamed', { name: fabric.name })} onclick={() => (asking = fabric.id)}>{t('common.delete')}</Button>
           {/if}
         </li>
       {/each}
@@ -76,7 +77,7 @@ here goes to storage at once (MyFabrics); it is not an undo step of a project.
   {/if}
 
   {#snippet footer()}
-    <Button variant="primary" onclick={() => (open = false)}>Close</Button>
+    <Button variant="primary" onclick={() => (open = false)}>{t('common.close')}</Button>
   {/snippet}
 </Dialog>
 

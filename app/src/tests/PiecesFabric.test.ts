@@ -20,9 +20,9 @@ const square = (x: number) => [
 async function setup() {
   const engine = new EngineStore();
   await engine.load(async () => openNodeEngine());
-  engine.dispatch({ type: 'newProject' });
-  engine.dispatch({ type: 'addPiece', points: square(0) });
-  engine.dispatch({ type: 'addPiece', points: square(200) });
+  engine.dispatch({ type: 'newProject', name: 'Untitled' });
+  engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(0) });
+  engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(200) });
   const editor = new Editor(() => engine);
   render(ToileProvider, {
     props: {
@@ -63,7 +63,7 @@ describe('Fabric from the pieces list (ticket 37)', () => {
     flushSync();
     expect(rows().map((r) => r.getAttribute('aria-label'))).toEqual(['Piece 1, Cotton poplin', 'Piece 2, Cotton poplin']);
     editor.select([1]);
-    engine.dispatch({ type: 'addFabric', preset: 'denim', pieces: [1] });
+    engine.dispatch({ type: 'addFabric', preset: 'denim', name: 'Denim', pieces: [1] });
     flushSync();
     expect(rows()[0].getAttribute('aria-label')).toMatch(/, Denim$/);
     expect(rows()[1].getAttribute('aria-label')).toMatch(/, Cotton poplin$/);
@@ -94,7 +94,7 @@ describe('Fabric from the pieces list (ticket 37)', () => {
   it('puts a fabric of the project, or the default fabric, on the selection', async () => {
     const { engine, editor, user } = await setup();
     const ids = engine.snapshot!.project!.pieces.map((p) => p.id);
-    engine.dispatch({ type: 'addFabric', preset: 'denim', pieces: [ids[0]] });
+    engine.dispatch({ type: 'addFabric', preset: 'denim', name: 'Denim', pieces: [ids[0]] });
     const denim = engine.snapshot!.project!.fabrics[0].id;
     editor.select(ids);
     flushSync();

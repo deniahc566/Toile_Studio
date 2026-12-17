@@ -42,17 +42,14 @@ export interface Placement {
   flip: boolean;
 }
 
-/** An arrangement point of the avatar ("placement point" in the UI). */
+/** An arrangement point of the avatar ("placement point" in the UI). The app's catalogs have its name (ticket 39: `placementPoint.<key>`, "Front torso"). */
 export interface ArrangementPointInfo {
   key: string;
-  /** For the UI: "Front torso". */
-  label: string;
 }
 
 /** An arrangement point on the 3D canvas. Returned by ViewportCanvas.pointMarkers(). */
 export interface PointMarker {
   key: string;
-  label: string;
   /** CSS px from the top-left corner of the canvas. */
   x: number;
   y: number;
@@ -67,14 +64,10 @@ pub fn arrangement_points() -> Result<JsValue, JsError> {
     #[derive(Serialize)]
     struct Info {
         key: &'static str,
-        label: &'static str,
     }
     let list: Vec<Info> = arrange::points()
         .iter()
-        .map(|p| Info {
-            key: p.key,
-            label: p.label,
-        })
+        .map(|p| Info { key: p.key })
         .collect();
     to_js(&list)
 }
@@ -82,7 +75,6 @@ pub fn arrangement_points() -> Result<JsValue, JsError> {
 #[derive(Debug, Serialize)]
 struct PointMarker {
     key: &'static str,
-    label: &'static str,
     x: f64,
     y: f64,
     visible: bool,
@@ -239,7 +231,6 @@ impl ViewportCanvas {
                 let ([x, y], _) = self.camera.project(point.position.as_dvec3())?;
                 Some(PointMarker {
                     key: point.key,
-                    label: point.label,
                     x,
                     y,
                     visible: point_visible(point, eye),

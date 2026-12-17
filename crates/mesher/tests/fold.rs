@@ -13,7 +13,11 @@ fn p(x: f64, y: f64) -> Point {
 /// (0, 400) up to (0, 0)), neckline, shoulder, armhole, side and hem.
 fn half_bodice() -> (Engine, PieceId, Vec<PointId>) {
     let mut engine = Engine::new();
-    engine.apply(Command::NewProject).unwrap();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
     engine
         .apply(Command::AddPiece {
             points: vec![
@@ -24,6 +28,7 @@ fn half_bodice() -> (Engine, PieceId, Vec<PointId>) {
                 p(180.0, 400.0),
                 p(0.0, 400.0),
             ],
+            name: "Piece".into(),
         })
         .unwrap();
     let piece = engine.pieces().next().unwrap();

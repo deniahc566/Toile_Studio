@@ -24,8 +24,8 @@ const rectangle = [
 async function setup() {
   const engine = new EngineStore();
   await engine.load(async () => openNodeEngine());
-  engine.dispatch({ type: 'newProject' });
-  engine.dispatch({ type: 'addPiece', points: rectangle });
+  engine.dispatch({ type: 'newProject', name: 'Untitled' });
+  engine.dispatch({ type: 'addPiece', name: 'Piece', points: rectangle });
   const editor = new Editor(() => engine);
   render(PiecesPanel, { props: { editor } });
   render(PointPanel, { props: { editor } });
@@ -47,7 +47,7 @@ describe('seam allowance', () => {
     await user.clear(field('Seam allowance'));
     await user.type(field('Seam allowance'), '1.5cm{Enter}');
     expect(piece(engine).allowance.width).toBe(15);
-    expect(engine.snapshot?.undo).toBe('Change seam allowance');
+    expect(engine.snapshot?.undo).toBe('undo.changeSeamAllowance');
     await user.clear(field('Seam allowance'));
     await user.type(field('Seam allowance'), '0{Enter}');
     expect(piece(engine).allowance.width).toBe(0);
@@ -77,7 +77,7 @@ describe('seam allowance', () => {
     await user.clear(field('Segment seam allowance'));
     await user.type(field('Segment seam allowance'), '25{Enter}');
     expect(piece(engine).allowance.segments).toEqual([{ segment: 3, width: 25 }]);
-    expect(engine.snapshot?.undo).toBe('Change segment allowance');
+    expect(engine.snapshot?.undo).toBe('undo.changeSegmentAllowance');
     expect(segmentAllowance(editor, 3)).toEqual({ piece: 1, width: 25, own: true });
     expect(segmentAllowance(editor, 2)).toEqual({ piece: 1, width: 10, own: false });
 
@@ -88,7 +88,7 @@ describe('seam allowance', () => {
 
     await user.click(screen.getByRole('button', { name: 'Use piece value' }));
     expect(piece(engine).allowance.segments).toEqual([]);
-    expect(engine.snapshot?.undo).toBe('Reset segment allowance');
+    expect(engine.snapshot?.undo).toBe('undo.resetSegmentAllowance');
     expect(field('Segment seam allowance').value).toBe('5.0');
   });
 
@@ -121,7 +121,7 @@ describe('seam allowance', () => {
     editor.select([1]);
     flushSync();
     const error = piece(engine).allowance.error;
-    expect(error).toContain('The outline crosses itself');
+    expect(error).toBe('allowance.outlineCrosses');
     expect(screen.getByRole('status').textContent).toContain('The outline crosses itself');
   });
 
@@ -129,8 +129,8 @@ describe('seam allowance', () => {
     const { engine } = await setup();
     // The wasm Engine itself: cuttingOutline is not part of EngineCore (the app does not use it yet).
     const core = openNodeEngine() as Engine;
-    core.dispatch({ type: 'newProject' });
-    core.dispatch({ type: 'addPiece', points: rectangle });
+    core.dispatch({ type: 'newProject', name: 'Untitled' });
+    core.dispatch({ type: 'addPiece', name: 'Piece', points: rectangle });
     expect(core.cuttingOutline(1)).toEqual([
       { x: -10, y: -10 },
       { x: 110, y: -10 },

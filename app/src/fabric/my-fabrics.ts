@@ -51,7 +51,7 @@ export function addMyFabric(engine: EngineStore, fabric: MyFabric, pieces: Piece
         friction: fabric.properties.friction,
         pieces: [],
       }
-    : { type: 'addFabric', preset: basePreset(fabric), pieces: [] };
+    : { type: 'addFabric', preset: basePreset(fabric), name: fabric.name, pieces: [] };
   if (!engine.dispatch({ type: 'beginGesture' })) return null;
   let id: number | null = null;
   if (engine.dispatch(base)) {

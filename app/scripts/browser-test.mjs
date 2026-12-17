@@ -84,8 +84,18 @@ function vulkanEnv() {
 }
 
 const browser = await chromium.launch({ args: WEBGPU_ARGS, executablePath, env: vulkanEnv() });
+// The checks run in English (ticket 39): every context has the en-US locale unless a check gives
+// another (browser-test-i18n.mjs starts in Vietnamese).
+pinLocale(browser);
 const { server, url } = await serve();
 const results = [];
+
+/** New contexts of `target` get the en-US locale unless the options give one. */
+function pinLocale(target) {
+  const newContext = target.newContext.bind(target);
+  target.newContext = (options = {}) => newContext({ locale: 'en-US', ...options });
+  return target;
+}
 
 async function check(name, run) {
   if (only && !name.includes(only)) return;
@@ -1514,13 +1524,16 @@ try {
   await (await import('./browser-test-export.mjs')).exportChecks({ check, openDrawing, drawPiece, waitForStatus, shot }); // ticket 20
   await (await import('./browser-test-fit.mjs')).fitMapChecks({ check, openDrawing, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 33
 
+  // ---- Vietnamese (ticket 39) ----
+  await (await import('./browser-test-i18n.mjs')).i18nChecks({ check, browser, url, axe, shot, canvasInfo, pageXY, afterFrames });
+
   // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
   await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });
 
   // Without WebGPU (ticket 40): WebGL2 draws both panes; without WebGL2 too, the panes show a message.
   await (await import('./browser-test-webgl2.mjs')).webgl2Checks({
     check,
-    launchPlain: () => chromium.launch({ executablePath }),
+    launchPlain: async () => pinLocale(await chromium.launch({ executablePath })),
     openWebGpu: (options) => browser.newContext(options),
     url,
     waitForStatus,
@@ -1538,7 +1551,7 @@ try {
   // Without WebGPU (ticket 41): the cloth simulates on the CPU in a worker.
   await (await import('./browser-test-cpu.mjs')).cpuClothChecks({
     check,
-    launchPlain: () => chromium.launch({ executablePath }),
+    launchPlain: async () => pinLocale(await chromium.launch({ executablePath })),
     url,
     waitForStatus,
     afterFrames,

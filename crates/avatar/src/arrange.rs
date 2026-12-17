@@ -53,10 +53,9 @@ pub struct Cylinder {
 /// One arrangement point of the avatar.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ArrangementPoint {
-    /// The key that a placement saves ("torso-front"). It never changes.
+    /// The key that a placement saves ("torso-front"). It never changes. The app's catalogs have
+    /// its name (ticket 39: `placementPoint.<key>`, "Front torso").
     pub key: &'static str,
-    /// The name in the UI ("Front torso").
-    pub label: &'static str,
     /// On the body surface, metres.
     pub position: Vec3,
     /// The outward unit normal of the body at `position`.
@@ -307,7 +306,6 @@ impl Part {
 #[derive(Debug, Clone, Copy)]
 struct Spec {
     key: &'static str,
-    label: &'static str,
     part: Part,
     /// Mirror the result to the avatar's right side (x → −x).
     mirror: bool,
@@ -339,9 +337,8 @@ fn specs() -> Vec<Spec> {
     let thigh_band = [-thigh_length + 0.03, -0.12];
     let thigh_at = -thigh_length * 0.55;
 
-    let torso = |key, label, side| Spec {
+    let torso = |key, side| Spec {
         key,
-        label,
         part: Part::Trunk,
         mirror: false,
         origin: torso_center(BUST_Y),
@@ -350,9 +347,8 @@ fn specs() -> Vec<Spec> {
         at: BUST_Y,
         side,
     };
-    let hips = |key, label, side| Spec {
+    let hips = |key, side| Spec {
         key,
-        label,
         part: Part::Trunk,
         mirror: false,
         origin: torso_center(HIP_Y),
@@ -361,9 +357,8 @@ fn specs() -> Vec<Spec> {
         at: HIP_Y,
         side,
     };
-    let arm = |key, label, mirror| Spec {
+    let arm = |key, mirror| Spec {
         key,
-        label,
         part: Part::Arm,
         mirror,
         origin: SHOULDER,
@@ -372,9 +367,8 @@ fn specs() -> Vec<Spec> {
         at: -UPPER_ARM * 0.5,
         side: arm_out,
     };
-    let thigh = |key, label, mirror, side| Spec {
+    let thigh = |key, mirror, side| Spec {
         key,
-        label,
         part: Part::Leg,
         mirror,
         origin: HIP_JOINT,
@@ -384,16 +378,16 @@ fn specs() -> Vec<Spec> {
         side,
     };
     vec![
-        torso("torso-front", "Front torso", DVec3::Z),
-        torso("torso-back", "Back torso", -DVec3::Z),
-        hips("hips-front", "Front hips", DVec3::Z),
-        hips("hips-back", "Back hips", -DVec3::Z),
-        arm("arm-left", "Left arm", false),
-        arm("arm-right", "Right arm", true),
-        thigh("thigh-left-front", "Left thigh, front", false, DVec3::Z),
-        thigh("thigh-left-back", "Left thigh, back", false, -DVec3::Z),
-        thigh("thigh-right-front", "Right thigh, front", true, DVec3::Z),
-        thigh("thigh-right-back", "Right thigh, back", true, -DVec3::Z),
+        torso("torso-front", DVec3::Z),
+        torso("torso-back", -DVec3::Z),
+        hips("hips-front", DVec3::Z),
+        hips("hips-back", -DVec3::Z),
+        arm("arm-left", false),
+        arm("arm-right", true),
+        thigh("thigh-left-front", false, DVec3::Z),
+        thigh("thigh-left-back", false, -DVec3::Z),
+        thigh("thigh-right-front", true, DVec3::Z),
+        thigh("thigh-right-back", true, -DVec3::Z),
     ]
 }
 
@@ -457,7 +451,6 @@ fn derive(spec: &Spec) -> ArrangementPoint {
     };
     ArrangementPoint {
         key: spec.key,
-        label: spec.label,
         position: mirror(position).as_vec3(),
         normal: mirror(normal).as_vec3(),
         cylinder: Cylinder {

@@ -2,6 +2,7 @@
 // in the undo history) and the seam commands (sew, flip, delete). The 2D canvas draws the selected
 // seams in the selection color (PatternView.setSeamSelection); the inspector lists the seams
 // (SeamsPanel.svelte). The Sew tool (pattern/sew-tool.svelte.ts) sends its addSeam here.
+import { t } from './i18n/i18n.svelte.js';
 import { isShortcutBlocked } from '@toile/ui';
 import type { Command, EngineStore, Snapshot } from './engine.svelte.js';
 import type { PieceId, SeamId, SeamSnapshot } from './generated/toile_web.js';
@@ -100,5 +101,5 @@ export function removedSeamsMessage(command: Command, before: Snapshot | null, a
   const now = new Set((after?.project?.seams ?? []).map((seam) => seam.id));
   const removed = (before?.project?.seams ?? []).filter((seam) => !now.has(seam.id)).length;
   if (removed === 0) return null;
-  return removed === 1 ? '1 seam was removed.' : `${removed} seams were removed.`;
+  return t('seams.removed', { count: removed });
 }

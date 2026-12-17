@@ -20,9 +20,9 @@ const square = (x: number) => [
 
 function projectBytes(name: string, pieces: number): Uint8Array {
   const core = openNodeEngine();
-  core.dispatch({ type: 'newProject' });
+  core.dispatch({ type: 'newProject', name: 'Untitled' });
   core.dispatch({ type: 'renameProject', name });
-  for (let i = 0; i < pieces; i++) core.dispatch({ type: 'addPiece', points: square(i * 200) });
+  for (let i = 0; i < pieces; i++) core.dispatch({ type: 'addPiece', name: 'Piece', points: square(i * 200) });
   return core.save()!;
 }
 

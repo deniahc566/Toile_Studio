@@ -6,14 +6,15 @@ contact, fingers only pan and zoom; the button stops pen mode until the pen touc
   import X from '@lucide/svelte/icons/x';
   import { IconButton } from '@toile/ui';
   import type { InputSession } from './input/pointer-policy.svelte.js';
+  import { t } from './i18n/i18n.svelte.js';
 
   let { input }: { input: InputSession } = $props();
 </script>
 
 {#if input.penMode}
   <span class="tl-statusbar__item pen-mode" data-testid="pen-mode">
-    Pen mode
-    <IconButton icon={X} label="Stop pen mode" tooltipSide="top" onclick={() => input.turnOffPenMode()} />
+    {t('pen.mode')}
+    <IconButton icon={X} label={t('pen.stop')} tooltipSide="top" onclick={() => input.turnOffPenMode()} />
   </span>
 {/if}
 
