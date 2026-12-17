@@ -2,14 +2,31 @@
 //! (girths within 1 cm at the bust, waist and hip lines, the height within 0.5 cm), its surface
 //! has no kink, the arms stay free of the trunk, and the arrangement points follow the shape.
 
+use std::sync::OnceLock;
+
 use glam::{DVec2, DVec3, Vec3};
 use toile_avatar::arrange::{self, Wrap};
 use toile_avatar::mannequin::hull_perimeter;
 use toile_avatar::{Avatar, Measurement, Measurements, Mesh, Shape};
 
 /// The default, two sizes of the standard range, and the corners of the ranges (each girth at
-/// its smallest or largest, at the smallest and the largest height).
-fn shapes() -> Vec<Measurements> {
+/// its smallest or largest, at the smallest and the largest height): their shapes and meshes,
+/// made once for all the tests of this file.
+fn shapes() -> &'static [(Measurements, Shape, Mesh)] {
+    static SHAPES: OnceLock<Vec<(Measurements, Shape, Mesh)>> = OnceLock::new();
+    SHAPES.get_or_init(|| {
+        measurements()
+            .into_iter()
+            .map(|m| {
+                let shape = Shape::new(m);
+                let mesh = shape.generate();
+                (m, shape, mesh)
+            })
+            .collect()
+    })
+}
+
+fn measurements() -> Vec<Measurements> {
     let mut list = vec![
         Measurements::DEFAULT,
         Measurements {
@@ -81,9 +98,7 @@ fn the_default_is_the_table_and_measures_88_70_96() {
 
 #[test]
 fn the_mesh_has_the_measurements() {
-    for measurements in shapes() {
-        let shape = Shape::new(measurements);
-        let mesh = shape.generate();
+    for (measurements, shape, mesh) in shapes() {
         mesh.validate().unwrap();
         let bounds = mesh.bounds().unwrap();
         let height = f64::from(bounds.max.y) * 100.0;
@@ -102,7 +117,7 @@ fn the_mesh_has_the_measurements() {
             ("hip", shape.line_y(Measurement::Hip), measurements.hip),
         ] {
             let field = shape.girth(y) * 100.0;
-            let on_mesh = mesh_girth(&shape, &mesh, y as f32) * 100.0;
+            let on_mesh = mesh_girth(shape, mesh, y as f32) * 100.0;
             assert!(
                 (field - set).abs() < 0.1,
                 "{measurements:?}: {name} {field} cm in the field"
@@ -120,10 +135,8 @@ fn the_surface_has_no_kink() {
     // The largest angle between the normals of two mesh neighbours on the front and back center
     // lines of the trunk (side view), from below the seat to the base of the neck. A kink (a
     // crease where two parts meet without a fillet) gives 90° or more; the default mannequin has
-    // at most about 21° here, the corners of the ranges 45° (a fold under a large seat).
-    for measurements in shapes() {
-        let shape = Shape::new(measurements);
-        let mesh = shape.generate();
+    // at most 21° here, the corners of the ranges up to 43° (a fold under a large seat).
+    for (measurements, shape, mesh) in shapes() {
         let s = shape.scale() as f32;
         let mut worst: f32 = 0.0;
         for triangle in mesh.indices.chunks_exact(3) {
@@ -138,7 +151,12 @@ fn the_surface_has_no_kink() {
                 worst = worst.max(na.dot(nb).clamp(-1.0, 1.0).acos().to_degrees());
             }
         }
-        assert!(worst < 50.0, "{measurements:?}: {worst}°");
+        let limit = if *measurements == Measurements::DEFAULT {
+            25.0
+        } else {
+            50.0
+        };
+        assert!(worst < limit, "{measurements:?}: {worst}°");
     }
 }
 
@@ -146,8 +164,7 @@ fn the_surface_has_no_kink() {
 fn the_arms_stay_free_of_the_trunk() {
     // At the bust, waist and hip lines, between the trunk and the arm (the elbow or the hand at
     // the side) there is air: the tape goes round the trunk alone.
-    for measurements in shapes() {
-        let shape = Shape::new(measurements);
+    for (measurements, shape, _) in shapes() {
         for y in [Measurement::Bust, Measurement::Waist, Measurement::Hip].map(|m| shape.line_y(m))
         {
             let z = shape.torso_center_z(y);
