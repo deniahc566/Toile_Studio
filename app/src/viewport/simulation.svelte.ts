@@ -44,6 +44,7 @@ export interface ClothCanvas {
   stepClothFrames(frames: number): void;
   readClothPositions(): Promise<Float32Array>;
   clothReference(frames: number): Float32Array;
+  clothReferenceContacts(frames: number): { found: number; touching: number };
   labCantilever(key: string, warp: boolean, frames: number): Promise<LabCantilever>;
   clothBodyDistances(positions: Float32Array): Float32Array;
   clothSeamGaps(positions: Float32Array): Float32Array;
