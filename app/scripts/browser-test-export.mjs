@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { openProjectFile, projectFile } from './node-engine.mjs';
+import { addFabric } from './browser-test-window.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -94,9 +95,7 @@ export async function exportChecks(h) {
     await placeOnTorso(page);
     await waitForPlaced(page, 1);
     // Piece 1 in Denim, piece 2 in the default fabric.
-    await page.getByRole('button', { name: 'Add fabric', exact: true }).click();
-    await page.getByRole('option', { name: 'Denim', exact: true }).click();
-    await page.getByRole('listbox').waitFor({ state: 'detached' });
+    await addFabric(page, 'Denim');
     await drawPiece(page, NARROW);
     await waitForStatus(page, '2 pieces');
     await page.getByRole('treeitem', { name: 'Piece 2' }).click();

@@ -5,7 +5,7 @@
 // count the pixels of the canvas-mesh color inside the piece (the mesh lines are opaque and
 // 1 CSS px wide, so their middle has exactly that color).
 import assert from 'node:assert/strict';
-import { setTheme } from './browser-test-settings.mjs';
+import { setTheme } from './browser-test-window.mjs';
 
 const RECT = [[-80, -60], [80, -60], [80, 60], [-80, 60]];
 
@@ -97,7 +97,6 @@ export async function meshChecks(h) {
 
     // The dark theme (Nocturne) has its own mesh color.
     await setTheme(page, 'Dark');
-    await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
     assert.ok((await meshShare(page, info, INSIDE)) > 0.03, 'mesh lines in the dark theme');
     await shot(page, 'mesh-dark');
     await setTheme(page, 'Light');

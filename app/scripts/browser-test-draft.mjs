@@ -3,6 +3,7 @@
 // ticket 06 and 23 checks (`tapWith`), and real taps where the browser must find the element under
 // the finger (`page.touchscreen`). The touch checks use no key until their last step.
 import assert from 'node:assert/strict';
+import { targetProblems } from './browser-test-window.mjs';
 
 const PEN = 51;
 /** A triangle A B C (mm, on the grid) and a fourth point X. */
@@ -71,15 +72,9 @@ export async function draftChecks(h) {
 
     // Touch targets of 44 px, 8 px apart, in one row of the 2D pane header (ticket 62): not over the canvas.
     const box = await overlay(page).boundingBox();
+    assert.deepEqual(await targetProblems(page, '[data-testid="draft-actions"]'), []);
     const tops = new Set();
-    const boxes = [];
-    for (const name of ['Remove last point', 'Cancel', 'Close piece']) {
-      const b = await button(page, name).boundingBox();
-      assert.ok(b.width >= 44 && b.height >= 44, `${name}: ${b.width}x${b.height}`);
-      tops.add(Math.round(b.y));
-      boxes.push(b);
-    }
-    for (let i = 1; i < boxes.length; i++) assert.ok(boxes[i].x - (boxes[i - 1].x + boxes[i - 1].width) >= 8 - 0.5, '8 px between the buttons');
+    for (const name of ['Remove last point', 'Cancel', 'Close piece']) tops.add(Math.round((await button(page, name).boundingBox()).y));
     assert.equal(tops.size, 1, 'one row in the 2D pane of an 11-inch iPad');
     assert.ok(box.y + box.height <= info.top, `in the pane header, above the canvas: ${box.y + box.height} (canvas ${info.top})`);
     assert.ok(box.x >= info.left && box.x + box.width <= info.left + info.width, 'in the 2D pane');

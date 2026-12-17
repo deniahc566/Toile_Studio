@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import { accessor, parseGlb } from './browser-test-export.mjs';
 import { largerAvatarWhileSimulating } from './browser-test-mannequin.mjs';
 import { openProjectFile, sampleFile } from './node-engine.mjs';
+import { addFabric, openSample } from './browser-test-window.mjs';
 
 const require = createRequire(import.meta.url);
 const CANVAS = 'canvas[aria-label="3D view canvas"]';
@@ -102,12 +103,8 @@ export async function cpuClothChecks(h) {
     await waitForStatus(page, 'No project');
     await page.waitForFunction(() => window.__toile?.graphics === 'webgl2', null, { timeout: 15_000 });
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 30_000 });
-    if (key === 'bodice') {
-      await page.getByRole('button', { name: 'File' }).click();
-      await page.getByRole('menuitem', { name: 'Open sample' }).click();
-    } else {
-      await openProjectFile(page, await sampleFile(key), `${key}.toile`);
-    }
+    if (key === 'bodice') await openSample(page);
+    else await openProjectFile(page, await sampleFile(key), `${key}.toile`);
     await waitForStatus(page, '2 pieces');
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS, { timeout: 30_000 });
     // The storage message covers the bottom of the canvases.
@@ -234,9 +231,7 @@ export async function cpuClothChecks(h) {
       let builds = (await hook(page)).builds;
       await page.getByRole('treeitem', { name: /Front/ }).first().click();
       await page.getByRole('treeitem', { name: /Back/ }).first().click({ modifiers: ['Shift'] });
-      await page.getByRole('button', { name: 'Add fabric', exact: true }).click();
-      await page.getByRole('option', { name: 'Denim', exact: true }).click();
-      await page.getByRole('option', { name: 'Denim', exact: true }).waitFor({ state: 'detached' });
+      await addFabric(page, 'Denim');
       await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 30_000 });
       const denim = await hook(page);
       assert.ok(denim.carried, 'the cloth went on from its state (fabric)');

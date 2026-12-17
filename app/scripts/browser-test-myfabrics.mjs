@@ -3,22 +3,13 @@
 // project, add the fabric from the Library select (My fabrics above the library's families) and see it on
 // the piece with one undo step; the pieces list's Fabric menu; a measured fabric goes there too.
 import assert from 'node:assert/strict';
+import { addFabric, settled } from './browser-test-window.mjs';
 
 /** 300 × 400 mm, the top edge at y = −200 (pattern y is down). */
 const RECT = [[-150, -200], [150, -200], [150, 200], [-150, 200]];
 
 export async function myFabricsChecks(h) {
   const { check, openDrawing, drawPiece, waitForStatus, shot, axe } = h;
-
-  async function choose(page, select, option) {
-    // Ticket 62: the library is the Add fabric button's picker, not a second select.
-    const trigger = select === 'Add fabric' ? page.getByRole('button', { name: select, exact: true }) : page.getByRole('combobox', { name: select, exact: true });
-    await trigger.click();
-    await page.getByRole('option', { name: option, exact: true }).click();
-    await page.getByRole('listbox').waitFor({ state: 'detached' });
-  }
-
-  const settled = (page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
 
   /** The first item of the Edit menu: "Undo …". */
   async function undoLabel(page) {
@@ -42,7 +33,7 @@ export async function myFabricsChecks(h) {
     await pieceAndSelect(page);
 
     // Denim from the library; the project select calls its group "In this project".
-    await choose(page, 'Add fabric', 'Denim');
+    await addFabric(page, 'Denim');
     const fabricSelect = page.getByRole('combobox', { name: 'Fabric', exact: true });
     await fabricSelect.click();
     const listbox = page.getByRole('listbox');

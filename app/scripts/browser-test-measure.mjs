@@ -2,6 +2,7 @@
 // the Measure a fabric dialog in a real browser (the selects open), its printable 41.5° guide at
 // true scale, the new fabric on a piece (its color in 3D), and a reload that keeps the measurements.
 import assert from 'node:assert/strict';
+import { settled } from './browser-test-window.mjs';
 
 /** 300 × 400 mm, the top edge at y = −200 (pattern y is down). */
 const RECT = [[-150, -200], [150, -200], [150, 200], [-150, 200]];
@@ -26,8 +27,6 @@ export async function measureChecks(h) {
   }
 
   /** Waits until no animation runs (axe reads the colors of the dialog). */
-  const settled = (page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
-
   /** The share of the 3D canvas's top 3/4 (every 2 CSS px) that is blue: indigo cloth (the avatar and the ground are gray). */
   async function bluePixels(page) {
     await afterFrames(page);

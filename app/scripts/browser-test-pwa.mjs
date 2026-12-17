@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
-import { setTheme } from './browser-test-settings.mjs';
+import { settled, setTheme } from './browser-test-window.mjs';
 
 /** A static server for dist/ with a request log and replaced files. */
 async function serveSite(dist, types) {
@@ -99,8 +99,6 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
     );
 
   /** Waits until the dialog has finished its opening animation (axe reads the colors). */
-  const settled = (page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
-
   const pageVersion = (page) => page.locator('meta[name="toile-version"]').getAttribute('content');
   const messages = (page) => page.getByRole('region', { name: 'Messages' });
 

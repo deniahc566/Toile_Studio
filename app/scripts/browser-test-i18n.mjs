@@ -7,7 +7,7 @@
 // and both densities. Screenshots of both languages (SCREENSHOTS=<folder>).
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { chooseSetting, setTheme, showInspector } from './browser-test-settings.mjs';
+import { chooseSetting, closeSettings, openSettings, showInspector } from './browser-test-window.mjs';
 
 /** A catalog file (en.ts or vi.ts) as a map of key to text. */
 async function readCatalog(name) {
@@ -298,15 +298,15 @@ export async function i18nChecks({ check, browser, url, axe, shot, canvasInfo, p
         await status(page, '1 chi tiết');
         // Ticket 62: the inspector (a sheet under 1200 px) and the Settings panel are checked too.
         await showInspector(page);
-        for (const theme of ['Sáng', 'Tối']) {
-          await setTheme(page, theme);
+        for (const [theme, value] of [['Sáng', 'light'], ['Tối', 'dark']]) {
           const where = `${name}, ${touch ? 'touch' : 'compact'}, ${theme}`;
-          assert.deepEqual(await clipped(page), [], `clipped (${where})`);
-          await page.getByRole('button', { name: 'Cài đặt' }).click();
-          await page.getByRole('dialog', { name: 'Cài đặt' }).waitFor();
+          // One time in Settings for each theme: pick it there, and check the panel in it.
+          const settings = await openSettings(page);
+          await settings.getByRole('radio', { name: theme, exact: true }).click();
+          await page.waitForFunction((t) => document.documentElement.dataset.theme === t, value);
           assert.deepEqual(await clipped(page), [], `clipped in Settings (${where})`);
-          await page.keyboard.press('Escape');
-          await page.getByRole('dialog', { name: 'Cài đặt' }).waitFor({ state: 'detached' });
+          await closeSettings(page);
+          assert.deepEqual(await clipped(page), [], `clipped (${where})`);
           for (const menu of ['Tệp', 'Sửa', 'Xem', 'Mô phỏng']) {
             await page.getByRole('button', { name: menu, exact: true }).click();
             await page.getByRole('menu').waitFor();

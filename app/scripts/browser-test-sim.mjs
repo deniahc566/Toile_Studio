@@ -9,6 +9,7 @@
 // engine in node and opened with File > Open file) sews on both sides of its fold lines.
 import assert from 'node:assert/strict';
 import { openProjectFile, sampleFile } from './node-engine.mjs';
+import { openSample } from './browser-test-window.mjs';
 
 /** 300 × 400 mm, the top edge at y = −200 (pattern y is down). */
 const RECT = [[-150, -200], [150, -200], [150, 200], [-150, 200]];
@@ -53,14 +54,12 @@ export async function simulationChecks(h) {
   }
 
   /** A new page with the sample bodice (File > Open sample): two pieces placed on the avatar, four seams. */
-  async function openSample() {
+  async function openSampleIn3d() {
     const opened = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     const { page } = opened;
     await page.evaluate(countFrames);
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
-    await page.getByRole('button', { name: 'File' }).click();
-    await page.getByRole('menuitem', { name: 'Open sample' }).click();
-    await waitForStatus(page, '2 pieces');
+    await openSample(page);
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS, { timeout: 30_000 });
     return opened;
   }
@@ -282,7 +281,7 @@ export async function simulationChecks(h) {
   });
 
   await check('File > Open sample, Simulate: the seams sew the bodice into a garment that rests on the avatar, the seams closed (ticket 16)', async () => {
-    const { context, page, problems } = await openSample();
+    const { context, page, problems } = await openSampleIn3d();
     await shot(page, 'sew-sample-placed');
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'running');
@@ -321,7 +320,7 @@ export async function simulationChecks(h) {
   });
 
   await check('the GPU solver matches the CPU reference (wasm) after 40 frames with seams (the sample bodice)', async () => {
-    const { context, page, problems } = await openSample();
+    const { context, page, problems } = await openSampleIn3d();
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'running');
     const result = await page.evaluate(() => window.__toileSimulation.compare(40));

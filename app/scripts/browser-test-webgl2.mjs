@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { setTheme } from './browser-test-settings.mjs';
+import { setTheme } from './browser-test-window.mjs';
 
 const CANVAS_2D = 'canvas[aria-label="2D pattern canvas"]';
 const CANVAS_3D = 'canvas[aria-label="3D view canvas"]';

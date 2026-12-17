@@ -3,6 +3,7 @@
 // cantilever lab test of ticket 25 for a library fabric on the GPU and on the CPU reference,
 // `positions` reads the cloth's GPU positions.
 import assert from 'node:assert/strict';
+import { addFabric, openSample } from './browser-test-window.mjs';
 
 /** 300 × 400 mm, the top edge at y = −200 (pattern y is down). */
 const RECT = [[-150, -200], [150, -200], [150, 200], [-150, 200]];
@@ -25,11 +26,9 @@ export async function fabricChecks(h) {
     page.waitForFunction(([sel, n]) => document.querySelector(sel)?.dataset.placed === String(n), [CANVAS, count], { timeout: 20_000 });
 
   /** A new page with the sample bodice (File > Open sample): two pieces placed on the avatar. */
-  async function openSample() {
+  async function openSampleIn3d() {
     const opened = await open3d();
-    await opened.page.getByRole('button', { name: 'File' }).click();
-    await opened.page.getByRole('menuitem', { name: 'Open sample' }).click();
-    await waitForStatus(opened.page, '2 pieces');
+    await openSample(opened.page);
     await waitForPlaced(opened.page, 2);
     return opened;
   }
@@ -87,15 +86,6 @@ export async function fabricChecks(h) {
     return item.split('\n')[0].trim();
   }
 
-  /** Selects an item of an inspector select (bits-ui): opens it, clicks the option. */
-  async function choose(page, select, option) {
-    // Ticket 62: the library is the Add fabric button's picker, not a second select.
-    const trigger = select === 'Add fabric' ? page.getByRole('button', { name: select, exact: true }) : page.getByRole('combobox', { name: select, exact: true });
-    await trigger.click();
-    await page.getByRole('option', { name: option, exact: true }).click();
-    await page.getByRole('option', { name: option, exact: true }).waitFor({ state: 'detached' });
-  }
-
   await check('Fabric (ticket 18): the cantilever lab test of a library fabric on the GPU agrees with the CPU reference', async () => {
     const { context, page, problems } = await open3d();
     // Cotton poplin (the default fabric), a warp strip, 5 s: two starts, bent less and more.
@@ -128,7 +118,7 @@ export async function fabricChecks(h) {
     // The default fabric, then Denim from the library on the selected piece.
     const fabricSelect = page.getByRole('combobox', { name: 'Fabric', exact: true });
     assert.match(await fabricSelect.innerText(), /Default fabric \(Cotton poplin\)/);
-    await choose(page, 'Add fabric', 'Denim');
+    await addFabric(page, 'Denim');
     assert.match(await fabricSelect.innerText(), /Denim/);
     assert.equal(await undoLabel(page), 'Undo add fabric');
     assert.equal(await page.getByRole('spinbutton', { name: 'Weight', exact: true }).inputValue(), '340.0');
@@ -158,7 +148,7 @@ export async function fabricChecks(h) {
     // fabric, and rests in another shape.
     await page.getByRole('treeitem', { name: 'Piece 1' }).click();
     const builds = (await page.evaluate(() => window.__toileSimulation.info())).builds;
-    await choose(page, 'Add fabric', 'Silk satin');
+    await addFabric(page, 'Silk satin');
     assert.match(await fabricSelect.innerText(), /Silk satin/);
     await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 10_000 });
     assert.ok((await page.evaluate(() => window.__toileSimulation.info())).carried, 'the cloth went on from its state');
@@ -301,7 +291,7 @@ export async function fabricChecks(h) {
   });
 
   await check('Fabric (ticket 30): the sample bodice at rest goes on from its shape in Denim, then Silk satin; GPU and CPU agree', async () => {
-    const { context, page, problems } = await openSample();
+    const { context, page, problems } = await openSampleIn3d();
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'rest', 240_000);
     const hook = (fn) => page.evaluate(fn);
@@ -322,7 +312,7 @@ export async function fabricChecks(h) {
       // Both pieces, in one change.
       await page.getByRole('treeitem', { name: /Front/ }).first().click();
       await page.getByRole('treeitem', { name: /Back/ }).first().click({ modifiers: ['Shift'] });
-      await choose(page, 'Add fabric', name);
+      await addFabric(page, name);
       await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 20_000 });
       const after = await hook(() => window.__toileSimulation.slots());
       const info = await hook(() => window.__toileSimulation.info());
@@ -369,7 +359,7 @@ export async function fabricChecks(h) {
   });
 
   await check('Fabric (ticket 45): the library has a heading per fabric type and a search field; Linen, Polyester chiffon and Cotton fleece from it simulate on the sample bodice, the last to rest', async () => {
-    const { context, page, problems } = await openSample();
+    const { context, page, problems } = await openSampleIn3d();
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await page.waitForFunction(() => window.__toileSimulation.info().frames > 10, null, { timeout: 60_000 });
     await page.getByRole('treeitem', { name: /Front/ }).first().click();

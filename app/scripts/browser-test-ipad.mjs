@@ -3,6 +3,7 @@
 // device, and the touch targets. The sizes are the iPads': 1180 × 820 and 820 × 1180 (11-inch),
 // 1366 × 1024 (the user's 12.9-inch iPad Pro in landscape), and Split View (320 px).
 import assert from 'node:assert/strict';
+import { openFile, openSample, resize, settled, targetProblems } from './browser-test-window.mjs';
 
 const TOUCH = { deviceScaleFactor: 1, hasTouch: true };
 const SIZES = {
@@ -29,9 +30,6 @@ export async function ipadChecks(h) {
       };
     });
   const inspector = (page) => page.locator('#app-inspector');
-  /** Waits until the animations of the page end (the sheet slides in). */
-  const settled = (page) =>
-    page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
   const toggle = (page) => page.getByRole('button', { name: 'Show properties' });
 
   for (const [density, options] of [['touch', TOUCH], ['compact', { deviceScaleFactor: 1 }]]) await check(`iPad layout (ticket 62): the header is one row at 1366, 1180, 820 and 320 px wide, with Settings at its right (${density} density)`, async () => {
@@ -39,8 +37,7 @@ export async function ipadChecks(h) {
     await page.keyboard.press('ControlOrMeta+n');
     await waitForStatus(page, '0 pieces');
     for (const [name, size] of Object.entries(SIZES)) {
-      await page.setViewportSize(size);
-      await page.waitForTimeout(200);
+      await resize(page, size);
       const row = await headerRow(page);
       assert.equal(row.tops.length, 1, `${name}: one row (${row.tops.join(', ')})`);
       assert.ok(row.height <= row.control + 2 * 4 + 1 + 0.5, `${name}: ${row.height} px high`);
@@ -76,7 +73,7 @@ export async function ipadChecks(h) {
     await inspector(page).waitFor({ state: 'hidden' });
 
     // 1366 × 1024: a column; hidden, it stays hidden after a reload.
-    await page.setViewportSize(SIZES.pro);
+    await resize(page, SIZES.pro);
     await inspector(page).waitFor();
     assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('app-inspector')).position), 'static', 'a column');
     const column = await page.locator('main.panes').boundingBox();
@@ -103,17 +100,15 @@ export async function ipadChecks(h) {
 
   await check('Placement point names (ticket 62): no two over each other and all inside the 3D pane, at 1366 x 1024, 1180 x 820 and 820 x 1180', async () => {
     const { context, page, problems } = await openApp({ viewport: SIZES.pro, ...TOUCH });
-    await page.getByRole('button', { name: 'File' }).click();
-    await page.getByRole('menuitem', { name: 'Open sample' }).click();
-    await waitForStatus(page, '2 pieces');
+    await openSample(page);
     const pane = page.getByRole('region', { name: '3D view' });
     for (const [name, size] of [['pro', SIZES.pro], ['landscape', SIZES.landscape], ['portrait', SIZES.portrait]]) {
-      await page.setViewportSize(size);
+      await resize(page, size);
       if (name === 'portrait') await page.getByRole('tab', { name: '3D view' }).click();
       const toggle = pane.getByRole('button', { name: 'Show placement points' });
       if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
-      await page.locator('[data-point="torso-front"]').waitFor();
-      await page.waitForTimeout(300);
+      // The names once they are laid out for this size: four or more (the asserts below say what is wrong if not).
+      await page.waitForFunction(() => document.querySelectorAll('[data-label-for]').length >= 4);
       const { labels, dots, area } = await page.evaluate(() => {
         const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
         return {
@@ -139,23 +134,27 @@ export async function ipadChecks(h) {
   });
 
   await check('Press feedback and popovers (ticket 62): a button shrinks at pointer down; the File menu opens from its trigger in 120 ms and closes in 80 ms; with reduced motion nothing moves', async () => {
+    // The motion checks opt in to motion (the other checks run with reduced motion).
+    const { context, page, problems } = await openApp({ viewport: SIZES.pro, reducedMotion: 'no-preference' });
     for (const motion of ['no-preference', 'reduce']) {
-      const { context, page, problems } = await openApp({ viewport: SIZES.pro, reducedMotion: motion });
-      // A button (a menu button opens its menu at pointer down: that is its feedback).
+      await page.emulateMedia({ reducedMotion: motion });
+      // A button (a menu button opens its menu at pointer down: that is its feedback). Where the
+      // press's transition goes, read at once: a busy machine draws it later. On a very busy
+      // machine the 120 ms can be over before this runs: then its timing is the style's.
       const button = toggle(page);
       const pressAt = await button.boundingBox();
       await page.mouse.move(pressAt.x + pressAt.width / 2, pressAt.y + pressAt.height / 2);
       await page.mouse.down();
-      await page.waitForTimeout(100);
-      // Within 100 ms of the press the button is smaller, on its way to 0.97 (a transition of
-      // 120 ms: a busy machine draws it later, so read where it goes, not where it is).
       const pressed = await button.evaluate((el) => {
         const transition = el.getAnimations().find((a) => a.transitionProperty === 'transform');
-        const timing = transition?.effect.getTiming();
-        return {
-          to: transition ? transition.effect.getKeyframes().at(-1).transform : getComputedStyle(el).transform,
-          timing: timing ? [timing.delay, timing.duration] : null,
-        };
+        if (transition) {
+          const timing = transition.effect.getTiming();
+          return { to: transition.effect.getKeyframes().at(-1).transform, timing: [timing.delay, timing.duration] };
+        }
+        const style = getComputedStyle(el);
+        const i = style.transitionProperty.split(', ').indexOf('transform');
+        const ms = (list) => Math.round(parseFloat(list.split(', ')[i]) * 1000);
+        return { to: style.transform, timing: i < 0 ? null : [ms(style.transitionDelay), ms(style.transitionDuration)] };
       });
       await page.mouse.up();
       await button.click(); // the inspector back
@@ -184,67 +183,17 @@ export async function ipadChecks(h) {
       }
       await page.keyboard.press('Escape');
       await menu.waitFor({ state: 'detached' });
-      assert.deepEqual(problems, []);
-      await context.close();
     }
+    assert.deepEqual(problems, []);
+    await context.close();
   });
-
-  /**
-   * The touch targets in `scope` (a CSS selector): every visible control is 44 x 44 px or larger,
-   * and two controls side by side or one over the other are 8 px apart. A segmented control's
-   * options are one control (2 px apart); a field's input is inside its field.
-   */
-  const targetProblems = (page, scope) =>
-    page.evaluate((scope) => {
-      // A switch's row is its target (its label toggles it too).
-      const selector = 'button, [role="radio"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="treeitem"], .tl-switch-row, [role="combobox"], .tl-field, a[href]';
-      const roots = [...document.querySelectorAll(scope)];
-      const all = roots.flatMap((root) => [...root.querySelectorAll(selector)]);
-      const targets = all.filter((el) => {
-        const r = el.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0 || getComputedStyle(el).visibility === 'hidden') return false;
-        if (el.closest('.tl-statusbar, canvas')) return false;
-        // Under the inspector sheet a pane's control is not a target (it cannot be tapped).
-        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        if (hit && !el.contains(hit) && !hit.contains(el)) return false;
-        // An element inside another target (an input in its field, a select's trigger in its field) is part of it.
-        return !all.some((other) => other !== el && other.contains(el));
-      });
-      const name = (el) => (el.getAttribute('aria-label') || el.textContent || el.className).trim().replace(/\s+/g, ' ').slice(0, 30);
-      const problems = [];
-      const boxes = targets.map((el) => ({ el, r: el.getBoundingClientRect() }));
-      for (const { el, r } of boxes) {
-        if (r.width < 43.5 || r.height < 43.5) problems.push(`${name(el)}: ${r.width.toFixed(1)} x ${r.height.toFixed(1)} px`);
-      }
-      for (let i = 0; i < boxes.length; i++) {
-        for (let j = i + 1; j < boxes.length; j++) {
-          const [a, b] = [boxes[i], boxes[j]];
-          const seg = a.el.closest('.tl-seg');
-          if (seg && seg === b.el.closest('.tl-seg')) continue;
-          // The inspector sheet is a layer over the panes: its controls and the panes' are not side by side.
-          if (Boolean(a.el.closest('.tl-inspector--sheet')) !== Boolean(b.el.closest('.tl-inspector--sheet'))) continue;
-          const overlapX = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
-          const overlapY = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
-          let gap = null;
-          if (overlapY > 0 && overlapX <= 0) gap = -overlapX;
-          else if (overlapX > 0 && overlapY <= 0) gap = -overlapY;
-          else if (overlapX > 0 && overlapY > 0) gap = -1;
-          if (gap !== null && gap < 7.5) problems.push(`${name(a.el)} / ${name(b.el)}: ${gap.toFixed(1)} px apart`);
-        }
-      }
-      return problems;
-    }, scope);
 
   await check('Touch targets (ticket 62): at touch density every control of the header, the pane toolbars, the tool rail, the inspector, the pieces list and the menus is 44 x 44 px or larger, 8 px apart (1366 x 1024, 1180 x 820)', async () => {
     const { context, page, problems } = await openApp({ viewport: SIZES.pro, ...TOUCH });
-    await page.getByRole('button', { name: 'File' }).click();
-    await page.getByRole('menuitem', { name: 'Open sample' }).click();
-    await waitForStatus(page, '2 pieces');
+    await openSample(page);
     await page.getByRole('treeitem').first().click();
     for (const [name, size] of [['pro', SIZES.pro], ['landscape', SIZES.landscape]]) {
-      await page.setViewportSize(size);
-      // Wait until the layout follows the width (a column from 1200 px, else a sheet).
-      await page.waitForFunction((sheet) => document.getElementById('app-inspector')?.classList.contains('tl-inspector--sheet') === sheet, size.width < 1200);
+      await resize(page, size);
       if (!(await inspector(page).isVisible())) await toggle(page).click();
       await inspector(page).waitFor();
       await settled(page);
@@ -273,15 +222,11 @@ export async function ipadChecks(h) {
     await page.keyboard.press('ControlOrMeta+n');
     await waitForStatus(page, '0 pieces');
     // Open file with a file that is not a project: an error message that stays.
-    const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: 'File' }).click();
-    await page.getByRole('menuitem', { name: /Open file/ }).click();
-    await (await chooser).setFiles({ name: 'not-a-project.toile', mimeType: 'application/octet-stream', buffer: Buffer.from('hello') });
+    await openFile(page, { name: 'not-a-project.toile', mimeType: 'application/octet-stream', buffer: Buffer.from('hello') });
     const toast = page.locator('.tl-toast').first();
     await toast.waitFor();
     for (const [name, size] of [['pro', SIZES.pro], ['landscape', SIZES.landscape], ['portrait', SIZES.portrait]]) {
-      await page.setViewportSize(size);
-      await page.waitForTimeout(300);
+      await resize(page, size);
       const { message, controls } = await page.evaluate(() => {
         const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
         return {
