@@ -326,11 +326,7 @@ impl ViewportCanvas {
                 let bytes = read
                     .await
                     .map_err(|e| JsError::new(&format!("Cannot read the strip: {e}")))?;
-                let floats: Vec<f32> = bytemuck::pod_collect_to_vec(&bytes);
-                let x: Vec<glam::Vec3> = floats
-                    .chunks_exact(4)
-                    .map(|p| glam::Vec3::new(p[0], p[1], p[2]))
-                    .collect();
+                let x = toile_sim::gpu::vec3_positions(&bytes);
                 gpu[i] = strip.angle(&x, &slots[i]);
             }
             to_js(&LabResult {
