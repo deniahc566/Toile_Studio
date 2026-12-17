@@ -122,10 +122,23 @@ export async function i18nChecks({ check, browser, url, axe, shot, canvasInfo, p
       { timeout: 10_000 },
     );
 
-  await check('Vietnamese (ticket 39): the first start follows the browser; the switch changes the language at once and it stays after a reload', async () => {
+  await check('Vietnamese (ticket 39): the first start follows the browser (Fraunces and IBM Plex load their Vietnamese files); the switch changes the language at once and it stays after a reload', async () => {
     const { context, page, problems } = await open('vi-VN');
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'vi');
     await status(page, 'Không có dự án');
+    // The empty state's title is in Fraunces and the window in IBM Plex: their Vietnamese files load.
+    const faces = await page.evaluate(async () => {
+      await document.fonts.ready;
+      return [...document.fonts]
+        .filter((face) => face.status === 'loaded')
+        .map((face) => ({ family: face.family.replaceAll('"', ''), range: face.unicodeRange }));
+    });
+    for (const family of ['Fraunces', 'IBM Plex Sans']) {
+      assert.ok(
+        faces.some((face) => face.family === family && /1EA0-1EF9/i.test(face.range)),
+        `the Vietnamese file of ${family} is loaded: ${JSON.stringify(faces)}`,
+      );
+    }
     assert.equal(await page.evaluate(() => document.querySelector('link[rel="manifest"]').getAttribute('href')), '/manifest.vi.webmanifest');
     const manifest = await page.evaluate(async () => (await fetch('/manifest.vi.webmanifest')).json());
     assert.equal(manifest.lang, 'vi');

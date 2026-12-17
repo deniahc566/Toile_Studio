@@ -175,7 +175,7 @@ describe('the language', () => {
     setLocale('vi', null);
     expect(engineText(message)).toBe('Giá trị độ dày không hợp lệ. Gõ một giá trị từ 0,01 đến 20 mm.');
     expect(engineText({ key: 'undo.addPiece' })).toBe('Thêm chi tiết');
-    expect(placementPointName('torso-front')).toBe('Thân trước');
+    expect(placementPointName('torso-front')).toBe('Thân, phía trước');
     expect(t('seam.unequal', { tag: 'S2', difference: formatLength(3.4) })).toBe(
       'Hai cạnh của đường may S2 không dài bằng nhau. Chênh lệch: 3,4 mm.',
     );
