@@ -90,9 +90,9 @@ pub fn membrane_force(t: &Triangle, corner: u32, x: [Vec3; 3]) -> (Vec3, Mat3) {
     // `φ'' = 2 A² / J³`; the part with the Hessian of J is left out: φ' < 0 and J is convex in one
     // vertex). `∇J = (f_w u + f_f v) / J` with `u = g0 |f_f|² − g1 (f_w · f_f)` and
     // `v = g1 |f_w|² − g0 (f_w · f_f)`: the gradient is StVK's with `k φ' / J` (|f_f|²,
-    // −f_w · f_f, |f_w|²) added to its stress. From the dot products StVK has, without cross
-    // products: on the GPU each lane of a SIMD group runs this, needed or not (with the cross
-    // products, the frame of a 5 740-vertex piece took about a fifth longer on SwiftShader).
+    // −f_w · f_f, |f_w|²) added to its stress. On SwiftShader every lane runs this branch,
+    // needed or not: it is most of what ticket 42 adds to the frame time there (written with
+    // cross products, or with J² and one division instead of J, it cost the same).
     let (mut t00, mut t01, mut t11) = (s00, s01, s11);
     let mut block = Mat3::ZERO;
     let jj = ww * fff - wf * wf;
