@@ -4,10 +4,11 @@
   import FabricPanel from '../FabricPanel.svelte';
   import type { Editor } from '../editor.svelte.js';
   import type { EngineStore } from '../engine.svelte.js';
+  import type { MyFabrics } from '../fabric/my-fabrics.svelte.js';
 
-  let { editor, engine }: { editor: Editor; engine: EngineStore } = $props();
+  let { editor, engine, myFabrics }: { editor: Editor; engine: EngineStore; myFabrics?: MyFabrics } = $props();
 </script>
 
 <ToileProvider toaster={false}>
-  <FabricPanel {editor} {engine} />
+  <FabricPanel {editor} {engine} {myFabrics} />
 </ToileProvider>

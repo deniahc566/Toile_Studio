@@ -5,13 +5,20 @@ measured in a textile lab) and puts it on the pieces. A fabric of the project ha
 (the swatches or a color code: the 3D view shows its pieces in it) and physical properties in
 real units. Each change is a command and one undo step; the project file keeps the fabrics.
 "Measure a fabric" (ticket 26) opens MeasureFabricDialog: a fabric from the user's own measurements.
-The Fabric list shows those under "My fabrics"; their section shows the measurements and the date.
+The Fabric list shows the fabrics of the project under "In this project"; the section of a measured
+fabric shows the measurements and the date.
+My fabrics (ticket 35): the fabrics of the user, kept on the device for all projects (MyFabrics).
+"Save to My fabrics" keeps a copy of the project fabric. The Library select shows "My fabrics" above
+"Library fabrics": a choice adds a copy to the project and puts it on the pieces (one undo step).
+"Manage My fabrics" opens MyFabricsDialog (rename, delete).
 -->
 <script lang="ts">
   import Ruler from '@lucide/svelte/icons/ruler';
   import TriangleAlert from '@lucide/svelte/icons/triangle-exclamation-point';
   import Trash from '@lucide/svelte/icons/trash-2';
-  import { Button, ColorSwatch, InspectorSection, NumberField, Prop, Select, TextField } from '@toile/ui';
+  import Bookmark from '@lucide/svelte/icons/bookmark';
+  import Library from '@lucide/svelte/icons/library';
+  import { Button, ColorSwatch, InspectorSection, NumberField, Prop, Select, TextField, toast } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
   import {
@@ -26,6 +33,8 @@ The Fabric list shows those under "My fabrics"; their section shows the measurem
   } from './fabric/fabric.js';
   import MeasureFabricDialog from './fabric/MeasureFabricDialog.svelte';
   import { changedSinceMeasured, formatDate } from './fabric/measure.js';
+  import MyFabricsDialog from './fabric/MyFabricsDialog.svelte';
+  import { MyFabrics } from './fabric/my-fabrics.svelte.js';
   import {
     defaultFabricPreset,
     fabricPresets,
@@ -36,7 +45,11 @@ The Fabric list shows those under "My fabrics"; their section shows the measurem
     type FabricSnapshot,
   } from './generated/toile_web.js';
 
-  let { editor, engine }: { editor: Editor; engine: EngineStore } = $props();
+  let {
+    editor,
+    engine,
+    myFabrics = new MyFabrics(null),
+  }: { editor: Editor; engine: EngineStore; myFabrics?: MyFabrics } = $props();
 
   const pieces = $derived(editor.selectedPieces);
   const fabrics = $derived(engine.snapshot?.project?.fabrics ?? []);
@@ -59,7 +72,7 @@ The Fabric list shows those under "My fabrics"; their section shows the measurem
 
   const fabricItems = $derived([
     { value: 'default', label: `Default fabric (${defaultPreset?.name ?? 'library'})` },
-    ...fabrics.map((f) => ({ value: String(f.id), label: f.name, group: f.measurements ? 'My fabrics' : 'Library fabrics' })),
+    ...fabrics.map((f) => ({ value: String(f.id), label: f.name, group: 'In this project' })),
   ]);
   let measuring = $state(false);
   /** The measurements of a measured fabric (ticket 26), and if its values changed since. */
@@ -72,7 +85,16 @@ The Fabric list shows those under "My fabrics"; their section shows the measurem
         }
       : null,
   );
-  const libraryItems = $derived(editor.canEdit ? library().map((p) => ({ value: p.key, label: p.name })) : []);
+  /** My fabrics above the library: a value of My fabrics starts with "my:" (a library key never has a colon). */
+  const libraryItems = $derived(
+    editor.canEdit
+      ? [
+          ...myFabrics.items.map((f) => ({ value: `my:${f.id}`, label: f.name, group: 'My fabrics' })),
+          ...library().map((p) => ({ value: p.key, label: p.name, group: myFabrics.items.length > 0 ? 'Library fabrics' : undefined })),
+        ]
+      : [],
+  );
+  let managing = $state(false);
   /** Increases after each Add: the Library select shows its placeholder again. */
   let added = $state(0);
   let colorError = $state('');
@@ -84,8 +106,18 @@ The Fabric list shows those under "My fabrics"; their section shows the measurem
   }
 
   function addFabric(key: string) {
-    if (key) engine.dispatch({ type: 'addFabric', preset: key, pieces: editor.selected });
+    if (key.startsWith('my:')) {
+      const mine = myFabrics.items.find((f) => `my:${f.id}` === key);
+      if (mine) editor.addMyFabric(mine, editor.selected);
+    } else if (key) {
+      engine.dispatch({ type: 'addFabric', preset: key, pieces: editor.selected });
+    }
     added += 1;
+  }
+
+  async function saveToMine(current: FabricSnapshot) {
+    const saved = await myFabrics.save(current);
+    if (saved) toast(`Saved "${saved.name}" to My fabrics.`);
   }
 
   function edit(current: FabricSnapshot, change: { name?: string; color?: string; properties?: Partial<FabricProperties> }) {
@@ -133,6 +165,9 @@ The Fabric list shows those under "My fabrics"; their section shows the measurem
     {/key}
     <div class="actions measure">
       <Button icon={Ruler} onclick={() => (measuring = true)}>Measure a fabric</Button>
+      {#if myFabrics.available}
+        <Button icon={Library} onclick={() => (managing = true)}>Manage My fabrics</Button>
+      {/if}
     </div>
 
     {#if fabric}
@@ -299,12 +334,16 @@ The Fabric list shows those under "My fabrics"; their section shows the measurem
     {#if fabric}
       {#each [fabric] as current (current.id)}
         <div class="actions">
+          {#if myFabrics.available}
+            <Button icon={Bookmark} onclick={() => saveToMine(current)}>Save to My fabrics</Button>
+          {/if}
           <Button icon={Trash} variant="danger" onclick={() => remove(current)}>Delete fabric</Button>
         </div>
       {/each}
     {/if}
   </InspectorSection>
-  <MeasureFabricDialog bind:open={measuring} {engine} pieces={editor.selected} />
+  <MeasureFabricDialog bind:open={measuring} {engine} pieces={editor.selected} {myFabrics} />
+  <MyFabricsDialog bind:open={managing} {myFabrics} />
 {/if}
 
 <style>

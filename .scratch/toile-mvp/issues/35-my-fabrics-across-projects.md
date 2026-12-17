@@ -4,11 +4,11 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done (export and import of one fabric as a file is left out; it was optional)
 
-- [ ] "Save to My fabrics" on a project fabric in the inspector keeps a copy on the device (with the projects' storage), with its values, color, measurements and date.
-- [ ] A fabric measured with "Measure a fabric" goes to My fabrics too (the dialog says so).
-- [ ] The Library select shows "My fabrics" above "Library fabrics"; choosing one adds a copy to the project and puts it on the selected pieces (one undo step).
-- [ ] The user can rename and delete a fabric in My fabrics; a project that has a copy keeps it.
-- [ ] My fabrics stay after a reload and in another project; export and import of one fabric as a file is optional (say if left out).
-- [ ] Unit tests and a browser check (save, reload, add to a new project).
+- [x] "Save to My fabrics" on a project fabric in the inspector keeps a copy on the device (with the projects' storage), with its values, color, measurements and date.
+- [x] A fabric measured with "Measure a fabric" goes to My fabrics too (the dialog says so).
+- [x] The Library select shows "My fabrics" above "Library fabrics"; choosing one adds a copy to the project and puts it on the selected pieces (one undo step).
+- [x] The user can rename and delete a fabric in My fabrics; a project that has a copy keeps it.
+- [x] My fabrics stay after a reload and in another project; export and import of one fabric as a file is optional (say if left out).
+- [x] Unit tests and a browser check (save, reload, add to a new project).

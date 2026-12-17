@@ -1,14 +1,14 @@
 // The app side of the project storage: sends each call to the storage worker (storage-worker.ts)
 // and gives back a promise of its answer.
 import type { StorageCall, StorageResponse } from './protocol.js';
-import type { ProjectInfo, ProjectStorage, StoredProject } from './types.js';
+import type { FabricStorage, MyFabric, ProjectInfo, ProjectStorage, StoredProject } from './types.js';
 
 interface Pending {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
 }
 
-export class WorkerStorage implements ProjectStorage {
+export class WorkerStorage implements ProjectStorage, FabricStorage {
   #worker: Worker;
   #next = 1;
   #pending = new Map<number, Pending>();
@@ -62,10 +62,26 @@ export class WorkerStorage implements ProjectStorage {
   setLastOpened(project: string | null): Promise<void> {
     return this.#call({ op: 'setLastOpened', project });
   }
+
+  listFabrics(): Promise<MyFabric[]> {
+    return this.#call({ op: 'listFabrics' });
+  }
+
+  putFabric(fabric: MyFabric): Promise<void> {
+    return this.#call({ op: 'putFabric', fabric });
+  }
+
+  renameFabric(fabric: string, name: string): Promise<void> {
+    return this.#call({ op: 'renameFabric', fabric, name });
+  }
+
+  removeFabric(fabric: string): Promise<void> {
+    return this.#call({ op: 'removeFabric', fabric });
+  }
 }
 
 /** The project storage of this browser, or null if it has no OPFS or no module workers. */
-export function openProjectStorage(): ProjectStorage | null {
+export function openProjectStorage(): WorkerStorage | null {
   if (typeof Worker === 'undefined' || typeof navigator === 'undefined' || !navigator.storage?.getDirectory) return null;
   try {
     return new WorkerStorage(new Worker(new URL('./storage-worker.ts', import.meta.url), { type: 'module' }));

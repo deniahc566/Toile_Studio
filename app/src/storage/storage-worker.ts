@@ -41,6 +41,14 @@ function run(store: OpfsStore, request: StorageRequest): Promise<unknown> {
       return store.lastOpened();
     case 'setLastOpened':
       return store.setLastOpened(request.project);
+    case 'listFabrics':
+      return store.listFabrics();
+    case 'putFabric':
+      return store.putFabric(request.fabric);
+    case 'renameFabric':
+      return store.renameFabric(request.fabric, request.name);
+    case 'removeFabric':
+      return store.removeFabric(request.fabric);
   }
 }
 
