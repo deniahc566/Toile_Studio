@@ -34,20 +34,49 @@ afterEach(() => {
 });
 
 describe('App', () => {
-  it('starts in Ecru (the light theme); the theme switch gives Nocturne (dark)', async () => {
+  /**
+   * Opens the Settings panel (ticket 62: theme, language, density and storage). jsdom cannot place
+   * it, so Testing Library sees it as hidden, without the names of its parts: find a group by its
+   * aria-label, and a radio of it by its text.
+   */
+  async function openSettings(user: ReturnType<typeof userEvent.setup>, name = 'Settings') {
+    await user.click(screen.getByRole('button', { name }));
+    const panel = await screen.findByRole('dialog', { hidden: true });
+    expect(panel.getAttribute('aria-label')).toBe(name);
+    const group = (label: string) => {
+      const element = panel.querySelector<HTMLElement>(`[role="group"][aria-label="${label}"]`);
+      expect(element, label).toBeTruthy();
+      const radios = () => within(element!).getAllByRole('radio', { hidden: true });
+      return {
+        texts: () => radios().map((radio) => radio.textContent?.trim()),
+        radio: (text: string) => radios().find((radio) => radio.textContent?.trim() === text)!,
+      };
+    };
+    return { panel, group };
+  }
+
+  it('starts in Ecru (the light theme); Settings > Theme gives Nocturne (dark); Settings > Density (ticket 62)', async () => {
     const user = userEvent.setup();
     await renderApp();
     const root = document.documentElement;
     expect(root.dataset.theme).toBe('light');
     expect(root.style.colorScheme).toBe('light');
-    const theme = screen.getByRole('group', { name: 'Theme' });
-    expect(within(theme).getAllByRole('radio').map((radio) => radio.textContent?.trim())).toEqual(['Light', 'Dark']);
-    expect(within(theme).getByRole('radio', { name: 'Light' }).getAttribute('aria-checked')).toBe('true');
-    await user.click(within(theme).getByRole('radio', { name: 'Dark' }));
+    // The header has no theme switch: it is in the Settings panel.
+    expect(screen.queryByRole('group', { name: 'Theme' })).toBeNull();
+    const settings = await openSettings(user);
+    const theme = settings.group('Theme');
+    expect(theme.texts()).toEqual(['Light', 'Dark']);
+    expect(theme.radio('Light').getAttribute('aria-checked')).toBe('true');
+    await user.click(theme.radio('Dark'));
     expect(root.dataset.theme).toBe('dark');
+    const density = settings.group('Density');
+    expect(density.texts()).toEqual(['Auto', 'Compact', 'Touch']);
+    await user.click(density.radio('Touch'));
+    expect(root.dataset.density).toBe('touch');
+    await user.click(density.radio('Auto'));
   });
 
-  it('the language switch next to the theme switch gives Vietnamese at once; <html lang> follows; the choice is kept (ticket 39)', async () => {
+  it('Settings > Language gives Vietnamese at once; <html lang> follows; the choice is kept (ticket 39)', async () => {
     const user = userEvent.setup();
     localStorage.removeItem(LOCALE_KEY);
     const engine = await renderApp();
@@ -56,13 +85,16 @@ describe('App', () => {
     await tick();
     const root = document.documentElement;
     expect(root.lang).toBe('en');
-    const language = screen.getByRole('group', { name: 'Language' });
-    expect(within(language).getAllByRole('radio').map((radio) => radio.textContent?.trim())).toEqual(['English', 'Tiếng Việt']);
-    await user.click(within(language).getByRole('radio', { name: 'Tiếng Việt' }));
+    let settings = await openSettings(user);
+    const language = settings.group('Language');
+    expect(language.texts()).toEqual(['English', 'Tiếng Việt']);
+    await user.click(language.radio('Tiếng Việt'));
     expect(root.lang).toBe('vi');
     expect(localStorage.getItem(LOCALE_KEY)).toBe('vi');
-    // The menus, the status bar, the inspector and the undo label show in Vietnamese.
-    expect(screen.getByRole('group', { name: 'Ngôn ngữ' })).toBeTruthy();
+    // The panel, the menus, the status bar, the inspector and the undo label show in Vietnamese.
+    expect(settings.panel.getAttribute('aria-label')).toBe('Cài đặt');
+    settings.group('Ngôn ngữ');
+    await user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Tệp' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Hoàn tác' })).toBeTruthy();
     expect(statusBar().textContent).toContain('1 chi tiết');
@@ -74,7 +106,8 @@ describe('App', () => {
     // A new piece gets its default name in the language in use; the first piece keeps its name.
     engine.dispatch({ type: 'addPiece', name: 'Chi tiết', points: [{ x: 200, y: 0 }, { x: 300, y: 0 }, { x: 200, y: 100 }] });
     expect(engine.snapshot?.project?.pieces.map((piece) => piece.name)).toEqual(['Piece 1', 'Chi tiết 1']);
-    await user.click(within(screen.getByRole('group', { name: 'Ngôn ngữ' })).getByRole('radio', { name: 'English' }));
+    settings = await openSettings(user, 'Cài đặt');
+    await user.click(settings.group('Ngôn ngữ').radio('English'));
     expect(root.lang).toBe('en');
     expect(localStorage.getItem(LOCALE_KEY)).toBe('en');
   });

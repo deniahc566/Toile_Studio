@@ -70,7 +70,8 @@ The name is the look. *Toile de Jouy* is the printed cotton of Jouy-en-Josas (fr
 - With `prefers-reduced-motion`, remove all UI transitions and show the mark at once. The simulation still runs.
 
 ### Layout
-- The window: tool rail at the left, the 2D pattern canvas and the 3D viewport side by side (tabs in portrait), the inspector at the right, the 24 px status bar at the bottom.
+- The window: the header at the top, tool rail at the left, the 2D pattern canvas and the 3D viewport side by side (tabs in portrait), the inspector at the right, the 24 px status bar at the bottom.
+- The header is one row in every window size: the menus, Undo and Redo, the project name (it gets the room that is left) and a Settings button (gear) at the right. Theme, language, density and the storage state are in the Settings popover, not in the header.
 - The 2D canvas is drafting paper: `canvas-bg` with a `canvas-grid` of 10 mm and a `canvas-grid-major` of 100 mm, outlines in the full ink.
 - On iPad in landscape, keep 2D and 3D side by side. In portrait, switch with a SegmentedControl. Support Split View and Stage Manager: any window width from 320 px works.
 

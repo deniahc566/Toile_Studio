@@ -13,6 +13,7 @@
   --tl-label: 12px;
   --tl-pad-x: var(--space-3);
   --tl-gap: var(--space-2);
+  --tl-gap-target: var(--space-1);
 }
 @media (pointer: coarse) {
   :root {
@@ -24,6 +25,7 @@
     --tl-label: 15px;
     --tl-pad-x: var(--space-4);
     --tl-gap: var(--space-3);
+    --tl-gap-target: var(--space-2);
   }
 }
 [data-density="touch"] {
@@ -35,6 +37,7 @@
   --tl-label: 15px;
   --tl-pad-x: var(--space-4);
   --tl-gap: var(--space-3);
+  --tl-gap-target: var(--space-2);
 }
 
 /* ---------- base ---------- */
@@ -242,6 +245,14 @@ body {
   border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--shadow-pop);
 }
 
+/* ---------- popover ----------
+   A small panel that opens from a button (Settings): the menu surface, not modal. */
+.tl-popover {
+  width: 320px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: var(--space-4);
+  background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-pop);
+}
+.tl-popover:focus-visible { outline: none; }
+
 /* ---------- dialog ---------- */
 .tl-scrim { background: var(--scrim); }
 .tl-dialog {
@@ -396,10 +407,12 @@ body {
 .tl-scrim--fixed { position: fixed; inset: 0; z-index: 40; }
 .tl-dialog--fixed { position: fixed; left: 50%; top: 50%; z-index: 41; transform: translate(-50%, -50%); }
 /* a select, menu or tooltip in a dialog shows over it (Bits UI gives its wrapper this z-index) */
-.tl-menu, .tl-tooltip { z-index: 50; }
+.tl-menu, .tl-tooltip, .tl-popover { z-index: 50; }
 .tl-dialog:focus-visible { outline: none; }
+/* Messages at the top centre, under the app's header (the app sets --tl-toaster-top), so the
+   bottom of the canvases stays free for hints and legends. */
 .tl-toaster {
-  position: fixed; left: 50%; bottom: calc(24px + var(--space-4)); z-index: 60; transform: translateX(-50%);
+  position: fixed; left: 50%; top: var(--tl-toaster-top, var(--space-4)); z-index: 60; transform: translateX(-50%);
   display: grid; justify-items: center; gap: var(--space-2); margin: 0; padding: 0; list-style: none;
 }
 .tl-toast { max-width: min(560px, calc(100vw - 32px)); box-sizing: border-box; }
@@ -408,8 +421,9 @@ body {
   animation: tl-pop-in var(--duration-fast) var(--easing-standard);
 }
 .tl-dialog[data-state="open"] { animation: tl-dialog-in var(--duration-base) var(--easing-standard); }
-.tl-toast { animation: tl-pop-in var(--duration-base) var(--easing-standard); }
+.tl-toast { animation: tl-toast-in var(--duration-base) var(--easing-standard); }
 @keyframes tl-pop-in { from { opacity: 0; transform: translateY(2px); } }
+@keyframes tl-toast-in { from { opacity: 0; transform: translateY(-4px); } }
 @keyframes tl-dialog-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 4px)); } }
 
 /* canvases: the app's 2D and 3D surfaces (see Input: touch, Pencil, keyboard) */

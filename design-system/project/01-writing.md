@@ -174,6 +174,15 @@ No Vietnamese source was checked (no web access): the user should review them. E
 | height, bust, waist, hip (body measurements) | chiều cao, vòng ngực, vòng eo, vòng mông | common words of pattern making (Vn, Ve, Vm); no source checked |
 | Reset measurements | Đặt lại số đo | as "Đặt lại góc nhìn" (Reset camera) |
 
+### Terms added in ticket 62 (the UI/UX pass for iPad)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| Settings (the header button and its panel) | Cài đặt | common word (iPadOS says "Cài đặt"); no source checked |
+| density (Auto, Compact, Touch) | mật độ (Tự động, Gọn, Cảm ứng) | plain words; no source checked |
+
 ## In the code
 
 - **A text for the person is never in a component or in Rust.** A component calls `t('key', values)` (`app/src/i18n/i18n.svelte.ts`); `@toile/ui` has its own few built-in texts (`ui/src/lib/i18n.ts`, "Close message") in the language of `ToileProvider`.

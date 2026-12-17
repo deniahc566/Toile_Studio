@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTheme } from './browser-test-settings.mjs';
 
 const CANVAS_2D = 'canvas[aria-label="2D pattern canvas"]';
 const CANVAS_3D = 'canvas[aria-label="3D view canvas"]';
@@ -65,11 +66,6 @@ export async function webgl2Checks(h) {
       return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, ratio: devicePixelRatio, scale: Number(d.scale), originX: Number(d.originX), originY: Number(d.originY) };
     }, CANVAS_2D);
   }
-  async function setTheme(page, theme) {
-    await page.getByRole('radio', { name: theme }).click();
-    await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme.toLowerCase());
-  }
-
   const pageXY = (info, [x, y]) => [info.left + info.originX + x * info.scale, info.top + info.originY + y * info.scale];
 
   async function picture(page) {

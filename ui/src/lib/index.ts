@@ -32,6 +32,7 @@ export { default as Inspector } from './components/Inspector.svelte';
 export { default as InspectorSection } from './components/InspectorSection.svelte';
 export { default as Prop } from './components/Prop.svelte';
 export { default as Tooltip } from './components/Tooltip.svelte';
+export { default as Popover } from './components/Popover.svelte';
 export { default as Dialog } from './components/Dialog.svelte';
 export { default as ConfirmDialog } from './components/ConfirmDialog.svelte';
 

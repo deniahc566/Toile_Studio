@@ -65,6 +65,11 @@ export const en = {
   'settings.light': 'Light',
   'settings.dark': 'Dark',
   'settings.language': 'Language',
+  'settings.title': 'Settings',
+  'settings.density': 'Density',
+  'settings.densityAuto': 'Auto',
+  'settings.densityCompact': 'Compact',
+  'settings.densityTouch': 'Touch',
 
   'language.en': 'English',
   'language.vi': 'Tiếng Việt',

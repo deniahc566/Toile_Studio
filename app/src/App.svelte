@@ -18,7 +18,6 @@ Everything on screen comes from the engine snapshot; every change goes through e
     MenuSeparator,
     NotchIcon,
     Prop,
-    SegmentedControl,
     SelectIcon,
     SewIcon,
     StatusBar,
@@ -26,15 +25,15 @@ Everything on screen comes from the engine snapshot; every change goes through e
     ToolRail,
     isShortcutBlocked,
     toast,
-    type Locale,
-    type Theme,
     type Tool,
   } from '@toile/ui';
-  import { locale, setLocale, t, type MessageKey } from './i18n/i18n.svelte.js';
+  import { locale, t, type MessageKey } from './i18n/i18n.svelte.js';
   import AppSplash, { isStarting } from './AppSplash.svelte';
   import EditMenu from './EditMenu.svelte';
   import FileMenu from './FileMenu.svelte';
   import SaveStatus from './SaveStatus.svelte';
+  import SettingsMenu from './SettingsMenu.svelte';
+  import { DeviceSettings } from './settings.svelte.js';
   import HistoryButtons from './HistoryButtons.svelte';
   import PatternPane from './PatternPane.svelte';
   import PenModeStatus from './PenModeStatus.svelte';
@@ -80,6 +79,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
     myFabrics?: MyFabrics;
     /** The pieces' meshes (Show mesh). Without it, nothing is meshed (tests). */
     meshes?: MeshStore;
+    /** Theme, density and layout, kept on this device. Without it, nothing is kept (tests). */
+    settings?: DeviceSettings;
   }
   let {
     engine,
@@ -87,6 +88,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     projects = new ProjectSession(engine, null),
     myFabrics = new MyFabrics(null),
     meshes = new MeshStore(() => engine, null),
+    settings = new DeviceSettings(null),
   }: Props = $props();
 
   /** The selection and the edit commands. Undo and Redo act on the draft of the 2D tools first (ticket 43). */
@@ -118,8 +120,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   /** The pane that the tabs show in portrait or a narrow window. */
   let paneTab: PaneTab = $state('2d');
 
-  /** Ecru (light) is the default; Nocturne (dark) is for dark rooms. */
-  let theme: Theme = $state('light');
+  /** Ecru (light) is the default; Nocturne (dark) is for dark rooms (Settings). */
+  const theme = $derived(settings.theme);
 
   const tools: Tool[] = $derived([
     { id: 'select', label: t('tool.select'), icon: SelectIcon, shortcut: 'V' },
@@ -297,9 +299,10 @@ Everything on screen comes from the engine snapshot; every change goes through e
 
 <svelte:window {onkeydown} />
 
-<ToileProvider bind:theme locale={locale()}>
+<ToileProvider theme={settings.theme} density={settings.density} locale={locale()}>
   {#if starting}<AppSplash />{/if}
   <div class="app" inert={starting}>
+    <!-- One row in every window size (ticket 62): the settings are in the Settings panel. -->
     <header class="top">
       <h1 class="brand">Toile</h1>
       <div class="menus">
@@ -340,24 +343,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
         <SimulationMenu {simulation} available={canDrape} onCommand={() => (paneTab = '3d')} />
       </div>
       <HistoryButtons {editor} />
-      {#if project}<span class="project-name">{project.name}</span>{/if}
-      <span class="grow"></span>
-      <SegmentedControl
-        label={t('settings.theme')}
-        bind:value={() => theme, (v) => (theme = v as Theme)}
-        items={[
-          { value: 'light', label: t('settings.light') },
-          { value: 'dark', label: t('settings.dark') },
-        ]}
-      />
-      <SegmentedControl
-        label={t('settings.language')}
-        bind:value={() => locale(), (v) => setLocale(v as Locale)}
-        items={[
-          { value: 'en', label: t('language.en') },
-          { value: 'vi', label: t('language.vi') },
-        ]}
-      />
+      <span class="project-name">{project?.name ?? ''}</span>
+      <SettingsMenu {settings} persistence={projects.persistence} onExport={project ? () => projects.exportProject() : null} />
     </header>
 
     <div class="body">
@@ -474,20 +461,23 @@ Everything on screen comes from the engine snapshot; every change goes through e
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     background: var(--surface-app);
   }
-  /* The messages stay above the status bar. */
-  :global(.tl-toaster) {
-    margin-bottom: env(safe-area-inset-bottom);
+  /* The messages at the top centre, under the header (one row: a control, its padding and its line). */
+  :global(:root) {
+    --tl-toaster-top: calc(env(safe-area-inset-top) + var(--tl-h) + 2 * var(--space-1) + 1px + var(--space-2));
   }
+  /* One row: the project name takes the room that is left (and is cut with an ellipsis); in a
+     narrow window the menus scroll sideways and the brand goes (it stays the page's heading). */
   .top {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2) var(--space-3);
-    padding: var(--space-1) var(--space-3);
+    gap: var(--tl-gap);
+    min-width: 0;
+    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
     background: var(--surface-panel);
     border-bottom: 1px solid var(--line);
   }
   .brand {
+    flex: none;
     margin: 0;
     font-size: 15px;
     line-height: 20px;
@@ -495,12 +485,36 @@ Everything on screen comes from the engine snapshot; every change goes through e
   }
   .menus {
     display: flex;
+    flex: none;
+    gap: var(--tl-gap-target);
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .menus::-webkit-scrollbar {
+    display: none;
   }
   .project-name {
-    color: var(--ink-muted);
-  }
-  .grow {
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  @media (max-width: 599px) {
+    .brand {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .menus {
+      flex: 0 1 auto;
+    }
   }
   .body {
     display: grid;

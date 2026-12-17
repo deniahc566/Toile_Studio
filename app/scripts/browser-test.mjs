@@ -21,6 +21,7 @@ import { editChecks } from './browser-test-edit.mjs';
 import { marksChecks } from './browser-test-marks.mjs';
 import { meshChecks } from './browser-test-mesh.mjs';
 import { pwaChecks } from './browser-test-pwa.mjs';
+import { setTheme } from './browser-test-settings.mjs';
 import { sewChecks } from './browser-test-sew.mjs';
 
 const require = createRequire(import.meta.url);
@@ -382,12 +383,6 @@ async function pieceValues(page) {
   return page.evaluate(() =>
     Object.fromEntries(['width', 'height', 'area', 'perimeter'].map((n) => [n, document.querySelector(`[data-testid="piece-${n}"]`)?.textContent])),
   );
-}
-
-/** Clicks Light (Ecru, the default) or Dark (Nocturne) and waits until the page has the theme. */
-async function setTheme(page, theme) {
-  await page.getByRole('radio', { name: theme }).click();
-  await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme.toLowerCase());
 }
 
 async function zoomLabel(page) {

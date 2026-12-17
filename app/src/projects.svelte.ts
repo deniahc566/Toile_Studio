@@ -282,7 +282,7 @@ export class ProjectSession {
     const bytes = this.#engine.save();
     if (!storage || !info || !snapshot?.project || !bytes) return null;
     // The first write of the session: ask the browser to keep the projects (once).
-    void this.persistence?.request(() => this.exportProject());
+    void this.persistence?.request();
     const name = snapshot.project.name;
     return {
       revision: snapshot.revision,

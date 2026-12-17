@@ -7,6 +7,7 @@
 // and both densities. Screenshots of both languages (SCREENSHOTS=<folder>).
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { chooseSetting, setTheme } from './browser-test-settings.mjs';
 
 /** A catalog file (en.ts or vi.ts) as a map of key to text. */
 async function readCatalog(name) {
@@ -142,7 +143,7 @@ export async function i18nChecks({ check, browser, url, axe, shot, canvasInfo, p
     assert.equal(await page.evaluate(() => document.querySelector('link[rel="manifest"]').getAttribute('href')), '/manifest.vi.webmanifest');
     const manifest = await page.evaluate(async () => (await fetch('/manifest.vi.webmanifest')).json());
     assert.equal(manifest.lang, 'vi');
-    await page.getByRole('radio', { name: 'English' }).click();
+    await chooseSetting(page, 'English');
     await status(page, 'No project');
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
     await page.reload();
@@ -152,7 +153,7 @@ export async function i18nChecks({ check, browser, url, axe, shot, canvasInfo, p
     // An English browser starts in English; the switch gives Vietnamese, and a reload keeps it.
     const english = await open('en-US');
     assert.equal(await english.page.evaluate(() => document.documentElement.lang), 'en');
-    await english.page.getByRole('radio', { name: 'Tiếng Việt' }).click();
+    await chooseSetting(english.page, 'Tiếng Việt');
     await status(english.page, 'Không có dự án');
     await english.page.reload();
     await status(english.page, 'Không có dự án');
@@ -276,7 +277,7 @@ export async function i18nChecks({ check, browser, url, axe, shot, canvasInfo, p
         for (const point of [[0, 0], [100, 0], [100, 150], [0, 0]]) await page.mouse.click(...pageXY(info, point));
         await status(page, '1 chi tiết');
         for (const theme of ['Sáng', 'Tối']) {
-          await page.getByRole('radio', { name: theme }).click();
+          await setTheme(page, theme);
           const where = `${name}, ${touch ? 'touch' : 'compact'}, ${theme}`;
           assert.deepEqual(await clipped(page), [], `clipped (${where})`);
           for (const menu of ['Tệp', 'Sửa', 'Xem', 'Mô phỏng']) {

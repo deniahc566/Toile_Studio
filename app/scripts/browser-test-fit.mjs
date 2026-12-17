@@ -6,6 +6,7 @@
 // bodice made narrower (all widths × 0.75, File > Open file): at rest it is tight at the bust and
 // the hips and fits at the waist.
 import assert from 'node:assert/strict';
+import { setTheme } from './browser-test-settings.mjs';
 
 const CANVAS = 'canvas[aria-label="3D view canvas"]';
 /** The width of the narrow bodice, as a part of the sample's. */
@@ -194,7 +195,7 @@ export async function fitMapChecks(h) {
       await fitButton(page).click();
       await legend(page).waitFor();
       for (const theme of ['Light', 'Dark']) {
-        await page.getByRole('radio', { name: theme }).click();
+        await setTheme(page, theme);
         await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme.toLowerCase());
         await axe(page, `fit map legend, ${theme.toLowerCase()}, ${density}`);
         await closeMessages(page);
@@ -347,12 +348,12 @@ export async function fitMapChecks(h) {
     assert.ok(share(checked.ok, (m) => m === 0) >= 0.9, 'the points that fit show the plain colors');
     await closeMessages(page);
     await shot(page, 'fit-map-narrow-bodice-light');
-    await page.getByRole('radio', { name: 'Dark' }).click();
+    await setTheme(page, 'Dark');
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
     await afterFrames(page);
     await axe(page, 'fit map on the narrow bodice, dark');
     await shot(page, 'fit-map-narrow-bodice-dark');
-    await page.getByRole('radio', { name: 'Light' }).click();
+    await setTheme(page, 'Light');
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
 
     // The glTF export: the same file with the map on as with it off.

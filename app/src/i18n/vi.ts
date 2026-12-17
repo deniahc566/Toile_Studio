@@ -66,6 +66,11 @@ export const vi: Record<MessageKey, string> = {
   'settings.light': 'Sáng',
   'settings.dark': 'Tối',
   'settings.language': 'Ngôn ngữ',
+  'settings.title': 'Cài đặt',
+  'settings.density': 'Mật độ',
+  'settings.densityAuto': 'Tự động',
+  'settings.densityCompact': 'Gọn',
+  'settings.densityTouch': 'Cảm ứng',
 
   'language.en': 'English',
   'language.vi': 'Tiếng Việt',
