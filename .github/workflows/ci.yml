@@ -57,6 +57,13 @@ jobs:
           path: app/dist
           include-hidden-files: true
           retention-days: 7
+      # The engine for node (app/scripts/node-engine.mjs: sample files and projects made with
+      # commands, opened with File > Open file in the browser test).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wasm-glue
+          path: app/src/generated
+          retention-days: 7
 
   browser:
     name: Browser test (Chromium, software WebGPU)
@@ -68,6 +75,10 @@ jobs:
         with:
           name: dist
           path: app/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: wasm-glue
+          path: app/src/generated
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -82,6 +93,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends libvulkan1
       - name: Browser test
         run: NODE_PATH="$(npm root -g)" node app/scripts/browser-test.mjs
+      # Pictures that a failed pixel comparison saved (browser-test-webgl2.mjs).
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-failures
+          path: app/test-failures
+          if-no-files-found: ignore
+          retention-days: 7
 
   deploy:
     name: Deploy to Cloudflare Pages
