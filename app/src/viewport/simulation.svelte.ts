@@ -114,7 +114,7 @@ export interface Comparison {
   maxMove: number;
   /** With a drag (tickets 17 and 34): the distance of the held vertex with the largest share from its target at the first position and after the frames (CPU), m, and how many vertices the drag holds. */
   drag: { before: number; after: number; held: number } | null;
-  /** The cloth's contacts with itself in the frames (ticket 46, CPU): the most found in a step, and the most that pushed. */
+  /** The cloth's contacts with itself in the frames (ticket 46, CPU): the most found in a frame, and the most that pushed at the end of one. */
   contacts: { found: number; touching: number };
 }
 

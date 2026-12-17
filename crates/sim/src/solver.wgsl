@@ -5,8 +5,8 @@
 //
 // Every buffer is declared once here; each entry point's bind group layout (gpu.rs) has only the
 // bindings it uses. Storage buffers per entry point (WebGPU's default limit is 8 per stage):
-// predict 5, solve 8, element_energy 6, update 4, limit 3, sew 2, normals 4, motion 3; the cloth's
-// contacts with itself (ticket 46): patch_bounds 4, patch_pairs 2, find_contacts 6, snapshot 2.
+// predict 5, solve 8, element_energy 6, update 5, limit 3, sew 2, normals 4, motion 3; the cloth's
+// contacts with itself (ticket 46): patch_bounds 5, patch_pairs 2, find_contacts 6, snapshot 2.
 // The body's field is a texture (ticket 15).
 
 struct Params {
@@ -32,6 +32,11 @@ struct Params {
     reach: f32,
     // The pieces (collide.rs `Collision::pieces`).
     pieces: u32,
+    // A frame's length, s (the closing of the cloth's contacts in a frame, ticket 46).
+    frame: f32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
 }
 
 // The slots of one colour (one per colour, at a dynamic offset).
@@ -153,9 +158,10 @@ const MAX_CONTACTS: u32 = 8u;
 const LIST: u32 = 25u;
 const MAX_CANDIDATES: u32 = 28u;
 const CANDIDATES: u32 = 8u;
-const BOUNDS: u32 = 3u;
+const BOUNDS: u32 = 4u;
 const REACH: f32 = 2.0;
 const REST_SLACK: f32 = 0.01;
+const SEAM_SLACK: f32 = 0.02;
 const SMOOTH: f32 = 0.5;
 const PARALLEL: f32 = 0.01;
 const EDGE_END: f32 = 0.05;
@@ -808,6 +814,10 @@ fn update(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     slots[i].velocity = vec4<f32>(v, change);
     slots[i].inertia = vec4<f32>(start, k);
+    // The distance of the slot's nearest contact, for the next step's start (ticket 46).
+    if params.patches != 0u {
+        measure_first(i);
+    }
 }
 
 // The energy check (ticket 42; cpu.rs, step 3, and energy.rs `limit_energy`): the excess so far
@@ -1035,41 +1045,65 @@ fn flags_of(t: u32) -> u32 {
     return shape[4u * params.count + t];
 }
 
-// A patch's slots (x..y) and triangles (z..w).
+// A patch's slots (x..y) and triangles (z..w); its region (the triangles with a corner among its
+// slots) is `patch_region_range`.
 fn patch_record(p: u32) -> vec4<u32> {
-    let b = 4u * params.count + params.triangles + 4u * p;
+    let b = 4u * params.count + params.triangles + 6u * p;
     return vec4<u32>(shape[b], shape[b + 1u], shape[b + 2u], shape[b + 3u]);
 }
 
+fn patch_region_range(p: u32) -> vec2<u32> {
+    let b = 4u * params.count + params.triangles + 6u * p;
+    return vec2<u32>(shape[b + 4u], shape[b + 5u]);
+}
+
 fn patch_slot(k: u32) -> u32 {
-    return shape[4u * params.count + params.triangles + 4u * params.patches + k];
+    return shape[4u * params.count + params.triangles + 6u * params.patches + k];
 }
 
 fn patch_triangle(k: u32) -> u32 {
-    return shape[5u * params.count + params.triangles + 4u * params.patches + k];
+    return shape[5u * params.count + params.triangles + 6u * params.patches + k];
+}
+
+fn links_at() -> u32 {
+    return 5u * params.count + 2u * params.triangles + 6u * params.patches;
+}
+
+fn sewn_at() -> u32 {
+    return links_at() + params.patches * ((params.patches + 31u) / 32u);
+}
+
+fn patch_region(k: u32) -> u32 {
+    return shape[sewn_at() + params.pieces * ((params.pieces + 31u) / 32u) + k];
 }
 
 // collide.rs `Collision::linked`.
 fn linked(p: u32, q: u32) -> bool {
     let row = (params.patches + 31u) / 32u;
-    let word = shape[5u * params.count + 2u * params.triangles + 4u * params.patches + p * row + q / 32u];
+    let word = shape[links_at() + p * row + q / 32u];
     return ((word >> (q % 32u)) & 1u) != 0u;
 }
 
 // collide.rs `Collision::sewn`.
 fn sewn(a: u32, b: u32) -> bool {
-    let links = 5u * params.count + 2u * params.triangles + 4u * params.patches
-        + params.patches * ((params.patches + 31u) / 32u);
     let row = (params.pieces + 31u) / 32u;
-    let word = shape[links + a * row + b / 32u];
+    let word = shape[sewn_at() + a * row + b / 32u];
     return ((word >> (b % 32u)) & 1u) != 0u;
 }
 
 struct PatchBounds {
     lo: vec3<f32>,
     hi: vec3<f32>,
+    velocity: vec3<f32>,
+    spread: f32,
     axis: vec3<f32>,
     cone: f32,
+}
+
+// collide.rs `PatchBounds::closing`.
+fn closing(a: PatchBounds, b: PatchBounds) -> f32 {
+    let d = a.velocity - b.velocity;
+    return params.frame * (sqrt(dot(d, d)) + a.spread + b.spread);
 }
 
 fn bounds_at(p: u32) -> u32 {
@@ -1082,8 +1116,14 @@ fn candidates_at(p: u32) -> u32 {
 
 fn patch_bound(p: u32) -> PatchBounds {
     let b = bounds_at(p);
+    let lo = bitcast<vec4<f32>>(collisions[b]);
     let axis = bitcast<vec4<f32>>(collisions[b + 2u]);
-    return PatchBounds(bitcast<vec3<f32>>(collisions[b].xyz), bitcast<vec3<f32>>(collisions[b + 1u].xyz), axis.xyz, axis.w);
+    return PatchBounds(lo.xyz, bitcast<vec3<f32>>(collisions[b + 1u].xyz), bitcast<vec3<f32>>(collisions[b + 3u].xyz), lo.w, axis.xyz, axis.w);
+}
+
+// The box of each triangle where the frame starts (2 vec4 each), after the patches' candidates.
+fn boxes_at(t: u32) -> u32 {
+    return params.count * (LIST + 1u) + params.patches * (BOUNDS + CANDIDATES) + 2u * t;
 }
 
 fn triangle_normal(t: u32) -> vec3<f32> {
@@ -1092,7 +1132,7 @@ fn triangle_normal(t: u32) -> vec3<f32> {
     return cross3(positions[v.y].xyz - a, positions[v.z].xyz - a);
 }
 
-// collide.rs `patch_bounds`.
+// collide.rs `patch_bounds`: also the boxes of the patch's triangles.
 @compute @workgroup_size(WORKGROUP)
 fn patch_bounds(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = id.x;
@@ -1100,17 +1140,34 @@ fn patch_bounds(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let record = patch_record(p);
+    for (var k = record.z; k < record.w; k++) {
+        let t = patch_triangle(k);
+        let v = triangles[t].v;
+        let a = positions[v.x].xyz;
+        let b = positions[v.y].xyz;
+        let c = positions[v.z].xyz;
+        let at = boxes_at(t);
+        collisions[at] = vec4<u32>(bitcast<vec3<u32>>(min(min(a, b), c)), 0u);
+        collisions[at + 1u] = vec4<u32>(bitcast<vec3<u32>>(max(max(a, b), c)), 0u);
+    }
+    var moving = vec3<f32>(0.0);
+    for (var k = record.x; k < record.y; k++) {
+        moving += slots[patch_slot(k)].velocity.xyz;
+    }
+    let velocity = moving / f32(max(record.y - record.x, 1u));
+    var widest = 0.0;
+    for (var k = record.x; k < record.y; k++) {
+        let w = slots[patch_slot(k)].velocity.xyz - velocity;
+        widest = max(widest, dot(w, w));
+    }
+    let spread = sqrt(widest);
+    let region = patch_region_range(p);
     let big = bitcast<f32>(0x7f7fffffu);
     var lo = vec3<f32>(big);
     var hi = vec3<f32>(-big);
-    for (var k = record.x; k < record.y; k++) {
-        let x = positions[patch_slot(k)].xyz;
-        lo = min(lo, x);
-        hi = max(hi, x);
-    }
     var sum = vec3<f32>(0.0);
-    for (var k = record.z; k < record.w; k++) {
-        let t = patch_triangle(k);
+    for (var k = region.x; k < region.y; k++) {
+        let t = patch_region(k);
         let v = triangles[t].v;
         let a = positions[v.x].xyz;
         let b = positions[v.y].xyz;
@@ -1125,8 +1182,8 @@ fn patch_bounds(@builtin(global_invocation_id) id: vec3<u32>) {
     if ss > 0.0 {
         axis = sum / sqrt(ss);
         cone = 1.0;
-        for (var k = record.z; k < record.w; k++) {
-            let n = triangle_normal(patch_triangle(k));
+        for (var k = region.x; k < region.y; k++) {
+            let n = triangle_normal(patch_region(k));
             let nn = dot(n, n);
             if nn > 0.0 {
                 cone = min(cone, dot(n, axis) / sqrt(nn));
@@ -1134,9 +1191,10 @@ fn patch_bounds(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
     let b = bounds_at(p);
-    collisions[b] = vec4<u32>(bitcast<vec3<u32>>(lo), 0u);
+    collisions[b] = bitcast<vec4<u32>>(vec4<f32>(lo, spread));
     collisions[b + 1u] = vec4<u32>(bitcast<vec3<u32>>(hi), 0u);
     collisions[b + 2u] = bitcast<vec4<u32>>(vec4<f32>(axis, cone));
+    collisions[b + 3u] = vec4<u32>(bitcast<vec3<u32>>(velocity), 0u);
 }
 
 // collide.rs `near`.
@@ -1173,7 +1231,7 @@ fn patch_pairs(@builtin(global_invocation_id) id: vec3<u32>) {
     var count = 0u;
     for (var q = 0u; q < params.patches; q++) {
         let b = patch_bound(q);
-        if !near(a, b, params.reach) {
+        if !near(a, b, params.reach + closing(a, b)) {
             continue;
         }
         if (q == p || linked(p, q)) && is_smooth(a, b, q == p) {
@@ -1209,11 +1267,8 @@ struct Box3 {
 }
 
 fn triangle_box(t: u32) -> Box3 {
-    let v = triangles[t].v;
-    let a = positions[v.x].xyz;
-    let b = positions[v.y].xyz;
-    let c = positions[v.z].xyz;
-    return Box3(min(min(a, b), c), max(max(a, b), c));
+    let at = boxes_at(t);
+    return Box3(bitcast<vec3<f32>>(collisions[at].xyz), bitcast<vec3<f32>>(collisions[at + 1u].xyz));
 }
 
 struct Nearest {
@@ -1279,7 +1334,7 @@ fn neighbours(a: u32, ra: vec3<f32>, b: u32, rb: vec3<f32>, reach: f32) -> bool 
             return true;
         }
     }
-    return sewn(a, b) && ra.z + rb.z <= near;
+    return sewn(a, b) && ra.z + rb.z <= reach + SEAM_SLACK;
 }
 
 // collide.rs `Scene::layer_side`: 1 or −1, 0 for none.
@@ -1316,7 +1371,7 @@ struct Found {
 }
 
 // collide.rs `Scene::vertex_triangle`.
-fn vertex_triangle(p: u32, t: u32) -> Found {
+fn vertex_triangle(p: u32, t: u32, margin: f32) -> Found {
     var out: Found;
     out.ok = false;
     let v = triangles[t].v;
@@ -1334,7 +1389,8 @@ fn vertex_triangle(p: u32, t: u32) -> Found {
     let gg = dot(g, g);
     let r = contacts[p].radius + contacts[v.x].radius;
     let reach = REACH * r;
-    if !(gg < reach * reach) {
+    let far = reach + margin;
+    if !(gg < far * far) {
         return out;
     }
     let flags = flags_of(t);
@@ -1385,7 +1441,7 @@ fn vertex_triangle(p: u32, t: u32) -> Found {
 }
 
 // collide.rs `Scene::edge_edge`: the two edges in a fixed order.
-fn edge_edge(ea: u32, eb: u32, fa: u32, fb: u32) -> Found {
+fn edge_edge(ea: u32, eb: u32, fa: u32, fb: u32, margin: f32) -> Found {
     var out: Found;
     out.ok = false;
     var e = vec2<u32>(min(ea, eb), max(ea, eb));
@@ -1424,7 +1480,8 @@ fn edge_edge(ea: u32, eb: u32, fa: u32, fb: u32) -> Found {
     let gg = dot(g, g);
     let r = contacts[e.x].radius + contacts[f.x].radius;
     let reach = REACH * r;
-    if !(gg < reach * reach) {
+    let far = reach + margin;
+    if !(gg < far * far) {
         return out;
     }
     let re = rest_point(e.x, e.y, e.x, s, 0.0);
@@ -1499,133 +1556,171 @@ fn add_found(c: Found, corner: u32) {
     found_count = min(count + 1u, MAX_CONTACTS);
 }
 
-// collide.rs `Scene::find`: the contacts of one slot, the nearest MAX_CONTACTS.
-@compute @workgroup_size(WORKGROUP)
-fn find_contacts(@builtin(global_invocation_id) id: vec3<u32>) {
-    let i = id.x;
-    if i >= params.count {
+// The slot's triangles and edges in `find_contacts` (collide.rs `RING`).
+const RING: u32 = 12u;
+var<private> ring_triangles: array<vec2<u32>, RING>;
+var<private> ring_triangle_lo: array<vec3<f32>, RING>;
+var<private> ring_triangle_hi: array<vec3<f32>, RING>;
+var<private> ring_edges: array<vec2<u32>, RING>;
+var<private> ring_edge_lo: array<vec3<f32>, RING>;
+var<private> ring_edge_hi: array<vec3<f32>, RING>;
+
+// collide.rs `ContactList::measure_first`: the distance of slot i's first contact, into its list.
+fn measure_first(i: u32) {
+    let base = i * LIST;
+    if collisions[base].x == 0u {
         return;
     }
+    let v = collisions[base + 1u];
+    let w = bitcast<vec4<f32>>(collisions[base + 2u]);
+    let gap = positions[v.x].xyz * w.x + positions[v.y].xyz * w.y + positions[v.z].xyz * w.z
+        + positions[v.w].xyz * w.w;
+    collisions[base].y = bitcast<u32>(dot(bitcast<vec3<f32>>(collisions[base + 3u].xyz), gap));
+}
+
+// collide.rs `Scene::find`: the contacts of one slot where a frame starts, the nearest
+// MAX_CONTACTS. The threads take the slots in the order of the patches (`patch_slot`), not of the
+// colours: the threads that run together then search the same patches (on a GPU that runs a
+// group of threads in step, each group waits for its slowest).
+@compute @workgroup_size(WORKGROUP)
+fn find_contacts(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= params.count {
+        return;
+    }
+    let i = patch_slot(id.x);
     found_count = 0u;
-    if ((shape[4u * i + 2u] >> 16u) & 1u) == 0u {
-        let reach = params.reach;
+    let own_patch = patch_of(i);
+    let cands = candidates_at(own_patch);
+    let count = collisions[cands].x;
+    if ((shape[4u * i + 2u] >> 16u) & 1u) == 0u && count > 0u {
         let xi = positions[i].xyz;
-        // As the vertex of a vertex–triangle contact.
-        let own = candidates_at(patch_of(i));
-        let owns = collisions[own].x;
-        for (var k = 0u; k < owns; k++) {
-            let q = candidate(own, k);
-            let b = patch_bound(q);
-            if !inside(xi, b.lo, b.hi, reach) {
-                continue;
-            }
-            let record = patch_record(q);
-            for (var m = record.z; m < record.w; m++) {
-                let t = patch_triangle(m);
-                let box = triangle_box(t);
-                if !inside(xi, box.lo, box.hi, reach) {
-                    continue;
-                }
-                let c = vertex_triangle(i, t);
-                if c.ok {
-                    add_found(c, 0u);
-                }
-            }
-        }
-        // As a corner of a triangle, and as an end of its edges.
+        // The slot's triangles and the edges that end at it, with their boxes.
+        var nt = 0u;
+        var ne = 0u;
+        var ring_lo = xi;
+        var ring_hi = xi;
         let first = adjacency[i];
         let last = adjacency[i + 1u];
         for (var e = first; e < last; e++) {
             let entry = adjacency[e];
-            if (entry >> 30u) != KIND_TRIANGLE {
+            if (entry >> 30u) != KIND_TRIANGLE || nt == RING {
                 continue;
             }
             let corner = (entry >> 28u) & 3u;
             let t = entry & ELEMENT_MASK;
+            let box = triangle_box(t);
+            ring_triangles[nt] = vec2<u32>(t, corner);
+            ring_triangle_lo[nt] = box.lo;
+            ring_triangle_hi[nt] = box.hi;
+            nt += 1u;
+            ring_lo = min(ring_lo, box.lo);
+            ring_hi = max(ring_hi, box.hi);
             let v = triangles[t].v;
             let flags = flags_of(t);
-            let box = triangle_box(t);
-            let near_t = candidates_at(patch_of(v.x));
-            let nears = collisions[near_t].x;
-            for (var k = 0u; k < nears; k++) {
-                let q = candidate(near_t, k);
-                let b = patch_bound(q);
-                if !overlap(box.lo, box.hi, b.lo, b.hi, reach) {
+            for (var h = 0u; h < 2u; h++) {
+                var k = corner;
+                if h == 1u {
+                    k = (corner + 2u) % 3u;
+                }
+                if (flags & (1u << k)) == 0u || ne == RING {
                     continue;
                 }
-                let record = patch_record(q);
-                for (var m = record.x; m < record.y; m++) {
-                    let p = patch_slot(m);
-                    if !inside(positions[p].xyz, box.lo, box.hi, reach) {
+                let a = v[k];
+                let b = v[(k + 1u) % 3u];
+                let xa = positions[a].xyz;
+                let xb = positions[b].xyz;
+                ring_edges[ne] = vec2<u32>(a, b);
+                ring_edge_lo[ne] = min(xa, xb);
+                ring_edge_hi[ne] = max(xa, xb);
+                ne += 1u;
+            }
+        }
+        let own = patch_bound(own_patch);
+        for (var c = 0u; c < count; c++) {
+            let q = candidate(cands, c);
+            let b = patch_bound(q);
+            let margin = closing(own, b);
+            let reach = params.reach + margin;
+            if !overlap(ring_lo, ring_hi, b.lo, b.hi, reach) {
+                continue;
+            }
+            let record = patch_record(q);
+            // As a corner of a triangle: the patch's slots near the slot's triangles.
+            for (var m = record.x; m < record.y; m++) {
+                let p = patch_slot(m);
+                let xp = positions[p].xyz;
+                if !inside(xp, ring_lo, ring_hi, reach) {
+                    continue;
+                }
+                for (var k = 0u; k < nt; k++) {
+                    if !inside(xp, ring_triangle_lo[k], ring_triangle_hi[k], reach) {
                         continue;
                     }
-                    let c = vertex_triangle(p, t);
-                    // A vertex on an edge or a corner of `t` that is not `i`'s: no part.
-                    if c.ok && c.w[corner + 1u] != 0.0 {
-                        add_found(c, corner + 1u);
+                    let corner = ring_triangles[k].y;
+                    let found = vertex_triangle(p, ring_triangles[k].x, margin);
+                    // A vertex on an edge or a corner of the triangle that is not i's: no part.
+                    if found.ok && found.w[corner + 1u] != 0.0 {
+                        add_found(found, corner + 1u);
                     }
                 }
-                // The two edges of `t` that end at `i`: corner and corner + 2.
-                for (var h = 0u; h < 2u; h++) {
-                    var edge = corner;
-                    if h == 1u {
-                        edge = (corner + 2u) % 3u;
+            }
+            // The patch's triangles: as the vertex of a vertex–triangle contact, and as an end of
+            // an edge–edge contact with their edges.
+            for (var m = record.z; m < record.w; m++) {
+                let t2 = patch_triangle(m);
+                let box2 = triangle_box(t2);
+                if !overlap(ring_lo, ring_hi, box2.lo, box2.hi, reach) {
+                    continue;
+                }
+                if inside(xi, box2.lo, box2.hi, reach) {
+                    let found = vertex_triangle(i, t2, margin);
+                    if found.ok {
+                        add_found(found, 0u);
                     }
-                    if (flags & (1u << edge)) == 0u {
+                }
+                let v2 = triangles[t2].v;
+                let flags2 = flags_of(t2);
+                for (var k = 0u; k < ne; k++) {
+                    if !overlap(ring_edge_lo[k], ring_edge_hi[k], box2.lo, box2.hi, reach) {
                         continue;
                     }
-                    let ea = v[edge];
-                    let eb = v[(edge + 1u) % 3u];
-                    let e0 = positions[ea].xyz;
-                    let e1 = positions[eb].xyz;
-                    let elo = min(e0, e1);
-                    let ehi = max(e0, e1);
-                    for (var m = record.z; m < record.w; m++) {
-                        let t2 = patch_triangle(m);
-                        let box2 = triangle_box(t2);
-                        if !overlap(elo, ehi, box2.lo, box2.hi, reach) {
+                    for (var k2 = 0u; k2 < 3u; k2++) {
+                        if (flags2 & (1u << k2)) == 0u {
                             continue;
                         }
-                        let v2 = triangles[t2].v;
-                        let flags2 = flags_of(t2);
-                        for (var k2 = 0u; k2 < 3u; k2++) {
-                            if (flags2 & (1u << k2)) == 0u {
-                                continue;
+                        let fa = v2[k2];
+                        let fb = v2[(k2 + 1u) % 3u];
+                        let xc = positions[fa].xyz;
+                        let xd = positions[fb].xyz;
+                        if !overlap(ring_edge_lo[k], ring_edge_hi[k], min(xc, xd), max(xc, xd), reach) {
+                            continue;
+                        }
+                        let found = edge_edge(ring_edges[k].x, ring_edges[k].y, fa, fb, margin);
+                        if found.ok {
+                            var at = 0u;
+                            if found.v.y == i {
+                                at = 1u;
+                            } else if found.v.z == i {
+                                at = 2u;
+                            } else if found.v.w == i {
+                                at = 3u;
                             }
-                            let c = edge_edge(ea, eb, v2[k2], v2[(k2 + 1u) % 3u]);
-                            if c.ok {
-                                var at = 0u;
-                                if c.v.y == i {
-                                    at = 1u;
-                                } else if c.v.z == i {
-                                    at = 2u;
-                                } else if c.v.w == i {
-                                    at = 3u;
-                                }
-                                add_found(c, at);
-                            }
+                            add_found(found, at);
                         }
                     }
                 }
             }
         }
     }
-    // The distance of the nearest contact where the step starts (for `predict`).
-    var first = 0.0;
-    if found_count > 0u {
-        let v = found_v[0];
-        let w = found_w[0];
-        let gap = positions[v.x].xyz * w.x + positions[v.y].xyz * w.y + positions[v.z].xyz * w.z
-            + positions[v.w].xyz * w.w;
-        first = dot(bitcast<vec3<f32>>(found_n[0].xyz), gap);
-    }
     let base = i * LIST;
-    collisions[base] = vec4<u32>(found_count, bitcast<u32>(first), 0u, 0u);
+    collisions[base] = vec4<u32>(found_count, 0u, 0u, 0u);
     for (var k = 0u; k < found_count; k++) {
         collisions[base + 1u + 3u * k] = found_v[k];
         collisions[base + 2u + 3u * k] = bitcast<vec4<u32>>(found_w[k]);
         collisions[base + 3u + 3u * k] = found_n[k];
     }
+    // The distance of the nearest contact where the frame starts (for `predict`).
+    measure_first(i);
 }
 
 // The positions at the start of an iteration, for the contacts of the slots of one colour with

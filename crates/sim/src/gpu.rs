@@ -21,15 +21,16 @@
 //! | 12 | contacts (distance, friction, stiffness) | 16 B | STORAGE | r | r | | | | | | |
 //! | 13 | springs (seams, ticket 16: slots, weights, stiffness, last gap) | | STORAGE, COPY_DST, COPY_SRC | | r | r | | | rw | | |
 //! | 14 | changes (ticket 42: the change of each element's energy in a step; springs, triangles, hinges) | 4 B per element | STORAGE | | | rw | r | | | | |
-//! | 15 | collisions (ticket 46: each slot's contacts, the snapshot, the patches' bounds and candidates) | 416 B | STORAGE | r | rw | | | | | | |
+//! | 15 | collisions (ticket 46: each slot's contacts, the snapshot, the patches' bounds and candidates, the triangles' boxes) | 416 B | STORAGE | r | r | | rw | | | | |
 //! | 16 | drag (uniform, 2064 B: up to 64 held vertices; tickets 17 and 34) | | UNIFORM, COPY_DST | | ✓ | | ✓ | | | | |
 //! | 17 | shape (ticket 46: the broad phase's data that does not change) | | STORAGE | | | | | | | | |
 //!
 //! Storage buffers per stage: predict 5, solve 8, elements 6, update 4, limit 3, sew 2, normals 4,
 //! motion 3 (`solve` uses all of the default 8 since ticket 46; the drag of tickets 17 and 34 is a
 //! uniform). The cloth's contacts with itself (ticket 46, [`crate::collide`]) have four more entry
-//! points: `patch_bounds` (bindings 0, 2, 6, 15, 17), `patch_pairs` (0, 15, 17), `find_contacts`
-//! (0, 2, 5, 6, 10, 11, 12, 15, 17: 6 storage buffers) and `snapshot` (0, 2, 15).
+//! points: `patch_bounds` (bindings 0, 2, 3, 6, 15, 17), `patch_pairs` (0, 15, 17), `find_contacts`
+//! (0, 2, 5, 6, 10, 11, 12, 15, 17: 6 storage buffers) and `snapshot` (0, 2, 15); `predict` and
+//! `update` read and write it too (the start of a step against the nearest contact).
 //! Uniform buffers per stage: 4 in `solve` (params for the seams' damper of ticket 31, colour
 //! range, body, drag; the default is 12; the drag's 2064 B are far within the default 64 KiB per
 //! binding). The index buffer (u32, the triangles' corners) is for drawing only.
@@ -37,9 +38,9 @@
 //! device ([`ClothPipelines`] keeps the last one, so a cloth built again does not upload it
 //! again) and filled by the first frame that uses it (a copy from a staging buffer).
 //!
-//! **A frame** ([`GpuCloth::step`]): one compute pass; for each of the `substeps` steps (with the
-//! cloth's contacts with itself, ticket 46: first `patch_bounds`, `patch_pairs` and
-//! `find_contacts`), `predict`, `iterations` × (`snapshot` with the contacts, then `solve` once per
+//! **A frame** ([`GpuCloth::step`]): one compute pass; with the cloth's contacts with itself
+//! (ticket 46) first `patch_bounds`, `patch_pairs` and `find_contacts`; then for each of the
+//! `substeps` steps: `predict`, `iterations` × (`snapshot` with the contacts, then `solve` once per
 //! colour, the colour's slot range at its dynamic offset),
 //! `element_energy` (one thread per element: the change of its energy; ticket 42), `update` (the
 //! velocities, and the change of the energy each slot owns: its motion, its drag springs and the
@@ -126,6 +127,9 @@ pub struct ParamsUniform {
     pub reach: f32,
     /// The pieces ([`crate::collide::Collision::pieces`]).
     pub pieces: u32,
+    /// A frame's length, s (the cloth's contacts are found once a frame).
+    pub frame: f32,
+    pub pad: [u32; 3],
 }
 
 impl ParamsUniform {
@@ -148,6 +152,8 @@ impl ParamsUniform {
                 .map_or(0, |c| c.patch_count() as u32),
             reach: setup.collision.as_ref().map_or(0.0, |c| c.reach),
             pieces: setup.collision.as_ref().map_or(0, |c| c.pieces),
+            frame: params.frame_time,
+            pad: [0; 3],
         }
     }
 }
@@ -570,12 +576,12 @@ pub const SOLVE: [u32; 13] = [
     DRAG_BINDING,
 ];
 pub const ELEMENTS: [u32; 7] = [0, 2, 3, 6, 7, 13, 14];
-pub const UPDATE: [u32; 6] = [0, 2, 3, 5, 14, DRAG_BINDING];
+pub const UPDATE: [u32; 7] = [0, 2, 3, 5, 14, COLLISIONS_BINDING, DRAG_BINDING];
 pub const LIMIT: [u32; 4] = [0, 3, 4, 9];
 pub const SEW: [u32; 3] = [0, 2, 13];
 pub const NORMALS: [u32; 5] = [0, 2, 5, 6, 8];
 pub const MOTION: [u32; 4] = [0, 3, 4, 9];
-pub const PATCH_BOUNDS: [u32; 5] = [0, 2, 6, COLLISIONS_BINDING, SHAPE_BINDING];
+pub const PATCH_BOUNDS: [u32; 6] = [0, 2, 3, 6, COLLISIONS_BINDING, SHAPE_BINDING];
 pub const PATCH_PAIRS: [u32; 3] = [0, COLLISIONS_BINDING, SHAPE_BINDING];
 pub const FIND_CONTACTS: [u32; 9] = [0, 2, 5, 6, 10, 11, 12, COLLISIONS_BINDING, SHAPE_BINDING];
 pub const SNAPSHOT: [u32; 3] = [0, 2, COLLISIONS_BINDING];
@@ -1114,19 +1120,19 @@ impl GpuCloth {
         });
         let patches = self.patches;
         for _ in 0..frames {
+            if patches > 0 {
+                // The cloth's contacts with itself where the frame starts (ticket 46).
+                pass.set_pipeline(&pipelines.bounds.pipeline);
+                pass.set_bind_group(0, &self.bounds_group, &[]);
+                pass.dispatch_workgroups(patches.div_ceil(WORKGROUP), 1, 1);
+                pass.set_pipeline(&pipelines.pairs.pipeline);
+                pass.set_bind_group(0, &self.pairs_group, &[]);
+                pass.dispatch_workgroups(patches.div_ceil(WORKGROUP), 1, 1);
+                pass.set_pipeline(&pipelines.find.pipeline);
+                pass.set_bind_group(0, &self.find_group, &[]);
+                pass.dispatch_workgroups(groups, 1, 1);
+            }
             for _ in 0..self.params.substeps.max(1) {
-                if patches > 0 {
-                    // The cloth's contacts with itself where the step starts (ticket 46).
-                    pass.set_pipeline(&pipelines.bounds.pipeline);
-                    pass.set_bind_group(0, &self.bounds_group, &[]);
-                    pass.dispatch_workgroups(patches.div_ceil(WORKGROUP), 1, 1);
-                    pass.set_pipeline(&pipelines.pairs.pipeline);
-                    pass.set_bind_group(0, &self.pairs_group, &[]);
-                    pass.dispatch_workgroups(patches.div_ceil(WORKGROUP), 1, 1);
-                    pass.set_pipeline(&pipelines.find.pipeline);
-                    pass.set_bind_group(0, &self.find_group, &[]);
-                    pass.dispatch_workgroups(groups, 1, 1);
-                }
                 pass.set_pipeline(&pipelines.predict.pipeline);
                 pass.set_bind_group(0, &self.predict, &[]);
                 pass.dispatch_workgroups(groups, 1, 1);
@@ -1357,10 +1363,13 @@ impl GpuCloth {
 }
 
 /// The bytes of the `collisions` buffer of `setup` (ticket 46): the slots' lists and the
-/// snapshot, the patches' bounds and candidates (0 without the collision).
+/// snapshot, the patches' bounds and candidates, the triangles' boxes (0 without the
+/// collision).
 fn collisions_size(setup: &ClothSetup) -> usize {
     setup.collision.as_ref().map_or(0, |c| {
-        16 * (setup.vertex_count() * (LIST + 1) + c.patch_count() * (BOUNDS + CANDIDATES))
+        16 * (setup.vertex_count() * (LIST + 1)
+            + c.patch_count() * (BOUNDS + CANDIDATES)
+            + 2 * setup.triangles.len())
     })
 }
 

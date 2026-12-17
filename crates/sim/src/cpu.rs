@@ -29,11 +29,12 @@
 //! A drag (tickets 17 and 34, [`Drag`]) adds the spring of each held vertex to its block
 //! ([`crate::drag::DragPoint::force`]: `k (target − x)` up to the drag's reach, then that force).
 //!
-//! The cloth collides with itself and its other pieces (ticket 46, [`crate::collide`]): before
-//! step 1 each slot finds its contacts at the positions the step starts from
-//! ([`ClothContacts::detect`]); in step 2 each iteration starts with a snapshot of the positions,
-//! and a slot adds its contacts to its block after its elements
-//! ([`crate::collide::add_cloth_contacts`]; the slots of its own colour from the snapshot).
+//! The cloth collides with itself and its other pieces (ticket 46, [`crate::collide`]): where a
+//! frame starts each slot finds its contacts for the frame's steps ([`ClothContacts::detect`]);
+//! in step 1 a slot whose nearest contact touches starts as on the body; in step 2 each
+//! iteration starts with a snapshot of the positions, and a slot adds its contacts to its block
+//! after its elements ([`crate::collide::add_cloth_contacts`]; the slots of its own colour from
+//! the snapshot); after step 3 each slot measures its nearest contact for the next step.
 //!
 //! The start point matters because with an interactive budget the sweeps are far from converged
 //! (the membrane is hundreds of times stiffer than the inertia term of one step): the vertices
@@ -186,12 +187,28 @@ impl CpuSolver {
         self.contacts.as_ref()
     }
 
-    /// Simulates one frame (`params.substeps` steps).
+    /// Simulates one frame (`params.substeps` steps). The cloth's contacts with itself are found
+    /// where the frame starts (ticket 46, [`CpuSolver::find_contacts`]).
     pub fn frame(&mut self) {
+        self.find_contacts();
         for _ in 0..self.params.substeps.max(1) {
             self.step(self.params.step());
         }
         self.frames += 1;
+    }
+
+    /// Finds the cloth's contacts with itself for the next frame ([`ClothContacts::detect`]);
+    /// [`CpuSolver::frame`] does it. Nothing if the cloth does not collide with itself.
+    pub fn find_contacts(&mut self) {
+        if let (Some(contacts), Some(collision)) = (&mut self.contacts, &self.setup.collision) {
+            contacts.detect(
+                &self.setup,
+                collision,
+                &self.x,
+                &self.v,
+                self.params.frame_time,
+            );
+        }
     }
 
     /// One implicit Euler step of length `h`.
@@ -200,10 +217,6 @@ impl CpuSolver {
         let gravity = self.params.gravity * (h * h);
         let share = &self.setup.gravity_start;
         let keep = (1.0 - self.params.air_damping * h).max(0.0);
-        // 0. The cloth's contacts with itself (ticket 46), where the step starts.
-        if let (Some(contacts), Some(collision)) = (&mut self.contacts, &self.setup.collision) {
-            contacts.detect(&self.setup, collision, &self.x);
-        }
         // 1. Predict.
         for i in 0..self.x.len() {
             let x = self.x[i];
@@ -294,6 +307,10 @@ impl CpuSolver {
                     *v *= s;
                 }
             }
+        }
+        // The distance of each slot's nearest contact, for the next step's start (ticket 46).
+        if let Some(contacts) = &mut self.contacts {
+            contacts.measure_first(&self.x);
         }
         // 4. Seams (ticket 16): an open seam that does not close fast gets stiffer.
         for spring in &mut self.springs {

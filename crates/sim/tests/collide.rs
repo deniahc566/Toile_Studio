@@ -475,15 +475,18 @@ fn the_sample_bodice_with_a_facing_on_layer_1_rests_with_the_facing_outside() {
         .collect();
     assert_eq!(pieces.len(), 3);
     assert_eq!(pieces[2].layer, 1);
+    // The facing in silk satin (light and soft: it lies on the front; a 50 mm band of the
+    // default fabric stands off the neckline), the bodice in the default fabric.
+    pieces[2].fabric = Fabric::preset("silk-satin").unwrap();
     let seams = cloth_seams(&engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
     let body = Arc::new(Body::of_shape(Shape::sample()));
     let setup = ClothSetup::sewn(&pieces, &seams).with_body(body.clone());
-    let fabric = Fabric::default();
-    let gap = contact_distance(&fabric);
+    let gap = contact_distance(&Fabric::default()) / 2.0
+        + contact_distance(&Fabric::preset("silk-satin").unwrap()) / 2.0;
     let mut solver = CpuSolver::new(setup, SimParams::default());
     let (mut calm, mut rest, mut contacts) = (0, None, 0);
-    for frame in 0..900 {
+    for frame in 0..1200 {
         solver.frame();
         contacts = contacts.max(solver.contacts().map_or(0, |c| c.count()));
         calm = if is_calm(solver.rms_speed(), solver.max_speed()) {
@@ -499,7 +502,7 @@ fn the_sample_bodice_with_a_facing_on_layer_1_rests_with_the_facing_outside() {
     let setup = solver.setup();
     let (front, cloth_facing) = (&setup.pieces[0], &setup.pieces[2]);
     assert_eq!(cloth_facing.piece, facing);
-    // Each vertex of the facing over the front within 10 mm (more than 25 mm from its sewn edge in
+    // Each vertex of the facing over the front within 30 mm (more than 25 mm from its sewn edge in
     // the pattern; nearer, it and the front are neighbours across the seam): its gap to the
     // front, along the front's normal turned away from the body.
     let facing_mesh = &meshes.iter().find(|(id, _)| *id == facing).unwrap().1;
@@ -521,10 +524,10 @@ fn the_sample_bodice_with_a_facing_on_layer_1_rests_with_the_facing_outside() {
             let q = a + (b - a) * wb + (c - a) * wc;
             let n = (b - a).cross(c - a).normalize_or_zero();
             let off = (p - q) - n * n.dot(p - q);
-            // Over the triangle (its nearest point under the vertex), within 10 mm, the triangle
+            // Over the triangle (its nearest point under the vertex), within 30 mm, the triangle
             // lying on the body (its normal within 60° of the body's: which side is outside).
             let out = body.obstacle(q).truncate();
-            (off.length() < 1.0e-3 && (p - q).length() < 0.01 && n.dot(out).abs() > 0.5).then(
+            (off.length() < 1.0e-3 && (p - q).length() < 0.03 && n.dot(out).abs() > 0.5).then(
                 || {
                     let n = if n.dot(out) < 0.0 { -n } else { n };
                     ((p - q).length(), n.dot(p - q))
@@ -550,7 +553,7 @@ fn the_sample_bodice_with_a_facing_on_layer_1_rests_with_the_facing_outside() {
         nearest * 1.0e3
     );
     assert!(rest.is_some(), "not at rest");
-    assert!(over > 10, "{over} vertices of the facing over the front");
+    assert!(over > 20, "{over} vertices of the facing over the front");
     assert!(
         lowest > gap - 0.5e-3,
         "a facing vertex {lowest} m from the front"

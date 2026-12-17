@@ -75,6 +75,10 @@ pub const REACH: f32 = 2.0;
 /// Two slots of one piece are neighbours (no contact) while their rest distance is at most their
 /// distance now plus this, metres (see the module docs).
 pub const REST_SLACK: f32 = 0.01;
+/// Two points of two pieces sewn to each other are neighbours while their rest distances to the
+/// seams add up to at most their contact's reach plus this, metres: about 12 mm on each side of
+/// a seam line, where the two layers are joined.
+pub const SEAM_SLACK: f32 = 0.02;
 /// The contacts of one slot (the nearest).
 pub const MAX_CONTACTS: usize = 8;
 /// The patches that one patch may touch.
@@ -99,8 +103,11 @@ const TINY: f32 = 1.0e-12;
 pub const LIST: usize = 1 + 3 * MAX_CONTACTS;
 /// The `vec4`s of a patch's candidates: the count, then 4 per `vec4`.
 pub const CANDIDATES: usize = 1 + MAX_CANDIDATES / 4;
-/// The `vec4`s of a patch's bounds: the box's corners, the cone.
-pub const BOUNDS: usize = 3;
+/// The `vec4`s of a patch's bounds: the box's corners (with the spread), the cone, the velocity.
+pub const BOUNDS: usize = 4;
+/// The triangles (and the edges) of a slot that its search takes: a mesher's vertex has at most
+/// about 8.
+pub const RING: usize = 12;
 /// The rest slack in the pattern's millimetres (patch neighbours).
 const REST_SLACK_MM: f32 = REST_SLACK * 1000.0;
 
@@ -120,11 +127,13 @@ pub struct Collision {
     pub slots: Vec<[u32; 4]>,
     /// Per triangle: the edges and corners it owns (see [`CORNER_BITS`]).
     pub flags: Vec<u32>,
-    /// Per patch: its slots and its triangles, ranges in [`Collision::patch_slots`] and
-    /// [`Collision::patch_triangles`].
-    pub patches: Vec<[u32; 4]>,
+    /// Per patch: its slots, its triangles (those whose first corner is its) and its region (the
+    /// triangles with a corner among its slots: its box and its cone), ranges in
+    /// [`Collision::patch_slots`], [`Collision::patch_triangles`] and [`Collision::patch_regions`].
+    pub patches: Vec<[u32; 6]>,
     pub patch_slots: Vec<u32>,
     pub patch_triangles: Vec<u32>,
+    pub patch_regions: Vec<u32>,
     /// The patches that are neighbours (in the pattern, or across a seam): a bit per pair, a row
     /// of [`Collision::row`] words per patch.
     pub links: Vec<u32>,
@@ -189,19 +198,35 @@ impl Collision {
         let mut patches = Vec::with_capacity(lists.len());
         let mut patch_slots = Vec::with_capacity(count);
         let mut patch_triangles = Vec::with_capacity(setup.triangles.len());
-        for (p, (list, triangles)) in lists.iter().enumerate() {
-            let start = patch_slots.len() as u32;
+        for (p, (list, _)) in lists.iter().enumerate() {
             for &slot in list {
                 slots[slot as usize][2] |= (p as u32) << 17;
-                patch_slots.push(slot);
             }
+        }
+        let mut regions: Vec<Vec<u32>> = vec![Vec::new(); lists.len()];
+        for (t, triangle) in setup.triangles.iter().enumerate() {
+            for k in 0..3 {
+                let p = (slots[triangle.v[k] as usize][2] >> 17) as usize;
+                if regions[p].last() != Some(&(t as u32)) {
+                    regions[p].push(t as u32);
+                }
+            }
+        }
+        let mut patch_regions = Vec::with_capacity(setup.triangles.len() * 2);
+        for (p, (list, triangles)) in lists.iter().enumerate() {
+            let start = patch_slots.len() as u32;
+            patch_slots.extend_from_slice(list);
             let first = patch_triangles.len() as u32;
             patch_triangles.extend_from_slice(triangles);
+            let region = patch_regions.len() as u32;
+            patch_regions.extend_from_slice(&regions[p]);
             patches.push([
                 start,
                 patch_slots.len() as u32,
                 first,
                 patch_triangles.len() as u32,
+                region,
+                patch_regions.len() as u32,
             ]);
         }
         let row = lists.len().div_ceil(32);
@@ -256,6 +281,7 @@ impl Collision {
             patches,
             patch_slots,
             patch_triangles,
+            patch_regions,
             links,
             sewn,
             pieces: setup.pieces.len() as u32,
@@ -278,17 +304,18 @@ impl Collision {
     }
 
     /// The GPU buffer (`shape` in `solver.wgsl`): per slot its 4 words, per triangle its flags,
-    /// per patch its 4 words, the patches' slots, their triangles, the links of the patches, the
-    /// pieces sewn to each other.
+    /// per patch its 6 words, the patches' slots, their triangles, the links of the patches, the
+    /// pieces sewn to each other, the patches' regions.
     pub fn words(&self) -> Vec<u32> {
         let mut words = Vec::with_capacity(
             self.slots.len() * 4
                 + self.flags.len()
-                + self.patches.len() * 4
+                + self.patches.len() * 6
                 + self.patch_slots.len()
                 + self.patch_triangles.len()
                 + self.links.len()
-                + self.sewn.len(),
+                + self.sewn.len()
+                + self.patch_regions.len(),
         );
         words.extend(self.slots.iter().flatten());
         words.extend_from_slice(&self.flags);
@@ -297,6 +324,7 @@ impl Collision {
         words.extend_from_slice(&self.patch_triangles);
         words.extend_from_slice(&self.links);
         words.extend_from_slice(&self.sewn);
+        words.extend_from_slice(&self.patch_regions);
         words
     }
 
@@ -469,7 +497,8 @@ pub struct ClothContact {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ContactList {
     pub count: u32,
-    /// The distance `n · g` of the first (nearest) contact where the step starts, m.
+    /// The distance `n · g` of the first (nearest) contact where the step starts, m (measured
+    /// where the frame starts and at the end of each step).
     pub first: f32,
     pub contacts: [ClothContact; MAX_CONTACTS],
 }
@@ -487,6 +516,15 @@ impl Default for ContactList {
 impl ContactList {
     pub fn contacts(&self) -> &[ClothContact] {
         &self.contacts[..self.count as usize]
+    }
+
+    /// Measures [`ContactList::first`] at `x`.
+    pub fn measure_first(&mut self, x: &[Vec3]) {
+        if let Some(c) = self.contacts().first() {
+            let at = |k: usize| x[c.v[k] as usize];
+            let gap = at(0) * c.w[0] + at(1) * c.w[1] + at(2) * c.w[2] + at(3) * c.w[3];
+            self.first = Vec3::from_array(c.n).dot(gap);
+        }
     }
 
     /// The start of a step for its slot at `x` (`motion` from `x` to the start point; `gravity`
@@ -559,14 +597,27 @@ impl Finder {
     }
 }
 
-/// A patch's bounds in a step: its box and the cone of its triangles' normals (the axis, and the
-/// cosine of the largest angle of a normal from it; −1 if there is no axis).
+/// A patch's bounds where a frame starts: the box of its region, the mean velocity of its slots
+/// and the most a slot's velocity is from it (m/s: the patch moves as a whole and spreads), and
+/// the cone of its region's normals (the axis, and the cosine of the largest angle of a normal
+/// from it; −1 if there is no axis).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PatchBounds {
     pub min: Vec3,
     pub max: Vec3,
+    pub velocity: Vec3,
+    pub spread: f32,
     pub axis: Vec3,
     pub cone: f32,
+}
+
+impl PatchBounds {
+    /// The most two slots of this patch and `other` can close on each other in `frame` seconds,
+    /// metres.
+    pub fn closing(&self, other: &PatchBounds, frame: f32) -> f32 {
+        let d = self.velocity - other.velocity;
+        frame * (d.dot(d).sqrt() + self.spread + other.spread)
+    }
 }
 
 /// `a × b`, written out as `cross3` in `solver.wgsl`.
@@ -582,6 +633,8 @@ pub fn cross3(a: Vec3, b: Vec3) -> Vec3 {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ClothContacts {
     pub bounds: Vec<PatchBounds>,
+    /// The box of each triangle where the frame starts.
+    pub boxes: Vec<[Vec3; 2]>,
     /// Per patch: how many patches it may touch, and they.
     pub candidates: Vec<(u32, [u32; MAX_CANDIDATES])>,
     /// Per slot.
@@ -590,11 +643,12 @@ pub struct ClothContacts {
     pub snapshot: Vec<Vec3>,
 }
 
-/// What the narrow phase needs of the cloth in a step.
+/// What the narrow phase needs of the cloth where a frame starts.
 struct Scene<'a> {
     setup: &'a ClothSetup,
     collision: &'a Collision,
     x: &'a [Vec3],
+    boxes: &'a [[Vec3; 2]],
     body: Option<&'a Body>,
 }
 
@@ -605,34 +659,55 @@ impl ClothContacts {
                 PatchBounds {
                     min: Vec3::ZERO,
                     max: Vec3::ZERO,
+                    velocity: Vec3::ZERO,
+                    spread: 0.0,
                     axis: Vec3::ZERO,
                     cone: -1.0,
                 };
                 collision.patch_count()
             ],
+            boxes: vec![[Vec3::ZERO; 2]; setup.triangles.len()],
             candidates: vec![(0, [0; MAX_CANDIDATES]); collision.patch_count()],
             lists: vec![ContactList::default(); setup.vertex_count()],
             snapshot: setup.positions.clone(),
         }
     }
 
-    /// Finds the contacts of the cloth at `x` (the start of a step): `patch_bounds`,
-    /// `patch_pairs` and `find_contacts` in `solver.wgsl`.
-    pub fn detect(&mut self, setup: &ClothSetup, collision: &Collision, x: &[Vec3]) {
+    /// Finds the contacts of the cloth at `x` moving at `v` (where a frame starts; `frame` is its
+    /// length, s): `patch_bounds`, `patch_pairs` and `find_contacts` in `solver.wgsl`. A pair is
+    /// found within its reach and the distance its patches can close on each other in the frame
+    /// at the velocities they have ([`PatchBounds::closing`]).
+    pub fn detect(
+        &mut self,
+        setup: &ClothSetup,
+        collision: &Collision,
+        x: &[Vec3],
+        v: &[Vec3],
+        frame: f32,
+    ) {
         for (p, bounds) in self.bounds.iter_mut().enumerate() {
-            *bounds = patch_bounds(setup, collision, x, p);
+            *bounds = patch_bounds(setup, collision, x, v, p, &mut self.boxes);
         }
         for p in 0..self.candidates.len() {
-            self.candidates[p] = patch_pairs(collision, &self.bounds, p);
+            self.candidates[p] = patch_pairs(collision, &self.bounds, p, frame);
         }
         let scene = Scene {
             setup,
             collision,
             x,
+            boxes: &self.boxes,
             body: setup.body.as_deref(),
         };
         for (i, list) in self.lists.iter_mut().enumerate() {
-            *list = scene.find(i as u32, &self.bounds, &self.candidates);
+            *list = scene.find(i as u32, &self.bounds, &self.candidates, frame);
+        }
+    }
+
+    /// The distance of each list's first contact at `x` (the end of a step, for the next step's
+    /// start; `update` in `solver.wgsl`).
+    pub fn measure_first(&mut self, x: &[Vec3]) {
+        for list in &mut self.lists {
+            list.measure_first(x);
         }
     }
 
@@ -656,16 +731,36 @@ impl ClothContacts {
     }
 }
 
-/// `patch_bounds` in `solver.wgsl`.
-fn patch_bounds(setup: &ClothSetup, collision: &Collision, x: &[Vec3], p: usize) -> PatchBounds {
-    let [s0, s1, t0, t1] = collision.patches[p];
+/// `patch_bounds` in `solver.wgsl`; also the boxes of the patch's triangles.
+fn patch_bounds(
+    setup: &ClothSetup,
+    collision: &Collision,
+    x: &[Vec3],
+    v: &[Vec3],
+    p: usize,
+    boxes: &mut [[Vec3; 2]],
+) -> PatchBounds {
+    let [s0, s1, t0, t1, r0, r1] = collision.patches[p];
+    for &t in &collision.patch_triangles[t0 as usize..t1 as usize] {
+        let v = setup.triangles[t as usize].v;
+        let [a, b, c] = [v[0], v[1], v[2]].map(|s| x[s as usize]);
+        boxes[t as usize] = [a.min(b).min(c), a.max(b).max(c)];
+    }
+    let slots = &collision.patch_slots[s0 as usize..s1 as usize];
+    let mut sum = Vec3::ZERO;
+    for &s in slots {
+        sum += v[s as usize];
+    }
+    let velocity = sum / slots.len().max(1) as f32;
+    let mut spread = 0.0f32;
+    for &s in slots {
+        let w = v[s as usize] - velocity;
+        spread = spread.max(w.dot(w));
+    }
+    let spread = spread.sqrt();
     let mut lo = Vec3::splat(f32::MAX);
     let mut hi = Vec3::splat(-f32::MAX);
-    for &s in &collision.patch_slots[s0 as usize..s1 as usize] {
-        lo = lo.min(x[s as usize]);
-        hi = hi.max(x[s as usize]);
-    }
-    let triangles = &collision.patch_triangles[t0 as usize..t1 as usize];
+    let triangles = &collision.patch_regions[r0 as usize..r1 as usize];
     let normal = |t: u32| {
         let v = setup.triangles[t as usize].v;
         let a = x[v[0] as usize];
@@ -685,6 +780,8 @@ fn patch_bounds(setup: &ClothSetup, collision: &Collision, x: &[Vec3], p: usize)
         return PatchBounds {
             min: lo,
             max: hi,
+            velocity,
+            spread,
             axis: Vec3::ZERO,
             cone: -1.0,
         };
@@ -701,6 +798,8 @@ fn patch_bounds(setup: &ClothSetup, collision: &Collision, x: &[Vec3], p: usize)
     PatchBounds {
         min: lo,
         max: hi,
+        velocity,
+        spread,
         axis,
         cone,
     }
@@ -729,18 +828,19 @@ fn smooth(a: &PatchBounds, b: &PatchBounds, same: bool) -> bool {
     half_cos * cone - half_sin * sin > SMOOTH
 }
 
-/// `patch_pairs` in `solver.wgsl`: the patches that patch `p` may touch, in order (the first
-/// [`MAX_CANDIDATES`]).
+/// `patch_pairs` in `solver.wgsl`: the patches that patch `p` may touch in a frame of `frame`
+/// seconds, in order (the first [`MAX_CANDIDATES`]).
 fn patch_pairs(
     collision: &Collision,
     bounds: &[PatchBounds],
     p: usize,
+    frame: f32,
 ) -> (u32, [u32; MAX_CANDIDATES]) {
     let mut list = [0u32; MAX_CANDIDATES];
     let mut count = 0usize;
     let a = &bounds[p];
     for (q, b) in bounds.iter().enumerate() {
-        if !near(a, b, collision.reach) {
+        if !near(a, b, collision.reach + a.closing(b, frame)) {
             continue;
         }
         if (q == p || collision.linked(p, q)) && smooth(a, b, q == p) {
@@ -850,7 +950,7 @@ impl Scene<'_> {
                 return true;
             }
         }
-        self.collision.sewn(a, b) && sa + sb <= near
+        self.collision.sewn(a, b) && sa + sb <= reach + SEAM_SLACK
     }
 
     /// The side of a contact between slot `a`'s element and slot `b`'s at `x` with the unit
@@ -875,9 +975,10 @@ impl Scene<'_> {
         Some(if la > lb { out } else { -out })
     }
 
-    /// The vertex–triangle contact of slot `p` and triangle `t`, with its key: `vertex_triangle`
+    /// The vertex–triangle contact of slot `p` and triangle `t` within its reach and `margin`
+    /// (m: the frame's closing), with its key: `vertex_triangle`
     /// in `solver.wgsl`.
-    fn vertex_triangle(&self, p: u32, t: u32) -> Option<(ClothContact, f32)> {
+    fn vertex_triangle(&self, p: u32, t: u32, margin: f32) -> Option<(ClothContact, f32)> {
         let v = self.setup.triangles[t as usize].v;
         if p == v[0] || p == v[1] || p == v[2] {
             return None;
@@ -891,7 +992,8 @@ impl Scene<'_> {
         let gg = g.dot(g);
         let r = self.radius(p) + self.radius(v[0]);
         let reach = REACH * r;
-        if !(gg < reach * reach) {
+        let far = reach + margin;
+        if !(gg < far * far) {
             return None;
         }
         let flags = self.collision.flags[t as usize];
@@ -945,9 +1047,10 @@ impl Scene<'_> {
         ))
     }
 
-    /// The edge–edge contact of the edges `e` and `f` (slot pairs), with its key, the two in a
-    /// fixed order whichever slot finds it: `edge_edge` in `solver.wgsl`.
-    fn edge_edge(&self, e: [u32; 2], f: [u32; 2]) -> Option<(ClothContact, f32)> {
+    /// The edge–edge contact of the edges `e` and `f` (slot pairs) within its reach and `margin`,
+    /// with its key, the two in a fixed order whichever slot finds it: `edge_edge` in
+    /// `solver.wgsl`.
+    fn edge_edge(&self, e: [u32; 2], f: [u32; 2], margin: f32) -> Option<(ClothContact, f32)> {
         let e = [e[0].min(e[1]), e[0].max(e[1])];
         let f = [f[0].min(f[1]), f[0].max(f[1])];
         let [e, f] = if e < f { [e, f] } else { [f, e] };
@@ -980,7 +1083,8 @@ impl Scene<'_> {
         let gg = g.dot(g);
         let r = self.radius(e[0]) + self.radius(f[0]);
         let reach = REACH * r;
-        if !(gg < reach * reach) {
+        let far = reach + margin;
+        if !(gg < far * far) {
             return None;
         }
         let c = self.collision;
@@ -1014,67 +1118,76 @@ impl Scene<'_> {
 
     /// The box of a triangle's corners.
     fn triangle_box(&self, t: u32) -> (Vec3, Vec3) {
-        let v = self.setup.triangles[t as usize].v;
-        let [a, b, c] = [v[0], v[1], v[2]].map(|s| self.x[s as usize]);
-        (a.min(b).min(c), a.max(b).max(c))
+        let [lo, hi] = self.boxes[t as usize];
+        (lo, hi)
     }
 
-    /// The contacts of slot `i`: `find_contacts` in `solver.wgsl`.
+    /// The contacts of slot `i` where a frame of `frame` seconds starts: `find_contacts` in
+    /// `solver.wgsl`. Against each patch that the slot's patch may touch: as the vertex of a
+    /// vertex–triangle contact, as a corner of the triangle of one, and as an end of an edge–edge
+    /// contact (its triangles and its edges, the first [`RING`], with their boxes).
     fn find(
         &self,
         i: u32,
         bounds: &[PatchBounds],
         candidates: &[(u32, [u32; MAX_CANDIDATES])],
+        frame: f32,
     ) -> ContactList {
         let c = self.collision;
         let mut finder = Finder::default();
-        if c.pinned(i) {
+        let (count, list) = &candidates[c.patch(i)];
+        if c.pinned(i) || *count == 0 {
             return finder.list;
         }
-        let reach = c.reach;
         let xi = self.x[i as usize];
-        let triangles_of = |q: u32| {
-            let [_, _, t0, t1] = c.patches[q as usize];
-            &c.patch_triangles[t0 as usize..t1 as usize]
-        };
-        // As the vertex of a vertex–triangle contact.
-        let (count, list) = &candidates[c.patch(i)];
-        for &q in &list[..*count as usize] {
-            let b = &bounds[q as usize];
-            if !inside(xi, b.min, b.max, reach) {
-                continue;
-            }
-            for &t in triangles_of(q) {
-                let (lo, hi) = self.triangle_box(t);
-                if !inside(xi, lo, hi, reach) {
-                    continue;
-                }
-                if let Some((contact, key)) = self.vertex_triangle(i, t) {
-                    finder.add(contact, key);
-                }
-            }
-        }
-        // As a corner of a triangle, and as an end of its edges.
+        // The slot's triangles (with its corner) and the edges that end at it (each in the
+        // triangle that owns it), with their boxes, and the box of them all.
+        let mut triangles = [(0u32, 0u32, Vec3::ZERO, Vec3::ZERO); RING];
+        let mut edges = [(0u32, 0u32, Vec3::ZERO, Vec3::ZERO); RING];
+        let (mut nt, mut ne) = (0, 0);
+        let (mut ring_lo, mut ring_hi) = (xi, xi);
         for &e in self.setup.entries(i as usize) {
             let (kind, corner, t) = split_entry(e);
-            if kind != KIND_TRIANGLE {
+            if kind != KIND_TRIANGLE || nt == RING {
                 continue;
             }
+            let (lo, hi) = self.triangle_box(t);
+            triangles[nt] = (t, corner, lo, hi);
+            nt += 1;
+            ring_lo = ring_lo.min(lo);
+            ring_hi = ring_hi.max(hi);
             let v = self.setup.triangles[t as usize].v;
             let flags = c.flags[t as usize];
-            let (lo, hi) = self.triangle_box(t);
-            let (count, list) = &candidates[c.patch(v[0])];
-            for &q in &list[..*count as usize] {
-                let b = &bounds[q as usize];
-                if !overlap(lo, hi, b.min, b.max, reach) {
+            for k in [corner, (corner + 2) % 3] {
+                if flags & (1 << k) == 0 || ne == RING {
                     continue;
                 }
-                let [s0, s1, _, _] = c.patches[q as usize];
-                for &p in &c.patch_slots[s0 as usize..s1 as usize] {
-                    if !inside(self.x[p as usize], lo, hi, reach) {
+                let (a, b) = (v[k as usize], v[((k + 1) % 3) as usize]);
+                let (xa, xb) = (self.x[a as usize], self.x[b as usize]);
+                edges[ne] = (a, b, xa.min(xb), xa.max(xb));
+                ne += 1;
+            }
+        }
+        let own = &bounds[c.patch(i)];
+        for &q in &list[..*count as usize] {
+            let b = &bounds[q as usize];
+            let margin = own.closing(b, frame);
+            let reach = c.reach + margin;
+            if !overlap(ring_lo, ring_hi, b.min, b.max, reach) {
+                continue;
+            }
+            let [s0, s1, t0, t1, _, _] = c.patches[q as usize];
+            // As a corner of a triangle: the patch's slots near the slot's triangles.
+            for &p in &c.patch_slots[s0 as usize..s1 as usize] {
+                let xp = self.x[p as usize];
+                if !inside(xp, ring_lo, ring_hi, reach) {
+                    continue;
+                }
+                for &(t, corner, lo, hi) in &triangles[..nt] {
+                    if !inside(xp, lo, hi, reach) {
                         continue;
                     }
-                    if let Some((mut contact, key)) = self.vertex_triangle(p, t) {
+                    if let Some((mut contact, key)) = self.vertex_triangle(p, t, margin) {
                         // A vertex on an edge or a corner of `t` that is not `i`'s: no part.
                         contact.corner = corner + 1;
                         if contact.w[contact.corner as usize] != 0.0 {
@@ -1082,42 +1195,44 @@ impl Scene<'_> {
                         }
                     }
                 }
-                // The two edges of `t` that end at `i`: k = corner and k = corner + 2.
-                for k in [corner, (corner + 2) % 3] {
-                    if flags & (1 << k) == 0 {
+            }
+            // The patch's triangles: as the vertex of a vertex–triangle contact, and as an end of
+            // an edge–edge contact with their edges.
+            for &t2 in &c.patch_triangles[t0 as usize..t1 as usize] {
+                let (lo2, hi2) = self.triangle_box(t2);
+                if !overlap(ring_lo, ring_hi, lo2, hi2, reach) {
+                    continue;
+                }
+                if inside(xi, lo2, hi2, reach)
+                    && let Some((contact, key)) = self.vertex_triangle(i, t2, margin)
+                {
+                    finder.add(contact, key);
+                }
+                let v2 = self.setup.triangles[t2 as usize].v;
+                let flags2 = c.flags[t2 as usize];
+                for &(a, b, elo, ehi) in &edges[..ne] {
+                    if !overlap(elo, ehi, lo2, hi2, reach) {
                         continue;
                     }
-                    let edge = [v[k as usize], v[((k + 1) % 3) as usize]];
-                    let (e0, e1) = (self.x[edge[0] as usize], self.x[edge[1] as usize]);
-                    let (elo, ehi) = (e0.min(e1), e0.max(e1));
-                    for &t2 in triangles_of(q) {
-                        let (lo2, hi2) = self.triangle_box(t2);
-                        if !overlap(elo, ehi, lo2, hi2, reach) {
+                    for k2 in 0..3 {
+                        if flags2 & (1 << k2) == 0 {
                             continue;
                         }
-                        let v2 = self.setup.triangles[t2 as usize].v;
-                        let flags2 = c.flags[t2 as usize];
-                        for k2 in 0..3 {
-                            if flags2 & (1 << k2) == 0 {
-                                continue;
-                            }
-                            let other = [v2[k2], v2[(k2 + 1) % 3]];
-                            if let Some((mut contact, key)) = self.edge_edge(edge, other) {
-                                contact.corner =
-                                    contact.v.iter().position(|&s| s == i).unwrap_or(0) as u32;
-                                finder.add(contact, key);
-                            }
+                        let other = [v2[k2], v2[(k2 + 1) % 3]];
+                        let (xc, xd) = (self.x[other[0] as usize], self.x[other[1] as usize]);
+                        if !overlap(elo, ehi, xc.min(xd), xc.max(xd), reach) {
+                            continue;
+                        }
+                        if let Some((mut contact, key)) = self.edge_edge([a, b], other, margin) {
+                            contact.corner =
+                                contact.v.iter().position(|&s| s == i).unwrap_or(0) as u32;
+                            finder.add(contact, key);
                         }
                     }
                 }
             }
         }
-        // The distance of the nearest contact where the step starts (for `ContactList::start`).
-        if let Some(c) = finder.list.contacts().first() {
-            let x = |k: usize| self.x[c.v[k] as usize];
-            let gap = x(0) * c.w[0] + x(1) * c.w[1] + x(2) * c.w[2] + x(3) * c.w[3];
-            finder.list.first = Vec3::from_array(c.n).dot(gap);
-        }
+        finder.list.measure_first(self.x);
         finder.list
     }
 }

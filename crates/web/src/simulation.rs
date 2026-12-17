@@ -798,9 +798,9 @@ impl ViewportCanvas {
     }
 
     /// Runs the CPU reference from the cloth's first position for `frames` frames, with the
-    /// cloth's drag (tests, ticket 46): the most contacts of the cloth with itself in a step
+    /// cloth's drag (tests, ticket 46): the most contacts of the cloth with itself in a frame
     /// (`found`, each contact once per slot that has it in its list) and the most of them that
-    /// push at the end of a step (`touching`, closer than their contact distance); 0 if it does
+    /// push at the end of a frame (`touching`, closer than their contact distance); 0 if it does
     /// not collide with itself.
     #[wasm_bindgen(js_name = clothReferenceContacts, unchecked_return_type = "{ found: number; touching: number }")]
     pub fn cloth_reference_contacts(&self, frames: u32) -> Result<JsValue, JsError> {
@@ -817,14 +817,12 @@ impl ViewportCanvas {
             let mut solver = CpuSolver::new(cloth.setup().clone(), *cloth.params());
             solver.set_drag(cloth.drag().cloned());
             for _ in 0..frames {
-                for _ in 0..solver.params().substeps.max(1) {
-                    solver.step(solver.params().step());
-                    if let Some(c) = solver.contacts() {
-                        most.found = most.found.max(c.count());
-                        most.touching = most
-                            .touching
-                            .max(c.touching(&solver.x, &solver.setup().contacts));
-                    }
+                solver.frame();
+                if let Some(c) = solver.contacts() {
+                    most.found = most.found.max(c.count());
+                    most.touching = most
+                        .touching
+                        .max(c.touching(&solver.x, &solver.setup().contacts));
                 }
             }
         }
