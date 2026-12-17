@@ -10,13 +10,16 @@
   let { editor }: { editor: Editor } = $props();
 </script>
 
-<div class="tl-row history">
+<div class="history">
   <IconButton icon={Undo2} label={t('history.undo')} shortcut={modShortcutLabel('Z')} disabled={!editor.canUndo} onclick={() => editor.undo()} />
   <IconButton icon={Redo2} label={t('history.redo')} shortcut={modShiftShortcutLabel('Z')} disabled={!editor.canRedo} onclick={() => editor.redo()} />
 </div>
 
 <style>
+  /* Undo and Redo side by side, never wrapped (the header is one row), 8 px apart at touch density. */
   .history {
-    gap: 0;
+    display: flex;
+    flex: none;
+    gap: var(--tl-gap-target);
   }
 </style>

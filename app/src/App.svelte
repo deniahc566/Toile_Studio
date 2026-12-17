@@ -3,8 +3,10 @@ The Toile window: menu bar, tool rail, 2D and 3D panes, inspector and status bar
 Everything on screen comes from the engine snapshot; every change goes through engine.dispatch().
 -->
 <script lang="ts">
+  import PanelRight from '@lucide/svelte/icons/panel-right';
   import Scan from '@lucide/svelte/icons/scan';
   import { untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import ZoomIn from '@lucide/svelte/icons/zoom-in';
   import ZoomOut from '@lucide/svelte/icons/zoom-out';
   import {
@@ -12,6 +14,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     GrainlineIcon,
     Inspector,
     InspectorSection,
+    IconButton,
     InternalLineIcon,
     Menu,
     MenuItem,
@@ -59,7 +62,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import { MyFabrics } from './fabric/my-fabrics.svelte.js';
   import type { ToolId } from './pattern/tools.svelte.js';
   import { formatZoom } from './pattern/zoom.js';
-  import { isModShortcut, isPlainKey, isShiftDigit, shiftShortcutLabel } from './shortcuts.js';
+  import { isModAltCode, isModShortcut, isPlainKey, isShiftDigit, modAltShortcutLabel, shiftShortcutLabel } from './shortcuts.js';
   import { loadSampleAvatar } from './viewport/avatar.js';
   import { loadAvatarModel, loadBodyField } from './viewport/body-field.js';
   import { startAppClothWorker } from './viewport/cloth-solver.js';
@@ -150,6 +153,20 @@ Everything on screen comes from the engine snapshot; every change goes through e
               : 'state.noProject',
     ),
   );
+
+  /**
+   * The inspector (ticket 62): a column in a wide window, which the person can hide (kept on this
+   * device); under 1200 px wide a sheet over the panes, closed at the start, so the 2D and 3D panes
+   * keep their width. The header button and Mod+Alt+I show and hide it.
+   */
+  const narrowWindow = new MediaQuery('(max-width: 1199px)', false);
+  let sheetOpen = $state(false);
+  const inspectorShown = $derived(narrowWindow.current ? sheetOpen : settings.inspector);
+  function toggleInspector() {
+    if (narrowWindow.current) sheetOpen = !sheetOpen;
+    else settings.setInspector(!settings.inspector);
+  }
+  const inspectorShortcut = modAltShortcutLabel('I');
 
   /** The Open project dialog (File > Open project, Mod+O). */
   let openDialog = $state(false);
@@ -264,6 +281,11 @@ Everything on screen comes from the engine snapshot; every change goes through e
       else void projects.autosave.flush();
       return;
     }
+    if (isModAltCode(event, 'KeyI')) {
+      event.preventDefault();
+      toggleInspector();
+      return;
+    }
     if (isSimulateShortcut(event)) {
       event.preventDefault();
       if (canDrape || simulation.running) runSimulationCommand(() => simulation.toggle());
@@ -344,6 +366,14 @@ Everything on screen comes from the engine snapshot; every change goes through e
       </div>
       <HistoryButtons {editor} />
       <span class="project-name">{project?.name ?? ''}</span>
+      <IconButton
+        icon={PanelRight}
+        label={t('inspector.show')}
+        shortcut={inspectorShortcut}
+        pressed={inspectorShown}
+        aria-controls="app-inspector"
+        onclick={toggleInspector}
+      />
       <SettingsMenu {settings} persistence={projects.persistence} onExport={project ? () => projects.exportProject() : null} />
     </header>
 
@@ -357,7 +387,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
       </nav>
 
       <main class="panes">
-        <PaneLayout bind:tab={paneTab}>
+        <PaneLayout bind:tab={paneTab} bind:split={() => settings.split, (split) => settings.setSplit(split)}>
           {#snippet pattern()}
             <PatternPane
               {engine}
@@ -386,7 +416,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
         </PaneLayout>
       </main>
 
-      <Inspector class="app-inspector">
+      <Inspector class="app-inspector" id="app-inspector" sheet={narrowWindow.current} open={inspectorShown}>
         <InspectorSection title={t('project.title')}>
           {#if project}
             <Prop label={t('project.name')}><span class="value">{project.name}</span></Prop>
@@ -495,6 +525,9 @@ Everything on screen comes from the engine snapshot; every change goes through e
   .menus::-webkit-scrollbar {
     display: none;
   }
+  .menus :global(.tl-btn) {
+    flex: none;
+  }
   .project-name {
     flex: 1;
     min-width: 0;
@@ -517,6 +550,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     }
   }
   .body {
+    position: relative;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     min-height: 0;
@@ -542,20 +576,4 @@ Everything on screen comes from the engine snapshot; every change goes through e
     overflow: auto;
   }
 
-  /* Very narrow window (Split View, phone): the inspector goes under the panes. */
-  @media (max-width: 719px) {
-    .body {
-      grid-template-columns: auto minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr) auto;
-    }
-    .rail {
-      grid-row: 1 / 3;
-    }
-    .body :global(.app-inspector) {
-      width: auto;
-      max-height: 40vh;
-      border-left: 0;
-      border-top: 1px solid var(--line);
-    }
-  }
 </style>

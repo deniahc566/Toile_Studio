@@ -76,6 +76,8 @@ export const en = {
   'settings.densityCompact': 'Compact',
   'settings.densityTouch': 'Touch',
 
+  'inspector.show': 'Show properties',
+
   'language.en': 'English',
   'language.vi': 'Tiếng Việt',
 

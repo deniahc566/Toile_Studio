@@ -112,6 +112,18 @@ describe('App', () => {
     expect(localStorage.getItem(LOCALE_KEY)).toBe('en');
   });
 
+  it('the inspector button and Ctrl+Alt+I hide and show the inspector column (ticket 62)', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const toggle = screen.getByRole('button', { name: 'Show properties' });
+    const inspector = document.getElementById('app-inspector')!;
+    expect([toggle.getAttribute('aria-pressed'), toggle.getAttribute('aria-controls'), inspector.hidden]).toEqual(['true', 'app-inspector', false]);
+    await user.click(toggle);
+    expect([toggle.getAttribute('aria-pressed'), inspector.hidden]).toEqual(['false', true]);
+    await user.keyboard('{Control>}{Alt>}i{/Alt}{/Control}');
+    expect([toggle.getAttribute('aria-pressed'), inspector.hidden]).toEqual(['true', false]);
+  });
+
   it('shows the splash while the engine and the GPU start; then the window and the No project empty state', async () => {
     const engine = new EngineStore();
     const gpu = new GpuStore();

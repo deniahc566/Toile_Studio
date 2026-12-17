@@ -21,7 +21,7 @@ import { editChecks } from './browser-test-edit.mjs';
 import { marksChecks } from './browser-test-marks.mjs';
 import { meshChecks } from './browser-test-mesh.mjs';
 import { pwaChecks } from './browser-test-pwa.mjs';
-import { setTheme } from './browser-test-settings.mjs';
+import { hideInspector, setTheme, showInspector } from './browser-test-settings.mjs';
 import { sewChecks } from './browser-test-sew.mjs';
 
 const require = createRequire(import.meta.url);
@@ -1275,12 +1275,14 @@ try {
       const { context, page, problems } = await openCanvasWithPiece({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: ratio });
       // No seam allowance (ticket 07): in a narrow window, after Zoom to fit, its dashed cutting
       // line is a few device pixels from the outline, inside the window that measures the outline.
+      await showInspector(page);
       await page.locator('[role="tree"][aria-label="Pieces"] [role="treeitem"]').first().click();
       const allowance = page.getByRole('spinbutton', { name: 'Seam allowance', exact: true });
       await allowance.fill('0');
       await allowance.press('Enter');
       await allowance.blur();
       await page.keyboard.press('Escape'); // clear the selection: the outline is canvas-outline again
+      await hideInspector(page); // the sheet would cover the canvas in the narrow windows
       for (const viewport of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }, { width: 1033, height: 701 }, { width: 320, height: 700 }]) {
         await page.setViewportSize(viewport);
         await page.waitForFunction(
@@ -1583,6 +1585,9 @@ try {
 
   // ---- Vietnamese (ticket 39) ----
   await (await import('./browser-test-i18n.mjs')).i18nChecks({ check, browser, url, axe, shot, canvasInfo, pageXY, afterFrames });
+
+  // ---- The UI/UX pass for iPad (ticket 62): header, inspector, split, touch targets ----
+  await (await import('./browser-test-ipad.mjs')).ipadChecks({ check, openApp, waitForStatus, shot, axe });
 
   // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
   await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });

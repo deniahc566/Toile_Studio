@@ -1,6 +1,7 @@
 <!--
 The 2D and the 3D pane. In a wide landscape window they are side by side, with a split that the
-person drags (or moves with the arrow keys on the focused separator; double-click: half and half).
+person drags (or moves with the arrow keys on the focused separator; double-click: half and half);
+`split` is bindable, so the app keeps it on this device (ticket 62).
 In portrait or a narrow window, tabs show one pane at a time. The panes stay mounted when the
 layout changes, so the canvases keep their views.
 -->
@@ -18,17 +19,18 @@ layout changes, so the canvases keep their views.
   interface Props {
     /** The pane that the tabs show. */
     tab?: PaneTab;
+    /** The share of the 2D pane in the split (0 to 1). */
+    split?: number;
     pattern: Snippet;
     viewport: Snippet;
   }
-  let { tab = $bindable('2d'), pattern, viewport }: Props = $props();
+  let { tab = $bindable('2d'), split = $bindable(DEFAULT_SPLIT), pattern, viewport }: Props = $props();
 
   const uid = $props.id();
   /** The same breakpoint as the app layout. */
   const narrow = new MediaQuery('(orientation: portrait), (max-width: 959px)', false);
 
   let width = $state(0);
-  let split = $state(DEFAULT_SPLIT);
   let dragging = $state(false);
   let layout: HTMLElement | undefined = $state();
 

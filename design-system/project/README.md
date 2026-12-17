@@ -74,6 +74,8 @@ The name is the look. *Toile de Jouy* is the printed cotton of Jouy-en-Josas (fr
 - The header is one row in every window size: the menus, Undo and Redo, the project name (it gets the room that is left) and a Settings button (gear) at the right. Theme, language, density and the storage state are in the Settings popover, not in the header.
 - The 2D canvas is drafting paper: `canvas-bg` with a `canvas-grid` of 10 mm and a `canvas-grid-major` of 100 mm, outlines in the full ink.
 - On iPad in landscape, keep 2D and 3D side by side. In portrait, switch with a SegmentedControl. Support Split View and Stage Manager: any window width from 320 px works.
+- The inspector is a column in a window of 1200 px or more; the person can hide it (a header button and ⌥⌘I). Under 1200 px it is a sheet over the panes at the right edge, closed until the person opens it, so the 2D and 3D panes keep their width. The 2D/3D split and the inspector's state are kept on the device.
+- Zoom to fit leaves 16 px around the pattern: the pattern fills the pane.
 
 ## Iconography
 

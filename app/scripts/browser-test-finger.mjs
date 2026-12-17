@@ -4,6 +4,7 @@
 // The piece is the QUAD of the ticket 03 checks, 60 mm to the left (the 2D pane is narrow at this
 // size), at 50 %: A(-60, 0) B(40, 0) C(40, 60) D(-30, 60). It is drawn with finger taps.
 import assert from 'node:assert/strict';
+import { showInspector } from './browser-test-settings.mjs';
 
 const QUAD = [[-60, 0], [40, 0], [40, 60], [-30, 60]];
 const C = QUAD[2];
@@ -59,6 +60,8 @@ export async function fingerChecks(h) {
   async function openTouchQuad() {
     const opened = await openDrawing(TOUCH_CONTEXT);
     const { page } = opened;
+    // Under 1200 px wide the inspector is a sheet over the 3D pane, closed at the start (ticket 62).
+    await showInspector(page);
     await page.keyboard.press('p');
     const info = await canvasInfo(page);
     for (const point of [...QUAD, QUAD[0]]) {

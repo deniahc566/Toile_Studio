@@ -17,8 +17,9 @@ pub const CSS_PX_PER_MM: f64 = 96.0 / 25.4;
 pub const MIN_ZOOM: f64 = 0.02;
 /// The largest zoom (6400 %): 1 mm is about 240 CSS px.
 pub const MAX_ZOOM: f64 = 64.0;
-/// The space around the pattern after "Zoom to fit", in CSS px.
-pub const FIT_PADDING: f64 = 24.0;
+/// The space around the pattern after "Zoom to fit", in CSS px (ticket 62: 16, was 24, so the
+/// pattern fills more of a narrow iPad pane).
+pub const FIT_PADDING: f64 = 16.0;
 
 /// A position in CSS pixels from the top-left corner of the canvas.
 pub type CssPoint = [f64; 2];
@@ -282,8 +283,8 @@ mod tests {
             max: Point::new(215.0, 450.0),
         };
         view.fit(Some(bounds));
-        // The height limits the zoom: 370 mm in 600 - 2 × 24 CSS px.
-        assert!(close(view.scale(), 552.0 / 370.0));
+        // The height limits the zoom: 370 mm in 600 - 2 × 16 CSS px.
+        assert!(close(view.scale(), (600.0 - 2.0 * FIT_PADDING) / 370.0));
         let top_left = view.to_css(bounds.min);
         let bottom_right = view.to_css(bounds.max);
         assert!(close(top_left[1], FIT_PADDING) && close(bottom_right[1], 600.0 - FIT_PADDING));
@@ -298,7 +299,7 @@ mod tests {
             max: Point::new(1000.0, 10.0),
         };
         view.fit(Some(wide));
-        assert!(close(view.scale(), 752.0 / 2000.0));
+        assert!(close(view.scale(), (800.0 - 2.0 * FIT_PADDING) / 2000.0));
     }
 
     #[test]

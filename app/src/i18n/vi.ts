@@ -77,6 +77,8 @@ export const vi: Record<MessageKey, string> = {
   'settings.densityCompact': 'Gọn',
   'settings.densityTouch': 'Cảm ứng',
 
+  'inspector.show': 'Hiện thuộc tính',
+
   'language.en': 'English',
   'language.vi': 'Tiếng Việt',
 

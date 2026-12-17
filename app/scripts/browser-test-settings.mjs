@@ -1,4 +1,5 @@
-// The Settings panel of the header (ticket 62): Theme, Language and Density, for the browser checks.
+// The header of ticket 62 for the browser checks: the Settings panel (Theme, Language, Density) and
+// the inspector button (under 1200 px wide the inspector is a sheet, closed at the start).
 
 const SETTINGS = /^(Settings|Cài đặt)$/;
 const THEMES = { Light: 'light', Dark: 'dark', Sáng: 'light', Tối: 'dark' };
@@ -16,4 +17,18 @@ export async function chooseSetting(page, choice) {
 export async function setTheme(page, theme) {
   await chooseSetting(page, theme);
   await page.waitForFunction((t) => document.documentElement.dataset.theme === t, THEMES[theme]);
+}
+
+const inspectorButton = (page) => page.getByRole('button', { name: /^(Show properties|Hiện thuộc tính)$/ });
+
+/** Shows the inspector if it is hidden (the header button "Show properties"). */
+export async function showInspector(page) {
+  if ((await inspectorButton(page).getAttribute('aria-pressed')) !== 'true') await inspectorButton(page).click();
+  await page.locator('#app-inspector').waitFor();
+}
+
+/** Hides the inspector if it shows. */
+export async function hideInspector(page) {
+  if ((await inspectorButton(page).getAttribute('aria-pressed')) === 'true') await inspectorButton(page).click();
+  await page.locator('#app-inspector').waitFor({ state: 'hidden' });
 }
