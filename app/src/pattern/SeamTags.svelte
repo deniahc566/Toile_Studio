@@ -3,8 +3,9 @@ The seam tags on the 2D canvas (ticket 10): a chip "S1" at the middle of each si
 inside the piece, outlined in the seam color (--seam-1 … --seam-8). When the two sides are not
 equal, the tag shows the difference ("S2 Δ 3.4 mm") with a status-danger outline. Rust gives the
 positions in CSS px (PatternCanvas.seamTags, after each frame) and the direction into the piece:
-the chip goes on that side of its position, so a long tag does not cover the edge. The tags take
-no pointer input.
+the chip goes on that side of its position, so a long tag does not cover the edge. The mirror of a
+seam between two folded pieces (ticket 36) has its own two tags, the same text, on the other half of
+each piece. The tags take no pointer input.
 -->
 <script lang="ts">
   import { formatLength } from '../format.js';
@@ -21,7 +22,7 @@ no pointer input.
 
 {#if shown.length > 0}
   <ul class="seam-tags" aria-label="Seam tags">
-    {#each shown as { tag, seam } (`${tag.seam}-${tag.side}`)}
+    {#each shown as { tag, seam } (`${tag.seam}-${tag.side}-${tag.mirror}`)}
       <li
         class="tl-text-data-strong"
         class:unequal={seam.unequal}
@@ -31,6 +32,7 @@ no pointer input.
         data-testid="seam-tag"
         data-seam={seam.id}
         data-side={tag.side}
+        data-mirror={tag.mirror}
       >
         {seam.tag}{#if seam.unequal}&nbsp;Δ {formatLength(seam.difference)}{/if}
       </li>

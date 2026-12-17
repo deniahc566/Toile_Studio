@@ -102,6 +102,66 @@ describe('Seams', () => {
     expect(messages(), 'no message for undo').toHaveLength(1);
   });
 
+  it('sews an edge of the mirrored half of a folded piece, with undo and redo (ticket 36)', async () => {
+    const { engine, seams, first, second } = await setup();
+    // The first piece folded on its left edge (D → A): its mirrored half is from x = −100 to 0.
+    engine.dispatch({ type: 'setFold', segment: first.points[3].id });
+    const mirrored: Command = {
+      type: 'addSeam',
+      a: { piece: first.id, from: first.points[1].id, to: first.points[2].id, mirrored: true },
+      b: { piece: second.id, from: second.points[3].id, to: second.points[0].id },
+    };
+    expect(seams.sew(mirrored)).toBe(true);
+    expect(seams.list).toMatchObject([
+      {
+        tag: 'S1',
+        a: { piece: first.id, from: first.points[1].id, to: first.points[2].id, mirrored: true, length: 100 },
+        b: { piece: second.id, mirrored: false, length: 100 },
+        mirrorSewn: false,
+      },
+    ]);
+    expect(engine.snapshot?.undo).toBe('Sew edges');
+    engine.dispatch({ type: 'undo' });
+    expect(seams.list).toEqual([]);
+    engine.dispatch({ type: 'redo' });
+    expect(seams.list[0].a.mirrored).toBe(true);
+    // The same edge on the drawn half is another edge.
+    const drawn: Command = {
+      type: 'addSeam',
+      a: { piece: first.id, from: first.points[1].id, to: first.points[2].id },
+      b: { piece: second.id, from: second.points[1].id, to: second.points[2].id },
+    };
+    expect(seams.sew(drawn)).toBe(true);
+    expect(seams.list.map((s) => s.a.mirrored)).toEqual([true, false]);
+    // Without the fold there is no mirrored half: its seam goes, and the app says so.
+    toasts.clear();
+    engine.dispatch({ type: 'clearFold', piece: first.id });
+    expect(seams.list.map((s) => s.tag)).toEqual(['S2']);
+    expect(messages()).toEqual([['info', '1 seam was removed.']]);
+  });
+
+  it('a seam between two folded pieces sews its mirror too (ticket 36)', async () => {
+    const { engine, seams, first, second } = await setup();
+    engine.dispatch({ type: 'setFold', segment: first.points[3].id });
+    engine.dispatch({ type: 'setFold', segment: second.points[3].id });
+    const command: Command = {
+      type: 'addSeam',
+      a: { piece: first.id, from: first.points[1].id, to: first.points[2].id },
+      b: { piece: second.id, from: second.points[1].id, to: second.points[2].id, mirrored: true },
+    };
+    expect(seams.sew(command)).toBe(true);
+    expect(seams.list[0]).toMatchObject({ mirrorSewn: true, a: { mirrored: false }, b: { mirrored: true } });
+    // The mirror is sewn already.
+    expect(
+      seams.sew({
+        type: 'addSeam',
+        a: { piece: first.id, from: first.points[1].id, to: first.points[2].id, mirrored: true },
+        b: { piece: second.id, from: second.points[1].id, to: second.points[2].id },
+      }),
+    ).toBe(false);
+    expect(messages().at(-1)).toEqual(['danger', 'The two edges are already sewn together in seam S1.']);
+  });
+
   it('removedSeamsMessage counts the seams that a command removed', async () => {
     const { engine, seams, first, second, command } = await setup();
     seams.sew(command);

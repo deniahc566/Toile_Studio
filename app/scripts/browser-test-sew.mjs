@@ -5,6 +5,8 @@
 //   RIGHT (20, 0) (110, 0) (110, 70) (20, 60)
 // S1 sews the right edge of LEFT (60 mm) to the left edge of RIGHT (60 mm): equal.
 // S2 sews the top edge of LEFT (100 mm) to the right edge of RIGHT (70 mm): 30 mm difference.
+// Ticket 36: with RIGHT folded on its top edge, its mirrored half is above y = 0; the image of its
+// left edge, x = 20 from (20, -60) to (20, 0), is an edge of the mirrored half.
 import assert from 'node:assert/strict';
 
 const LEFT = [[-110, 0], [-10, 0], [-10, 60], [-110, 60]];
@@ -14,6 +16,9 @@ const LEFT_RIGHT_EDGE = [-10, 33];
 const RIGHT_LEFT_EDGE = [20, 33];
 const LEFT_TOP_EDGE = [-60, 0];
 const RIGHT_RIGHT_EDGE = [110, 33];
+const RIGHT_TOP_EDGE = [65, 0];
+/** On the image of RIGHT's left edge, once RIGHT is folded on its top edge. */
+const RIGHT_MIRRORED_LEFT_EDGE = [20, -33];
 
 export async function sewChecks(h) {
   const { check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, near, shot, axe, waitForSave, waitForSaved } = h;
@@ -240,6 +245,56 @@ export async function sewChecks(h) {
     assert.deepEqual(await seamRows(page), ['S2 Piece 1 – Piece 2 Δ 30.0 mm | 100.0 mm · 70.0 mm']);
     await page.waitForFunction(() => document.querySelector('canvas')?.dataset.zoom, null, { timeout: 10_000 });
     await expectTags(page, ['S2 Δ 30.0 mm', 'S2 Δ 30.0 mm'], 'the tags after the reload');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Sew on the mirrored half (ticket 36): an edge of the mirrored half of a folded piece sews to a piece that is not folded; its band and tag are on that half; undo and redo', async () => {
+    const { context, page, problems, info, at } = await openPieces();
+    // RIGHT folded on its top edge (the Select tool, the segment, the Fold line switch).
+    await page.keyboard.press('v');
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...at(RIGHT_TOP_EDGE));
+    await page.getByRole('switch', { name: 'Fold line' }).click();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(600); // the next click is not a double click
+    await page.keyboard.press('s');
+
+    // The image of RIGHT's left edge (60 mm) as side A, then the right edge of LEFT.
+    await page.mouse.click(...at(RIGHT_MIRRORED_LEFT_EDGE));
+    assert.match(await hint(page), /^Side A: 1 edge, 60.0 mm/);
+    await page.mouse.click(...at(LEFT_RIGHT_EDGE));
+    await page.getByTestId('seam-row').first().waitFor();
+    assert.deepEqual(await seamRows(page), ['S1 Piece 2 – Piece 1 | 60.0 mm · 60.0 mm']);
+    assert.equal(await page.getByTestId('seam-side-a').innerText(), 'Piece 2 (mirrored half), 60.0 mm');
+    assert.equal(await page.getByTestId('seam-side-b').innerText(), 'Piece 1, 60.0 mm');
+    assert.equal(await page.getByTestId('seam-mirror').count(), 0, 'LEFT is not folded: no mirror');
+    assert.equal(await undoLabel(page), 'Undo sew edges');
+    await expectTags(page, ['S1', 'S1'], 'a tag on each side');
+    // Side A's tag is on the mirrored half (above the fold line, y < 0).
+    const tagA = await page.locator('[data-testid="seam-tag"][data-side="a"]').boundingBox();
+    assert.ok(tagA.y + tagA.height / 2 < at([20, 0])[1], 'the tag of side A is on the mirrored half');
+    await shot(page, 'sew-mirrored-half');
+
+    // The band: inside the mirrored half, 3 CSS px right of the image of the left edge.
+    await page.keyboard.press('Escape');
+    const colors = await canvasColors(page);
+    const seam1 = await cssColor(page, 'seam-1');
+    const image = await grab(page, info.ratio);
+    const band = pixelAt(image, info.ratio, offset(info, RIGHT_MIRRORED_LEFT_EDGE, [3, 0]));
+    assert.ok(isBand(band, seam1, colors['canvas-bg']), `band on the mirrored half: ${band}`);
+    const outside = pixelAt(image, info.ratio, offset(info, RIGHT_MIRRORED_LEFT_EDGE, [-5, 0]));
+    assert.ok(!isBand(outside, seam1, colors['canvas-bg']), `no band outside the piece: ${outside}`);
+
+    // Undo and redo.
+    await page.keyboard.press('ControlOrMeta+z');
+    assert.equal(await page.getByTestId('seam-row').count(), 0);
+    await expectTags(page, [], 'undo removes the seam');
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    assert.deepEqual(await seamRows(page), ['S1 Piece 2 – Piece 1 | 60.0 mm · 60.0 mm']);
+    await expectTags(page, ['S1', 'S1'], 'redo');
+    await page.getByTestId('seam-row').first().click();
+    assert.equal(await page.getByTestId('seam-side-a').innerText(), 'Piece 2 (mirrored half), 60.0 mm');
     assert.deepEqual(problems, []);
     await context.close();
   });

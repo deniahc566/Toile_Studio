@@ -15,8 +15,9 @@
 //! - with the avatar: one more mesh "Avatar", one-sided, no UVs, mid gray.
 //!
 //! A folded piece is its full shape (`Piece::geometry()`: the mesh is the full outline), so the
-//! export has both halves, with the mirrored UVs on the mirrored half. The writer is in Rust (`toile_avatar::scene`, about 250 lines) so the
-//! same code is tested natively and runs in the page; no JavaScript library and no `gltf` crate.
+//! export has both halves, with the mirrored UVs on the mirrored half. The writer is in Rust
+//! (`toile_avatar::scene`, about 250 lines) so the same code is tested natively and runs in the
+//! page; no JavaScript library and no `gltf` crate.
 
 use std::collections::HashMap;
 

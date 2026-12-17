@@ -300,10 +300,9 @@ fn the_folded_bodice_sews_on_both_sides_and_rests() {
     // The straight grain along the fold line: the same frame on both halves, so the mirrored
     // half is the cloth of the bodice.
     let setup = ClothSetup::sewn(&pieces, &seams);
-    assert_eq!(
-        setup.springs.len(),
-        seams.iter().map(|s| s.a.vertices.len()).sum::<usize>()
-    );
+    let pairs: Vec<usize> = seams.iter().map(|s| s.a.vertices.len()).collect();
+    println!("folded bodice: sewn pairs of S1, S2 and their mirrors: {pairs:?}");
+    assert_eq!(setup.springs.len(), pairs.iter().sum::<usize>());
 
     let sewn = sew_sample("folded-bodice", Fabric::COTTON);
     sewn.check("folded bodice");

@@ -1,7 +1,8 @@
 <!--
 The seams of the project in the inspector (ticket 10): the seams list (tag, the two pieces, the
 two lengths; a danger Badge when the lengths are not equal), and the selected seam with Flip
-direction and Delete seam. The list is a listbox: click selects, Cmd/Ctrl-click adds or removes
+direction and Delete seam. A side on the mirrored half of a folded piece says so, and a seam
+between two folded pieces says that its mirror is sewn too (ticket 36). The list is a listbox: click selects, Cmd/Ctrl-click adds or removes
 one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the selection.
 -->
 <script lang="ts">
@@ -9,7 +10,7 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Badge, Button, InspectorSection, Prop } from '@toile/ui';
   import { formatLength } from './format.js';
-  import type { SeamId, SeamSnapshot } from './generated/toile_web.js';
+  import type { SeamId, SeamSideSnapshot, SeamSnapshot } from './generated/toile_web.js';
   import type { Seams } from './seams.svelte.js';
 
   interface Props {
@@ -85,6 +86,12 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
     event.stopPropagation();
   }
 
+  /** "Front, 260.0 mm", or "Front (mirrored half), 260.0 mm" for a side on the mirrored half. */
+  function side(side: SeamSideSnapshot): string {
+    const half = side.mirrored ? ' (mirrored half)' : '';
+    return `${seams.pieceName(side.piece)}${half}, ${formatLength(side.length)}`;
+  }
+
   function pieces(seam: SeamSnapshot): string {
     const a = seams.pieceName(seam.a.piece);
     return seam.a.piece === seam.b.piece ? a : `${a} – ${seams.pieceName(seam.b.piece)}`;
@@ -131,14 +138,17 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
     <InspectorSection title="Seam">
       <Prop label="Tag"><span class="value tl-mono" data-testid="seam-tag-value">{seam.tag}</span></Prop>
       <Prop label="Side A">
-        <span class="value" data-testid="seam-side-a">{seams.pieceName(seam.a.piece)}, {formatLength(seam.a.length)}</span>
+        <span class="value" data-testid="seam-side-a">{side(seam.a)}</span>
       </Prop>
       <Prop label="Side B">
-        <span class="value" data-testid="seam-side-b">{seams.pieceName(seam.b.piece)}, {formatLength(seam.b.length)}</span>
+        <span class="value" data-testid="seam-side-b">{side(seam.b)}</span>
       </Prop>
       <Prop label="Difference">
         <span class="value tl-mono" data-testid="seam-difference">{formatLength(seam.difference)}</span>
       </Prop>
+      {#if seam.mirrorSewn}
+        <p class="note" data-testid="seam-mirror">Toile also sews this seam on the other half of each folded piece.</p>
+      {/if}
       {#if seam.unequal}
         <p class="problem" data-testid="seam-problem">
           The lengths of seam {seam.tag} are not equal. Difference: {formatLength(seam.difference)}.
@@ -214,8 +224,12 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
     background: var(--surface-panel);
   }
   .empty,
+  .note,
   .problem {
     margin: 0;
+  }
+  .note {
+    color: var(--ink-muted);
   }
   .problem {
     color: var(--status-danger);

@@ -16,9 +16,11 @@
 //!   ([`Piece::settle_fold`]); the app tells the user.
 //! - The half stays on one side of the fold line ([`CommandError::AcrossFold`]), so the full
 //!   outline does not cross itself at the fold.
-//! - No notch is on the fold segment, and no seam side covers it (it is not an edge of the full
-//!   piece). Seams that end at a fold point are valid.
-//! - The grainline is not mirrored: it stays where it is on the half (see `piece/grain.rs`).
+//! - No notch is on the fold segment, and no seam side covers it, on either half (it is not an
+//!   edge of the full piece). Seams that end at a fold point are valid. A seam side can be on the
+//!   mirrored half (ticket 36, `EdgeSpan::mirrored`, see `seam.rs`).
+//! - The grainline is drawn on the half only (see `piece/grain.rs`). The simulation and the export
+//!   mirror it on the mirrored half (ticket 36; [`Piece::image_mirror`] says which half is which).
 
 use std::collections::BTreeMap;
 
