@@ -3,9 +3,10 @@
 // command and not in the undo history. The 2D canvas draws it (PatternView.setSelection,
 // setEditSelection) and the pieces list and the inspector show it.
 //
-// The selection has pieces, points and segments (a segment by its start point), or notches. The
-// pieces of the selected points, segments and notches are always selected too. Internal lines
-// (ticket 08) have points and segments like outlines.
+// The selection has pieces, points and segments (a segment by its start point), or notches, or
+// darts and pleats (ticket 47). The pieces of the selected points, segments, notches, darts and
+// pleats are always selected too. Internal lines (ticket 08) have points and segments like
+// outlines.
 //
 // Undo and Redo act on the draft first (ticket 43): while the outline, the internal line or the
 // Sew tool's side A has points, Undo removes the last one (the draft source of the constructor:
@@ -18,6 +19,8 @@ import { isShortcutBlocked, toast } from '@toile/ui';
 import type { EngineStore } from './engine.svelte.js';
 import type {
   Command,
+  DartId,
+  DartSnapshot,
   FabricSnapshot,
   HandleEnd,
   InternalLineId,
@@ -25,6 +28,8 @@ import type {
   NotchSnapshot,
   PieceId,
   PieceSnapshot,
+  PleatId,
+  PleatSnapshot,
   PointId,
   PointSnapshot,
   SegmentKind,
@@ -32,6 +37,7 @@ import type {
 } from './generated/toile_web.js';
 import { addMyFabric } from './fabric/my-fabrics.js';
 import type { MyFabric } from './storage/types.js';
+import type { DartHost } from './pattern/dart-tools.svelte.js';
 import type { MarkHost } from './pattern/mark-tools.svelte.js';
 import type { EditHost } from './pattern/select-tool.js';
 import { isApple, isModShiftShortcut, isModShortcut } from './shortcuts.js';
@@ -66,7 +72,7 @@ export interface DraftHistory {
   redo(): boolean;
 }
 
-export class Editor implements EditHost, MarkHost {
+export class Editor implements EditHost, MarkHost, DartHost {
   #store: () => EngineStore;
   /** Can keep IDs that are not in the project now (after an undo): `selected` leaves them out, and a redo selects them again. */
   #selection: PieceId[] = $state([]);
@@ -75,6 +81,9 @@ export class Editor implements EditHost, MarkHost {
   #segments: PointId[] = $state([]);
   /** The selected notches (never with points or segments). */
   #notches: NotchId[] = $state([]);
+  /** The selected darts and pleats (ticket 47; never with points, segments or notches). */
+  #darts: DartId[] = $state([]);
+  #pleats: PleatId[] = $state([]);
 
   #draft: () => DraftHistory | null;
 
@@ -134,7 +143,11 @@ export class Editor implements EditHost, MarkHost {
     const points = new Map<PointId, PointInfo>();
     const segments = new Map<PointId, SegmentInfo>();
     const notches = new Map<NotchId, NotchInfo>();
+    const darts = new Map<DartId, DartSnapshot>();
+    const pleats = new Map<PleatId, PleatSnapshot>();
     for (const piece of this.pieces) {
+      for (const dart of piece.darts ?? []) darts.set(dart.id, dart);
+      for (const pleat of piece.pleats ?? []) pleats.set(pleat.id, pleat);
       for (const point of piece.points) points.set(point.id, { ...point, piece: piece.id });
       for (const segment of piece.segments) segments.set(segment.start, { ...segment, piece: piece.id });
       for (const line of piece.internalLines ?? []) {
@@ -143,7 +156,7 @@ export class Editor implements EditHost, MarkHost {
       }
       for (const notch of piece.notches ?? []) notches.set(notch.id, { ...notch, piece: piece.id });
     }
-    return { points, segments, notches };
+    return { points, segments, notches, darts, pleats };
   });
 
   /** A point of the project by ID. */
@@ -171,6 +184,11 @@ export class Editor implements EditHost, MarkHost {
   /** The selected notches that are in the project, in a selected piece. */
   readonly selectedNotchInfo: NotchInfo[] = $derived(this.#present(this.#notches, this.#index.notches));
   readonly selectedNotches: NotchId[] = $derived(this.selectedNotchInfo.map((notch) => notch.id));
+  /** The selected darts and pleats that are in the project, in a selected piece (ticket 47). */
+  readonly selectedDartInfo: DartSnapshot[] = $derived(this.#present(this.#darts, this.#index.darts));
+  readonly selectedDarts: DartId[] = $derived(this.selectedDartInfo.map((dart) => dart.id));
+  readonly selectedPleatInfo: PleatSnapshot[] = $derived(this.#present(this.#pleats, this.#index.pleats));
+  readonly selectedPleats: PleatId[] = $derived(this.selectedPleatInfo.map((pleat) => pleat.id));
   /** The internal lines that have a selected segment. */
   readonly selectedLines: InternalLineId[] = $derived([
     ...new Set(this.selectedSegmentInfo.flatMap((s) => (s.line === undefined ? [] : [s.line]))),
@@ -223,6 +241,8 @@ export class Editor implements EditHost, MarkHost {
     this.#points = this.#points.filter((id) => keep.has(index.points.get(id)?.piece ?? -1));
     this.#segments = this.#segments.filter((id) => keep.has(index.segments.get(id)?.piece ?? -1));
     this.#notches = this.#notches.filter((id) => keep.has(index.notches.get(id)?.piece ?? -1));
+    this.#darts = this.#darts.filter((id) => keep.has(index.darts.get(id)?.piece ?? -1));
+    this.#pleats = this.#pleats.filter((id) => keep.has(index.pleats.get(id)?.piece ?? -1));
   }
 
   /** Selects points, segments and pieces. The pieces of the points and segments are selected too. */
@@ -236,6 +256,8 @@ export class Editor implements EditHost, MarkHost {
     this.#points = [...new Set(points)];
     this.#segments = [...new Set(segments)];
     this.#notches = [];
+    this.#darts = [];
+    this.#pleats = [];
   }
 
   /** Selects notches and pieces (no points or segments). The pieces of the notches are selected too. */
@@ -247,6 +269,22 @@ export class Editor implements EditHost, MarkHost {
     this.#points = [];
     this.#segments = [];
     this.#notches = [...new Set(notches)];
+    this.#darts = [];
+    this.#pleats = [];
+  }
+
+  /** Selects darts, pleats and pieces (ticket 47; no points, segments or notches). Their pieces are selected too. */
+  selectDarts(darts: DartId[], pleats: PleatId[], pieces: PieceId[] = []): void {
+    const owners = new Set(pieces);
+    for (const id of darts) owners.add(this.#index.darts.get(id)?.piece ?? -1);
+    for (const id of pleats) owners.add(this.#index.pleats.get(id)?.piece ?? -1);
+    owners.delete(-1);
+    this.#selection = [...owners];
+    this.#points = [];
+    this.#segments = [];
+    this.#notches = [];
+    this.#darts = [...new Set(darts)];
+    this.#pleats = [...new Set(pleats)];
   }
 
   clearSelection(): void {
@@ -254,6 +292,8 @@ export class Editor implements EditHost, MarkHost {
     this.#points = [];
     this.#segments = [];
     this.#notches = [];
+    this.#darts = [];
+    this.#pleats = [];
   }
 
   /** Removes the draft's last point (ticket 43), else undoes the last command. */
@@ -398,6 +438,57 @@ export class Editor implements EditHost, MarkHost {
     return this.#engine.dispatch({ type: 'setGrainline', piece, angle, placement: null });
   }
 
+  // ---- Darts and pleats (ticket 47) ----
+
+  /** Sends addDart or addPleat (one undo step) and selects the new dart or pleat. False if the engine refused it. */
+  addDart(command: Command): boolean {
+    const darts = new Set(this.#index.darts.keys());
+    const pleats = new Set(this.#index.pleats.keys());
+    if (!this.#engine.dispatch(command)) return false;
+    this.selectDarts(
+      [...this.#index.darts.keys()].filter((id) => !darts.has(id)),
+      [...this.#index.pleats.keys()].filter((id) => !pleats.has(id)),
+    );
+    return true;
+  }
+
+  dart(id: DartId): DartSnapshot | undefined {
+    return this.#index.darts.get(id);
+  }
+
+  pleat(id: PleatId): PleatSnapshot | undefined {
+    return this.#index.pleats.get(id);
+  }
+
+  /** New numbers for a dart (mm and degrees; what is not given stays). One undo step. */
+  setDart(id: DartId, change: Partial<Pick<DartSnapshot, 'position' | 'width' | 'length' | 'angle'>>): boolean {
+    const dart = this.dart(id);
+    if (!dart) return false;
+    const { position, width, length, angle } = { ...dart, ...change };
+    return this.#engine.dispatch({ type: 'setDart', dart: id, position, width, length, angle });
+  }
+
+  /** New numbers for a pleat (what is not given stays). One undo step. */
+  setPleat(id: PleatId, change: Partial<Pick<PleatSnapshot, 'position' | 'kind' | 'depth' | 'length' | 'reverse'>>): boolean {
+    const pleat = this.pleat(id);
+    if (!pleat) return false;
+    const { position, kind, depth, length, reverse } = { ...pleat, ...change };
+    return this.#engine.dispatch({ type: 'setPleat', pleat: id, position, kind, depth, length, reverse });
+  }
+
+  /** Closes the selected darts and deletes the selected pleats (one undo step each kind). */
+  deleteDarts(): boolean {
+    const darts = this.selectedDarts;
+    const pleats = this.selectedPleats;
+    if (darts.length === 0 && pleats.length === 0) return false;
+    let deleted = false;
+    if (darts.length > 0) deleted = this.#engine.dispatch({ type: 'deleteDarts', darts }) || deleted;
+    if (pleats.length > 0) deleted = this.#engine.dispatch({ type: 'deletePleats', pleats }) || deleted;
+    this.#darts = [];
+    this.#pleats = [];
+    return deleted;
+  }
+
   // ---- Fold line (ticket 09: fold/fold.ts) ----
 
   /** Makes a straight outline segment the fold line of its piece (on), or removes the piece's fold line (off). */
@@ -424,8 +515,12 @@ export class Editor implements EditHost, MarkHost {
     return segments.length > 0 && this.#engine.dispatch({ type: 'setSegmentAllowance', segments, width });
   }
 
-  /** What the Delete key deletes: the selected notches or points, the internal lines of the selected segments, else the selected pieces. */
+  /** What the Delete key deletes: the selected darts and pleats, notches or points, the internal lines of the selected segments, else the selected pieces. */
   get deleteLabel(): string {
+    const darts = this.selectedDarts.length;
+    const pleats = this.selectedPleats.length;
+    if (darts > 0) return t(darts > 1 ? 'undo.deleteDarts' : 'undo.deleteDart');
+    if (pleats > 0) return t(pleats > 1 ? 'undo.deletePleats' : 'undo.deletePleat');
     const notches = this.selectedNotches.length;
     if (notches > 0) return t(notches > 1 ? 'undo.deleteNotches' : 'undo.deleteNotch');
     const points = this.selectedPoints.length;
@@ -435,8 +530,9 @@ export class Editor implements EditHost, MarkHost {
     return t(this.selected.length > 1 ? 'undo.deletePieces' : 'undo.deletePiece');
   }
 
-  /** Deletes the selected notches or points, else the internal lines of the selected segments, else the selected pieces (with selected outline segments only: nothing). */
+  /** Deletes the selected darts and pleats, or notches, or points, else the internal lines of the selected segments, else the selected pieces (with selected outline segments only: nothing). */
   deleteSelection(): boolean {
+    if (this.selectedDarts.length > 0 || this.selectedPleats.length > 0) return this.deleteDarts();
     if (this.selectedNotches.length > 0) return this.deleteNotches();
     if (this.selectedPoints.length > 0) return this.deletePoints();
     if (this.selectedLines.length > 0) return this.deleteLines();

@@ -3,6 +3,7 @@
 import { toast } from '@toile/ui';
 import type { Command, SampleNames, Snapshot } from './generated/toile_web.js';
 import { errorText, t } from './i18n/i18n.svelte.js';
+import { removedDartsMessage } from './darts.js';
 import { removedFoldsMessage } from './fold/fold.js';
 import { removedSeamsMessage } from './seams.svelte.js';
 
@@ -68,6 +69,8 @@ export class EngineStore {
       if (removed) toast(removed);
       const fold = removedFoldsMessage(command, before, this.snapshot);
       if (fold) toast(fold);
+      const darts = removedDartsMessage(command, before, this.snapshot);
+      if (darts) toast(darts);
       return true;
     } catch (error) {
       // A Rust panic shows as a RuntimeError ("unreachable"). After a panic the engine state is not safe.

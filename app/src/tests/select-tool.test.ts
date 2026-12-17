@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { Command, DraftClick, DraftSnapshot, EditHit, HandleEnd, NotchId, PieceId, PointId } from '../generated/toile_web.js';
+import type {
+  Command,
+  DartId,
+  DraftClick,
+  DraftSnapshot,
+  EditHit,
+  HandleEnd,
+  NotchId,
+  PieceId,
+  PleatId,
+  PointId,
+} from '../generated/toile_web.js';
 import { InputSession, PALM_MS, PointerPolicy, type PolicyClock } from '../input/pointer-policy.svelte.js';
 import { Navigation } from '../pattern/navigation.js';
 import { patternPointerSink } from '../pattern/pattern-view.svelte.js';
@@ -7,7 +18,7 @@ import type { EditCanvas, EditHost } from '../pattern/select-tool.js';
 import { DOUBLE_CLICK_TIME } from '../pattern/select-tool.js';
 import { Tools, type ToolCanvas, type ToolPointer } from '../pattern/tools.svelte.js';
 
-/** A canvas with point 2 at x = 10, segment 3 at x = 50, a handle at x = 70, piece 1 at x = 90, notch 7 at x = 110. */
+/** A canvas with point 2 at x = 10, segment 3 at x = 50, a handle at x = 70, piece 1 at x = 90, notch 7 at x = 110, dart 8 at x = 150, pleat 9 at x = 170. */
 class FakeCanvas implements ToolCanvas, EditCanvas {
   calls: string[] = [];
   hits = new Map<number, EditHit>([
@@ -16,6 +27,8 @@ class FakeCanvas implements ToolCanvas, EditCanvas {
     [70, { kind: 'handle', piece: 1, segment: 3, handle: 'start' }],
     [90, { kind: 'piece', piece: 1 }],
     [110, { kind: 'notch', piece: 1, notch: 7 }],
+    [150, { kind: 'dart', piece: 1, dart: 8 }],
+    [170, { kind: 'pleat', piece: 1, pleat: 9 }],
   ]);
   inside: PointId[] = [2, 3];
 
@@ -68,6 +81,10 @@ class FakeCanvas implements ToolCanvas, EditCanvas {
     this.calls.push(`drag notch ${notch}`);
     return true;
   }
+  dragDartStart(kind: 'dart' | 'pleat', id: DartId | PleatId) {
+    this.calls.push(`drag ${kind} ${id}`);
+    return true;
+  }
   dragTo(x: number, y: number): Command {
     return { type: 'movePoints', points: [2], delta: { x, y } };
   }
@@ -82,6 +99,8 @@ class FakeHost implements EditHost {
   selectedPoints: PointId[] = [];
   selectedSegments: PointId[] = [];
   selectedNotches: NotchId[] = [];
+  selectedDarts: DartId[] = [];
+  selectedPleats: PleatId[] = [];
   edits: string[] = [];
   inserted: [PointId, number][] = [];
   get movingPoints() {
@@ -104,6 +123,14 @@ class FakeHost implements EditHost {
     this.selectedSegments = [];
     this.selectedNotches = notches;
     this.selected = notches.length ? [...new Set([...pieces, 1])] : pieces;
+  }
+  selectDarts(darts: DartId[], pleats: PleatId[], pieces: PieceId[] = []) {
+    this.selectedPoints = [];
+    this.selectedSegments = [];
+    this.selectedNotches = [];
+    this.selectedDarts = darts;
+    this.selectedPleats = pleats;
+    this.selected = darts.length || pleats.length ? [...new Set([...pieces, 1])] : pieces;
   }
   addPiece() {
     return true;
@@ -242,6 +269,28 @@ describe('Select tool: points and segments', () => {
     expect(host.edits.slice(3)).toEqual(['beginGesture', 'move 140', 'cancelGesture']);
   });
 
+  it('a click selects a dart or a pleat (Shift adds it) and a drag moves it along its edge (ticket 47)', () => {
+    const { tools, host, canvas } = setup();
+    click(tools, 150);
+    expect([host.selectedDarts, host.selectedPleats, host.selected]).toEqual([[8], [], [1]]);
+    click(tools, 170, { shiftKey: true });
+    expect([host.selectedDarts, host.selectedPleats]).toEqual([[8], [9]]);
+    click(tools, 170);
+    expect([host.selectedDarts, host.selectedPleats]).toEqual([[], [9]]);
+    tools.pointerDown(mouse(150));
+    tools.pointerMove(mouse(160));
+    tools.pointerUp(mouse(160));
+    expect(canvas.calls).toEqual(['drag dart 8', 'drag end']);
+    expect(host.edits).toEqual(['beginGesture', 'move 160', 'commitGesture']);
+    expect(host.selectedDarts).toEqual([8]);
+    // Esc puts back the project.
+    tools.pointerDown(mouse(170));
+    tools.pointerMove(mouse(190));
+    tools.keydown(key('Escape'));
+    expect(canvas.calls.slice(2)).toEqual(['drag pleat 9', 'drag end']);
+    expect(host.edits.slice(3)).toEqual(['beginGesture', 'move 190', 'cancelGesture']);
+  });
+
   it('changing the tool cancels a drag', () => {
     const { tools, host } = setup();
     tools.pointerDown(mouse(10));
@@ -336,6 +385,15 @@ describe('finger edit drags (ticket 23): the pointer policy, navigation and the 
     expect(canvas.calls).toEqual(['drag notch 7', 'drag end']);
     expect(host.edits).toEqual(['beginGesture', 'move 130', 'commitGesture']);
     expect(host.selectedNotches).toEqual([7]);
+    expect(pans).toEqual([]);
+  });
+
+  it('a drag from a dart or a pleat (ticket 47) moves it along its edge', () => {
+    const { host, canvas, pans, drag } = fingers();
+    drag(1, 150, 170, 180);
+    expect(canvas.calls).toEqual(['drag dart 8', 'drag end']);
+    expect(host.edits).toEqual(['beginGesture', 'move 170', 'move 180', 'commitGesture']);
+    expect(host.selectedDarts).toEqual([8]);
     expect(pans).toEqual([]);
   });
 

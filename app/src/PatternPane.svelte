@@ -56,14 +56,14 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
   const tools = $derived(view.tools);
   const drawing = $derived(tools.tool === 'draw');
   const sewing = $derived(tools.tool === 'sew' && tools.sew !== null);
-  /** The hint of the tool, for the tools that place things (ticket 08: Internal line, Notch, Grainline). */
+  /** The hint of the tool, for the tools that place things (ticket 08: Internal line, Notch, Grainline; ticket 47: Dart, Pleat). */
   const hint = $derived(drawing ? drawHint(tools.draft) : markHint(tools.tool, tools.line));
   const snapHint = $derived(
     !tools.snap || !view.view
       ? null
       : tools.tool === 'grain'
         ? t('pattern.snapAngle')
-        : tools.tool === 'notch'
+        : tools.tool === 'notch' || tools.tool === 'dart' || tools.tool === 'pleat'
           ? null
           : t('pattern.snapStep', { step: num(view.view.gridStep, 0) }),
   );
@@ -113,6 +113,7 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
   $effect(() => view.setEditSelection(editor.selectedPoints, editor.selectedSegments));
   $effect(() => view.setSeamSelection(view.seams?.selected ?? []));
   $effect(() => view.setNotchSelection(editor.selectedNotches));
+  $effect(() => view.setDartSelection(editor.selectedDarts, editor.selectedPleats));
 </script>
 
 <section class="pane" aria-labelledby="pane-2d-title">

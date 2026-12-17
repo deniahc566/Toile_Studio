@@ -20,18 +20,20 @@
 // With an EditHost and an EditCanvas, the Select tool also edits points and curves: see
 // select-tool.ts (ticket 05). With a MarkHost and a MarkCanvas, the Internal line, Notch and
 // Grainline tools work: see mark-tools.svelte.ts (ticket 08). The Sew tool is sew-tool.svelte.ts
-// (ticket 10).
+// (ticket 10). With a DartHost and a DartCanvas, the Dart and Pleat tools work: see
+// dart-tools.svelte.ts (ticket 47).
 import { t, type MessageKey } from '../i18n/i18n.svelte.js';
 import { isShortcutBlocked } from '@toile/ui';
 import type { Command, DraftClick, DraftSnapshot, LineDraftSnapshot, PieceId, SewStep } from '../generated/toile_web.js';
 import { deleteShortcutLabel, enterShortcutLabel } from '../shortcuts.js';
 import type { PenData } from '../input/pointer-policy.svelte.js';
+import { DartTools, isDartTool, type DartCanvas, type DartHost, type DartToolId } from './dart-tools.svelte.js';
 import { MarkTools, NO_LINE, isMarkTool, type MarkCanvas, type MarkHost, type MarkToolId } from './mark-tools.svelte.js';
 import { sameFields } from './same.js';
 import { SelectTool, type EditCanvas, type EditHost } from './select-tool.js';
 import type { SewTool } from './sew-tool.svelte.js';
 
-export type ToolId = 'select' | 'draw' | 'sew' | MarkToolId;
+export type ToolId = 'select' | 'draw' | 'sew' | MarkToolId | DartToolId;
 
 /** What the tools need from the Rust canvas (PatternCanvas). Positions are CSS px in the canvas. */
 export interface ToolCanvas {
@@ -163,12 +165,15 @@ export class Tools {
   #select: SelectTool | null = null;
   /** The Internal line, Notch and Grainline tools, if the host can add marks. */
   #marks: MarkTools | null = null;
+  /** The Dart and Pleat tools, if the host can add them (ticket 47). */
+  #darts: DartTools | null = null;
 
   constructor(
     host: ToolHost,
     now: () => number = () => performance.now(),
     edit: EditHost | null = null,
     marks: MarkHost | null = null,
+    darts: DartHost | null = null,
   ) {
     this.#host = host;
     this.#now = now;
@@ -179,6 +184,10 @@ export class Tools {
     if (marks) {
       this.#marks = new MarkTools(marks, hitTolerance, now);
       this.#marks.onchange = () => this.onchange();
+    }
+    if (darts) {
+      this.#darts = new DartTools(darts, hitTolerance);
+      this.#darts.onchange = () => this.onchange();
     }
   }
 
@@ -192,19 +201,26 @@ export class Tools {
     return this.#marks?.line ?? NO_LINE;
   }
 
-  /** The canvas to use, or null when there is none. `edit` and `marks` are the same canvas, for point editing and the mark tools. */
-  attach(canvas: ToolCanvas | null, edit: EditCanvas | null = null, marks: MarkCanvas | null = null): void {
+  /** The canvas to use, or null when there is none. `edit`, `marks` and `darts` are the same canvas, for point editing, the mark tools and the Dart and Pleat tools. */
+  attach(
+    canvas: ToolCanvas | null,
+    edit: EditCanvas | null = null,
+    marks: MarkCanvas | null = null,
+    darts: DartCanvas | null = null,
+  ): void {
     this.#canvas = canvas;
     canvas?.setSnap(this.snap);
     this.#setDraft(canvas?.draft() ?? NO_DRAFT);
     this.#select?.attach(canvas ? edit : null);
     this.#marks?.attach(canvas ? marks : null);
+    this.#darts?.attach(canvas ? darts : null);
   }
 
   setTool(tool: ToolId): void {
     if (tool === this.tool) return;
     this.cancel();
     this.#select?.cancel();
+    this.#darts?.cancel();
     this.#canvas?.draftLeave();
     this.#marks?.leave();
     this.tool = tool;
@@ -257,6 +273,7 @@ export class Tools {
     if (p.button !== 0 || !this.#canvas) return false;
     if (this.tool === 'select' && this.#select?.attached) this.#select.pointerDown(p);
     else if (isMarkTool(this.tool) && this.#marks?.attached) return this.#marks.pointerDown(this.tool, p);
+    else if (isDartTool(this.tool) && this.#darts?.attached) return this.#darts.pointerDown(this.tool, p);
     else this.#click(p);
     return true;
   }
@@ -269,6 +286,7 @@ export class Tools {
       return;
     }
     if (!navigating && this.#select?.pointerMove(p)) return;
+    if (!navigating && this.#darts?.pointerMove(p)) return;
     if (!navigating && this.tool === 'sew') return this.sew?.hover(p);
     if (!navigating && isMarkTool(this.tool) && this.#marks?.pointerMove(this.tool, p)) return;
     if (navigating || this.tool !== 'draw' || !this.#canvas || !this.#host.canEdit) return;
@@ -280,6 +298,7 @@ export class Tools {
     if (p.pointerType !== 'touch') {
       this.#select?.pointerUp(p);
       this.#marks?.pointerUp(p);
+      this.#darts?.pointerUp(p);
       return;
     }
     this.#touches.delete(p.pointerId);
@@ -293,6 +312,7 @@ export class Tools {
   pointerCancel(p: Pick<ToolPointer, 'pointerId'>): void {
     this.#select?.pointerCancel(p);
     this.#marks?.pointerCancel(p);
+    this.#darts?.pointerCancel(p);
     this.#touches.delete(p.pointerId);
     if (this.#tap?.pointerId === p.pointerId) this.#tap = null;
   }
@@ -322,6 +342,7 @@ export class Tools {
     if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target, event)) return false;
     if (this.#select?.keydown(event)) return true;
     if (this.#marks?.keydown(event)) return true;
+    if (this.#darts?.keydown(event)) return true;
     if (event.ctrlKey || event.metaKey || event.altKey) return false;
     const draft = this.activeDraft;
     const action = draft?.open ? draft.actions.find((a) => a.keys.includes(event.key)) : undefined;
@@ -405,6 +426,10 @@ export class Tools {
     }
     if (isMarkTool(this.tool)) {
       this.#marks?.click(this.tool, p);
+      return;
+    }
+    if (isDartTool(this.tool)) {
+      this.#darts?.click(this.tool, p);
       return;
     }
     if (this.#select?.attached) {

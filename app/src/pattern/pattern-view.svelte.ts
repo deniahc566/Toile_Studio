@@ -11,8 +11,10 @@ import {
   type Engine,
   type Gpu,
   type LengthLabel,
+  type DartId,
   type NotchId,
   type PieceId,
+  type PleatId,
   type PointId,
   type SeamId,
   type SeamTag,
@@ -24,6 +26,7 @@ import { onContextLost } from '../context-lost.js';
 import { InputSession, PointerPolicy, type PointerSink } from '../input/pointer-policy.svelte.js';
 import { observeCanvasSize } from './canvas-size.js';
 import { Navigation } from './navigation.js';
+import type { DartHost } from './dart-tools.svelte.js';
 import type { MarkHost } from './mark-tools.svelte.js';
 import type { EditHost } from './select-tool.js';
 import { SewTool, type SewHost } from './sew-tool.svelte.js';
@@ -62,15 +65,16 @@ export class PatternView {
   #editSelection: { points: PointId[]; segments: PointId[] } = { points: [], segments: [] };
   #seamSelection: SeamId[] = [];
   #notchSelection: NotchId[] = [];
+  #dartSelection: { darts: DartId[]; pleats: PleatId[] } = { darts: [], pleats: [] };
   #showMesh = false;
 
   constructor(
-    host: EditHost & MarkHost,
+    host: EditHost & MarkHost & DartHost,
     input: InputSession = new InputSession(),
     seams: (SewHost & { readonly selected: SeamId[] }) | null = null,
   ) {
     this.input = input;
-    this.tools = new Tools(host, undefined, host, host);
+    this.tools = new Tools(host, undefined, host, host, host);
     this.tools.onchange = () => {
       this.selectingArea = this.tools.selectTool?.selectingArea ?? false;
       this.#request();
@@ -97,13 +101,14 @@ export class PatternView {
       canvas.setEditSelection(this.#editSelection.points, this.#editSelection.segments);
       canvas.setSeamSelection(this.#seamSelection);
       canvas.setNotchSelection(this.#notchSelection);
+      canvas.setDartSelection(this.#dartSelection.darts, this.#dartSelection.pleats);
       canvas.setShowMesh(this.#showMesh);
     } catch (error) {
       this.#fail(error);
       return () => {};
     }
     this.#canvas = canvas;
-    this.tools.attach(canvas, canvas, canvas);
+    this.tools.attach(canvas, canvas, canvas, canvas);
     this.tools.sew?.attach(canvas);
     this.status = 'ready';
 
@@ -195,6 +200,18 @@ export class PatternView {
     this.#notchSelection = notches;
     try {
       this.#canvas?.setNotchSelection(notches);
+    } catch (error) {
+      this.#fail(error);
+      return;
+    }
+    this.#request();
+  }
+
+  /** The selected darts and pleats (ticket 47), for the canvas to draw. UI state, not a command. */
+  setDartSelection(darts: DartId[], pleats: PleatId[]): void {
+    this.#dartSelection = { darts, pleats };
+    try {
+      this.#canvas?.setDartSelection(darts, pleats);
     } catch (error) {
       this.#fail(error);
       return;
