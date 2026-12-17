@@ -1,7 +1,7 @@
 // Browser checks of the Vietnamese interface (ticket 39). The other checks run in English (the
 // context locale is pinned to en-US in browser-test.mjs). These switch to Vietnamese and walk the
-// main screens: the 2D pane, the 3D pane, the inspector, the menus, the dialogs, an error and an
-// undo label. On each screen no English text of the catalog shows (app/src/i18n/en.ts, the texts
+// main screens: the 2D pane (with the draft overlay of ticket 43), the 3D pane, the inspector, the
+// menus, the dialogs, an error and an undo label. On each screen no English text of the catalog shows (app/src/i18n/en.ts, the texts
 // that differ from Vietnamese), and axe finds no problem with lang="vi". The Vietnamese text fits:
 // no clipped menu item, button, tab or panel header on the iPad sizes of ticket 1, in both themes
 // and both densities. Screenshots of both languages (SCREENSHOTS=<folder>).
@@ -189,6 +189,12 @@ export async function i18nChecks({ check, browser, url, axe, shot, canvasInfo, p
     await page.mouse.click(...pageXY(info, points[0]));
     await assertNoEnglish(page, fragments, 'Draw piece hint');
     for (const point of points.slice(1)) await page.mouse.click(...pageXY(info, point));
+    // The draft overlay (ticket 43) in Vietnamese.
+    const draftButtons = await page.getByTestId('draft-actions').getByRole('button').allInnerTexts();
+    assert.deepEqual(draftButtons.map((text) => text.trim()), ['Bỏ điểm cuối', 'Huỷ', 'Đóng chi tiết']);
+    await assertNoEnglish(page, fragments, 'the draft overlay');
+    await axe(page, 'Vietnamese, the draft overlay');
+    await shot(page, 'i18n-vi-draft');
     await page.mouse.click(...pageXY(info, points[0]));
     await status(page, '1 chi tiết');
     await afterFrames(page);

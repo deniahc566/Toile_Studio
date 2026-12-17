@@ -99,6 +99,7 @@ These terms were not in the final glossary. The work had no web access, so no Vi
 | fits, tight, too tight (the fit map) | vừa, chật, quá chật | common words |
 | measurements, default fabric, color code | số đo, vải mặc định, mã màu | common words |
 | untitled, sample, front, back (pieces) | chưa đặt tên, mẫu, thân trước, thân sau | common words (pattern making) |
+| remove (the last point of a drawing), cancel, close (an outline) | bỏ ("Bỏ điểm cuối"), huỷ, đóng ("Đóng chi tiết") | common words, ticket 43; "xoá" is delete (a command), "bỏ" takes a point away from an outline that is not a piece yet |
 
 Two choices to review: the Simulate button is "Chạy mô phỏng" (the menu is "Mô phỏng", and a menu and a button with the same name confuse a screen reader); the placement points on the avatar are "Thân, phía trước", "Hông, phía sau" … so that "thân trước" stays the front piece of a pattern.
 
