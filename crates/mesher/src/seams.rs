@@ -22,13 +22,16 @@
 //!
 //! Folded pieces (ticket 09): seams name the real points of the drawn half; in the mesh of the
 //! full piece the edges of a real segment are those of the full outline segment `k` whose
-//! `PieceGeometry::segments[k]` is that segment, not mirrored ([`span_segments`]). Its mirror
-//! image gets the same count, so the mesh stays symmetric (it is not sewn: sewing the mirrored
-//! side too is a later choice).
+//! `PieceGeometry::segments[k]` is that segment, not mirrored ([`span_segments`]). A side on the
+//! mirrored half (ticket 36, `EdgeSpan::mirrored`) has the images of its segments, which run the
+//! other way in the full outline ([`side_vertices`] gives its vertices from the image of `from`
+//! to the image of `to`). A count is per real segment: a segment and its image get the same
+//! count, whichever half the seam is on, so the mesh stays symmetric, and the mirror of a seam
+//! between two folded pieces (`Engine::mirror_seams`) matches when the seam does.
 
 use std::collections::BTreeMap;
 
-use toile_engine::{EdgeSpan, Engine, Piece, PieceGeometry, PieceId, SeamId};
+use toile_engine::{EdgeSpan, Engine, Piece, PieceGeometry, PieceId, PointId, SeamId};
 
 use crate::sample::{MAX_SEGMENT_EDGES, auto_edge_count};
 use crate::{Mesh, MeshInput};
@@ -65,8 +68,9 @@ pub fn mesh_inputs_keeping(engine: &Engine, kept: &mut SeamCounts) -> Vec<(Piece
 
 /// The full outline segments of a seam side, in outline order: indices into
 /// `geometry.segments` (the piece's [`PieceGeometry`]), which are the mesh's outline segments
-/// ([`Mesh::segment_vertices`]). `None` if the span does not resolve on the piece (a seam whose
-/// point is gone is removed after the next command).
+/// ([`Mesh::segment_vertices`]). A side on the mirrored half has the images of its segments; in
+/// the full outline they run from the image of `to` to the image of `from`. `None` if the span
+/// does not resolve on the piece (a seam whose point is gone is removed after the next command).
 pub fn span_segments(
     piece: &Piece,
     geometry: &PieceGeometry,
@@ -75,16 +79,36 @@ pub fn span_segments(
     if span.piece != piece.id() {
         return None;
     }
-    piece
+    let mut segments = piece
         .span_segments(span.from, span.to)?
         .iter()
         .map(|&start| {
             geometry
                 .segments
                 .iter()
-                .position(|s| !s.mirrored && s.segment == start)
+                .position(|s| s.mirrored == span.mirrored && s.segment == start)
         })
-        .collect()
+        .collect::<Option<Vec<usize>>>()?;
+    if span.mirrored {
+        segments.reverse();
+    }
+    Some(segments)
+}
+
+/// The mesh vertices of a seam side, from its start to its end: from `span.from` to `span.to`,
+/// or on the mirrored half from the image of `from` to the image of `to` ([`span_segments`],
+/// [`span_vertices`]). `None` if the span does not resolve on the piece or its mesh.
+pub fn side_vertices(
+    piece: &Piece,
+    geometry: &PieceGeometry,
+    mesh: &Mesh,
+    span: &EdgeSpan,
+) -> Option<Vec<u32>> {
+    let mut vertices = span_vertices(mesh, &span_segments(piece, geometry, span)?)?;
+    if span.mirrored {
+        vertices.reverse();
+    }
+    Some(vertices)
 }
 
 /// The mesh vertices along the outline segments `segments` (they follow each other, in outline
@@ -106,11 +130,11 @@ pub fn span_vertices(mesh: &Mesh, segments: &[usize]) -> Option<Vec<u32>> {
     (vertices.len() >= 2).then_some(vertices)
 }
 
-/// One side of a seam: its piece, its full outline segments, their lengths (mm) and their
-/// automatic edge counts.
+/// One side of a seam: its piece, its real segments (the start point of each, on the drawn half:
+/// a count is per real segment), their lengths (mm) and their automatic edge counts.
 struct Side {
     piece: PieceId,
-    segments: Vec<usize>,
+    segments: Vec<PointId>,
     lengths: Vec<f64>,
     automatic: Vec<u32>,
 }
@@ -129,16 +153,16 @@ pub fn seam_edge_counts_keeping(
 ) -> BTreeMap<PieceId, Vec<Option<u32>>> {
     let previous = std::mem::take(kept);
     let mut geometries: BTreeMap<PieceId, PieceGeometry> = BTreeMap::new();
-    let mut fixed: BTreeMap<(PieceId, usize), u32> = BTreeMap::new();
+    let mut fixed: BTreeMap<(PieceId, PointId), u32> = BTreeMap::new();
     let mut side = |span: &EdgeSpan| -> Option<Side> {
         let piece = engine.piece(span.piece)?;
         let geometry = geometries
             .entry(span.piece)
             .or_insert_with(|| piece.geometry());
-        let segments = span_segments(piece, geometry, span)?;
+        let full = span_segments(piece, geometry, span)?;
         let all: Vec<_> = geometry.outline.segments_from().collect();
         let h = piece.mesh_edge_length();
-        let (lengths, automatic) = segments
+        let (lengths, automatic) = full
             .iter()
             .map(|&k| {
                 let (from, segment) = all[k];
@@ -147,7 +171,7 @@ pub fn seam_edge_counts_keeping(
             .unzip();
         Some(Side {
             piece: span.piece,
-            segments,
+            segments: full.iter().map(|&k| geometry.segments[k].segment).collect(),
             lengths,
             automatic,
         })
@@ -207,12 +231,11 @@ pub fn seam_edge_counts_keeping(
     }
     // Per piece, the counts of the real segments and of their mirror images.
     let mut counts: BTreeMap<PieceId, Vec<Option<u32>>> = BTreeMap::new();
-    for (&(piece, k), &n) in &fixed {
+    for (&(piece, real), &n) in &fixed {
         let geometry = &geometries[&piece];
         let edges = counts
             .entry(piece)
             .or_insert_with(|| vec![None; geometry.segments.len()]);
-        let real = geometry.segments[k].segment;
         for (j, segment) in geometry.segments.iter().enumerate() {
             if segment.segment == real {
                 edges[j] = Some(n.min(MAX_SEGMENT_EDGES));

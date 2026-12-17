@@ -16,9 +16,11 @@
 //!   ([`Piece::settle_fold`]); the app tells the user.
 //! - The half stays on one side of the fold line ([`CommandError::AcrossFold`]), so the full
 //!   outline does not cross itself at the fold.
-//! - No notch is on the fold segment, and no seam side covers it (it is not an edge of the full
-//!   piece). Seams that end at a fold point are valid.
-//! - The grainline is not mirrored: it stays where it is on the half (see `piece/grain.rs`).
+//! - No notch is on the fold segment, and no seam side covers it, on either half (it is not an
+//!   edge of the full piece). Seams that end at a fold point are valid. A seam side can be on the
+//!   mirrored half (ticket 36, `EdgeSpan::mirrored`, see `seam.rs`).
+//! - The grainline is drawn on the half only (see `piece/grain.rs`). The simulation and the export
+//!   mirror it on the mirrored half (ticket 36; [`Piece::image_mirror`] says which half is which).
 
 use std::collections::BTreeMap;
 
@@ -189,6 +191,26 @@ impl Piece {
     pub fn mirror(&self) -> Option<Mirror> {
         let (a, b) = self.fold_line()?;
         Mirror::through(a, b)
+    }
+
+    /// The reflection across the fold line with [`Mirror::side`] positive on the mirrored half
+    /// and negative on the drawn half, or `None` if the piece is not folded (ticket 36: the
+    /// simulation and the export find the mirrored half with it).
+    pub fn image_mirror(&self) -> Option<Mirror> {
+        let (a, b) = self.fold_line()?;
+        let mirror = Mirror::through(a, b)?;
+        // The drawn half is on one side of the line (the rules): its farthest point says which.
+        let far = self
+            .outline
+            .iter()
+            .filter_map(|s| self.points.get(&s.start))
+            .map(|&p| mirror.side(p))
+            .max_by(|x, y| x.abs().total_cmp(&y.abs()))?;
+        if far <= 0.0 {
+            Some(mirror)
+        } else {
+            Mirror::through(b, a)
+        }
     }
 
     /// The full outline as a closed path, mm: [`Piece::path`] for a piece without a fold line.
@@ -478,12 +500,13 @@ impl Piece {
     /// internal lines and notches keep their IDs; the mirrored half gets new points, and copies of
     /// the internal lines and notches with new IDs (from `ids`, in outline order, then notches,
     /// then lines). The name, grainline and mesh edge length stay. A piece without a fold comes
-    /// back unchanged.
-    pub(crate) fn unfolded(&self, ids: &mut IdSource) -> Piece {
+    /// back unchanged. Also the new point of each outline point's image (the two fold ends are
+    /// their own images), for the seams on the mirrored half (ticket 36).
+    pub(crate) fn unfolded(&self, ids: &mut IdSource) -> (Piece, BTreeMap<PointId, PointId>) {
         let (Some(index), Some(mirror), Some((fold_start, fold_end))) =
             (self.fold_index(), self.mirror(), self.fold_ends())
         else {
-            return self.clone();
+            return (self.clone(), BTreeMap::new());
         };
         let n = self.outline.len();
         let mut piece = self.clone();
@@ -563,6 +586,6 @@ impl Piece {
                 .internal_lines
                 .push(InternalLine::new(id, points, curves));
         }
-        piece
+        (piece, images)
     }
 }

@@ -73,6 +73,7 @@ fn piece(mesh: &Mesh, x0: f32, fabric: Fabric, pins: Pins) -> ClothPiece<'_> {
         generation: 1,
         warp: DVec2::new(0.0, 1.0),
         weft: DVec2::new(1.0, 0.0),
+        mirror: None,
         fabric,
         positions,
         pins,

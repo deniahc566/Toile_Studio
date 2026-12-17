@@ -56,7 +56,8 @@ pub enum Command {
 
     // Seams (ticket 10). See `seam.rs`.
     /// Sew two edges: a new seam with the next free tag ("S1", "S2" …). The engine chooses the
-    /// direction of side B (see `Seam::reversed`); `FlipSeam` changes it.
+    /// direction of side B (see `Seam::reversed`); `FlipSeam` changes it. A side can be on the
+    /// mirrored half of a folded piece (`EdgeSpan::mirrored`, ticket 36).
     AddSeam { a: EdgeSpan, b: EdgeSpan },
     /// Change the direction of side B of a seam: the other end of B goes to the start of A.
     FlipSeam { seam: SeamId },

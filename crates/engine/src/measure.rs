@@ -928,7 +928,7 @@ mod tests {
         let bytes = engine.save().unwrap();
         let text = String::from_utf8(bytes.clone()).unwrap();
         assert_eq!(text.matches("\"measurements\":").count(), 1);
-        assert!(text.contains("\"version\": 9"));
+        assert!(text.contains(&format!("\"version\": {}", crate::FILE_VERSION)));
         let again = Engine::new().load(&bytes).unwrap();
         assert_eq!(fabrics(&again)[0], fabrics(&engine.snapshot())[0]);
         assert_eq!(fabrics(&again)[1].measurements, None);

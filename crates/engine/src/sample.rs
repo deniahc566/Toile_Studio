@@ -6,18 +6,23 @@
 //! - `"bodice"`: a sleeveless bodice, a front and a back (mirror images of each other, the front
 //!   neckline lower; the back drawn to the right of the front), with a shoulder seam and a side
 //!   seam on each side, the front on the front torso and the back on the back torso. Simulate sews it into a garment on the avatar.
+//! - `"folded-bodice"` (ticket 36; the tests use it, the File menu does not show it): the same
+//!   bodice drawn as two halves on a fold line (the centre front and the centre back), the same
+//!   full pieces. Its two seams sew the front's drawn half to the back's mirrored half at the
+//!   shoulder and the side; their mirrors sew the other side.
 
 use crate::geometry::Point;
 use crate::{Command, EdgeSpan, Engine, HandleEnd, PieceId, PointId, SegmentKind};
 
 /// The keys of the samples.
-pub const SAMPLES: [&str; 1] = ["bodice"];
+pub const SAMPLES: [&str; 2] = ["bodice", "folded-bodice"];
 
 /// The project file of a sample, or `None` if there is no sample with this key.
 pub fn sample(key: &str) -> Option<Vec<u8>> {
     let mut engine = Engine::new();
     match key {
         "bodice" => bodice(&mut engine),
+        "folded-bodice" => folded_bodice(&mut engine),
         _ => return None,
     }
     engine.save()
@@ -106,10 +111,8 @@ fn bodice(engine: &mut Engine) {
         pieces.push((id, points));
     }
     let [(front, f), (back, k)] = [pieces[0].clone(), pieces[1].clone()];
-    let span = |piece: PieceId, points: &[PointId], from: usize, to: usize| EdgeSpan {
-        piece,
-        from: points[from],
-        to: points[to],
+    let span = |piece: PieceId, points: &[PointId], from: usize, to: usize| {
+        EdgeSpan::new(piece, points[from], points[to])
     };
     // Shoulders and sides: the front's right side (the body's left) with the back's left side,
     // and the other way round. `AddSeam` sews them like a zip (neck to neck, hem to hem).
@@ -128,6 +131,101 @@ fn bodice(engine: &mut Engine) {
         );
     }
     // Each piece on the placement point of its name: the front torso and the back torso.
+    apply(
+        engine,
+        Command::PlacePieces {
+            pieces: vec![front, back],
+            point: None,
+        },
+    );
+}
+
+/// The right half of the bodice's outline (from the neck point, as [`OUTLINE`]), then the centre
+/// line from the hem up to the neckline: the fold segment is the one from point 4.
+const HALF: [Xy; 6] = [
+    (100.0, 0.0),
+    (195.0, 35.0),
+    (250.0, 280.0),
+    (260.0, 540.0),
+    (0.0, 540.0),
+    (0.0, 0.0),
+];
+/// The index of the fold segment's start in [`HALF`].
+const HALF_FOLD: usize = 4;
+
+/// The folded bodice (see the module docs). The half neckline is the right half of the bodice's
+/// (split at its middle: from `(0, 3 n / 4)` with the handles `(47.5, 3 n / 4)` and
+/// `(95, n / 2)`, `n` the neck depth), so the full pieces are the bodice's.
+fn folded_bodice(engine: &mut Engine) {
+    apply(engine, Command::NewProject);
+    apply(
+        engine,
+        Command::RenameProject {
+            name: "Sample folded bodice".to_owned(),
+        },
+    );
+    let mut pieces = Vec::new();
+    for (name, neck, shift) in [("Front", FRONT_NECK, 0.0), ("Back", BACK_NECK, BACK_SHIFT)] {
+        let middle = 0.75 * neck;
+        apply(
+            engine,
+            Command::AddPiece {
+                points: HALF
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(x, y))| Point::new(x + shift, if i == 5 { middle } else { y }))
+                    .collect(),
+            },
+        );
+        let (id, points) = last_piece(engine);
+        apply(
+            engine,
+            Command::RenamePiece {
+                piece: id,
+                name: name.to_owned(),
+            },
+        );
+        let curves = [ARMHOLES[0], (5, (47.5, middle), (95.0, 0.5 * neck))];
+        for (start, ctrl1, ctrl2) in curves {
+            let segment = points[start];
+            apply(
+                engine,
+                Command::ConvertSegment {
+                    segment,
+                    kind: SegmentKind::Cubic,
+                },
+            );
+            for (handle, (x, y)) in [(HandleEnd::Start, ctrl1), (HandleEnd::End, ctrl2)] {
+                apply(
+                    engine,
+                    Command::MoveHandle {
+                        segment,
+                        handle,
+                        position: Point::new(x + shift, y),
+                    },
+                );
+            }
+        }
+        apply(
+            engine,
+            Command::SetFold {
+                segment: points[HALF_FOLD],
+            },
+        );
+        pieces.push((id, points));
+    }
+    let [(front, f), (back, k)] = [pieces[0].clone(), pieces[1].clone()];
+    // The front's drawn half is the body's left; the back's mirrored half is too. The shoulder
+    // and the side seam of the body's left; their mirrors are those of its right.
+    for (from, to) in [(0, 1), (2, 3)] {
+        apply(
+            engine,
+            Command::AddSeam {
+                a: EdgeSpan::new(front, f[from], f[to]),
+                b: EdgeSpan::new(back, k[from], k[to]).mirror(),
+            },
+        );
+    }
     apply(
         engine,
         Command::PlacePieces {
@@ -180,5 +278,72 @@ mod tests {
         }
         // Opened from the file: nothing to undo.
         assert_eq!(snapshot.undo, None);
+    }
+
+    #[test]
+    fn the_folded_bodice_is_the_bodice_on_two_fold_lines() {
+        let open = |key| {
+            let mut engine = Engine::new();
+            engine.load(&sample(key).unwrap()).unwrap();
+            engine
+        };
+        let (bodice, folded) = (open("bodice"), open("folded-bodice"));
+        let project = folded.snapshot().project.unwrap();
+        assert_eq!(project.name, "Sample folded bodice");
+        // The same full pieces: the same size, area and perimeter, on the same placement points.
+        for (whole, half) in bodice
+            .snapshot()
+            .project
+            .unwrap()
+            .pieces
+            .iter()
+            .zip(&project.pieces)
+        {
+            assert_eq!(half.name, whole.name);
+            assert!(half.fold.is_some());
+            for (a, b) in [
+                (half.width, whole.width),
+                (half.height, whole.height),
+                (half.area, whole.area),
+                (half.perimeter, whole.perimeter),
+            ] {
+                assert!(
+                    (a - b).abs() < 1e-6 * b.max(1.0),
+                    "{}: {a} vs {b}",
+                    half.name
+                );
+            }
+            assert_eq!(half.placement, whole.placement);
+        }
+        // Two seams of equal sides, from the front's drawn half to the back's mirrored half, and
+        // their two mirrors: the four seams of the bodice.
+        assert_eq!(project.seams.len(), 2);
+        for seam in &project.seams {
+            assert!(!seam.a.mirrored && seam.b.mirrored && seam.mirror_sewn);
+            assert!(!seam.unequal && seam.difference < 1e-9, "{seam:?}");
+        }
+        assert_eq!(folded.mirror_seams().len(), 2);
+        let ends = |engine: &Engine| {
+            let mut all: Vec<_> = engine
+                .seams()
+                .iter()
+                .chain(&engine.mirror_seams())
+                .flat_map(|seam| {
+                    let a = engine.span(&seam.a).unwrap().path();
+                    let b = engine.span(&seam.b).unwrap().path();
+                    let end = |path: &crate::geometry::Path| path.segments.last().unwrap().end();
+                    let (b0, b1) = if seam.reversed {
+                        (b.start, end(&b))
+                    } else {
+                        (end(&b), b.start)
+                    };
+                    [(a.start, b0), (end(&a), b1)]
+                })
+                .map(|(p, q)| [p.x, p.y, q.x, q.y].map(|v| (v * 1000.0).round() as i64))
+                .collect();
+            all.sort();
+            all
+        };
+        assert_eq!(ends(&folded), ends(&bodice), "the same ends sewn together");
     }
 }

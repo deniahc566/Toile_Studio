@@ -100,15 +100,26 @@ impl Piece {
         at: Point,
         tolerance: f64,
     ) -> Option<(PointId, f64, f64)> {
+        self.nearest_outline_image(at, tolerance)
+            .map(|(segment, fraction, distance, _)| (segment, fraction, distance))
+    }
+
+    /// [`Piece::nearest_outline_position`], and true if the position is on the mirrored half of a
+    /// folded piece (ticket 36: the Sew tool sews the mirrored half too).
+    pub fn nearest_outline_image(
+        &self,
+        at: Point,
+        tolerance: f64,
+    ) -> Option<(PointId, f64, f64, bool)> {
         if !at.is_finite() {
             return None;
         }
-        let mut best: Option<(PointId, f64, f64)> = None;
+        let mut best: Option<(PointId, f64, f64, bool)> = None;
         // A folded piece: also its mirrored half, not the fold segment (ticket 09).
-        for (start, from, segment, _) in self.outline_segment_images() {
+        for (start, from, segment, mirrored) in self.outline_segment_images() {
             let (t, distance) = segment.nearest(from, at, tolerance);
             if best.is_none_or(|b| distance < b.2) {
-                best = Some((start, fraction_at(&segment, from, t), distance));
+                best = Some((start, fraction_at(&segment, from, t), distance, mirrored));
             }
         }
         best
