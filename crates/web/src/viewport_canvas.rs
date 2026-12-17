@@ -79,7 +79,7 @@ struct AvatarInfo {
     vertex_count: usize,
     triangle_count: usize,
     height: f32,
-    mannequin: toile_engine::Mannequin,
+    mannequin: toile_avatar::Measurements,
 }
 
 #[wasm_bindgen]
@@ -192,7 +192,7 @@ impl ViewportCanvas {
             vertex_count: mesh.vertex_count(),
             triangle_count: mesh.triangle_count(),
             height: bounds.size().y,
-            mannequin: self.avatar.measurements().into(),
+            mannequin: self.avatar.measurements(),
         })
     }
 

@@ -50,8 +50,10 @@ pub const BASE_HEIGHT: f64 = 1.75;
 /// The arm angle from the vertical, degrees.
 pub const ARM_ANGLE: f64 = 40.0;
 
-/// The body measurements of the mannequin, cm: what a tape measure gives.
+/// The body measurements of the mannequin, cm: what a tape measure gives. With the feature
+/// `serde` (the engine), the project file's and the wire's `{ "height", "bust", "waist", "hip" }`.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Measurements {
     /// From the floor to the top of the head.
     pub height: f64,

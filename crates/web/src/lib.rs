@@ -221,7 +221,7 @@ export interface ProjectSnapshot {
   mannequin: Mannequin;
 }
 
-/** The mannequin's measurements, cm (ticket 44; toile_engine::Mannequin). Ranges: mannequinRanges(). */
+/** The mannequin's measurements, cm (ticket 44; toile_avatar::Measurements). Ranges: mannequinRanges(). */
 export interface Mannequin {
   height: number;
   bust: number;

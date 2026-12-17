@@ -8,66 +8,17 @@
 //! 70.0, "hip": 96.0 }`. A file without it (version 10 or older) opens with the default
 //! measurements, the mannequin of those versions. Loading checks the ranges.
 
-use serde::{Deserialize, Serialize};
 use toile_avatar::{Measurement, Measurements};
 
 use crate::command::Command;
 use crate::error::CommandError;
 use crate::project::Project;
 
-/// The mannequin's measurements, cm. Wire and file format (camelCase): `{ "height": 175.0,
-/// "bust": 88.0, "waist": 70.0, "hip": 96.0 }`. Each one is in its range
-/// (`toile_avatar::Measurement::range`: height 150–195, bust 76–124, waist 56–112, hip 82–128).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Mannequin {
-    pub height: f64,
-    pub bust: f64,
-    pub waist: f64,
-    pub hip: f64,
-}
-
-impl Default for Mannequin {
-    fn default() -> Self {
-        Mannequin::from(Measurements::DEFAULT)
-    }
-}
-
-impl From<Measurements> for Mannequin {
-    fn from(m: Measurements) -> Self {
-        Mannequin {
-            height: m.height,
-            bust: m.bust,
-            waist: m.waist,
-            hip: m.hip,
-        }
-    }
-}
-
-impl From<Mannequin> for Measurements {
-    fn from(m: Mannequin) -> Self {
-        Measurements {
-            height: m.height,
-            bust: m.bust,
-            waist: m.waist,
-            hip: m.hip,
-        }
-    }
-}
-
-impl Mannequin {
-    /// The measurements for `toile_avatar` (the shape of the avatar).
-    pub fn measurements(&self) -> Measurements {
-        Measurements::from(*self)
-    }
-
-    /// Checks the ranges.
-    pub(crate) fn checked(self) -> Result<Self, CommandError> {
-        self.measurements()
-            .check()
-            .map_err(CommandError::MannequinNotValid)?;
-        Ok(self)
-    }
+/// Checks the ranges of the mannequin's measurements (`toile_avatar::Measurement::range`: height
+/// 150–195, bust 76–124, waist 56–112, hip 82–128 cm): the engine's message for the first one out
+/// of its range.
+pub fn check_mannequin(mannequin: &Measurements) -> Result<(), CommandError> {
+    mannequin.check().map_err(CommandError::MannequinNotValid)
 }
 
 /// The key of the name of a measurement in a sentence (`error.mannequinNotValid`).
@@ -98,7 +49,7 @@ impl Project {
         let Command::SetMannequin { mannequin } = command else {
             unreachable!("not a mannequin command: {command:?}")
         };
-        let mannequin = mannequin.checked()?;
+        check_mannequin(&mannequin)?;
         if self.mannequin == mannequin {
             return Ok(None);
         }
@@ -108,8 +59,8 @@ impl Project {
 }
 
 /// Checks the measurements read from a file (`check_project`).
-pub(crate) fn check_loaded(mannequin: &Mannequin) -> Result<(), String> {
-    mannequin.measurements().check().map_err(|measurement| {
+pub(crate) fn check_loaded(mannequin: &Measurements) -> Result<(), String> {
+    mannequin.check().map_err(|measurement| {
         let [min, max] = measurement.range();
         format!(
             "the mannequin's {} is not from {min} to {max} cm",
@@ -134,11 +85,11 @@ mod tests {
         engine
     }
 
-    fn mannequin(engine: &Engine) -> Mannequin {
+    fn mannequin(engine: &Engine) -> Measurements {
         engine.snapshot().project.unwrap().mannequin
     }
 
-    const LARGER: Mannequin = Mannequin {
+    const LARGER: Measurements = Measurements {
         height: 168.0,
         bust: 104.0,
         waist: 88.0,
@@ -150,7 +101,7 @@ mod tests {
         let engine = engine();
         assert_eq!(
             mannequin(&engine),
-            Mannequin {
+            Measurements {
                 height: 175.0,
                 bust: 88.0,
                 waist: 70.0,
@@ -173,7 +124,7 @@ mod tests {
             .apply(Command::SetMannequin { mannequin: LARGER })
             .unwrap();
         assert_eq!(engine.revision(), revision);
-        let one = Mannequin {
+        let one = Measurements {
             waist: 90.5,
             ..LARGER
         };
@@ -183,7 +134,7 @@ mod tests {
         engine.apply(Command::Undo).unwrap();
         assert_eq!(mannequin(&engine), LARGER);
         engine.apply(Command::Undo).unwrap();
-        assert_eq!(mannequin(&engine), Mannequin::default());
+        assert_eq!(mannequin(&engine), Measurements::DEFAULT);
         let snapshot = engine.apply(Command::Redo).unwrap();
         assert_eq!(snapshot.redo.as_deref(), Some("undo.changeMannequin"));
         assert_eq!(mannequin(&engine), LARGER);
@@ -195,28 +146,28 @@ mod tests {
         let before = engine.snapshot();
         for (bad, measurement) in [
             (
-                Mannequin {
+                Measurements {
                     height: 149.9,
                     ..LARGER
                 },
                 Measurement::Height,
             ),
             (
-                Mannequin {
+                Measurements {
                     bust: 125.0,
                     ..LARGER
                 },
                 Measurement::Bust,
             ),
             (
-                Mannequin {
+                Measurements {
                     waist: f64::NAN,
                     ..LARGER
                 },
                 Measurement::Waist,
             ),
             (
-                Mannequin {
+                Measurements {
                     hip: 81.0,
                     ..LARGER
                 },
@@ -252,9 +203,7 @@ mod tests {
                     Measurement::Hip => m.hip = end,
                 }
                 engine
-                    .apply(Command::SetMannequin {
-                        mannequin: Mannequin::from(m),
-                    })
+                    .apply(Command::SetMannequin { mannequin: m })
                     .unwrap();
             }
         }
@@ -339,7 +288,7 @@ mod tests {
         assert!(!old.contains("\"mannequin\""));
         let mut engine = Engine::new();
         let snapshot = engine.load(old.as_bytes()).unwrap();
-        assert_eq!(snapshot.project.unwrap().mannequin, Mannequin::default());
+        assert_eq!(snapshot.project.unwrap().mannequin, Measurements::DEFAULT);
         // Saved as version 11 with the default measurements.
         let file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
         assert_eq!(file["version"], json!(crate::FILE_VERSION));

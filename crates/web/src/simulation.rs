@@ -504,7 +504,7 @@ impl ViewportCanvas {
             BodyState::Without => false,
         };
         // The canvas shows the avatar of the project's measurements, and the field is its own.
-        let project = engine.core.borrow().mannequin().measurements();
+        let project = engine.core.borrow().mannequin();
         let same_avatar = self.sim.cloth.is_none() || self.sim.built_avatar == Some(avatar);
         if meshing > 0 {
             "meshing"

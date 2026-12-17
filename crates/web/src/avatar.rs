@@ -11,8 +11,7 @@
 //! default mesh, and the canvas makes the default points itself.
 
 use serde::Serialize;
-use toile_avatar::{Avatar, Measurement, glb, mannequin};
-use toile_engine::Mannequin;
+use toile_avatar::{Avatar, Measurement, Measurements, glb, mannequin};
 use toile_sim::Body;
 use wasm_bindgen::prelude::*;
 
@@ -30,12 +29,7 @@ export interface AvatarState {
 }
 
 /** The range of each measurement of the mannequin, cm (ticket 44): [min, max]. */
-export interface MannequinRanges {
-  height: [number, number];
-  bust: [number, number];
-  waist: [number, number];
-  hip: [number, number];
-}
+export type MannequinRanges = Record<keyof Mannequin, [number, number]>;
 "#;
 
 fn avatar_of(shape: &[u8]) -> Result<Avatar, JsError> {
@@ -49,13 +43,10 @@ fn avatar_of(shape: &[u8]) -> Result<Avatar, JsError> {
 pub fn avatar_shape(
     #[wasm_bindgen(unchecked_param_type = "Mannequin")] mannequin: JsValue,
 ) -> Result<Vec<u8>, JsValue> {
-    let mannequin: Mannequin = serde_wasm_bindgen::from_value(mannequin)
+    let measurements: Measurements = serde_wasm_bindgen::from_value(mannequin)
         .map_err(|e| JsValue::from(JsError::new(&format!("Not measurements: {e}"))))?;
-    let measurements = mannequin.measurements();
-    if let Err(measurement) = measurements.check() {
-        let error = toile_engine::CommandError::MannequinNotValid(measurement);
-        return Err(crate::message_error(&error.message()));
-    }
+    toile_engine::check_mannequin(&measurements)
+        .map_err(|error| crate::message_error(&error.message()))?;
     Ok(Avatar::new(measurements).to_bytes())
 }
 
@@ -95,7 +86,7 @@ pub fn mannequin_ranges() -> Result<JsValue, JsError> {
 /// The default measurements, cm (the mannequin of project files of version 10 or older).
 #[wasm_bindgen(js_name = defaultMannequin, unchecked_return_type = "Mannequin")]
 pub fn default_mannequin() -> Result<JsValue, JsError> {
-    to_js(&Mannequin::default())
+    to_js(&Measurements::DEFAULT)
 }
 
 #[derive(Serialize)]
@@ -123,7 +114,7 @@ struct PlacedAt {
 
 #[derive(Serialize)]
 struct AvatarState {
-    mannequin: Mannequin,
+    mannequin: Measurements,
     girths: Girths,
     points: Vec<At>,
     placed: Vec<PlacedAt>,
@@ -153,7 +144,7 @@ impl ViewportCanvas {
             })
             .collect();
         to_js(&AvatarState {
-            mannequin: self.avatar.measurements().into(),
+            mannequin: self.avatar.measurements(),
             girths: Girths {
                 bust: cm(shape.line_y(Measurement::Bust)),
                 waist: cm(shape.line_y(Measurement::Waist)),

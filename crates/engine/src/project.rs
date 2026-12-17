@@ -31,7 +31,7 @@ pub(crate) struct Project {
     pub(crate) fabrics: Vec<crate::fabric::Fabric>,
     /// The mannequin's measurements (ticket 44, `mannequin.rs`). An older file has the default.
     #[serde(default)]
-    pub(crate) mannequin: crate::mannequin::Mannequin,
+    pub(crate) mannequin: toile_avatar::Measurements,
 }
 
 impl Project {
@@ -42,7 +42,7 @@ impl Project {
             pieces: Vec::new(),
             seams: Vec::new(),
             fabrics: Vec::new(),
-            mannequin: crate::mannequin::Mannequin::default(),
+            mannequin: toile_avatar::Measurements::DEFAULT,
         }
     }
 

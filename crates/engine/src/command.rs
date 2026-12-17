@@ -4,7 +4,6 @@ use crate::edit::{HandleEnd, SegmentKind};
 use crate::fabric::FabricProperties;
 use crate::geometry::Point;
 use crate::id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
-use crate::mannequin::Mannequin;
 use crate::measure::FabricMeasurements;
 use crate::piece::GrainPlacement;
 use crate::placement::Placement;
@@ -130,7 +129,9 @@ pub enum Command {
 
     /// Give the project's mannequin these measurements (ticket 44, `mannequin.rs`; cm, each in
     /// its range). The avatar, its placement points and the cloth follow.
-    SetMannequin { mannequin: Mannequin },
+    SetMannequin {
+        mannequin: toile_avatar::Measurements,
+    },
 
     // Seam allowance (ticket 07). See `allowance.rs`.
     /// The seam allowance of pieces, mm (0 to 100; 0: none). One undo step for all the pieces.

@@ -31,7 +31,7 @@ pub struct ProjectSnapshot {
     /// The fabrics of the project, in the order they were added (ticket 18).
     pub fabrics: Vec<crate::fabric::FabricSnapshot>,
     /// The mannequin's measurements, cm (ticket 44).
-    pub mannequin: crate::mannequin::Mannequin,
+    pub mannequin: toile_avatar::Measurements,
 }
 
 /// One piece as the pieces list and the inspector show it. Lengths in mm, area in mm².

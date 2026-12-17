@@ -58,7 +58,7 @@ pub use fabric::{
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
 pub use id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
-pub use mannequin::Mannequin;
+pub use mannequin::check_mannequin;
 pub use marks::{NotchHit, OutlineHit};
 pub use measure::{
     FABRIC_TYPES, FabricMeasurements, FabricType, HangingTest, MeasuredValues, MeasurementError,
@@ -82,6 +82,7 @@ pub use snapshot::{
     GrainlineSnapshot, InternalLineSnapshot, NotchSnapshot, PieceSnapshot, PointSnapshot,
     ProjectSnapshot, SegmentSnapshot, Snapshot,
 };
+pub use toile_avatar::Measurements;
 
 use geometry::Point;
 use history::History;
@@ -193,10 +194,10 @@ impl Engine {
     }
 
     /// The mannequin's measurements of the open project (ticket 44), or the default without one.
-    pub fn mannequin(&self) -> Mannequin {
+    pub fn mannequin(&self) -> Measurements {
         self.project
             .as_ref()
-            .map_or_else(Mannequin::default, |project| project.mannequin)
+            .map_or(Measurements::DEFAULT, |project| project.mannequin)
     }
 
     /// The fabric of a piece for the solver and the 3D view: its project fabric's properties and
@@ -733,7 +734,7 @@ mod tests {
             ),
             (
                 Command::SetMannequin {
-                    mannequin: Mannequin {
+                    mannequin: Measurements {
                         height: 168.0,
                         bust: 92.0,
                         waist: 74.5,
