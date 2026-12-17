@@ -122,7 +122,9 @@ body {
 .tl-kbd { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
 /* Press feedback at pointer down (a finger has no hover): controls shrink a little, rows take the
    pressed fill. iOS Safari applies :active once the page listens to touchstart (ToileProvider). */
-.tl-btn:active:not(:disabled, [aria-disabled="true"]), .tl-seg__item:active:not(:disabled), .tl-rail__tool:active, .tl-swatch:active { transform: scale(0.97); }
+/* The press: --tl-press (0.97; none with reduced motion, then the fill darkens: --tl-press-filter). */
+:root { --tl-press: scale(0.97); --tl-press-filter: none; }
+.tl-btn:active:not(:disabled, [aria-disabled="true"]), .tl-seg__item:active:not(:disabled), .tl-rail__tool:active, .tl-swatch:active { transform: var(--tl-press); filter: var(--tl-press-filter); }
 .tl-seg__item, .tl-rail__tool, .tl-swatch { transition: transform var(--duration-fast) var(--easing-out); }
 .tl-menu__item:active:not([data-disabled]), .tl-tree__row:active { background: var(--surface-control-hover); }
 
@@ -215,10 +217,12 @@ body {
 [data-density="touch"] .tl-slider input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; }
 
 /* ---------- menu ---------- */
-.tl-menu {
-  min-width: 200px; max-width: 320px; box-sizing: border-box; padding: var(--space-1); background: var(--surface-raised);
+/* The floating surface of menus and popovers. */
+.tl-menu, .tl-popover {
+  box-sizing: border-box; background: var(--surface-raised);
   border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-pop);
 }
+.tl-menu { min-width: 200px; max-width: 320px; padding: var(--space-1); }
 .tl-menu__item {
   display: flex; align-items: center; gap: var(--space-2); width: 100%; box-sizing: border-box;
   height: var(--tl-h); padding: 0 var(--space-2); font: inherit; font-size: var(--tl-font); text-align: left;
@@ -350,11 +354,8 @@ body {
 }
 
 /* ---------- popover ----------
-   A small panel that opens from a button (Settings): the menu surface, not modal. */
-.tl-popover {
-  width: 320px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: var(--space-4);
-  background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-pop);
-}
+   A small panel that opens from a button (Settings): the menu surface (see menu), not modal. */
+.tl-popover { width: 320px; max-width: calc(100vw - 16px); padding: var(--space-4); }
 .tl-popover:focus-visible { outline: none; }
 
 /* ---------- dialog ---------- */
@@ -559,7 +560,7 @@ body {
     animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
   }
   /* No size change at a press: the pressed fill shows it. */
-  .tl-btn:active:not(:disabled, [aria-disabled="true"]), .tl-seg__item:active, .tl-rail__tool:active, .tl-swatch:active { transform: none; filter: brightness(0.94); }
+  :root { --tl-press: none; --tl-press-filter: brightness(0.94); }
 }
 .tl-field[data-disabled], .tl-field[data-disabled] input { color: var(--ink-muted); cursor: not-allowed; }
 .tl-field[data-disabled] { background-image: var(--tl-hatch); }
