@@ -167,8 +167,8 @@ enum BodyState {
     Without,
 }
 
-/// A piece of the cloth: its mesh generation, placement, fabric and warp when the cloth was
-/// built (a change of any builds the cloth again).
+/// A piece of the cloth: its mesh generation, placement, fabric, warp and layer when the cloth
+/// was built (a change of any builds the cloth again).
 #[derive(Debug, Clone, PartialEq)]
 struct Built {
     piece: PieceId,
@@ -176,16 +176,22 @@ struct Built {
     placement: Placement,
     fabric: FabricProperties,
     warp: toile_engine::geometry::Point,
+    /// Ticket 46.
+    layer: u32,
 }
 
 impl Built {
     /// True if only the mesh differs (ticket 19: the cloth goes on from its state).
     fn same_but_mesh(&self, other: &Self) -> bool {
-        self.same_but_material(other) && self.fabric == other.fabric && self.warp == other.warp
+        self.same_but_material(other)
+            && self.fabric == other.fabric
+            && self.warp == other.warp
+            && self.layer == other.layer
     }
 
-    /// True if the piece and its placement are the same: its mesh, fabric and warp may differ
-    /// (ticket 30: the cloth goes on from its state with the new material).
+    /// True if the piece and its placement are the same: its mesh, fabric, warp and layer may
+    /// differ (ticket 30: the cloth goes on from its state with the new material; ticket 46: and
+    /// the new layers).
     fn same_but_material(&self, other: &Self) -> bool {
         self.piece == other.piece && self.placement == other.placement
     }
@@ -349,6 +355,7 @@ fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
                 placement: placement.clone(),
                 fabric,
                 warp: piece.grainline().warp(),
+                layer: piece.layer(),
             });
         } else if cache.state(id) == Some(MeshState::Failed) {
             failed += 1;
@@ -790,6 +797,40 @@ impl ViewportCanvas {
         Float32Array::from(&floats[..])
     }
 
+    /// Runs the CPU reference from the cloth's first position for `frames` frames, with the
+    /// cloth's drag (tests, ticket 46): the most contacts of the cloth with itself in a step
+    /// (`found`, each contact once per slot that has it in its list) and the most of them that
+    /// push at the end of a step (`touching`, closer than their contact distance); 0 if it does
+    /// not collide with itself.
+    #[wasm_bindgen(js_name = clothReferenceContacts, unchecked_return_type = "{ found: number; touching: number }")]
+    pub fn cloth_reference_contacts(&self, frames: u32) -> Result<JsValue, JsError> {
+        #[derive(Serialize)]
+        struct Contacts {
+            found: usize,
+            touching: usize,
+        }
+        let mut most = Contacts {
+            found: 0,
+            touching: 0,
+        };
+        if let Some(cloth) = &self.sim.cloth {
+            let mut solver = CpuSolver::new(cloth.setup().clone(), *cloth.params());
+            solver.set_drag(cloth.drag().cloned());
+            for _ in 0..frames {
+                for _ in 0..solver.params().substeps.max(1) {
+                    solver.step(solver.params().step());
+                    if let Some(c) = solver.contacts() {
+                        most.found = most.found.max(c.count());
+                        most.touching = most
+                            .touching
+                            .max(c.touching(&solver.x, &solver.setup().contacts));
+                    }
+                }
+            }
+        }
+        to_js(&most)
+    }
+
     /// The gap of each seam spring at `positions` (as `readClothPositions`; tests): the distance
     /// between its two sewn points, metres. Empty without a cloth or without seams.
     #[wasm_bindgen(js_name = clothSeamGaps)]
@@ -877,6 +918,7 @@ mod tests {
                 .expect("the default preset exists")
                 .properties(),
             warp: Point::new(0.0, 1.0),
+            layer: 0,
         }
     }
 
@@ -904,6 +946,11 @@ mod tests {
         // Mesh and fabric together are still a change of material.
         turned.generation += 1;
         assert!(before.same_but_material(&turned));
+        // Another layer (ticket 46): the cloth goes on from its state with it.
+        let mut outside = before.clone();
+        outside.layer = 1;
+        assert!(!before.same_but_mesh(&outside));
+        assert!(before.same_but_material(&outside));
     }
 
     #[test]

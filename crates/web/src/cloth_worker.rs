@@ -339,6 +339,55 @@ mod tests {
         }
     }
 
+    /// Ticket 46: a strip folded over onto itself, its first part pinned (a table): the worker's
+    /// cloth collides with itself as the CPU reference's does, bit for bit.
+    #[test]
+    fn the_worker_collides_the_cloth_with_itself_as_the_cpu_reference_does() {
+        let mesh = strip(DVec2::X, 0.0, 200.0, 60.0, &[], 10.0);
+        let (warp, weft) = grain(0.0);
+        let positions: Vec<Vec3> = mesh
+            .positions
+            .iter()
+            .map(|p| {
+                let (s, t) = (p.x, p.y);
+                let (x, y) = if s <= 80.0 {
+                    (s, 0.0)
+                } else if s <= 80.0 + std::f64::consts::PI * 15.0 {
+                    let a = (s - 80.0) / 15.0;
+                    (80.0 + 15.0 * a.sin(), 15.0 * (1.0 - a.cos()))
+                } else {
+                    (80.0 - (s - 80.0 - std::f64::consts::PI * 15.0), 30.0)
+                };
+                Vec3::new(x as f32, y as f32, t as f32) * 1.0e-3 + Vec3::Y
+            })
+            .collect();
+        let pins = (0..mesh.vertex_count() as u32)
+            .filter(|&v| mesh.positions[v as usize].x <= 80.0)
+            .collect();
+        let setup =
+            ClothSetup::build(&[piece(&mesh, Fabric::COTTON, (warp, weft), positions, pins)]);
+        assert!(setup.collision.is_some());
+        let params = SimParams::default();
+        let mut reference = CpuSolver::new(setup.clone(), params);
+        let mut runner = ClothRunner::default();
+        let request = Request::Setup {
+            epoch: 1,
+            params,
+            setup: Box::new(setup),
+            body: false,
+        };
+        assert_eq!(send(&mut runner, request), None);
+        let mut contacts = 0;
+        for _ in 0..90 {
+            reference.frame();
+            contacts = contacts.max(reference.contacts().map_or(0, |c| c.count()));
+            let frame = step(&mut runner, 1);
+            let expected: Vec<[f32; 3]> = reference.x.iter().map(|p| p.to_array()).collect();
+            assert_eq!(frame.positions, expected, "frame {}", frame.frames);
+        }
+        assert!(contacts > 50, "{contacts} contacts");
+    }
+
     #[test]
     fn a_setup_with_a_body_needs_the_field_first() {
         let setup = ClothSetup {
