@@ -117,8 +117,11 @@ struct Sewn {
     /// The nearest vertex to the body (every 10 frames and at the end), m.
     nearest: f64,
     /// At the end: the largest gap of each seam of the cloth (`cloth_seams`: the seams, then the
-    /// mirrors), m.
+    /// mirrors, then the darts), m.
     seams: Vec<f32>,
+    /// At the end: the length of the hem around the body (ticket 47), m: the 3D length of the
+    /// outline vertices on the pattern's hem line (y = 540 mm), in outline order, front and back.
+    hem: f32,
 }
 
 fn sew(fabric: Fabric) -> Sewn {
@@ -174,10 +177,23 @@ fn sew_sample(key: &'static str, fabric: Fabric) -> Sewn {
                 .fold(0.0, f32::max)
         })
         .collect();
+    let hem = slots
+        .iter()
+        .zip(&pieces)
+        .map(|(slots, piece)| {
+            let mesh = piece.mesh;
+            let on_hem: Vec<Vec3> = (0..mesh.boundary_len() as u32)
+                .filter(|&v| (mesh.positions[v as usize].y - 540.0).abs() < 1e-6)
+                .map(|v| solver.x[slots.slots[v as usize] as usize])
+                .collect();
+            on_hem.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>()
+        })
+        .sum();
     Sewn {
         closed,
         rest,
         fastest,
+        hem,
         gap: max_gap(solver.setup(), &solver.x),
         low,
         high,
@@ -327,6 +343,157 @@ fn the_folded_bodice_sews_on_both_sides_and_rests() {
     // Both sides closed: each seam and each mirror.
     assert_eq!(sewn.seams.len(), 4);
     assert!(sewn.seams.iter().all(|&g| g < 2.0 * SEAM_CLOSED));
+}
+
+/// Ticket 47: the darted bodice (the sample bodice with two waist darts in each piece) sews its
+/// darts closed as seams of each piece with itself, and rests on the shoulders as the bodice
+/// does, narrower at the hem.
+#[test]
+fn the_darted_bodice_closes_its_darts_and_rests() {
+    let (engine, meshes) = open_sample("darted-bodice");
+    let (pieces, seams) = placed(engine, meshes, Fabric::COTTON);
+    // The four seams, then the four darts: on one piece each, legs of as many vertices.
+    assert_eq!(seams.len(), 8);
+    for seam in &seams[4..] {
+        assert_eq!(seam.a.piece, seam.b.piece);
+        assert_eq!(seam.a.vertices.len(), seam.b.vertices.len(), "{seam:?}");
+        assert_eq!(seam.a.vertices.last(), seam.b.vertices.last(), "the apex");
+    }
+    // The darts do not take the pins off; the seams to the other piece do.
+    assert!(pieces.iter().all(|p| p.pins.is_empty()));
+    let setup = ClothSetup::sewn(&pieces, &seams);
+    let pairs: usize = seams
+        .iter()
+        .map(|s| s.a.vertices.len() - usize::from(s.a.piece == s.b.piece))
+        .sum();
+    assert_eq!(
+        setup.springs.len(),
+        pairs,
+        "no spring from the apex to itself"
+    );
+
+    let sewn = sew_sample("darted-bodice", Fabric::COTTON);
+    sewn.check("darted bodice");
+    let gaps: Vec<String> = sewn
+        .seams
+        .iter()
+        .map(|g| format!("{:.2} mm", g * 1000.0))
+        .collect();
+    println!("darted bodice: the largest gap of each seam and dart: {gaps:?}");
+    assert!(sewn.seams.iter().all(|&g| g < 2.0 * SEAM_CLOSED));
+    // Narrower at the hem than the bodice: the darts take in 4 × 24 mm of its 1 040 mm.
+    let plain = sew_sample("bodice", Fabric::COTTON);
+    println!(
+        "hem girth at rest: {:.0} mm with darts, {:.0} mm without",
+        sewn.hem * 1000.0,
+        plain.hem * 1000.0
+    );
+    assert!(sewn.hem < plain.hem - 0.06, "{} vs {}", sewn.hem, plain.hem);
+}
+
+/// Ticket 47: a skirt panel with a knife pleat at its top, sewn to a waistband that is pinned
+/// along its top. The panel's top is sewn folded: the pleat's fold `F` meets its placement line
+/// `P` and its two layers lie under the panel at `Q`; the waistband's seam skips the layers, so
+/// it sews the 260 mm of the closed top to the 260 mm band. Below the top the pleat falls open.
+#[test]
+fn a_knife_pleat_is_sewn_folded_under_a_waistband() {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
+    let (panel, pp) = rectangle(&mut engine, 300.0, 300.0);
+    let (band, pb) = rectangle(&mut engine, 260.0, 40.0);
+    engine
+        .apply(Command::AddPleat {
+            segment: pp[0],
+            position: 150.0,
+            kind: toile_engine::PleatKind::Knife,
+            depth: 20.0,
+            length: 200.0,
+            reverse: false,
+        })
+        .unwrap();
+    let pleat = engine.piece(panel).unwrap().pleats()[0].clone();
+    let [q, f, m, p] = [0, 1, 2, 3].map(|k| pleat.points()[k]);
+    // The panel's top (A → B) to the band's bottom (its D → C runs the other way: a zip).
+    engine
+        .apply(Command::AddSeam {
+            a: EdgeSpan::new(panel, pp[0], pp[1]),
+            b: EdgeSpan::new(band, pb[2], pb[3]),
+        })
+        .unwrap();
+    let meshes = meshes(&engine);
+    // The band 10 mm above the panel, centred.
+    let mut pieces = vec![
+        flat(panel, &meshes[0].1, 0.0, Fabric::COTTON),
+        flat(band, &meshes[1].1, 20.0, Fabric::COTTON),
+    ];
+    for x in &mut pieces[1].positions {
+        x.y += 0.05;
+    }
+    let seams = cloth_seams(&engine, &pieces);
+    // The waist seam (over the pleat: in two runs), then the pleat's two seams.
+    assert_eq!(seams.len(), 3);
+    assert_eq!(seams[0].a.jumps.len(), 1);
+    unpin_sewn(&mut pieces, &seams);
+    // The band's top held.
+    let band_mesh = &meshes[1].1;
+    pieces[1].pins = (0..band_mesh.boundary_len() as u32)
+        .filter(|&v| band_mesh.positions[v as usize].y.abs() < 1e-6)
+        .collect();
+    let setup = ClothSetup::sewn(&pieces, &seams);
+    // The springs of the waist seam come first.
+    let waist = ClothSetup::sewn(&pieces, &seams[..1]).springs.len();
+    let slots: Vec<Vec<u32>> = setup.pieces.iter().map(|p| p.slots.clone()).collect();
+    let slot = |piece: usize, v: u32| slots[piece][v as usize] as usize;
+    // The outline vertices at the pleat's points on the panel's top.
+    let piece = engine.piece(panel).unwrap();
+    let mesh = &meshes[0].1;
+    let vertex_at = |point: toile_engine::PointId| {
+        let at = piece.point(point).unwrap();
+        (0..mesh.boundary_len() as u32)
+            .find(|&v| {
+                let p = mesh.positions[v as usize];
+                (p.x - at.x).hypot(p.y - at.y) < 1e-6
+            })
+            .unwrap()
+    };
+    let [sq, sf, sm, sp] = [q, f, m, p].map(|point| slot(0, vertex_at(point)));
+    let mut solver = CpuSolver::new(setup, SimParams::default());
+    let mut fastest = 0.0f32;
+    let mut rest = None;
+    for frame in 1..=600 {
+        solver.frame();
+        fastest = fastest.max(solver.max_speed());
+        if rest.is_none() && frame > 30 && is_calm(solver.rms_speed(), solver.max_speed()) {
+            rest = Some(frame);
+        }
+    }
+    let x = &solver.x;
+    assert!(x.iter().all(|x| x.is_finite()));
+    let waist_gap = seam_gaps(solver.setup(), x).take(waist).fold(0.0, f32::max);
+    let mm = |d: f32| d * 1000.0;
+    let (fp, qm) = (x[sf].distance(x[sp]), x[sq].distance(x[sm]));
+    println!(
+        "knife pleat (20 mm deep, 20 mm mesh): calm at frame {rest:?}; after 600 frames F to P \
+         {:.2} mm, Q to M {:.2} mm (40 mm in the pattern), the waist seam's largest gap {:.2} mm, \
+         fastest vertex {fastest:.2} m/s",
+        mm(fp),
+        mm(qm),
+        mm(waist_gap),
+    );
+    // Folded at the top: F on P (40 mm apart in the pattern). The two layers go back under Q
+    // as far as a fold of a flat cloth can (the bending of a hinge grows without bound at 180°:
+    // the fold angle of the fold lines is ticket 52).
+    assert!(fp < 3.0e-3, "F to P {} mm", mm(fp));
+    assert!(qm < 20.0e-3, "Q to M {} mm", mm(qm));
+    // Sewn to the band: the panel hangs from it, still. The waist seam is closed to about 1 mm
+    // next to the pleat, where the layers pull (1.09 mm at 20 mm).
+    assert!(waist_gap < 4.0 * SEAM_CLOSED, "{} mm", mm(waist_gap));
+    assert!(rest.is_some());
+    assert!(fastest < 2.5, "a vertex at {fastest} m/s");
 }
 
 /// Ticket 36: a folded piece with a bias grainline (45°): the triangles of the mirrored half
