@@ -99,9 +99,13 @@ class FakeHost implements SimulationHost {
   beforeFrame: (() => { draw: boolean; more: boolean }) | null = null;
   requests = 0;
   prepared = 0;
+  released = 0;
   bodyPending = false;
   prepareBody(): void {
     this.prepared += 1;
+  }
+  releaseBody(): void {
+    this.released += 1;
   }
   requestFrame(): void {
     this.requests += 1;
@@ -331,8 +335,8 @@ describe('Simulation', () => {
     expect(simulation.state).toBe('paused');
   });
 
-  it('turns off when no piece is left, or when Pause comes before the meshes', () => {
-    const { canvas, simulation, needed } = setup();
+  it('turns off when no piece is left, or when Pause comes before the meshes; off, it wants no field (ticket 44)', () => {
+    const { host, canvas, simulation, needed } = setup();
     simulation.play();
     canvas.vertices = 0;
     canvas.sync = 'rebuild';
@@ -340,12 +344,14 @@ describe('Simulation', () => {
     expect(simulation.state).toBe('off');
     expect(simulation.vertices).toBe(0);
     expect(needed).toEqual([true, false]);
+    expect(host.released).toBe(1);
 
     canvas.sync = 'meshing';
     simulation.play();
     expect(simulation.state).toBe('waiting');
     simulation.toggle();
     expect(simulation.state).toBe('off');
+    expect(host.released).toBe(2);
   });
 
   it('shows why the GPU cannot simulate', () => {

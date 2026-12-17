@@ -7,6 +7,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use glam::DVec3;
 use serde::Serialize;
@@ -95,6 +96,10 @@ pub struct ViewportCanvas {
     pub(crate) sim: Simulation,
     /// The triangles the fit map's rest shape was made from (ticket 33, `fit_map.rs`).
     pub(crate) fit_source: Option<FitSource>,
+    /// The avatar that the canvas shows (ticket 44, `avatar.rs`): its shape (picking, the cloth's
+    /// test hooks) and its arrangement points (the placed pieces, the markers, the cloth). The
+    /// default mannequin until `setAvatar` gives another.
+    pub(crate) avatar: Arc<toile_avatar::Avatar>,
 }
 
 #[wasm_bindgen]
@@ -123,6 +128,7 @@ impl ViewportCanvas {
             placed: PlacedPieces::default(),
             sim: Simulation::default(),
             fit_source: None,
+            avatar: toile_avatar::Avatar::sample().clone(),
         })
     }
 
@@ -141,11 +147,23 @@ impl ViewportCanvas {
         }
     }
 
-    /// Shows the avatar from a glTF binary (`.glb`) file. Throws an `Error` if the file cannot be
-    /// read; then the scene does not change.
+    /// Shows the avatar: its mesh as a glTF binary (`.glb`) file and `shape`, its shape and
+    /// placement points (ticket 44): the bundled `mannequin.glb` and `defaultAvatarShape()`, or
+    /// `avatarMesh(shape)` and `avatarShape(mannequin)`. The placed pieces, the placement points
+    /// and the cloth follow its shape; another avatar drops the collision field (`setBody`).
+    /// Throws an `Error` if the file or the shape cannot be read; then the scene does not change.
     #[wasm_bindgen(js_name = setAvatar, unchecked_return_type = "AvatarInfo")]
-    pub fn set_avatar(&mut self, glb: &[u8]) -> Result<JsValue, JsError> {
+    pub fn set_avatar(&mut self, glb: &[u8], shape: &[u8]) -> Result<JsValue, JsError> {
         let mesh = toile_avatar::glb::read(glb).map_err(|e| JsError::new(&e.to_string()))?;
+        let avatar = Arc::new(crate::avatar::avatar_of(shape)?);
+        if avatar.measurements() != self.avatar.measurements() {
+            // The placed pieces move with their points; a drag of one ends; the field is the old
+            // avatar's.
+            self.placed.invalidate();
+            self.end_placement_drag();
+            self.sim.forget_body();
+        }
+        self.avatar = avatar;
         let bounds = mesh.bounds().expect("a mesh that reads has vertices");
         self.renderer.set_avatar(
             &self.gpu.device,

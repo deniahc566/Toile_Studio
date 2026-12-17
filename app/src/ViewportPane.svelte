@@ -12,6 +12,9 @@ one puts the selected pieces there. A drag on a selected placed piece moves it o
 
 Ticket 33: Fit map (a view setting, also in the View menu) colors the cloth by its strain and shows
 its legend at the bottom right.
+
+Ticket 44: the avatar has the project's measurements (the Avatar section of the inspector). The
+canvas has the measurements of the avatar it shows in data-mannequin ("175,88,70,96").
 -->
 <script lang="ts">
   import { t } from './i18n/i18n.svelte.js';
@@ -33,7 +36,7 @@ its legend at the bottom right.
   import { fitMapTestHook } from './viewport/fit-map.js';
   import PlacementMarkers from './viewport/PlacementMarkers.svelte';
   import type { ViewSettings } from './viewport/view-settings.svelte.js';
-  import type { ViewportView } from './viewport/viewport-view.svelte.js';
+  import { mannequinKey, type ViewportView } from './viewport/viewport-view.svelte.js';
   import { simulateShortcutLabel, type Simulation } from './viewport/simulation.svelte.js';
 
   interface Props {
@@ -96,6 +99,19 @@ its legend at the bottom right.
     };
   });
   $effect(() => view.setShowPoints(pointsShown));
+  // The avatar of the project's measurements (ticket 44).
+  const mannequin = $derived(engine.snapshot?.project?.mannequin ?? null);
+  $effect(() => {
+    if (mannequin) view.setMannequin(mannequin);
+  });
+  // The browser test's hook for the avatar's times (ticket 44; not used by the UI).
+  $effect(() => {
+    const hook = globalThis as { __toileAvatar?: unknown };
+    hook.__toileAvatar = { times: () => view.avatarTimes, state: () => view.wasm?.avatarState() ?? null };
+    return () => {
+      delete hook.__toileAvatar;
+    };
+  });
   $effect(() => {
     void engine.snapshot;
     view.invalidate();
@@ -176,6 +192,7 @@ its legend at the bottom right.
         bind:this={canvas}
         class="tl-surface"
         data-avatar={view.avatar}
+        data-mannequin={view.mannequin ? mannequinKey(view.mannequin) : undefined}
         data-body={view.body}
         data-simulation={simulation?.state}
         data-dragging={view.dragging ?? undefined}

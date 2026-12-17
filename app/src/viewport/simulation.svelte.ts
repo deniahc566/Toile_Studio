@@ -61,6 +61,8 @@ export interface SimulationHost {
   cloth?: { draggable(): boolean; moved(): void } | null;
   /** Starts making the avatar's collision field (ticket 29: only the first Simulate does). */
   prepareBody?(): void;
+  /** The simulation is off: no field is made for the avatars to come (ticket 44) until it asks again. */
+  releaseBody?(): void;
   /** The field was asked for and is not made yet. */
   readonly bodyPending?: boolean;
 }
@@ -352,6 +354,7 @@ export class Simulation {
     this.frameMs = null;
     this.cpuFrameMs = null;
     this.#meshes.setNeeded(false);
+    this.#host.releaseBody?.();
     const canvas = this.#host.wasm;
     if (canvas?.hasCloth) {
       canvas.clearCloth();

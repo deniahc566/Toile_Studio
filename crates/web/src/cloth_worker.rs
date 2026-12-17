@@ -157,7 +157,7 @@ impl ClothWorker {
         }
     }
 
-    /// Takes the avatar's collision field (the bytes of `bodyField()`, copied once into the
+    /// Takes the avatar's collision field (the bytes of `bodyField(shape)`, copied once into the
     /// field) for the setups that collide. Throws an `Error` if the bytes are not a field.
     #[wasm_bindgen(js_name = setBody)]
     pub fn set_body(&mut self, field: &js_sys::Uint8Array) -> Result<(), JsError> {

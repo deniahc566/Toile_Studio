@@ -24,7 +24,7 @@ use toile_sim::{
 };
 
 /// What the page asks the worker. (The avatar's collision field goes before a setup that
-/// collides: the bytes of `bodyField()` as a `Uint8Array`, `WorkerLink::send_body`.)
+/// collides: the bytes of `bodyField(shape)` as a `Uint8Array`, `WorkerLink::send_body`.)
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Request {
     /// A new cloth: the solver starts at the setup's first positions. `body`: it collides with

@@ -239,9 +239,9 @@ impl WorkerLink {
     }
 
     /// Sends the avatar's collision field before the first setup that collides with it, once
-    /// per field: `field` is its bytes (`bodyField()`), which JavaScript has. The worker gets a
-    /// copy of them (a `Uint8Array`, not a message of the wire): the page does not write them
-    /// again.
+    /// per field: `field` is its bytes (`bodyField(shape)`), which JavaScript has. The worker
+    /// gets a copy of them (a `Uint8Array`, not a message of the wire): the page does not write
+    /// them again.
     pub(crate) fn send_body(&self, body: &Arc<Body>, field: &Uint8Array) {
         let body = Arc::downgrade(body);
         if self.body_sent.borrow().ptr_eq(&body) {

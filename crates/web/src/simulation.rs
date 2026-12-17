@@ -10,7 +10,12 @@
 //!
 //! The cloth collides with the avatar and the floor (ticket 15): `bodyField()` makes the avatar's
 //! signed distance field (in a worker: app/src/viewport/body-field.ts), `setBody(bytes)` gives
-//! it to the canvas, and the cloth waits for it (`clothSync` says "body").
+//! it to the canvas, and the cloth waits for it (`clothSync` says "body"). The avatar is the
+//! canvas's (ticket 44, `avatar.rs`): the mannequin of the project's measurements once the worker
+//! made it. A new avatar drops the field (it is the old avatar's): while the canvas shows another
+//! avatar than the project's, or has no field, `clothSync` says "body"; a cloth built on another
+//! avatar is built again ("rebuild"), at its first position on the new placement points, pushed
+//! out of the new body.
 //!
 //! JavaScript runs the loop (app/src/viewport/simulation.svelte.ts): in each animation frame
 //! `stepCloth()` (one frame of simulated time, only if the GPU finished the last one), then
@@ -41,6 +46,7 @@ use std::sync::Arc;
 use glam::DVec2;
 use js_sys::{Float32Array, Promise};
 use serde::Serialize;
+use toile_avatar::Measurements;
 use toile_engine::geometry::Point;
 use toile_engine::{FabricProperties, Message, PieceId, Placement, PointId, Seam};
 use toile_mesher::MeshState;
@@ -127,6 +133,8 @@ pub(crate) struct Simulation {
     sewn: Vec<Seam>,
     /// The avatar's collision field (ticket 15).
     body: BodyState,
+    /// The measurements of the avatar the cloth was built on (ticket 44).
+    built_avatar: Option<Measurements>,
     /// The pointer's pick and drag (ticket 17, `cloth_drag.rs`).
     pub(crate) hand: ClothHand,
     /// The outline points of the cloth's pieces when it was built (ticket 19: a piece moved as a
@@ -155,8 +163,8 @@ enum BodyState {
     /// `setBody` was not called yet: the cloth waits.
     #[default]
     Waiting,
-    /// The field, and its bytes in JavaScript (`setBody`; the cloth worker gets a copy of them,
-    /// ticket 41).
+    /// The field of the avatar that the canvas shows (a new avatar drops it: ticket 44), and its
+    /// bytes in JavaScript (`setBody`; the cloth worker gets a copy of them, ticket 41).
     Ready(Arc<Body>, js_sys::Uint8Array),
     /// No field (it could not be made): the cloth falls through the avatar.
     Without,
@@ -187,6 +195,12 @@ impl Built {
 }
 
 impl Simulation {
+    /// The canvas shows another avatar (ticket 44): its field is not this avatar's, and the cloth
+    /// waits for the new one.
+    pub(crate) fn forget_body(&mut self) {
+        self.body = BodyState::Waiting;
+    }
+
     /// True if the cloth has this piece (the 3D view then does not draw its placed preview).
     pub(crate) fn simulates(&self, piece: PieceId) -> bool {
         self.built_from.iter().any(|b| b.piece == piece)
@@ -324,7 +338,7 @@ fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
         let id = piece.id();
         let Some(placement) = piece
             .placement()
-            .filter(|p| p.arrangement_point().is_some())
+            .filter(|p| toile_avatar::arrange::is_key(&p.point))
         else {
             continue;
         };
@@ -437,7 +451,7 @@ impl ViewportCanvas {
             .filter_map(|built| {
                 let piece = core.piece(built.piece)?;
                 let mesh = cache.current_mesh(built.piece)?;
-                let mut cloth = ClothPiece::placed(piece, mesh, built.generation)?;
+                let mut cloth = ClothPiece::placed(piece, mesh, built.generation, &self.avatar)?;
                 cloth.fabric = Fabric::from(&built.fabric);
                 Some(cloth)
             })
@@ -455,6 +469,7 @@ impl ViewportCanvas {
 
         self.clear_cloth();
         self.sim.built_from = built_from;
+        self.sim.built_avatar = Some(self.avatar.measurements());
         self.sim.sewn = sewn;
         self.sim.outlines = new_outlines;
         self.placed.invalidate();
@@ -487,10 +502,19 @@ impl ViewportCanvas {
     #[wasm_bindgen(js_name = clothSync, unchecked_return_type = "ClothSync")]
     pub fn cloth_sync(&self, engine: &Engine) -> String {
         let (list, meshing, _) = current_pieces(engine);
+        let avatar = self.avatar.measurements();
+        // The canvas shows the avatar of the project's measurements, and has its field.
+        let project = engine.core.borrow().mannequin();
+        let same_avatar = self.sim.cloth.is_none() || self.sim.built_avatar == Some(avatar);
         if meshing > 0 {
             "meshing"
-        } else if matches!(self.sim.body, BodyState::Waiting) || self.wants_cloth_worker() {
+        } else if project != avatar
+            || matches!(self.sim.body, BodyState::Waiting)
+            || self.wants_cloth_worker()
+        {
             "body"
+        } else if !same_avatar {
+            "rebuild"
         } else if list == self.sim.built_from && seams_between(engine, &list) == self.sim.sewn {
             "current"
         } else if self.sim.cloth.is_some()
@@ -552,10 +576,11 @@ impl ViewportCanvas {
         })
     }
 
-    /// Sets the avatar's collision field (ticket 15): the bytes of `bodyField()`, or `undefined`
-    /// if it could not be made (then the cloth does not collide). Call it once per canvas, before
-    /// the cloth is built (`clothSync` says "body" until then). Throws an `Error` if the bytes
-    /// are not a field; then nothing changes.
+    /// Sets the avatar's collision field (ticket 15): the bytes of `bodyField(shape)` for the
+    /// avatar that the canvas shows (ticket 44: `setAvatar`; another avatar drops the field), or
+    /// `undefined` if it could not be made (then the cloth does not collide). The cloth waits for
+    /// it (`clothSync` says "body" until then). Throws an `Error` if the bytes are not a field;
+    /// then nothing changes.
     #[wasm_bindgen(js_name = setBody)]
     pub fn set_body(&mut self, field: Option<js_sys::Uint8Array>) -> Result<(), JsError> {
         self.sim.body = match field {
@@ -594,6 +619,7 @@ impl ViewportCanvas {
     pub fn clear_cloth(&mut self) {
         // On the CPU the worker lets its solver go (`CpuCloth`'s drop).
         self.sim.cloth = None;
+        self.sim.built_avatar = None;
         self.sim.sewn.clear();
         self.sim.outlines.clear();
         self.sim.epoch += 1;
@@ -773,7 +799,7 @@ impl ViewportCanvas {
 
     /// How far the slots of `positions` (as `readClothPositions`) are from the body (tests): per
     /// slot the field's distance to the body or the floor (what the solver uses), the true signed
-    /// distance to the mannequin (`toile_avatar::mannequin::distance`) and the slot's contact
+    /// distance to the canvas's mannequin (`toile_avatar::Shape::distance`) and the slot's contact
     /// distance, metres. Empty without a cloth or without the body.
     #[wasm_bindgen(js_name = clothBodyDistances)]
     pub fn cloth_body_distances(&self, positions: &[f32]) -> Float32Array {
@@ -784,12 +810,13 @@ impl ViewportCanvas {
         let Some(body) = &setup.body else {
             return Float32Array::new_with_length(0);
         };
+        let shape = self.avatar.shape();
         let floats: Vec<f32> = positions
             .chunks_exact(4)
             .zip(&setup.contacts)
             .flat_map(|(p, contact)| {
                 let p = glam::Vec3::new(p[0], p[1], p[2]);
-                let exact = toile_avatar::mannequin::distance(p.as_dvec3()) as f32;
+                let exact = shape.distance(p.as_dvec3()) as f32;
                 [body.obstacle(p).w, exact, contact.distance]
             })
             .collect();
@@ -797,8 +824,8 @@ impl ViewportCanvas {
     }
 }
 
-/// The collision field in the bytes of `bodyField()`, copied once, straight into its values (the
-/// page's canvas and the cloth worker take it this way).
+/// The collision field in the bytes of `bodyField(shape)`, copied once, straight into its values
+/// (the page's canvas and the cloth worker take it this way).
 pub(crate) fn body_of(field: &js_sys::Uint8Array) -> Result<Body, JsError> {
     let len = field.length() as usize;
     let header = field.subarray(0, len.min(HEADER) as u32).to_vec();
@@ -806,14 +833,6 @@ pub(crate) fn body_of(field: &js_sys::Uint8Array) -> Result<Body, JsError> {
         field.subarray(HEADER as u32, len as u32).copy_to(values);
     })
     .map_err(|e| JsError::new(&e.to_string()))
-}
-
-/// The avatar's collision field (ticket 15): the signed distance field of the bundled mannequin
-/// (`toile_sim::Body::mannequin`), as bytes for `ViewportCanvas.setBody`. It takes about a second:
-/// the app calls it once, in a worker.
-#[wasm_bindgen(js_name = bodyField)]
-pub fn body_field() -> Vec<u8> {
-    Body::mannequin().to_bytes()
 }
 
 #[cfg(test)]

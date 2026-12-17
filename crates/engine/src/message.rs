@@ -96,6 +96,7 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.changeFabricColor",
     "undo.changeGrainAngle",
     "undo.changeLength",
+    "undo.changeMannequin",
     "undo.changeMeshEdgeLength",
     "undo.changePlacement",
     "undo.changeSeamAllowance",
@@ -143,6 +144,7 @@ pub fn keys() -> Vec<&'static str> {
     keys.extend_from_slice(crate::offset::ALLOWANCE_KEYS);
     keys.extend_from_slice(crate::fabric::VALUE_KEYS);
     keys.extend_from_slice(crate::measure::KEYS);
+    keys.extend_from_slice(crate::mannequin::VALUE_KEYS);
     keys
 }
 

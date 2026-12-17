@@ -162,8 +162,9 @@ impl ViewportCanvas {
             return false;
         }
         let (origin, direction) = (pending.origin, pending.direction);
+        let shape = self.avatar.shape();
         let grabbed = match pick(setup, &positions, origin, direction) {
-            Some(hit) => match body_hit(origin, direction, hit.distance) {
+            Some(hit) => match body_hit(shape, origin, direction, hit.distance) {
                 Some(body) if body < hit.distance - 0.002 => None,
                 _ => Some((hit.corners, hit.weights)),
             },
@@ -184,7 +185,7 @@ impl ViewportCanvas {
                     .filter(|&(slot, _)| {
                         let to = positions[slot as usize].as_dvec3() - eye;
                         let distance = to.length();
-                        body_hit(eye, to / distance, distance)
+                        body_hit(shape, eye, to / distance, distance)
                             .is_none_or(|body| body > distance - 0.002)
                     })
                     .map(|(slot, _)| ([slot; 3], [1.0, 0.0, 0.0]))
