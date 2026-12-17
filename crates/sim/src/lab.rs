@@ -172,6 +172,14 @@ impl Cantilever {
         (bend / (fabric.density() as f64 * gravity())).cbrt() * 1.0e3
     }
 
+    /// The mesh edge (mm) of the lab's cantilever: `c / 8`, but at least 8 edges across the
+    /// strip, `min(c, WIDTH) / 8` (ticket 45: at `c / 8` a long bending length leaves few edges
+    /// across the 25 mm strip, whose outline edges have no hinge; canvas, c 42 mm, fell 44.6°
+    /// and wool coating, c 27 mm weft, 44.7°, against 43.0° and 42.8° at `c / 16`).
+    pub fn edge(fabric: &Fabric, warp_strip: bool) -> f64 {
+        Self::bending_length(fabric, warp_strip).min(Self::WIDTH) / 8.0
+    }
+
     /// The strip of `fabric` along the warp or the weft, mesh edge `h` (mm).
     pub fn new(fabric: Fabric, warp_strip: bool, h: f64) -> Self {
         let bend = if warp_strip {

@@ -9,7 +9,8 @@ The Fabric list shows the fabrics of the project under "In this project"; the se
 fabric shows the measurements and the date.
 My fabrics (ticket 35): the fabrics of the user, kept on the device for all projects (MyFabrics).
 "Save to My fabrics" keeps a copy of the project fabric. The Library select shows "My fabrics" above
-"Library fabrics": a choice adds a copy to the project and puts it on the pieces (one undo step).
+the library's fabric types ("Light wovens" … "Heavy wovens", ticket 45): a choice adds a copy to the project and
+puts it on the pieces (one undo step).
 "Manage My fabrics" opens MyFabricsDialog (rename, delete).
 -->
 <script lang="ts">
@@ -30,8 +31,10 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
     fabricTypeName,
     meshEdgeLimit,
     parseColor,
+    fabricTypeHeading,
     presetName,
     presetNotes,
+    sameProperties,
     swatchName,
   } from './fabric/fabric.js';
   import { num, plain, t, type MessageKey } from './i18n/i18n.svelte.js';
@@ -73,6 +76,8 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
   const edgeLimit = $derived(properties ? meshEdgeLimit(properties) : null);
   const longEdge = $derived(edgeLimit != null && pieces.some((piece) => piece.meshEdgeLength > edgeLimit));
   const source = $derived(fabric?.preset ? library().find((p) => p.key === fabric.preset) : common === null ? defaultPreset : undefined);
+  /** A project fabric whose values are not its preset's now (ticket 64): edited, or the library changed after it was added. */
+  const notLibraryValues = $derived(fabric != null && source != null && !sameProperties(source.properties, fabric.properties));
 
   const fabricItems = $derived([
     { value: 'default', label: t('fabric.defaultNamed', { name: defaultPreset ? presetName(defaultPreset.key) : t('fabric.library') }) },
@@ -91,16 +96,16 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
         }
       : null,
   );
-  /** My fabrics above the library: a value of My fabrics starts with "my:" (a library key never has a colon). */
+  /**
+   * My fabrics above the library, the library under the heading of each fabric type (ticket 45; over 12
+   * items the Select has a search field). A value of My fabrics starts with "my:" (a library key never
+   * has a colon).
+   */
   const libraryItems = $derived(
     editor.canEdit
       ? [
           ...myFabrics.items.map((f) => ({ value: `my:${f.id}`, label: f.name, group: t('fabric.mine') })),
-          ...library().map((p) => ({
-            value: p.key,
-            label: presetName(p.key),
-            group: myFabrics.items.length > 0 ? t('fabric.libraryGroup') : undefined,
-          })),
+          ...library().map((p) => ({ value: p.key, label: presetName(p.key), group: fabricTypeHeading(p.family) })),
         ]
       : [],
   );
@@ -310,7 +315,7 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
     {#if longEdge && edgeLimit != null}
       <p class="note warning" role="status">
         <TriangleAlert class="tl-icon" aria-hidden="true" />
-        {t('fabric.stiffEdge', { limit: edgeLimit })}
+        {t('fabric.coarseEdge', { limit: edgeLimit })}
       </p>
     {/if}
     {#if measured}
@@ -337,6 +342,9 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
     {#if source}
       <details class="source">
         <summary>{t('fabric.source')}</summary>
+        {#if notLibraryValues}
+          <p>{t('fabric.notLibraryValues', { name: presetName(source.key) })}</p>
+        {/if}
         <p>{presetNotes(source.key).source}</p>
         <p>{presetNotes(source.key).assumed}</p>
       </details>

@@ -2,7 +2,8 @@
 //! the test fabric and in every fabric of the library, without a jerk. Ticket 36: a seam between
 //! two folded pieces sews its mirror too, and the mirrored half has the mirrored grain.
 
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use glam::{DVec2, Vec3};
 use toile_avatar::{Avatar, Shape};
@@ -31,19 +32,27 @@ fn meshes(engine: &Engine) -> Vec<(PieceId, Mesh)> {
         .collect()
 }
 
+/// A sample opened and meshed, read-only (the tests place and sew it, they do not edit it).
+type Opened = (Engine, Vec<(PieceId, Mesh)>);
+
 /// The sample bodice and its meshes.
-fn bodice() -> (Engine, Vec<(PieceId, Mesh)>) {
+fn bodice() -> &'static Opened {
     open_sample("bodice")
 }
 
-/// A sample (`toile_engine::sample`) and its meshes.
-fn open_sample(key: &str) -> (Engine, Vec<(PieceId, Mesh)>) {
-    let mut engine = Engine::new();
-    engine
-        .load(&sample(key, &SampleNames::new("Sample bodice", "Front", "Back")).unwrap())
-        .unwrap();
-    let meshes = meshes(&engine);
-    (engine, meshes)
+/// A sample (`toile_engine::sample`) and its meshes, opened and meshed once per sample: every
+/// fabric's bodice test sews the same pieces (ticket 45).
+fn open_sample(key: &'static str) -> &'static Opened {
+    static OPENED: OnceLock<Mutex<HashMap<&'static str, &'static Opened>>> = OnceLock::new();
+    let mut opened = OPENED.get_or_init(Default::default).lock().unwrap();
+    opened.entry(key).or_insert_with(|| {
+        let mut engine = Engine::new();
+        engine
+            .load(&sample(key, &SampleNames::new("Sample bodice", "Front", "Back")).unwrap())
+            .unwrap();
+        let meshes = meshes(&engine);
+        Box::leak(Box::new((engine, meshes)))
+    })
 }
 
 /// The fabrics of these tests: the test fabric of tickets 13, 15 and 25 (ticket 16 was made with
@@ -116,9 +125,9 @@ fn sew(fabric: Fabric) -> Sewn {
     sew_sample("bodice", fabric)
 }
 
-fn sew_sample(key: &str, fabric: Fabric) -> Sewn {
+fn sew_sample(key: &'static str, fabric: Fabric) -> Sewn {
     let (engine, meshes) = open_sample(key);
-    let (pieces, seams) = placed(&engine, &meshes, fabric);
+    let (pieces, seams) = placed(engine, meshes, fabric);
     let sides = seams.clone();
     let setup = ClothSetup::sewn(&pieces, &seams).with_body(mannequin_body());
     let params = SimParams::default();
@@ -238,7 +247,7 @@ impl Sewn {
 #[test]
 fn the_sample_bodice_sews_into_a_garment_that_rests_on_the_shoulders() {
     let (engine, meshes) = bodice();
-    let (pieces, seams) = placed(&engine, &meshes, Fabric::COTTON);
+    let (pieces, seams) = placed(engine, meshes, Fabric::COTTON);
     assert_eq!(pieces.len(), 2);
     // The four seams, each with as many vertices on its two sides (`mesh_inputs`): a spring per
     // vertex pair.
@@ -275,7 +284,7 @@ fn the_sample_bodice_sews_into_a_garment_that_rests_on_the_shoulders() {
 #[test]
 fn the_folded_bodice_sews_on_both_sides_and_rests() {
     let (engine, meshes) = open_sample("folded-bodice");
-    let (pieces, seams) = placed(&engine, &meshes, Fabric::COTTON);
+    let (pieces, seams) = placed(engine, meshes, Fabric::COTTON);
     assert_eq!(pieces.len(), 2);
     assert!(pieces.iter().all(|p| p.mirror.is_some()));
     // Two seams and their two mirrors, each with as many vertices on its two sides.
@@ -398,44 +407,58 @@ fn sews_in(key: &str) {
     sew(fabric).check(key);
 }
 
-#[test]
-fn the_sample_bodice_sews_in_silk_satin() {
-    sews_in("silk-satin");
+/// One bodice test per fabric of the library (run side by side), and the list of their keys.
+macro_rules! bodice_tests {
+    ($($name:ident => $key:literal,)*) => {
+        $(
+            #[test]
+            fn $name() {
+                sews_in($key);
+            }
+        )*
+        /// The keys that have a bodice test.
+        const BODICE_TESTS: &[&str] = &[$($key),*];
+    };
 }
 
-#[test]
-fn the_sample_bodice_sews_in_cotton_poplin() {
-    sews_in("cotton-poplin");
-}
-
-#[test]
-fn the_sample_bodice_sews_in_cotton_jersey() {
-    sews_in("cotton-jersey");
-}
-
-#[test]
-fn the_sample_bodice_sews_in_wool_suiting() {
-    sews_in("wool-suiting");
-}
-
-#[test]
-fn the_sample_bodice_sews_in_denim() {
-    sews_in("denim");
+bodice_tests! {
+    the_sample_bodice_sews_in_silk_organza => "silk-organza",
+    the_sample_bodice_sews_in_polyester_chiffon => "polyester-chiffon",
+    the_sample_bodice_sews_in_cotton_voile => "cotton-voile",
+    the_sample_bodice_sews_in_polyester_taffeta => "polyester-taffeta",
+    the_sample_bodice_sews_in_polyester_georgette => "polyester-georgette",
+    the_sample_bodice_sews_in_silk_satin => "silk-satin",
+    the_sample_bodice_sews_in_polyester_crepe => "polyester-crepe",
+    the_sample_bodice_sews_in_viscose_challis => "viscose-challis",
+    the_sample_bodice_sews_in_cotton_poplin => "cotton-poplin",
+    the_sample_bodice_sews_in_stretch_poplin => "stretch-poplin",
+    the_sample_bodice_sews_in_cotton_oxford => "cotton-oxford",
+    the_sample_bodice_sews_in_linen => "linen",
+    the_sample_bodice_sews_in_cotton_jersey => "cotton-jersey",
+    the_sample_bodice_sews_in_cotton_spandex_jersey => "cotton-spandex-jersey",
+    the_sample_bodice_sews_in_cotton_pique => "cotton-pique",
+    the_sample_bodice_sews_in_rib_knit => "rib-knit",
+    the_sample_bodice_sews_in_cotton_interlock => "cotton-interlock",
+    the_sample_bodice_sews_in_french_terry => "french-terry",
+    the_sample_bodice_sews_in_fleece => "fleece",
+    the_sample_bodice_sews_in_scuba => "scuba",
+    the_sample_bodice_sews_in_wool_crepe => "wool-crepe",
+    the_sample_bodice_sews_in_wool_suiting => "wool-suiting",
+    the_sample_bodice_sews_in_wool_flannel => "wool-flannel",
+    the_sample_bodice_sews_in_wool_coating => "wool-coating",
+    the_sample_bodice_sews_in_stretch_twill => "stretch-twill",
+    the_sample_bodice_sews_in_cotton_twill => "cotton-twill",
+    the_sample_bodice_sews_in_corduroy => "corduroy",
+    the_sample_bodice_sews_in_velvet => "velvet",
+    the_sample_bodice_sews_in_denim => "denim",
+    the_sample_bodice_sews_in_canvas => "canvas",
 }
 
 #[test]
 fn every_fabric_of_the_library_has_a_bodice_test() {
-    let keys: Vec<&str> = PRESETS.iter().map(|p| p.key).collect();
-    assert_eq!(
-        keys,
-        [
-            "silk-satin",
-            "cotton-poplin",
-            "cotton-jersey",
-            "wool-suiting",
-            "denim"
-        ]
-    );
+    let library: std::collections::BTreeSet<&str> = PRESETS.iter().map(|p| p.key).collect();
+    let tested: std::collections::BTreeSet<&str> = BODICE_TESTS.iter().copied().collect();
+    assert_eq!(tested, library);
 }
 
 /// A rectangle `width` × `height` mm at the origin (y down), as a new piece, and its points in
@@ -594,13 +617,13 @@ fn a_longer_side_is_eased_onto_a_shorter_one_along_the_whole_seam() {
 fn a_piece_with_no_seam_to_another_piece_of_the_cloth_keeps_its_pins() {
     let (engine, meshes) = bodice();
     // The front alone: its seams go to the back, which is not in the cloth.
-    let (front, seams) = placed(&engine, &meshes[..1], Fabric::default());
+    let (front, seams) = placed(engine, &meshes[..1], Fabric::default());
     assert_eq!(front.len(), 1);
     assert!(seams.is_empty());
     assert_eq!(front[0].pins.len(), 2);
     assert_eq!(front[0].gravity_start, None);
     // With the back: both are sewn, without pins.
-    let (both, seams) = placed(&engine, &meshes, Fabric::default());
+    let (both, seams) = placed(engine, meshes, Fabric::default());
     assert_eq!(seams.len(), 4);
     assert!(both.iter().all(|p| p.pins.is_empty()));
 }

@@ -65,7 +65,7 @@ The garment terms are the ones Vietnamese pattern-making textbooks and trade sit
 | placement point | điểm đặt | Toile's own term, plain words |
 | mesh edge length | độ dài cạnh lưới | plain words |
 | fit map (strain) | bản đồ độ giãn | plain words |
-| My fabrics, Library fabrics, In this project | Vải của tôi, Vải mẫu, Trong dự án này | plain words |
+| My fabrics, the library ("Library"), In this project | Vải của tôi, Vải mẫu, Trong dự án này | plain words |
 | project | dự án | common word |
 | undo, redo | hoàn tác, làm lại | Vietnamese shortcut lists (VNU), LibreOffice Vietnamese |
 | open, save, import, export | mở, lưu, nhập, xuất | common words |
@@ -101,7 +101,43 @@ These terms were not in the final glossary. The work had no web access, so no Vi
 | untitled, sample, front, back (pieces) | chưa đặt tên, mẫu, thân trước, thân sau | common words (pattern making) |
 | remove (the last point of a drawing), cancel, close (an outline) | bỏ ("Bỏ điểm cuối"), huỷ, đóng ("Đóng chi tiết") | common words, ticket 43; "xoá" is delete (a command), "bỏ" takes a point away from an outline that is not a piece yet |
 
+### Terms added for ticket 45: the library's fabrics (2026-12-17)
+
+The names of the fabrics of the library and its families. Where a Vietnamese fabric guide or shop uses the name, the table names it (found with a web search; the pages themselves could not be opened). The other names are trade names that no checked Vietnamese source gave: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| the library's headings (one per fabric type): Light wovens, Medium wovens, Knits, Suiting and wool, Heavy wovens | Dệt thoi mỏng, Dệt thoi vừa, Dệt kim, Vải may vest, len, Dệt thoi dày | the first words of the fabric types' names (ticket 26), plain words |
+| search (in a list) | tìm | common word |
+| stretch (a fabric with elastane), elastane, spandex | co giãn, elastane, spandex | hydrashop.vn ("kaki thun thì pha thêm sợi Spandex để tăng độ co giãn"); fibre names |
+| chiffon, georgette (polyester); voile (cotton) | voan chiffon, voan georgette; voan cotton | hydrashop.vn ("Voan bắt nguồn từ 'voile' trong tiếng Pháp – là một loại vải mỏng, trơn và nhẹ") |
+| organza (silk) | organza tơ tằm | trade name; no Vietnamese source checked |
+| taffeta | tafta | fptshop.com.vn ("Vải tafta là gì?": vải dệt trơn bóng, từ tơ tằm, sợi tổng hợp, acetate, polyester) |
+| crepe, viscose (rayon), oxford | crepe, rayon (viscose), oxford | trade names; no Vietnamese source checked |
+| linen | lanh (linen) | hydrashop.vn ("Lanh (linen)") |
+| khaki (cotton twill), stretch khaki | kaki, kaki thun | hydrashop.vn ("Kaki không thun", "kaki thun") |
+| corduroy, velvet | nhung tăm, nhung | trade names; no Vietnamese source checked |
+| canvas | canvas | hydrashop.vn lists "vải thô (canvas)" |
+| wool crepe, wool flannel, wool coating | len crepe, len flannel, dạ | fptshop.com.vn ("Vải dạ là gì?": dạ lông cừu, dạ tweed, dạ lì); "len crepe", "len flannel": trade names, no source checked |
+| cotton–spandex jersey | thun cotton 4 chiều | shop listings ("co giãn 4 chiều") |
+| piqué (a knit) | thun cá sấu | fptshop.com.vn ("Vải Lacoste, còn được gọi là vải thun cá sấu … áo polo") |
+| rib knit, interlock | thun gân, interlock | trade names; no Vietnamese source checked |
+| fleece, French terry | nỉ bông, nỉ da cá | hydrashop.vn ("Nỉ bông (nỉ cotton)"); "nỉ da cá": trade name, no source checked |
+| scuba (a double knit) | scuba | trade name; no Vietnamese source checked |
+
 Two choices to review: the Simulate button is "Chạy mô phỏng" (the menu is "Mô phỏng", and a menu and a button with the same name confuse a screen reader); the placement points on the avatar are "Thân, phía trước", "Hông, phía sau" … so that "thân trước" stays the front piece of a pattern.
+
+### Terms added for ticket 64: the knits' bending (2026-12-17)
+
+Words of the knit presets' source texts. No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| estimate (a value) | ước lượng | common word; no source checked |
+| geometric mean | trung bình nhân | the school mathematics term |
+| median | trung vị | the school mathematics term |
+| check (a value against a measurement) | kiểm chứng | common word; no source checked |
+| patent application | đơn sáng chế | plain words (the law's term is "đơn đăng ký sáng chế"); no source checked |
 
 Tone marks: the Ministry of Education's spelling rule for textbooks (Quyết định 1989/QĐ-BGDĐT, 2018) puts the mark on the main vowel: "hoà", "quý hoá", "thuỷ thủ". Toile writes "xoá", "hoà", "thuỷ".
 Numbers: iPadOS in Vietnamese writes "48,02 GB" and "12,9 inch" (a decimal comma, a space before the unit); Toile does the same.
