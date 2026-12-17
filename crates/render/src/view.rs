@@ -108,19 +108,32 @@ impl View {
         self.pixels = pixels;
     }
 
+    /// Where `center` is drawn, in device pixels: the middle of the canvas, snapped down to a
+    /// whole device pixel (ticket 62). So the lines fall on the same part of a pixel whether the
+    /// canvas is an odd or an even number of pixels wide, and a line on a whole millimetre stays
+    /// as sharp.
+    pub fn origin(&self) -> [f64; 2] {
+        [
+            (f64::from(self.pixels[0]) * 0.5).floor(),
+            (f64::from(self.pixels[1]) * 0.5).floor(),
+        ]
+    }
+
     /// The CSS position of a pattern point.
     pub fn to_css(&self, mm: Point) -> CssPoint {
+        let center = self.css_center();
         [
-            (mm.x - self.center.x) * self.scale + self.size[0] * 0.5,
-            (mm.y - self.center.y) * self.scale + self.size[1] * 0.5,
+            (mm.x - self.center.x) * self.scale + center[0],
+            (mm.y - self.center.y) * self.scale + center[1],
         ]
     }
 
     /// The pattern point at a CSS position.
     pub fn to_mm(&self, css: CssPoint) -> Point {
+        let center = self.css_center();
         Point::new(
-            self.center.x + (css[0] - self.size[0] * 0.5) / self.scale,
-            self.center.y + (css[1] - self.size[1] * 0.5) / self.scale,
+            self.center.x + (css[0] - center[0]) / self.scale,
+            self.center.y + (css[1] - center[1]) / self.scale,
         )
     }
 
@@ -152,9 +165,14 @@ impl View {
         self.center.y += fixed.y - moved.y;
     }
 
-    /// The CSS position of the center of the canvas.
+    /// The CSS position of the center of the canvas (where `center` is drawn: [`View::origin`]).
     pub fn css_center(&self) -> CssPoint {
-        [self.size[0] * 0.5, self.size[1] * 0.5]
+        if !self.has_area() {
+            return [self.size[0] * 0.5, self.size[1] * 0.5];
+        }
+        let [x, y] = self.origin();
+        let ratio = self.pixel_ratio();
+        [x / ratio[0], y / ratio[1]]
     }
 
     /// Shows all of `bounds`, as large as possible, at the center of the canvas, with
@@ -196,6 +214,27 @@ mod tests {
         let mut view = View::new();
         view.set_size(size, [(size[0] * ratio) as u32, (size[1] * ratio) as u32]);
         view
+    }
+
+    #[test]
+    fn the_center_is_on_a_whole_device_pixel_at_odd_and_even_widths() {
+        // 479.5 x 301 CSS px at ratio 2: 959 x 602 device px. The middle, 479.5 device px, snaps to
+        // 479; an even canvas is not moved.
+        for (size, ratio, origin) in [
+            ([479.5, 301.0], 2.0, [479.0, 301.0]),
+            ([480.0, 300.0], 2.0, [480.0, 300.0]),
+            ([479.0, 301.0], 1.0, [239.0, 150.0]),
+        ] {
+            let mut view = view(size, ratio);
+            view.pan_by([12.25, -3.5]);
+            assert_eq!(view.origin(), origin);
+            let center = view.css_center();
+            assert!(close(center[0] * ratio, origin[0]) && close(center[1] * ratio, origin[1]));
+            // The pattern point at the center is drawn there, and a round trip gives it back.
+            assert_point(view.to_mm(center), view.center());
+            let point = Point::new(-120.5, 333.25);
+            assert_point(view.to_mm(view.to_css(point)), point);
+        }
     }
 
     #[test]

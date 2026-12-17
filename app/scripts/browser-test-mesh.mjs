@@ -76,16 +76,20 @@ export async function meshChecks(h) {
   await check('Show mesh (M): the canvas draws the mesh inside the piece; the status bar counts vertices and triangles', async () => {
     const { context, page, problems, info, wasmResponses } = await openRect();
     assert.equal(await page.getByTestId('mesh-status').count(), 0, 'no mesh counts while the mesh is hidden');
-    assert.ok((await meshShare(page, info, INSIDE)) < 0.002, 'no mesh lines before Show mesh');
+    // Relative shares (ticket 62): the mesh color is near the anti-aliased edges of the other lines
+    // (the grainline), so what counts is the share that Show mesh adds to the same picture.
+    const without = { inside: await meshShare(page, info, INSIDE), outside: await meshShare(page, info, OUTSIDE) };
+    console.log(`      mesh-colored pixels before Show mesh: ${(without.inside * 100).toFixed(2)} % inside, ${(without.outside * 100).toFixed(2)} % outside`);
+    assert.ok(without.inside < 0.01, `hardly any mesh-colored pixel before Show mesh: ${(without.inside * 100).toFixed(2)} %`);
 
     await page.keyboard.press('m');
     const counts = await meshCounts(page);
     // A 160 × 120 mm piece at 20 mm: about 70 vertices (28 on the outline).
     assert.ok(counts.vertices > 50 && counts.vertices < 110, counts.text);
     assert.ok(counts.triangles > counts.vertices, counts.text);
-    const inside = await meshShare(page, info, INSIDE);
+    const inside = (await meshShare(page, info, INSIDE)) - without.inside;
     assert.ok(inside > 0.03, `mesh lines inside the piece: ${(inside * 100).toFixed(1)} % of the pixels`);
-    assert.ok((await meshShare(page, info, OUTSIDE)) < 0.002, 'no mesh lines outside the piece');
+    assert.ok((await meshShare(page, info, OUTSIDE)) - without.outside < 0.002, 'no mesh lines outside the piece');
     assert.equal(await page.getByRole('button', { name: 'Show mesh' }).getAttribute('aria-pressed'), 'true');
     assert.equal((await page.getByTestId('mesh-vertices').innerText()).replace(/\s/g, ''), String(counts.vertices));
     await shot(page, 'mesh-shown');
@@ -104,7 +108,7 @@ export async function meshChecks(h) {
     assert.equal(await item.getAttribute('aria-checked'), 'true');
     await item.click();
     await page.getByTestId('mesh-status').waitFor({ state: 'detached' });
-    assert.ok((await meshShare(page, info, INSIDE)) < 0.002, 'the mesh is hidden again');
+    assert.ok((await meshShare(page, info, INSIDE)) - without.inside < 0.002, 'the mesh is hidden again');
     // The pane button shows it again, from the cache: no new meshing.
     await page.getByRole('button', { name: 'Show mesh' }).click();
     assert.equal((await meshCounts(page)).text, counts.text);

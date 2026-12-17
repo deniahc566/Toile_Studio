@@ -303,7 +303,10 @@ body {
 /* ---------- inspector ---------- */
 /* 280 px (compact) or 304 px (touch): the longest Vietnamese label and a field. A sheet floats over
    the panes at the right edge in a narrow window (under about 1200 px wide). */
-.tl-inspector { width: var(--tl-inspector); padding-top: calc(var(--tl-gap-row) / 2); background: var(--surface-panel); border-left: 1px solid var(--line); }
+.tl-inspector {
+  width: var(--tl-inspector); box-sizing: border-box; padding-top: calc(var(--tl-gap-row) / 2);
+  background: var(--surface-panel); border-left: 1px solid var(--line); container: inspector / inline-size;
+}
 .tl-inspector[hidden] { display: none; }
 .tl-inspector--sheet {
   position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; max-width: calc(100% - var(--space-12));
@@ -321,7 +324,6 @@ body {
 /* The rows of a section share one label column (a subgrid): as wide as the longest label, at most
    45 % of the section; a longer label goes on two lines, broken between words (a Vietnamese word
    is a syllable), never cut. In an inspector under 260 px the label goes above its field. */
-.tl-inspector { container: inspector / inline-size; }
 .tl-section__body {
   display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: var(--tl-gap-target) var(--space-2);
   padding: var(--tl-gap-row) var(--space-3) var(--space-3);

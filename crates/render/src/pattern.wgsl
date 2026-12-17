@@ -27,7 +27,8 @@ struct Frame {
     grid_alpha: f32,
     // The grid line width, whole device px.
     grid_width: f32,
-    _pad: vec2<f32>,
+    // Where `center` is drawn: the middle of the canvas, on a whole device px.
+    origin: vec2<f32>,
     background: vec4<f32>,
     grid: vec4<f32>,
     grid_major: vec4<f32>,
@@ -37,7 +38,7 @@ struct Frame {
 @group(0) @binding(0) var<uniform> frame: Frame;
 
 fn to_pixels(mm: vec2<f32>) -> vec2<f32> {
-    return (mm - frame.center) * frame.scale + frame.viewport * 0.5;
+    return (mm - frame.center) * frame.scale + frame.origin;
 }
 
 fn to_clip(pixels: vec2<f32>) -> vec4<f32> {
@@ -57,11 +58,11 @@ fn grid_vs(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
 
 // The level of the grid line on this pixel, on one axis: -1 no line, 0 minor,
 // 1 every 10 minor steps, 2 every 100 minor steps.
-fn grid_level(pixel: f32, center: f32, scale: f32, half_viewport: f32) -> i32 {
+fn grid_level(pixel: f32, center: f32, scale: f32, origin: f32) -> i32 {
     let step = frame.grid_step;
-    let mm = center + (pixel - half_viewport) / scale;
+    let mm = center + (pixel - origin) / scale;
     let k = round(mm / step);
-    let line = (k * step - center) * scale + half_viewport;
+    let line = (k * step - center) * scale + origin;
     let first = floor(line - frame.grid_width * 0.5 + 0.5);
     let column = floor(pixel);
     if column < first || column >= first + frame.grid_width {
@@ -79,10 +80,9 @@ fn grid_level(pixel: f32, center: f32, scale: f32, half_viewport: f32) -> i32 {
 
 @fragment
 fn grid_fs(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    let half_viewport = frame.viewport * 0.5;
     let level = max(
-        grid_level(position.x, frame.center.x, frame.scale.x, half_viewport.x),
-        grid_level(position.y, frame.center.y, frame.scale.y, half_viewport.y),
+        grid_level(position.x, frame.center.x, frame.scale.x, frame.origin.x),
+        grid_level(position.y, frame.center.y, frame.scale.y, frame.origin.y),
     );
     var color = frame.background;
     if level == 0 {
