@@ -12,6 +12,7 @@
 // Every call reads the files again (no cache), so two tabs see the changes of each other.
 import { decodeSlot, encodeSlot, type Slot } from './slots.js';
 import { PROJECT_ID, type MyFabric, type ProjectInfo, type StoredProject } from './types.js';
+import { messageError } from '../message-error.js';
 
 // The parts of the OPFS API that the store uses. Tests give an in-memory copy (fake-opfs.ts).
 // Safari before 16.4 gives promises from getSize, truncate, flush and close: the store awaits them.
@@ -50,7 +51,7 @@ function isNotFound(error: unknown): boolean {
 }
 
 function checkId(id: string): void {
-  if (!PROJECT_ID.test(id)) throw new Error('storage.idNotValid');
+  if (!PROJECT_ID.test(id)) throw messageError('storage.idNotValid');
 }
 
 /** The newest good slot of a project, and which slot file it is. */
@@ -95,7 +96,7 @@ export class OpfsStore {
   async read(id: string): Promise<StoredProject> {
     checkId(id);
     const newest = await this.#newest(id);
-    if (!newest) throw new Error('storage.notFound');
+    if (!newest) throw messageError('storage.notFound');
     return { info: info(id, newest.copy), bytes: newest.copy.bytes };
   }
 
@@ -145,7 +146,7 @@ export class OpfsStore {
 
   async putFabric(fabric: MyFabric): Promise<void> {
     const entry = checkFabric(fabric);
-    if (!entry) throw new Error('storage.fabricNotValid');
+    if (!entry) throw messageError('storage.fabricNotValid');
     await this.#changeFabrics((list) => {
       const at = list.findIndex((f) => f.id === entry.id);
       if (at < 0) list.push(entry);
@@ -155,7 +156,7 @@ export class OpfsStore {
 
   async renameFabric(id: string, name: string): Promise<void> {
     const clean = name.trim();
-    if (!clean || clean.length > NAME_LENGTH) throw new Error('storage.nameNotValid');
+    if (!clean || clean.length > NAME_LENGTH) throw messageError('storage.nameNotValid');
     await this.#changeFabrics((list) => {
       const fabric = list.find((f) => f.id === id);
       if (fabric) fabric.name = clean;
@@ -216,7 +217,7 @@ export class OpfsStore {
     const handle = await (await folder.getFileHandle(name, { create: true })).createSyncAccessHandle();
     try {
       const written = handle.write(data, { at: 0 });
-      if (written !== data.length) throw new Error('storage.writeIncomplete');
+      if (written !== data.length) throw messageError('storage.writeIncomplete');
       await handle.truncate(data.length);
       await handle.flush();
     } finally {

@@ -58,7 +58,7 @@ export function t(key: MessageKey, values?: MessageValues): string {
 }
 
 /** True if `key` is a key of the catalogs. */
-export function hasKey(key: string): key is MessageKey {
+function hasKey(key: string): key is MessageKey {
   return Object.hasOwn(en, key);
 }
 
@@ -90,25 +90,22 @@ export function engineMessage(error: unknown): EngineMessage | null {
 }
 
 /**
- * The key of the catalogs that an error carries, or null: the key of the engine's message (the
- * canvas's "simulation.notReady" too), or an error whose message is a key (the storage's errors,
- * `storage/opfs-store.ts`).
+ * The key of the catalogs that an error carries (an engine message, or `messageError`: the
+ * canvas's "simulation.notReady", the storage's errors), or null.
  */
 export function keyOf(error: unknown): MessageKey | null {
-  const key = engineMessage(error)?.key ?? (error instanceof Error ? error.message : null);
-  return key !== null && hasKey(key) ? key : null;
+  const key = engineMessage(error)?.key;
+  return key !== undefined && hasKey(key) ? key : null;
 }
 
 /**
- * The text for the user of an error, in the language in use: the engine's message, the text of
- * the key that the error carries (`keyOf`), else the text of `fallback` (then the error's own
- * text is English, for the console).
+ * The text for the user of an error, in the language in use: its message (the engine's, or
+ * `messageError`), else the text of `fallback` (then the error's own text is English, for the
+ * console).
  */
 export function errorText(error: unknown, fallback: MessageKey): string {
   const message = engineMessage(error);
   if (message) return engineText(message);
-  const key = keyOf(error);
-  if (key) return t(key);
   console.warn(error);
   return t(fallback);
 }
