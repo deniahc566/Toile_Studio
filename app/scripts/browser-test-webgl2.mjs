@@ -38,7 +38,7 @@ function noWebGpuNoWebGl2() {
 }
 
 export async function webgl2Checks(h) {
-  const { check, openPlain: open, openWebGpu, url, waitForStatus, waitForCanvasData, statusBar, grab, setTheme, pageXY, shot, axe, canvasColors, assertColorNear, near, drawPiece, REFERENCE } = h;
+  const { check, openPlain: open, openWebGpu, url, waitForStatus, waitForCanvasData, statusBar, afterFrames, grab, setTheme, pageXY, shot, axe, canvasColors, assertColorNear, near, drawPiece, REFERENCE } = h;
 
   /** The 2D canvas's position and view (its data attributes), as canvasInfo in browser-test.mjs. */
   async function info2d(page) {

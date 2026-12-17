@@ -1659,6 +1659,7 @@ try {
     waitForStatus,
     waitForCanvasData,
     statusBar,
+    afterFrames,
     grab,
     setTheme,
     pageXY,
