@@ -105,6 +105,11 @@ body {
 [data-density="touch"] .tl-btn--captioned .tl-btn__caption { display: block; font-size: 11px; line-height: 13px; font-weight: 500; }
 .tl-btn[aria-pressed="true"] { background: var(--surface-selected); }
 .tl-btn:disabled, .tl-btn[aria-disabled="true"] { background: var(--surface-control) var(--tl-hatch); color: var(--ink-muted); cursor: not-allowed; filter: none; }
+/* An icon button (header, pane toolbars) that is off: the muted icon at half strength, no fill and
+   no hatching; a block of hatching next to the menus is heavier than the commands that work.
+   Hatching stays for disabled controls with text. */
+.tl-btn--icon:disabled, .tl-btn--icon[aria-disabled="true"] { background: transparent; color: var(--ink-muted); box-shadow: none; }
+.tl-btn--icon:disabled > *, .tl-btn--icon[aria-disabled="true"] > * { opacity: 0.5; }
 .tl-kbd { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
 
 /* ---------- segmented control ---------- */
@@ -431,6 +436,11 @@ body {
   width: 12px; height: 12px; flex: none; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 .tl-tree__meta { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
+.tl-tree__swatch-name {
+  flex: 0 1 auto; max-width: 45%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  margin-left: calc(var(--space-1) - var(--space-2)); font-size: calc(var(--tl-font) - 2px); color: var(--ink-muted);
+}
+.tl-tree__row[aria-selected="true"] .tl-tree__swatch-name { color: var(--ink); }
 .tl-tree__row[aria-selected="true"] .tl-tree__meta { color: var(--ink); }
 .tl-statusbar__item b { font-weight: 500; color: var(--ink); }
 .tl-statusbar__spacer { flex: 1; }

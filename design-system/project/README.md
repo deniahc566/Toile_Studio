@@ -60,7 +60,7 @@ The name is the look. *Toile de Jouy* is the printed cotton of Jouy-en-Josas (fr
 - Hover: one step darker or lighter fill (`surface-control` → `surface-control-hover`).
 - Focus: a 2 px solid `focus-ring` (gilt) with a 2 px offset, on every focusable element, in both themes. It meets 3:1 on every surface.
 - Selected: `selection-wash` fill with a 1 px `selection-line` ring in lists; `selection-line` at `stroke-selection` on the canvas.
-- Disabled: `ink-muted` text on `surface-control` with hatching, no hover. Tell the person why in a tooltip.
+- Disabled: `ink-muted` text on `surface-control` with hatching, no hover. Tell the person why in a tooltip. An icon button (the header, pane toolbars) that is disabled shows only its icon, in `ink-muted` at half strength, with no fill and no hatching: a block of hatching next to the menus is heavier than the commands that work. Keep the hatching for disabled controls with text.
 - Loading: hatching that moves (`.tl-loading`), with a name for screen readers. It stands still with reduced motion.
 - Invalid: `status-danger` border and one STE sentence under the field that gives the valid value.
 
