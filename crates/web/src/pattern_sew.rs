@@ -28,9 +28,11 @@
 //! Positions come in CSS px from the top-left corner of the canvas, tolerances in CSS px.
 
 use serde::Serialize;
-use toile_engine::geometry::Point;
+use toile_engine::geometry::{Path, Point};
 use toile_engine::redo::RedoStack;
-use toile_engine::{Command, EdgeSpan, Engine, Piece, PieceId, PointId, SEAM_COLORS, Seam, SeamId};
+use toile_engine::{
+    Command, EdgeSpan, Engine, Piece, PieceId, PointId, SEAM_COLORS, Seam, SeamId, SpanGeometry,
+};
 use toile_render::{SEAM_BANDS, SEAM_MARKS, StrokeStyle, Strokes};
 use wasm_bindgen::prelude::*;
 
@@ -523,13 +525,64 @@ fn all_seams(engine: &Engine) -> Vec<(Seam, bool)> {
         .collect()
 }
 
+/// The geometry of a seam side without the segments that a dart or a pleat takes in (ticket 47:
+/// the seam does not sew them; a side of only such segments keeps them).
+fn sewn_span(engine: &Engine, side: &EdgeSpan) -> Option<SpanGeometry> {
+    let geometry = engine.span(side)?;
+    let intake = engine.intake_segments(side.piece);
+    let keep: Vec<bool> = geometry
+        .segments
+        .iter()
+        .map(|s| !intake.contains(&s.0))
+        .collect();
+    if keep.iter().all(|&k| k) || !keep.iter().any(|&k| k) {
+        return Some(geometry);
+    }
+    let segments = (0..keep.len())
+        .filter(|&i| keep[i])
+        .map(|i| geometry.segments[i])
+        .collect();
+    let lengths: Vec<f64> = (0..keep.len())
+        .filter(|&i| keep[i])
+        .map(|i| geometry.lengths[i])
+        .collect();
+    Some(SpanGeometry {
+        segments,
+        length: lengths.iter().sum(),
+        lengths,
+    })
+}
+
+/// The paths of a side: one for each run of segments that follow each other (a side over a dart
+/// is two).
+fn side_paths(geometry: &SpanGeometry) -> Vec<Path> {
+    let mut paths: Vec<Path> = Vec::new();
+    for &(_, from, segment) in &geometry.segments {
+        match paths.last_mut() {
+            Some(path) if path.segments.last().map(|s| s.end()) == Some(from) => {
+                path.segments.push(segment);
+            }
+            _ => paths.push(Path {
+                start: from,
+                segments: vec![segment],
+                closed: false,
+            }),
+        }
+    }
+    paths
+}
+
 /// The seam bands (and those of the mirrors that are sewn too), under the outlines.
 pub(crate) fn draw_seam_bands(strokes: &mut Strokes, engine: &Engine) {
     for (seam, _) in all_seams(engine) {
         let band = SEAM_BANDS[seam.color() as usize];
         for side in [seam.a, seam.b] {
-            if let (Some(piece), Some(geometry)) = (engine.piece(side.piece), engine.span(&side)) {
-                strokes.band(&geometry.path(), band, piece.turns_clockwise(&side));
+            if let (Some(piece), Some(geometry)) =
+                (engine.piece(side.piece), sewn_span(engine, &side))
+            {
+                for path in side_paths(&geometry) {
+                    strokes.band(&path, band, piece.turns_clockwise(&side));
+                }
             }
         }
     }
@@ -544,15 +597,17 @@ pub(crate) fn draw_seam_marks(strokes: &mut Strokes, engine: &Engine, sew: &SewS
             continue;
         }
         for side in [seam.a, seam.b] {
-            if let Some(geometry) = engine.span(&side) {
-                strokes.path(&geometry.path(), StrokeStyle::Selection);
+            if let Some(geometry) = sewn_span(engine, &side) {
+                for path in side_paths(&geometry) {
+                    strokes.path(&path, StrokeStyle::Selection);
+                }
             }
         }
     }
     for (seam, _) in &seams {
         let mark = SEAM_MARKS[seam.color() as usize];
         for (side, forward) in sides(seam) {
-            let Some(geometry) = engine.span(&side) else {
+            let Some(geometry) = sewn_span(engine, &side) else {
                 continue;
             };
             for fraction in ARROWS {
@@ -759,6 +814,34 @@ mod tests {
         let ids = [pieces[0].id(), pieces[1].id()];
         let points = [0, 1].map(|i| [0, 1, 2, 3].map(|k| pieces[i].outline()[k].start));
         (engine, ids, points)
+    }
+
+    #[test]
+    fn a_seam_over_a_dart_has_its_band_on_each_side_of_the_dart() {
+        let (mut engine, [left, right], [l, r]) = engine();
+        // A 20 mm dart in the left piece's top (A -> B), its middle at x = 50.
+        engine
+            .apply(Command::AddDart {
+                segment: l[0],
+                position: 50.0,
+                width: 20.0,
+                length: 30.0,
+                angle: 0.0,
+            })
+            .unwrap();
+        let side = EdgeSpan::new(left, l[0], l[1]);
+        let whole = engine.span(&side).unwrap();
+        assert_eq!(whole.segments.len(), 4, "the top with the legs");
+        let sewn = sewn_span(&engine, &side).unwrap();
+        assert_eq!(sewn.segments.len(), 2);
+        assert!((sewn.length - 80.0).abs() < 1e-9);
+        let paths = side_paths(&sewn);
+        assert_eq!(paths.len(), 2, "the band on each side of the dart");
+        assert_eq!(paths[0].start, p(0.0, 0.0));
+        assert_eq!(paths[1].start, p(60.0, 0.0));
+        // A side without a dart is one path.
+        let plain = sewn_span(&engine, &EdgeSpan::new(right, r[0], r[1])).unwrap();
+        assert_eq!(side_paths(&plain).len(), 1);
     }
 
     fn segment(piece: PieceId, segment: PointId) -> Option<Pick> {
