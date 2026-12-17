@@ -1,55 +1,79 @@
 // Browser checks of ticket 44 (the mannequin's measurements), run by browser-test.mjs with its
 // helpers. The Avatar section of the inspector (no piece selected) has the four measurements; the
 // 3D canvas shows the measurements of its avatar in data-mannequin once the avatar worker made
-// it. ViewportCanvas.avatarState() (a test hook through window.__toileView) gives the canvas's
+// it. ViewportCanvas.avatarState() (a test hook through window.__toileAvatar) gives the canvas's
 // avatar: its girths on the field, its placement points and the middle of each placed piece.
+// largerAvatarWhileSimulating is the same check on the GPU (here) and on the CPU
+// (browser-test-cpu.mjs).
 import assert from 'node:assert/strict';
 
 const RECT = [[-80, -60], [80, -60], [80, 60], [-80, 60]];
 const CANVAS_3D = 'canvas[aria-label="3D view canvas"]';
+const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
+
+/**
+ * The sample bodice simulating on the default avatar (on `page`, open), then a larger avatar:
+ * the canvas gets the new avatar and its field at once, and the cloth is built again on it. It
+ * starts outside the new body, its solver equals the CPU reference (0 m: on the CPU path, the
+ * cloth worker has the new field), and it rests with no vertex inside and the seams closed.
+ * The measurements are larger than the default but keep ease for the bodice (cut for an 88 cm
+ * bust): on 104 cm it is tight and its seams stay about 1 mm open under the pull.
+ */
+export async function largerAvatarWhileSimulating(page, { setField, waitForCanvasData }) {
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+  await waitForCanvasData(page, 'simulation', 'running', 60_000);
+  await page.waitForFunction(() => window.__toileSimulation.info().frames >= 20, null, { timeout: 120_000 });
+  const before = await page.evaluate(() => window.__toileSimulation.info());
+  await setField(page, 'Avatar height', 178);
+  await setField(page, 'Avatar bust', 92);
+  await setField(page, 'Avatar hip', 100);
+  await waitForCanvasData(page, 'mannequin', '178,92,70,100', 120_000);
+  await page.waitForFunction((builds) => window.__toileSimulation.info().builds > builds, before.builds, { timeout: 30_000 });
+  const timing = await page.evaluate(() => window.__toileAvatar.times());
+  const built = await page.evaluate(() => window.__toileSimulation.contact());
+  assert.ok(built.body > 0, `a vertex starts ${mm(-built.body)} inside the new body`);
+  const compared = await page.evaluate(() => window.__toileSimulation.compare(40));
+  assert.equal(compared.maxDifference, 0, 'the solver against the CPU reference on the new body');
+  await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+  await waitForCanvasData(page, 'simulation', 'rest', 400_000);
+  const info = await page.evaluate(() => window.__toileSimulation.info());
+  const seams = await page.evaluate(() => window.__toileSimulation.seams());
+  const contact = await page.evaluate(() => window.__toileSimulation.contact());
+  console.log(
+    `      avatar worker: shape and points ${timing.shape.toFixed(0)} ms, mesh ${timing.mesh.toFixed(0)} ms, collision field ${timing.field === null ? '–' : timing.field.toFixed(0)} ms; ` +
+      `against the CPU reference after 40 frames ${compared.maxDifference} m; at rest after ${info.frames} frames; seam gap ${mm(seams.maxGap)}; nearest to the body ${mm(contact.body)}, ${contact.touching} vertices touch`,
+  );
+  assert.ok(seams.maxGap < 1e-3, `a seam is ${mm(seams.maxGap)} open`);
+  assert.ok(contact.touching >= 10, `${contact.touching} vertices touch the body`);
+  assert.ok(contact.body > 0, `a vertex is ${mm(-contact.body)} inside the body`);
+}
 
 export async function mannequinChecks(h) {
-  const { check, openDrawing, drawPiece, waitForStatus, afterFrames, shot, axe, waitForSaved } = h;
+  const { check, openDrawing, drawPiece, waitForStatus, afterFrames, shot, axe, waitForSaved, setField, undoLabel, waitForCanvasData } = h;
 
   const shown = (page) => page.evaluate((sel) => document.querySelector(sel)?.dataset.mannequin, CANVAS_3D);
-  async function waitForMannequin(page, key, timeout = 60_000) {
-    await page.waitForFunction(([sel, value]) => document.querySelector(sel)?.dataset.mannequin === value, [CANVAS_3D, key], { timeout });
+  async function waitForMannequin(page, key) {
+    await waitForCanvasData(page, 'mannequin', key, 60_000);
     await afterFrames(page);
   }
   const state = (page) => page.evaluate(() => window.__toileAvatar.state());
   const times = (page) => page.evaluate(() => window.__toileAvatar.times());
   const point = (s, key) => s.points.find((p) => p.key === key);
   const moved = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-  const mm = (m) => `${(m * 1000).toFixed(1)} mm`;
-
-  /** Types a value in an inspector field (Enter applies it). */
-  async function setField(page, name, value) {
-    const field = page.getByRole('spinbutton', { name, exact: true });
-    await field.fill(String(value));
-    await field.press('Enter');
-  }
-
-  const undoLabel = async (page) => {
-    await page.getByRole('button', { name: 'Edit' }).click();
-    const item = await page.getByRole('menuitem', { name: /^Undo/ }).innerText();
-    await page.keyboard.press('Escape');
-    await page.getByRole('menu').waitFor({ state: 'detached' });
-    await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents !== 'none');
-    return item.split('\n')[0].trim();
-  };
 
   await check('Avatar measurements (ticket 44): each measurement changes the avatar, its placement points and the placed piece; undo, redo; a reload keeps them', async () => {
     const { context, page, problems } = await openDrawing();
     await drawPiece(page, RECT);
     await waitForStatus(page, '1 piece');
     await page.keyboard.press('v');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS_3D, { timeout: 15_000 });
+    await waitForCanvasData(page, 'avatar', 'ready', 15_000);
     assert.equal(await shown(page), '175,88,70,96', 'the default avatar');
     const inspector = page.getByRole('complementary');
     // With the piece selected, the Avatar section does not show; place the piece on the front torso.
     assert.equal(await inspector.getByRole('heading', { name: 'Avatar', exact: true }).count(), 0);
     await inspector.getByRole('button', { name: 'Place on avatar' }).click();
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '1', CANVAS_3D, { timeout: 20_000 });
+    await waitForCanvasData(page, 'placed', '1', 20_000);
     await page.keyboard.press('Escape');
     await inspector.getByRole('heading', { name: 'Avatar', exact: true }).waitFor();
     // Show the placement points: their markers move with the avatar.
@@ -135,42 +159,12 @@ export async function mannequinChecks(h) {
   await check('the sample bodice simulates to rest on a larger avatar (ticket 44), rebuilt on the new body when the measurements change, no vertex inside', async () => {
     // Device pixel ratio 1: SwiftShader draws the 3D view on the CPU, 4 × fewer pixels is faster.
     const { context, page, problems } = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS_3D, { timeout: 15_000 });
+    await waitForCanvasData(page, 'avatar', 'ready', 15_000);
     await page.getByRole('button', { name: 'File' }).click();
     await page.getByRole('menuitem', { name: 'Open sample' }).click();
     await waitForStatus(page, '2 pieces');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS_3D, { timeout: 30_000 });
-    await page.keyboard.press('Escape');
-    // Simulate on the default avatar first.
-    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.simulation === 'running', CANVAS_3D, { timeout: 60_000 });
-    await page.waitForFunction(() => window.__toileSimulation.info().frames >= 20, null, { timeout: 60_000 });
-    const before = await page.evaluate(() => window.__toileSimulation.info());
-    // A larger avatar while it simulates: the canvas gets the new avatar and its field at once,
-    // and the cloth is built again on it.
-    await setField(page, 'Avatar bust', 104);
-    await setField(page, 'Avatar waist', 88);
-    await setField(page, 'Avatar hip', 112);
-    await waitForMannequin(page, '175,104,88,112', 120_000);
-    await page.waitForFunction((builds) => window.__toileSimulation.info().builds > builds, before.builds, { timeout: 30_000 });
-    const timing = await times(page);
-    console.log(
-      `      avatar worker: shape and points ${timing.shape.toFixed(0)} ms, mesh ${timing.mesh.toFixed(0)} ms, collision field ${timing.field === null ? '–' : timing.field.toFixed(0)} ms`,
-    );
-    const built = await page.evaluate(() => window.__toileSimulation.contact());
-    assert.ok(built.body > 0, `a vertex starts ${mm(-built.body)} inside the new body`);
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.simulation === 'rest', CANVAS_3D, { timeout: 400_000 });
-    const info = await page.evaluate(() => window.__toileSimulation.info());
-    const seams = await page.evaluate(() => window.__toileSimulation.seams());
-    const contact = await page.evaluate(() => window.__toileSimulation.contact());
-    console.log(
-      `      at rest after ${info.frames} frames on the larger avatar; seam gap max ${mm(seams.maxGap)}; nearest to the body ${mm(contact.body)}, ${contact.touching} vertices touch`,
-    );
-    // The bodice is cut for the default bust (88 cm): on 104 cm it is tight, and its seams hold
-    // under the pull (about 1 mm open; on the default avatar under 0.3 mm).
-    assert.ok(seams.maxGap < 1.5e-3, `a seam is ${mm(seams.maxGap)} open`);
-    assert.ok(contact.touching >= 10, `${contact.touching} vertices touch the body`);
-    assert.ok(contact.body > 0, `a vertex is ${mm(-contact.body)} inside the body`);
+    await waitForCanvasData(page, 'placed', '2', 30_000);
+    await largerAvatarWhileSimulating(page, h);
     await page.locator(CANVAS_3D).focus();
     await page.keyboard.press('1');
     await afterFrames(page);
