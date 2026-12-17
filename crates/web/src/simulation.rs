@@ -12,9 +12,10 @@
 //! signed distance field (in a worker: app/src/viewport/body-field.ts), `setBody(bytes)` gives
 //! it to the canvas, and the cloth waits for it (`clothSync` says "body"). The avatar is the
 //! canvas's (ticket 44, `avatar.rs`): the mannequin of the project's measurements once the worker
-//! made it. While the canvas shows another avatar than the project's, or its field is of another
-//! avatar, `clothSync` says "body"; a cloth built on another avatar is built again ("rebuild"),
-//! at its first position on the new placement points, pushed out of the new body.
+//! made it. A new avatar drops the field (it is the old avatar's): while the canvas shows another
+//! avatar than the project's, or has no field, `clothSync` says "body"; a cloth built on another
+//! avatar is built again ("rebuild"), at its first position on the new placement points, pushed
+//! out of the new body.
 //!
 //! JavaScript runs the loop (app/src/viewport/simulation.svelte.ts): in each animation frame
 //! `stepCloth()` (one frame of simulated time, only if the GPU finished the last one), then
@@ -160,8 +161,8 @@ enum BodyState {
     /// `setBody` was not called yet: the cloth waits.
     #[default]
     Waiting,
-    /// The field of the avatar with these measurements (ticket 44).
-    Ready(Arc<Body>, Measurements),
+    /// The field of the avatar that the canvas shows (a new avatar drops it: ticket 44).
+    Ready(Arc<Body>),
     /// No field (it could not be made): the cloth falls through the avatar.
     Without,
 }
@@ -191,6 +192,12 @@ impl Built {
 }
 
 impl Simulation {
+    /// The canvas shows another avatar (ticket 44): its field is not this avatar's, and the cloth
+    /// waits for the new one.
+    pub(crate) fn forget_body(&mut self) {
+        self.body = BodyState::Waiting;
+    }
+
     /// True if the cloth has this piece (the 3D view then does not draw its placed preview).
     pub(crate) fn simulates(&self, piece: PieceId) -> bool {
         self.built_from.iter().any(|b| b.piece == piece)
@@ -451,7 +458,7 @@ impl ViewportCanvas {
         let seams = cloth_seams(&core, &pieces);
         unpin_sewn(&mut pieces, &seams);
         let mut setup = ClothSetup::sewn(&pieces, &seams);
-        if let BodyState::Ready(body, _) = &self.sim.body {
+        if let BodyState::Ready(body) = &self.sim.body {
             setup = setup.with_body(body.clone());
         }
         drop(pieces);
@@ -498,17 +505,15 @@ impl ViewportCanvas {
     pub fn cloth_sync(&self, engine: &Engine) -> String {
         let (list, meshing, _) = current_pieces(engine);
         let avatar = self.avatar.measurements();
-        let body_waits = match &self.sim.body {
-            BodyState::Waiting => true,
-            BodyState::Ready(_, of) => *of != avatar,
-            BodyState::Without => false,
-        };
-        // The canvas shows the avatar of the project's measurements, and the field is its own.
+        // The canvas shows the avatar of the project's measurements, and has its field.
         let project = engine.core.borrow().mannequin();
         let same_avatar = self.sim.cloth.is_none() || self.sim.built_avatar == Some(avatar);
         if meshing > 0 {
             "meshing"
-        } else if project != avatar || body_waits || self.wants_cloth_worker() {
+        } else if project != avatar
+            || matches!(self.sim.body, BodyState::Waiting)
+            || self.wants_cloth_worker()
+        {
             "body"
         } else if !same_avatar {
             "rebuild"
@@ -574,26 +579,19 @@ impl ViewportCanvas {
     }
 
     /// Sets the avatar's collision field (ticket 15): the bytes of `bodyField(shape)` for the
-    /// avatar that the canvas shows now (ticket 44: `setAvatar`), or `undefined` if it could not be
-    /// made (then the cloth does not collide). Call it before the cloth is built (`clothSync`
-    /// says "body" until then), and again after the avatar changed. Throws an `Error` if the
-    /// bytes are not a field; then nothing changes.
+    /// avatar that the canvas shows (ticket 44: `setAvatar`; another avatar drops the field), or
+    /// `undefined` if it could not be made (then the cloth does not collide). The cloth waits for
+    /// it (`clothSync` says "body" until then). Throws an `Error` if the bytes are not a field;
+    /// then nothing changes.
     #[wasm_bindgen(js_name = setBody)]
     pub fn set_body(&mut self, field: Option<Vec<u8>>) -> Result<(), JsError> {
         self.sim.body = match field {
-            Some(bytes) => BodyState::Ready(
-                Arc::new(Body::from_bytes(&bytes).map_err(|e| JsError::new(&e.to_string()))?),
-                self.avatar.measurements(),
-            ),
+            Some(bytes) => BodyState::Ready(Arc::new(
+                Body::from_bytes(&bytes).map_err(|e| JsError::new(&e.to_string()))?,
+            )),
             None => BodyState::Without,
         };
         Ok(())
-    }
-
-    /// True if the canvas has the collision field of the avatar that it shows (ticket 44).
-    #[wasm_bindgen(getter, js_name = hasBody)]
-    pub fn has_body(&self) -> bool {
-        matches!(&self.sim.body, BodyState::Ready(_, of) if *of == self.avatar.measurements())
     }
 
     /// Without WebGPU (ticket 41): true while the canvas needs a cloth worker (none yet, or it

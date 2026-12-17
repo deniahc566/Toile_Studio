@@ -166,9 +166,11 @@ impl ViewportCanvas {
             None => toile_avatar::Avatar::sample().clone(),
         };
         if avatar.measurements() != self.avatar.measurements() {
-            // The placed pieces move with their points; a drag of one ends.
+            // The placed pieces move with their points; a drag of one ends; the field is the old
+            // avatar's.
             self.placed.invalidate();
             self.end_placement_drag();
+            self.sim.forget_body();
         }
         self.avatar = avatar;
         let bounds = mesh.bounds().expect("a mesh that reads has vertices");
