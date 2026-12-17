@@ -1,7 +1,7 @@
 // The graphics device as the UI sees it (ticket 40): WebGPU when the browser has it, else WebGL2.
 // With WebGPU one device serves all canvases and the cloth solver; with WebGL2 each canvas opens
-// its own (crates/web/src/gpu.rs) and there is no simulation. Without either, the canvases show a
-// message and the rest of the app works.
+// its own (crates/web/src/gpu.rs) and the cloth simulates on the CPU in a worker (ticket 41).
+// Without either, the canvases show a message and the rest of the app works.
 import type { Gpu } from './generated/toile_web.js';
 
 export type GpuStatus = 'loading' | 'ready' | 'unsupported' | 'failed' | 'lost';
@@ -75,9 +75,9 @@ export class GpuStore {
   /** The message when `status` is `failed`. */
   failure = $state('');
 
-  /** True when the device is ready and has compute (WebGPU): the cloth simulation and the fit map need it. */
+  /** True when the device is ready: the cloth simulates on the GPU (WebGPU) or on the CPU (WebGL2, ticket 41). */
   get canSimulate(): boolean {
-    return this.status === 'ready' && this.api === 'webgpu';
+    return this.status === 'ready';
   }
 
   async load(open: () => Promise<Gpu>): Promise<void> {

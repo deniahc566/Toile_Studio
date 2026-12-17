@@ -18,6 +18,9 @@ class FakeCanvas implements ClothCanvas {
   builds = 0;
   buildError: Error | null = null;
   vertices = 120;
+  /** Without WebGPU (ticket 41): the cloth worker's error and its frame time. */
+  error: string | null = null;
+  cpuFrameMs: number | null = null;
   /** The state reads for a re-mesh (ticket 19): call `finish` to let one come back. */
   reads = 0;
   #state: 'none' | 'reading' | 'ready' = 'none';
@@ -56,7 +59,14 @@ class FakeCanvas implements ClothCanvas {
     return true;
   }
   clothMotion(): ClothMotion {
-    return { frames: this.frames, rmsSpeed: 0.1, maxSpeed: 0.2, atRest: this.frames >= this.restAfter };
+    return {
+      frames: this.frames,
+      rmsSpeed: 0.1,
+      maxSpeed: 0.2,
+      atRest: this.frames >= this.restAfter,
+      error: this.error,
+      cpuFrameMs: this.cpuFrameMs,
+    };
   }
   wakeCloth(): void {
     this.restAfter = this.frames + 3;
@@ -339,6 +349,36 @@ describe('Simulation', () => {
     simulation.play();
     expect(simulation.state).toBe('off');
     expect(simulation.error).toMatch(/cannot run the cloth simulation/);
+  });
+
+  it('stops when the cloth worker stops, and says why (ticket 41)', () => {
+    const { host, canvas, simulation } = setup();
+    canvas.restAfter = 100;
+    simulation.play();
+    expect(host.frames(2)).toBe(2);
+    canvas.error = 'The simulation stopped because of an error. Reload the page.';
+    expect(host.beforeFrame!()).toEqual({ draw: true, more: false });
+    expect(simulation.state).toBe('off');
+    expect(simulation.error).toBe(canvas.error);
+    expect(canvas.hasCloth).toBe(false);
+  });
+
+  it("keeps the CPU's frame time of a cloth once it is measured; a new cloth measures again (ticket 41)", () => {
+    const { host, canvas, simulation } = setup();
+    canvas.restAfter = 100;
+    simulation.play();
+    host.frames(2);
+    expect(simulation.cpuFrameMs).toBeNull();
+    canvas.cpuFrameMs = 41.5;
+    host.frames(1);
+    expect(simulation.cpuFrameMs).toBe(41.5);
+    canvas.cpuFrameMs = 60;
+    host.frames(1);
+    expect(simulation.cpuFrameMs).toBe(41.5);
+    canvas.cpuFrameMs = null;
+    canvas.sync = 'rebuild';
+    simulation.sync();
+    expect(simulation.cpuFrameMs).toBeNull();
   });
 
   it('builds the cloth on a new canvas (the 3D pane shown again)', () => {

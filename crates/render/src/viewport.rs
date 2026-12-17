@@ -19,7 +19,8 @@
 //!   from the CPU (the placed pieces; the CPU solver's cloth, ticket 41) go through
 //!   [`CpuMesh`] (`queue.write_buffer`).
 //! - The fit map's strain kernel is a compute pass: only where the device has compute shaders
-//!   (WebGPU; [`StrainPipeline::supported`]). Without it (WebGL2) the map has no kernel.
+//!   (WebGPU; [`StrainPipeline::supported`]). Without it (WebGL2) the caller gives the strains
+//!   from the CPU ([`ViewportRenderer::set_fit_strains`], ticket 41: `toile_sim::strain`).
 
 use bytemuck::{Pod, Zeroable};
 use toile_tokens::{Rgba, shared};
@@ -300,6 +301,9 @@ pub struct ViewportRenderer {
     /// The strain kernel: only with compute shaders (not on WebGL2).
     strain: Option<StrainPipeline>,
     fit_cloth: Option<StrainCloth>,
+    /// The strain of each slot from the CPU (ticket 41: a cloth without the kernel), `VERTEX |
+    /// COPY_DST`; dropped with the cloth.
+    fit_strains: Option<wgpu::Buffer>,
 }
 
 impl ViewportRenderer {
@@ -526,6 +530,7 @@ impl ViewportRenderer {
             strain: StrainPipeline::supported(&device.limits())
                 .then(|| StrainPipeline::new(device)),
             fit_cloth: None,
+            fit_strains: None,
         }
     }
 
@@ -586,6 +591,7 @@ impl ViewportRenderer {
         self.cloth_parts.clear();
         self.cloth_part_list.clear();
         self.fit_cloth = None;
+        self.fit_strains = None;
         self.cloth = cloth.map(|mesh| GpuMesh {
             material: self.material(device, MaterialUniform::cloth(color, None), "cloth"),
             positions: mesh.positions,
@@ -646,6 +652,31 @@ impl ViewportRenderer {
             }
             _ => None,
         };
+    }
+
+    /// The strain of each slot of the cloth of the last [`Self::set_cloth`] (%, one per vertex),
+    /// for a device without the strain kernel (WebGL2, ticket 41): the map draws these until
+    /// the next call. With the kernel the map draws the kernel's.
+    pub fn set_fit_strains(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, strains: &[f32]) {
+        let size = (strains.len().max(1) * 4) as u64;
+        let buffer = match self.fit_strains.take() {
+            Some(buffer) if buffer.size() >= size => buffer,
+            _ => device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("fit map strains"),
+                size,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+        };
+        if !strains.is_empty() {
+            queue.write_buffer(&buffer, 0, bytemuck::cast_slice(strains));
+        }
+        self.fit_strains = Some(buffer);
+    }
+
+    /// True if the map draws strains from the CPU ([`Self::set_fit_strains`]) for this cloth.
+    pub fn has_fit_strains(&self) -> bool {
+        self.fit_strains.is_some()
     }
 
     /// The strain kernel's buffers for the cloth, if it has them (the strain of each slot after
@@ -797,19 +828,26 @@ impl ViewportRenderer {
             0,
             bytemuck::bytes_of(&FrameUniform::new(camera, palette)),
         );
-        // The fit map: the strain at the positions of this frame, before they are drawn.
+        // The fit map: the strain at the positions of this frame, before they are drawn (the
+        // kernel's, or the CPU's without the kernel).
         let fit = if self.fit_map && self.cloth.is_some() {
-            self.fit_cloth.as_ref()
+            match (&self.fit_cloth, &self.fit_strains) {
+                (Some(kernel), _) => {
+                    kernel.encode(encoder);
+                    Some(kernel.strains().clone())
+                }
+                (None, Some(strains)) => Some(strains.clone()),
+                (None, None) => None,
+            }
         } else {
             None
         };
-        if let Some(fit) = fit {
+        if fit.is_some() {
             queue.write_buffer(
                 &self.fit_uniform,
                 0,
                 bytemuck::bytes_of(&FitUniform::new(palette.map, &FIT_SCALE)),
             );
-            fit.encode(encoder);
         }
         let targets = self.targets.as_ref().expect("made above");
         let resolve_target = match (target, &targets.resolved) {
@@ -863,11 +901,11 @@ impl ViewportRenderer {
             pass.set_vertex_buffer(1, mesh.normals.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
             let cloth = self.cloth.as_ref().filter(|_| material.is_none());
-            if let (Some(fit), Some(_)) = (fit, cloth) {
+            if let (Some(strains), Some(_)) = (&fit, cloth) {
                 // The whole cloth in the color of its strain (not its fabrics').
                 pass.set_pipeline(&self.fit_pipeline);
                 pass.set_bind_group(1, &self.fit_bind_group, &[]);
-                pass.set_vertex_buffer(2, fit.strains().slice(..));
+                pass.set_vertex_buffer(2, strains.slice(..));
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
                 pass.set_pipeline(&self.mesh_pipeline);
             } else if cloth.is_some() && !self.cloth_parts.is_empty() {
