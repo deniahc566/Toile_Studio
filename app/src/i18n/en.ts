@@ -189,9 +189,6 @@ export const en = {
   'simulation.noMesh': 'Toile cannot mesh any piece. Show mesh (M) shows why.',
 
   'fit.strain': 'Strain',
-  'fit.fits': 'Fits',
-  'fit.tight': 'Tight',
-  'fit.tooTight': 'Too tight',
   'fit.less': 'less than {value} %',
   'fit.between': '{low} to {high} %',
   'fit.more': 'more than {value} %',

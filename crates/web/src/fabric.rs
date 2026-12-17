@@ -214,18 +214,6 @@ pub fn measure_fabric(
     to_js(&Measured { values, problems })
 }
 
-/// The longest mesh edge length (mm) with which a fabric of these values drapes as it should
-/// (`FabricProperties::mesh_edge_limit`, tickets 38 and 45: the drape lab's rule); the inspector
-/// warns above it. Throws if `properties` is not a FabricProperties.
-#[wasm_bindgen(js_name = meshEdgeLimit)]
-pub fn mesh_edge_limit(
-    #[wasm_bindgen(unchecked_param_type = "FabricProperties")] properties: JsValue,
-) -> Result<f64, JsError> {
-    let properties: FabricProperties = serde_wasm_bindgen::from_value(properties)
-        .map_err(|e| JsError::new(&format!("The fabric values are not valid: {e}")))?;
-    Ok(properties.mesh_edge_limit())
-}
-
 /// The key of the preset that a piece without a fabric has.
 #[wasm_bindgen(js_name = defaultFabricPreset)]
 pub fn default_fabric_preset() -> String {
@@ -326,11 +314,7 @@ impl ViewportCanvas {
                 let bytes = read
                     .await
                     .map_err(|e| JsError::new(&format!("Cannot read the strip: {e}")))?;
-                let floats: Vec<f32> = bytemuck::pod_collect_to_vec(&bytes);
-                let x: Vec<glam::Vec3> = floats
-                    .chunks_exact(4)
-                    .map(|p| glam::Vec3::new(p[0], p[1], p[2]))
-                    .collect();
+                let x = toile_sim::gpu::vec3_positions(&bytes);
                 gpu[i] = strip.angle(&x, &slots[i]);
             }
             to_js(&LabResult {

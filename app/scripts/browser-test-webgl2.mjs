@@ -11,7 +11,6 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { setTheme } from './browser-test-window.mjs';
 
 const CANVAS_2D = 'canvas[aria-label="2D pattern canvas"]';
 const CANVAS_3D = 'canvas[aria-label="3D view canvas"]';
@@ -39,23 +38,7 @@ function noWebGpuNoWebGl2() {
 }
 
 export async function webgl2Checks(h) {
-  const { check, launchPlain, openWebGpu, url, waitForStatus, statusBar, afterFrames, decodePng, shot, axe, canvasColors, assertColorNear, near, drawPiece, REFERENCE } = h;
-  const plain = await launchPlain();
-
-  /** A page in the browser without WebGPU, with its errors. Console warnings are allowed (Chromium warns about WebGL). */
-  async function open(init, contextOptions = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }) {
-    const context = await plain.newContext(contextOptions);
-    const page = await context.newPage();
-    const problems = [];
-    page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
-    page.on('console', (message) => {
-      if (message.type() === 'error') problems.push(`console error: ${message.text()}`);
-    });
-    if (init) await page.addInitScript(init);
-    await page.goto(url);
-    await waitForStatus(page, 'No project');
-    return { context, page, problems };
-  }
+  const { check, openPlain: open, openWebGpu, url, waitForStatus, waitForCanvasData, statusBar, afterFrames, grab, setTheme, pageXY, shot, axe, canvasColors, assertColorNear, near, drawPiece, REFERENCE } = h;
 
   /** The 2D canvas's position and view (its data attributes), as canvasInfo in browser-test.mjs. */
   async function info2d(page) {
@@ -66,15 +49,8 @@ export async function webgl2Checks(h) {
       return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, ratio: devicePixelRatio, scale: Number(d.scale), originX: Number(d.originX), originY: Number(d.originY) };
     }, CANVAS_2D);
   }
-  const pageXY = (info, [x, y]) => [info.left + info.originX + x * info.scale, info.top + info.originY + y * info.scale];
-
-  async function picture(page) {
-    await afterFrames(page);
-    const ratio = await page.evaluate(() => devicePixelRatio);
-    const png = await page.screenshot();
-    const image = decodePng(png);
-    return { png, image, ratio, css: (x, y) => image.at(Math.floor(x * ratio), Math.floor(y * ratio)) };
-  }
+  /** The page as pixels at its device pixel ratio (grab). */
+  const picture = async (page) => grab(page, await page.evaluate(() => devicePixelRatio));
 
   /** The 2D pixel checks of the WebGPU canvas, on the WebGL2 canvas. */
   async function checkPattern(page, label) {
@@ -84,9 +60,9 @@ export async function webgl2Checks(h) {
     const at = (point) => shot2d.css(...pageXY(info, point));
     assert.ok(near(at(INSIDE), colors['canvas-bg'], 1), `${label}: inside the piece ${at(INSIDE)} is canvas-bg ${colors['canvas-bg']}`);
     assert.ok(near(at(OUTSIDE), colors['canvas-bg'], 1), `${label}: outside the piece ${at(OUTSIDE)} is canvas-bg`);
-    assertColorNear(shot2d.image, info.ratio, pageXY(info, MAJOR_LINE), colors['canvas-grid-major'], `${label}: 100 mm grid line`);
-    assertColorNear(shot2d.image, info.ratio, pageXY(info, MINOR_LINE), colors['canvas-grid'], `${label}: 10 mm grid line`);
-    assertColorNear(shot2d.image, info.ratio, pageXY(info, OUTLINE), colors['canvas-outline'], `${label}: piece outline`);
+    assertColorNear(shot2d, info.ratio, pageXY(info, MAJOR_LINE), colors['canvas-grid-major'], `${label}: 100 mm grid line`);
+    assertColorNear(shot2d, info.ratio, pageXY(info, MINOR_LINE), colors['canvas-grid'], `${label}: 10 mm grid line`);
+    assertColorNear(shot2d, info.ratio, pageXY(info, OUTLINE), colors['canvas-outline'], `${label}: piece outline`);
   }
 
   /** The pixels of the 3D canvas: the selected cloth (warm: the gilt tint), the avatar (gray, not the background). */
@@ -122,12 +98,12 @@ export async function webgl2Checks(h) {
     await drawPiece(page, REFERENCE);
     await waitForStatus(page, '1 piece');
     await page.keyboard.press('v');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS_3D, { timeout: 20_000 });
+    await waitForCanvasData(page, 'avatar', 'ready', 20_000);
     await page.locator('[data-point="torso-front"]').waitFor({ timeout: 10_000 });
     // The markers do not take pointer events: a tap on the canvas at a marker is a tap at the point.
     const front = await page.locator('[data-point="torso-front"]').boundingBox();
     await page.mouse.click(front.x + front.width / 2, front.y + front.height / 2);
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '1', CANVAS_3D, { timeout: 30_000 });
+    await waitForCanvasData(page, 'placed', '1', 30_000);
     // The toast about storage covers the bottom of both canvases.
     const close = page.getByRole('button', { name: 'Close message' });
     if (await close.count()) await close.first().click();
@@ -189,109 +165,105 @@ export async function webgl2Checks(h) {
     const folder = fileURLToPath(new URL('../test-failures/', import.meta.url));
     mkdirSync(folder, { recursive: true });
     const file = name.replace(/[^a-z0-9]+/gi, '-');
-    writeFileSync(join(folder, `${file}-webgpu.png`), a.png);
-    writeFileSync(join(folder, `${file}-webgl2.png`), b.png);
+    writeFileSync(join(folder, `${file}-webgpu.png`), a.buffer);
+    writeFileSync(join(folder, `${file}-webgl2.png`), b.buffer);
   }
 
   let reference = null;
-  try {
-    for (const [name, init] of [
-      ['no adapter', null],
-      ['no navigator.gpu', noWebGpu],
-    ]) {
-      await check(`without WebGPU (${name}): WebGL2 draws the 2D pattern and the 3D view (avatar, placed piece) in both themes`, async () => {
-        const { context, page, problems } = await open(init);
-        await page.waitForFunction(() => window.__toile?.graphics === 'webgl2', null, { timeout: 15_000 });
-        assert.match(await page.evaluate(() => window.__toile.adapter), /Gl/);
-        assert.match(await statusBar(page), /Graphics WebGL2/);
-        await buildScene(page);
-        // Before the spacer and the save status (Saving or Saved), at the end.
-        assert.match(await statusBar(page), /^Project open 1 piece .*Graphics WebGL2 Sav/);
-        const pane3d = page.getByRole('region', { name: '3D view' });
-        await checkViewport(page, 'light');
-        // The same scene as WebGPU draws it.
-        reference ??= await webGpuReference();
-        const scene = await scenePicture(page);
-        const same = compare(reference, scene);
-        if (!(same.pattern < 0.5 && same.view < 0.5)) keepPictures(name, reference, scene);
-        assert.ok(same.pattern < 0.5, `the 2D pattern as WebGPU draws it: mean difference ${same.pattern.toFixed(2)} of 255 (${same.bands})`);
-        assert.ok(same.view < 0.5, `the 3D view as WebGPU draws it: mean difference ${same.view.toFixed(2)} of 255 (${same.bands})`);
-        console.log(`      the same as WebGPU: 2D ${same.pattern.toFixed(2)}, 3D ${same.view.toFixed(2)} of 255`);
-        await setTheme(page, 'Dark');
-        await checkViewport(page, 'dark');
-        await setTheme(page, 'Light');
+  for (const [name, init] of [
+    ['no adapter', null],
+    ['no navigator.gpu', noWebGpu],
+  ]) {
+    await check(`without WebGPU (${name}): WebGL2 draws the 2D pattern and the 3D view (avatar, placed piece) in both themes`, async () => {
+      const { context, page, problems } = await open(init);
+      await page.waitForFunction(() => window.__toile?.graphics === 'webgl2', null, { timeout: 15_000 });
+      assert.match(await page.evaluate(() => window.__toile.adapter), /Gl/);
+      assert.match(await statusBar(page), /Graphics WebGL2/);
+      await buildScene(page);
+      // Before the spacer and the save status (Saving or Saved), at the end.
+      assert.match(await statusBar(page), /^Project open 1 piece .*Graphics WebGL2 Sav/);
+      const pane3d = page.getByRole('region', { name: '3D view' });
+      await checkViewport(page, 'light');
+      // The same scene as WebGPU draws it.
+      reference ??= await webGpuReference();
+      const scene = await scenePicture(page);
+      const same = compare(reference, scene);
+      if (!(same.pattern < 0.5 && same.view < 0.5)) keepPictures(name, reference, scene);
+      assert.ok(same.pattern < 0.5, `the 2D pattern as WebGPU draws it: mean difference ${same.pattern.toFixed(2)} of 255 (${same.bands})`);
+      assert.ok(same.view < 0.5, `the 3D view as WebGPU draws it: mean difference ${same.view.toFixed(2)} of 255 (${same.bands})`);
+      console.log(`      the same as WebGPU: 2D ${same.pattern.toFixed(2)}, 3D ${same.view.toFixed(2)} of 255`);
+      await setTheme(page, 'Dark');
+      await checkViewport(page, 'dark');
+      await setTheme(page, 'Light');
 
-        // Ticket 41: Simulate (the CPU solver) and the fit map are there, as with WebGPU, with no note.
-        const simulate = pane3d.getByRole('button', { name: 'Simulate' });
-        assert.equal(await simulate.isDisabled(), false);
-        assert.equal(await simulate.getAttribute('aria-describedby'), null);
-        assert.equal(await pane3d.getByRole('note').count(), 0);
-        assert.equal(await pane3d.getByRole('button', { name: 'Fit map' }).count(), 1);
-        await page.getByRole('button', { name: 'View' }).click();
-        assert.equal(await page.getByRole('menuitemcheckbox', { name: 'Fit map' }).count(), 1);
-        await page.keyboard.press('Escape');
-        await page.getByRole('button', { name: 'Simulation', exact: true }).click();
-        assert.equal(await page.getByRole('menuitem', { name: /^Simulate/ }).getAttribute('aria-disabled'), 'false');
-        await page.keyboard.press('Escape');
-        await page.getByRole('menu').waitFor({ state: 'detached' });
+      // Ticket 41: Simulate (the CPU solver) and the fit map are there, as with WebGPU, with no note.
+      const simulate = pane3d.getByRole('button', { name: 'Simulate' });
+      assert.equal(await simulate.isDisabled(), false);
+      assert.equal(await simulate.getAttribute('aria-describedby'), null);
+      assert.equal(await pane3d.getByRole('note').count(), 0);
+      assert.equal(await pane3d.getByRole('button', { name: 'Fit map' }).count(), 1);
+      await page.getByRole('button', { name: 'View' }).click();
+      assert.equal(await page.getByRole('menuitemcheckbox', { name: 'Fit map' }).count(), 1);
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Simulation', exact: true }).click();
+      assert.equal(await page.getByRole('menuitem', { name: /^Simulate/ }).getAttribute('aria-disabled'), 'false');
+      await page.keyboard.press('Escape');
+      await page.getByRole('menu').waitFor({ state: 'detached' });
 
-        // 2D: nothing selected, the piece as large as possible.
-        await page.keyboard.press('Escape');
-        await page.keyboard.press('Shift+1');
-        await afterFrames(page);
-        await checkPattern(page, 'light');
-        await axe(page, `WebGL2 (${name})`);
-        const file = name.replaceAll(' ', '-').replace('.', '');
-        await shot(page, `webgl2-${file}-light`);
+      // 2D: nothing selected, the piece as large as possible.
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Shift+1');
+      await afterFrames(page);
+      await checkPattern(page, 'light');
+      await axe(page, `WebGL2 (${name})`);
+      const file = name.replaceAll(' ', '-').replace('.', '');
+      await shot(page, `webgl2-${file}-light`);
 
-        await setTheme(page, 'Dark');
-        await checkPattern(page, 'dark');
-        await shot(page, `webgl2-${file}-dark`);
-        assert.deepEqual(problems, []);
+      await setTheme(page, 'Dark');
+      await checkPattern(page, 'dark');
+      await shot(page, `webgl2-${file}-dark`);
+      assert.deepEqual(problems, []);
 
-        // A lost WebGL2 context stops its pane (the pane logs the error); the other pane draws on.
-        await page.evaluate((sel) => document.querySelector(sel).getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(), CANVAS_3D);
-        await pane3d.getByText('The 3D view stopped.').waitFor({ timeout: 10_000 });
-        await pane3d.getByText('The graphics device stopped. Reload the page.').waitFor();
-        assert.equal(await page.locator(CANVAS_3D).count(), 0);
-        await checkPattern(page, 'dark, after the 3D context is lost');
-        await context.close();
-      });
-    }
+      // A lost WebGL2 context stops its pane (the pane logs the error); the other pane draws on.
+      await page.evaluate((sel) => document.querySelector(sel).getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(), CANVAS_3D);
+      await pane3d.getByText('The 3D view stopped.').waitFor({ timeout: 10_000 });
+      await pane3d.getByText('The graphics device stopped. Reload the page.').waitFor();
+      assert.equal(await page.locator(CANVAS_3D).count(), 0);
+      await checkPattern(page, 'dark, after the 3D context is lost');
+      await context.close();
+    });
+  }
 
-    for (const [name, contextOptions, message] of [
-      ['a computer', {}, 'This browser does not have WebGPU or WebGL2. Use the latest version of Safari, Chrome, Edge or Firefox.'],
-      [
-        'an iPad',
-        { userAgent: 'Mozilla/5.0 (iPad; CPU OS 14_8 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.1 Mobile/15E148 Safari/604.1' },
-        'This iPad does not have WebGPU or WebGL2. Update iPadOS to version 17.5 or later.',
-      ],
-    ]) {
-      await check(`without WebGPU and WebGL2 (${name}): the 2D and 3D panes show a message and the app works`, async () => {
-        const { context, page, problems } = await open(noWebGpuNoWebGl2, contextOptions);
-        const pane2d = page.getByRole('region', { name: '2D pattern' });
-        const pane3d = page.getByRole('region', { name: '3D view' });
-        await pane2d.getByText('The 2D pattern cannot show.').waitFor({ timeout: 10_000 });
-        await pane2d.getByText(message).waitFor();
-        await pane3d.getByText('The 3D view cannot show.').waitFor();
-        await pane3d.getByText(message).waitFor();
-        assert.equal(await page.locator('canvas').count(), 0);
-        assert.equal(await page.evaluate(() => window.__toile.graphics), null);
-        await page.getByRole('button', { name: 'File' }).click();
-        await page.getByRole('menuitem', { name: /New project/ }).click();
-        await waitForStatus(page, '0 pieces');
-        assert.doesNotMatch(await statusBar(page), /Zoom|Graphics/);
-        assert.equal(await page.getByRole('button', { name: 'Zoom to fit' }).count(), 0);
-        await page.getByRole('button', { name: 'View' }).click();
-        assert.equal(await page.getByRole('menuitem', { name: /Zoom to fit/ }).getAttribute('aria-disabled'), 'true');
-        await page.keyboard.press('Escape');
-        await axe(page, `no WebGPU and no WebGL2 (${name})`);
-        await shot(page, `no-graphics-${name.replace('a ', '').replace('an ', '').replaceAll(' ', '-')}`);
-        assert.deepEqual(problems, []);
-        await context.close();
-      });
-    }
-  } finally {
-    await plain.close();
+  for (const [name, contextOptions, message] of [
+    ['a computer', {}, 'This browser does not have WebGPU or WebGL2. Use the latest version of Safari, Chrome, Edge or Firefox.'],
+    [
+      'an iPad',
+      { userAgent: 'Mozilla/5.0 (iPad; CPU OS 14_8 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.1 Mobile/15E148 Safari/604.1' },
+      'This iPad does not have WebGPU or WebGL2. Update iPadOS to version 17.5 or later.',
+    ],
+  ]) {
+    await check(`without WebGPU and WebGL2 (${name}): the 2D and 3D panes show a message and the app works`, async () => {
+      const { context, page, problems } = await open(noWebGpuNoWebGl2, contextOptions);
+      const pane2d = page.getByRole('region', { name: '2D pattern' });
+      const pane3d = page.getByRole('region', { name: '3D view' });
+      await pane2d.getByText('The 2D pattern cannot show.').waitFor({ timeout: 10_000 });
+      await pane2d.getByText(message).waitFor();
+      await pane3d.getByText('The 3D view cannot show.').waitFor();
+      await pane3d.getByText(message).waitFor();
+      assert.equal(await page.locator('canvas').count(), 0);
+      assert.equal(await page.evaluate(() => window.__toile.graphics), null);
+      await page.getByRole('button', { name: 'File' }).click();
+      await page.getByRole('menuitem', { name: /New project/ }).click();
+      await waitForStatus(page, '0 pieces');
+      assert.doesNotMatch(await statusBar(page), /Zoom|Graphics/);
+      assert.equal(await page.getByRole('button', { name: 'Zoom to fit' }).count(), 0);
+      await page.getByRole('button', { name: 'View' }).click();
+      assert.equal(await page.getByRole('menuitem', { name: /Zoom to fit/ }).getAttribute('aria-disabled'), 'true');
+      await page.keyboard.press('Escape');
+      await axe(page, `no WebGPU and no WebGL2 (${name})`);
+      await shot(page, `no-graphics-${name.replace('a ', '').replace('an ', '').replaceAll(' ', '-')}`);
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
   }
 }

@@ -6,7 +6,7 @@ import { toasts } from '@toile/ui';
 import FabricPanel from './FabricPanelHarness.svelte';
 import { Editor } from '../editor.svelte.js';
 import { EngineStore } from '../engine.svelte.js';
-import { bendingLengths, commonFabric, meshEdgeLimit, parseColor } from '../fabric/fabric.js';
+import { bendingLengths, commonFabric, parseColor } from '../fabric/fabric.js';
 import { fabricPresets } from '../generated/toile_web.js';
 import { openNodeEngine } from './wasm-node.js';
 
@@ -48,13 +48,6 @@ describe('fabric helpers (ticket 18)', () => {
     const [warp, weft] = bendingLengths(properties);
     expect(warp).toBeCloseTo(20, 2);
     expect(weft).toBeCloseTo(10, 2);
-    // The engine's rule (tickets 38 and 45): 1.8 × the longer bending length, rounded, but 19 mm
-    // for 19.5–31 mm; at least 5 mm.
-    const values = { ...fabricPresets()[0].properties, bendWarp: 11.768, bendWeft: 11.768 / 8, density: 150 };
-    expect(meshEdgeLimit({ ...values, bendWarp: 11.768 * 0.9 })).toBe(35);
-    expect(meshEdgeLimit(values)).toBe(19);
-    expect(meshEdgeLimit({ ...values, bendWarp: 11.768 * 8 })).toBe(72);
-    expect(meshEdgeLimit({ ...values, bendWarp: 0.01, bendWeft: 0.01, density: 2000 })).toBe(5);
   });
 });
 

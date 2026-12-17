@@ -1,5 +1,5 @@
 // The fabric of the selected pieces in the inspector (ticket 18): pure helpers for FabricPanel.
-import { fabricTypes, meshEdgeLimit as engineMeshEdgeLimit, type FabricPreset, type FabricProperties, type FabricSnapshot, type PieceSnapshot } from '../generated/toile_web.js';
+import { fabricTypes, type FabricPreset, type FabricProperties, type FabricSnapshot, type PieceSnapshot } from '../generated/toile_web.js';
 import { engineText, t, type MessageKey } from '../i18n/i18n.svelte.js';
 
 /** The name of a library preset in the language in use (ticket 39: the catalogs have it, `preset.<key>.name`). */
@@ -129,16 +129,4 @@ export function bendingLengths(properties: FabricProperties): [number, number] {
   const weight = properties.density * 1e-3 * GRAVITY; // N/m²
   const c = (bend: number) => Math.cbrt((bend * 1e-6) / weight) * 1e3;
   return [c(properties.bendWarp), c(properties.bendWeft)];
-}
-
-/**
- * The longest mesh edge length (mm) with which the fabric drapes within 10 points of its drape on
- * a 5 mm mesh: the engine's rule (`FabricProperties::mesh_edge_limit`, tickets 38 and 45, fitted on
- * the drape lab of `crates/sim/tests/lab.rs`, which checks this same rule). With c the longer
- * bending length: 1.8 × c, rounded (a limp fabric drapes too stiffly on a coarser mesh), but 19 mm
- * for c from 19.5 to 31 mm (those drape too softly at 20 mm), at least 5 mm. Which library fabrics
- * warn at the 20 mm default: the engine's test `the_mesh_edge_limits_of_the_library`.
- */
-export function meshEdgeLimit(properties: FabricProperties): number {
-  return engineMeshEdgeLimit(properties);
 }

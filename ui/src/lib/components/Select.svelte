@@ -20,8 +20,7 @@ choice runs `onchange` and the button stays as it is, so it never looks like a s
   import Search from '@lucide/svelte/icons/search';
   import Button from './Button.svelte';
   import TextField from './TextField.svelte';
-  import { getLocale, getPropContext } from '../context.js';
-  import { uiText } from '../i18n.js';
+  import { getPropContext, getUiText } from '../context.js';
   import type { IconComponent } from '../types.js';
 
   interface Item {
@@ -48,7 +47,7 @@ choice runs `onchange` and the button stays as it is, so it never looks like a s
   /** The number of items above which the list has a search field. */
   const SEARCH_ABOVE = 12;
 
-  const locale = getLocale();
+  const ui = getUiText();
   const uid = $props.id();
   const labelId = `${uid}-label`;
   const prop = getPropContext();
@@ -109,7 +108,7 @@ choice runs `onchange` and the button stays as it is, so it never looks like a s
 
 {#snippet list()}
   <Command.Viewport class="tl-select__list" role="listbox" {...naming}>
-    <Command.Empty class="tl-select__empty">{uiText(locale(), 'ui.noMatch', { query })}</Command.Empty>
+    <Command.Empty class="tl-select__empty">{ui.text('ui.noMatch', { query })}</Command.Empty>
     {#each groups as group (group.heading ?? '')}
       {#snippet options()}
         {#each group.items as item (item.value)}
@@ -137,7 +136,7 @@ choice runs `onchange` and the button stays as it is, so it never looks like a s
 {/snippet}
 
 {#snippet trigger()}
-  <span class="tl-select__value">{current?.label ?? placeholder ?? uiText(locale(), 'ui.selectOption')}</span>
+  <span class="tl-select__value">{current?.label ?? placeholder ?? ui.text('ui.selectOption')}</span>
   <ChevronDown class="tl-icon" aria-hidden="true" />
 {/snippet}
 
@@ -186,7 +185,7 @@ choice runs `onchange` and the button stays as it is, so it never looks like a s
           }}
         >
           <Command.Root class="tl-select__command" bind:value={highlighted} bind:ref={command} {filter}>
-            {#if searching}<Command.Input bind:value={query} aria-label={uiText(locale(), 'ui.search')}>
+            {#if searching}<Command.Input bind:value={query} aria-label={ui.text('ui.search')}>
               {#snippet child({ props })}
                 <TextField
                   {...props}
@@ -196,7 +195,7 @@ choice runs `onchange` and the button stays as it is, so it never looks like a s
                   type="search"
                   autocomplete="off"
                   spellcheck="false"
-                  placeholder={uiText(locale(), 'ui.search')}
+                  placeholder={ui.text('ui.search')}
                 />
               {/snippet}
             </Command.Input>{/if}

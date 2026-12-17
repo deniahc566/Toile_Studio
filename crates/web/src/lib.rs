@@ -266,6 +266,8 @@ export interface PieceSnapshot {
   grainline: GrainlineSnapshot;
   /** The target edge length of the piece's mesh, mm (saved in the file). */
   meshEdgeLength: number;
+  /** The longest mesh edge length with which the piece drapes as it should, mm: the limit of its fabric (meshEdgeLimit of its project fabric, else of the default fabric; the inspector warns above it). Not saved. */
+  meshEdgeLimit: number;
   /** Where the piece is on the avatar (ticket 14), or null: not in the 3D view. */
   placement: Placement | null;
   /** The fold line (ticket 09): an outline segment by its start point, or null. */

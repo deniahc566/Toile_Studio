@@ -550,6 +550,46 @@ mod tests {
     use crate::geometry::Point;
     use crate::{Engine, Snapshot};
 
+    /// The rule of the mesh edge limit (tickets 38 and 45), and each piece's limit in the
+    /// snapshot: its fabric's (ticket 63: the app's proposal and warning take it from there).
+    #[test]
+    fn each_piece_has_the_mesh_edge_limit_of_its_fabric() {
+        // 11.768 µN·m at 150 g/m² is a bending length of 20 mm.
+        let base = FabricProperties {
+            bend_warp: 11.768,
+            bend_weft: 11.768 / 8.0,
+            density: 150.0,
+            ..crate::preset(crate::DEFAULT_PRESET).unwrap().properties()
+        };
+        let limit = |bend_warp: f64, bend_weft: f64, density: f64| {
+            FabricProperties {
+                bend_warp,
+                bend_weft,
+                density,
+                ..base
+            }
+            .mesh_edge_limit()
+        };
+        // 1.8 × the longer bending length, rounded, but 19 mm for 19.5–31 mm; at least 5 mm.
+        assert_eq!(limit(11.768 * 0.9, 11.768 / 8.0, 150.0), 35.0);
+        assert_eq!(base.mesh_edge_limit(), 19.0);
+        assert_eq!(limit(11.768 * 8.0, 11.768 / 8.0, 150.0), 72.0);
+        assert_eq!(limit(0.01, 0.01, 2000.0), 5.0);
+
+        let (mut engine, pieces) = engine_with_pieces(2);
+        engine
+            .apply(Command::AddFabric {
+                preset: "denim".into(),
+                name: "Denim".into(),
+                pieces: vec![pieces[1]],
+            })
+            .unwrap();
+        let project = engine.snapshot().project.unwrap();
+        let of = |key: &str| crate::preset(key).unwrap().properties().mesh_edge_limit();
+        assert_eq!(project.pieces[0].mesh_edge_limit, of(crate::DEFAULT_PRESET));
+        assert_eq!(project.pieces[1].mesh_edge_limit, of("denim"));
+    }
+
     fn engine_with_pieces(count: usize) -> (Engine, Vec<PieceId>) {
         let mut engine = Engine::new();
         engine

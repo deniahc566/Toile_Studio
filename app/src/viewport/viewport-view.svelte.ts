@@ -8,7 +8,7 @@
 // The fit map (ticket 33) is a view setting too: the canvas computes the strain on the GPU in each
 // frame it draws, so it follows the cloth while it runs, rests and is dragged.
 // Without WebGPU (ticket 41) the cloth simulates on the CPU in a worker (cloth-worker.ts): the
-// first Simulate starts it for the canvas, with the avatar's collision field (prepareBody).
+// first Simulate starts it for the canvas, with the avatar's collision field (prepareSimulation).
 // The avatar has the project's measurements (ticket 44, setMannequin): the default one is the
 // bundled mannequin.glb; another one is made in the avatar worker (body-field.ts: its mesh,
 // shape and points, and its collision field once the simulation wants one). The canvas keeps the
@@ -435,7 +435,6 @@ export class ViewportView {
     } finally {
       if (this.#syncing === canvas) this.#syncing = null;
     }
-    if (this.#canvas === canvas && this.avatar === 'ready' && this.#bodyWanted) void this.#startClothWorker(canvas);
   }
 
   /** Shows the avatar of `key`, with its field if the simulation wants one (at once). False if it failed. */
@@ -502,26 +501,27 @@ export class ViewportView {
   }
 
   /**
-   * Starts making the avatar's collision field (ticket 29), once the avatar is shown; the first
-   * Simulate calls it. The field is kept (a canvas shown again gets it at once; ticket 44: the
+   * Starts what the cloth waits for (each Simulate, and each "body" sync of the simulation): the
+   * avatar's collision field (ticket 29), once the avatar is shown, and without WebGPU the cloth
+   * worker (ticket 41). The field is kept (a canvas shown again gets it at once; ticket 44: the
    * fields of the last avatars).
    */
-  prepareBody(): void {
+  prepareSimulation(): void {
     const canvas = this.#canvas;
     this.#bodyWanted = true;
     if (!canvas) return;
-    // Without WebGPU: the cloth worker too (again if it stopped).
-    if (this.avatar === 'ready') void this.#startClothWorker(canvas);
+    // Without WebGPU: the cloth worker too (again if it stopped). It does not need the avatar.
+    void this.#startClothWorker(canvas);
     void this.#sync(canvas);
   }
 
   /** The simulation is off: a new avatar comes without its field (the next Simulate makes it). */
-  releaseBody(): void {
+  releaseSimulation(): void {
     this.#bodyWanted = false;
   }
 
   /** The field (or the cloth worker) was asked for and is not ready yet (the simulation shows "Preparing the avatar"). */
-  get bodyPending(): boolean {
+  get pending(): boolean {
     return this.#bodyWanted && ((this.body !== 'ready' && this.body !== 'none') || this.#solverStarting !== null);
   }
 
@@ -535,10 +535,10 @@ export class ViewportView {
     } catch (error) {
       // The simulation waits; the next Simulate tries again.
       console.warn('The cloth worker did not start:', error);
-      if (this.#solverStarting === canvas) this.#solverStarting = null;
       return;
+    } finally {
+      if (this.#solverStarting === canvas) this.#solverStarting = null;
     }
-    if (this.#solverStarting === canvas) this.#solverStarting = null;
     if (this.#canvas !== canvas) {
       worker.terminate();
       return;

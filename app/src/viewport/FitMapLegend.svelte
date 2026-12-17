@@ -7,7 +7,7 @@ scale in % with its values (the colors of the cloth) and the three fit levels wi
   import { MapLegend } from '@toile/ui';
   import { fitMapScale } from '../generated/toile_web.js';
   import { fitBins } from './fit-map.js';
-  import { locale, t } from '../i18n/i18n.svelte.js';
+  import { t } from '../i18n/i18n.svelte.js';
 
   interface Props {
     /** There is a cloth to show the strain of (Simulate was started). */
@@ -16,7 +16,7 @@ scale in % with its values (the colors of the cloth) and the three fit levels wi
   let { hasCloth }: Props = $props();
 
   const scale = fitMapScale();
-  const bins = $derived(fitBins(scale, locale()));
+  const bins = $derived(fitBins(scale));
 </script>
 
 <div class="tl-overlay fit-legend" data-testid="fit-legend">

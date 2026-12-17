@@ -12,7 +12,6 @@ import { en } from '../i18n/en.js';
 import { vi } from '../i18n/vi.js';
 import {
   LOCALE_KEY,
-  catalogs,
   engineText,
   errorText,
   locale,
@@ -85,7 +84,7 @@ describe('the catalogs (ticket 39)', () => {
     openNodeEngine();
     const keys = messageKeys();
     expect(keys.length).toBeGreaterThan(100);
-    const missing = keys.filter((key) => !(key in en) || !(key in vi));
+    const missing = keys.filter((key) => !(key in en));
     expect(missing).toEqual([]);
   });
 
@@ -219,9 +218,5 @@ describe('the language', () => {
     expect(refusal()).toBe('Dự án không có chi tiết 42.');
     // An error without an engine message shows the general text, not its English text.
     expect(errorText(new Error('Internal detail'), 'engine.refused')).toBe('Bộ máy không thể làm việc này.');
-  });
-
-  it('every catalog has a text for each key of the other (the type checks it too)', () => {
-    expect(Object.keys(catalogs.vi).length).toBe(Object.keys(catalogs.en).length);
   });
 });

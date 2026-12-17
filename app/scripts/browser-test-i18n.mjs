@@ -115,36 +115,16 @@ async function clipped(page) {
   });
 }
 
-export async function i18nChecks({ check, browser, url, axe, shot, canvasInfo, pageXY, afterFrames }) {
+export async function i18nChecks({ check, openApp, waitForStatus, url, axe, shot, canvasInfo, pageXY, afterFrames }) {
   const fragments = await englishFragments();
 
-  /** Opens the app in a context with this browser language and waits for the window. */
-  async function open(locale, options = {}) {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, ...options, locale });
-    const page = await context.newPage();
-    const problems = [];
-    page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
-    page.on('console', (message) => {
-      if (message.type() === 'error' || message.type() === 'warning') problems.push(`console ${message.type()}: ${message.text()}`);
-    });
-    await page.goto(url);
-    await page.waitForFunction(() => document.querySelector('footer') && !document.querySelector('[data-testid="splash"]'), null, {
-      timeout: 15_000,
-    });
-    return { context, page, problems };
-  }
-
-  const status = async (page, text) =>
-    page.waitForFunction(
-      (expected) => [...document.querySelectorAll('footer .tl-statusbar > *')].some((item) => item.textContent?.trim() === expected),
-      text,
-      { timeout: 10_000 },
-    );
+  /** Opens the app in a context with this browser language; it starts in that language (no project). */
+  const open = (locale, options = {}) =>
+    openApp({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, ...options, locale }, url, locale.startsWith('vi') ? 'Không có dự án' : 'No project');
 
   await check('Vietnamese (ticket 39): the first start follows the browser (Fraunces and IBM Plex load their Vietnamese files); the switch changes the language at once and it stays after a reload', async () => {
     const { context, page, problems } = await open('vi-VN');
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'vi');
-    await status(page, 'Không có dự án');
     // The empty state's title is in Fraunces and the window in IBM Plex: their Vietnamese files load.
     const faces = await page.evaluate(async () => {
       await document.fonts.ready;
@@ -162,19 +142,19 @@ export async function i18nChecks({ check, browser, url, axe, shot, canvasInfo, p
     const manifest = await page.evaluate(async () => (await fetch('/manifest.vi.webmanifest')).json());
     assert.equal(manifest.lang, 'vi');
     await chooseSetting(page, 'English');
-    await status(page, 'No project');
+    await waitForStatus(page, 'No project');
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
     await page.reload();
-    await status(page, 'No project');
+    await waitForStatus(page, 'No project');
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
     await context.close();
     // An English browser starts in English; the switch gives Vietnamese, and a reload keeps it.
     const english = await open('en-US');
     assert.equal(await english.page.evaluate(() => document.documentElement.lang), 'en');
     await chooseSetting(english.page, 'Tiếng Việt');
-    await status(english.page, 'Không có dự án');
+    await waitForStatus(english.page, 'Không có dự án');
     await english.page.reload();
-    await status(english.page, 'Không có dự án');
+    await waitForStatus(english.page, 'Không có dự án');
     assert.equal(await english.page.evaluate(() => document.documentElement.lang), 'vi');
     assert.deepEqual([...problems, ...english.problems], []);
     await english.context.close();
@@ -183,12 +163,10 @@ export async function i18nChecks({ check, browser, url, axe, shot, canvasInfo, p
   await check('Vietnamese (ticket 39): the 2D and 3D panes, the inspector, the menus, the dialogs, an error and an undo label show no English text; axe with lang="vi"', async () => {
     // English first, for the screenshots of both languages.
     const en = await open('en-US');
-    await status(en.page, 'No project');
     await shot(en.page, 'i18n-en-start');
     await en.context.close();
 
     const { context, page, problems } = await open('vi-VN');
-    await status(page, 'Không có dự án');
     await assertNoEnglish(page, fragments, 'no project');
     await axe(page, 'Vietnamese, no project');
     await shot(page, 'i18n-vi-start');
@@ -198,7 +176,7 @@ export async function i18nChecks({ check, browser, url, axe, shot, canvasInfo, p
     await assertNoEnglish(page, fragments, 'File menu');
     await axe(page, 'Vietnamese, File menu');
     await fileMenu.getByRole('menuitem', { name: /Tạo dự án mới/ }).click();
-    await status(page, '0 chi tiết');
+    await waitForStatus(page, '0 chi tiết');
     await page.waitForFunction(() => document.querySelector('canvas')?.dataset.zoom, null, { timeout: 10_000 });
     // Draw a piece: its default name is Vietnamese ("Chi tiết 1").
     for (let i = 0; i < 5; i++) await page.keyboard.press('-');
@@ -215,7 +193,7 @@ export async function i18nChecks({ check, browser, url, axe, shot, canvasInfo, p
     await axe(page, 'Vietnamese, the draft overlay');
     await shot(page, 'i18n-vi-draft');
     await page.mouse.click(...pageXY(info, points[0]));
-    await status(page, '1 chi tiết');
+    await waitForStatus(page, '1 chi tiết');
     await afterFrames(page);
     const names = await page.evaluate(() =>
       // The piece's name (the row also has its fabric's name after the chip, ticket 62).
@@ -288,14 +266,14 @@ export async function i18nChecks({ check, browser, url, axe, shot, canvasInfo, p
         assert.equal(await page.evaluate(() => document.documentElement.dataset.density), touch ? 'touch' : 'compact');
         await page.getByRole('button', { name: 'Tệp' }).click();
         await page.getByRole('menuitem', { name: /Tạo dự án mới/ }).click();
-        await status(page, '0 chi tiết');
+        await waitForStatus(page, '0 chi tiết');
         // A piece, selected: the inspector shows its sections and their buttons.
         await page.waitForFunction(() => document.querySelector('canvas')?.dataset.zoom, null, { timeout: 10_000 });
         for (let i = 0; i < 5; i++) await page.keyboard.press('-');
         await page.keyboard.press('p');
         const info = await canvasInfo(page);
         for (const point of [[0, 0], [100, 0], [100, 150], [0, 0]]) await page.mouse.click(...pageXY(info, point));
-        await status(page, '1 chi tiết');
+        await waitForStatus(page, '1 chi tiết');
         // Ticket 62: the inspector (a sheet under 1200 px) and the Settings panel are checked too.
         await showInspector(page);
         for (const [theme, value] of [['Sáng', 'light'], ['Tối', 'dark']]) {

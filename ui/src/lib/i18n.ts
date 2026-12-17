@@ -12,8 +12,8 @@
  */
 import { format } from './numeric.js';
 
-export type Locale = 'en' | 'vi';
-export const LOCALES: readonly Locale[] = ['en', 'vi'];
+const LOCALES = ['en', 'vi'] as const;
+export type Locale = (typeof LOCALES)[number];
 
 /** The language of the first start: Vietnamese if the browser's first language is Vietnamese, else English. */
 export function browserLocale(languages: readonly string[] | undefined): Locale {
@@ -22,13 +22,12 @@ export function browserLocale(languages: readonly string[] | undefined): Locale 
 }
 
 export function isLocale(value: unknown): value is Locale {
-  return value === 'en' || value === 'vi';
+  return LOCALES.includes(value as Locale);
 }
 
 /** A number with fixed decimals: "3.4" in English, "3,4" in Vietnamese. Never "-0". */
 export function formatNumber(value: number, decimals: number, locale: Locale): string {
-  const text = format(value, decimals);
-  return locale === 'vi' ? text.replace('.', ',') : text;
+  return withDecimalMark(format(value, decimals), locale);
 }
 
 /**
@@ -42,7 +41,11 @@ export function formatCount(value: number): string {
 
 /** A number as it is (the shortest text that gives it back): "0.01" in English, "0,01" in Vietnamese. */
 export function formatPlain(value: number, locale: Locale): string {
-  const text = Object.is(value, -0) ? '0' : String(value);
+  return withDecimalMark(Object.is(value, -0) ? '0' : String(value), locale);
+}
+
+/** A number's text with the decimal mark of `locale`: a comma in Vietnamese. */
+function withDecimalMark(text: string, locale: Locale): string {
   return locale === 'vi' ? text.replace('.', ',') : text;
 }
 

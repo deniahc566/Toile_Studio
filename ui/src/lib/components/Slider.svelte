@@ -5,8 +5,7 @@ For measurements use NumberField.
 -->
 <script lang="ts">
   import { decimalsOf } from '../numeric.js';
-  import { getLocale, getPropContext } from '../context.js';
-  import { formatNumber } from '../i18n.js';
+  import { getPropContext, getUiText } from '../context.js';
 
   interface Props {
     value?: number;
@@ -35,8 +34,8 @@ For measurements use NumberField.
   const inputId = `${uid}-range`;
   const prop = getPropContext();
   const decimals = $derived(decimalsOf(step));
-  const locale = getLocale();
-  const number = $derived(formatNumber(value, decimals, locale()));
+  const ui = getUiText();
+  const number = $derived(ui.number(value, decimals));
   const shown = $derived(unit ? `${number} ${unit}` : number);
   const fill = $derived(max > min ? ((value - min) / (max - min)) * 100 : 0);
 </script>

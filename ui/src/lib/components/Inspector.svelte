@@ -7,8 +7,7 @@ the page, so its sections keep their state.
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { getLocale } from '../context.js';
-  import { uiText } from '../i18n.js';
+  import { getUiText } from '../context.js';
 
   interface Props {
     label?: string;
@@ -19,14 +18,14 @@ the page, so its sections keep their state.
     class?: string;
   }
   let { label, sheet = false, open = true, id, children, class: cls }: Props = $props();
-  const locale = getLocale();
+  const ui = getUiText();
 </script>
 
 <aside
   {id}
   class={['tl-inspector', sheet && 'tl-inspector--sheet', cls]}
   hidden={!open}
-  aria-label={label ?? uiText(locale(), 'ui.properties')}
+  aria-label={label ?? ui.text('ui.properties')}
 >
   {@render children?.()}
 </aside>

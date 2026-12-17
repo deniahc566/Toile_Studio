@@ -111,21 +111,26 @@ async function check(name, run) {
   }
 }
 
-/** Opens the app in a new context and waits until the engine is ready. */
-async function openApp(contextOptions = {}, at = url) {
-  const context = await browser.newContext(contextOptions);
+/**
+ * Opens the app in a new context of `target` (default: the browser with WebGPU) and waits until the
+ * engine is ready (the status bar says `status`). `init` runs in the page before the app; with
+ * `allowWarnings` console warnings are not problems (Chromium warns about WebGL).
+ */
+async function openApp(contextOptions = {}, at = url, status = 'No project', { target = browser, init = null, allowWarnings = false } = {}) {
+  const context = await target.newContext(contextOptions);
   const page = await context.newPage();
   const problems = [];
   const wasmResponses = [];
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
   page.on('console', (message) => {
-    if (message.type() === 'error' || message.type() === 'warning') problems.push(`console ${message.type()}: ${message.text()}`);
+    if (message.type() === 'error' || (message.type() === 'warning' && !allowWarnings)) problems.push(`console ${message.type()}: ${message.text()}`);
   });
+  if (init) await page.addInitScript(init);
   page.on('response', (response) => {
     if (new URL(response.url()).pathname.endsWith('.wasm')) wasmResponses.push(response);
   });
   await page.goto(at);
-  await waitForStatus(page, 'No project');
+  await waitForStatus(page, status);
   return { context, page, problems, wasmResponses };
 }
 
@@ -227,11 +232,64 @@ async function afterFrames(page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
-/** A screenshot of the page as pixels; `at(x, y)` takes page CSS px. */
+// ---- The 3D view and the cloth (browser-test-cpu.mjs) ----
+
+const CANVAS_3D = 'canvas[aria-label="3D view canvas"]';
+
+/** Metres as millimetres with two decimals ("12.34 mm"), for the logs. */
+const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
+
+/** The simulation's test hook (window.__toileSimulation): its info, and how far its seams are open. */
+const simulationInfo = (page) => page.evaluate(() => window.__toileSimulation.info());
+const seamGaps = (page) => page.evaluate(() => window.__toileSimulation.seams());
+
+/** The 3D canvas as pixels after the next frames: `at(x, y)` in canvas CSS px (with the device pixel ratio), and its box on the page. */
+async function picture3d(page) {
+  const box = await page.evaluate((sel) => {
+    const r = document.querySelector(sel).getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height, ratio: window.devicePixelRatio };
+  }, CANVAS_3D);
+  const image = await grab(page, box.ratio);
+  return { box, at: (x, y) => image.css(box.left + x, box.top + y) };
+}
+
+/** The colors of the cloth: the default fabric (ecru) is warm, denim is blue. */
+const warm = ([r, , b]) => r - b >= 10 && r > 90;
+const blue = ([r, , b]) => b - r >= 15;
+
+/** A page point on the cloth: the pixel of the cloth's color (`test`) nearest the middle of all of them, in the canvas's top 3/4. */
+async function onCloth(page, test) {
+  const pic = await picture3d(page);
+  const cloth = [];
+  for (let y = 2; y < pic.box.height * 0.75; y += 2) {
+    for (let x = 2; x < pic.box.width - 2; x += 2) if (test(pic.at(x, y))) cloth.push([x, y]);
+  }
+  assert.ok(cloth.length > 200, `the cloth shows (${cloth.length} px)`);
+  const mx = cloth.reduce((sum, p) => sum + p[0], 0) / cloth.length;
+  const my = cloth.reduce((sum, p) => sum + p[1], 0) / cloth.length;
+  let best = cloth[0];
+  for (const p of cloth) if (Math.hypot(p[0] - mx, p[1] - my) < Math.hypot(best[0] - mx, best[1] - my)) best = p;
+  return [pic.box.left + best[0], pic.box.top + best[1]];
+}
+
+/** Chromium without the WebGPU switches (the app draws with WebGL2, the cloth runs on the CPU), launched at the first openPlain. */
+let plainBrowser = null;
+
+/**
+ * A page of the app in the browser without WebGPU (openApp), open (no project), with its errors:
+ * console warnings are allowed (Chromium warns about WebGL). `init` runs in the page before the app.
+ */
+async function openPlain(init, contextOptions = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }) {
+  plainBrowser ??= pinLocale(await chromium.launch({ executablePath }));
+  return openApp(contextOptions, url, 'No project', { target: plainBrowser, init, allowWarnings: true });
+}
+
+/** A screenshot of the page as pixels (after the next frames); `css(x, y)` takes page CSS px; `buffer` is the PNG file. */
 async function grab(page, ratio) {
   await afterFrames(page);
-  const png = decodePng(await page.screenshot());
-  return { ...png, css: (x, y) => png.at(Math.floor(x * ratio), Math.floor(y * ratio)) };
+  const buffer = await page.screenshot();
+  const png = decodePng(buffer);
+  return { ...png, buffer, css: (x, y) => png.at(Math.floor(x * ratio), Math.floor(y * ratio)) };
 }
 
 /** The canvas colors of the current theme, from the CSS variables (sRGB hex), as [r, g, b]. */
@@ -1536,7 +1594,7 @@ try {
   await (await import('./browser-test-mannequin.mjs')).mannequinChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, shot, axe, waitForSaved, setField, undoLabel, waitForCanvasData }); // ticket 44
   await (await import('./browser-test-drag.mjs')).dragChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot }); // ticket 17
   await (await import('./browser-test-remesh.mjs')).remeshChecks({ check, openDrawing, waitForStatus, canvasInfo, pageXY, afterFrames, shot }); // ticket 19
-  await (await import('./browser-test-fabric.mjs')).fabricChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 18
+  await (await import('./browser-test-fabric.mjs')).fabricChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, warm, blue }); // ticket 18
   await (await import('./browser-test-measure.mjs')).measureChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 26
   await (await import('./browser-test-myfabrics.mjs')).myFabricsChecks({ check, openDrawing, drawPiece, waitForStatus, shot, axe, waitForSaved }); // ticket 35
   await (await import('./browser-test-fold.mjs')).foldChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 09
@@ -1545,7 +1603,7 @@ try {
   await (await import('./browser-test-fit.mjs')).fitMapChecks({ check, openDrawing, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 33
 
   // ---- Vietnamese (ticket 39) ----
-  await (await import('./browser-test-i18n.mjs')).i18nChecks({ check, browser, url, axe, shot, canvasInfo, pageXY, afterFrames });
+  await (await import('./browser-test-i18n.mjs')).i18nChecks({ check, openApp, waitForStatus, url, axe, shot, canvasInfo, pageXY, afterFrames });
 
   // ---- The UI/UX pass for iPad (ticket 62): header, inspector, split, touch targets ----
   await (await import('./browser-test-ipad.mjs')).ipadChecks({ check, openApp, waitForStatus, shot, axe });
@@ -1556,13 +1614,16 @@ try {
   // Without WebGPU (ticket 40): WebGL2 draws both panes; without WebGL2 too, the panes show a message.
   await (await import('./browser-test-webgl2.mjs')).webgl2Checks({
     check,
-    launchPlain: async () => pinLocale(await chromium.launch({ executablePath })),
+    openPlain,
     openWebGpu: (options) => browser.newContext(options),
     url,
     waitForStatus,
+    waitForCanvasData,
     statusBar,
     afterFrames,
-    decodePng,
+    grab,
+    setTheme,
+    pageXY,
     shot,
     axe,
     canvasColors,
@@ -1574,19 +1635,25 @@ try {
   // Without WebGPU (ticket 41): the cloth simulates on the CPU in a worker.
   await (await import('./browser-test-cpu.mjs')).cpuClothChecks({
     check,
-    launchPlain: async () => pinLocale(await chromium.launch({ executablePath })),
-    url,
+    openPlain,
     waitForStatus,
+    waitForCanvasData,
     afterFrames,
-    decodePng,
     shot,
     axe,
     canvasInfo,
     pageXY,
     setField,
-    waitForCanvasData,
+    CANVAS_3D,
+    mm,
+    simulationInfo,
+    seamGaps,
+    picture3d,
+    onCloth,
+    blue,
   });
 } finally {
+  await plainBrowser?.close();
   await browser.close();
   server.close();
 }

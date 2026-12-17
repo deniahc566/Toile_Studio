@@ -1014,6 +1014,7 @@ mod tests {
                         "notches": [],
                         "grainline": { "angle": 0.0, "center": { "x": 15.0, "y": 20.0 }, "length": 24.0, "automatic": true },
                         "meshEdgeLength": 20.0,
+                        "meshEdgeLimit": 34.0,
                         "placement": null,
                         "fold": null,
                         "allowance": { "width": 10.0, "segments": [], "error": null },
