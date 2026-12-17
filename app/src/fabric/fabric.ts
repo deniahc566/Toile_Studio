@@ -108,6 +108,17 @@ export function pieceFabricLook(
   return own ? { color: own.color, name: own.name } : (fallback ?? null);
 }
 
+/**
+ * True if every value of `a` is the same in `b`, within the rounding of the engine's numbers (a
+ * relative 1e-9). `a` can hold only some values (a measurement has no thickness or friction).
+ */
+export function sameProperties(a: Partial<FabricProperties>, b: FabricProperties): boolean {
+  return (Object.keys(a) as (keyof FabricProperties)[]).every((key) => {
+    const value = a[key] ?? 0;
+    return Math.abs(b[key] - value) <= 1e-9 * Math.max(1, Math.abs(value));
+  });
+}
+
 /** The fabric of the project with this ID. */
 export function fabricById(fabrics: FabricSnapshot[], id: number | null | undefined): FabricSnapshot | null {
   return id == null ? null : (fabrics.find((fabric) => fabric.id === id) ?? null);

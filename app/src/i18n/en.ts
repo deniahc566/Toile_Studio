@@ -394,6 +394,7 @@ export const en = {
   'fabric.stripValue': '{length} mm with {mass} g',
   'fabric.changed': 'You changed the values after the measurement.',
   'fabric.source': 'Source of the values',
+  'fabric.notLibraryValues': 'These are not the library values for {name} now: you changed them, or the library changed after you added this fabric.',
   'fabric.saveToMine': 'Save to My fabrics',
   'fabric.savedToMine': 'Saved \"{name}\" to My fabrics.',
 

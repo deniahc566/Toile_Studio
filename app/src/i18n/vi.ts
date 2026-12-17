@@ -395,6 +395,7 @@ export const vi: Record<MessageKey, string> = {
   'fabric.stripValue': '{length} mm với {mass} g',
   'fabric.changed': 'Các giá trị đã thay đổi sau khi đo.',
   'fabric.source': 'Nguồn của các giá trị',
+  'fabric.notLibraryValues': 'Các giá trị này khác giá trị hiện nay của {name} trong thư viện: các giá trị đã thay đổi, hoặc thư viện đã thay đổi sau khi thêm vải này.',
   'fabric.saveToMine': 'Lưu vào Vải của tôi',
   'fabric.savedToMine': 'Toile đã lưu \"{name}\" vào Vải của tôi.',
 
