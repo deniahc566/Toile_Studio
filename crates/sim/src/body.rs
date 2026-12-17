@@ -30,6 +30,13 @@ pub const BODY_CELL: f64 = 0.01;
 /// gets the coarse value: it is then at least 2.4 cm from the surface (half a coarse diagonal,
 /// 2.6 cm, less), more than any contact distance.
 const BAND: f64 = 0.05;
+/// The room of the field's grid round the body's box, below and above (metres): more than the
+/// largest contact distance and a cell, and the floor below the soles. These are the margins of
+/// ticket 15's grid.
+const FIELD_ROOM: [DVec3; 2] = [
+    DVec3::new(0.038, 0.03, 0.038),
+    DVec3::new(0.038, 0.038, 0.048),
+];
 /// The distance the solver uses outside the grid (no contact), metres.
 pub const FAR: f32 = 1.0e9;
 /// The gap between the body (and the floor) and a fabric of no thickness, metres: it covers the
@@ -100,12 +107,19 @@ impl Body {
     }
 
     /// The field of a mannequin of the project's measurements (ticket 44), the floor at y = 0.
-    /// The grid is the shape's field box (`Shape::field_box`): for the default, x ±0.80,
-    /// y −0.03–1.80, z −0.26–0.29 (its surface-nets box with room for the largest contact
-    /// distance and one cell), 161 × 184 × 56 nodes; larger for a larger shape.
+    /// The grid is the shape's box (`Shape::bounds`) with [`FIELD_ROOM`] round it: for the
+    /// default, x ±0.80, y −0.03–1.80, z −0.26–0.29, 161 × 184 × 56 nodes; larger for a larger
+    /// shape.
     pub fn of_shape(shape: &toile_avatar::Shape) -> Body {
-        let (min, max) = shape.field_box();
-        Body::from_distance(|p| shape.distance(p), min, max, BODY_CELL, 0.0)
+        let (min, max) = shape.bounds();
+        let [below, above] = FIELD_ROOM;
+        Body::from_distance(
+            |p| shape.distance(p),
+            min - below,
+            max + above,
+            BODY_CELL,
+            0.0,
+        )
     }
 
     /// Samples `distance` (signed, metres, negative inside; about a true distance near the

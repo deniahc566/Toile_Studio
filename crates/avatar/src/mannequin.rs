@@ -396,22 +396,14 @@ impl Shape {
         self.unit_girth(y / self.scale) * self.scale
     }
 
-    /// The box that holds the body with one cell of room on each side: the grid of the surface
-    /// nets, metres.
-    pub fn mesh_box(&self) -> (DVec3, DVec3) {
+    /// A box that holds the body, metres: from the floor (y = 0) up, the base body's box (out
+    /// beyond its hands) made larger where this shape is larger, scaled with the height. Each
+    /// user adds its own room: the surface nets one cell, the collision field
+    /// (`toile_sim::Body`) more than its contact distance and a cell.
+    pub fn bounds(&self) -> (DVec3, DVec3) {
         let (min, max) = self.unit_box(
-            DVec3::new(-0.78, -0.02, -0.24),
-            DVec3::new(0.78, BASE_HEIGHT + 0.03, 0.26),
-        );
-        (min * self.scale, max * self.scale)
-    }
-
-    /// The box of the collision field (ticket 15, `toile_sim::Body`): the body with room for the
-    /// largest contact distance and one cell, metres.
-    pub fn field_box(&self) -> (DVec3, DVec3) {
-        let (min, max) = self.unit_box(
-            DVec3::new(-0.80, -0.03, -0.26),
-            DVec3::new(0.80, 1.80, 0.29),
+            DVec3::new(-0.762, 0.0, -0.222),
+            DVec3::new(0.762, 1.762, 0.242),
         );
         (min * self.scale, max * self.scale)
     }
@@ -440,24 +432,11 @@ impl Shape {
         )
     }
 
-    /// Makes the mesh: surface nets on the [`CELL`] grid (scaled with the height), vertices moved
-    /// onto the surface, SDF normals. Deterministic: the same shape gives the same mesh.
+    /// Makes the mesh: surface nets on the [`CELL`] grid (scaled with the height, so every
+    /// shape has about the same vertex count), vertices moved onto the surface, SDF normals.
+    /// Deterministic: the same shape gives the same mesh.
     pub fn generate(&self) -> Mesh {
-        let mut mesh = self.unit_shape().surface_nets();
-        for p in &mut mesh.positions {
-            *p = (glam::Vec3::from_array(*p).as_dvec3() * self.scale)
-                .as_vec3()
-                .to_array();
-        }
-        mesh
-    }
-
-    /// The same shape at [`BASE_HEIGHT`] (the unit body).
-    fn unit_shape(&self) -> Shape {
-        Shape {
-            scale: 1.0,
-            ..self.clone()
-        }
+        self.surface_nets(CELL * self.scale)
     }
 
     // ---- The unit body (the base height) ----
@@ -615,25 +594,28 @@ impl Shape {
 
     // ---- Surface nets ----
 
-    fn surface_nets(&self) -> Mesh {
-        let (min, max) = self.mesh_box();
-        let [nx, ny, nz] = grid_size(min, max, CELL);
+    fn surface_nets(&self, cell: f64) -> Mesh {
+        // One cell of room; under the floor a little more (2 cm on the base body).
+        let (min, max) = self.bounds();
+        let below = DVec3::new(cell, 0.02 * self.scale, cell);
+        let (min, max) = (min - below, max + DVec3::splat(cell));
+        let [nx, ny, nz] = grid_size(min, max, cell);
         let at =
-            |i: usize, j: usize, k: usize| min + DVec3::new(i as f64, j as f64, k as f64) * CELL;
+            |i: usize, j: usize, k: usize| min + DVec3::new(i as f64, j as f64, k as f64) * cell;
         let index = |i: usize, j: usize, k: usize| (k * ny + j) * nx + i;
-        // A node far from the surface (every corner of its coarse cell more than BAND from it, so
-        // the node is at least BAND − half the coarse diagonal, 3.3 cm, from it: more than one
-        // cell) is in no cell that the surface crosses: only its sign matters, and the coarse
+        // A node far from the surface (every corner of its coarse cell more than the band from
+        // it, so the node is at least the band − half the coarse diagonal, 3.3 cells, from it) is
+        // in no cell that the surface crosses: only its sign matters, and the coarse
         // interpolation's is right. The mesh is the one of the exact field, with about a third
         // of the work.
-        const BAND: f64 = 0.08;
+        let band = 0.08 * self.scale;
         let mut field = Vec::with_capacity(nx * ny * nz);
         sample_grid(
-            |p| self.unit_distance(p),
+            |p| self.distance(p),
             min,
-            CELL,
+            cell,
             [nx, ny, nz],
-            BAND,
+            band,
             |value| field.push(value),
         );
         let inside = |i: usize, j: usize, k: usize| field[index(i, j, k)] < 0.0;
@@ -686,7 +668,7 @@ impl Shape {
                             count += 1.0;
                         }
                     }
-                    let position = self.project(sum / count, at(i, j, k));
+                    let position = self.project(sum / count, at(i, j, k), cell);
                     cell_vertex.insert((i, j, k), mesh.positions.len() as u32);
                     mesh.positions.push(position.as_vec3().to_array());
                     mesh.normals.push(
@@ -741,7 +723,7 @@ impl Shape {
 
     /// Moves a surface-nets vertex onto the surface (a few Newton steps), at most one cell away
     /// from the cell it belongs to.
-    fn project(&self, mut p: DVec3, cell_min: DVec3) -> DVec3 {
+    fn project(&self, mut p: DVec3, cell_min: DVec3, cell: f64) -> DVec3 {
         for _ in 0..4 {
             let d = self.distance(p);
             if d.abs() < 1e-7 {
@@ -754,7 +736,7 @@ impl Shape {
             }
             p -= g * (d / g2);
         }
-        p.clamp(cell_min - CELL * 0.5, cell_min + CELL * 1.5)
+        p.clamp(cell_min - cell * 0.5, cell_min + cell * 1.5)
     }
 }
 
