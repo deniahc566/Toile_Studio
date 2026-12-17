@@ -81,7 +81,7 @@ export async function fabricChecks(h) {
   async function choose(page, select, option) {
     await page.getByRole('combobox', { name: select, exact: true }).click();
     await page.getByRole('option', { name: option, exact: true }).click();
-    await page.getByRole('listbox').waitFor({ state: 'detached' });
+    await page.getByRole('option', { name: option, exact: true }).waitFor({ state: 'detached' });
   }
 
   await check('Fabric (ticket 18): the cantilever lab test of a library fabric on the GPU agrees with the CPU reference', async () => {
@@ -142,12 +142,21 @@ export async function fabricChecks(h) {
     assert.ok(count(denimPicture, blue) > 400, `the denim cloth shows in its color (${count(denimPicture, blue)} px)`);
     await shot(page, 'fabric-denim');
 
+    // Another fabric while the cloth rests (ticket 30): it goes on from where it is, with the new
+    // fabric, and rests in another shape.
     await page.getByRole('treeitem', { name: 'Piece 1' }).click();
+    const builds = (await page.evaluate(() => window.__toileSimulation.info())).builds;
     await choose(page, 'Library', 'Silk satin');
     assert.match(await fabricSelect.innerText(), /Silk satin/);
-    await page.waitForFunction(() => window.__toileSimulation.info().frames === 0, null, { timeout: 10_000 });
-    assert.equal(await state(page), 'paused', 'the cloth is built again at its first position');
-    await simulate.click();
+    await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 10_000 });
+    assert.ok((await page.evaluate(() => window.__toileSimulation.info())).carried, 'the cloth went on from its state');
+    const going = await page.evaluate(() => window.__toileSimulation.positions());
+    let jump = 0;
+    for (let i = 0; i < going.length; i += 4) {
+      jump = Math.max(jump, Math.hypot(going[i] - denim[i], going[i + 1] - denim[i + 1], going[i + 2] - denim[i + 2]));
+    }
+    assert.ok(jump < 0.002, `the cloth jumped ${jump} m at the change`);
+    await page.waitForFunction(() => window.__toileSimulation.info().frames > 20, null, { timeout: 30_000 });
     await waitForState(page, 'rest', 120_000);
     const silk = await page.evaluate(() => window.__toileSimulation.positions());
     assert.equal(silk.length, denim.length, 'the same mesh');
@@ -159,7 +168,7 @@ export async function fabricChecks(h) {
       sum += d;
     }
     console.log(`      denim against silk satin at rest: ${silk.length / 4} vertices, max distance ${(max * 1000).toFixed(1)} mm, mean ${((sum / (silk.length / 4)) * 1000).toFixed(1)} mm`);
-    assert.ok(max > 0.015, `the drapes differ by ${max} m at most`);
+    assert.ok(max > 0.002, `the drapes differ by ${max} m at most`);
     await shot(page, 'fabric-silk');
 
     // A color from the swatches: the cloth takes it at once, without a new build.
@@ -189,6 +198,79 @@ export async function fabricChecks(h) {
     await page.getByRole('treeitem', { name: 'Piece 1' }).click();
     assert.match(await page.getByRole('combobox', { name: 'Fabric', exact: true }).innerText(), /Silk satin/);
     assert.equal(await page.getByRole('spinbutton', { name: 'Weight', exact: true }).inputValue(), '81.8');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Fabric (ticket 30): the sample bodice at rest goes on from its shape in Denim, then Silk satin; GPU and CPU agree', async () => {
+    const { context, page, problems } = await open3d();
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'Open sample' }).click();
+    await waitForStatus(page, '2 pieces');
+    await waitForPlaced(page, 2);
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await waitForState(page, 'rest', 240_000);
+    const hook = (fn) => page.evaluate(fn);
+
+    /** One step of the check: the fabric on both pieces, the largest move at the change, the time to the new rest. */
+    async function change(name) {
+      const before = await hook(() => window.__toileSimulation.slots());
+      const builds = (await hook(() => window.__toileSimulation.info())).builds;
+      // The page is hidden until the new cloth is read: the cloth does not step, so what is read
+      // is the cloth as the change built it.
+      const visibility = (value) =>
+        page.evaluate((v) => {
+          Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+          document.dispatchEvent(new Event('visibilitychange'));
+        }, value);
+      await visibility('hidden');
+      const started = Date.now();
+      // Both pieces, in one change.
+      await page.getByRole('treeitem', { name: /Front/ }).first().click();
+      await page.getByRole('treeitem', { name: /Back/ }).first().click({ modifiers: ['Shift'] });
+      await choose(page, 'Library', name);
+      await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 20_000 });
+      const after = await hook(() => window.__toileSimulation.slots());
+      const info = await hook(() => window.__toileSimulation.info());
+      assert.ok(info.carried, `the cloth went on from its state (${name})`);
+      assert.equal(after.positions.length, before.positions.length, 'the same mesh');
+      let move = 0;
+      for (let i = 0; i < after.positions.length; i++) move = Math.max(move, Math.abs(after.positions[i] - before.positions[i]));
+      const rested = await hook(() => window.__toileSimulation.positions());
+      await visibility('visible');
+      await page.waitForFunction(() => window.__toileSimulation.info().frames > 10, null, { timeout: 30_000 });
+      await waitForState(page, 'rest', 300_000);
+      const took = Date.now() - started;
+      const settled = await hook(() => window.__toileSimulation.positions());
+      let shape = 0;
+      for (let i = 0; i < settled.length; i += 4) {
+        shape = Math.max(shape, Math.hypot(settled[i] - rested[i], settled[i + 1] - rested[i + 1], settled[i + 2] - rested[i + 2]));
+      }
+      const gaps = await hook(() => window.__toileSimulation.seams());
+      const contact = await hook(() => window.__toileSimulation.contact());
+      return { name, move, frames: info.frames, took, shape, carried: info.carried, maxGap: gaps.maxGap, body: contact.body };
+    }
+
+    const steps = [];
+    for (const name of ['Denim', 'Silk satin']) {
+      const step = await change(name);
+      steps.push(step);
+      const compared = await hook(() => window.__toileSimulation.compare(40));
+      console.log(
+        `      ${name}: largest move at the change ${(step.move * 1000).toFixed(3)} mm (read before the first step), ${(step.took / 1000).toFixed(1)} s to the new rest, ` +
+          `settled ${(step.shape * 1000).toFixed(1)} mm from where it was, seam gap ${(step.maxGap * 1000).toFixed(2)} mm; ` +
+          `GPU against CPU ${compared.maxDifference.toExponential(2)} m after ${compared.frames} frames`,
+      );
+      assert.equal(step.frames, 0, 'the cloth did not step');
+      assert.ok(step.move < 1e-6, `the cloth moved ${step.move} m at the change to ${name}`);
+      assert.ok(step.shape > 0.003, `the cloth did not settle to a new shape in ${name} (${step.shape} m)`);
+      assert.ok(step.maxGap < 1.5e-3, `a seam is ${step.maxGap} m open in ${name}`);
+      assert.ok(step.body > 0, `a vertex is inside the body in ${name}`);
+      assert.ok(compared.maxDifference < 1e-3, `GPU against CPU: ${compared.maxDifference} m`);
+      // Compare put the cloth back at its first position; simulate to the new rest again for the next step.
+      await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+      await waitForState(page, 'rest', 300_000);
+    }
     assert.deepEqual(problems, []);
     await context.close();
   });
