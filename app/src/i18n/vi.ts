@@ -324,6 +324,9 @@ export const vi: Record<MessageKey, string> = {
   'placement.mirror': 'Lật đối xứng chi tiết',
   'placement.someOn': '{placed} trên {count} chi tiết đang ở trên manơcanh.',
   'placement.place': 'Đặt lên manơcanh',
+  'layer.title': 'Lớp',
+  'layer.label': 'Lớp của chi tiết trong vải',
+  'layer.item': 'Lớp {layer}',
 
   'mannequin.title': 'Manơcanh',
   'mannequin.height': 'Chiều cao',

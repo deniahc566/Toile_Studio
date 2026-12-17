@@ -82,3 +82,25 @@ describe('PlacementPanel (ticket 14)', () => {
     expect([placement(engine, 0), placement(engine, 1)]).toEqual([null, null]);
   });
 });
+
+describe('The layer in the placement section (ticket 46)', () => {
+  it('puts the selected pieces on a layer, one undo step, within 0 to 9', async () => {
+    const { engine, editor, user } = await setup();
+    editor.select([1, 6]);
+    flushSync();
+    const field = screen.getByRole('spinbutton', { name: 'Layer of the piece in the cloth' }) as HTMLInputElement;
+    expect(field.value).toBe('0');
+    await user.clear(field);
+    await user.type(field, '2{Enter}');
+    expect(engine.snapshot!.project!.pieces.map((p) => p.layer)).toEqual([2, 2]);
+    expect(engine.snapshot?.undo).toBe('undo.changeLayer');
+    // Above the highest layer: the field keeps it in the range.
+    await user.clear(field);
+    await user.type(field, '14{Enter}');
+    expect(engine.snapshot!.project!.pieces.map((p) => p.layer)).toEqual([9, 9]);
+    (document.activeElement as HTMLElement).blur();
+    editor.undo();
+    flushSync();
+    expect(engine.snapshot!.project!.pieces.map((p) => p.layer)).toEqual([2, 2]);
+  });
+});

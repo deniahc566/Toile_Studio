@@ -106,6 +106,11 @@ export class Editor implements EditHost, MarkHost {
     return pieces.length > 0 && this.#engine.dispatch({ type: 'setPieceFabric', pieces, fabric });
   }
 
+  /** Puts pieces on a layer (ticket 46; 0 to MAX_LAYER): one undo step. */
+  setLayer(pieces: PieceId[], layer: number): boolean {
+    return pieces.length > 0 && this.#engine.dispatch({ type: 'setPieceLayer', pieces, layer });
+  }
+
   /** Adds a copy of a library fabric to the project and puts it on pieces: one undo step. */
   addFabric(preset: string, pieces: PieceId[]): boolean {
     return this.#engine.dispatch({ type: 'addFabric', preset, name: presetName(preset), pieces });

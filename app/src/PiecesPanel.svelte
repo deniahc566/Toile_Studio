@@ -5,6 +5,7 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
 <script lang="ts">
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Shirt from '@lucide/svelte/icons/shirt';
+  import Layers from '@lucide/svelte/icons/layers';
   import {
     Button,
     InspectorSection,
@@ -50,6 +51,13 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
 
   /** The fabric of the rows that the Fabric menu acts on: an ID, null (default), or undefined (different). */
   const menuFabric = (ids: string[]) => commonFabric(editor.pieces.filter((p) => ids.includes(String(p.id))));
+  /** The layer of the rows that the Layer menu acts on, or undefined if they differ (ticket 46). */
+  const menuLayer = (ids: string[]) => {
+    const layers = new Set(editor.pieces.filter((p) => ids.includes(String(p.id))).map((p) => p.layer));
+    return layers.size === 1 ? [...layers][0] : undefined;
+  };
+  /** The layers a piece can have (toile_engine::MAX_LAYER is 9). */
+  const LAYERS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
   const piece = $derived(editor.selectedPieces.length === 1 ? editor.selectedPieces[0] : null);
 
   /** The text in the Name field. It follows the piece until the user types. */
@@ -118,6 +126,16 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
                 />
               {/each}
             </MenuGroup>
+          </MenuSub>
+          {@const layer = menuLayer(ids)}
+          <MenuSub label={t('layer.title')} icon={Layers}>
+            {#each LAYERS as value (value)}
+              <MenuItem
+                label={t('layer.item', { layer: value })}
+                checked={layer === value}
+                onSelect={() => editor.setLayer(pieces, value)}
+              />
+            {/each}
           </MenuSub>
         {/snippet}
       </TreeList>

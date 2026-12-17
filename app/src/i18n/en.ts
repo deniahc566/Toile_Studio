@@ -323,6 +323,9 @@ export const en = {
   'placement.mirror': 'Mirror the piece',
   'placement.someOn': '{placed} of {count} pieces are on the avatar.',
   'placement.place': 'Place on avatar',
+  'layer.title': 'Layer',
+  'layer.label': 'Layer of the piece in the cloth',
+  'layer.item': 'Layer {layer}',
 
   'mannequin.title': 'Avatar',
   'mannequin.height': 'Height',
