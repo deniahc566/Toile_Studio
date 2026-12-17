@@ -119,13 +119,15 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
 
 <section class="pane" aria-labelledby="pane-2d-title">
   <div class="pane-header" data-draft={tools.activeDraft?.open ? '' : undefined}>
-    <h2 class="pane-title" id="pane-2d-title">{t('pane.pattern')}</h2>
+    <h2 class="pane-title" id="pane-2d-title">
+      <span class="tl-sr-only">{t('pane.pattern')}</span><span class="short" aria-hidden="true">2D</span>
+    </h2>
     {#if showCanvas && project}
       <DraftActions {tools} onfocuslost={() => canvas?.focus({ preventScroll: true })} />
     {/if}
     <span class="grow"></span>
     {#if showCanvas}
-      <div class="view-buttons">
+      <div class="view-buttons" role="group" aria-label={t('menu.view')}>
         <IconButton
           icon={Magnet}
           label={t('pattern.snapToGrid')}
@@ -284,6 +286,12 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
     line-height: 16px;
     font-weight: 600;
     color: var(--ink-muted);
+  }
+  /* "2D" (the region's name stays "2D pattern"); with the tabs (portrait, a narrow window) the tab names the pane. */
+  @media (orientation: portrait), (max-width: 959px) {
+    .short {
+      display: none;
+    }
   }
   .grow {
     flex: 1;

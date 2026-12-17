@@ -22,6 +22,7 @@ export const en = {
   'simulation.simulate': 'Simulate',
   'simulation.pause': 'Pause simulation',
   'simulation.reset': 'Reset simulation',
+  'simulation.resetCaption': 'Reset',
 
   'file.newProject': 'New project',
   'file.openProject': 'Open project',
@@ -56,8 +57,10 @@ export const en = {
   'view.showMesh': 'Show mesh',
   'view.meshCaption': 'Mesh',
   'view.fitMap': 'Fit map',
+  'view.fitMapCaption': 'Fit map',
 
   'camera.reset': 'Reset camera',
+  'camera.resetCaption': 'Camera',
   'camera.front': 'Front view',
   'camera.back': 'Back view',
   'camera.left': 'Left view',
@@ -155,6 +158,7 @@ export const en = {
 
   'viewport.canvas': '3D view canvas',
   'viewport.showPoints': 'Show placement points',
+  'viewport.pointsCaption': 'Points',
   'viewport.pointsHintSelect': 'Select a piece. Then tap a placement point.',
   'viewport.pointsHintOne': 'Tap a placement point to put the selected piece on the avatar.',
   'viewport.pointsHintMany': 'Tap a placement point to put the selected pieces on the avatar.',

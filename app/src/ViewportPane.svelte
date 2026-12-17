@@ -15,6 +15,10 @@ its legend at the bottom right.
 
 Ticket 44: the avatar has the project's measurements (the Avatar section of the inspector). The
 canvas has the measurements of the avatar it shows in data-mannequin ("175,88,70,96").
+
+Ticket 62: the header has words. Simulate (Pause while it runs) is the pane's primary text button;
+the other buttons have a caption under the icon at touch density, and the view buttons are a group
+("View"). A long press shows each tooltip.
 -->
 <script lang="ts">
   import { t } from './i18n/i18n.svelte.js';
@@ -144,46 +148,64 @@ canvas has the measurements of the avatar it shows in data-mannequin ("175,88,70
 
 <section class="pane" aria-labelledby="pane-3d-title">
   <div class="pane-header">
-    <h2 class="pane-title" id="pane-3d-title">{t('pane.viewport')}</h2>
+    <h2 class="pane-title" id="pane-3d-title">
+      <span class="tl-sr-only">{t('pane.viewport')}</span><span class="short" aria-hidden="true">3D</span>
+    </h2>
     {#if showCanvas && simulation}
-      <IconButton
+      <!-- The one primary action of the pane, with words (ticket 62). Both labels share one box, so
+           the header does not move when it changes. -->
+      <Button
+        variant="primary"
+        size="dense"
+        class="simulate"
         icon={simulation.running ? Pause : Play}
-        label={t(simulation.running ? 'simulation.pause' : 'simulation.simulate')}
+        tooltip={t(simulation.running ? 'simulation.pause' : 'simulation.simulate')}
         shortcut={simulateShortcutLabel()}
-        pressed={simulation.running}
         disabled={!canSimulate && !simulation.running}
         onclick={() => simulation.toggle()}
-      />
+      >
+        <span class="labels">
+          <span class:off={simulation.running}>{t('simulation.simulate')}</span>
+          <span class:off={!simulation.running}>{t('simulation.pause')}</span>
+        </span>
+      </Button>
       <IconButton
         icon={RotateCcw}
         label={t('simulation.reset')}
+        caption={t('simulation.resetCaption')}
         disabled={!simulation.hasCloth}
         onclick={() => simulation.reset()}
       />
     {/if}
-    {#if showCanvas && settings}
-      <IconButton
-        icon={Gauge}
-        label={t('view.fitMap')}
-        pressed={fitMap}
-        onclick={() => settings.setFitMap(!fitMap)}
-      />
-    {/if}
+    <span class="grow"></span>
     {#if showCanvas}
-      <IconButton
-        icon={MapPin}
-        label={t('viewport.showPoints')}
-        pressed={showPoints}
-        disabled={!editor.canEdit}
-        onclick={() => (showPoints = !showPoints)}
-      />
-      <IconButton
-        icon={House}
-        label={t('camera.reset')}
-        shortcut={resetShortcut}
-        disabled={!view.camera}
-        onclick={() => view.resetCamera()}
-      />
+      <div class="view-buttons" role="group" aria-label={t('menu.view')}>
+        {#if settings}
+          <IconButton
+            icon={Gauge}
+            label={t('view.fitMap')}
+            caption={t('view.fitMapCaption')}
+            pressed={fitMap}
+            onclick={() => settings.setFitMap(!fitMap)}
+          />
+        {/if}
+        <IconButton
+          icon={MapPin}
+          label={t('viewport.showPoints')}
+          caption={t('viewport.pointsCaption')}
+          pressed={showPoints}
+          disabled={!editor.canEdit}
+          onclick={() => (showPoints = !showPoints)}
+        />
+        <IconButton
+          icon={House}
+          label={t('camera.reset')}
+          caption={t('camera.resetCaption')}
+          shortcut={resetShortcut}
+          disabled={!view.camera}
+          onclick={() => view.resetCamera()}
+        />
+      </div>
     {/if}
   </div>
   <div class="view tl-viewport">
@@ -262,18 +284,73 @@ canvas has the measurements of the avatar it shows in data-mannequin ("175,88,70
   .pane-header {
     display: flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--tl-gap-target);
+    min-width: 0;
     min-height: var(--tl-h);
     padding: 0 var(--space-1) 0 var(--space-3);
     border-bottom: 1px solid var(--line);
+    container: viewport-header / inline-size;
   }
+  /* "3D" (the region's name stays "3D view"); with the tabs (portrait, a narrow window) the tab names the pane. */
   .pane-title {
-    flex: 1;
-    margin: 0;
+    flex: none;
+    margin: 0 var(--space-1) 0 0;
     font-size: 11px;
     line-height: 16px;
     font-weight: 600;
     color: var(--ink-muted);
+  }
+  @media (orientation: portrait), (max-width: 959px) {
+    .short {
+      display: none;
+    }
+  }
+  .grow {
+    flex: 1;
+  }
+  .view-buttons {
+    display: flex;
+    flex: none;
+    gap: var(--tl-gap-target);
+  }
+  .pane-header :global(.simulate) {
+    flex: none;
+  }
+  .labels {
+    display: inline-grid;
+  }
+  .labels > span {
+    grid-area: 1 / 1;
+  }
+  .labels > .off {
+    visibility: hidden;
+  }
+  /* A narrow 3D pane: the captions go (a long press shows the names), then the title. */
+  @container viewport-header (width < 470px) {
+    .pane-header :global(.tl-btn__caption) {
+      display: none;
+    }
+    .pane-header :global(.tl-btn--captioned) {
+      flex-direction: row;
+      width: var(--tl-h);
+      padding: 0;
+    }
+  }
+  @container viewport-header (width < 440px) {
+    .pane-title {
+      display: none;
+    }
+  }
+  /* Split View: Simulate shows its icon; its name stays for screen readers and in the tooltip. */
+  @container viewport-header (width < 380px) {
+    .labels {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
   .view {
     min-height: 0;

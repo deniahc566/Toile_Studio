@@ -23,6 +23,7 @@ export const vi: Record<MessageKey, string> = {
   'simulation.simulate': 'Chạy mô phỏng',
   'simulation.pause': 'Tạm dừng mô phỏng',
   'simulation.reset': 'Đặt lại mô phỏng',
+  'simulation.resetCaption': 'Đặt lại',
 
   'file.newProject': 'Tạo dự án mới',
   'file.openProject': 'Mở dự án',
@@ -57,8 +58,10 @@ export const vi: Record<MessageKey, string> = {
   'view.showMesh': 'Hiện lưới',
   'view.meshCaption': 'Lưới',
   'view.fitMap': 'Bản đồ độ giãn',
+  'view.fitMapCaption': 'Độ giãn',
 
   'camera.reset': 'Đặt lại góc nhìn',
+  'camera.resetCaption': 'Góc nhìn',
   'camera.front': 'Nhìn từ trước',
   'camera.back': 'Nhìn từ sau',
   'camera.left': 'Nhìn từ trái',
@@ -156,6 +159,7 @@ export const vi: Record<MessageKey, string> = {
 
   'viewport.canvas': 'Vùng vẽ 3D',
   'viewport.showPoints': 'Hiện điểm đặt',
+  'viewport.pointsCaption': 'Điểm đặt',
   'viewport.pointsHintSelect': 'Chọn một chi tiết. Sau đó chạm một điểm đặt.',
   'viewport.pointsHintOne': 'Chạm một điểm đặt để đặt chi tiết đã chọn lên manơcanh.',
   'viewport.pointsHintMany': 'Chạm một điểm đặt để đặt các chi tiết đã chọn lên manơcanh.',
