@@ -13,8 +13,9 @@
 //! compare the two (`browser-test-fit.mjs`).
 //!
 //! Without WebGPU (ticket 41) there is no kernel: the cloth is on the CPU, and the page computes
-//! the strain of the frame it draws with `toile_sim::strain` (the reference itself) and gives it
-//! to the renderer (`ViewportRenderer::set_fit_strains`), only when the positions changed.
+//! the strain of the frame it draws with `toile_sim::strain` (the reference itself, the cloth's
+//! slot-to-triangle adjacency made once) and gives it to the renderer
+//! (`ViewportRenderer::set_fit_strains`), only when the positions changed.
 
 use glam::{DVec2, DVec3, Vec3};
 use js_sys::{Float32Array, Promise};
@@ -110,11 +111,9 @@ impl ViewportCanvas {
             return;
         }
         if let Some(Cloth::Cpu(cloth)) = &mut self.sim.cloth {
-            if cloth.strained || !self.renderer.has_fit_strains() {
-                let strains = slot_strains(cloth.setup(), cloth.positions());
+            if let Some(strains) = cloth.new_strains() {
                 self.renderer
-                    .set_fit_strains(&self.gpu.device, &self.gpu.queue, &strains);
-                cloth.strained = false;
+                    .set_fit_strains(&self.gpu.device, &self.gpu.queue, strains);
             }
             return;
         }

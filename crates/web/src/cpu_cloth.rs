@@ -21,6 +21,7 @@ use js_sys::{Array, Function, Promise, Uint8Array};
 use toile_avatar::scene::smooth_normals;
 use toile_render::{CpuMesh, MeshBuffers};
 use toile_sim::gpu::Motion;
+use toile_sim::strain::{slot_strains_with, triangle_adjacency};
 use toile_sim::{Body, ClothSetup, ClothState, Drag, SimParams};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
@@ -323,7 +324,10 @@ pub(crate) struct CpuCloth {
     /// The positions changed since they were written to the mesh.
     unwritten: bool,
     /// They changed since the fit map's strains were made.
-    pub(crate) strained: bool,
+    strained: bool,
+    /// The fit map's slot-to-triangle adjacency (made at the first call of [`Self::new_strains`])
+    /// and the strains of the last positions.
+    fit: Option<(Vec<u32>, Vec<f32>)>,
 }
 
 impl CpuCloth {
@@ -360,6 +364,7 @@ impl CpuCloth {
             mesh,
             unwritten: false,
             strained: true,
+            fit: None,
         }
     }
 
@@ -383,6 +388,19 @@ impl CpuCloth {
     /// The positions of the last frame that came back (what the 3D view shows).
     pub(crate) fn positions(&self) -> &[Vec3] {
         &self.positions
+    }
+
+    /// The strain of each slot of the last frame (%), for the fit map without the kernel; `None`
+    /// if the positions did not change since the last call.
+    pub(crate) fn new_strains(&mut self) -> Option<&[f32]> {
+        if !std::mem::replace(&mut self.strained, false) {
+            return None;
+        }
+        let (adjacency, strains) = self
+            .fit
+            .get_or_insert_with(|| (triangle_adjacency(&self.setup), Vec::new()));
+        slot_strains_with(&self.setup, adjacency, &self.positions, strains);
+        Some(strains)
     }
 
     /// Why the worker stopped, if it did.

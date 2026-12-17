@@ -69,25 +69,31 @@ pub fn triangle_adjacency(setup: &ClothSetup) -> Vec<u32> {
 /// mean of its triangles' strains (0 for a slot without a triangle). The same operations as the
 /// GPU kernel `slot_strain`.
 pub fn slot_strains(setup: &ClothSetup, x: &[Vec3]) -> Vec<f32> {
-    let adjacency = triangle_adjacency(setup);
+    let mut strains = Vec::new();
+    slot_strains_with(setup, &triangle_adjacency(setup), x, &mut strains);
+    strains
+}
+
+/// [`slot_strains`] with the setup's [`triangle_adjacency`] made before, into `out`: for the
+/// strains of a cloth again and again (the fit map without the kernel, ticket 41).
+pub fn slot_strains_with(setup: &ClothSetup, adjacency: &[u32], x: &[Vec3], out: &mut Vec<f32>) {
     let count = setup.vertex_count().min(x.len());
-    (0..count)
-        .map(|slot| {
-            let (first, last) = (adjacency[slot], adjacency[slot + 1]);
-            let mut sum = 0.0f32;
-            let mut weight = 0.0f32;
-            for e in first..last {
-                let t = &setup.triangles[adjacency[e as usize] as usize];
-                let w = triangle_weight(t);
-                if w > 0.0 {
-                    let corners = [0, 1, 2].map(|i| x[t.v[i] as usize]);
-                    sum += w * triangle_strain(t, corners);
-                    weight += w;
-                }
+    out.clear();
+    out.extend((0..count).map(|slot| {
+        let (first, last) = (adjacency[slot], adjacency[slot + 1]);
+        let mut sum = 0.0f32;
+        let mut weight = 0.0f32;
+        for e in first..last {
+            let t = &setup.triangles[adjacency[e as usize] as usize];
+            let w = triangle_weight(t);
+            if w > 0.0 {
+                let corners = [0, 1, 2].map(|i| x[t.v[i] as usize]);
+                sum += w * triangle_strain(t, corners);
+                weight += w;
             }
-            if weight > 0.0 { sum / weight } else { 0.0 }
-        })
-        .collect()
+        }
+        if weight > 0.0 { sum / weight } else { 0.0 }
+    }));
 }
 
 #[cfg(test)]
