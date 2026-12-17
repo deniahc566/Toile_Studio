@@ -200,6 +200,7 @@
             <Button variant="primary" icon={SewIcon}>Sew edges</Button>
             <Button>Cancel</Button>
             <Button variant="ghost" icon={Eye}>Show seams</Button>
+            <Button variant="ghost" size="dense" icon={Undo2} tooltip="Undo" shortcut="⌘Z">Undo</Button>
             <Button variant="danger" icon={Trash2} onclick={() => (confirmOpen = true)}>Delete piece</Button>
             <Button disabled>Export</Button>
             <IconButton icon={Grid3x3} label="Show grid" pressed={pressedGrid} onclick={() => (pressedGrid = !pressedGrid)} />

@@ -103,7 +103,7 @@ export async function sewChecks(h) {
 
     // Side A, then Esc cancels it.
     await page.mouse.click(...at(LEFT_RIGHT_EDGE));
-    assert.equal(await hint(page), 'Side A: 1 edge, 60.0 mm. Click an edge for side B, or the next edge to add it to side A. Esc cancels.');
+    assert.equal(await hint(page), 'Side A: 1 edge, 60.0 mm. Click or tap an edge for side B, or the next edge to add it to side A. Select Cancel (Esc) to stop.');
     await shot(page, 'sew-side-a');
     await page.keyboard.press('Escape');
     assert.equal(await hint(page), 'Click or tap an edge for side A, or click two points of an outline.');

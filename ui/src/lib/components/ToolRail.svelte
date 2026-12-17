@@ -38,7 +38,7 @@ shows icons with tooltips; touch density also shows labels.
 
   function onWindowKeydown(e: KeyboardEvent) {
     if (!shortcuts || e.defaultPrevented || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (isShortcutBlocked(e.target)) return;
+    if (isShortcutBlocked(e.target, e)) return;
     const key = e.key.toLowerCase();
     const tool = tools.find((t): t is Tool => t !== 'separator' && t.shortcut?.toLowerCase() === key);
     if (!tool) return;
