@@ -58,9 +58,10 @@ The new design-system artifact "Toile" is slug `501ce70c-32e1-4584-b617-75670886
 
 ## Order of work
 
-1. 27.
-2. 22 with the user (41 is live).
-3. Review with the user: the glossary rows added in ticket 39.
+1. Running (agents, 2026-12-17): 43 (draft buttons on touch), 44 (mannequin measurements), 45 (as many library fabrics as sources allow: the user widened it).
+2. Queue, as agents free up (at most 3 at a time): 46 (self-collision and layers) → 47 (darts, pleats) → 48 (DXF-AAMA) → 49 (grading) → 27 (after 46 is merged: both change the solver).
+3. 22 with the user (41 is live).
+4. Review with the user: the glossary rows added in ticket 39.
 
 Run at most **3 agents at a time**. The machine has 4 CPUs; 4 agents crashed Chromium.
 
