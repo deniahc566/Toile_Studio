@@ -418,8 +418,11 @@ fn bands(shape: &Shape) -> Vec<Band> {
 /// Heights and directions of the surface samples around a bone line.
 const HEIGHTS: usize = 16;
 const ANGLES: usize = 64;
-/// Rays start this far from the bone line, metres (outside every part).
+/// Rays start this far from the bone line, metres (outside every part), and end with this many
+/// halvings of the last step (under 0.01 µm). A nearer start or fewer halvings move the points
+/// (of the default mannequin too) by more than an f32 step, so they stay.
 const REACH: f64 = 0.5;
+const HALVINGS: usize = 16;
 
 /// The points of one band: the outer surface of the part sampled once around its bone line (in
 /// the frame of the band's first side), then for each side the cylinder and the point.
@@ -439,8 +442,14 @@ fn derive(shape: &Shape, band: &Band) -> Vec<ArrangementPoint> {
         for j in 0..ANGLES {
             let angle = TAU * j as f64 / ANGLES as f64;
             let direction = facing * angle.cos() + across * angle.sin();
-            let reach = outer_surface(|p| band.part.distance(shape, p), bone(h), direction, REACH)
-                .expect("the bone line is inside its part");
+            let reach = outer_surface(
+                |p| band.part.distance(shape, p),
+                bone(h),
+                direction,
+                REACH,
+                HALVINGS,
+            )
+            .expect("the bone line is inside its part");
             samples.push(direction * reach);
         }
     }
@@ -469,8 +478,14 @@ fn derive(shape: &Shape, band: &Band) -> Vec<ArrangementPoint> {
                 + MARGIN;
             let origin = bone(band.at) + facing * (front - radius);
             // The point itself: on the surface of the whole body, on its side of the bone line.
-            let reach = outer_surface(|p| shape.distance(p), bone(band.at), facing, REACH)
-                .expect("the bone line is inside the body");
+            let reach = outer_surface(
+                |p| shape.distance(p),
+                bone(band.at),
+                facing,
+                REACH,
+                HALVINGS,
+            )
+            .expect("the bone line is inside the body");
             let position = bone(band.at) + facing * reach;
             ArrangementPoint {
                 key,
@@ -602,6 +617,7 @@ mod tests {
                             start,
                             direction,
                             REACH,
+                            HALVINGS,
                         )
                         .unwrap();
                         let relative = start + direction * reach - origin;

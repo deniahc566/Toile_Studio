@@ -578,13 +578,19 @@ impl Shape {
     /// The girth of the unit body's trunk at height `y` (see [`Self::girth`]).
     fn unit_girth(&self, y: f64) -> f64 {
         const RAYS: usize = 180;
-        let center = DVec3::new(0.0, y, self.torso_section(y)[2]);
+        let [rx, rz, cz] = self.torso_section(y);
+        let center = DVec3::new(0.0, y, cz);
         let distance = |p: DVec3| self.unit_trunk_distance(p);
+        // The rays start outside the torso's section and the thighs' tops (twice the section's
+        // larger half axis, and 5 cm), or 0.6 m out if that is inside; 10 halvings leave the
+        // place within 0.5 µm.
+        let start = 2.0 * rx.max(rz) + 0.05;
         let hull: Vec<DVec2> = (0..RAYS)
             .filter_map(|j| {
                 let angle = std::f64::consts::TAU * j as f64 / RAYS as f64;
                 let direction = DVec3::new(angle.cos(), 0.0, angle.sin());
-                let reach = outer_surface(distance, center, direction, 0.6)?;
+                let reach = outer_surface(distance, center, direction, start, 10)
+                    .or_else(|| outer_surface(distance, center, direction, 0.6, 10))?;
                 let p = center + direction * reach;
                 Some(DVec2::new(p.x, p.z))
             })
@@ -806,13 +812,14 @@ pub fn generate() -> Mesh {
 }
 
 /// The distance from `from` (inside) to the outermost surface along the ray `direction`: marches
-/// in from `reach` metres away, then bisects. `None` if the ray finds no inside before it comes
-/// back to `from`.
+/// in from `reach` metres away, then bisects the last step `halvings` times. `None` if the start
+/// is inside, or the ray finds no inside before it comes back to `from`.
 pub(crate) fn outer_surface(
     distance: impl Fn(DVec3) -> f64,
     from: DVec3,
     direction: DVec3,
     reach: f64,
+    halvings: usize,
 ) -> Option<f64> {
     let at = |s: f64| distance(from + direction * s);
     let mut outside = reach;
@@ -835,8 +842,8 @@ pub(crate) fn outer_surface(
         }
     }
     let mut inside = s;
-    // The bracket is one step wide (0.5 mm near the surface): 16 halvings leave under 0.01 µm.
-    for _ in 0..16 {
+    // The bracket is one step wide (0.5 mm near the surface).
+    for _ in 0..halvings {
         let middle = 0.5 * (inside + outside);
         if at(middle) < 0.0 {
             inside = middle;
