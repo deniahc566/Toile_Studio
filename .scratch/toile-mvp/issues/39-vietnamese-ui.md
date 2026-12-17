@@ -32,45 +32,54 @@ These go into the design system's writing guide (`01-writing.md`) as a Vietnames
 | Errors: what is wrong, then what to do, with numbers and units | "Hai cạnh của đường may S2 không dài bằng nhau. Chênh lệch: 3,4 mm." |
 | Confirmations: the title says what happens, the body says the result and if it can be undone | "Xoá chi tiết" / "Toile xoá chi tiết này. Có thể hoàn tác." |
 | States: short adjectives or results | "Vải đã đứng yên", "Đã tạm dừng để tiết kiệm pin" |
-| Tone marks in the new style, NFC, everywhere the same | "xoá", "hoà", "thuỷ" (as iPadOS) |
+| Tone marks on the main vowel (Quyết định 1989/QĐ-BGDĐT), NFC, everywhere the same | "xoá", "hoà", "thuỷ" |
 | Product and format names stay | Toile, DXF, glTF, WebGPU, PWA |
 
-## Glossary (draft: the user reviews it before the strings are final)
+## Glossary (final, 2026-12-17)
 
-| English | Tiếng Việt |
-|---|---|
-| piece | chi tiết |
-| pattern | rập |
-| block | rập gốc |
-| seam | đường may |
-| seam allowance | đường chừa may |
-| notch | dấu bấm |
-| dart | pen |
-| pleat | ly |
-| fold line | đường gập |
-| internal line | đường bên trong |
-| grainline | canh sợi |
-| warp, weft, bias | sợi dọc, sợi ngang, canh xéo |
-| fabric | vải |
-| avatar | ma-nơ-canh |
-| drape (the simulation) | mô phỏng (button "Mô phỏng"; state "Vải đã đứng yên") |
-| placement point | điểm đặt |
-| mesh edge length | độ dài cạnh lưới |
-| stretch, shear, bending | độ giãn, độ trượt, độ cứng uốn |
-| density (g/m²), thickness, friction | định lượng, độ dày, ma sát |
-| fit map (strain) | bản đồ độ giãn |
-| My fabrics, Library fabrics, In this project | Vải của tôi, Vải mẫu, Trong dự án này |
-| project | dự án |
-| open, save, import, export | mở, lưu, nhập, xuất |
-| delete, duplicate, select, drag | xoá, nhân bản, chọn, kéo |
-| undo, redo | hoàn tác, làm lại |
-| sew, cut, mirror | may, cắt, lật đối xứng |
+The garment terms are the ones Vietnamese pattern-making textbooks and trade sites use; the software terms are the common ones. Where no Vietnamese source was found, the table says so.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| piece | chi tiết | "Thiết kế mẫu rập nữ" (textbook): "số lượng chi tiết trên mặt phải của rập"; MPattern dictionary: "xoay một chi tiết rập" |
+| pattern | rập | thietkerap.com.vn, "Thiết kế mẫu rập nữ" |
+| block | rập cơ bản | Sao Đỏ University course outlines: "bộ mẫu cơ bản" |
+| seam | đường may | textbooks |
+| seam allowance | đường chừa may | English–Vietnamese garment glossaries; textbooks use the verb "chừa" ("cổ chừa 1 cm") |
+| notch | dấu bấm | textbook "Mẫu rập sang dấu bấm"; MPattern dictionary "Khớp dấu bấm" |
+| dart | pen | Sao Đỏ University: "chuyển đổi pen", "chùm pen" |
+| pleat | ly | glossaries ("ly gấp"); "xếp ly" |
+| fold line, cut on the fold | đường xếp đôi, xếp đôi | textbook: "thân trước thường được xếp đôi theo chiều dọc canh sợi" |
+| internal line | đường nội vi | thietkerapsodo.com (pattern CAD training): "đường nội vi" |
+| grainline | canh sợi | textbooks: "dọc canh sợi" |
+| warp, weft, bias | sợi dọc, sợi ngang, canh xéo | Hanoi University of Industry papers; textbook "xéo 45 độ" |
+| fabric | vải | — |
+| avatar | manơcanh | Sao Đỏ University: "đo các thông số kích thước trên manơcanh" |
+| grading | nhảy mẫu | Sao Đỏ University: "nhảy mẫu và giác sơ đồ" |
+| drape (the property) | độ rủ | Vietnam textile testing centre: "xác định độ rủ" (TCVN 10041-9) |
+| simulate (the button), at rest | mô phỏng, vải đã đứng yên | common words |
+| fabric weight (g/m²) | định lượng | Hanoi University of Industry (g/m², TCVN 5793) |
+| stretch, shear | độ giãn, độ trượt | Hanoi University of Industry: "độ giãn theo hướng sợi dọc và ngang"; shear: no Vietnamese source found |
+| bending stiffness | độ cứng uốn | no Vietnamese source found; plain words |
+| thickness, friction | độ dày, ma sát | common words |
+| placement point | điểm đặt | Toile's own term, plain words |
+| mesh edge length | độ dài cạnh lưới | plain words |
+| fit map (strain) | bản đồ độ giãn | plain words |
+| My fabrics, Library fabrics, In this project | Vải của tôi, Vải mẫu, Trong dự án này | plain words |
+| project | dự án | common word |
+| undo, redo | hoàn tác, làm lại | Vietnamese shortcut lists (VNU), LibreOffice Vietnamese |
+| open, save, import, export | mở, lưu, nhập, xuất | common words |
+| delete, duplicate, select, drag | xoá, nhân bản, chọn, kéo | common words |
+| sew, cut, mirror | may, cắt, lật đối xứng | common words |
+
+Tone marks: the Ministry of Education's spelling rule for textbooks (Quyết định 1989/QĐ-BGDĐT, 2018) puts the mark on the main vowel: "hoà", "quý hoá", "thuỷ thủ". Toile writes "xoá", "hoà", "thuỷ".
+Numbers: iPadOS in Vietnamese writes "48,02 GB" and "12,9 inch" (a decimal comma, a space before the unit); Toile does the same.
 
 ## Acceptance criteria
 
 - [ ] A language switch next to the theme switch; the first start follows the browser's language; the choice stays after a reload; `<html lang>` follows it.
 - [ ] Every user-facing string of the app, of `@toile/ui` (built-in labels such as "Close message") and of the engine (errors, undo labels, preset and fabric type names, default names, status text) comes from the catalogs. The PWA manifest and the splash screen have Vietnamese too.
-- [ ] The Vietnamese text follows the rules and the glossary above. The writing guide in the design system has the Vietnamese section and the glossary, and the design system artifact is updated.
+- [ ] The Vietnamese text follows the rules and the final glossary above (a term not in the glossary is added to it, with its source, before it is used). The writing guide in the design system has the Vietnamese section and the glossary, and the design system artifact is updated.
 - [ ] Fraunces and IBM Plex show every Vietnamese mark (load the Vietnamese subsets; today Fraunces loads only Latin).
 - [ ] Numbers in Vietnamese use a decimal comma; number fields accept a comma and a point; files keep a point.
 - [ ] Vietnamese text fits: no clipped menu items, buttons, tabs or panel headers in both themes and both densities, on the iPad sizes of ticket 1.

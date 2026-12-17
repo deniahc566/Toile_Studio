@@ -1,4 +1,5 @@
-//! Dragging the cloth with the pointer (ticket 17): the pick, and the drag in the view plane.
+//! Dragging the cloth with the pointer (tickets 17 and 34): the pick, and the drag in the view
+//! plane.
 //!
 //! The GPU has the cloth's positions; reading them back in every frame would stall. So the pick
 //! reads them back once, when the pointer goes down:
@@ -6,13 +7,14 @@
 //! 1. `pickCloth(x, y, tolerance)` keeps the camera ray through (x, y) and copies the positions
 //!    into a mappable buffer (one submit). Its promise resolves when they are back (a frame or
 //!    two later; the simulation goes on meanwhile).
-//! 2. `takeCloth()` finds the vertex under the ray in those positions (`toile_sim::drag::pick`:
-//!    the nearest triangle, then its nearest corner that is not pinned; if the ray meets no
-//!    triangle, the vertex nearest to (x, y) on the screen within `tolerance` CSS px), unless
-//!    the avatar hides it. The drag starts: a spring ([`Drag`]) holds the vertex where it was.
-//! 3. `dragClothTo(x, y)` moves the target in the view plane: the plane through the vertex (where
-//!    it was taken) that faces the camera. The point under the pointer moves with the pointer.
-//!    Each call only writes the 32-byte drag uniform.
+//! 2. `takeCloth()` finds the cloth under the ray in those positions (`toile_sim::drag::pick`:
+//!    the nearest triangle and the point in it; if the ray meets no triangle, the vertex nearest
+//!    to (x, y) on the screen within `tolerance` CSS px), unless the avatar hides it. The drag
+//!    starts: the pointer holds a small patch around that point ([`Grip`], ticket 34), springs
+//!    ([`toile_sim::Drag`]) hold it where it was.
+//! 3. `dragClothTo(x, y)` moves the target in the view plane: the plane through the grabbed point
+//!    (where it was taken) that faces the camera. The point under the pointer moves with the
+//!    pointer, the patch with it. Each call only writes the drag uniform.
 //! 4. `releaseCloth()` lets it go: the cloth falls back.
 //!
 //! The JavaScript side (app/src/viewport/viewport-input.ts) decides which pointer drags the
@@ -24,8 +26,7 @@ use std::rc::Rc;
 use glam::{DVec3, Vec3};
 use js_sys::Promise;
 use serde::Serialize;
-use toile_sim::Drag;
-use toile_sim::drag::pick;
+use toile_sim::drag::{Grip, pick};
 use wasm_bindgen::prelude::*;
 
 use crate::to_js;
@@ -34,14 +35,16 @@ use crate::viewport_pieces::body_hit;
 
 #[wasm_bindgen(typescript_custom_section)]
 const CLOTH_DRAG_TYPES: &'static str = r#"
-/** The cloth drag now (ticket 17). Returned by ViewportCanvas.clothDrag(). */
+/** The cloth drag now (tickets 17 and 34). Returned by ViewportCanvas.clothDrag(). */
 export interface ClothDrag {
-  /** The dragged vertex (its slot in the cloth). */
+  /** The held vertex with the largest share of the pull (its slot in the cloth). */
   slot: number;
-  /** Where the spring pulls it, metres. */
+  /** Where its spring pulls it, metres. */
   targetX: number;
   targetY: number;
   targetZ: number;
+  /** How many vertices the pointer holds (the patch). */
+  held: number;
 }
 "#;
 
@@ -73,11 +76,11 @@ struct PendingPick {
     bytes: Rc<RefCell<Option<Option<Vec<u8>>>>>,
 }
 
-/// The vertex that the pointer holds.
-#[derive(Debug, Clone, Copy)]
+/// The cloth that the pointer holds.
+#[derive(Debug, Clone)]
 struct Held {
-    slot: u32,
-    /// The plane of the drag: through the vertex where it was taken, facing the camera.
+    grip: Grip,
+    /// The plane of the drag: through the grabbed point where it was taken, facing the camera.
     point: DVec3,
     normal: DVec3,
     /// Where the pointer's ray met that plane when the drag started.
@@ -91,6 +94,7 @@ struct ClothDragInfo {
     target_x: f32,
     target_y: f32,
     target_z: f32,
+    held: usize,
 }
 
 /// Where the ray meets the plane through `point` with the unit normal `normal`.
@@ -133,10 +137,10 @@ impl ViewportCanvas {
         })
     }
 
-    /// After the promise of `pickCloth()`: takes the cloth vertex under its point (or the
-    /// nearest within its tolerance), unless the avatar hides it or it is pinned. Returns true
-    /// if it took one: the drag starts and holds the vertex where it is; `dragClothTo` moves it,
-    /// `releaseCloth` lets it go.
+    /// After the promise of `pickCloth()`: takes the cloth under its point (or the nearest
+    /// vertex within its tolerance), unless the avatar hides it or only pins are there. Returns
+    /// true if it took it: the drag starts and holds the patch around that point where it is
+    /// ([`Grip`]); `dragClothTo` moves it, `releaseCloth` lets it go.
     #[wasm_bindgen(js_name = takeCloth)]
     pub fn take_cloth(&mut self) -> bool {
         let Some(pending) = self.sim.hand.pick.take() else {
@@ -163,10 +167,10 @@ impl ViewportCanvas {
             return false;
         }
         let (origin, direction) = (pending.origin, pending.direction);
-        let slot = match pick(setup, &positions, origin, direction) {
+        let grabbed = match pick(setup, &positions, origin, direction) {
             Some(hit) => match body_hit(origin, direction, hit.distance) {
                 Some(body) if body < hit.distance - 0.002 => None,
-                _ => Some(hit.slot),
+                _ => Some((hit.corners, hit.weights)),
             },
             None => {
                 // Not on the cloth: the nearest vertex on the screen, if it is close enough.
@@ -188,23 +192,25 @@ impl ViewportCanvas {
                         body_hit(eye, to / distance, distance)
                             .is_none_or(|body| body > distance - 0.002)
                     })
-                    .map(|(slot, _)| slot)
+                    .map(|(slot, _)| ([slot; 3], [1.0, 0.0, 0.0]))
             }
         };
-        let Some(slot) = slot else {
+        let Some(grip) =
+            grabbed.and_then(|(corners, weights)| Grip::new(setup, &positions, corners, weights))
+        else {
             return false;
         };
-        let point = positions[slot as usize].as_dvec3();
+        let point = grip.point.as_dvec3();
         let normal = self.camera.backward();
         let grab = ray_plane(origin, direction, point, normal).unwrap_or(point);
         if cloth
-            .set_drag(&self.gpu.queue, Some(Drag::new(slot, point.as_vec3())))
+            .set_drag(&self.gpu.queue, Some(grip.drag(grip.point)))
             .is_none()
         {
             return false;
         }
         self.sim.hand.drag = Some(Held {
-            slot,
+            grip,
             point,
             normal,
             grab,
@@ -212,21 +218,18 @@ impl ViewportCanvas {
         true
     }
 
-    /// Moves the dragged vertex's target with the pointer at (x, y) CSS px, in the view plane.
-    /// Returns false if no drag is open.
+    /// Moves the grabbed point's target with the pointer at (x, y) CSS px, in the view plane
+    /// (the held patch moves with it). Returns false if no drag is open.
     #[wasm_bindgen(js_name = dragClothTo)]
     pub fn drag_cloth_to(&mut self, x: f64, y: f64) -> bool {
-        let (Some(held), Some(cloth)) = (self.sim.hand.drag, &mut self.sim.cloth) else {
+        let (Some(held), Some(cloth)) = (&self.sim.hand.drag, &mut self.sim.cloth) else {
             return false;
         };
         let (origin, direction) = self.camera.ray([x, y]);
         // A ray along the plane (it cannot happen with one pointer): the target stays.
         if let Some(at) = ray_plane(origin, direction, held.point, held.normal) {
             let target = held.point + (at - held.grab);
-            cloth.set_drag(
-                &self.gpu.queue,
-                Some(Drag::new(held.slot, target.as_vec3())),
-            );
+            cloth.set_drag(&self.gpu.queue, Some(held.grip.drag(target.as_vec3())));
         }
         true
     }
@@ -240,20 +243,27 @@ impl ViewportCanvas {
         }
     }
 
-    /// The drag now (the target that the solver uses), or `null`.
+    /// The drag now (the held vertex with the largest share and the target that the solver
+    /// uses for it), or `null`.
     #[wasm_bindgen(js_name = clothDrag, unchecked_return_type = "ClothDrag | null")]
     pub fn cloth_drag(&self) -> Result<JsValue, JsError> {
-        let drag = self
-            .sim
-            .hand
-            .drag
-            .and_then(|_| self.sim.cloth.as_ref()?.drag());
-        match drag {
-            Some(drag) => to_js(&ClothDragInfo {
-                slot: drag.slot,
-                target_x: drag.target.x,
-                target_y: drag.target.y,
-                target_z: drag.target.z,
+        let (Some(held), Some(cloth)) = (&self.sim.hand.drag, &self.sim.cloth) else {
+            return Ok(JsValue::NULL);
+        };
+        let slot = held.grip.main_slot();
+        let point = cloth.drag().and_then(|drag| {
+            drag.points
+                .iter()
+                .find(|p| p.slot == slot)
+                .map(|p| (p, drag))
+        });
+        match point {
+            Some((point, drag)) => to_js(&ClothDragInfo {
+                slot,
+                target_x: point.target.x,
+                target_y: point.target.y,
+                target_z: point.target.z,
+                held: drag.points.len(),
             }),
             None => Ok(JsValue::NULL),
         }

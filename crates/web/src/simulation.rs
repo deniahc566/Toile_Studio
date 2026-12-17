@@ -643,7 +643,7 @@ impl ViewportCanvas {
             return Float32Array::new_with_length(0);
         };
         let mut solver = CpuSolver::new(cloth.setup().clone(), *cloth.params());
-        solver.set_drag(cloth.drag());
+        solver.set_drag(cloth.drag().cloned());
         for _ in 0..frames {
             solver.frame();
         }

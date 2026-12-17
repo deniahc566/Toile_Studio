@@ -20,7 +20,8 @@
 //!    spring's block has its damper too (ticket 31, [`crate::energy::spring_force`]), from the
 //!    gap at the start of the step.
 //!
-//! A drag (ticket 17, [`Drag`]) adds its spring `½ k |x − target|²` to the dragged vertex's block.
+//! A drag (tickets 17 and 34, [`Drag`]) adds the spring of each held vertex to its block
+//! ([`crate::drag::DragPoint::force`]: `k (target − x)` up to the drag's reach, then that force).
 //!
 //! The start point matters because with an interactive budget the sweeps are far from converged
 //! (the membrane is hundreds of times stiffer than the inertia term of one step): the vertices
@@ -131,21 +132,22 @@ impl CpuSolver {
 
     /// Back to the first positions, at rest (a drag stays).
     pub fn reset(&mut self) {
-        let drag = self.drag;
+        let drag = self.drag.take();
         *self = Self::new(self.setup.clone(), self.params);
         self.drag = drag;
     }
 
-    /// Pulls a vertex toward a target (ticket 17), or lets it go (`None`). The drag is made safe
-    /// first ([`Drag::for_setup`]); returns the drag the solver uses.
-    pub fn set_drag(&mut self, drag: Option<Drag>) -> Option<Drag> {
+    /// Pulls the held vertices toward their targets (tickets 17 and 34), or lets the cloth go
+    /// (`None`). The drag is made safe first ([`Drag::for_setup`]); returns the drag the solver
+    /// uses.
+    pub fn set_drag(&mut self, drag: Option<Drag>) -> Option<&Drag> {
         self.drag = drag.and_then(|d| d.for_setup(&self.setup));
-        self.drag
+        self.drag.as_ref()
     }
 
     /// The drag that the solver uses now.
-    pub fn drag(&self) -> Option<Drag> {
-        self.drag
+    pub fn drag(&self) -> Option<&Drag> {
+        self.drag.as_ref()
     }
 
     /// Simulates one frame (`params.substeps` steps).
@@ -224,13 +226,15 @@ impl CpuSolver {
         let k_inertia = self.setup.masses[i] / (h * h);
         let mut force = (self.inertia[i] - xi) * k_inertia;
         let mut hessian = Mat3::from_diagonal(Vec3::splat(k_inertia));
-        // The drag spring (ticket 17): ½ k |x − target|².
-        if let Some(drag) = &self.drag
-            && drag.slot as usize == i
-            && drag.stiffness > 0.0
-        {
-            force += (drag.target - xi) * drag.stiffness;
-            hessian += Mat3::from_diagonal(Vec3::splat(drag.stiffness));
+        // The drag (tickets 17 and 34): the spring of each held vertex (`DragPoint::force`).
+        if let Some(drag) = &self.drag {
+            for point in &drag.points {
+                if point.slot as usize == i {
+                    let (pull, k) = point.force(xi, drag.reach);
+                    force += pull;
+                    hessian += Mat3::from_diagonal(Vec3::splat(k));
+                }
+            }
         }
         for &e in self.setup.entries(i) {
             let (kind, corner, element) = split_entry(e);

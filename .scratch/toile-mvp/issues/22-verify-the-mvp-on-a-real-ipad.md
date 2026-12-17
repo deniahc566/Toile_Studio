@@ -17,4 +17,4 @@
 - The app shell, the menus, the tool rail, the theme switch and the "No project" empty state show and fit at 12.9 inch, landscape.
 - The 2D pattern and the 3D view show "This browser does not have WebGPU". Safari 17 has no WebGPU (Safari 26, iPadOS 26, is the first with WebGPU on). The script cannot run until the iPad has iPadOS 26.
 - Problem found and fixed: the message told the user to use Chrome or Edge, but on an iPad every browser uses the system's WebKit. On an iPad or an iPhone it now says "Update iPadOS to version 26 or later" (or iOS).
-- Next: run the script again on iPadOS 26.
+- The user keeps iPadOS 17.5.1. Tickets 40 (draw with WebGL2 without WebGPU) and 41 (the cloth on the CPU without WebGPU) make Toile run there. Next: run the script again on iPadOS 17.5.1 after 40 and 41.
