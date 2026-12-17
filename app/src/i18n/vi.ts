@@ -541,6 +541,7 @@ export const vi: Record<MessageKey, string> = {
   'error.colorNotValid': 'Màu không hợp lệ. Gõ một mã màu, ví dụ #1f2a44.',
   'error.fabricValueNotValid': 'Giá trị {value} không hợp lệ. Gõ một giá trị từ {min} đến {max}{unit}.',
   'error.mannequinNotValid': 'Giá trị {value} không hợp lệ. Gõ một giá trị từ {min} đến {max} cm.',
+  'error.layerNotValid': 'Lớp không hợp lệ. Gõ lớp từ 0 đến {max}.',
 
   'mannequinValue.height': 'chiều cao manơcanh',
   'mannequinValue.bust': 'vòng ngực manơcanh',
@@ -594,6 +595,7 @@ export const vi: Record<MessageKey, string> = {
   'undo.changeFabric': 'Đổi vải',
   'undo.changeFabricColor': 'Đổi màu vải',
   'undo.changeGrainAngle': 'Đổi góc canh sợi',
+  'undo.changeLayer': 'Đổi lớp',
   'undo.changeLength': 'Đổi độ dài',
   'undo.changeMannequin': 'Đổi số đo manơcanh',
   'undo.changeMeshEdgeLength': 'Đổi độ dài cạnh lưới',

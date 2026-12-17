@@ -175,6 +175,8 @@ export type Command =
   /** Take pieces off the avatar ("Remove from avatar"). */
   | { type: "unplacePieces"; pieces: PieceId[] }
   | { type: "setMannequin"; mannequin: Mannequin }
+  /** Put pieces on a layer (ticket 46; 0 to 9): where pieces of the cloth overlap, a piece of a higher layer stays outside one of a lower layer. One undo step. */
+  | { type: "setPieceLayer"; pieces: PieceId[]; layer: number }
   /** The seam allowance of pieces, mm (ticket 07; 0 to 100, 0: none). One undo step. */
   | { type: "setAllowance"; pieces: PieceId[]; width: number }
   /** Give outline segments (by their start points) a seam allowance of their own, mm, or (width null) their piece's again. One undo step. */
@@ -274,6 +276,8 @@ export interface PieceSnapshot {
   allowance: AllowanceSnapshot;
   /** The fabric of the piece (ticket 18), or null: the default fabric (defaultFabricPreset()). */
   fabric: FabricId | null;
+  /** Its layer in the cloth (ticket 46): 0 to 9, 0 by default. */
+  layer: number;
 }
 
 /** An open path of its own points inside the piece. Its points and segments have the shape of the outline's. */

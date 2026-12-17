@@ -540,6 +540,7 @@ export const en = {
   'error.colorNotValid': 'The color is not valid. Type a color code such as #1f2a44.',
   'error.fabricValueNotValid': 'The {value} is not valid. Type a value from {min} to {max}{unit}.',
   'error.mannequinNotValid': 'The {value} is not valid. Type a value from {min} to {max} cm.',
+  'error.layerNotValid': 'The layer is not valid. Type a layer from 0 to {max}.',
 
   'mannequinValue.height': 'avatar height',
   'mannequinValue.bust': 'avatar bust',
@@ -593,6 +594,7 @@ export const en = {
   'undo.changeFabric': 'Change fabric',
   'undo.changeFabricColor': 'Change fabric color',
   'undo.changeGrainAngle': 'Change grain angle',
+  'undo.changeLayer': 'Change layer',
   'undo.changeLength': 'Change length',
   'undo.changeMannequin': 'Change avatar measurements',
   'undo.changeMeshEdgeLength': 'Change mesh edge length',

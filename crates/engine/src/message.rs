@@ -95,6 +95,7 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.changeFabric",
     "undo.changeFabricColor",
     "undo.changeGrainAngle",
+    "undo.changeLayer",
     "undo.changeLength",
     "undo.changeMannequin",
     "undo.changeMeshEdgeLength",

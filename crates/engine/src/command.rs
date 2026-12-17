@@ -132,6 +132,10 @@ pub enum Command {
     SetMannequin {
         mannequin: toile_avatar::Measurements,
     },
+    /// Put pieces on a layer (ticket 46, `layer.rs`; 0 to 9): where pieces of the cloth overlap,
+    /// a piece of a higher layer stays outside one of a lower layer. One undo step for all the
+    /// pieces.
+    SetPieceLayer { pieces: Vec<PieceId>, layer: u32 },
 
     // Seam allowance (ticket 07). See `allowance.rs`.
     /// The seam allowance of pieces, mm (0 to 100; 0: none). One undo step for all the pieces.

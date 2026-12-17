@@ -79,6 +79,8 @@ impl Project {
             | Command::UnplacePieces { .. }) => self.apply_placement(placement),
             // The mannequin's measurements (ticket 44): mannequin.rs.
             mannequin @ Command::SetMannequin { .. } => self.apply_mannequin(mannequin),
+            // The layer of a piece (ticket 46): layer.rs.
+            layer @ Command::SetPieceLayer { .. } => self.apply_layer(layer),
             // Seam allowance (ticket 07): allowance.rs.
             allowance @ (Command::SetAllowance { .. } | Command::SetSegmentAllowance { .. }) => {
                 self.apply_allowance(allowance)
@@ -213,6 +215,7 @@ fn piece_snapshot(piece: &Arc<Piece>) -> PieceSnapshot {
         fold: piece.fold(),
         allowance: crate::allowance::allowance_snapshot(piece),
         fabric: piece.fabric(),
+        layer: piece.layer(),
     }
 }
 

@@ -29,6 +29,7 @@ mod gesture;
 mod history;
 mod hit;
 mod id;
+mod layer;
 pub mod line_draft;
 mod mannequin;
 mod marks;
@@ -59,6 +60,7 @@ pub use fabric::{
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
 pub use id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
+pub use layer::MAX_LAYER;
 pub use mannequin::check_mannequin;
 pub use marks::{NotchHit, OutlineHit};
 pub use measure::{
@@ -734,6 +736,13 @@ mod tests {
                 json!({ "type": "setMeshEdgeLength", "pieces": [3], "length": 12.5 }),
             ),
             (
+                Command::SetPieceLayer {
+                    pieces: vec![PieceId(3), PieceId(4)],
+                    layer: 1,
+                },
+                json!({ "type": "setPieceLayer", "pieces": [3, 4], "layer": 1 }),
+            ),
+            (
                 Command::SetMannequin {
                     mannequin: Measurements {
                         height: 168.0,
@@ -1016,7 +1025,8 @@ mod tests {
                         "placement": null,
                         "fold": null,
                         "allowance": { "width": 10.0, "segments": [], "error": null },
-                        "fabric": null
+                        "fabric": null,
+                        "layer": 0
                     }],
                     "seams": [],
                     "fabrics": [],
@@ -1151,6 +1161,7 @@ mod tests {
             CommandError::FabricValueNotValid(fabric::FabricValue::Shear),
             CommandError::MeasurementNotValid(measurement),
             CommandError::MannequinNotValid(toile_avatar::Measurement::Hip),
+            CommandError::LayerNotValid,
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

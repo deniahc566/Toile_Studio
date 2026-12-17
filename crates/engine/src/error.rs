@@ -85,6 +85,8 @@ pub enum CommandError {
     MeasurementNotValid(crate::measure::MeasurementError),
     /// A measurement of the mannequin out of its range (ticket 44, `mannequin.rs`).
     MannequinNotValid(toile_avatar::Measurement),
+    /// A layer above the highest (ticket 46, `layer.rs`).
+    LayerNotValid,
 }
 
 /// The longest piece name, in characters.
@@ -132,6 +134,7 @@ pub const KEYS: &[&str] = &[
     "error.colorNotValid",
     "error.fabricValueNotValid",
     "error.mannequinNotValid",
+    "error.layerNotValid",
 ];
 
 impl CommandError {
@@ -215,6 +218,9 @@ impl CommandError {
                     .key("value", crate::mannequin::value_key(*measurement))
                     .number("min", min)
                     .number("max", max)
+            }
+            Self::LayerNotValid => {
+                Message::new("error.layerNotValid").number("max", crate::layer::MAX_LAYER as f64)
             }
         }
     }
