@@ -51,7 +51,7 @@ pub use fabric::Fabric;
 pub use params::{REST_MAX_SPEED, REST_RMS_SPEED, REST_TIME, SimParams, is_calm};
 pub use remesh::{Carried, ClothState, carry_state};
 pub use setup::{
-    ClothPiece, ClothSetup, Contact, Hinge, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE, MAX_ELEMENTS,
-    PieceSlots, Spring, Triangle, entry, split_entry,
+    BEND_RATIO, ClothPiece, ClothSetup, Contact, Hinge, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE,
+    MAX_ELEMENTS, PieceSlots, Spring, Triangle, entry, split_entry,
 };
 pub use sew::{ClothSeam, SewnSide, cloth_seams, unpin_sewn};

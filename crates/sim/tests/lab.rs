@@ -13,8 +13,10 @@
 //!   gives the shear rigidity by the FAST relation `G = 123 / EB5`.
 //! - Drape (the principle of the Cusick drape tester, BS 5058 / ISO 9073-9): a circle 30 cm across
 //!   on a disc 18 cm across; the drape coefficient and its nodes; the drape coefficient rises with
-//!   the bending length.
-//! - The bending energy of a warp and a weft cylinder at any grain angle (no solver run: quick).
+//!   the bending length. A preset's drape coefficient is the median of five starts (a drape has
+//!   several shapes at rest; ticket 32), and at the app's 20 mm it is within 10 points of 5 mm.
+//! - The bending energy of a warp and a weft cylinder at any grain angle, for warp/weft bending
+//!   ratios from 1 / 20 to 20 (no solver run: quick).
 //!
 //! The solver has no collision and no floor (ticket 13): the table and the disc are pinned
 //! vertices, a clamp's load is extra mass on its vertices. The solver steps as in the app
@@ -28,7 +30,7 @@ use toile_engine::{FabricMeasurements, FabricPreset, HangingTest, PRESETS};
 use toile_mesher::{MeshInput, mesh};
 use toile_sim::energy::hinge_energy;
 use toile_sim::lab::{Cantilever, grain, gravity, piece, strip, vertices};
-use toile_sim::{ClothSetup, CpuSolver, Fabric, SimParams, is_calm};
+use toile_sim::{BEND_RATIO, ClothSetup, CpuSolver, Fabric, SimParams, is_calm};
 
 /// Standard gravity: gram-force to newton.
 const GF: f64 = 9.80665e-3;
@@ -555,9 +557,25 @@ struct Drape {
     count: usize,
 }
 
-/// A circle 30 cm across, flat, its vertices over the 18 cm disc pinned (an internal line on the
-/// disc's edge gives them a ring of vertices), the rest hanging, at rest or after `max_seconds`.
-fn drape(fabric: Fabric, h: f64, max_seconds: f64) -> Drape {
+/// The height (m) of a vertex at the start of the drape run `seed`: 0 for the seed 0 (flat), else
+/// up to ±0.1 mm, a hash of the seed and the vertex.
+fn lift(seed: u64, vertex: usize) -> f32 {
+    if seed == 0 {
+        return 0.0;
+    }
+    let mut h = (vertex as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ seed.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 31;
+    h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^= h >> 29;
+    let unit = (h >> 11) as f64 / (1u64 << 53) as f64;
+    ((unit - 0.5) * 2.0e-4) as f32
+}
+
+/// A circle 30 cm across, its vertices over the 18 cm disc pinned (an internal line on the disc's
+/// edge gives them a ring of vertices), the rest hanging, at rest or after `max_seconds`. It
+/// starts flat, each vertex raised by [`lift`] for the start `seed`.
+fn drape(fabric: Fabric, h: f64, max_seconds: f64, seed: u64) -> Drape {
     let mut input = MeshInput::new(circle(SAMPLE_RADIUS), h);
     let edge = circle(DISC_RADIUS);
     input.internal_lines = vec![Path {
@@ -569,7 +587,8 @@ fn drape(fabric: Fabric, h: f64, max_seconds: f64) -> Drape {
     let positions = mesh
         .positions
         .iter()
-        .map(|p| Vec3::new((p.x * 1.0e-3) as f32, 0.0, (p.y * 1.0e-3) as f32))
+        .enumerate()
+        .map(|(i, p)| Vec3::new((p.x * 1.0e-3) as f32, lift(seed, i), (p.y * 1.0e-3) as f32))
         .collect();
     // The disc's edge is cubic arcs: within 0.03 mm of the circle.
     let pins = vertices(&mesh, |p| p.length() <= DISC_RADIUS + 0.05);
@@ -616,7 +635,7 @@ fn check_drape(scale: f32, edges: &[f64]) -> Vec<f64> {
     let runs: Vec<Drape> = std::thread::scope(|scope| {
         let threads: Vec<_> = edges
             .iter()
-            .map(|&h| scope.spawn(move || drape(fabric, h, 15.0)))
+            .map(|&h| scope.spawn(move || drape(fabric, h, 15.0, 0)))
             .collect();
         threads.into_iter().map(|t| t.join().unwrap()).collect()
     });
@@ -646,11 +665,12 @@ fn check_drape(scale: f32, edges: &[f64]) -> Vec<f64> {
 
 #[test]
 fn drape_coefficient_rises_with_the_bending_length() {
-    // The bending radius at the disc's edge must be several edges long: for this cotton (c 24 / 20
-    // mm) about 8 mm, so h 5 mm is the coarsest mesh that drapes like the finer ones (h 10 mm gives
-    // DC 21 % with 5 nodes against 69 % at 5 mm and 76 % at 2.5 mm: a hinge stores sin²(θ / 2), not
-    // (θ / 2)², so a fold over few edges is too cheap). The stiff fabric checks h against h / 2
-    // here; the slow test below checks the others.
+    // The bending radius at the disc's edge is about 8 mm for this cotton (c 24 / 20 mm). From the
+    // flat start it drapes DC 70 % at h 5 mm, 66 % at 10 mm and 65 % at 20 mm (ticket 32: a hinge
+    // stores tan²(θ / 2); with sin²(θ / 2) h 10 mm gave 21 %, a fold over few edges was too
+    // cheap). At 10 mm a start raised by 0.1 mm can still end folded flat on the disc's edge (DC
+    // 14–24 %, see the README). The stiff fabric checks h against h / 2 here; the slow test below
+    // checks the others.
     let [cotton, double, stiff] = std::thread::scope(|scope| {
         let cotton = scope.spawn(|| check_drape(1.0, &[5.0]));
         let double = scope.spawn(|| check_drape(2.0, &[5.0]));
@@ -679,56 +699,123 @@ fn drape_on_a_mesh_twice_as_fine_changes_by_less_than_10_points() {
 // Bending energy of the anisotropic hinges
 // ---------------------------------------------------------------------------------------------
 
-#[test]
-fn a_warp_or_a_weft_cylinder_stores_the_plate_energy_of_that_direction_at_any_grain_angle() {
-    // A square bent into a cylinder of radius R stores B / (2 R²) per square metre, B the bending
-    // stiffness of the curved direction. The hinges are per edge; the mesher's lattice rows run
-    // along x, so the edge directions relative to the warp change with the grain angle.
+/// The bending energy of a warp and a weft cylinder (radius 0.2 m) on a 100 mm square meshed at
+/// 5 mm, for the warp at each grain angle, against the plate energy `B / (2 R²)` per square metre
+/// of the curved direction: the ratios (warp, weft) for each angle.
+fn cylinders(bend_warp: f32, bend_weft: f32) -> Vec<(f64, f64, f64)> {
     let fabric = Fabric {
-        bend_warp: 2.0e-5,
-        bend_weft: 1.0e-5,
+        bend_warp,
+        bend_weft,
         ..Fabric::COTTON
     };
     let square = strip(DVec2::X, 0.0, 100.0, 100.0, &[], 5.0);
     let radius = 0.2;
-    for degrees in [0.0, 15.0, 30.0, 45.0, 60.0, 75.0, 90.0] {
-        let grain = grain(degrees);
-        let setup = ClothSetup::build(&[piece(
-            &square,
-            fabric,
-            grain,
-            vec![Vec3::ZERO; square.vertex_count()],
-            Vec::new(),
-        )]);
-        for (name, curved, bend) in [
-            ("warp", grain.0, fabric.bend_warp),
-            ("weft", grain.1, fabric.bend_weft),
-        ] {
-            let wrapped: Vec<Vec3> = setup
-                .pattern
-                .iter()
-                .map(|&[x, y]| {
-                    let p = DVec2::new(x as f64, y as f64) * 1.0e-3;
-                    let angle = p.dot(curved) / radius;
-                    Vec3::new(
-                        (radius * angle.sin()) as f32,
-                        p.perp_dot(curved) as f32,
-                        (radius * (1.0 - angle.cos())) as f32,
-                    )
-                })
-                .collect();
-            let energy: f64 = setup
-                .hinges
-                .iter()
-                .map(|h| hinge_energy(h, h.v.map(|v| wrapped[v as usize])) as f64)
-                .sum();
-            let ratio = energy / (0.5 * bend as f64 / (radius * radius) * 0.01);
+    [0.0, 15.0, 30.0, 45.0, 60.0, 75.0, 90.0]
+        .into_iter()
+        .map(|degrees| {
+            let grain = grain(degrees);
+            let setup = ClothSetup::build(&[piece(
+                &square,
+                fabric,
+                grain,
+                vec![Vec3::ZERO; square.vertex_count()],
+                Vec::new(),
+            )]);
+            let [warp, weft] =
+                [(grain.0, fabric.bend_warp), (grain.1, fabric.bend_weft)].map(|(curved, bend)| {
+                    let wrapped: Vec<Vec3> = setup
+                        .pattern
+                        .iter()
+                        .map(|&[x, y]| {
+                            let p = DVec2::new(x as f64, y as f64) * 1.0e-3;
+                            let angle = p.dot(curved) / radius;
+                            Vec3::new(
+                                (radius * angle.sin()) as f32,
+                                p.perp_dot(curved) as f32,
+                                (radius * (1.0 - angle.cos())) as f32,
+                            )
+                        })
+                        .collect();
+                    let energy: f64 = setup
+                        .hinges
+                        .iter()
+                        .map(|h| hinge_energy(h, h.v.map(|v| wrapped[v as usize])) as f64)
+                        .sum();
+                    energy / (0.5 * bend as f64 / (radius * radius) * 0.01)
+                });
+            (degrees, warp, weft)
+        })
+        .collect()
+}
+
+#[test]
+fn a_warp_or_a_weft_cylinder_stores_the_plate_energy_of_that_direction_at_any_grain_angle() {
+    // A square bent into a cylinder of radius R stores B / (2 R²) per square metre, B the bending
+    // stiffness of the curved direction. The hinges are per edge; the mesher's lattice rows run
+    // along x, so the edge directions relative to the warp change with the grain angle. Within
+    // 10 % for a warp/weft bending ratio of 2 (the outline's edges have no hinge; a per-edge
+    // stiffness is exact only for some edge directions; 1 / 2 is in the next test: the soft warp
+    // cylinder stores up to 1.13 ×, 1.14 × with ticket 25's rule).
+    for (bend_warp, bend_weft) in [(2.0e-5, 1.0e-5)] {
+        for (degrees, warp, weft) in cylinders(bend_warp, bend_weft) {
             println!(
-                "cylinder, grain {degrees}°, curved along the {name}: {ratio:.3} × the plate energy"
+                "cylinder, ratio {}, grain {degrees}°: warp {warp:.3}, weft {weft:.3} × the plate \
+                 energy",
+                bend_warp / bend_weft
             );
-            // Within 10 % (the outline's edges have no hinge; a per-edge stiffness is exact
-            // only for some edge directions).
-            assert!((0.9..1.1).contains(&ratio), "{degrees}° {name}: {ratio}");
+            for (name, ratio) in [("warp", warp), ("weft", weft)] {
+                assert!((0.9..1.1).contains(&ratio), "{degrees}° {name}: {ratio}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_bending_ratio_up_to_20_keeps_the_cylinders_bounded() {
+    // Ticket 32 asked for both cylinders within 10 % at a ratio of 10; they are not. A stiffness
+    // per edge cannot do it on the mesher's mesh: its edges spread about ±10° from the lattice
+    // directions, and the soft cylinder gets a leak from the stiff edges (`bend_stiffness`). The
+    // best non-negative stiffness for each edge direction, fitted to this square alone (a linear
+    // program over its hinges at every 5° of grain), is still 12 % off at 10. Beyond
+    // `BEND_RATIO` the hinges keep the geometric mean at 9, so the stiff cylinder stores about
+    // √(9 / ratio) of its plate energy. This test holds what the rule gives on this square, for
+    // the warp or the weft the stiff one: the stiff cylinder within 10 % of min(1, √(9 / ratio)),
+    // the soft one from 0.95 to the bound in the table (measured 1.10 / 1.13 at 2 and 1 / 2,
+    // 1.24 / 1.32 at 5 and 1 / 5, 1.50 / 1.66 at 10, 2.13 / 2.35 at 20). Below zero no hinge goes
+    // (setup.rs tests).
+    for (ratio, soft_bound) in [(2.0f64, 1.15), (5.0, 1.4), (10.0, 1.75), (20.0, 2.45)] {
+        let stiff_part = (BEND_RATIO / ratio).sqrt().min(1.0);
+        for (bend_warp, bend_weft) in [(ratio * 1.0e-5, 1.0e-5), (1.0e-5, ratio * 1.0e-5)] {
+            let mut ranges = [[f64::MAX, 0.0f64]; 2];
+            for (degrees, warp, weft) in cylinders(bend_warp as f32, bend_weft as f32) {
+                let (stiff, soft) = if bend_warp > bend_weft {
+                    (warp, weft)
+                } else {
+                    (weft, warp)
+                };
+                for (range, value) in ranges.iter_mut().zip([stiff, soft]) {
+                    *range = [range[0].min(value), range[1].max(value)];
+                }
+                assert!(
+                    (stiff / stiff_part - 1.0).abs() < 0.1,
+                    "ratio {} {degrees}°: stiff {stiff}",
+                    bend_warp / bend_weft
+                );
+                assert!(
+                    (0.95..soft_bound).contains(&soft),
+                    "ratio {} {degrees}°: soft {soft}",
+                    bend_warp / bend_weft
+                );
+            }
+            println!(
+                "cylinders, ratio {:.2}: the stiff one {:.3}–{:.3} × its plate energy (the hinges \
+                 keep {stiff_part:.3}), the soft one {:.3}–{:.3}",
+                bend_warp / bend_weft,
+                ranges[0][0],
+                ranges[0][1],
+                ranges[1][0],
+                ranges[1][1]
+            );
         }
     }
 }
@@ -849,45 +936,96 @@ fn every_preset_stretch_follows_its_measured_point_and_its_shear_rigidity() {
 /// open slowly: DC 25 % at 16 s, 50 % at 28 s, then it stays within 3 points (ticket 18).
 const PRESET_DRAPE_SECONDS: f64 = 40.0;
 
+/// The starts of a preset's drape ([`lift`]): its DC is the median of these runs. A drape has
+/// several shapes at rest, the more the coarser the mesh and the lighter the fabric: at 20 mm one
+/// start can give a DC 10 points from the others (ticket 32).
+const DRAPE_SEEDS: u64 = 5;
+
+/// Each preset's DC (%) at 5 mm, the median over [`DRAPE_SEEDS`] starts, as the slow test
+/// `every_preset_on_a_mesh_twice_as_fine` measures it (it checks this table within 3 points).
+const DRAPE_AT_5_MM: [(&str, f64); 5] = [
+    ("silk-satin", 57.6),
+    ("cotton-poplin", 57.9),
+    ("cotton-jersey", 16.3),
+    ("wool-suiting", 50.9),
+    ("denim", 90.3),
+];
+
+/// The DC of a preset at 5 mm, from [`DRAPE_AT_5_MM`] (%).
+fn drape_at_5_mm(key: &str) -> f64 {
+    DRAPE_AT_5_MM
+        .iter()
+        .find(|(k, _)| *k == key)
+        .unwrap_or_else(|| panic!("{key}: no DC at 5 mm in DRAPE_AT_5_MM"))
+        .1
+}
+
 /// The drape of a preset at the mesh edge `h`: printed, and within 10 points of the measured DC
-/// if its source gives one. The drape coefficient.
+/// if its source gives one. The drape coefficient (the median of [`DRAPE_SEEDS`] starts).
 fn check_preset_drape(preset: &FabricPreset, fabric: Fabric, h: f64) -> f64 {
     check_fabric_drape(preset.key, fabric, h, preset.drape)
 }
 
-/// The drape of the fabric `name` at the mesh edge `h`: printed, and within 10 points of the
-/// `measured` DC (%) if there is one. The drape coefficient.
+/// The drape of the fabric `name` at the mesh edge `h` from each start of [`DRAPE_SEEDS`] (one
+/// thread each): printed, and the median within 10 points of the `measured` DC (%) if there is
+/// one. The median drape coefficient.
 fn check_fabric_drape(name: &str, fabric: Fabric, h: f64, measured: Option<f64>) -> f64 {
-    let run = drape(fabric, h, PRESET_DRAPE_SECONDS);
+    let runs: Vec<Drape> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..DRAPE_SEEDS)
+            .map(|seed| scope.spawn(move || drape(fabric, h, PRESET_DRAPE_SECONDS, seed)))
+            .collect();
+        threads.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    for (seed, run) in runs.iter().enumerate() {
+        println!(
+            "drape {name} (c {:.1} / {:.1} mm, {} g/m²), h {h} mm, start {seed} ({} vertices, {} \
+             s): DC {:.1} %, {} nodes",
+            Cantilever::bending_length(&fabric, true),
+            Cantilever::bending_length(&fabric, false),
+            fabric.density_gsm,
+            run.count,
+            run.seconds,
+            run.coefficient * 100.0,
+            run.nodes,
+        );
+        assert!((0.0..=1.0).contains(&run.coefficient));
+    }
+    let mut values: Vec<f64> = runs.iter().map(|run| run.coefficient).collect();
+    values.sort_by(f64::total_cmp);
+    let median = values[values.len() / 2];
     println!(
-        "drape {name} (c {:.1} / {:.1} mm, {} g/m²), h {h} mm ({} vertices, {} s): DC {:.1} %, \
-         {} nodes; measured {}",
-        Cantilever::bending_length(&fabric, true),
-        Cantilever::bending_length(&fabric, false),
-        fabric.density_gsm,
-        run.count,
-        run.seconds,
-        run.coefficient * 100.0,
-        run.nodes,
+        "drape {name}, h {h} mm: DC {:.1} % (the median; from {:.1} to {:.1} %); measured {}",
+        median * 100.0,
+        values[0] * 100.0,
+        values[values.len() - 1] * 100.0,
         measured.map_or("none".to_string(), |dc| format!("{dc:.1} %")),
     );
-    assert!((0.0..=1.0).contains(&run.coefficient));
     if let Some(measured) = measured {
         assert!(
-            (run.coefficient * 100.0 - measured).abs() < 10.0,
+            (median * 100.0 - measured).abs() < 10.0,
             "{name} h {h}: DC {} against {measured} %",
-            run.coefficient * 100.0
+            median * 100.0
         );
     }
-    run.coefficient
+    median
 }
 
 #[test]
-fn every_preset_drapes_and_a_heavy_fabric_drapes_differently_from_a_light_one() {
-    // At the app's default mesh edge (20 mm), where light fabrics drape too much (ticket 25):
-    // quick. The slow test below drapes every preset at 5 and 2.5 mm.
+fn every_preset_drapes_at_20_mm_within_10_points_of_its_drape_at_5_mm() {
+    // At the app's default mesh edge (20 mm), against the 5 mm DC of the slow test below (ticket
+    // 32: a hinge stores tan²(θ / 2), so a fold over few edges costs what it does on a fine mesh;
+    // with sin²(θ / 2) silk draped 9 % here against 50 % at 5 mm). Quick.
     let default =
         each_preset(|preset, fabric| (preset.key, check_preset_drape(preset, fabric, 20.0)));
+    for &(key, dc) in &default {
+        let fine = drape_at_5_mm(key);
+        println!(
+            "drape {key}: DC {:.1} % at 20 mm, {fine:.1} % at 5 mm ({:+.1} points)",
+            dc * 100.0,
+            dc * 100.0 - fine
+        );
+        assert!((dc * 100.0 - fine).abs() < 10.0, "{key}: {dc} at 20 mm");
+    }
     let dc = |key: &str| default.iter().find(|r| r.0 == key).unwrap().1;
     // The heaviest and stiffest preset against the lightest.
     let (heavy, light) = (dc("denim"), dc("silk-satin"));
@@ -901,16 +1039,31 @@ fn every_preset_on_a_mesh_twice_as_fine() {
         check_cantilever(preset.key, fabric, true, &[8.0, 16.0]);
         check_cantilever(preset.key, fabric, false, &[8.0, 16.0]);
         check_preset_stretch(preset, fabric, 2.5);
-        let [coarse, fine] = [5.0, 2.5].map(|h| check_preset_drape(preset, fabric, h));
+        // The 5 mm DC is the table that the quick 20 mm test uses; one start at 2.5 mm (14 000
+        // vertices).
+        let coarse = check_preset_drape(preset, fabric, 5.0);
+        let fine = drape(fabric, 2.5, PRESET_DRAPE_SECONDS, 0);
         println!(
-            "drape {}: halving h changes DC by {:+.1} points",
+            "drape {} (h 2.5 mm, start 0, {} vertices, {} s): DC {:.1} %, {} nodes; halving h \
+             changes DC by {:+.1} points",
             preset.key,
-            (fine - coarse) * 100.0
+            fine.count,
+            fine.seconds,
+            fine.coefficient * 100.0,
+            fine.nodes,
+            (fine.coefficient - coarse) * 100.0
+        );
+        let table = drape_at_5_mm(preset.key);
+        assert!(
+            (coarse * 100.0 - table).abs() < 3.0,
+            "{}: DC {coarse} at 5 mm, DRAPE_AT_5_MM has {table} %",
+            preset.key
         );
         assert!(
-            (fine - coarse).abs() < 0.10,
-            "{}: {coarse} vs {fine}",
-            preset.key
+            (fine.coefficient - coarse).abs() < 0.10,
+            "{}: {coarse} vs {}",
+            preset.key,
+            fine.coefficient
         );
     });
 }
