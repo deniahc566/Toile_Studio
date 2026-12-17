@@ -94,7 +94,7 @@ export async function exportChecks(h) {
     await placeOnTorso(page);
     await waitForPlaced(page, 1);
     // Piece 1 in Denim, piece 2 in the default fabric.
-    await page.getByRole('combobox', { name: 'Library', exact: true }).click();
+    await page.getByRole('button', { name: 'Add fabric', exact: true }).click();
     await page.getByRole('option', { name: 'Denim', exact: true }).click();
     await page.getByRole('listbox').waitFor({ state: 'detached' });
     await drawPiece(page, NARROW);

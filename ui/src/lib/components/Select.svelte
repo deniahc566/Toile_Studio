@@ -9,6 +9,9 @@ name or group heading has every word, without letter case or Vietnamese marks ("
 lanh"). The field takes the focus when a mouse or the keyboard opens the list, not a touch (no screen
 keyboard until the person taps the field). In the field the arrows move, Enter chooses and Escape
 closes.
+
+`action` (ticket 62) shows the list from a button ("Add fabric", a plus icon), not a field: a
+choice runs `onchange` and the button stays as it is, so it never looks like a second field.
 -->
 <script lang="ts">
   import { Command, Popover, Select } from 'bits-ui';
@@ -18,6 +21,7 @@ closes.
   import TextField from './TextField.svelte';
   import { getLocale, getPropContext } from '../context.js';
   import { uiText } from '../i18n.js';
+  import type { IconComponent } from '../types.js';
 
   interface Item {
     value: string;
@@ -34,9 +38,11 @@ closes.
     placeholder?: string;
     disabled?: boolean;
     onchange?: (value: string) => void;
+    /** Open the list from a button with this label and icon (an action), not from a field. */
+    action?: { label: string; icon?: IconComponent };
     class?: string;
   }
-  let { items, value = $bindable(''), label, placeholder, disabled = false, onchange, class: cls }: Props = $props();
+  let { items, value = $bindable(''), label, placeholder, disabled = false, onchange, action, class: cls }: Props = $props();
 
   /** The number of items above which the list has a search field. */
   const SEARCH_ABOVE = 12;
@@ -48,6 +54,8 @@ closes.
   const current = $derived(items.find((i) => i.value === value));
   const labelledBy = $derived(label ? labelId : prop?.labelId);
   const searching = $derived(items.length > SEARCH_ABOVE);
+  /** The list in a popover: with a search field, or from an action button. */
+  const popover = $derived(searching || action !== undefined);
   /** The items without a group, then each group. */
   const groups = $derived.by(() => {
     const list: { heading?: string; items: Item[] }[] = [{ items: [] }];
@@ -84,7 +92,7 @@ closes.
 
   function choose(next: string) {
     open = false;
-    value = next;
+    if (!action) value = next;
     onchange?.(next);
   }
 </script>
@@ -95,7 +103,7 @@ closes.
 {/snippet}
 
 {#snippet list()}
-  <Command.Viewport class="tl-select__list" role="listbox" aria-labelledby={labelledBy}>
+  <Command.Viewport class="tl-select__list" role="listbox" aria-labelledby={action ? undefined : labelledBy} aria-label={action?.label}>
     <Command.Empty class="tl-select__empty">{uiText(locale(), 'ui.noMatch', { query })}</Command.Empty>
     {#each groups as group (group.heading ?? '')}
       {#snippet options()}
@@ -130,7 +138,7 @@ closes.
 
 <div class={['tl-control', cls]}>
   {#if label}<span class="tl-label" id={labelId}>{label}</span>{/if}
-  {#if searching}
+  {#if popover}
     <Popover.Root
       bind:open={
         () => open,
@@ -141,10 +149,10 @@ closes.
       }
     >
       <Popover.Trigger
-        class="tl-field tl-select"
-        role="combobox"
-        aria-labelledby={labelledBy}
-        data-placeholder={current ? undefined : ''}
+        class={action ? 'tl-btn' : 'tl-field tl-select'}
+        role={action ? undefined : 'combobox'}
+        aria-labelledby={action ? undefined : labelledBy}
+        data-placeholder={current || action ? undefined : ''}
         {disabled}
         onpointerdowncapture={(event: PointerEvent) => (pointer = event.pointerType)}
         onkeydown={(event: KeyboardEvent) => {
@@ -155,23 +163,29 @@ closes.
           }
         }}
       >
-        {@render trigger()}
+        {#if action}
+          {#if action.icon}<action.icon class="tl-icon" aria-hidden="true" />{/if}
+          {action.label}
+        {:else}
+          {@render trigger()}
+        {/if}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
           class="tl-menu tl-select__menu"
-          aria-labelledby={labelledBy}
+          aria-labelledby={action ? undefined : labelledBy}
+          aria-label={action?.label}
           sideOffset={4}
           collisionPadding={8}
           bind:ref={content}
           onOpenAutoFocus={(event) => {
             // The search field after a mouse or the keyboard, the list after a touch.
             event.preventDefault();
-            (pointer === 'touch' ? command : content?.querySelector('input'))?.focus();
+            (pointer === 'touch' || !searching ? command : content?.querySelector('input'))?.focus();
           }}
         >
           <Command.Root class="tl-select__command" bind:value={highlighted} bind:ref={command} {filter}>
-            <Command.Input bind:value={query} aria-label={uiText(locale(), 'ui.search')}>
+            {#if searching}<Command.Input bind:value={query} aria-label={uiText(locale(), 'ui.search')}>
               {#snippet child({ props })}
                 <TextField
                   {...props}
@@ -184,7 +198,7 @@ closes.
                   placeholder={uiText(locale(), 'ui.search')}
                 />
               {/snippet}
-            </Command.Input>
+            </Command.Input>{/if}
             <!-- The viewport is the listbox (the field's aria-controls, aria-activedescendant and the
                  scrolling): axe takes a listbox that a combobox controls for keyboard access. -->
             <Command.List class="tl-select__frame">

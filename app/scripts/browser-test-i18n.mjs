@@ -218,7 +218,8 @@ export async function i18nChecks({ check, browser, url, axe, shot, canvasInfo, p
     await status(page, '1 chi tiết');
     await afterFrames(page);
     const names = await page.evaluate(() =>
-      [...document.querySelectorAll('[role="tree"] [role="treeitem"]')].map((row) => row.textContent?.trim()),
+      // The piece's name (the row also has its fabric's name after the chip, ticket 62).
+      [...document.querySelectorAll('[role="tree"] [role="treeitem"]')].map((row) => row.querySelector('.tl-tree__name')?.textContent?.trim()),
     );
     assert.deepEqual(names, ['Chi tiết 1']);
     // The inspector of the selected piece, its measures with a decimal comma.

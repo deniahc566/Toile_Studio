@@ -1,14 +1,15 @@
 <!--
 The fabric of the selected pieces in the inspector (ticket 18). "Fabric" puts a fabric of the
-project on the pieces, or the default fabric; "Library" adds a copy of a library fabric (a preset
-measured in a textile lab) and puts it on the pieces. A fabric of the project has a name, a color
+project on the pieces, or the default fabric; the "Add fabric" button (ticket 62: a button, so it is
+not a second select) opens the grouped picker and adds a copy of a library fabric (a preset
+measured in a textile lab) or of one of My fabrics, and puts it on the pieces. A fabric of the project has a name, a color
 (the swatches or a color code: the 3D view shows its pieces in it) and physical properties in
 real units. Each change is a command and one undo step; the project file keeps the fabrics.
 "Measure a fabric" (ticket 26) opens MeasureFabricDialog: a fabric from the user's own measurements.
 The Fabric list shows the fabrics of the project under "In this project"; the section of a measured
 fabric shows the measurements and the date.
 My fabrics (ticket 35): the fabrics of the user, kept on the device for all projects (MyFabrics).
-"Save to My fabrics" keeps a copy of the project fabric. The Library select shows "My fabrics" above
+"Save to My fabrics" keeps a copy of the project fabric. The Add fabric picker shows "My fabrics" above
 the library's fabric types ("Light wovens" … "Heavy wovens", ticket 45): a choice adds a copy to the project and
 puts it on the pieces (one undo step).
 "Manage My fabrics" opens MyFabricsDialog (rename, delete).
@@ -19,6 +20,7 @@ puts it on the pieces (one undo step).
   import Trash from '@lucide/svelte/icons/trash-2';
   import Bookmark from '@lucide/svelte/icons/bookmark';
   import Library from '@lucide/svelte/icons/library';
+  import Plus from '@lucide/svelte/icons/plus';
   import { Button, ColorSwatch, InspectorSection, NumberField, Prop, Select, TextField, toast } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
@@ -107,8 +109,6 @@ puts it on the pieces (one undo step).
       : [],
   );
   let managing = $state(false);
-  /** Increases after each Add: the Library select shows its placeholder again. */
-  let added = $state(0);
   let colorError: MessageKey | '' = $state('');
 
   function setFabric(value: string) {
@@ -124,7 +124,6 @@ puts it on the pieces (one undo step).
     } else if (key) {
       engine.dispatch({ type: 'addFabric', preset: key, name: presetName(key), pieces: editor.selected });
     }
-    added += 1;
   }
 
   async function saveToMine(current: FabricSnapshot) {
@@ -170,12 +169,10 @@ puts it on the pieces (one undo step).
         onchange={setFabric}
       />
     </Prop>
-    {#key added}
-      <Prop label={t('fabric.libraryLabel')}>
-        <Select items={libraryItems} value="" placeholder={t('fabric.add')} onchange={addFabric} />
-      </Prop>
-    {/key}
+    <!-- One select for the pieces' fabric; Add fabric is a button that opens the grouped picker
+         (ticket 62: two look-alike selects confused). -->
     <div class="actions measure">
+      <Select action={{ label: t('fabric.add'), icon: Plus }} items={libraryItems} onchange={addFabric} />
       <Button icon={Ruler} onclick={() => (measuring = true)}>{t('fabric.measure')}</Button>
       {#if myFabrics.available}
         <Button icon={Library} onclick={() => (managing = true)}>{t('fabric.manage')}</Button>

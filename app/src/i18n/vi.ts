@@ -376,7 +376,6 @@ export const vi: Record<MessageKey, string> = {
   'fabric.library': 'vải mẫu',
   'fabric.inProject': 'Trong dự án này',
   'fabric.mine': 'Vải của tôi',
-  'fabric.libraryLabel': 'Vải mẫu',
   'fabric.addFromMine': 'Thêm từ Vải của tôi',
   'fabric.addFromLibrary': 'Thêm từ Vải mẫu',
   'fabric.different': 'Nhiều loại vải',

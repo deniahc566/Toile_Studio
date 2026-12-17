@@ -234,7 +234,7 @@ export async function cpuClothChecks(h) {
       let builds = (await hook(page)).builds;
       await page.getByRole('treeitem', { name: /Front/ }).first().click();
       await page.getByRole('treeitem', { name: /Back/ }).first().click({ modifiers: ['Shift'] });
-      await page.getByRole('combobox', { name: 'Library', exact: true }).click();
+      await page.getByRole('button', { name: 'Add fabric', exact: true }).click();
       await page.getByRole('option', { name: 'Denim', exact: true }).click();
       await page.getByRole('option', { name: 'Denim', exact: true }).waitFor({ state: 'detached' });
       await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 30_000 });

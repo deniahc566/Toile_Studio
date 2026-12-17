@@ -198,6 +198,9 @@ export async function ipadChecks(h) {
         const r = el.getBoundingClientRect();
         if (r.width === 0 || r.height === 0 || getComputedStyle(el).visibility === 'hidden') return false;
         if (el.closest('.tl-statusbar, canvas')) return false;
+        // Under the inspector sheet a pane's control is not a target (it cannot be tapped).
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (hit && !el.contains(hit) && !hit.contains(el)) return false;
         // An element inside another target (an input in its field, a select's trigger in its field) is part of it.
         return !all.some((other) => other !== el && other.contains(el));
       });
@@ -212,6 +215,8 @@ export async function ipadChecks(h) {
           const [a, b] = [boxes[i], boxes[j]];
           const seg = a.el.closest('.tl-seg');
           if (seg && seg === b.el.closest('.tl-seg')) continue;
+          // The inspector sheet is a layer over the panes: its controls and the panes' are not side by side.
+          if (Boolean(a.el.closest('.tl-inspector--sheet')) !== Boolean(b.el.closest('.tl-inspector--sheet'))) continue;
           const overlapX = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
           const overlapY = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
           let gap = null;

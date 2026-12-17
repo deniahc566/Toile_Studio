@@ -89,7 +89,9 @@ export async function fabricChecks(h) {
 
   /** Selects an item of an inspector select (bits-ui): opens it, clicks the option. */
   async function choose(page, select, option) {
-    await page.getByRole('combobox', { name: select, exact: true }).click();
+    // Ticket 62: the library is the Add fabric button's picker, not a second select.
+    const trigger = select === 'Add fabric' ? page.getByRole('button', { name: select, exact: true }) : page.getByRole('combobox', { name: select, exact: true });
+    await trigger.click();
     await page.getByRole('option', { name: option, exact: true }).click();
     await page.getByRole('option', { name: option, exact: true }).waitFor({ state: 'detached' });
   }
@@ -126,7 +128,7 @@ export async function fabricChecks(h) {
     // The default fabric, then Denim from the library on the selected piece.
     const fabricSelect = page.getByRole('combobox', { name: 'Fabric', exact: true });
     assert.match(await fabricSelect.innerText(), /Default fabric \(Cotton poplin\)/);
-    await choose(page, 'Library', 'Denim');
+    await choose(page, 'Add fabric', 'Denim');
     assert.match(await fabricSelect.innerText(), /Denim/);
     assert.equal(await undoLabel(page), 'Undo add fabric');
     assert.equal(await page.getByRole('spinbutton', { name: 'Weight', exact: true }).inputValue(), '340.0');
@@ -156,7 +158,7 @@ export async function fabricChecks(h) {
     // fabric, and rests in another shape.
     await page.getByRole('treeitem', { name: 'Piece 1' }).click();
     const builds = (await page.evaluate(() => window.__toileSimulation.info())).builds;
-    await choose(page, 'Library', 'Silk satin');
+    await choose(page, 'Add fabric', 'Silk satin');
     assert.match(await fabricSelect.innerText(), /Silk satin/);
     await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 10_000 });
     assert.ok((await page.evaluate(() => window.__toileSimulation.info())).carried, 'the cloth went on from its state');
@@ -257,7 +259,8 @@ export async function fabricChecks(h) {
     await page.getByRole('menuitem', { name: 'Heavy wovens', exact: true }).waitFor({ state: 'detached' });
     assert.equal(await trigger.evaluate((el) => el === document.activeElement), true, 'Left closes the submenu and returns to Fabric');
     await page.keyboard.press('Escape');
-    await page.getByRole('menu').waitFor({ state: 'detached' });
+    // The menu and its submenu close together (ticket 62: they fade out): wait for both.
+    await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
     await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents !== 'none');
 
     // Right click on a selected row: Denim from the library on both pieces.
@@ -319,7 +322,7 @@ export async function fabricChecks(h) {
       // Both pieces, in one change.
       await page.getByRole('treeitem', { name: /Front/ }).first().click();
       await page.getByRole('treeitem', { name: /Back/ }).first().click({ modifiers: ['Shift'] });
-      await choose(page, 'Library', name);
+      await choose(page, 'Add fabric', name);
       await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 20_000 });
       const after = await hook(() => window.__toileSimulation.slots());
       const info = await hook(() => window.__toileSimulation.info());
@@ -373,9 +376,9 @@ export async function fabricChecks(h) {
     await page.getByRole('treeitem', { name: /Back/ }).first().click({ modifiers: ['Shift'] });
 
     // The open list: the five headings in order, every preset, the search field with the focus (a mouse opened it).
-    const library = page.getByRole('combobox', { name: 'Library', exact: true });
+    const library = page.getByRole('button', { name: 'Add fabric', exact: true });
     await library.click();
-    const list = page.getByRole('listbox', { name: 'Library' });
+    const list = page.getByRole('listbox', { name: 'Add fabric' });
     const search = page.getByRole('combobox', { name: 'Search' });
     await search.waitFor();
     await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'), null, { timeout: 5_000 });
@@ -385,7 +388,7 @@ export async function fabricChecks(h) {
     assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), `the headings in order: ${text}`);
     const presets = await list.getByRole('option').count();
     assert.ok(presets >= 30, `${presets} presets`);
-    await axe(page, 'the library select with its search field');
+    await axe(page, 'the Add fabric picker with its search field');
     await shot(page, 'library-search');
 
     /** Puts the library preset `name` on both pieces from the search field; the cloth goes on in it. */

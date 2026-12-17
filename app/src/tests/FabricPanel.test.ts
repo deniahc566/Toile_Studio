@@ -76,7 +76,10 @@ describe('FabricPanel (ticket 18)', () => {
     expect(fabric.properties).toEqual(denim.properties);
     expect(project(engine).pieces.map((p) => p.fabric)).toEqual([fabric.id, null]);
     expect(engine.snapshot?.undo).toBe('undo.addFabric');
-    expect(screen.getByText('Add a fabric')).toBeTruthy();
+    // One select for the fabric; Add fabric is a button that opens the picker (ticket 62).
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
+    // The picker is a popover (a dialog) with the list in it.
+    expect(screen.getByRole('button', { name: 'Add fabric' }).getAttribute('aria-haspopup')).toBe('dialog');
 
     const weight = screen.getByRole('spinbutton', { name: 'Weight' }) as HTMLInputElement;
     expect(weight.value).toBe('340.0');
