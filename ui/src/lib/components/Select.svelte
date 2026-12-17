@@ -145,9 +145,10 @@ choose, as on the closed field; Escape closes the list.
     }
   }
 
-  /** A press in the search field is in the list, not outside it. */
+  /** A press in the search field (or between it and the options) is in the list, not outside it. */
   function onInteractOutside(event: Event) {
-    if (field && event.target instanceof Node && field.parentElement?.contains(event.target)) event.preventDefault();
+    const menu = field?.closest('.tl-select__menu');
+    if (menu && event.target instanceof Node && menu.contains(event.target)) event.preventDefault();
   }
 </script>
 

@@ -696,7 +696,7 @@ export const vi: Record<MessageKey, string> = {
   'preset.fleece.assumed': 'Định lượng 300 g/m², trong khoảng đó. B 0,08 (cột vòng) và 0,05 (hàng vòng) gf·cm²/cm: lớn hơn khoảng vải dệt kim, vì nỉ chải lông dày. Độ trượt 0,5 gf/(cm·độ), E100 8 % và 20 %, độ dày 2,0 mm, ma sát 0,55: không đo.',
   'preset.scuba.name': 'Vải scuba',
   'preset.scuba.source': 'Toile chưa có nguồn nào ghi số liệu của vải scuba (vải dệt kim hai mặt dày, polyester và spandex).',
-  'preset.scuba.assumed': 'Mọi giá trị đều là giả định: định lượng 300 g/m²; B 0,15 gf·cm²/cm (cột vòng và hàng vòng), lớn hơn khoảng vải dệt kim của US 5427156 (0,002–0,050), vì scuba chắc; E100 15 % và 20 %; độ trượt 0,5 gf/(cm·độ), nửa dưới của khoảng vải dệt kim; độ dày 1,6 mm; ma sát 0,45. Với 0,8, phép thử canh xéo đọc thấp hơn G 16 %: công thức FAST tính cả độ giãn của sợi vào độ trượt.',
+  'preset.scuba.assumed': 'Mọi giá trị đều là giả định. Định lượng 300 g/m²; B 0,15 gf·cm²/cm (cột vòng và hàng vòng), lớn hơn khoảng vải dệt kim của US 5427156 (0,002–0,050), vì scuba chắc. E100 15 % và 20 %; độ trượt 0,5 gf/(cm·độ), nửa dưới của khoảng vải dệt kim; độ dày 1,6 mm; ma sát 0,45. Với 0,8, phép thử canh xéo đọc thấp hơn G 16 %: công thức FAST tính cả độ giãn của sợi vào độ trượt.',
 
   'presetFamily.light': 'Vải dệt thoi mỏng',
   'presetFamily.shirt': 'Vải sơ mi',

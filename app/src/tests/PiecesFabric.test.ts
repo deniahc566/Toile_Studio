@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { createRawSnippet, flushSync } from 'svelte';
 import { ToileProvider, toasts } from '@toile/ui';
@@ -85,7 +85,9 @@ describe('Fabric from the pieces list (ticket 37)', () => {
     expect(items().map((el) => el.textContent?.trim()).filter((text) => families.includes(text ?? ''))).toEqual(families);
     await user.click(item('Heavy wovens'));
     await waitFor(() => expect(item('Denim')).toBeTruthy());
-    await user.click(item('Denim'));
+    // A click without a pointer move: jsdom has no layout, so a move to the inner submenu reads
+    // as leaving it (Bits UI's pointer grace) and can close it first.
+    fireEvent.click(item('Denim'));
     flushSync();
     const after = engine.snapshot!.project!;
     expect(after.fabrics.map((f) => f.name)).toEqual(['Denim']);
