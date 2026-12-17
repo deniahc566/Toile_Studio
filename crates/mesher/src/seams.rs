@@ -20,6 +20,11 @@
 //! piece on the other side of the seam too (the simulation then keeps that piece's state as it
 //! is). A fresh [`mesh_inputs`] (a project opened, the tests) does not depend on what came before.
 //!
+//! Darts and pleats (ticket 47): `Engine::dart_seams` are seams of a piece with itself (the legs
+//! of a dart, the folded top of a pleat); their counts come first, fresh (they re-mesh only their
+//! own piece). A seam of the project over a dart or a pleat skips the segments they take in
+//! (`Piece::intake_segments`): its side has a gap there ([`side_runs`]).
+//!
 //! Folded pieces (ticket 09): seams name the real points of the drawn half; in the mesh of the
 //! full piece the edges of a real segment are those of the full outline segment `k` whose
 //! `PieceGeometry::segments[k]` is that segment, not mirrored ([`span_segments`]). A side on the
@@ -69,8 +74,10 @@ pub fn mesh_inputs_keeping(engine: &Engine, kept: &mut SeamCounts) -> Vec<(Piece
 /// The full outline segments of a seam side, in outline order: indices into
 /// `geometry.segments` (the piece's [`PieceGeometry`]), which are the mesh's outline segments
 /// ([`Mesh::segment_vertices`]). A side on the mirrored half has the images of its segments; in
-/// the full outline they run from the image of `to` to the image of `from`. `None` if the span
-/// does not resolve on the piece (a seam whose point is gone is removed after the next command).
+/// the full outline they run from the image of `to` to the image of `from`. The segments that a
+/// dart or a pleat takes in (ticket 47) are not in it, unless the side has only such segments (a
+/// side of a dart's or a pleat's own seam). `None` if the span does not resolve on the piece (a
+/// seam whose point is gone is removed after the next command).
 pub fn span_segments(
     piece: &Piece,
     geometry: &PieceGeometry,
@@ -79,8 +86,12 @@ pub fn span_segments(
     if span.piece != piece.id() {
         return None;
     }
-    let mut segments = piece
-        .span_segments(span.from, span.to)?
+    let mut starts = piece.span_segments(span.from, span.to)?;
+    let intake = piece.intake_segments();
+    if starts.iter().any(|s| !intake.contains(s)) {
+        starts.retain(|s| !intake.contains(s));
+    }
+    let mut segments = starts
         .iter()
         .map(|&start| {
             geometry
@@ -96,38 +107,63 @@ pub fn span_segments(
 }
 
 /// The mesh vertices of a seam side, from its start to its end: from `span.from` to `span.to`,
-/// or on the mirrored half from the image of `from` to the image of `to` ([`span_segments`],
-/// [`span_vertices`]). `None` if the span does not resolve on the piece or its mesh.
+/// or on the mirrored half from the image of `from` to the image of `to` ([`side_runs`], one
+/// after the other: over a dart, the vertex where the edge comes back follows the one where it
+/// leaves). `None` if the span does not resolve on the piece or its mesh.
 pub fn side_vertices(
     piece: &Piece,
     geometry: &PieceGeometry,
     mesh: &Mesh,
     span: &EdgeSpan,
 ) -> Option<Vec<u32>> {
-    let mut vertices = span_vertices(mesh, &span_segments(piece, geometry, span)?)?;
+    Some(side_runs(piece, geometry, mesh, span)?.concat())
+}
+
+/// The mesh vertices of a seam side in its runs, from its start to its end: one run, or (a side
+/// over a dart or a pleat, ticket 47) one run for each part between the segments that they take
+/// in. `None` if the span does not resolve on the piece or its mesh.
+pub fn side_runs(
+    piece: &Piece,
+    geometry: &PieceGeometry,
+    mesh: &Mesh,
+    span: &EdgeSpan,
+) -> Option<Vec<Vec<u32>>> {
+    let mut runs = span_runs(mesh, &span_segments(piece, geometry, span)?)?;
     if span.mirrored {
-        vertices.reverse();
+        runs.reverse();
+        for run in &mut runs {
+            run.reverse();
+        }
     }
-    Some(vertices)
+    Some(runs)
 }
 
 /// The mesh vertices along the outline segments `segments` (they follow each other, in outline
 /// order), from the start of the first to the end of the last. `None` if a segment is not in the
 /// mesh or the segments do not follow each other.
 pub fn span_vertices(mesh: &Mesh, segments: &[usize]) -> Option<Vec<u32>> {
-    let mut vertices: Vec<u32> = Vec::new();
+    match span_runs(mesh, segments)?.as_slice() {
+        [run] => Some(run.clone()),
+        _ => None,
+    }
+}
+
+/// The mesh vertices along the outline segments `segments` (in outline order), in runs: a new
+/// run where a segment does not start at the end of the one before. `None` if a segment is not
+/// in the mesh.
+fn span_runs(mesh: &Mesh, segments: &[usize]) -> Option<Vec<Vec<u32>>> {
+    let mut runs: Vec<Vec<u32>> = Vec::new();
     for &k in segments {
         let list = mesh.segment_vertices(k);
         if list.len() < 2 {
             return None;
         }
-        match vertices.last() {
-            None => vertices.extend(list),
-            Some(&last) if last == list[0] => vertices.extend(&list[1..]),
-            Some(_) => return None,
+        match runs.last_mut() {
+            Some(run) if run.last() == Some(&list[0]) => run.extend(&list[1..]),
+            _ => runs.push(list.to_vec()),
         }
     }
-    (vertices.len() >= 2).then_some(vertices)
+    (!runs.is_empty()).then_some(runs)
 }
 
 /// One side of a seam: its piece, its real segments (the start point of each, on the drawn half:
@@ -177,12 +213,18 @@ pub fn seam_edge_counts_keeping(
         })
     };
     let mut seams = Vec::new();
-    for seam in engine.seams() {
+    // The darts and pleats first, then the seams of the project (`false`: no kept count).
+    for (seam, keep) in engine
+        .dart_seams()
+        .iter()
+        .map(|seam| (seam, false))
+        .chain(engine.seams().iter().map(|seam| (seam, true)))
+    {
         if let (Some(a), Some(b)) = (side(&seam.a), side(&seam.b)) {
-            seams.push((seam.id, a, b));
+            seams.push((seam.id, keep, a, b));
         }
     }
-    for (id, a, b) in &seams {
+    for (id, keep, a, b) in &seams {
         // The fixed edges of each side, its free segments, and the count it would like.
         let split = |side: &Side| {
             let mut sum = 0;
@@ -211,7 +253,7 @@ pub fn seam_edge_counts_keeping(
             (false, true) => fixed_b,
             (false, false) => {
                 let fresh = want_a.max(want_b).max(least);
-                match previous.get(id) {
+                match previous.get(id).filter(|_| *keep) {
                     Some(&last) if last >= least && keeps(last, fresh) => last,
                     _ => fresh,
                 }
@@ -221,7 +263,9 @@ pub fn seam_edge_counts_keeping(
             // One side is fixed with fewer edges than the other side's segments need.
             continue;
         }
-        kept.insert(*id, count);
+        if *keep {
+            kept.insert(*id, count);
+        }
         for (side, free, already) in [(a, &free_a, fixed_a), (b, &free_b, fixed_b)] {
             let lengths: Vec<f64> = free.iter().map(|&i| side.lengths[i]).collect();
             for (&i, n) in free.iter().zip(share(count - already, &lengths)) {
