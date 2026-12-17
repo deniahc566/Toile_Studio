@@ -11,9 +11,10 @@
 //! The page and the worker share no memory (no `SharedArrayBuffer`, so no cross-origin isolation
 //! headers): each message is one transferred `ArrayBuffer` ([`crate::cloth_wire`]).
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::{Arc, Weak};
 
 use glam::Vec3;
 use js_sys::{Array, Function, Promise, Uint8Array};
@@ -45,8 +46,8 @@ const TIMED_FRAMES: u32 = 30;
 pub(crate) struct WorkerLink {
     worker: web_sys::Worker,
     inbox: Rc<RefCell<Inbox>>,
-    /// The avatar's collision field was sent.
-    body_sent: Cell<bool>,
+    /// The avatar's collision field that was sent last (a new avatar has a new one: ticket 44).
+    body_sent: RefCell<Weak<Body>>,
     _on_message: Closure<dyn FnMut(web_sys::MessageEvent)>,
     _on_error: Closure<dyn FnMut(web_sys::Event)>,
 }
@@ -198,7 +199,7 @@ impl WorkerLink {
         Self {
             worker,
             inbox,
-            body_sent: Cell::new(false),
+            body_sent: RefCell::new(Weak::new()),
             _on_message: on_message,
             _on_error: on_error,
         }
@@ -215,15 +216,16 @@ impl WorkerLink {
 
     /// Posts the bytes of a message (one transferred `ArrayBuffer`).
     fn send(&self, message: &[u8]) {
+        let buffer = Uint8Array::from(message).buffer();
+        self.deliver(|worker| worker.post_message_with_transfer(&buffer, &Array::of1(&buffer)));
+    }
+
+    /// Posts with `post` unless the worker stopped; if the post fails, the worker stops.
+    fn deliver(&self, post: impl FnOnce(&web_sys::Worker) -> Result<(), JsValue>) {
         if self.inbox.borrow().error.is_some() {
             return;
         }
-        let bytes = Uint8Array::from(message);
-        let buffer = bytes.buffer();
-        if let Err(error) = self
-            .worker
-            .post_message_with_transfer(&buffer, &Array::of1(&buffer))
-        {
+        if let Err(error) = post(&self.worker) {
             let message = error
                 .dyn_ref::<js_sys::Error>()
                 .map(|e| String::from(e.message()))
@@ -233,11 +235,24 @@ impl WorkerLink {
         }
     }
 
-    /// Sends the avatar's collision field once (before the first setup that collides).
-    pub(crate) fn send_body(&self, body: &Body) {
-        if !self.body_sent.replace(true) {
-            self.post(&Request::Body(body.to_bytes()));
+    /// Sends the avatar's collision field before the first setup that collides with it, once
+    /// per field: `field` is its bytes (`bodyField()`), which JavaScript has. The worker gets a
+    /// copy of them (a `Uint8Array`, not a message of the wire): the page does not write them
+    /// again.
+    pub(crate) fn send_body(&self, body: &Arc<Body>, field: &Uint8Array) {
+        let body = Arc::downgrade(body);
+        if self.body_sent.borrow().ptr_eq(&body) {
+            return;
         }
+        // A view is sent with its whole buffer: a view of a part goes as a copy of that part.
+        let whole = field.byte_offset() == 0 && field.byte_length() == field.buffer().byte_length();
+        let field = if whole {
+            field.clone()
+        } else {
+            field.slice(0, field.length())
+        };
+        self.deliver(|worker| worker.post_message(&field));
+        *self.body_sent.borrow_mut() = body;
     }
 
     /// The cloth is removed: the worker lets its solver go.

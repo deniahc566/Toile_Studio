@@ -44,6 +44,7 @@ use serde::Serialize;
 use toile_engine::geometry::Point;
 use toile_engine::{FabricProperties, PieceId, Placement, PointId, Seam};
 use toile_mesher::MeshState;
+use toile_sim::body::HEADER;
 use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch, vec4_positions};
 use toile_sim::{
     Body, Carried, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, carry_state, cloth_seams,
@@ -152,7 +153,9 @@ enum BodyState {
     /// `setBody` was not called yet: the cloth waits.
     #[default]
     Waiting,
-    Ready(Arc<Body>),
+    /// The field, and its bytes in JavaScript (`setBody`; the cloth worker gets a copy of them,
+    /// ticket 41).
+    Ready(Arc<Body>, js_sys::Uint8Array),
     /// No field (it could not be made): the cloth falls through the avatar.
     Without,
 }
@@ -233,8 +236,8 @@ impl ViewportCanvas {
                 .filter(|link| link.error().is_none())
                 // The message is a key of the app's catalogs (ticket 39).
                 .ok_or_else(|| JsError::new("simulation.notReady"))?;
-            if let Some(body) = &setup.body {
-                link.send_body(body);
+            if let (Some(_), BodyState::Ready(body, field)) = (&setup.body, &self.sim.body) {
+                link.send_body(body, field);
             }
             return Ok(Cloth::Cpu(CpuCloth::new(&self.gpu, link, setup, params)));
         }
@@ -440,7 +443,7 @@ impl ViewportCanvas {
         let seams = cloth_seams(&core, &pieces);
         unpin_sewn(&mut pieces, &seams);
         let mut setup = ClothSetup::sewn(&pieces, &seams);
-        if let BodyState::Ready(body) = &self.sim.body {
+        if let BodyState::Ready(body, _) = &self.sim.body {
             setup = setup.with_body(body.clone());
         }
         drop(pieces);
@@ -551,11 +554,9 @@ impl ViewportCanvas {
     /// the cloth is built (`clothSync` says "body" until then). Throws an `Error` if the bytes
     /// are not a field; then nothing changes.
     #[wasm_bindgen(js_name = setBody)]
-    pub fn set_body(&mut self, field: Option<Vec<u8>>) -> Result<(), JsError> {
+    pub fn set_body(&mut self, field: Option<js_sys::Uint8Array>) -> Result<(), JsError> {
         self.sim.body = match field {
-            Some(bytes) => BodyState::Ready(Arc::new(
-                Body::from_bytes(&bytes).map_err(|e| JsError::new(&e.to_string()))?,
-            )),
+            Some(bytes) => BodyState::Ready(Arc::new(body_of(&bytes)?), bytes),
             None => BodyState::Without,
         };
         Ok(())
@@ -796,6 +797,17 @@ impl ViewportCanvas {
             .collect();
         Float32Array::from(&floats[..])
     }
+}
+
+/// The collision field in the bytes of `bodyField()`, copied once, straight into its values (the
+/// page's canvas and the cloth worker take it this way).
+pub(crate) fn body_of(field: &js_sys::Uint8Array) -> Result<Body, JsError> {
+    let len = field.length() as usize;
+    let header = field.subarray(0, len.min(HEADER) as u32).to_vec();
+    Body::from_header(&header, len, |values| {
+        field.subarray(HEADER as u32, len as u32).copy_to(values);
+    })
+    .map_err(|e| JsError::new(&e.to_string()))
 }
 
 /// The avatar's collision field (ticket 15): the signed distance field of the bundled mannequin

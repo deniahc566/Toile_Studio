@@ -33,14 +33,14 @@ extern "C" {
 }
 
 impl ClothRunner {
+    /// The avatar's collision field for the setups that collide.
+    pub(crate) fn set_body(&mut self, body: Body) {
+        self.body = Some(Arc::new(body));
+    }
+
     /// Does what `request` asks; returns the reply to send (its bytes), if it has one.
     pub(crate) fn handle(&mut self, request: Request) -> Result<Option<Vec<u8>>, String> {
         match request {
-            Request::Body(bytes) => {
-                self.body = Some(Arc::new(
-                    Body::from_bytes(&bytes).map_err(|e| e.to_string())?,
-                ));
-            }
             Request::Setup {
                 params,
                 mut setup,
@@ -157,6 +157,14 @@ impl ClothWorker {
         }
     }
 
+    /// Takes the avatar's collision field (the bytes of `bodyField()`, copied once into the
+    /// field) for the setups that collide. Throws an `Error` if the bytes are not a field.
+    #[wasm_bindgen(js_name = setBody)]
+    pub fn set_body(&mut self, field: &js_sys::Uint8Array) -> Result<(), JsError> {
+        self.runner.set_body(crate::simulation::body_of(field)?);
+        Ok(())
+    }
+
     /// Does what the page's message asks. Throws an `Error` if the message is damaged.
     pub fn handle(&mut self, message: &[u8]) -> Result<Option<Vec<u8>>, JsError> {
         let request = Request::decode(message).map_err(|e| JsError::new(&e.to_string()))?;
@@ -229,8 +237,9 @@ mod tests {
         let params = SimParams::default();
         let mut reference = CpuSolver::new(setup.clone(), params);
         let mut runner = ClothRunner::default();
-        let body = setup.body.as_ref().expect("a body").to_bytes();
-        assert_eq!(send(&mut runner, Request::Body(body)), None);
+        // The field goes as its bytes (not a message of the wire).
+        let bytes = setup.body.as_ref().expect("a body").to_bytes();
+        runner.set_body(Body::from_bytes(&bytes).expect("a field"));
         let without_body = ClothSetup {
             body: None,
             ..setup.clone()

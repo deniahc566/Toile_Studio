@@ -23,13 +23,12 @@ use toile_sim::{
     PieceSlots, SimParams, Spring, Triangle, split_entry,
 };
 
-/// What the page asks the worker.
+/// What the page asks the worker. (The avatar's collision field goes before a setup that
+/// collides: the bytes of `bodyField()` as a `Uint8Array`, `WorkerLink::send_body`.)
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Request {
-    /// The avatar's collision field (`Body::to_bytes`), once, before a setup that collides.
-    Body(Vec<u8>),
     /// A new cloth: the solver starts at the setup's first positions. `body`: it collides with
-    /// the field of [`Request::Body`].
+    /// the worker's collision field.
     Setup {
         params: SimParams,
         setup: Box<ClothSetup>,
@@ -97,7 +96,6 @@ impl std::fmt::Display for WireError {
     }
 }
 
-const BODY: u32 = 1;
 const SETUP: u32 = 2;
 const CLEAR: u32 = 3;
 const RESET: u32 = 4;
@@ -208,9 +206,6 @@ impl Request {
     pub(crate) fn encode(&self) -> Vec<u8> {
         let mut w = Writer::default();
         match self {
-            Request::Body(bytes) => {
-                w.u32(BODY).list(bytes);
-            }
             Request::Setup {
                 params,
                 setup,
@@ -260,7 +255,6 @@ impl Request {
     pub(crate) fn decode(bytes: &[u8]) -> Result<Request, WireError> {
         let mut r = Reader::new(bytes);
         let request = match r.u32()? {
-            BODY => Request::Body(r.list()?),
             SETUP => {
                 let body = r.u32()? != 0;
                 let params = read_params(&mut r)?;
@@ -662,7 +656,6 @@ mod tests {
             }],
         };
         let requests = [
-            Request::Body(vec![1, 2, 3, 4, 5]),
             Request::Setup {
                 params: SimParams::INTERACTIVE,
                 setup: Box::new(setup.clone()),
