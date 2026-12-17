@@ -100,11 +100,11 @@ class FakeHost implements SimulationHost {
   requests = 0;
   prepared = 0;
   released = 0;
-  bodyPending = false;
-  prepareBody(): void {
+  pending = false;
+  prepareSimulation(): void {
     this.prepared += 1;
   }
-  releaseBody(): void {
+  releaseSimulation(): void {
     this.released += 1;
   }
   requestFrame(): void {
@@ -175,11 +175,11 @@ describe('Simulation', () => {
   it('asks for the field at Simulate and says "Preparing the avatar" while it waits', () => {
     const { host, canvas, simulation } = setup();
     canvas.sync = 'body';
-    host.bodyPending = true;
+    host.pending = true;
     simulation.play();
     expect(host.prepared).toBeGreaterThan(0);
     expect(simulation.label).toBe('Preparing the avatar');
-    host.bodyPending = false;
+    host.pending = false;
     expect(simulation.label).toBe('Meshing');
   });
 

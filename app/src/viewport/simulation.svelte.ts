@@ -59,12 +59,12 @@ export interface SimulationHost {
   requestFrame(): void;
   /** The cloth drag (ticket 17): the simulation says when a press can take the cloth. */
   cloth?: { draggable(): boolean; moved(): void } | null;
-  /** Starts making the avatar's collision field (ticket 29: only the first Simulate does). */
-  prepareBody?(): void;
+  /** Starts what the cloth waits for: the avatar's collision field (ticket 29: the first Simulate) and, without WebGPU, the cloth worker (ticket 41). */
+  prepareSimulation?(): void;
   /** The simulation is off: no field is made for the avatars to come (ticket 44) until it asks again. */
-  releaseBody?(): void;
-  /** The field was asked for and is not made yet. */
-  readonly bodyPending?: boolean;
+  releaseSimulation?(): void;
+  /** The field or the cloth worker was asked for and is not ready yet. */
+  readonly pending?: boolean;
 }
 
 /** Turns meshing on while the simulation needs meshes (MeshStore). */
@@ -195,7 +195,7 @@ export class Simulation {
 
   /** The status bar text: "Preparing the avatar" while the first Simulate waits for the collision field. */
   get label(): string {
-    return t(this.state === 'waiting' && this.#host.bodyPending ? preparingLabel : simulationLabels[this.state]);
+    return t(this.state === 'waiting' && this.#host.pending ? preparingLabel : simulationLabels[this.state]);
   }
 
   /** Running or about to run (the Simulate button shows Pause). */
@@ -224,7 +224,7 @@ export class Simulation {
     }
     this.state = 'waiting';
     // The field is made while the meshes are (the first Simulate only; the view keeps it).
-    this.#host.prepareBody?.();
+    this.#host.prepareSimulation?.();
     this.#meshes.setNeeded(true);
     this.sync();
   }
@@ -254,7 +254,7 @@ export class Simulation {
     const fresh = canvas !== this.#canvas || !canvas.hasCloth;
     // Wait for the meshes, or for the avatar's collision field (ticket 15; a frame of the 3D view
     // calls sync again when it comes).
-    if (sync === 'body') this.#host.prepareBody?.();
+    if (sync === 'body') this.#host.prepareSimulation?.();
     if ((sync === 'meshing' || sync === 'body') && (fresh || this.state === 'waiting')) {
       this.state = 'waiting';
       return;
@@ -354,7 +354,7 @@ export class Simulation {
     this.frameMs = null;
     this.cpuFrameMs = null;
     this.#meshes.setNeeded(false);
-    this.#host.releaseBody?.();
+    this.#host.releaseSimulation?.();
     const canvas = this.#host.wasm;
     if (canvas?.hasCloth) {
       canvas.clearCloth();
