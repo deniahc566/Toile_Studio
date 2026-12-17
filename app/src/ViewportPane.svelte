@@ -7,8 +7,12 @@ and diagnostics.
 Ticket 14: the canvas draws the placed pieces (the selection is the 2D selection). Show placement
 points (or a selection of pieces that are not on the avatar) shows the placement points; a tap on
 one puts the selected pieces there. A drag on a selected placed piece moves it on the avatar.
+
+Ticket 33: Fit map (a view setting, also in the View menu) colors the cloth by its strain and shows
+its legend at the bottom right.
 -->
 <script lang="ts">
+  import Gauge from '@lucide/svelte/icons/gauge';
   import House from '@lucide/svelte/icons/house';
   import MapPin from '@lucide/svelte/icons/map-pin';
   import Pause from '@lucide/svelte/icons/pause';
@@ -22,7 +26,10 @@ one puts the selected pieces there. A drag on a selected placed piece moves it o
   import { Engine } from './generated/toile_web.js';
   import type { GpuStore } from './gpu.svelte.js';
   import { ArrangeInput } from './viewport/arrange-input.js';
+  import FitMapLegend from './viewport/FitMapLegend.svelte';
+  import { fitMapTestHook } from './viewport/fit-map.js';
   import PlacementMarkers from './viewport/PlacementMarkers.svelte';
+  import type { ViewSettings } from './viewport/view-settings.svelte.js';
   import type { ViewportView } from './viewport/viewport-view.svelte.js';
   import { simulateShortcutLabel, type Simulation } from './viewport/simulation.svelte.js';
 
@@ -37,8 +44,10 @@ one puts the selected pieces there. A drag on a selected placed piece moves it o
     /** The cloth simulation (ticket 13), and whether there is something to simulate (a piece on the avatar). */
     simulation?: Simulation;
     canSimulate?: boolean;
+    /** The view settings: the fit map (ticket 33). */
+    settings?: ViewSettings;
   }
-  let { engine, gpu, view, editor, resetShortcut, simulation, canSimulate = false }: Props = $props();
+  let { engine, gpu, view, editor, resetShortcut, simulation, canSimulate = false, settings }: Props = $props();
 
   /** Show placement points (the pane header): UI state. */
   let showPoints = $state(false);
@@ -72,6 +81,17 @@ one puts the selected pieces there. A drag on a selected placed piece moves it o
   const pointsShown = $derived(showCanvas && editor.canEdit && (showPoints || unplaced));
 
   $effect(() => view.setSelection(editor.selected));
+  const fitMap = $derived(settings?.fitMap ?? false);
+  $effect(() => view.setFitMap(fitMap));
+  // The browser test's hook for the fit map (not used by the UI).
+  $effect(() => {
+    if (!showCanvas) return;
+    const hook = globalThis as { __toileFitMap?: unknown };
+    hook.__toileFitMap = fitMapTestHook(() => view.wasm);
+    return () => {
+      delete hook.__toileFitMap;
+    };
+  });
   $effect(() => view.setShowPoints(pointsShown));
   $effect(() => {
     void engine.snapshot;
@@ -126,6 +146,14 @@ one puts the selected pieces there. A drag on a selected placed piece moves it o
         onclick={() => simulation.reset()}
       />
     {/if}
+    {#if showCanvas && settings}
+      <IconButton
+        icon={Gauge}
+        label="Fit map"
+        pressed={fitMap}
+        onclick={() => settings.setFitMap(!fitMap)}
+      />
+    {/if}
     {#if showCanvas}
       <IconButton
         icon={MapPin}
@@ -160,10 +188,14 @@ one puts the selected pieces there. A drag on a selected placed piece moves it o
         data-target-z={round(view.camera?.targetZ, 4)}
         data-placed={view.placedCount}
         data-points={pointsShown ? '' : undefined}
+        data-fit-map={fitMap ? '' : undefined}
         tabindex="0"
         aria-label="3D view canvas"
       ></canvas>
       <PlacementMarkers markers={view.markers} />
+      {#if fitMap}
+        <FitMapLegend hasCloth={simulation?.hasCloth ?? false} />
+      {/if}
       {#if message || pointsShown}
         <p class="hint" data-testid="placement-hint">{message ?? pointsHint}</p>
       {/if}

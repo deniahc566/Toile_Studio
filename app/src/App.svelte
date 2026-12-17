@@ -60,6 +60,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import { loadBodyField } from './viewport/body-field.js';
   import { cameraCommandFor, cameraCommands, type CameraCommand } from './viewport/camera-commands.js';
   import { ViewportView } from './viewport/viewport-view.svelte.js';
+  import { ViewSettings } from './viewport/view-settings.svelte.js';
   import { Simulation, isSimulateShortcut } from './viewport/simulation.svelte.js';
   import type { Engine } from './generated/toile_web.js';
 
@@ -90,6 +91,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   /** The 3D camera: UI state, not commands. */
   const viewportView = new ViewportView(loadSampleAvatar, loadBodyField, input);
   const canMoveCamera = $derived(viewportView.camera !== null);
+  /** The view settings kept on this device: the fit map (ticket 33). */
+  const viewSettings = new ViewSettings();
   /** The cloth simulation in the 3D view (ticket 13): not part of the project. */
   const simulation = new Simulation(
     viewportView,
@@ -193,6 +196,13 @@ Everything on screen comes from the engine snapshot; every change goes through e
     { label: 'Zoom to 100 %', icon: undefined, shortcut: shiftShortcutLabel('0'), run: () => patternView.setZoom(1) },
   ];
 
+  /** Fit map (View menu, 3D pane header): turned on, it shows the 3D pane (in tabs). */
+  function toggleFitMap() {
+    const on = !viewSettings.fitMap;
+    viewSettings.setFitMap(on);
+    if (on) paneTab = '3d';
+  }
+
   /** Camera commands show the 3D pane (in tabs). */
   function runCameraCommand(command: CameraCommand) {
     paneTab = '3d';
@@ -279,6 +289,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
             onSelect={() => meshes.setShow(!meshes.show)}
           />
           <MenuSeparator />
+          <MenuItem label="Fit map" checked={viewSettings.fitMap} disabled={!canMoveCamera} onSelect={toggleFitMap} />
           {#each cameraCommands as command (command.label)}
             <MenuItem
               label={command.label}
@@ -336,6 +347,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
               resetShortcut={cameraCommands[0].shortcut}
               {simulation}
               {canSimulate}
+              settings={viewSettings}
             />
           {/snippet}
         </PaneLayout>

@@ -14,6 +14,7 @@ use toile_render::camera::{Frame, OrbitCamera, ViewPreset};
 use toile_render::{MeshData, ViewportPalette, ViewportRenderer};
 use wasm_bindgen::prelude::*;
 
+use crate::fit_map::FitSource;
 use crate::gpu::{Gpu, GpuShared};
 use crate::simulation::Simulation;
 use crate::surface::CanvasSurface;
@@ -92,6 +93,8 @@ pub struct ViewportCanvas {
     pub(crate) placed: PlacedPieces,
     /// The cloth (ticket 13, `simulation.rs`).
     pub(crate) sim: Simulation,
+    /// The triangles the fit map's rest shape was made from (ticket 33, `fit_map.rs`).
+    pub(crate) fit_source: Option<FitSource>,
 }
 
 #[wasm_bindgen]
@@ -118,6 +121,7 @@ impl ViewportCanvas {
             meshes: engine.meshes.clone(),
             placed: PlacedPieces::default(),
             sim: Simulation::default(),
+            fit_source: None,
         })
     }
 
@@ -238,6 +242,7 @@ impl ViewportCanvas {
         };
         self.update_pieces();
         self.update_cloth_colors();
+        self.update_fit_map();
         let mut encoder = self
             .gpu
             .device
