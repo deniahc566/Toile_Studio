@@ -38,43 +38,45 @@ opt-level = 3
 [profile.dev.package.glam]
 opt-level = 3
 
-# The release profile builds the wasm of the app (app/scripts/build-wasm.mjs; the tests use dev).
+# The wasm profile builds the wasm of the app (app/scripts/build-wasm.mjs). It is its own profile
+# so that native `cargo test --release` (the lab tests) stays fast to build.
 # Size (ticket 40): the GL backend (wgpu-core, wgpu-hal, naga, glow) made the wasm 1.14 MB larger
 # after gzip. Whole-program LTO and size optimisation take most of that back; the crates whose
 # speed matters (the solver, the mesher, their math, the 2D and 3D drawing) stay at level 3.
 # wasm-bindgen also removes the function names (build-wasm.mjs).
-[profile.release]
+[profile.wasm]
+inherits = "release"
 lto = "fat"
 codegen-units = 1
 opt-level = "s"
 
-[profile.release.package.toile-sim]
+[profile.wasm.package.toile-sim]
 opt-level = 3
 
-[profile.release.package.toile-mesher]
+[profile.wasm.package.toile-mesher]
 opt-level = 3
 
-[profile.release.package.toile-render]
+[profile.wasm.package.toile-render]
 opt-level = 3
 
-[profile.release.package.glam]
+[profile.wasm.package.glam]
 opt-level = 3
 
-[profile.release.package.spade]
+[profile.wasm.package.spade]
 opt-level = 3
 
-[profile.release.package.robust]
+[profile.wasm.package.robust]
 opt-level = 3
 
 # Only the WebGL2 path runs these, and it draws few things per frame.
-[profile.release.package.naga]
+[profile.wasm.package.naga]
 opt-level = "z"
 
-[profile.release.package.wgpu-core]
+[profile.wasm.package.wgpu-core]
 opt-level = "z"
 
-[profile.release.package.wgpu-hal]
+[profile.wasm.package.wgpu-hal]
 opt-level = "z"
 
-[profile.release.package.glow]
+[profile.wasm.package.glow]
 opt-level = "z"
