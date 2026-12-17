@@ -95,6 +95,29 @@ describe('the catalogs (ticket 39)', () => {
     expect(unused).toEqual([]);
   });
 
+  it('the English text follows the STE rules that a test can check (ticket 62)', () => {
+    // Technical names may end in -ing (STE: technical names); "string" and the like are not -ing forms.
+    const technical = new Set(['bending', 'shirting', 'suiting', 'string', 'nothing', 'thing']);
+    // Verbs that start an instruction (a procedural sentence: 20 words or fewer).
+    const instruction = /^(Add|Change|Click|Cut|Delete|Do|Draw|Drag|Export|Glue|Hang|Hold|Make|Mark|Measure|Move|Open|Press|Print|Put|Reload|Select|Show|Slowly|Start|Stop|Tap|Then|Try|Type|Update|Use|Weigh)\b/;
+    const problems: string[] = [];
+    for (const [key, text] of Object.entries(en)) {
+      // The sources of the library fabrics are references (names of papers and tests), not instructions.
+      if (key.startsWith('preset.')) continue;
+      if (/n't\b|'(re|ve|ll|m|d)\b|\b(it|that|there|what|let)'s\b/i.test(text)) problems.push(`${key}: a contraction: ${text}`);
+      if (/\b(please|simply|just)\b/i.test(text)) problems.push(`${key}: a word to avoid: ${text}`);
+      for (const word of text.match(/\b[A-Za-z]+ing\b/g) ?? []) {
+        if (!technical.has(word.toLowerCase())) problems.push(`${key}: an -ing form ("${word}"): ${text}`);
+      }
+      for (const sentence of text.split(/(?<=[.!?:])\s+/)) {
+        const words = sentence.split(/\s+/).filter((word) => /[A-Za-z0-9{]/.test(word)).length;
+        const limit = instruction.test(sentence) ? 20 : 25;
+        if (words > limit) problems.push(`${key}: ${words} words (${limit} or fewer): ${sentence}`);
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
   it('the Vietnamese text follows the rules that a test can check', () => {
     const problems: string[] = [];
     for (const [key, full] of Object.entries(vi)) {

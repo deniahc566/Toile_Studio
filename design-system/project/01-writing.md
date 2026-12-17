@@ -2,20 +2,22 @@
 
 All text in Toile follows ASD-STE100 Simplified Technical English, Issue 9 (January 2025). The standard is free from ASD on request. Many people who use Toile read English as a second language; STE makes each sentence mean one thing.
 
+`app/src/tests/i18n.test.ts` checks the rules that a test can check in `en.ts` (marked ✓ below; ticket 62). A procedural sentence is one that starts with an instruction verb. The sources of the library fabrics are references and are not checked.
+
 ## Rules we apply
 
 | Rule | In Toile |
 |---|---|
 | One instruction per sentence | "Select two edges. Then select Sew edges." |
-| Procedural sentences: 20 words or fewer | Tooltips, help text, empty states, error text |
-| Descriptive sentences: 25 words or fewer | Help pages, onboarding |
+| Procedural sentences: 20 words or fewer (✓) | Tooltips, help text, empty states, error text |
+| Descriptive sentences: 25 words or fewer (✓) | Help pages, onboarding |
 | Imperative for instructions | "Add a notch", not "You can add a notch" |
 | Active voice | "Toile saved the pattern as tee-v3.dxf.", not "The pattern was saved." |
 | Simple tenses only (present, past, future) | No "has been", no "would" |
-| No -ing forms except in technical names | "Drape active", not "Simulating" |
+| No -ing forms except in technical names (✓: bending, shirting, suiting) | "Cloth active", not "Simulating"; "Save in progress", not "Saving" |
 | Articles before nouns where possible | "Delete the piece" |
 | Noun clusters of three words or fewer | "Mesh edge length" is the limit |
-| No contractions | "do not", never "don't" |
+| No contractions (✓) | "do not", never "don't" |
 | One word, one meaning | "piece" is always a pattern piece; never "part", "panel" or "shape" |
 | Warnings first | Put the condition before the instruction: "If the seam is open, close it first." |
 
@@ -71,7 +73,7 @@ Check each new word against the Issue 9 dictionary before it goes into the produ
 | Simulate, simulating | Drape, Drape active |
 | Panel (for a piece) | Piece |
 | OK, Yes, Submit | The name of the result: "Delete piece" |
-| Please, simply, just | (nothing) |
+| Please, simply, just (✓) | (nothing) |
 
 # Tiếng Việt: simple Vietnamese (ticket 39)
 

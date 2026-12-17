@@ -1,5 +1,5 @@
 <!--
-The autosave state in the status bar: "Saved", "Saving" or "Not saved". It always has the width of
+The autosave state in the status bar: "Saved", "Save in progress" or "Not saved". It always has the width of
 the longest label, so the items after it do not move. Not a live region: it changes at each edit.
 A failed save also shows a danger message.
 -->

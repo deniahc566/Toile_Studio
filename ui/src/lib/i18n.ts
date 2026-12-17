@@ -78,7 +78,7 @@ const en = {
   'ui.fits': 'Fits',
   'ui.tight': 'Tight',
   'ui.tooTight': 'Too tight',
-  'ui.opening': 'Opening {name}',
+  'ui.opening': '{name} starts',
   'ui.splashLine': 'Draft the pattern. Sew it. See it drape.',
 } as const;
 

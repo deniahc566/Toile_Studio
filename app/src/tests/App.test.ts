@@ -130,7 +130,7 @@ describe('App', () => {
     render(App, { props: { engine, gpu } });
     const app = document.querySelector<HTMLElement>('.app')!;
     // The splash is one status region; the window behind it is inert.
-    expect(screen.getByRole('status', { name: 'Opening Toile' })).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'Toile starts' })).toBeTruthy();
     expect(app.inert).toBe(true);
     await engine.load(async () => openNodeEngine());
     await tick();

@@ -371,9 +371,11 @@ async function openCanvasWithPiece(contextOptions) {
 async function pieceRows(page) {
   return page.evaluate(() => {
     const rows = [...document.querySelectorAll('[role="tree"][aria-label="Pieces"] [role="treeitem"]')];
+    // The piece's name (a row also has its fabric's name after the chip, ticket 62).
+    const name = (row) => row.querySelector('.tl-tree__name').textContent.trim();
     return {
-      names: rows.map((row) => row.textContent.trim()),
-      selected: rows.filter((row) => row.getAttribute('aria-selected') === 'true').map((row) => row.textContent.trim()),
+      names: rows.map(name),
+      selected: rows.filter((row) => row.getAttribute('aria-selected') === 'true').map(name),
     };
   });
 }
@@ -478,7 +480,7 @@ try {
       await route.continue();
     });
     await page.goto(url);
-    await page.getByRole('status', { name: 'Opening Toile' }).waitFor();
+    await page.getByRole('status', { name: 'Toile starts' }).waitFor();
     return { context, page, problems, release };
   }
 

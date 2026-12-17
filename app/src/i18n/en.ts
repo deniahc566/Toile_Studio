@@ -13,7 +13,7 @@ export const en = {
   'history.redoAction': 'Redo {action}',
 
   'save.saved': 'Saved',
-  'save.saving': 'Saving',
+  'save.saving': 'Save in progress',
   'save.notSaved': 'Not saved',
 
   'pen.mode': 'Pen mode',
@@ -45,7 +45,7 @@ export const en = {
   'state.engineNotReady': 'Engine not ready',
   'state.engineStopped': 'Engine stopped',
   'state.projectOpen': 'Project open',
-  'state.openingProject': 'Opening project',
+  'state.openingProject': 'Project not open yet',
   'state.noProject': 'No project',
 
   'zoom.in': 'Zoom in',
@@ -186,7 +186,7 @@ export const en = {
   'cloth.rest': 'at rest',
 
   'simulation.cannotRun': 'This GPU cannot run the cloth simulation.',
-  'simulation.noMesh': 'No piece can be meshed. Show mesh (M) says why.',
+  'simulation.noMesh': 'Toile cannot mesh any piece. Show mesh (M) shows why.',
 
   'fit.strain': 'Strain',
   'fit.fits': 'Fits',
@@ -207,7 +207,7 @@ export const en = {
   'mesh.outlineCrosses': 'The outline crosses itself. Move the points so that the outline does not cross.',
   'mesh.internalLineCrosses': 'An internal line goes outside the piece or crosses another line. Move its points.',
   'mesh.tooLarge': 'The piece is too large for this mesh edge length. Use a larger mesh edge length.',
-  'mesh.failed': 'The piece could not be meshed.',
+  'mesh.failed': 'Toile cannot mesh the piece.',
 
   'simulation.notReady': 'The simulation is not ready. Try again.',
   'simulation.stopped': 'The simulation stopped because of an error. Reload the page.',
@@ -243,10 +243,10 @@ export const en = {
   'engine.notReady': 'The engine is not ready. Reload the page.',
   'engine.refused': 'The engine cannot do this.',
 
-  'seams.removed': '{count} {count|seam was|seams were} removed.',
+  'seams.removed': 'Toile removed {count} {count|seam|seams}.',
 
-  'fold.removedOne': 'The fold line was removed. A fold line must be a straight segment.',
-  'fold.removedMany': '{count} fold lines were removed. A fold line must be a straight segment.',
+  'fold.removedOne': 'Toile removed the fold line. A fold line must be a straight segment.',
+  'fold.removedMany': 'Toile removed {count} fold lines. A fold line must be a straight segment.',
   'fold.line': 'Fold line',
   'fold.mirrored': 'Mirrored on its fold line.',
   'fold.onlyStraight': 'Only a straight segment can be a fold line.',
