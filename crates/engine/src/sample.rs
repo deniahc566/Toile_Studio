@@ -46,9 +46,23 @@ impl SampleNames {
 pub fn sample(key: &str, names: &SampleNames) -> Option<Vec<u8>> {
     let mut engine = Engine::new();
     match key {
-        "bodice" => bodice(&mut engine, names),
+        "bodice" => front_and_back(
+            &mut engine,
+            names,
+            &OUTLINE,
+            &ARMHOLES,
+            BACK_SHIFT,
+            &BODICE_SEAMS,
+        ),
         "folded-bodice" => folded_bodice(&mut engine, names),
-        "t-shirt" => t_shirt(&mut engine, names),
+        "t-shirt" => front_and_back(
+            &mut engine,
+            names,
+            &T_SHIRT,
+            &[],
+            T_SHIRT_SHIFT,
+            &T_SHIRT_SEAMS,
+        ),
         _ => return None,
     }
     engine.save()
@@ -98,17 +112,6 @@ type Curve = (usize, Xy, Xy);
 /// the outline.
 type Seam = ((usize, usize), (usize, usize));
 
-fn bodice(engine: &mut Engine, names: &SampleNames) {
-    front_and_back(
-        engine,
-        names,
-        &OUTLINE,
-        &ARMHOLES,
-        BACK_SHIFT,
-        &BODICE_SEAMS,
-    );
-}
-
 /// A sample of a front and a back of `outline` (the back `shift` mm to the right): each with the
 /// curves of `curves` and its neckline from the last point to the first (the handles
 /// [`FRONT_NECK`] or [`BACK_NECK`] below the neck points), sewn by `seams`, each piece on the
@@ -133,16 +136,12 @@ fn front_and_back(
         (&names.back, BACK_NECK, shift),
     ]
     .map(|(name, neck, shift)| {
-        let points = outline
-            .iter()
-            .map(|&(x, y)| Point::new(x + shift, y))
-            .collect();
         let curves: Vec<Curve> = curves
             .iter()
             .copied()
             .chain([(neckline, (-90.0, neck), (90.0, neck))])
             .collect();
-        add_piece(engine, name, points, &curves, shift)
+        add_piece(engine, name, outline, &curves, shift)
     });
     for &(a, b) in seams {
         apply(
@@ -156,20 +155,23 @@ fn front_and_back(
     place(engine, front, back);
 }
 
-/// Adds a piece named `name` with the outline `points` (mm) and makes the segments of `curves`
-/// cubic, their handles `shift` mm to the right as the points are. Returns the piece and its
-/// outline points in outline order.
+/// Adds a piece named `name` with the outline `outline` (mm) and makes the segments of `curves`
+/// cubic with their handles, all `shift` mm to the right. Returns the piece and its outline
+/// points in outline order.
 fn add_piece(
     engine: &mut Engine,
     name: &str,
-    points: Vec<Point>,
+    outline: &[Xy],
     curves: &[Curve],
     shift: f64,
 ) -> (PieceId, Vec<PointId>) {
     apply(
         engine,
         Command::AddPiece {
-            points,
+            points: outline
+                .iter()
+                .map(|&(x, y)| Point::new(x + shift, y))
+                .collect(),
             name: name.to_owned(),
         },
     );
@@ -245,13 +247,10 @@ fn folded_bodice(engine: &mut Engine, names: &SampleNames) {
     ]
     .map(|(name, neck, shift)| {
         let middle = 0.75 * neck;
-        let points = HALF
-            .iter()
-            .enumerate()
-            .map(|(i, &(x, y))| Point::new(x + shift, if i == 5 { middle } else { y }))
-            .collect();
+        let mut half = HALF;
+        half[5].1 = middle;
         let curves = [ARMHOLES[0], (5, (47.5, middle), (95.0, 0.5 * neck))];
-        let (id, points) = add_piece(engine, name, points, &curves, shift);
+        let (id, points) = add_piece(engine, name, &half, &curves, shift);
         apply(
             engine,
             Command::SetFold {
@@ -301,11 +300,6 @@ const T_SHIRT_SEAMS: [Seam; 4] = [
     ((3, 5), (6, 8)),
     ((6, 8), (3, 5)),
 ];
-
-/// The T-shirt (see the module docs): sewn like the bodice, neck to neck and hem to hem.
-fn t_shirt(engine: &mut Engine, names: &SampleNames) {
-    front_and_back(engine, names, &T_SHIRT, &[], T_SHIRT_SHIFT, &T_SHIRT_SEAMS);
-}
 
 fn apply(engine: &mut Engine, command: Command) {
     engine
