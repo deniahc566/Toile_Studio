@@ -20,6 +20,7 @@
 // The cloth is not part of the project: nothing here is saved or undone.
 import type { ClothCarried, ClothDrag, ClothInfo, ClothMotion, ClothSync, Engine, LabCantilever } from '../generated/toile_web.js';
 import { isApple } from '../shortcuts.js';
+import { t, type MessageKey } from '../i18n/i18n.svelte.js';
 
 /** "off": no cloth. "waiting": Simulate was pressed, the meshes (or the avatar's collision field) are being made. */
 export type SimulationState = 'off' | 'waiting' | 'running' | 'paused' | 'rest';
@@ -68,16 +69,16 @@ export interface MeshNeed {
 /** The frame time in the status bar changes at most this often, ms. */
 const FRAME_TIME_INTERVAL = 250;
 
-/** The status text while the avatar's collision field is made (the first Simulate, ticket 29). */
-export const preparingLabel = 'Preparing the avatar';
+/** The status text while the avatar's collision field is made (the first Simulate, ticket 29): a key of the catalogs. */
+export const preparingLabel: MessageKey = 'cloth.preparing';
 
-/** The labels of the states in the status bar. */
-export const simulationLabels: Record<SimulationState, string> = {
-  off: 'Off',
-  waiting: 'Meshing',
-  running: 'Simulating',
-  paused: 'Paused',
-  rest: 'At rest',
+/** The labels of the states in the status bar (keys of the catalogs). */
+export const simulationLabels: Record<SimulationState, MessageKey> = {
+  off: 'cloth.off',
+  waiting: 'cloth.meshing',
+  running: 'cloth.simulating',
+  paused: 'cloth.paused',
+  rest: 'cloth.rest',
 };
 
 /** The Simulate shortcut: Shift+Space (Space alone pans the 2D view), on the page or a canvas. */
@@ -144,8 +145,13 @@ export class Simulation {
   vertices = $state(0);
   /** The time between two simulated frames, ms (a running average), or null. */
   frameMs: number | null = $state(null);
-  /** Why the cloth cannot be simulated (for the user), or null. */
-  error: string | null = $state(null);
+  /** Why the cloth cannot be simulated: a key of the catalogs, or null. */
+  errorKey: MessageKey | null = $state(null);
+
+  /** Why the cloth cannot be simulated, for the user in the language in use, or null. */
+  get error(): string | null {
+    return this.errorKey && t(this.errorKey);
+  }
 
   #host: SimulationHost;
   #engine: () => Engine | null;
@@ -181,7 +187,7 @@ export class Simulation {
 
   /** The status bar text: "Preparing the avatar" while the first Simulate waits for the collision field. */
   get label(): string {
-    return this.state === 'waiting' && this.#host.bodyPending ? preparingLabel : simulationLabels[this.state];
+    return t(this.state === 'waiting' && this.#host.bodyPending ? preparingLabel : simulationLabels[this.state]);
   }
 
   /** Running or about to run (the Simulate button shows Pause). */
@@ -201,7 +207,7 @@ export class Simulation {
 
   play(): void {
     if (this.running) return;
-    this.error = null;
+    this.errorKey = null;
     const canvas = this.#current();
     if (canvas) {
       canvas.wakeCloth();
@@ -296,7 +302,8 @@ export class Simulation {
       info = canvas.buildCloth(engine);
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) throw error;
-      this.error = error instanceof Error ? error.message : String(error);
+      console.error(error);
+      this.errorKey = 'simulation.cannotRun';
       this.#off();
       return;
     }
@@ -311,7 +318,7 @@ export class Simulation {
       if (info.meshing > 0) this.state = 'waiting';
       else {
         this.#off();
-        if (info.failed > 0) this.error = 'No piece can be meshed. Show mesh (M) says why.';
+        if (info.failed > 0) this.errorKey = 'simulation.noMesh';
       }
       return;
     }

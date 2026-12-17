@@ -14,6 +14,7 @@ are true mm when the page prints at 100 %); the scale lets the person check that
 </script>
 
 <script lang="ts">
+  import { t } from '../i18n/i18n.svelte.js';
   import type { Attachment } from 'svelte/attachments';
 
   /** Moves the sheet to <body>, so that the print rule can hide everything else. */
@@ -37,16 +38,16 @@ are true mm when the page prints at 100 %); the scale lets the person check that
 </script>
 
 <div class="bending-guide" data-theme="light" data-testid="bending-guide" {@attach toBody}>
-  <h1>Toile bending guide: 41.5°</h1>
-  <p><strong>Print this page at 100 %.</strong> Do not use “Fit to page”.</p>
-  <p>Measure the scale at the bottom. The distance from 0 to 10 must be 10 cm. If it is not 10 cm, print the page again at 100 %.</p>
+  <h1>{t('guide.title')}</h1>
+  <p><strong>{t('guide.print')}</strong> {t('guide.noFit')}</p>
+  <p>{t('guide.checkScale')}</p>
   <ol>
-    <li>Glue the page to thin card.</li>
-    <li>Hold the card against the side of a box. Put the top line level with the top of the box.</li>
-    <li>Put the corner mark at the front edge of the box.</li>
-    <li>Put a strip of fabric (2.5 cm wide) on the box, next to the card. Point it across the front edge.</li>
-    <li>Slowly push the strip over the edge. Stop when its tip touches the 41.5° line.</li>
-    <li>Mark the strip at the edge. Measure from the mark to the tip with the scale. This is the overhang.</li>
+    <li>{t('guide.step1')}</li>
+    <li>{t('guide.step2')}</li>
+    <li>{t('guide.step3')}</li>
+    <li>{t('guide.step4')}</li>
+    <li>{t('guide.step5')}</li>
+    <li>{t('guide.step6')}</li>
   </ol>
 
   <svg
@@ -55,18 +56,18 @@ are true mm when the page prints at 100 %); the scale lets the person check that
     height="{HEIGHT}mm"
     viewBox="0 0 {WIDTH} {HEIGHT}"
     role="img"
-    aria-label="The top line, the front edge and the 41.5° line"
+    aria-label={t('guide.figure')}
   >
     <rect class="box" x="4" y={TOP_Y} width={EDGE_X - 4} height={HEIGHT - TOP_Y - 4} />
-    <text x="8" y={TOP_Y + 10}>Side of the box</text>
+    <text x="8" y={TOP_Y + 10}>{t('guide.side')}</text>
     <line class="top" x1="4" y1={TOP_Y} x2={WIDTH - 4} y2={TOP_Y} />
-    <text x={EDGE_X + 40} y={TOP_Y - 3}>Top of the box</text>
+    <text x={EDGE_X + 40} y={TOP_Y - 3}>{t('guide.top')}</text>
     <line class="edge" x1={EDGE_X} y1={TOP_Y - 8} x2={EDGE_X} y2={TOP_Y + 8} />
     <circle class="mark" cx={EDGE_X} cy={TOP_Y} r="1.2" />
-    <text x={EDGE_X - 2} y={TOP_Y - 3} text-anchor="end">Front edge</text>
+    <text x={EDGE_X - 2} y={TOP_Y - 3} text-anchor="end">{t('guide.edge')}</text>
     <line class="angle" data-testid="angle-line" x1={EDGE_X} y1={TOP_Y} x2={end[0]} y2={end[1]} />
     <path class="thin" d="M{EDGE_X + arc} {TOP_Y} A {arc} {arc} 0 0 1 {arcEnd[0]} {arcEnd[1]}" />
-    <text class="big" x={label[0]} y={label[1] + 2}>41.5°</text>
+    <text class="big" x={label[0]} y={label[1] + 2}>{t('guide.angle')}</text>
   </svg>
 
   <svg
@@ -76,7 +77,7 @@ are true mm when the page prints at 100 %); the scale lets the person check that
     height="16mm"
     viewBox="-5 0 {SCALE_LENGTH + 10} 16"
     role="img"
-    aria-label="A scale of 15 cm"
+    aria-label={t('guide.scale')}
   >
     <line class="top" x1="0" y1="1" x2={SCALE_LENGTH} y2="1" />
     {#each ticks as mm (mm)}

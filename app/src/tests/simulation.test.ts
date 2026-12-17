@@ -338,7 +338,7 @@ describe('Simulation', () => {
     canvas.buildError = new Error('This GPU cannot run the cloth simulation: it allows no dynamic uniform buffer');
     simulation.play();
     expect(simulation.state).toBe('off');
-    expect(simulation.error).toMatch(/cannot run the cloth simulation/);
+    expect(simulation.error).toBe('This GPU cannot run the cloth simulation.');
   });
 
   it('builds the cloth on a new canvas (the 3D pane shown again)', () => {

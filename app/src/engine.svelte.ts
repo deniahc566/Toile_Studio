@@ -1,7 +1,8 @@
 // The engine as the UI sees it. The UI reads `snapshot` and changes the project only with
 // `dispatch(command)`. The engine runs on the main thread, so dispatch is synchronous.
 import { toast } from '@toile/ui';
-import type { Command, Snapshot } from './generated/toile_web.js';
+import type { Command, SampleNames, Snapshot } from './generated/toile_web.js';
+import { errorText, t } from './i18n/i18n.svelte.js';
 import { removedFoldsMessage } from './fold/fold.js';
 import { removedSeamsMessage } from './seams.svelte.js';
 
@@ -13,10 +14,10 @@ export interface EngineCore {
   dispatch(command: Command): Snapshot;
   /** The open project as a .toile file, or undefined if no project is open. */
   save(): Uint8Array | undefined;
-  /** Opens a .toile file in place of the open project. Throws an Error (message for the user, `detail` for the console). */
+  /** Opens a .toile file in place of the open project. Throws an Error (`key` and `values`: the message for the user; `detail` for the console). */
   load(bytes: Uint8Array): Snapshot;
-  /** The .toile file of a sample project (`toile_engine::sample`), or undefined if there is no sample with this key. */
-  sample(key: string): Uint8Array | undefined;
+  /** The .toile file of a sample project (`toile_engine::sample`) with these names, or undefined if there is no sample with this key. */
+  sample(key: string, names: SampleNames): Uint8Array | undefined;
 }
 
 export type EngineStatus = 'loading' | 'ready' | 'failed';
@@ -40,7 +41,7 @@ export class EngineStore {
       this.#core = core;
       this.status = 'ready';
     } catch (error) {
-      this.#fail('The engine did not start. Reload the page.', error);
+      this.#fail('engine.notStarted', error);
     }
   }
 
@@ -72,10 +73,10 @@ export class EngineStore {
       // A Rust panic shows as a RuntimeError ("unreachable"). After a panic the engine state is not safe.
       if (error instanceof WebAssembly.RuntimeError) {
         this.#core = null;
-        this.#fail('The engine stopped. Reload the page.', error);
+        this.#fail('engine.stopped', error);
       } else if (!quiet) {
         console.error(error);
-        toast(error instanceof Error ? error.message : String(error), { tone: 'danger' });
+        toast(errorText(error, 'engine.refused'), { tone: 'danger' });
       }
       return false;
     }
@@ -95,10 +96,10 @@ export class EngineStore {
 
   /**
    * Opens a .toile file in place of the open project (not an undo step: the history is cleared).
-   * Throws an Error with a message for the user if the file cannot open; then nothing changes.
+   * Throws an Error with a message for the user (`key`, `values`) if the file cannot open; then nothing changes.
    */
   open(bytes: Uint8Array): void {
-    if (!this.#core) throw new Error('The engine is not ready. Reload the page.');
+    if (!this.#core) throw Object.assign(new Error('The engine is not ready.'), { key: 'engine.notReady' });
     try {
       this.snapshot = this.#core.load(bytes);
     } catch (error) {
@@ -107,11 +108,11 @@ export class EngineStore {
     }
   }
 
-  /** The .toile file of a sample project. Null if there is no such sample or the engine is not ready. */
-  sample(key: string): Uint8Array | null {
+  /** The .toile file of a sample project with these names. Null if there is no such sample or the engine is not ready. */
+  sample(key: string, names: SampleNames): Uint8Array | null {
     if (!this.#core) return null;
     try {
-      return this.#core.sample(key) ?? null;
+      return this.#core.sample(key, names) ?? null;
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) this.crash(error);
       else console.error(error);
@@ -123,12 +124,12 @@ export class EngineStore {
   crash(error: unknown): void {
     if (this.status === 'failed') return;
     this.#core = null;
-    this.#fail('The engine stopped. Reload the page.', error);
+    this.#fail('engine.stopped', error);
   }
 
-  #fail(message: string, error: unknown) {
+  #fail(key: 'engine.notStarted' | 'engine.stopped', error: unknown) {
     console.error(error);
     this.status = 'failed';
-    toast(message, { tone: 'danger' });
+    toast(t(key), { tone: 'danger' });
   }
 }

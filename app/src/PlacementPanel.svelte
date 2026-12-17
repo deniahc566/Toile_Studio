@@ -14,6 +14,7 @@ a placement point puts all of them there (each keeps its offset, rotation and Mi
   import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
   import { arrangementPoints, type PieceId, type Placement } from './generated/toile_web.js';
+  import { placementPointName, t } from './i18n/i18n.svelte.js';
 
   /** The engine's range of the offset, mm (toile_engine::MIN_OFFSET_MM and MAX_OFFSET_MM). */
   const MIN_OFFSET = 0;
@@ -30,10 +31,10 @@ a placement point puts all of them there (each keeps its offset, rotation and Mi
     return keys.size === 1 ? [...keys][0] : '';
   });
 
-  let items: { value: string; label: string }[] = [];
+  let keys: string[] = [];
   function pointItems() {
-    if (items.length === 0) items = arrangementPoints().map((p) => ({ value: p.key, label: p.label }));
-    return items;
+    if (keys.length === 0) keys = arrangementPoints().map((p) => p.key);
+    return keys.map((key) => ({ value: key, label: placementPointName(key) }));
   }
 
   function placementOf(id: PieceId): Placement | null {
@@ -57,20 +58,20 @@ a placement point puts all of them there (each keeps its offset, rotation and Mi
 </script>
 
 {#if editor.canEdit && pieces.length > 0}
-  <InspectorSection title="Placement">
-    <Prop label="Point">
+  <InspectorSection title={t('placement.title')}>
+    <Prop label={t('point.title')}>
       <Select
         items={pointItems()}
         value={point}
-        placeholder={placed.length === 0 ? 'Not on the avatar' : 'Different points'}
+        placeholder={t(placed.length === 0 ? 'placement.notPlaced' : 'placement.differentPoints')}
         onchange={(key) => place(editor.selected, key)}
       />
     </Prop>
     {#if piece?.placement}
       {#each [piece.id] as id (id)}
-        <Prop label="Offset">
+        <Prop label={t('placement.offset')}>
           <NumberField
-            aria-label="Offset from the body"
+            aria-label={t('placement.offsetLabel')}
             unit="mm"
             min={MIN_OFFSET}
             max={MAX_OFFSET}
@@ -79,9 +80,9 @@ a placement point puts all of them there (each keeps its offset, rotation and Mi
             bind:value={() => placementOf(id)?.offset ?? 0, (offset) => change(id, { offset })}
           />
         </Prop>
-        <Prop label="Rotation">
+        <Prop label={t('placement.rotation')}>
           <NumberField
-            aria-label="Rotation on the avatar"
+            aria-label={t('placement.rotationLabel')}
             unit="°"
             min={-180}
             max={180}
@@ -91,13 +92,13 @@ a placement point puts all of them there (each keeps its offset, rotation and Mi
           />
         </Prop>
         <Toggle
-          label="Mirror the piece"
+          label={t('placement.mirror')}
           checked={placementOf(id)?.flip ?? false}
           onchange={(flip) => change(id, { flip })}
         />
       {/each}
     {:else if placed.length > 0}
-      <p class="note">{placed.length} of {pieces.length} pieces are on the avatar.</p>
+      <p class="note">{t('placement.someOn', { placed: placed.length, count: pieces.length })}</p>
     {/if}
     <div class="actions">
       {#if placed.length < pieces.length}
@@ -105,11 +106,11 @@ a placement point puts all of them there (each keeps its offset, rotation and Mi
           icon={MapPin}
           onclick={() => place(pieces.filter((p) => !p.placement).map((p) => p.id), null)}
         >
-          Place on avatar
+          {t('placement.place')}
         </Button>
       {/if}
       {#if placed.length > 0}
-        <Button icon={MapPinOff} onclick={remove}>Remove from avatar</Button>
+        <Button icon={MapPinOff} onclick={remove}>{t('undo.removeFromAvatar')}</Button>
       {/if}
     </div>
   </InspectorSection>

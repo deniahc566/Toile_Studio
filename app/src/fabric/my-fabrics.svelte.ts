@@ -1,5 +1,6 @@
 // The list of My fabrics in the app (ticket 35): reads it from storage, and each change goes to
 // storage first, then to the list. Without storage (no OPFS) the list is empty and `available` is false.
+import { reasonOf, t, type MessageKey } from '../i18n/i18n.svelte.js';
 import { toast } from '@toile/ui';
 import type { FabricSnapshot } from '../generated/toile_web.js';
 import type { FabricStorage, MyFabric } from '../storage/types.js';
@@ -23,7 +24,7 @@ export class MyFabrics {
     try {
       this.items = await this.#storage.listFabrics();
     } catch (error) {
-      this.#failed('Toile cannot read My fabrics.', error);
+      this.#failed('myFabrics.readFailed', error);
     }
   }
 
@@ -35,7 +36,7 @@ export class MyFabrics {
     try {
       await storage.putFabric(entry);
     } catch (error) {
-      this.#failed('Toile cannot save the fabric to My fabrics.', error);
+      this.#failed('myFabrics.saveFailed', error);
       return null;
     }
     this.items = [...this.items, entry];
@@ -49,7 +50,7 @@ export class MyFabrics {
     try {
       await storage.renameFabric(id, clean);
     } catch (error) {
-      this.#failed('Toile cannot rename the fabric.', error);
+      this.#failed('myFabrics.renameFailed', error);
       return false;
     }
     this.items = this.items.map((f) => (f.id === id ? { ...f, name: clean } : f));
@@ -62,15 +63,15 @@ export class MyFabrics {
     try {
       await storage.removeFabric(id);
     } catch (error) {
-      this.#failed('Toile cannot delete the fabric.', error);
+      this.#failed('myFabrics.deleteFailed', error);
       return false;
     }
     this.items = this.items.filter((f) => f.id !== id);
     return true;
   }
 
-  #failed(message: string, error: unknown): void {
+  #failed(key: MessageKey, error: unknown): void {
     console.error(error);
-    toast(`${message} ${error instanceof Error ? error.message : ''}`.trim(), { tone: 'danger' });
+    toast(t(key, { reason: reasonOf(error) }), { tone: 'danger' });
   }
 }

@@ -184,7 +184,7 @@ describe('App', () => {
 /** A new project with pieces made by commands (jsdom has no canvas to draw on). */
 async function renderWithPieces(count: number) {
   const engine = await renderApp();
-  engine.dispatch({ type: 'newProject' });
+  engine.dispatch({ type: 'newProject', name: 'Untitled' });
   for (let i = 0; i < count; i++) {
     const x = i * 200;
     const points = [
@@ -193,7 +193,7 @@ async function renderWithPieces(count: number) {
       { x: x + 120, y: 80 },
       { x, y: 80 },
     ];
-    expect(engine.dispatch({ type: 'addPiece', points })).toBe(true);
+    expect(engine.dispatch({ type: 'addPiece', name: 'Piece', points })).toBe(true);
   }
   return engine;
 }
@@ -235,7 +235,7 @@ describe('pieces', () => {
     await user.type(nameField(), '  Front bodice {Enter}');
     expect(rows()).toEqual(['Front bodice']);
     expect(nameField().value).toBe('Front bodice');
-    expect(engine.snapshot?.undo).toBe('Rename piece');
+    expect(engine.snapshot?.undo).toBe('undo.renamePiece');
 
     await user.clear(nameField());
     await user.type(nameField(), 'Back{Escape}');
@@ -279,7 +279,7 @@ describe('pieces', () => {
     expect(menu.getByText('Redo').closest('[role="menuitem"]')?.getAttribute('aria-disabled')).toBe('true');
     await user.click(item);
     expect(rows()).toEqual(['Piece 1']);
-    expect(engine.snapshot?.redo).toBe('Add piece');
+    expect(engine.snapshot?.redo).toBe('undo.addPiece');
   });
 
   it('deletes the selected pieces with the Delete key, the inspector and the Edit menu', async () => {

@@ -146,6 +146,22 @@ pub fn keys() -> Vec<&'static str> {
     keys
 }
 
+/// The keys of the texts of the fabric library (ticket 39), which the app shows next to a preset's
+/// or a fabric type's key: `preset.<key>.name`, `preset.<key>.source`, `preset.<key>.assumed`
+/// and `fabricType.<key>`.
+pub fn data_keys() -> Vec<String> {
+    let mut keys = Vec::new();
+    for preset in crate::presets::PRESETS {
+        for part in ["name", "source", "assumed"] {
+            keys.push(format!("preset.{}.{part}", preset.key));
+        }
+    }
+    for fabric_type in crate::measure::FABRIC_TYPES {
+        keys.push(format!("fabricType.{}", fabric_type.key));
+    }
+    keys
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,5 +198,10 @@ mod tests {
         for key in UNDO_LABELS {
             assert!(key.starts_with("undo."), "{key}");
         }
+        let data = data_keys();
+        assert_eq!(data.len(), 3 * crate::presets::PRESETS.len() + 5);
+        assert!(data.contains(&"preset.denim.name".to_owned()));
+        assert!(data.contains(&"fabricType.knit".to_owned()));
+        assert!(data.iter().all(|key| !keys.contains(&key.as_str())));
     }
 }

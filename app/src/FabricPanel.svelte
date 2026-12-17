@@ -27,10 +27,14 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
     bendingLengths,
     commonFabric,
     fabricById,
+    fabricTypeName,
     meshEdgeLimit,
     parseColor,
+    presetName,
+    presetNotes,
     swatchName,
   } from './fabric/fabric.js';
+  import { num, plain, t, type MessageKey } from './i18n/i18n.svelte.js';
   import MeasureFabricDialog from './fabric/MeasureFabricDialog.svelte';
   import { changedSinceMeasured, formatDate } from './fabric/measure.js';
   import MyFabricsDialog from './fabric/MyFabricsDialog.svelte';
@@ -71,8 +75,8 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
   const source = $derived(fabric?.preset ? library().find((p) => p.key === fabric.preset) : common === null ? defaultPreset : undefined);
 
   const fabricItems = $derived([
-    { value: 'default', label: `Default fabric (${defaultPreset?.name ?? 'library'})` },
-    ...fabrics.map((f) => ({ value: String(f.id), label: f.name, group: 'In this project' })),
+    { value: 'default', label: t('fabric.defaultNamed', { name: defaultPreset ? presetName(defaultPreset.key) : t('fabric.library') }) },
+    ...fabrics.map((f) => ({ value: String(f.id), label: f.name, group: t('fabric.inProject') })),
   ]);
   let measuring = $state(false);
   /** The measurements of a measured fabric (ticket 26), and if its values changed since. */
@@ -80,7 +84,9 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
     fabric?.measurements
       ? {
           ...fabric.measurements,
-          type: fabricTypes().find((t) => t.key === fabric.measurements?.fabricType)?.name ?? fabric.measurements.fabricType,
+          type: fabricTypes().some((type) => type.key === fabric.measurements?.fabricType)
+            ? fabricTypeName(fabric.measurements.fabricType)
+            : fabric.measurements.fabricType,
           changed: changedSinceMeasured(fabric.properties, measureFabric(fabric.measurements)),
         }
       : null,
@@ -89,15 +95,19 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
   const libraryItems = $derived(
     editor.canEdit
       ? [
-          ...myFabrics.items.map((f) => ({ value: `my:${f.id}`, label: f.name, group: 'My fabrics' })),
-          ...library().map((p) => ({ value: p.key, label: p.name, group: myFabrics.items.length > 0 ? 'Library fabrics' : undefined })),
+          ...myFabrics.items.map((f) => ({ value: `my:${f.id}`, label: f.name, group: t('fabric.mine') })),
+          ...library().map((p) => ({
+            value: p.key,
+            label: presetName(p.key),
+            group: myFabrics.items.length > 0 ? t('fabric.libraryGroup') : undefined,
+          })),
         ]
       : [],
   );
   let managing = $state(false);
   /** Increases after each Add: the Library select shows its placeholder again. */
   let added = $state(0);
-  let colorError = $state('');
+  let colorError: MessageKey | '' = $state('');
 
   function setFabric(value: string) {
     const ids = editor.selected;
@@ -110,14 +120,14 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
       const mine = myFabrics.items.find((f) => `my:${f.id}` === key);
       if (mine) editor.addMyFabric(mine, editor.selected);
     } else if (key) {
-      engine.dispatch({ type: 'addFabric', preset: key, pieces: editor.selected });
+      engine.dispatch({ type: 'addFabric', preset: key, name: presetName(key), pieces: editor.selected });
     }
     added += 1;
   }
 
   async function saveToMine(current: FabricSnapshot) {
     const saved = await myFabrics.save(current);
-    if (saved) toast(`Saved "${saved.name}" to My fabrics.`);
+    if (saved) toast(t('fabric.savedToMine', { name: saved.name }));
   }
 
   function edit(current: FabricSnapshot, change: { name?: string; color?: string; properties?: Partial<FabricProperties> }) {
@@ -134,7 +144,7 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
   function setColorCode(current: FabricSnapshot, text: string) {
     const color = parseColor(text);
     if (!color) {
-      colorError = 'The color code is not valid. Type a code such as #1f2a44.';
+      colorError = 'fabric.colorNotValid';
       return;
     }
     colorError = '';
@@ -145,42 +155,42 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
     engine.dispatch({ type: 'deleteFabric', fabric: current.id });
   }
 
-  const fixed = (value: number, digits = 1) => value.toFixed(digits);
+  const fixed = (value: number, digits = 1) => num(value, digits);
 </script>
 
 {#if editor.canEdit && pieces.length > 0}
-  <InspectorSection title="Fabric">
-    <Prop label="Fabric">
+  <InspectorSection title={t('fabric.title')}>
+    <Prop label={t('fabric.title')}>
       <Select
         items={fabricItems}
         value={common === undefined ? '' : common === null ? 'default' : String(common)}
-        placeholder="Different fabrics"
+        placeholder={t('fabric.different')}
         onchange={setFabric}
       />
     </Prop>
     {#key added}
-      <Prop label="Library">
-        <Select items={libraryItems} value="" placeholder="Add a fabric" onchange={addFabric} />
+      <Prop label={t('fabric.libraryGroup')}>
+        <Select items={libraryItems} value="" placeholder={t('fabric.add')} onchange={addFabric} />
       </Prop>
     {/key}
     <div class="actions measure">
-      <Button icon={Ruler} onclick={() => (measuring = true)}>Measure a fabric</Button>
+      <Button icon={Ruler} onclick={() => (measuring = true)}>{t('fabric.measure')}</Button>
       {#if myFabrics.available}
-        <Button icon={Library} onclick={() => (managing = true)}>Manage My fabrics</Button>
+        <Button icon={Library} onclick={() => (managing = true)}>{t('fabric.manage')}</Button>
       {/if}
     </div>
 
     {#if fabric}
       {#each [fabric] as current (current.id)}
-        <Prop label="Name">
+        <Prop label={t('project.name')}>
           <TextField
             value={current.name}
             onkeydown={(event) => event.key === 'Enter' && edit(current, { name: event.currentTarget.value })}
             onblur={(event) => edit(current, { name: event.currentTarget.value })}
           />
         </Prop>
-        <Prop label="Color">
-          <div class="swatches tl-row" role="group" aria-label="Fabric color">
+        <Prop label={t('fabric.color')}>
+          <div class="swatches tl-row" role="group" aria-label={t('fabric.colorLabel')}>
             {#each FABRIC_COLORS as swatch (swatch.color)}
               <ColorSwatch
                 color={swatch.color}
@@ -191,17 +201,17 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
             {/each}
           </div>
         </Prop>
-        <Prop label="Color code">
+        <Prop label={t('fabric.colorCode')}>
           <TextField
             value={current.color}
-            error={colorError || undefined}
+            error={colorError ? t(colorError) : undefined}
             onkeydown={(event) => event.key === 'Enter' && setColorCode(current, event.currentTarget.value)}
             onblur={(event) => setColorCode(current, event.currentTarget.value)}
           />
         </Prop>
-        <Prop label="Weight">
+        <Prop label={t('fabric.weight')}>
           <NumberField
-            aria-label="Weight"
+            aria-label={t('fabric.weight')}
             unit="g/m²"
             min={RANGES.density[0]}
             max={RANGES.density[1]}
@@ -210,9 +220,9 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
             bind:value={() => current.properties.density, (density) => edit(current, { properties: { density } })}
           />
         </Prop>
-        <Prop label="Stretch (N/m)" pair>
+        <Prop label={t('fabric.stretch')} pair>
           <NumberField
-            aria-label="Stretch, warp"
+            aria-label={t('fabric.stretchWarp')}
             axis="warp"
             unit="N/m"
             min={RANGES.stretch[0]}
@@ -222,7 +232,7 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
             bind:value={() => current.properties.stretchWarp, (stretchWarp) => edit(current, { properties: { stretchWarp } })}
           />
           <NumberField
-            aria-label="Stretch, weft"
+            aria-label={t('fabric.stretchWeft')}
             axis="weft"
             unit="N/m"
             min={RANGES.stretch[0]}
@@ -232,9 +242,9 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
             bind:value={() => current.properties.stretchWeft, (stretchWeft) => edit(current, { properties: { stretchWeft } })}
           />
         </Prop>
-        <Prop label="Shear">
+        <Prop label={t('fabric.shear')}>
           <NumberField
-            aria-label="Shear"
+            aria-label={t('fabric.shear')}
             axis="bias"
             unit="N/m"
             min={RANGES.shear[0]}
@@ -244,9 +254,9 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
             bind:value={() => current.properties.shear, (shear) => edit(current, { properties: { shear } })}
           />
         </Prop>
-        <Prop label="Bending (µN·m)" pair>
+        <Prop label={t('fabric.bending')} pair>
           <NumberField
-            aria-label="Bending, warp"
+            aria-label={t('fabric.bendingWarp')}
             axis="warp"
             unit="µN·m"
             min={RANGES.bending[0]}
@@ -256,7 +266,7 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
             bind:value={() => current.properties.bendWarp, (bendWarp) => edit(current, { properties: { bendWarp } })}
           />
           <NumberField
-            aria-label="Bending, weft"
+            aria-label={t('fabric.bendingWeft')}
             axis="weft"
             unit="µN·m"
             min={RANGES.bending[0]}
@@ -266,9 +276,9 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
             bind:value={() => current.properties.bendWeft, (bendWeft) => edit(current, { properties: { bendWeft } })}
           />
         </Prop>
-        <Prop label="Thickness">
+        <Prop label={t('fabric.thickness')}>
           <NumberField
-            aria-label="Thickness"
+            aria-label={t('fabric.thickness')}
             unit="mm"
             min={RANGES.thickness[0]}
             max={RANGES.thickness[1]}
@@ -277,9 +287,9 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
             bind:value={() => current.properties.thickness, (thickness) => edit(current, { properties: { thickness } })}
           />
         </Prop>
-        <Prop label="Friction">
+        <Prop label={t('fabric.friction')}>
           <NumberField
-            aria-label="Friction"
+            aria-label={t('fabric.friction')}
             min={RANGES.friction[0]}
             max={RANGES.friction[1]}
             step={0.05}
@@ -289,55 +299,55 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
         </Prop>
       {/each}
     {:else if common === null && defaultPreset}
-      <p class="note">These pieces have the default fabric: {defaultPreset.name}. Add a fabric from the library to change it.</p>
+      <p class="note">{t('fabric.defaultNote', { name: presetName(defaultPreset.key) })}</p>
     {/if}
 
     {#if lengths}
       <p class="note" data-testid="bending-length">
-        Bending length: {fixed(lengths[0])} mm (warp), {fixed(lengths[1])} mm (weft).
+        {t('fabric.bendingLength', { warp: fixed(lengths[0]), weft: fixed(lengths[1]) })}
       </p>
     {/if}
     {#if longEdge && edgeLimit != null}
       <p class="note warning" role="status">
         <TriangleAlert class="tl-icon" aria-hidden="true" />
-        If the mesh edge length is more than {edgeLimit} mm, this fabric drapes too stiffly.
+        {t('fabric.stiffEdge', { limit: edgeLimit })}
       </p>
     {/if}
     {#if measured}
       <details class="source" data-testid="measurements">
-        <summary>Measurements</summary>
-        <p>Measured on {formatDate(measured.date)}. Fabric type: {measured.type}.</p>
+        <summary>{t('fabric.measurements')}</summary>
+        <p>{t('fabric.measuredOn', { date: formatDate(measured.date), type: measured.type })}</p>
         <dl>
-          <dt>Square of 10 × 10 cm</dt>
-          <dd>{measured.square} g</dd>
-          <dt>Overhang at 41.5°</dt>
-          <dd>{measured.overhangWarp} mm (warp), {measured.overhangWeft} mm (weft)</dd>
-          <dt>Warp strip</dt>
-          <dd>{measured.stretchWarp.length} mm with {measured.stretchWarp.mass} g</dd>
-          <dt>Weft strip</dt>
-          <dd>{measured.stretchWeft.length} mm with {measured.stretchWeft.mass} g</dd>
-          <dt>Bias strip</dt>
-          <dd>{measured.bias.length} mm with {measured.bias.mass} g</dd>
+          <dt>{t('fabric.square')}</dt>
+          <dd>{t('fabric.grams', { value: plain(measured.square) })}</dd>
+          <dt>{t('fabric.overhang')}</dt>
+          <dd>{t('fabric.overhangValues', { warp: plain(measured.overhangWarp), weft: plain(measured.overhangWeft) })}</dd>
+          <dt>{t('fabric.warpStrip')}</dt>
+          <dd>{t('fabric.stripValue', { length: plain(measured.stretchWarp.length), mass: plain(measured.stretchWarp.mass) })}</dd>
+          <dt>{t('fabric.weftStrip')}</dt>
+          <dd>{t('fabric.stripValue', { length: plain(measured.stretchWeft.length), mass: plain(measured.stretchWeft.mass) })}</dd>
+          <dt>{t('fabric.biasStrip')}</dt>
+          <dd>{t('fabric.stripValue', { length: plain(measured.bias.length), mass: plain(measured.bias.mass) })}</dd>
         </dl>
         {#if measured.changed}
-          <p>You changed the values after the measurement.</p>
+          <p>{t('fabric.changed')}</p>
         {/if}
       </details>
     {/if}
     {#if source}
       <details class="source">
-        <summary>Source of the values</summary>
-        <p>{source.source}</p>
-        <p>{source.assumed}</p>
+        <summary>{t('fabric.source')}</summary>
+        <p>{presetNotes(source.key).source}</p>
+        <p>{presetNotes(source.key).assumed}</p>
       </details>
     {/if}
     {#if fabric}
       {#each [fabric] as current (current.id)}
         <div class="actions">
           {#if myFabrics.available}
-            <Button icon={Bookmark} onclick={() => saveToMine(current)}>Save to My fabrics</Button>
+            <Button icon={Bookmark} onclick={() => saveToMine(current)}>{t('fabric.saveToMine')}</Button>
           {/if}
-          <Button icon={Trash} variant="danger" onclick={() => remove(current)}>Delete fabric</Button>
+          <Button icon={Trash} variant="danger" onclick={() => remove(current)}>{t('undo.deleteFabric')}</Button>
         </div>
       {/each}
     {/if}

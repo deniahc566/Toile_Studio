@@ -1,7 +1,8 @@
 //! The fabric library and the pieces' fabrics in the 3D view (ticket 18).
 //!
 //! - `fabricPresets()`: the presets of the library (`toile_engine::PRESETS`) for the inspector,
-//!   with their sources and their values in the solver's units.
+//!   with their values in the solver's units. Their names and sources are in the app's catalogs
+//!   (ticket 39: `preset.<key>.name`, `.source`, `.assumed`).
 //! - `fabricTypes()` and `measureFabric(measurements)` (ticket 26): the fabric types of a measured
 //!   fabric, and the physical values and the problems of the user's measurements
 //!   (`toile_engine::measure`), for the Measure a fabric dialog.
@@ -29,15 +30,10 @@ use crate::{ViewportCanvas, to_js};
 const FABRIC_TYPES: &'static str = r##"
 /** A fabric of the library (ticket 18). Returned by fabricPresets(). */
 export interface FabricPreset {
-  /** The key that addFabric takes. */
+  /** The key that addFabric takes. The app's catalogs have its name (`preset.<key>.name`), where its values come from (`preset.<key>.source`) and which values are assumed (`preset.<key>.assumed`). */
   key: string;
-  name: string;
   /** A typical color, sRGB "#rrggbb". */
   color: string;
-  /** Where the values come from (paper, table, fabric). */
-  source: string;
-  /** Which values are assumed, and why. */
-  assumed: string;
   /** The values in the solver's units (bending in µN·m). */
   properties: FabricProperties;
   /** The bending lengths along the warp and the weft, mm. */
@@ -48,9 +44,8 @@ export interface FabricPreset {
 
 /** A type of fabric for a measured fabric (ticket 26). Returned by fabricTypes(). */
 export interface FabricType {
-  /** The key that FabricMeasurements.fabricType takes. */
+  /** The key that FabricMeasurements.fabricType takes. The app's catalogs have its name (`fabricType.<key>`). */
   key: string;
-  name: string;
   /** The library preset with the typical values. */
   preset: string;
   /** Typical values: thickness, mm, and friction. */
@@ -65,12 +60,18 @@ export type MeasurementField =
   | "date" | "fabricType" | "square" | "overhangWarp" | "overhangWeft"
   | "stretchWarpMass" | "stretchWarpLength" | "stretchWeftMass" | "stretchWeftLength" | "biasMass" | "biasLength";
 
+/** A message for the user (ticket 39): a key of the app's catalogs and the values of its text. A value is a number, a text, or the text of another key. */
+export interface EngineMessage {
+  key: string;
+  values: Record<string, number | string | { key: string }>;
+}
+
 /** A measurement that is missing or not valid. `message` is for the user. */
 export interface MeasurementProblem {
   field: MeasurementField;
   /** True if the value is not typed (0). */
   missing: boolean;
-  message: string;
+  message: EngineMessage;
 }
 
 /** The physical values of FabricMeasurements (ticket 26), in the units of FabricProperties; null if a measurement that a value needs is missing or not valid. Returned by measureFabric(). */
@@ -118,10 +119,7 @@ export interface LabCantilever {
 #[serde(rename_all = "camelCase")]
 struct PresetInfo {
     key: &'static str,
-    name: &'static str,
     color: &'static str,
-    source: &'static str,
-    assumed: &'static str,
     properties: FabricProperties,
     bending_length: (f64, f64),
     drape: Option<f64>,
@@ -136,10 +134,7 @@ pub fn fabric_presets() -> Result<JsValue, JsError> {
             let properties = preset.properties();
             PresetInfo {
                 key: preset.key,
-                name: preset.name,
                 color: preset.color,
-                source: preset.source,
-                assumed: preset.assumed,
                 properties,
                 bending_length: properties.bending_lengths(),
                 drape: preset.drape,
@@ -153,7 +148,6 @@ pub fn fabric_presets() -> Result<JsValue, JsError> {
 #[serde(rename_all = "camelCase")]
 struct FabricTypeInfo {
     key: &'static str,
-    name: &'static str,
     preset: &'static str,
     thickness: f64,
     friction: f64,
@@ -169,7 +163,6 @@ pub fn fabric_types() -> Result<JsValue, JsError> {
             let preset = t.preset();
             FabricTypeInfo {
                 key: t.key,
-                name: t.name,
                 preset: t.preset,
                 thickness: preset.thickness,
                 friction: preset.friction,
@@ -185,7 +178,7 @@ pub fn fabric_types() -> Result<JsValue, JsError> {
 struct Problem {
     field: MeasurementField,
     missing: bool,
-    message: String,
+    message: toile_engine::Message,
 }
 
 #[derive(Debug, Serialize)]
@@ -211,7 +204,7 @@ pub fn measure_fabric(
         .map(|p| Problem {
             field: p.field,
             missing: p.problem == toile_engine::measure::Problem::Missing,
-            message: p.to_string(),
+            message: p.message(),
         })
         .collect();
     to_js(&Measured { values, problems })

@@ -5,6 +5,7 @@ is costly, and HTML text can be read and zoomed). Rust gives the positions in CS
 pointer input: the pointer goes through them to the canvas.
 -->
 <script lang="ts">
+  import { t } from '../i18n/i18n.svelte.js';
   import { formatLength } from '../format.js';
   import type { LengthLabel } from '../generated/toile_web.js';
 
@@ -12,7 +13,7 @@ pointer input: the pointer goes through them to the canvas.
 </script>
 
 {#if labels.length > 0}
-  <ul class="length-labels" aria-label="Segment lengths">
+  <ul class="length-labels" aria-label={t('pattern.lengths')}>
     {#each labels as label (label.segment)}
       <li class="tl-text-data" style:transform="translate({label.x}px, {label.y}px) translate(-50%, -50%)" data-testid="length-label">
         {formatLength(label.length)}

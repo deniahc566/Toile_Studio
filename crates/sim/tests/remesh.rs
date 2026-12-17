@@ -123,7 +123,11 @@ struct Rested {
 fn rested_bodice(cloth: Cloth) -> &'static Rested {
     static RESTED: [OnceLock<Rested>; 2] = [OnceLock::new(), OnceLock::new()];
     RESTED[cloth as usize].get_or_init(|| {
-        let file = sample("bodice", &SampleNames::new("Sample bodice", "Front", "Back")).unwrap();
+        let file = sample(
+            "bodice",
+            &SampleNames::new("Sample bodice", "Front", "Back"),
+        )
+        .unwrap();
         let mut engine = Engine::new();
         engine.load(&file).unwrap();
         let meshes = remesh(&engine, &mut SeamCounts::new(), &[]);

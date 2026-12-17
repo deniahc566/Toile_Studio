@@ -1,9 +1,11 @@
 // The camera commands of the View menu and their shortcuts: plain digit keys (by key position, so
 // any keyboard layout works; the number pad too). Shift + digit is the 2D zoom.
 import type { ViewPreset } from '../generated/toile_web.js';
+import type { MessageKey } from '../i18n/i18n.svelte.js';
 
 export interface CameraCommand {
-  label: string;
+  /** The key of its label in the catalogs. */
+  label: MessageKey;
   /** The digit key. */
   shortcut: string;
   /** null: Reset camera. */
@@ -11,11 +13,11 @@ export interface CameraCommand {
 }
 
 export const cameraCommands: readonly CameraCommand[] = [
-  { label: 'Reset camera', shortcut: '0', preset: null },
-  { label: 'Front view', shortcut: '1', preset: 'front' },
-  { label: 'Back view', shortcut: '2', preset: 'back' },
-  { label: 'Left view', shortcut: '3', preset: 'left' },
-  { label: 'Right view', shortcut: '4', preset: 'right' },
+  { label: 'camera.reset', shortcut: '0', preset: null },
+  { label: 'camera.front', shortcut: '1', preset: 'front' },
+  { label: 'camera.back', shortcut: '2', preset: 'back' },
+  { label: 'camera.left', shortcut: '3', preset: 'left' },
+  { label: 'camera.right', shortcut: '4', preset: 'right' },
 ];
 
 /** The camera command of a key, or null. Check isShortcutBlocked() and `repeat` before. */

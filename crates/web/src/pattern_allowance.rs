@@ -23,7 +23,7 @@ export interface AllowanceSnapshot {
   width: number;
   /** The outline segments with a width of their own (by their start point), in the order of their IDs. */
   segments: SegmentAllowance[];
-  /** Why the piece has no cutting line (for the user), or null. */
+  /** Why the piece has no cutting line, or null: the key of a message for the user (ticket 39, "allowance.outlineCrosses"). */
   error: string | null;
 }
 

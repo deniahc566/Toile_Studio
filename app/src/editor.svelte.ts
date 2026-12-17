@@ -6,6 +6,8 @@
 // The selection has pieces, points and segments (a segment by its start point), or notches. The
 // pieces of the selected points, segments and notches are always selected too. Internal lines
 // (ticket 08) have points and segments like outlines.
+import { t, type MessageKey } from './i18n/i18n.svelte.js';
+import { presetName } from './fabric/fabric.js';
 import { isShortcutBlocked, toast } from '@toile/ui';
 import type { EngineStore } from './engine.svelte.js';
 import type {
@@ -84,7 +86,7 @@ export class Editor implements EditHost, MarkHost {
 
   /** Adds a copy of a library fabric to the project and puts it on pieces: one undo step. */
   addFabric(preset: string, pieces: PieceId[]): boolean {
-    return this.#engine.dispatch({ type: 'addFabric', preset, pieces });
+    return this.#engine.dispatch({ type: 'addFabric', preset, name: presetName(preset), pieces });
   }
 
   /** Adds a copy of a fabric of My fabrics to the project and puts it on pieces: one undo step (ticket 35). */
@@ -157,12 +159,12 @@ export class Editor implements EditHost, MarkHost {
     return ids.map((id) => index.get(id)).filter((item): item is T => item !== undefined && pieces.has(item.piece));
   }
 
-  /** What Undo reverts ("Add piece"), or null. */
+  /** What Undo reverts: a key of the catalogs ("undo.addPiece"), or null. */
   get undoLabel(): string | null {
     return this.#engine.snapshot?.undo ?? null;
   }
 
-  /** What Redo does again, or null. */
+  /** What Redo does again (a key of the catalogs), or null. */
   get redoLabel(): string | null {
     return this.#engine.snapshot?.redo ?? null;
   }
@@ -304,9 +306,9 @@ export class Editor implements EditHost, MarkHost {
     return true;
   }
 
-  /** Says why a click of a tool did nothing. */
-  warn(message: string): void {
-    toast(message, { tone: 'warning' });
+  /** Says why a click of a tool did nothing (a key of the catalogs). */
+  warn(key: MessageKey): void {
+    toast(t(key), { tone: 'warning' });
   }
 
   /** Deletes internal lines (one undo step). */
@@ -379,12 +381,12 @@ export class Editor implements EditHost, MarkHost {
   /** What the Delete key deletes: the selected notches or points, the internal lines of the selected segments, else the selected pieces. */
   get deleteLabel(): string {
     const notches = this.selectedNotches.length;
-    if (notches > 0) return notches > 1 ? 'Delete notches' : 'Delete notch';
+    if (notches > 0) return t(notches > 1 ? 'undo.deleteNotches' : 'undo.deleteNotch');
     const points = this.selectedPoints.length;
-    if (points > 0) return points > 1 ? 'Delete points' : 'Delete point';
+    if (points > 0) return t(points > 1 ? 'undo.deletePoints' : 'undo.deletePoint');
     const lines = this.selectedLines.length;
-    if (lines > 0) return lines > 1 ? 'Delete internal lines' : 'Delete internal line';
-    return this.selected.length > 1 ? 'Delete pieces' : 'Delete piece';
+    if (lines > 0) return t(lines > 1 ? 'undo.deleteInternalLines' : 'undo.deleteInternalLine');
+    return t(this.selected.length > 1 ? 'undo.deletePieces' : 'undo.deletePiece');
   }
 
   /** Deletes the selected notches or points, else the internal lines of the selected segments, else the selected pieces (with selected outline segments only: nothing). */

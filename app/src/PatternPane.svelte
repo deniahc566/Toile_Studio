@@ -11,6 +11,7 @@ Without a project, or with a project without pieces, the pane shows an empty sta
 ticket 24) in place of the canvas; the canvas itself, the cutting table, is never decorated.
 -->
 <script lang="ts">
+  import { num, t } from './i18n/i18n.svelte.js';
   import FilePlus from '@lucide/svelte/icons/file-plus';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Magnet from '@lucide/svelte/icons/magnet';
@@ -54,16 +55,18 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
   const drawing = $derived(tools.tool === 'draw');
   const sewing = $derived(tools.tool === 'sew' && tools.sew !== null);
   const drawHint = $derived(
-    tools.draft.canClose
-      ? 'Click the first point or use Enter to close the piece. Esc cancels.'
-      : tools.draft.pointCount > 0
-        ? 'Click to add points. A piece needs 3 or more points. Esc cancels.'
-        : 'Click or tap to add the first point of a piece.',
+    t(tools.draft.canClose ? 'draw.hintClose' : tools.draft.pointCount > 0 ? 'draw.hintMore' : 'draw.hintFirst'),
   );
   /** The hint of the tool, for the tools that place things (ticket 08: Internal line, Notch, Grainline). */
   const hint = $derived(drawing ? drawHint : markHint(tools.tool, tools.line));
   const snapHint = $derived(
-    !tools.snap || !view.view ? null : tools.tool === 'grain' ? 'Snap 15°' : tools.tool === 'notch' ? null : `Snap ${view.view.gridStep} mm`,
+    !tools.snap || !view.view
+      ? null
+      : tools.tool === 'grain'
+        ? t('pattern.snapAngle')
+        : tools.tool === 'notch'
+          ? null
+          : t('pattern.snapStep', { step: num(view.view.gridStep, 0) }),
   );
 
   let canvas: HTMLCanvasElement | undefined = $state();
@@ -115,24 +118,24 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
 
 <section class="pane" aria-labelledby="pane-2d-title">
   <div class="pane-header">
-    <h2 class="pane-title" id="pane-2d-title">2D pattern</h2>
+    <h2 class="pane-title" id="pane-2d-title">{t('pane.pattern')}</h2>
     {#if showCanvas}
       <IconButton
         icon={Magnet}
-        label="Snap to grid"
+        label={t('pattern.snapToGrid')}
         pressed={tools.snap}
         disabled={!view.view}
         onclick={() => tools.setSnap(!tools.snap)}
       />
       <IconButton
         icon={Triangle}
-        label="Show mesh"
+        label={t('view.showMesh')}
         shortcut="M"
         pressed={meshes.show}
         disabled={!project}
         onclick={() => meshes.setShow(!meshes.show)}
       />
-      <IconButton icon={Scan} label="Zoom to fit" shortcut={fitShortcut} disabled={!view.view} onclick={() => view.zoomToFit()} />
+      <IconButton icon={Scan} label={t('zoom.fit')} shortcut={fitShortcut} disabled={!view.view} onclick={() => view.zoomToFit()} />
     {/if}
   </div>
   <div class="view tl-canvas">
@@ -149,11 +152,11 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
           data-origin-y={view.view?.originY}
           data-grid-step={view.view?.gridStep}
           tabindex="0"
-          aria-label="2D pattern canvas"
+          aria-label={t('pattern.canvas')}
         ></canvas>
         {#snippet menu()}
           <MenuItem
-            label={editor.selected.length > 1 ? 'Delete pieces' : 'Delete piece'}
+            label={t(editor.selected.length > 1 ? 'undo.deletePieces' : 'undo.deletePiece')}
             icon={Trash2}
             shortcut={deleteShortcutLabel()}
             danger
@@ -163,15 +166,15 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
           <FoldMenuItems {editor} />
           <MenuSeparator />
           {#if tools.tool === 'select'}
-            <MenuItem label="Select area" icon={SquareDashed} disabled={!project} onSelect={() => view.selectArea()} />
+            <MenuItem label={t('pattern.selectArea')} icon={SquareDashed} disabled={!project} onSelect={() => view.selectArea()} />
           {/if}
-          <MenuItem label="Zoom to fit" icon={Scan} shortcut={fitShortcut} onSelect={() => view.zoomToFit()} />
+          <MenuItem label={t('zoom.fit')} icon={Scan} shortcut={fitShortcut} onSelect={() => view.zoomToFit()} />
         {/snippet}
       </ContextMenu>
       <SeamTags tags={view.seamTags} seams={project?.seams ?? []} selected={view.seams?.selected ?? []} />
       <LengthLabels labels={view.labels} />
       {#if view.selectingArea}
-        <p class="draw-hint" data-testid="area-hint">Drag to select the points in an area. A tap or Esc cancels.</p>
+        <p class="draw-hint" data-testid="area-hint">{t('pattern.areaHint')}</p>
       {/if}
       {#if hint && project}
         <p class="draw-hint" data-testid="draw-hint">
@@ -187,36 +190,36 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
         <div class="notices">
           {#if engine.status === 'failed'}
             <div class="notice">
-              <p>The engine stopped. Reload the page.</p>
-              <Button icon={RotateCw} onclick={() => location.reload()}>Reload page</Button>
+              <p>{t('engine.stopped')}</p>
+              <Button icon={RotateCw} onclick={() => location.reload()}>{t('app.reload')}</Button>
             </div>
           {:else if gpu.status === 'unsupported'}
             <div class="notice" role="status">
-              <p><strong>The 2D pattern cannot show.</strong></p>
+              <p><strong>{t('pattern.cannotShow')}</strong></p>
               <p>{noGraphicsAdvice(navigator)}</p>
             </div>
           {:else if gpu.status === 'failed'}
             <div class="notice" role="status">
-              <p><strong>The 2D pattern cannot show.</strong></p>
+              <p><strong>{t('pattern.cannotShow')}</strong></p>
               <p>{gpu.failure}</p>
             </div>
           {:else}
             <div class="notice" role="status">
-              <p><strong>The 2D pattern stopped.</strong></p>
-              <p>The graphics device stopped. Reload the page.</p>
-              <Button icon={RotateCw} onclick={() => location.reload()}>Reload page</Button>
+              <p><strong>{t('pattern.stopped')}</strong></p>
+              <p>{t('gpu.deviceStopped')}</p>
+              <Button icon={RotateCw} onclick={() => location.reload()}>{t('app.reload')}</Button>
             </div>
           {/if}
         </div>
       {/if}
       {#if empty === 'project'}
         <div class="empty">
-          <EmptyState title="No project" motif="shears">
-            {onOpenProject ? 'Start a new project or open a project.' : 'Start a new project.'}
+          <EmptyState title={t('state.noProject')} motif="shears">
+            {t(onOpenProject ? 'pattern.emptyProjectOpen' : 'pattern.emptyProject')}
             {#snippet actions()}
-              <Button variant="primary" icon={FilePlus} disabled={engine.status !== 'ready'} onclick={onNewProject}>New project</Button>
+              <Button variant="primary" icon={FilePlus} disabled={engine.status !== 'ready'} onclick={onNewProject}>{t('file.newProject')}</Button>
               {#if onOpenProject}
-                <Button icon={FolderOpen} disabled={engine.status !== 'ready'} onclick={onOpenProject}>Open project</Button>
+                <Button icon={FolderOpen} disabled={engine.status !== 'ready'} onclick={onOpenProject}>{t('file.openProject')}</Button>
               {/if}
             {/snippet}
           </EmptyState>
@@ -224,14 +227,14 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
       {:else if empty === 'pieces'}
         <div class="empty">
           {#if showCanvas}
-            <EmptyState title="No pieces" motif="dress-form">
-              Draw a piece with the Draw piece tool (P).
+            <EmptyState title={t('pattern.noPieces')} motif="dress-form">
+              {t('pattern.emptyPieces')}
               {#snippet actions()}
-                <Button variant="primary" icon={DrawIcon} onclick={drawFirstPiece}>Draw piece</Button>
+                <Button variant="primary" icon={DrawIcon} onclick={drawFirstPiece}>{t('tool.draw')}</Button>
               {/snippet}
             </EmptyState>
           {:else}
-            <EmptyState title="No pieces" motif="dress-form" />
+            <EmptyState title={t('pattern.noPieces')} motif="dress-form" />
           {/if}
         </div>
       {/if}

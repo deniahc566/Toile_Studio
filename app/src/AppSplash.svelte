@@ -22,6 +22,7 @@ tells why.
 
 <script lang="ts">
   import { Splash } from '@toile/ui';
+  import { t } from './i18n/i18n.svelte.js';
 
   let slow = $state(false);
   $effect(() => {
@@ -33,7 +34,7 @@ tells why.
 <div class="app-splash" data-testid="splash">
   <Splash class="app-splash__splash" />
   <p class="app-splash__slow tl-muted" role="status">
-    {#if slow}The 3D engine is not ready yet.{/if}
+    {#if slow}{t('splash.slow')}{/if}
   </p>
 </div>
 

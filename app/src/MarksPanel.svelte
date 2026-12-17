@@ -12,6 +12,7 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
   import { Button, InspectorSection, NumberField, Prop } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import type { NotchId, PieceId } from './generated/toile_web.js';
+  import { t, type MessageKey } from './i18n/i18n.svelte.js';
 
   let { editor }: { editor: Editor } = $props();
 
@@ -20,10 +21,10 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
   const notch = $derived(notches.length === 1 ? notches[0].id : null);
   const lines = $derived(editor.selectedLines);
 
-  const PRESETS = [
-    { label: 'Vertical', angle: 0 },
-    { label: 'Horizontal', angle: 90 },
-    { label: 'Bias 45°', angle: 45 },
+  const PRESETS: { label: MessageKey; angle: number }[] = [
+    { label: 'grain.vertical', angle: 0 },
+    { label: 'grain.horizontal', angle: 90 },
+    { label: 'grain.bias', angle: 45 },
   ];
 
   function angleOf(id: PieceId): number {
@@ -38,39 +39,39 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
 
 {#if editor.canEdit && piece}
   {#each [piece.id] as id (id)}
-    <InspectorSection title="Grainline">
-      <Prop label="Angle">
+    <InspectorSection title={t('tool.grain')}>
+      <Prop label={t('grain.angle')}>
         <NumberField
           axis="warp"
           unit="°"
           step={1}
           precision={1}
-          aria-label="Grain angle"
+          aria-label={t('grain.angleLabel')}
           bind:value={() => angleOf(id), (angle) => editor.setGrainAngle(id, angle)}
         />
       </Prop>
-      <div class="presets" role="group" aria-label="Grain angle presets">
+      <div class="presets" role="group" aria-label={t('grain.presets')}>
         {#each PRESETS as preset (preset.angle)}
           <Button pressed={angleOf(id) === preset.angle} onclick={() => editor.setGrainAngle(id, preset.angle)}>
-            {preset.label}
+            {t(preset.label)}
           </Button>
         {/each}
       </div>
       {#if !piece.grainline.automatic}
         <div class="actions">
-          <Button icon={Crosshair} onclick={() => editor.centerGrainline(id)}>Center grainline</Button>
+          <Button icon={Crosshair} onclick={() => editor.centerGrainline(id)}>{t('undo.centerGrainline')}</Button>
         </div>
       {/if}
     </InspectorSection>
   {/each}
 
-  <InspectorSection title="Marks">
-    <Prop label="Internal lines"><span class="value tl-mono" data-testid="line-count">{piece.internalLines.length}</span></Prop>
-    <Prop label="Notches"><span class="value tl-mono" data-testid="notch-count">{piece.notches.length}</span></Prop>
+  <InspectorSection title={t('marks.title')}>
+    <Prop label={t('marks.lines')}><span class="value tl-mono" data-testid="line-count">{piece.internalLines.length}</span></Prop>
+    <Prop label={t('marks.notches')}><span class="value tl-mono" data-testid="notch-count">{piece.notches.length}</span></Prop>
     {#if lines.length > 0}
       <div class="actions">
         <Button variant="danger" icon={Trash2} onclick={() => editor.deleteLines()}>
-          {lines.length > 1 ? 'Delete internal lines' : 'Delete internal line'}
+          {t(lines.length > 1 ? 'undo.deleteInternalLines' : 'undo.deleteInternalLine')}
         </Button>
       </div>
     {/if}
@@ -78,27 +79,27 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
 
   {#if notch !== null}
     {#each [notch] as id (id)}
-      <InspectorSection title="Notch">
-        <Prop label="Distance">
+      <InspectorSection title={t('tool.notch')}>
+        <Prop label={t('notch.distance')}>
           <NumberField
             unit="mm"
             step={0.1}
             min={0}
             max={segmentLength(id)}
-            aria-label="Distance from the segment start"
+            aria-label={t('notch.distanceLabel')}
             bind:value={() => editor.notch(id)?.distance ?? 0, (distance) => editor.moveNotchTo(id, distance)}
           />
         </Prop>
         <div class="actions">
-          <Button variant="danger" icon={Trash2} onclick={() => editor.deleteNotches()}>Delete notch</Button>
+          <Button variant="danger" icon={Trash2} onclick={() => editor.deleteNotches()}>{t('undo.deleteNotch')}</Button>
         </div>
       </InspectorSection>
     {/each}
   {:else if notches.length > 1}
-    <InspectorSection title="Notches">
-      <p class="empty">{notches.length} notches are selected.</p>
+    <InspectorSection title={t('marks.notches')}>
+      <p class="empty">{t('notches.selected', { count: notches.length })}</p>
       <div class="actions">
-        <Button variant="danger" icon={Trash2} onclick={() => editor.deleteNotches()}>Delete notches</Button>
+        <Button variant="danger" icon={Trash2} onclick={() => editor.deleteNotches()}>{t('undo.deleteNotches')}</Button>
       </div>
     </InspectorSection>
   {/if}

@@ -9,6 +9,7 @@
 // frame it draws, so it follows the cloth while it runs, rests and is dragged.
 import {
   ViewportCanvas,
+  defaultFabricPreset,
   type CameraSnapshot,
   type Engine,
   type Gpu,
@@ -16,6 +17,7 @@ import {
   type PointMarker,
   type ViewPreset,
 } from '../generated/toile_web.js';
+import { presetName } from '../fabric/fabric.js';
 import { blockPageGestures, capturePointer } from '../input/canvas-input.js';
 import { onContextLost } from '../context-lost.js';
 import { InputSession, PointerPolicy } from '../input/pointer-policy.svelte.js';
@@ -142,7 +144,8 @@ export class ViewportView {
 
   /**
    * The draped garment as a glTF binary (ticket 20): the cloth's current positions, or the placed
-   * pieces if nothing is simulated; with the avatar if `includeAvatar`. Throws if no canvas draws.
+   * pieces if nothing is simulated; with the avatar if `includeAvatar`. A piece without a fabric
+   * has the default fabric's name in the language in use. Throws if no canvas draws.
    */
   async exportGlb(includeAvatar: boolean): Promise<Uint8Array> {
     const canvas = this.#canvas;
@@ -152,7 +155,7 @@ export class ViewportView {
       this.#avatarFile ??= this.#loadAvatar();
       avatar = await this.#avatarFile;
     }
-    return canvas.exportGlb(avatar);
+    return canvas.exportGlb(avatar, presetName(defaultFabricPreset()));
   }
 
   /** Draws again in the next frame. */

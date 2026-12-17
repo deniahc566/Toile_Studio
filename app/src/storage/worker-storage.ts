@@ -26,7 +26,7 @@ export class WorkerStorage implements ProjectStorage, FabricStorage {
     // The worker did not start (for example, the browser blocked it): every call fails.
     worker.onerror = (event) => {
       event.preventDefault();
-      for (const pending of this.#pending.values()) pending.reject(new Error('The browser storage did not start.'));
+      for (const pending of this.#pending.values()) pending.reject(new Error('storage.notStarted'));
       this.#pending.clear();
     };
   }

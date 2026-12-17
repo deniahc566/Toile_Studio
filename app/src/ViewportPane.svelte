@@ -14,6 +14,7 @@ Ticket 33: Fit map (a view setting, also in the View menu) colors the cloth by i
 its legend at the bottom right.
 -->
 <script lang="ts">
+  import { t } from './i18n/i18n.svelte.js';
   import Gauge from '@lucide/svelte/icons/gauge';
   import House from '@lucide/svelte/icons/house';
   import MapPin from '@lucide/svelte/icons/map-pin';
@@ -121,11 +122,7 @@ its legend at the bottom right.
   });
 
   const pointsHint = $derived(
-    editor.selected.length === 0
-      ? 'Select a piece. Then tap a placement point.'
-      : editor.selected.length > 1
-        ? 'Tap a placement point to put the selected pieces on the avatar.'
-        : 'Tap a placement point to put the selected piece on the avatar.',
+    t(editor.selected.length === 0 ? 'viewport.pointsHintSelect' : editor.selected.length > 1 ? 'viewport.pointsHintMany' : 'viewport.pointsHintOne'),
   );
 
   const round = (value: number | undefined, digits: number) => value?.toFixed(digits);
@@ -133,11 +130,11 @@ its legend at the bottom right.
 
 <section class="pane" aria-labelledby="pane-3d-title">
   <div class="pane-header">
-    <h2 class="pane-title" id="pane-3d-title">3D view</h2>
+    <h2 class="pane-title" id="pane-3d-title">{t('pane.viewport')}</h2>
     {#if showCanvas && simulation}
       <IconButton
         icon={simulation.running ? Pause : Play}
-        label={simulation.running ? 'Pause simulation' : 'Simulate'}
+        label={t(simulation.running ? 'simulation.pause' : 'simulation.simulate')}
         shortcut={simulateShortcutLabel()}
         pressed={simulation.running}
         disabled={!canSimulate && !simulation.running}
@@ -146,7 +143,7 @@ its legend at the bottom right.
       />
       <IconButton
         icon={RotateCcw}
-        label="Reset simulation"
+        label={t('simulation.reset')}
         disabled={!simulation.hasCloth}
         onclick={() => simulation.reset()}
       />
@@ -154,7 +151,7 @@ its legend at the bottom right.
     {#if showCanvas && settings && !webgl2}
       <IconButton
         icon={Gauge}
-        label="Fit map"
+        label={t('view.fitMap')}
         pressed={fitMap}
         onclick={() => settings.setFitMap(!fitMap)}
       />
@@ -162,14 +159,14 @@ its legend at the bottom right.
     {#if showCanvas}
       <IconButton
         icon={MapPin}
-        label="Show placement points"
+        label={t('viewport.showPoints')}
         pressed={showPoints}
         disabled={!editor.canEdit}
         onclick={() => (showPoints = !showPoints)}
       />
       <IconButton
         icon={House}
-        label="Reset camera"
+        label={t('camera.reset')}
         shortcut={resetShortcut}
         disabled={!view.camera}
         onclick={() => view.resetCamera()}
@@ -195,7 +192,7 @@ its legend at the bottom right.
         data-points={pointsShown ? '' : undefined}
         data-fit-map={fitMap ? '' : undefined}
         tabindex="0"
-        aria-label="3D view canvas"
+        aria-label={t('viewport.canvas')}
       ></canvas>
       <PlacementMarkers markers={view.markers} />
       {#if fitMap}
@@ -208,33 +205,33 @@ its legend at the bottom right.
     <div class="notices">
       {#if engine.status === 'failed'}
         <div class="notice" role="status">
-          <p><strong>The 3D view stopped.</strong></p>
-          <p>Reload the page.</p>
+          <p><strong>{t('viewport.stopped')}</strong></p>
+          <p>{t('app.reloadPage')}</p>
         </div>
       {:else if gpu.status === 'unsupported'}
         <div class="notice" role="status">
-          <p><strong>The 3D view cannot show.</strong></p>
+          <p><strong>{t('viewport.cannotShow')}</strong></p>
           <p>{noGraphicsAdvice(navigator)}</p>
         </div>
       {:else if gpu.status === 'failed'}
         <div class="notice" role="status">
-          <p><strong>The 3D view cannot show.</strong></p>
+          <p><strong>{t('viewport.cannotShow')}</strong></p>
           <p>{gpu.failure}</p>
         </div>
       {:else if gpu.status === 'lost' || view.status === 'failed'}
         <div class="notice" role="status">
-          <p><strong>The 3D view stopped.</strong></p>
-          <p>The graphics device stopped. Reload the page.</p>
-          <Button icon={RotateCw} onclick={() => location.reload()}>Reload page</Button>
+          <p><strong>{t('viewport.stopped')}</strong></p>
+          <p>{t('gpu.deviceStopped')}</p>
+          <Button icon={RotateCw} onclick={() => location.reload()}>{t('app.reload')}</Button>
         </div>
       {:else if showCanvas && view.avatar === 'failed'}
         <div class="notice" role="status">
-          <p>The avatar did not load. Reload the page.</p>
+          <p>{t('viewport.avatarFailed')}</p>
         </div>
       {/if}
       {#if showCanvas && simulation && webgl2}
         <div class="notice" role="note" id="simulation-note">
-          <p>The simulation needs WebGPU. Toile will run it on the CPU in a later version.</p>
+          <p>{t('viewport.needsWebgpu')}</p>
         </div>
       {/if}
       {#if showCanvas && simulation?.error}

@@ -52,11 +52,15 @@ function run(store: OpfsStore, request: StorageRequest): Promise<unknown> {
   }
 }
 
-/** A message for the user. The browser's text (for example a full disk) goes in brackets. */
+/**
+ * The message for the user: a key of the app's catalogs (ticket 39; the page shows its text). The
+ * store's own errors are keys (`storage.*`); the browser's text (for example a full disk) goes to
+ * the console.
+ */
 function message(error: unknown): string {
   const { name, message } = (error ?? {}) as { name?: unknown; message?: unknown };
-  if (name === 'QuotaExceededError') return 'The device has no space for the project.';
-  // The store's own errors are sentences for the user.
-  if (name === 'Error' && typeof message === 'string' && /^[A-Z].*\.$/.test(message)) return message;
-  return `The browser storage did not work (${typeof name === 'string' ? `${name}: ${String(message)}` : String(error)}).`;
+  if (name === 'QuotaExceededError') return 'storage.noSpace';
+  if (name === 'Error' && typeof message === 'string' && /^storage\.[a-zA-Z]+$/.test(message)) return message;
+  console.warn('The browser storage did not work:', error);
+  return 'storage.failed';
 }

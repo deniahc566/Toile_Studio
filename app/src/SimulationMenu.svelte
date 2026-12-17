@@ -5,6 +5,7 @@
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import { Menu, MenuItem } from '@toile/ui';
   import { simulateShortcutLabel, type Simulation } from './viewport/simulation.svelte.js';
+  import { t } from './i18n/i18n.svelte.js';
 
   interface Props {
     simulation: Simulation;
@@ -16,12 +17,12 @@
   let { simulation, available, onCommand = () => {} }: Props = $props();
 </script>
 
-<Menu label="Simulation">
+<Menu label={t('menu.simulation')}>
   {#snippet trigger(props)}
-    <button {...props} type="button" class="tl-btn tl-btn--ghost">Simulation</button>
+    <button {...props} type="button" class="tl-btn tl-btn--ghost">{t('menu.simulation')}</button>
   {/snippet}
   <MenuItem
-    label={simulation.running ? 'Pause simulation' : 'Simulate'}
+    label={t(simulation.running ? 'simulation.pause' : 'simulation.simulate')}
     icon={simulation.running ? Pause : Play}
     shortcut={simulateShortcutLabel()}
     disabled={!available && !simulation.running}
@@ -31,7 +32,7 @@
     }}
   />
   <MenuItem
-    label="Reset simulation"
+    label={t('simulation.reset')}
     icon={RotateCcw}
     disabled={!simulation.hasCloth}
     onSelect={() => {

@@ -7,6 +7,8 @@ import './fonts.css';
 import '@toile/ui/toile.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
+import { startLocale } from './i18n/i18n.svelte.js';
+import { followLocale } from './i18n/document.svelte.js';
 import { EngineStore } from './engine.svelte.js';
 import { GpuStore } from './gpu.svelte.js';
 import { MeshStore } from './mesh/meshes.svelte.js';
@@ -19,6 +21,10 @@ import { openProjectStorage } from './storage/worker-storage.js';
 import { newWasmEngine, openWasmEngine, wasmModule } from './wasm-engine.js';
 import { openWasmGpu } from './wasm-gpu.js';
 
+// The language (ticket 39): the saved choice, else the browser's. The page's lang, title and
+// manifest follow it.
+startLocale();
+followLocale(document);
 const engine = new EngineStore();
 const gpu = new GpuStore();
 // The projects in OPFS (a storage worker) and autosave. It saves at once when the page goes away.

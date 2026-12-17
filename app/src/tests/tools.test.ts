@@ -40,7 +40,7 @@ class FakeCanvas implements ToolCanvas {
     this.points = [];
   }
   draftCommand(): Command | null {
-    return this.points.length >= 3 ? { type: 'addPiece', points: this.points } : null;
+    return this.points.length >= 3 ? { type: 'addPiece', name: 'Piece', points: this.points } : null;
   }
 }
 
@@ -98,7 +98,7 @@ describe('Draw tool', () => {
     tools.pointerDown(mouse(50, 40));
     expect(tools.draft).toEqual({ pointCount: 3, canClose: true, closing: false });
     expect(tools.pointerDown(mouse(0, 0))).toBe(true);
-    expect(host.added).toEqual([{ type: 'addPiece', points: [{ x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 40 }] }]);
+    expect(host.added).toEqual([{ type: 'addPiece', name: 'Piece', points: [{ x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 40 }] }]);
     expect(tools.draft.pointCount).toBe(0);
     expect(canvas.calls).toContain(`click 10 10 ${hitTolerance('mouse')}`);
     expect(frames()).toBeGreaterThan(0);

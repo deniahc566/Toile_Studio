@@ -33,8 +33,8 @@ const square = [
 async function engineWithPiece() {
   const engine = new EngineStore();
   await engine.load(async () => openNodeEngine());
-  engine.dispatch({ type: 'newProject' });
-  engine.dispatch({ type: 'addPiece', points: square });
+  engine.dispatch({ type: 'newProject', name: 'Untitled' });
+  engine.dispatch({ type: 'addPiece', name: 'Piece', points: square });
   return engine;
 }
 
@@ -153,7 +153,7 @@ describe('MeasureFabricDialog (ticket 26)', () => {
     expect(fabric.properties.thickness).toBe(0.3);
     expect(fabric.properties.friction).toBe(0.3);
     expect(project(engine).pieces[0].fabric).toBe(fabric.id);
-    expect(engine.snapshot?.undo).toBe('Add measured fabric');
+    expect(engine.snapshot?.undo).toBe('undo.addMeasuredFabric');
     expect(document.querySelector('[data-testid="bending-guide"]')).toBeNull();
   });
 

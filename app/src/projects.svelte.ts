@@ -11,6 +11,7 @@ import type { EngineCore, EngineStore } from './engine.svelte.js';
 import { exportFile } from './export.js';
 import type { StoragePersistence } from './pwa/persistence.svelte.js';
 import { newProjectId, type ProjectInfo, type ProjectStorage } from './storage/types.js';
+import { reasonOf, t } from './i18n/i18n.svelte.js';
 
 export type { ProjectInfo } from './storage/types.js';
 
@@ -60,7 +61,7 @@ export class ProjectSession {
     this.autosave = new Autosave(() => this.#capture(), options.delay ?? AUTOSAVE_DELAY);
     this.autosave.onerror = (error) => {
       console.error(error);
-      toast('Toile cannot save the project. Export the project to keep your work.', { tone: 'danger' });
+      toast(t('project.saveFailed'), { tone: 'danger' });
     };
     this.#stop = $effect.root(() => {
       $effect(() => {
@@ -102,7 +103,7 @@ export class ProjectSession {
       try {
         stored = await storage.read(info.id);
       } catch (error) {
-        toast(`Toile cannot open the project "${info.name}". ${messageOf(error)}`, { tone: 'danger' });
+        toast(t('project.restoreFailed', { name: info.name, reason: reasonOf(error) }), { tone: 'danger' });
         return;
       }
       await ready;
@@ -117,7 +118,7 @@ export class ProjectSession {
   newProject(): boolean {
     if (this.#engine.status !== 'ready') return false;
     void this.autosave.flush();
-    if (!this.#engine.dispatch({ type: 'newProject' })) return false;
+    if (!this.#engine.dispatch({ type: 'newProject', name: t('project.untitled') })) return false;
     this.#replaced('new', this.#storage ? { id: newProjectId(), name: this.#projectName(), modified: Date.now() } : null, false);
     return true;
   }
@@ -132,8 +133,8 @@ export class ProjectSession {
     try {
       stored = await storage.read(id);
     } catch (error) {
-      const name = this.projects.find((project) => project.id === id)?.name ?? 'the project';
-      toast(`Toile cannot open "${name}". ${messageOf(error)}`, { tone: 'danger' });
+      const name = this.projects.find((project) => project.id === id)?.name ?? t('project.theProject');
+      toast(t('project.openFailed', { name, reason: reasonOf(error) }), { tone: 'danger' });
       return false;
     }
     if (generation !== this.#generation) return false;
@@ -143,7 +144,8 @@ export class ProjectSession {
   /** Opens a .toile file (from the file picker) as a new stored project. */
   async openFile(file: File): Promise<boolean> {
     if (file.size > MAX_FILE_BYTES) {
-      this.#fileError(file.name, new Error('The file is too large. Toile opens project files of 64 MB or smaller.'));
+      const tooLarge = Object.assign(new Error('load.tooLarge'), { key: 'load.tooLarge', values: { megabytes: MAX_FILE_BYTES / (1024 * 1024) } });
+      this.#fileError(file.name, tooLarge);
       return false;
     }
     let bytes: Uint8Array;
@@ -158,12 +160,17 @@ export class ProjectSession {
 
   /**
    * Opens a sample project (`toile_engine::sample`, e.g. `bodice`) as a new stored project: a copy,
-   * so a change does not change the sample. False if there is no such sample.
+   * so a change does not change the sample. Its names are in the language in use. False if there
+   * is no such sample.
    */
   openSample(key: string): boolean {
-    const bytes = this.#engine.sample(key);
+    const bytes = this.#engine.sample(key, {
+      project: t(key === 'folded-bodice' ? 'sample.foldedBodice' : 'sample.bodice'),
+      front: t('sample.front'),
+      back: t('sample.back'),
+    });
     if (!bytes) return false;
-    return this.#load(bytes, 'The sample', (name) => ({ id: newProjectId(), name, modified: Date.now() }), false);
+    return this.#load(bytes, t('sample.label'), (name) => ({ id: newProjectId(), name, modified: Date.now() }), false);
   }
 
   /** Renames a stored project. The open project gets a renameProject command (an undo step). */
@@ -186,7 +193,7 @@ export class ProjectSession {
       this.#remember(await storage.write(id, snapshot.project.name, bytes));
       return true;
     } catch (error) {
-      toast(messageOf(error), { tone: 'danger' });
+      toast(reasonOf(error), { tone: 'danger' });
       return false;
     } finally {
       (engine as { free?: () => void }).free?.();
@@ -205,7 +212,7 @@ export class ProjectSession {
     try {
       await storage.remove(id);
     } catch (error) {
-      toast(`Toile cannot delete the project. ${messageOf(error)}`, { tone: 'danger' });
+      toast(t('project.deleteFailed', { reason: reasonOf(error) }), { tone: 'danger' });
       if (open && !this.current) {
         this.current = open;
         this.autosave.start(this.#engine.snapshot?.revision ?? 0, false);
@@ -235,7 +242,7 @@ export class ProjectSession {
     try {
       this.projects = await this.#storage.list();
     } catch (error) {
-      toast(`Toile cannot read the projects on this device. ${messageOf(error)}`, { tone: 'danger' });
+      toast(t('project.listFailed', { reason: reasonOf(error) }), { tone: 'danger' });
     }
   }
 
@@ -291,7 +298,7 @@ export class ProjectSession {
   }
 
   #projectName(): string {
-    return this.#engine.snapshot?.project?.name ?? 'Untitled';
+    return this.#engine.snapshot?.project?.name ?? t('project.untitled');
   }
 
   #unavailable(error: unknown): void {
@@ -299,7 +306,7 @@ export class ProjectSession {
     this.#storage = null;
     this.available = false;
     this.autosave.stop();
-    toast('Toile cannot keep projects in this browser. Export the project to keep your work.', { tone: 'warning' });
+    toast(t('project.noStorage'), { tone: 'warning' });
   }
 
   #fileError(name: string, error: unknown): void {
@@ -307,10 +314,7 @@ export class ProjectSession {
     if (error instanceof WebAssembly.RuntimeError) return;
     const detail = (error as { detail?: unknown } | null)?.detail;
     if (detail) console.warn(`${name}: ${String(detail)}`);
-    toast(`${name}: ${messageOf(error)}`, { tone: 'danger' });
+    toast(t('project.fileFailed', { name, reason: reasonOf(error) }), { tone: 'danger' });
   }
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}

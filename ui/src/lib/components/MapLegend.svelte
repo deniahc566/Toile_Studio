@@ -6,7 +6,8 @@ A `continuous` legend with `bins` shows the scale and the fit levels under it (t
 `range` gives its values ("3 to 10 %"); the levels then show one per row.
 -->
 <script lang="ts">
-  import { format } from '../numeric.js';
+  import { getLocale } from '../context.js';
+  import { formatNumber, uiText } from '../i18n.js';
 
   interface Bin {
     kind: 'ok' | 'tight' | 'over';
@@ -29,11 +30,12 @@ A `continuous` legend with `bins` shows the scale and the fit levels under it (t
   }
   let { title, mode = 'continuous', unit, min = 0, max = 100, ticks = 5, precision = 0, bins, class: cls }: Props = $props();
 
-  const fitBins: Bin[] = [
-    { kind: 'ok', label: 'Fits' },
-    { kind: 'tight', label: 'Tight' },
-    { kind: 'over', label: 'Too tight' },
-  ];
+  const locale = getLocale();
+  const fitBins: Bin[] = $derived([
+    { kind: 'ok', label: uiText(locale(), 'ui.fits') },
+    { kind: 'tight', label: uiText(locale(), 'ui.tight') },
+    { kind: 'over', label: uiText(locale(), 'ui.tooTight') },
+  ]);
   const shownBins = $derived(bins ?? (mode === 'fit' ? fitBins : []));
   const ranges = $derived(shownBins.some((bin) => bin.range));
 
@@ -50,7 +52,7 @@ A `continuous` legend with `bins` shows the scale and the fit levels under it (t
   {#if mode === 'continuous'}
     <div class="tl-legend__bar" aria-hidden="true"></div>
     <div class="tl-legend__ticks">
-      {#each values as v, i (i)}<span>{format(v, precision)}</span>{/each}
+      {#each values as v, i (i)}<span>{formatNumber(v, precision, locale())}</span>{/each}
     </div>
   {/if}
   {#if shownBins.length > 0}

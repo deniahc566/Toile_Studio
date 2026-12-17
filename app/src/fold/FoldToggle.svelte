@@ -4,6 +4,7 @@ inspector. On: the segment is the fold line of its piece, and the piece is its o
 mirror of it. Only a straight segment can be a fold line.
 -->
 <script lang="ts">
+  import { t } from '../i18n/i18n.svelte.js';
   import { Toggle } from '@toile/ui';
   import type { Editor } from '../editor.svelte.js';
   import type { PointId } from '../generated/toile_web.js';
@@ -16,12 +17,12 @@ mirror of it. Only a straight segment can be a fold line.
 
 {#if fold}
   <Toggle
-    label="Fold line"
+    label={t('fold.line')}
     disabled={!fold.on && !fold.straight}
     bind:checked={() => fold?.on ?? false, (on) => editor.setFold(segment, on)}
   />
   {#if !fold.straight}
-    <p class="tl-muted hint">Only a straight segment can be a fold line.</p>
+    <p class="tl-muted hint">{t('fold.onlyStraight')}</p>
   {/if}
 {/if}
 

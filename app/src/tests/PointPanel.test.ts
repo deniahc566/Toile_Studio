@@ -19,8 +19,8 @@ const square = [
 async function setup() {
   const engine = new EngineStore();
   await engine.load(async () => openNodeEngine());
-  engine.dispatch({ type: 'newProject' });
-  engine.dispatch({ type: 'addPiece', points: square });
+  engine.dispatch({ type: 'newProject', name: 'Untitled' });
+  engine.dispatch({ type: 'addPiece', name: 'Piece', points: square });
   const editor = new Editor(() => engine);
   render(PointPanel, { props: { editor } });
   return { engine, editor, user: userEvent.setup() };
@@ -47,7 +47,7 @@ describe('PointPanel', () => {
     await user.clear(field('Y'));
     await user.type(field('Y'), '-20{Enter}');
     expect(point(engine, 1)).toEqual({ id: 3, x: 100, y: -20 });
-    expect(engine.snapshot?.undo).toBe('Move point');
+    expect(engine.snapshot?.undo).toBe('undo.movePoint');
     expect(editor.selected, 'the piece of the point is selected').toEqual([1]);
   });
 
@@ -102,7 +102,7 @@ describe('PointPanel', () => {
       { id: 4, x: 99, y: 100 },
       { id: 5, x: -1, y: 100 },
     ]);
-    expect(engine.snapshot?.undo).toBe('Move points');
+    expect(engine.snapshot?.undo).toBe('undo.movePoints');
   });
 
   it('deletes the selected points, but not below 3', async () => {

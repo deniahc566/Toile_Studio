@@ -7,6 +7,7 @@
 // - The next side is side B: the seam is made at once. Esc cancels side A.
 // Side A and the edge under the mouse or the pen show in the canvas overlay; nothing depends on
 // hover (a pen without hover and a finger work the same).
+import { t } from '../i18n/i18n.svelte.js';
 import { isShortcutBlocked } from '@toile/ui';
 import { formatLength } from '../format.js';
 import type { Command, SewClick, SewSnapshot } from '../generated/toile_web.js';
@@ -33,11 +34,10 @@ export const NO_SEW: SewSnapshot = { side: 'a', point: false, length: null, segm
 
 /** The hint over the canvas for the Sew tool's state. */
 export function sewHint(state: SewSnapshot): string {
-  if (state.point) return `Click the last point of side ${state.side.toUpperCase()}. Esc cancels.`;
-  if (state.side === 'a') return 'Click or tap an edge for side A, or click two points of an outline.';
-  const edges = state.segments === 1 ? '1 edge' : `${state.segments} edges`;
+  if (state.point) return t('sew.hintLast', { side: state.side.toUpperCase() });
+  if (state.side === 'a') return t('sew.hintA');
   const length = state.length === null ? '' : `, ${formatLength(state.length)}`;
-  return `Side A: ${edges}${length}. Click an edge for side B, or the next edge to add it to side A. Esc cancels.`;
+  return t('sew.hintB', { count: state.segments, length });
 }
 
 export class SewTool {

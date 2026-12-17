@@ -62,9 +62,9 @@ const square = (x: number) => [
 async function engineWithPieces() {
   const engine = new EngineStore();
   await engine.load(async () => openNodeEngine());
-  engine.dispatch({ type: 'newProject' });
-  engine.dispatch({ type: 'addPiece', points: square(0) });
-  engine.dispatch({ type: 'addPiece', points: square(200) });
+  engine.dispatch({ type: 'newProject', name: 'Untitled' });
+  engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(0) });
+  engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(200) });
   return engine;
 }
 
@@ -91,7 +91,7 @@ describe('My fabrics in storage', () => {
     await opfs.putFabric(b);
     await opfs.renameFabric(a.id, '  Blue denim ');
     await opfs.renameFabric('fnone', 'X');
-    await expect(opfs.renameFabric(a.id, '  ')).rejects.toThrow('The name is not valid.');
+    await expect(opfs.renameFabric(a.id, '  ')).rejects.toThrow('storage.nameNotValid');
     expect((await opfs.listFabrics()).map((f) => f.name)).toEqual(['Blue denim', 'Linen']);
     await opfs.removeFabric(a.id);
     await opfs.removeFabric(a.id);
@@ -136,7 +136,7 @@ describe('My fabrics in storage', () => {
     expect(checkFabric({ ...good, id: '../x' })).toBeNull();
     expect(checkFabric({ ...good, properties: { ...good.properties, density: Number.NaN } })).toBeNull();
     expect(checkFabric({ ...good, name: '  ' })).toBeNull();
-    await expect(opfs.putFabric({ ...good, id: 'bad id' })).rejects.toThrow('The fabric is not valid.');
+    await expect(opfs.putFabric({ ...good, id: 'bad id' })).rejects.toThrow('storage.fabricNotValid');
     // A file that is not a slot is not used; the other slot (or an empty list) stays.
     root.file('toile/my-fabrics.0')!.data = new TextEncoder().encode('not a slot');
     root.file('toile/my-fabrics.1')?.data && (root.file('toile/my-fabrics.1')!.data = new Uint8Array(3));
@@ -221,7 +221,7 @@ describe('adding a fabric of My fabrics to a project', () => {
     expect(fabric).toMatchObject({ id, name: 'Heavy denim', color: '#223355', preset: 'denim', measurements: null, pieces: [1] });
     expect(fabric.properties).toEqual(mine.properties);
     expect(project(engine).pieces.map((p) => p.fabric)).toEqual([id, null]);
-    expect(engine.snapshot!.undo).toBe('Add fabric');
+    expect(engine.snapshot!.undo).toBe('undo.addFabric');
 
     engine.dispatch({ type: 'undo' });
     expect(project(engine).fabrics).toEqual([]);
@@ -245,7 +245,7 @@ describe('adding a fabric of My fabrics to a project', () => {
     expect(fabric).toMatchObject({ id, name: 'Canvas', preset: null, color: '#445566', pieces: [1, 6] });
     expect(fabric.measurements).toEqual(measurements);
     expect(fabric.properties).toEqual(properties);
-    expect(engine.snapshot!.undo).toBe('Add measured fabric');
+    expect(engine.snapshot!.undo).toBe('undo.addMeasuredFabric');
     engine.dispatch({ type: 'undo' });
     expect(project(engine).fabrics).toEqual([]);
   });
@@ -281,7 +281,7 @@ describe('adding a fabric of My fabrics to a project', () => {
     expect(engine.snapshot!.undo).toBe(undoBefore);
     toasts.clear();
     expect(addMyFabric(engine, entry('Denim'), [1])).not.toBeNull();
-    expect(engine.snapshot!.undo).toBe('Add fabric');
+    expect(engine.snapshot!.undo).toBe('undo.addFabric');
   });
 });
 
@@ -301,14 +301,14 @@ describe('My fabrics in the inspector', () => {
     const { engine, myFabrics, opfs, user } = await panel();
     // No project fabric yet: nothing to save.
     expect(screen.queryByRole('button', { name: 'Save to My fabrics' })).toBeNull();
-    engine.dispatch({ type: 'addFabric', preset: 'denim', pieces: [1] });
+    engine.dispatch({ type: 'addFabric', preset: 'denim', name: 'Denim', pieces: [1] });
     flushSync();
     await user.click(screen.getByRole('button', { name: 'Save to My fabrics' }));
     expect(myFabrics.items.map((f) => f.name)).toEqual(['Denim']);
     expect((await opfs.listFabrics()).map((f) => f.name)).toEqual(['Denim']);
     expect(toasts.items.map((t) => t.text)).toContain('Saved "Denim" to My fabrics.');
     // The project fabric did not change (no undo step).
-    expect(engine.snapshot?.undo).toBe('Add fabric');
+    expect(engine.snapshot?.undo).toBe('undo.addFabric');
 
     await user.click(screen.getByRole('button', { name: 'Manage My fabrics' }));
     const name = await screen.findByRole('textbox', { name: 'Name of Denim' });
@@ -333,7 +333,7 @@ describe('My fabrics in the inspector', () => {
     const editor = new Editor(() => engine);
     render(FabricPanel, { props: { editor, engine, myFabrics: new MyFabrics(null) } });
     editor.select([1]);
-    engine.dispatch({ type: 'addFabric', preset: 'denim', pieces: [1] });
+    engine.dispatch({ type: 'addFabric', preset: 'denim', name: 'Denim', pieces: [1] });
     flushSync();
     expect(screen.queryByRole('button', { name: 'Save to My fabrics' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Manage My fabrics' })).toBeNull();

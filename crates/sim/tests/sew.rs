@@ -38,7 +38,9 @@ fn bodice() -> (Engine, Vec<(PieceId, Mesh)>) {
 /// A sample (`toile_engine::sample`) and its meshes.
 fn open_sample(key: &str) -> (Engine, Vec<(PieceId, Mesh)>) {
     let mut engine = Engine::new();
-    engine.load(&sample(key, &SampleNames::new("Sample bodice", "Front", "Back")).unwrap()).unwrap();
+    engine
+        .load(&sample(key, &SampleNames::new("Sample bodice", "Front", "Back")).unwrap())
+        .unwrap();
     let meshes = meshes(&engine);
     (engine, meshes)
 }

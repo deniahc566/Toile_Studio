@@ -9,6 +9,7 @@ layout changes, so the canvases keep their views.
 </script>
 
 <script lang="ts">
+  import { t } from '../i18n/i18n.svelte.js';
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { Tabs } from '@toile/ui';
@@ -74,10 +75,10 @@ layout changes, so the canvases keep their views.
 >
   <Tabs
     class="pane-tabs"
-    label="Panes"
+    label={t('pane.panes')}
     items={[
-      { value: '2d', label: '2D pattern' },
-      { value: '3d', label: '3D view' },
+      { value: '2d', label: t('pane.pattern') },
+      { value: '3d', label: t('pane.viewport') },
     ]}
     bind:value={() => tab, (value) => (tab = value as PaneTab)}
     showAll={!narrow.current}
@@ -100,13 +101,13 @@ layout changes, so the canvases keep their views.
       class:dragging
       role="separator"
       tabindex="0"
-      aria-label="Pane split"
+      aria-label={t('pane.split')}
       aria-orientation="vertical"
       aria-controls="{uid}-2d"
       aria-valuemin={Math.round(limits.min * 100)}
       aria-valuemax={Math.round(limits.max * 100)}
       aria-valuenow={percent}
-      aria-valuetext="2D pattern {percent} %"
+      aria-valuetext={t('pane.splitValue', { percent })}
       {onpointerdown}
       {onpointermove}
       {onpointerup}

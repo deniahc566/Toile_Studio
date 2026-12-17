@@ -5,11 +5,12 @@ A failed save also shows a danger message.
 -->
 <script lang="ts">
   import type { ProjectSession } from './projects.svelte.js';
+  import { t } from './i18n/i18n.svelte.js';
 
   let { projects }: { projects: ProjectSession } = $props();
 
   const saveState = $derived(projects.available ? projects.autosave.state : 'off');
-  const label = $derived(saveState === 'saved' ? 'Saved' : saveState === 'saving' ? 'Saving' : 'Not saved');
+  const label = $derived(t(saveState === 'saved' ? 'save.saved' : saveState === 'saving' ? 'save.saving' : 'save.notSaved'));
 </script>
 
 <span class="tl-statusbar__item save" data-testid="save-state" data-state={saveState}><span>{label}</span></span>

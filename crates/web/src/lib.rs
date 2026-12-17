@@ -120,11 +120,12 @@ export interface Point {
 
 /** A request to change the engine state. See toile_engine::Command. */
 export type Command =
-  | { type: "newProject" }
+  /** Open an empty project named `name` (the default name in the language of the user, ticket 39). */
+  | { type: "newProject"; name: string }
   /** Name the open project (an undo step). Engine.load(bytes) opens a .toile file: it is not a command. */
   | { type: "renameProject"; name: string }
-  /** A straight closed outline through the points, in order (3 or more; do not repeat the first). */
-  | { type: "addPiece"; points: Point[] }
+  /** A straight closed outline through the points, in order (3 or more; do not repeat the first). `name`: the default name without its number, in the language of the user ("Piece"); the engine adds the smallest free number. */
+  | { type: "addPiece"; points: Point[]; name: string }
   | { type: "renamePiece"; piece: PieceId; name: string }
   | { type: "deletePieces"; pieces: PieceId[] }
   /** Move points (in any pieces) by delta, mm. */
@@ -171,8 +172,8 @@ export type Command =
   | { type: "setAllowance"; pieces: PieceId[]; width: number }
   /** Give outline segments (by their start points) a seam allowance of their own, mm, or (width null) their piece's again. One undo step. */
   | { type: "setSegmentAllowance"; segments: PointId[]; width?: number | null }
-  /** Add a fabric to the project (ticket 18): a copy of the library preset `preset` (its key, see fabricPresets()), put on `pieces`. One undo step. */
-  | { type: "addFabric"; preset: string; pieces?: PieceId[] }
+  /** Add a fabric to the project (ticket 18): a copy of the library preset `preset` (its key, see fabricPresets()) named `name` (the preset's name in the language of the user; "name 2" if a fabric has it), put on `pieces`. One undo step. */
+  | { type: "addFabric"; preset: string; name: string; pieces?: PieceId[] }
   /** Put a fabric of the project on pieces (null: the default fabric). One undo step. */
   | { type: "setPieceFabric"; pieces: PieceId[]; fabric?: FabricId | null }
   /** Give a fabric a name, a color (#rrggbb) and physical properties. One undo step. */
@@ -369,22 +370,52 @@ impl Engine {
     }
 
     /// Applies one command and returns the snapshot after it. Throws an `Error` if the
-    /// value is not a valid command or the engine refuses it (the message is for the user);
-    /// then the state does not change.
+    /// value is not a valid command or the engine refuses it; then the state does not change. A
+    /// refusal has the message for the user as `key` and `values` (ticket 39, the app's catalogs).
     #[wasm_bindgen(unchecked_return_type = "Snapshot")]
     pub fn dispatch(
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "Command")] command: JsValue,
-    ) -> Result<JsValue, JsError> {
+    ) -> Result<JsValue, JsValue> {
         let command: Command = serde_wasm_bindgen::from_value(command)
             .map_err(|e| JsError::new(&format!("The engine cannot read the command: {e}")))?;
         let snapshot = self
             .core
             .borrow_mut()
             .apply(command)
-            .map_err(|e| JsError::new(&e.to_string()))?;
-        to_js(&snapshot)
+            .map_err(|e| message_error(&e.message()))?;
+        Ok(to_js(&snapshot)?)
     }
+}
+
+/// An `Error` with a message for the user (ticket 39): `key` and `values` for the app's catalogs;
+/// its `message` is the key and the values, for the console.
+pub(crate) fn message_error(message: &toile_engine::Message) -> JsValue {
+    let error = js_sys::Error::new(&message.to_string());
+    let _ = js_sys::Reflect::set(&error, &"key".into(), &message.key.into());
+    if let Ok(values) = to_js(&message.values) {
+        let _ = js_sys::Reflect::set(&error, &"values".into(), &values);
+    }
+    error.into()
+}
+
+/// Every key of the app's catalogs that the engine gives (ticket 39): the messages (the mesher's
+/// too), the undo labels, the names of values in a sentence, and the texts of the fabric presets
+/// and types, and the names of the avatar's placement points. The
+/// app's tests check that both catalogs have each of them.
+#[wasm_bindgen(js_name = messageKeys)]
+pub fn message_keys() -> Vec<String> {
+    toile_engine::message::keys()
+        .into_iter()
+        .chain(toile_mesher::MESSAGE_KEYS.iter().copied())
+        .map(str::to_owned)
+        .chain(toile_engine::message::data_keys())
+        .chain(
+            toile_avatar::arrange::points()
+                .iter()
+                .map(|point| format!("placementPoint.{}", point.key)),
+        )
+        .collect()
 }
 
 pub(crate) fn to_js<T: Serialize>(value: &T) -> Result<JsValue, JsError> {

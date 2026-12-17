@@ -1080,10 +1080,7 @@ mod tests {
             CommandError::PieceNotFound(PieceId(4)).to_string(),
             "error.pieceNotFound { piece: 4 }"
         );
-        assert_eq!(
-            CommandError::TooFewPoints.to_string(),
-            "error.tooFewPoints"
-        );
+        assert_eq!(CommandError::TooFewPoints.to_string(), "error.tooFewPoints");
         // Every error has a listed key.
         let measurement = measure::MeasurementError {
             field: MeasurementField::Square,

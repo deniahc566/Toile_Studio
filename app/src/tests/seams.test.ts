@@ -19,9 +19,9 @@ const square = (x: number) => [
 async function setup() {
   const engine = new EngineStore();
   await engine.load(async () => openNodeEngine());
-  engine.dispatch({ type: 'newProject' });
-  engine.dispatch({ type: 'addPiece', points: square(0) });
-  engine.dispatch({ type: 'addPiece', points: square(200) });
+  engine.dispatch({ type: 'newProject', name: 'Untitled' });
+  engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(0) });
+  engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(200) });
   const [first, second] = engine.snapshot!.project!.pieces;
   const seams = new Seams(() => engine);
   /** Side A: the right edge of the first piece. Side B: the left edge of the second piece. */
@@ -49,7 +49,7 @@ describe('Seams', () => {
     expect(seams.list[0]).toMatchObject({ difference: 0, unequal: false });
     expect(seams.selected).toEqual([seams.list[0].id]);
     expect(seams.pieceName(second.id)).toBe('Piece 2');
-    expect(engine.snapshot?.undo).toBe('Sew edges');
+    expect(engine.snapshot?.undo).toBe('undo.sewEdges');
     engine.dispatch({ type: 'undo' });
     expect(seams.list).toEqual([]);
     expect(seams.selected, 'the selection keeps only seams in the project').toEqual([]);
@@ -71,10 +71,10 @@ describe('Seams', () => {
     const reversed = seams.list[0].reversed;
     expect(seams.flip(id)).toBe(true);
     expect(seams.list[0].reversed).toBe(!reversed);
-    expect(engine.snapshot?.undo).toBe('Flip seam');
+    expect(engine.snapshot?.undo).toBe('undo.flipSeam');
     expect(seams.deleteSelected()).toBe(true);
     expect(seams.list).toEqual([]);
-    expect(engine.snapshot?.undo).toBe('Delete seam');
+    expect(engine.snapshot?.undo).toBe('undo.deleteSeam');
     expect(seams.deleteSelected(), 'nothing is selected now').toBe(false);
   });
 
@@ -120,7 +120,7 @@ describe('Seams', () => {
         mirrorSewn: false,
       },
     ]);
-    expect(engine.snapshot?.undo).toBe('Sew edges');
+    expect(engine.snapshot?.undo).toBe('undo.sewEdges');
     engine.dispatch({ type: 'undo' });
     expect(seams.list).toEqual([]);
     engine.dispatch({ type: 'redo' });

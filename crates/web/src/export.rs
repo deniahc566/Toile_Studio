@@ -61,13 +61,19 @@ enum Source {
 impl ViewportCanvas {
     /// The draped garment as a `.glb` file (see `export.rs`): the cloth's current positions, or
     /// the placed pieces if there is no cloth; with `avatar` (the bytes of the avatar's `.glb`),
-    /// the avatar too. Rejects with an `Error` if no piece is placed and there is no avatar.
+    /// the avatar too. `default_fabric` names the material of a piece without a fabric (the
+    /// default preset's name in the language of the user, ticket 39). Rejects with an `Error` if
+    /// no piece is placed and there is no avatar.
     #[wasm_bindgen(js_name = exportGlb, unchecked_return_type = "Promise<Uint8Array>")]
-    pub fn export_glb(&self, avatar: Option<Vec<u8>>) -> Result<Promise, JsError> {
+    pub fn export_glb(
+        &self,
+        avatar: Option<Vec<u8>>,
+        default_fabric: String,
+    ) -> Result<Promise, JsError> {
         let avatar = avatar
             .map(|bytes| toile_avatar::glb::read(&bytes).map_err(|e| JsError::new(&e.to_string())))
             .transpose()?;
-        let parts = self.export_parts();
+        let parts = self.export_parts(&default_fabric);
         if parts.is_empty() && avatar.is_none() {
             return Err(JsError::new("No piece is placed on the avatar."));
         }
@@ -98,7 +104,7 @@ impl ViewportCanvas {
 impl ViewportCanvas {
     /// The pieces of the export: the pieces of the cloth, then the other placed pieces that have
     /// a mesh.
-    fn export_parts(&self) -> Vec<Part> {
+    fn export_parts(&self, default_fabric: &str) -> Vec<Part> {
         let engine = self.engine.borrow();
         let meshes = self.meshes.borrow();
         let setup = self.sim.cloth_setup();
@@ -143,7 +149,7 @@ impl ViewportCanvas {
                     mesh.triangles.iter().flatten().copied().collect(),
                 )
             };
-            let (fabric, color) = fabric_name_and_color(&engine, id);
+            let (fabric, color) = fabric_name_and_color(&engine, id, default_fabric);
             let grain = piece.grainline();
             parts.push(Part {
                 name: piece.name().to_string(),
@@ -161,9 +167,13 @@ impl ViewportCanvas {
     }
 }
 
-/// The fabric's name and sRGB color of a piece; the default fabric is its preset, in the
-/// preset's typical color.
-fn fabric_name_and_color(engine: &toile_engine::Engine, id: PieceId) -> (String, [u8; 3]) {
+/// The fabric's name and sRGB color of a piece; the default fabric is its preset (named
+/// `default_name`), in the preset's typical color.
+fn fabric_name_and_color(
+    engine: &toile_engine::Engine,
+    id: PieceId,
+    default_name: &str,
+) -> (String, [u8; 3]) {
     let fabric = engine
         .piece(id)
         .and_then(|piece| piece.fabric())
@@ -173,7 +183,7 @@ fn fabric_name_and_color(engine: &toile_engine::Engine, id: PieceId) -> (String,
     }
     let preset = preset(DEFAULT_PRESET).expect("the default preset");
     (
-        preset.name.to_string(),
+        default_name.to_owned(),
         color_bytes(preset.color).unwrap_or([0xe8, 0xdc, 0xc8]),
     )
 }

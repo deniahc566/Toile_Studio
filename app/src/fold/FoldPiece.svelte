@@ -3,6 +3,7 @@ The fold line of the selected piece (ticket 09), in the Piece section of the ins
 makes it a normal piece with the full outline (the mirrored half gets its own points).
 -->
 <script lang="ts">
+  import { t } from '../i18n/i18n.svelte.js';
   import { Button, FoldLineIcon } from '@toile/ui';
   import type { Editor } from '../editor.svelte.js';
   import type { PieceSnapshot } from '../generated/toile_web.js';
@@ -12,8 +13,8 @@ makes it a normal piece with the full outline (the mirrored half gets its own po
 
 {#if piece.fold != null}
   <div class="fold">
-    <span class="tl-muted">Mirrored on its fold line.</span>
-    <Button icon={FoldLineIcon} onclick={() => editor.unfold(piece.id)}>Unfold</Button>
+    <span class="tl-muted">{t('fold.mirrored')}</span>
+    <Button icon={FoldLineIcon} onclick={() => editor.unfold(piece.id)}>{t('undo.unfold')}</Button>
   </div>
 {/if}
 

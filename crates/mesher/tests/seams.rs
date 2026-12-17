@@ -80,7 +80,15 @@ fn check_matching(engine: &Engine, meshes: &[(PieceId, Mesh)], seam: &Seam, tole
 #[test]
 fn the_sample_bodice_has_matching_vertices_on_its_four_seams() {
     let mut engine = Engine::new();
-    engine.load(&sample("bodice", &SampleNames::new("Sample bodice", "Front", "Back")).unwrap()).unwrap();
+    engine
+        .load(
+            &sample(
+                "bodice",
+                &SampleNames::new("Sample bodice", "Front", "Back"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
     let meshes = meshes(&engine);
     assert_eq!(engine.seams().len(), 4);
     for seam in engine.seams() {
@@ -342,7 +350,15 @@ fn while_the_pattern_is_edited_a_seam_keeps_its_count_so_only_the_edited_piece_i
     // seam is 270 mm instead of 260 mm, so a fresh mesh would give that seam 14 edges instead of
     // 13, and mesh the back again too.
     let mut engine = Engine::new();
-    engine.load(&sample("bodice", &SampleNames::new("Sample bodice", "Front", "Back")).unwrap()).unwrap();
+    engine
+        .load(
+            &sample(
+                "bodice",
+                &SampleNames::new("Sample bodice", "Front", "Back"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
     let mut kept = SeamCounts::new();
     let first = mesh_inputs_keeping(&engine, &mut kept);
     assert_eq!(first, mesh_inputs(&engine));

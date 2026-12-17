@@ -6,6 +6,7 @@ between two folded pieces says that its mirror is sewn too (ticket 36). The list
 one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the selection.
 -->
 <script lang="ts">
+  import { t } from './i18n/i18n.svelte.js';
   import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Badge, Button, InspectorSection, Prop } from '@toile/ui';
@@ -88,8 +89,7 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
 
   /** "Front, 260.0 mm", or "Front (mirrored half), 260.0 mm" for a side on the mirrored half. */
   function side(side: SeamSideSnapshot): string {
-    const half = side.mirrored ? ' (mirrored half)' : '';
-    return `${seams.pieceName(side.piece)}${half}, ${formatLength(side.length)}`;
+    return t(side.mirrored ? 'seam.sideMirrored' : 'seam.side', { piece: seams.pieceName(side.piece), length: formatLength(side.length) });
   }
 
   function pieces(seam: SeamSnapshot): string {
@@ -99,9 +99,9 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
 </script>
 
 {#if seams.canEdit}
-  <InspectorSection title="Seams">
+  <InspectorSection title={t('seams.title')}>
     {#if seams.list.length > 0}
-      <ul class="seams" role="listbox" aria-label="Seams" aria-multiselectable="true">
+      <ul class="seams" role="listbox" aria-label={t('seams.title')} aria-multiselectable="true">
         {#each seams.list as row, index (row.id)}
           <li
             {@attach register(row.id)}
@@ -130,40 +130,40 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
         {/each}
       </ul>
     {:else}
-      <p class="tl-muted empty">No seams. Use Sew (S) to sew two edges.</p>
+      <p class="tl-muted empty">{t('seams.empty')}</p>
     {/if}
   </InspectorSection>
 
   {#if seam}
-    <InspectorSection title="Seam">
-      <Prop label="Tag"><span class="value tl-mono" data-testid="seam-tag-value">{seam.tag}</span></Prop>
-      <Prop label="Side A">
+    <InspectorSection title={t('seam.title')}>
+      <Prop label={t('seam.tag')}><span class="value tl-mono" data-testid="seam-tag-value">{seam.tag}</span></Prop>
+      <Prop label={t('seam.sideA')}>
         <span class="value" data-testid="seam-side-a">{side(seam.a)}</span>
       </Prop>
-      <Prop label="Side B">
+      <Prop label={t('seam.sideB')}>
         <span class="value" data-testid="seam-side-b">{side(seam.b)}</span>
       </Prop>
-      <Prop label="Difference">
+      <Prop label={t('seam.difference')}>
         <span class="value tl-mono" data-testid="seam-difference">{formatLength(seam.difference)}</span>
       </Prop>
       {#if seam.mirrorSewn}
-        <p class="note" data-testid="seam-mirror">Toile also sews this seam on the other half of each folded piece.</p>
+        <p class="note" data-testid="seam-mirror">{t('seam.mirrorSewn')}</p>
       {/if}
       {#if seam.unequal}
         <p class="problem" data-testid="seam-problem">
-          The lengths of seam {seam.tag} are not equal. Difference: {formatLength(seam.difference)}.
+          {t('seam.unequal', { tag: seam.tag, difference: formatLength(seam.difference) })}
         </p>
       {/if}
       <div class="actions">
-        <Button icon={ArrowRightLeft} onclick={() => seams.flip(seam.id)}>Flip direction</Button>
-        <Button variant="danger" icon={Trash2} onclick={() => seams.deleteSelected()}>Delete seam</Button>
+        <Button icon={ArrowRightLeft} onclick={() => seams.flip(seam.id)}>{t('seam.flip')}</Button>
+        <Button variant="danger" icon={Trash2} onclick={() => seams.deleteSelected()}>{t('undo.deleteSeam')}</Button>
       </div>
     </InspectorSection>
   {:else if seams.selected.length > 1}
-    <InspectorSection title="Seam">
-      <p class="empty">{seams.selected.length} seams are selected.</p>
+    <InspectorSection title={t('seam.title')}>
+      <p class="empty">{t('seams.selected', { count: seams.selected.length })}</p>
       <div class="actions">
-        <Button variant="danger" icon={Trash2} onclick={() => seams.deleteSelected()}>Delete seams</Button>
+        <Button variant="danger" icon={Trash2} onclick={() => seams.deleteSelected()}>{t('undo.deleteSeams')}</Button>
       </div>
     </InspectorSection>
   {/if}

@@ -712,7 +712,10 @@ mod tests {
         );
         // Friction has no unit.
         let friction = CommandError::FabricValueNotValid(FabricValue::Friction).message();
-        assert_eq!(friction.values["unit"], crate::message::Value::Text(String::new()));
+        assert_eq!(
+            friction.values["unit"],
+            crate::message::Value::Text(String::new())
+        );
     }
 
     #[test]

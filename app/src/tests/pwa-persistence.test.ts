@@ -136,7 +136,7 @@ describe('ProjectSession asks for persistent storage', () => {
     const storage = new MemoryStorage();
     const first = new EngineStore();
     await first.load(async () => openNodeEngine());
-    first.dispatch({ type: 'newProject' });
+    first.dispatch({ type: 'newProject', name: 'Untitled' });
     await storage.write('pa', 'Shirt', first.save()!);
     storage.last = 'pa';
 
@@ -148,7 +148,7 @@ describe('ProjectSession asks for persistent storage', () => {
       await session.restore(ready);
       flushSync();
       expect(browser.persisted, 'opening the last project is not a change').not.toHaveBeenCalled();
-      engine.dispatch({ type: 'addPiece', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }] });
+      engine.dispatch({ type: 'addPiece', name: 'Piece', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }] });
       flushSync();
       await vi.waitFor(() => expect(session.autosave.state).toBe('saved'));
       await vi.waitFor(() => expect(messages()).toEqual([['warning', WARNING, 'Export project']]));
