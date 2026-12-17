@@ -21,6 +21,7 @@ export { default as Tabs } from './components/Tabs.svelte';
 export { default as ToolRail, type Tool } from './components/ToolRail.svelte';
 export { default as Menu } from './components/Menu.svelte';
 export { default as MenuItem } from './components/MenuItem.svelte';
+export { default as MenuSub } from './components/MenuSub.svelte';
 export { default as MenuGroup } from './components/MenuGroup.svelte';
 export { default as MenuSeparator } from './components/MenuSeparator.svelte';
 export { default as ContextMenu } from './components/ContextMenu.svelte';
