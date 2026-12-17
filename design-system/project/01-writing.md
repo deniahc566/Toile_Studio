@@ -200,6 +200,18 @@ The names of the fabrics of the library and its families. Where a Vietnamese fab
 | fleece, French terry | nỉ bông, nỉ da cá | hydrashop.vn ("Nỉ bông (nỉ cotton)"); "nỉ da cá": trade name, no source checked |
 | scuba (a double knit) | scuba | trade name; no Vietnamese source checked |
 
+### Terms added for ticket 64: the knits' bending (2026-12-17)
+
+Words of the knit presets' source texts. No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| estimate (a value) | ước lượng | common word; no source checked |
+| geometric mean | trung bình nhân | the school mathematics term |
+| median | trung vị | the school mathematics term |
+| check (a value against a measurement) | kiểm chứng | common word; no source checked |
+| patent application | đơn sáng chế | plain words (the law's term is "đơn đăng ký sáng chế"); no source checked |
+
 ### Terms added in ticket 62 (the UI/UX pass for iPad)
 
 No Vietnamese source was checked: the user should review them.

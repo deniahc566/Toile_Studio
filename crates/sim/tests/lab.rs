@@ -34,7 +34,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use glam::{DVec2, Vec3};
 use toile_engine::geometry::{Path, Point, Segment};
-use toile_engine::{FabricMeasurements, FabricPreset, HangingTest, PRESETS};
+use toile_engine::{BendingFrom, FabricMeasurements, FabricPreset, HangingTest, PRESETS};
 use toile_mesher::{MeshInput, mesh};
 use toile_sim::energy::hinge_energy;
 use toile_sim::lab::{Cantilever, grain, gravity, piece, strip, vertices};
@@ -1184,8 +1184,8 @@ const DRAPE_SEEDS: u64 = 5;
 
 /// Each preset's DC (%) at 5 mm, the median over [`DRAPE_SEEDS`] starts, as the slow tests
 /// `every_preset_drapes_at_5_mm_as_its_table_says` and `every_preset_on_a_mesh_twice_as_fine`
-/// measure it (they check this table within 3 points). The rows of ticket 45's presets come from
-/// the first of them.
+/// measure it (they check this table within 3 points). Every row comes from
+/// `every_preset_drapes_at_5_mm_as_its_table_says`.
 const DRAPE_AT_5_MM: [(&str, f64); 30] = [
     ("silk-organza", 90.7),
     ("polyester-chiffon", 44.4),
@@ -1199,14 +1199,14 @@ const DRAPE_AT_5_MM: [(&str, f64); 30] = [
     ("stretch-poplin", 52.7),
     ("cotton-oxford", 66.1),
     ("linen", 76.3),
-    ("cotton-jersey", 23.8),
-    ("cotton-spandex-jersey", 22.2),
-    ("cotton-pique", 28.8),
-    ("rib-knit", 22.2),
-    ("cotton-interlock", 28.3),
-    ("french-terry", 33.1),
-    ("fleece", 34.7),
-    ("scuba", 54.8),
+    ("cotton-jersey", 41.0),
+    ("cotton-spandex-jersey", 36.7),
+    ("cotton-pique", 47.1),
+    ("rib-knit", 36.0),
+    ("cotton-interlock", 40.1),
+    ("french-terry", 52.9),
+    ("fleece", 54.5),
+    ("scuba", 72.9),
     ("wool-crepe", 43.2),
     ("wool-suiting", 51.3),
     ("wool-flannel", 58.4),
@@ -1243,10 +1243,11 @@ fn check_drape_at_5_mm(key: &str, dc: f64) {
 
 /// The drape of a preset at the mesh edge `h`, printed with the DC its source measured (if
 /// any) and the difference; within 10 points of it only when the preset's bending is measured too
-/// (`FabricPreset::bending_measured`: with an assumed bending the difference measures the
-/// assumption, ticket 45). The drape coefficient (the median of [`DRAPE_SEEDS`] starts).
+/// (`FabricPreset::bending_from`: a fitted bending drapes as measured by construction, and with an
+/// assumed one the difference measures the assumption). The drape coefficient (the median of
+/// [`DRAPE_SEEDS`] starts).
 fn check_preset_drape(preset: &FabricPreset, fabric: Fabric, h: f64) -> f64 {
-    let measured = preset.drape.map(|dc| (dc, preset.bending_measured));
+    let measured = preset.drape.map(|dc| (dc, preset.bending_from));
     check_fabric_drape(preset.key, fabric, h, measured)
 }
 
@@ -1269,9 +1270,14 @@ fn median(runs: &[Drape]) -> f64 {
 }
 
 /// The drape of the fabric `name` at the mesh edge `h` from each start of [`DRAPE_SEEDS`] (one
-/// thread each): printed, with the `measured` DC (%) and whether to check it (the median within 10
-/// points). The median drape coefficient.
-fn check_fabric_drape(name: &str, fabric: Fabric, h: f64, measured: Option<(f64, bool)>) -> f64 {
+/// thread each): printed, with the `measured` DC (%) and where the bending comes from (checked,
+/// the median within 10 points, for a measured bending). The median drape coefficient.
+fn check_fabric_drape(
+    name: &str,
+    fabric: Fabric,
+    h: f64,
+    measured: Option<(f64, BendingFrom)>,
+) -> f64 {
     let runs = drape_starts(fabric, h, true);
     for (seed, run) in runs.iter().enumerate() {
         println!(
@@ -1294,17 +1300,17 @@ fn check_fabric_drape(name: &str, fabric: Fabric, h: f64, measured: Option<(f64,
         median * 100.0,
         range.clone().fold(f64::MAX, f64::min),
         range.fold(f64::MIN, f64::max),
-        measured.map_or("none".to_string(), |(dc, checked)| format!(
+        measured.map_or("none".to_string(), |(dc, from)| format!(
             "{dc:.1} % ({:+.1} points, {})",
             median * 100.0 - dc,
-            if checked {
-                "checked"
-            } else {
-                "printed: the bending is not measured"
+            match from {
+                BendingFrom::Measured => "checked",
+                BendingFrom::FittedToDrape => "printed: the bending is fitted to it",
+                BendingFrom::Assumed => "printed: the bending is assumed",
             }
         )),
     );
-    if let Some((dc, true)) = measured {
+    if let Some((dc, BendingFrom::Measured)) = measured {
         assert!(
             (median * 100.0 - dc).abs() < 10.0,
             "{name} h {h}: DC {} against {dc} %",
@@ -1362,9 +1368,9 @@ fn every_preset_drapes_within_10_points_of_its_drape_at_5_mm_at_20_30_and_40_mm_
 }
 
 /// The presets that the quick 10 mm test guards: the lightest, the softest (the shortest longer
-/// bending length), the stiffest (the longest) and the heaviest of the library (ticket 45: silk
-/// organza, rib knit, cotton canvas, wool coating). Tickets 38 and 42 found the faults at 10 mm in
-/// these corners: a stiff heavy skirt that gained energy, a light one that crushed a fold.
+/// bending length), the stiffest (the longest) and the heaviest of the library, as this function
+/// picks them from [`PRESETS`]. Tickets 38 and 42 found the faults at 10 mm in these corners: a
+/// stiff heavy skirt that gained energy, a light one that crushed a fold.
 fn extremes() -> Vec<&'static str> {
     let longer = |p: &&FabricPreset| {
         let (warp, weft) = p.properties().bending_lengths();
@@ -1463,6 +1469,30 @@ fn every_preset_drapes_at_5_mm_as_its_table_says() {
         each_preset(|preset, fabric| (preset.key, check_preset_drape(preset, fabric, 5.0)))
     {
         check_drape_at_5_mm(key, dc);
+    }
+}
+
+#[test]
+fn every_preset_fitted_to_its_drape_drapes_as_measured_at_5_mm() {
+    // The rule of `BendingFrom::FittedToDrape`: [`DRAPE_AT_5_MM`] (which the slow test above
+    // keeps) within 1.5 points of the measured drape. Quick: it reads the table.
+    for preset in PRESETS
+        .iter()
+        .filter(|p| p.bending_from == BendingFrom::FittedToDrape)
+    {
+        let measured = preset
+            .drape
+            .unwrap_or_else(|| panic!("{}: fitted to no drape", preset.key));
+        let dc = drape_at_5_mm(preset.key);
+        println!(
+            "drape {}: {dc:.1} % at 5 mm, measured {measured:.1} %",
+            preset.key
+        );
+        assert!(
+            (dc - measured).abs() < 1.5,
+            "{}: {dc} at 5 mm, measured {measured}",
+            preset.key
+        );
     }
 }
 

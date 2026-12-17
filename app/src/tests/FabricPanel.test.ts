@@ -146,4 +146,25 @@ describe('FabricPanel (ticket 18)', () => {
     expect(project(engine).pieces.map((p) => p.fabric)).toEqual([null, null]);
     expect(screen.getByText('Default fabric (Cotton poplin)')).toBeTruthy();
   });
+
+  it("says when a library fabric's values are not the library's now (ticket 64)", async () => {
+    const { engine, editor } = await setup();
+    const note = /These are not the library values for Cotton jersey now/;
+    engine.dispatch({ type: 'addFabric', preset: 'cotton-jersey', name: 'Cotton jersey', pieces: [1] });
+    editor.select([1]);
+    flushSync();
+    expect(screen.getByText('Source of the values')).toBeTruthy();
+    expect(screen.queryByText(note)).toBeNull();
+
+    // An old project's knit, or a copy edited in the inspector: the values differ from the preset's.
+    const fabric = project(engine).fabrics[0];
+    const properties = { ...fabric.properties, bendWarp: fabric.properties.bendWarp / 3.25 };
+    engine.dispatch({ type: 'editFabric', fabric: fabric.id, name: fabric.name, color: fabric.color, properties });
+    flushSync();
+    expect(screen.getByText(note)).toBeTruthy();
+    // The library's values again: no note.
+    engine.dispatch({ type: 'undo' });
+    flushSync();
+    expect(screen.queryByText(note)).toBeNull();
+  });
 });
