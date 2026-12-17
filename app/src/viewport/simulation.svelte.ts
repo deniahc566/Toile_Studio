@@ -19,7 +19,7 @@
 //   viewport-input.ts): a drag wakes a cloth at rest, and the release lets it fall back.
 // - Without WebGPU (ticket 41) the same steps run on the CPU in the cloth worker (cloth-worker.ts):
 //   stepCloth() sends a step and takes the frame that came back, so the frame time is the CPU's.
-//   While steps are out the loop asks for no animation frame: each frame that comes back wakes it.
+//   While both steps are out the loop asks for no animation frame: each frame that comes back wakes it.
 //   The worker measures its own time for a frame once per cloth (cpuFrameMs; cpu-speed.ts).
 // The cloth is not part of the project: nothing here is saved or undone.
 import type { ClothCarried, ClothDrag, ClothInfo, ClothMotion, ClothSync, Engine, LabCantilever } from '../generated/toile_web.js';
@@ -400,9 +400,9 @@ export class Simulation {
       this.state = 'rest';
       return { draw: stepped, more: false };
     }
-    // Without WebGPU the loop goes on only after a frame came or while a step can be sent: the
-    // next frame that the worker sends back wakes it (no polling meanwhile: the iPad's battery).
-    return { draw: stepped, more: stepped || !motion.waits };
+    // Without WebGPU, while both steps are out the next frame that the worker sends back wakes
+    // the loop (no polling meanwhile: the iPad's battery).
+    return { draw: stepped, more: !motion.waits };
   }
 
   #timeFrame() {

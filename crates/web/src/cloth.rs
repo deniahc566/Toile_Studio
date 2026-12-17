@@ -62,8 +62,10 @@ impl Cloth {
 
     /// One animation frame of the simulation; true if there is a new frame to draw. The GPU
     /// steps one frame if it finished the last step. The CPU takes the frame that came back
-    /// from the cloth worker, if one did, and sends the next step unless two are out. Neither
-    /// steps while `holds` (the state is being read for a re-mesh, ticket 19).
+    /// from the cloth worker, if one did, and sends one step for it; without a frame it sends
+    /// steps until two are out. So the worker has the next step while the page takes a frame,
+    /// and never runs ahead of the display. Neither steps while `holds` (the state is being read
+    /// for a re-mesh, ticket 19).
     pub(crate) fn advance(&mut self, gpu: &GpuShared, holds: bool) -> bool {
         match self {
             Cloth::Gpu(cloth) => {
@@ -75,8 +77,13 @@ impl Cloth {
             }
             Cloth::Cpu(cloth) => {
                 let fresh = cloth.take_frame();
-                if !cloth.busy() && !holds {
-                    cloth.step(1);
+                if !holds {
+                    while !cloth.busy() {
+                        cloth.step(1);
+                        if fresh {
+                            break;
+                        }
+                    }
                 }
                 fresh
             }
@@ -109,13 +116,13 @@ impl Cloth {
         }
     }
 
-    /// True while the cloth worker has steps out (without WebGPU, ticket 41): the frame that comes
-    /// back wakes the view, so the loop needs no animation frame until then. The GPU's progress
-    /// is seen only in the animation frames.
+    /// True while the cloth worker has all its steps out (without WebGPU, ticket 41): the frame
+    /// that comes back wakes the view, so the loop needs no animation frame until then. The GPU's
+    /// progress is seen only in the animation frames.
     pub(crate) fn waits(&self) -> bool {
         match self {
             Cloth::Gpu(_) => false,
-            Cloth::Cpu(cloth) => cloth.waits(),
+            Cloth::Cpu(cloth) => cloth.busy(),
         }
     }
 

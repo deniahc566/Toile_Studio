@@ -109,7 +109,7 @@ export interface ClothMotion {
   atRest: boolean;
   /** The cloth stopped: without WebGPU, the cloth worker failed (ticket 41; the console has why). */
   stopped: boolean;
-  /** Without WebGPU (ticket 41): the cloth worker has steps out, and the frame that comes back wakes the view (setClothWorker's onFrame); no animation frame is needed until then. False with WebGPU. */
+  /** Without WebGPU (ticket 41): the cloth worker has all its steps out (two), and the frame that comes back wakes the view (setClothWorker's onFrame); no animation frame is needed until then. False with WebGPU. */
   waits: boolean;
   /** Without WebGPU: the CPU solver's mean time for one frame of this cloth, ms (frames 11 to 40; null before, and with WebGPU). */
   cpuFrameMs: number | null;

@@ -362,12 +362,12 @@ describe('Simulation', () => {
     expect(simulation.error).toBe('This GPU cannot run the cloth simulation.');
   });
 
-  it('asks for no animation frame while the cloth worker has steps out and no frame came: its frame wakes the loop (ticket 41)', () => {
+  it('asks for no animation frame while the cloth worker has both steps out: its frame wakes the loop (ticket 41)', () => {
     const { host, canvas, simulation } = setup();
     canvas.restAfter = 100;
     simulation.play();
     canvas.waits = true;
-    expect(host.beforeFrame!()).toEqual({ draw: true, more: true });
+    expect(host.beforeFrame!()).toEqual({ draw: true, more: false });
     canvas.busy = true;
     expect(host.beforeFrame!()).toEqual({ draw: false, more: false });
     canvas.waits = false;

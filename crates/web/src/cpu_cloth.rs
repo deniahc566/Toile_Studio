@@ -413,11 +413,6 @@ impl CpuCloth {
         (inbox.timed >= TIMED_FRAMES).then(|| inbox.solve_ms / f64::from(inbox.timed))
     }
 
-    /// True while steps are out: the frame of each wakes the view (`on_frame`).
-    pub(crate) fn waits(&self) -> bool {
-        self.link.inbox.borrow().out > 0
-    }
-
     /// True while [`STEPS_OUT`] steps are out (or the worker stopped): do not step.
     pub(crate) fn busy(&self) -> bool {
         let inbox = self.link.inbox.borrow();
