@@ -14,12 +14,16 @@ Enter activates.
     icon?: IconComponent;
     /** Short data at the right, in mono: "S2", "412 mm". */
     meta?: string;
+    /** A small color chip at the right of the name, and its name ("Denim"): the row's accessible name is "Front, Denim". */
+    swatch?: { color: string; name: string };
     children?: TreeNode[];
   }
 </script>
 
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { Attachment } from 'svelte/attachments';
+  import ContextMenu from './ContextMenu.svelte';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
 
   interface Props {
@@ -31,8 +35,22 @@ Enter activates.
     /** Enter or double click on a row. */
     onactivate?: (id: string) => void;
     class?: string;
+    /**
+     * The commands of a context menu (MenuItem, MenuSub), for the selected rows. Right click, long
+     * press, or Shift + F10 and the Menu key on a row open it. A right click on a row outside the
+     * selection selects that row first.
+     */
+    menu?: Snippet<[string[]]>;
   }
-  let { items, selected = $bindable([]), expanded = $bindable([]), label, onactivate, class: cls }: Props = $props();
+  let { items, selected = $bindable([]), expanded = $bindable([]), label, onactivate, class: cls, menu: rowMenu }: Props = $props();
+
+  function selectUnderPointer(e: MouseEvent) {
+    const id = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-row-id]')?.dataset.rowId;
+    if (id && !selected.includes(id)) {
+      selected = [id];
+      anchor = id;
+    }
+  }
 
   interface Row {
     node: TreeNode;
@@ -159,12 +177,15 @@ Enter activates.
   }
 </script>
 
-<ul class={['tl-tree', cls]} role="tree" aria-label={label} aria-multiselectable="true">
+{#snippet list()}
+<ul class={['tl-tree', cls]} role="tree" aria-label={label} aria-multiselectable="true" oncontextmenu={rowMenu ? selectUnderPointer : undefined}>
   {#each rows as row, index (row.node.id)}
     {@const id = row.node.id}
     <li
       {@attach register(id)}
       class="tl-tree__row"
+      data-row-id={id}
+      aria-label={row.node.swatch ? `${row.node.label}, ${row.node.swatch.name}` : undefined}
       role="treeitem"
       aria-level={row.level}
       aria-setsize={row.setsize}
@@ -194,7 +215,20 @@ Enter activates.
       </span>
       {#if row.node.icon}<row.node.icon class="tl-icon" aria-hidden="true" />{/if}
       <span class="tl-tree__name">{row.node.label}</span>
+      {#if row.node.swatch}<span class="tl-tree__swatch" style:background-color={row.node.swatch.color} aria-hidden="true"></span>{/if}
       {#if row.node.meta}<span class="tl-tree__meta">{row.node.meta}</span>{/if}
     </li>
   {/each}
 </ul>
+{/snippet}
+
+{#if rowMenu}
+  <ContextMenu>
+    {@render list()}
+    {#snippet menu()}
+      {@render rowMenu(selected)}
+    {/snippet}
+  </ContextMenu>
+{:else}
+  {@render list()}
+{/if}

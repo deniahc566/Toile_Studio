@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/svelte';
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import TreeList from '../lib/components/TreeList.svelte';
+import TreeMenuHarness from './TreeMenuHarness.svelte';
 
 const items = [
   { id: 'front', label: 'Front', children: [{ id: 'fl', label: 'Front left' }, { id: 'fr', label: 'Front right' }] },
@@ -55,5 +56,57 @@ describe('TreeList', () => {
     await user.click(screen.getByRole('treeitem', { name: 'Back' }));
     await user.keyboard('{/Control}');
     expect(selectedNames()).toEqual(['Front', 'Sleeve']);
+  });
+});
+
+describe('TreeList swatch and context menu', () => {
+  const contextmenu = (el: Element) =>
+    el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 2 }));
+
+  it('names the fabric in the row name and hides the chip from assistive tech', () => {
+    render(TreeMenuHarness);
+    expect(screen.getByRole('treeitem', { name: 'Front, Denim' })).toBeTruthy();
+    expect(screen.getByRole('treeitem', { name: 'Sleeve' })).toBeTruthy();
+    const chip = screen.getByRole('treeitem', { name: 'Front, Denim' }).querySelector('.tl-tree__swatch') as HTMLElement;
+    expect(chip.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('right click on an unselected row selects it; the submenu opens with the Right arrow and acts on the selection', async () => {
+    const user = userEvent.setup();
+    const picked = vi.fn();
+    render(TreeMenuHarness, { props: { picked } });
+    await user.click(screen.getByRole('treeitem', { name: 'Front, Denim' }));
+    await user.keyboard('{Control>}');
+    await user.click(screen.getByRole('treeitem', { name: 'Back, Cotton poplin' }));
+    await user.keyboard('{/Control}');
+    contextmenu(screen.getByRole('treeitem', { name: 'Back, Cotton poplin' }));
+    const trigger = await screen.findByRole('menuitem', { name: 'Fabric' });
+    expect(trigger.getAttribute('aria-haspopup')).toBe('menu');
+    // Bits UI moves the focus into the menu a moment after it opens.
+    await waitFor(() => expect(document.activeElement?.closest('[role="menu"]')).toBeTruthy());
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(trigger);
+    await user.keyboard('{ArrowRight}');
+    // jsdom takes the submenu for hidden until Bits UI places it: find its items by text.
+    const item = (text: string) =>
+      screen.getAllByRole('menuitem', { hidden: true }).find((el) => el.textContent?.trim() === text) as HTMLElement;
+    await waitFor(() => expect(item('Denim')).toBeTruthy());
+    const denim = item('Denim');
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(item('Linen'));
+    await user.keyboard('{ArrowUp}{Enter}');
+    expect(denim).toBeTruthy();
+    expect(picked).toHaveBeenCalledWith(['a', 'b'], 'Denim');
+  });
+
+  it('a right click on a row outside the selection selects that row only', async () => {
+    const user = userEvent.setup();
+    const picked = vi.fn();
+    render(TreeMenuHarness, { props: { picked } });
+    await user.click(screen.getByRole('treeitem', { name: 'Front, Denim' }));
+    contextmenu(screen.getByRole('treeitem', { name: 'Sleeve' }));
+    await screen.findByRole('menuitem', { name: 'Fabric' });
+    expect(screen.getByRole('treeitem', { name: 'Sleeve' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('treeitem', { name: 'Front, Denim' }).getAttribute('aria-selected')).toBe('false');
   });
 });
