@@ -20,13 +20,13 @@
 //! | 11 | field (`r16float` 3D texture, `textureLoad`) | | TEXTURE_BINDING, COPY_DST | r | r | | | | |
 //! | 12 | contacts (distance, friction, stiffness) | 16 B | STORAGE | r | r | | | | |
 //! | 13 | springs (seams, ticket 16: slots, weights, stiffness, last gap) | | STORAGE, COPY_DST, COPY_SRC | | r | | rw | | |
-//! | 16 | drag (uniform, 32 B; ticket 17) | | UNIFORM, COPY_DST | | ✓ | | | | |
+//! | 16 | drag (uniform, 2064 B: up to 64 held vertices; tickets 17 and 34) | | UNIFORM, COPY_DST | | ✓ | | | | |
 //!
 //! Storage buffers per stage: predict 4, solve 7, update 2, sew 2, normals 4, motion 3 (1 of the
-//! default 8 is free in `solve`; ticket 17's drag is a uniform). Uniform buffers per stage: 4 in
-//! `solve` (params for the seams' damper of ticket 31, colour range, body, drag; the default is
-//! 12). The index buffer (u32, the triangles' corners) is for
-//! drawing only.
+//! default 8 is free in `solve`; the drag of tickets 17 and 34 is a uniform). Uniform buffers per
+//! stage: 4 in `solve` (params for the seams' damper of ticket 31, colour range, body, drag; the
+//! default is 12; the drag's 2064 B are far within the default 64 KiB per binding). The index
+//! buffer (u32, the triangles' corners) is for drawing only.
 //! The body's field (ticket 15) is a texture, not a storage buffer: it is made once per body and
 //! device ([`ClothPipelines`] keeps the last one, so a cloth built again does not upload it
 //! again) and filled by the first frame that uses it (a copy from a staging buffer).
@@ -39,9 +39,11 @@
 //! mapped without waiting ([`GpuCloth::motion`] picks it up in a later frame; one read in
 //! flight). Nothing else comes back from the GPU in a frame.
 //!
-//! **A drag** (ticket 17, [`Drag`]): [`GpuCloth::set_drag`] writes the drag uniform (slot, target,
-//! stiffness) when the pointer moves; `solve` adds the spring to the dragged slot's block. The
-//! pick that finds the slot reads the positions back once, when the pointer goes down
+//! **A drag** (tickets 17 and 34, [`Drag`]): [`GpuCloth::set_drag`] writes the drag uniform (the
+//! held slots with their targets and stiffness, and the reach of their springs) when the pointer
+//! moves; `solve` looks for its slot among the held ones and adds their springs to its block. The
+//! patch lives in that uniform (at most [`MAX_POINTS`] vertices): no storage buffer and no binding
+//! more. The pick that finds the patch reads the positions back once, when the pointer goes down
 //! ([`GpuCloth::read_positions`]).
 //!
 //! **A re-mesh** (ticket 19): [`GpuCloth::read_state`] reads the positions, the slots and the
@@ -58,7 +60,7 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
 use crate::body::{Body, CONTACT_RANGE, FRICTION_SPEED, HARD_SHARE};
-use crate::drag::Drag;
+use crate::drag::{Drag, MAX_POINTS};
 use crate::params::{REST_TIME, SimParams, is_calm};
 use crate::remesh::ClothState;
 use crate::setup::{ClothSetup, Contact, Spring};
@@ -162,26 +164,43 @@ pub struct RangeUniform {
     pub pad: [u32; 2],
 }
 
-/// `Drag` in the shader (ticket 17): goal xyz the target (m), w the stiffness (N/m; 0: no drag).
+/// `DragPoint` in the shader (ticket 34): goal xyz the target (m), w the stiffness (N/m).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
-pub struct DragUniform {
+pub struct DragPointUniform {
     pub goal: [f32; 4],
     pub slot: u32,
     pub pad: [u32; 3],
 }
 
+/// `Drag` in the shader (tickets 17 and 34): the held vertices (`count` of them, 0: no drag) and
+/// the reach of their springs (m).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct DragUniform {
+    pub count: u32,
+    pub reach: f32,
+    pub pad: [u32; 2],
+    pub points: [DragPointUniform; MAX_POINTS],
+}
+
 impl DragUniform {
-    /// The uniform of a drag (`None`: no drag).
-    pub fn new(drag: Option<Drag>) -> Self {
-        match drag {
-            Some(d) => Self {
-                goal: [d.target.x, d.target.y, d.target.z, d.stiffness],
-                slot: d.slot,
-                pad: [0; 3],
-            },
-            None => Self::zeroed(),
+    /// The uniform of a drag (`None`: no drag; at most [`MAX_POINTS`] points).
+    pub fn new(drag: Option<&Drag>) -> Self {
+        let mut uniform = Self::zeroed();
+        if let Some(drag) = drag {
+            let points = &drag.points[..drag.points.len().min(MAX_POINTS)];
+            uniform.count = points.len() as u32;
+            uniform.reach = drag.reach;
+            for (to, p) in uniform.points.iter_mut().zip(points) {
+                *to = DragPointUniform {
+                    goal: [p.target.x, p.target.y, p.target.z, p.stiffness],
+                    slot: p.slot,
+                    pad: [0; 3],
+                };
+            }
         }
+        uniform
     }
 }
 
@@ -226,6 +245,10 @@ pub fn check_limits(limits: &wgpu::Limits) -> Result<(), LimitError> {
     need(
         limits.max_uniform_buffers_per_shader_stage >= UNIFORM_BUFFERS_PER_STAGE,
         "it allows fewer than 4 uniform buffers per shader stage",
+    )?;
+    need(
+        limits.max_uniform_buffer_binding_size >= std::mem::size_of::<DragUniform>() as u64,
+        "its uniform buffers hold less than 2 KB",
     )?;
     need(
         limits.max_dynamic_uniform_buffers_per_pipeline_layout >= 1,
@@ -1009,25 +1032,26 @@ impl GpuCloth {
         })
     }
 
-    /// Pulls a vertex toward a target (ticket 17), or lets it go (`None`), from the next
-    /// [`step`](GpuCloth::step) on. The drag is made safe first ([`Drag::for_setup`]); returns
-    /// the drag the solver uses. Only a 32-byte uniform write: call it at each pointer move.
-    pub fn set_drag(&mut self, queue: &wgpu::Queue, drag: Option<Drag>) -> Option<Drag> {
+    /// Pulls the held vertices toward their targets (tickets 17 and 34), or lets the cloth go
+    /// (`None`), from the next [`step`](GpuCloth::step) on. The drag is made safe first
+    /// ([`Drag::for_setup`]); returns the drag the solver uses. Only a uniform write (2 KB, when
+    /// the drag changed): call it at each pointer move.
+    pub fn set_drag(&mut self, queue: &wgpu::Queue, drag: Option<Drag>) -> Option<&Drag> {
         let drag = drag.and_then(|d| d.for_setup(&self.setup));
         if drag != self.drag {
             queue.write_buffer(
                 &self.drag_buffer,
                 0,
-                bytemuck::bytes_of(&DragUniform::new(drag)),
+                bytemuck::bytes_of(&DragUniform::new(drag.as_ref())),
             );
             self.drag = drag;
         }
-        drag
+        self.drag.as_ref()
     }
 
     /// The drag that the solver uses now.
-    pub fn drag(&self) -> Option<Drag> {
-        self.drag
+    pub fn drag(&self) -> Option<&Drag> {
+        self.drag.as_ref()
     }
 
     /// Back to the first positions, at rest (and the normals of that shape). A drag stays.
@@ -1301,6 +1325,10 @@ mod tests {
         assert_eq!(size_of("Triangle"), std::mem::size_of::<crate::Triangle>());
         assert_eq!(size_of("Hinge"), std::mem::size_of::<crate::Hinge>());
         assert_eq!(size_of("Drag"), std::mem::size_of::<DragUniform>());
+        assert_eq!(
+            size_of("DragPoint"),
+            std::mem::size_of::<DragPointUniform>()
+        );
         assert_eq!(size_of("Body"), std::mem::size_of::<BodyUniform>());
         assert_eq!(size_of("Contact"), std::mem::size_of::<Contact>());
         assert_eq!(size_of("Spring"), std::mem::size_of::<Spring>());
@@ -1316,11 +1344,13 @@ mod tests {
                 .find(|(_, c)| c.name.as_deref() == Some(name))
                 .unwrap_or_else(|| panic!("{name}"));
             match module.global_expressions[constant.init] {
-                naga::Expression::Literal(naga::Literal::F32(v)) => v,
+                naga::Expression::Literal(naga::Literal::F32(v)) => v as f64,
+                naga::Expression::Literal(naga::Literal::U32(v)) => v as f64,
                 ref other => panic!("{name}: {other:?}"),
             }
         };
-        assert_eq!(value("FOLD_CAP"), crate::energy::FOLD_CAP);
+        assert_eq!(value("FOLD_CAP"), crate::energy::FOLD_CAP as f64);
+        assert_eq!(value("MAX_DRAG_POINTS"), MAX_POINTS as f64);
     }
 
     #[test]
