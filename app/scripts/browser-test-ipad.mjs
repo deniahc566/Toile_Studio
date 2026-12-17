@@ -243,7 +243,8 @@ export async function ipadChecks(h) {
     await page.getByRole('treeitem').first().click();
     for (const [name, size] of [['pro', SIZES.pro], ['landscape', SIZES.landscape]]) {
       await page.setViewportSize(size);
-      await inspector(page).waitFor({ state: 'attached' });
+      // Wait until the layout follows the width (a column from 1200 px, else a sheet).
+      await page.waitForFunction((sheet) => document.getElementById('app-inspector')?.classList.contains('tl-inspector--sheet') === sheet, size.width < 1200);
       if (!(await inspector(page).isVisible())) await toggle(page).click();
       await inspector(page).waitFor();
       await settled(page);
