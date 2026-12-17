@@ -297,10 +297,11 @@ mod tests {
             json!({ "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 })
         );
         // A newer file is refused.
-        let newer = VERSION_11.replace(r#""version": 11"#, r#""version": 12"#);
-        assert!(matches!(
-            Engine::new().load(newer.as_bytes()),
-            Err(crate::LoadError::NewerVersion(12))
-        ));
+        let newer = crate::FILE_VERSION + 1;
+        let newer_file = VERSION_11.replace(r#""version": 11"#, &format!(r#""version": {newer}"#));
+        assert_eq!(
+            Engine::new().load(newer_file.as_bytes()),
+            Err(crate::LoadError::NewerVersion(u64::from(newer)))
+        );
     }
 }

@@ -34,6 +34,16 @@ pub struct NotchId(pub u64);
 #[serde(transparent)]
 pub struct FabricId(pub u64);
 
+/// The ID of a dart of a piece (ticket 47). Wire format: a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct DartId(pub u64);
+
+/// The ID of a pleat of a piece (ticket 47). Wire format: a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PleatId(pub u64);
+
 /// Gives new IDs: one counter for all kinds, so an ID is unique in the session. The engine keeps
 /// it outside the project and the undo history, so undo does not make an ID free again.
 #[derive(Debug, Clone)]
@@ -78,8 +88,16 @@ impl IdSource {
         FabricId(self.take())
     }
 
-    /// The ID that the next `piece()`, `point()`, `seam()`, `line()`, `notch()` or `fabric()`
-    /// gives. A project file keeps it.
+    pub(crate) fn dart(&mut self) -> DartId {
+        DartId(self.take())
+    }
+
+    pub(crate) fn pleat(&mut self) -> PleatId {
+        PleatId(self.take())
+    }
+
+    /// The ID that the next `piece()`, `point()`, `seam()`, `line()`, `notch()`, `fabric()`,
+    /// `dart()` or `pleat()` gives. A project file keeps it.
     pub(crate) fn next(&self) -> u64 {
         self.next
     }

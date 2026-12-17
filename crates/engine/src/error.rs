@@ -1,7 +1,7 @@
 use std::fmt;
 
 use crate::allowance::MAX_ALLOWANCE;
-use crate::id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
+use crate::id::{DartId, FabricId, InternalLineId, NotchId, PieceId, PleatId, PointId, SeamId};
 use crate::mesh_edge::{MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 use crate::message::Message;
 use crate::piece::MIN_SEGMENT_LENGTH;
@@ -85,6 +85,23 @@ pub enum CommandError {
     MeasurementNotValid(crate::measure::MeasurementError),
     /// A measurement of the mannequin out of its range (ticket 44, `mannequin.rs`).
     MannequinNotValid(toile_avatar::Measurement),
+    // Darts and pleats (ticket 47, darts.rs).
+    DartNotFound(DartId),
+    PleatNotFound(PleatId),
+    /// A dart or a pleat on a curve (or an internal line): it goes on a straight outline segment.
+    NotStraight,
+    /// A dart or a pleat that does not fit on its segment.
+    NotOnSegment,
+    /// A dart whose apex or legs would be outside the piece, or cross an edge.
+    DartOutside,
+    /// A dart or a pleat on the fold segment of a folded piece.
+    OnFoldSegment,
+    /// A dart or a pleat on the legs or the folds of another one.
+    OnDartOrPleat,
+    /// A number of a dart or a pleat out of its range.
+    DartValueNotValid(crate::darts::DartValue),
+    /// A seam side only on the legs of a dart or the folds of a pleat: they are sewn already.
+    SeamOnDart,
 }
 
 /// The longest piece name, in characters.
@@ -132,6 +149,15 @@ pub const KEYS: &[&str] = &[
     "error.colorNotValid",
     "error.fabricValueNotValid",
     "error.mannequinNotValid",
+    "error.dartNotFound",
+    "error.pleatNotFound",
+    "error.notStraight",
+    "error.notOnSegment",
+    "error.dartOutside",
+    "error.onFoldSegment",
+    "error.onDartOrPleat",
+    "error.dartValueNotValid",
+    "error.seamOnDart",
 ];
 
 impl CommandError {
@@ -216,6 +242,22 @@ impl CommandError {
                     .number("min", min)
                     .number("max", max)
             }
+            Self::DartNotFound(dart) => id("error.dartNotFound", "dart", dart.0),
+            Self::PleatNotFound(pleat) => id("error.pleatNotFound", "pleat", pleat.0),
+            Self::NotStraight => Message::new("error.notStraight"),
+            Self::NotOnSegment => Message::new("error.notOnSegment"),
+            Self::DartOutside => Message::new("error.dartOutside"),
+            Self::OnFoldSegment => Message::new("error.onFoldSegment"),
+            Self::OnDartOrPleat => Message::new("error.onDartOrPleat"),
+            Self::DartValueNotValid(value) => {
+                let ([min, max], unit) = value.range();
+                Message::new("error.dartValueNotValid")
+                    .key("value", value.key())
+                    .number("min", min)
+                    .number("max", max)
+                    .text("unit", unit.to_owned())
+            }
+            Self::SeamOnDart => Message::new("error.seamOnDart"),
         }
     }
 }

@@ -14,6 +14,10 @@
 //!   short sleeves cut in one with the body (kimono sleeves), a front and a back sewn along the
 //!   shoulders and the top of the sleeves, and under the sleeves and down the sides. The browser
 //!   checks and the native tests time the solver on it (about 2 400 vertices at 20 mm).
+//! - `"darted-bodice"` (ticket 47; the tests use it, the File menu does not show it): the bodice
+//!   with two waist darts in the front and two in the back, [`WAIST_DART_WIDTH`] wide and
+//!   [`WAIST_DART_LENGTH`] long, square to the hem at [`WAIST_DART_X`] mm each side of the centre.
+//!   Simulate closes them: the garment is narrower at the hem.
 
 use serde::Deserialize;
 
@@ -21,7 +25,7 @@ use crate::geometry::Point;
 use crate::{Command, EdgeSpan, Engine, HandleEnd, PieceId, PointId, SegmentKind};
 
 /// The keys of the samples.
-pub const SAMPLES: [&str; 3] = ["bodice", "folded-bodice", "t-shirt"];
+pub const SAMPLES: [&str; 4] = ["bodice", "folded-bodice", "t-shirt", "darted-bodice"];
 
 /// The names in a sample project, in the language of the user (ticket 39: the app gives them).
 /// Wire format: `{ "project": "Sample bodice", "front": "Front", "back": "Back" }`.
@@ -49,6 +53,7 @@ pub fn sample(key: &str, names: &SampleNames) -> Option<Vec<u8>> {
         "bodice" => bodice(&mut engine, names),
         "folded-bodice" => folded_bodice(&mut engine, names),
         "t-shirt" => t_shirt(&mut engine, names),
+        "darted-bodice" => darted_bodice(&mut engine, names),
         _ => return None,
     }
     engine.save()
@@ -167,6 +172,39 @@ fn bodice(engine: &mut Engine, names: &SampleNames) {
             point: None,
         },
     );
+}
+
+/// The darted bodice's waist darts (ticket 47): mm between the legs on the hem, mm from the hem
+/// to the apex, and mm from the centre of the piece to each dart.
+pub const WAIST_DART_WIDTH: f64 = 24.0;
+pub const WAIST_DART_LENGTH: f64 = 150.0;
+pub const WAIST_DART_X: f64 = 95.0;
+
+/// The darted bodice (see the module docs): the bodice, then two waist darts on each hem. The hem
+/// runs from the right (point 3, x = 260) to the left (point 4, x = −260): the left dart goes on
+/// first, then the right one on the hem's part between point 3 and the left dart.
+fn darted_bodice(engine: &mut Engine, names: &SampleNames) {
+    bodice(engine, names);
+    let pieces: Vec<(PieceId, Vec<PointId>)> = engine
+        .pieces()
+        .map(|p| (p.id(), p.outline().iter().map(|s| s.start).collect()))
+        .collect();
+    for (_, points) in pieces {
+        let hem = points[3];
+        let right = OUTLINE[3].0;
+        for x in [-WAIST_DART_X, WAIST_DART_X] {
+            apply(
+                engine,
+                Command::AddDart {
+                    segment: hem,
+                    position: right - x,
+                    width: WAIST_DART_WIDTH,
+                    length: WAIST_DART_LENGTH,
+                    angle: 0.0,
+                },
+            );
+        }
+    }
 }
 
 /// The right half of the bodice's outline (from the neck point, as [`OUTLINE`]), then the centre
@@ -416,6 +454,40 @@ mod tests {
         }
         // Opened from the file: nothing to undo.
         assert_eq!(snapshot.undo, None);
+    }
+
+    #[test]
+    fn the_darted_bodice_is_the_bodice_with_two_waist_darts_in_each_piece() {
+        let open = |key, project| {
+            let mut engine = Engine::new();
+            engine.load(&sample(key, &names(project)).unwrap()).unwrap();
+            engine
+        };
+        let (bodice, darted) = (
+            open("bodice", "Sample bodice"),
+            open("darted-bodice", "Sample bodice with darts"),
+        );
+        let project = darted.snapshot().project.unwrap();
+        let whole = bodice.snapshot().project.unwrap();
+        for (piece, plain) in project.pieces.iter().zip(&whole.pieces) {
+            assert_eq!(piece.darts.len(), 2, "{}", piece.name);
+            assert_eq!(piece.point_count, plain.point_count + 6);
+            for dart in &piece.darts {
+                assert!((dart.width - WAIST_DART_WIDTH).abs() < 1e-9);
+                assert!((dart.length - WAIST_DART_LENGTH).abs() < 1e-9);
+                assert!(dart.angle.abs() < 1e-9);
+            }
+            // The two darts take in the area of two triangles.
+            let taken = 2.0 * 0.5 * WAIST_DART_WIDTH * WAIST_DART_LENGTH;
+            assert!((plain.area - piece.area - taken).abs() < 1e-6);
+            assert_eq!(piece.placement, plain.placement);
+        }
+        // The same four seams, and the four darts sewn as seams of their pieces.
+        assert_eq!(project.seams.len(), 4);
+        for seam in &project.seams {
+            assert!(!seam.unequal && seam.difference < 1e-9, "{seam:?}");
+        }
+        assert_eq!(darted.dart_seams().len(), 4);
     }
 
     #[test]

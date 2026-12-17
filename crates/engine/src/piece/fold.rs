@@ -419,7 +419,8 @@ impl Piece {
         let index = self
             .segment_index(segment)
             .ok_or(CommandError::FoldNotValid)?;
-        if self.outline[index].curve != Curve::Line {
+        // Not a leg of a dart or a fold of a pleat either (ticket 47).
+        if self.outline[index].curve != Curve::Line || self.run_segments().contains(&segment) {
             return Err(CommandError::FoldNotValid);
         }
         if self.fold == Some(segment) {
@@ -539,6 +540,8 @@ impl Piece {
         piece.points.insert(fold_start, self.points[&fold_start]);
         piece.outline.splice(index..=index, chain);
         piece.prune_allowance();
+        // The darts and pleats of the half get their images (ticket 47).
+        piece.mirror_darts(&images, ids);
         // Each notch on a real segment gets an image on the reversed image of that segment.
         for notch in &self.notches {
             let Some(at) = self

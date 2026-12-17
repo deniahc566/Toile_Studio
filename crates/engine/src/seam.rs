@@ -334,7 +334,8 @@ pub struct SeamSideSnapshot {
     pub to: PointId,
     /// The side is on the mirrored half of its folded piece (ticket 36).
     pub mirrored: bool,
-    /// The segments of the side (by start point), in outline order.
+    /// The segments of the side (by start point), in outline order, without the legs of a dart
+    /// or the folds of a pleat (ticket 47: they are not sewn; `length` is without them too).
     pub segments: Vec<PointId>,
     /// The arc length, mm.
     pub length: f64,
@@ -393,6 +394,10 @@ impl Project {
         }
         if overlap(&a, &indices_a, &b, &indices_b) {
             return Err(CommandError::SidesOverlap);
+        }
+        // The legs of a dart and the folds of a pleat are sewn by it (ticket 47).
+        if crate::darts::side_is_intake(piece_a, &a) || crate::darts::side_is_intake(piece_b, &b) {
+            return Err(CommandError::SeamOnDart);
         }
         let reversed = piece_a.turns_clockwise(&a) != piece_b.turns_clockwise(&b);
         let seam = Seam {
@@ -539,13 +544,18 @@ impl Project {
     fn side_snapshot(&self, span: &EdgeSpan) -> Option<SeamSideSnapshot> {
         let piece = self.piece(span.piece)?;
         let geometry = piece.edge(span)?;
+        // The legs of a dart and the folds of a pleat on the side are not sewn (ticket 47).
+        let intake = piece.intake_segments();
+        let sewn: Vec<usize> = (0..geometry.segments.len())
+            .filter(|&i| !intake.contains(&geometry.segments[i].0))
+            .collect();
         Some(SeamSideSnapshot {
             piece: span.piece,
             from: span.from,
             to: span.to,
             mirrored: span.mirrored,
-            segments: geometry.segments.iter().map(|s| s.0).collect(),
-            length: geometry.length,
+            segments: sewn.iter().map(|&i| geometry.segments[i].0).collect(),
+            length: sewn.iter().map(|&i| geometry.lengths[i]).sum(),
         })
     }
 }

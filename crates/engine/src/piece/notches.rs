@@ -48,6 +48,12 @@ impl Notch {
         self.id
     }
 
+    /// Puts the notch on another segment (a dart's opening goes, ticket 47).
+    pub(super) fn put(&mut self, segment: PointId, fraction: f64) {
+        self.segment = segment;
+        self.fraction = fraction;
+    }
+
     pub fn segment(&self) -> PointId {
         self.segment
     }
