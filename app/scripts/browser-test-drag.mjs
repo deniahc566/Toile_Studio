@@ -1,8 +1,9 @@
-// Browser checks of ticket 17 (drag the cloth in 3D), run by browser-test.mjs with its helpers.
-// A rectangle is drawn in the 2D view, put on the avatar's front torso and simulated; then a mouse,
-// a finger (Chromium touch events through CDP) and the pen (synthetic PointerEvents: Chromium has
-// no real pen here) take the cloth. window.__toileSimulation is the simulation's test hook: drag()
-// is the drag now (the vertex slot and the target), position(slot) reads one vertex back from the GPU.
+// Browser checks of tickets 17 and 34 (drag the cloth in 3D; a firmer drag that holds a patch),
+// run by browser-test.mjs with its helpers. A rectangle is drawn in the 2D view, put on the avatar's
+// front torso and simulated; then a mouse, a finger (Chromium touch events through CDP) and the pen
+// (synthetic PointerEvents: Chromium has no real pen here) take the cloth. window.__toileSimulation
+// is the simulation's test hook: drag() is the drag now (the held vertex with the largest share, its
+// target, how many vertices are held), position(slot) reads one vertex back from the GPU.
 import assert from 'node:assert/strict';
 
 /** 300 × 400 mm, the top edge at y = −200 (pattern y is down). */
@@ -145,8 +146,8 @@ export async function dragChecks(h) {
         const start = await position(page, first.slot);
         assert.ok(distance(start, target(first)) < 0.03, `the vertex under the pointer: ${distance(start, target(first))} m from the press`);
 
-        // Up 30 px in the view plane: the target goes up, the vertex follows (the spring is soft:
-        // the cloth holds it back a little), with no read of the cloth while the drag goes on.
+        // Up 30 px in the view plane: the target goes up, the vertex follows (ticket 34: a patch
+        // held by a firm drag), with no read of the cloth while the drag goes on.
         await countReads(page);
         await page.mouse.move(x, y - 30, { steps: 6 });
         await framesFrom(page, await frames(page), 30);
@@ -158,7 +159,11 @@ export async function dragChecks(h) {
         assert.ok(Math.abs(held.targetX - first.targetX) < 0.01, `x stays (${held.targetX - first.targetX} m)`);
         const at = await position(page, held.slot);
         const raised = at[1] - start[1];
-        console.log(`      slot ${held.slot}: target up ${(lift * 1000).toFixed(0)} mm, the vertex up ${(raised * 1000).toFixed(0)} mm`);
+        const behind = distance(at, target(held));
+        console.log(
+          `      slot ${held.slot} (${held.held} vertices held): target up ${(lift * 1000).toFixed(0)} mm, the vertex up ${(raised * 1000).toFixed(0)} mm, ${(behind * 1000).toFixed(1)} mm from its target`,
+        );
+        assert.ok(held.held > 1, `the drag holds a patch: ${held.held} vertices`);
         assert.ok(raised > lift / 2, `the vertex follows: up ${raised} m of ${lift} m`);
         await shot(page, 'drag-held');
 
@@ -187,7 +192,7 @@ export async function dragChecks(h) {
     },
   );
 
-  await check('drag the cloth: the GPU solver matches the CPU reference with the drag spring (30 frames)', async () => {
+  await check('drag the cloth: the GPU solver matches the CPU reference with the drag of a patch (30 frames)', async () => {
     await withCloth({}, async ({ page }) => {
       const [x, y] = (await onCloth(page)).point;
       await page.mouse.move(x, y);
@@ -195,12 +200,14 @@ export async function dragChecks(h) {
       await taken(page);
       await page.mouse.move(x + 20, y - 50, { steps: 5 });
       const result = await page.evaluate(() => window.__toileSimulation.compare(30));
-      const { before, after } = result.drag;
+      const { before, after, held } = result.drag;
       console.log(
-        `      GPU vs CPU with a drag: ${result.vertices} vertices: max difference ${result.maxDifference.toExponential(2)} m; the dragged vertex ${(before * 1000).toFixed(0)} -> ${(after * 1000).toFixed(1)} mm from its target`,
+        `      GPU vs CPU with a drag of ${held} vertices: ${result.vertices} vertices: max difference ${result.maxDifference.toExponential(2)} m; the held vertex ${(before * 1000).toFixed(0)} -> ${(after * 1000).toFixed(1)} mm from its target`,
       );
-      assert.ok(after < before / 2, `the CPU reference has the drag spring: ${before} -> ${after} m`);
-      assert.ok(result.maxDifference < 1e-4, `max difference ${result.maxDifference} m`);
+      assert.ok(held > 1, `the drag holds a patch: ${held} vertices`);
+      assert.ok(after < before / 2, `the CPU reference has the drag springs: ${before} -> ${after} m`);
+      // The same operations in the same order (cpu.rs, solver.wgsl): equal on SwiftShader.
+      assert.equal(result.maxDifference, 0, `max difference ${result.maxDifference} m`);
       // A reset keeps the drag; the release ends it.
       assert.notEqual(await drag(page), null);
       await page.mouse.up();

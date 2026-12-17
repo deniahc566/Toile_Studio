@@ -105,8 +105,8 @@ export interface Comparison {
   maxDifference: number;
   /** The largest distance a vertex moved from its first position (CPU), m. */
   maxMove: number;
-  /** With a drag (ticket 17): the distance of the dragged vertex from the target at the first position and after the frames (CPU), m. */
-  drag: { before: number; after: number } | null;
+  /** With a drag (tickets 17 and 34): the distance of the held vertex with the largest share from its target at the first position and after the frames (CPU), m, and how many vertices the drag holds. */
+  drag: { before: number; after: number; held: number } | null;
 }
 
 /** How far the seams of the cloth are open (window.__toileSimulation.seams), metres. */
@@ -432,11 +432,11 @@ export class Simulation {
         }
         const held = cloth.clothDrag?.() ?? null;
         const lag = (x: Float32Array, at: number) => (held ? Math.hypot(x[at] - held.targetX, x[at + 1] - held.targetY, x[at + 2] - held.targetZ) : 0);
-        const drag = held ? { before: lag(start, held.slot * 4), after: lag(cpu, held.slot * 4) } : null;
+        const drag = held ? { before: lag(start, held.slot * 4), after: lag(cpu, held.slot * 4), held: held.held } : null;
         this.reset();
         return { frames, vertices: cpu.length / 4, maxDifference, maxMove, drag };
       },
-      /** The drag now (ticket 17), or null. */
+      /** The drag now (tickets 17 and 34), or null. */
       drag: (): ClothDrag | null => canvas().clothDrag?.() ?? null,
       /** The GPU position of one vertex (a slot), m. */
       position: async (slot: number): Promise<[number, number, number]> => {
