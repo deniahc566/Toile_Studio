@@ -146,6 +146,17 @@ body {
 .tl-axis-dot--bias { background: var(--axis-bias); }
 .tl-select { cursor: pointer; font: inherit; text-align: left; width: 100%; box-sizing: border-box; }
 .tl-select__value { flex: 1; font-size: var(--tl-font); }
+/* Over 12 options: a search field at the top of the open list (ticket 45) */
+.tl-select__menu {
+  display: flex; flex-direction: column; gap: var(--space-1);
+  min-width: max(200px, var(--bits-floating-anchor-width, 0px));
+  max-height: min(480px, var(--bits-floating-available-height, 480px));
+}
+.tl-select__search { display: flex; flex: none; }
+.tl-select__search .tl-icon { color: var(--ink-muted); }
+.tl-select__search input::-webkit-search-cancel-button { cursor: pointer; }
+.tl-select__list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.tl-select__empty { margin: 0; padding: var(--space-2); font-size: var(--tl-font); color: var(--ink-muted); }
 .tl-label { font-size: var(--tl-label); font-weight: 500; color: var(--ink-muted); }
 .tl-help { display: flex; align-items: center; gap: 4px; margin: 0; font-size: 11px; line-height: 14px; color: var(--ink-muted); }
 .tl-help .tl-icon { width: 12px; height: 12px; }

@@ -12,6 +12,22 @@ export function presetNotes(key: string): { source: string; assumed: string } {
   return { source: engineText({ key: `preset.${key}.source` }), assumed: engineText({ key: `preset.${key}.assumed` }) };
 }
 
+/** The heading of a family of library presets in the language in use (`presetFamily.<family>`, ticket 45). */
+export function presetFamilyName(family: string): string {
+  return engineText({ key: `presetFamily.${family}` });
+}
+
+/** The library presets by family, in the library's order (the families in order, lightest first in each). */
+export function presetFamilies<P extends { family: string }>(presets: readonly P[]): { family: string; presets: P[] }[] {
+  const list: { family: string; presets: P[] }[] = [];
+  for (const preset of presets) {
+    let group = list.find((g) => g.family === preset.family);
+    if (!group) list.push((group = { family: preset.family, presets: [] }));
+    group.presets.push(preset);
+  }
+  return list;
+}
+
 /** The name of a fabric type of a measured fabric in the language in use (`fabricType.<key>`). */
 export function fabricTypeName(key: string): string {
   return engineText({ key: `fabricType.${key}` });

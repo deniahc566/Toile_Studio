@@ -236,14 +236,15 @@ export async function fabricChecks(h) {
     await page.keyboard.press('ArrowDown');
     assert.equal(await trigger.evaluate((el) => el === document.activeElement), true, 'the Fabric item has the focus');
     await page.keyboard.press('ArrowRight');
-    await page.getByRole('menuitem', { name: 'Denim', exact: true }).waitFor();
+    // Ticket 45: the library is one submenu per family ("Heavy wovens" has Denim).
+    await page.getByRole('menuitem', { name: 'Heavy wovens', exact: true }).waitFor();
     assert.ok(await page.getByRole('menuitemcheckbox', { name: 'Default fabric (Cotton poplin)' }).isVisible());
     await page.keyboard.press('ArrowDown');
     assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-context-menu-sub-content]') != null), true, 'the arrows move in the submenu');
     await axe(page, 'fabric submenu of the pieces list');
     await shot(page, 'fabric-submenu');
     await page.keyboard.press('ArrowLeft');
-    await page.getByRole('menuitem', { name: 'Denim', exact: true }).waitFor({ state: 'detached' });
+    await page.getByRole('menuitem', { name: 'Heavy wovens', exact: true }).waitFor({ state: 'detached' });
     assert.equal(await trigger.evaluate((el) => el === document.activeElement), true, 'Left closes the submenu and returns to Fabric');
     await page.keyboard.press('Escape');
     await page.getByRole('menu').waitFor({ state: 'detached' });
@@ -254,6 +255,7 @@ export async function fabricChecks(h) {
     assert.ok(count(before, blue) < 100, `no blue before: ${where(before, blue)}`);
     await page.getByRole('treeitem', { name: 'Piece 2' }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Fabric', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Heavy wovens', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Denim', exact: true }).click();
     await page.getByRole('menu').first().waitFor({ state: 'detached' });
     await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents !== 'none');
@@ -353,6 +355,64 @@ export async function fabricChecks(h) {
       assert.ok(step.body > 0, `a vertex is inside the body in ${name}`);
       if (compared) assert.ok(compared.maxDifference < 1e-3, `GPU against CPU: ${compared.maxDifference} m`);
     }
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Fabric (ticket 45): the library has its families and a search field; Linen, Polyester chiffon and Cotton fleece rest on the sample bodice', async () => {
+    const { context, page, problems } = await open3d();
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'Open sample' }).click();
+    await waitForStatus(page, '2 pieces');
+    await waitForPlaced(page, 2);
+    // The cloth runs; each fabric below waits for its own rest.
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await page.waitForFunction(() => window.__toileSimulation.info().frames > 10, null, { timeout: 60_000 });
+    await page.getByRole('treeitem', { name: /Front/ }).first().click();
+    await page.getByRole('treeitem', { name: /Back/ }).first().click({ modifiers: ['Shift'] });
+
+    // The open list: the five families, every preset, the search field with the focus (a mouse opened it).
+    const library = page.getByRole('combobox', { name: 'Library', exact: true });
+    await library.click();
+    // The open select's list (the sample's Seams section is a listbox too).
+    const list = page.locator('[role="listbox"][data-select-content]');
+    const search = page.getByRole('searchbox', { name: 'Search' });
+    await search.waitFor();
+    // The field takes the focus after the click (the closed field takes it at the click first).
+    await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'), null, { timeout: 5_000 });
+    const text = (await list.innerText()).replace(/\s+/g, ' ');
+    const families = ['Light wovens', 'Shirt wovens', 'Heavy wovens', 'Wool', 'Knits'];
+    const at = families.map((f) => text.indexOf(f));
+    assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), `the families in order: ${text}`);
+    const presets = await list.getByRole('option').count();
+    assert.ok(presets >= 30, `${presets} presets`);
+    await axe(page, 'the library select with its search field');
+    await shot(page, 'library-search');
+
+    /** Puts the library preset `name` on both pieces from the search field, waits for the rest. */
+    async function put(name, query, keyboard) {
+      const hook = (fn) => page.evaluate(fn);
+      const builds = (await hook(() => window.__toileSimulation.info())).builds;
+      if (!(await search.isVisible().catch(() => false))) await library.click();
+      await search.fill(query);
+      await list.getByRole('option', { name, exact: true }).waitFor();
+      assert.equal(await list.getByRole('option').count(), 1, `"${query}" finds only ${name}`);
+      if (keyboard) await page.keyboard.press('Enter');
+      else await list.getByRole('option', { name, exact: true }).click();
+      await list.waitFor({ state: 'detached' });
+      await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 20_000 });
+      const started = Date.now();
+      await page.waitForFunction(() => window.__toileSimulation.info().frames > 10, null, { timeout: 30_000 });
+      await waitForState(page, 'rest', 300_000);
+      const gaps = await hook(() => window.__toileSimulation.seams());
+      console.log(`      ${name}: at rest after ${((Date.now() - started) / 1000).toFixed(1)} s, seam gap ${(gaps.maxGap * 1000).toFixed(2)} mm`);
+      assert.ok(gaps.maxGap < 1.5e-3, `a seam is ${gaps.maxGap} m open in ${name}`);
+      assert.match(await page.getByRole('combobox', { name: 'Fabric', exact: true }).innerText(), new RegExp(name));
+    }
+    // Letter case does not count; Enter takes the first option that is left.
+    await put('Linen', 'LINEN', true);
+    await put('Polyester chiffon', 'chiffon', false);
+    await put('Cotton fleece', 'fleece', false);
     assert.deepEqual(problems, []);
     await context.close();
   });

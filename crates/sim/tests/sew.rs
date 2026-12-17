@@ -398,8 +398,43 @@ fn sews_in(key: &str) {
 }
 
 #[test]
+fn the_sample_bodice_sews_in_silk_organza() {
+    sews_in("silk-organza");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_polyester_chiffon() {
+    sews_in("polyester-chiffon");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_cotton_voile() {
+    sews_in("cotton-voile");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_polyester_taffeta() {
+    sews_in("polyester-taffeta");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_polyester_georgette() {
+    sews_in("polyester-georgette");
+}
+
+#[test]
 fn the_sample_bodice_sews_in_silk_satin() {
     sews_in("silk-satin");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_polyester_crepe() {
+    sews_in("polyester-crepe");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_viscose_challis() {
+    sews_in("viscose-challis");
 }
 
 #[test]
@@ -408,13 +443,38 @@ fn the_sample_bodice_sews_in_cotton_poplin() {
 }
 
 #[test]
-fn the_sample_bodice_sews_in_cotton_jersey() {
-    sews_in("cotton-jersey");
+fn the_sample_bodice_sews_in_stretch_poplin() {
+    sews_in("stretch-poplin");
 }
 
 #[test]
-fn the_sample_bodice_sews_in_wool_suiting() {
-    sews_in("wool-suiting");
+fn the_sample_bodice_sews_in_cotton_oxford() {
+    sews_in("cotton-oxford");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_linen() {
+    sews_in("linen");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_stretch_twill() {
+    sews_in("stretch-twill");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_cotton_twill() {
+    sews_in("cotton-twill");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_corduroy() {
+    sews_in("corduroy");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_velvet() {
+    sews_in("velvet");
 }
 
 #[test]
@@ -423,16 +483,106 @@ fn the_sample_bodice_sews_in_denim() {
 }
 
 #[test]
+fn the_sample_bodice_sews_in_canvas() {
+    sews_in("canvas");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_wool_crepe() {
+    sews_in("wool-crepe");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_wool_suiting() {
+    sews_in("wool-suiting");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_wool_flannel() {
+    sews_in("wool-flannel");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_wool_coating() {
+    sews_in("wool-coating");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_cotton_jersey() {
+    sews_in("cotton-jersey");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_cotton_spandex_jersey() {
+    sews_in("cotton-spandex-jersey");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_cotton_pique() {
+    sews_in("cotton-pique");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_rib_knit() {
+    sews_in("rib-knit");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_cotton_interlock() {
+    sews_in("cotton-interlock");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_french_terry() {
+    sews_in("french-terry");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_fleece() {
+    sews_in("fleece");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_scuba() {
+    sews_in("scuba");
+}
+
+#[test]
 fn every_fabric_of_the_library_has_a_bodice_test() {
     let keys: Vec<&str> = PRESETS.iter().map(|p| p.key).collect();
     assert_eq!(
         keys,
         [
+            "silk-organza",
+            "polyester-chiffon",
+            "cotton-voile",
+            "polyester-taffeta",
+            "polyester-georgette",
             "silk-satin",
+            "polyester-crepe",
+            "viscose-challis",
             "cotton-poplin",
-            "cotton-jersey",
+            "stretch-poplin",
+            "cotton-oxford",
+            "linen",
+            "stretch-twill",
+            "cotton-twill",
+            "corduroy",
+            "velvet",
+            "denim",
+            "canvas",
+            "wool-crepe",
             "wool-suiting",
-            "denim"
+            "wool-flannel",
+            "wool-coating",
+            "cotton-jersey",
+            "cotton-spandex-jersey",
+            "cotton-pique",
+            "rib-knit",
+            "cotton-interlock",
+            "french-terry",
+            "fleece",
+            "scuba",
         ]
     );
 }

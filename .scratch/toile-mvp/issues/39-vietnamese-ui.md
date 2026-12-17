@@ -100,6 +100,30 @@ These terms were not in the final glossary. The work had no web access, so no Vi
 | measurements, default fabric, color code | số đo, vải mặc định, mã màu | common words |
 | untitled, sample, front, back (pieces) | chưa đặt tên, mẫu, thân trước, thân sau | common words (pattern making) |
 
+### Terms added for ticket 45: the library's fabrics (2026-12-17)
+
+The names of the fabrics of the library and its families. Where a Vietnamese fabric guide or shop uses the name, the table names it (found with a web search; the pages themselves could not be opened). The other names are trade names that no checked Vietnamese source gave: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| the library's families: Light wovens, Shirt wovens, Heavy wovens, Wool, Knits | Vải dệt thoi mỏng, Vải sơ mi, Vải dệt thoi dày, Len, dạ, Vải dệt kim | plain words; "dệt thoi", "dệt kim" from the table above |
+| search (in a list) | tìm | common word |
+| stretch (a fabric with elastane), elastane, spandex | co giãn, elastane, spandex | hydrashop.vn ("kaki thun thì pha thêm sợi Spandex để tăng độ co giãn"); fibre names |
+| chiffon, georgette (polyester); voile (cotton) | voan chiffon, voan georgette; voan cotton | hydrashop.vn ("Voan bắt nguồn từ 'voile' trong tiếng Pháp – là một loại vải mỏng, trơn và nhẹ") |
+| organza (silk) | organza tơ tằm | trade name; no Vietnamese source checked |
+| taffeta | tafta | fptshop.com.vn ("Vải tafta là gì?": vải dệt trơn bóng, từ tơ tằm, sợi tổng hợp, acetate, polyester) |
+| crepe, viscose (rayon), oxford | crepe, rayon (viscose), oxford | trade names; no Vietnamese source checked |
+| linen | lanh (linen) | hydrashop.vn ("Lanh (linen)") |
+| khaki (cotton twill), stretch khaki | kaki, kaki thun | hydrashop.vn ("Kaki không thun", "kaki thun") |
+| corduroy, velvet | nhung tăm, nhung | trade names; no Vietnamese source checked |
+| canvas | canvas | hydrashop.vn lists "vải thô (canvas)" |
+| wool crepe, wool flannel, wool coating | len crepe, len flannel, dạ | fptshop.com.vn ("Vải dạ là gì?": dạ lông cừu, dạ tweed, dạ lì); "len crepe", "len flannel": trade names, no source checked |
+| cotton–spandex jersey | thun cotton 4 chiều | shop listings ("co giãn 4 chiều") |
+| piqué (a knit) | thun cá sấu | fptshop.com.vn ("Vải Lacoste, còn được gọi là vải thun cá sấu … áo polo") |
+| rib knit, interlock | thun gân, interlock | trade names; no Vietnamese source checked |
+| fleece, French terry | nỉ bông, nỉ da cá | hydrashop.vn ("Nỉ bông (nỉ cotton)"); "nỉ da cá": trade name, no source checked |
+| scuba (a double knit) | scuba | trade name; no Vietnamese source checked |
+
 Two choices to review: the Simulate button is "Chạy mô phỏng" (the menu is "Mô phỏng", and a menu and a button with the same name confuse a screen reader); the placement points on the avatar are "Thân, phía trước", "Hông, phía sau" … so that "thân trước" stays the front piece of a pattern.
 
 Tone marks: the Ministry of Education's spelling rule for textbooks (Quyết định 1989/QĐ-BGDĐT, 2018) puts the mark on the main vowel: "hoà", "quý hoá", "thuỷ thủ". Toile writes "xoá", "hoà", "thuỷ".

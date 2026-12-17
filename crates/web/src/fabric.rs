@@ -32,6 +32,8 @@ const FABRIC_TYPES: &'static str = r##"
 export interface FabricPreset {
   /** The key that addFabric takes. The app's catalogs have its name (`preset.<key>.name`), where its values come from (`preset.<key>.source`) and which values are assumed (`preset.<key>.assumed`). */
   key: string;
+  /** The family that the library shows it under (ticket 45): "light", "shirt", "heavy", "wool" or "knit"; its heading is `presetFamily.<family>` in the catalogs. */
+  family: string;
   /** A typical color, sRGB "#rrggbb". */
   color: string;
   /** The values in the solver's units (bending in µN·m). */
@@ -119,6 +121,7 @@ export interface LabCantilever {
 #[serde(rename_all = "camelCase")]
 struct PresetInfo {
     key: &'static str,
+    family: &'static str,
     color: &'static str,
     properties: FabricProperties,
     bending_length: (f64, f64),
@@ -134,6 +137,7 @@ pub fn fabric_presets() -> Result<JsValue, JsError> {
             let properties = preset.properties();
             PresetInfo {
                 key: preset.key,
+                family: preset.family,
                 color: preset.color,
                 properties,
                 bending_length: properties.bending_lengths(),
