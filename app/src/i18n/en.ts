@@ -695,7 +695,7 @@ export const en = {
   'preset.fleece.assumed': 'Weight 300 g/m², in that range. B 0.08 (wales) and 0.05 (courses) gf·cm²/cm: above the knit range, as a brushed fleece is thick. Shear 0.5 gf/(cm·degree), E100 8 % and 20 %, thickness 2.0 mm, friction 0.55: not measured.',
   'preset.scuba.name': 'Scuba knit',
   'preset.scuba.source': 'No source with numbers for a scuba (a thick polyester and spandex double knit).',
-  'preset.scuba.assumed': 'All values are assumed. Weight 300 g/m². B 0.15 gf·cm²/cm (wales and courses): above the knit range of US patent 5,427,156 (0.002–0.050), as a scuba is firm. E100 15 % and 20 %. Shear 0.5 gf/(cm·degree), in the lower half of the knit range: with 0.8 the bias test read 16 % below G, as the FAST relation takes the stretch of the threads for shear. Thickness 1.6 mm, friction 0.45.',
+  'preset.scuba.assumed': 'All values are assumed. Weight 300 g/m². B 0.15 gf·cm²/cm (wales and courses): above the knit range of US patent 5,427,156 (0.002–0.050), as a scuba is firm. E100 15 % and 20 %. Shear 0.8 gf/(cm·degree), inside the knit range. Thickness 1.6 mm, friction 0.45.',
 
 
   'fabricType.light-woven': 'Light woven: silk, voile, lawn',

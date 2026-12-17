@@ -533,7 +533,7 @@ pub const PRESETS: &[FabricPreset] = &[
             warp: 15.0,
             weft: 20.0,
         },
-        shear: Shear::Kes(0.5),
+        shear: Shear::Kes(0.8),
         thickness: 1.6,
         friction: 0.45,
         drape: None,

@@ -490,6 +490,67 @@ fn stretch_a_fabric_from_its_e100_stretches_e100_at_100_gf_per_cm() {
     }
 }
 
+/// What FAST's relation (`123 / EB5`, N/m) reads in the middle half of a homogeneous 45° bias
+/// strip of `fabric` under `load` (N/m). In the linear limit this is `G / (1 + G / k_warp +
+/// G / k_weft)`: the threads stretch too (see the test below). At the strains of the test the
+/// solver's law (StVK on the Green strain, `energy.rs`) is stiffer than linear: a bias strain of
+/// 11 % (the cotton jersey) reads 15 % above the linear value. So this solves the homogeneous
+/// strip with that law: the deformation gradient F (2 × 2, the load along x, the warp at 45°)
+/// that makes `½ k_w E_ww² + ½ k_f E_ff² + 2 G E_wf² − T F_xx` stationary (damped Newton,
+/// numerical derivatives), with T the load plus the strip's weight below the middle half. Ticket 45.
+fn homogeneous_bias(fabric: &Fabric, load: f64) -> f64 {
+    let (kw, kf, g) = (
+        fabric.stretch_warp as f64,
+        fabric.stretch_weft as f64,
+        fabric.shear as f64,
+    );
+    let tension = load + fabric.density() as f64 * gravity() * (GAUGE / 2.0 + CLAMP) * 1.0e-3;
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    let (warp, weft) = (DVec2::new(s, s), DVec2::new(-s, s));
+    let energy = |p: [f64; 4]| {
+        let column = |v: DVec2| {
+            DVec2::new(
+                (1.0 + p[0]) * v.x + p[1] * v.y,
+                p[2] * v.x + (1.0 + p[3]) * v.y,
+            )
+        };
+        let (fw, ff) = (column(warp), column(weft));
+        let ww = 0.5 * (fw.length_squared() - 1.0);
+        let wf = 0.5 * fw.dot(ff);
+        let ff = 0.5 * (ff.length_squared() - 1.0);
+        0.5 * kw * ww * ww + 0.5 * kf * ff * ff + 2.0 * g * wf * wf - tension * (1.0 + p[0])
+    };
+    let moved = |p: [f64; 4], i: usize, d: f64| {
+        let mut q = p;
+        q[i] += d;
+        q
+    };
+    let gradient = |p: [f64; 4]| {
+        let d = 1.0e-7;
+        std::array::from_fn::<f64, 4, _>(|i| {
+            (energy(moved(p, i, d)) - energy(moved(p, i, -d))) / (2.0 * d)
+        })
+    };
+    let mut p = [0.0; 4];
+    for _ in 0..30 {
+        let d = 1.0e-5;
+        let hessian = glam::DMat4::from_cols_array_2d(&std::array::from_fn(|i| {
+            let (up, down) = (gradient(moved(p, i, d)), gradient(moved(p, i, -d)));
+            std::array::from_fn(|j| (up[j] - down[j]) / (2.0 * d))
+        }));
+        // A small damping (Levenberg–Marquardt): at F = I a rotation costs nothing yet.
+        let damped =
+            hessian + glam::DMat4::from_diagonal(glam::DVec4::splat(1.0e-6 * (kw + kf + g)));
+        let step = damped.inverse() * glam::DVec4::from_array(gradient(p));
+        p = std::array::from_fn(|i| p[i] - step[i]);
+        if step.abs().max_element() < 1.0e-12 {
+            break;
+        }
+    }
+    assert!(gradient(p).iter().all(|v| v.abs() < 1.0e-6), "{p:?}");
+    load / (4.0 * p[0])
+}
+
 #[test]
 fn stretch_bias_strip_gives_the_shear_rigidity_by_the_fast_relation() {
     // FAST: EB5 is the extension (%) of a 45° bias strip at 5 gf/cm and G = 123 / EB5 (N/m).
@@ -497,15 +558,12 @@ fn stretch_bias_strip_gives_the_shear_rigidity_by_the_fast_relation() {
     // at 45° gives a shear stress T / 2 and, with inextensible threads, a shear strain 2 ε).
     // The solver's shear is the same G (energy 2 G E_wf² = ½ G γ², γ the engineering shear
     // strain), but its threads stretch too: a homogeneous bias strip stretches
-    // ε = T / 4 × (1 / k_warp + 1 / k_weft + 1 / G), so 123 / EB5 = G / (1 + G / k_warp + G / k_weft).
+    // ε = T / 4 × (1 / k_warp + 1 / k_weft + 1 / G), so 123 / EB5 = G / (1 + G / k_warp + G / k_weft)
+    // in the linear limit; [`homogeneous_bias`] solves the strip with the solver's law.
     let fabric = Fabric::COTTON;
     let load = gf_per_cm(5.0);
-    let (kw, kf, g) = (
-        fabric.stretch_warp as f64,
-        fabric.stretch_weft as f64,
-        fabric.shear as f64,
-    );
-    let homogeneous = g / (1.0 + g / kw + g / kf);
+    let g = fabric.shear as f64;
+    let homogeneous = homogeneous_bias(&fabric, load);
     let fast = |strain: f64| 100.0 * load / 4.0 / (strain * 100.0);
     let mut results = Vec::new();
     for h in [5.0, 2.5] {
@@ -521,7 +579,7 @@ fn stretch_bias_strip_gives_the_shear_rigidity_by_the_fast_relation() {
             run.middle * 100.0,
         );
         assert!((clamps / g - 1.0).abs() < 0.15, "clamp to clamp {clamps}");
-        assert!((middle / g - 1.0).abs() < 0.15, "middle {middle}");
+        assert!((middle / homogeneous - 1.0).abs() < 0.15, "middle {middle}");
         results.push(clamps);
     }
     println!(
@@ -1022,22 +1080,31 @@ fn check_stretch_points(name: &str, points: [(f64, f64); 2], fabric: Fabric, h: 
     // above G, the more the stiffer the threads are against the shear (k / G from 25 for
     // `COTTON` to 240 for the silk): the clamps hold the strip's width, so the strip near them
     // does not shear (a real FAST-3 bias strip has the same clamps).
+    // The middle is checked against what a homogeneous strip reads ([`homogeneous_bias`]): the
+    // threads stretch too (a knit's are soft against its shear: the scuba reads 16 % below G),
+    // and at a large bias strain the solver's Green-strain law is stiffer than linear (the
+    // cotton jersey, 11 %: 15 % above the linear value).
     let load = gf_per_cm(5.0);
     let run = stretch(fabric, 45.0, load, h);
     let g = fabric.shear as f64;
+    let homogeneous = homogeneous_bias(&fabric, load);
     let fast = |strain: f64| 100.0 * load / 4.0 / (strain * 100.0);
     let (clamps, middle) = (fast(run.strain), fast(run.middle));
     println!(
         "stretch {} bias 5 gf/cm, h {h} mm: EB5 {:.3} % clamp to clamp, {:.3} % in the middle \
          half; 123 / EB5 = {clamps:.1} N/m clamp to clamp ({:+.0} %), {middle:.1} N/m in the \
-         middle ({:+.0} %); G {g} N/m",
+         middle ({:+.0} % from the homogeneous strip's {homogeneous:.1}); G {g} N/m",
         name,
         run.strain * 100.0,
         run.middle * 100.0,
         (clamps / g - 1.0) * 100.0,
-        (middle / g - 1.0) * 100.0,
+        (middle / homogeneous - 1.0) * 100.0,
     );
-    assert!((middle / g - 1.0).abs() < 0.15, "{}: {middle} N/m", name);
+    assert!(
+        (middle / homogeneous - 1.0).abs() < 0.15,
+        "{}: {middle} N/m",
+        name
+    );
 }
 
 /// The divisions of the bending length for a preset's cantilever: `c / 8`, but at least 8 edges
