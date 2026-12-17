@@ -46,7 +46,7 @@ of `@toile/ui`), not the draft's keys.
 </script>
 
 {#if draft?.open}
-  <div class="draft-actions" role="group" aria-label={t(`tool.${draft.tool}`)} data-testid="draft-actions">
+  <div class="tl-pane-header__group" role="group" aria-label={t(`tool.${draft.tool}`)} data-testid="draft-actions">
     {#each draft.actions as action (action.id)}
       {#if action.enabled}
         <Button
@@ -58,32 +58,10 @@ of `@toile/ui`), not the draft's keys.
           onpointerdown={() => (pressed = action.id)}
           onclick={(event) => run(action, event)}
         >
-          <span class={action.id === 'finish' ? undefined : 'secondary-label'}>{t(action.label)}</span>
+          <!-- In a narrow pane header Remove last point and Cancel show their icon only (tl-btn__label). -->
+          <span class={action.id === 'finish' ? undefined : 'tl-btn__label'}>{t(action.label)}</span>
         </Button>
       {/if}
     {/each}
   </div>
 {/if}
-
-<style>
-  /* Dense buttons (the same 44 px height at touch density), 8 px apart: the three of them and Snap
-     fit in the header of a 2D pane of 420 px. */
-  .draft-actions {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: var(--tl-gap-target);
-  }
-  /* A very narrow 2D pane (under 470 px, PatternPane's container query): Remove last point and
-     Cancel show their icon; their name stays for screen readers and in the tooltip. */
-  @container pattern-header (width < 470px) {
-    .secondary-label {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-  }
-</style>

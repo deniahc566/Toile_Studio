@@ -248,7 +248,7 @@ export async function ipadChecks(h) {
       if (!(await inspector(page).isVisible())) await toggle(page).click();
       await inspector(page).waitFor();
       await settled(page);
-      assert.deepEqual(await targetProblems(page, 'header.top, .pane-header, .rail, #app-inspector'), [], `${name}: the window`);
+      assert.deepEqual(await targetProblems(page, 'header.top, .tl-pane-header, .rail, #app-inspector'), [], `${name}: the window`);
       for (const menu of ['File', 'View']) {
         await page.getByRole('button', { name: menu, exact: true }).click();
         await page.getByRole('menu').waitFor();
@@ -286,7 +286,7 @@ export async function ipadChecks(h) {
         const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
         return {
           message: box(document.querySelector('.tl-toast')),
-          controls: [...document.querySelectorAll('header.top button, .pane-header button, [role="tab"]')]
+          controls: [...document.querySelectorAll('header.top button, .tl-pane-header button, [role="tab"]')]
             .filter((el) => el.getBoundingClientRect().width > 0)
             .map((el) => ({ name: el.getAttribute('aria-label') || el.textContent.trim(), ...box(el) })),
         };

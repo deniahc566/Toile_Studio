@@ -13,30 +13,11 @@ A failed save also shows a danger message.
   const label = $derived(t(saveState === 'saved' ? 'save.saved' : saveState === 'saving' ? 'save.saving' : 'save.notSaved'));
 </script>
 
+<!-- The other labels (in the language in use) give the width, hidden: `tl-steady`; they are not text of the page. -->
 <span
-  class="tl-statusbar__item save"
+  class="tl-statusbar__item tl-steady"
   data-testid="save-state"
   data-state={saveState}
-  data-saving={t('save.saving')}
-  data-not-saved={t('save.notSaved')}><span>{label}</span></span
+  data-alt1={t('save.saving')}
+  data-alt2={t('save.notSaved')}><span>{label}</span></span
 >
-
-<style>
-  /* The hidden labels in the same grid cell give the width (in the language in use); they are not text of the page. */
-  .save {
-    display: inline-grid;
-  }
-  .save > span,
-  .save::before,
-  .save::after {
-    grid-area: 1 / 1;
-  }
-  .save::before {
-    content: attr(data-saving);
-    visibility: hidden;
-  }
-  .save::after {
-    content: attr(data-not-saved);
-    visibility: hidden;
-  }
-</style>

@@ -268,6 +268,38 @@ body {
 [data-density="touch"] .tl-rail__tool { padding: var(--space-1) 0; }
 .tl-rail__sep { width: 60%; height: 1px; margin: var(--space-1) 0; background: var(--line); }
 
+/* ---------- pane header ----------
+   The toolbar row of a canvas pane (2D, 3D): a short title, the pane's commands, a spacer, a group
+   of view buttons. It is a container: where it is narrow (under 470 px) the captions of its icon
+   buttons go, and the words of a button's `tl-btn__label` (the icon stays, the name stays for
+   screen readers and in the tooltip: three draft buttons and Snap fit in 420 px); under 440 px the
+   title goes too. With tabs (a layout with data-layout="tabs") the tab names the pane, so the
+   short title goes. */
+.tl-pane-header {
+  display: flex; align-items: center; gap: var(--tl-gap-target); min-width: 0; min-height: var(--tl-h);
+  padding: calc(var(--tl-gap-row) / 2) var(--space-2) calc(var(--tl-gap-row) / 2) var(--space-3);
+  border-bottom: 1px solid var(--line); container: pane-header / inline-size;
+}
+.tl-pane-header__title { flex: none; margin: 0 var(--space-1) 0 0; font-size: 11px; line-height: 16px; font-weight: 600; color: var(--ink-muted); }
+[data-layout="tabs"] .tl-pane-header__short { display: none; }
+.tl-pane-header__grow { flex: 1; }
+.tl-pane-header__group { display: flex; flex: none; align-items: center; gap: var(--tl-gap-target); }
+.tl-pane-header .tl-btn { flex: none; }
+@container pane-header (width < 470px) {
+  [data-density="touch"] .tl-pane-header .tl-btn--captioned { flex-direction: row; width: var(--tl-h); padding: 0; }
+  [data-density="touch"] .tl-pane-header .tl-btn__caption { display: none; }
+  .tl-pane-header .tl-btn__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@container pane-header (width < 440px) {
+  .tl-pane-header__title { display: none; }
+}
+/* Labels that change (Simulate / Pause simulation, Saved / Save in progress) keep the width of the
+   longest, so nothing after them moves: the others are in data-alt1 and data-alt2, hidden. */
+.tl-steady { display: inline-grid; text-align: start; }
+.tl-steady > *, .tl-steady::before, .tl-steady::after { grid-area: 1 / 1; }
+.tl-steady::before { content: attr(data-alt1); visibility: hidden; }
+.tl-steady::after { content: attr(data-alt2); visibility: hidden; }
+
 /* ---------- inspector ---------- */
 /* 280 px (compact) or 304 px (touch): the longest Vietnamese label and a field. A sheet floats over
    the panes at the right edge in a narrow window (under about 1200 px wide). */

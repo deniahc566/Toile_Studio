@@ -160,6 +160,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
    * keep their width. The header button and Mod+Alt+I show and hide it.
    */
   const narrowWindow = new MediaQuery('(max-width: 1199px)', false);
+  /** A header under 600 px: the menus scroll sideways and the brand goes. */
+  const narrowHeader = new MediaQuery('(max-width: 599px)', false);
   let sheetOpen = $state(false);
   const inspectorShown = $derived(narrowWindow.current ? sheetOpen : settings.inspector);
   function toggleInspector() {
@@ -325,8 +327,9 @@ Everything on screen comes from the engine snapshot; every change goes through e
   {#if starting}<AppSplash />{/if}
   <div class="app" inert={starting}>
     <!-- One row in every window size (ticket 62): the settings are in the Settings panel. -->
-    <header class="top">
-      <h1 class="brand">Toile</h1>
+    <header class={['top', narrowHeader.current && 'narrow']}>
+      <!-- Under 600 px the brand is only for screen readers (it stays the page's heading). -->
+      <h1 class={['brand', narrowHeader.current && 'tl-sr-only']}>Toile</h1>
       <div class="menus">
         <FileMenu {engine} {projects} onNewProject={newProject} viewport={viewportView} canExportGltf={canSimulate} bind:dialogOpen={openDialog} />
         <EditMenu {editor} />
@@ -387,7 +390,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
       </nav>
 
       <main class="panes">
-        <PaneLayout bind:tab={paneTab} bind:split={() => settings.split, (split) => settings.setSplit(split)}>
+        <PaneLayout bind:tab={paneTab} split={settings.split} onsplit={(split) => settings.setSplit(split)}>
           {#snippet pattern()}
             <PatternPane
               {engine}
@@ -494,19 +497,6 @@ Everything on screen comes from the engine snapshot; every change goes through e
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     background: var(--surface-app);
   }
-  /* The messages at the top centre, under the header and the pane headers (a control, its padding
-     and its line each), so they cover no command and leave the bottom of the canvases free. With
-     the tabs (portrait, a narrow window) the tab bar is one row more. */
-  :global(:root) {
-    --app-header: calc(env(safe-area-inset-top) + var(--tl-h) + 2 * var(--space-1) + 1px);
-    --app-pane-header: calc(var(--tl-h) + var(--tl-gap-row) + 1px);
-    --tl-toaster-top: calc(var(--app-header) + var(--app-pane-header) + var(--space-2));
-  }
-  @media (orientation: portrait), (max-width: 959px) {
-    :global(:root) {
-      --tl-toaster-top: calc(var(--app-header) + var(--tl-h) + 1px + var(--app-pane-header) + var(--space-2));
-    }
-  }
   /* One row: the project name takes the room that is left (and is cut with an ellipsis); in a
      narrow window the menus scroll sideways and the brand goes (it stays the page's heading). */
   .top {
@@ -548,18 +538,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  @media (max-width: 599px) {
-    .brand {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-    .menus {
-      flex: 0 1 auto;
-    }
+  .narrow .menus {
+    flex: 0 1 auto;
   }
   .body {
     position: relative;

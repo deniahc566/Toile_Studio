@@ -149,27 +149,24 @@ the other buttons have a caption under the icon at touch density, and the view b
 </script>
 
 <section class="pane" aria-labelledby="pane-3d-title">
-  <div class="pane-header">
-    <h2 class="pane-title" id="pane-3d-title">
-      <span class="tl-sr-only">{t('pane.viewport')}</span><span class="short" aria-hidden="true">3D</span>
+  <div class="tl-pane-header">
+    <h2 class="tl-pane-header__title" id="pane-3d-title">
+      <span class="tl-sr-only">{t('pane.viewport')}</span><span class="tl-pane-header__short" aria-hidden="true">3D</span>
     </h2>
     {#if showCanvas && simulation}
-      <!-- The one primary action of the pane, with words (ticket 62). Both labels share one box, so
-           the header does not move when it changes. -->
+      <!-- The one primary action of the pane, with words (ticket 62). Both labels keep one width, so
+           the header does not move when it changes; in a narrow header only the icon shows. -->
+      {@const label = t(simulation.running ? 'simulation.pause' : 'simulation.simulate')}
       <Button
         variant="primary"
         size="dense"
-        class="simulate"
         icon={simulation.running ? Pause : Play}
-        tooltip={t(simulation.running ? 'simulation.pause' : 'simulation.simulate')}
+        tooltip={label}
         shortcut={simulateShortcutLabel()}
         disabled={!canSimulate && !simulation.running}
         onclick={() => simulation.toggle()}
       >
-        <span class="labels">
-          <span class:off={simulation.running}>{t('simulation.simulate')}</span>
-          <span class:off={!simulation.running}>{t('simulation.pause')}</span>
-        </span>
+        <span class="tl-btn__label tl-steady" data-alt1={t(simulation.running ? 'simulation.simulate' : 'simulation.pause')}><span>{label}</span></span>
       </Button>
       <IconButton
         icon={RotateCcw}
@@ -179,9 +176,9 @@ the other buttons have a caption under the icon at touch density, and the view b
         onclick={() => simulation.reset()}
       />
     {/if}
-    <span class="grow"></span>
+    <span class="tl-pane-header__grow"></span>
     {#if showCanvas}
-      <div class="view-buttons" role="group" aria-label={t('menu.view')}>
+      <div class="tl-pane-header__group" role="group" aria-label={t('menu.view')}>
         {#if settings}
           <IconButton
             icon={Gauge}
@@ -282,79 +279,6 @@ the other buttons have a caption under the icon at touch density, and the view b
     grid-template-rows: auto minmax(0, 1fr);
     min-height: 0;
     background: var(--surface-panel);
-  }
-  .pane-header {
-    display: flex;
-    align-items: center;
-    gap: var(--tl-gap-target);
-    min-width: 0;
-    min-height: var(--tl-h);
-    /* 8 px from the header's buttons and the inspector's at touch density (ticket 62). */
-    padding: calc(var(--tl-gap-row) / 2) var(--space-2) calc(var(--tl-gap-row) / 2) var(--space-3);
-    border-bottom: 1px solid var(--line);
-    container: viewport-header / inline-size;
-  }
-  /* "3D" (the region's name stays "3D view"); with the tabs (portrait, a narrow window) the tab names the pane. */
-  .pane-title {
-    flex: none;
-    margin: 0 var(--space-1) 0 0;
-    font-size: 11px;
-    line-height: 16px;
-    font-weight: 600;
-    color: var(--ink-muted);
-  }
-  @media (orientation: portrait), (max-width: 959px) {
-    .short {
-      display: none;
-    }
-  }
-  .grow {
-    flex: 1;
-  }
-  .view-buttons {
-    display: flex;
-    flex: none;
-    gap: var(--tl-gap-target);
-  }
-  .pane-header :global(.simulate) {
-    flex: none;
-  }
-  .labels {
-    display: inline-grid;
-  }
-  .labels > span {
-    grid-area: 1 / 1;
-    text-align: start;
-  }
-  .labels > .off {
-    visibility: hidden;
-  }
-  /* A narrow 3D pane: the captions go (a long press shows the names), then the title. */
-  @container viewport-header (width < 470px) {
-    .pane-header :global(.tl-btn__caption) {
-      display: none;
-    }
-    .pane-header :global(.tl-btn--captioned) {
-      flex-direction: row;
-      width: var(--tl-h);
-      padding: 0;
-    }
-  }
-  @container viewport-header (width < 440px) {
-    .pane-title {
-      display: none;
-    }
-  }
-  /* Split View: Simulate shows its icon; its name stays for screen readers and in the tooltip. */
-  @container viewport-header (width < 380px) {
-    .labels {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
   }
   .view {
     min-height: 0;

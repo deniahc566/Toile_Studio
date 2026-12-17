@@ -1,9 +1,12 @@
 <!--
 The 2D and the 3D pane. In a wide landscape window they are side by side, with a split that the
 person drags (or moves with the arrow keys on the focused separator; double-click: half and half);
-`split` is bindable, so the app keeps it on this device (ticket 62).
-In portrait or a narrow window, tabs show one pane at a time. The panes stay mounted when the
-layout changes, so the canvases keep their views.
+`onsplit` gets the split when the person ends a change (pointer up, a key, a double-click), so the
+app keeps it on this device (ticket 62). In portrait or a narrow window, tabs show one pane at a
+time. The panes stay mounted when the layout changes, so the canvases keep their views.
+Ticket 62: the layout says which it is (`data-layout="tabs"` or `"split"`: the panes' short titles
+go with the tabs), and it measures where the canvases start (the bottom of the pane header that
+shows) into `--tl-toaster-top`, so messages sit under the pane headers.
 -->
 <script module lang="ts">
   export type PaneTab = '2d' | '3d';
@@ -19,20 +22,47 @@ layout changes, so the canvases keep their views.
   interface Props {
     /** The pane that the tabs show. */
     tab?: PaneTab;
-    /** The share of the 2D pane in the split (0 to 1). */
+    /** The share of the 2D pane in the split at the start (0 to 1). */
     split?: number;
+    /** The split after the person changed it. */
+    onsplit?: (split: number) => void;
     pattern: Snippet;
     viewport: Snippet;
   }
-  let { tab = $bindable('2d'), split = $bindable(DEFAULT_SPLIT), pattern, viewport }: Props = $props();
+  let { tab = $bindable('2d'), split: start = DEFAULT_SPLIT, onsplit, pattern, viewport }: Props = $props();
 
   const uid = $props.id();
   /** The same breakpoint as the app layout. */
   const narrow = new MediaQuery('(orientation: portrait), (max-width: 959px)', false);
 
   let width = $state(0);
+  // svelte-ignore state_referenced_locally
+  let split = $state(start);
   let dragging = $state(false);
   let layout: HTMLElement | undefined = $state();
+
+  function commit(next: number) {
+    split = next;
+    onsplit?.(clampSplit(next, width));
+  }
+
+  // Where the canvases start: the bottom of the pane header that shows, for the messages.
+  $effect(() => {
+    void tab;
+    void narrow.current;
+    const root = layout;
+    if (!root) return;
+    const headers = [...root.querySelectorAll<HTMLElement>('.tl-pane-header')];
+    const update = () => {
+      const shown = headers.find((header) => header.getClientRects().length > 0);
+      const bottom = shown ? shown.getBoundingClientRect().bottom : root.getBoundingClientRect().top;
+      document.documentElement.style.setProperty('--tl-toaster-top', `${Math.round(bottom) + 8}px`);
+    };
+    const observer = new ResizeObserver(update);
+    for (const element of [root, ...headers]) observer.observe(element);
+    update();
+    return () => observer.disconnect();
+  });
 
   const limits = $derived(splitLimits(width));
   const shown = $derived(clampSplit(split, width));
@@ -55,6 +85,7 @@ layout changes, so the canvases keep their views.
     if (dragging) moveTo(event);
   }
   function onpointerup() {
+    if (dragging) commit(split);
     dragging = false;
   }
   function onkeydown(event: KeyboardEvent) {
@@ -62,13 +93,14 @@ layout changes, so the canvases keep their views.
     const next = splitAfterKey(event.key, event.shiftKey, shown, width);
     if (next === null) return;
     event.preventDefault();
-    split = next;
+    commit(next);
   }
 </script>
 
 <div
   class="layout"
   class:split={!narrow.current}
+  data-layout={narrow.current ? 'tabs' : 'split'}
   bind:clientWidth={width}
   bind:this={layout}
   style:--pane-a="{shown * 100}fr"
@@ -115,7 +147,7 @@ layout changes, so the canvases keep their views.
       {onpointerup}
       onpointercancel={onpointerup}
       onlostpointercapture={onpointerup}
-      ondblclick={() => (split = DEFAULT_SPLIT)}
+      ondblclick={() => commit(DEFAULT_SPLIT)}
       {onkeydown}
     ></div>
   {/if}
