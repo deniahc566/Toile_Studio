@@ -180,7 +180,7 @@ impl ViewportCanvas {
             })
             .collect();
         self.renderer
-            .set_pieces(&self.gpu.device, &meshes, &self.palette);
+            .set_pieces(&self.gpu.device, &self.gpu.queue, &meshes, &self.palette);
     }
 
     /// The nearest placed piece on the camera ray through (x, y), and the distance to it, if the

@@ -20,7 +20,8 @@ serde-wasm-bindgen = "0.6"
 # Keep this exactly equal to the wasm-bindgen CLI version (`wasm-bindgen --version`).
 # app/scripts/build-wasm.mjs stops with an error if they differ.
 wasm-bindgen = "=0.2.130"
-# WebGPU backend only: WGSL goes to the browser as text (no naga, no WebGL fallback).
+# WebGPU: WGSL goes to the browser as text. crates/web adds the `webgl` feature on wasm32 (ticket
+# 40): wgpu's GL backend, which translates the same WGSL to GLSL ES 3.00 with naga.
 wgpu = { version = "31", default-features = false, features = ["std", "webgpu", "wgsl"] }
 bytemuck = { version = "1", features = ["derive"] }
 # 3D math (camera, avatar, later the cloth solver's CPU reference). Metres, y up, right-handed.
@@ -36,3 +37,44 @@ opt-level = 3
 
 [profile.dev.package.glam]
 opt-level = 3
+
+# The release profile builds the wasm of the app (app/scripts/build-wasm.mjs; the tests use dev).
+# Size (ticket 40): the GL backend (wgpu-core, wgpu-hal, naga, glow) made the wasm 1.14 MB larger
+# after gzip. Whole-program LTO and size optimisation take most of that back; the crates whose
+# speed matters (the solver, the mesher, their math, the 2D and 3D drawing) stay at level 3.
+# wasm-bindgen also removes the function names (build-wasm.mjs).
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
+
+[profile.release.package.toile-sim]
+opt-level = 3
+
+[profile.release.package.toile-mesher]
+opt-level = 3
+
+[profile.release.package.toile-render]
+opt-level = 3
+
+[profile.release.package.glam]
+opt-level = 3
+
+[profile.release.package.spade]
+opt-level = 3
+
+[profile.release.package.robust]
+opt-level = 3
+
+# Only the WebGL2 path runs these, and it draws few things per frame.
+[profile.release.package.naga]
+opt-level = "z"
+
+[profile.release.package.wgpu-core]
+opt-level = "z"
+
+[profile.release.package.wgpu-hal]
+opt-level = "z"
+
+[profile.release.package.glow]
+opt-level = "z"
