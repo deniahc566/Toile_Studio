@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately). It touches the text of almost every panel, so start it when the tickets that change panels are merged, and merge main often.
 
-**Status:** ready-for-agent
+**Status:** done, except one part of box 3: the design system artifact is not updated (see Result).
 
 ## Decisions
 
@@ -72,16 +72,55 @@ The garment terms are the ones Vietnamese pattern-making textbooks and trade sit
 | delete, duplicate, select, drag | xoá, nhân bản, chọn, kéo | common words |
 | sew, cut, mirror | may, cắt, lật đối xứng | common words |
 
+### Terms added during the work (2026-12-17)
+
+These terms were not in the final glossary. The work had no web access, so no Vietnamese source was checked: they are common words or plain words. The user should review them. The design system's writing guide (`design-system/project/01-writing.md`) has the same table.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| outline (of a piece) | đường bao | plain words |
+| point, segment, edge, side (of a seam) | điểm, đoạn, cạnh, bên | common words |
+| line, curve (a segment's type) | đường thẳng, đường cong ("Thẳng", "Cong") | common words |
+| handle (of a curve) | tay nắm | plain words |
+| mesh, to mesh, vertex, triangle | lưới, chia lưới, đỉnh, tam giác | common words (geometry, FEM) |
+| grid, snap | ô kẻ, bắt ("Bắt theo ô kẻ") | plain words; "lưới" is the mesh |
+| move (a point) | dời | common word ("di chuyển" is longer) |
+| type (a value), click, tap, press (a key) | gõ, nhấp, chạm, nhấn | common words; "nhập" is import |
+| file, version, device, browser, storage | tệp, phiên bản, thiết bị, trình duyệt, bộ nhớ | common words |
+| engine (the WebAssembly core) | bộ máy | plain words |
+| menus File, Edit, View | Tệp, Sửa, Xem | common words |
+| theme (Light, Dark), language | giao diện (Sáng, Tối), ngôn ngữ | common words |
+| zoom (in, out, to fit) | thu phóng (phóng to, thu nhỏ, vừa khung) | common words |
+| camera (Reset camera), view (Front view) | góc nhìn, nhìn từ trước | plain words |
+| placement, offset, rotation, shift | vị trí trên manơcanh, khoảng cách, góc xoay, độ dời | plain words |
+| woven, knit; wales, courses | dệt thoi, dệt kim; cột vòng, hàng vòng | textile terms |
+| weight (a mass, g), a weight (to hang), strip, overhang | khối lượng, quả cân, dải vải, đoạn chìa ra | plain words; "định lượng" is g/m² |
+| bending length, stretch stiffness | độ dài uốn, độ cứng chống giãn | plain words |
+| fits, tight, too tight (the fit map) | vừa, chật, quá chật | common words |
+| measurements, default fabric, color code | số đo, vải mặc định, mã màu | common words |
+| untitled, sample, front, back (pieces) | chưa đặt tên, mẫu, thân trước, thân sau | common words (pattern making) |
+
+Two choices to review: the Simulate button is "Chạy mô phỏng" (the menu is "Mô phỏng", and a menu and a button with the same name confuse a screen reader); the placement points on the avatar are "Thân, phía trước", "Hông, phía sau" … so that "thân trước" stays the front piece of a pattern.
+
 Tone marks: the Ministry of Education's spelling rule for textbooks (Quyết định 1989/QĐ-BGDĐT, 2018) puts the mark on the main vowel: "hoà", "quý hoá", "thuỷ thủ". Toile writes "xoá", "hoà", "thuỷ".
 Numbers: iPadOS in Vietnamese writes "48,02 GB" and "12,9 inch" (a decimal comma, a space before the unit); Toile does the same.
 
 ## Acceptance criteria
 
-- [ ] A language switch next to the theme switch; the first start follows the browser's language; the choice stays after a reload; `<html lang>` follows it.
-- [ ] Every user-facing string of the app, of `@toile/ui` (built-in labels such as "Close message") and of the engine (errors, undo labels, preset and fabric type names, default names, status text) comes from the catalogs. The PWA manifest and the splash screen have Vietnamese too.
-- [ ] The Vietnamese text follows the rules and the final glossary above (a term not in the glossary is added to it, with its source, before it is used). The writing guide in the design system has the Vietnamese section and the glossary, and the design system artifact is updated.
-- [ ] Fraunces and IBM Plex show every Vietnamese mark (load the Vietnamese subsets; today Fraunces loads only Latin).
-- [ ] Numbers in Vietnamese use a decimal comma; number fields accept a comma and a point; files keep a point.
-- [ ] Vietnamese text fits: no clipped menu items, buttons, tabs or panel headers in both themes and both densities, on the iPad sizes of ticket 1.
-- [ ] Unit tests: every key has both languages, no key is unused, number format and parse in both languages, engine keys map to strings.
-- [ ] Browser checks run in English as today (the locale is pinned). A new check switches to Vietnamese, walks the main screens (2D, 3D, the inspector, menus, dialogs, an error, an undo label), finds no English string from the catalog on screen, and runs axe with `lang="vi"`. Screenshots of both languages.
+- [x] A language switch next to the theme switch; the first start follows the browser's language; the choice stays after a reload; `<html lang>` follows it.
+- [x] Every user-facing string of the app, of `@toile/ui` (built-in labels such as "Close message") and of the engine (errors, undo labels, preset and fabric type names, default names, status text) comes from the catalogs. The PWA manifest and the splash screen have Vietnamese too.
+- [ ] The Vietnamese text follows the rules and the final glossary above (a term not in the glossary is added to it, with its source, before it is used). The writing guide in the design system has the Vietnamese section and the glossary, and the design system artifact is updated. **Not met:** the artifact is not updated (it belongs to the old account; HANDOFF.md). The added terms have no checked Vietnamese source (no web access): "Terms added during the work" above.
+- [x] Fraunces and IBM Plex show every Vietnamese mark (load the Vietnamese subsets; today Fraunces loads only Latin).
+- [x] Numbers in Vietnamese use a decimal comma; number fields accept a comma and a point; files keep a point.
+- [x] Vietnamese text fits: no clipped menu items, buttons, tabs or panel headers in both themes and both densities, on the iPad sizes of ticket 1.
+- [x] Unit tests: every key has both languages, no key is unused, number format and parse in both languages, engine keys map to strings.
+- [x] Browser checks run in English as today (the locale is pinned). A new check switches to Vietnamese, walks the main screens (2D, 3D, the inspector, menus, dialogs, an error, an undo label), finds no English string from the catalog on screen, and runs axe with `lang="vi"`. Screenshots of both languages.
+
+## Result
+
+- **Catalogs:** `app/src/i18n/en.ts` and `vi.ts`, 549 keys each (the engine's 155 keys included: errors, undo labels, value names, load and mesh errors, preset names and sources, fabric types, placement points). `vi.ts` is typed `Record<MessageKey, string>`: a missing text is a type error. `@toile/ui` has 11 built-in texts of its own (`ui/src/lib/i18n.ts`).
+- **Engine:** no text for the person in Rust. `toile_engine::message::Message` (key + values) for `CommandError`, `LoadError`, `AllowanceError` and `MeasurementError`; undo labels are keys; `FabricPreset` lost `name`, `source` and `assumed`, `FabricType` lost `name`, the avatar's `ArrangementPoint` lost `label`; `MeshError::key`. `newProject`, `addPiece`, `addFabric` and the samples take their names from the app. The project file is unchanged (version 10, no migration: it never held the preset texts).
+- **App:** every component, store and message (toasts, hints, notices, status bar, dialogs, the bending guide, the splash) takes its text from the catalogs. Storage errors are keys. Errors without an engine message show a general text in the language (their English text goes to the console).
+- **Page:** `<html lang>`, the description and the manifest (`manifest.vi.webmanifest`) follow the language; `<noscript>` has both.
+- **Tests:** `app/src/tests/i18n.test.ts` (9 tests), `ui/src/tests/i18n.test.ts` (4), a language test in `App.test.ts`; the Rust tests check every error key and the data keys. Browser: `browser-test-i18n.mjs`, 4 checks (first start and switch with the Vietnamese font files loaded; the walk with no English text and axe with `lang="vi"` on 6 screens; no clipped text on iPad landscape and portrait, touch and compact, Ecru and Nocturne, with the four menus open). The other checks pin `en-US`.
+- **Check:** see the end of this section.
