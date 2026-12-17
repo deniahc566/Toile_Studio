@@ -71,14 +71,24 @@ struct Spring {
 // One reading of the cloth's motion: x Σ m |v|², y Σ m, z max |v|², w the slot count.
 alias Motion = vec4<f32>;
 
-// A drag of one slot (ticket 17, drag.rs): goal xyz the target (m), w the spring stiffness (N/m;
-// 0: no drag). (`target` is a reserved word in WGSL.)
-struct Drag {
+// A held vertex (ticket 34, drag.rs `DragPoint`): goal xyz its target (m), w its spring (N/m).
+// (`target` is a reserved word in WGSL.)
+struct DragPoint {
     goal: vec4<f32>,
     slot: u32,
     _pad0: u32,
     _pad1: u32,
     _pad2: u32,
+}
+
+// The drag (tickets 17 and 34, drag.rs `Drag`): the first `count` points are held (0: no drag);
+// a spring's force grows up to `reach` (m) from its target, then stays.
+struct Drag {
+    count: u32,
+    reach: f32,
+    _pad0: u32,
+    _pad1: u32,
+    points: array<DragPoint, MAX_DRAG_POINTS>,
 }
 
 // The avatar and the floor (ticket 15, body.rs).
@@ -108,6 +118,8 @@ const KIND_SPRING: u32 = 2u;
 const ELEMENT_MASK: u32 = 0x0fffffffu;
 const WORKGROUP: u32 = 64u;
 const MOTION_WORKGROUP: u32 = 256u;
+// drag.rs `MAX_POINTS`: the most vertices a drag holds.
+const MAX_DRAG_POINTS: u32 = 64u;
 // energy.rs `FOLD_CAP`: the largest sin²(θ / 2) a hinge's energy follows exactly.
 const FOLD_CAP: f32 = 0.99;
 // The distance outside the body's grid (body.rs `FAR`).
@@ -339,6 +351,18 @@ struct Block {
     hessian: mat3x3<f32>,
 }
 
+// drag.rs `DragPoint::force`: xyz the spring's force on the vertex at x, w the stiffness of its
+// block.
+fn drag_spring(point: DragPoint, x: vec3<f32>) -> vec4<f32> {
+    let d = point.goal.xyz - x;
+    let s = sqrt(dot(d, d));
+    var k = point.goal.w;
+    if s > drag.reach {
+        k *= drag.reach / s;
+    }
+    return vec4<f32>(d * k, k);
+}
+
 // energy.rs `membrane_force`.
 fn membrane(t: Triangle, corner: u32, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>) -> Block {
     let a = t.dm_inv.x;
@@ -387,10 +411,13 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
     let xi = positions[i].xyz;
     var force = (inertia.xyz - xi) * k;
     var hessian = diagonal(k);
-    // The drag spring (ticket 17, cpu.rs): ½ k |x − target|².
-    if i == drag.slot && drag.goal.w > 0.0 {
-        force += (drag.goal.xyz - xi) * drag.goal.w;
-        hessian += diagonal(drag.goal.w);
+    // The drag (tickets 17 and 34, cpu.rs): the spring of each held vertex.
+    for (var p = 0u; p < drag.count; p++) {
+        if drag.points[p].slot == i {
+            let spring = drag_spring(drag.points[p], xi);
+            force += spring.xyz;
+            hessian += diagonal(spring.w);
+        }
     }
     let first = adjacency[i];
     let last = adjacency[i + 1u];

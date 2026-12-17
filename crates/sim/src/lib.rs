@@ -18,8 +18,9 @@
 //! - [`CpuSolver`]: the reference (native tests, and the browser's GPU vs CPU check).
 //! - [`gpu::GpuCloth`]: the WGSL compute pipelines (`solver.wgsl`) on a wgpu device; the viewport
 //!   draws its position and normal buffers without a copy.
-//! - [`Drag`]: a spring that pulls one vertex toward the pointer (ticket 17), in both solvers;
-//!   [`drag::pick`] finds the vertex under a ray.
+//! - [`Drag`]: the springs that pull a small patch of the cloth toward the pointer (tickets 17
+//!   and 34), in both solvers; [`drag::pick`] finds the cloth under a ray, [`drag::Grip`] the
+//!   patch around it.
 //! - [`lab`]: the test pieces of the fabric lab (ticket 25), for the native lab tests and the
 //!   browser's GPU check of the cantilever (ticket 18).
 //! - [`remesh`]: the pattern is edited while the cloth simulates (ticket 19): [`carry_state`]
