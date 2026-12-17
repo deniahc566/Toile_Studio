@@ -7,10 +7,10 @@
 //! whole, so the worker's solver is the CPU reference ([`toile_sim::CpuSolver`]) on the same
 //! numbers bit for bit: the native test and the browser test compare the two (difference 0).
 //!
-//! A frame is its head ([`FrameHead`]), the vertex count, then the positions and the normals
-//! (12 bytes per vertex each). The page reads the head of each frame that comes
-//! ([`read_frame_head`]) and copies the positions and normals of the newest one only, once, from
-//! where they are in the message ([`frame_lists`]).
+//! A frame is its head ([`FrameHead`]), then the positions and the normals of the cloth's
+//! vertices. The page reads the head of each frame that comes ([`read_frame_head`]) and copies the
+//! positions and normals of the newest one only, once, from where they are in the message
+//! ([`frame_lists`]: the page knows the vertex count from its setup).
 
 use std::ops::Range;
 
@@ -42,30 +42,13 @@ pub(crate) enum Request {
     State(ClothState),
     /// The pointer's drag (tickets 17 and 34), or none.
     Drag(Option<Drag>),
-    /// Simulate `frames` frames, then send a [`Reply::Frame`] with `epoch` (the page drops the
-    /// frames of a cloth before a new setup, a reset or a state: `cpu_cloth.rs`).
+    /// Simulate `frames` frames, then send a frame ([`encode_frame`]) with `epoch` (the page
+    /// drops the frames of a cloth before a new setup, a reset or a state: `cpu_cloth.rs`).
     Step { epoch: u64, frames: u32 },
-    /// Send the state ([`Reply::Read`] with [`encode_state`]).
+    /// Send the state (a read reply, [`encode_read`], of [`encode_state`]).
     ReadState { id: u32 },
     /// Send the positions as `vec4<f32>` per slot (the GPU's layout: `readClothPositions`).
     ReadPositions { id: u32 },
-}
-
-/// What the worker sends back.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Reply {
-    /// The cloth after a [`Request::Step`] ([`encode_frame`]).
-    Frame(Frame),
-    /// The bytes that a read asked for.
-    Read { id: u32, bytes: Vec<u8> },
-}
-
-/// The cloth after some frames: what the page draws.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Frame {
-    pub(crate) head: FrameHead,
-    pub(crate) positions: Vec<Vec3>,
-    pub(crate) normals: Vec<[f32; 3]>,
 }
 
 /// What a frame says before its positions and normals.
@@ -83,8 +66,14 @@ pub(crate) struct FrameHead {
     pub(crate) ms: f32,
 }
 
-/// The bytes of a frame message before its positions: the tag, the head and the vertex count.
-pub(crate) const FRAME_START: usize = 4 + 8 + 8 + 3 * 4 + 4;
+/// The bytes of a frame message before its positions: the tag and the head.
+pub(crate) const FRAME_START: usize = 4 + 8 + 8 + 3 * 4;
+
+/// The bytes of a position or a normal in a frame.
+const VECTOR: usize = std::mem::size_of::<[f32; 3]>();
+
+/// The bytes of a step message.
+pub(crate) const STEP_BYTES: usize = 4 + 8 + 4;
 
 /// Why bytes are not a message.
 #[derive(Debug, Clone, PartialEq)]
@@ -111,8 +100,11 @@ const READ: u32 = 11;
 struct Writer(Vec<u8>);
 
 impl Writer {
-    fn with_capacity(bytes: usize) -> Self {
-        Self(Vec::with_capacity(bytes))
+    /// The writer of one message: its tag.
+    fn tag(tag: u32) -> Self {
+        let mut w = Self::default();
+        w.u32(tag);
+        w
     }
 
     fn u32(&mut self, v: u32) -> &mut Self {
@@ -182,11 +174,6 @@ impl<'a> Reader<'a> {
 
     fn list<T: Pod>(&mut self) -> Result<Vec<T>, WireError> {
         let n = self.u32()? as usize;
-        self.items(n)
-    }
-
-    /// `n` plain values without their count.
-    fn items<T: Pod>(&mut self, n: usize) -> Result<Vec<T>, WireError> {
         let size = n
             .checked_mul(std::mem::size_of::<T>())
             .ok_or_else(|| WireError("too long".to_owned()))?;
@@ -204,52 +191,20 @@ impl<'a> Reader<'a> {
 
 impl Request {
     pub(crate) fn encode(&self) -> Vec<u8> {
-        let mut w = Writer::default();
         match self {
             Request::Setup {
                 params,
                 setup,
                 body,
-            } => return encode_setup(params, setup, *body),
-            Request::Clear => {
-                w.u32(CLEAR);
-            }
-            Request::Reset => {
-                w.u32(RESET);
-            }
-            Request::State(state) => {
-                w.u32(STATE);
-                write_state(&mut w, state);
-            }
-            Request::Drag(drag) => {
-                w.u32(DRAG);
-                match drag {
-                    Some(drag) => {
-                        w.u32(1).f32(drag.reach).u32(drag.points.len() as u32);
-                        for p in &drag.points {
-                            w.u32(p.slot)
-                                .f32(p.target.x)
-                                .f32(p.target.y)
-                                .f32(p.target.z)
-                                .f32(p.stiffness);
-                        }
-                    }
-                    None => {
-                        w.u32(0);
-                    }
-                }
-            }
-            Request::Step { epoch, frames } => {
-                w.u32(STEP).u64(*epoch).u32(*frames);
-            }
-            Request::ReadState { id } => {
-                w.u32(READ_STATE).u32(*id);
-            }
-            Request::ReadPositions { id } => {
-                w.u32(READ_POSITIONS).u32(*id);
-            }
+            } => encode_setup(params, setup, *body),
+            Request::Clear => Writer::tag(CLEAR).0,
+            Request::Reset => Writer::tag(RESET).0,
+            Request::State(state) => encode_state_request(state),
+            Request::Drag(drag) => encode_drag(drag.as_ref()),
+            Request::Step { epoch, frames } => encode_step(*epoch, *frames).to_vec(),
+            Request::ReadState { id } => encode_id(READ_STATE, *id),
+            Request::ReadPositions { id } => encode_id(READ_POSITIONS, *id),
         }
-        w.0
     }
 
     pub(crate) fn decode(bytes: &[u8]) -> Result<Request, WireError> {
@@ -296,46 +251,70 @@ impl Request {
     }
 }
 
-impl Reply {
-    pub(crate) fn encode(&self) -> Vec<u8> {
-        match self {
-            Reply::Frame(frame) => encode_frame(
-                &frame.head,
-                bytemuck::cast_slice(&frame.positions),
-                &frame.normals,
-            ),
-            Reply::Read { id, bytes } => {
-                let mut w = Writer::default();
-                w.u32(READ).u32(*id).list(bytes);
-                w.0
-            }
-        }
-    }
-
-    pub(crate) fn decode(bytes: &[u8]) -> Result<Reply, WireError> {
-        let mut r = Reader::new(bytes);
-        let reply = match r.u32()? {
-            FRAME => {
-                let head = read_head(&mut r)?;
-                let n = r.u32()? as usize;
-                Reply::Frame(Frame {
-                    head,
-                    positions: r.items(n)?,
-                    normals: r.items(n)?,
-                })
-            }
-            READ => Reply::Read {
-                id: r.u32()?,
-                bytes: r.list()?,
-            },
-            tag => return Err(WireError(format!("unknown reply {tag}"))),
-        };
-        r.end()?;
-        Ok(reply)
-    }
+/// The reply to a read ([`Request::ReadState`], [`Request::ReadPositions`]): its id and bytes.
+pub(crate) fn encode_read(id: u32, bytes: &[u8]) -> Vec<u8> {
+    let mut w = Writer::tag(READ);
+    w.u32(id).list(bytes);
+    w.0
 }
 
-/// A frame message (the worker sends one after each step), in one allocation of its size.
+/// The id and the bytes of a read reply.
+pub(crate) fn decode_read(bytes: &[u8]) -> Result<(u32, Vec<u8>), WireError> {
+    let mut r = Reader::new(bytes);
+    match r.u32()? {
+        READ => {}
+        tag => return Err(WireError(format!("unknown reply {tag}"))),
+    }
+    let read = (r.u32()?, r.list()?);
+    r.end()?;
+    Ok(read)
+}
+
+/// A message of a tag and an id.
+fn encode_id(tag: u32, id: u32) -> Vec<u8> {
+    let mut w = Writer::tag(tag);
+    w.u32(id);
+    w.0
+}
+
+/// A step message, on the stack.
+pub(crate) fn encode_step(epoch: u64, frames: u32) -> [u8; STEP_BYTES] {
+    let mut bytes = [0; STEP_BYTES];
+    bytes[..4].copy_from_slice(&STEP.to_le_bytes());
+    bytes[4..12].copy_from_slice(&epoch.to_le_bytes());
+    bytes[12..].copy_from_slice(&frames.to_le_bytes());
+    bytes
+}
+
+/// A drag message ([`Request::Drag`]), from the drag that the page keeps.
+pub(crate) fn encode_drag(drag: Option<&Drag>) -> Vec<u8> {
+    let mut w = Writer::tag(DRAG);
+    match drag {
+        Some(drag) => {
+            w.u32(1).f32(drag.reach).u32(drag.points.len() as u32);
+            for p in &drag.points {
+                w.u32(p.slot)
+                    .f32(p.target.x)
+                    .f32(p.target.y)
+                    .f32(p.target.z)
+                    .f32(p.stiffness);
+            }
+        }
+        None => {
+            w.u32(0);
+        }
+    }
+    w.0
+}
+
+/// A state message ([`Request::State`]), from the state that the page has.
+pub(crate) fn encode_state_request(state: &ClothState) -> Vec<u8> {
+    let mut w = Writer::tag(STATE);
+    write_state(&mut w, state);
+    w.0
+}
+
+/// A frame message (the worker sends one after each step), into `out` (its room is kept).
 ///
 /// # Panics
 /// If there is not one normal per position.
@@ -343,98 +322,52 @@ pub(crate) fn encode_frame(
     head: &FrameHead,
     positions: &[[f32; 3]],
     normals: &[[f32; 3]],
-) -> Vec<u8> {
+    out: &mut Vec<u8>,
+) {
     assert_eq!(normals.len(), positions.len(), "one normal per position");
-    let mut w = Writer::with_capacity(frame_lists(positions.len())[1].end);
+    out.clear();
+    let mut w = Writer(std::mem::take(out));
     w.u32(FRAME)
         .u64(head.epoch)
         .u64(head.frames)
         .f32(head.rms_speed)
         .f32(head.max_speed)
         .f32(head.ms)
-        .u32(positions.len() as u32)
         .items(positions)
         .items(normals);
-    w.0
+    *out = w.0;
 }
 
-fn read_head(r: &mut Reader<'_>) -> Result<FrameHead, WireError> {
-    Ok(FrameHead {
-        epoch: r.u64()?,
-        frames: r.u64()?,
-        rms_speed: r.f32()?,
-        max_speed: r.f32()?,
-        ms: r.f32()?,
+/// The head of a message that starts with `start` (its first [`FRAME_START`] bytes), if it is a
+/// frame; `None` if it is a read reply ([`decode_read`]) or too short to be a frame.
+pub(crate) fn read_frame_head(start: &[u8]) -> Option<FrameHead> {
+    let mut r = Reader::new(start);
+    if r.u32().ok()? != FRAME {
+        return None;
+    }
+    Some(FrameHead {
+        epoch: r.u64().ok()?,
+        frames: r.u64().ok()?,
+        rms_speed: r.f32().ok()?,
+        max_speed: r.f32().ok()?,
+        ms: r.f32().ok()?,
     })
 }
 
-/// The head and the vertex count of a reply of `len` bytes that starts with `start` (its first
-/// [`FRAME_START`] bytes, or all of it if it is shorter), if it is a frame; `None` if it is
-/// another reply ([`Reply::decode`] reads those).
-pub(crate) fn read_frame_head(
-    start: &[u8],
-    len: usize,
-) -> Result<Option<(FrameHead, usize)>, WireError> {
-    let mut r = Reader::new(start);
-    if r.u32()? != FRAME {
-        return Ok(None);
-    }
-    let head = read_head(&mut r)?;
-    let n = r.u32()? as usize;
-    let end = n
-        .checked_mul(24)
-        .and_then(|lists| lists.checked_add(FRAME_START));
-    match end {
-        Some(end) if end == len => Ok(Some((head, n))),
-        Some(end) if end > len => Err(WireError("too short".to_owned())),
-        _ => Err(WireError("too long".to_owned())),
-    }
-}
-
-/// Where the positions and the normals of a frame of `vertices` vertices are in its message.
+/// Where the positions and the normals of a frame of `vertices` vertices are in its message (the
+/// end of the normals is the message's length).
 pub(crate) fn frame_lists(vertices: usize) -> [Range<usize>; 2] {
-    let normals = FRAME_START + 12 * vertices;
-    [FRAME_START..normals, normals..normals + 12 * vertices]
+    let normals = FRAME_START + VECTOR * vertices;
+    [FRAME_START..normals, normals..normals + VECTOR * vertices]
 }
 
 /// The bytes of [`Request::Setup`] (the page sends its own setup without a copy of it).
 pub(crate) fn encode_setup(params: &SimParams, setup: &ClothSetup, body: bool) -> Vec<u8> {
-    let size = SETUP_HEAD + setup_size(setup);
-    let mut w = Writer::with_capacity(size);
-    w.u32(SETUP).u32(u32::from(body));
+    let mut w = Writer::tag(SETUP);
+    w.u32(u32::from(body));
     write_params(&mut w, params);
     write_setup(&mut w, setup);
-    debug_assert_eq!(w.0.len(), size, "setup_size is the size of write_setup");
     w.0
-}
-
-/// The bytes of a setup message before the setup: the tag, the body flag and the params.
-const SETUP_HEAD: usize = 4 + 4 + 7 * 4;
-
-/// The bytes of a list on the wire.
-fn list_size<T>(items: &[T]) -> usize {
-    4 + std::mem::size_of_val(items)
-}
-
-/// The bytes of [`write_setup`].
-fn setup_size(s: &ClothSetup) -> usize {
-    list_size(&s.positions)
-        + list_size(&s.pattern)
-        + list_size(&s.masses)
-        + list_size(&s.pinned)
-        + list_size(&s.gravity_start)
-        + list_size(&s.contacts)
-        + list_size(&s.triangles)
-        + list_size(&s.hinges)
-        + list_size(&s.springs)
-        + 4
-        + 8 * s.colors.len()
-        + list_size(&s.adjacency)
-        + 4
-        + s.pieces
-            .iter()
-            .map(|p| 8 + list_size(&p.slots) + 8 + 8)
-            .sum::<usize>()
 }
 
 fn write_params(w: &mut Writer, p: &SimParams) {
@@ -687,6 +620,24 @@ pub(crate) mod tests {
             let bytes = request.encode();
             assert!(Request::decode(&bytes[..bytes.len() - 1]).is_err());
         }
+        assert!(Request::decode(&[0, 0, 0, 0]).is_err());
+        // The page's own encoders write the same messages.
+        assert_eq!(
+            encode_step(9, 40).to_vec(),
+            Request::Step {
+                epoch: 9,
+                frames: 40
+            }
+            .encode()
+        );
+
+        // A read reply reads back; a frame is not one.
+        let read = encode_read(4, &[9; 33]);
+        assert_eq!(decode_read(&read), Ok((4, vec![9; 33])));
+        assert!(decode_read(&read[..read.len() - 1]).is_err());
+        assert_eq!(read_frame_head(&read), None);
+
+        // The page reads a frame's head, then its positions and normals where they are.
         let head = FrameHead {
             epoch: 3,
             frames: 120,
@@ -694,44 +645,23 @@ pub(crate) mod tests {
             max_speed: 1.5,
             ms: 21.5,
         };
-        let frame = Frame {
-            head,
-            positions: vec![Vec3::new(0.0, 1.0, 2.0), Vec3::new(3.0, 4.0, 5.0)],
-            normals: vec![[0.0, 0.0, 1.0], [0.0, 1.0, 0.0]],
-        };
-        let replies = [
-            Reply::Frame(frame.clone()),
-            Reply::Read {
-                id: 4,
-                bytes: vec![9; 33],
-            },
-        ];
-        for reply in replies {
-            assert_eq!(Reply::decode(&reply.encode()), Ok(reply.clone()));
-        }
-        assert!(Request::decode(&[0, 0, 0, 0]).is_err());
-
-        // The page reads a frame's head, then its positions and normals where they are.
-        let bytes = Reply::Frame(frame.clone()).encode();
-        let start = &bytes[..FRAME_START];
-        assert_eq!(read_frame_head(start, bytes.len()), Ok(Some((head, 2))));
-        let [positions, normals] = frame_lists(2);
+        let positions = [[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]];
+        let normals = [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
+        let mut bytes = Vec::new();
+        encode_frame(&head, &positions, &normals, &mut bytes);
+        assert_eq!(read_frame_head(&bytes[..FRAME_START]), Some(head));
+        assert_eq!(read_frame_head(&bytes[..FRAME_START - 1]), None);
+        let [at, normals_at] = frame_lists(2);
+        assert_eq!(normals_at.end, bytes.len());
         assert_eq!(
-            bytemuck::pod_collect_to_vec::<u8, Vec3>(&bytes[positions]),
-            frame.positions
+            bytemuck::pod_collect_to_vec::<u8, [f32; 3]>(&bytes[at]),
+            positions
         );
         assert_eq!(
-            bytemuck::pod_collect_to_vec::<u8, [f32; 3]>(&bytes[normals]),
-            frame.normals
+            bytemuck::pod_collect_to_vec::<u8, [f32; 3]>(&bytes[normals_at]),
+            normals
         );
-        assert!(read_frame_head(start, bytes.len() - 1).is_err());
-        assert!(read_frame_head(start, bytes.len() + 1).is_err());
-        let read = Reply::Read {
-            id: 1,
-            bytes: vec![],
-        }
-        .encode();
-        assert_eq!(read_frame_head(&read, read.len()), Ok(None));
+        assert!(decode_read(&bytes).is_err());
     }
 
     #[test]

@@ -51,14 +51,14 @@ use toile_engine::geometry::Point;
 use toile_engine::{FabricProperties, Message, PieceId, Placement, PointId, Seam};
 use toile_mesher::MeshState;
 use toile_sim::body::HEADER;
-use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch, vec4_positions};
+use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch, vec3_positions, vec4_positions};
 use toile_sim::{
-    Body, Carried, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, carry_state, cloth_seams,
-    sew::seam_gaps, unpin_sewn,
+    Body, Carried, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, SimParams, carry_state,
+    cloth_seams, sew::seam_gaps, unpin_sewn,
 };
 use wasm_bindgen::prelude::*;
 
-use crate::cloth::{Cloth, points};
+use crate::cloth::Cloth;
 use crate::cloth_drag::ClothHand;
 use crate::cpu_cloth::{CpuCloth, WorkerLink};
 use crate::{Engine, ViewportCanvas, message_error, to_js};
@@ -241,26 +241,40 @@ pub(crate) const MESSAGE_KEYS: &[&str] = &["simulation.notReady"];
 
 impl ViewportCanvas {
     /// A cloth of `setup` on this canvas's solver: the GPU with WebGPU, the cloth worker without
-    /// (ticket 41). It starts at the setup's first positions.
-    fn new_cloth(&mut self, setup: ClothSetup) -> Result<Cloth, JsValue> {
+    /// (ticket 41). It starts at the setup's first positions, still, or goes on from `state`
+    /// (ticket 19); the GPU makes the normals of that shape.
+    fn new_cloth(
+        &mut self,
+        setup: ClothSetup,
+        state: Option<&ClothState>,
+    ) -> Result<Cloth, JsValue> {
         let params = SimParams::INTERACTIVE;
         if self.gpu.cpu_solver() {
             let link = self
-                .sim
-                .link
-                .clone()
-                .filter(|link| link.error().is_none())
+                .working_link()
+                .cloned()
                 .ok_or_else(|| message_error(&Message::new("simulation.notReady")))?;
-            if let (Some(_), BodyState::Ready(body, field)) = (&setup.body, &self.sim.body) {
+            // The setup collides with the canvas's field, if it has one.
+            if let BodyState::Ready(body, field) = &self.sim.body {
                 link.send_body(body, field);
             }
-            return Ok(Cloth::Cpu(CpuCloth::new(&self.gpu, link, setup, params)));
+            let cloth = CpuCloth::new(&self.gpu, link, setup, params, state);
+            return Ok(Cloth::Cpu(cloth));
         }
         let device = &self.gpu.device;
         let pipelines = self.sim.pipelines(device)?;
-        let cloth = GpuCloth::new(device, pipelines, setup, params)
+        let mut cloth = GpuCloth::new(device, pipelines, setup, params)
             .map_err(|e| JsError::new(&e.to_string()))?;
+        match state {
+            Some(state) => cloth.set_state(device, &self.gpu.queue, state),
+            None => cloth.reset(device, &self.gpu.queue),
+        }
         Ok(Cloth::Gpu(cloth))
+    }
+
+    /// The cloth worker of the canvas, if it has one that works (without WebGPU, ticket 41).
+    fn working_link(&self) -> Option<&Rc<WorkerLink>> {
+        self.sim.link.as_ref().filter(|link| link.error().is_none())
     }
 
     /// Before each draw: the cloth's newest frame (on the CPU, ticket 41) goes into its mesh.
@@ -272,12 +286,7 @@ impl ViewportCanvas {
 
     /// True on the CPU path (no WebGPU) while the canvas has no cloth worker that works.
     fn wants_cloth_worker(&self) -> bool {
-        self.gpu.cpu_solver()
-            && self
-                .sim
-                .link
-                .as_ref()
-                .is_none_or(|link| link.error().is_some())
+        self.gpu.cpu_solver() && self.working_link().is_none()
     }
 }
 
@@ -487,9 +496,8 @@ impl ViewportCanvas {
             carried: None,
         };
         if !setup.is_empty() {
-            let mut cloth = self.new_cloth(setup)?;
             let carried = carried.filter(|(state, _)| state.is_finite());
-            cloth.start(&self.gpu, carried.as_ref().map(|(state, _)| state));
+            let cloth = self.new_cloth(setup, carried.as_ref().map(|(state, _)| state))?;
             info.carried = carried.map(|(_, carried)| carried.into());
             self.renderer
                 .set_cloth(&self.gpu.device, Some(cloth.buffers()), self.palette.cloth);
@@ -766,7 +774,7 @@ impl ViewportCanvas {
         let Some(cloth) = &self.sim.cloth else {
             return Float32Array::new_with_length(0);
         };
-        let x = points(positions);
+        let x = vec3_positions(bytemuck::cast_slice(positions));
         let setup = cloth.setup();
         if x.len() != setup.vertex_count() {
             return Float32Array::new_with_length(0);

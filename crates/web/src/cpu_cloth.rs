@@ -28,8 +28,8 @@ use wasm_bindgen::prelude::*;
 
 use crate::cloth::Read;
 use crate::cloth_wire::{
-    FRAME_START, FrameHead, Reply, Request, decode_state, encode_setup, frame_lists,
-    read_frame_head,
+    FRAME_START, FrameHead, Request, decode_read, decode_state, encode_drag, encode_setup,
+    encode_state_request, encode_step, frame_lists, read_frame_head,
 };
 use crate::gpu::GpuShared;
 
@@ -65,9 +65,9 @@ struct Inbox {
     /// The epoch of the cloth now: it goes up with each setup, reset, state and clear, and the
     /// frames of the steps sent before are dropped.
     epoch: u64,
-    /// The newest frame of that epoch: its head, its vertex count and its message (the page
-    /// copies the positions and normals out of it when it takes it).
-    frame: Option<(FrameHead, usize, Uint8Array)>,
+    /// The newest frame of that epoch: its frame count and its message (the page copies the
+    /// positions and normals out of it when it takes it).
+    frame: Option<(u64, Uint8Array)>,
     /// Its motion readings, in order.
     motions: Vec<Motion>,
     /// Steps sent whose frame did not come back.
@@ -92,28 +92,22 @@ impl Inbox {
     /// inbox is let go, or why the message is damaged.
     fn receive(&mut self, buffer: &js_sys::ArrayBuffer) -> Result<Option<Call>, String> {
         let message = Uint8Array::new(buffer);
-        let len = message.length() as usize;
-        let start = message.subarray(0, len.min(FRAME_START) as u32).to_vec();
-        match read_frame_head(&start, len).map_err(|e| e.to_string())? {
-            Some((head, vertices)) => Ok(self.receive_frame(head, vertices, message)),
-            None => match Reply::decode(&message.to_vec()).map_err(|e| e.to_string())? {
-                Reply::Read { id, bytes } => Ok(self
-                    .reads
-                    .remove(&id)
-                    .map(|(resolve, _)| (resolve, Uint8Array::from(&bytes[..]).into()))),
-                Reply::Frame(_) => Ok(None),
-            },
+        let len = (message.length() as usize).min(FRAME_START);
+        let mut start = [0; FRAME_START];
+        message.subarray(0, len as u32).copy_to(&mut start[..len]);
+        if let Some(head) = read_frame_head(&start[..len]) {
+            return Ok(self.receive_frame(head, message));
         }
+        let (id, bytes) = decode_read(&message.to_vec()).map_err(|e| e.to_string())?;
+        Ok(self
+            .reads
+            .remove(&id)
+            .map(|(resolve, _)| (resolve, Uint8Array::from(&bytes[..]).into())))
     }
 
     /// A frame came: the newest of the cloth now, unless it is of an epoch before. Either way
     /// `on_frame` wakes the view: a step can go out again.
-    fn receive_frame(
-        &mut self,
-        head: FrameHead,
-        vertices: usize,
-        message: Uint8Array,
-    ) -> Option<Call> {
+    fn receive_frame(&mut self, head: FrameHead, message: Uint8Array) -> Option<Call> {
         self.out = self.out.saturating_sub(1);
         let wake = self.on_frame.clone().map(|f| (f, JsValue::UNDEFINED));
         if head.epoch != self.epoch {
@@ -128,7 +122,7 @@ impl Inbox {
             rms_speed: head.rms_speed,
             max_speed: head.max_speed,
         });
-        self.frame = Some((head, vertices, message));
+        self.frame = Some((head.frames, message));
         wake
     }
 
@@ -226,35 +220,42 @@ impl WorkerLink {
         self.deliver(|worker| worker.post_message_with_transfer(&buffer, &Array::of1(&buffer)));
     }
 
+    /// Posts a message of a few bytes (copied: no transfer list).
+    fn send_small(&self, message: &[u8]) {
+        let buffer = Uint8Array::from(message).buffer();
+        self.deliver(|worker| worker.post_message(&buffer));
+    }
+
+    /// The worker sent a damaged message: it stops (the next Simulate starts a new one).
+    fn fail(&self, error: &str) {
+        let calls = self.inbox.borrow_mut().fail(error.to_owned());
+        call_all(calls);
+    }
+
     /// Posts with `post` unless the worker stopped; if the post fails, the worker stops.
     fn deliver(&self, post: impl FnOnce(&web_sys::Worker) -> Result<(), JsValue>) {
         if self.inbox.borrow().error.is_some() {
             return;
         }
         if let Err(error) = post(&self.worker) {
-            let message = text_of(&error, "message", "The cloth worker cannot take a message.");
-            let calls = self.inbox.borrow_mut().fail(message);
-            call_all(calls);
+            self.fail(&text_of(
+                &error,
+                "message",
+                "The cloth worker cannot take a message.",
+            ));
         }
     }
 
     /// Sends the avatar's collision field before the first setup that collides with it, once
-    /// per field: `field` is its bytes (`bodyField(shape)`), which JavaScript has. The worker
-    /// gets a copy of them (a `Uint8Array`, not a message of the wire): the page does not write
-    /// them again.
+    /// per field: `field` is its bytes (`bodyField(shape)`, the whole buffer that the body worker
+    /// transferred), which JavaScript has. The worker gets a copy of them (a `Uint8Array`, not a
+    /// message of the wire): the page does not write them again.
     pub(crate) fn send_body(&self, body: &Arc<Body>, field: &Uint8Array) {
         let body = Arc::downgrade(body);
         if self.body_sent.borrow().ptr_eq(&body) {
             return;
         }
-        // A view is sent with its whole buffer: a view of a part goes as a copy of that part.
-        let whole = field.byte_offset() == 0 && field.byte_length() == field.buffer().byte_length();
-        let field = if whole {
-            field.clone()
-        } else {
-            field.slice(0, field.length())
-        };
-        self.deliver(|worker| worker.post_message(&field));
+        self.deliver(|worker| worker.post_message(field));
         *self.body_sent.borrow_mut() = body;
     }
 
@@ -328,19 +329,27 @@ pub(crate) struct CpuCloth {
 }
 
 impl CpuCloth {
-    /// Sends `setup` to the worker of `link` and shows it at its first positions. The worker must
-    /// have the setup's body ([`WorkerLink::send_body`]).
+    /// Sends `setup` to the worker of `link` and shows it at its first positions, or goes on from
+    /// `state` (ticket 19; a state that does not fit is ignored): one normals pass, one upload.
+    /// The worker must have the setup's body ([`WorkerLink::send_body`]).
     pub(crate) fn new(
         gpu: &GpuShared,
         link: Rc<WorkerLink>,
         setup: ClothSetup,
         params: SimParams,
+        state: Option<&ClothState>,
     ) -> Self {
         link.next_epoch();
         link.send(&encode_setup(&params, &setup, setup.body.is_some()));
+        let state = state.filter(|state| state.fits(&setup));
+        if let Some(state) = state {
+            link.send(&encode_state_request(state));
+        }
         let indices = setup.draw_indices();
         let mut mesh = CpuMesh::new(&gpu.device, "cloth", setup.vertex_count(), indices.len());
-        let positions = setup.positions.clone();
+        let positions = state
+            .map_or(&setup.positions, |state| &state.positions)
+            .clone();
         let normals = smooth_normals(bytemuck::cast_slice(&positions), &indices);
         mesh.write(
             &gpu.device,
@@ -431,26 +440,29 @@ impl CpuCloth {
             inbox.out += 1;
             inbox.epoch
         };
-        self.link.post(&Request::Step { epoch, frames });
+        self.link.send_small(&encode_step(epoch, frames));
     }
 
     /// Takes the newest frame that came back; true if there was one. Its positions and normals
-    /// are copied once, from its message into this cloth's.
+    /// are copied once, from its message into this cloth's. A frame of another size is a damaged
+    /// worker: it stops.
     pub(crate) fn take_frame(&mut self) -> bool {
-        let Some((head, vertices, message)) = self.link.inbox.borrow_mut().frame.take() else {
+        let Some((frames, message)) = self.link.inbox.borrow_mut().frame.take() else {
             return false;
         };
         let n = self.setup.vertex_count();
-        if vertices != n {
+        let lists = frame_lists(n);
+        if message.length() as usize != lists[1].end {
+            self.link
+                .fail("The cloth worker's message is damaged: a frame of another cloth");
             return false;
         }
-        let [positions, normals] =
-            frame_lists(n).map(|r| message.subarray(r.start as u32, r.end as u32));
+        let [positions, normals] = lists.map(|r| message.subarray(r.start as u32, r.end as u32));
         self.positions.resize(n, Vec3::ZERO);
         self.normals.resize(n, [0.0; 3]);
         positions.copy_to(bytemuck::cast_slice_mut(&mut self.positions));
         normals.copy_to(bytemuck::cast_slice_mut(&mut self.normals));
-        self.frames = head.frames;
+        self.frames = frames;
         self.unwritten = true;
         self.strained = true;
         true
@@ -479,7 +491,7 @@ impl CpuCloth {
     pub(crate) fn set_drag(&mut self, drag: Option<Drag>) -> Option<&Drag> {
         let drag = drag.and_then(|d| d.for_setup(&self.setup));
         if drag != self.drag {
-            self.link.post(&Request::Drag(drag.clone()));
+            self.link.send(&encode_drag(drag.as_ref()));
             self.drag = drag;
         }
         self.drag.as_ref()
@@ -494,16 +506,6 @@ impl CpuCloth {
         self.link.next_epoch();
         self.link.post(&Request::Reset);
         self.show(self.setup.positions.clone());
-    }
-
-    /// Goes on from `state` (ticket 19); a state that does not fit is ignored.
-    pub(crate) fn set_state(&mut self, state: &ClothState) {
-        if !state.fits(&self.setup) {
-            return;
-        }
-        self.link.next_epoch();
-        self.link.post(&Request::State(state.clone()));
-        self.show(state.positions.clone());
     }
 
     /// Shows `positions` at frame 0.

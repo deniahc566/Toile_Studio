@@ -159,30 +159,11 @@ impl Cloth {
         }
     }
 
-    /// A new cloth goes on from `state` (ticket 19), or starts still at its first positions: the
-    /// GPU makes the normals of that shape; a CPU cloth shows them from its start (the worker
-    /// does not build its solver twice).
-    pub(crate) fn start(&mut self, gpu: &GpuShared, state: Option<&ClothState>) {
-        match (self, state) {
-            (cloth, Some(state)) => cloth.set_state(gpu, state),
-            (Cloth::Gpu(cloth), None) => cloth.reset(&gpu.device, &gpu.queue),
-            (Cloth::Cpu(_), None) => {}
-        }
-    }
-
     /// Back to the first positions, at rest (a drag stays).
     pub(crate) fn reset(&mut self, gpu: &GpuShared) {
         match self {
             Cloth::Gpu(cloth) => cloth.reset(&gpu.device, &gpu.queue),
             Cloth::Cpu(cloth) => cloth.reset(),
-        }
-    }
-
-    /// Goes on from `state` (ticket 19).
-    pub(crate) fn set_state(&mut self, gpu: &GpuShared, state: &ClothState) {
-        match self {
-            Cloth::Gpu(cloth) => cloth.set_state(&gpu.device, &gpu.queue, state),
-            Cloth::Cpu(cloth) => cloth.set_state(state),
         }
     }
 
@@ -272,14 +253,9 @@ impl Cloth {
     }
 }
 
-/// `vec4` positions (as `readClothPositions` and [`toile_sim::gpu::vec4_positions`]) as points.
-pub(crate) fn points(positions: &[f32]) -> Vec<Vec3> {
-    positions
-        .chunks_exact(4)
-        .map(|p| Vec3::new(p[0], p[1], p[2]))
-        .collect()
-}
+/// The positions and the strains of [`Cloth::read_fit`].
+pub(crate) type FitRead = Pin<Box<dyn Future<Output = Result<(Vec<Vec3>, Vec<f32>), String>>>>;
 
-fn gpu_read(read: toile_sim::gpu::Readback) -> Read {
+fn gpu_read(read: Readback) -> Read {
     Box::pin(async move { read.await.map_err(|e| e.to_string()) })
 }
