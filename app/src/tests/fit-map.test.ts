@@ -58,7 +58,7 @@ describe('fit map legend', () => {
     openNodeEngine();
     const scale = fitMapScale();
     expect(scale).toEqual({ tight: 3, over: 10, max: 20, ticks: 5 });
-    expect(fitBins(scale, 'en')).toEqual([
+    expect(fitBins(scale)).toEqual([
       { kind: 'ok', label: 'Fits', range: 'less than 3 %' },
       { kind: 'tight', label: 'Tight', range: '3 to 10 %' },
       { kind: 'over', label: 'Too tight', range: 'more than 10 %' },

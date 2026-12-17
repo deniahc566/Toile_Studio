@@ -168,9 +168,6 @@ export const en = {
   'simulation.noMesh': 'No piece can be meshed. Show mesh (M) says why.',
 
   'fit.strain': 'Strain',
-  'fit.fits': 'Fits',
-  'fit.tight': 'Tight',
-  'fit.tooTight': 'Too tight',
   'fit.less': 'less than {value} %',
   'fit.between': '{low} to {high} %',
   'fit.more': 'more than {value} %',
