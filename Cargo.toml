@@ -38,11 +38,6 @@ opt-level = 3
 [profile.dev.package.glam]
 opt-level = 3
 
-# The mannequin's field (ticket 44: its mesh, its girths, the body field of the solver's tests) is
-# slow without optimisation too.
-[profile.dev.package.toile-avatar]
-opt-level = 3
-
 # The mesher and its triangulation: the sim tests mesh many pieces and drape samples (ticket 45).
 [profile.dev.package.toile-mesher]
 opt-level = 3
@@ -51,6 +46,11 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.robust]
+opt-level = 3
+
+# The mannequin's field (ticket 44: its mesh, its girths, the body field of the solver's tests) is
+# slow without optimisation too.
+[profile.dev.package.toile-avatar]
 opt-level = 3
 
 # The wasm profile builds the wasm of the app (app/scripts/build-wasm.mjs). It is its own profile
