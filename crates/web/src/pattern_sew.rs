@@ -219,11 +219,7 @@ impl SewState {
                         return SewClick::Extended;
                     }
                 }
-                self.side_done(EdgeSpan {
-                    piece,
-                    from: segment,
-                    to: end,
-                })
+                self.side_done(EdgeSpan::new(piece, segment, end))
             }
         }
     }
@@ -308,7 +304,7 @@ fn shorter_span(engine: &Engine, piece: PieceId, p: PointId, q: PointId) -> Opti
     let forward = owner.span(p, q)?.length;
     let backward = owner.span(q, p)?.length;
     let (from, to) = if forward <= backward { (p, q) } else { (q, p) };
-    Some(EdgeSpan { piece, from, to })
+    Some(EdgeSpan::new(piece, from, to))
 }
 
 /// Side A with the segment from `segment` to `end` added: forward (A ends at `end`) or backward
@@ -563,16 +559,8 @@ mod tests {
         assert_eq!(
             (a, b),
             (
-                EdgeSpan {
-                    piece: left,
-                    from: l[1],
-                    to: l[2]
-                },
-                EdgeSpan {
-                    piece: right,
-                    from: r[3],
-                    to: r[0]
-                }
+                EdgeSpan::new(left, l[1], l[2]),
+                EdgeSpan::new(right, r[3], r[0])
             )
         );
         assert_eq!(sew.side_a, None, "the next click starts a new seam");
@@ -598,14 +586,7 @@ mod tests {
             sew.click(&engine, segment(left, l[0]), false),
             SewClick::Extended
         ));
-        assert_eq!(
-            sew.side_a,
-            Some(EdgeSpan {
-                piece: left,
-                from: l[0],
-                to: l[3]
-            })
-        );
+        assert_eq!(sew.side_a, Some(EdgeSpan::new(left, l[0], l[3])));
         // The last segment would make the whole outline: it is side B.
         let (a, b) = sewn(sew.click(&engine, segment(left, l[3]), true));
         assert_eq!(a.from, l[0]);
@@ -621,14 +602,7 @@ mod tests {
             sew.click(&engine, segment(right, r[2]), true),
             SewClick::Extended
         ));
-        assert_eq!(
-            sew.side_a,
-            Some(EdgeSpan {
-                piece: right,
-                from: r[0],
-                to: r[3]
-            })
-        );
+        assert_eq!(sew.side_a, Some(EdgeSpan::new(right, r[0], r[3])));
     }
 
     #[test]
@@ -650,14 +624,7 @@ mod tests {
             sew.click(&engine, point(left, l[0]), false),
             SewClick::SideA
         ));
-        assert_eq!(
-            sew.side_a,
-            Some(EdgeSpan {
-                piece: left,
-                from: l[2],
-                to: l[0]
-            })
-        );
+        assert_eq!(sew.side_a, Some(EdgeSpan::new(left, l[2], l[0])));
         // On the right piece, A then D: D → A (50) is shorter than A → B → C → D (250).
         sew.click(&engine, point(right, r[0]), false);
         let (_, b) = sewn(sew.click(&engine, point(right, r[3]), false));

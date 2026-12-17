@@ -344,18 +344,10 @@ fn a_longer_side_is_eased_onto_a_shorter_one_along_the_whole_seam() {
         .unwrap();
     engine
         .apply(Command::AddSeam {
-            a: EdgeSpan {
-                piece: a,
-                from: pa[1],
-                to: pa[2],
-            },
+            a: EdgeSpan::new(a, pa[1], pa[2]),
             // B's left side runs up in outline order (bottom left to top left); the seam sews it
             // the other way, from the top.
-            b: EdgeSpan {
-                piece: b,
-                from: pb[3],
-                to: pb[0],
-            },
+            b: EdgeSpan::new(b, pb[3], pb[0]),
         })
         .unwrap();
     let meshes = meshes(&engine);

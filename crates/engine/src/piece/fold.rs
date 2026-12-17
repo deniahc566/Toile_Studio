@@ -478,12 +478,13 @@ impl Piece {
     /// internal lines and notches keep their IDs; the mirrored half gets new points, and copies of
     /// the internal lines and notches with new IDs (from `ids`, in outline order, then notches,
     /// then lines). The name, grainline and mesh edge length stay. A piece without a fold comes
-    /// back unchanged.
-    pub(crate) fn unfolded(&self, ids: &mut IdSource) -> Piece {
+    /// back unchanged. Also the new point of each outline point's image (the two fold ends are
+    /// their own images), for the seams on the mirrored half (ticket 36).
+    pub(crate) fn unfolded(&self, ids: &mut IdSource) -> (Piece, BTreeMap<PointId, PointId>) {
         let (Some(index), Some(mirror), Some((fold_start, fold_end))) =
             (self.fold_index(), self.mirror(), self.fold_ends())
         else {
-            return self.clone();
+            return (self.clone(), BTreeMap::new());
         };
         let n = self.outline.len();
         let mut piece = self.clone();
@@ -563,6 +564,6 @@ impl Piece {
                 .internal_lines
                 .push(InternalLine::new(id, points, curves));
         }
-        piece
+        (piece, images)
     }
 }

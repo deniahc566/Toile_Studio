@@ -106,10 +106,8 @@ fn bodice(engine: &mut Engine) {
         pieces.push((id, points));
     }
     let [(front, f), (back, k)] = [pieces[0].clone(), pieces[1].clone()];
-    let span = |piece: PieceId, points: &[PointId], from: usize, to: usize| EdgeSpan {
-        piece,
-        from: points[from],
-        to: points[to],
+    let span = |piece: PieceId, points: &[PointId], from: usize, to: usize| {
+        EdgeSpan::new(piece, points[from], points[to])
     };
     // Shoulders and sides: the front's right side (the body's left) with the back's left side,
     // and the other way round. `AddSeam` sews them like a zip (neck to neck, hem to hem).

@@ -114,16 +114,8 @@ fn sides_of_different_lengths_and_edge_lengths_get_the_same_count() {
     // A's top edge with B's top edge (two segments).
     engine
         .apply(Command::AddSeam {
-            a: EdgeSpan {
-                piece: a,
-                from: pa[0],
-                to: pa[1],
-            },
-            b: EdgeSpan {
-                piece: b,
-                from: pb[0],
-                to: pb[2],
-            },
+            a: EdgeSpan::new(a, pa[0], pa[1]),
+            b: EdgeSpan::new(b, pb[0], pb[2]),
         })
         .unwrap();
     let meshes = meshes(&engine);
@@ -155,10 +147,8 @@ fn a_segment_in_two_seams_keeps_the_first_count() {
             length: 10.0,
         })
         .unwrap();
-    let span = |piece, points: &[PointId], from: usize, to: usize| EdgeSpan {
-        piece,
-        from: points[from],
-        to: points[to],
+    let span = |piece, points: &[PointId], from: usize, to: usize| {
+        EdgeSpan::new(piece, points[from], points[to])
     };
     // A's top with B's top, then A's top again with C's top and right edges (M:N).
     for (x, y) in [
@@ -206,16 +196,8 @@ fn a_folded_piece_sews_its_real_half_and_keeps_its_mesh_symmetric() {
     // The front's side (170, 400 mm away from the shoulder) with the back's right edge.
     engine
         .apply(Command::AddSeam {
-            a: EdgeSpan {
-                piece: front,
-                from: pf[2],
-                to: pf[3],
-            },
-            b: EdgeSpan {
-                piece: back,
-                from: pk[1],
-                to: pk[2],
-            },
+            a: EdgeSpan::new(front, pf[2], pf[3]),
+            b: EdgeSpan::new(back, pk[1], pk[2]),
         })
         .unwrap();
     let meshes = meshes(&engine);

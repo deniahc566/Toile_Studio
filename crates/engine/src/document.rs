@@ -6,7 +6,7 @@
 //! ```json
 //! {
 //!   "format": "toile",
-//!   "version": 9,
+//!   "version": 10,
 //!   "nextId": 10,
 //!   "project": {
 //!     "name": "Untitled",
@@ -30,6 +30,9 @@
 //!     "seams": [{
 //!       "id": 5, "number": 1, "reversed": false,
 //!       "a": { "piece": 1, "from": 2, "to": 3 }, "b": { "piece": 1, "from": 4, "to": 2 }
+//!     }, {
+//!       "id": 12, "number": 2, "reversed": true,
+//!       "a": { "piece": 1, "from": 3, "to": 4 }, "b": { "piece": 13, "from": 14, "to": 15, "mirrored": true }
 //!     }],
 //!     "fabrics": [{
 //!       "id": 10, "name": "Denim", "preset": "denim", "color": "#34425e",
@@ -67,6 +70,9 @@
 //! - Version 9 (ticket 26) adds `measurements` to a fabric that the user measured (see
 //!   `measure.rs`): what they typed and the date (written only for a fabric that has them). An
 //!   older file has no measured fabric.
+//! - Version 10 (ticket 36) adds `mirrored` to a seam side on the mirrored half of a folded piece
+//!   (see `seam.rs`; written only for such a side). An older file has every side on the drawn
+//!   half, as before.
 //!
 //! Load: bytes → JSON → check `format` and `version` → migrate an older version one step at a time
 //! ([`MIGRATIONS`]) → the typed project → check it (references, positions, unique IDs). Damaged
@@ -90,7 +96,8 @@
 //! its fixture test is in `fold.rs`), 7 (ticket 07: `allowance` of each piece, default 10 mm),
 //! 8 (ticket 18: `fabrics` of the project and the `fabric` of a piece, default none; its
 //! fixture test is in `fabric.rs`), 9 (ticket 26: the `measurements` of a fabric, default none;
-//! its fixture test is in `measure.rs`).
+//! its fixture test is in `measure.rs`), 10 (ticket 36: `mirrored` of a seam side, default false;
+//! its fixture test is in `seam.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -109,7 +116,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 9;
+pub const FILE_VERSION: u32 = 10;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -131,8 +138,10 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 7 → 8 (ticket 18): the project's `fabrics` and a piece's `fabric` (default: none, the
 ///   default fabric).
 /// - 8 → 9 (ticket 26): a fabric's `measurements` (default: none).
+/// - 9 → 10 (ticket 36): a seam side's `mirrored` (default: false, the drawn half).
 const MIGRATIONS: &[Migration] = &[
     no_change, no_change, no_change, no_change, no_change, no_change, no_change, no_change,
+    no_change,
 ];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
@@ -383,16 +392,8 @@ mod tests {
         // A seam (ID 16): the right side of piece 1 to the left side of "Back".
         engine
             .apply(Command::AddSeam {
-                a: EdgeSpan {
-                    piece: PieceId(1),
-                    from: PointId(3),
-                    to: PointId(4),
-                },
-                b: EdgeSpan {
-                    piece: PieceId(11),
-                    from: PointId(15),
-                    to: PointId(12),
-                },
+                a: EdgeSpan::new(PieceId(1), PointId(3), PointId(4)),
+                b: EdgeSpan::new(PieceId(11), PointId(15), PointId(12)),
             })
             .unwrap();
         engine
@@ -1003,7 +1004,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 9,
+                "version": 10,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1034,7 +1035,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 9,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 10,"),
             "readable: {text}"
         );
     }

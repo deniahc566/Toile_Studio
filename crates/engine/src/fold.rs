@@ -7,19 +7,25 @@
 //!   the segment's line.
 //! - [`Command::ClearFold`] ("Clear fold line"): only the drawn half stays.
 //! - [`Command::Unfold`] ("Unfold"): the piece becomes a normal piece with the full outline. The
-//!   real points keep their IDs; the mirrored half gets new ones. Seams stay (they are on real
-//!   points, which do not change).
+//!   real points keep their IDs; the mirrored half gets new ones. Seams stay: a side on the drawn
+//!   half keeps its points, a side on the mirrored half (ticket 36) goes to the new points of the
+//!   same edge, and the mirror of a seam that was sewn too (its two sides on folded pieces) becomes
+//!   a seam of its own with the next free tag, so the garment is sewn as before.
+//! - A seam side on the mirrored half needs the fold: [`Command::ClearFold`], or an edit that
+//!   clears the fold, removes such a seam in the same step (as a seam that lost a point).
 //!
 //! Each is one undo step. An edit that breaks the fold segment (a curve, a point added on it, one
 //! of its points deleted) clears the fold in the same step (`Project::change` calls
 //! `Piece::settle_fold`).
 
-use crate::Engine;
+use std::collections::BTreeMap;
+
 use crate::command::Command;
 use crate::error::CommandError;
-use crate::id::{IdSource, PieceId};
+use crate::id::{IdSource, PieceId, PointId};
 use crate::piece::PieceGeometry;
 use crate::project::Project;
+use crate::{EdgeSpan, Engine, Seam};
 
 impl Project {
     /// Applies one fold command. Returns the label of the undo step, or `None` if nothing changed.
@@ -69,10 +75,28 @@ impl Project {
                 if self.pieces[index].fold().is_none() {
                     return Ok(None);
                 }
+                // The mirrors of this piece's seams that are sewn now: seams of their own after.
+                let mirrors: Vec<Seam> = self
+                    .mirror_seams()
+                    .into_iter()
+                    .filter(|seam| seam.a.piece == piece || seam.b.piece == piece)
+                    .collect();
+                let mut images = BTreeMap::new();
                 self.change(index, |p| {
-                    *p = p.unfolded(ids);
+                    let (unfolded, map) = p.unfolded(ids);
+                    *p = unfolded;
+                    images = map;
                     Ok(true)
                 })?;
+                for seam in &mut self.seams {
+                    unfold_sides(seam, piece, &images);
+                }
+                for mut seam in mirrors {
+                    unfold_sides(&mut seam, piece, &images);
+                    seam.id = ids.seam();
+                    seam.number = self.next_seam_number();
+                    self.seams.push(seam);
+                }
                 Ok(Some("Unfold"))
             }
             other => unreachable!("not a fold command: {other:?}"),
@@ -101,6 +125,25 @@ impl Project {
             }
         }
         Ok(())
+    }
+}
+
+/// Moves the sides of `seam` on the mirrored half of `piece` to the same edge of the unfolded
+/// piece (`images`: the new point of each outline point's image). The image of the drawn span
+/// from `from` to `to` is, in the unfolded outline order, the span from the image of `to` to the
+/// image of `from`: the side now runs the other way along its points, so side B's direction
+/// flips with it and the same points stay sewn together.
+fn unfold_sides(seam: &mut Seam, piece: PieceId, images: &BTreeMap<PointId, PointId>) {
+    for side in [&mut seam.a, &mut seam.b] {
+        if side.piece != piece || !side.mirrored {
+            continue;
+        }
+        let (Some(&from), Some(&to)) = (images.get(&side.to), images.get(&side.from)) else {
+            // Not an outline point of the piece: the seam is removed after the command.
+            continue;
+        };
+        *side = EdgeSpan::new(piece, from, to);
+        seam.reversed = !seam.reversed;
     }
 }
 
@@ -506,16 +549,8 @@ mod tests {
         );
         engine
             .apply(Command::AddSeam {
-                a: EdgeSpan {
-                    piece: id,
-                    from: ids[0],
-                    to: ids[1],
-                },
-                b: EdgeSpan {
-                    piece: other_id,
-                    from: other_ids[0],
-                    to: other_ids[1],
-                },
+                a: EdgeSpan::new(id, ids[0], ids[1]),
+                b: EdgeSpan::new(other_id, other_ids[0], other_ids[1]),
             })
             .unwrap();
         assert_eq!(
@@ -525,32 +560,16 @@ mod tests {
         set_fold(&mut engine, ids[3]);
         assert_eq!(
             engine.apply(Command::AddSeam {
-                a: EdgeSpan {
-                    piece: id,
-                    from: ids[2],
-                    to: ids[0],
-                },
-                b: EdgeSpan {
-                    piece: other_id,
-                    from: other_ids[1],
-                    to: other_ids[2],
-                },
+                a: EdgeSpan::new(id, ids[2], ids[0]),
+                b: EdgeSpan::new(other_id, other_ids[1], other_ids[2]),
             }),
             Err(CommandError::SeamOnFold)
         );
         // A seam that ends at a fold point is valid.
         engine
             .apply(Command::AddSeam {
-                a: EdgeSpan {
-                    piece: id,
-                    from: ids[2],
-                    to: ids[3],
-                },
-                b: EdgeSpan {
-                    piece: other_id,
-                    from: other_ids[1],
-                    to: other_ids[2],
-                },
+                a: EdgeSpan::new(id, ids[2], ids[3]),
+                b: EdgeSpan::new(other_id, other_ids[1], other_ids[2]),
             })
             .unwrap();
         // The same fold again: no step.
@@ -876,16 +895,8 @@ mod tests {
         );
         engine
             .apply(Command::AddSeam {
-                a: EdgeSpan {
-                    piece: PieceId(1),
-                    from: PointId(5),
-                    to: PointId(2),
-                },
-                b: EdgeSpan {
-                    piece: other_id,
-                    from: other_ids[0],
-                    to: other_ids[1],
-                },
+                a: EdgeSpan::new(PieceId(1), PointId(5), PointId(2)),
+                b: EdgeSpan::new(other_id, other_ids[0], other_ids[1]),
             })
             .unwrap();
         let mut file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
