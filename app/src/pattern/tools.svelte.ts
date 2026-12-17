@@ -27,6 +27,7 @@ import type { Command, DraftClick, DraftSnapshot, LineDraftSnapshot, PieceId, Se
 import { deleteShortcutLabel, enterShortcutLabel } from '../shortcuts.js';
 import type { PenData } from '../input/pointer-policy.svelte.js';
 import { MarkTools, NO_LINE, isMarkTool, type MarkCanvas, type MarkHost, type MarkToolId } from './mark-tools.svelte.js';
+import { sameFields } from './same.js';
 import { SelectTool, type EditCanvas, type EditHost } from './select-tool.js';
 import type { SewTool } from './sew-tool.svelte.js';
 
@@ -195,7 +196,7 @@ export class Tools {
   attach(canvas: ToolCanvas | null, edit: EditCanvas | null = null, marks: MarkCanvas | null = null): void {
     this.#canvas = canvas;
     canvas?.setSnap(this.snap);
-    this.draft = canvas?.draft() ?? NO_DRAFT;
+    this.#setDraft(canvas?.draft() ?? NO_DRAFT);
     this.#select?.attach(canvas ? edit : null);
     this.#marks?.attach(canvas ? marks : null);
   }
@@ -224,11 +225,15 @@ export class Tools {
     this.#update();
   }
 
-  /** Reads the drafts again after a change of the project: Redo cannot put a point back after it, and an undo can remove side A. */
+  /**
+   * Reads the active tool's draft again after a change of the project: Redo cannot put a point
+   * back after it, and an undo can remove side A. Nothing for the other tools (a drag of the
+   * Select or Grainline tool changes the project at each frame).
+   */
   refresh(): void {
-    this.sew?.refresh();
-    this.#marks?.refresh();
-    this.#update();
+    if (this.tool === 'sew') this.sew?.refresh();
+    else if (this.tool === 'line' && this.line.canPutBack) this.#marks?.refresh();
+    else if (this.tool === 'draw' && this.draft.canPutBack) this.#update();
   }
 
   /** Closes the outline into a piece (Enter, or a click on the first point). False if it is not possible now. */
@@ -267,7 +272,7 @@ export class Tools {
     if (!navigating && this.tool === 'sew') return this.sew?.hover(p);
     if (!navigating && isMarkTool(this.tool) && this.#marks?.pointerMove(this.tool, p)) return;
     if (navigating || this.tool !== 'draw' || !this.#canvas || !this.#host.canEdit) return;
-    this.draft = this.#canvas.draftMove(p.x, p.y, hitTolerance(p.pointerType));
+    this.#setDraft(this.#canvas.draftMove(p.x, p.y, hitTolerance(p.pointerType)));
     this.onchange();
   }
 
@@ -420,8 +425,13 @@ export class Tools {
   }
 
   #update() {
-    this.draft = this.#canvas?.draft() ?? NO_DRAFT;
+    this.#setDraft(this.#canvas?.draft() ?? NO_DRAFT);
     this.onchange();
+  }
+
+  /** A hover changes at most `closing`: the state changes only when a value does. */
+  #setDraft(next: DraftSnapshot) {
+    if (!sameFields(next, this.draft)) this.draft = next;
   }
 }
 

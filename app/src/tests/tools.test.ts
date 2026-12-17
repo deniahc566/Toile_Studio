@@ -303,6 +303,31 @@ describe('a draft without a keyboard (ticket 43)', () => {
     expect(tools.activeDraft, 'another tool cancels the draft; Select has none').toBeNull();
   });
 
+  it('a hover keeps the snapshot; refresh reads the draft only while Redo can put a point back', () => {
+    const { tools, canvas } = setup();
+    tools.setTool('draw');
+    tools.pointerDown(mouse(10, 10));
+    const before = tools.draft;
+    const draft = tools.activeDraft;
+    tools.pointerMove(mouse(20, 20));
+    tools.pointerMove(mouse(30, 20));
+    expect(tools.draft, 'the same values: the same object').toBe(before);
+    expect(tools.activeDraft, 'and the same draft object').toBe(draft);
+    let reads = 0;
+    const read = canvas.draft.bind(canvas);
+    canvas.draft = () => (reads++, read());
+    tools.refresh();
+    expect(reads, 'nothing to put back: no read').toBe(0);
+    tools.activeDraft?.undo();
+    reads = 0;
+    tools.refresh();
+    expect(reads, 'Redo can put a point back: one read').toBe(1);
+    tools.setTool('select');
+    reads = 0;
+    tools.refresh();
+    expect(reads, 'not the active tool').toBe(0);
+  });
+
   it('Undo removes the last point, one a press; Redo puts it back until a new point', () => {
     const { tools, canvas } = setup();
     tools.setTool('draw');

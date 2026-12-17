@@ -13,6 +13,7 @@
 //   Esc cancels it. Fingers pan, so this tool needs the mouse or the pen.
 import type { MessageKey } from '../i18n/i18n.svelte.js';
 import type { Command, LineClick, LineDraftSnapshot, PieceId } from '../generated/toile_web.js';
+import { sameFields } from './same.js';
 import { DOUBLE_CLICK_TIME } from './select-tool.js';
 import type { ToolPointer } from './tools.svelte.js';
 
@@ -86,7 +87,7 @@ export class MarkTools {
   attach(canvas: MarkCanvas | null): void {
     this.cancel();
     this.#canvas = canvas;
-    this.line = canvas?.lineDraft() ?? NO_LINE;
+    this.#setLine(canvas?.lineDraft() ?? NO_LINE);
   }
 
   /** Removes the points of the internal line and stops a grainline drag (Esc, another tool, another project). */
@@ -160,7 +161,7 @@ export class MarkTools {
       return true;
     }
     if (tool !== 'line') return false;
-    this.line = canvas.lineMove(p.x, p.y, this.#tolerance(p.pointerType));
+    this.#setLine(canvas.lineMove(p.x, p.y, this.#tolerance(p.pointerType)));
     this.onchange();
     return true;
   }
@@ -228,7 +229,12 @@ export class MarkTools {
   }
 
   #update() {
-    this.line = this.#canvas?.lineDraft() ?? NO_LINE;
+    this.#setLine(this.#canvas?.lineDraft() ?? NO_LINE);
     this.onchange();
+  }
+
+  /** A hover changes at most `finishing`: the state changes only when a value does. */
+  #setLine(next: LineDraftSnapshot) {
+    if (!sameFields(next, this.line)) this.line = next;
   }
 }
