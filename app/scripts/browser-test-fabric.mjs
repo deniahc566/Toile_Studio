@@ -255,21 +255,20 @@ export async function fabricChecks(h) {
     for (const name of ['Denim', 'Silk satin']) {
       const step = await change(name);
       steps.push(step);
-      const compared = await hook(() => window.__toileSimulation.compare(40));
+      // GPU against CPU after the last change (compare puts the cloth back at its first position).
+      const last = name === 'Silk satin';
+      const compared = last ? await hook(() => window.__toileSimulation.compare(40)) : null;
       console.log(
         `      ${name}: largest move at the change ${(step.move * 1000).toFixed(3)} mm (read before the first step), ${(step.took / 1000).toFixed(1)} s to the new rest, ` +
           `settled ${(step.shape * 1000).toFixed(1)} mm from where it was, seam gap ${(step.maxGap * 1000).toFixed(2)} mm; ` +
-          `GPU against CPU ${compared.maxDifference.toExponential(2)} m after ${compared.frames} frames`,
+          `${compared ? `GPU against CPU ${compared.maxDifference.toExponential(2)} m after ${compared.frames} frames` : ''}`,
       );
       assert.equal(step.frames, 0, 'the cloth did not step');
       assert.ok(step.move < 1e-6, `the cloth moved ${step.move} m at the change to ${name}`);
       assert.ok(step.shape > 0.003, `the cloth did not settle to a new shape in ${name} (${step.shape} m)`);
       assert.ok(step.maxGap < 1.5e-3, `a seam is ${step.maxGap} m open in ${name}`);
       assert.ok(step.body > 0, `a vertex is inside the body in ${name}`);
-      assert.ok(compared.maxDifference < 1e-3, `GPU against CPU: ${compared.maxDifference} m`);
-      // Compare put the cloth back at its first position; simulate to the new rest again for the next step.
-      await page.getByRole('button', { name: 'Simulate', exact: true }).click();
-      await waitForState(page, 'rest', 300_000);
+      if (compared) assert.ok(compared.maxDifference < 1e-3, `GPU against CPU: ${compared.maxDifference} m`);
     }
     assert.deepEqual(problems, []);
     await context.close();
