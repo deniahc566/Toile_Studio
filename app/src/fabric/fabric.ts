@@ -9,12 +9,15 @@ export function presetName(key: string): string {
 
 /**
  * The sources that several presets cite, by the name of their value in the texts (`{alam}` …, ticket
- * 45), and the knits' rule for their bending (`{fit}`, ticket 64).
+ * 45), and the knits' rule for their bending (ticket 64: `{fitted}` for a knit fitted to its
+ * measured drape, `{fit}` for the others).
  */
 const SOURCES = {
   alam: { key: 'source.alam2019' },
   knit: { key: 'source.us5427156' },
   jp: { key: 'source.jpH073590' },
+  assefa: { key: 'source.assefa2020' },
+  fitted: { key: 'source.knitFitted' },
   fit: { key: 'source.knitFit' },
   fast: { key: 'source.csiroFast' },
 };
