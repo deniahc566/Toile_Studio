@@ -50,12 +50,12 @@ describe('GpuStore', () => {
     expect(gpu.canSimulate).toBe(false);
   });
 
-  it('has no simulation with WebGL2 (no compute)', async () => {
+  it('simulates with WebGL2 too (on the CPU, ticket 41)', async () => {
     const gpu = new GpuStore();
     await gpu.load(async () => fakeGpu('webgl2'));
     expect(gpu.status).toBe('ready');
     expect(gpu.api).toBe('webgl2');
-    expect(gpu.canSimulate).toBe(false);
+    expect(gpu.canSimulate).toBe(true);
   });
 
   it('tells unsupported from failed by the error class', () => {

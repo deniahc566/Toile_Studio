@@ -3,7 +3,7 @@
 // what a person does: start a new project from the menu and with the keyboard, then reads the status bar;
 // draw pieces with clicks and taps, select, rename, delete, undo and redo them; Apple Pencil and touch
 // rules with synthetic PointerEvents (pen mode, palms, long press); autosave, reload, the Open project
-// dialog, export and open a .toile file, Export glTF (browser-test-export.mjs, with the Khronos validator); measure a fabric (browser-test-measure.mjs); My fabrics across projects (browser-test-myfabrics.mjs); install as an app (browser-test-pwa.mjs).
+// dialog, export and open a .toile file, Export glTF (browser-test-export.mjs, with the Khronos validator); measure a fabric (browser-test-measure.mjs); My fabrics across projects (browser-test-myfabrics.mjs); install as an app (browser-test-pwa.mjs); without WebGPU: WebGL2 (browser-test-webgl2.mjs) and the cloth on the CPU (browser-test-cpu.mjs).
 // The 2D canvas checks read pixels from screenshots and compare them with the canvas tokens (CSS variables).
 // Playwright is not a dependency: the test uses the copy on the machine (require('playwright')).
 // SCREENSHOTS=<folder> saves a screenshot of each view. ONLY=<text> runs only the checks whose name has <text>.
@@ -1534,6 +1534,19 @@ try {
     near,
     drawPiece,
     REFERENCE,
+  });
+  // Without WebGPU (ticket 41): the cloth simulates on the CPU in a worker.
+  await (await import('./browser-test-cpu.mjs')).cpuClothChecks({
+    check,
+    launchPlain: () => chromium.launch({ executablePath }),
+    url,
+    waitForStatus,
+    afterFrames,
+    decodePng,
+    shot,
+    axe,
+    canvasInfo,
+    pageXY,
   });
 } finally {
   await browser.close();
