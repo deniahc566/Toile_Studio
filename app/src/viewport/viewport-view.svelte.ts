@@ -123,7 +123,7 @@ export class ViewportView {
   #startSolver: (() => Promise<Worker>) | null;
   /** The canvas whose cloth worker is starting (ticket 41). */
   #solverStarting = $state<ViewportCanvas | null>(null);
-  /** The simulation asked for the field (ticket 29); nothing makes it before. */
+  /** The simulation is on and wants the field (ticket 29); nothing makes it before, nor after it goes off (ticket 44). */
   #bodyWanted = $state(false);
   #selection: PieceId[] = [];
   #showPoints = false;
@@ -497,6 +497,11 @@ export class ViewportView {
     // Without WebGPU: the cloth worker too (again if it stopped).
     if (this.avatar === 'ready') void this.#startClothWorker(canvas);
     void this.#sync(canvas);
+  }
+
+  /** The simulation is off: a new avatar comes without its field (the next Simulate makes it). */
+  releaseBody(): void {
+    this.#bodyWanted = false;
   }
 
   /** The field (or the cloth worker) was asked for and is not ready yet (the simulation shows "Preparing the avatar"). */
