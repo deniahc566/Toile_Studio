@@ -25,7 +25,7 @@ export async function ipadChecks(h) {
         control: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tl-h')),
         // One row: every control has the same vertical middle.
         tops: [...new Set(controls.map((el) => { const r = el.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }))],
-        wider: header.scrollWidth > header.clientWidth + 1,
+        wider: header.scrollWidth > header.clientWidth + 1 || header.getBoundingClientRect().width > window.innerWidth + 0.5,
       };
     });
   const inspector = (page) => page.locator('#app-inspector');
@@ -34,8 +34,8 @@ export async function ipadChecks(h) {
     page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
   const toggle = (page) => page.getByRole('button', { name: 'Show properties' });
 
-  await check('iPad layout (ticket 62): the header is one row at 1366, 1180, 820 and 320 px wide, with Settings at its right', async () => {
-    const { context, page, problems } = await openApp({ viewport: SIZES.pro, ...TOUCH });
+  for (const [density, options] of [['touch', TOUCH], ['compact', { deviceScaleFactor: 1 }]]) await check(`iPad layout (ticket 62): the header is one row at 1366, 1180, 820 and 320 px wide, with Settings at its right (${density} density)`, async () => {
+    const { context, page, problems } = await openApp({ viewport: SIZES.pro, ...options });
     await page.keyboard.press('ControlOrMeta+n');
     await waitForStatus(page, '0 pieces');
     for (const [name, size] of Object.entries(SIZES)) {
@@ -47,7 +47,7 @@ export async function ipadChecks(h) {
       assert.equal(row.wider, false, `${name}: nothing outside the header`);
       const settings = await page.getByRole('button', { name: 'Settings' }).boundingBox();
       assert.ok(size.width - (settings.x + settings.width) <= 12, `${name}: Settings at the right`);
-      await shot(page, `ipad-header-${name}`);
+      await shot(page, `ipad-header-${name}-${density}`);
     }
     assert.deepEqual(problems, []);
     await context.close();

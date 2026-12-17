@@ -484,6 +484,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   }
   .app {
     display: grid;
+    /* The header's one row must not widen the window: its menus scroll instead. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
     box-sizing: border-box;
     height: 100vh;
