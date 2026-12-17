@@ -26,7 +26,6 @@ pub(crate) enum Request {
     /// A new cloth: the solver starts at the setup's first positions. `body`: it collides with
     /// the field of [`Request::Body`].
     Setup {
-        epoch: u64,
         params: SimParams,
         setup: Box<ClothSetup>,
         body: bool,
@@ -34,12 +33,13 @@ pub(crate) enum Request {
     /// No cloth.
     Clear,
     /// Back to the first positions (`CpuSolver::reset`).
-    Reset { epoch: u64 },
+    Reset,
     /// Go on from this state (ticket 19, `CpuSolver::set_state`).
-    State { epoch: u64, state: ClothState },
+    State(ClothState),
     /// The pointer's drag (tickets 17 and 34), or none.
     Drag(Option<Drag>),
-    /// Simulate `frames` frames, then send a [`Reply::Frame`].
+    /// Simulate `frames` frames, then send a [`Reply::Frame`] with `epoch` (the page drops the
+    /// frames of a cloth before a new setup, a reset or a state: `cpu_cloth.rs`).
     Step { epoch: u64, frames: u32 },
     /// Send the state ([`Reply::Read`] with [`encode_state`]).
     ReadState { id: u32 },
@@ -187,23 +187,22 @@ impl Request {
                 w.u32(BODY).bytes(bytes);
             }
             Request::Setup {
-                epoch,
                 params,
                 setup,
                 body,
             } => {
-                w.u32(SETUP).u64(*epoch).u32(u32::from(*body));
+                w.u32(SETUP).u32(u32::from(*body));
                 write_params(&mut w, params);
                 write_setup(&mut w, setup);
             }
             Request::Clear => {
                 w.u32(CLEAR);
             }
-            Request::Reset { epoch } => {
-                w.u32(RESET).u64(*epoch);
+            Request::Reset => {
+                w.u32(RESET);
             }
-            Request::State { epoch, state } => {
-                w.u32(STATE).u64(*epoch);
+            Request::State(state) => {
+                w.u32(STATE);
                 write_state(&mut w, state);
             }
             Request::Drag(drag) => {
@@ -242,23 +241,18 @@ impl Request {
         let request = match r.u32()? {
             BODY => Request::Body(r.list()?),
             SETUP => {
-                let epoch = r.u64()?;
                 let body = r.u32()? != 0;
                 let params = read_params(&mut r)?;
                 let setup = Box::new(read_setup(&mut r)?);
                 Request::Setup {
-                    epoch,
                     params,
                     setup,
                     body,
                 }
             }
             CLEAR => Request::Clear,
-            RESET => Request::Reset { epoch: r.u64()? },
-            STATE => Request::State {
-                epoch: r.u64()?,
-                state: read_state(&mut r)?,
-            },
+            RESET => Request::Reset,
+            STATE => Request::State(read_state(&mut r)?),
             DRAG => Request::Drag(if r.u32()? != 0 {
                 let reach = r.f32()?;
                 let n = r.u32()?;
@@ -552,14 +546,13 @@ mod tests {
         let requests = [
             Request::Body(vec![1, 2, 3, 4, 5]),
             Request::Setup {
-                epoch: 7,
                 params: SimParams::INTERACTIVE,
                 setup: Box::new(setup.clone()),
                 body: true,
             },
             Request::Clear,
-            Request::Reset { epoch: 8 },
-            Request::State { epoch: 9, state },
+            Request::Reset,
+            Request::State(state),
             Request::Drag(Some(Drag {
                 points: vec![DragPoint {
                     slot: 3,
@@ -608,7 +601,6 @@ mod tests {
         let mut setup = strip_setup();
         setup.triangles[0].v[1] = setup.vertex_count() as u32;
         let request = Request::Setup {
-            epoch: 1,
             params: SimParams::INTERACTIVE,
             setup: Box::new(setup),
             body: false,

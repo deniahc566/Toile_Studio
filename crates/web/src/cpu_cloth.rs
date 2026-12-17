@@ -48,8 +48,6 @@ pub(crate) struct WorkerLink {
     inbox: Rc<RefCell<Inbox>>,
     /// The avatar's collision field was sent.
     body_sent: Cell<bool>,
-    /// The last epoch given out: frames of another epoch are dropped.
-    epoch: Cell<u64>,
     _on_message: Closure<dyn FnMut(web_sys::MessageEvent)>,
     _on_error: Closure<dyn FnMut(web_sys::Event)>,
 }
@@ -63,7 +61,8 @@ impl std::fmt::Debug for WorkerLink {
 /// What the worker sent back and the page did not take yet.
 #[derive(Default)]
 struct Inbox {
-    /// The epoch of the cloth now.
+    /// The epoch of the cloth now: it goes up with each setup, reset, state and clear, and the
+    /// frames of the steps sent before are dropped.
     epoch: u64,
     /// The newest frame of that epoch.
     frame: Option<Frame>,
@@ -185,7 +184,6 @@ impl WorkerLink {
             worker,
             inbox,
             body_sent: Cell::new(false),
-            epoch: Cell::new(0),
             _on_message: on_message,
             _on_error: on_error,
         }
@@ -229,16 +227,13 @@ impl WorkerLink {
     }
 
     /// A new epoch: frames of the cloth before are dropped from now on.
-    fn next_epoch(&self) -> u64 {
-        let epoch = self.epoch.get() + 1;
-        self.epoch.set(epoch);
+    fn next_epoch(&self) {
         let mut inbox = self.inbox.borrow_mut();
-        inbox.epoch = epoch;
+        inbox.epoch += 1;
         inbox.frame = None;
         inbox.motions.clear();
         inbox.solve_ms = 0.0;
         inbox.timed = 0;
-        epoch
     }
 
     /// Asks the worker for bytes; the future resolves when they come.
@@ -282,7 +277,6 @@ pub(crate) struct CpuCloth {
     link: Rc<WorkerLink>,
     setup: ClothSetup,
     params: SimParams,
-    epoch: u64,
     frames: u64,
     drag: Option<Drag>,
     /// The positions and normals of the last frame that came back.
@@ -304,9 +298,8 @@ impl CpuCloth {
         setup: ClothSetup,
         params: SimParams,
     ) -> Self {
-        let epoch = link.next_epoch();
+        link.next_epoch();
         link.post(&Request::Setup {
-            epoch,
             params,
             setup: Box::new(ClothSetup {
                 body: None,
@@ -324,7 +317,6 @@ impl CpuCloth {
             link,
             setup,
             params,
-            epoch,
             frames: 0,
             drag: None,
             positions,
@@ -377,11 +369,12 @@ impl CpuCloth {
 
     /// Sends a step of `frames` frames.
     pub(crate) fn step(&mut self, frames: u32) {
-        self.link.inbox.borrow_mut().out += 1;
-        self.link.post(&Request::Step {
-            epoch: self.epoch,
-            frames,
-        });
+        let epoch = {
+            let mut inbox = self.link.inbox.borrow_mut();
+            inbox.out += 1;
+            inbox.epoch
+        };
+        self.link.post(&Request::Step { epoch, frames });
     }
 
     /// Takes the newest frame that came back; true if there was one.
@@ -432,8 +425,8 @@ impl CpuCloth {
 
     /// Back to the first positions, at rest (a drag stays).
     pub(crate) fn reset(&mut self) {
-        self.epoch = self.link.next_epoch();
-        self.link.post(&Request::Reset { epoch: self.epoch });
+        self.link.next_epoch();
+        self.link.post(&Request::Reset);
         self.show(self.setup.positions.clone());
     }
 
@@ -442,11 +435,8 @@ impl CpuCloth {
         if !state.fits(&self.setup) {
             return;
         }
-        self.epoch = self.link.next_epoch();
-        self.link.post(&Request::State {
-            epoch: self.epoch,
-            state: state.clone(),
-        });
+        self.link.next_epoch();
+        self.link.post(&Request::State(state.clone()));
         self.show(state.positions.clone());
     }
 

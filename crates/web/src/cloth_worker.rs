@@ -43,7 +43,6 @@ impl ClothRunner {
                 params,
                 mut setup,
                 body,
-                ..
             } => {
                 if body {
                     setup.body = Some(
@@ -55,12 +54,12 @@ impl ClothRunner {
                 self.solver = Some(CpuSolver::new(*setup, params));
             }
             Request::Clear => self.solver = None,
-            Request::Reset { .. } => {
+            Request::Reset => {
                 if let Some(solver) = &mut self.solver {
                     solver.reset();
                 }
             }
-            Request::State { state, .. } => {
+            Request::State(state) => {
                 if let Some(solver) = &mut self.solver {
                     solver.set_state(&state);
                 }
@@ -258,7 +257,6 @@ mod tests {
             ..setup.clone()
         };
         let request = Request::Setup {
-            epoch: 1,
             params,
             setup: Box::new(without_body.clone()),
             body: true,
@@ -320,18 +318,14 @@ mod tests {
         assert_eq!(floats.len(), 4 * reference.x.len());
         assert_eq!(&floats[4..7], &reference.x[1].to_array());
         assert_eq!(
-            send(&mut runner, Request::Reset { epoch: 1 }),
+            send(&mut runner, Request::Reset),
             None,
             "a reset has no reply"
         );
         reference.reset();
         reference.frame();
         check(&step(&mut runner, 1), &reference);
-        let request = Request::State {
-            epoch: 1,
-            state: state.clone(),
-        };
-        assert_eq!(send(&mut runner, request), None);
+        assert_eq!(send(&mut runner, Request::State(state.clone())), None);
         reference.set_state(&state);
         for _ in 0..5 {
             reference.frame();
@@ -347,7 +341,6 @@ mod tests {
         };
         let mut runner = ClothRunner::default();
         let request = Request::Setup {
-            epoch: 1,
             params: SimParams::default(),
             setup: Box::new(setup),
             body: true,
