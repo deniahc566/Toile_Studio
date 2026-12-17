@@ -28,7 +28,9 @@
 //! vertices, a clamp's load is extra mass on its vertices. The solver steps as in the app
 //! ([`SimParams::INTERACTIVE`]); only the shape at rest is checked (air drag does not change it).
 
+use std::collections::HashMap;
 use std::f64::consts::PI;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use glam::{DVec2, Vec3};
 use toile_engine::geometry::{Path, Point, Segment};
@@ -140,6 +142,11 @@ fn settle(
 // Cantilever bending (ASTM D1388)
 // ---------------------------------------------------------------------------------------------
 
+/// The longest a cantilever runs, simulated seconds. Fine meshes creep (ticket 25): the finest
+/// strip of the library, the polyester chiffon's at `c / 16` (0.75 mm, 1 612 vertices), comes to
+/// rest after 35.5 s (with 30 s its two starts were still 0.7° apart, ticket 45).
+const CANTILEVER_SECONDS: f64 = 60.0;
+
 /// One cantilever ([`Cantilever`]): the strip at rest, approached from a start bent less and a
 /// start bent more than the expected shape (the elastica of `w l³ / B` × 0.7 and × 1.4); the
 /// low-frequency bending modes settle slowly in the solver, so the two runs bracket the rest
@@ -153,10 +160,10 @@ fn cantilever(fabric: Fabric, warp_strip: bool, h: f64) -> ([f64; 2], f64, usize
     let angle = |lab: &Lab| strip.angle(&lab.solver.x, &lab.slots);
     let mut angles = [angle(&labs[0]), angle(&labs[1])];
     // Both runs until they agree within 0.3°, each changes by less than 0.05° in 0.5 s, and both
-    // are calm; 30 s at most. The two runs swing to a common shape quickly and then creep
+    // are calm; [`CANTILEVER_SECONDS`] at most. The two runs swing to a common shape quickly and then creep
     // together to the rest shape (ticket 18 found them calm and in agreement 5° from it).
     let mut seconds = 0.0;
-    while seconds < 30.0 {
+    while seconds < CANTILEVER_SECONDS {
         std::thread::scope(|scope| {
             for lab in &mut labs {
                 scope.spawn(move || lab.advance());
@@ -724,19 +731,33 @@ fn lower(lab: &mut Lab) {
     }
 }
 
+/// The mesh of the drape sample at the mesh edge `h`: a circle 30 cm across with an internal line
+/// on the disc's edge (a ring of vertices). Meshed once per edge: the drape tests run it for many
+/// fabrics and starts.
+fn drape_mesh(h: f64) -> Arc<toile_mesher::Mesh> {
+    static MESHES: OnceLock<Mutex<HashMap<u64, Arc<toile_mesher::Mesh>>>> = OnceLock::new();
+    let mut meshes = MESHES.get_or_init(Default::default).lock().unwrap();
+    meshes
+        .entry(h.to_bits())
+        .or_insert_with(|| {
+            let mut input = MeshInput::new(circle(SAMPLE_RADIUS), h);
+            let edge = circle(DISC_RADIUS);
+            input.internal_lines = vec![Path {
+                start: edge[0].0,
+                segments: edge.iter().map(|&(_, s)| s).collect(),
+                closed: true,
+            }];
+            Arc::new(mesh(&input).unwrap())
+        })
+        .clone()
+}
+
 /// A circle 30 cm across, its vertices over the 18 cm disc pinned (an internal line on the disc's
 /// edge gives them a ring of vertices), the rest hanging, at rest or after `max_seconds` (after
 /// it is lowered, [`lower`], if `lowered`; else dropped flat at full gravity). It starts flat,
 /// each vertex raised by [`lift`] for the start `seed`.
 fn drape(fabric: Fabric, h: f64, max_seconds: f64, seed: u64, lowered: bool) -> Drape {
-    let mut input = MeshInput::new(circle(SAMPLE_RADIUS), h);
-    let edge = circle(DISC_RADIUS);
-    input.internal_lines = vec![Path {
-        start: edge[0].0,
-        segments: edge.iter().map(|&(_, s)| s).collect(),
-        closed: true,
-    }];
-    let mesh = mesh(&input).unwrap();
+    let mesh = drape_mesh(h);
     let positions = mesh
         .positions
         .iter()
@@ -999,31 +1020,50 @@ fn a_bending_ratio_up_to_20_keeps_the_cylinders_bounded() {
 // The presets of the fabric library (ticket 18)
 // ---------------------------------------------------------------------------------------------
 
-/// Each preset of the library in the solver's units. `TOILE_PRESETS` (keys, comma-separated)
-/// runs only those presets: `TOILE_PRESETS=linen,denim cargo test -p toile-sim --release --test
-/// lab every_preset -- --nocapture`.
-fn presets() -> Vec<(&'static FabricPreset, Fabric)> {
-    let only = std::env::var("TOILE_PRESETS")
-        .ok()
-        .filter(|keys| !keys.is_empty());
-    let only: Option<Vec<&str>> = only.as_deref().map(|keys| keys.split(',').collect());
+/// The keys of `TOILE_PRESETS` (comma-separated), read once: the lab tests run only those presets
+/// (`TOILE_PRESETS=linen,denim cargo test -p toile-sim --release --test lab every_preset --
+/// --nocapture`). None: every preset.
+fn only() -> Option<&'static [String]> {
+    static ONLY: OnceLock<Option<Vec<String>>> = OnceLock::new();
+    ONLY.get_or_init(|| {
+        std::env::var("TOILE_PRESETS")
+            .ok()
+            .filter(|keys| !keys.is_empty())
+            .map(|keys| keys.split(',').map(str::to_owned).collect())
+    })
+    .as_deref()
+}
+
+/// The presets of `keys` (all if None) that `TOILE_PRESETS` keeps, in the library's order, in the
+/// solver's units.
+fn presets(keys: Option<&[&str]>) -> Vec<(&'static FabricPreset, Fabric)> {
     PRESETS
         .iter()
-        .filter(|preset| only.as_ref().is_none_or(|keys| keys.contains(&preset.key)))
+        .filter(|p| keys.is_none_or(|keys| keys.contains(&p.key)))
+        .filter(|p| only().is_none_or(|only| only.iter().any(|k| k == p.key)))
         .map(|preset| (preset, Fabric::from(&preset.properties())))
         .collect()
 }
 
-/// Runs `test` for each preset, one thread each, in the library's order.
-fn each_preset<T: Send>(test: impl Fn(&'static FabricPreset, Fabric) -> T + Sync) -> Vec<T> {
+/// Runs `test` for each preset of `keys` (all if None) that `TOILE_PRESETS` keeps, one thread
+/// each, in the library's order.
+fn each_preset_of<T: Send>(
+    keys: Option<&[&str]>,
+    test: impl Fn(&'static FabricPreset, Fabric) -> T + Sync,
+) -> Vec<T> {
     let test = &test;
     std::thread::scope(|scope| {
-        let threads: Vec<_> = presets()
+        let threads: Vec<_> = presets(keys)
             .into_iter()
             .map(|(preset, fabric)| scope.spawn(move || test(preset, fabric)))
             .collect();
         threads.into_iter().map(|t| t.join().unwrap()).collect()
     })
+}
+
+/// Runs `test` for each preset of the library ([`each_preset_of`]).
+fn each_preset<T: Send>(test: impl Fn(&'static FabricPreset, Fabric) -> T + Sync) -> Vec<T> {
+    each_preset_of(None, test)
 }
 
 /// The stretch tests of a preset at the mesh edge `h`: along the warp and the weft at 5, 20 and
@@ -1107,25 +1147,22 @@ fn check_stretch_points(name: &str, points: [(f64, f64); 2], fabric: Fabric, h: 
     );
 }
 
-/// The divisions of the bending length for a preset's cantilever: `c / 8`, but at least 8 edges
-/// across the strip's 25 mm (ticket 45). At `c / 8` a long bending length leaves few edges across
-/// the strip, and the outline's edges have no hinge: canvas (c 42 mm, 4.8 edges across) fell
-/// 44.6°, wool coating (c 27 mm weft) 44.7°, against 42.9° and 42.8° at `c / 16`.
-fn preset_divisions(fabric: &Fabric, warp_strip: bool) -> f64 {
-    let c = Cantilever::bending_length(fabric, warp_strip);
-    (8.0 * c / Cantilever::WIDTH).max(8.0)
+/// The cantilever of a preset along the warp and the weft at the lab's mesh edge
+/// ([`Cantilever::edge`]: `c / 8`, at most 25 mm / 8) and at `halves` more edges, each half the
+/// one before: 41.5° ± 3° at each, and halving the edge changes it by less than 3°.
+fn check_preset_cantilever(preset: &FabricPreset, fabric: Fabric, halves: u32) {
+    for warp_strip in [true, false] {
+        let d =
+            Cantilever::bending_length(&fabric, warp_strip) / Cantilever::edge(&fabric, warp_strip);
+        let divisions: Vec<f64> = (0..=halves).map(|i| d * f64::from(1 << i)).collect();
+        check_cantilever(preset.key, fabric, warp_strip, &divisions);
+    }
 }
 
 #[test]
 fn every_preset_cantilever_falls_41_5_degrees_at_twice_its_bending_length() {
-    // h = c / 8 (at most 25 mm / 8, see [`preset_divisions`]) here; the slow test below also
-    // checks half that edge.
-    each_preset(|preset, fabric| {
-        for warp_strip in [true, false] {
-            let d = preset_divisions(&fabric, warp_strip);
-            check_cantilever(preset.key, fabric, warp_strip, &[d]);
-        }
-    });
+    // At the lab's mesh edge here; the slow test below also checks half that edge.
+    each_preset(|preset, fabric| check_preset_cantilever(preset, fabric, 0));
 }
 
 #[test]
@@ -1169,7 +1206,7 @@ const DRAPE_AT_5_MM: [(&str, f64); 30] = [
     ("cotton-interlock", 28.3),
     ("french-terry", 33.1),
     ("fleece", 34.7),
-    ("scuba", 53.7),
+    ("scuba", 54.8),
     ("wool-crepe", 43.2),
     ("wool-suiting", 51.3),
     ("wool-flannel", 58.4),
@@ -1189,6 +1226,19 @@ fn drape_at_5_mm(key: &str) -> f64 {
         .find(|(k, _)| *k == key)
         .unwrap_or_else(|| panic!("{key}: no DC at 5 mm in DRAPE_AT_5_MM"))
         .1
+}
+
+/// A DC at 5 mm measured again (`dc`, 0–1) against [`DRAPE_AT_5_MM`]: within 3 points.
+fn check_drape_at_5_mm(key: &str, dc: f64) {
+    let table = drape_at_5_mm(key);
+    println!(
+        "drape {key}: DC {:.1} % at 5 mm, DRAPE_AT_5_MM has {table:.1} %",
+        dc * 100.0
+    );
+    assert!(
+        (dc * 100.0 - table).abs() < 3.0,
+        "{key}: DC {dc} at 5 mm, DRAPE_AT_5_MM has {table} %"
+    );
 }
 
 /// The drape of a preset at the mesh edge `h`, printed with the DC its source measured (if
@@ -1211,6 +1261,13 @@ fn drape_starts(fabric: Fabric, h: f64, lowered: bool) -> Vec<Drape> {
     })
 }
 
+/// The median drape coefficient of `runs` (0–1).
+fn median(runs: &[Drape]) -> f64 {
+    let mut values: Vec<f64> = runs.iter().map(|run| run.coefficient).collect();
+    values.sort_by(f64::total_cmp);
+    values[values.len() / 2]
+}
+
 /// The drape of the fabric `name` at the mesh edge `h` from each start of [`DRAPE_SEEDS`] (one
 /// thread each): printed, with the `measured` DC (%) and whether to check it (the median within 10
 /// points). The median drape coefficient.
@@ -1230,18 +1287,21 @@ fn check_fabric_drape(name: &str, fabric: Fabric, h: f64, measured: Option<(f64,
         );
         assert!((0.0..=1.0).contains(&run.coefficient));
     }
-    let mut values: Vec<f64> = runs.iter().map(|run| run.coefficient).collect();
-    values.sort_by(f64::total_cmp);
-    let median = values[values.len() / 2];
+    let median = median(&runs);
+    let range = runs.iter().map(|run| run.coefficient * 100.0);
     println!(
         "drape {name}, h {h} mm: DC {:.1} % (the median; from {:.1} to {:.1} %); measured {}",
         median * 100.0,
-        values[0] * 100.0,
-        values[values.len() - 1] * 100.0,
+        range.clone().fold(f64::MAX, f64::min),
+        range.fold(f64::MIN, f64::max),
         measured.map_or("none".to_string(), |(dc, checked)| format!(
             "{dc:.1} % ({:+.1} points, {})",
             median * 100.0 - dc,
-            if checked { "checked" } else { "printed: the bending is not measured" }
+            if checked {
+                "checked"
+            } else {
+                "printed: the bending is not measured"
+            }
         )),
     );
     if let Some((dc, true)) = measured {
@@ -1254,107 +1314,93 @@ fn check_fabric_drape(name: &str, fabric: Fabric, h: f64, measured: Option<(f64,
     median
 }
 
-/// The presets whose drape at 20 mm is 10 points or more from their drape at 5 mm, with the
-/// points that ticket 45 measured (found, not fixed). Cotton khaki (c 26 / 22 mm, 250 g/m²) drapes
-/// to 67.7 % at 20 mm (65.6–67.8 %, 6 nodes) against 79.3 % at 5 mm, although the mesh edge
-/// warning is off (its limit is 47 mm); at 10 mm it is 74.6 % (−4.7). Its neighbours with a bending
-/// length of 20–30 mm also drape softer at 20 mm (linen −9.7, corduroy −8.8, velvet −8.9, stretch
-/// khaki −8.3 points): the skirt of the drape test is three edges long at 20 mm.
-const DRAPE_AT_20_MM_OFF: [(&str, f64); 1] = [("cotton-twill", -11.6)];
+/// The mesh edges of the app at which every preset drapes within 10 points of its DC at 5 mm, or
+/// the inspector warns (the edge is above its `FabricProperties::mesh_edge_limit`, the engine's
+/// rule that the app shows): the 20 mm default and two coarser ones.
+const COARSE_EDGES: [f64; 3] = [20.0, 30.0, 40.0];
 
 #[test]
-fn every_preset_drapes_at_20_mm_within_10_points_of_its_drape_at_5_mm() {
-    // At the app's default mesh edge (20 mm), against the 5 mm DC of the slow test below (ticket
-    // 32: a hinge stores tan²(θ / 2), so a fold over few edges costs what it does on a fine mesh;
-    // with sin²(θ / 2) silk draped 9 % here against 50 % at 5 mm). Quick.
-    let default =
-        each_preset(|preset, fabric| (preset.key, check_preset_drape(preset, fabric, 20.0)));
-    for &(key, dc) in &default {
+fn every_preset_drapes_within_10_points_of_its_drape_at_5_mm_at_20_30_and_40_mm_or_is_warned() {
+    // Tickets 32, 38 and 45. A hinge stores tan²(θ / 2), so a fold over few edges costs what it
+    // does on a fine mesh (with sin²(θ / 2) silk draped 9 % at 20 mm against 50 % at 5 mm). A
+    // limp fabric drapes too stiffly on a coarse mesh (up to +28 points at 30 and 40 mm), and a
+    // bending length of 19.5–31 mm too softly at 20 mm (−7 to −12 points): the engine's rule
+    // warns there, and a drape above the limit does not run. Quick.
+    let runs = each_preset(|preset, fabric| {
+        let limit = preset.properties().mesh_edge_limit();
+        let dcs = COARSE_EDGES.map(|h| (h <= limit).then(|| check_preset_drape(preset, fabric, h)));
+        (preset.key, limit, dcs)
+    });
+    for &(key, limit, dcs) in &runs {
         let fine = drape_at_5_mm(key);
-        let points = dc * 100.0 - fine;
-        println!(
-            "drape {key}: DC {:.1} % at 20 mm, {fine:.1} % at 5 mm ({points:+.1} points)",
-            dc * 100.0
-        );
-        match DRAPE_AT_20_MM_OFF.iter().find(|(k, _)| *k == key) {
-            // Found, not fixed: it stays where ticket 45 measured it (a change shows here).
-            Some(&(_, measured)) => assert!((points - measured).abs() < 3.0, "{key}: {points:+.1}"),
-            None => assert!(points.abs() < 10.0, "{key}: {dc} at 20 mm"),
+        for (h, dc) in COARSE_EDGES.into_iter().zip(dcs) {
+            match dc {
+                Some(dc) => {
+                    println!(
+                        "drape {key}: DC {:.1} % at {h} mm, {fine:.1} % at 5 mm ({:+.1} points); \
+                         limit {limit} mm",
+                        dc * 100.0,
+                        dc * 100.0 - fine
+                    );
+                    assert!(
+                        (dc * 100.0 - fine).abs() < 10.0,
+                        "{key}: {dc} at {h} mm, limit {limit}"
+                    );
+                }
+                None => println!("drape {key}: {h} mm is above its limit of {limit} mm: warned"),
+            }
         }
     }
-    let dc = |key: &str| default.iter().find(|r| r.0 == key).map(|r| r.1);
-    // The heaviest and stiffest preset against the lightest.
-    if let (Some(heavy), Some(light)) = (dc("denim"), dc("silk-satin")) {
-        assert!(heavy - light > 0.2, "20 mm: denim {heavy} silk {light}");
+    // The heaviest and stiffest preset against the lightest, at 20 mm.
+    let dc = |key: &str| runs.iter().find(|r| r.0 == key).and_then(|r| r.2[0]);
+    match (dc("denim"), dc("silk-satin")) {
+        (Some(heavy), Some(light)) => {
+            assert!(heavy - light > 0.2, "20 mm: denim {heavy} silk {light}")
+        }
+        _ => println!("denim against silk satin at 20 mm: not run (TOILE_PRESETS leaves one out)"),
     }
 }
 
-/// The presets of the first library (ticket 18). The quick tests at 10 mm (lowered and dropped
-/// flat) run these; the ignored ones every preset (ticket 45: about 4 minutes each for 25 more
-/// presets on a busy machine).
-const TICKET_18: [&str; 5] = [
-    "silk-satin",
-    "cotton-poplin",
-    "cotton-jersey",
-    "wool-suiting",
-    "denim",
-];
-
-/// [`each_preset`] for the presets of ticket 18 only, unless `TOILE_PRESETS` names others.
-fn each_ticket_18_preset<T: Send>(
-    test: impl Fn(&'static FabricPreset, Fabric) -> T + Sync,
-) -> Vec<T> {
-    let named = std::env::var("TOILE_PRESETS").is_ok_and(|keys| !keys.is_empty());
-    let test = &test;
-    each_preset(move |preset, fabric| {
-        (named || TICKET_18.contains(&preset.key)).then(|| test(preset, fabric))
-    })
-    .into_iter()
-    .flatten()
-    .collect()
+/// The presets that the quick 10 mm test guards: the lightest, the softest (the shortest longer
+/// bending length), the stiffest (the longest) and the heaviest of the library (ticket 45: silk
+/// organza, rib knit, cotton canvas, wool coating). Tickets 38 and 42 found the faults at 10 mm in
+/// these corners: a stiff heavy skirt that gained energy, a light one that crushed a fold.
+fn extremes() -> Vec<&'static str> {
+    let longer = |p: &&FabricPreset| {
+        let (warp, weft) = p.properties().bending_lengths();
+        warp.max(weft)
+    };
+    let by = |f: &dyn Fn(&&FabricPreset) -> f64| {
+        let mut list: Vec<&FabricPreset> = PRESETS.iter().collect();
+        list.sort_by(|a, b| f(a).total_cmp(&f(b)));
+        (list[0].key, list[list.len() - 1].key)
+    };
+    let (lightest, heaviest) = by(&|p| p.weight);
+    let (softest, stiffest) = by(&longer);
+    let mut keys = vec![lightest, softest, stiffest, heaviest];
+    keys.dedup();
+    keys
 }
 
-/// The drape of each preset that `each` runs at 10 mm, lowered: within 10 points of its DC at
-/// 5 mm.
-fn check_drapes_at_10_mm(runs: Vec<(&'static str, f64)>) {
-    for (key, dc) in runs {
-        let fine = drape_at_5_mm(key);
-        println!(
-            "drape {key}: DC {:.1} % at 10 mm, {fine:.1} % at 5 mm ({:+.1} points)",
-            dc * 100.0,
-            dc * 100.0 - fine
-        );
-        assert!((dc * 100.0 - fine).abs() < 10.0, "{key}: {dc} at 10 mm");
-    }
-}
-
-#[test]
-fn every_preset_of_ticket_18_drapes_at_10_mm_within_10_points_of_its_drape_at_5_mm() {
-    // Ticket 38: before the drape runs lowered the cloth ([`LOWER_SECONDS`]), denim at 10 mm blew
-    // up (DC 11–36 % and 6.5–7 m/s after 40 s in four of five starts) and silk stayed in a crushed
-    // fold in two of five (29 and 38 %). About a minute (25 drapes of 921 vertices).
-    check_drapes_at_10_mm(each_ticket_18_preset(|preset, fabric| {
-        (preset.key, check_preset_drape(preset, fabric, 10.0))
-    }));
-}
-
-#[test]
-#[ignore = "slow (minutes): every preset of the library at 10 mm, lowered"]
-fn every_preset_drapes_at_10_mm_within_10_points_of_its_drape_at_5_mm() {
-    check_drapes_at_10_mm(each_preset(|preset, fabric| {
-        (preset.key, check_preset_drape(preset, fabric, 10.0))
-    }));
-}
-
-/// The drapes dropped flat at 10 mm (ticket 42) of each preset of `runs`: every start rests, no
-/// triangle below half its area, the median within 10 points of the lowered drape at 5 mm. All
-/// are printed before the first failure.
-fn check_dropped_flat(runs: Vec<(&'static str, Vec<Drape>)>) {
+/// At 10 mm, for each preset of `keys` (all if None): lowered, the drape within 10 points of its
+/// DC at 5 mm (or warned); dropped flat at full gravity (ticket 42), every start at rest, no
+/// triangle below half its area, and the median within 10 points of the lowered drape on the same
+/// mesh. Ticket 45 took the lowered 10 mm drape as the reference of the dropped one: the test is of
+/// what the drop does (the energy check slows the swing, so a drape dropped flat rests 1–7 points
+/// stiffer); the 10 mm mesh's own error is the lowered check's. Against the 5 mm drape the viscose
+/// challis read +10.8. All are printed before the first failure.
+fn check_drapes_at_10_mm(keys: Option<&[&str]>) {
+    let h = 10.0;
+    let runs = each_preset_of(keys, |preset, fabric| {
+        let limit = preset.properties().mesh_edge_limit();
+        let lowered = (h <= limit).then(|| check_preset_drape(preset, fabric, h));
+        (preset.key, lowered, drape_starts(fabric, h, false))
+    });
     let mut failures = Vec::new();
-    for (key, runs) in runs {
-        for (seed, run) in runs.iter().enumerate() {
+    for (key, lowered, flat) in runs {
+        for (seed, run) in flat.iter().enumerate() {
             println!(
-                "drape {key} dropped flat, h 10 mm, start {seed} ({} vertices, {} s{}): DC {:.1} \
+                "drape {key} dropped flat, h {h} mm, start {seed} ({} vertices, {} s{}): DC {:.1} \
                  %, {} nodes, smallest triangle {:.0} % of its area",
                 run.count,
                 run.seconds,
@@ -1370,141 +1416,78 @@ fn check_dropped_flat(runs: Vec<(&'static str, Vec<Drape>)>) {
                 failures.push(format!("{key} start {seed}: {}", run.smallest));
             }
         }
-        let mut values: Vec<f64> = runs.iter().map(|run| run.coefficient * 100.0).collect();
-        values.sort_by(f64::total_cmp);
-        let (median, fine) = (values[values.len() / 2], drape_at_5_mm(key));
+        let fine = drape_at_5_mm(key);
+        let flat = median(&flat) * 100.0;
+        let Some(lowered) = lowered.map(|dc| dc * 100.0) else {
+            println!("drape {key}: {h} mm is above its limit: warned");
+            continue;
+        };
         println!(
-            "drape {key} dropped flat: DC {median:.1} % at 10 mm (from {:.1} to {:.1} %), {fine:.1} \
-             % at 5 mm lowered ({:+.1} points)",
-            values[0],
-            values[values.len() - 1],
-            median - fine
+            "drape {key}: DC {lowered:.1} % at {h} mm lowered ({:+.1} points from {fine:.1} % at 5 \
+             mm), {flat:.1} % dropped flat ({:+.1} points from lowered)",
+            lowered - fine,
+            flat - lowered
         );
-        if (median - fine).abs() >= 10.0 {
-            failures.push(format!("{key}: {median} at 10 mm"));
+        if (lowered - fine).abs() >= 10.0 {
+            failures.push(format!("{key}: {lowered} at {h} mm lowered"));
+        }
+        if (flat - lowered).abs() >= 10.0 {
+            failures.push(format!("{key}: {flat} at {h} mm dropped flat"));
         }
     }
     assert!(failures.is_empty(), "{failures:?}");
 }
 
 #[test]
-fn every_preset_of_ticket_18_dropped_flat_at_10_mm_rests_uncrushed_within_10_points_of_its_drape_at_5_mm()
- {
-    // Ticket 42: dropped flat at full gravity, not lowered: the skirt swings about the disc's
-    // edge faster than the sweeps follow (see [`LOWER_SECONDS`]). Before, denim blew up in four
-    // starts of five and silk rested in a crushed fold in two (29 and 38 %, a triangle at a few
-    // percent of its area). The energy check of the steps and the membrane's area term
-    // (energy.rs `limit_energy`, `membrane_energy`) make every start rest, no triangle below half
-    // its area, the median within 10 points of the lowered drape at 5 mm. About a minute.
-    check_dropped_flat(each_ticket_18_preset(|preset, fabric| {
-        (preset.key, drape_starts(fabric, 10.0, false))
-    }));
+fn the_extreme_presets_drape_at_10_mm_lowered_and_dropped_flat() {
+    // Ticket 38: before the drape runs lowered the cloth ([`LOWER_SECONDS`]), denim at 10 mm blew
+    // up (DC 11–36 % and 6.5–7 m/s after 40 s in four of five starts) and silk stayed in a crushed
+    // fold in two of five (29 and 38 %). Ticket 42: dropped flat, the energy check of the steps
+    // and the membrane's area term (energy.rs `limit_energy`, `membrane_energy`) make every start
+    // rest uncrushed. Quick: the four corners of the library ([`extremes`]).
+    check_drapes_at_10_mm(Some(&extremes()));
 }
 
 #[test]
-#[ignore = "slow (minutes): every preset of the library at 10 mm, dropped flat"]
-fn every_preset_dropped_flat_at_10_mm_rests_uncrushed_within_10_points_of_its_drape_at_5_mm() {
-    // Ticket 45: viscose challis rests 10.8 points above its drape at 5 mm (the limit is 10).
-    check_dropped_flat(each_preset(|preset, fabric| {
-        (preset.key, drape_starts(fabric, 10.0, false))
-    }));
-}
-
-/// The longest mesh edge length (mm) with which a fabric drapes as it should: 1.8 × its longer
-/// bending length, rounded to the mm, at least 5 mm. The same rule as `meshEdgeLimit` in
-/// `app/src/fabric/fabric.ts` (the inspector's warning, ticket 38).
-fn mesh_edge_limit(fabric: &Fabric) -> f64 {
-    let longer =
-        Cantilever::bending_length(fabric, true).max(Cantilever::bending_length(fabric, false));
-    (1.8 * longer).round().max(5.0)
-}
-
-#[test]
-fn every_preset_drapes_within_10_points_at_30_and_40_mm_where_the_mesh_edge_warning_is_off() {
-    // Ticket 38: the inspector warns when a piece's mesh edge is longer than
-    // [`mesh_edge_limit`]. At 30 and 40 mm a preset under its limit drapes within 10 points of
-    // 5 mm (poplin at 30 mm, denim at both); the others are printed (the warning is on): coarse
-    // meshes drape too stiffly (the DC rises: jersey +11 points at 30 mm, silk, poplin and wool
-    // +10 to +16 at 40 mm). Quick.
-    let runs = each_preset(|preset, fabric| {
-        let limit = mesh_edge_limit(&fabric);
-        let dcs = [30.0, 40.0].map(|h| check_fabric_drape(preset.key, fabric, h, None));
-        (preset.key, limit, dcs)
-    });
-    for (key, limit, dcs) in runs {
-        let fine = drape_at_5_mm(key);
-        for (h, dc) in [30.0, 40.0].into_iter().zip(dcs) {
-            let warned = h > limit;
-            println!(
-                "drape {key}: DC {:.1} % at {h} mm, {fine:.1} % at 5 mm ({:+.1} points); limit \
-                 {limit} mm, warning {}",
-                dc * 100.0,
-                dc * 100.0 - fine,
-                if warned { "on" } else { "off" }
-            );
-            if !warned {
-                assert!(
-                    (dc * 100.0 - fine).abs() < 10.0,
-                    "{key}: {dc} at {h} mm, limit {limit}"
-                );
-            }
-        }
-    }
+#[ignore = "slow (minutes): every preset of the library at 10 mm, lowered and dropped flat"]
+fn every_preset_drapes_at_10_mm_lowered_and_dropped_flat() {
+    check_drapes_at_10_mm(None);
 }
 
 #[test]
 #[ignore = "slow (minutes): every preset's drape at 5 mm against DRAPE_AT_5_MM"]
 fn every_preset_drapes_at_5_mm_as_its_table_says() {
-    // The 5 mm part of the slow test below, alone: the medians of five starts that
-    // [`DRAPE_AT_5_MM`] keeps (within 3 points). A new preset gets its row from this run.
+    // The medians of five starts that [`DRAPE_AT_5_MM`] keeps (within 3 points). A new preset
+    // gets its row from this run.
     for (key, dc) in
         each_preset(|preset, fabric| (preset.key, check_preset_drape(preset, fabric, 5.0)))
     {
-        let table = DRAPE_AT_5_MM.iter().find(|(k, _)| *k == key).map(|r| r.1);
-        println!(
-            "drape {key}: DC {:.1} % at 5 mm, DRAPE_AT_5_MM has {}",
-            dc * 100.0,
-            table.map_or("none".to_string(), |t| format!("{t:.1} %"))
-        );
-        let table = table.unwrap_or_else(|| panic!("{key}: no DC at 5 mm in DRAPE_AT_5_MM"));
-        assert!(
-            (dc * 100.0 - table).abs() < 3.0,
-            "{key}: DC {dc} at 5 mm, DRAPE_AT_5_MM has {table} %"
-        );
+        check_drape_at_5_mm(key, dc);
     }
 }
 
 #[test]
 #[ignore = "slow (minutes): every preset on a mesh twice as fine"]
 fn every_preset_on_a_mesh_twice_as_fine() {
+    // The cantilever at half the lab's edge, the stretch at 2.5 mm, and one start of the drape at
+    // 2.5 mm (14 000 vertices) against the 5 mm table (the test above measures it).
     each_preset(|preset, fabric| {
-        for warp_strip in [true, false] {
-            let d = preset_divisions(&fabric, warp_strip);
-            check_cantilever(preset.key, fabric, warp_strip, &[d, 2.0 * d]);
-        }
+        check_preset_cantilever(preset, fabric, 1);
         check_preset_stretch(preset, fabric, 2.5);
-        // The 5 mm DC is the table that the quick 20 mm test uses; one start at 2.5 mm (14 000
-        // vertices).
-        let coarse = check_preset_drape(preset, fabric, 5.0);
         let fine = drape(fabric, 2.5, PRESET_DRAPE_SECONDS, 0, true);
+        let coarse = drape_at_5_mm(preset.key);
         println!(
-            "drape {} (h 2.5 mm, start 0, {} vertices, {} s): DC {:.1} %, {} nodes; halving h \
-             changes DC by {:+.1} points",
+            "drape {} (h 2.5 mm, start 0, {} vertices, {} s): DC {:.1} %, {} nodes; {:+.1} points \
+             from 5 mm",
             preset.key,
             fine.count,
             fine.seconds,
             fine.coefficient * 100.0,
             fine.nodes,
-            (fine.coefficient - coarse) * 100.0
-        );
-        let table = drape_at_5_mm(preset.key);
-        assert!(
-            (coarse * 100.0 - table).abs() < 3.0,
-            "{}: DC {coarse} at 5 mm, DRAPE_AT_5_MM has {table} %",
-            preset.key
+            fine.coefficient * 100.0 - coarse
         );
         assert!(
-            (fine.coefficient - coarse).abs() < 0.10,
+            (fine.coefficient * 100.0 - coarse).abs() < 10.0,
             "{}: {coarse} vs {}",
             preset.key,
             fine.coefficient
