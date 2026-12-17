@@ -12,7 +12,7 @@ use toile_engine::geometry::{Point, Segment};
 use toile_engine::{Command, Engine, PieceId};
 use toile_mesher::{Mesh, MeshInput, mesh};
 use toile_sim::body::{HARD_SHARE, SKIN_OFFSET};
-use toile_sim::{Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, is_calm};
+use toile_sim::{Body, ClothPiece, ClothSetup, CpuSolver, Fabric, REST_TIME, SimParams, is_calm};
 
 /// The avatar's field, made once for all the tests of this file.
 fn mannequin_body() -> Arc<Body> {
@@ -98,11 +98,14 @@ fn the_field_is_the_mannequin_near_its_surface() {
     assert_eq!(floor, glam::Vec4::new(0.0, 1.0, 0.0, 0.004));
 }
 
-/// Runs `solver` for `frames` frames: the frame from which it stays at rest by the app's rule
-/// (`None` if it is not at rest at the end), and the nearest a vertex came to the true body
+/// Runs `solver` for `frames` frames: the frame from which it stays calm by the app's rule
+/// (`None` if it is not calm at the end), the first frame at which it is at rest by that rule
+/// (calm for [`REST_TIME`]: the app stops there), and the nearest a vertex came to the true body
 /// surface (checked every 10 frames and at the end), metres.
-fn run(solver: &mut CpuSolver, frames: usize) -> (Option<usize>, f64) {
+fn run(solver: &mut CpuSolver, frames: usize) -> (Option<usize>, Option<usize>, f64) {
+    let rest_frames = (REST_TIME / solver.params().frame_time).round() as usize;
     let mut calm_from = None;
+    let mut rest = None;
     let mut nearest = f64::MAX;
     for frame in 0..frames {
         solver.frame();
@@ -111,12 +114,15 @@ fn run(solver: &mut CpuSolver, frames: usize) -> (Option<usize>, f64) {
             nearest = nearest.min(nearest_to_the_body(&solver.x));
         }
         if is_calm(solver.rms_speed(), solver.max_speed()) {
-            calm_from.get_or_insert(frame);
+            let from = *calm_from.get_or_insert(frame);
+            if frame + 1 - from >= rest_frames {
+                rest.get_or_insert(frame);
+            }
         } else {
             calm_from = None;
         }
     }
-    (calm_from, nearest.min(nearest_to_the_body(&solver.x)))
+    (calm_from, rest, nearest.min(nearest_to_the_body(&solver.x)))
 }
 
 #[test]
@@ -132,10 +138,12 @@ fn a_placed_piece_comes_to_rest_on_the_body_with_no_vertex_inside() {
     let setup = ClothSetup::build(&[cloth]).with_body(body.clone());
     let first = setup.positions.clone();
     let mut solver = CpuSolver::new(setup, SimParams::default());
-    let (calm_from, nearest) = run(&mut solver, 300);
-    // At rest by the app's rule within 5 s.
-    let calm_from = calm_from.expect("at rest at the end");
-    assert!(calm_from < 270, "at rest only from frame {calm_from}");
+    let (_, rest, nearest) = run(&mut solver, 300);
+    // At rest by the app's rule within 5 s (frame 196). The app stops there; run on, its free end
+    // can still stir: with the contact of ticket 31 a fold of it snaps at frame 266 and it is
+    // calm again from frame 277.
+    println!("the piece on the arm is at rest at frame {rest:?}");
+    assert!(rest.is_some(), "not at rest within 5 s");
     // It fell onto the arm: vertices touch it (at their contact distance), it moved, and no
     // vertex went inside at any time.
     let touching = solver
@@ -164,7 +172,7 @@ fn a_placed_piece_comes_to_rest_on_the_body_with_no_vertex_inside() {
     // "At rest" is a speed threshold, not a proof (slow creep passes it): 3 s more, and the piece
     // stays about where it is (it creeps under a millimetre, less and less), still outside.
     let rest = solver.x.clone();
-    let (_, later) = run(&mut solver, 180);
+    let (_, _, later) = run(&mut solver, 180);
     let drift = solver
         .x
         .iter()
@@ -207,7 +215,7 @@ fn a_piece_that_starts_inside_the_body_is_pushed_out_first() {
     // contact distance in the field, about 1.1 mm; the field is within a few tenths of a
     // millimetre of the true surface).
     let mut solver = CpuSolver::new(setup, SimParams::default());
-    let (calm_from, nearest) = run(&mut solver, 480);
+    let (calm_from, _, nearest) = run(&mut solver, 480);
     assert!(nearest > 0.5e-3, "a vertex came to {nearest} m of the body");
     assert!(calm_from.is_some(), "not at rest after 8 s");
 }

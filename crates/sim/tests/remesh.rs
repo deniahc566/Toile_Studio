@@ -129,7 +129,7 @@ fn rested_bodice(cloth: Cloth) -> &'static Rested {
         let meshes = remesh(&engine, &mut SeamCounts::new(), &[]);
         let setup = build(&engine, &meshes, cloth);
         let mut solver = CpuSolver::new(setup.clone(), SimParams::default());
-        // Frame 309 in the test fabric, 491 in cotton poplin (ticket 31; see `tests/sew.rs`).
+        // Frame 272 in the test fabric, 377 in cotton poplin (ticket 31; see `tests/sew.rs`).
         let rest = settle(&mut solver, 600);
         println!("the bodice ({cloth:?} fabric) is at rest at frame {rest:?}");
         assert!(rest.is_some());
@@ -315,7 +315,10 @@ fn the_hem_out(cloth: Cloth) -> After {
     // Pushed out of the body at most (by less than a millimetre).
     assert!(jump < 1.0e-3, "a vertex jumped {} mm", jump * 1000.0);
     assert!(carried.outside > 0);
-    assert!(low > old_low - 0.05 && high < old_high + 0.05);
+    // A new edge across a fold of the old surface is a chord, shorter than the cloth: in cotton
+    // poplin at rest (the seams of ticket 31, the bending of ticket 32) the hem turns 60° at the
+    // centre front, and the new edge across it (5 mm on one side, 15 mm on the other) is at 0.902.
+    assert!(low > old_low - 0.1 && high < old_high + 0.05);
     // The seam vertices of the new strip are outside the old outline too: the side seam is open
     // at the hem by the corner's step at most (and closes again, below).
     assert!(gap < 0.0105, "seam gap {} mm", gap * 1000.0);

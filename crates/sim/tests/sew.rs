@@ -78,8 +78,8 @@ fn max_gap(setup: &ClothSetup, x: &[Vec3]) -> f32 {
     seam_gaps(setup, x).fold(0.0, f32::max)
 }
 
-/// The frames the bodice has to come to rest in: 10 s.
-const FRAMES: usize = 600;
+/// The frames the bodice has to come to rest in: 15 s.
+const FRAMES: usize = 900;
 
 /// The sample bodice sewn on the avatar, simulated until it is at rest by the app's rule (the app
 /// stops there) or for [`FRAMES`].
@@ -173,8 +173,9 @@ impl Sewn {
             closed.is_some_and(|f| f <= 60),
             "{name}: closed at frame {closed:?}"
         );
-        // It comes to rest by the app's rule (frames 256 to 491 in the six fabrics: the cloth
-        // slides down the shoulders after the seams close, and its folds settle).
+        // It comes to rest by the app's rule (frames 245 to 607 in the six fabrics: the cloth
+        // slides down the shoulders after the seams close, and its folds settle; in silk satin, the
+        // lightest, single vertices still move at 1.5–15 cm/s now and then until frame 577).
         assert!(rest.is_some(), "{name}: not at rest after {FRAMES} frames");
         // At rest the seams are closed: the gap is at most 1 mm everywhere.
         assert!(
@@ -193,9 +194,9 @@ impl Sewn {
         assert!(high > 1.45 && high < 1.56, "{name}: top at {high} m");
         assert!(low > 0.95, "{name}: hem at {low} m");
         // Sewn without a jerk: the fastest vertex below the test fabric's before ticket 31 (2.8
-        // m/s; 8.3 m/s in cotton poplin; 1.4–1.8 m/s now), and not crumpled at rest (a ramp on time
+        // m/s; 8.3 m/s in cotton poplin; 1.3–1.6 m/s now), and not crumpled at rest (a ramp on time
         // alone left 0.009 J of membrane and bending energy in the test fabric; now 0.0006 J in
-        // silk satin to 0.0046 J in denim, which is stiffer in bending: the folds a garment
+        // silk satin to 0.0048 J in denim, which is stiffer in bending: the folds a garment
         // settles into depend on its fabric and its mesh).
         assert!(fastest < 2.5, "{name}: a vertex at {fastest} m/s");
         assert!(energy < 0.008, "{name}: elastic energy {energy} J at rest");

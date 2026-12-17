@@ -66,7 +66,8 @@ pub const SEAM_DOUBLING: f32 = 0.02;
 /// the pieces together at about this speed, not with a jerk. Ticket 16 had 0.5; with the damper
 /// at twice that (1 m/s) the seams drew the cotton jersey's front over the bust at up to 0.9 m/s
 /// and a vertex there buckled off the body at 3.2 m/s. At 0.375 the fastest vertex of the sample
-/// bodice is 1.4 to 1.8 m/s in every fabric of the library, and its seams close 6 frames later.
+/// bodice was 1.4 to 1.8 m/s in every fabric of the library (1.3 to 1.6 m/s with the bending of
+/// ticket 32), and its seams close 6 frames later.
 pub const SEAM_SPEED: f32 = 0.375;
 /// An open seam closes no faster than this, m/s: the terminal speed of the damper on each seam
 /// spring's gap ([`crate::energy::spring_force`]). Twice [`SEAM_SPEED`]: a pair that closes at
