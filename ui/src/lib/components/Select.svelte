@@ -3,19 +3,19 @@
 One choice from a list that is too long for a segmented control: a fabric, a size, an avatar. Items
 with a `group` show under a small heading ("My fabrics"), in the order of their first item.
 
-Over 12 items, a search field sits at the top of the open list (ticket 45; the design system's
-Select page). Typing keeps the items whose name or group heading has the text (letter case and
-Vietnamese marks do not count: "lanh" finds "Vải lanh"). The field takes the focus when the list
-opens from a mouse or the keyboard, not from a touch (no screen keyboard until the person taps the
-field). The arrows, Home, End, Page Up, Page Down and Enter in the field move in the list and
-choose, as on the closed field; Escape closes the list.
+Over 12 items the open list has a search field at its top (ticket 45; the design system's Select
+page): Bits UI's Popover and Command, behind the same closed field. Typing keeps the items whose
+name or group heading has every word, without letter case or Vietnamese marks ("lanh" finds "Vải
+lanh"). The field takes the focus when a mouse or the keyboard opens the list, not a touch (no screen
+keyboard until the person taps the field). In the field the arrows move, Enter chooses and Escape
+closes.
 -->
 <script lang="ts">
-  import { Select } from 'bits-ui';
-  import { tick } from 'svelte';
+  import { Command, Popover, Select } from 'bits-ui';
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Search from '@lucide/svelte/icons/search';
+  import TextField from './TextField.svelte';
   import { getLocale, getPropContext } from '../context.js';
   import { uiText } from '../i18n.js';
 
@@ -33,21 +33,10 @@ choose, as on the closed field; Escape closes the list.
     /** Shown when nothing is selected: "Select a fabric". */
     placeholder?: string;
     disabled?: boolean;
-    /** A search field at the top of the open list. Default: more than 12 items. */
-    search?: boolean;
     onchange?: (value: string) => void;
     class?: string;
   }
-  let {
-    items,
-    value = $bindable(''),
-    label,
-    placeholder,
-    disabled = false,
-    search,
-    onchange,
-    class: cls,
-  }: Props = $props();
+  let { items, value = $bindable(''), label, placeholder, disabled = false, onchange, class: cls }: Props = $props();
 
   /** The number of items above which the list has a search field. */
   const SEARCH_ABOVE = 12;
@@ -58,33 +47,11 @@ choose, as on the closed field; Escape closes the list.
   const prop = getPropContext();
   const current = $derived(items.find((i) => i.value === value));
   const labelledBy = $derived(label ? labelId : prop?.labelId);
-  const searching = $derived(search ?? items.length > SEARCH_ABOVE);
-
-  let open = $state(false);
-  let query = $state('');
-  let trigger: HTMLElement | null = $state(null);
-  let field: HTMLInputElement | null = $state(null);
-  /** The option that the arrows reached, for the field's `aria-activedescendant`. */
-  let active: string | undefined = $state(undefined);
-  /** The pointer of the last press on the closed field: a touch does not focus the search field. */
-  let pointer = 'mouse';
-
-  /** Text without letter case and Vietnamese marks: "Vải lanh" → "vai lanh". */
-  function fold(text: string): string {
-    return text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/giu, 'd').toLowerCase();
-  }
-  const shown = $derived.by(() => {
-    const words = fold(query).split(/\s+/).filter(Boolean);
-    if (!searching || words.length === 0) return items;
-    return items.filter((item) => {
-      const text = fold(`${item.label} ${item.group ?? ''}`);
-      return words.every((word) => text.includes(word));
-    });
-  });
+  const searching = $derived(items.length > SEARCH_ABOVE);
   /** The items without a group, then each group. */
   const groups = $derived.by(() => {
     const list: { heading?: string; items: Item[] }[] = [{ items: [] }];
-    for (const item of shown) {
+    for (const item of items) {
       let group = list.find((g) => g.heading === item.group);
       if (!group) list.push((group = { heading: item.group, items: [] }));
       group.items.push(item);
@@ -92,153 +59,172 @@ choose, as on the closed field; Escape closes the list.
     return list.filter((g) => g.items.length > 0);
   });
 
-  let listbox: HTMLElement | null = $state(null);
-
-  /**
-   * Scrolls the list to the highlighted option. With a search field the listbox itself scrolls,
-   * not a Bits UI viewport: axe takes a listbox that a combobox controls for keyboard access,
-   * not a scrolling viewport inside it.
-   */
-  function reveal() {
-    const node = listbox?.querySelector<HTMLElement>('[data-highlighted]');
-    if (!listbox || !node) return;
-    const [list, item] = [listbox.getBoundingClientRect(), node.getBoundingClientRect()];
-    if (item.top < list.top) listbox.scrollTop -= list.top - item.top;
-    else if (item.bottom > list.bottom) listbox.scrollTop += item.bottom - list.bottom;
+  /** Text without letter case and Vietnamese marks: "Vải lanh" → "vai lanh". */
+  function fold(text: string): string {
+    return text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/giu, 'd').toLowerCase();
+  }
+  /** What the search finds in each item: its name and group heading, folded once per list. */
+  const searchText = $derived(new Map(items.map((item) => [item.value, fold(`${item.label} ${item.group ?? ''}`)])));
+  let words: { search: string; words: string[] } = { search: '', words: [] };
+  /** Command's filter: 1 when the item has every word of the search, else 0 (hidden). */
+  function filter(_value: string, search: string, keywords?: string[]): number {
+    if (words.search !== search) words = { search, words: fold(search).split(/\s+/).filter(Boolean) };
+    const text = keywords?.[0] ?? '';
+    return words.words.every((word) => text.includes(word)) ? 1 : 0;
   }
 
-  /** Sends a key to the closed field, where Bits UI moves the highlight and chooses. */
-  function press(key: string) {
-    trigger?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-    active = trigger?.getAttribute('aria-activedescendant') ?? undefined;
-    reveal();
-  }
+  let open = $state(false);
+  let query = $state('');
+  /** The highlighted option of the open list (Command's value). */
+  let highlighted = $state('');
+  let command: HTMLElement | null = $state(null);
+  let content: HTMLElement | null = $state(null);
+  /** The pointer of the last press on the closed field: a touch does not focus the search field. */
+  let pointer = 'mouse';
 
-  /** The search field takes the focus (not after a touch: no screen keyboard until a tap). */
-  function focusField() {
-    if (open && searching && pointer !== 'touch') field?.focus();
-  }
-
-  const KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp', 'Enter']);
-  function onFieldKeydown(event: KeyboardEvent) {
-    if (!KEYS.has(event.key) || event.isComposing) return;
-    event.preventDefault();
-    press(event.key);
-    if (event.key === 'Enter') trigger?.focus();
-  }
-
-  async function onQuery() {
-    await tick();
-    // The first item that is left gets the highlight, so Enter takes it.
-    press('Home');
-  }
-
-  async function onOpenChange(next: boolean) {
-    open = next;
-    if (next) {
-      query = '';
-      active = undefined;
-      await tick();
-      focusField();
-    } else if (document.activeElement === field) {
-      trigger?.focus();
-    }
-  }
-
-  /** A press in the search field (or between it and the options) is in the list, not outside it. */
-  function onInteractOutside(event: Event) {
-    const menu = field?.closest('.tl-select__menu');
-    if (menu && event.target instanceof Node && menu.contains(event.target)) event.preventDefault();
+  function choose(next: string) {
+    open = false;
+    value = next;
+    onchange?.(next);
   }
 </script>
 
-{#snippet option(item: Item)}
-  <Select.Item class="tl-menu__item" value={item.value} label={item.label} disabled={item.disabled}>
-    {#snippet children({ selected })}
-      <span class="tl-menu__check">
-        {#if selected}<Check class="tl-icon" aria-hidden="true" />{/if}
-      </span>
-      <span class="tl-menu__text">{item.label}</span>
-    {/snippet}
-  </Select.Item>
+{#snippet text(item: Item)}
+  <span class="tl-menu__check">{#if item.value === value}<Check class="tl-icon" aria-hidden="true" />{/if}</span>
+  <span class="tl-menu__text">{item.label}</span>
 {/snippet}
 
-{#snippet options()}
-  {#each groups as group (group.heading ?? '')}
-    {#if group.heading}
-      <Select.Group>
-        <Select.GroupHeading class="tl-menu__group">{group.heading}</Select.GroupHeading>
-        {#each group.items as item (item.value)}{@render option(item)}{/each}
-      </Select.Group>
-    {:else}
-      {#each group.items as item (item.value)}{@render option(item)}{/each}
-    {/if}
-  {/each}
+{#snippet list()}
+  <Command.Viewport class="tl-select__list" role="listbox" aria-labelledby={labelledBy}>
+    <Command.Empty class="tl-select__empty">{uiText(locale(), 'ui.noMatch', { query })}</Command.Empty>
+    {#each groups as group (group.heading ?? '')}
+      {#snippet options()}
+        {#each group.items as item (item.value)}
+          <Command.Item
+            class="tl-menu__item"
+            value={item.value}
+            keywords={[searchText.get(item.value) ?? '']}
+            disabled={item.disabled}
+            onSelect={() => choose(item.value)}
+          >
+            {@render text(item)}
+          </Command.Item>
+        {/each}
+      {/snippet}
+      {#if group.heading}
+        <Command.Group value={group.heading}>
+          <Command.GroupHeading class="tl-menu__group">{group.heading}</Command.GroupHeading>
+          <Command.GroupItems>{@render options()}</Command.GroupItems>
+        </Command.Group>
+      {:else}
+        {@render options()}
+      {/if}
+    {/each}
+  </Command.Viewport>
+{/snippet}
+
+{#snippet trigger()}
+  <span class="tl-select__value">{current?.label ?? placeholder ?? uiText(locale(), 'ui.selectOption')}</span>
+  <ChevronDown class="tl-icon" aria-hidden="true" />
 {/snippet}
 
 <div class={['tl-control', cls]}>
   {#if label}<span class="tl-label" id={labelId}>{label}</span>{/if}
-  <Select.Root
-    type="single"
-    bind:value={() => value, (v) => { value = v; onchange?.(v); }}
-    bind:open={() => open, onOpenChange}
-    {items}
-    {disabled}
-  >
-    <Select.Trigger
-      class="tl-field tl-select"
-      aria-labelledby={labelledBy}
-      bind:ref={trigger}
-      onpointerdowncapture={(event: PointerEvent) => (pointer = event.pointerType)}
-      onkeydowncapture={() => {
-        pointer = 'keyboard';
-        if (searching) requestAnimationFrame(reveal);
-      }}
-      onclick={() => setTimeout(focusField)}
+  {#if searching}
+    <Popover.Root
+      bind:open={
+        () => open,
+        (next) => {
+          open = next;
+          if (next) [query, highlighted] = ['', value];
+        }
+      }
     >
-      <span class="tl-select__value">{current?.label ?? placeholder ?? uiText(locale(), 'ui.selectOption')}</span>
-      <ChevronDown class="tl-icon" aria-hidden="true" />
-    </Select.Trigger>
-    <Select.Portal>
-      {#if searching}
-        <Select.Content sideOffset={4} collisionPadding={8} {onInteractOutside}>
-          {#snippet child({ props, wrapperProps })}
-            <div {...wrapperProps}>
-              <div class="tl-menu tl-select__menu">
-                <div class="tl-field tl-select__search">
-                  <Search class="tl-icon" aria-hidden="true" />
-                  <input
-                    bind:this={field}
-                    bind:value={query}
-                    type="search"
-                    autocomplete="off"
-                    spellcheck="false"
-                    aria-label={uiText(locale(), 'ui.search')}
-                    placeholder={uiText(locale(), 'ui.search')}
-                    aria-controls={props.id as string}
-                    aria-activedescendant={active}
-                    oninput={onQuery}
-                    onkeydown={onFieldKeydown}
-                  />
-                </div>
-                {#if shown.length === 0}
-                  <p class="tl-select__empty" role="status">{uiText(locale(), 'ui.noMatch', { query })}</p>
-                {/if}
-                <div {...props} class="tl-select__list" bind:this={listbox}>{@render options()}</div>
-              </div>
-            </div>
-          {/snippet}
-        </Select.Content>
-      {:else}
+      <Popover.Trigger
+        class="tl-field tl-select"
+        role="combobox"
+        aria-labelledby={labelledBy}
+        data-placeholder={current ? undefined : ''}
+        {disabled}
+        onpointerdowncapture={(event: PointerEvent) => (pointer = event.pointerType)}
+        onkeydown={(event: KeyboardEvent) => {
+          pointer = 'keyboard';
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            open = true;
+          }
+        }}
+      >
+        {@render trigger()}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          class="tl-menu tl-select__menu"
+          aria-labelledby={labelledBy}
+          sideOffset={4}
+          collisionPadding={8}
+          bind:ref={content}
+          onOpenAutoFocus={(event) => {
+            // The search field after a mouse or the keyboard, the list after a touch.
+            event.preventDefault();
+            (pointer === 'touch' ? command : content?.querySelector('input'))?.focus();
+          }}
+        >
+          <Command.Root class="tl-select__command" bind:value={highlighted} bind:ref={command} {filter}>
+            <Command.Input bind:value={query} aria-label={uiText(locale(), 'ui.search')}>
+              {#snippet child({ props })}
+                <TextField
+                  {...props}
+                  bind:value={query}
+                  icon={Search}
+                  class="tl-select__search"
+                  type="search"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder={uiText(locale(), 'ui.search')}
+                />
+              {/snippet}
+            </Command.Input>
+            <!-- The viewport is the listbox (the field's aria-controls, aria-activedescendant and the
+                 scrolling): axe takes a listbox that a combobox controls for keyboard access. -->
+            <Command.List class="tl-select__frame">
+              {#snippet child({ props })}<div {...props} role={undefined}>{@render list()}</div>{/snippet}
+            </Command.List>
+          </Command.Root>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  {:else}
+    <Select.Root type="single" bind:value={() => value, choose} {items} {disabled}>
+      <Select.Trigger class="tl-field tl-select" aria-labelledby={labelledBy}>{@render trigger()}</Select.Trigger>
+      <Select.Portal>
         <Select.Content
           class="tl-menu"
           sideOffset={4}
           collisionPadding={8}
           style="min-width: max(200px, var(--bits-select-anchor-width, 0px))"
         >
-          <Select.Viewport>{@render options()}</Select.Viewport>
+          <Select.Viewport>
+            {#each groups as group (group.heading ?? '')}
+              {#snippet options()}
+                {#each group.items as item (item.value)}
+                  <Select.Item class="tl-menu__item" value={item.value} label={item.label} disabled={item.disabled}>
+                    {@render text(item)}
+                  </Select.Item>
+                {/each}
+              {/snippet}
+              {#if group.heading}
+                <Select.Group>
+                  <Select.GroupHeading class="tl-menu__group">{group.heading}</Select.GroupHeading>
+                  {@render options()}
+                </Select.Group>
+              {:else}
+                {@render options()}
+              {/if}
+            {/each}
+          </Select.Viewport>
         </Select.Content>
-      {/if}
-    </Select.Portal>
-  </Select.Root>
+      </Select.Portal>
+    </Select.Root>
+  {/if}
 </div>
