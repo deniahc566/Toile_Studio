@@ -2,7 +2,7 @@
 
 **What to build:** Stretch follows the measured load–strain curve of the fabric (soft at first while the yarn crimp opens, then stiff), and bending gets softer after a fold. A garment that is tight on the body then shows the real strain and fit, and folds look like the real fabric.
 
-**Blocked by:** 18 Fabric library, 25 Fabric lab tests in the simulation, 32 Bending that holds at the garment mesh size (both change bending), 33 Fit map
+**Blocked by:** 18 Fabric library, 25 Fabric lab tests in the simulation, 32 Bending that holds at the garment mesh size (both change bending), 33 Fit map, 42 A fold that does not crush (it changes the same laws)
 
 **Status:** ready-for-agent (after the MVP)
 
