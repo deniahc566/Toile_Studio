@@ -1,39 +1,43 @@
-//! The solver on the GPU: `solver.wgsl` in six compute pipelines ([`ClothPipelines`], made once
+//! The solver on the GPU: `solver.wgsl` in eight compute pipelines ([`ClothPipelines`], made once
 //! per device) and the buffers of one [`ClothSetup`] ([`GpuCloth`]).
 //!
 //! **Buffers** (one bind group per entry point, group 0; every layout has only what its entry
 //! point uses, so the storage buffers per stage stay within WebGPU's default 8):
 //!
-//! | binding | buffer | per slot | usage | predict | solve | update | sew | normals | motion |
-//! |---|---|---|---|---|---|---|---|---|---|
-//! | 0 | params (uniform) | | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-//! | 1 | colour range (uniform, dynamic offset) | | | | ✓ | | | | |
-//! | 2 | positions `vec4` (w = 1) | 16 B | VERTEX, STORAGE | rw | rw | r | r | r | |
-//! | 3 | slots (velocity, previous, inertia) | 48 B | STORAGE | rw | r | rw | | | r |
-//! | 4 | vertices (mass, gravity share, pinned) | 16 B | STORAGE | r | | | | | r |
-//! | 5 | adjacency (offsets, entries) | | STORAGE | | r | | | r | |
-//! | 6 | triangles | | STORAGE | | r | | | r | |
-//! | 7 | hinges | | STORAGE | | r | | | | |
-//! | 8 | normals `vec4` (w = 0) | 16 B | VERTEX, STORAGE | | | | | rw | |
-//! | 9 | motion (one `vec4`) | | STORAGE, COPY_SRC | | | | | | rw |
-//! | 10 | body (uniform: the field's grid, the floor, friction range) | | | ✓ | ✓ | | | | |
-//! | 11 | field (`r16float` 3D texture, `textureLoad`) | | TEXTURE_BINDING, COPY_DST | r | r | | | | |
-//! | 12 | contacts (distance, friction, stiffness) | 16 B | STORAGE | r | r | | | | |
-//! | 13 | springs (seams, ticket 16: slots, weights, stiffness, last gap) | | STORAGE, COPY_DST, COPY_SRC | | r | | rw | | |
-//! | 16 | drag (uniform, 2064 B: up to 64 held vertices; tickets 17 and 34) | | UNIFORM, COPY_DST | | ✓ | | | | |
+//! | binding | buffer | per slot | usage | predict | solve | elements | update | limit | sew | normals | motion |
+//! |---|---|---|---|---|---|---|---|---|---|---|---|
+//! | 0 | params (uniform) | | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+//! | 1 | colour range (uniform, dynamic offset) | | | | ✓ | | | | | | |
+//! | 2 | positions `vec4` (w = 1) | 16 B | VERTEX, STORAGE | rw | rw | r | r | | r | r | |
+//! | 3 | slots (velocity, previous, inertia) | 48 B | STORAGE | rw | r | r | rw | rw | | | r |
+//! | 4 | vertices (mass, gravity share, pinned) | 16 B | STORAGE | r | | | | r | | | r |
+//! | 5 | adjacency (offsets, entries) | | STORAGE | | r | | r | | | r | |
+//! | 6 | triangles | | STORAGE | | r | r | | | | r | |
+//! | 7 | hinges | | STORAGE | | r | r | | | | | |
+//! | 8 | normals `vec4` (w = 0) | 16 B | VERTEX, STORAGE | | | | | | | rw | |
+//! | 9 | motion (two `vec4`: a reading; the energy check's excess and slack) | | STORAGE, COPY_SRC, COPY_DST | | | | | rw | | | rw |
+//! | 10 | body (uniform: the field's grid, the floor, friction range) | | | ✓ | ✓ | | | | | | |
+//! | 11 | field (`r16float` 3D texture, `textureLoad`) | | TEXTURE_BINDING, COPY_DST | r | r | | | | | | |
+//! | 12 | contacts (distance, friction, stiffness) | 16 B | STORAGE | r | r | | | | | | |
+//! | 13 | springs (seams, ticket 16: slots, weights, stiffness, last gap) | | STORAGE, COPY_DST, COPY_SRC | | r | r | | | rw | | |
+//! | 14 | changes (ticket 42: the change of each element's energy in a step; springs, triangles, hinges) | 4 B per element | STORAGE | | | rw | r | | | | |
+//! | 16 | drag (uniform, 2064 B: up to 64 held vertices; tickets 17 and 34) | | UNIFORM, COPY_DST | | ✓ | | ✓ | | | | |
 //!
-//! Storage buffers per stage: predict 4, solve 7, update 2, sew 2, normals 4, motion 3 (1 of the
-//! default 8 is free in `solve`; the drag of tickets 17 and 34 is a uniform). Uniform buffers per
-//! stage: 4 in `solve` (params for the seams' damper of ticket 31, colour range, body, drag; the
-//! default is 12; the drag's 2064 B are far within the default 64 KiB per binding). The index
-//! buffer (u32, the triangles' corners) is for drawing only.
+//! Storage buffers per stage: predict 4, solve 7, elements 6, update 4, limit 3, sew 2, normals 4,
+//! motion 3 (1 of the default 8 is free in `solve`; the drag of tickets 17 and 34 is a uniform).
+//! Uniform buffers per stage: 4 in `solve` (params for the seams' damper of ticket 31, colour
+//! range, body, drag; the default is 12; the drag's 2064 B are far within the default 64 KiB per
+//! binding). The index buffer (u32, the triangles' corners) is for drawing only.
 //! The body's field (ticket 15) is a texture, not a storage buffer: it is made once per body and
 //! device ([`ClothPipelines`] keeps the last one, so a cloth built again does not upload it
 //! again) and filled by the first frame that uses it (a copy from a staging buffer).
 //!
 //! **A frame** ([`GpuCloth::step`]): one compute pass; for each of the `substeps` steps: `predict`,
 //! `iterations` × (`solve` once per colour, the colour's slot range at its dynamic offset),
-//! `update`, and `sew` if the cloth has seams (the stiffness of the open ones that close slowly
+//! `element_energy` (one thread per element: the change of its energy; ticket 42), `update` (the
+//! velocities, and the change of the energy each slot owns: its motion, its drag springs and the
+//! elements whose first corner it is), `limit_energy` (one workgroup: if the step gained energy,
+//! the velocities are scaled so that it did not; ticket 42), and `sew` if the cloth has seams (the stiffness of the open ones that close slowly
 //! rises: it is GPU state, so frames can be recorded many at a time); then `vertex_normals`.
 //! Every few frames also `measure_motion` and a copy of its 16 bytes into a mappable buffer,
 //! mapped without waiting ([`GpuCloth::motion`] picks it up in a later frame; one read in
@@ -61,6 +65,7 @@ use wgpu::util::DeviceExt;
 
 use crate::body::{Body, CONTACT_RANGE, FRICTION_SPEED, HARD_SHARE};
 use crate::drag::{Drag, MAX_POINTS};
+use crate::energy::energy_slack;
 use crate::params::{REST_TIME, SimParams, is_calm};
 use crate::remesh::ClothState;
 use crate::setup::{ClothSetup, Contact, Spring};
@@ -70,7 +75,7 @@ use crate::sew::seam_ramp;
 pub const SHADER: &str = include_str!("solver.wgsl");
 /// Threads per workgroup of the per-slot entry points (`WORKGROUP` in the shader).
 pub const WORKGROUP: u32 = 64;
-/// Threads of the one `measure_motion` workgroup (`MOTION_WORKGROUP`).
+/// Threads of the one `measure_motion` and `limit_energy` workgroup (`MOTION_WORKGROUP`).
 pub const MOTION_WORKGROUP: u32 = 256;
 /// The most storage buffers one entry point binds (`solve`).
 pub const STORAGE_BUFFERS_PER_STAGE: u32 = 7;
@@ -78,8 +83,8 @@ pub const STORAGE_BUFFERS_PER_STAGE: u32 = 7;
 pub const UNIFORM_BUFFERS_PER_STAGE: u32 = 4;
 /// The largest binding number (the drag; the seams' `springs` are 13).
 const LAST_BINDING: u32 = DRAG_BINDING;
-/// Workgroup memory of `measure_motion`, bytes.
-const MOTION_WORKGROUP_BYTES: u32 = 3 * 4 * MOTION_WORKGROUP;
+/// Workgroup memory of `limit_energy`, bytes (four sums; `measure_motion` uses three).
+const MOTION_WORKGROUP_BYTES: u32 = 4 * 4 * MOTION_WORKGROUP;
 /// Frames between two motion readings (a reading takes one or two frames to come back).
 pub const MOTION_EVERY: u64 = 6;
 /// The binding of the drag uniform (ticket 17).
@@ -96,24 +101,30 @@ pub struct ParamsUniform {
     pub keep_h: f32,
     /// The seam spring count (ticket 16).
     pub springs: u32,
-    pub pad: u32,
+    /// The triangle count (ticket 42: `element_energy`).
+    pub triangles: u32,
     /// The seams' stiffness ramp and damping ([`seam_ramp`]).
     pub seam: [f32; 4],
+    /// The hinge count (ticket 42: `element_energy`).
+    pub hinges: u32,
+    pub pad: [u32; 3],
 }
 
 impl ParamsUniform {
-    /// The same numbers as `CpuSolver::step`.
-    pub fn new(params: &SimParams, count: usize, springs: usize) -> Self {
+    /// The same numbers as `CpuSolver::step`, and the counts of `setup`.
+    pub fn new(params: &SimParams, setup: &ClothSetup) -> Self {
         let h = params.step();
         let gravity = params.gravity * (h * h);
         let keep = (1.0 - params.air_damping * h).max(0.0);
         Self {
             gravity: [gravity.x, gravity.y, gravity.z, h],
-            count: count as u32,
+            count: setup.vertex_count() as u32,
             keep_h: keep * h,
-            springs: springs as u32,
-            pad: 0,
+            springs: setup.springs.len() as u32,
+            triangles: setup.triangles.len() as u32,
             seam: seam_ramp(params),
+            hinges: setup.hinges.len() as u32,
+            pad: [0; 3],
         }
     }
 }
@@ -265,7 +276,7 @@ pub fn check_limits(limits: &wgpu::Limits) -> Result<(), LimitError> {
     )?;
     need(
         limits.max_compute_workgroup_storage_size >= MOTION_WORKGROUP_BYTES,
-        "its compute workgroup memory is smaller than 3 KB",
+        "its compute workgroup memory is smaller than 4 KB",
     )
 }
 
@@ -275,7 +286,9 @@ pub fn check_limits(limits: &wgpu::Limits) -> Result<(), LimitError> {
 pub struct ClothPipelines {
     predict: Kernel,
     solve: Kernel,
+    elements: Kernel,
     update: Kernel,
+    limit: Kernel,
     sew: Kernel,
     normals: Kernel,
     motion: Kernel,
@@ -413,7 +426,7 @@ fn binding_type(binding: u32) -> wgpu::BindingType {
             view_dimension: wgpu::TextureViewDimension::D3,
             multisampled: false,
         },
-        2 | 3 | 8 | 9 | 13 => storage(false),
+        2 | 3 | 8 | 9 | 13 | 14 => storage(false),
         DRAG_BINDING => wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
             has_dynamic_offset: false,
@@ -468,7 +481,9 @@ impl ClothPipelines {
         Ok(Self {
             predict: kernel("predict", &PREDICT),
             solve: kernel("solve", &SOLVE),
+            elements: kernel("element_energy", &ELEMENTS),
             update: kernel("update", &UPDATE),
+            limit: kernel("limit_energy", &LIMIT),
             sew: kernel("sew", &SEW),
             normals: kernel("vertex_normals", &NORMALS),
             motion: kernel("measure_motion", &MOTION),
@@ -502,7 +517,9 @@ impl ClothPipelines {
 /// The bindings of each entry point (the table in the module docs).
 pub const PREDICT: [u32; 7] = [0, 2, 3, 4, 10, 11, 12];
 pub const SOLVE: [u32; 12] = [0, 1, 2, 3, 5, 6, 7, 10, 11, 12, 13, DRAG_BINDING];
-pub const UPDATE: [u32; 3] = [0, 2, 3];
+pub const ELEMENTS: [u32; 7] = [0, 2, 3, 6, 7, 13, 14];
+pub const UPDATE: [u32; 6] = [0, 2, 3, 5, 14, DRAG_BINDING];
+pub const LIMIT: [u32; 4] = [0, 3, 4, 9];
 pub const SEW: [u32; 3] = [0, 2, 13];
 pub const NORMALS: [u32; 5] = [0, 2, 5, 6, 8];
 pub const MOTION: [u32; 4] = [0, 3, 4, 9];
@@ -646,7 +663,9 @@ pub struct GpuCloth {
     body: Arc<BodyTexture>,
     predict: wgpu::BindGroup,
     solve: wgpu::BindGroup,
+    elements: wgpu::BindGroup,
     update: wgpu::BindGroup,
+    limit: wgpu::BindGroup,
     sew: wgpu::BindGroup,
     normals_group: wgpu::BindGroup,
     motion_group: wgpu::BindGroup,
@@ -661,6 +680,8 @@ pub struct GpuCloth {
     /// The drag uniform and the drag in it (ticket 17).
     drag_buffer: wgpu::Buffer,
     drag: Option<Drag>,
+    /// The energy check's slack (ticket 42, [`energy_slack`]).
+    slack: f32,
 }
 
 impl GpuCloth {
@@ -679,6 +700,7 @@ impl GpuCloth {
             setup.triangles.len() * std::mem::size_of::<crate::Triangle>(),
             setup.hinges.len() * std::mem::size_of::<crate::Hinge>(),
             setup.springs.len() * std::mem::size_of::<Spring>(),
+            element_count(&setup) * 4,
         ]
         .into_iter()
         .max()
@@ -692,7 +714,10 @@ impl GpuCloth {
                 "the cloth ({count} vertices) needs a {largest}-byte buffer"
             )));
         }
-        if count.div_ceil(WORKGROUP as usize) > limits.max_compute_workgroups_per_dimension as usize
+        if count
+            .max(element_count(&setup))
+            .div_ceil(WORKGROUP as usize)
+            > limits.max_compute_workgroups_per_dimension as usize
         {
             return Err(LimitError(format!(
                 "the cloth has too many vertices ({count})"
@@ -767,10 +792,16 @@ impl GpuCloth {
             bytemuck::cast_slice(&setup.springs),
             storage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
         );
+        let changes = init(
+            "cloth energy changes",
+            bytemuck::cast_slice(&vec![0.0f32; element_count(&setup)]),
+            storage,
+        );
+        let slack = energy_slack(&setup.masses);
         let motion = init(
             "cloth motion",
-            &[0; 16],
-            storage | wgpu::BufferUsages::COPY_SRC,
+            bytemuck::cast_slice(&motion_start(slack)),
+            storage | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
         );
         let contacts = init(
             "cloth contacts",
@@ -793,9 +824,8 @@ impl GpuCloth {
         // The uniforms: the params at 0, the colour ranges after, one per stride.
         let stride = pipelines.range_stride as usize;
         let mut uniforms = vec![0u8; stride * (1 + setup.colors.len())];
-        uniforms[..std::mem::size_of::<ParamsUniform>()].copy_from_slice(bytemuck::bytes_of(
-            &ParamsUniform::new(&params, count, setup.springs.len()),
-        ));
+        uniforms[..std::mem::size_of::<ParamsUniform>()]
+            .copy_from_slice(bytemuck::bytes_of(&ParamsUniform::new(&params, &setup)));
         let mut range_offsets = Vec::with_capacity(setup.colors.len());
         for (c, colour) in setup.colors.iter().enumerate() {
             let offset = stride * (1 + c);
@@ -838,6 +868,7 @@ impl GpuCloth {
                 11 => wgpu::BindingResource::TextureView(&body.view),
                 12 => contacts.as_entire_binding(),
                 13 => springs.as_entire_binding(),
+                14 => changes.as_entire_binding(),
                 DRAG_BINDING => drag_buffer.as_entire_binding(),
                 _ => motion.as_entire_binding(),
             }
@@ -859,7 +890,9 @@ impl GpuCloth {
         };
         let predict = group(&pipelines.predict);
         let solve = group(&pipelines.solve);
+        let elements = group(&pipelines.elements);
         let update = group(&pipelines.update);
+        let limit = group(&pipelines.limit);
         let sew = group(&pipelines.sew);
         let normals_group = group(&pipelines.normals);
         let motion_group = group(&pipelines.motion);
@@ -879,7 +912,9 @@ impl GpuCloth {
             body,
             predict,
             solve,
+            elements,
             update,
+            limit,
             sew,
             normals_group,
             motion_group,
@@ -890,6 +925,7 @@ impl GpuCloth {
             busy: Arc::new(AtomicBool::new(false)),
             drag_buffer,
             drag: None,
+            slack,
         })
     }
 
@@ -973,6 +1009,7 @@ impl GpuCloth {
         let count = self.setup.vertex_count() as u32;
         let groups = count.div_ceil(WORKGROUP);
         let springs = self.setup.springs.len() as u32;
+        let elements = element_count(&self.setup) as u32;
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("cloth"),
             timestamp_writes: None,
@@ -993,9 +1030,17 @@ impl GpuCloth {
                         pass.dispatch_workgroups(n.div_ceil(WORKGROUP), 1, 1);
                     }
                 }
+                if elements > 0 {
+                    pass.set_pipeline(&pipelines.elements.pipeline);
+                    pass.set_bind_group(0, &self.elements, &[]);
+                    pass.dispatch_workgroups(elements.div_ceil(WORKGROUP), 1, 1);
+                }
                 pass.set_pipeline(&pipelines.update.pipeline);
                 pass.set_bind_group(0, &self.update, &[]);
                 pass.dispatch_workgroups(groups, 1, 1);
+                pass.set_pipeline(&pipelines.limit.pipeline);
+                pass.set_bind_group(0, &self.limit, &[]);
+                pass.dispatch_workgroups(1, 1, 1);
                 if springs > 0 {
                     pass.set_pipeline(&pipelines.sew.pipeline);
                     pass.set_bind_group(0, &self.sew, &[]);
@@ -1070,6 +1115,12 @@ impl GpuCloth {
             // The seams start soft again.
             queue.write_buffer(&self.springs, 0, bytemuck::cast_slice(&self.setup.springs));
         }
+        // The energy check starts again (ticket 42).
+        queue.write_buffer(
+            &self.motion,
+            16,
+            bytemuck::cast_slice(&motion_start(self.slack)[1]),
+        );
         self.frames = 0;
         self.epoch += 1;
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1104,6 +1155,12 @@ impl GpuCloth {
         if !state.springs.is_empty() {
             queue.write_buffer(&self.springs, 0, bytemuck::cast_slice(&state.springs));
         }
+        // The energy check starts again (ticket 42).
+        queue.write_buffer(
+            &self.motion,
+            16,
+            bytemuck::cast_slice(&motion_start(self.slack)[1]),
+        );
         self.frames = 0;
         self.epoch += 1;
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1183,6 +1240,18 @@ impl GpuCloth {
     }
 }
 
+/// The elements of `setup` that `element_energy` measures (ticket 42): seam springs, triangles,
+/// hinges.
+fn element_count(setup: &ClothSetup) -> usize {
+    setup.springs.len() + setup.triangles.len() + setup.hinges.len()
+}
+
+/// The motion buffer at the start: no reading, and the energy check (ticket 42) with no excess and
+/// its slack.
+fn motion_start(slack: f32) -> [[f32; 4]; 2] {
+    [[0.0; 4], [0.0, slack, 0.0, 0.0]]
+}
+
 /// The first positions as `vec4` (w = 1).
 fn first_positions(setup: &ClothSetup) -> Vec<[f32; 4]> {
     setup
@@ -1232,7 +1301,9 @@ mod tests {
         for (name, bindings) in [
             ("predict", &PREDICT[..]),
             ("solve", &SOLVE[..]),
+            ("element_energy", &ELEMENTS[..]),
             ("update", &UPDATE[..]),
+            ("limit_energy", &LIMIT[..]),
             ("sew", &SEW[..]),
             ("vertex_normals", &NORMALS[..]),
             ("measure_motion", &MOTION[..]),
@@ -1350,6 +1421,9 @@ mod tests {
             }
         };
         assert_eq!(value("FOLD_CAP"), crate::energy::FOLD_CAP as f64);
+        assert_eq!(value("AREA_FLOOR"), crate::energy::AREA_FLOOR as f64);
+        assert_eq!(value("ENERGY_SHARE"), crate::energy::ENERGY_SHARE as f64);
+        assert_eq!(value("MOTION_WORKGROUP"), MOTION_WORKGROUP as f64);
         assert_eq!(value("MAX_DRAG_POINTS"), MAX_POINTS as f64);
     }
 
@@ -1371,13 +1445,21 @@ mod tests {
     #[test]
     fn the_params_are_the_cpu_steps_numbers() {
         let params = SimParams::INTERACTIVE;
-        let uniform = ParamsUniform::new(&params, 7, 3);
+        let setup = ClothSetup {
+            positions: vec![glam::Vec3::ZERO; 7],
+            springs: vec![bytemuck::Zeroable::zeroed(); 3],
+            triangles: vec![bytemuck::Zeroable::zeroed(); 5],
+            hinges: vec![bytemuck::Zeroable::zeroed(); 4],
+            ..ClothSetup::default()
+        };
+        let uniform = ParamsUniform::new(&params, &setup);
         let h = params.step();
         assert_eq!(uniform.gravity[3], h);
         assert_eq!(uniform.gravity[1], -9.81 * (h * h));
         assert_eq!(uniform.count, 7);
         assert_eq!(uniform.keep_h, (1.0 - params.air_damping * h) * h);
         assert_eq!(uniform.springs, 3);
+        assert_eq!((uniform.triangles, uniform.hinges), (5, 4));
         // An open seam's stiffness doubles in SEAM_DOUBLING seconds while it closes slower than
         // SEAM_SPEED.
         let steps = crate::sew::SEAM_DOUBLING / h;

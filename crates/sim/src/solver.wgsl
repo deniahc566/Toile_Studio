@@ -5,8 +5,8 @@
 //
 // Every buffer is declared once here; each entry point's bind group layout (gpu.rs) has only the
 // bindings it uses. Storage buffers per entry point (WebGPU's default limit is 8 per stage):
-// predict 4, solve 7, update 2, sew 2, normals 4, motion 3. The body's field is a texture
-// (ticket 15).
+// predict 4, solve 7, element_energy 6, update 4, limit 3, sew 2, normals 4, motion 3. The body's
+// field is a texture (ticket 15).
 
 struct Params {
     // xyz: the gravity drop of one step, g h² (m); w: h (s).
@@ -17,10 +17,16 @@ struct Params {
     keep_h: f32,
     // The seam spring count (ticket 16).
     springs: u32,
-    _pad: u32,
+    // The triangle count (ticket 42: `element_energy`).
+    triangles: u32,
     // The seams' numbers (sew.rs `seam_ramp`): the growth of one step, the closed gap (m), the
     // closing speed in one step (m), the damping per metre of gap 1 / (SEAM_TOP_SPEED h) (1/m).
     seam: vec4<f32>,
+    // The hinge count (ticket 42: `element_energy`).
+    hinges: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
 }
 
 // The slots of one colour (one per colour, at a dynamic offset).
@@ -33,11 +39,13 @@ struct Range {
 
 // The moving state of one slot.
 struct Slot {
-    // xyz: m/s.
+    // xyz: m/s; w: from `update` to `limit_energy`, the change of the energy the slot owns over
+    // the step (J).
     velocity: vec4<f32>,
     // xyz: the position at the start of the step.
     previous: vec4<f32>,
-    // xyz: the inertia target y of the step; w: m / h², or −1 for a pinned slot.
+    // xyz: the inertia target y of the step (from `update` to `limit_energy`, the velocity the
+    // step started from, ticket 42); w: m / h², or −1 for a pinned slot.
     inertia: vec4<f32>,
 }
 
@@ -68,7 +76,9 @@ struct Spring {
     stiffness: vec4<f32>,
 }
 
-// One reading of the cloth's motion: x Σ m |v|², y Σ m, z max |v|², w the slot count.
+// motion[0], one reading of the cloth's motion: x Σ m |v|², y Σ m, z max |v|², w the slot count.
+// motion[1], the energy check (ticket 42, `limit_energy`): x how far the cloth's energy is above
+// the lowest it has had (J), y the slack (energy.rs `energy_slack`, J).
 alias Motion = vec4<f32>;
 
 // A held vertex (ticket 34, drag.rs `DragPoint`): goal xyz its target (m), w its spring (N/m).
@@ -122,6 +132,12 @@ const MOTION_WORKGROUP: u32 = 256u;
 const MAX_DRAG_POINTS: u32 = 64u;
 // energy.rs `FOLD_CAP`: the largest sin²(θ / 2) a hinge's energy follows exactly.
 const FOLD_CAP: f32 = 0.99;
+// energy.rs `AREA_FLOOR`: the share of its rest area below which a triangle's area term starts
+// (ticket 42).
+const AREA_FLOOR: f32 = 0.7;
+// energy.rs `ENERGY_SHARE`: the most of its kinetic energy a cloth gives to the energy check in
+// one step (ticket 42).
+const ENERGY_SHARE: f32 = 0.2;
 // The distance outside the body's grid (body.rs `FAR`).
 const FAR: f32 = 1.0e9;
 
@@ -144,6 +160,9 @@ const FAR: f32 = 1.0e9;
 @group(0) @binding(12) var<storage, read> contacts: array<Contact>;
 // The seam springs (ticket 16): `solve` reads them, `sew` raises the stiffness of the open ones.
 @group(0) @binding(13) var<storage, read_write> springs: array<Spring>;
+// The change of each element's energy over a step (ticket 42): the seam springs, then the
+// triangles, then the hinges. `element_energy` writes it, `update` adds up what each slot owns.
+@group(0) @binding(14) var<storage, read_write> changes: array<f32>;
 // Written by the CPU when the pointer moves (gpu.rs `set_drag`).
 @group(0) @binding(16) var<uniform> drag: Drag;
 
@@ -389,15 +408,35 @@ fn membrane(t: Triangle, corner: u32, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32
     let kw = t.stiffness.x;
     let kf = t.stiffness.y;
     let ks = t.stiffness.z;
-    let s00 = kw * (0.5 * (dot(fw, fw) - 1.0));
-    let s11 = kf * (0.5 * (dot(ff, ff) - 1.0));
-    let s01 = ks * dot(fw, ff);
-    var out: Block;
-    out.gradient = fw * (s00 * g0 + s01 * g1) + ff * (s01 * g0 + s11 * g1);
-    let q = fw * g1 + ff * g0;
+    let ww = dot(fw, fw);
+    let wf = dot(fw, ff);
+    let fff = dot(ff, ff);
+    let s00 = kw * (0.5 * (ww - 1.0));
+    let s11 = kf * (0.5 * (fff - 1.0));
+    let s01 = ks * wf;
     let stress = max(s00 * g0 * g0 + 2.0 * s01 * g0 * g1 + s11 * g1 * g1, 0.0);
+    // The area term (ticket 42; energy.rs `membrane_force`), folded into the StVK sums.
+    var t00 = s00;
+    var t01 = s01;
+    var t11 = s11;
+    var block = mat3x3<f32>();
+    let jj = ww * fff - wf * wf;
+    if jj < AREA_FLOOR * AREA_FLOOR && jj > 0.0 {
+        let j = sqrt(jj);
+        let k = min(kw, kf);
+        let floor = AREA_FLOOR * AREA_FLOOR;
+        let area = k * (1.0 - floor / jj) / j;
+        t00 += area * fff;
+        t01 -= area * wf;
+        t11 += area * ww;
+        let r = fw * (g0 * fff - g1 * wf) + ff * (g1 * ww - g0 * wf);
+        block = outer(r, r * (2.0 * k * floor / (jj * jj * j)));
+    }
+    var out: Block;
+    out.gradient = fw * (t00 * g0 + t01 * g1) + ff * (t01 * g0 + t11 * g1);
+    let q = fw * g1 + ff * g0;
     out.hessian = outer(fw, fw * (kw * g0 * g0)) + outer(ff, ff * (kf * g1 * g1)) + outer(q, q * ks)
-        + diagonal(stress);
+        + diagonal(stress) + block;
     return out;
 }
 
@@ -510,7 +549,90 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// 3. Update: the velocities (cpu.rs, step 3).
+// 3. Update: the velocities, and the change of the energy each slot owns over the step (ticket
+// 42; cpu.rs, step 3: `slot_energy`). First `element_energy`, one thread per element: the
+// change of its energy, so that `update` only adds up the elements a slot owns (computed in
+// `update`, each lane of a SIMD group ran the energies of every kind for every entry).
+
+// energy.rs `membrane_energy`.
+fn membrane_energy(t: Triangle, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>) -> f32 {
+    let e1 = x1 - x0;
+    let e2 = x2 - x0;
+    let fw = e1 * t.dm_inv.x + e2 * t.dm_inv.z;
+    let ff = e1 * t.dm_inv.y + e2 * t.dm_inv.w;
+    let ww = dot(fw, fw);
+    let wf = dot(fw, ff);
+    let fff = dot(ff, ff);
+    let e00 = 0.5 * (ww - 1.0);
+    let e11 = 0.5 * (fff - 1.0);
+    let e01 = 0.5 * wf;
+    let kw = t.stiffness.x;
+    let kf = t.stiffness.y;
+    let stvk = 0.5 * kw * e00 * e00 + 0.5 * kf * e11 * e11 + 2.0 * t.stiffness.z * e01 * e01;
+    let jj = ww * fff - wf * wf;
+    if jj < AREA_FLOOR * AREA_FLOOR && jj > 0.0 {
+        let j = sqrt(jj);
+        let gap = AREA_FLOOR - j;
+        return stvk + min(kw, kf) * gap * gap / j;
+    }
+    return stvk;
+}
+
+// energy.rs `hinge_energy`.
+fn hinge_energy(hinge: Hinge, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>, x3: vec3<f32>) -> f32 {
+    let s = (x0 - x3) * hinge.w.x + (x1 - x3) * hinge.w.y + (x2 - x3) * hinge.w.z;
+    let ss = dot(s, s);
+    let q = ss * hinge.w.w;
+    if q <= FOLD_CAP {
+        return 0.5 * ss / (1.0 - q);
+    }
+    let r = 1.0 / (1.0 - FOLD_CAP);
+    return 0.5 * (ss * r * r - FOLD_CAP * r * (r - 1.0) / hinge.w.w);
+}
+
+// drag.rs `DragPoint::energy`.
+fn drag_energy(point: DragPoint, x: vec3<f32>) -> f32 {
+    let d = x - point.goal.xyz;
+    let s = sqrt(dot(d, d));
+    if s > drag.reach {
+        return point.goal.w * drag.reach * (s - 0.5 * drag.reach);
+    }
+    return 0.5 * point.goal.w * s * s;
+}
+
+// The change of the energy of one element over the step (the same operations as in cpu.rs
+// `slot_energy`): element `e` is spring e, then triangle e − springs, then hinge
+// e − springs − triangles.
+@compute @workgroup_size(WORKGROUP)
+fn element_energy(@builtin(global_invocation_id) id: vec3<u32>) {
+    let e = id.x;
+    if e < params.springs {
+        // energy.rs `spring_energy`, at the stiffness now.
+        let spring = springs[e];
+        let gap = spring_gap(spring);
+        let before = spring_gap_before(spring);
+        changes[e] = 0.5 * spring.stiffness.x * dot(gap, gap)
+            - 0.5 * spring.stiffness.x * dot(before, before);
+        return;
+    }
+    let n = e - params.springs;
+    if n < params.triangles {
+        let t = triangles[n];
+        changes[e] = membrane_energy(t, positions[t.v.x].xyz, positions[t.v.y].xyz,
+                positions[t.v.z].xyz)
+            - membrane_energy(t, slots[t.v.x].previous.xyz, slots[t.v.y].previous.xyz,
+                slots[t.v.z].previous.xyz);
+        return;
+    }
+    let k = n - params.triangles;
+    if k < params.hinges {
+        let hinge = hinges[k];
+        changes[e] = hinge_energy(hinge, positions[hinge.v.x].xyz, positions[hinge.v.y].xyz,
+                positions[hinge.v.z].xyz, positions[hinge.v.w].xyz)
+            - hinge_energy(hinge, slots[hinge.v.x].previous.xyz, slots[hinge.v.y].previous.xyz,
+                slots[hinge.v.z].previous.xyz, slots[hinge.v.w].previous.xyz);
+    }
+}
 
 @compute @workgroup_size(WORKGROUP)
 fn update(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -518,11 +640,132 @@ fn update(@builtin(global_invocation_id) id: vec3<u32>) {
     if i >= params.count {
         return;
     }
+    let x = positions[i].xyz;
+    let p = slots[i].previous.xyz;
+    let k = slots[i].inertia.w;
     var v = vec3<f32>(0.0);
-    if slots[i].inertia.w >= 0.0 {
-        v = (positions[i].xyz - slots[i].previous.xyz) / params.gravity.w;
+    var start = vec3<f32>(0.0);
+    var change = 0.0;
+    if k >= 0.0 {
+        // Kinetic and gravity energy: m / h² (½ (|d|² − |d₀|²) − g h² · d).
+        let d = x - p;
+        let old = slots[i].velocity.xyz * params.keep_h;
+        v = d / params.gravity.w;
+        start = old / params.gravity.w;
+        change = k * (0.5 * (dot(d, d) - dot(old, old)) - dot(params.gravity.xyz, d));
     }
-    slots[i].velocity = vec4<f32>(v, 0.0);
+    for (var n = 0u; n < drag.count; n++) {
+        if drag.points[n].slot == i {
+            change += drag_energy(drag.points[n], x) - drag_energy(drag.points[n], p);
+        }
+    }
+    // The elements whose first corner the slot is, in the order of its entries.
+    let first = adjacency[i];
+    let last = adjacency[i + 1u];
+    for (var e = first; e < last; e++) {
+        let entry = adjacency[e];
+        if ((entry >> 28u) & 3u) != 0u {
+            continue;
+        }
+        let kind = entry >> 30u;
+        let element = entry & ELEMENT_MASK;
+        if kind == KIND_SPRING {
+            change += changes[element];
+        } else if kind == KIND_TRIANGLE {
+            change += changes[params.springs + element];
+        } else if kind == KIND_HINGE {
+            change += changes[params.springs + params.triangles + element];
+        }
+    }
+    slots[i].velocity = vec4<f32>(v, change);
+    slots[i].inertia = vec4<f32>(start, k);
+}
+
+// The energy check (ticket 42; cpu.rs, step 3, and energy.rs `limit_energy`): the excess so far
+// and the changes, and the kinetic energy of the velocity the step started from, the cross term
+// and that of the step's change of velocity, added up in one workgroup (each thread a strided
+// share, the first thread's change from the excess, then a tree, as in `measure_motion`). If the
+// excess is more than the slack, the kinetic energy pays for the part above it: from the step's
+// change of velocity if that is enough, else from every velocity.
+
+var<workgroup> gain_sum: array<f32, MOTION_WORKGROUP>;
+var<workgroup> start_sum: array<f32, MOTION_WORKGROUP>;
+var<workgroup> cross_sum: array<f32, MOTION_WORKGROUP>;
+var<workgroup> change_sum: array<f32, MOTION_WORKGROUP>;
+
+@compute @workgroup_size(MOTION_WORKGROUP)
+fn limit_energy(@builtin(local_invocation_index) t: u32) {
+    // Read before the first barrier; only thread 0 writes it, after the last.
+    let carried = motion[1];
+    var gain = 0.0;
+    if t == 0u {
+        gain = carried.x;
+    }
+    var sa = 0.0;
+    var sb = 0.0;
+    var sc = 0.0;
+    for (var i = t; i < params.count; i += MOTION_WORKGROUP) {
+        let m = vertices[i].x;
+        let a = slots[i].inertia.xyz;
+        let v = slots[i].velocity;
+        let d = v.xyz - a;
+        gain += v.w;
+        sa += 0.5 * m * dot(a, a);
+        sb += m * dot(a, d);
+        sc += 0.5 * m * dot(d, d);
+    }
+    gain_sum[t] = gain;
+    start_sum[t] = sa;
+    cross_sum[t] = sb;
+    change_sum[t] = sc;
+    workgroupBarrier();
+    for (var stride = MOTION_WORKGROUP / 2u; stride > 0u; stride /= 2u) {
+        if t < stride {
+            gain_sum[t] += gain_sum[t + stride];
+            start_sum[t] += start_sum[t + stride];
+            cross_sum[t] += cross_sum[t + stride];
+            change_sum[t] += change_sum[t + stride];
+        }
+        workgroupBarrier();
+    }
+    // energy.rs `limit_energy`.
+    let excess = max(gain_sum[0], 0.0);
+    let over = excess - carried.y;
+    let a = start_sum[0];
+    let b = cross_sum[0];
+    let c = change_sum[0];
+    let kinetic = a + b + c;
+    var left = excess;
+    if over > 0.0 && kinetic > 0.0 {
+        let paid = min(over, ENERGY_SHARE * kinetic);
+        let goal = kinetic - paid;
+        if a <= goal && c > 0.0 {
+            // The larger root of A + B s + C s² = goal (`target` is a reserved word in WGSL).
+            let d = goal - a;
+            let root = sqrt(b * b + 4.0 * c * d);
+            var s = 0.0;
+            if b < 0.0 {
+                s = (root - b) / (2.0 * c);
+            } else if b + root > 0.0 {
+                s = 2.0 * d / (b + root);
+            }
+            s = min(s, 1.0);
+            for (var i = t; i < params.count; i += MOTION_WORKGROUP) {
+                let start = slots[i].inertia.xyz;
+                slots[i].velocity = vec4<f32>(start + (slots[i].velocity.xyz - start) * s, 0.0);
+            }
+            left = excess - paid;
+        } else {
+            let s = sqrt(goal / kinetic);
+            for (var i = t; i < params.count; i += MOTION_WORKGROUP) {
+                slots[i].velocity = vec4<f32>(slots[i].velocity.xyz * s, 0.0);
+            }
+            left = excess - paid;
+        }
+    }
+    if t == 0u {
+        motion[1].x = left;
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

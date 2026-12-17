@@ -14,7 +14,13 @@
 //!    With the body (ticket 15), `E` has the contact term of the vertex
 //!    ([`crate::energy::add_contact`]: penalty and friction), and the step is kept out of the
 //!    body ([`crate::energy::keep_out`]);
-//! 3. update: `v = (x − x_prev) / h`;
+//! 3. update: `v = (x − x_prev) / h`, and the energy check (ticket 42,
+//!    [`crate::energy::limit_energy`]): the change of the cloth's energy over the step (kinetic,
+//!    gravity, elastic, drag; each slot adds up what it owns) is carried; when the energy has
+//!    gone more than a slack above the lowest it has had, the kinetic energy pays for it, from
+//!    the step's change of velocity if that is enough, else from every velocity. The sweeps of a
+//!    step are not converged, and an unconverged step can add energy (a stiff flap swinging
+//!    about a line of hinges, a fold that closes fast);
 //! 4. sew (ticket 16): the stiffness of each seam spring that is still open and does not close
 //!    fast rises ([`crate::energy::sew_stiffness`]); the next step uses it. In the iterations a
 //!    spring's block has its damper too (ticket 31, [`crate::energy::spring_force`]), from the
@@ -47,13 +53,18 @@ use glam::{Mat3, Vec3};
 use crate::body::{CONTACT_RANGE, FRICTION_SPEED};
 use crate::drag::Drag;
 use crate::energy::{
-    add_contact, contact_start, hinge_energy, hinge_force, keep_out, membrane_energy,
-    membrane_force, sew_stiffness, solve3, spring_force, spring_gap,
+    Limit, add_contact, contact_start, energy_slack, hinge_energy, hinge_force, keep_out,
+    limit_energy, membrane_energy, membrane_force, sew_stiffness, solve3, spring_energy,
+    spring_force, spring_gap,
 };
 use crate::params::SimParams;
 use crate::remesh::ClothState;
 use crate::setup::{ClothSetup, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE, Spring, split_entry};
 use crate::sew::seam_ramp;
+
+/// The partial sums of the energy check (ticket 42): the threads of `limit_energy`'s one
+/// workgroup on the GPU.
+const LANES: usize = crate::gpu::MOTION_WORKGROUP as usize;
 
 /// The cloth state on the CPU.
 #[derive(Debug, Clone)]
@@ -71,6 +82,10 @@ pub struct CpuSolver {
     springs: Vec<Spring>,
     frames: u64,
     drag: Option<Drag>,
+    /// The energy check (ticket 42, [`limit_energy`]): how far the cloth's energy is above the
+    /// lowest it has had, and the slack, J.
+    excess: f32,
+    slack: f32,
 }
 
 impl CpuSolver {
@@ -81,10 +96,12 @@ impl CpuSolver {
             previous: setup.positions.clone(),
             inertia: setup.positions.clone(),
             springs: setup.springs.clone(),
+            slack: energy_slack(&setup.masses),
             setup,
             params,
             frames: 0,
             drag: None,
+            excess: 0.0,
         }
     }
 
@@ -101,6 +118,7 @@ impl CpuSolver {
         self.inertia.clone_from(&state.positions);
         self.springs.clone_from(&state.springs);
         self.frames = 0;
+        self.excess = 0.0;
     }
 
     /// The state now (positions, velocities, seams).
@@ -198,13 +216,53 @@ impl CpuSolver {
                 }
             }
         }
-        // 3. Velocities.
+        // 3. Velocities, and no gain of energy (ticket 42): each slot adds up the change of the
+        //    energy it owns over the step and its kinetic energy terms, in the GPU's order
+        //    (`limit_energy` in the shader: LANES partial sums, the first from the excess so far,
+        //    then a tree); if the cloth's energy went more than the slack above the lowest it has
+        //    had, the kinetic energy pays for it (`limit_energy`).
+        let keep_h = keep * h;
+        let mut change = [0.0f32; LANES];
+        change[0] = self.excess;
+        let mut sums = [[0.0f32; LANES]; 3];
         for i in 0..self.x.len() {
-            self.v[i] = if self.setup.pinned[i] {
-                Vec3::ZERO
-            } else {
-                (self.x[i] - self.previous[i]) / h
-            };
+            let (v, start, own) = self.slot_energy(i, h, keep_h, gravity);
+            self.v[i] = v;
+            // The velocity the step started from (the inertia target is not needed any more).
+            self.inertia[i] = start;
+            let m = self.setup.masses[i];
+            let d = v - start;
+            let lane = i % LANES;
+            change[lane] += own;
+            sums[0][lane] += 0.5 * m * start.dot(start);
+            sums[1][lane] += m * start.dot(d);
+            sums[2][lane] += 0.5 * m * d.dot(d);
+        }
+        let mut stride = LANES / 2;
+        while stride > 0 {
+            for t in 0..stride {
+                change[t] += change[t + stride];
+                for sum in &mut sums {
+                    sum[t] += sum[t + stride];
+                }
+            }
+            stride /= 2;
+        }
+        let (limit, excess) =
+            limit_energy(change[0], [sums[0][0], sums[1][0], sums[2][0]], self.slack);
+        self.excess = excess;
+        match limit {
+            Limit::Keep => {}
+            Limit::Change(s) => {
+                for (v, start) in self.v.iter_mut().zip(&self.inertia) {
+                    *v = *start + (*v - *start) * s;
+                }
+            }
+            Limit::All(s) => {
+                for v in &mut self.v {
+                    *v *= s;
+                }
+            }
         }
         // 4. Seams (ticket 16): an open seam that does not close fast gets stiffer.
         for spring in &mut self.springs {
@@ -213,6 +271,57 @@ impl CpuSolver {
             spring.stiffness[0] = k;
             spring.stiffness[2] = open;
         }
+    }
+
+    /// The velocity of slot `i` after a step, the velocity the step started from (after the
+    /// air's drag), and the change over the step of the energy the slot owns, J (ticket 42;
+    /// `update` in the shader). It owns its kinetic and gravity energy (from its motion:
+    /// `m / h² (½ (|d|² − |d₀|²) − g h² · d)`, `d` its step and `d₀` the one its velocity at the
+    /// start of the step makes), its drag springs, and the elements whose first corner it is
+    /// (triangles, hinges, seams at their stiffness now). The contact with the body is not
+    /// counted: what the penalty gives back is taken off like a gain (the cloth does not
+    /// bounce).
+    fn slot_energy(&self, i: usize, h: f32, keep_h: f32, gravity: Vec3) -> (Vec3, Vec3, f32) {
+        let (x, p) = (&self.x, &self.previous);
+        let (v, start, mut change) = if self.setup.pinned[i] {
+            (Vec3::ZERO, Vec3::ZERO, 0.0)
+        } else {
+            let k = self.setup.masses[i] / (h * h);
+            let d = x[i] - p[i];
+            let old = self.v[i] * keep_h;
+            (
+                d / h,
+                old / h,
+                k * (0.5 * (d.dot(d) - old.dot(old)) - gravity.dot(d)),
+            )
+        };
+        if let Some(drag) = &self.drag {
+            for point in &drag.points {
+                if point.slot as usize == i {
+                    change += point.energy(x[i], drag.reach) - point.energy(p[i], drag.reach);
+                }
+            }
+        }
+        for &e in self.setup.entries(i) {
+            let (kind, corner, element) = split_entry(e);
+            if corner != 0 {
+                continue;
+            }
+            if kind == KIND_TRIANGLE {
+                let t = &self.setup.triangles[element as usize];
+                let at = |x: &[Vec3]| [0, 1, 2].map(|c| x[t.v[c] as usize]);
+                change += membrane_energy(t, at(x)) - membrane_energy(t, at(p));
+            } else if kind == KIND_HINGE {
+                let hinge = &self.setup.hinges[element as usize];
+                let at = |x: &[Vec3]| hinge.v.map(|v| x[v as usize]);
+                change += hinge_energy(hinge, at(x)) - hinge_energy(hinge, at(p));
+            } else if kind == KIND_SPRING {
+                let spring = &self.springs[element as usize];
+                let at = |x: &[Vec3]| [0, 1, 2].map(|c| x[spring.v[c] as usize]);
+                change += spring_energy(spring, at(x)) - spring_energy(spring, at(p));
+            }
+        }
+        (v, start, change)
     }
 
     /// The new position of vertex `i`: one Newton step on its block. `None`: it does not move.
@@ -322,7 +431,7 @@ impl CpuSolver {
         let seams: f32 = self
             .springs
             .iter()
-            .map(|s| crate::energy::spring_energy(s, [0, 1, 2].map(|c| x[s.v[c] as usize])))
+            .map(|s| spring_energy(s, [0, 1, 2].map(|c| x[s.v[c] as usize])))
             .sum();
         membrane + bending + seams
     }
