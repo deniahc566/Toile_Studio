@@ -11,6 +11,7 @@
 // - Grainline: a drag on a piece draws its grainline from the press to the pointer (setGrainline);
 //   the angle snaps to 15° steps when snap is on. The drag is live and one undo step (a gesture);
 //   Esc cancels it. Fingers pan, so this tool needs the mouse or the pen.
+import type { MessageKey } from '../i18n/i18n.svelte.js';
 import type { Command, LineClick, LineDraftSnapshot, PieceId } from '../generated/toile_web.js';
 import { DOUBLE_CLICK_TIME } from './select-tool.js';
 import type { ToolPointer } from './tools.svelte.js';
@@ -45,15 +46,16 @@ export interface MarkHost {
   /** Sends one command of a drag: the engine changes now, and a refused command shows no message. */
   liveEdit(command: Command): boolean;
   /** Says why a click did nothing. */
-  warn(message: string): void;
+  /** Says why a click did nothing (a key of the catalogs). */
+  warn(key: MessageKey): void;
 }
 
 export const NO_LINE: LineDraftSnapshot = { pointCount: 0, canFinish: false, finishing: false, piece: null };
 
-export const LINE_OUTSIDE = 'An internal line must stay inside its piece. Click inside the outline or on it.';
-export const LINE_NO_PIECE = 'Click inside a piece to start an internal line.';
-export const NOTCH_NOT_ON_OUTLINE = 'Click on the outline of a piece to add a notch.';
-export const GRAIN_NO_PIECE = 'Press on a piece, then drag to draw its grainline.';
+export const LINE_OUTSIDE: MessageKey = 'mark.lineOutside';
+export const LINE_NO_PIECE: MessageKey = 'mark.lineNoPiece';
+export const NOTCH_NOT_ON_OUTLINE: MessageKey = 'mark.notchNotOnOutline';
+export const GRAIN_NO_PIECE: MessageKey = 'mark.grainNoPiece';
 
 export class MarkTools {
   /** The internal line that the user draws now, as the canvas has it. */

@@ -3,6 +3,7 @@ The fold line items of the canvas context menu (ticket 09): Fold line (on or off
 straight outline segment, and Unfold for one selected folded piece.
 -->
 <script lang="ts">
+  import { t } from '../i18n/i18n.svelte.js';
   import { FoldLineIcon, MenuItem } from '@toile/ui';
   import type { Editor } from '../editor.svelte.js';
   import { segmentFold } from './fold.js';
@@ -17,8 +18,8 @@ straight outline segment, and Unfold for one selected folded piece.
 </script>
 
 {#if segment !== null && fold && (fold.on || fold.straight)}
-  <MenuItem label="Fold line" checked={fold.on} onSelect={() => editor.setFold(segment, !fold.on)} />
+  <MenuItem label={t('fold.line')} checked={fold.on} onSelect={() => editor.setFold(segment, !fold.on)} />
 {/if}
 {#if piece && piece.fold != null}
-  <MenuItem label="Unfold" icon={FoldLineIcon} onSelect={() => editor.unfold(piece.id)} />
+  <MenuItem label={t('undo.unfold')} icon={FoldLineIcon} onSelect={() => editor.unfold(piece.id)} />
 {/if}

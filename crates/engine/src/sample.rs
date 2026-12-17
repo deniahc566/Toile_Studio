@@ -15,19 +15,40 @@
 //!   shoulders and the top of the sleeves, and under the sleeves and down the sides. The browser
 //!   checks and the native tests time the solver on it (about 2 400 vertices at 20 mm).
 
+use serde::Deserialize;
+
 use crate::geometry::Point;
 use crate::{Command, EdgeSpan, Engine, HandleEnd, PieceId, PointId, SegmentKind};
 
 /// The keys of the samples.
 pub const SAMPLES: [&str; 3] = ["bodice", "folded-bodice", "t-shirt"];
 
-/// The project file of a sample, or `None` if there is no sample with this key.
-pub fn sample(key: &str) -> Option<Vec<u8>> {
+/// The names in a sample project, in the language of the user (ticket 39: the app gives them).
+/// Wire format: `{ "project": "Sample bodice", "front": "Front", "back": "Back" }`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SampleNames {
+    pub project: String,
+    pub front: String,
+    pub back: String,
+}
+
+impl SampleNames {
+    pub fn new(project: &str, front: &str, back: &str) -> Self {
+        Self {
+            project: project.to_owned(),
+            front: front.to_owned(),
+            back: back.to_owned(),
+        }
+    }
+}
+
+/// The project file of a sample with these names, or `None` if there is no sample with this key.
+pub fn sample(key: &str, names: &SampleNames) -> Option<Vec<u8>> {
     let mut engine = Engine::new();
     match key {
-        "bodice" => bodice(&mut engine),
-        "folded-bodice" => folded_bodice(&mut engine),
-        "t-shirt" => t_shirt(&mut engine),
+        "bodice" => bodice(&mut engine, names),
+        "folded-bodice" => folded_bodice(&mut engine, names),
+        "t-shirt" => t_shirt(&mut engine, names),
         _ => return None,
     }
     engine.save()
@@ -62,16 +83,18 @@ const BACK_NECK: f64 = 25.0;
 /// the placement on the avatar does not depend on it).
 const BACK_SHIFT: f64 = 560.0;
 
-fn bodice(engine: &mut Engine) {
-    apply(engine, Command::NewProject);
+fn bodice(engine: &mut Engine, names: &SampleNames) {
     apply(
         engine,
-        Command::RenameProject {
-            name: "Sample bodice".to_owned(),
+        Command::NewProject {
+            name: names.project.clone(),
         },
     );
     let mut pieces = Vec::new();
-    for (name, neck, shift) in [("Front", FRONT_NECK, 0.0), ("Back", BACK_NECK, BACK_SHIFT)] {
+    for (name, neck, shift) in [
+        (&names.front, FRONT_NECK, 0.0),
+        (&names.back, BACK_NECK, BACK_SHIFT),
+    ] {
         apply(
             engine,
             Command::AddPiece {
@@ -79,6 +102,7 @@ fn bodice(engine: &mut Engine) {
                     .iter()
                     .map(|&(x, y)| Point::new(x + shift, y))
                     .collect(),
+                name: name.clone(),
             },
         );
         let (id, points) = last_piece(engine);
@@ -86,7 +110,7 @@ fn bodice(engine: &mut Engine) {
             engine,
             Command::RenamePiece {
                 piece: id,
-                name: name.to_owned(),
+                name: name.clone(),
             },
         );
         let curves = ARMHOLES
@@ -161,16 +185,18 @@ const HALF_FOLD: usize = 4;
 /// The folded bodice (see the module docs). The half neckline is the right half of the bodice's
 /// (split at its middle: from `(0, 3 n / 4)` with the handles `(47.5, 3 n / 4)` and
 /// `(95, n / 2)`, `n` the neck depth), so the full pieces are the bodice's.
-fn folded_bodice(engine: &mut Engine) {
-    apply(engine, Command::NewProject);
+fn folded_bodice(engine: &mut Engine, names: &SampleNames) {
     apply(
         engine,
-        Command::RenameProject {
-            name: "Sample folded bodice".to_owned(),
+        Command::NewProject {
+            name: names.project.clone(),
         },
     );
     let mut pieces = Vec::new();
-    for (name, neck, shift) in [("Front", FRONT_NECK, 0.0), ("Back", BACK_NECK, BACK_SHIFT)] {
+    for (name, neck, shift) in [
+        (&names.front, FRONT_NECK, 0.0),
+        (&names.back, BACK_NECK, BACK_SHIFT),
+    ] {
         let middle = 0.75 * neck;
         apply(
             engine,
@@ -180,6 +206,7 @@ fn folded_bodice(engine: &mut Engine) {
                     .enumerate()
                     .map(|(i, &(x, y))| Point::new(x + shift, if i == 5 { middle } else { y }))
                     .collect(),
+                name: name.clone(),
             },
         );
         let (id, points) = last_piece(engine);
@@ -187,7 +214,7 @@ fn folded_bodice(engine: &mut Engine) {
             engine,
             Command::RenamePiece {
                 piece: id,
-                name: name.to_owned(),
+                name: name.clone(),
             },
         );
         let curves = [ARMHOLES[0], (5, (47.5, middle), (95.0, 0.5 * neck))];
@@ -261,18 +288,17 @@ const T_SHIRT: [Xy; 12] = [
 const T_SHIRT_SHIFT: f64 = 900.0;
 
 /// The T-shirt (see the module docs): sewn like the bodice, neck to neck and hem to hem.
-fn t_shirt(engine: &mut Engine) {
-    apply(engine, Command::NewProject);
+fn t_shirt(engine: &mut Engine, names: &SampleNames) {
     apply(
         engine,
-        Command::RenameProject {
-            name: "Sample T-shirt".to_owned(),
+        Command::NewProject {
+            name: names.project.clone(),
         },
     );
     let mut pieces = Vec::new();
     for (name, neck, shift) in [
-        ("Front", FRONT_NECK, 0.0),
-        ("Back", BACK_NECK, T_SHIRT_SHIFT),
+        (&names.front, FRONT_NECK, 0.0),
+        (&names.back, BACK_NECK, T_SHIRT_SHIFT),
     ] {
         apply(
             engine,
@@ -281,6 +307,7 @@ fn t_shirt(engine: &mut Engine) {
                     .iter()
                     .map(|&(x, y)| Point::new(x + shift, y))
                     .collect(),
+                name: name.clone(),
             },
         );
         let (id, points) = last_piece(engine);
@@ -288,7 +315,7 @@ fn t_shirt(engine: &mut Engine) {
             engine,
             Command::RenamePiece {
                 piece: id,
-                name: name.to_owned(),
+                name: name.clone(),
             },
         );
         let segment = points[11];
@@ -359,11 +386,17 @@ fn last_piece(engine: &Engine) -> (PieceId, Vec<PointId>) {
 mod tests {
     use super::*;
 
+    fn names(project: &str) -> SampleNames {
+        SampleNames::new(project, "Front", "Back")
+    }
+
     #[test]
     fn the_bodice_is_a_front_and_a_back_sewn_at_the_shoulders_and_the_sides() {
-        assert_eq!(sample("nothing"), None);
+        assert_eq!(sample("nothing", &names("Nothing")), None);
         let mut engine = Engine::new();
-        engine.load(&sample("bodice").unwrap()).unwrap();
+        engine
+            .load(&sample("bodice", &names("Sample bodice")).unwrap())
+            .unwrap();
         let snapshot = engine.snapshot();
         let project = snapshot.project.unwrap();
         assert_eq!(project.name, "Sample bodice");
@@ -388,7 +421,9 @@ mod tests {
     #[test]
     fn the_t_shirt_is_a_front_and_a_back_with_sleeves_sewn_at_four_seams() {
         let mut engine = Engine::new();
-        engine.load(&sample("t-shirt").unwrap()).unwrap();
+        engine
+            .load(&sample("t-shirt", &names("Sample T-shirt")).unwrap())
+            .unwrap();
         let project = engine.snapshot().project.unwrap();
         assert_eq!(project.name, "Sample T-shirt");
         let names: Vec<&str> = project.pieces.iter().map(|p| p.name.as_str()).collect();
@@ -408,12 +443,15 @@ mod tests {
 
     #[test]
     fn the_folded_bodice_is_the_bodice_on_two_fold_lines() {
-        let open = |key| {
+        let open = |key, project| {
             let mut engine = Engine::new();
-            engine.load(&sample(key).unwrap()).unwrap();
+            engine.load(&sample(key, &names(project)).unwrap()).unwrap();
             engine
         };
-        let (bodice, folded) = (open("bodice"), open("folded-bodice"));
+        let (bodice, folded) = (
+            open("bodice", "Sample bodice"),
+            open("folded-bodice", "Sample folded bodice"),
+        );
         let project = folded.snapshot().project.unwrap();
         assert_eq!(project.name, "Sample folded bodice");
         // The same full pieces: the same size, area and perimeter, on the same placement points.

@@ -72,3 +72,101 @@ Check each new word against the Issue 9 dictionary before it goes into the produ
 | Panel (for a piece) | Piece |
 | OK, Yes, Submit | The name of the result: "Delete piece" |
 | Please, simply, just | (nothing) |
+
+# Tiếng Việt: simple Vietnamese (ticket 39)
+
+Toile also shows its interface in Vietnamese. The Vietnamese text follows the same idea as STE: one sentence means one thing, and one word has one meaning. The texts are in the app's catalogs (`app/src/i18n/en.ts` and `vi.ts`, by key); `app/src/tests/i18n.test.ts` checks the rules that a test can check (marked ✓ below).
+
+## Rules (quy tắc)
+
+| Rule | Example |
+|---|---|
+| One instruction per sentence | "Chọn hai cạnh. Sau đó chọn May hai cạnh." |
+| Instructions: 25 syllables (tiếng) or fewer. Descriptions: 35 or fewer (✓ 35) | Tooltips, help, empty states, errors |
+| An instruction starts with the verb. No "Hãy", "Vui lòng", "Bạn có thể", "chỉ cần" (✓) | "Thêm dấu bấm", not "Bạn hãy thêm một dấu bấm" |
+| Active voice, with a clear subject. No "được", "bị" for the passive (✓) | "Toile đã lưu rập vào tee-v3.dxf.", not "Rập đã được lưu." |
+| No pronoun for the user ("bạn") in instructions (✓) | "Chọn một chi tiết." |
+| One word, one meaning (the glossary below) | "chi tiết" is always a pattern piece, never "detail" |
+| A common Vietnamese word before a rare Sino-Vietnamese one (✓ "sử dụng", "yêu cầu") | "dùng", not "sử dụng"; "cần", not "yêu cầu" |
+| Condition first, then the instruction | "Nếu đường may còn hở, đóng đường may trước." |
+| Buttons and menu items: verb + noun, capital first letter, no full stop | "May hai cạnh", "Xuất rập", "Xoá chi tiết" |
+| Errors: what is wrong, then what to do, with numbers and units | "Hai cạnh của đường may S2 không dài bằng nhau. Chênh lệch: 3,4 mm." |
+| Confirmations: the title says what happens, the body says the result and if it can be undone | "Xoá dự án" / "Toile xoá "Áo sơ mi" khỏi thiết bị này. Không thể hoàn tác." |
+| States: short adjectives or results | "Vải đã đứng yên", "Đã tạm dừng" |
+| Tone marks on the main vowel (Quyết định 1989/QĐ-BGDĐT), NFC, everywhere the same (✓) | "xoá", "hoà", "thuỷ" |
+| Numbers: a decimal comma and a space before the unit (✓ in the catalogs) | "3,4 mm", "12,9 inch"; files (`.toile`, DXF, glTF) keep a decimal point |
+| Product and format names stay | Toile, DXF, glTF, WebGPU, PWA |
+
+Names that the person typed (pieces, fabrics, projects) do not change with the language. A default name is made in the language that is active when the thing is made ("Chi tiết 1", "Chưa đặt tên").
+
+## Glossary (thuật ngữ)
+
+The final glossary of ticket 39 (2026-12-17), with its sources in the ticket file. The garment terms are the ones of Vietnamese pattern-making textbooks and trade sites; the software terms are the common ones.
+
+| English | Tiếng Việt |
+|---|---|
+| piece | chi tiết |
+| pattern | rập |
+| block | rập cơ bản |
+| seam | đường may |
+| seam allowance | đường chừa may |
+| notch | dấu bấm |
+| dart | pen |
+| pleat | ly |
+| fold line, cut on the fold | đường xếp đôi, xếp đôi |
+| internal line | đường nội vi |
+| grainline | canh sợi |
+| warp, weft, bias | sợi dọc, sợi ngang, canh xéo |
+| fabric | vải |
+| avatar | manơcanh |
+| grading | nhảy mẫu |
+| drape (the property) | độ rủ |
+| simulate (the button), at rest | mô phỏng ("Chạy mô phỏng"), vải đã đứng yên |
+| fabric weight (g/m²) | định lượng |
+| stretch, shear | độ giãn, độ trượt |
+| bending stiffness | độ cứng uốn |
+| thickness, friction | độ dày, ma sát |
+| placement point | điểm đặt |
+| mesh edge length | độ dài cạnh lưới |
+| fit map (strain) | bản đồ độ giãn |
+| My fabrics, Library fabrics, In this project | Vải của tôi, Vải mẫu, Trong dự án này |
+| project | dự án |
+| undo, redo | hoàn tác, làm lại |
+| open, save, import, export | mở, lưu, nhập, xuất |
+| delete, duplicate, select, drag | xoá, nhân bản, chọn, kéo |
+| sew, cut, mirror | may, cắt, lật đối xứng |
+
+### Terms added during the work on ticket 39
+
+These terms were not in the final glossary. No Vietnamese source was checked for them (the work had no web access): they are common words or plain words, and the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| outline (of a piece) | đường bao | plain words |
+| point, segment, edge, side (of a seam) | điểm, đoạn, cạnh, bên | common words |
+| line, curve (a segment's type) | đường thẳng, đường cong ("Thẳng", "Cong") | common words |
+| handle (of a curve) | tay nắm | plain words |
+| mesh, to mesh, vertex, triangle | lưới, chia lưới, đỉnh, tam giác | common words (geometry, FEM) |
+| grid, snap | ô kẻ, bắt ("Bắt theo ô kẻ") | plain words; "lưới" is the mesh |
+| move (a point) | dời | common word ("di chuyển" is longer) |
+| type (a value), click, tap, press (a key) | gõ, nhấp, chạm, nhấn | common words; "nhập" is import |
+| file, version, device, browser, storage | tệp, phiên bản, thiết bị, trình duyệt, bộ nhớ | common words |
+| engine (the WebAssembly core) | bộ máy | plain words |
+| menus File, Edit, View | Tệp, Sửa, Xem | common words |
+| theme (Light, Dark), language | giao diện (Sáng, Tối), ngôn ngữ | common words |
+| zoom (in, out, to fit) | thu phóng (phóng to, thu nhỏ, vừa khung) | common words |
+| camera (Reset camera), view (Front view) | góc nhìn, nhìn từ trước | plain words |
+| placement, offset, rotation, shift | vị trí trên manơcanh, khoảng cách, góc xoay, độ dời | plain words |
+| woven, knit; wales, courses | dệt thoi, dệt kim; cột vòng, hàng vòng | textile terms |
+| weight (a mass, g), a weight (to hang), strip, overhang | khối lượng, quả cân, dải vải, đoạn chìa ra | plain words; "định lượng" is g/m² |
+| bending length, stretch stiffness | độ dài uốn, độ cứng chống giãn | plain words |
+| fits, tight, too tight (the fit map) | vừa, chật, quá chật | common words |
+| measurements, default fabric, color code | số đo, vải mặc định, mã màu | common words |
+| untitled, sample, front, back (pieces) | chưa đặt tên, mẫu, thân trước, thân sau | common words (pattern making) |
+
+## In the code
+
+- **A text for the person is never in a component or in Rust.** A component calls `t('key', values)` (`app/src/i18n/i18n.svelte.ts`); `@toile/ui` has its own few built-in texts (`ui/src/lib/i18n.ts`, "Close message") in the language of `ToileProvider`.
+- **The engine gives a key and values** (`toile_engine::message`): errors, undo labels and the names of values in a sentence. The app shows them with `engineText()`. A new key goes into the engine's list and into both catalogs (the tests fail otherwise).
+- **Plurals:** `{count|piece|pieces}` takes the first word when `count` is 1. Vietnamese has no plural forms and writes the word once.
+- **Numbers:** `num()`, `plain()`, `formatLength()` write a decimal comma in Vietnamese; the number fields take a comma and a point. Never use these for files.

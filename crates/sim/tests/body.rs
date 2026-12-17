@@ -24,7 +24,11 @@ fn mannequin_body() -> Arc<Body> {
 /// with `offset` mm and `rotation` degrees: its mesh, and the engine's piece.
 fn placed_mesh(point: &str, offset: f64, rotation: f64) -> (Engine, PieceId, Mesh) {
     let mut engine = Engine::new();
-    engine.apply(Command::NewProject).unwrap();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
     let corners = [
         (-150.0, -200.0),
         (150.0, -200.0),
@@ -34,6 +38,7 @@ fn placed_mesh(point: &str, offset: f64, rotation: f64) -> (Engine, PieceId, Mes
     engine
         .apply(Command::AddPiece {
             points: corners.iter().map(|&(x, y)| Point::new(x, y)).collect(),
+            name: "Piece".into(),
         })
         .unwrap();
     let id = engine.pieces().next().unwrap().id();

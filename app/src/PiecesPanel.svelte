@@ -21,7 +21,8 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
   import type { Editor } from './editor.svelte.js';
   import AllowanceField from './allowance/AllowanceField.svelte';
   import FoldPiece from './fold/FoldPiece.svelte';
-  import { commonFabric, pieceFabricLook } from './fabric/fabric.js';
+  import { commonFabric, pieceFabricLook, presetName } from './fabric/fabric.js';
+  import { t } from './i18n/i18n.svelte.js';
   import { defaultFabricPreset, fabricPresets, type FabricPreset } from './generated/toile_web.js';
   import { formatArea, formatLength } from './format.js';
   import type { MyFabrics } from './fabric/my-fabrics.svelte.js';
@@ -33,7 +34,10 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
     if (presets.length === 0) presets = fabricPresets();
     return presets;
   }
-  const defaultPreset = $derived(editor.canEdit ? library().find((p) => p.key === defaultFabricPreset()) : undefined);
+  const defaultPreset = $derived.by(() => {
+    const preset = editor.canEdit ? library().find((p) => p.key === defaultFabricPreset()) : undefined;
+    return preset && { key: preset.key, color: preset.color, name: presetName(preset.key) };
+  });
 
   const items: TreeNode[] = $derived(
     editor.pieces.map((piece) => ({
@@ -68,19 +72,19 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
 </script>
 
 {#if editor.canEdit}
-  <InspectorSection title="Pieces">
+  <InspectorSection title={t('pieces.title')}>
     {#if items.length > 0}
       <TreeList
         {items}
-        label="Pieces"
+        label={t('pieces.title')}
         bind:selected={() => editor.selected.map(String), (ids) => editor.select(ids.map(Number))}
       >
         {#snippet menu(ids)}
           {@const pieces = ids.map(Number)}
           {@const current = menuFabric(ids)}
-          <MenuSub label="Fabric" icon={Shirt}>
+          <MenuSub label={t('fabric.title')} icon={Shirt}>
             {#if editor.fabrics.length > 0}
-              <MenuGroup label="In this project">
+              <MenuGroup label={t('fabric.inProject')}>
                 {#each editor.fabrics as fabric (fabric.id)}
                   <MenuItem
                     label={fabric.name}
@@ -92,23 +96,23 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
               </MenuGroup>
             {/if}
             <MenuItem
-              label={`Default fabric (${defaultPreset?.name ?? 'library'})`}
+              label={t('fabric.defaultNamed', { name: defaultPreset?.name ?? t('fabric.library') })}
               swatch={defaultPreset?.color}
               checked={current === null}
               onSelect={() => editor.setFabric(pieces, null)}
             />
             <MenuSeparator />
             {#if myFabrics && myFabrics.items.length > 0}
-              <MenuGroup label="Add from My fabrics">
+              <MenuGroup label={t('fabric.addFromMine')}>
                 {#each myFabrics.items as mine (mine.id)}
                   <MenuItem label={mine.name} swatch={mine.color} onSelect={() => editor.addMyFabric(mine, pieces)} />
                 {/each}
               </MenuGroup>
             {/if}
-            <MenuGroup label="Add from the library">
+            <MenuGroup label={t('fabric.addFromLibrary')}>
               {#each library() as preset (preset.key)}
                 <MenuItem
-                  label={preset.name}
+                  label={presetName(preset.key)}
                   swatch={preset.color}
                   onSelect={() => editor.addFabric(preset.key, pieces)}
                 />
@@ -118,33 +122,33 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
         {/snippet}
       </TreeList>
     {:else}
-      <p class="tl-muted empty">No pieces. Use Draw piece (P) to add a piece.</p>
+      <p class="tl-muted empty">{t('pieces.empty')}</p>
     {/if}
   </InspectorSection>
 
   {#if piece}
-    <InspectorSection title="Piece">
-      <Prop label="Name">
+    <InspectorSection title={t('piece.title')}>
+      <Prop label={t('project.name')}>
         <TextField bind:value={name} onchange={commitName} onkeydown={onNameKeydown} autocomplete="off" />
       </Prop>
-      <Prop label="Width"><span class="value tl-mono" data-testid="piece-width">{formatLength(piece.width)}</span></Prop>
-      <Prop label="Height"><span class="value tl-mono" data-testid="piece-height">{formatLength(piece.height)}</span></Prop>
-      <Prop label="Area"><span class="value tl-mono" data-testid="piece-area">{formatArea(piece.area)}</span></Prop>
-      <Prop label="Perimeter">
+      <Prop label={t('piece.width')}><span class="value tl-mono" data-testid="piece-width">{formatLength(piece.width)}</span></Prop>
+      <Prop label={t('piece.height')}><span class="value tl-mono" data-testid="piece-height">{formatLength(piece.height)}</span></Prop>
+      <Prop label={t('piece.area')}><span class="value tl-mono" data-testid="piece-area">{formatArea(piece.area)}</span></Prop>
+      <Prop label={t('piece.perimeter')}>
         <span class="value tl-mono" data-testid="piece-perimeter">{formatLength(piece.perimeter)}</span>
       </Prop>
       <AllowanceField {editor} pieces={[piece]} />
       <FoldPiece {editor} {piece} />
       <div class="actions">
-        <Button variant="danger" icon={Trash2} onclick={() => editor.deleteSelected()}>Delete piece</Button>
+        <Button variant="danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePiece')}</Button>
       </div>
     </InspectorSection>
   {:else if editor.selected.length > 1}
-    <InspectorSection title="Piece">
-      <p class="empty">{editor.selected.length} pieces are selected.</p>
+    <InspectorSection title={t('piece.title')}>
+      <p class="empty">{t('pieces.selected', { count: editor.selected.length })}</p>
       <AllowanceField {editor} pieces={editor.selectedPieces} />
       <div class="actions">
-        <Button variant="danger" icon={Trash2} onclick={() => editor.deleteSelected()}>Delete pieces</Button>
+        <Button variant="danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePieces')}</Button>
       </div>
     </InspectorSection>
   {/if}

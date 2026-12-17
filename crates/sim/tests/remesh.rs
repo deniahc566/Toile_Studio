@@ -11,7 +11,7 @@ use std::time::Instant;
 use glam::{DVec2, Vec3};
 use toile_avatar::mannequin;
 use toile_engine::geometry::Point;
-use toile_engine::sample::sample;
+use toile_engine::sample::{SampleNames, sample};
 use toile_engine::{Command, Engine, PieceId};
 use toile_mesher::{Mesh, MeshInput, SeamCounts, mesh, mesh_inputs_keeping};
 use toile_sim::sew::{SEAM_CLOSED, SEAM_SPEED, seam_gaps};
@@ -123,7 +123,11 @@ struct Rested {
 fn rested_bodice(cloth: Cloth) -> &'static Rested {
     static RESTED: [OnceLock<Rested>; 2] = [OnceLock::new(), OnceLock::new()];
     RESTED[cloth as usize].get_or_init(|| {
-        let file = sample("bodice").unwrap();
+        let file = sample(
+            "bodice",
+            &SampleNames::new("Sample bodice", "Front", "Back"),
+        )
+        .unwrap();
         let mut engine = Engine::new();
         engine.load(&file).unwrap();
         let meshes = remesh(&engine, &mut SeamCounts::new(), &[]);
@@ -449,7 +453,11 @@ fn an_edit_that_opens_a_seam_closes_it_again_without_a_jerk() {
 fn a_piece_meshed_again_keeps_its_3d_shape() {
     // A rectangle on the left arm, pinned at its top corners, at rest on the arm.
     let mut engine = Engine::new();
-    engine.apply(Command::NewProject).unwrap();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
     let corners = [
         (-150.0, -200.0),
         (150.0, -200.0),
@@ -459,6 +467,7 @@ fn a_piece_meshed_again_keeps_its_3d_shape() {
     engine
         .apply(Command::AddPiece {
             points: corners.iter().map(|&(x, y)| Point::new(x, y)).collect(),
+            name: "Piece".into(),
         })
         .unwrap();
     let id = engine.pieces().next().unwrap().id();

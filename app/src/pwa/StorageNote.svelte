@@ -3,6 +3,7 @@ Under the project list of the Open project dialog: does the browser keep the pro
 device? "Projects are kept on this device", or a warning with "Export project".
 -->
 <script lang="ts">
+  import { t } from '../i18n/i18n.svelte.js';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import Share from '@lucide/svelte/icons/share';
   import TriangleAlert from '@lucide/svelte/icons/triangle-exclamation-point';
@@ -32,7 +33,7 @@ device? "Projects are kept on this device", or a warning with "Export project".
     {/if}
     <p>{message.text}</p>
     {#if message.tone === 'warning' && onExport}
-      <Button icon={Share} onclick={onExport}>Export project</Button>
+      <Button icon={Share} onclick={onExport}>{t('file.exportProject')}</Button>
     {/if}
   </div>
 {/if}

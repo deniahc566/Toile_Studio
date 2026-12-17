@@ -4,8 +4,9 @@ A value in a range where the exact number matters less than the feel: opacity, l
 For measurements use NumberField.
 -->
 <script lang="ts">
-  import { decimalsOf, format } from '../numeric.js';
-  import { getPropContext } from '../context.js';
+  import { decimalsOf } from '../numeric.js';
+  import { getLocale, getPropContext } from '../context.js';
+  import { formatNumber } from '../i18n.js';
 
   interface Props {
     value?: number;
@@ -34,7 +35,9 @@ For measurements use NumberField.
   const inputId = `${uid}-range`;
   const prop = getPropContext();
   const decimals = $derived(decimalsOf(step));
-  const shown = $derived(unit ? `${format(value, decimals)} ${unit}` : format(value, decimals));
+  const locale = getLocale();
+  const number = $derived(formatNumber(value, decimals, locale()));
+  const shown = $derived(unit ? `${number} ${unit}` : number);
   const fill = $derived(max > min ? ((value - min) / (max - min)) * 100 : 0);
 </script>
 

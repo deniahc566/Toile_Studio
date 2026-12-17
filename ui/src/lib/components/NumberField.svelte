@@ -6,8 +6,9 @@ Escape puts back the last one.
 -->
 <script lang="ts">
   import type { HTMLInputAttributes } from 'svelte/elements';
-  import { clamp, decimalsOf, evaluate, format, roundTo } from '../numeric.js';
-  import { getPropContext } from '../context.js';
+  import { clamp, decimalsOf, evaluate, roundTo } from '../numeric.js';
+  import { getLocale, getPropContext } from '../context.js';
+  import { formatNumber } from '../i18n.js';
 
   type Axis = 'warp' | 'weft' | 'bias';
   interface Props
@@ -50,6 +51,9 @@ Escape puts back the last one.
   const prop = getPropContext();
 
   const decimals = $derived(precision ?? decimalsOf(step));
+  const locale = getLocale();
+  /** The value as the field shows it: a decimal comma in Vietnamese (ticket 39). Typing takes a comma or a point. */
+  const format = (v: number, d: number) => formatNumber(v, d, locale());
   let input = $state<HTMLInputElement>();
   let editing = $state(false);
   let draft = $state('');

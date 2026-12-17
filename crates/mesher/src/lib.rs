@@ -39,7 +39,8 @@ pub use triangulate::{ANGLE_LIMIT, MAX_VERTICES};
 use sample::sample_path;
 use triangulate::{Polygons, triangulate};
 
-/// Why a piece has no mesh. The message ([`fmt::Display`]) is for the user.
+/// Why a piece has no mesh. [`MeshError::key`] is the message for the user: a key of the app's
+/// catalogs (ticket 39); [`fmt::Display`] is for logs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MeshError {
     /// The edge length is not a positive number.
@@ -56,6 +57,32 @@ pub enum MeshError {
     Input(String),
 }
 
+/// The keys of the messages of [`MeshError`] (the app's catalogs have their texts).
+pub const MESSAGE_KEYS: &[&str] = &[
+    "mesh.edgeLengthNotValid",
+    "mesh.noArea",
+    "mesh.outlineCrosses",
+    "mesh.internalLineCrosses",
+    "mesh.tooLarge",
+    "mesh.failed",
+];
+
+impl MeshError {
+    /// The key of the message for the user (ticket 39). A damaged input says only that the piece
+    /// has no mesh; its detail is for logs.
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::EdgeLengthNotValid => "mesh.edgeLengthNotValid",
+            Self::NoArea => "mesh.noArea",
+            Self::OutlineCrosses => "mesh.outlineCrosses",
+            Self::InternalLineCrosses => "mesh.internalLineCrosses",
+            Self::TooLarge => "mesh.tooLarge",
+            Self::Input(_) => "mesh.failed",
+        }
+    }
+}
+
+/// For logs (English).
 impl fmt::Display for MeshError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

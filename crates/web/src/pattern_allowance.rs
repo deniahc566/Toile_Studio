@@ -23,7 +23,7 @@ export interface AllowanceSnapshot {
   width: number;
   /** The outline segments with a width of their own (by their start point), in the order of their IDs. */
   segments: SegmentAllowance[];
-  /** Why the piece has no cutting line (for the user), or null. */
+  /** Why the piece has no cutting line, or null: the key of a message for the user (ticket 39, "allowance.outlineCrosses"). */
   error: string | null;
 }
 
@@ -187,10 +187,15 @@ mod tests {
     fn fit_bounds_include_the_cutting_line_else_the_outline() {
         use toile_engine::Command;
         let mut engine = toile_engine::Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::AddPiece {
                 points: vec![p(0.0, 0.0), p(80.0, 0.0), p(80.0, 60.0), p(0.0, 60.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         let piece = engine.pieces().next().unwrap().id();

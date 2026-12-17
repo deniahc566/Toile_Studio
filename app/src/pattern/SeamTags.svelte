@@ -8,6 +8,7 @@ seam between two folded pieces (ticket 36) has its own two tags, the same text, 
 each piece. The tags take no pointer input.
 -->
 <script lang="ts">
+  import { t } from '../i18n/i18n.svelte.js';
   import { formatLength } from '../format.js';
   import type { SeamSnapshot, SeamTag } from '../generated/toile_web.js';
 
@@ -21,7 +22,7 @@ each piece. The tags take no pointer input.
 </script>
 
 {#if shown.length > 0}
-  <ul class="seam-tags" aria-label="Seam tags">
+  <ul class="seam-tags" aria-label={t('pattern.seamTags')}>
     {#each shown as { tag, seam } (`${tag.seam}-${tag.side}-${tag.mirror}`)}
       <li
         class="tl-text-data-strong"

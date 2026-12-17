@@ -17,7 +17,11 @@
   </head>
   <body>
     <div id="app"></div>
-    <noscript>Toile needs JavaScript. Turn on JavaScript and reload the page.</noscript>
+    <!-- Before the script runs, the language is not known: both (ticket 39). -->
+    <noscript>
+      <p>Toile needs JavaScript. Turn on JavaScript and reload the page.</p>
+      <p lang="vi">Toile cần JavaScript. Bật JavaScript, sau đó tải lại trang.</p>
+    </noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

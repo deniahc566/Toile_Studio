@@ -3,6 +3,7 @@
 // persistent storage. Toile asks for it once per session, after the first change to a project
 // (ProjectSession calls request()). If the browser does not give it, a warning shows once on this
 // device; the Open project dialog always shows the state (StorageNote.svelte).
+import { t } from '../i18n/i18n.svelte.js';
 import { toast } from '@toile/ui';
 
 export type Persistence =
@@ -40,14 +41,12 @@ export function persistenceMessage(state: Persistence, standalone: boolean): Per
     case 'unknown':
       return null;
     case 'persisted':
-      return { tone: 'success', text: 'Projects are kept on this device.' };
+      return { tone: 'success', text: t('storage.kept') };
     case 'not-persisted':
     case 'unsupported':
       return {
         tone: 'warning',
-        text: standalone
-          ? 'The browser can delete projects on this device. Export your projects to keep a copy.'
-          : 'The browser can delete projects on this device. Add Toile to the Home Screen and export your projects.',
+        text: t(standalone ? 'storage.canDeleteApp' : 'storage.canDeleteBrowser'),
       };
   }
 }
@@ -121,7 +120,7 @@ export class StoragePersistence {
     }
     const message = this.message;
     if (!message) return;
-    toast(message.text, { tone: 'warning', duration: 0, action: onExport ? { label: 'Export project', run: onExport } : undefined });
+    toast(message.text, { tone: 'warning', duration: 0, action: onExport ? { label: t('file.exportProject'), run: onExport } : undefined });
   }
 }
 

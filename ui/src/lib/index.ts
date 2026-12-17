@@ -61,5 +61,19 @@ export type { ToastItem, ToastOptions, ToastTone, ToastAction } from './toast.sv
 export { longPress } from './long-press.js';
 export { isShortcutBlocked } from './shortcuts.js';
 export { evaluate, format, clamp, roundTo, decimalsOf } from './numeric.js';
-export { getToileSettings, type ToileSettings, type Theme, type Density, type DensitySetting } from './context.js';
+export { getToileSettings, getLocale, type ToileSettings, type Theme, type Density, type DensitySetting } from './context.js';
+export {
+  LOCALES,
+  browserLocale,
+  isLocale,
+  formatNumber,
+  formatPlain,
+  interpolate,
+  uiCatalogs,
+  uiText,
+  type Locale,
+  type MessageValue,
+  type MessageValues,
+  type UiTextKey,
+} from './i18n.js';
 export type { IconComponent, TriggerProps } from './types.js';

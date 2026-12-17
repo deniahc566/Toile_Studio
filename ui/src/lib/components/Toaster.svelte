@@ -10,9 +10,12 @@ that off. Screen readers hear each new message once (danger messages at once, th
   import OctagonAlert from '@lucide/svelte/icons/octagon-exclamation-point';
   import X from '@lucide/svelte/icons/x';
   import { toasts, type ToastQueue } from '../toast.svelte.js';
+  import { getLocale } from '../context.js';
+  import { uiText } from '../i18n.js';
 
   let { queue = toasts }: { queue?: ToastQueue } = $props();
 
+  const locale = getLocale();
   const icons = { info: Info, success: CircleCheck, warning: TriangleAlert, danger: OctagonAlert };
 
   let polite = $state('');
@@ -31,7 +34,7 @@ that off. Screen readers hear each new message once (danger messages at once, th
 <div class="tl-sr-only" aria-live="assertive" aria-atomic="true">{assertive}</div>
 
 {#if queue.items.length}
-  <section aria-label="Messages">
+  <section aria-label={uiText(locale(), 'ui.messages')}>
   <ol class="tl-toaster">
     {#each queue.items as item (item.id)}
       {@const Icon = icons[item.tone]}
@@ -58,7 +61,7 @@ that off. Screen readers hear each new message once (danger messages at once, th
         <button
           type="button"
           class="tl-btn tl-btn--ghost tl-btn--icon"
-          aria-label="Close message"
+          aria-label={uiText(locale(), 'ui.closeMessage')}
           onclick={() => queue.dismiss(item.id)}
         >
           <X class="tl-icon" aria-hidden="true" />

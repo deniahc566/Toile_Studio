@@ -348,7 +348,7 @@ describe('Simulation', () => {
     canvas.buildError = new Error('This GPU cannot run the cloth simulation: it allows no dynamic uniform buffer');
     simulation.play();
     expect(simulation.state).toBe('off');
-    expect(simulation.error).toMatch(/cannot run the cloth simulation/);
+    expect(simulation.error).toBe('This GPU cannot run the cloth simulation.');
   });
 
   it('stops when the cloth worker stops, and says why (ticket 41)', () => {
@@ -356,10 +356,10 @@ describe('Simulation', () => {
     canvas.restAfter = 100;
     simulation.play();
     expect(host.frames(2)).toBe(2);
-    canvas.error = 'The simulation stopped because of an error. Reload the page.';
+    canvas.error = 'simulation.stopped';
     expect(host.beforeFrame!()).toEqual({ draw: true, more: false });
     expect(simulation.state).toBe('off');
-    expect(simulation.error).toBe(canvas.error);
+    expect(simulation.error).toBe('The simulation stopped because of an error. Reload the page.');
     expect(canvas.hasCloth).toBe(false);
   });
 

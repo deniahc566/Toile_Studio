@@ -24,8 +24,8 @@ const half = [
 async function setup() {
   const engine = new EngineStore();
   await engine.load(async () => openNodeEngine());
-  engine.dispatch({ type: 'newProject' });
-  engine.dispatch({ type: 'addPiece', points: half });
+  engine.dispatch({ type: 'newProject', name: 'Untitled' });
+  engine.dispatch({ type: 'addPiece', name: 'Piece', points: half });
   const editor = new Editor(() => engine);
   render(PointPanel, { props: { editor } });
   render(PiecesPanel, { props: { editor } });
@@ -46,7 +46,7 @@ describe('fold line', () => {
     expect(foldSwitch().getAttribute('aria-checked')).toBe('false');
     await user.click(foldSwitch());
     expect(piece(engine).fold).toBe(5);
-    expect(engine.snapshot?.undo).toBe('Set fold line');
+    expect(engine.snapshot?.undo).toBe('undo.setFoldLine');
     expect(foldSwitch().getAttribute('aria-checked')).toBe('true');
     expect([piece(engine).width, piece(engine).area, piece(engine).perimeter]).toEqual([200, 20000, 600]);
     expect(piece(engine).points, 'the drawn half').toHaveLength(4);
@@ -56,7 +56,7 @@ describe('fold line', () => {
     // Off again: only the half.
     await user.click(foldSwitch());
     expect(piece(engine).fold).toBeNull();
-    expect(engine.snapshot?.undo).toBe('Clear fold line');
+    expect(engine.snapshot?.undo).toBe('undo.clearFoldLine');
     expect(piece(engine).area).toBe(10000);
   });
 
@@ -92,7 +92,7 @@ describe('fold line', () => {
     expect(piece(engine).fold).toBeNull();
     expect(piece(engine).pointCount).toBe(6);
     expect(piece(engine).area).toBe(20000);
-    expect(engine.snapshot?.undo).toBe('Unfold');
+    expect(engine.snapshot?.undo).toBe('undo.unfold');
     expect(screen.queryByRole('button', { name: 'Unfold' })).toBeNull();
     editor.undo();
     expect(piece(engine).fold).toBe(5);

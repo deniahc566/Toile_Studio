@@ -21,7 +21,8 @@ after "Add fabric". "Add fabric" also keeps a copy in My fabrics (ticket 35) whe
     type PieceId,
   } from '../generated/toile_web.js';
   import BendingGuide from './BendingGuide.svelte';
-  import { RANGES } from './fabric.js';
+  import { RANGES, fabricTypeName } from './fabric.js';
+  import { engineText, t, type MessageKey } from '../i18n/i18n.svelte.js';
   import MeasurePicture from './MeasurePicture.svelte';
   import type { MyFabrics } from './my-fabrics.svelte.js';
   import { FIELDS, fixed, formatDate, gfPerCm, isoDate, newMeasurements, percent } from './measure.js';
@@ -47,10 +48,10 @@ after "Add fabric". "Add fabric" also keeps a copy in My fabrics (ticket 35) whe
     if (types.length === 0) types = fabricTypes();
     return types;
   }
-  const typeItems = $derived(open ? typeList().map((t) => ({ value: t.key, label: t.name })) : []);
+  const typeItems = $derived(open ? typeList().map((type) => ({ value: type.key, label: fabricTypeName(type.key) })) : []);
 
-  let name = $state('My fabric');
-  let nameError = $state('');
+  let name = $state(t('measure.defaultName'));
+  let nameError: MessageKey | '' = $state('');
   let measurements = $state(newMeasurements(''));
   let thickness = $state(0.25);
   let friction = $state(0.3);
@@ -63,7 +64,7 @@ after "Add fabric". "Add fabric" also keeps a copy in My fabrics (ticket 35) whe
   });
 
   function reset() {
-    name = 'My fabric';
+    name = t('measure.defaultName');
     nameError = '';
     measurements = newMeasurements(today());
     setType(measurements.fabricType);
@@ -83,7 +84,7 @@ after "Add fabric". "Add fabric" also keeps a copy in My fabrics (ticket 35) whe
   const problems = $derived((values?.problems ?? []).filter((p) => submitted || !p.missing));
   const problemOf = (field: MeasurementField) => problems.find((p) => p.field === field);
   /** The messages of a section's fields, in field order. */
-  const messages = (fields: MeasurementField[]) => problems.filter((p) => fields.includes(p.field)).map((p) => p.message);
+  const messages = (fields: MeasurementField[]) => problems.filter((p) => fields.includes(p.field)).map((p) => engineText(p.message));
 
   /** The attributes of a measurement field: its id, and its error. */
   function field(name: MeasurementField, section: string) {
@@ -105,7 +106,7 @@ after "Add fabric". "Add fabric" also keeps a copy in My fabrics (ticket 35) whe
   function add() {
     submitted = true;
     if (!name.trim()) {
-      nameError = 'The name is empty. Type a name.';
+      nameError = 'error.emptyName';
       document.getElementById(`${uid}-name`)?.focus();
       return;
     }
@@ -140,149 +141,149 @@ after "Add fabric". "Add fabric" also keeps a copy in My fabrics (ticket 35) whe
 <Dialog
   bind:open
   class="measure-dialog"
-  title="Measure a fabric"
-  description="Measure the fabric with a kitchen scale, a ruler and two weights. Then type the results."
+  title={t('fabric.measure')}
+  description={t('measure.description')}
 >
   {#if open}
     <BendingGuide />
   {/if}
   <div class="measure">
     <section aria-labelledby="{uid}-fabric">
-      <h3 id="{uid}-fabric">Fabric</h3>
+      <h3 id="{uid}-fabric">{t('fabric.title')}</h3>
       <div class="fields">
-        <Prop label="Name">
-          <TextField id="{uid}-name" bind:value={name} error={nameError || undefined} />
+        <Prop label={t('project.name')}>
+          <TextField id="{uid}-name" bind:value={name} error={nameError ? t(nameError) : undefined} />
         </Prop>
-        <Prop label="Fabric type">
+        <Prop label={t('measure.fabricType')}>
           <Select items={typeItems} value={measurements.fabricType} onchange={setType} />
         </Prop>
-        <Prop label="Thickness">
+        <Prop label={t('fabric.thickness')}>
           <NumberField unit="mm" min={RANGES.thickness[0]} max={RANGES.thickness[1]} step={0.01} precision={2} bind:value={thickness} />
         </Prop>
-        <Prop label="Friction">
+        <Prop label={t('fabric.friction')}>
           <NumberField min={RANGES.friction[0]} max={RANGES.friction[1]} step={0.05} precision={2} bind:value={friction} />
         </Prop>
       </div>
-      <p class="note">Toile uses typical values of the fabric type for the thickness and the friction. You can change them.</p>
-      <p class="note">Toile keeps your measurements with the fabric, with the date: {formatDate(measurements.date)}.</p>
+      <p class="note">{t('measure.typicalNote')}</p>
+      <p class="note">{t('measure.keepNote', { date: formatDate(measurements.date) })}</p>
       {#if myFabrics?.available}
-        <p class="note">Toile also saves the fabric to My fabrics. You can add it to other projects.</p>
+        <p class="note">{t('measure.mineNote')}</p>
       {/if}
     </section>
 
     <section aria-labelledby="{uid}-weight">
-      <h3 id="{uid}-weight">1. Weight</h3>
+      <h3 id="{uid}-weight">{t('measure.weightTitle')}</h3>
       <div class="guide">
-        <MeasurePicture kind="weight" label="A square of fabric on a kitchen scale" />
+        <MeasurePicture kind="weight" label={t('measure.weightPicture')} />
         <ol>
-          <li>Cut a square of 10 × 10 cm.</li>
-          <li>Weigh the square on a kitchen scale.</li>
-          <li>Type the weight in grams.</li>
+          <li>{t('measure.weightStep1')}</li>
+          <li>{t('measure.weightStep2')}</li>
+          <li>{t('measure.weightStep3')}</li>
         </ol>
       </div>
       <div class="fields">
-        <Prop label="Weight of the square">
+        <Prop label={t('measure.squareLabel')}>
           <NumberField unit="g" step={0.1} precision={2} bind:value={measurements.square} {...field('square', 'weight')} />
         </Prop>
       </div>
       {@render errors('weight', SECTIONS.weight)}
-      <p class="result" aria-live="polite">Weight: <span class="data">{fixed(values?.density, 1)} g/m²</span></p>
+      <p class="result" aria-live="polite">{t('measure.weightResult')} <span class="data">{fixed(values?.density, 1)} g/m²</span></p>
     </section>
 
     <section aria-labelledby="{uid}-bending">
-      <h3 id="{uid}-bending">2. Bending</h3>
+      <h3 id="{uid}-bending">{t('measure.bendingTitle')}</h3>
       <div class="guide">
-        <MeasurePicture kind="bending" label="A strip of fabric over the edge of a box. Its tip touches the 41.5° line." />
+        <MeasurePicture kind="bending" label={t('measure.bendingPicture')} />
         <ol>
           <li>
-            Print the 41.5° guide at 100 %.
-            <Button icon={Printer} onclick={printGuide}>Print the guide</Button>
+            {t('measure.bendingStep1')}
+            <Button icon={Printer} onclick={printGuide}>{t('measure.printGuide')}</Button>
           </li>
-          <li>Cut a strip of 2.5 × 20 cm along the warp. Cut one more along the weft.</li>
-          <li>Put the strip on a box, next to the guide. Slowly push it over the edge.</li>
-          <li>Stop when the tip of the strip touches the 41.5° line.</li>
-          <li>Measure the overhang: the length of the strip past the edge.</li>
+          <li>{t('measure.bendingStep2')}</li>
+          <li>{t('measure.bendingStep3')}</li>
+          <li>{t('measure.bendingStep4')}</li>
+          <li>{t('measure.bendingStep5')}</li>
         </ol>
       </div>
       <div class="fields">
-        <Prop label="Overhang (mm)" pair>
-          <NumberField aria-label="Overhang, warp" axis="warp" unit="mm" step={0.5} precision={1} bind:value={measurements.overhangWarp} {...field('overhangWarp', 'bending')} />
-          <NumberField aria-label="Overhang, weft" axis="weft" unit="mm" step={0.5} precision={1} bind:value={measurements.overhangWeft} {...field('overhangWeft', 'bending')} />
+        <Prop label={t('measure.overhang')} pair>
+          <NumberField aria-label={t('measure.overhangWarp')} axis="warp" unit="mm" step={0.5} precision={1} bind:value={measurements.overhangWarp} {...field('overhangWarp', 'bending')} />
+          <NumberField aria-label={t('measure.overhangWeft')} axis="weft" unit="mm" step={0.5} precision={1} bind:value={measurements.overhangWeft} {...field('overhangWeft', 'bending')} />
         </Prop>
       </div>
       {@render errors('bending', SECTIONS.bending)}
       <p class="result" aria-live="polite">
-        Bending length: <span class="data">{fixed(values?.bendingLengthWarp, 1)} mm</span> (warp),
-        <span class="data">{fixed(values?.bendingLengthWeft, 1)} mm</span> (weft).
-        Bending: <span class="data">{fixed(values?.bendWarp, 2)} µN·m</span> (warp),
-        <span class="data">{fixed(values?.bendWeft, 2)} µN·m</span> (weft).
+        {t('measure.bendingLength')} <span class="data">{fixed(values?.bendingLengthWarp, 1)} mm</span> {t('measure.warpComma')}
+        <span class="data">{fixed(values?.bendingLengthWeft, 1)} mm</span> {t('measure.weftStop')}
+        {t('measure.bendingLabel')} <span class="data">{fixed(values?.bendWarp, 2)} µN·m</span> {t('measure.warpComma')}
+        <span class="data">{fixed(values?.bendWeft, 2)} µN·m</span> {t('measure.weftStop')}
       </p>
     </section>
 
     <section aria-labelledby="{uid}-stretch">
-      <h3 id="{uid}-stretch">3. Stretch</h3>
+      <h3 id="{uid}-stretch">{t('measure.stretchTitle')}</h3>
       <div class="guide">
-        <MeasurePicture kind="stretch" label="A strip of fabric hangs from a clip, with two marks and a weight" />
+        <MeasurePicture kind="stretch" label={t('measure.stretchPicture')} />
         <ol>
-          <li>Cut a strip of 5 × 30 cm along the warp. Cut one more along the weft.</li>
-          <li>Draw two marks across the strip, 10 cm apart.</li>
-          <li>Hang the strip from a clip at its top end.</li>
-          <li>Hang a weight of 500 g from a clip at its bottom end. Weigh the weight and the clip together.</li>
-          <li>Measure the distance between the marks.</li>
+          <li>{t('measure.stretchStep1')}</li>
+          <li>{t('measure.marksStep')}</li>
+          <li>{t('measure.stretchStep3')}</li>
+          <li>{t('measure.stretchStep4')}</li>
+          <li>{t('measure.distanceStep')}</li>
         </ol>
       </div>
       <div class="fields">
-        <Prop label="Weight (g)" pair>
-          <NumberField aria-label="Weight, warp" axis="warp" unit="g" step={1} precision={1} bind:value={measurements.stretchWarp.mass} {...field('stretchWarpMass', 'stretch')} />
-          <NumberField aria-label="Weight, weft" axis="weft" unit="g" step={1} precision={1} bind:value={measurements.stretchWeft.mass} {...field('stretchWeftMass', 'stretch')} />
+        <Prop label={t('measure.massGrams')} pair>
+          <NumberField aria-label={t('measure.massWarp')} axis="warp" unit="g" step={1} precision={1} bind:value={measurements.stretchWarp.mass} {...field('stretchWarpMass', 'stretch')} />
+          <NumberField aria-label={t('measure.massWeft')} axis="weft" unit="g" step={1} precision={1} bind:value={measurements.stretchWeft.mass} {...field('stretchWeftMass', 'stretch')} />
         </Prop>
-        <Prop label="Distance (mm)" pair>
-          <NumberField aria-label="Distance, warp" axis="warp" unit="mm" step={0.5} precision={1} bind:value={measurements.stretchWarp.length} {...field('stretchWarpLength', 'stretch')} />
-          <NumberField aria-label="Distance, weft" axis="weft" unit="mm" step={0.5} precision={1} bind:value={measurements.stretchWeft.length} {...field('stretchWeftLength', 'stretch')} />
+        <Prop label={t('measure.distanceMm')} pair>
+          <NumberField aria-label={t('measure.distanceWarp')} axis="warp" unit="mm" step={0.5} precision={1} bind:value={measurements.stretchWarp.length} {...field('stretchWarpLength', 'stretch')} />
+          <NumberField aria-label={t('measure.distanceWeft')} axis="weft" unit="mm" step={0.5} precision={1} bind:value={measurements.stretchWeft.length} {...field('stretchWeftLength', 'stretch')} />
         </Prop>
       </div>
       {@render errors('stretch', SECTIONS.stretch)}
       <p class="result" aria-live="polite">
-        Stretch: <span class="data">{percent(values?.strainWarp)} %</span> (warp),
-        <span class="data">{percent(values?.strainWeft)} %</span> (weft), at
-        <span class="data">{fixed(values?.loadWarp == null ? null : gfPerCm(values.loadWarp), 0)}</span> and
+        {t('measure.stretchLabel')} <span class="data">{percent(values?.strainWarp)} %</span> {t('measure.warpComma')}
+        <span class="data">{percent(values?.strainWeft)} %</span> {t('measure.weftAt')}
+        <span class="data">{fixed(values?.loadWarp == null ? null : gfPerCm(values.loadWarp), 0)}</span> {t('measure.and')}
         <span class="data">{fixed(values?.loadWeft == null ? null : gfPerCm(values.loadWeft), 0)} gf/cm</span>.
-        Stretch stiffness: <span class="data">{fixed(values?.stretchWarp, 0)} N/m</span> (warp),
-        <span class="data">{fixed(values?.stretchWeft, 0)} N/m</span> (weft).
+        {t('measure.stiffnessLabel')} <span class="data">{fixed(values?.stretchWarp, 0)} N/m</span> {t('measure.warpComma')}
+        <span class="data">{fixed(values?.stretchWeft, 0)} N/m</span> {t('measure.weftStop')}
       </p>
     </section>
 
     <section aria-labelledby="{uid}-bias">
-      <h3 id="{uid}-bias">4. Bias</h3>
+      <h3 id="{uid}-bias">{t('measure.biasTitle')}</h3>
       <div class="guide">
-        <MeasurePicture kind="bias" label="A strip cut on the bias hangs from a clip, with two marks and a small weight" />
+        <MeasurePicture kind="bias" label={t('measure.biasPicture')} />
         <ol>
-          <li>Cut a strip of 5 × 30 cm at 45° to the warp (on the bias).</li>
-          <li>Draw two marks across the strip, 10 cm apart.</li>
-          <li>Hang the strip as before. Hang a weight of 25 g from its bottom clip.</li>
-          <li>Measure the distance between the marks.</li>
+          <li>{t('measure.biasStep1')}</li>
+          <li>{t('measure.marksStep')}</li>
+          <li>{t('measure.biasStep3')}</li>
+          <li>{t('measure.distanceStep')}</li>
         </ol>
       </div>
       <div class="fields">
-        <Prop label="Weight">
+        <Prop label={t('measure.mass')}>
           <NumberField axis="bias" unit="g" step={1} precision={1} bind:value={measurements.bias.mass} {...field('biasMass', 'bias')} />
         </Prop>
-        <Prop label="Distance">
+        <Prop label={t('notch.distance')}>
           <NumberField axis="bias" unit="mm" step={0.5} precision={1} bind:value={measurements.bias.length} {...field('biasLength', 'bias')} />
         </Prop>
       </div>
       {@render errors('bias', SECTIONS.bias)}
       <p class="result" aria-live="polite">
-        Bias stretch: <span class="data">{percent(values?.strainBias)} %</span> at
+        {t('measure.biasStretch')} <span class="data">{percent(values?.strainBias)} %</span> {t('measure.at')}
         <span class="data">{fixed(values?.loadBias == null ? null : gfPerCm(values.loadBias), 0)} gf/cm</span>.
-        Shear: <span class="data">{fixed(values?.shear, 1)} N/m</span> (G = 123 / EB5 at 5 gf/cm).
+        {t('measure.shearLabel')} <span class="data">{fixed(values?.shear, 1)} N/m</span> {t('measure.shearNote')}
       </p>
     </section>
   </div>
 
   {#snippet footer()}
-    <Button onclick={() => (open = false)}>Cancel</Button>
-    <Button variant="primary" onclick={add}>Add fabric</Button>
+    <Button onclick={() => (open = false)}>{t('common.cancel')}</Button>
+    <Button variant="primary" onclick={add}>{t('undo.addFabric')}</Button>
   {/snippet}
 </Dialog>
 

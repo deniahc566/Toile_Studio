@@ -66,8 +66,8 @@ describe('OpfsStore (fake OPFS)', () => {
     const read = await opfs.read('p1');
     expect(read.info).toEqual({ id: 'p1', name: 'Shirt', modified: 1_001_000 });
     expect(text(read.bytes)).toBe('one');
-    await expect(opfs.read('p9')).rejects.toThrow('The project is not on this device, or its data is damaged.');
-    await expect(opfs.read('../x')).rejects.toThrow('The project ID is not valid.');
+    await expect(opfs.read('p9')).rejects.toThrow('storage.notFound');
+    await expect(opfs.read('../x')).rejects.toThrow('storage.idNotValid');
   });
 
   it('saves go to the two slots in turn; the newest good one is read', async () => {

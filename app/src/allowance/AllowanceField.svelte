@@ -4,6 +4,7 @@ width for each piece, mm (0: no allowance). A command, saved in the file, one un
 pieces. Under it, why a piece has no cutting line (its outline crosses itself).
 -->
 <script lang="ts">
+  import { engineText, t } from '../i18n/i18n.svelte.js';
   import { NumberField, Prop } from '@toile/ui';
   import type { Editor } from '../editor.svelte.js';
   import type { PieceSnapshot } from '../generated/toile_web.js';
@@ -16,7 +17,7 @@ pieces. Under it, why a piece has no cutting line (its outline crosses itself).
 </script>
 
 {#if first}
-  <Prop label="Seam allowance">
+  <Prop label={t('allowance.title')}>
     <NumberField
       unit="mm"
       min={0}
@@ -36,7 +37,7 @@ pieces. Under it, why a piece has no cutting line (its outline crosses itself).
   {#each errors as piece (piece.id)}
     <p class="error" role="status">
       {#if pieces.length > 1}<b>{piece.name}:</b>{/if}
-      {piece.error}
+      {engineText({ key: piece.error })}
     </p>
   {/each}
 {/if}

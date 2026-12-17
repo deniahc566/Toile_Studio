@@ -288,10 +288,15 @@ fn a_piece_with_internal_lines() {
 fn a_piece_meshes_with_its_internal_line_as_edges() {
     // The engine's piece and internal line (ticket 08) go through `MeshInput::from_piece`.
     let mut engine = Engine::new();
-    engine.apply(Command::NewProject).unwrap();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
     engine
         .apply(Command::AddPiece {
             points: vec![p(0.0, 0.0), p(300.0, 0.0), p(300.0, 200.0), p(0.0, 200.0)],
+            name: "Piece".into(),
         })
         .unwrap();
     let id = engine.pieces().next().unwrap().id();

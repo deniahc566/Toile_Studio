@@ -21,9 +21,9 @@ const square = (x: number) => [
 async function setup() {
   const engine = new EngineStore();
   await engine.load(async () => openNodeEngine());
-  engine.dispatch({ type: 'newProject' });
-  engine.dispatch({ type: 'addPiece', points: square(0) });
-  engine.dispatch({ type: 'addPiece', points: square(200) });
+  engine.dispatch({ type: 'newProject', name: 'Untitled' });
+  engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(0) });
+  engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(200) });
   const editor = new Editor(() => engine);
   render(FabricPanel, { props: { editor, engine } });
   return { engine, editor, user: userEvent.setup() };
@@ -64,13 +64,13 @@ describe('FabricPanel (ticket 18)', () => {
     expect(screen.getByText(/These pieces have the default fabric: Cotton poplin/)).toBeTruthy();
 
     // (The selects open in the browser test: bits-ui needs a real browser for that.)
-    engine.dispatch({ type: 'addFabric', preset: 'denim', pieces: editor.selected });
+    engine.dispatch({ type: 'addFabric', preset: 'denim', name: 'Denim', pieces: editor.selected });
     flushSync();
     const fabric = project(engine).fabrics[0];
     expect(fabric).toMatchObject({ name: 'Denim', preset: 'denim', color: denim.color, pieces: [1] });
     expect(fabric.properties).toEqual(denim.properties);
     expect(project(engine).pieces.map((p) => p.fabric)).toEqual([fabric.id, null]);
-    expect(engine.snapshot?.undo).toBe('Add fabric');
+    expect(engine.snapshot?.undo).toBe('undo.addFabric');
     expect(screen.getByText('Add a fabric')).toBeTruthy();
 
     const weight = screen.getByRole('spinbutton', { name: 'Weight' }) as HTMLInputElement;
@@ -78,11 +78,11 @@ describe('FabricPanel (ticket 18)', () => {
     await user.clear(weight);
     await user.type(weight, '400{Enter}');
     expect(project(engine).fabrics[0].properties.density).toBe(400);
-    expect(engine.snapshot?.undo).toBe('Change fabric');
+    expect(engine.snapshot?.undo).toBe('undo.changeFabric');
 
     await user.click(screen.getByRole('button', { name: 'Navy #1f2a44' }));
     expect(project(engine).fabrics[0].color).toBe('#1f2a44');
-    expect(engine.snapshot?.undo).toBe('Change fabric color');
+    expect(engine.snapshot?.undo).toBe('undo.changeFabricColor');
     expect(screen.getByRole('button', { name: 'Navy #1f2a44' }).getAttribute('aria-pressed')).toBe('true');
 
     const code = screen.getByRole('textbox', { name: 'Color code' }) as HTMLInputElement;
@@ -98,7 +98,7 @@ describe('FabricPanel (ticket 18)', () => {
     await user.clear(name);
     await user.type(name, 'Raw denim{Enter}');
     expect(project(engine).fabrics[0].name).toBe('Raw denim');
-    expect(engine.snapshot?.undo).toBe('Rename fabric');
+    expect(engine.snapshot?.undo).toBe('undo.renameFabric');
 
     engine.dispatch({ type: 'undo' });
     expect(project(engine).fabrics[0].name).toBe('Denim');
@@ -106,12 +106,12 @@ describe('FabricPanel (ticket 18)', () => {
     await user.click(screen.getByRole('button', { name: 'Delete fabric' }));
     expect(project(engine).fabrics).toEqual([]);
     expect(project(engine).pieces[0].fabric).toBeNull();
-    expect(engine.snapshot?.undo).toBe('Delete fabric');
+    expect(engine.snapshot?.undo).toBe('undo.deleteFabric');
   });
 
   it('shows the fabric of more pieces, and the mesh edge note', async () => {
     const { engine, editor, user } = await setup();
-    engine.dispatch({ type: 'addFabric', preset: 'silk-satin', pieces: [1] });
+    engine.dispatch({ type: 'addFabric', preset: 'silk-satin', name: 'Silk satin', pieces: [1] });
     const silk = project(engine).fabrics[0];
     editor.select([1, 6]);
     flushSync();
@@ -121,7 +121,7 @@ describe('FabricPanel (ticket 18)', () => {
     engine.dispatch({ type: 'setPieceFabric', pieces: editor.selected, fabric: silk.id });
     flushSync();
     expect(project(engine).pieces.map((p) => p.fabric)).toEqual([silk.id, silk.id]);
-    expect(engine.snapshot?.undo).toBe('Set fabric');
+    expect(engine.snapshot?.undo).toBe('undo.setFabric');
     expect(screen.getByText('Silk satin')).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: 'Weight' })).toBeTruthy();
     // Ticket 38: a silk satin drapes as it should with the default 20 mm mesh edge (no warning);

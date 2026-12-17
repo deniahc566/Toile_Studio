@@ -23,13 +23,13 @@ class InlineRunner implements MeshRunner {
     this.jobs = [];
     for (const [index, job] of jobs.entries()) {
       if (crash && index === 0) {
-        this.onresult({ id: job.id, error: 'The piece could not be meshed.', crashed: true });
+        this.onresult({ id: job.id, error: 'mesh.failed', crashed: true });
         return;
       }
       try {
         this.onresult({ id: job.id, bytes: meshPiece(job.input) });
       } catch (error) {
-        this.onresult({ id: job.id, error: (error as Error).message });
+        this.onresult({ id: job.id, error: (error as { key: string }).key });
       }
     }
   }
@@ -45,7 +45,7 @@ const rectangle = (x: number, width: number, height: number) => [
 async function setup() {
   const engine = new EngineStore();
   await engine.load(async () => openNodeEngine());
-  engine.dispatch({ type: 'newProject' });
+  engine.dispatch({ type: 'newProject', name: 'Untitled' });
   const runner = new InlineRunner();
   const meshes = new MeshStore(
     () => engine,
@@ -72,7 +72,7 @@ afterEach(() => vi.useRealTimers());
 describe('MeshStore', () => {
   it('meshes while something else needs the meshes (the 3D view, ticket 14), without Show mesh', async () => {
     const { meshes, runner, dispatch, round } = await setup();
-    dispatch({ type: 'addPiece', points: rectangle(0, 400, 300) });
+    dispatch({ type: 'addPiece', name: 'Piece', points: rectangle(0, 400, 300) });
     meshes.setNeeded('3d', true);
     expect(meshes.active).toBe(true);
     expect(meshes.show).toBe(false);
@@ -83,14 +83,14 @@ describe('MeshStore', () => {
 
     meshes.setNeeded('3d', false);
     expect(meshes.active).toBe(false);
-    dispatch({ type: 'addPiece', points: rectangle(500, 100, 100) });
+    dispatch({ type: 'addPiece', name: 'Piece', points: rectangle(500, 100, 100) });
     round();
     expect(runner.jobs).toHaveLength(0);
   });
 
   it('meshes nothing while Show mesh is off', async () => {
     const { meshes, runner, dispatch, round } = await setup();
-    dispatch({ type: 'addPiece', points: rectangle(0, 400, 300) });
+    dispatch({ type: 'addPiece', name: 'Piece', points: rectangle(0, 400, 300) });
     round();
     expect(runner.started).toBe(0);
     expect(meshes.status).toBeNull();
@@ -98,7 +98,7 @@ describe('MeshStore', () => {
 
   it('meshes while any reason needs the meshes (the 3D view and the simulation)', async () => {
     const { meshes, runner, dispatch, round } = await setup();
-    dispatch({ type: 'addPiece', points: rectangle(0, 400, 300) });
+    dispatch({ type: 'addPiece', name: 'Piece', points: rectangle(0, 400, 300) });
     meshes.setNeeded('3d', true);
     meshes.setNeeded('simulation', true);
     meshes.setNeeded('3d', false);
@@ -111,8 +111,8 @@ describe('MeshStore', () => {
 
   it('meshes each piece once and again when it changes', async () => {
     const { engine, meshes, runner, dispatch, round } = await setup();
-    dispatch({ type: 'addPiece', points: rectangle(0, 400, 300) });
-    dispatch({ type: 'addPiece', points: rectangle(500, 200, 200) });
+    dispatch({ type: 'addPiece', name: 'Piece', points: rectangle(0, 400, 300) });
+    dispatch({ type: 'addPiece', name: 'Piece', points: rectangle(500, 200, 200) });
     const changed = vi.fn();
     meshes.onchange = changed;
     meshes.setShow(true);
@@ -144,7 +144,7 @@ describe('MeshStore', () => {
 
   it('asks for a round at most every interval', async () => {
     const { meshes, runner, dispatch, round } = await setup();
-    dispatch({ type: 'addPiece', points: rectangle(0, 400, 300) });
+    dispatch({ type: 'addPiece', name: 'Piece', points: rectangle(0, 400, 300) });
     meshes.setShow(true);
     round();
     runner.finish();
@@ -168,7 +168,7 @@ describe('MeshStore', () => {
 
   it('shows why a piece cannot be meshed, and meshes it when it is fixed', async () => {
     const { meshes, runner, dispatch, round } = await setup();
-    dispatch({ type: 'addPiece', points: rectangle(0, 200, 100) });
+    dispatch({ type: 'addPiece', name: 'Piece', points: rectangle(0, 200, 100) });
     meshes.setShow(true);
     round();
     runner.finish();
@@ -180,7 +180,7 @@ describe('MeshStore', () => {
     expect(meshes.piece(1)).toMatchObject({
       state: 'failed',
       vertices: 0,
-      error: 'The outline crosses itself. Move the points so that the outline does not cross.',
+      error: 'mesh.outlineCrosses',
     });
     expect(meshes.counts().failed).toBe(1);
     dispatch({ type: 'undo' });
@@ -192,8 +192,8 @@ describe('MeshStore', () => {
 
   it('sends the jobs again after the mesher crashed', async () => {
     const { meshes, runner, dispatch, round } = await setup();
-    dispatch({ type: 'addPiece', points: rectangle(0, 400, 300) });
-    dispatch({ type: 'addPiece', points: rectangle(500, 200, 200) });
+    dispatch({ type: 'addPiece', name: 'Piece', points: rectangle(0, 400, 300) });
+    dispatch({ type: 'addPiece', name: 'Piece', points: rectangle(500, 200, 200) });
     meshes.setShow(true);
     round();
     expect(runner.jobs.length).toBe(2);

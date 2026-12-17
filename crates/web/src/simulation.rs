@@ -101,7 +101,7 @@ export interface ClothMotion {
   maxSpeed: number | null;
   /** The cloth stays still: stop calling stepCloth(). */
   atRest: boolean;
-  /** Why the cloth stopped (without WebGPU: the cloth worker failed; ticket 41), for the user, or null. */
+  /** Why the cloth stopped (without WebGPU: the cloth worker failed; ticket 41): the key of a message for the user (ticket 39, "simulation.stopped"), or null. */
   error: string | null;
   /** Without WebGPU: the CPU solver's mean time for one frame of this cloth, ms (frames 11 to 40; null before, and with WebGPU). */
   cpuFrameMs: number | null;
@@ -218,6 +218,9 @@ impl Simulation {
     }
 }
 
+/// The keys of the simulation's messages for the user (ticket 39: the app's catalogs have them).
+pub(crate) const MESSAGE_KEYS: &[&str] = &["simulation.notReady", "simulation.stopped"];
+
 impl ViewportCanvas {
     /// A cloth of `setup` on this canvas's solver: the GPU with WebGPU, the cloth worker without
     /// (ticket 41). It starts at the setup's first positions.
@@ -229,7 +232,8 @@ impl ViewportCanvas {
                 .link
                 .clone()
                 .filter(|link| link.error().is_none())
-                .ok_or_else(|| JsError::new("The simulation is not ready. Try again."))?;
+                // The message is a key of the app's catalogs (ticket 39).
+                .ok_or_else(|| JsError::new("simulation.notReady"))?;
             if let Some(body) = &setup.body {
                 link.send_body(body);
             }
@@ -676,7 +680,7 @@ impl ViewportCanvas {
             Cloth::Cpu(cloth) => (
                 cloth.error().map(|e| {
                     crate::console_error(&format!("The cloth worker stopped: {e}"));
-                    "The simulation stopped because of an error. Reload the page.".to_owned()
+                    "simulation.stopped".to_owned()
                 }),
                 cloth.frame_ms(),
             ),

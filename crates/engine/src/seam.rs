@@ -355,7 +355,7 @@ impl Project {
                     .find(|s| s.id == seam)
                     .ok_or(CommandError::SeamNotFound(seam))?;
                 seam.reversed = !seam.reversed;
-                Ok(Some("Flip seam"))
+                Ok(Some("undo.flipSeam"))
             }
             Command::DeleteSeams { seams } => {
                 if let Some(&missing) = seams
@@ -368,8 +368,8 @@ impl Project {
                 self.seams.retain(|s| !seams.contains(&s.id));
                 Ok(match before - self.seams.len() {
                     0 => None,
-                    1 => Some("Delete seam"),
-                    _ => Some("Delete seams"),
+                    1 => Some("undo.deleteSeam"),
+                    _ => Some("undo.deleteSeams"),
                 })
             }
             other => unreachable!("not a seam command: {other:?}"),
@@ -412,7 +412,7 @@ impl Project {
             return Err(CommandError::AlreadySewn(existing.number));
         }
         self.seams.push(seam);
-        Ok("Sew edges")
+        Ok("undo.sewEdges")
     }
 
     /// The piece of a span and the outline indices of its segments (the real segments, also for
@@ -573,11 +573,16 @@ mod tests {
     /// x = 200. Their points in outline order (clockwise from the top left).
     fn engine() -> (Engine, [PointId; 4], [PointId; 4]) {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         for x in [0.0, 200.0] {
             engine
                 .apply(Command::AddPiece {
                     points: vec![p(x, 0.0), p(x + 100.0, 0.0), p(x + 100.0, 50.0), p(x, 50.0)],
+                    name: "Piece".into(),
                 })
                 .unwrap();
         }
@@ -629,7 +634,7 @@ mod tests {
     fn sew_two_pieces() {
         let (mut engine, left, right) = engine();
         let command = side_seam(&engine, left, right);
-        let snapshot = apply_and_check_undo(&mut engine, command, "Sew edges");
+        let snapshot = apply_and_check_undo(&mut engine, command, "undo.sewEdges");
         let [seam] = seams(&snapshot) else {
             panic!("one seam")
         };
@@ -758,7 +763,7 @@ mod tests {
         assert_eq!(engine.apply(swapped), Err(CommandError::AlreadySewn(1)));
         assert_eq!(
             CommandError::AlreadySewn(1).to_string(),
-            "The two edges are already sewn together in seam S1."
+            "error.alreadySewn { tag: \"S1\" }"
         );
     }
 
@@ -875,7 +880,7 @@ mod tests {
         engine.apply(side_seam(&engine, left, right)).unwrap();
         let id = engine.seams()[0].id;
         let snapshot =
-            apply_and_check_undo(&mut engine, Command::FlipSeam { seam: id }, "Flip seam");
+            apply_and_check_undo(&mut engine, Command::FlipSeam { seam: id }, "undo.flipSeam");
         assert!(seams(&snapshot)[0].reversed);
         assert_eq!(engine.seams()[0].b_start(), right[3]);
         engine.apply(Command::FlipSeam { seam: id }).unwrap();
@@ -902,7 +907,7 @@ mod tests {
             Command::DeleteSeams {
                 seams: vec![ids[0]],
             },
-            "Delete seam",
+            "undo.deleteSeam",
         );
         assert_eq!(seams(&one).len(), 1);
         let none = apply_and_check_undo(
@@ -910,7 +915,7 @@ mod tests {
             Command::DeleteSeams {
                 seams: vec![ids[1]],
             },
-            "Delete seam",
+            "undo.deleteSeam",
         );
         assert_eq!(seams(&none).len(), 0);
         engine.apply(Command::Undo).unwrap();
@@ -918,7 +923,7 @@ mod tests {
         apply_and_check_undo(
             &mut engine,
             Command::DeleteSeams { seams: ids.clone() },
-            "Delete seams",
+            "undo.deleteSeams",
         );
         // All deleted now: deleting them again is refused; an empty list changes nothing.
         let before = engine.snapshot();
@@ -949,7 +954,7 @@ mod tests {
             Command::DeletePoints {
                 points: vec![left[1]],
             },
-            "Delete point",
+            "undo.deletePoint",
         );
         let seam = &seams(&inside)[0];
         assert_eq!(seam.a.segments, [left[0]]);
@@ -971,7 +976,7 @@ mod tests {
             Command::DeletePoints {
                 points: vec![left[2]],
             },
-            "Delete point",
+            "undo.deletePoint",
         );
         assert!(seams(&removed).is_empty());
         engine.apply(Command::Undo).unwrap();
@@ -1006,7 +1011,7 @@ mod tests {
             Command::DeletePieces {
                 pieces: vec![first],
             },
-            "Delete piece",
+            "undo.deletePiece",
         );
         assert_eq!(seams(&snapshot).len(), 1);
         assert_eq!(seams(&snapshot)[0].tag, "S2");
@@ -1034,7 +1039,7 @@ mod tests {
         engine.apply(Command::BeginGesture).unwrap();
         engine.apply(side_seam(&engine, left, right)).unwrap();
         let snapshot = engine.apply(Command::CommitGesture).unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Sew edges"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.sewEdges"));
         engine.apply(Command::BeginGesture).unwrap();
         let id = engine.seams()[0].id;
         engine.apply(Command::FlipSeam { seam: id }).unwrap();
@@ -1099,7 +1104,11 @@ mod tests {
     /// in outline order (clockwise from the top left): A, B, C, D.
     fn folded() -> (Engine, [PieceId; 3], [[PointId; 4]; 3]) {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         for x in [0.0, 300.0, 600.0] {
             engine
                 .apply(Command::AddPiece {
@@ -1109,6 +1118,7 @@ mod tests {
                         p(x + 100.0, 100.0),
                         p(x, 100.0),
                     ],
+                    name: "Piece".into(),
                 })
                 .unwrap();
         }
@@ -1199,7 +1209,8 @@ mod tests {
         // The front's left side (the image of B → C, at x = -100) to the plain piece's left side.
         let a = EdgeSpan::new(front, f[1], f[2]).mirror();
         let b = EdgeSpan::new(plain, k[3], k[0]);
-        let snapshot = apply_and_check_undo(&mut engine, Command::AddSeam { a, b }, "Sew edges");
+        let snapshot =
+            apply_and_check_undo(&mut engine, Command::AddSeam { a, b }, "undo.sewEdges");
         let [seam] = seams(&snapshot) else {
             panic!("one seam")
         };
@@ -1307,7 +1318,7 @@ mod tests {
         let snapshot = apply_and_check_undo(
             &mut engine,
             Command::ClearFold { piece: back },
-            "Clear fold line",
+            "undo.clearFoldLine",
         );
         assert_eq!(
             seams(&snapshot).len(),
@@ -1348,7 +1359,7 @@ mod tests {
         assert_eq!(engine.snapshot(), before, "nothing changed");
         assert_eq!(
             CommandError::NoMirroredHalf.to_string(),
-            "The piece has no fold line, so it has no mirrored half. Select an edge of the piece."
+            "error.noMirroredHalf"
         );
         // The same segments on the two halves do not overlap. A seam may end at a fold point.
         engine
@@ -1398,7 +1409,7 @@ mod tests {
         assert_eq!(sewn.len(), 5);
         let before = engine.snapshot().project;
         let snapshot = engine.apply(Command::Unfold { piece: front }).unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Unfold"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.unfold"));
         // The front's sides are all on its drawn outline now; the back is still folded. The
         // mirrors of S1 and S3 are S4 and S5, seams of their own.
         let seams = &snapshot.project.as_ref().unwrap().seams;

@@ -15,6 +15,7 @@
 // select-tool.ts (ticket 05). With a MarkHost and a MarkCanvas, the Internal line, Notch and
 // Grainline tools work: see mark-tools.svelte.ts (ticket 08). The Sew tool is sew-tool.svelte.ts
 // (ticket 10).
+import { t } from '../i18n/i18n.svelte.js';
 import { isShortcutBlocked } from '@toile/ui';
 import type { Command, DraftClick, DraftSnapshot, LineDraftSnapshot, PieceId } from '../generated/toile_web.js';
 import type { PenData } from '../input/pointer-policy.svelte.js';
@@ -34,7 +35,8 @@ export interface ToolCanvas {
   draftClick(x: number, y: number, tolerance: number): DraftClick;
   draftBack(): boolean;
   draftClear(): void;
-  draftCommand(): Command | null;
+  /** `name`: the default name of a new piece without its number, in the language in use ("Piece"). */
+  draftCommand(name: string): Command | null;
 }
 
 /** What the tools need from the app (the Editor). */
@@ -167,7 +169,7 @@ export class Tools {
   /** Closes the outline into a piece (Enter, or a click on the first point). False if it is not possible now. */
   close(): boolean {
     const canvas = this.#canvas;
-    const command = canvas?.draftCommand();
+    const command = canvas?.draftCommand(t('piece.defaultName'));
     if (!canvas || !command) return false;
     const added = this.#host.addPiece(command);
     if (added) canvas.draftClear();

@@ -9,6 +9,7 @@
 //   or the ground clears the selection (not while the points show: the next tap can be on a point).
 // - A drag that starts on a selected placed piece moves it on its wrap cylinder: one undo step
 //   (a gesture). Any other drag orbits or pans.
+import { t } from '../i18n/i18n.svelte.js';
 import type { Command, PieceId, Placement } from '../generated/toile_web.js';
 
 /** What the canvas (ViewportCanvas) answers. x and y are CSS px from its top-left corner. */
@@ -110,7 +111,7 @@ export class ArrangeInput {
       const point = canvas.placementPointAt(p.x, p.y, pointTolerance(p.pointerType));
       if (point !== undefined) {
         const pieces = this.#host.selected();
-        if (pieces.length === 0) this.#host.hint('Select a piece. Then tap a placement point.');
+        if (pieces.length === 0) this.#host.hint(t('viewport.pointsHintSelect'));
         else this.#host.dispatch({ type: 'placePieces', pieces, point });
         return;
       }

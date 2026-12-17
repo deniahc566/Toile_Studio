@@ -36,6 +36,7 @@ mod boundary;
 use std::fmt;
 
 use crate::geometry::{Path, Point, Segment, distance_to_segment};
+use crate::message::Message;
 
 /// A miter is at most this many times the larger of the two widths from its outline corner.
 /// Corners down to about 29° get the full miter.
@@ -49,7 +50,7 @@ const MAX_DEPTH: u32 = 10;
 /// Two points closer than this are the same point, mm.
 const EPS: f64 = 1e-7;
 
-/// Why a piece has no cutting line. The message is for the user.
+/// Why a piece has no cutting line. [`AllowanceError::message`] is for the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AllowanceError {
     /// The outline crosses or touches itself, so "outside" is not defined.
@@ -58,18 +59,23 @@ pub enum AllowanceError {
     Failed,
 }
 
+/// The keys of the allowance errors ([`AllowanceError::message`]).
+pub(crate) const ALLOWANCE_KEYS: &[&str] = &["allowance.outlineCrosses", "allowance.failed"];
+
+impl AllowanceError {
+    /// The message for the user (ticket 39: the app has the text of the key).
+    pub fn message(&self) -> Message {
+        Message::new(match self {
+            Self::OutlineCrosses => "allowance.outlineCrosses",
+            Self::Failed => "allowance.failed",
+        })
+    }
+}
+
+/// For logs: the key ([`AllowanceError::message`]).
 impl fmt::Display for AllowanceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::OutlineCrosses => write!(
-                f,
-                "The outline crosses itself, so the seam allowance cannot show. Move the points so that the outline does not cross."
-            ),
-            Self::Failed => write!(
-                f,
-                "Toile cannot calculate the seam allowance of this piece."
-            ),
-        }
+        self.message().fmt(f)
     }
 }
 
@@ -792,7 +798,7 @@ mod tests {
         );
         assert_eq!(
             AllowanceError::OutlineCrosses.to_string(),
-            "The outline crosses itself, so the seam allowance cannot show. Move the points so that the outline does not cross."
+            "allowance.outlineCrosses"
         );
     }
 

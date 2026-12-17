@@ -5,6 +5,7 @@ it the piece's width again. A segment of an internal line, and the fold line of 
 have no allowance: no field.
 -->
 <script lang="ts">
+  import { t } from '../i18n/i18n.svelte.js';
   import { Button, NumberField, Prop } from '@toile/ui';
   import type { Editor } from '../editor.svelte.js';
   import type { PointId } from '../generated/toile_web.js';
@@ -16,9 +17,9 @@ have no allowance: no field.
 </script>
 
 {#if allowance}
-  <Prop label="Seam allowance">
+  <Prop label={t('allowance.title')}>
     <NumberField
-      aria-label="Segment seam allowance"
+      aria-label={t('allowance.segmentLabel')}
       unit="mm"
       min={0}
       max={MAX_ALLOWANCE}
@@ -29,10 +30,10 @@ have no allowance: no field.
   </Prop>
   <div class="source">
     {#if allowance.own}
-      <span class="tl-muted">This segment's own value.</span>
-      <Button variant="ghost" onclick={() => editor.setSegmentAllowance([segment], null)}>Use piece value</Button>
+      <span class="tl-muted">{t('allowance.own')}</span>
+      <Button variant="ghost" onclick={() => editor.setSegmentAllowance([segment], null)}>{t('allowance.usePiece')}</Button>
     {:else}
-      <span class="tl-muted">The piece's value.</span>
+      <span class="tl-muted">{t('allowance.piece')}</span>
     {/if}
   </div>
 {/if}

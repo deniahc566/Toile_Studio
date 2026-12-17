@@ -18,6 +18,7 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
   import { exportFile, exportGlbFile } from './export.js';
   import type { ProjectSession } from './projects.svelte.js';
   import { modShortcutLabel } from './shortcuts.js';
+  import { errorText, t } from './i18n/i18n.svelte.js';
   import type { ViewportView } from './viewport/viewport-view.svelte.js';
 
   interface Props {
@@ -61,29 +62,29 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
       await exportGlbFile(bytes, project.name);
     } catch (error) {
       console.error(error);
-      toast(`Cannot export the glTF file. ${error instanceof Error ? error.message : ''}`.trim(), { tone: 'danger' });
+      toast(errorText(error, 'file.exportGltfFailed'), { tone: 'danger' });
     }
   }
 </script>
 
-<Menu label="File">
+<Menu label={t('menu.file')}>
   {#snippet trigger(props)}
-    <button {...props} type="button" class="tl-btn tl-btn--ghost">File</button>
+    <button {...props} type="button" class="tl-btn tl-btn--ghost">{t('menu.file')}</button>
   {/snippet}
-  <MenuItem label="New project" icon={FilePlus} shortcut={modShortcutLabel('N')} disabled={!ready} onSelect={onNewProject} />
+  <MenuItem label={t('file.newProject')} icon={FilePlus} shortcut={modShortcutLabel('N')} disabled={!ready} onSelect={onNewProject} />
   <MenuItem
-    label="Open project"
+    label={t('file.openProject')}
     icon={FolderOpen}
     shortcut={modShortcutLabel('O')}
     disabled={!ready || !projects.available}
     onSelect={() => (dialogOpen = true)}
   />
-  <MenuItem label="Open file" icon={FileUp} disabled={!ready} onSelect={openFile} />
-  <MenuItem label="Open sample" icon={Shirt} disabled={!ready} onSelect={() => projects.openSample('bodice')} />
+  <MenuItem label={t('file.openFile')} icon={FileUp} disabled={!ready} onSelect={openFile} />
+  <MenuItem label={t('file.openSample')} icon={Shirt} disabled={!ready} onSelect={() => projects.openSample('bodice')} />
   <MenuSeparator />
-  <MenuItem label="Export project" icon={Share} disabled={!ready || !project} onSelect={exportProject} />
-  <MenuItem label="Export glTF" icon={Box} disabled={!ready || !canExportGltf} onSelect={() => void exportGltf(false)} />
-  <MenuItem label="Export glTF with avatar" icon={Box} disabled={!ready || !canExportGltf} onSelect={() => void exportGltf(true)} />
+  <MenuItem label={t('file.exportProject')} icon={Share} disabled={!ready || !project} onSelect={exportProject} />
+  <MenuItem label={t('file.exportGltf')} icon={Box} disabled={!ready || !canExportGltf} onSelect={() => void exportGltf(false)} />
+  <MenuItem label={t('file.exportGltfAvatar')} icon={Box} disabled={!ready || !canExportGltf} onSelect={() => void exportGltf(true)} />
 </Menu>
 
 <!-- The file picker (the Files app and iCloud Drive on iPad). -->

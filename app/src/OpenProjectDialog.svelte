@@ -3,6 +3,7 @@ The Open project dialog: the projects on this device (name, last save), with Ope
 Delete, and "Open file" for a .toile file (the Files app and iCloud Drive on iPad).
 -->
 <script lang="ts">
+  import { locale, t, type MessageKey } from './i18n/i18n.svelte.js';
   import FileUp from '@lucide/svelte/icons/file-up';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -18,7 +19,7 @@ Delete, and "Open file" for a .toile file (the Files app and iCloud Drive on iPa
   }
   let { open = $bindable(false), projects, onOpenFile }: Props = $props();
 
-  const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  const time = $derived(new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'short' }));
 
   $effect(() => {
     if (open) void projects.refresh();
@@ -27,7 +28,7 @@ Delete, and "Open file" for a .toile file (the Files app and iCloud Drive on iPa
   let renaming: ProjectInfo | null = $state(null);
   let renameOpen = $state(false);
   let newName = $state('');
-  let nameError = $state('');
+  let nameError: MessageKey | '' = $state('');
 
   let deleting: ProjectInfo | null = $state(null);
   let deleteOpen = $state(false);
@@ -47,7 +48,7 @@ Delete, and "Open file" for a .toile file (the Files app and iCloud Drive on iPa
     event?.preventDefault();
     if (!renaming) return;
     if (!newName.trim()) {
-      nameError = 'The name is empty. Type a name.';
+      nameError = 'error.emptyName';
       return;
     }
     if (await projects.rename(renaming.id, newName)) renameOpen = false;
@@ -59,48 +60,48 @@ Delete, and "Open file" for a .toile file (the Files app and iCloud Drive on iPa
   }
 </script>
 
-<Dialog bind:open title="Open project" description="Select a project on this device, or open a .toile file.">
+<Dialog bind:open title={t('file.openProject')} description={t('open.description')}>
   {#if projects.projects.length > 0}
-    <ul class="projects" aria-label="Projects on this device">
+    <ul class="projects" aria-label={t('open.list')}>
       {#each projects.projects as info (info.id)}
         {@const isOpen = info.id === projects.current?.id}
         <li class="row" aria-current={isOpen ? 'true' : undefined}>
           <button type="button" class="open tl-focusable" onclick={() => openProject(info)}>
             <span class="name">{info.name}</span>
-            <span class="time">{isOpen ? 'Open now · ' : ''}{time.format(info.modified)}</span>
+            <span class="time">{isOpen ? t('open.openNow') : ''}{time.format(info.modified)}</span>
           </button>
-          <IconButton icon={Pencil} label="Rename project" onclick={() => startRename(info)} />
-          <IconButton icon={Trash2} label="Delete project" onclick={() => startDelete(info)} />
+          <IconButton icon={Pencil} label={t('undo.renameProject')} onclick={() => startRename(info)} />
+          <IconButton icon={Trash2} label={t('open.delete')} onclick={() => startDelete(info)} />
         </li>
       {/each}
     </ul>
   {:else}
-    <p class="empty">No projects are on this device.</p>
+    <p class="empty">{t('open.empty')}</p>
   {/if}
   {#if projects.persistence}
     <StorageNote persistence={projects.persistence} onExport={projects.current ? () => projects.exportProject() : null} />
   {/if}
   {#snippet footer()}
-    <Button onclick={() => (open = false)}>Close</Button>
-    <Button variant="primary" icon={FileUp} onclick={onOpenFile}>Open file</Button>
+    <Button onclick={() => (open = false)}>{t('common.close')}</Button>
+    <Button variant="primary" icon={FileUp} onclick={onOpenFile}>{t('file.openFile')}</Button>
   {/snippet}
 </Dialog>
 
-<Dialog bind:open={renameOpen} title="Rename project">
+<Dialog bind:open={renameOpen} title={t('undo.renameProject')}>
   <form id="rename-project" onsubmit={rename}>
-    <TextField label="Name" bind:value={newName} error={nameError || undefined} autocomplete="off" />
+    <TextField label={t('project.name')} bind:value={newName} error={nameError ? t(nameError) : undefined} autocomplete="off" />
   </form>
   {#snippet footer()}
-    <Button onclick={() => (renameOpen = false)}>Cancel</Button>
-    <Button variant="primary" type="submit" form="rename-project">Rename project</Button>
+    <Button onclick={() => (renameOpen = false)}>{t('common.cancel')}</Button>
+    <Button variant="primary" type="submit" form="rename-project">{t('undo.renameProject')}</Button>
   {/snippet}
 </Dialog>
 
 <ConfirmDialog
   bind:open={deleteOpen}
-  title="Delete the project"
-  description={`Toile deletes "${deleting?.name ?? ''}" from this device. You cannot undo this.`}
-  confirmLabel="Delete project"
+  title={t('open.deleteTitle')}
+  description={t('open.deleteBody', { name: deleting?.name ?? '' })}
+  confirmLabel={t('open.delete')}
   onconfirm={() => {
     if (deleting) void projects.remove(deleting.id);
   }}

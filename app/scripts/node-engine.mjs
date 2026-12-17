@@ -19,7 +19,8 @@ export async function sampleFile(key) {
   const { Engine } = await engineModule();
   const engine = new Engine();
   try {
-    const bytes = engine.sample(key);
+    const project = { 'folded-bodice': 'Sample folded bodice', 't-shirt': 'Sample T-shirt' }[key] ?? 'Sample bodice';
+    const bytes = engine.sample(key, { project, front: 'Front', back: 'Back' });
     if (!bytes) throw new Error(`No sample ${key}`);
     return Buffer.from(bytes);
   } finally {
@@ -36,7 +37,7 @@ export async function projectFile(build) {
   const engine = new Engine();
   try {
     const dispatch = (command) => engine.dispatch(command);
-    dispatch({ type: 'newProject' });
+    dispatch({ type: 'newProject', name: 'Untitled' });
     build(dispatch);
     return Buffer.from(engine.save());
   } finally {

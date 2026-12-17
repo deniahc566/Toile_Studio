@@ -128,10 +128,11 @@ impl PatternCanvas {
         self.overlay_version += 1;
     }
 
-    /// The `addPiece` command for the outline, or null with fewer than 3 points.
+    /// The `addPiece` command for the outline, or null with fewer than 3 points. `name` is the
+    /// default name of a new piece without its number, in the language of the user ("Piece").
     #[wasm_bindgen(js_name = draftCommand, unchecked_return_type = "Command | null")]
-    pub fn draft_command(&self) -> Result<JsValue, JsError> {
-        to_js(&self.draft.command())
+    pub fn draft_command(&self, name: &str) -> Result<JsValue, JsError> {
+        to_js(&self.draft.command(name))
     }
 }
 

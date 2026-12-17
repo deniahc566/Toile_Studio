@@ -50,13 +50,13 @@ impl Project {
             Command::SetPointPosition { point, position } => {
                 let index = self.piece_with_point(point)?;
                 self.change(index, |piece| Ok(piece.set_point(point, position)))
-                    .map(|changed| changed.then_some("Move point"))
+                    .map(|changed| changed.then_some("undo.movePoint"))
             }
             Command::ConvertSegment { segment, kind } => {
                 let (index, at) = self.piece_with_segment(segment)?;
                 let label = match kind {
-                    SegmentKind::Line => "Change to line",
-                    SegmentKind::Cubic => "Change to curve",
+                    SegmentKind::Line => "undo.changeToLine",
+                    SegmentKind::Cubic => "undo.changeToCurve",
                 };
                 self.change(index, |piece| Ok(piece.convert(at, kind)))
                     .map(|changed| changed.then_some(label))
@@ -68,19 +68,19 @@ impl Project {
             } => {
                 let (index, at) = self.piece_with_segment(segment)?;
                 self.change(index, |piece| piece.set_handle(at, handle, position))
-                    .map(|changed| changed.then_some("Move handle"))
+                    .map(|changed| changed.then_some("undo.moveHandle"))
             }
             Command::InsertPoint { segment, t } => {
                 let (index, at) = self.piece_with_segment(segment)?;
                 let id = ids.point();
                 self.change(index, |piece| piece.insert_point(at, t, id).map(|()| true))
-                    .map(|_| Some("Add point"))
+                    .map(|_| Some("undo.addPoint"))
             }
             Command::DeletePoints { points } => self.delete_points(&points),
             Command::SetSegmentLength { segment, length } => {
                 let (index, at) = self.piece_with_segment(segment)?;
                 self.change(index, |piece| piece.set_segment_length(at, length))
-                    .map(|changed| changed.then_some("Change length"))
+                    .map(|changed| changed.then_some("undo.changeLength"))
             }
             other => unreachable!("not a point or curve edit: {other:?}"),
         }
@@ -151,9 +151,9 @@ impl Project {
         }
         let count: usize = groups.values().map(BTreeSet::len).sum();
         Ok(changed.then_some(if count == 1 {
-            "Move point"
+            "undo.movePoint"
         } else {
-            "Move points"
+            "undo.movePoints"
         }))
     }
 
@@ -165,9 +165,9 @@ impl Project {
         }
         let count: usize = groups.values().map(BTreeSet::len).sum();
         Ok(changed.then_some(if count == 1 {
-            "Delete point"
+            "undo.deletePoint"
         } else {
-            "Delete points"
+            "undo.deletePoints"
         }))
     }
 }
@@ -186,10 +186,15 @@ mod tests {
     /// An engine with one 100 × 50 mm rectangle: points A(0, 0) B(100, 0) C(100, 50) D(0, 50).
     fn engine() -> (Engine, PieceId, [PointId; 4]) {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::AddPiece {
                 points: vec![p(0.0, 0.0), p(100.0, 0.0), p(100.0, 50.0), p(0.0, 50.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         let piece = engine.pieces().next().unwrap();
@@ -236,7 +241,7 @@ mod tests {
                 points: vec![b, c, b],
                 delta: p(10.0, -5.0),
             },
-            "Move points",
+            "undo.movePoints",
         );
         assert_eq!(position(&engine, b), p(110.0, -5.0));
         assert_eq!(position(&engine, c), p(110.0, 45.0));
@@ -251,7 +256,7 @@ mod tests {
                 delta: p(-1.0, 0.0),
             })
             .unwrap();
-        assert_eq!(engine.snapshot().undo.as_deref(), Some("Move point"));
+        assert_eq!(engine.snapshot().undo.as_deref(), Some("undo.movePoint"));
         let revision = engine.revision();
         for points in [vec![a], vec![]] {
             engine
@@ -275,6 +280,7 @@ mod tests {
         engine
             .apply(Command::AddPiece {
                 points: vec![p(200.0, 0.0), p(300.0, 0.0), p(250.0, 50.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         let other = engine.pieces().nth(1).unwrap().outline()[0].start;
@@ -354,7 +360,7 @@ mod tests {
                 point: b,
                 position: p(120.5, -3.25),
             },
-            "Move point",
+            "undo.movePoint",
         );
         assert_eq!(position(&engine, b), p(120.5, -3.25));
         let revision = engine.revision();
@@ -376,7 +382,7 @@ mod tests {
                 segment: a,
                 kind: SegmentKind::Cubic,
             },
-            "Change to curve",
+            "undo.changeToCurve",
         );
         let (from, segment) = cubic(&piece(&engine, id), a);
         assert_eq!(from, p(0.0, 0.0));
@@ -407,7 +413,7 @@ mod tests {
                 segment: a,
                 kind: SegmentKind::Line,
             },
-            "Change to line",
+            "undo.changeToLine",
         );
         assert_eq!(piece(&engine, id).outline()[0].curve, Curve::Line);
         assert_eq!(
@@ -444,7 +450,7 @@ mod tests {
                 handle: HandleEnd::Start,
                 position: p(30.0, -40.0),
             },
-            "Move handle",
+            "undo.moveHandle",
         );
         engine
             .apply(Command::MoveHandle {
@@ -494,7 +500,7 @@ mod tests {
                 segment: a,
                 t: 0.25,
             },
-            "Add point",
+            "undo.addPoint",
         );
         let piece = piece(&engine, id);
         assert_eq!(piece.outline().len(), 5);
@@ -577,7 +583,7 @@ mod tests {
         apply_and_check_undo(
             &mut engine,
             Command::DeletePoints { points: vec![e] },
-            "Delete point",
+            "undo.deletePoint",
         );
         let piece_now = piece(&engine, id);
         assert_eq!(piece_now.outline().len(), 4);
@@ -594,7 +600,7 @@ mod tests {
         apply_and_check_undo(
             &mut engine,
             Command::DeletePoints { points: vec![a] },
-            "Delete point",
+            "undo.deletePoint",
         );
         let piece_now = piece(&engine, id);
         let starts: Vec<PointId> = piece_now.outline().iter().map(|s| s.start).collect();
@@ -625,7 +631,11 @@ mod tests {
         // A pentagon: A(0,0) B(50,-20) C(100,0) D(100,50) E(0,50). Delete B between A -> B (a
         // curve) and B -> C (a line).
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::AddPiece {
                 points: vec![
@@ -635,6 +645,7 @@ mod tests {
                     p(100.0, 50.0),
                     p(0.0, 50.0),
                 ],
+                name: "Piece".into(),
             })
             .unwrap();
         let id = engine.pieces().next().unwrap().id();
@@ -679,9 +690,13 @@ mod tests {
         );
         // A triangle A, C, E stays; a piece with no area is refused.
         let mut flat = Engine::new();
-        flat.apply(Command::NewProject).unwrap();
+        flat.apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
         flat.apply(Command::AddPiece {
             points: vec![p(0.0, 0.0), p(10.0, 10.0), p(20.0, 0.0), p(10.0, 0.0)],
+            name: "Piece".into(),
         })
         .unwrap();
         let flat_piece = flat.pieces().next().unwrap();
@@ -706,7 +721,7 @@ mod tests {
                 segment: a,
                 length: 120.0,
             },
-            "Change length",
+            "undo.changeLength",
         );
         assert_eq!(position(&engine, b), p(120.0, 0.0));
         assert_eq!(

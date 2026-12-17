@@ -109,6 +109,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::id::IdSource;
+use crate::message::Message;
 use crate::piece::clean_name;
 use crate::project::Project;
 use crate::{Engine, Snapshot};
@@ -171,8 +172,8 @@ struct DocumentIn {
     project: Project,
 }
 
-/// Why a project file did not open. The engine state did not change. The message is for the user
-/// (ASD-STE100); [`LoadError::detail`] is for the developer console.
+/// Why a project file did not open. The engine state did not change. [`LoadError::message`] is
+/// for the user; [`LoadError::detail`] is for the developer console.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadError {
     /// Not a Toile project file: an image, a text, other JSON.
@@ -200,21 +201,31 @@ impl LoadError {
     }
 }
 
+/// The keys of the load errors ([`LoadError::message`]).
+pub(crate) const LOAD_KEYS: &[&str] = &[
+    "load.notToile",
+    "load.newerVersion",
+    "load.damaged",
+    "load.tooLarge",
+];
+
+impl LoadError {
+    /// The message for the user (ticket 39: the app has the text of the key).
+    pub fn message(&self) -> Message {
+        match self {
+            Self::NotToile => Message::new("load.notToile"),
+            Self::NewerVersion(_) => Message::new("load.newerVersion"),
+            Self::Damaged(_) => Message::new("load.damaged"),
+            Self::TooLarge => Message::new("load.tooLarge")
+                .number("megabytes", (MAX_FILE_BYTES / (1024 * 1024)) as f64),
+        }
+    }
+}
+
+/// For logs: the key and the values ([`LoadError::message`]); [`LoadError::detail`] says more.
 impl fmt::Display for LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotToile => write!(f, "The file is not a Toile project."),
-            Self::NewerVersion(_) => write!(
-                f,
-                "The file is from a newer version of Toile. Update Toile, then open the file again."
-            ),
-            Self::Damaged(_) => write!(f, "The file is damaged. Toile cannot open it."),
-            Self::TooLarge => write!(
-                f,
-                "The file is too large. Toile opens project files of {} MB or smaller.",
-                MAX_FILE_BYTES / (1024 * 1024)
-            ),
-        }
+        self.message().fmt(f)
     }
 }
 
@@ -358,6 +369,7 @@ mod tests {
     fn rectangle(x: f64) -> Command {
         Command::AddPiece {
             points: vec![p(x, 0.0), p(x + 100.0, 0.0), p(x + 100.0, 50.0), p(x, 50.0)],
+            name: "Piece".into(),
         }
     }
 
@@ -369,7 +381,11 @@ mod tests {
     /// seam.
     fn sample() -> Engine {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::RenameProject {
                 name: "Shirt".into(),
@@ -993,10 +1009,15 @@ mod tests {
     fn the_file_format() {
         let mut engine = Engine::new();
         assert_eq!(engine.save(), None, "no project, no file");
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::AddPiece {
                 points: vec![p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         let file: Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
@@ -1089,10 +1110,7 @@ mod tests {
         let newer = VERSION_1.replace("\"version\": 1", &format!("\"version\": {next}"));
         let error = engine.load(newer.as_bytes()).unwrap_err();
         assert_eq!(error, LoadError::NewerVersion(next));
-        assert_eq!(
-            error.to_string(),
-            "The file is from a newer version of Toile. Update Toile, then open the file again."
-        );
+        assert_eq!(error.message().key, "load.newerVersion");
         assert!(error.detail().contains(&format!("file version {next}")));
         assert_eq!(engine.snapshot(), before, "the open project stays");
         // Newer is newer, also if the rest is not what this engine knows.
@@ -1160,10 +1178,7 @@ mod tests {
                 matches!(error, LoadError::Damaged(_)),
                 "{error:?} for {text}"
             );
-            assert_eq!(
-                error.to_string(),
-                "The file is damaged. Toile cannot open it."
-            );
+            assert_eq!(error.message().key, "load.damaged");
             assert!(!error.detail().is_empty());
         }
     }
@@ -1512,11 +1527,15 @@ mod tests {
     #[test]
     fn rename_project_is_a_command_with_undo() {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         let rename = |name: &str| Command::RenameProject { name: name.into() };
         let renamed = engine.apply(rename("  Shirt ")).unwrap();
         assert_eq!(renamed.project.unwrap().name, "Shirt");
-        assert_eq!(renamed.undo.as_deref(), Some("Rename project"));
+        assert_eq!(renamed.undo.as_deref(), Some("undo.renameProject"));
         assert_eq!(
             engine.apply(rename("Shirt")).unwrap().revision,
             renamed.revision

@@ -43,7 +43,7 @@ pub struct AllowanceSnapshot {
     pub width: f64,
     /// The outline segments with a width of their own, in the order of their start point IDs.
     pub segments: Vec<SegmentAllowanceSnapshot>,
-    /// Why the piece has no cutting line (for the user), or `None`.
+    /// Why the piece has no cutting line, or `None`: a message key for the user (ticket 39).
     pub error: Option<String>,
 }
 
@@ -107,7 +107,9 @@ impl Engine {
 pub(crate) fn allowance_snapshot(piece: &Arc<Piece>) -> AllowanceSnapshot {
     let allowance = piece.allowance();
     let error = if piece.has_allowance() {
-        cached_cutting_line(piece).err().map(|e| e.to_string())
+        cached_cutting_line(piece)
+            .err()
+            .map(|e| e.message().key.to_owned())
     } else {
         None
     };
@@ -143,7 +145,7 @@ impl Project {
                             Arc::make_mut(&mut self.pieces[index]).set_allowance_width(width);
                     }
                 }
-                Ok(changed.then_some("Change seam allowance"))
+                Ok(changed.then_some("undo.changeSeamAllowance"))
             }
             Command::SetSegmentAllowance { segments, width } => {
                 if width.is_some_and(|w| !is_valid_allowance(w)) {
@@ -174,9 +176,9 @@ impl Project {
                     }
                 }
                 let label = if width.is_some() {
-                    "Change segment allowance"
+                    "undo.changeSegmentAllowance"
                 } else {
-                    "Reset segment allowance"
+                    "undo.resetSegmentAllowance"
                 };
                 Ok(changed.then_some(label))
             }
@@ -200,10 +202,15 @@ mod tests {
     /// An engine with a 100 × 50 mm rectangle (clockwise on the screen from (0, 0)).
     fn engine() -> (Engine, PieceId, Vec<PointId>) {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::AddPiece {
                 points: vec![p(0.0, 0.0), p(100.0, 0.0), p(100.0, 50.0), p(0.0, 50.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         let piece = engine.pieces().next().unwrap();
@@ -269,7 +276,7 @@ mod tests {
                 width: 15.0,
             })
             .unwrap();
-        assert_eq!(result.undo.as_deref(), Some("Change seam allowance"));
+        assert_eq!(result.undo.as_deref(), Some("undo.changeSeamAllowance"));
         assert_eq!(result.project.unwrap().pieces[0].allowance.width, 15.0);
         let line = engine.cutting_outline(id).unwrap().unwrap();
         assert_eq!(extent(&line), (-15.0, -15.0, 115.0, 65.0));
@@ -336,10 +343,9 @@ mod tests {
             Err(CommandError::SegmentNotFound(PointId(99)))
         );
         assert_eq!(engine.snapshot().revision, revision);
-        assert!(
-            CommandError::AllowanceNotValid
-                .to_string()
-                .contains("from 0 to 100 mm")
+        assert_eq!(
+            CommandError::AllowanceNotValid.to_string(),
+            "error.allowanceNotValid { max: 100 }"
         );
     }
 
@@ -353,7 +359,7 @@ mod tests {
                 width: Some(25.0),
             })
             .unwrap();
-        assert_eq!(result.undo.as_deref(), Some("Change segment allowance"));
+        assert_eq!(result.undo.as_deref(), Some("undo.changeSegmentAllowance"));
         engine
             .apply(Command::SetSegmentAllowance {
                 segments: vec![starts[2]],
@@ -392,7 +398,7 @@ mod tests {
                 width: None,
             })
             .unwrap();
-        assert_eq!(result.undo.as_deref(), Some("Reset segment allowance"));
+        assert_eq!(result.undo.as_deref(), Some("undo.resetSegmentAllowance"));
         assert_eq!(overrides(&engine), []);
         // Nothing to reset: no step.
         let again = engine
@@ -478,7 +484,7 @@ mod tests {
             }
         }
         let result = engine.apply(Command::CommitGesture).unwrap();
-        assert_eq!(result.undo.as_deref(), Some("Move point"));
+        assert_eq!(result.undo.as_deref(), Some("undo.movePoint"));
     }
 
     #[test]
@@ -487,6 +493,7 @@ mod tests {
         engine
             .apply(Command::AddPiece {
                 points: vec![p(200.0, 0.0), p(300.0, 0.0), p(300.0, 50.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         let other = engine.pieces().nth(1).unwrap().id();
@@ -580,7 +587,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             snapshot(&engine).error.as_deref(),
-            Some(AllowanceError::OutlineCrosses.to_string().as_str())
+            Some("allowance.outlineCrosses")
         );
         assert_eq!(
             engine.cutting_outline(id),

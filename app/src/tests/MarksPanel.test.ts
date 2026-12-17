@@ -19,8 +19,8 @@ const square = [
 async function setup() {
   const engine = new EngineStore();
   await engine.load(async () => openNodeEngine());
-  engine.dispatch({ type: 'newProject' });
-  engine.dispatch({ type: 'addPiece', points: square });
+  engine.dispatch({ type: 'newProject', name: 'Untitled' });
+  engine.dispatch({ type: 'addPiece', name: 'Piece', points: square });
   const editor = new Editor(() => engine);
   render(MarksPanel, { props: { editor } });
   return { engine, editor, user: userEvent.setup() };
@@ -60,7 +60,7 @@ describe('Marks in the editor', () => {
     expect(editor.deleteLabel).toBe('Delete internal line');
     expect(editor.deleteSelection()).toBe(true);
     expect(piece(engine).internalLines).toEqual([]);
-    expect(engine.snapshot?.undo).toBe('Delete internal line');
+    expect(engine.snapshot?.undo).toBe('undo.deleteInternalLine');
 
     const notch = piece(engine).notches[0].id;
     editor.selectNotches([notch]);
@@ -105,7 +105,7 @@ describe('MarksPanel', () => {
     expect(angle.value).toBe('0.0');
     await user.click(screen.getByRole('button', { name: 'Bias 45°' }));
     expect(piece(engine).grainline.angle).toBe(45);
-    expect(engine.snapshot?.undo).toBe('Change grain angle');
+    expect(engine.snapshot?.undo).toBe('undo.changeGrainAngle');
     expect(screen.getByRole('button', { name: 'Bias 45°' }).getAttribute('aria-pressed')).toBe('true');
     await user.click(screen.getByRole('button', { name: 'Horizontal' }));
     expect(piece(engine).grainline.angle).toBe(90);
@@ -138,7 +138,7 @@ describe('MarksPanel', () => {
     await user.clear(distance);
     await user.type(distance, '60{Enter}');
     expect(piece(engine).notches[0]).toMatchObject({ fraction: 0.6, x: 100, y: 60 });
-    expect(engine.snapshot?.undo).toBe('Move notch');
+    expect(engine.snapshot?.undo).toBe('undo.moveNotch');
     await user.click(screen.getByRole('button', { name: 'Delete notch' }));
     expect(piece(engine).notches).toHaveLength(1);
   });

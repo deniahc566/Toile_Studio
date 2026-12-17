@@ -160,8 +160,8 @@ impl MeshCache {
         self.finish(job, Ok(Arc::new(mesh)))
     }
 
-    /// Stores the error of job `job` (a message for the user). False if the job was cancelled or
-    /// its piece is gone.
+    /// Stores the error of job `job` (the key of a message for the user, [`crate::MeshError::key`]).
+    /// False if the job was cancelled or its piece is gone.
     pub fn fail(&mut self, job: u64, message: String) -> bool {
         self.finish(job, Err(message))
     }
@@ -299,7 +299,7 @@ mod tests {
         for job in jobs {
             match crate::mesh(&job.input) {
                 Ok(mesh) => assert!(cache.accept(job.id, mesh)),
-                Err(error) => assert!(cache.fail(job.id, error.to_string())),
+                Err(error) => assert!(cache.fail(job.id, error.key().to_owned())),
             }
         }
     }
@@ -410,10 +410,7 @@ mod tests {
         assert!(cache.mesh(a).is_none());
         let status = cache.status();
         assert_eq!(status[0].state, MeshState::Failed);
-        assert_eq!(
-            status[0].error.as_deref(),
-            Some("The outline crosses itself. Move the points so that the outline does not cross.")
-        );
+        assert_eq!(status[0].error.as_deref(), Some("mesh.outlineCrosses"));
         assert!(!cache.is_meshing());
         cache.update([(a, square(0.0, 100.0))]);
         assert_eq!(cache.status()[0].error, None);

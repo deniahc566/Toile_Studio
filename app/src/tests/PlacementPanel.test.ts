@@ -19,10 +19,10 @@ const square = (x: number) => [
 async function setup() {
   const engine = new EngineStore();
   await engine.load(async () => openNodeEngine());
-  engine.dispatch({ type: 'newProject' });
-  engine.dispatch({ type: 'addPiece', points: square(0) });
+  engine.dispatch({ type: 'newProject', name: 'Untitled' });
+  engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(0) });
   engine.dispatch({ type: 'renamePiece', piece: 1, name: 'Sleeve' });
-  engine.dispatch({ type: 'addPiece', points: square(200) });
+  engine.dispatch({ type: 'addPiece', name: 'Piece', points: square(200) });
   const editor = new Editor(() => engine);
   render(PlacementPanel, { props: { editor, engine } });
   return { engine, editor, user: userEvent.setup() };
@@ -43,7 +43,7 @@ describe('PlacementPanel (ticket 14)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Place on avatar' }));
     expect(placement(engine)).toEqual({ point: 'arm-left', offset: 30, shift: { x: 0, y: 0 }, rotation: 0, flip: false });
-    expect(engine.snapshot?.undo).toBe('Place piece');
+    expect(engine.snapshot?.undo).toBe('undo.placePiece');
     expect(screen.getByText('Left arm')).toBeTruthy();
 
     const offset = screen.getByRole('spinbutton', { name: 'Offset from the body' }) as HTMLInputElement;
@@ -51,7 +51,7 @@ describe('PlacementPanel (ticket 14)', () => {
     await user.clear(offset);
     await user.type(offset, '45{Enter}');
     expect(placement(engine)?.offset).toBe(45);
-    expect(engine.snapshot?.undo).toBe('Change placement');
+    expect(engine.snapshot?.undo).toBe('undo.changePlacement');
 
     const rotation = screen.getByRole('spinbutton', { name: 'Rotation on the avatar' }) as HTMLInputElement;
     await user.clear(rotation);
@@ -63,7 +63,7 @@ describe('PlacementPanel (ticket 14)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Remove from avatar' }));
     expect(placement(engine)).toBeNull();
-    expect(engine.snapshot?.undo).toBe('Remove from avatar');
+    expect(engine.snapshot?.undo).toBe('undo.removeFromAvatar');
     expect(screen.getByRole('button', { name: 'Place on avatar' })).toBeTruthy();
   });
 

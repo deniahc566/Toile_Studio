@@ -149,7 +149,7 @@ export async function exportChecks(h) {
     // 45°, on the front torso: made by the engine in node, opened with File > Open file.
     const bytes = await projectFile((dispatch) => {
       const corners = [[0, -150], [150, -150], [150, 150], [0, 150]];
-      const piece = dispatch({ type: 'addPiece', points: corners.map(([x, y]) => ({ x, y })) }).project.pieces[0];
+      const piece = dispatch({ type: 'addPiece', name: 'Piece', points: corners.map(([x, y]) => ({ x, y })) }).project.pieces[0];
       dispatch({ type: 'setFold', segment: piece.points[3].id });
       dispatch({ type: 'setGrainAngle', piece: piece.id, angle: 45 });
       dispatch({ type: 'placePieces', pieces: [piece.id], point: 'torso-front' });

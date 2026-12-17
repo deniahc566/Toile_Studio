@@ -3,13 +3,14 @@
 // its own (crates/web/src/gpu.rs) and the cloth simulates on the CPU in a worker (ticket 41).
 // Without either, the canvases show a message and the rest of the app works.
 import type { Gpu } from './generated/toile_web.js';
+import { t } from './i18n/i18n.svelte.js';
 
 export type GpuStatus = 'loading' | 'ready' | 'unsupported' | 'failed' | 'lost';
 
 /** The graphics API that the canvases draw with (`Gpu.api`). */
 export type GraphicsApi = 'webgpu' | 'webgl2';
 
-/** The browser has neither WebGPU nor WebGL2. */
+/** The browser has neither WebGPU nor WebGL2. (Its message is for the console; noGraphicsAdvice is for the user.) */
 export class GpuUnsupportedError extends Error {
   constructor() {
     super('This browser does not have WebGPU or WebGL2.');
@@ -38,11 +39,11 @@ export function graphicsApiName(api: GraphicsApi): string {
   return API_NAMES[api];
 }
 
-/** The message when the APIs that the browser has did not start. */
+/** The message when the APIs that the browser has did not start, in the language in use. */
 export function startFailure(apis: GraphicsApi[]): string {
   const names = apis.map(graphicsApiName);
-  if (names.length === 0) return 'The graphics device cannot start.';
-  return `${names.join(' and ')} cannot start on this device.`;
+  if (names.length === 0) return t('gpu.cannotStart');
+  return t('gpu.apisCannotStart', { apis: names.join(t('gpu.and')) });
 }
 
 /** The parts of `navigator` that `noGraphicsAdvice` reads. */
@@ -61,9 +62,9 @@ export interface NavigatorLike {
 export function noGraphicsAdvice(nav: NavigatorLike): string {
   const ua = nav.userAgent;
   const ipad = /iPad/.test(ua) || ((nav.platform === 'MacIntel' || /Macintosh/.test(ua)) && (nav.maxTouchPoints ?? 0) > 1);
-  if (ipad) return 'This iPad does not have WebGPU or WebGL2. Update iPadOS to version 17.5 or later.';
-  if (/iPhone|iPod/.test(ua)) return 'This iPhone does not have WebGPU or WebGL2. Update iOS to version 17.5 or later.';
-  return 'This browser does not have WebGPU or WebGL2. Use the latest version of Safari, Chrome, Edge or Firefox.';
+  if (ipad) return t('gpu.adviceIpad');
+  if (/iPhone|iPod/.test(ua)) return t('gpu.adviceIphone');
+  return t('gpu.adviceBrowser');
 }
 
 export class GpuStore {
@@ -72,8 +73,13 @@ export class GpuStore {
   gpu: Gpu | null = $state.raw(null);
   /** The API of the device; it stays after the device is lost. */
   api: GraphicsApi | null = $state(null);
-  /** The message when `status` is `failed`. */
-  failure = $state('');
+  /** The APIs that did not start, when `status` is `failed`. */
+  #failed: GraphicsApi[] = $state([]);
+
+  /** The message when `status` is `failed`, in the language in use. */
+  get failure(): string {
+    return startFailure(this.#failed);
+  }
 
   /** True when the device is ready: the cloth simulates on the GPU (WebGPU) or on the CPU (WebGL2, ticket 41). */
   get canSimulate(): boolean {
@@ -95,7 +101,7 @@ export class GpuStore {
         this.status = 'unsupported';
       } else {
         console.warn(error);
-        this.failure = error instanceof GpuStartError ? error.message : startFailure([]);
+        this.#failed = error instanceof GpuStartError ? error.apis : [];
         this.status = 'failed';
       }
     }

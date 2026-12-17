@@ -20,12 +20,12 @@ scope.onmessage = (event) => {
       initSync({ module: request.module });
       ready = true;
     } catch (error) {
-      scope.postMessage({ type: 'failed', error: message(error) });
+      scope.postMessage({ type: 'failed', error: error instanceof Error ? error.message : String(error) });
     }
     return;
   }
   if (!ready) {
-    scope.postMessage({ type: 'error', id: request.id, error: 'The mesher did not start.', crashed: true });
+    scope.postMessage({ type: 'error', id: request.id, error: 'mesh.failed', crashed: true });
     return;
   }
   try {
@@ -38,12 +38,16 @@ scope.onmessage = (event) => {
     scope.postMessage({
       type: 'error',
       id: request.id,
-      error: crashed ? 'The piece could not be meshed.' : message(error),
+      error: crashed ? 'mesh.failed' : messageKey(error),
       crashed,
     });
   }
 };
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+/** The key of the message for the user (ticket 39: meshPiece throws an Error with a `key`). */
+function messageKey(error: unknown): string {
+  const key = (error as { key?: unknown } | null)?.key;
+  if (typeof key === 'string') return key;
+  console.error(error);
+  return 'mesh.failed';
 }

@@ -9,7 +9,11 @@ use toile_sim::{ClothPiece, ClothSetup, CpuSolver, SimParams, is_calm};
 #[test]
 fn a_placed_piece_starts_where_the_arrangement_put_it_and_hangs_from_its_top_corners() {
     let mut engine = Engine::new();
-    engine.apply(Command::NewProject).unwrap();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
     let corners = [
         (-150.0, -200.0),
         (150.0, -200.0),
@@ -19,6 +23,7 @@ fn a_placed_piece_starts_where_the_arrangement_put_it_and_hangs_from_its_top_cor
     engine
         .apply(Command::AddPiece {
             points: corners.iter().map(|&(x, y)| Point::new(x, y)).collect(),
+            name: "Piece".into(),
         })
         .unwrap();
     let id = engine.pieces().next().unwrap().id();
@@ -90,7 +95,11 @@ fn a_heavy_and_a_light_fabric_drape_differently_on_the_same_piece() {
     // Ticket 18: the same placed piece (300 × 400 mm, the app's default 20 mm mesh edge) in denim
     // (340 g/m², bending length 36 / 32 mm) and in silk satin (82 g/m², 15 mm), at rest.
     let mut engine = Engine::new();
-    engine.apply(Command::NewProject).unwrap();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
     let corners = [
         (-150.0, -200.0),
         (150.0, -200.0),
@@ -100,6 +109,7 @@ fn a_heavy_and_a_light_fabric_drape_differently_on_the_same_piece() {
     engine
         .apply(Command::AddPiece {
             points: corners.iter().map(|&(x, y)| Point::new(x, y)).collect(),
+            name: "Piece".into(),
         })
         .unwrap();
     let id = engine.pieces().next().unwrap().id();
