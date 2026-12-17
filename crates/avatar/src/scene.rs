@@ -43,20 +43,27 @@ pub fn srgb_to_linear(c: f32) -> f32 {
 /// Smooth normals (area-weighted) of an indexed triangle mesh. A vertex that no triangle uses, or
 /// whose triangles have no area, gets +z (a glTF normal must have length 1).
 pub fn smooth_normals(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[f32; 3]> {
-    let mut sum = vec![Vec3::ZERO; positions.len()];
+    let mut normals = Vec::new();
+    smooth_normals_into(positions, indices, &mut normals);
+    normals
+}
+
+/// [`smooth_normals`] into `normals` (its room is kept: a cloth's normals in each frame).
+pub fn smooth_normals_into(positions: &[[f32; 3]], indices: &[u32], normals: &mut Vec<[f32; 3]>) {
+    normals.clear();
+    normals.resize(positions.len(), [0.0; 3]);
     for t in indices.chunks_exact(3) {
         let p = |i: u32| Vec3::from_array(positions[i as usize]);
         let n = (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0]));
         for &i in t {
-            sum[i as usize] += n;
+            let sum = &mut normals[i as usize];
+            *sum = (Vec3::from_array(*sum) + n).to_array();
         }
     }
-    sum.iter()
-        .map(|n| {
-            let n = n.normalize_or_zero();
-            if n == Vec3::ZERO { Vec3::Z } else { n }.to_array()
-        })
-        .collect()
+    for sum in normals.iter_mut() {
+        let n = Vec3::from_array(*sum).normalize_or_zero();
+        *sum = if n == Vec3::ZERO { Vec3::Z } else { n }.to_array();
+    }
 }
 
 /// A metallic-roughness material, double-sided or not.

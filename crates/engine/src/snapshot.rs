@@ -59,6 +59,11 @@ pub struct PieceSnapshot {
     pub grainline: GrainlineSnapshot,
     /// The target edge length of the piece's triangle mesh, mm (ticket 11).
     pub mesh_edge_length: f64,
+    /// The longest mesh edge length with which the piece drapes as it should, mm: the limit of
+    /// its fabric (its project fabric, else the default; [`FabricProperties::mesh_edge_limit`]).
+    ///
+    /// [`FabricProperties::mesh_edge_limit`]: crate::FabricProperties::mesh_edge_limit
+    pub mesh_edge_limit: f64,
     /// Where the piece is on the avatar (ticket 14), or `None`: not in the 3D view.
     pub placement: Option<crate::placement::Placement>,
     /// The fold line (ticket 09): an outline segment by its start point, or `None`. The sizes

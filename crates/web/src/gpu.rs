@@ -49,6 +49,14 @@ pub(crate) struct GpuShared {
     pub(crate) queue: wgpu::Queue,
 }
 
+impl GpuShared {
+    /// True if the cloth simulates on the CPU, in the cloth worker (ticket 41): WebGL2 has no
+    /// compute shaders.
+    pub(crate) fn cpu_solver(&self) -> bool {
+        self.api == Api::WebGl2
+    }
+}
+
 thread_local! {
     // wgpu needs a `Send` device-lost callback, so it cannot hold a JS function. It sets this
     // flag and calls the function that JavaScript gave with `Gpu.onLost`.

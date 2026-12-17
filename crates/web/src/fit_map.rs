@@ -13,14 +13,15 @@
 //! compare the two (`browser-test-fit.mjs`).
 //!
 //! Without WebGPU (ticket 41) there is no kernel: the cloth is on the CPU, and the page computes
-//! the strain of the frame it draws with `toile_sim::strain` (the reference itself) and gives it
-//! to the renderer (`ViewportRenderer::set_fit_strains`), only when the positions changed.
+//! the strain of the frame it draws with `toile_sim::strain` (the reference itself, the cloth's
+//! slot-to-triangle adjacency made once) and gives it to the renderer
+//! (`ViewportRenderer::set_fit_strains`), only when the positions changed.
 
 use glam::{DVec2, DVec3, Vec3};
 use js_sys::{Float32Array, Promise};
 use serde::Serialize;
 use toile_render::{FIT_SCALE, FitClothData, FitTriangle, StrainCloth};
-use toile_sim::gpu::Readback;
+use toile_sim::gpu::{Readback, vec3_positions, vec4_positions};
 use toile_sim::lab::{grain, piece, strip};
 use toile_sim::strain::{slot_strains, triangle_adjacency};
 use toile_sim::{ClothSetup, Fabric};
@@ -42,6 +43,12 @@ export interface FitMapScale {
   max: number;
   /** The number of values under the legend's scale. */
   ticks: number;
+}
+
+/** What the fit map draws (readClothFit; tests): the strain of each slot, %, and the positions it is of (vec4 per slot, metres). */
+export interface ClothFit {
+  positions: Float32Array;
+  strains: Float32Array;
 }
 
 /** The fit map's strain of a test strip on the GPU and on the CPU reference (fitMapStrip; tests). */
@@ -102,14 +109,6 @@ fn source(setup: &ClothSetup) -> FitSource {
     (setup.triangles.as_ptr() as usize, setup.triangles.len())
 }
 
-/// `vec4` positions (as `readClothPositions`) as points.
-fn points(positions: &[f32]) -> Vec<Vec3> {
-    positions
-        .chunks_exact(4)
-        .map(|p| Vec3::new(p[0], p[1], p[2]))
-        .collect()
-}
-
 impl ViewportCanvas {
     /// Gives the renderer the cloth's rest shape for the map if it needs it (call it before each
     /// `render`): after the cloth was built, or if the cloth's triangles changed.
@@ -118,11 +117,9 @@ impl ViewportCanvas {
             return;
         }
         if let Some(Cloth::Cpu(cloth)) = &mut self.sim.cloth {
-            if cloth.strained || !self.renderer.has_fit_strains() {
-                let strains = slot_strains(cloth.setup(), cloth.positions());
+            if let Some(strains) = cloth.new_strains() {
                 self.renderer
-                    .set_fit_strains(&self.gpu.device, &self.gpu.queue, &strains);
-                cloth.strained = false;
+                    .set_fit_strains(&self.gpu.device, &self.gpu.queue, strains);
             }
             return;
         }
@@ -167,26 +164,26 @@ impl ViewportCanvas {
 
     // ---- For tests only (the browser test's GPU vs CPU check); not used by the UI.
 
-    /// The GPU's strain of each slot of the cloth (tests): the kernel runs on the positions now,
-    /// then one readback. %, one per slot; empty without a cloth.
-    #[wasm_bindgen(js_name = readClothStrains, unchecked_return_type = "Promise<Float32Array>")]
-    pub fn read_cloth_strains(&mut self) -> Promise {
-        if let Some(Cloth::Cpu(cloth)) = &self.sim.cloth {
-            // Without the kernel (ticket 41): the strains that the map draws, of the frame shown.
-            let strains = slot_strains(cloth.setup(), cloth.positions());
-            return Promise::resolve(&JsValue::from(Float32Array::from(&strains[..])));
+    /// What the fit map draws (tests): the strain of each slot (%) and the positions it is of
+    /// (`vec4` per slot, as `readClothPositions`). With WebGPU the kernel runs on the solver's
+    /// positions now and both come back in one readback; without it (ticket 41) both are the
+    /// page's: the positions that the view shows and the strains last made of them for the map.
+    /// Empty without a cloth.
+    #[wasm_bindgen(js_name = readClothFit, unchecked_return_type = "Promise<ClothFit>")]
+    pub fn read_cloth_fit(&mut self) -> Promise {
+        if !self.gpu.cpu_solver() {
+            // The kernel's rest shape (with WebGPU).
+            self.give_fit_cloth();
         }
-        if !self.give_fit_cloth() {
-            return Promise::resolve(&JsValue::from(Float32Array::new_with_length(0)));
-        }
-        let fit = self.renderer.fit_cloth().expect("given above");
-        let read = run_and_read(&self.gpu.device, &self.gpu.queue, fit);
+        let Some(cloth) = &self.sim.cloth else {
+            return Promise::resolve(&cloth_fit(&[], &[]));
+        };
+        let read = cloth.read_fit(&self.gpu, self.renderer.fit_cloth());
         wasm_bindgen_futures::future_to_promise(async move {
-            let bytes = read
+            let (positions, strains) = read
                 .await
-                .map_err(|e| JsError::new(&format!("Cannot read the strain: {e}")))?;
-            let floats: Vec<f32> = bytemuck::pod_collect_to_vec(&bytes);
-            Ok(Float32Array::from(&floats[..]).into())
+                .map_err(|e| JsError::new(&format!("Cannot read the fit map: {e}")))?;
+            Ok(cloth_fit(&positions, &strains))
         })
     }
 
@@ -197,7 +194,7 @@ impl ViewportCanvas {
         let Some(setup) = self.sim.cloth_setup() else {
             return Float32Array::new_with_length(0);
         };
-        let x = points(positions);
+        let x = vec3_positions(bytemuck::cast_slice(positions));
         if x.len() != setup.vertex_count() {
             return Float32Array::new_with_length(0);
         }
@@ -210,7 +207,7 @@ impl ViewportCanvas {
     #[wasm_bindgen(js_name = clothScreenPoints)]
     pub fn cloth_screen_points(&self, positions: &[f32]) -> Float32Array {
         let eye = self.camera.eye();
-        let floats: Vec<f32> = points(positions)
+        let floats: Vec<f32> = vec3_positions(bytemuck::cast_slice(positions))
             .iter()
             .flat_map(|p| {
                 let p = p.as_dvec3();
@@ -269,9 +266,7 @@ impl ViewportCanvas {
         let device = &self.gpu.device;
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fit map strip"),
-            contents: bytemuck::cast_slice(
-                &x.iter().map(|p| [p.x, p.y, p.z, 1.0]).collect::<Vec<_>>(),
-            ),
+            contents: bytemuck::cast_slice(&vec4_positions(&x)),
             usage: wgpu::BufferUsages::STORAGE,
         });
         let (triangles, adjacency) = fit_data(&setup);
@@ -304,17 +299,25 @@ impl ViewportCanvas {
     }
 }
 
-/// Runs the strain kernel of `fit` (one submit), then reads the strains back.
+/// Runs the strain kernel of `fit`, then reads the strains back (one submit).
 fn run_and_read(device: &wgpu::Device, queue: &wgpu::Queue, fit: &StrainCloth) -> Readback {
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("fit map"),
     });
     fit.encode(&mut encoder);
-    queue.submit([encoder.finish()]);
-    Readback::new(
+    Readback::after(
         device,
         queue,
-        fit.strains(),
-        (fit.count().max(1) * 4) as u64,
+        encoder,
+        &[(fit.strains(), (fit.count() * 4) as u64)],
     )
+}
+
+/// The `ClothFit` of positions and their strains.
+fn cloth_fit(positions: &[Vec3], strains: &[f32]) -> JsValue {
+    let fit = js_sys::Object::new();
+    let positions = Float32Array::from(bytemuck::cast_slice(&vec4_positions(positions)));
+    let _ = js_sys::Reflect::set(&fit, &"positions".into(), &positions);
+    let _ = js_sys::Reflect::set(&fit, &"strains".into(), &Float32Array::from(strains));
+    fit.into()
 }

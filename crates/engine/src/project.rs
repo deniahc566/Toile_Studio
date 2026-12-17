@@ -190,7 +190,11 @@ impl Project {
         ProjectSnapshot {
             name: self.name.clone(),
             piece_count: self.pieces.len(),
-            pieces: self.pieces.iter().map(piece_snapshot).collect(),
+            pieces: self
+                .pieces
+                .iter()
+                .map(|piece| piece_snapshot(piece, &self.fabrics))
+                .collect(),
             seams: self.seam_snapshots(),
             fabrics: self.fabric_snapshots(),
             mannequin: self.mannequin,
@@ -198,7 +202,7 @@ impl Project {
     }
 }
 
-fn piece_snapshot(piece: &Arc<Piece>) -> PieceSnapshot {
+fn piece_snapshot(piece: &Arc<Piece>, fabrics: &[crate::fabric::Fabric]) -> PieceSnapshot {
     // The sizes of the whole piece: a folded piece with its mirrored half (ticket 09).
     let path = piece.full_path();
     let bounds = path.bounds();
@@ -216,6 +220,9 @@ fn piece_snapshot(piece: &Arc<Piece>) -> PieceSnapshot {
         notches: crate::marks::notch_snapshots(piece),
         grainline: crate::marks::grainline_snapshot(piece),
         mesh_edge_length: piece.mesh_edge_length(),
+        mesh_edge_limit: crate::fabric::piece_fabric(fabrics, piece.fabric())
+            .0
+            .mesh_edge_limit(),
         placement: piece.placement().cloned(),
         fold: piece.fold(),
         allowance: crate::allowance::allowance_snapshot(piece),

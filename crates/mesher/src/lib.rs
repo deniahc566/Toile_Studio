@@ -159,3 +159,23 @@ pub fn mesh(input: &MeshInput) -> Result<Mesh, MeshError> {
         h,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_key_of_each_error_is_in_the_list() {
+        let errors = [
+            MeshError::EdgeLengthNotValid,
+            MeshError::NoArea,
+            MeshError::OutlineCrosses,
+            MeshError::InternalLineCrosses,
+            MeshError::TooLarge,
+            MeshError::Input(String::new()),
+        ];
+        for error in &errors {
+            assert!(MESSAGE_KEYS.contains(&error.key()), "{}", error.key());
+        }
+    }
+}

@@ -16,8 +16,7 @@ closes.
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Search from '@lucide/svelte/icons/search';
   import TextField from './TextField.svelte';
-  import { getLocale, getPropContext } from '../context.js';
-  import { uiText } from '../i18n.js';
+  import { getPropContext, getUiText } from '../context.js';
 
   interface Item {
     value: string;
@@ -41,7 +40,7 @@ closes.
   /** The number of items above which the list has a search field. */
   const SEARCH_ABOVE = 12;
 
-  const locale = getLocale();
+  const ui = getUiText();
   const uid = $props.id();
   const labelId = `${uid}-label`;
   const prop = getPropContext();
@@ -96,7 +95,7 @@ closes.
 
 {#snippet list()}
   <Command.Viewport class="tl-select__list" role="listbox" aria-labelledby={labelledBy}>
-    <Command.Empty class="tl-select__empty">{uiText(locale(), 'ui.noMatch', { query })}</Command.Empty>
+    <Command.Empty class="tl-select__empty">{ui.text('ui.noMatch', { query })}</Command.Empty>
     {#each groups as group (group.heading ?? '')}
       {#snippet options()}
         {#each group.items as item (item.value)}
@@ -124,7 +123,7 @@ closes.
 {/snippet}
 
 {#snippet trigger()}
-  <span class="tl-select__value">{current?.label ?? placeholder ?? uiText(locale(), 'ui.selectOption')}</span>
+  <span class="tl-select__value">{current?.label ?? placeholder ?? ui.text('ui.selectOption')}</span>
   <ChevronDown class="tl-icon" aria-hidden="true" />
 {/snippet}
 
@@ -171,7 +170,7 @@ closes.
           }}
         >
           <Command.Root class="tl-select__command" bind:value={highlighted} bind:ref={command} {filter}>
-            <Command.Input bind:value={query} aria-label={uiText(locale(), 'ui.search')}>
+            <Command.Input bind:value={query} aria-label={ui.text('ui.search')}>
               {#snippet child({ props })}
                 <TextField
                   {...props}
@@ -181,7 +180,7 @@ closes.
                   type="search"
                   autocomplete="off"
                   spellcheck="false"
-                  placeholder={uiText(locale(), 'ui.search')}
+                  placeholder={ui.text('ui.search')}
                 />
               {/snippet}
             </Command.Input>

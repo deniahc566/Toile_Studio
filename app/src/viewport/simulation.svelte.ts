@@ -19,11 +19,12 @@
 //   viewport-input.ts): a drag wakes a cloth at rest, and the release lets it fall back.
 // - Without WebGPU (ticket 41) the same steps run on the CPU in the cloth worker (cloth-worker.ts):
 //   stepCloth() sends a step and takes the frame that came back, so the frame time is the CPU's.
+//   While both steps are out the loop asks for no animation frame: each frame that comes back wakes it.
 //   The worker measures its own time for a frame once per cloth (cpuFrameMs; cpu-speed.ts).
 // The cloth is not part of the project: nothing here is saved or undone.
 import type { ClothCarried, ClothDrag, ClothInfo, ClothMotion, ClothSync, Engine, LabCantilever } from '../generated/toile_web.js';
 import { isApple } from '../shortcuts.js';
-import { hasKey, t, type MessageKey } from '../i18n/i18n.svelte.js';
+import { keyOf, t, type MessageKey } from '../i18n/i18n.svelte.js';
 
 /** "off": no cloth. "waiting": Simulate was pressed, the meshes (or the avatar's collision field) are being made. */
 export type SimulationState = 'off' | 'waiting' | 'running' | 'paused' | 'rest';
@@ -58,12 +59,12 @@ export interface SimulationHost {
   requestFrame(): void;
   /** The cloth drag (ticket 17): the simulation says when a press can take the cloth. */
   cloth?: { draggable(): boolean; moved(): void } | null;
-  /** Starts making the avatar's collision field (ticket 29: only the first Simulate does). */
-  prepareBody?(): void;
+  /** Starts what the cloth waits for: the avatar's collision field (ticket 29: the first Simulate) and, without WebGPU, the cloth worker (ticket 41). */
+  prepareSimulation?(): void;
   /** The simulation is off: no field is made for the avatars to come (ticket 44) until it asks again. */
-  releaseBody?(): void;
-  /** The field was asked for and is not made yet. */
-  readonly bodyPending?: boolean;
+  releaseSimulation?(): void;
+  /** The field or the cloth worker was asked for and is not ready yet. */
+  readonly pending?: boolean;
 }
 
 /** Turns meshing on while the simulation needs meshes (MeshStore). */
@@ -194,7 +195,7 @@ export class Simulation {
 
   /** The status bar text: "Preparing the avatar" while the first Simulate waits for the collision field. */
   get label(): string {
-    return t(this.state === 'waiting' && this.#host.bodyPending ? preparingLabel : simulationLabels[this.state]);
+    return t(this.state === 'waiting' && this.#host.pending ? preparingLabel : simulationLabels[this.state]);
   }
 
   /** Running or about to run (the Simulate button shows Pause). */
@@ -223,7 +224,7 @@ export class Simulation {
     }
     this.state = 'waiting';
     // The field is made while the meshes are (the first Simulate only; the view keeps it).
-    this.#host.prepareBody?.();
+    this.#host.prepareSimulation?.();
     this.#meshes.setNeeded(true);
     this.sync();
   }
@@ -253,7 +254,7 @@ export class Simulation {
     const fresh = canvas !== this.#canvas || !canvas.hasCloth;
     // Wait for the meshes, or for the avatar's collision field (ticket 15; a frame of the 3D view
     // calls sync again when it comes).
-    if (sync === 'body') this.#host.prepareBody?.();
+    if (sync === 'body') this.#host.prepareSimulation?.();
     if ((sync === 'meshing' || sync === 'body') && (fresh || this.state === 'waiting')) {
       this.state = 'waiting';
       return;
@@ -283,6 +284,9 @@ export class Simulation {
     // cloth goes on, and the state that came back is dropped at its next step).
     const sync = canvas.clothSync(engine);
     if (sync === 'remesh' || sync === 'refabric' || sync === 'rebuild') this.#build(canvas, engine, true);
+    // Else the next animation frame steps it again (without WebGPU no frame of the worker is on
+    // its way to wake the loop: the read held the cloth).
+    else this.#host.requestFrame();
   }
 
   /** Pauses while the page is hidden. Returns a function that stops listening. */
@@ -310,9 +314,8 @@ export class Simulation {
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       console.error(error);
-      // A key of the catalogs ("simulation.notReady"), else the GPU cannot run the solver.
-      const message = error instanceof Error ? error.message : '';
-      this.errorKey = hasKey(message) ? message : 'simulation.cannotRun';
+      // A message of the canvas ("simulation.notReady"), else the GPU cannot run the solver.
+      this.errorKey = keyOf(error) ?? 'simulation.cannotRun';
       this.#off();
       return;
     }
@@ -351,7 +354,7 @@ export class Simulation {
     this.frameMs = null;
     this.cpuFrameMs = null;
     this.#meshes.setNeeded(false);
-    this.#host.releaseBody?.();
+    this.#host.releaseSimulation?.();
     const canvas = this.#host.wasm;
     if (canvas?.hasCloth) {
       canvas.clearCloth();
@@ -384,10 +387,10 @@ export class Simulation {
     const stepped = canvas.stepCloth();
     if (stepped) this.#timeFrame();
     const motion = canvas.clothMotion();
-    if (motion.error) {
+    if (motion.stopped) {
       // The cloth worker stopped (ticket 41).
       this.#off();
-      this.errorKey = motion.error && hasKey(motion.error) ? motion.error : 'simulation.stopped';
+      this.errorKey = 'simulation.stopped';
       return { draw: true, more: false };
     }
     this.#frames = motion.frames;
@@ -397,7 +400,9 @@ export class Simulation {
       this.state = 'rest';
       return { draw: stepped, more: false };
     }
-    return { draw: stepped, more: true };
+    // Without WebGPU, while both steps are out the next frame that the worker sends back wakes
+    // the loop (no polling meanwhile: the iPad's battery).
+    return { draw: stepped, more: !motion.waits };
   }
 
   #timeFrame() {

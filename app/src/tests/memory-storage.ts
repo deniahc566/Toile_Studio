@@ -1,6 +1,7 @@
 // A ProjectStorage in memory for the app tests: a clock that goes 1 s forward at each write, a
 // log of the writes, errors on demand, and writes that wait until release().
 import type { ProjectInfo, ProjectStorage, StoredProject } from '../storage/types.js';
+import { messageError } from '../message-error.js';
 
 type Op = 'list' | 'read' | 'write' | 'remove';
 
@@ -38,7 +39,7 @@ export class MemoryStorage implements ProjectStorage {
   async read(id: string): Promise<StoredProject> {
     this.#check('read');
     const project = this.saved.get(id);
-    if (!project) throw new Error('storage.notFound');
+    if (!project) throw messageError('storage.notFound');
     return { info: project.info, bytes: project.bytes.slice() };
   }
 

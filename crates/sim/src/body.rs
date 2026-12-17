@@ -60,7 +60,7 @@ pub const HARD_SHARE: f32 = 0.5;
 /// The bytes of [`Body::to_bytes`] start with this.
 const MAGIC: &[u8; 4] = b"TSDF";
 /// The header of [`Body::to_bytes`], bytes.
-const HEADER: usize = 40;
+pub const HEADER: usize = 40;
 
 /// The avatar's signed distance field and the floor.
 #[derive(Clone, PartialEq)]
@@ -254,11 +254,26 @@ impl Body {
 
     /// Reads [`Body::to_bytes`].
     pub fn from_bytes(bytes: &[u8]) -> Result<Body, BodyError> {
+        let header = &bytes[..bytes.len().min(HEADER)];
+        Body::from_header(header, bytes.len(), |values| {
+            values.copy_from_slice(&bytes[HEADER..]);
+        })
+    }
+
+    /// Reads [`Body::to_bytes`] of `len` bytes from its first [`HEADER`] bytes;
+    /// `copy_values` copies the rest (the f16 values, little-endian) into the bytes of the
+    /// field's values, which have their length. So a field from JavaScript is copied once,
+    /// straight into the values.
+    pub fn from_header(
+        header: &[u8],
+        len: usize,
+        copy_values: impl FnOnce(&mut [u8]),
+    ) -> Result<Body, BodyError> {
         let error = |what: &str| BodyError(what.to_owned());
-        if bytes.len() < HEADER || &bytes[..4] != MAGIC {
+        if header.len() < HEADER || &header[..4] != MAGIC {
             return Err(error("not a field"));
         }
-        let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"));
+        let word = |at: usize| u32::from_le_bytes(header[at..at + 4].try_into().expect("4 bytes"));
         let float = |at: usize| f32::from_bits(word(at));
         if word(4) != 1 {
             return Err(error("unknown version"));
@@ -267,18 +282,21 @@ impl Body {
         let count = size.iter().try_fold(1usize, |count, &n| {
             (n >= 2).then(|| count.checked_mul(n as usize)).flatten()
         });
-        if count.is_none_or(|c| bytes.len() != HEADER + 2 * c) {
+        let Some(count) =
+            count.filter(|c| c.checked_mul(2).and_then(|b| b.checked_add(HEADER)) == Some(len))
+        else {
             return Err(error("wrong size"));
-        }
+        };
         let origin = Vec3::new(float(20), float(24), float(28));
         let cell = float(32);
         let floor = float(36);
-        let values: Vec<u16> = bytes[HEADER..]
-            .chunks_exact(2)
-            .map(|b| u16::from_le_bytes([b[0], b[1]]))
-            .collect();
         if !(origin.is_finite() && cell.is_finite() && cell > 0.0 && floor.is_finite()) {
             return Err(error("bad grid"));
+        }
+        let mut values = vec![0u16; count];
+        copy_values(bytemuck::cast_slice_mut(&mut values));
+        for value in &mut values {
+            *value = u16::from_le(*value);
         }
         Ok(Body {
             origin,

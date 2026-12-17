@@ -90,8 +90,10 @@ impl ViewportCanvas {
                     let bytes = read
                         .await
                         .map_err(|e| JsError::new(&format!("Cannot read the cloth: {e}")))?;
-                    let floats: Vec<f32> = bytemuck::pod_collect_to_vec(&bytes);
-                    floats.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect()
+                    toile_sim::gpu::vec3_positions(&bytes)
+                        .iter()
+                        .map(|p| p.to_array())
+                        .collect()
                 }
                 None => Vec::new(),
             };
