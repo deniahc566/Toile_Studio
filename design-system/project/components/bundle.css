@@ -337,6 +337,10 @@ body {
   .tl-section__body > .tl-prop { row-gap: 0; padding-top: var(--space-1); }
 }
 .tl-prop__pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--tl-gap-target); }
+/* A row of buttons in a section (Reset, Save to My fabrics, Delete): touch targets 8 px apart at
+   touch density; a delete (quiet-danger) goes last, at the end of the row. */
+.tl-section__actions { display: flex; flex-wrap: wrap; gap: var(--tl-gap-target); padding-top: var(--space-2); }
+.tl-section__actions > .tl-btn--quiet-danger { order: 1; }
 
 /* ---------- tooltip ---------- */
 .tl-tooltip {
@@ -510,6 +514,9 @@ body {
 .tl-tree__row[aria-selected="true"] .tl-tree__swatch-name { color: var(--ink); }
 .tl-tree__row[aria-selected="true"] .tl-tree__meta { color: var(--ink); }
 .tl-statusbar__item b { font-weight: 500; color: var(--ink); }
+/* A button in the 24 px bar keeps its size; at touch density its target is --tl-hit around it. */
+.tl-statusbar .tl-btn { position: relative; }
+.tl-statusbar .tl-btn::after { content: ""; position: absolute; inset: calc((min(100%, var(--tl-hit)) - var(--tl-hit)) / 2); }
 .tl-statusbar__spacer { flex: 1; }
 .tl-statusbar__state .tl-icon { width: 12px; height: 12px; color: var(--status-danger); }
 

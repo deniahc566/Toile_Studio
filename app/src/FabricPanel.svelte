@@ -174,7 +174,7 @@ puts it on the pieces (one undo step).
     </Prop>
     <!-- One select for the pieces' fabric; Add fabric is a button that opens the grouped picker
          (ticket 62: two look-alike selects confused). -->
-    <div class="actions measure">
+    <div class="tl-section__actions measure">
       <Select action={{ label: t('fabric.add'), icon: Plus }} items={libraryItems} onchange={addFabric} />
       <Button icon={Ruler} onclick={() => (measuring = true)}>{t('fabric.measure')}</Button>
       {#if myFabrics.available}
@@ -348,7 +348,7 @@ puts it on the pieces (one undo step).
     {/if}
     {#if fabric}
       {#each [fabric] as current (current.id)}
-        <div class="actions">
+        <div class="tl-section__actions">
           {#if myFabrics.available}
             <Button icon={Bookmark} onclick={() => saveToMine(current)}>{t('fabric.saveToMine')}</Button>
           {/if}
@@ -405,11 +405,5 @@ puts it on the pieces (one undo step).
   }
   .measure {
     padding-top: var(--space-1);
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--tl-gap-target);
-    padding-top: var(--space-2);
   }
 </style>

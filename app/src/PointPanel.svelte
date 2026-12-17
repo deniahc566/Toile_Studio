@@ -88,7 +88,7 @@ the selection before the field loses the focus: the text must go to the point th
             bind:value={() => editor.point(id)?.y ?? 0, (y) => moveTo(id, 'y', y)}
           />
         </Prop>
-        <div class="actions">
+        <div class="tl-section__actions">
           <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deletePoints()}>{t('undo.deletePoint')}</Button>
         </div>
       </InspectorSection>
@@ -120,7 +120,7 @@ the selection before the field loses the focus: the text must go to the point th
         {/if}
         <SegmentAllowanceField {editor} segment={id} />
         <FoldToggle {editor} segment={id} />
-        <div class="actions">
+        <div class="tl-section__actions">
           <Button icon={Plus} onclick={() => editor.insertPoint(id, 0.5)}>{t('undo.addPoint')}</Button>
         </div>
       </InspectorSection>
@@ -132,7 +132,7 @@ the selection before the field loses the focus: the text must go to the point th
         {#if segments.length > 0}{t('segments.selected', { count: segments.length })}{/if}
       </p>
       {#if points.length > 0}
-        <div class="actions">
+        <div class="tl-section__actions">
           <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deletePoints()}>
             {t(points.length > 1 ? 'undo.deletePoints' : 'undo.deletePoint')}
           </Button>
@@ -145,9 +145,5 @@ the selection before the field loses the focus: the text must go to the point th
 <style>
   .empty {
     margin: 0;
-  }
-  .actions {
-    display: flex;
-    padding-top: var(--space-2);
   }
 </style>

@@ -34,13 +34,5 @@ contact, fingers only pan and zoom; the button stops pen mode until the pen touc
     width: 14px;
     height: 14px;
   }
-  /* At touch density the button's target is 44 x 44 px around it (ticket 62), the bar stays 24 px. */
-  :global([data-density='touch']) .pen-mode :global(.tl-btn) {
-    position: relative;
-  }
-  :global([data-density='touch']) .pen-mode :global(.tl-btn)::after {
-    content: '';
-    position: absolute;
-    inset: -11px -10px;
-  }
+  /* At touch density the button's target is 44 x 44 px around it (the library's status bar rule). */
 </style>
