@@ -44,8 +44,8 @@ use glam::{Mat3, Vec3};
 use crate::body::{CONTACT_RANGE, FRICTION_SPEED};
 use crate::drag::Drag;
 use crate::energy::{
-    add_contact, contact_start, hinge_energy, hinge_sum, keep_out, membrane_energy, membrane_force,
-    sew_stiffness, solve3, spring_gap,
+    add_contact, contact_start, hinge_energy, hinge_force, keep_out, membrane_energy,
+    membrane_force, sew_stiffness, solve3, spring_gap,
 };
 use crate::params::SimParams;
 use crate::remesh::ClothState;
@@ -240,9 +240,9 @@ impl CpuSolver {
             } else if kind == KIND_HINGE {
                 let hinge = &self.setup.hinges[element as usize];
                 let corners = hinge.v.map(|v| x[v as usize]);
-                let w = hinge.w[corner as usize];
-                force -= hinge_sum(hinge, corners) * w;
-                hessian += Mat3::from_diagonal(Vec3::splat(w * w));
+                let (gradient, block) = hinge_force(hinge, corner, corners);
+                force -= gradient;
+                hessian += block;
             } else if kind == KIND_SPRING {
                 let spring = &self.springs[element as usize];
                 let gap = spring_gap(spring, [0, 1, 2].map(|c| x[spring.v[c] as usize]));

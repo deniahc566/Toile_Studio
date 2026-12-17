@@ -352,10 +352,15 @@ mod tests {
             properties
                 .check()
                 .unwrap_or_else(|e| panic!("{}: {e}", preset.key));
-            // The solver keeps a hinge's stiffness positive for a warp/weft bending ratio up to
-            // 5.8 (`toile_sim` setup.rs, `bend_stiffness`).
+            // The solver's hinges follow a warp/weft bending ratio up to 9 and keep the geometric
+            // mean beyond (`toile_sim::BEND_RATIO`, setup.rs `bend_stiffness`); a preset stays
+            // within it.
             let ratio = properties.bend_warp / properties.bend_weft;
-            assert!((1.0 / 5.8..5.8).contains(&ratio), "{}: {ratio}", preset.key);
+            assert!(
+                (1.0 / 9.0..=9.0).contains(&ratio),
+                "{}: {ratio}",
+                preset.key
+            );
         }
     }
 }
