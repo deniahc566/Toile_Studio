@@ -36,7 +36,6 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import FileMenu from './FileMenu.svelte';
   import SaveStatus from './SaveStatus.svelte';
   import SettingsMenu from './SettingsMenu.svelte';
-  import { DeviceSettings } from './settings.svelte.js';
   import HistoryButtons from './HistoryButtons.svelte';
   import PatternPane from './PatternPane.svelte';
   import PenModeStatus from './PenModeStatus.svelte';
@@ -82,8 +81,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
     myFabrics?: MyFabrics;
     /** The pieces' meshes (Show mesh). Without it, nothing is meshed (tests). */
     meshes?: MeshStore;
-    /** Theme, density and layout, kept on this device. Without it, nothing is kept (tests). */
-    settings?: DeviceSettings;
+    /** The view settings (theme, density, layout, fit map), kept on this device. Without it, nothing is kept (tests). */
+    settings?: ViewSettings;
   }
   let {
     engine,
@@ -91,7 +90,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     projects = new ProjectSession(engine, null),
     myFabrics = new MyFabrics(null),
     meshes = new MeshStore(() => engine, null),
-    settings = new DeviceSettings(null),
+    settings = new ViewSettings(null),
   }: Props = $props();
 
   /** The selection and the edit commands. Undo and Redo act on the draft of the 2D tools first (ticket 43). */
@@ -109,8 +108,6 @@ Everything on screen comes from the engine snapshot; every change goes through e
   /** The 3D camera: UI state, not commands. */
   const viewportView = new ViewportView(loadSampleAvatar, loadBodyField, input, startAppClothWorker, loadAvatarModel);
   const canMoveCamera = $derived(viewportView.camera !== null);
-  /** The view settings kept on this device: the fit map (ticket 33). */
-  const viewSettings = new ViewSettings();
   /** The cloth simulation in the 3D view (ticket 13): not part of the project. */
   const simulation = new Simulation(
     viewportView,
@@ -123,8 +120,6 @@ Everything on screen comes from the engine snapshot; every change goes through e
   /** The pane that the tabs show in portrait or a narrow window. */
   let paneTab: PaneTab = $state('2d');
 
-  /** Ecru (light) is the default; Nocturne (dark) is for dark rooms (Settings). */
-  const theme = $derived(settings.theme);
 
   const tools: Tool[] = $derived([
     { id: 'select', label: t('tool.select'), icon: SelectIcon, shortcut: 'V' },
@@ -257,8 +252,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
 
   /** Fit map (View menu, 3D pane header): turned on, it shows the 3D pane (in tabs). */
   function toggleFitMap() {
-    const on = !viewSettings.fitMap;
-    viewSettings.setFitMap(on);
+    const on = !settings.fitMap;
+    settings.setFitMap(on);
     if (on) paneTab = '3d';
   }
 
@@ -355,7 +350,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
             onSelect={() => meshes.setShow(!meshes.show)}
           />
           <MenuSeparator />
-          <MenuItem label={t('view.fitMap')} checked={viewSettings.fitMap} disabled={!canMoveCamera} onSelect={toggleFitMap} />
+          <MenuItem label={t('view.fitMap')} checked={settings.fitMap} disabled={!canMoveCamera} onSelect={toggleFitMap} />
           {#each cameraCommands as command (command.label)}
             <MenuItem
               label={t(command.label)}
@@ -398,7 +393,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
               view={patternView}
               {editor}
               {meshes}
-              {theme}
+              theme={settings.theme}
               onNewProject={newProject}
               onOpenProject={projects.available ? () => (openDialog = true) : undefined}
               fitShortcut={shiftShortcutLabel('1')}
@@ -413,7 +408,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
               resetShortcut={cameraCommands[0].shortcut}
               {simulation}
               canSimulate={canDrape}
-              settings={viewSettings}
+              {settings}
             />
           {/snippet}
         </PaneLayout>

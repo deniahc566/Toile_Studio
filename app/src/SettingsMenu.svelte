@@ -1,20 +1,20 @@
 <!--
 The Settings button at the right of the header (ticket 62) and its panel: Theme, Language, Density
 and whether the browser keeps the projects on this device (StorageNote, with Export project). The
-choices are kept on this device (DeviceSettings, and the language's own key). If the browser
+choices are kept on this device (ViewSettings, and the language's own key). If the browser
 refused persistent storage, the button has a warning mark once on this device, until the panel
 opens (StoragePersistence.attention): the warning is not a message over the canvases.
 -->
 <script lang="ts">
   import SettingsIcon from '@lucide/svelte/icons/settings';
   import { IconButton, Popover, SegmentedControl, type DensitySetting, type Locale, type Theme } from '@toile/ui';
-  import { locale, setLocale, t } from './i18n/i18n.svelte.js';
+  import { locale, setLocale, t, type MessageKey } from './i18n/i18n.svelte.js';
   import StorageNote from './pwa/StorageNote.svelte';
   import type { StoragePersistence } from './pwa/persistence.svelte.js';
-  import type { DeviceSettings } from './settings.svelte.js';
+  import type { ViewSettings } from './viewport/view-settings.svelte.js';
 
   interface Props {
-    settings: DeviceSettings;
+    settings: ViewSettings;
     /** The storage state. Null if this browser cannot keep projects (tests). */
     persistence?: StoragePersistence | null;
     /** Exports the open project. Null if no project is open. */
@@ -26,12 +26,22 @@ opens (StoragePersistence.attention): the warning is not a message over the canv
   const uid = $props.id();
   const attention = $derived(persistence?.attention ?? false);
 
-  $effect(() => {
-    if (open) persistence?.seen();
-  });
+  /** Opening the panel shows the warning: the mark goes. */
+  function setOpen(next: boolean) {
+    open = next;
+    if (next) persistence?.seen();
+  }
 </script>
 
-<Popover bind:open label={t('settings.title')} align="end">
+<!-- One row: its name, then the choices (a SegmentedControl named by the row). -->
+{#snippet row(label: MessageKey, value: string, items: { value: string; label: string }[], onchange: (value: string) => void)}
+  <div class="tl-control">
+    <span class="tl-label">{t(label)}</span>
+    <SegmentedControl label={t(label)} {value} {items} {onchange} />
+  </div>
+{/snippet}
+
+<Popover bind:open={() => open, setOpen} label={t('settings.title')} align="end">
   {#snippet trigger(props)}
     <span class="trigger">
       <IconButton
@@ -48,40 +58,34 @@ opens (StoragePersistence.attention): the warning is not a message over the canv
     </span>
   {/snippet}
   <div class="settings">
-    <div class="row">
-      <span class="tl-label">{t('settings.theme')}</span>
-      <SegmentedControl
-        label={t('settings.theme')}
-        bind:value={() => settings.theme, (v) => settings.setTheme(v as Theme)}
-        items={[
-          { value: 'light', label: t('settings.light') },
-          { value: 'dark', label: t('settings.dark') },
-        ]}
-      />
-    </div>
-    <div class="row">
-      <span class="tl-label">{t('settings.language')}</span>
-      <SegmentedControl
-        label={t('settings.language')}
-        bind:value={() => locale(), (v) => setLocale(v as Locale)}
-        items={[
-          { value: 'en', label: t('language.en') },
-          { value: 'vi', label: t('language.vi') },
-        ]}
-      />
-    </div>
-    <div class="row">
-      <span class="tl-label">{t('settings.density')}</span>
-      <SegmentedControl
-        label={t('settings.density')}
-        bind:value={() => settings.density, (v) => settings.setDensity(v as DensitySetting)}
-        items={[
-          { value: 'auto', label: t('settings.densityAuto') },
-          { value: 'compact', label: t('settings.densityCompact') },
-          { value: 'touch', label: t('settings.densityTouch') },
-        ]}
-      />
-    </div>
+    {@render row(
+      'settings.theme',
+      settings.theme,
+      [
+        { value: 'light', label: t('settings.light') },
+        { value: 'dark', label: t('settings.dark') },
+      ],
+      (v) => settings.setTheme(v as Theme),
+    )}
+    {@render row(
+      'settings.language',
+      locale(),
+      [
+        { value: 'en', label: t('language.en') },
+        { value: 'vi', label: t('language.vi') },
+      ],
+      (v) => setLocale(v as Locale),
+    )}
+    {@render row(
+      'settings.density',
+      settings.density,
+      [
+        { value: 'auto', label: t('settings.densityAuto') },
+        { value: 'compact', label: t('settings.densityCompact') },
+        { value: 'touch', label: t('settings.densityTouch') },
+      ],
+      (v) => settings.setDensity(v as DensitySetting),
+    )}
     {#if persistence}
       <StorageNote {persistence} {onExport} />
     {/if}
@@ -109,10 +113,6 @@ opens (StoragePersistence.attention): the warning is not a message over the canv
   .settings {
     display: grid;
     gap: var(--space-3);
-  }
-  .row {
-    display: grid;
-    gap: var(--space-1);
   }
   .settings :global(.tl-seg) {
     justify-self: start;

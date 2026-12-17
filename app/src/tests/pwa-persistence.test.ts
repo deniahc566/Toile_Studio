@@ -6,8 +6,9 @@ import { toasts } from '@toile/ui';
 import { EngineStore } from '../engine.svelte.js';
 import { ProjectSession } from '../projects.svelte.js';
 import StorageNote from '../pwa/StorageNote.svelte';
-import { persistenceMessage, StoragePersistence, WARNING_KEY, type Memory, type PersistenceManager } from '../pwa/persistence.svelte.js';
+import { persistenceMessage, StoragePersistence, WARNING_KEY, type PersistenceManager } from '../pwa/persistence.svelte.js';
 import { MemoryStorage } from './memory-storage.js';
+import { blocked as blockedMemory, memory } from './fake-memory.js';
 import { openNodeEngine } from './wasm-node.js';
 
 const KEPT = 'Projects are kept on this device.';
@@ -22,10 +23,6 @@ function manager(persisted: boolean, grant: boolean) {
   } satisfies PersistenceManager;
 }
 
-function memory(): Memory & { items: Map<string, string> } {
-  const items = new Map<string, string>();
-  return { items, getItem: (key) => items.get(key) ?? null, setItem: (key, value) => void items.set(key, value) };
-}
 
 const messages = () => toasts.items.map((t) => [t.tone, t.text, t.action?.label]);
 
@@ -93,15 +90,7 @@ describe('StoragePersistence', () => {
   });
 
   it('without localStorage, the mark shows once per session', async () => {
-    const blocked: Memory = {
-      getItem: () => {
-        throw new DOMException('denied', 'SecurityError');
-      },
-      setItem: () => {
-        throw new DOMException('denied', 'SecurityError');
-      },
-    };
-    const persistence = new StoragePersistence(manager(false, false), { memory: blocked });
+    const persistence = new StoragePersistence(manager(false, false), { memory: blockedMemory() });
     await persistence.request();
     expect(persistence.attention).toBe(true);
     persistence.seen();
