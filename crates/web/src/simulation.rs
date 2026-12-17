@@ -54,7 +54,6 @@ use wasm_bindgen::prelude::*;
 use crate::cloth::{Cloth, points};
 use crate::cloth_drag::ClothHand;
 use crate::cpu_cloth::{CpuCloth, WorkerLink};
-use crate::gpu::Api;
 use crate::{Engine, ViewportCanvas, to_js};
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -226,7 +225,7 @@ impl ViewportCanvas {
     /// (ticket 41). It starts at the setup's first positions.
     fn new_cloth(&mut self, setup: ClothSetup) -> Result<Cloth, JsError> {
         let params = SimParams::INTERACTIVE;
-        if self.gpu.api == Api::WebGl2 {
+        if self.gpu.cpu_solver() {
             let link = self
                 .sim
                 .link
@@ -246,18 +245,16 @@ impl ViewportCanvas {
         Ok(Cloth::Gpu(cloth))
     }
 
-    /// Takes the frame that came back from the cloth worker, if one did, and writes it into the
-    /// cloth's mesh (ticket 41; call it before each draw). Nothing with WebGPU.
-    pub(crate) fn update_cpu_cloth(&mut self) {
-        if let Some(Cloth::Cpu(cloth)) = &mut self.sim.cloth {
-            cloth.take_frame();
-            cloth.write(&self.gpu.queue);
+    /// Before each draw: the cloth's newest frame (on the CPU, ticket 41) goes into its mesh.
+    pub(crate) fn update_cloth(&mut self) {
+        if let Some(cloth) = &mut self.sim.cloth {
+            cloth.before_draw(&self.gpu.queue);
         }
     }
 
     /// True on the CPU path (no WebGPU) while the canvas has no cloth worker that works.
     fn wants_cloth_worker(&self) -> bool {
-        self.gpu.api == Api::WebGl2
+        self.gpu.cpu_solver()
             && self
                 .sim
                 .link
@@ -579,11 +576,7 @@ impl ViewportCanvas {
     /// Where the cloth is simulated: "gpu" (WebGPU) or "cpu" (the cloth worker, ticket 41).
     #[wasm_bindgen(getter, unchecked_return_type = "\"gpu\" | \"cpu\"")]
     pub fn solver(&self) -> String {
-        match self.gpu.api {
-            Api::WebGpu => "gpu",
-            Api::WebGl2 => "cpu",
-        }
-        .to_owned()
+        if self.gpu.cpu_solver() { "cpu" } else { "gpu" }.to_owned()
     }
 
     /// Gives the canvas its cloth worker (ticket 41; without WebGPU only): a `Worker` running
@@ -596,7 +589,7 @@ impl ViewportCanvas {
         worker: web_sys::Worker,
         on_frame: Option<js_sys::Function>,
     ) {
-        if matches!(self.sim.cloth, Some(Cloth::Cpu(_))) {
+        if self.sim.cloth.is_some() {
             self.clear_cloth();
         }
         self.sim.link = Some(Rc::new(WorkerLink::new(worker, on_frame)));
@@ -605,9 +598,7 @@ impl ViewportCanvas {
     /// Removes the cloth.
     #[wasm_bindgen(js_name = clearCloth)]
     pub fn clear_cloth(&mut self) {
-        if let (Some(Cloth::Cpu(_)), Some(link)) = (&self.sim.cloth, &self.sim.link) {
-            link.clear();
-        }
+        // On the CPU the worker lets its solver go (`CpuCloth`'s drop).
         self.sim.cloth = None;
         self.sim.sewn.clear();
         self.sim.outlines.clear();
@@ -638,23 +629,10 @@ impl ViewportCanvas {
     /// did (true: draw it), and sends the next step unless two are out.
     pub fn step_cloth(&mut self) -> bool {
         let holds = self.sim.holds();
-        match &mut self.sim.cloth {
-            None => false,
-            Some(Cloth::Gpu(cloth)) => {
-                if cloth.busy() || holds {
-                    return false;
-                }
-                cloth.step(&self.gpu.device, &self.gpu.queue, 1);
-                true
-            }
-            Some(Cloth::Cpu(cloth)) => {
-                let fresh = cloth.take_frame();
-                if !cloth.busy() && !holds {
-                    cloth.step(1);
-                }
-                fresh
-            }
-        }
+        self.sim
+            .cloth
+            .as_mut()
+            .is_some_and(|cloth| cloth.advance(&self.gpu, holds))
     }
 
     /// The cloth's frame count and the last motion reading (it picks up a reading that came
@@ -672,20 +650,16 @@ impl ViewportCanvas {
                 cpu_frame_ms: None,
             });
         };
-        for motion in cloth.motions() {
-            sim.at_rest = sim.rest.observe(&motion, cloth.params().frame_time);
+        let frame_time = cloth.params().frame_time;
+        cloth.motions(|motion| {
+            sim.at_rest = sim.rest.observe(&motion, frame_time);
             sim.last = Some(motion);
-        }
-        let (error, cpu_frame_ms) = match cloth {
-            Cloth::Cpu(cloth) => (
-                cloth.error().map(|e| {
-                    crate::console_error(&format!("The cloth worker stopped: {e}"));
-                    "simulation.stopped".to_owned()
-                }),
-                cloth.frame_ms(),
-            ),
-            Cloth::Gpu(_) => (None, None),
-        };
+        });
+        let error = cloth.error().map(|e| {
+            crate::console_error(&format!("The cloth worker stopped: {e}"));
+            "simulation.stopped".to_owned()
+        });
+        let cpu_frame_ms = cloth.frame_ms();
         to_js(&ClothMotion {
             frames: cloth.frames(),
             rms_speed: sim.last.map(|m| m.rms_speed),

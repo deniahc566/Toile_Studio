@@ -13,8 +13,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::future::Future;
-use std::pin::Pin;
 use std::rc::Rc;
 
 use glam::Vec3;
@@ -26,14 +24,12 @@ use toile_sim::{Body, ClothSetup, ClothState, Drag, SimParams};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
+use crate::cloth::Read;
 use crate::cloth_wire::{
     FRAME_START, FrameHead, Reply, Request, decode_state, encode_setup, frame_lists,
     read_frame_head,
 };
 use crate::gpu::GpuShared;
-
-/// Bytes on their way back from the GPU or the worker.
-pub(crate) type Read = Pin<Box<dyn Future<Output = Result<Vec<u8>, String>>>>;
 
 /// The most steps that are out at a time.
 const STEPS_OUT: u32 = 2;
@@ -86,24 +82,25 @@ struct Inbox {
     on_frame: Option<Function>,
 }
 
+/// A function to call after the inbox is let go, and its argument.
+type Call = (Function, JsValue);
+
 impl Inbox {
-    /// Takes a message of the worker (an `ArrayBuffer`); returns the functions to call after the
-    /// inbox is let go.
-    fn receive(&mut self, buffer: &js_sys::ArrayBuffer) -> Vec<(Function, JsValue)> {
+    /// Takes a message of the worker (an `ArrayBuffer`); returns the function to call after the
+    /// inbox is let go, or why the message is damaged.
+    fn receive(&mut self, buffer: &js_sys::ArrayBuffer) -> Result<Option<Call>, String> {
         let message = Uint8Array::new(buffer);
         let len = message.length() as usize;
         let start = message.subarray(0, len.min(FRAME_START) as u32).to_vec();
-        match read_frame_head(&start, len) {
-            Ok(Some((head, vertices))) => self.receive_frame(head, vertices, message),
-            Ok(None) => match Reply::decode(&message.to_vec()) {
-                Ok(Reply::Read { id, bytes }) => match self.reads.remove(&id) {
-                    Some((resolve, _)) => vec![(resolve, Uint8Array::from(&bytes[..]).into())],
-                    None => Vec::new(),
-                },
-                Ok(Reply::Frame(_)) => Vec::new(),
-                Err(e) => self.fail(e.to_string()),
+        match read_frame_head(&start, len).map_err(|e| e.to_string())? {
+            Some((head, vertices)) => Ok(self.receive_frame(head, vertices, message)),
+            None => match Reply::decode(&message.to_vec()).map_err(|e| e.to_string())? {
+                Reply::Read { id, bytes } => Ok(self
+                    .reads
+                    .remove(&id)
+                    .map(|(resolve, _)| (resolve, Uint8Array::from(&bytes[..]).into()))),
+                Reply::Frame(_) => Ok(None),
             },
-            Err(e) => self.fail(e.to_string()),
         }
     }
 
@@ -113,10 +110,10 @@ impl Inbox {
         head: FrameHead,
         vertices: usize,
         message: Uint8Array,
-    ) -> Vec<(Function, JsValue)> {
+    ) -> Option<Call> {
         self.out = self.out.saturating_sub(1);
         if head.epoch != self.epoch {
-            return Vec::new();
+            return None;
         }
         if head.frames > WARM_UP_FRAMES && self.timed < TIMED_FRAMES && head.ms > 0.0 {
             self.solve_ms += f64::from(head.ms);
@@ -128,14 +125,11 @@ impl Inbox {
             max_speed: head.max_speed,
         });
         self.frame = Some((head, vertices, message));
-        self.on_frame
-            .iter()
-            .map(|f| (f.clone(), JsValue::UNDEFINED))
-            .collect()
+        self.on_frame.clone().map(|f| (f, JsValue::UNDEFINED))
     }
 
     /// The worker stopped: every read fails.
-    fn fail(&mut self, error: String) -> Vec<(Function, JsValue)> {
+    fn fail(&mut self, error: String) -> Vec<Call> {
         let calls = self
             .reads
             .drain()
@@ -151,7 +145,7 @@ impl Inbox {
     }
 }
 
-fn call_all(calls: Vec<(Function, JsValue)>) {
+fn call_all(calls: impl IntoIterator<Item = Call>) {
     for (function, argument) in calls {
         let _ = function.call1(&JsValue::UNDEFINED, &argument);
     }
@@ -169,18 +163,21 @@ impl WorkerLink {
             let inbox = inbox.clone();
             Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
                 let data = event.data();
-                let calls = match data.dyn_ref::<js_sys::ArrayBuffer>() {
+                let received = match data.dyn_ref::<js_sys::ArrayBuffer>() {
                     Some(buffer) => inbox.borrow_mut().receive(buffer),
                     // `{ type: "error", error }` from cloth-worker.ts.
-                    None => {
-                        let error = js_sys::Reflect::get(&data, &"error".into())
-                            .ok()
-                            .and_then(|e| e.as_string())
-                            .unwrap_or_else(|| "The cloth worker stopped.".to_owned());
-                        inbox.borrow_mut().fail(error)
-                    }
+                    None => Err(js_sys::Reflect::get(&data, &"error".into())
+                        .ok()
+                        .and_then(|e| e.as_string())
+                        .unwrap_or_else(|| "The cloth worker stopped.".to_owned())),
                 };
-                call_all(calls);
+                match received {
+                    Ok(call) => call_all(call),
+                    Err(error) => {
+                        let calls = inbox.borrow_mut().fail(error);
+                        call_all(calls);
+                    }
+                }
             })
         };
         let on_error = {
@@ -244,7 +241,7 @@ impl WorkerLink {
     }
 
     /// The cloth is removed: the worker lets its solver go.
-    pub(crate) fn clear(&self) {
+    fn clear(&self) {
         self.next_epoch();
         self.post(&Request::Clear);
     }
@@ -423,9 +420,14 @@ impl CpuCloth {
         true
     }
 
-    /// The motion readings that came back since the last call, in order.
-    pub(crate) fn motions(&mut self) -> Vec<Motion> {
-        std::mem::take(&mut self.link.inbox.borrow_mut().motions)
+    /// Gives `each` the motion readings that came back since the last call, in order.
+    pub(crate) fn motions(&mut self, each: impl FnMut(Motion)) {
+        self.link
+            .inbox
+            .borrow_mut()
+            .motions
+            .drain(..)
+            .for_each(each);
     }
 
     /// Writes the last positions into the mesh, if they are not there yet.
@@ -489,5 +491,12 @@ impl CpuCloth {
     /// The worker's positions after the steps sent before, `vec4<f32>` per slot (as the GPU's).
     pub(crate) fn read_positions(&self) -> Read {
         self.link.read(|id| Request::ReadPositions { id })
+    }
+}
+
+impl Drop for CpuCloth {
+    /// The cloth is removed: the worker lets its solver go.
+    fn drop(&mut self) {
+        self.link.clear();
     }
 }

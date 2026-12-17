@@ -242,7 +242,7 @@ impl ViewportCanvas {
             return Ok(false);
         };
         self.update_pieces();
-        self.update_cpu_cloth();
+        self.update_cloth();
         self.update_cloth_colors();
         self.update_fit_map();
         let mut encoder = self

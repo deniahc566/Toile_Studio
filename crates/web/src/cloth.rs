@@ -10,8 +10,11 @@ use toile_render::MeshBuffers;
 use toile_sim::gpu::{GpuCloth, Motion};
 use toile_sim::{ClothSetup, ClothState, Drag, SimParams};
 
-use crate::cpu_cloth::{CpuCloth, Read};
+use crate::cpu_cloth::CpuCloth;
 use crate::gpu::GpuShared;
+
+/// Bytes on their way back from the GPU or the worker.
+pub(crate) type Read = Pin<Box<dyn Future<Output = Result<Vec<u8>, String>>>>;
 
 #[derive(Debug)]
 #[allow(clippy::large_enum_variant)] // one per 3D canvas
@@ -57,6 +60,38 @@ impl Cloth {
         }
     }
 
+    /// One animation frame of the simulation; true if there is a new frame to draw. The GPU
+    /// steps one frame if it finished the last step. The CPU takes the frame that came back
+    /// from the cloth worker, if one did, and sends the next step unless two are out. Neither
+    /// steps while `holds` (the state is being read for a re-mesh, ticket 19).
+    pub(crate) fn advance(&mut self, gpu: &GpuShared, holds: bool) -> bool {
+        match self {
+            Cloth::Gpu(cloth) => {
+                if cloth.busy() || holds {
+                    return false;
+                }
+                cloth.step(&gpu.device, &gpu.queue, 1);
+                true
+            }
+            Cloth::Cpu(cloth) => {
+                let fresh = cloth.take_frame();
+                if !cloth.busy() && !holds {
+                    cloth.step(1);
+                }
+                fresh
+            }
+        }
+    }
+
+    /// Before each draw: on the CPU the newest frame goes into the mesh. Nothing on the GPU (the
+    /// 3D view draws the solver's buffers).
+    pub(crate) fn before_draw(&mut self, queue: &wgpu::Queue) {
+        if let Cloth::Cpu(cloth) = self {
+            cloth.take_frame();
+            cloth.write(queue);
+        }
+    }
+
     /// Simulates `frames` frames whether or not the last step is done (tests).
     pub(crate) fn step(&mut self, gpu: &GpuShared, frames: u32) {
         match self {
@@ -65,11 +100,29 @@ impl Cloth {
         }
     }
 
-    /// The motion readings that came back since the last call (the GPU: at most one).
-    pub(crate) fn motions(&mut self) -> Vec<Motion> {
+    /// Gives `each` the motion readings that came back since the last call, in order (the GPU:
+    /// at most one).
+    pub(crate) fn motions(&mut self, each: impl FnMut(Motion)) {
         match self {
-            Cloth::Gpu(cloth) => cloth.motion().into_iter().collect(),
-            Cloth::Cpu(cloth) => cloth.motions(),
+            Cloth::Gpu(cloth) => cloth.motion().into_iter().for_each(each),
+            Cloth::Cpu(cloth) => cloth.motions(each),
+        }
+    }
+
+    /// Why the solver stopped (without WebGPU: the cloth worker failed, ticket 41), if it did.
+    pub(crate) fn error(&self) -> Option<String> {
+        match self {
+            Cloth::Gpu(_) => None,
+            Cloth::Cpu(cloth) => cloth.error(),
+        }
+    }
+
+    /// Without WebGPU: the cloth worker's mean time for one frame of this cloth, ms, once it is
+    /// measured (ticket 41); `None` on the GPU.
+    pub(crate) fn frame_ms(&self) -> Option<f64> {
+        match self {
+            Cloth::Gpu(_) => None,
+            Cloth::Cpu(cloth) => cloth.frame_ms(),
         }
     }
 
