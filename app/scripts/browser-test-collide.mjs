@@ -1,0 +1,99 @@
+// Browser checks of ticket 46 (the cloth collides with itself and with its other pieces, pieces
+// have layers), run by browser-test.mjs with its helpers. Two pieces on the front torso, the
+// second on layer 1 over the middle of the first (the project made by the engine in node and
+// opened with File > Open file): the GPU solver against the CPU reference with the contacts
+// pushing (difference 0), and the cloth at rest; the layer in the inspector and in the pieces
+// list's menu (one undo step each). The cloth worker's check is in browser-test-cpu.mjs.
+import assert from 'node:assert/strict';
+import { layersFile, openProjectFile } from './node-engine.mjs';
+
+export async function collideChecks(h) {
+  const { check, openDrawing, waitForStatus, shot, axe, undoLabel } = h;
+  const CANVAS = 'canvas[aria-label="3D view canvas"]';
+  const waitForState = (page, value, timeout = 30_000) =>
+    page.waitForFunction(([sel, v]) => document.querySelector(sel)?.dataset.simulation === v, [CANVAS, value], { timeout });
+  const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
+
+  async function openLayers() {
+    const opened = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const { page } = opened;
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
+    await openProjectFile(page, await layersFile(), 'layers.toile');
+    await waitForStatus(page, '2 pieces');
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS, { timeout: 30_000 });
+    return opened;
+  }
+
+  await check('self-collision (ticket 46): a piece on layer 1 over another on the front torso: the GPU matches the CPU reference with the contacts pushing (0 m); the cloth rests, nothing inside the body', async () => {
+    const { context, page, problems } = await openLayers();
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await waitForState(page, 'running');
+    const result = await page.evaluate(() => window.__toileSimulation.compare(40));
+    console.log(
+      `      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference} m, max move ${mm(result.maxMove)}; ` +
+        `contacts ${result.contacts.found} found, ${result.contacts.touching} pushing (the most in a step)`,
+    );
+    assert.ok(result.contacts.touching > 20, `${result.contacts.touching} contacts pushed`);
+    assert.ok(result.maxMove > 0.005, `the cloth moved ${result.maxMove} m`);
+    assert.equal(result.maxDifference, 0, `max difference ${result.maxDifference} m`);
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await waitForState(page, 'rest', 300_000);
+    const info = await page.evaluate(() => window.__toileSimulation.info());
+    const against = await page.evaluate(() => window.__toileSimulation.contact());
+    console.log(`      at rest after ${info.frames} frames; nearest to the body ${mm(against.body)}`);
+    assert.ok(info.frames < 900, `${info.frames} frames`);
+    assert.ok(against.body > 0, `a vertex is ${mm(-against.body)} inside the body`);
+    await page.locator(CANVAS).focus();
+    await page.keyboard.press('1');
+    await shot(page, 'collide-layers-rest');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('layers (ticket 46): the inspector and the pieces list menu put pieces on a layer, one undo step each; a layer change goes on from the cloth', async () => {
+    const { context, page, problems } = await openLayers();
+    const field = page.getByRole('spinbutton', { name: 'Layer of the piece in the cloth', exact: true });
+    const row = (n) => page.getByRole('treeitem', { name: new RegExp(`^Piece ${n}`) });
+    /** The layer of each piece, from the inspector. */
+    async function layers() {
+      const values = [];
+      for (const n of [1, 2]) {
+        await row(n).click();
+        values.push(Number(await field.inputValue()));
+      }
+      return values;
+    }
+    assert.deepEqual(await layers(), [0, 1]);
+    // The inspector: the first piece on layer 3, one undo step.
+    await row(1).click();
+    await field.fill('3');
+    await page.keyboard.press('Enter');
+    assert.equal(await undoLabel(page), 'Undo change layer');
+    assert.deepEqual(await layers(), [3, 1]);
+    // The pieces list's menu: Layer, Layer 2 (the current layer has the check mark).
+    await row(1).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Layer', exact: true }).click();
+    assert.equal(await page.getByRole('menuitemcheckbox', { name: 'Layer 3', exact: true }).getAttribute('aria-checked'), 'true');
+    await axe(page, 'the layer submenu of the pieces list');
+    await shot(page, 'collide-layer-menu');
+    await page.getByRole('menuitemcheckbox', { name: 'Layer 2', exact: true }).click();
+    await page.getByRole('menu').first().waitFor({ state: 'detached' });
+    await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents !== 'none');
+    assert.equal(await undoLabel(page), 'Undo change layer');
+    assert.deepEqual(await layers(), [2, 1]);
+    // While the cloth simulates, a layer change goes on from the cloth's state (ticket 30's path).
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await waitForState(page, 'running');
+    await page.waitForFunction(() => window.__toileSimulation.info().frames > 30, null, { timeout: 60_000 });
+    const before = await page.evaluate(() => window.__toileSimulation.info().builds);
+    await row(1).click();
+    await field.fill('0');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, before, { timeout: 60_000 });
+    const after = await page.evaluate(() => window.__toileSimulation.info());
+    assert.ok(after.carried, 'the cloth went on from its state');
+    assert.deepEqual(await layers(), [0, 1]);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+}

@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { accessor, parseGlb } from './browser-test-export.mjs';
 import { largerAvatarWhileSimulating } from './browser-test-mannequin.mjs';
-import { openProjectFile, sampleFile } from './node-engine.mjs';
+import { layersFile, openProjectFile, sampleFile } from './node-engine.mjs';
 
 const require = createRequire(import.meta.url);
 const CANVAS = 'canvas[aria-label="3D view canvas"]';
@@ -105,6 +105,8 @@ export async function cpuClothChecks(h) {
     if (key === 'bodice') {
       await page.getByRole('button', { name: 'File' }).click();
       await page.getByRole('menuitem', { name: 'Open sample' }).click();
+    } else if (key === 'layers') {
+      await openProjectFile(page, await layersFile(), 'layers.toile');
     } else {
       await openProjectFile(page, await sampleFile(key), `${key}.toile`);
     }
@@ -345,6 +347,23 @@ export async function cpuClothChecks(h) {
     await check('without WebGPU (ticket 44): a larger avatar while the bodice simulates on the CPU: the cloth worker gets its field, the cloth is built on it (the same as the CPU reference) and rests with no vertex inside', async () => {
       const { context, page, problems } = await open();
       await largerAvatarWhileSimulating(page, h);
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    await check('without WebGPU (ticket 46): a piece on layer 1 over another: the cloth worker collides the cloth with itself as the CPU reference does (0 m), the contacts pushing', async () => {
+      const { context, page, problems } = await open('layers');
+      await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+      await waitForState(page, 'running', 60_000);
+      await framesFrom(page, 2);
+      const result = await page.evaluate(() => window.__toileSimulation.compare(40));
+      console.log(
+        `      worker against the CPU reference after 40 frames: ${result.maxDifference} m (moved ${mm(result.maxMove)}); ` +
+          `contacts ${result.contacts.found} found, ${result.contacts.touching} pushing (the most in a step)`,
+      );
+      assert.ok(result.contacts.touching > 20, `${result.contacts.touching} contacts pushed`);
+      assert.ok(result.maxMove > 0.005, `the cloth moved ${result.maxMove} m`);
+      assert.equal(result.maxDifference, 0, `max difference ${result.maxDifference} m`);
       assert.deepEqual(problems, []);
       await context.close();
     });
