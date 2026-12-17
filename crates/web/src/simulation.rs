@@ -467,13 +467,9 @@ impl ViewportCanvas {
         };
         if !setup.is_empty() {
             let mut cloth = self.new_cloth(setup)?;
-            match carried {
-                Some((state, carried)) if state.is_finite() => {
-                    cloth.set_state(&self.gpu, &state);
-                    info.carried = Some(carried.into());
-                }
-                _ => cloth.reset(&self.gpu),
-            }
+            let carried = carried.filter(|(state, _)| state.is_finite());
+            cloth.start(&self.gpu, carried.as_ref().map(|(state, _)| state));
+            info.carried = carried.map(|(_, carried)| carried.into());
             self.renderer
                 .set_cloth(&self.gpu.device, Some(cloth.buffers()), self.palette.cloth);
             self.sim.cloth = Some(cloth);

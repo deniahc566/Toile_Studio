@@ -141,6 +141,17 @@ impl Cloth {
         }
     }
 
+    /// A new cloth goes on from `state` (ticket 19), or starts still at its first positions: the
+    /// GPU makes the normals of that shape; a CPU cloth shows them from its start (the worker
+    /// does not build its solver twice).
+    pub(crate) fn start(&mut self, gpu: &GpuShared, state: Option<&ClothState>) {
+        match (self, state) {
+            (cloth, Some(state)) => cloth.set_state(gpu, state),
+            (Cloth::Gpu(cloth), None) => cloth.reset(&gpu.device, &gpu.queue),
+            (Cloth::Cpu(_), None) => {}
+        }
+    }
+
     /// Back to the first positions, at rest (a drag stays).
     pub(crate) fn reset(&mut self, gpu: &GpuShared) {
         match self {
