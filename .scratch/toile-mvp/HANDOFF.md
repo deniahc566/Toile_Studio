@@ -1,4 +1,4 @@
-# Hand-off: Toile MVP (2026-12-17)
+# Hand-off: Toile MVP (2026-12-17, updated after tickets 41 and 39)
 
 Read this first in a new session. Then read `README.md` (the long technical notes) and the open tickets in `.scratch/toile-mvp/issues/`.
 
@@ -21,65 +21,45 @@ The stack:
 | Live | https://toile-studio.pages.dev |
 | Deploy | Every push to `main` runs GitHub Actions (`.github/workflows/ci.yml`): checks, deploy to Cloudflare Pages, browser test. The deploy does not wait for the browser test. The secrets are set. |
 
-## State at hand-off
+## State at hand-off (updated 2026-12-17, second session)
 
-`main` = the commit that adds this file, on top of f4e9e66. All merged work passed `npm run check:all`.
+`main` = 7231108 (ticket 39 merged) or later. All merged work passed `npm run check:all`; CI on `main` passed in full (113 browser checks) at 2241f10.
 
 ### Done
 
-Tickets 01–21, 23–26, 28–38 and 40 are done. The recent ones:
+Tickets 01–21, 23–26, 28–41 are done. The recent ones:
 
 | Ticket | What it did |
 |---|---|
-| 40 | Drawing without WebGPU: WebGL2 through wgpu's GL backend. Simulate is off there. The status bar shows "Graphics WebGL2". |
+| 39 | Vietnamese UI: catalogs `app/src/i18n/en.ts` and `vi.ts` (by key), engine messages are key + values, language switch, decimal comma. About 21 glossary rows were added during the work without a checked source ("Terms added during the work" in the ticket and in `design-system/project/01-writing.md`): the user should review them. |
+| 41 | The cloth on the CPU without WebGPU: the CPU solver in a Web Worker (`crates/web/src/cloth_worker.rs`, `cpu_cloth.rs`, `cloth_wire.rs`, `app/src/viewport/cloth-worker.ts`). WebAssembly SIMD is on (`.cargo/config.toml`). A slow CPU gets a larger mesh edge length proposed. The iPad numbers are for ticket 22. |
+| 40 | Drawing without WebGPU: WebGL2 through wgpu's GL backend. The status bar shows "Graphics WebGL2". |
 | 36 | Sewing on the mirrored half of a folded piece. Project files are now version 10. |
-| 38 | Mesh size advice after the new bending. |
-| 34 | Firmer drag: a patch of vertices with a force limit. |
-| 35 | My fabrics. |
-| 31 | Seam damper. |
-| 32 | Hinge bending. |
 
-The last commit before this file, f4e9e66, fixes a long press that a late timer turned into a tap.
+CI fix (2241f10): the browser job now gets `app/src/generated` (artifact `wasm-glue`; `node-engine.mjs` needs it), and a failed WebGL2-against-WebGPU pixel check prints its difference by bands and uploads both pictures (artifact `browser-test-failures`).
 
-### Open: unfinished work saved on `wip/*` branches
-
-The three agents below were stopped mid-task when the usage limit ran low. Each branch is a snapshot of the agent's worktree:
-- one commit on top of its base;
-- it holds uncommitted, half-done work;
-- it was **not checked** (it may not build).
-
-Continue on the branch:
-1. Read its ticket file and `git diff <base>..wip/ticket-NN`.
-2. Finish the work.
-3. Merge `main` into it.
-4. Run the full check.
-5. Merge into `main`.
-
-| Branch | Base | Ticket | Where the agent stopped |
-|---|---|---|---|
-| `wip/ticket-41` | 75dcfd9 | 41: simulate the cloth without WebGPU. The CPU solver runs in a Web Worker, for Safari 17.5 on iPadOS 17.5.1. | Code mostly written: `app/src/viewport/cloth-worker.ts`, `cloth-solver.ts`, `cpu-speed.ts`, `app/scripts/browser-test-cpu.mjs`, and changes in `crates/web`. Next it was writing the README (Layout rows; the ticket 40 bullet "Off with WebGL2"; a new ticket 41 section). Its speed numbers and the check results are not recorded: measure again. |
-| `wip/ticket-39` | 75dcfd9 | 39: Vietnamese UI in simple Vietnamese. Catalogs with keys; engine messages become key + values. | Mid-way. It was moving engine strings to keys (`crates/engine/src/message.rs`, new). Next: the name in `fabric.rs` `AddFabric`, and removing `name`, `source` and `assumed` from the presets. The glossary and the writing rules in the ticket are final (the user approved them). |
-| `wip/ticket-42` | 2162260 (older `main`) | 42: a fold that does not crush, and a flap that does not gain energy (solver stability). | It had added an energy limit (`limit_energy`) and a probe test `crates/sim/tests/probe42.rs`. Next: fill in the doc numbers, build, run the lib tests, then the strip and the lift checks. It has **not** merged main: it needs `mirror: None` on its `ClothPiece` literals (ticket 36). The CPU solver and `solver.wgsl` must still match exactly. |
-
-### Open: not started
+### Open
 
 | Ticket | Notes |
 |---|---|
+| 42 Solver stability | An agent works on branch `ticket-42` in `.claude/worktrees/t42` (from `wip/ticket-42`). If the session ended first: read its ticket, `git log main..ticket-42`, finish, merge `main`, full check, merge. |
 | 27 Nonlinear stretch | After 42. |
-| 22 Verify the MVP on a real iPad | The user does it. Their iPad is an iPad Pro 12.9-inch (5th gen), iPadOS **17.5.1**, Safari 17.5, with no WebGPU. **The user keeps that version.** So 40 (done) and 41 must make Toile work there. Next try: after 41, with the script in ticket 22 (record frame rate and memory). |
+| 22 Verify the MVP on a real iPad | The user does it. Their iPad is an iPad Pro 12.9-inch (5th gen), iPadOS **17.5.1**, Safari 17.5, with no WebGPU. **The user keeps that version.** 40 and 41 are live: next try now, with the script in ticket 22 (record the frame time from the status bar, and memory). |
 
-### After ticket 39: update the design-system artifact
+### Design-system artifact
 
-The design-system artifact "Toile" (slug `a034bfc1-a388-4bbb-b4d1-af52eceab513`, last version 1797475815-7cc9) belongs to the **old account**: a new account cannot edit it.
-- Either the user shares it, or
-- publish a new artifact from `design-system/project/` (send `design-system.json` last).
+The new design-system artifact "Toile" is slug `501ce70c-32e1-4584-b617-756708861445` (version 1797508585-3c8b, made 2026-12-17 from `design-system/project/` after ticket 39; the motifs uploaded again from `motifs.py`). The old one (`a034bfc1-…`) belonged to the old account and cannot be read. Next changes go to the new slug: `list_files`, then `publish_files` in patch mode, `project/design-system.json` last.
+
+### Flaky checks (seen in this session)
+
+- "the T-shirt at 20 mm on the CPU" (ticket 41): a long task of 150–160 ms under load (SwiftShader drawing). Run it alone with `ONLY="T-shirt at 20 mm"`.
+- "without WebGPU (no adapter): WebGL2 draws …": in CI the first variant gave 0.31–0.55 of 255 against WebGPU (limit 0.5); here it gives 0.07. If it fails again, look at the uploaded pictures.
 
 ## Order of work
 
-1. 41: the user waits for it, to test on the iPad.
-2. 42, then 27.
-3. 39, then the design-system artifact.
-4. 22 with the user.
+1. 42 (in progress), then 27.
+2. 22 with the user (41 is live).
+3. Review with the user: the glossary rows added in ticket 39.
 
 Run at most **3 agents at a time**. The machine has 4 CPUs; 4 agents crashed Chromium.
 

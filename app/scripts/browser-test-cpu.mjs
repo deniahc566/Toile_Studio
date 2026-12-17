@@ -22,10 +22,13 @@ const SLOW_FRAME_MS = 2000 / 60;
 /** The longest animation frame callback or cloth worker message allowed on the main thread, ms (a long task). */
 const LONGEST_CLOTH_WORK = 50;
 /**
- * The longest main-thread task allowed while the cloth runs, ms: the browser's own drawing of the
- * WebGL2 canvas (SwiftShader, on the CPU) is in it. The same margin as the re-mesh check.
+ * The longest main-thread task allowed while the cloth runs, ms: a backstop only. The app's own
+ * work is held to LONGEST_CLOTH_WORK above (each frame callback and each worker message; a solver
+ * on the main thread would fail there). The rest of a task is the browser's own drawing of the
+ * WebGL2 canvas (SwiftShader, on the CPU): 50–160 ms at 2× in headless Chromium, in CI too (155 ms
+ * on 7231108), so the limit is 250 ms.
  */
-const LONGEST_TASK = 150;
+const LONGEST_TASK = 250;
 
 /** Run in the page before the app: times animation frame callbacks and the cloth worker's messages. */
 function timeClothWork() {
