@@ -87,8 +87,8 @@ export const TAP_TIME = 500;
 
 export const NO_DRAFT: DraftSnapshot = { pointCount: 0, canClose: false, closing: false, canPutBack: false };
 
-/** A tool with a draft (ticket 43). */
-export type DraftTool = 'draw' | 'line' | 'sew';
+/** A tool with a draft (ticket 43): also the Dart tool while its press is down (ticket 47: Cancel). */
+export type DraftTool = 'draw' | 'line' | 'sew' | 'dart';
 
 /** One button of the draft overlay, and the keys that do the same (ticket 43). */
 export interface DraftAction {
@@ -232,10 +232,11 @@ export class Tools {
     this.#canvas?.setSnap(on);
   }
 
-  /** Removes the points of the outline (and of the internal line) that the user draws now, and the Sew tool's side A. */
+  /** Removes the points of the outline (and of the internal line) that the user draws now, the Sew tool's side A and the Dart tool's press. */
   cancel(): void {
     this.sew?.cancel();
     this.#marks?.cancel();
+    this.#darts?.cancel();
     if (!this.#canvas) return;
     this.#canvas.draftClear();
     this.#update();
@@ -378,6 +379,20 @@ export class Tools {
           redoLabel: line.canPutBack ? 'draft.point' : null,
           undo: () => marks.removeLast(),
           redo: () => marks.putBack(),
+        };
+      }
+      case 'dart': {
+        // The press of the Dart tool (a drag to the apex): Cancel stops it without a dart.
+        const darts = this.#darts;
+        if (!darts) return null;
+        return {
+          tool,
+          open: darts.pressing,
+          actions: [cancel],
+          undoLabel: null,
+          redoLabel: null,
+          undo: () => false,
+          redo: () => false,
         };
       }
       case 'sew': {

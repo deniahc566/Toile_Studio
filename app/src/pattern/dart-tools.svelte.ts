@@ -4,7 +4,8 @@
 // - Dart: a press of the mouse or the pen on a straight edge starts a dart there; a drag puts its
 //   apex at the pointer (the canvas draws the dart); the release adds it (addDart, one undo step)
 //   and selects it. A click, or a tap of a finger, adds the default dart there (20 mm wide, 80 mm
-//   long, square to the edge). Esc during the drag cancels it. A finger drag pans.
+//   long, square to the edge). Esc, or Cancel in the draft overlay (ticket 43: a finger can press it
+//   while the Pencil drags), stops the drag without a dart. A finger drag pans.
 // - Pleat: a click or a tap on a straight edge adds a knife pleat there (addPleat) and selects it.
 // A press away from an outline says why. The engine refuses a curve or a place where it does not
 // fit, and says why (a toast). The inspector changes the numbers (DartsPanel.svelte).
@@ -46,8 +47,8 @@ export class DartTools {
   #host: DartHost;
   #canvas: DartCanvas | null = null;
   #tolerance: (pointerType: string) => number;
-  /** The pointer of the Dart tool's press. */
-  #press: number | null = null;
+  /** The pointer of the Dart tool's press (the draft overlay shows Cancel while it is down). */
+  #press: number | null = $state(null);
 
   constructor(host: DartHost, tolerance: (pointerType: string) => number) {
     this.#host = host;

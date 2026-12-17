@@ -154,6 +154,22 @@ describe('the Dart and Pleat tools', () => {
     expect(host.added).toHaveLength(1);
   });
 
+  it('while the press of the Dart tool is down, the draft overlay has Cancel (ticket 43): it stops the dart', () => {
+    const { host, tools: t } = tools();
+    t.setTool('dart');
+    expect(t.activeDraft?.open).toBe(false);
+    t.pointerDown(pointer(100, 0, 'pen'));
+    t.pointerMove(pointer(100, 50, 'pen'));
+    const draft = t.activeDraft;
+    expect(draft?.open).toBe(true);
+    expect(draft?.actions.map((a) => [a.id, a.shortcut])).toEqual([['cancel', 'Esc']]);
+    draft?.actions[0].run();
+    expect(t.activeDraft?.open).toBe(false);
+    t.pointerUp(pointer(100, 50, 'pen'));
+    expect(host.added).toEqual([]);
+    expect(t.activeDraft?.undoLabel).toBeNull();
+  });
+
   it('the Pleat tool adds a knife pleat where a click or a tap is on an edge', () => {
     const { host, tools: t } = tools();
     t.setTool('pleat');
