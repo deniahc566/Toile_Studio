@@ -2,24 +2,31 @@
 //! meshes (the avatar, the placed pieces of ticket 14; the simulated cloth from ticket 13 on).
 //!
 //! The caller owns the device, the surface and the frame (toile-web). For each frame it calls
-//! [`ViewportRenderer::render`] with the canvas texture. The renderer owns its multisampled color
-//! and depth textures and an *Srgb texture that they resolve into, sized to the camera, and copies
-//! that into the canvas texture. (Resolving into an *Srgb view of the canvas texture stores
-//! linear values in Chromium with SwiftShader: too dark. A copy between a format and its *Srgb
-//! twin keeps the bytes, on every browser.)
+//! [`ViewportRenderer::render`] with the canvas texture ([`ViewportTarget`]). The renderer owns
+//! its multisampled color and depth textures, sized to the camera. On WebGPU they resolve into an
+//! *Srgb texture of the renderer, which it copies into the canvas texture. (Resolving into an
+//! *Srgb view of the canvas texture stores linear values in Chromium with SwiftShader: too dark.
+//! A copy between a format and its *Srgb twin keeps the bytes, on every browser.) On WebGL2
+//! (ticket 40) the canvas texture is *Srgb itself and cannot be a copy destination: they resolve
+//! into it.
 //!
 //! - Three pipelines: `ground` (a fullscreen triangle), `mesh` (indexed triangles, two-sided) and
 //!   `fit` (the cloth's fit map, ticket 33: the mesh with its strain, see [`crate::fit_map`]).
 //! - MSAA 4×, depth `Depth32Float` reversed (clear 0, test `Greater`), both discarded after the
 //!   resolve.
 //! - Vertex buffers: positions and normals are `vec4<f32>` (16-byte stride), u32 indices. A cloth
-//!   solver can write its storage buffers in this layout and draw them without a copy.
+//!   solver can write its storage buffers in this layout and draw them without a copy. Positions
+//!   from the CPU (the placed pieces; the CPU solver's cloth, ticket 41) go through
+//!   [`CpuMesh`] (`queue.write_buffer`).
+//! - The fit map's strain kernel is a compute pass: only where the device has compute shaders
+//!   (WebGPU; [`StrainPipeline::supported`]). Without it (WebGL2) the map has no kernel.
 
 use bytemuck::{Pod, Zeroable};
 use toile_tokens::{Rgba, shared};
 use wgpu::util::DeviceExt;
 
 use crate::camera::{OrbitCamera, key_light};
+use crate::cpu_mesh::CpuMesh;
 use crate::fit_map::{FIT_SCALE, FitClothData, FitUniform, StrainCloth, StrainPipeline};
 
 /// The WGSL source of the 3D viewport.
@@ -221,14 +228,45 @@ pub struct GpuMesh {
     material: wgpu::BindGroup,
 }
 
-/// The multisampled color and the depth texture for one canvas size.
+impl GpuMesh {
+    /// Its buffers (handles to the same GPU buffers).
+    fn buffers(&self) -> MeshBuffers {
+        MeshBuffers {
+            positions: self.positions.clone(),
+            normals: self.normals.clone(),
+            indices: self.indices.clone(),
+            index_count: self.index_count,
+        }
+    }
+}
+
+/// A placed piece (ticket 14): its vertices from the CPU and its material, kept from frame to
+/// frame (a change writes the same buffers again).
+#[derive(Debug)]
+struct PieceSlot {
+    mesh: CpuMesh,
+    material: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+}
+
+/// Where a frame of the 3D view goes: the canvas texture of this frame.
+#[derive(Debug, Clone, Copy)]
+pub enum ViewportTarget<'a> {
+    /// WebGPU: the renderer resolves into its own *Srgb texture and copies it into this texture
+    /// (the renderer's format or its twin without *Srgb, `COPY_DST`).
+    Copy(&'a wgpu::Texture),
+    /// WebGL2: the renderer resolves into this view (the renderer's format).
+    Resolve(&'a wgpu::TextureView),
+}
+
+/// The multisampled color and the depth texture for one canvas size, and the texture they
+/// resolve into before the copy ([`ViewportTarget::Copy`] only).
 #[derive(Debug)]
 struct Targets {
     size: [u32; 2],
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
-    resolved: wgpu::Texture,
-    resolved_view: wgpu::TextureView,
+    resolved: Option<(wgpu::Texture, wgpu::TextureView)>,
 }
 
 /// The pipelines and buffers of one 3D viewport canvas.
@@ -242,8 +280,10 @@ pub struct ViewportRenderer {
     material_layout: wgpu::BindGroupLayout,
     targets: Option<Targets>,
     avatar: Option<GpuMesh>,
-    /// The placed pieces (ticket 14), drawn after the avatar.
-    pieces: Vec<GpuMesh>,
+    /// The placed pieces (ticket 14), drawn after the avatar: `pieces[..piece_count]` (the
+    /// others wait to be used again).
+    pieces: Vec<PieceSlot>,
+    piece_count: usize,
     /// The simulated cloth (ticket 13): the solver's buffers.
     cloth: Option<GpuMesh>,
     /// The parts of the cloth in their fabric's color (ticket 18): index ranges and materials.
@@ -257,7 +297,8 @@ pub struct ViewportRenderer {
     fit_pipeline: wgpu::RenderPipeline,
     fit_uniform: wgpu::Buffer,
     fit_bind_group: wgpu::BindGroup,
-    strain: StrainPipeline,
+    /// The strain kernel: only with compute shaders (not on WebGL2).
+    strain: Option<StrainPipeline>,
     fit_cloth: Option<StrainCloth>,
 }
 
@@ -474,6 +515,7 @@ impl ViewportRenderer {
             targets: None,
             avatar: None,
             pieces: Vec::new(),
+            piece_count: 0,
             cloth: None,
             cloth_parts: Vec::new(),
             cloth_part_list: Vec::new(),
@@ -481,7 +523,8 @@ impl ViewportRenderer {
             fit_pipeline,
             fit_uniform,
             fit_bind_group,
-            strain: StrainPipeline::new(device),
+            strain: StrainPipeline::supported(&device.limits())
+                .then(|| StrainPipeline::new(device)),
             fit_cloth: None,
         }
     }
@@ -492,28 +535,45 @@ impl ViewportRenderer {
             mesh.map(|mesh| self.upload(device, mesh, MaterialUniform::matte(color), "avatar"));
     }
 
-    /// Uploads the placed pieces (ticket 14) in the cloth color of `palette`; the selected ones
-    /// get its selection color. Replaces the pieces of the last call.
+    /// Writes the placed pieces (ticket 14) in the cloth color of `palette`; the selected ones
+    /// get its selection color. Replaces the pieces of the last call. Their vertices come from
+    /// the CPU: each piece keeps its buffers ([`CpuMesh`]) and the next call writes them again.
     pub fn set_pieces(
         &mut self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         pieces: &[PieceMesh<'_>],
         palette: &ViewportPalette,
     ) {
-        self.pieces = pieces
-            .iter()
-            .map(|piece| {
-                let selection = piece.selected.then_some(palette.selection);
-                let material =
-                    MaterialUniform::cloth(piece.color.unwrap_or(palette.cloth), selection);
-                self.upload(device, piece.mesh, material, "piece")
-            })
-            .collect();
+        for (index, piece) in pieces.iter().enumerate() {
+            if index == self.pieces.len() {
+                let mesh = &piece.mesh;
+                let material = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("piece"),
+                    size: std::mem::size_of::<MaterialUniform>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.pieces.push(PieceSlot {
+                    mesh: CpuMesh::new(device, "piece", mesh.positions.len(), mesh.indices.len()),
+                    bind_group: self.bind_material(device, &material, "piece"),
+                    material,
+                });
+            }
+            let slot = &mut self.pieces[index];
+            let selection = piece.selected.then_some(palette.selection);
+            let material = MaterialUniform::cloth(piece.color.unwrap_or(palette.cloth), selection);
+            queue.write_buffer(&slot.material, 0, bytemuck::bytes_of(&material));
+            let mesh = piece.mesh;
+            slot.mesh
+                .write(device, queue, mesh.positions, mesh.normals, mesh.indices);
+        }
+        self.piece_count = pieces.len();
     }
 
     /// The number of placed pieces it draws.
     pub fn piece_count(&self) -> usize {
-        self.pieces.len()
+        self.piece_count
     }
 
     pub fn has_avatar(&self) -> bool {
@@ -577,15 +637,13 @@ impl ViewportRenderer {
     }
 
     /// Gives the strain kernel the rest shape of the cloth of the last [`Self::set_cloth`] (its
-    /// slots are the cloth's vertices), or drops it with `None`. Without a cloth it does nothing.
+    /// slots are the cloth's vertices), or drops it with `None`. Without a cloth, or without a
+    /// kernel (WebGL2), it does nothing.
     pub fn set_fit_cloth(&mut self, device: &wgpu::Device, data: Option<FitClothData<'_>>) {
-        self.fit_cloth = match (&self.cloth, data) {
-            (Some(cloth), Some(data)) => Some(StrainCloth::new(
-                device,
-                &self.strain,
-                &cloth.positions,
-                data,
-            )),
+        self.fit_cloth = match (&self.cloth, &self.strain, data) {
+            (Some(cloth), Some(strain), Some(data)) => {
+                Some(StrainCloth::new(device, strain, &cloth.positions, data))
+            }
             _ => None,
         };
     }
@@ -596,9 +654,10 @@ impl ViewportRenderer {
         self.fit_cloth.as_ref()
     }
 
-    /// The strain kernel's pipeline (it can run on other buffers too: the browser test's strip).
-    pub fn strain_pipeline(&self) -> &StrainPipeline {
-        &self.strain
+    /// The strain kernel's pipeline (it can run on other buffers too: the browser test's strip),
+    /// if the device has compute shaders.
+    pub fn strain_pipeline(&self) -> Option<&StrainPipeline> {
+        self.strain.as_ref()
     }
 
     fn material(
@@ -612,6 +671,15 @@ impl ViewportRenderer {
             contents: bytemuck::bytes_of(&uniform),
             usage: wgpu::BufferUsages::UNIFORM,
         });
+        self.bind_material(device, &buffer, label)
+    }
+
+    fn bind_material(
+        &self,
+        device: &wgpu::Device,
+        buffer: &wgpu::Buffer,
+        label: &str,
+    ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
             layout: &self.material_layout,
@@ -660,9 +728,14 @@ impl ViewportRenderer {
         }
     }
 
-    /// Makes the multisampled color and depth textures again if the size changed.
-    fn ensure_targets(&mut self, device: &wgpu::Device, size: [u32; 2]) {
-        if self.targets.as_ref().is_some_and(|t| t.size == size) {
+    /// Makes the multisampled color and depth textures again if the size changed (and the
+    /// texture they resolve into if `copy`).
+    fn ensure_targets(&mut self, device: &wgpu::Device, size: [u32; 2], copy: bool) {
+        if self
+            .targets
+            .as_ref()
+            .is_some_and(|t| t.size == size && t.resolved.is_some() == copy)
+        {
             return;
         }
         let texture = |label: &str, format, sample_count, usage| {
@@ -683,39 +756,42 @@ impl ViewportRenderer {
             })
         };
         let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT;
-        let resolved = texture(
-            "viewport resolved",
-            self.format,
-            1,
-            attachment | wgpu::TextureUsages::COPY_SRC,
-        );
+        let resolved = copy.then(|| {
+            let resolved = texture(
+                "viewport resolved",
+                self.format,
+                1,
+                attachment | wgpu::TextureUsages::COPY_SRC,
+            );
+            let view = resolved.create_view(&Default::default());
+            (resolved, view)
+        });
         self.targets = Some(Targets {
             size,
             color: texture("viewport color", self.format, SAMPLE_COUNT, attachment)
                 .create_view(&Default::default()),
             depth: texture("viewport depth", DEPTH_FORMAT, SAMPLE_COUNT, attachment)
                 .create_view(&Default::default()),
-            resolved_view: resolved.create_view(&Default::default()),
             resolved,
         });
     }
 
-    /// Records one frame into `encoder`: the ground, then the meshes, copied into `target` (the
-    /// canvas texture: the format given to [`ViewportRenderer::new`] or its twin without *Srgb,
-    /// `COPY_DST` usage, the camera's pixel size).
+    /// Records one frame into `encoder`: the ground, then the meshes, into `target` (the canvas
+    /// texture of the camera's pixel size; see [`ViewportTarget`]).
     pub fn render(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
-        target: &wgpu::Texture,
+        target: ViewportTarget<'_>,
         camera: &OrbitCamera,
         palette: &ViewportPalette,
     ) {
         if !camera.has_area() {
             return;
         }
-        self.ensure_targets(device, camera.pixels());
+        let copy = matches!(target, ViewportTarget::Copy(_));
+        self.ensure_targets(device, camera.pixels(), copy);
         queue.write_buffer(
             &self.frame,
             0,
@@ -736,12 +812,17 @@ impl ViewportRenderer {
             fit.encode(encoder);
         }
         let targets = self.targets.as_ref().expect("made above");
+        let resolve_target = match (target, &targets.resolved) {
+            (ViewportTarget::Resolve(view), _) => view,
+            (ViewportTarget::Copy(_), Some((_, view))) => view,
+            (ViewportTarget::Copy(_), None) => unreachable!("made for a copy above"),
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("viewport"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &targets.color,
                 depth_slice: None,
-                resolve_target: Some(&targets.resolved_view),
+                resolve_target: Some(resolve_target),
                 ops: wgpu::Operations {
                     // The ground paints every pixel.
                     load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
@@ -764,22 +845,32 @@ impl ViewportRenderer {
         pass.set_pipeline(&self.ground_pipeline);
         pass.draw(0..3, 0..1);
         pass.set_pipeline(&self.mesh_pipeline);
-        for mesh in self.avatar.iter().chain(&self.pieces).chain(&self.cloth) {
+        // The avatar, the placed pieces, then the cloth: each mesh's buffers and its index count.
+        let pieces = self.pieces[..self.piece_count]
+            .iter()
+            .map(|piece| (piece.mesh.buffers(), Some(&piece.bind_group)));
+        let meshes = self
+            .avatar
+            .iter()
+            .map(|avatar| (avatar.buffers(), Some(&avatar.material)))
+            .chain(pieces)
+            .chain(self.cloth.iter().map(|cloth| (cloth.buffers(), None)));
+        for (mesh, material) in meshes {
             if mesh.index_count == 0 {
                 continue;
             }
             pass.set_vertex_buffer(0, mesh.positions.slice(..));
             pass.set_vertex_buffer(1, mesh.normals.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            let is_cloth = self.cloth.as_ref().is_some_and(|c| std::ptr::eq(c, mesh));
-            if let Some(fit) = fit.filter(|_| is_cloth) {
+            let cloth = self.cloth.as_ref().filter(|_| material.is_none());
+            if let (Some(fit), Some(_)) = (fit, cloth) {
                 // The whole cloth in the color of its strain (not its fabrics').
                 pass.set_pipeline(&self.fit_pipeline);
                 pass.set_bind_group(1, &self.fit_bind_group, &[]);
                 pass.set_vertex_buffer(2, fit.strains().slice(..));
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
                 pass.set_pipeline(&self.mesh_pipeline);
-            } else if is_cloth && !self.cloth_parts.is_empty() {
+            } else if cloth.is_some() && !self.cloth_parts.is_empty() {
                 for (range, material) in &self.cloth_parts {
                     let range = range.start.min(mesh.index_count)..range.end.min(mesh.index_count);
                     if !range.is_empty() {
@@ -788,21 +879,24 @@ impl ViewportRenderer {
                     }
                 }
             } else {
-                pass.set_bind_group(1, &mesh.material, &[]);
+                let material = material.or(cloth.map(|cloth| &cloth.material));
+                pass.set_bind_group(1, material.expect("a mesh has a material"), &[]);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
         }
         drop(pass);
-        let size = target.size();
-        encoder.copy_texture_to_texture(
-            targets.resolved.as_image_copy(),
-            target.as_image_copy(),
-            wgpu::Extent3d {
-                width: size.width.min(targets.size[0]),
-                height: size.height.min(targets.size[1]),
-                depth_or_array_layers: 1,
-            },
-        );
+        if let (ViewportTarget::Copy(target), Some((resolved, _))) = (target, &targets.resolved) {
+            let size = target.size();
+            encoder.copy_texture_to_texture(
+                resolved.as_image_copy(),
+                target.as_image_copy(),
+                wgpu::Extent3d {
+                    width: size.width.min(targets.size[0]),
+                    height: size.height.min(targets.size[1]),
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
     }
 }
 

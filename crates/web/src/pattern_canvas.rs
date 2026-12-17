@@ -1,5 +1,5 @@
-//! The 2D pattern canvas: a WebGPU surface on a `<canvas>`, the view (zoom and pan) and the
-//! renderer. JavaScript gives it the canvas size and the input, and calls `render()` in a
+//! The 2D pattern canvas: a surface on a `<canvas>` (WebGPU, or WebGL2 without it: ticket 40),
+//! the view (zoom and pan) and the renderer. JavaScript gives it the canvas size and the input, and calls `render()` in a
 //! `requestAnimationFrame` callback when something changed; it does not draw in a loop.
 //!
 //! The canvas also keeps the UI state that it draws: the selection and the outline that the user
@@ -17,6 +17,7 @@ use toile_render::{Layer, Palette, PatternRenderer, StrokeStyle, Strokes, Theme,
 use wasm_bindgen::prelude::*;
 
 use crate::gpu::{Gpu, GpuShared};
+use crate::surface::{CanvasSurface, Use};
 use crate::{Engine, to_js};
 
 /// The view as the app shows it. See `ViewSnapshot` in the TypeScript types.
@@ -38,10 +39,7 @@ struct ViewSnapshot {
 pub struct PatternCanvas {
     gpu: Rc<GpuShared>,
     pub(crate) engine: Rc<RefCell<toile_engine::Engine>>,
-    surface: wgpu::Surface<'static>,
-    config: wgpu::SurfaceConfiguration,
-    /// The *Srgb view of the canvas texture that the renderer draws to.
-    target_format: wgpu::TextureFormat,
+    surface: CanvasSurface,
     renderer: PatternRenderer,
     pub(crate) view: View,
     palette: Palette,
@@ -71,44 +69,21 @@ pub struct PatternCanvas {
 
 #[wasm_bindgen]
 impl PatternCanvas {
-    /// Draws `engine`'s pattern on `canvas` with `gpu`'s device. The canvas draws nothing
-    /// until the first `resize`.
+    /// Draws `engine`'s pattern on `canvas` with `gpu` (WebGPU: the app's device; WebGL2: a
+    /// device of the canvas's own context). The canvas draws nothing until the first `resize`.
     #[wasm_bindgen(constructor)]
     pub fn new(
         gpu: &Gpu,
         engine: &Engine,
         canvas: web_sys::HtmlCanvasElement,
     ) -> Result<PatternCanvas, JsError> {
-        let shared = gpu.shared.clone();
-        let surface = canvas_surface(&shared.instance, canvas)?;
-        let capabilities = surface.get_capabilities(&shared.adapter);
-        // The browser's preferred format is first: bgra8unorm or rgba8unorm. The canvas cannot
-        // be *-srgb, but a texture view of it can.
-        let format = capabilities
-            .formats
-            .first()
-            .copied()
-            .unwrap_or(wgpu::TextureFormat::Bgra8Unorm);
-        let target_format = format.add_srgb_suffix();
-        let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format,
-            color_space: wgpu::SurfaceColorSpace::Auto,
-            width: 0,
-            height: 0,
-            present_mode: wgpu::PresentMode::Fifo,
-            desired_maximum_frame_latency: 2,
-            // The canvas paints every pixel: no blending with the page.
-            alpha_mode: wgpu::CompositeAlphaMode::Opaque,
-            view_formats: vec![target_format],
-        };
-        let renderer = PatternRenderer::new(&shared.device, target_format);
+        let (shared, surface) = gpu.for_canvas(canvas)?;
+        let surface = CanvasSurface::new(&shared, surface, Use::Draw)?;
+        let renderer = PatternRenderer::new(&shared.device, surface.target_format);
         Ok(PatternCanvas {
             gpu: shared,
             engine: engine.core.clone(),
             surface,
-            config,
-            target_format,
             renderer,
             view: View::new(),
             palette: Palette::for_theme(Theme::Light),
@@ -136,11 +111,7 @@ impl PatternCanvas {
         if !self.view.has_area() {
             return;
         }
-        if (self.config.width, self.config.height) != (pixels[0], pixels[1]) {
-            self.config.width = pixels[0];
-            self.config.height = pixels[1];
-            self.surface.configure(&self.gpu.device, &self.config);
-        }
+        self.surface.resize(&self.gpu, pixels);
         if !self.fitted {
             self.fitted = true;
             self.zoom_to_fit();
@@ -221,24 +192,10 @@ impl PatternCanvas {
         if !self.view.has_area() {
             return Ok(true);
         }
-        let frame = match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                self.surface.configure(&self.gpu.device, &self.config);
-                return Ok(false);
-            }
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
-                return Ok(false);
-            }
-            wgpu::CurrentSurfaceTexture::Validation => {
-                return Err(JsError::new("The canvas texture is not valid."));
-            }
+        let Some(frame) = self.surface.frame(&self.gpu)? else {
+            return Ok(false);
         };
-        let target = frame.texture.create_view(&wgpu::TextureViewDescriptor {
-            format: Some(self.target_format),
-            ..Default::default()
-        });
+        let target = self.surface.target_view(&frame);
 
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
         self.renderer.prepare(queue, &self.view, &self.palette);
@@ -335,24 +292,4 @@ fn draw_draft(strokes: &mut Strokes, draft: &Draft) {
     {
         strokes.handle(cursor, false);
     }
-}
-
-/// A surface on `canvas`. Canvases are only in the browser (wasm32); native builds (clippy,
-/// `cargo test`) compile this crate without them.
-#[cfg(target_arch = "wasm32")]
-fn canvas_surface(
-    instance: &wgpu::Instance,
-    canvas: web_sys::HtmlCanvasElement,
-) -> Result<wgpu::Surface<'static>, JsError> {
-    instance
-        .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
-        .map_err(|e| JsError::new(&format!("The canvas cannot use WebGPU: {e}")))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn canvas_surface(
-    _instance: &wgpu::Instance,
-    _canvas: web_sys::HtmlCanvasElement,
-) -> Result<wgpu::Surface<'static>, JsError> {
-    Err(JsError::new("Canvases need the browser (wasm32)."))
 }

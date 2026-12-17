@@ -82,6 +82,7 @@ pub fn piece(
         generation: 1,
         warp,
         weft,
+        mirror: None,
         fabric,
         positions,
         pins,

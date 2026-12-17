@@ -1,6 +1,6 @@
 // Builds the engine to WebAssembly and writes the JS glue to src/generated/ (git-ignored):
-//   cargo build -p toile-web --target wasm32-unknown-unknown --release
-//   wasm-bindgen --target web --out-dir app/src/generated target/.../toile_web.wasm
+//   cargo build -p toile-web --target wasm32-unknown-unknown --profile wasm
+//   wasm-bindgen --target web --remove-name-section --out-dir app/src/generated target/.../toile_web.wasm
 // The wasm-bindgen CLI must have the same version as the wasm-bindgen crate in Cargo.lock.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const outDir = fileURLToPath(new URL('../src/generated', import.meta.url));
-const wasm = join(root, 'target/wasm32-unknown-unknown/release/toile_web.wasm');
+const wasm = join(root, 'target/wasm32-unknown-unknown/wasm/toile_web.wasm');
 
 function run(command, args) {
   console.log(`$ ${command} ${args.join(' ')}`);
@@ -28,7 +28,7 @@ function findBindgen() {
   throw new Error('Cannot find the wasm-bindgen CLI. Install it: cargo install wasm-bindgen-cli --locked');
 }
 
-run('cargo', ['build', '-p', 'toile-web', '--target', 'wasm32-unknown-unknown', '--release']);
+run('cargo', ['build', '-p', 'toile-web', '--target', 'wasm32-unknown-unknown', '--profile', 'wasm']);
 
 const bindgen = findBindgen();
 const locked = /name = "wasm-bindgen"\nversion = "([^"]+)"/.exec(readFileSync(join(root, 'Cargo.lock'), 'utf8'))?.[1];
@@ -41,4 +41,6 @@ if (locked !== cli) {
   process.exit(1);
 }
 
-run(bindgen, ['--target', 'web', '--out-dir', outDir, wasm]);
+// No function names: they were a third of the file (stack traces show wasm-function[n]; a panic
+// message still names its file and line).
+run(bindgen, ['--target', 'web', '--remove-name-section', '--out-dir', outDir, wasm]);

@@ -25,6 +25,22 @@
 //! The tag: "S" and a number, the smallest number that no other seam has (as piece names). The
 //! number is saved, so a tag does not change when another seam is deleted. The color pair is
 //! `seam-1` … `seam-8` from the number: ((number − 1) mod 8) + 1.
+//!
+//! Folded pieces (ticket 09, ticket 36). A side names the real points of the drawn half; with
+//! `mirrored` it is the mirror image of those segments on the mirrored half (file version 10). A
+//! mirrored side runs from the image of `from` to the image of `to` (the image of the drawn path,
+//! in the same direction), and its outline turns the other way (a mirror turns a clockwise outline
+//! counterclockwise), so `AddSeam` sets `reversed` from the way each side turns. A mirrored side
+//! needs a folded piece: a seam with a mirrored side on a piece whose fold is cleared is removed in
+//! the same command, as a seam that lost a point. A drawn side and a mirrored side on one piece do
+//! not overlap, even on the same segments (they are different edges of the full piece).
+//!
+//! The mirror of a seam ([`Seam::mirror`]): the same two sides on the other halves. When the two
+//! sides of a seam are on folded pieces, the garment is sewn on both sides: the mirror of the seam
+//! is sewn too, with no second seam to draw ([`Engine::mirror_seams`]; the 3D view and the 2D
+//! canvas use them). A seam whose mirror is itself (a drawn edge sewn to its own image) or is
+//! another seam of the project has no second one. `AddSeam` refuses a seam that is the mirror of a
+//! seam already there ([`CommandError::AlreadySewn`]).
 
 use std::collections::BTreeSet;
 
@@ -44,13 +60,43 @@ pub const SEAM_TOLERANCE: f64 = 3.0;
 pub const SEAM_COLORS: u32 = 8;
 
 /// One side of a seam: the outline of `piece` from the point `from` to the point `to`, in
-/// outline order. Wire and file format: `{ "piece": 1, "from": 2, "to": 4 }`.
+/// outline order; with `mirrored`, the mirror image of that outline on the mirrored half of a
+/// folded piece (ticket 36). Wire and file format: `{ "piece": 1, "from": 2, "to": 4 }`, and
+/// `"mirrored": true` only for a mirrored side (file version 10).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EdgeSpan {
     pub piece: PieceId,
     pub from: PointId,
     pub to: PointId,
+    /// The side is on the mirrored half of a folded piece: the image of the drawn segments from
+    /// `from` to `to`, running from the image of `from` to the image of `to`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirrored: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+impl EdgeSpan {
+    /// A side on the drawn half: the outline of `piece` from `from` to `to`.
+    pub fn new(piece: PieceId, from: PointId, to: PointId) -> EdgeSpan {
+        EdgeSpan {
+            piece,
+            from,
+            to,
+            mirrored: false,
+        }
+    }
+
+    /// The same segments on the other half of the piece (drawn ↔ mirrored).
+    pub fn mirror(&self) -> EdgeSpan {
+        EdgeSpan {
+            mirrored: !self.mirrored,
+            ..*self
+        }
+    }
 }
 
 /// Two edges sewn together. File format: `{ "id", "number", "a", "b", "reversed" }`.
@@ -79,13 +125,30 @@ impl Seam {
         self.number.saturating_sub(1) % SEAM_COLORS
     }
 
-    /// The point where side B starts: the point that is sewn to `a.from`.
+    /// The point where side B starts: the point that is sewn to `a.from` (on a mirrored side B,
+    /// its image).
     pub fn b_start(&self) -> PointId {
         if self.reversed {
             self.b.from
         } else {
             self.b.to
         }
+    }
+
+    /// The mirror of the seam (ticket 36): the same seam on the other halves of its pieces (each
+    /// side mirrored or back to the drawn half), the same tag and direction. It is sewn when the
+    /// two sides are on folded pieces ([`crate::Engine::mirror_seams`]).
+    pub fn mirror(&self) -> Seam {
+        Seam {
+            a: self.a.mirror(),
+            b: self.b.mirror(),
+            ..self.clone()
+        }
+    }
+
+    /// True if the two seams sew the same two edges (in any order of the sides).
+    pub fn same_sides(&self, other: &Seam) -> bool {
+        (self.a == other.a && self.b == other.b) || (self.a == other.b && self.b == other.a)
     }
 }
 
@@ -168,10 +231,42 @@ impl Piece {
         })
     }
 
+    /// The geometry of a side of a seam on this piece (see [`EdgeSpan`]): the drawn segments from
+    /// `from` to `to`, or for a mirrored side their mirror images (the image of each segment in
+    /// the same direction, so the side runs from the image of `from` to the image of `to`).
+    /// `None` if it is not a span of the piece, or it is mirrored and the piece is not folded.
+    pub fn edge(&self, span: &EdgeSpan) -> Option<SpanGeometry> {
+        if span.piece != self.id() {
+            return None;
+        }
+        let geometry = self.span(span.from, span.to)?;
+        if !span.mirrored {
+            return Some(geometry);
+        }
+        let mirror = self.mirror()?;
+        Some(SpanGeometry {
+            segments: geometry
+                .segments
+                .iter()
+                .map(|&(id, from, segment)| {
+                    let (from, segment) = mirror.segment(from, segment);
+                    (id, from, segment)
+                })
+                .collect(),
+            ..geometry
+        })
+    }
+
     /// True if the outline goes clockwise on the screen (y down): the inside is on the right of
     /// the direction of travel.
     pub fn is_clockwise(&self) -> bool {
         self.path().signed_area() >= 0.0
+    }
+
+    /// True if the outline turns clockwise along a side on this piece (see [`Piece::is_clockwise`]):
+    /// a mirrored side turns the other way (ticket 36).
+    pub fn turns_clockwise(&self, span: &EdgeSpan) -> bool {
+        self.is_clockwise() != span.mirrored
     }
 }
 
@@ -185,9 +280,20 @@ impl crate::Engine {
         self.seams().iter().find(|s| s.id == id)
     }
 
-    /// The geometry of a span, or `None` if it is not a span of a piece of the project.
+    /// The geometry of a span as it is in the full piece (a mirrored side: on the mirrored half),
+    /// or `None` if it is not a span of a piece of the project ([`Piece::edge`]).
     pub fn span(&self, span: &EdgeSpan) -> Option<SpanGeometry> {
-        self.piece(span.piece)?.span(span.from, span.to)
+        self.piece(span.piece)?.edge(span)
+    }
+
+    /// The mirrors of the seams that the garment is sewn with too (ticket 36), in the order of
+    /// the seams: the mirror of each seam whose two sides are on folded pieces, unless it is the
+    /// seam itself (a drawn edge sewn to its own image) or another seam of the project. The 3D
+    /// view sews them, and the 2D canvas draws them, as the seams of the mirrored halves.
+    pub fn mirror_seams(&self) -> Vec<Seam> {
+        self.project
+            .as_ref()
+            .map_or_else(Vec::new, Project::mirror_seams)
     }
 
     /// The number of the tag that the next seam gets.
@@ -214,6 +320,9 @@ pub struct SeamSnapshot {
     pub difference: f64,
     /// True if the difference is more than [`SEAM_TOLERANCE`].
     pub unequal: bool,
+    /// True if the mirror of the seam is sewn too: its two sides are on folded pieces (ticket 36,
+    /// [`crate::Engine::mirror_seams`]).
+    pub mirror_sewn: bool,
 }
 
 /// One side of a seam.
@@ -223,6 +332,8 @@ pub struct SeamSideSnapshot {
     pub piece: PieceId,
     pub from: PointId,
     pub to: PointId,
+    /// The side is on the mirrored half of its folded piece (ticket 36).
+    pub mirrored: bool,
     /// The segments of the side (by start point), in outline order.
     pub segments: Vec<PointId>,
     /// The arc length, mm.
@@ -280,17 +391,10 @@ impl Project {
         {
             return Err(CommandError::SeamOnFold);
         }
-        if a.piece == b.piece && indices_a.iter().any(|i| indices_b.contains(i)) {
+        if overlap(&a, &indices_a, &b, &indices_b) {
             return Err(CommandError::SidesOverlap);
         }
-        if let Some(existing) = self
-            .seams
-            .iter()
-            .find(|s| (s.a == a && s.b == b) || (s.a == b && s.b == a))
-        {
-            return Err(CommandError::AlreadySewn(existing.number));
-        }
-        let reversed = piece_a.is_clockwise() != piece_b.is_clockwise();
+        let reversed = piece_a.turns_clockwise(&a) != piece_b.turns_clockwise(&b);
         let seam = Seam {
             id: ids.seam(),
             number: self.next_seam_number(),
@@ -298,11 +402,21 @@ impl Project {
             b,
             reversed,
         };
+        // The same two edges, or (both pieces folded) the mirror of a seam: it sews them already.
+        let folded = self.is_folded(a.piece) && self.is_folded(b.piece);
+        if let Some(existing) = self
+            .seams
+            .iter()
+            .find(|s| s.same_sides(&seam) || (folded && s.same_sides(&seam.mirror())))
+        {
+            return Err(CommandError::AlreadySewn(existing.number));
+        }
         self.seams.push(seam);
         Ok("Sew edges")
     }
 
-    /// The piece of a span and the outline indices of its segments.
+    /// The piece of a span and the outline indices of its segments (the real segments, also for
+    /// a mirrored side).
     fn resolve(&self, span: &EdgeSpan) -> Result<(&Piece, Vec<usize>), CommandError> {
         let piece = self
             .piece(span.piece)
@@ -319,7 +433,34 @@ impl Project {
         let indices = piece
             .span_indices(span.from, span.to)
             .ok_or(CommandError::SpanNotValid)?;
+        if span.mirrored && piece.mirror().is_none() {
+            return Err(CommandError::NoMirroredHalf);
+        }
         Ok((piece, indices))
+    }
+
+    /// True if the piece is in the project and folded (it has a mirrored half).
+    fn is_folded(&self, piece: PieceId) -> bool {
+        self.piece(piece).is_some_and(|p| p.mirror().is_some())
+    }
+
+    /// The mirrors of the seams that are sewn too (see [`crate::Engine::mirror_seams`]).
+    pub(crate) fn mirror_seams(&self) -> Vec<Seam> {
+        self.seams
+            .iter()
+            .filter(|seam| self.mirror_is_sewn(seam))
+            .map(Seam::mirror)
+            .collect()
+    }
+
+    /// True if the mirror of `seam` is sewn too: its two sides are on folded pieces, and the
+    /// mirror is not the seam itself or another seam of the project.
+    fn mirror_is_sewn(&self, seam: &Seam) -> bool {
+        if !(self.is_folded(seam.a.piece) && self.is_folded(seam.b.piece)) {
+            return false;
+        }
+        let mirror = seam.mirror();
+        !self.seams.iter().any(|s| s.same_sides(&mirror))
     }
 
     /// The smallest tag number that no seam has.
@@ -328,17 +469,17 @@ impl Project {
         (1..).find(|n| !used.contains(n)).expect("a free number")
     }
 
-    /// True if both sides of the seam are spans of pieces of the project and do not overlap.
+    /// True if both sides of the seam are spans of pieces of the project (a mirrored side on a
+    /// folded piece) and do not overlap.
     fn seam_is_valid(&self, seam: &Seam) -> bool {
         match (self.resolve(&seam.a), self.resolve(&seam.b)) {
-            (Ok((_, a)), Ok((_, b))) => {
-                seam.a.piece != seam.b.piece || a.iter().all(|i| !b.contains(i))
-            }
+            (Ok((_, a)), Ok((_, b))) => !overlap(&seam.a, &a, &seam.b, &b),
             _ => false,
         }
     }
 
-    /// Removes the seams that lost a piece or an end point (a delete). Returns how many.
+    /// Removes the seams that lost a piece or an end point (a delete), or the fold of a mirrored
+    /// side (ticket 36). Returns how many.
     pub(crate) fn remove_broken_seams(&mut self) -> usize {
         let before = self.seams.len();
         let valid: Vec<bool> = self.seams.iter().map(|s| self.seam_is_valid(s)).collect();
@@ -387,6 +528,7 @@ impl Project {
                     reversed: seam.reversed,
                     difference,
                     unequal: difference > SEAM_TOLERANCE,
+                    mirror_sewn: self.mirror_is_sewn(seam),
                     a,
                     b,
                 })
@@ -396,15 +538,24 @@ impl Project {
 
     fn side_snapshot(&self, span: &EdgeSpan) -> Option<SeamSideSnapshot> {
         let piece = self.piece(span.piece)?;
-        let geometry = piece.span(span.from, span.to)?;
+        let geometry = piece.edge(span)?;
         Some(SeamSideSnapshot {
             piece: span.piece,
             from: span.from,
             to: span.to,
+            mirrored: span.mirrored,
             segments: geometry.segments.iter().map(|s| s.0).collect(),
             length: geometry.length,
         })
     }
+}
+
+/// True if two sides with these outline indices overlap: on one piece and one half, with a
+/// segment in common. A drawn side and a mirrored side are different edges of the full piece.
+fn overlap(a: &EdgeSpan, indices_a: &[usize], b: &EdgeSpan, indices_b: &[usize]) -> bool {
+    a.piece == b.piece
+        && a.mirrored == b.mirrored
+        && indices_a.iter().any(|i| indices_b.contains(i))
 }
 
 #[cfg(test)]
@@ -443,11 +594,7 @@ mod tests {
     }
 
     fn span(engine: &Engine, piece: usize, from: PointId, to: PointId) -> EdgeSpan {
-        EdgeSpan {
-            piece: piece_id(engine, piece),
-            from,
-            to,
-        }
+        EdgeSpan::new(piece_id(engine, piece), from, to)
     }
 
     fn seams(snapshot: &Snapshot) -> &[SeamSnapshot] {
@@ -570,11 +717,7 @@ mod tests {
                 CommandError::SpanNotValid,
             ),
             (
-                EdgeSpan {
-                    piece: PieceId(999),
-                    from: left[1],
-                    to: left[2],
-                },
+                EdgeSpan::new(PieceId(999), left[1], left[2]),
                 CommandError::PieceNotFound(PieceId(999)),
             ),
             (
@@ -902,20 +1045,23 @@ mod tests {
     #[test]
     fn seam_wire_format() {
         let command = Command::AddSeam {
-            a: EdgeSpan {
-                piece: PieceId(1),
-                from: PointId(2),
-                to: PointId(3),
-            },
-            b: EdgeSpan {
-                piece: PieceId(6),
-                from: PointId(9),
-                to: PointId(7),
-            },
+            a: EdgeSpan::new(PieceId(1), PointId(2), PointId(3)),
+            b: EdgeSpan::new(PieceId(6), PointId(9), PointId(7)),
         };
         let wire = json!({ "type": "addSeam", "a": { "piece": 1, "from": 2, "to": 3 }, "b": { "piece": 6, "from": 9, "to": 7 } });
+        // Ticket 36: a side on the mirrored half has "mirrored": true; a drawn side has none.
+        let mirrored = Command::AddSeam {
+            a: EdgeSpan::new(PieceId(1), PointId(2), PointId(3)).mirror(),
+            b: EdgeSpan::new(PieceId(6), PointId(9), PointId(7)),
+        };
+        let mirrored_wire = json!({ "type": "addSeam", "a": { "piece": 1, "from": 2, "to": 3, "mirrored": true }, "b": { "piece": 6, "from": 9, "to": 7 } });
+        assert_eq!(
+            serde_json::from_value::<Command>(json!({ "type": "addSeam", "a": { "piece": 1, "from": 2, "to": 3, "mirrored": false }, "b": { "piece": 6, "from": 9, "to": 7 } })).unwrap(),
+            command
+        );
         for (command, wire) in [
             (command, wire),
+            (mirrored, mirrored_wire),
             (
                 Command::FlipSeam { seam: SeamId(11) },
                 json!({ "type": "flipSeam", "seam": 11 }),
@@ -938,10 +1084,458 @@ mod tests {
             wire["project"]["seams"],
             json!([{
                 "id": 11, "number": 1, "tag": "S1", "color": 0,
-                "a": { "piece": 1, "from": 3, "to": 4, "segments": [3], "length": 50.0 },
-                "b": { "piece": 6, "from": 10, "to": 7, "segments": [10], "length": 50.0 },
-                "reversed": false, "difference": 0.0, "unequal": false
+                "a": { "piece": 1, "from": 3, "to": 4, "mirrored": false, "segments": [3], "length": 50.0 },
+                "b": { "piece": 6, "from": 10, "to": 7, "mirrored": false, "segments": [10], "length": 50.0 },
+                "reversed": false, "difference": 0.0, "unequal": false, "mirrorSewn": false
             }])
         );
+    }
+
+    // Ticket 36: seams on the mirrored half of a folded piece.
+
+    /// A folded front, a folded back and a plain piece. The front and the back are the right half
+    /// of a 200 × 100 mm rectangle (from x = 0 to 100, the back 300 mm to the right), folded on
+    /// their left side (D → A). The plain piece is 100 × 100 mm at x = 600. The points of each
+    /// in outline order (clockwise from the top left): A, B, C, D.
+    fn folded() -> (Engine, [PieceId; 3], [[PointId; 4]; 3]) {
+        let mut engine = Engine::new();
+        engine.apply(Command::NewProject).unwrap();
+        for x in [0.0, 300.0, 600.0] {
+            engine
+                .apply(Command::AddPiece {
+                    points: vec![
+                        p(x, 0.0),
+                        p(x + 100.0, 0.0),
+                        p(x + 100.0, 100.0),
+                        p(x, 100.0),
+                    ],
+                })
+                .unwrap();
+        }
+        let pieces = [0, 1, 2].map(|i| piece_id(&engine, i));
+        let points = [0, 1, 2].map(|i| {
+            let outline = engine.pieces().nth(i).unwrap().outline();
+            [0, 1, 2, 3].map(|k| outline[k].start)
+        });
+        for i in [0, 1] {
+            engine
+                .apply(Command::SetFold {
+                    segment: points[i][3],
+                })
+                .unwrap();
+        }
+        (engine, pieces, points)
+    }
+
+    /// The positions sewn together at the two ends of a seam: (start of A, start of B) and (end
+    /// of A, end of B), each pair sorted and the two pairs sorted, µm.
+    fn sewn_ends(engine: &Engine, seam: &Seam) -> [[(i64, i64); 2]; 2] {
+        let a = engine.span(&seam.a).unwrap().path();
+        let b = engine.span(&seam.b).unwrap().path();
+        let ends = |path: &Path| (path.start, path.segments.last().unwrap().end());
+        let (a0, a1) = ends(&a);
+        let (b_from, b_to) = ends(&b);
+        let (b0, b1) = if seam.reversed {
+            (b_from, b_to)
+        } else {
+            (b_to, b_from)
+        };
+        let round = |q: Point| ((q.x * 1000.0).round() as i64, (q.y * 1000.0).round() as i64);
+        let pair = |u: Point, v: Point| {
+            let mut pair = [round(u), round(v)];
+            pair.sort();
+            pair
+        };
+        let mut ends = [pair(a0, b0), pair(a1, b1)];
+        ends.sort();
+        ends
+    }
+
+    /// What the garment sews: the ends of every seam and of the mirrors that are sewn, sorted.
+    fn garment(engine: &Engine) -> Vec<[[(i64, i64); 2]; 2]> {
+        let mut all: Vec<_> = engine
+            .seams()
+            .iter()
+            .chain(&engine.mirror_seams())
+            .map(|seam| sewn_ends(engine, seam))
+            .collect();
+        all.sort();
+        all
+    }
+
+    #[test]
+    fn a_side_on_the_mirrored_half_is_the_image_of_its_segments() {
+        let (engine, [front, _, plain], [f, _, k]) = folded();
+        let drawn = EdgeSpan::new(front, f[1], f[2]);
+        let mirrored = drawn.mirror();
+        assert!(mirrored.mirrored && mirrored.mirror() == drawn);
+        let path = engine.span(&drawn).unwrap().path();
+        assert_eq!(
+            (path.start, path.segments[0].end()),
+            (p(100.0, 0.0), p(100.0, 100.0))
+        );
+        // The image runs the same way: from the image of B to the image of C.
+        let image = engine.span(&mirrored).unwrap();
+        let path = image.path();
+        assert_eq!(
+            (path.start, path.segments[0].end()),
+            (p(-100.0, 0.0), p(-100.0, 100.0))
+        );
+        assert_eq!(image.length, 100.0);
+        assert_eq!(image.at_length(25.0), (p(-100.0, 25.0), Some(p(0.0, 1.0))));
+        // A mirror turns the outline the other way.
+        let piece = engine.piece(front).unwrap();
+        assert!(piece.turns_clockwise(&drawn) && !piece.turns_clockwise(&mirrored));
+        // A piece without a fold has no mirrored half.
+        assert_eq!(
+            engine.span(&EdgeSpan::new(plain, k[1], k[2]).mirror()),
+            None
+        );
+    }
+
+    #[test]
+    fn sew_an_edge_of_the_mirrored_half_to_a_plain_piece_with_undo_and_redo() {
+        let (mut engine, [front, _, plain], [f, _, k]) = folded();
+        // The front's left side (the image of B → C, at x = -100) to the plain piece's left side.
+        let a = EdgeSpan::new(front, f[1], f[2]).mirror();
+        let b = EdgeSpan::new(plain, k[3], k[0]);
+        let snapshot = apply_and_check_undo(&mut engine, Command::AddSeam { a, b }, "Sew edges");
+        let [seam] = seams(&snapshot) else {
+            panic!("one seam")
+        };
+        assert!(seam.a.mirrored && !seam.b.mirrored);
+        assert_eq!(
+            (seam.a.segments.as_slice(), seam.a.length),
+            ([f[1]].as_slice(), 100.0)
+        );
+        // The mirrored side turns the other way: B runs in its outline order. The top of the
+        // front's left side (the image of B) is sewn to the bottom of the plain piece's left side,
+        // as two left sides of plain pieces are sewn (a zip, top to bottom).
+        assert!(seam.reversed);
+        assert_eq!(
+            sewn_ends(&engine, &engine.seams()[0]),
+            [
+                [(-100_000, 0), (600_000, 100_000)],
+                [(-100_000, 100_000), (600_000, 0)]
+            ]
+        );
+        // The plain piece is not folded: no mirror is sewn.
+        assert!(!seam.mirror_sewn);
+        assert!(engine.mirror_seams().is_empty());
+        // The saved project has the side; a load gives the same seam.
+        let bytes = engine.save().unwrap();
+        let file: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(file["project"]["seams"][0]["a"]["mirrored"], json!(true));
+        assert!(file["project"]["seams"][0]["b"].get("mirrored").is_none());
+        let mut copy = Engine::new();
+        copy.load(&bytes).unwrap();
+        assert_eq!(copy.seams(), engine.seams());
+        // The drawn half of the same edge is another edge: it can be sewn too.
+        engine
+            .apply(Command::AddSeam {
+                a: EdgeSpan::new(front, f[1], f[2]),
+                b: EdgeSpan::new(plain, k[1], k[2]),
+            })
+            .unwrap();
+        assert_eq!(engine.seams().len(), 2);
+    }
+
+    #[test]
+    fn a_seam_between_two_folded_pieces_also_sews_its_mirror() {
+        let (mut engine, [front, back, _], [f, b, _]) = folded();
+        // The front's right side (drawn) to the back's left side (mirrored).
+        let seam = Command::AddSeam {
+            a: EdgeSpan::new(front, f[1], f[2]),
+            b: EdgeSpan::new(back, b[1], b[2]).mirror(),
+        };
+        let snapshot = engine.apply(seam).unwrap();
+        assert!(seams(&snapshot)[0].mirror_sewn);
+        let s1 = engine.seams()[0].clone();
+        let mirrors = engine.mirror_seams();
+        assert_eq!(mirrors, [s1.mirror()]);
+        // The mirror: the front's left side (mirrored) to the back's right side (drawn), with the
+        // same tag and direction, sewn top to top as the seam.
+        let mirror = &mirrors[0];
+        assert!(mirror.a.mirrored && !mirror.b.mirrored);
+        assert_eq!((mirror.id, mirror.number), (s1.id, 1));
+        assert_eq!(
+            sewn_ends(&engine, &s1),
+            [
+                [(100_000, 0), (200_000, 0)],
+                [(100_000, 100_000), (200_000, 100_000)]
+            ]
+        );
+        assert_eq!(
+            sewn_ends(&engine, mirror),
+            [
+                [(-100_000, 0), (400_000, 0)],
+                [(-100_000, 100_000), (400_000, 100_000)]
+            ]
+        );
+        // The mirror's edges are sewn already, in either order of the sides.
+        for (a, b) in [(mirror.a, mirror.b), (mirror.b, mirror.a), (s1.b, s1.a)] {
+            assert_eq!(
+                engine.apply(Command::AddSeam { a, b }),
+                Err(CommandError::AlreadySewn(1))
+            );
+        }
+        // The front's right side sewn to its own image (a tube): its mirror is itself.
+        let snapshot = engine
+            .apply(Command::AddSeam {
+                a: EdgeSpan::new(front, f[0], f[1]),
+                b: EdgeSpan::new(front, f[0], f[1]).mirror(),
+            })
+            .unwrap();
+        assert!(!seams(&snapshot)[1].mirror_sewn);
+        assert_eq!(engine.mirror_seams().len(), 1);
+        // A seam and its own mirror drawn as two seams (a file): neither sews a third.
+        let mut file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+        let mut second = file["project"]["seams"][0].clone();
+        second["id"] = json!(99);
+        second["number"] = json!(3);
+        second["a"]["mirrored"] = json!(true);
+        second["b"].as_object_mut().unwrap().remove("mirrored");
+        file["project"]["seams"]
+            .as_array_mut()
+            .unwrap()
+            .push(second);
+        let mut copy = Engine::new();
+        copy.load(&serde_json::to_vec(&file).unwrap()).unwrap();
+        assert_eq!(copy.seams().len(), 3);
+        assert!(copy.mirror_seams().is_empty());
+        // Clear the back's fold: its mirrored side goes (the app says so), and with it the seam.
+        let snapshot = apply_and_check_undo(
+            &mut engine,
+            Command::ClearFold { piece: back },
+            "Clear fold line",
+        );
+        assert_eq!(
+            seams(&snapshot).len(),
+            1,
+            "the seam on the mirrored half is removed"
+        );
+        assert!(engine.mirror_seams().is_empty());
+    }
+
+    #[test]
+    fn sides_on_the_mirrored_half_follow_the_rules_of_seams() {
+        let (mut engine, [front, back, plain], [f, b, k]) = folded();
+        let before = engine.snapshot();
+        let other = EdgeSpan::new(plain, k[3], k[0]);
+        let cases = [
+            // No fold, no mirrored half.
+            (
+                EdgeSpan::new(plain, k[1], k[2]).mirror(),
+                other,
+                CommandError::NoMirroredHalf,
+            ),
+            // C → A covers the fold segment D → A on either half.
+            (
+                EdgeSpan::new(front, f[2], f[0]).mirror(),
+                other,
+                CommandError::SeamOnFold,
+            ),
+            // Two sides on the mirrored half with B → C in common.
+            (
+                EdgeSpan::new(back, b[0], b[2]).mirror(),
+                EdgeSpan::new(back, b[1], b[3]).mirror(),
+                CommandError::SidesOverlap,
+            ),
+        ];
+        for (a, b, error) in cases {
+            assert_eq!(engine.apply(Command::AddSeam { a, b }), Err(error));
+        }
+        assert_eq!(engine.snapshot(), before, "nothing changed");
+        assert_eq!(
+            CommandError::NoMirroredHalf.to_string(),
+            "The piece has no fold line, so it has no mirrored half. Select an edge of the piece."
+        );
+        // The same segments on the two halves do not overlap. A seam may end at a fold point.
+        engine
+            .apply(Command::AddSeam {
+                a: EdgeSpan::new(back, b[0], b[2]),
+                b: EdgeSpan::new(back, b[1], b[3]).mirror(),
+            })
+            .unwrap();
+        // The fold cannot go under a mirrored side either.
+        engine
+            .apply(Command::AddSeam {
+                a: EdgeSpan::new(front, f[2], f[3]).mirror(),
+                b: other,
+            })
+            .unwrap();
+        assert_eq!(
+            engine.apply(Command::SetFold { segment: f[2] }),
+            Err(CommandError::SeamOnFold)
+        );
+    }
+
+    #[test]
+    fn unfold_keeps_the_garment_sewn() {
+        let (mut engine, [front, back, plain], [f, b, k]) = folded();
+        // S1: the front's right side to the back's left side (its mirror: the front's left side to
+        // the back's right side). S2: the front's top on the mirrored half to the plain piece's
+        // top. S3: a dart on the front, from its top to its right side, both on the mirrored half.
+        for (a, b) in [
+            (
+                EdgeSpan::new(front, f[1], f[2]),
+                EdgeSpan::new(back, b[1], b[2]).mirror(),
+            ),
+            (
+                EdgeSpan::new(front, f[0], f[1]).mirror(),
+                EdgeSpan::new(plain, k[0], k[1]),
+            ),
+            (
+                EdgeSpan::new(front, f[2], f[3]).mirror(),
+                EdgeSpan::new(front, f[1], f[2]).mirror(),
+            ),
+        ] {
+            engine.apply(Command::AddSeam { a, b }).unwrap();
+        }
+        // S1 and S3 have their mirrors sewn (the dart is on the drawn half too); S2 does not.
+        assert_eq!(engine.mirror_seams().len(), 2);
+        let sewn = garment(&engine);
+        assert_eq!(sewn.len(), 5);
+        let before = engine.snapshot().project;
+        let snapshot = engine.apply(Command::Unfold { piece: front }).unwrap();
+        assert_eq!(snapshot.undo.as_deref(), Some("Unfold"));
+        // The front's sides are all on its drawn outline now; the back is still folded. The
+        // mirrors of S1 and S3 are S4 and S5, seams of their own.
+        let seams = &snapshot.project.as_ref().unwrap().seams;
+        let tags: Vec<&str> = seams.iter().map(|s| s.tag.as_str()).collect();
+        assert_eq!(tags, ["S1", "S2", "S3", "S4", "S5"]);
+        assert!(seams.iter().all(|s| {
+            [&s.a, &s.b]
+                .iter()
+                .all(|side| side.piece != front || !side.mirrored)
+        }));
+        assert!(seams[0].b.mirrored && !seams[3].b.mirrored);
+        assert!(engine.mirror_seams().is_empty());
+        // The same edges are sewn, end to end, as before.
+        assert_eq!(garment(&engine), sewn);
+        // One undo step.
+        let undone = engine.apply(Command::Undo).unwrap();
+        assert_eq!(undone.project, before);
+    }
+
+    #[test]
+    fn the_hit_tests_say_which_half() {
+        let (engine, [front, ..], [f, ..]) = folded();
+        let hit = engine.outline_at(p(-101.0, 30.0), 2.0).unwrap();
+        assert_eq!((hit.piece, hit.segment, hit.mirrored), (front, f[1], true));
+        let hit = engine.outline_at(p(101.0, 30.0), 2.0).unwrap();
+        assert_eq!((hit.segment, hit.mirrored), (f[1], false));
+        let hit = engine.outline_point_at(p(-99.0, 99.0), 2.0).unwrap();
+        assert_eq!((hit.point, hit.mirrored), (f[2], true));
+        // A fold end is its own image: on the drawn half.
+        let hit = engine.outline_point_at(p(0.5, 0.5), 2.0).unwrap();
+        assert_eq!((hit.point, hit.mirrored), (f[0], false));
+    }
+
+    /// A version 10 file (ticket 36): a folded front (its fold D → A, from point 5) and a plain
+    /// piece, sewn from the front's mirrored half. Keep this test (the fixture test of the
+    /// version; see `document.rs`).
+    const VERSION_10: &str = r#"{
+  "format": "toile",
+  "version": 10,
+  "nextId": 12,
+  "project": {
+    "name": "Mirrored seam",
+    "pieces": [
+      {
+        "id": 1,
+        "name": "Front",
+        "points": {
+          "2": { "x": 0.0, "y": 0.0 },
+          "3": { "x": 100.0, "y": 0.0 },
+          "4": { "x": 100.0, "y": 100.0 },
+          "5": { "x": 0.0, "y": 100.0 }
+        },
+        "outline": [
+          { "start": 2, "curve": { "type": "line" } },
+          { "start": 3, "curve": { "type": "line" } },
+          { "start": 4, "curve": { "type": "line" } },
+          { "start": 5, "curve": { "type": "line" } }
+        ],
+        "fold": 5
+      },
+      {
+        "id": 6,
+        "name": "Back",
+        "points": {
+          "7": { "x": 300.0, "y": 0.0 },
+          "8": { "x": 400.0, "y": 0.0 },
+          "9": { "x": 400.0, "y": 100.0 },
+          "10": { "x": 300.0, "y": 100.0 }
+        },
+        "outline": [
+          { "start": 7, "curve": { "type": "line" } },
+          { "start": 8, "curve": { "type": "line" } },
+          { "start": 9, "curve": { "type": "line" } },
+          { "start": 10, "curve": { "type": "line" } }
+        ]
+      }
+    ],
+    "seams": [
+      {
+        "id": 11,
+        "number": 1,
+        "a": { "piece": 1, "from": 3, "to": 4, "mirrored": true },
+        "b": { "piece": 6, "from": 8, "to": 9 },
+        "reversed": false
+      }
+    ]
+  }
+}"#;
+
+    #[test]
+    fn the_version_10_file_opens_with_its_mirrored_side() {
+        let mut engine = Engine::new();
+        let snapshot = engine.load(VERSION_10.as_bytes()).unwrap();
+        let seam = &seams(&snapshot)[0];
+        assert!(seam.a.mirrored && !seam.b.mirrored);
+        assert_eq!((seam.a.length, seam.b.length), (100.0, 100.0));
+        let path = engine.span(&engine.seams()[0].a).unwrap().path();
+        assert_eq!(path.start, p(-100.0, 0.0));
+        // Saved again: only the mirrored side has "mirrored".
+        let file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+        assert_eq!(file["version"], json!(crate::FILE_VERSION));
+        assert_eq!(file["project"]["seams"][0]["a"]["mirrored"], json!(true));
+        assert!(file["project"]["seams"][0]["b"].get("mirrored").is_none());
+        // A mirrored side on a piece without a fold, or over the fold, is damaged data.
+        let plain = VERSION_10.replace(",\n        \"fold\": 5", "");
+        let on_fold = VERSION_10.replace(
+            r#""a": { "piece": 1, "from": 3, "to": 4, "mirrored": true }"#,
+            r#""a": { "piece": 1, "from": 4, "to": 2, "mirrored": true }"#,
+        );
+        for text in [plain, on_fold] {
+            assert_ne!(text, VERSION_10);
+            assert!(matches!(
+                Engine::new().load(text.as_bytes()),
+                Err(crate::LoadError::Damaged(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn an_older_file_opens_with_its_seams_on_the_drawn_half() {
+        // A version 9 file: the same project, its seam on the drawn half (no "mirrored").
+        let old = VERSION_10
+            .replace(r#""version": 10"#, r#""version": 9"#)
+            .replace(r#", "mirrored": true"#, "");
+        assert!(!old.contains("mirrored"));
+        let mut engine = Engine::new();
+        let snapshot = engine.load(old.as_bytes()).unwrap();
+        let seam = &seams(&snapshot)[0];
+        assert!(!seam.a.mirrored && !seam.b.mirrored);
+        let path = engine.span(&engine.seams()[0].a).unwrap().path();
+        assert_eq!(path.start, p(100.0, 0.0), "the drawn half, as before");
+        // Saved as version 10 with the same seam, still on the drawn half.
+        let bytes = engine.save().unwrap();
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert!(!text.contains("mirrored"));
+        let mut copy = Engine::new();
+        copy.load(&bytes).unwrap();
+        assert_eq!(copy.seams(), engine.seams());
     }
 }

@@ -87,6 +87,9 @@ pub struct OutlineHit {
     pub fraction: f64,
     /// mm.
     pub distance: f64,
+    /// True if the position is on the mirrored half of a folded piece: the image of the segment
+    /// (ticket 36; `segment` and `fraction` are the real segment's).
+    pub mirrored: bool,
 }
 
 impl Project {
@@ -317,7 +320,8 @@ impl Engine {
         let flatten = (tolerance * 0.25).clamp(1e-3, 0.5);
         let mut best: Option<OutlineHit> = None;
         for piece in self.pieces() {
-            let Some((segment, fraction, distance)) = piece.nearest_outline_position(at, flatten)
+            let Some((segment, fraction, distance, mirrored)) =
+                piece.nearest_outline_image(at, flatten)
             else {
                 continue;
             };
@@ -327,6 +331,7 @@ impl Engine {
                     segment,
                     fraction,
                     distance,
+                    mirrored,
                 });
             }
         }
@@ -1309,11 +1314,7 @@ mod tests {
         // The rectangle A B C D, a seam from its top edge (A -> B) to its bottom edge (C -> D), a
         // notch on B -> C and an internal line near the bottom left corner.
         let (mut engine, id, [a, b, c, d]) = engine();
-        let span = |from, to| EdgeSpan {
-            piece: id,
-            from,
-            to,
-        };
+        let span = |from, to| EdgeSpan::new(id, from, to);
         engine
             .apply(Command::AddSeam {
                 a: span(a, b),

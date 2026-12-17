@@ -207,9 +207,12 @@ impl ViewportCanvas {
     /// `grain_degrees` from the pattern's y axis, stretched by `warp` and `weft` % along its
     /// threads and turned in 3D; with `ramp` the warp stretch grows along the warp from 0 to
     /// `warp` %. The strain kernel of the fit map on the GPU and the CPU reference on the same
-    /// positions. Does not touch the cloth.
+    /// positions. Does not touch the cloth. Rejects without compute shaders (WebGL2).
     #[wasm_bindgen(js_name = fitMapStrip, unchecked_return_type = "Promise<FitMapStrip>")]
     pub fn fit_map_strip(&self, warp: f64, weft: f64, grain_degrees: f64, ramp: bool) -> Promise {
+        let Some(kernel) = self.renderer.strain_pipeline() else {
+            return Promise::reject(&JsError::new("The fit map's kernel needs WebGPU.").into());
+        };
         let mesh = strip(DVec2::X, 0.0, 200.0, 40.0, &[], 10.0);
         let (w, f) = grain(grain_degrees);
         let at = |p: &toile_engine::geometry::Point| DVec2::new(p.x, p.y);
@@ -254,7 +257,7 @@ impl ViewportCanvas {
         let (triangles, adjacency) = fit_data(&setup);
         let fit = StrainCloth::new(
             device,
-            self.renderer.strain_pipeline(),
+            kernel,
             &buffer,
             FitClothData {
                 triangles: &triangles,

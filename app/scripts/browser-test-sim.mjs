@@ -5,8 +5,10 @@
 // bodice (File > Open sample), whose seams sew its front and back together on the body.
 // window.__toileSimulation is the simulation's test hook (not in the UI): the state and frame
 // count, the GPU vs CPU check, where the cloth is against the body, how far the seams are open and
-// the GPU time of a frame.
+// the GPU time of a frame. Ticket 36: the folded bodice (the sample `folded-bodice`, made by the
+// engine in node and opened with File > Open file) sews on both sides of its fold lines.
 import assert from 'node:assert/strict';
+import { openProjectFile, sampleFile } from './node-engine.mjs';
 
 /** 300 × 400 mm, the top edge at y = −200 (pattern y is down). */
 const RECT = [[-150, -200], [150, -200], [150, 200], [-150, 200]];
@@ -322,6 +324,63 @@ export async function simulationChecks(h) {
     const result = await page.evaluate(() => window.__toileSimulation.compare(40));
     console.log(`      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference.toExponential(2)} m, max move ${(result.maxMove * 1000).toFixed(1)} mm`);
     // The seams pull the pieces together by centimetres in these frames.
+    assert.ok(result.maxMove > 0.02, `the cloth moved ${result.maxMove} m`);
+    assert.ok(result.maxDifference < 1e-4, `max difference ${result.maxDifference} m`);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('The folded bodice (ticket 36): two halves on fold lines and two seams; it shows the mirrors of its seams, sews on both sides and rests; the GPU matches the CPU', async () => {
+    const opened = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const { context, page, problems } = opened;
+    await page.evaluate(countFrames);
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
+    await openProjectFile(page, await sampleFile('folded-bodice'), 'folded-bodice.toile');
+    await waitForStatus(page, '2 pieces');
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS, { timeout: 30_000 });
+    // 2D: two seams in the list (the front's drawn half to the back's mirrored half); each seam and
+    // its mirror have a tag on each side: 8 tags, 4 of them for the mirrors.
+    assert.equal(await page.getByTestId('seam-row').count(), 2);
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="seam-tag"]').length === 8, null, { timeout: 10_000 });
+    assert.equal(await page.locator('[data-testid="seam-tag"][data-mirror="true"]').count(), 4);
+    await page.getByTestId('seam-row').first().click();
+    assert.equal(await page.getByTestId('seam-mirror').innerText(), 'Toile also sews this seam on the other half of each folded piece.');
+    assert.match(await page.getByTestId('seam-side-a').innerText(), /^Front, /);
+    assert.match(await page.getByTestId('seam-side-b').innerText(), /^Back \(mirrored half\), /);
+    await shot(page, 'fold-sew-bodice-2d');
+
+    // Simulate to rest: the seams and their mirrors close (no pair more than 1 mm apart), on the body.
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await waitForState(page, 'running');
+    const open = await seams(page);
+    // About 1.6 times the frames of the bodice (240 s there): on a loaded machine SwiftShader needs it.
+    await waitForState(page, 'rest', 400_000);
+    const info = await hook(page);
+    const rest = await seams(page);
+    const against = await contact(page);
+    console.log(
+      `      ${open.springs} sewn pairs (the seams and their mirrors); at rest after ${info.frames} frames (${(info.frames / 60).toFixed(1)} s simulated), ${info.vertices} vertices; seam gap max ${mm(rest.maxGap)}, mean ${mm(rest.meanGap)}; nearest to the body ${mm(against.body)}, ${against.touching} vertices touch`,
+    );
+    // 40 natively (6 and 14 pairs a seam, and as many for each mirror); 20 if the mirrors were not sewn.
+    assert.ok(open.springs >= 36, `${open.springs} sewn pairs: both sides are sewn`);
+    assert.ok(open.maxGap > 0.05, `the pieces start apart (${mm(open.maxGap)})`);
+    // Later than the bodice (frame 379): its mesh has two more outline corners, at the centre
+    // front and back. With the app's numbers the CPU reference (native) rests the bodice at frame
+    // 377, the folded bodice at 628, and the folded bodice unfolded (plain pieces, the same mesh
+    // outline, four seams) at 799: the mesh makes the difference, not the fold.
+    assert.ok(info.frames < 900, `${info.frames} frames`);
+    assert.ok(rest.maxGap < 1e-3, `a seam is ${mm(rest.maxGap)} open`);
+    assert.ok(against.touching >= 10, `${against.touching} vertices touch the body`);
+    assert.ok(against.body > 0, `a vertex is ${mm(-against.body)} inside the body`);
+    await page.locator(CANVAS).focus();
+    await page.keyboard.press('1');
+    await afterFrames(page);
+    await shot(page, 'fold-sew-bodice-rest-front');
+
+    // The GPU solver and the CPU reference after 40 frames from the first position, with the four
+    // seams and the mirrored grain.
+    const result = await page.evaluate(() => window.__toileSimulation.compare(40));
+    console.log(`      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference.toExponential(2)} m, max move ${(result.maxMove * 1000).toFixed(1)} mm`);
     assert.ok(result.maxMove > 0.02, `the cloth moved ${result.maxMove} m`);
     assert.ok(result.maxDifference < 1e-4, `max difference ${result.maxDifference} m`);
     assert.deepEqual(problems, []);

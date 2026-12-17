@@ -16,6 +16,11 @@
 //!
 //! Storage buffers in `slot_strain`: 4 (positions, triangles, adjacency, strain) of WebGPU's
 //! default 8, and one uniform buffer.
+//!
+//! WebGL2 (ticket 40) has no compute shaders and no storage buffers: [`StrainPipeline::supported`]
+//! is false there and the renderer makes no kernel. The fit pipeline itself (the strain as a
+//! vertex attribute) works on WebGL2; a CPU cloth (ticket 41) can give it strains from
+//! `toile_sim::strain` in a `VERTEX | COPY_DST` buffer instead of the kernel's.
 
 use bytemuck::{Pod, Zeroable};
 use toile_tokens::Rgba;
@@ -139,6 +144,14 @@ pub struct StrainPipeline {
 }
 
 impl StrainPipeline {
+    /// True if a device with these limits runs the kernel: compute shaders with 4 storage buffers
+    /// in one stage (WebGPU's defaults; WebGL2 has none).
+    pub fn supported(limits: &wgpu::Limits) -> bool {
+        limits.max_storage_buffers_per_shader_stage >= 4
+            && limits.max_compute_invocations_per_workgroup >= WORKGROUP
+            && limits.max_compute_workgroup_size_x >= WORKGROUP
+    }
+
     pub fn new(device: &wgpu::Device) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fit map"),
@@ -354,6 +367,17 @@ mod tests {
             layouter[handle].size as usize,
             std::mem::size_of::<FitUniform>()
         );
+    }
+
+    #[test]
+    fn the_kernel_needs_webgpu_not_webgl2() {
+        assert!(StrainPipeline::supported(&wgpu::Limits::default()));
+        assert!(StrainPipeline::supported(
+            &wgpu::Limits::downlevel_defaults()
+        ));
+        assert!(!StrainPipeline::supported(
+            &wgpu::Limits::downlevel_webgl2_defaults()
+        ));
     }
 
     #[test]

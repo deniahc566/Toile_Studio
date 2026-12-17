@@ -34,8 +34,11 @@ pub enum CommandError {
     SpanNotValid,
     /// The two sides of a seam on one piece have a segment in common.
     SidesOverlap,
-    /// A seam with the same two sides exists: its tag number.
+    /// A seam with the same two sides exists (or, ticket 36, a seam whose mirror has them): its
+    /// tag number.
     AlreadySewn(u32),
+    /// A mirrored side of a seam on a piece without a fold line (ticket 36).
+    NoMirroredHalf,
     // Internal lines, notches and the grainline (ticket 08, marks.rs).
     InternalLineNotFound(InternalLineId),
     /// An internal line needs 2 or more points.
@@ -136,6 +139,10 @@ impl fmt::Display for CommandError {
             Self::AlreadySewn(number) => write!(
                 f,
                 "The two edges are already sewn together in seam S{number}."
+            ),
+            Self::NoMirroredHalf => write!(
+                f,
+                "The piece has no fold line, so it has no mirrored half. Select an edge of the piece."
             ),
             Self::InternalLineNotFound(id) => {
                 write!(f, "Internal line {} is not in the project.", id.0)

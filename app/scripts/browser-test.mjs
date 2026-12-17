@@ -1430,7 +1430,7 @@ try {
     const content = await readFile(await file.path());
     const json = JSON.parse(content.toString('utf8'));
     assert.equal(json.format, 'toile');
-    assert.equal(json.version, 9);
+    assert.equal(json.version, 10);
     assert.deepEqual(json.project.pieces.map((p) => p.name), ['Front']);
 
     await page.keyboard.press('ControlOrMeta+n');
@@ -1517,47 +1517,24 @@ try {
   // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
   await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });
 
-  // Without WebGPU: Chromium without the WebGPU switches has navigator.gpu but no adapter here, and a
-  // page without navigator.gpu is an old browser. The 2D pane shows a message; the rest works.
-  {
-    const plain = await chromium.launch({ executablePath });
-    try {
-      for (const [name, init, message] of [
-        ['no adapter', null, 'WebGPU cannot start on this device.'],
-        ['no navigator.gpu', () => delete Navigator.prototype.gpu, 'This browser does not have WebGPU. Use Safari 26 or later, Chrome or Edge.'],
-      ]) {
-        await check(`without WebGPU (${name}): the 2D and 3D panes show a message and the app works`, async () => {
-          const context = await plain.newContext();
-          const page = await context.newPage();
-          const errors = [];
-          page.on('pageerror', (error) => errors.push(error.message));
-          if (init) await page.addInitScript(init);
-          await page.goto(url);
-          await waitForStatus(page, 'No project');
-          const pane2d = page.getByRole('region', { name: '2D pattern' });
-          const pane3d = page.getByRole('region', { name: '3D view' });
-          await pane2d.getByText('The 2D pattern cannot show.').waitFor({ timeout: 10_000 });
-          await pane2d.getByText(message).waitFor();
-          await pane3d.getByText('The 3D view cannot show.').waitFor();
-          await pane3d.getByText(message).waitFor();
-          assert.equal(await page.locator('canvas').count(), 0);
-          await page.getByRole('button', { name: 'File' }).click();
-          await page.getByRole('menuitem', { name: /New project/ }).click();
-          await waitForStatus(page, '0 pieces');
-          assert.doesNotMatch(await statusBar(page), /Zoom/);
-          assert.equal(await page.getByRole('button', { name: 'Zoom to fit' }).count(), 0);
-          await page.getByRole('button', { name: 'View' }).click();
-          assert.equal(await page.getByRole('menuitem', { name: /Zoom to fit/ }).getAttribute('aria-disabled'), 'true');
-          await page.keyboard.press('Escape');
-          await shot(page, `no-webgpu-${name.replaceAll(' ', '-').replace('.', '')}`);
-          assert.deepEqual(errors, []);
-          await context.close();
-        });
-      }
-    } finally {
-      await plain.close();
-    }
-  }
+  // Without WebGPU (ticket 40): WebGL2 draws both panes; without WebGL2 too, the panes show a message.
+  await (await import('./browser-test-webgl2.mjs')).webgl2Checks({
+    check,
+    launchPlain: () => chromium.launch({ executablePath }),
+    openWebGpu: (options) => browser.newContext(options),
+    url,
+    waitForStatus,
+    statusBar,
+    afterFrames,
+    decodePng,
+    shot,
+    axe,
+    canvasColors,
+    assertColorNear,
+    near,
+    drawPiece,
+    REFERENCE,
+  });
 } finally {
   await browser.close();
   server.close();

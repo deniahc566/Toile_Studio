@@ -4,6 +4,7 @@
 // and UVs are read back. window.__toileSimulation.positions() gives the cloth to compare with.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { openProjectFile, projectFile } from './node-engine.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -138,6 +139,44 @@ export async function exportChecks(h) {
     assert.equal(glb2.json.materials[2].doubleSided ?? false, false);
     assert.ok(withAvatar.bytes.length > garment.bytes.length + 50_000);
     await shot(page, 'export-gltf');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Export glTF (ticket 36): a folded piece on the bias has, on its mirrored half, the UVs of the mirror images (the mirrored warp)', async () => {
+    const { context, page, problems } = await open3d();
+    // The right half of a 300 × 300 mm square, folded on its left side (x = 0), the grainline at
+    // 45°, on the front torso: made by the engine in node, opened with File > Open file.
+    const bytes = await projectFile((dispatch) => {
+      const corners = [[0, -150], [150, -150], [150, 150], [0, 150]];
+      const piece = dispatch({ type: 'addPiece', points: corners.map(([x, y]) => ({ x, y })) }).project.pieces[0];
+      dispatch({ type: 'setFold', segment: piece.points[3].id });
+      dispatch({ type: 'setGrainAngle', piece: piece.id, angle: 45 });
+      dispatch({ type: 'placePieces', pieces: [piece.id], point: 'torso-front' });
+    });
+    await openProjectFile(page, bytes, 'folded-bias.toile');
+    await waitForStatus(page, '1 piece');
+    await waitForPlaced(page, 1);
+    const garment = await exportFrom(page, 'Export glTF');
+    await validate(garment.bytes);
+    const glb = parseGlb(garment.bytes);
+    const uv = accessor(glb, glb.json.meshes[0].primitives[0].attributes.TEXCOORD_0);
+    // The grain at 45°: warp (−sin, cos), weft (cos, sin); u = p · weft, v = p · warp (m). The
+    // pattern point of a UV is u weft + v warp: on the drawn half (x ≥ 0) for every vertex, as the
+    // mirrored half has the UVs of its mirror images.
+    const c = Math.SQRT1_2;
+    const [warp, weft] = [[-c, c], [c, c]];
+    let leastX = Infinity;
+    for (let i = 0; i < uv.length; i += 2) leastX = Math.min(leastX, uv[i] * weft[0] + uv[i + 1] * warp[0]);
+    assert.ok(leastX > -1e-4, `a UV is at x = ${(leastX * 1000).toFixed(1)} mm of the pattern`);
+    // So the UVs cover the drawn half only: 0.318 m each way (the full piece without the mirror:
+    // 0.424 m).
+    const us = uv.filter((_, i) => i % 2 === 0);
+    const vs = uv.filter((_, i) => i % 2 === 1);
+    const range = (list) => Math.max(...list) - Math.min(...list);
+    console.log(`      folded piece on the bias: ${us.length} vertices, UV ${range(us).toFixed(4)} × ${range(vs).toFixed(4)} m`);
+    assert.ok(Math.abs(range(us) - 0.3 * c * 1.5) < 1e-3, `UV width ${range(us)}`);
+    assert.ok(Math.abs(range(vs) - 0.3 * c * 1.5) < 1e-3, `UV height ${range(vs)}`);
     assert.deepEqual(problems, []);
     await context.close();
   });

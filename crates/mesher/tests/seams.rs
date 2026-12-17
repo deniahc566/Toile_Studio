@@ -1,12 +1,14 @@
 //! Ticket 16: the meshes of the two sides of a seam have matching vertices: the same number along
 //! each side, spread by the fraction of its length, whatever the lengths and the mesh edge
 //! lengths of the two pieces. While the pattern is edited (ticket 19) a seam keeps its count.
+//! Ticket 36: a side on the mirrored half of a folded piece, and the mirror of a seam between two
+//! folded pieces, match too.
 
 use toile_engine::geometry::Point;
 use toile_engine::sample::sample;
 use toile_engine::{Command, EdgeSpan, Engine, PieceId, PointId, Seam};
 use toile_mesher::{
-    Mesh, SeamCounts, mesh, mesh_inputs, mesh_inputs_keeping, span_segments, span_vertices,
+    Mesh, SeamCounts, mesh, mesh_inputs, mesh_inputs_keeping, side_vertices, span_segments,
 };
 
 fn p(x: f64, y: f64) -> Point {
@@ -34,12 +36,12 @@ fn meshes(engine: &Engine) -> Vec<(PieceId, Mesh)> {
         .collect()
 }
 
-/// The mesh vertices of a seam side, in outline order, and their pattern positions.
+/// The pattern positions of the mesh vertices of a seam side, from its start to its end (on the
+/// mirrored half: from the image of `from` to the image of `to`).
 fn side(engine: &Engine, meshes: &[(PieceId, Mesh)], span: &EdgeSpan) -> Vec<Point> {
     let piece = engine.piece(span.piece).unwrap();
-    let segments = span_segments(piece, &piece.geometry(), span).unwrap();
     let mesh = &meshes.iter().find(|(id, _)| *id == span.piece).unwrap().1;
-    span_vertices(mesh, &segments)
+    side_vertices(piece, &piece.geometry(), mesh, span)
         .unwrap()
         .iter()
         .map(|&v| mesh.positions[v as usize])
@@ -114,16 +116,8 @@ fn sides_of_different_lengths_and_edge_lengths_get_the_same_count() {
     // A's top edge with B's top edge (two segments).
     engine
         .apply(Command::AddSeam {
-            a: EdgeSpan {
-                piece: a,
-                from: pa[0],
-                to: pa[1],
-            },
-            b: EdgeSpan {
-                piece: b,
-                from: pb[0],
-                to: pb[2],
-            },
+            a: EdgeSpan::new(a, pa[0], pa[1]),
+            b: EdgeSpan::new(b, pb[0], pb[2]),
         })
         .unwrap();
     let meshes = meshes(&engine);
@@ -155,10 +149,8 @@ fn a_segment_in_two_seams_keeps_the_first_count() {
             length: 10.0,
         })
         .unwrap();
-    let span = |piece, points: &[PointId], from: usize, to: usize| EdgeSpan {
-        piece,
-        from: points[from],
-        to: points[to],
+    let span = |piece, points: &[PointId], from: usize, to: usize| {
+        EdgeSpan::new(piece, points[from], points[to])
     };
     // A's top with B's top, then A's top again with C's top and right edges (M:N).
     for (x, y) in [
@@ -206,16 +198,8 @@ fn a_folded_piece_sews_its_real_half_and_keeps_its_mesh_symmetric() {
     // The front's side (170, 400 mm away from the shoulder) with the back's right edge.
     engine
         .apply(Command::AddSeam {
-            a: EdgeSpan {
-                piece: front,
-                from: pf[2],
-                to: pf[3],
-            },
-            b: EdgeSpan {
-                piece: back,
-                from: pk[1],
-                to: pk[2],
-            },
+            a: EdgeSpan::new(front, pf[2], pf[3]),
+            b: EdgeSpan::new(back, pk[1], pk[2]),
         })
         .unwrap();
     let meshes = meshes(&engine);
@@ -238,6 +222,101 @@ fn a_folded_piece_sews_its_real_half_and_keeps_its_mesh_symmetric() {
     assert_eq!(count, front_mesh.segment_vertices(image).len());
     // 390 mm at 15 mm (the back's finer edge length): 26 edges.
     assert_eq!(count, 27);
+}
+
+#[test]
+fn sides_on_the_mirrored_half_match_and_the_mirror_of_a_seam_matches_too() {
+    let mut engine = Engine::new();
+    engine.apply(Command::NewProject).unwrap();
+    // Two halves folded on x = 0 (the last segment of each, from the bottom left to the top
+    // left): a front with a two-segment right side, and a back. A plain piece.
+    let (front, pf) = add_piece(
+        &mut engine,
+        &[
+            (0.0, 0.0),
+            (150.0, 0.0),
+            (160.0, 120.0),
+            (170.0, 400.0),
+            (0.0, 400.0),
+        ],
+    );
+    engine.apply(Command::SetFold { segment: pf[4] }).unwrap();
+    let (back, pb) = add_piece(
+        &mut engine,
+        &[(300.0, 0.0), (450.0, 0.0), (460.0, 400.0), (300.0, 400.0)],
+    );
+    engine.apply(Command::SetFold { segment: pb[3] }).unwrap();
+    let (plain, pk) = add_piece(
+        &mut engine,
+        &[(700.0, 0.0), (800.0, 0.0), (800.0, 150.0), (700.0, 150.0)],
+    );
+    engine
+        .apply(Command::SetMeshEdgeLength {
+            pieces: vec![back],
+            length: 12.0,
+        })
+        .unwrap();
+    // The front's right side (drawn, two segments) with the back's left side (mirrored), and the
+    // back's mirrored top with the plain piece's top.
+    for (a, b) in [
+        (
+            EdgeSpan::new(front, pf[1], pf[3]),
+            EdgeSpan::new(back, pb[1], pb[2]).mirror(),
+        ),
+        (
+            EdgeSpan::new(back, pb[0], pb[1]).mirror(),
+            EdgeSpan::new(plain, pk[0], pk[1]),
+        ),
+    ] {
+        engine.apply(Command::AddSeam { a, b }).unwrap();
+    }
+    let meshes = meshes(&engine);
+    let mirrors = engine.mirror_seams();
+    assert_eq!(mirrors.len(), 1);
+    for seam in engine.seams().iter().chain(&mirrors) {
+        check_matching(&engine, &meshes, seam, 1.0 / 30.0);
+    }
+    // A mirrored side runs from the image of `from` to the image of `to` (the back's fold is on
+    // x = 300).
+    let back_side = side(&engine, &meshes, &engine.seams()[0].b);
+    assert_eq!(back_side[0], p(150.0, 0.0));
+    assert_eq!(*back_side.last().unwrap(), p(140.0, 400.0));
+    let top = side(&engine, &meshes, &engine.seams()[1].a);
+    assert_eq!(
+        (top[0], *top.last().unwrap()),
+        (p(300.0, 0.0), p(150.0, 0.0))
+    );
+    // Every segment of the folded pieces has the count of its image: the meshes stay symmetric.
+    for (piece, mesh) in [(front, &meshes[0].1), (back, &meshes[1].1)] {
+        let geometry = engine.piece(piece).unwrap().geometry();
+        for (k, segment) in geometry.segments.iter().enumerate() {
+            let image = geometry
+                .segments
+                .iter()
+                .position(|s| s.segment == segment.segment && s.mirrored != segment.mirrored);
+            if let Some(image) = image {
+                assert_eq!(
+                    mesh.segment_vertices(k).len(),
+                    mesh.segment_vertices(image).len()
+                );
+            }
+        }
+    }
+    // The images of a span's segments follow each other in outline order, the other way.
+    let piece = engine.piece(front).unwrap();
+    let geometry = piece.geometry();
+    let drawn = span_segments(piece, &geometry, &EdgeSpan::new(front, pf[1], pf[3])).unwrap();
+    let images = span_segments(
+        piece,
+        &geometry,
+        &EdgeSpan::new(front, pf[1], pf[3]).mirror(),
+    )
+    .unwrap();
+    assert_eq!(drawn.len(), 2);
+    assert_eq!(images.len(), 2);
+    assert!(drawn[1] == drawn[0] + 1 && images[1] == images[0] + 1);
+    assert!(geometry.segments[images[0]].mirrored);
+    assert_eq!(geometry.segments[images[0]].segment, pf[2]);
 }
 
 #[test]

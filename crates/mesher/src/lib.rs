@@ -11,7 +11,8 @@
 //! lines as constraint edges, then Delaunay refinement of the band near the outline.
 //!
 //! Seams (ticket 16): [`mesh_inputs`] gives the two sides of each seam the same number of edges,
-//! so the simulation sews them vertex to vertex ([`span_segments`], [`span_vertices`]);
+//! so the simulation sews them vertex to vertex ([`side_vertices`]; a side may be on the mirrored
+//! half of a folded piece, ticket 36);
 //! [`mesh_inputs_keeping`] keeps a seam's count while the pattern is edited (ticket 19), so an
 //! edit re-meshes only the edited piece.
 
@@ -31,7 +32,7 @@ pub use mesh::{Mesh, Quality, angles};
 pub use sample::{MAX_SEGMENT_EDGES, auto_edge_count, sample_segment};
 pub use seams::{
     KEEP_RATIO, SeamCounts, mesh_inputs, mesh_inputs_keeping, seam_edge_counts,
-    seam_edge_counts_keeping, span_segments, span_vertices,
+    seam_edge_counts_keeping, side_vertices, span_segments, span_vertices,
 };
 pub use triangulate::{ANGLE_LIMIT, MAX_VERTICES};
 

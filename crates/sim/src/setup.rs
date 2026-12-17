@@ -23,7 +23,8 @@ use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec2, Vec3};
-use toile_engine::{Piece, PieceId, placed_positions};
+use toile_engine::geometry::Point;
+use toile_engine::{Mirror, Piece, PieceId, placed_positions};
 use toile_mesher::Mesh;
 
 use crate::body::{Body, CONTACT_STIFFNESS, SKIN_OFFSET};
@@ -174,6 +175,10 @@ pub struct ClothPiece<'a> {
     /// The warp and the weft, unit vectors in the pattern plane (mm, y down).
     pub warp: DVec2,
     pub weft: DVec2,
+    /// The fold line of a folded piece (ticket 36; `Piece::image_mirror`: positive on the
+    /// mirrored half), or `None`. The triangles of the mirrored half have the mirror images of
+    /// the warp and the weft (see [`mirrored_grain`]).
+    pub mirror: Option<Mirror>,
     pub fabric: Fabric,
     /// The first 3D position of each mesh vertex, metres (Reset puts them back).
     pub positions: Vec<Vec3>,
@@ -210,6 +215,7 @@ impl<'a> ClothPiece<'a> {
             generation,
             warp: DVec2::new(grain.warp().x, grain.warp().y),
             weft: DVec2::new(grain.weft().x, grain.weft().y),
+            mirror: piece.image_mirror(),
             fabric: Fabric::default(),
             positions,
             pins,
@@ -486,10 +492,32 @@ impl Builder {
             .iter()
             .map(|p| DVec2::new(p.x, p.y) * 1.0e-3)
             .collect();
-        let frame: Vec<DVec2> = plane
+        let frame_of = |(warp, weft): (DVec2, DVec2)| -> Vec<DVec2> {
+            plane
+                .iter()
+                .map(|&p| DVec2::new(p.dot(warp), p.dot(weft)))
+                .collect()
+        };
+        let frame = frame_of((piece.warp, piece.weft));
+        // Ticket 36: a folded piece's triangles on the mirrored half (their centre past the fold
+        // line) use the mirrored grain. Without a fold, no triangle is on it.
+        let mirrored: Vec<bool> = mesh
+            .triangles
             .iter()
-            .map(|&p| DVec2::new(p.dot(piece.warp), p.dot(piece.weft)))
+            .map(|&[i0, i1, i2]| {
+                piece.mirror.is_some_and(|mirror| {
+                    let [a, b, c] = [i0, i1, i2].map(|i| mesh.positions[i as usize]);
+                    mirror.side(Point::new((a.x + b.x + c.x) / 3.0, (a.y + b.y + c.y) / 3.0)) > 0.0
+                })
+            })
             .collect();
+        let frame_m = match piece.mirror {
+            Some(mirror) if mirrored.contains(&true) => {
+                frame_of(mirrored_grain(&mirror, piece.warp, piece.weft))
+            }
+            _ => Vec::new(),
+        };
+        let frame_of_triangle = |t: usize| if mirrored[t] { &frame_m } else { &frame };
 
         self.positions.extend_from_slice(&piece.positions);
         self.pattern
@@ -508,7 +536,8 @@ impl Builder {
 
         let first_triangle = self.triangles.len() as u32;
         let mut areas = Vec::with_capacity(mesh.triangle_count());
-        for &[i0, i1, i2] in &mesh.triangles {
+        for (t, &[i0, i1, i2]) in mesh.triangles.iter().enumerate() {
+            let frame = frame_of_triangle(t);
             let [u0, u1, u2] = [i0, i1, i2].map(|i| frame[i as usize]);
             let (e1, e2) = (u1 - u0, u2 - u0);
             let det = e1.x * e2.y - e2.x * e1.y;
@@ -559,6 +588,16 @@ impl Builder {
         // Element order must not depend on the hash map: sort by the edge.
         pairs.sort_unstable_by_key(|&(key, ..)| key);
         for ((e0, e1), o0, o1, t0, t1) in pairs {
+            // On the fold of a folded piece (one triangle on each half): the mean of the two.
+            let bend = |t: usize| {
+                let frame = frame_of_triangle(t);
+                bend_stiffness(fabric, frame[e1 as usize] - frame[e0 as usize])
+            };
+            let stiffness = if mirrored[t0] == mirrored[t1] {
+                bend(t0)
+            } else {
+                0.5 * (bend(t0) + bend(t1))
+            };
             let weights = hinge_weights(
                 [
                     plane[e0 as usize],
@@ -567,7 +606,7 @@ impl Builder {
                     plane[o1 as usize],
                 ],
                 areas[t0] + areas[t1],
-                bend_stiffness(fabric, frame[e1 as usize] - frame[e0 as usize]),
+                stiffness,
             );
             self.hinges.push(Hinge {
                 v: [base + e0, base + e1, base + o0, base + o1],
@@ -582,6 +621,19 @@ impl Builder {
             generation: piece.generation,
         });
     }
+}
+
+/// The warp and the weft on the mirrored half of a folded piece (ticket 36): the mirror image of
+/// the warp, and the mirror image of the weft turned back. The fabric is the same either way
+/// round (its stretch, shear and bending do not change when the weft is turned back). Turned
+/// back, a warp along the fold line keeps exactly the same frame on both halves: the warp is its
+/// own image, and the weft (across the line) turned back is too.
+pub fn mirrored_grain(mirror: &Mirror, warp: DVec2, weft: DVec2) -> (DVec2, DVec2) {
+    let image = |v: DVec2| {
+        let image = mirror.vector(Point::new(v.x, v.y));
+        DVec2::new(image.x, image.y)
+    };
+    (image(warp), -image(weft))
 }
 
 /// The largest warp/weft bending ratio (and its inverse) that the hinges follow on an equilateral

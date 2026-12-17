@@ -16,6 +16,9 @@ pub struct PointHit {
     pub point: PointId,
     /// mm.
     pub distance: f64,
+    /// True if the hit is the image of the point on the mirrored half of a folded piece (the two
+    /// ends of the fold segment are their own images: false).
+    pub mirrored: bool,
 }
 
 /// A segment under the pointer, and the parameter of the nearest point on it.
@@ -55,7 +58,7 @@ impl Engine {
         let mut best: Option<PointHit> = None;
         for piece in self.pieces() {
             // A folded piece: also the mirrored points, which give their real point.
-            for (point, position, _) in piece.point_images() {
+            for (point, position, mirrored) in piece.point_images() {
                 if outline_only && piece.segment_index(point).is_none() {
                     continue;
                 }
@@ -65,6 +68,7 @@ impl Engine {
                         piece: piece.id(),
                         point,
                         distance,
+                        mirrored,
                     });
                 }
             }

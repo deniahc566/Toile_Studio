@@ -4,7 +4,9 @@
 // The piece is the right half of a bodice at 50 %: centre front neck (0, -50), neck side (40, -60),
 // shoulder (90, -40), side hem (90, 70), centre front hem (0, 70). Its last segment, x = 0 from
 // (0, 70) up to (0, -50), is the centre front: it becomes the fold line. Points snap to the grid.
+// Ticket 36: an older file (version 9) with seams between folded pieces opens unchanged.
 import assert from 'node:assert/strict';
+import { openProjectFile, sampleFile } from './node-engine.mjs';
 
 const HALF = [[0, -50], [40, -60], [90, -40], [90, 70], [0, 70]];
 /** The area of HALF, cm² (the shoelace formula: 11 000 mm²). */
@@ -263,6 +265,29 @@ export async function foldChecks(h) {
     const right = share(image, info, color['canvas-mesh'], [10, -30, 80, 60]);
     assert.ok(left > 0.01 && right > 0.01, `mesh lines: ${(left * 100).toFixed(1)} % left, ${(right * 100).toFixed(1)} % right`);
     assert.ok(left / right > 0.5 && left / right < 2, `the two halves have about the same mesh: ${left} / ${right}`);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Fold line (ticket 36): an older file (version 9) with seams between folded pieces opens; its seams stay on the drawn halves and their mirrors are sewn too', async () => {
+    const { context, page, problems } = await openDrawing();
+    // The folded bodice as version 9 had it: no side on a mirrored half (that came with version 10),
+    // so its two seams sew the drawn halves of the front and the back.
+    const file = JSON.parse((await sampleFile('folded-bodice')).toString('utf8'));
+    file.version = 9;
+    for (const seam of file.project.seams) for (const side of [seam.a, seam.b]) delete side.mirrored;
+    await openProjectFile(page, Buffer.from(JSON.stringify(file)), 'folded-bodice-v9.toile');
+    await waitForStatus(page, '2 pieces');
+    await page.getByTestId('seam-row').first().waitFor();
+    assert.equal(await page.getByTestId('seam-row').count(), 2);
+    await page.getByTestId('seam-row').first().click();
+    assert.match(await page.getByTestId('seam-side-a').innerText(), /^Front, \d/);
+    assert.match(await page.getByTestId('seam-side-b').innerText(), /^Back, \d/);
+    assert.equal(await page.getByTestId('seam-mirror').innerText(), 'Toile also sews this seam on the other half of each folded piece.');
+    // A tag on each side of each seam and of each mirror.
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="seam-tag"]').length === 8, null, { timeout: 10_000 });
+    assert.equal(await page.locator('[data-testid="seam-tag"][data-mirror="true"]').count(), 4);
+    await shot(page, 'fold-old-file');
     assert.deepEqual(problems, []);
     await context.close();
   });

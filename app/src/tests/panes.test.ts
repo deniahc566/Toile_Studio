@@ -6,16 +6,17 @@ import userEvent from '@testing-library/user-event';
 import { toasts } from '@toile/ui';
 import App from '../App.svelte';
 import { EngineStore } from '../engine.svelte.js';
+import type { Gpu } from '../generated/toile_web.js';
 import { GpuStore } from '../gpu.svelte.js';
 import { openWasmGpu } from '../wasm-gpu.js';
 import { openNodeEngine } from './wasm-node.js';
 
-async function renderApp() {
+async function renderApp(open: () => Promise<Gpu> = openWasmGpu) {
   const engine = new EngineStore();
   const gpu = new GpuStore();
   render(App, { props: { engine, gpu } });
   await engine.load(async () => openNodeEngine());
-  await gpu.load(openWasmGpu);
+  await gpu.load(open);
 }
 
 /** Makes `(orientation: portrait), …` match, as on an iPad held upright. */
@@ -86,5 +87,22 @@ describe('panes', () => {
       expect(item.getAttribute('aria-disabled')).toBe('true');
       expect(within(item).getByText(shortcut!)).toBeTruthy();
     }
+  });
+
+  it('names WebGL2 in the status bar, and has no fit map with it (ticket 40)', async () => {
+    // jsdom cannot draw: the canvases fail with this stand-in device, and show their notices.
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    await renderApp(async () => ({ api: 'webgl2', adapter: 'test', onLost: () => {} }) as unknown as Gpu);
+    expect(screen.getByTestId('graphics-status').textContent).toBe('Graphics WebGL2');
+    await user.click(screen.getByRole('button', { name: 'View' }));
+    const menu = within(await screen.findByRole('menu', { hidden: true }));
+    expect(menu.queryByText('Fit map')).toBeNull();
+    expect(menu.getByText('Reset camera')).toBeTruthy();
+  });
+
+  it('shows no graphics item with WebGPU or without a device', async () => {
+    await renderApp();
+    expect(screen.queryByTestId('graphics-status')).toBeNull();
   });
 });

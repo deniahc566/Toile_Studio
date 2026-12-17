@@ -6,13 +6,19 @@
 //! side B from its start ([`Seam::b_start`]). The start of A is sewn to the start of B. The
 //! selected seams (UI state, from the seams list) have both sides in the selection color. The tag
 //! chips ("S1") are HTML over the canvas: `seamTags()` gives their positions after each frame.
+//! The mirror of a seam between two folded pieces (ticket 36, `Engine::mirror_seams`) is drawn
+//! the same way, with the same color and tag, on the other side of the fold lines.
 //!
 //! The Sew tool (UI state, not commands; only the finished seam is a command):
 //! - A click or a tap on a segment picks it as side A. A click on a point, then on another point
-//!   of the same piece, picks the outline between them (the shorter way) as a side.
+//!   of the same piece, picks the outline between them (the shorter way; on a folded piece the
+//!   way that does not go over the fold line) as a side.
+//! - On a folded piece (ticket 36) the segments and points of the mirrored half are picked as
+//!   those of the drawn half: the side is on the mirrored half (`EdgeSpan::mirrored`). A fold
+//!   end is on both halves: with a point of the mirrored half, the side is on the mirrored half.
 //! - While side A is picked: a click on the segment just before or just after it on the same
-//!   piece, or a Shift-click on any segment of that piece, adds the segments to side A (it walks
-//!   along the outline the shorter way).
+//!   half of the same piece, or a Shift-click on any segment of that half, adds the segments to
+//!   side A (it walks along the outline the shorter way, not over a fold line).
 //! - A click on another segment (or a second point pair) picks side B, and `sewClick` gives the
 //!   `addSeam` command: one undo step. Esc (`sewCancel`) cancels.
 //!
@@ -32,11 +38,12 @@ const SEW_TYPES: &'static str = r#"
 /** A stable seam ID, from the same counter as pieces and points. */
 export type SeamId = number;
 
-/** One side of a seam: the outline of a piece from the point `from` to the point `to`, in outline order (one or more segments; it can go over the end of the outline list). */
+/** One side of a seam: the outline of a piece from the point `from` to the point `to`, in outline order (one or more segments; it can go over the end of the outline list). With `mirrored` (ticket 36), the mirror image of that outline on the mirrored half of a folded piece, from the image of `from` to the image of `to`; a side on the drawn half has no `mirrored`. */
 export interface EdgeSpan {
   piece: PieceId;
   from: PointId;
   to: PointId;
+  mirrored?: boolean;
 }
 
 /** One side of a seam in the snapshot. */
@@ -44,7 +51,9 @@ export interface SeamSideSnapshot {
   piece: PieceId;
   from: PointId;
   to: PointId;
-  /** The segments of the side (by start point), in outline order. */
+  /** True if the side is on the mirrored half of a folded piece (ticket 36). */
+  mirrored: boolean;
+  /** The segments of the side (by start point, on the drawn half), in outline order. */
   segments: PointId[];
   /** The arc length, mm. */
   length: number;
@@ -66,6 +75,8 @@ export interface SeamSnapshot {
   difference: number;
   /** True if the difference is more than the tolerance (3 mm). */
   unequal: boolean;
+  /** True if the seam's two sides are on folded pieces, so the mirror of the seam is sewn too (ticket 36): the same edges on the other side of the fold lines. */
+  mirrorSewn: boolean;
 }
 
 /** What a click with the Sew tool did: picked side A, added segments to side A, picked the first point of a side, made a seam (send the command), or nothing. */
@@ -98,6 +109,8 @@ export interface SewSnapshot {
 export interface SeamTag {
   seam: SeamId;
   side: "a" | "b";
+  /** True for a side of the mirror of the seam (ticket 36), on the other side of the fold lines. */
+  mirror: boolean;
   x: number;
   y: number;
   nx: number;
@@ -110,12 +123,24 @@ const TAG_OFFSET: f64 = 9.0;
 /// The arrow heads of a side, as fractions of its length.
 const ARROWS: [f64; 2] = [0.25, 0.75];
 
-/// What the Sew tool's pointer is on.
+/// What the Sew tool's pointer is on. `mirrored`: on the mirrored half of a folded piece (ticket
+/// 36; a fold end is on the drawn half).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Pick {
-    Segment { piece: PieceId, segment: PointId },
-    Point { piece: PieceId, point: PointId },
+    Segment {
+        piece: PieceId,
+        segment: PointId,
+        mirrored: bool,
+    },
+    Point {
+        piece: PieceId,
+        point: PointId,
+        mirrored: bool,
+    },
 }
+
+/// A point of a piece's outline on one half: (piece, point, on the mirrored half).
+type HalfPoint = (PieceId, PointId, bool);
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -141,6 +166,7 @@ struct SewSnapshot {
 struct SeamTag {
     seam: SeamId,
     side: &'static str,
+    mirror: bool,
     x: f64,
     y: f64,
     nx: f64,
@@ -155,7 +181,7 @@ pub(crate) struct SewState {
     /// Side A, once it is picked.
     side_a: Option<EdgeSpan>,
     /// The first point of a side that the user picks point by point.
-    anchor: Option<(PieceId, PointId)>,
+    anchor: Option<HalfPoint>,
     /// What the mouse or the pen is on (hover). Only a hint: nothing depends on it.
     hover: Option<Pick>,
 }
@@ -166,10 +192,10 @@ impl SewState {
         if self.side_a.is_some_and(|a| engine.span(&a).is_none()) {
             self.side_a = None;
         }
-        if self
-            .anchor
-            .is_some_and(|(piece, point)| point_index(engine, piece, point).is_none())
-        {
+        if self.anchor.is_some_and(|(piece, point, mirrored)| {
+            point_index(engine, piece, point).is_none()
+                || (mirrored && engine.piece(piece).is_none_or(|p| p.mirror().is_none()))
+        }) {
             self.anchor = None;
         }
     }
@@ -180,23 +206,32 @@ impl SewState {
             return SewClick::Ignored;
         };
         match pick {
-            Pick::Point { piece, point } => {
-                if let Some((anchor_piece, anchor)) = self.anchor {
-                    if anchor == point {
+            Pick::Point {
+                piece,
+                point,
+                mirrored,
+            } => {
+                let here = (piece, point, mirrored);
+                if let Some(anchor) = self.anchor {
+                    if anchor == here {
                         self.anchor = None;
                         return SewClick::Ignored;
                     }
-                    if anchor_piece == piece
-                        && let Some(span) = shorter_span(engine, piece, anchor, point)
+                    if anchor.0 == piece
+                        && let Some(span) = shorter_span(engine, anchor, here)
                     {
                         self.anchor = None;
                         return self.side_done(span);
                     }
                 }
-                self.anchor = Some((piece, point));
+                self.anchor = Some(here);
                 SewClick::Point
             }
-            Pick::Segment { piece, segment } => {
+            Pick::Segment {
+                piece,
+                segment,
+                mirrored,
+            } => {
                 self.anchor = None;
                 let Some(owner) = engine.piece(piece) else {
                     return SewClick::Ignored;
@@ -204,7 +239,11 @@ impl SewState {
                 let Some(end) = owner.segment_end(segment) else {
                     return SewClick::Ignored;
                 };
-                if let Some(a) = self.side_a.filter(|a| a.piece == piece) {
+                // Side A grows on its own half only: the other half is another edge.
+                if let Some(a) = self
+                    .side_a
+                    .filter(|a| a.piece == piece && a.mirrored == mirrored)
+                {
                     let in_a = owner
                         .span_segments(a.from, a.to)
                         .is_some_and(|segments| segments.contains(&segment));
@@ -219,11 +258,8 @@ impl SewState {
                         return SewClick::Extended;
                     }
                 }
-                self.side_done(EdgeSpan {
-                    piece,
-                    from: segment,
-                    to: end,
-                })
+                let span = EdgeSpan::new(piece, segment, end);
+                self.side_done(if mirrored { span.mirror() } else { span })
             }
         }
     }
@@ -244,9 +280,10 @@ impl SewState {
     /// Side A and the first point are drawn in the overlay layer, with what the pointer is on.
     pub(crate) fn draw_overlay(&self, strokes: &mut Strokes, engine: &Engine) {
         let band = SEAM_BANDS[color_of(engine.next_seam_number())];
-        let in_a = |piece: PieceId, segment: PointId| {
+        let in_a = |piece: PieceId, segment: PointId, mirrored: bool| {
             self.side_a.is_some_and(|a| {
                 a.piece == piece
+                    && a.mirrored == mirrored
                     && engine
                         .piece(piece)
                         .and_then(|p| p.span_segments(a.from, a.to))
@@ -257,34 +294,52 @@ impl SewState {
             && let (Some(piece), Some(geometry)) = (engine.piece(a.piece), engine.span(&a))
         {
             let path = geometry.path();
-            strokes.band(&path, band, piece.is_clockwise());
+            strokes.band(&path, band, piece.turns_clockwise(&a));
             strokes.path(&path, StrokeStyle::Selection);
         }
         match self.hover {
-            Some(Pick::Segment { piece, segment }) if !in_a(piece, segment) => {
+            Some(Pick::Segment {
+                piece,
+                segment,
+                mirrored,
+            }) if !in_a(piece, segment, mirrored) => {
                 if let Some(owner) = engine.piece(piece)
-                    && let Some((from, curve)) = owner.segment(segment)
+                    && let Some(end) = owner.segment_end(segment)
                 {
-                    let path = toile_engine::geometry::Path {
-                        start: from,
-                        segments: vec![curve],
-                        closed: false,
-                    };
-                    strokes.band(&path, band, owner.is_clockwise());
+                    let span = EdgeSpan::new(piece, segment, end);
+                    let span = if mirrored { span.mirror() } else { span };
+                    if let Some(geometry) = owner.edge(&span) {
+                        strokes.band(&geometry.path(), band, owner.turns_clockwise(&span));
+                    }
                 }
             }
-            Some(Pick::Point { piece, point }) if self.anchor.is_none_or(|a| a.1 != point) => {
-                if let Some(at) = engine.piece(piece).and_then(|p| p.point(point)) {
+            Some(Pick::Point {
+                piece,
+                point,
+                mirrored,
+            }) if self.anchor != Some((piece, point, mirrored)) => {
+                if let Some(at) = half_point(engine, (piece, point, mirrored)) {
                     strokes.handle(at, false);
                 }
             }
             _ => {}
         }
-        if let Some((piece, point)) = self.anchor
-            && let Some(at) = engine.piece(piece).and_then(|p| p.point(point))
+        if let Some(anchor) = self.anchor
+            && let Some(at) = half_point(engine, anchor)
         {
             strokes.handle(at, true);
         }
+    }
+}
+
+/// Where a point of an outline is on its half, mm: on the mirrored half, its image.
+fn half_point(engine: &Engine, (piece, point, mirrored): HalfPoint) -> Option<Point> {
+    let owner = engine.piece(piece)?;
+    let at = owner.point(point)?;
+    if mirrored {
+        Some(owner.mirror()?.point(at))
+    } else {
+        Some(at)
     }
 }
 
@@ -302,24 +357,53 @@ fn point_index(engine: &Engine, piece: PieceId, point: PointId) -> Option<PointI
         .map(|s| s.start)
 }
 
-/// The outline between two points of a piece, the shorter way (by length).
-fn shorter_span(engine: &Engine, piece: PieceId, p: PointId, q: PointId) -> Option<EdgeSpan> {
-    let owner = engine.piece(piece)?;
-    let forward = owner.span(p, q)?.length;
-    let backward = owner.span(q, p)?.length;
-    let (from, to) = if forward <= backward { (p, q) } else { (q, p) };
-    Some(EdgeSpan { piece, from, to })
+/// The outline between two points of one piece, the shorter way (by length); on a folded piece,
+/// the way that does not go over the fold line, on the half of the points (ticket 36: a fold end
+/// is on both halves). `None` if the points are on different halves (the side would go over the
+/// fold line) or there is no such way.
+fn shorter_span(engine: &Engine, p: HalfPoint, q: HalfPoint) -> Option<EdgeSpan> {
+    let owner = engine.piece(p.0)?;
+    let on_fold = |point: PointId| {
+        owner
+            .fold_ends()
+            .is_some_and(|(a, b)| point == a || point == b)
+    };
+    // A point on the mirrored half puts the side there; the other point must be on it too, or
+    // be a fold end.
+    if p.2 != q.2 && !on_fold(if p.2 { q.1 } else { p.1 }) {
+        return None;
+    }
+    let mirrored = p.2 || q.2;
+    [(p.1, q.1), (q.1, p.1)]
+        .into_iter()
+        .filter_map(|(from, to)| {
+            let span = EdgeSpan::new(p.0, from, to);
+            let span = if mirrored { span.mirror() } else { span };
+            (!over_fold(owner, &span)).then_some((owner.span(from, to)?.length, span))
+        })
+        .min_by(|x, y| x.0.total_cmp(&y.0))
+        .map(|(_, span)| span)
+}
+
+/// True if a span of a folded piece covers its fold segment (not an edge of the piece).
+fn over_fold(piece: &Piece, span: &EdgeSpan) -> bool {
+    piece.fold().is_some_and(|fold| {
+        piece
+            .span_segments(span.from, span.to)
+            .is_some_and(|segments| segments.contains(&fold))
+    })
 }
 
 /// Side A with the segment from `segment` to `end` added: forward (A ends at `end`) or backward
 /// (A starts at `segment`), the way that adds fewer segments. `None` if both ways make the whole
-/// outline.
+/// outline or go over a fold line.
 fn extend_span(piece: &Piece, a: EdgeSpan, segment: PointId, end: PointId) -> Option<EdgeSpan> {
     let current = piece.span_segments(a.from, a.to)?.len();
     let forward = EdgeSpan { to: end, ..a };
     let backward = EdgeSpan { from: segment, ..a };
     [forward, backward]
         .into_iter()
+        .filter(|span| !over_fold(piece, span))
         .filter_map(|span| {
             let count = piece.span_segments(span.from, span.to)?.len();
             (count > current).then_some((count, span))
@@ -328,22 +412,32 @@ fn extend_span(piece: &Piece, a: EdgeSpan, segment: PointId, end: PointId) -> Op
         .map(|(_, span)| span)
 }
 
-/// The seam bands, under the outlines.
+/// The seams of the project, then the mirrors that are sewn too (ticket 36), each with true for
+/// a mirror.
+fn all_seams(engine: &Engine) -> Vec<(Seam, bool)> {
+    let seams = engine.seams().iter().map(|seam| (seam.clone(), false));
+    seams
+        .chain(engine.mirror_seams().into_iter().map(|seam| (seam, true)))
+        .collect()
+}
+
+/// The seam bands (and those of the mirrors that are sewn too), under the outlines.
 pub(crate) fn draw_seam_bands(strokes: &mut Strokes, engine: &Engine) {
-    for seam in engine.seams() {
+    for (seam, _) in all_seams(engine) {
         let band = SEAM_BANDS[seam.color() as usize];
         for side in [seam.a, seam.b] {
             if let (Some(piece), Some(geometry)) = (engine.piece(side.piece), engine.span(&side)) {
-                strokes.band(&geometry.path(), band, piece.is_clockwise());
+                strokes.band(&geometry.path(), band, piece.turns_clockwise(&side));
             }
         }
     }
 }
 
-/// The selected seams in the selection color and the direction arrows of all seams, over the
-/// outlines.
+/// The selected seams (with their mirrors) in the selection color and the direction arrows of all
+/// seams, over the outlines.
 pub(crate) fn draw_seam_marks(strokes: &mut Strokes, engine: &Engine, sew: &SewState) {
-    for seam in engine.seams() {
+    let seams = all_seams(engine);
+    for (seam, _) in &seams {
         if sew.selected.binary_search(&seam.id).is_err() {
             continue;
         }
@@ -353,7 +447,7 @@ pub(crate) fn draw_seam_marks(strokes: &mut Strokes, engine: &Engine, sew: &SewS
             }
         }
     }
-    for seam in engine.seams() {
+    for (seam, _) in &seams {
         let mark = SEAM_MARKS[seam.color() as usize];
         for (side, forward) in sides(seam) {
             let Some(geometry) = engine.span(&side) else {
@@ -370,7 +464,8 @@ pub(crate) fn draw_seam_marks(strokes: &mut Strokes, engine: &Engine, sew: &SewS
     }
 }
 
-/// The two sides of a seam, each with true if it is sewn in its outline order.
+/// The two sides of a seam, each with true if it is sewn in its direction (from `from` to `to`;
+/// on the mirrored half, between their images).
 fn sides(seam: &Seam) -> [(EdgeSpan, bool); 2] {
     [(seam.a, true), (seam.b, seam.reversed)]
 }
@@ -459,15 +554,20 @@ impl PatternCanvas {
     pub fn seam_tags(&self) -> Result<JsValue, JsError> {
         let engine = self.engine.borrow();
         let mut tags = Vec::new();
-        for seam in engine.seams() {
+        for (seam, mirror) in all_seams(&engine) {
             for (name, side) in [("a", seam.a), ("b", seam.b)] {
                 let (Some(piece), Some(geometry)) = (engine.piece(side.piece), engine.span(&side))
                 else {
                     continue;
                 };
                 let (at, direction) = geometry.at_length(0.5 * geometry.length);
-                // The inside is on the right of the direction of travel for a clockwise outline.
-                let side_sign = if piece.is_clockwise() { 1.0 } else { -1.0 };
+                // The inside is on the right of the direction of travel for a clockwise outline (a
+                // side on the mirrored half turns the other way).
+                let side_sign = if piece.turns_clockwise(&side) {
+                    1.0
+                } else {
+                    -1.0
+                };
                 let inside = direction.map_or(Point::default(), |d| {
                     Point::new(-d.y * side_sign, d.x * side_sign)
                 });
@@ -475,6 +575,7 @@ impl PatternCanvas {
                 tags.push(SeamTag {
                     seam: seam.id,
                     side: name,
+                    mirror,
                     x: center[0] + inside.x * TAG_OFFSET,
                     y: center[1] + inside.y * TAG_OFFSET,
                     nx: inside.x,
@@ -499,11 +600,13 @@ impl PatternCanvas {
             return Some(Pick::Point {
                 piece: hit.piece,
                 point: hit.point,
+                mirrored: hit.mirrored,
             });
         }
         engine.outline_at(at, tolerance).map(|hit| Pick::Segment {
             piece: hit.piece,
             segment: hit.segment,
+            mirrored: hit.mirrored,
         })
     }
 }
@@ -534,11 +637,35 @@ mod tests {
     }
 
     fn segment(piece: PieceId, segment: PointId) -> Option<Pick> {
-        Some(Pick::Segment { piece, segment })
+        Some(Pick::Segment {
+            piece,
+            segment,
+            mirrored: false,
+        })
     }
 
     fn point(piece: PieceId, point: PointId) -> Option<Pick> {
-        Some(Pick::Point { piece, point })
+        Some(Pick::Point {
+            piece,
+            point,
+            mirrored: false,
+        })
+    }
+
+    /// A segment or a point of the mirrored half (ticket 36).
+    fn image(pick: Option<Pick>) -> Option<Pick> {
+        pick.map(|pick| match pick {
+            Pick::Segment { piece, segment, .. } => Pick::Segment {
+                piece,
+                segment,
+                mirrored: true,
+            },
+            Pick::Point { piece, point, .. } => Pick::Point {
+                piece,
+                point,
+                mirrored: true,
+            },
+        })
     }
 
     fn sewn(result: SewClick) -> (EdgeSpan, EdgeSpan) {
@@ -563,16 +690,8 @@ mod tests {
         assert_eq!(
             (a, b),
             (
-                EdgeSpan {
-                    piece: left,
-                    from: l[1],
-                    to: l[2]
-                },
-                EdgeSpan {
-                    piece: right,
-                    from: r[3],
-                    to: r[0]
-                }
+                EdgeSpan::new(left, l[1], l[2]),
+                EdgeSpan::new(right, r[3], r[0])
             )
         );
         assert_eq!(sew.side_a, None, "the next click starts a new seam");
@@ -598,14 +717,7 @@ mod tests {
             sew.click(&engine, segment(left, l[0]), false),
             SewClick::Extended
         ));
-        assert_eq!(
-            sew.side_a,
-            Some(EdgeSpan {
-                piece: left,
-                from: l[0],
-                to: l[3]
-            })
-        );
+        assert_eq!(sew.side_a, Some(EdgeSpan::new(left, l[0], l[3])));
         // The last segment would make the whole outline: it is side B.
         let (a, b) = sewn(sew.click(&engine, segment(left, l[3]), true));
         assert_eq!(a.from, l[0]);
@@ -621,14 +733,7 @@ mod tests {
             sew.click(&engine, segment(right, r[2]), true),
             SewClick::Extended
         ));
-        assert_eq!(
-            sew.side_a,
-            Some(EdgeSpan {
-                piece: right,
-                from: r[0],
-                to: r[3]
-            })
-        );
+        assert_eq!(sew.side_a, Some(EdgeSpan::new(right, r[0], r[3])));
     }
 
     #[test]
@@ -650,14 +755,7 @@ mod tests {
             sew.click(&engine, point(left, l[0]), false),
             SewClick::SideA
         ));
-        assert_eq!(
-            sew.side_a,
-            Some(EdgeSpan {
-                piece: left,
-                from: l[2],
-                to: l[0]
-            })
-        );
+        assert_eq!(sew.side_a, Some(EdgeSpan::new(left, l[2], l[0])));
         // On the right piece, A then D: D → A (50) is shorter than A → B → C → D (250).
         sew.click(&engine, point(right, r[0]), false);
         let (_, b) = sewn(sew.click(&engine, point(right, r[3]), false));
@@ -668,6 +766,134 @@ mod tests {
             sew.click(&engine, segment(right, r[1]), false),
             SewClick::SideA
         ));
+        assert_eq!(sew.anchor, None);
+    }
+
+    /// [`engine`] with the left piece folded on its left side (D → A, x = 0): its mirrored half
+    /// is from x = −100 to 0.
+    fn folded() -> (Engine, [PieceId; 2], [[PointId; 4]; 2]) {
+        let (mut engine, pieces, points) = engine();
+        engine
+            .apply(Command::SetFold {
+                segment: points[0][3],
+            })
+            .unwrap();
+        (engine, pieces, points)
+    }
+
+    #[test]
+    fn a_segment_of_the_mirrored_half_is_a_side_on_it() {
+        // Ticket 36.
+        let (mut engine, [left, right], [l, r]) = folded();
+        let mut sew = SewState::default();
+        assert!(matches!(
+            sew.click(&engine, image(segment(left, l[1])), false),
+            SewClick::SideA
+        ));
+        assert_eq!(sew.side_a, Some(EdgeSpan::new(left, l[1], l[2]).mirror()));
+        let (a, b) = sewn(sew.click(&engine, segment(right, r[3]), false));
+        assert_eq!(
+            (a, b),
+            (
+                EdgeSpan::new(left, l[1], l[2]).mirror(),
+                EdgeSpan::new(right, r[3], r[0])
+            )
+        );
+        let snapshot = engine.apply(Command::AddSeam { a, b }).unwrap();
+        let seam = &snapshot.project.unwrap().seams[0];
+        assert!(seam.a.mirrored && !seam.b.mirrored && !seam.mirror_sewn);
+        // The same edge on the drawn half is another edge: side A, then the image is side B.
+        sew.click(&engine, segment(left, l[1]), false);
+        let (a, b) = sewn(sew.click(&engine, image(segment(left, l[1])), false));
+        assert_eq!(
+            (a.mirrored, b.mirrored, a.from, b.from),
+            (false, true, l[1], l[1])
+        );
+    }
+
+    #[test]
+    fn side_a_grows_on_its_own_half_and_not_over_the_fold() {
+        let (engine, [left, _], [l, _]) = folded();
+        let mut sew = SewState::default();
+        sew.click(&engine, image(segment(left, l[1])), false);
+        // The image of the next segment: side A grows on the mirrored half.
+        assert!(matches!(
+            sew.click(&engine, image(segment(left, l[2])), false),
+            SewClick::Extended
+        ));
+        assert_eq!(sew.side_a, Some(EdgeSpan::new(left, l[1], l[3]).mirror()));
+        // The image of the first segment (after the fold segment): side A grows back, not over
+        // the fold.
+        assert!(matches!(
+            sew.click(&engine, image(segment(left, l[0])), true),
+            SewClick::Extended
+        ));
+        assert_eq!(sew.side_a, Some(EdgeSpan::new(left, l[0], l[3]).mirror()));
+        // The same segment on the drawn half is not on side A's half: it is side B.
+        let (a, b) = sewn(sew.click(&engine, segment(left, l[2]), false));
+        assert!(a.mirrored && !b.mirrored);
+        // A side cannot grow over the fold segment: from C → D, the segment A → B is two steps
+        // away the way without the fold.
+        sew.click(&engine, segment(left, l[2]), false);
+        assert!(matches!(
+            sew.click(&engine, segment(left, l[0]), true),
+            SewClick::Extended
+        ));
+        assert_eq!(sew.side_a, Some(EdgeSpan::new(left, l[0], l[3])));
+    }
+
+    #[test]
+    fn points_on_the_mirrored_half_pick_a_side_on_it() {
+        let (engine, [left, _], [l, _]) = folded();
+        let mut sew = SewState::default();
+        // The image of B, then A (a fold end, on both halves): the image of A → B.
+        assert!(matches!(
+            sew.click(&engine, image(point(left, l[1])), false),
+            SewClick::Point
+        ));
+        assert!(matches!(
+            sew.click(&engine, point(left, l[0]), false),
+            SewClick::SideA
+        ));
+        assert_eq!(sew.side_a, Some(EdgeSpan::new(left, l[0], l[1]).mirror()));
+        // B, then the image of C: the halves differ, so the second point starts again.
+        let mut sew = SewState::default();
+        sew.click(&engine, point(left, l[1]), false);
+        assert!(matches!(
+            sew.click(&engine, image(point(left, l[2])), false),
+            SewClick::Point
+        ));
+        // B, then the image of B: the same.
+        assert!(matches!(
+            sew.click(&engine, point(left, l[1]), false),
+            SewClick::Point
+        ));
+        assert!(matches!(
+            sew.click(&engine, image(point(left, l[1])), false),
+            SewClick::Point
+        ));
+        // The two fold ends D and A: the way along the outline, not the fold segment (shorter).
+        let mut sew = SewState::default();
+        sew.click(&engine, point(left, l[3]), false);
+        sew.click(&engine, point(left, l[0]), false);
+        assert_eq!(sew.side_a, Some(EdgeSpan::new(left, l[0], l[3])));
+    }
+
+    #[test]
+    fn a_side_on_a_mirrored_half_that_is_gone_is_forgotten() {
+        let (mut engine, [left, right], [l, r]) = folded();
+        let mut sew = SewState::default();
+        sew.click(&engine, image(segment(left, l[1])), false);
+        engine.apply(Command::ClearFold { piece: left }).unwrap();
+        assert!(matches!(
+            sew.click(&engine, segment(right, r[0]), false),
+            SewClick::SideA
+        ));
+        let mut sew = SewState::default();
+        let (mut engine, [left, _], [l, _]) = folded();
+        sew.click(&engine, image(point(left, l[1])), false);
+        engine.apply(Command::ClearFold { piece: left }).unwrap();
+        sew.drop_stale(&engine);
         assert_eq!(sew.anchor, None);
     }
 
