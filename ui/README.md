@@ -31,7 +31,7 @@ npm install @toile/ui   # peer: svelte ^5.33
 | Group | Component | Notes |
 |---|---|---|
 | Root | `ToileProvider` | `theme` (`light`: Ecru, the default; `dark`: Nocturne), `density` (`auto`, `compact`, `touch`), both bindable. `getToileSettings()` reads them. |
-| Actions | `Button` | `variant`: `default`, `primary`, `ghost`, `danger`; `icon`; `pressed` for a toggle command. |
+| Actions | `Button` | `variant`: `default`, `primary`, `ghost`, `danger`; `size`: `default`, `dense` (less space at the sides, the same height); `icon`; `pressed` for a toggle command; `tooltip` and `shortcut` for a tooltip with the key. |
 | | `IconButton` | Icon only. `label` is the accessible name and the tooltip; `shortcut` is shown in the tooltip. |
 | | `SegmentedControl` | Two to five choices. Always one choice; a click on the current choice does not clear it. |
 | | `Toggle` | On/off setting with its label. |

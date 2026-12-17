@@ -77,7 +77,7 @@ export class Seams implements SewHost {
    * key (then prevent its default). The seams list handles its own keys.
    */
   keydown(event: KeyboardEvent, piecesSelected: boolean): boolean {
-    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return false;
+    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target, event)) return false;
     if (event.ctrlKey || event.metaKey || event.altKey || this.selected.length === 0) return false;
     if ((event.key === 'Delete' || event.key === 'Backspace') && !piecesSelected) {
       this.deleteSelected();

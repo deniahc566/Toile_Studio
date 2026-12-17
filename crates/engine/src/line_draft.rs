@@ -11,21 +11,29 @@
 //! the tolerance (the nearest position); else on the grid when snap is on and the grid point is
 //! inside the piece; else at the pointer. A click on the last point (the second click of a double
 //! click) finishes the line.
+//!
+//! Undo removes the last point and Redo puts it back while nothing else changed (ticket 43), as
+//! for the Draw tool's outline ([`crate::draft::Draft::put_back`], [`RedoStack`]).
 
 use crate::Engine;
 use crate::command::Command;
 use crate::geometry::{Path, Point, Segment};
 use crate::id::PieceId;
 use crate::piece::MIN_SEGMENT_LENGTH;
+use crate::redo::RedoStack;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LineDraft {
+    /// The piece of the first point. It stays when the last point goes (Undo), so Redo finds it
+    /// again; [`LineDraft::piece`] gives it only while the line has points.
     piece: Option<PieceId>,
     points: Vec<Point>,
     /// Where the next point goes. `None` when the pointer is not on the canvas.
     cursor: Option<Point>,
     /// True when the cursor is on the last point and a click finishes the line.
     finishing: bool,
+    /// The points that `remove_last` removed, for `put_back`.
+    removed: RedoStack<Point>,
 }
 
 /// What a click did to the line draft.
@@ -44,9 +52,9 @@ pub enum LineClick {
 }
 
 impl LineDraft {
-    /// The piece of the line: chosen by the first click.
+    /// The piece of the line: chosen by the first click. None while the line has no points.
     pub fn piece(&self) -> Option<PieceId> {
-        self.piece
+        self.piece.filter(|_| !self.points.is_empty())
     }
 
     /// The placed points, in mm, in order.
@@ -85,7 +93,7 @@ impl LineDraft {
             return;
         }
         self.finishing = false;
-        let piece = self.piece.or_else(|| engine.piece_at(at, tolerance));
+        let piece = self.piece().or_else(|| engine.piece_at(at, tolerance));
         self.cursor = Some(match piece {
             Some(piece) => place(engine, piece, at, tolerance, grid),
             None => grid.map_or(at, |step| at.snap_to_grid(step)),
@@ -114,7 +122,7 @@ impl LineDraft {
         let Some(point) = self.cursor else {
             return LineClick::Ignored;
         };
-        let Some(id) = self.piece.or_else(|| engine.piece_at(at, tolerance)) else {
+        let Some(id) = self.piece().or_else(|| engine.piece_at(at, tolerance)) else {
             return LineClick::NoPiece;
         };
         let Some(piece) = engine.piece(id) else {
@@ -138,31 +146,53 @@ impl LineDraft {
         }
         self.piece = Some(id);
         self.points.push(point);
+        self.removed.clear();
         LineClick::Added
     }
 
-    /// Removes the last point. False if there was none.
-    pub fn remove_last(&mut self) -> bool {
-        let removed = self.points.pop().is_some();
-        if self.points.is_empty() {
-            self.piece = None;
-        }
+    /// Removes the last point (Backspace, Undo). False if there was none. `revision` is the
+    /// project's revision now: [`LineDraft::put_back`] puts the point back only at the same
+    /// revision.
+    pub fn remove_last(&mut self, revision: u64) -> bool {
+        let Some(point) = self.points.pop() else {
+            return false;
+        };
+        self.removed.push(point, revision);
         if !self.can_finish() {
             self.finishing = false;
         }
-        removed
+        true
     }
 
-    /// Removes all points (Esc, a tool change, or after the line was added).
+    /// True if [`LineDraft::put_back`] can put a removed point back at the project's `revision`.
+    pub fn can_put_back(&self, revision: u64) -> bool {
+        self.removed.can(revision)
+    }
+
+    /// Puts back the last point that [`LineDraft::remove_last`] removed (Redo); the line keeps its
+    /// piece.
+    /// False if no point was removed, or if a point was added or the project changed since.
+    pub fn put_back(&mut self, revision: u64) -> bool {
+        let Some(point) = self.removed.pop(revision) else {
+            return false;
+        };
+        self.points.push(point);
+        self.finishing = false;
+        true
+    }
+
+    /// Removes all points (Esc, a tool change, or after the line was added). Nothing can be put
+    /// back after it.
     pub fn clear(&mut self) {
         self.points.clear();
+        self.removed.clear();
         self.piece = None;
         self.finishing = false;
     }
 
     /// The command that adds the line, with 2 or more points.
     pub fn command(&self) -> Option<Command> {
-        let piece = self.piece?;
+        let piece = self.piece()?;
         self.can_finish().then(|| Command::AddInternalLine {
             piece,
             points: self.points.clone(),
@@ -292,10 +322,26 @@ mod tests {
         engine.apply(command).unwrap();
         assert_eq!(engine.piece(piece).unwrap().internal_lines().len(), 1);
         assert_eq!(draft.path().unwrap().segments.len(), 1);
-        assert!(draft.remove_last());
-        assert!(draft.remove_last());
+        assert!(draft.remove_last(0));
+        assert!(draft.remove_last(0));
         assert_eq!(draft.piece(), None);
-        assert!(!draft.remove_last());
+        assert!(!draft.remove_last(0));
+        // Redo puts the points back, and the piece with the first one.
+        assert!(draft.put_back(0));
+        assert_eq!(draft.piece(), Some(piece));
+        assert!(draft.put_back(0));
+        assert_eq!(draft.points(), [p(20.0, 20.0), p(100.0, 50.0)]);
+        assert!(draft.can_finish());
+        assert!(!draft.put_back(0));
+        // Not after a new point (the revision rule is RedoStack's, redo.rs).
+        assert!(draft.remove_last(4));
+        assert_eq!(
+            draft.click(&engine, p(30.0, 30.0), 1.0, None),
+            LineClick::Added
+        );
+        assert!(!draft.can_put_back(4));
+        draft.clear();
+        assert_eq!(draft.piece(), None);
     }
 
     #[test]

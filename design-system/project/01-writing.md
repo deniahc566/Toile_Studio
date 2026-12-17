@@ -163,6 +163,7 @@ These terms were not in the final glossary. No Vietnamese source was checked for
 | fits, tight, too tight (the fit map) | vừa, chật, quá chật | common words |
 | measurements, default fabric, color code | số đo, vải mặc định, mã màu | common words |
 | untitled, sample, front, back (pieces) | chưa đặt tên, mẫu, thân trước, thân sau | common words (pattern making) |
+| remove (the last point of a drawing), cancel, close (an outline) | bỏ ("Bỏ điểm cuối"), huỷ, đóng ("Đóng chi tiết") | common words, ticket 43; "xoá" is delete (a command), "bỏ" takes a point away from an outline that is not a piece yet |
 
 ### Terms added for ticket 45: the library's fabrics (2026-12-17)
 

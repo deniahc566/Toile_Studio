@@ -88,6 +88,7 @@ body {
 .tl-btn--danger { background: var(--status-danger); color: var(--on-danger); }
 .tl-btn--danger:hover { background: var(--status-danger); filter: brightness(1.08); }
 .tl-btn--icon { padding: 0; width: var(--tl-h); }
+.tl-btn--dense { padding: 0 var(--space-2); gap: var(--space-1); }
 .tl-btn[aria-pressed="true"] { background: var(--surface-selected); }
 .tl-btn:disabled, .tl-btn[aria-disabled="true"] { background: var(--surface-control) var(--tl-hatch); color: var(--ink-muted); cursor: not-allowed; filter: none; }
 .tl-kbd { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
