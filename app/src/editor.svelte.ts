@@ -286,9 +286,26 @@ export class Editor implements EditHost, MarkHost {
   }
 
   /** Deletes the selected pieces (one undo step). */
+  /**
+   * Deletes the selected pieces and says so with Undo in the message (ticket 62: the design system
+   * prefers undo to a dialog). The message's Undo acts while nothing else changed.
+   */
   deleteSelected(): boolean {
     const pieces = this.selected;
-    return pieces.length > 0 && this.#engine.dispatch({ type: 'deletePieces', pieces });
+    if (pieces.length === 0) return false;
+    const name = this.pieces.find((piece) => piece.id === pieces[0])?.name ?? '';
+    if (!this.#engine.dispatch({ type: 'deletePieces', pieces })) return false;
+    const revision = this.#engine.snapshot?.revision;
+    const text = pieces.length === 1 ? t('pieces.deletedOne', { name }) : t('pieces.deletedMany', { count: pieces.length });
+    toast(text, {
+      action: {
+        label: t('history.undo'),
+        run: () => {
+          if (this.#engine.snapshot?.revision === revision) this.undo();
+        },
+      },
+    });
+    return true;
   }
 
   // ---- Points and curves (ticket 05) ----

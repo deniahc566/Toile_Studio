@@ -393,6 +393,30 @@ describe('pieces', () => {
     expect(nameField().value).toBe('Piece 3');
   });
 
+  it('a delete says what went, with Undo; the delete button is quiet (ticket 62)', async () => {
+    const user = userEvent.setup();
+    await renderWithPieces(2);
+    await user.click(within(tree()).getByText('Piece 1'));
+    const button = screen.getByRole('button', { name: 'Delete piece' });
+    expect(button.classList.contains('tl-btn--quiet-danger')).toBe(true);
+    await user.click(button);
+    expect(rows()).toEqual(['Piece 2']);
+    expect(toasts.items.map((item) => [item.text, item.action?.label])).toEqual([['Toile deleted the piece "Piece 1".', 'Undo']]);
+    toasts.items[0].action!.run();
+    await tick();
+    expect(rows()).toEqual(['Piece 1', 'Piece 2']);
+    // After another change the message's Undo does nothing (Edit > Undo is for that change).
+    toasts.clear();
+    await user.click(within(tree()).getByText('Piece 2'));
+    await user.keyboard('{Delete}');
+    const undo = toasts.items.at(-1)!.action!;
+    await user.click(within(tree()).getByText('Piece 1'));
+    await user.keyboard('{Delete}');
+    undo.run();
+    await tick();
+    expect(statusBar().textContent).toContain('0 pieces');
+  });
+
   it('Esc clears the selection; New project clears it too', async () => {
     const user = userEvent.setup();
     await renderWithPieces(1);

@@ -93,6 +93,9 @@ body {
 .tl-btn--ghost:hover { background: var(--surface-control); }
 .tl-btn--danger { background: var(--status-danger); color: var(--on-danger); }
 .tl-btn--danger:hover { background: var(--status-danger); filter: brightness(1.08); }
+/* The delete command of a panel: the danger color on no fill, a hairline in it, not a red block. */
+.tl-btn--quiet-danger { background: transparent; color: var(--status-danger); box-shadow: inset 0 0 0 1px var(--line); }
+.tl-btn--quiet-danger:hover { background: var(--surface-control); }
 .tl-btn--icon { padding: 0; width: var(--tl-h); }
 .tl-btn--dense { padding: 0 var(--space-2); gap: var(--space-1); }
 /* An icon button with a caption: at touch density the words show under the icon (as in the tool

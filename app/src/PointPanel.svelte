@@ -89,7 +89,7 @@ the selection before the field loses the focus: the text must go to the point th
           />
         </Prop>
         <div class="actions">
-          <Button variant="danger" icon={Trash2} onclick={() => editor.deletePoints()}>{t('undo.deletePoint')}</Button>
+          <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deletePoints()}>{t('undo.deletePoint')}</Button>
         </div>
       </InspectorSection>
     {/each}
@@ -133,7 +133,7 @@ the selection before the field loses the focus: the text must go to the point th
       </p>
       {#if points.length > 0}
         <div class="actions">
-          <Button variant="danger" icon={Trash2} onclick={() => editor.deletePoints()}>
+          <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deletePoints()}>
             {t(points.length > 1 ? 'undo.deletePoints' : 'undo.deletePoint')}
           </Button>
         </div>

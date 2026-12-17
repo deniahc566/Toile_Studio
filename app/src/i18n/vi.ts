@@ -269,6 +269,8 @@ export const vi: Record<MessageKey, string> = {
   'pieces.title': 'Các chi tiết',
   'pieces.empty': 'Chưa có chi tiết. Dùng Vẽ chi tiết (P) để thêm chi tiết.',
   'pieces.selected': 'Đã chọn {count} chi tiết.',
+  'pieces.deletedOne': 'Toile đã xoá chi tiết \"{name}\".',
+  'pieces.deletedMany': 'Toile đã xoá {count} chi tiết.',
 
   'piece.title': 'Chi tiết',
   'piece.width': 'Chiều rộng',

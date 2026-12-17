@@ -268,6 +268,8 @@ export const en = {
   'pieces.title': 'Pieces',
   'pieces.empty': 'No pieces. Use Draw piece (P) to add a piece.',
   'pieces.selected': '{count} pieces are selected.',
+  'pieces.deletedOne': 'Toile deleted the piece \"{name}\".',
+  'pieces.deletedMany': 'Toile deleted {count} pieces.',
 
   'piece.title': 'Piece',
   'piece.width': 'Width',

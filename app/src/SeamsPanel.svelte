@@ -156,14 +156,14 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
       {/if}
       <div class="actions">
         <Button icon={ArrowRightLeft} onclick={() => seams.flip(seam.id)}>{t('seam.flip')}</Button>
-        <Button variant="danger" icon={Trash2} onclick={() => seams.deleteSelected()}>{t('undo.deleteSeam')}</Button>
+        <Button variant="quiet-danger" icon={Trash2} onclick={() => seams.deleteSelected()}>{t('undo.deleteSeam')}</Button>
       </div>
     </InspectorSection>
   {:else if seams.selected.length > 1}
     <InspectorSection title={t('seam.title')}>
       <p class="empty">{t('seams.selected', { count: seams.selected.length })}</p>
       <div class="actions">
-        <Button variant="danger" icon={Trash2} onclick={() => seams.deleteSelected()}>{t('undo.deleteSeams')}</Button>
+        <Button variant="quiet-danger" icon={Trash2} onclick={() => seams.deleteSelected()}>{t('undo.deleteSeams')}</Button>
       </div>
     </InspectorSection>
   {/if}

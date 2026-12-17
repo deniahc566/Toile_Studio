@@ -347,7 +347,7 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
           {#if myFabrics.available}
             <Button icon={Bookmark} onclick={() => saveToMine(current)}>{t('fabric.saveToMine')}</Button>
           {/if}
-          <Button icon={Trash} variant="danger" onclick={() => remove(current)}>{t('undo.deleteFabric')}</Button>
+          <Button icon={Trash} variant="quiet-danger" onclick={() => remove(current)}>{t('undo.deleteFabric')}</Button>
         </div>
       {/each}
     {/if}

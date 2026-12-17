@@ -140,7 +140,7 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
       <AllowanceField {editor} pieces={[piece]} />
       <FoldPiece {editor} {piece} />
       <div class="actions">
-        <Button variant="danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePiece')}</Button>
+        <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePiece')}</Button>
       </div>
     </InspectorSection>
   {:else if editor.selected.length > 1}
@@ -148,7 +148,7 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
       <p class="empty">{t('pieces.selected', { count: editor.selected.length })}</p>
       <AllowanceField {editor} pieces={editor.selectedPieces} />
       <div class="actions">
-        <Button variant="danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePieces')}</Button>
+        <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePieces')}</Button>
       </div>
     </InspectorSection>
   {/if}
