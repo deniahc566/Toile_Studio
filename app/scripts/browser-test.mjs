@@ -3,7 +3,7 @@
 // what a person does: start a new project from the menu and with the keyboard, then reads the status bar;
 // draw pieces with clicks and taps, select, rename, delete, undo and redo them; Apple Pencil and touch
 // rules with synthetic PointerEvents (pen mode, palms, long press); autosave, reload, the Open project
-// dialog, export and open a .toile file, Export glTF (browser-test-export.mjs, with the Khronos validator); measure a fabric (browser-test-measure.mjs); install as an app (browser-test-pwa.mjs).
+// dialog, export and open a .toile file, Export glTF (browser-test-export.mjs, with the Khronos validator); measure a fabric (browser-test-measure.mjs); My fabrics across projects (browser-test-myfabrics.mjs); install as an app (browser-test-pwa.mjs).
 // The 2D canvas checks read pixels from screenshots and compare them with the canvas tokens (CSS variables).
 // Playwright is not a dependency: the test uses the copy on the machine (require('playwright')).
 // SCREENSHOTS=<folder> saves a screenshot of each view. ONLY=<text> runs only the checks whose name has <text>.
@@ -1508,6 +1508,7 @@ try {
   await (await import('./browser-test-remesh.mjs')).remeshChecks({ check, openDrawing, waitForStatus, canvasInfo, pageXY, afterFrames, shot }); // ticket 19
   await (await import('./browser-test-fabric.mjs')).fabricChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 18
   await (await import('./browser-test-measure.mjs')).measureChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 26
+  await (await import('./browser-test-myfabrics.mjs')).myFabricsChecks({ check, openDrawing, drawPiece, waitForStatus, shot, axe, waitForSaved }); // ticket 35
   await (await import('./browser-test-fold.mjs')).foldChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 09
   await (await import('./browser-test-allowance.mjs')).allowanceChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, shot, axe, waitForSaved }); // ticket 07
   await (await import('./browser-test-export.mjs')).exportChecks({ check, openDrawing, drawPiece, waitForStatus, shot }); // ticket 20

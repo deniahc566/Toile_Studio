@@ -5,7 +5,7 @@ toile_engine::measure: the conversions of the library presets). "Add fabric" sen
 `addMeasuredFabric`: a project fabric that keeps the measurements and the date, on the selected
 pieces. Thickness and friction take the typical values of the fabric type; the person can change
 them. A measurement that is not valid shows the engine's message at its field; a missing one shows
-after "Add fabric". The printable 41.5° guide (BendingGuide) is mounted while the dialog is open.
+after "Add fabric". "Add fabric" also keeps a copy in My fabrics (ticket 35) when the device can. The printable 41.5° guide (BendingGuide) is mounted while the dialog is open.
 -->
 <script lang="ts">
   import Printer from '@lucide/svelte/icons/printer';
@@ -23,6 +23,7 @@ after "Add fabric". The printable 41.5° guide (BendingGuide) is mounted while t
   import BendingGuide from './BendingGuide.svelte';
   import { RANGES } from './fabric.js';
   import MeasurePicture from './MeasurePicture.svelte';
+  import type { MyFabrics } from './my-fabrics.svelte.js';
   import { FIELDS, fixed, formatDate, gfPerCm, isoDate, newMeasurements, percent } from './measure.js';
 
   interface Props {
@@ -30,10 +31,12 @@ after "Add fabric". The printable 41.5° guide (BendingGuide) is mounted while t
     engine: EngineStore;
     /** The pieces that get the new fabric. */
     pieces: PieceId[];
+    /** My fabrics: the new fabric goes there too. Without it, only into the project. */
+    myFabrics?: MyFabrics;
     /** Today, YYYY-MM-DD (tests give their own). */
     today?: () => string;
   }
-  let { open = $bindable(false), engine, pieces, today = () => isoDate(new Date()) }: Props = $props();
+  let { open = $bindable(false), engine, pieces, myFabrics, today = () => isoDate(new Date()) }: Props = $props();
 
   const uid = $props.id();
   const fieldId = (field: MeasurementField) => `${uid}-${field}`;
@@ -112,6 +115,7 @@ after "Add fabric". The printable 41.5° guide (BendingGuide) is mounted while t
       document.getElementById(fieldId(first))?.focus();
       return;
     }
+    const known = new Set(engine.snapshot?.project?.fabrics.map((f) => f.id));
     const added = engine.dispatch({
       type: 'addMeasuredFabric',
       name,
@@ -121,6 +125,8 @@ after "Add fabric". The printable 41.5° guide (BendingGuide) is mounted while t
       pieces,
     });
     if (added) {
+      const fabric = engine.snapshot?.project?.fabrics.find((f) => !known.has(f.id));
+      if (fabric && myFabrics?.available) void myFabrics.save(fabric);
       open = false;
       measurements = newMeasurements('');
     }
@@ -159,6 +165,9 @@ after "Add fabric". The printable 41.5° guide (BendingGuide) is mounted while t
       </div>
       <p class="note">Toile uses typical values of the fabric type for the thickness and the friction. You can change them.</p>
       <p class="note">Toile keeps your measurements with the fabric, with the date: {formatDate(measurements.date)}.</p>
+      {#if myFabrics?.available}
+        <p class="note">Toile also saves the fabric to My fabrics. You can add it to other projects.</p>
+      {/if}
     </section>
 
     <section aria-labelledby="{uid}-weight">
