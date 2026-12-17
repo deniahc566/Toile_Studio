@@ -155,7 +155,6 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
     engine.dispatch({ type: 'deleteFabric', fabric: current.id });
   }
 
-  const fixed = (value: number, digits = 1) => num(value, digits);
 </script>
 
 {#if editor.canEdit && pieces.length > 0}
@@ -304,7 +303,7 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
 
     {#if lengths}
       <p class="note" data-testid="bending-length">
-        {t('fabric.bendingLength', { warp: fixed(lengths[0]), weft: fixed(lengths[1]) })}
+        {t('fabric.bendingLength', { warp: num(lengths[0], 1), weft: num(lengths[1], 1) })}
       </p>
     {/if}
     {#if longEdge && edgeLimit != null}

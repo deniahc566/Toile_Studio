@@ -63,7 +63,6 @@ export { isShortcutBlocked } from './shortcuts.js';
 export { evaluate, format, clamp, roundTo, decimalsOf } from './numeric.js';
 export { getToileSettings, getUiText, type ToileSettings, type Theme, type Density, type DensitySetting, type UiText } from './context.js';
 export {
-  LOCALES,
   browserLocale,
   isLocale,
   formatNumber,
