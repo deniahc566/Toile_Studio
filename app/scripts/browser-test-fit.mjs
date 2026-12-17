@@ -281,7 +281,7 @@ export async function fitMapChecks(h) {
     await context.close();
   });
 
-  await check('Fit map (ticket 33): the narrow bodice: the map runs with the cloth, at rest it is tight or too tight where it is stretched and fits elsewhere (GPU = CPU), a drag makes it tight; the glTF export does not change', async () => {
+  await check('Fit map (ticket 33): the narrow bodice: the map runs with the cloth, at rest it is tight or too tight where it is stretched and fits elsewhere (GPU = CPU), a drag stretches it; the glTF export does not change', async () => {
     const { context, page, problems } = await open3d();
     await openNarrowBodice(page);
     await closeMessages(page);
@@ -365,7 +365,10 @@ export async function fitMapChecks(h) {
     await fitButton(page).click();
 
     // A drag: take the front at a point that fits (the waist, in the middle) and pull it down
-    // 100 px; the cloth round the held point gets tight or too tight.
+    // 100 px (about 30 cm). The seams and the body hold the bodice, so the drag gives: since
+    // ticket 34 it pulls with at most 2 N (cotton poplin), spread over a patch, and the cloth round
+    // the held point stretches about 1 % (ticket 17's drag, one vertex with no limit: about 9 %,
+    // tight). The map follows the drag: the strain there rises, GPU = CPU.
     const box = p.box;
     const grip = front
       .filter((i) => checked.ok.length && now.gpu[i] <= 1.5 && inside(now, front, i) && evenAround(now, front, i, 'ok'))
@@ -379,15 +382,21 @@ export async function fitMapChecks(h) {
     await page.mouse.move(gx, gy + 100, { steps: 10 });
     await waitFrames(page, 40);
     const dragged = await cloth(page);
+    const pulled = await page.evaluate(() => window.__toileSimulation.drag());
+    const at = await page.evaluate((slot) => window.__toileSimulation.position(slot), pulled.slot);
+    const behind = Math.hypot(at[0] - pulled.targetX, at[1] - pulled.targetY, at[2] - pulled.targetZ);
     const near = front.filter((j) => Math.hypot(now.pattern[j * 3] - now.pattern[held.slot * 3], now.pattern[j * 3 + 1] - now.pattern[held.slot * 3 + 1]) <= 40);
+    const strainBefore = Math.max(...near.map((j) => now.gpu[j]));
     const strainNear = Math.max(...near.map((j) => dragged.gpu[j]));
-    const q = await picture(page);
-    const tightNear = near.filter((j) => dragged.gpu[j] >= 4).map((j) => look(q, [dragged.screen[j * 3], dragged.screen[j * 3 + 1]]).marked);
+    const draggedDifference = Math.max(...dragged.gpu.map((g, i) => Math.abs(g - dragged.cpu[i])));
     console.log(
-      `      drag: slot ${held.slot} at ${now.gpu[held.slot].toFixed(1)} % before; held 100 px down: up to ${strainNear.toFixed(1)} % within 40 mm, ${tightNear.length} slots there tight, ${(share(tightNear, (m) => m > 0.1) * 100).toFixed(0)} % of them marked`,
+      `      drag: slot ${held.slot} (${pulled.held} vertices held) at ${now.gpu[held.slot].toFixed(1)} % before; held 100 px down: ${(behind * 1000).toFixed(0)} mm from its target, up to ${strainNear.toFixed(1)} % within 40 mm (${strainBefore.toFixed(1)} % before); GPU − CPU at most ${draggedDifference.toExponential(1)} %`,
     );
-    assert.ok(strainNear >= 4, `the held cloth is tight (${strainNear} %)`);
-    assert.ok(tightNear.length > 0 && share(tightNear, (m) => m > 0.1) >= 0.8, 'the map shows it');
+    assert.ok(pulled.held > 1, 'the drag holds a patch');
+    assert.ok(behind > 0.1, `the seams and the body hold the cloth back: the drag gives (${behind} m)`);
+    assert.ok(strainNear >= strainBefore + 0.3, `the held cloth stretches (${strainBefore} -> ${strainNear} %)`);
+    assert.ok(strainNear < 10, `but it is not too tight (${strainNear} %)`);
+    assert.equal(draggedDifference, 0, 'the map is the CPU reference during the drag');
     await shot(page, 'fit-map-drag');
     await page.mouse.up();
     assert.deepEqual(problems, []);
