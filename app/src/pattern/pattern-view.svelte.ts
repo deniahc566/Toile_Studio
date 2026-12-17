@@ -294,6 +294,7 @@ export class PatternView {
       shiftKey: event.shiftKey,
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,
+      time: event.timeStamp,
       ...penData(event),
       ...position(event),
     });

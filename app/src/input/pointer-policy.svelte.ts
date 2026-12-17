@@ -57,6 +57,8 @@ export interface PointerSample extends PenData {
   button: number;
   x: number;
   y: number;
+  /** PointerEvent.timeStamp, ms. Optional (tests): then the policy's clock. */
+  time?: number;
 }
 
 /**
@@ -240,7 +242,11 @@ export class PointerPolicy<P extends PointerSample = PointerSample> {
     if (kindOf(p.pointerType) === 'pen') this.session.penUp(p.pointerId, this.#clock.now());
     const press = this.#presses.get(p.pointerId);
     if (!press) return;
+    // Held for LONG_PRESS_MS, but the timer has not run: on a busy main thread the browser can give
+    // the up before a late timer. It is a long press all the same (by the events' own times).
+    const late = press.state === 'held' && press.timer !== null && this.#heldFor(press, p) >= LONG_PRESS_MS;
     this.#forget(press);
+    if (late) return this.#longPress(press);
     if (press.state === 'held') {
       // A tap. In pen mode a finger does not tap, and a finger from before the pen touched down is a palm.
       if (press.route === 'navigate' || this.#stale(press)) return;
@@ -329,6 +335,12 @@ export class PointerPolicy<P extends PointerSample = PointerSample> {
   /** A held finger from before a pen touched down (on any canvas): likely the palm. */
   #stale(press: Press<P>): boolean {
     return press.kind === 'touch' && this.session.penDownSince(press.at);
+  }
+
+  /** How long `press` was down when `up` came, ms: from the events' times if both have one. */
+  #heldFor(press: Press<P>, up: P): number {
+    const [from, to] = [press.down.time, up.time];
+    return from !== undefined && to !== undefined ? to - from : this.#clock.now() - press.at;
   }
 
   #longPress(press: Press<P>) {
