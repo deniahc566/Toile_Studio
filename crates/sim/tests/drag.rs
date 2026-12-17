@@ -8,7 +8,7 @@
 //! `Grip::vertex` with `drag_with(target, 50, 100)` (a reach of 2 m: no limit). The tests print
 //! their numbers: `cargo test -p toile-sim --test drag -- --nocapture`.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use glam::{DVec2, DVec3, Vec3};
 use toile_engine::PieceId;
@@ -99,16 +99,25 @@ fn hanging(mesh: &Mesh, fabric: Fabric, pins: Pins) -> CpuSolver {
 }
 
 /// A 300 × 400 mm piece (the size of the browser test's) with `h` mm edges, hanging at rest
-/// (settled once for all the tests).
+/// (settled once for all the tests: a test that asks for a sheet another test is settling waits
+/// for it).
 fn sheet(fabric: Fabric, h: f64, pins: Pins) -> CpuSolver {
-    static SHEETS: Mutex<Vec<(String, CpuSolver)>> = Mutex::new(Vec::new());
+    type Sheets = Mutex<Vec<(String, Arc<OnceLock<CpuSolver>>)>>;
+    static SHEETS: Sheets = Mutex::new(Vec::new());
     let key = format!("{fabric:?} {h} {pins:?}");
-    if let Some((_, solver)) = SHEETS.lock().unwrap().iter().find(|(k, _)| *k == key) {
-        return solver.clone();
-    }
-    let solver = hanging(&rectangle(-150.0, 300.0, 400.0, h), fabric, pins);
-    SHEETS.lock().unwrap().push((key, solver.clone()));
-    solver
+    let cell = {
+        let mut sheets = SHEETS.lock().unwrap();
+        match sheets.iter().find(|(k, _)| *k == key) {
+            Some((_, cell)) => cell.clone(),
+            None => {
+                let cell = Arc::new(OnceLock::new());
+                sheets.push((key, cell.clone()));
+                cell
+            }
+        }
+    };
+    cell.get_or_init(|| hanging(&rectangle(-150.0, 300.0, 400.0, h), fabric, pins))
+        .clone()
 }
 
 /// The cloth under a ray from the front (+z, looking along −z) through (x, y), m.
