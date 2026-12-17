@@ -18,8 +18,8 @@ struct Params {
     // The seam spring count (ticket 16).
     springs: u32,
     _pad: u32,
-    // The seams' stiffness ramp (sew.rs `seam_ramp`): the growth of one step, the closed gap (m),
-    // the closing speed in one step (m), 0.
+    // The seams' numbers (sew.rs `seam_ramp`): the growth of one step, the closed gap (m), the
+    // closing speed in one step (m), the damping per metre of gap 1 / (SEAM_TOP_SPEED h) (1/m).
     seam: vec4<f32>,
 }
 
@@ -265,10 +265,14 @@ fn solve3(hessian: mat3x3<f32>, force: vec3<f32>) -> vec4<f32> {
 fn add_contact(force: vec3<f32>, hessian: mat3x3<f32>, x: vec3<f32>, previous: vec3<f32>, o: vec4<f32>, c: Contact, epsilon: f32) -> Equation {
     var out = Equation(force, hessian);
     let depth = c.distance - o.w;
-    if !(depth > 0.0) {
-        return out;
-    }
     let n = o.xyz;
+    if !(depth > 0.0) {
+        // Outside: the penalty counts only if the step without it ends inside (NaN: never).
+        let free = solve3(hessian, force);
+        if !(depth <= 0.0) || free.w == 0.0 || !(dot(n, free.xyz) < depth) {
+            return out;
+        }
+    }
     let k = c.stiffness;
     out.force = force + n * (k * depth);
     out.hessian = hessian + outer(n, n * k);
@@ -450,13 +454,16 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
             force -= ws * g;
             hessian += diagonal(w * w * g) + outer(ws, ws * curve);
         } else if kind == KIND_SPRING {
-            // A seam (ticket 16): energy.rs `spring_gap`.
+            // A seam (ticket 16) and its damper (ticket 31): energy.rs `spring_force`.
             let spring = springs[element];
             let gap = spring_gap(spring);
+            let before = spring_gap_before(spring);
             let w = spring.w[corner];
-            let kw = spring.stiffness.x * w;
-            force -= gap * kw;
-            hessian += diagonal(kw * w);
+            let k = spring.stiffness.x;
+            let d = k * sqrt(dot(before, before)) * params.seam.w;
+            let pull = gap * k + (gap - before) * d;
+            force -= pull * w;
+            hessian += diagonal((k + d) * w * w);
         }
     }
     // The body and the floor (ticket 15), after the elements.
@@ -526,6 +533,13 @@ fn update(@builtin(global_invocation_id) id: vec3<u32>) {
 fn spring_gap(spring: Spring) -> vec3<f32> {
     return positions[spring.v.x].xyz * spring.w.x + positions[spring.v.y].xyz * spring.w.y
         + positions[spring.v.z].xyz * spring.w.z;
+}
+
+// The gap at the start of the step (ticket 31: the seams' damper in `solve`).
+fn spring_gap_before(spring: Spring) -> vec3<f32> {
+    return slots[spring.v.x].previous.xyz * spring.w.x
+        + slots[spring.v.y].previous.xyz * spring.w.y
+        + slots[spring.v.z].previous.xyz * spring.w.z;
 }
 
 // energy.rs `sew_stiffness`: the new stiffness and gap.

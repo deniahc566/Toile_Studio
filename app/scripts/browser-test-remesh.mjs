@@ -50,9 +50,17 @@ export async function remeshChecks(h) {
     await waitForStatus(page, '2 pieces');
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS, { timeout: 30_000 });
 
-    // Simulate until the seams are closed and the garment is on the shoulders, then pause.
+    // Simulate until the seams are closed and the garment is on the shoulders, then pause. Since
+    // ticket 31 the seams close at frame 36 and the garment then settles down the shoulders for a
+    // few seconds, while the front's hem corner, the point edited below, folds and unfolds. An
+    // edit of a part folded over on itself maps the new strip across the fold and the cloth throws
+    // it out: a limit of `carry_state` (README, Edit while simulating). The same edit natively in
+    // cotton poplin, with the bending of ticket 32: at frames 130 to 160 a vertex at 0.84 to
+    // 1.03 m/s (edges of the new strip down to 0.79 of their length), from frame 200 to 400 at
+    // 0.29 to 0.44 m/s. (Before ticket 32 the corner was folded between frames 40 and 105: this
+    // check edited at frame 150, at frame 90 before ticket 31.)
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
-    await page.waitForFunction(() => window.__toileSimulation?.info().frames >= 90, null, { timeout: 120_000 });
+    await page.waitForFunction(() => window.__toileSimulation?.info().frames >= 240, null, { timeout: 300_000 });
     await page.getByRole('button', { name: 'Pause simulation' }).click();
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.simulation === 'paused', CANVAS);
     const built = await hook(page);

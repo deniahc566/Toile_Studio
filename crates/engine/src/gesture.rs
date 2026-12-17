@@ -81,6 +81,7 @@ impl Engine {
 fn same(a: &Project, b: &Project) -> bool {
     a.name == b.name
         && a.seams == b.seams
+        && a.fabrics == b.fabrics
         && a.pieces.len() == b.pieces.len()
         && a.pieces
             .iter()
@@ -236,5 +237,31 @@ mod tests {
             empty.apply(Command::BeginGesture),
             Err(crate::CommandError::NoProject)
         );
+    }
+
+    #[test]
+    fn a_gesture_that_only_changes_the_fabrics_is_a_step_and_can_cancel() {
+        let (mut engine, _) = engine();
+        engine.apply(Command::BeginGesture).unwrap();
+        engine
+            .apply(Command::AddFabric {
+                preset: "denim".to_owned(),
+                pieces: vec![],
+            })
+            .unwrap();
+        engine.apply(Command::CancelGesture).unwrap();
+        assert!(engine.project.as_ref().unwrap().fabrics.is_empty());
+        assert_eq!(engine.history.len(), (1, 0));
+        engine.apply(Command::BeginGesture).unwrap();
+        engine
+            .apply(Command::AddFabric {
+                preset: "denim".to_owned(),
+                pieces: vec![],
+            })
+            .unwrap();
+        engine.apply(Command::CommitGesture).unwrap();
+        assert_eq!(engine.history.len(), (2, 0));
+        engine.apply(Command::Undo).unwrap();
+        assert!(engine.project.as_ref().unwrap().fabrics.is_empty());
     }
 }

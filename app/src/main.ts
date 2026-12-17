@@ -11,6 +11,7 @@ import { EngineStore } from './engine.svelte.js';
 import { GpuStore } from './gpu.svelte.js';
 import { MeshStore } from './mesh/meshes.svelte.js';
 import { WorkerMeshRunner } from './mesh/worker-runner.js';
+import { MyFabrics } from './fabric/my-fabrics.svelte.js';
 import { ProjectSession } from './projects.svelte.js';
 import { isStandalone, localMemory, StoragePersistence } from './pwa/persistence.svelte.js';
 import { startPwa } from './pwa/start.js';
@@ -23,13 +24,17 @@ const gpu = new GpuStore();
 // The projects in OPFS (a storage worker) and autosave. It saves at once when the page goes away.
 // At the first change it asks the browser to keep the projects (persistent storage).
 const persistence = new StoragePersistence(navigator.storage, { memory: localMemory(), standalone: isStandalone() });
-const projects = new ProjectSession(engine, openProjectStorage(), { scratch: newWasmEngine, persistence });
+const storage = openProjectStorage();
+const projects = new ProjectSession(engine, storage, { scratch: newWasmEngine, persistence });
 projects.autosave.listen(window);
+// My fabrics (ticket 35) are in the same storage.
+const myFabrics = new MyFabrics(storage);
+void myFabrics.refresh();
 // Offline use and "Reload to update" (production builds); the theme color.
 startPwa({ flush: () => projects.autosave.flush() });
 // Piece meshes are made in a worker with its own instance of the engine module (mesh/).
 const meshes = new MeshStore(() => engine, () => new WorkerMeshRunner(wasmModule));
-mount(App, { target: document.getElementById('app')!, props: { engine, gpu, projects, meshes } });
+mount(App, { target: document.getElementById('app')!, props: { engine, gpu, projects, myFabrics, meshes } });
 const engineReady = engine.load(openWasmEngine);
 // Storage reads the last project while the engine loads; it opens when the engine is ready.
 void projects.restore(engineReady);

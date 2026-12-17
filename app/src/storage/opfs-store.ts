@@ -3,13 +3,15 @@
 //   toile/
 //     projects/<id>.0.toile, <id>.1.toile   two slots for each project (see slots.ts)
 //     last-project                          the ID of the project that was open last
+//     my-fabrics.0, my-fabrics.1            two slots for My fabrics (ticket 35): the same slot
+//                                           format as a project, the bytes are JSON (see below)
 //
 // Writes use a sync access handle: Safari has it (15.2+) only in a dedicated worker, and it does
 // not have createWritable() on the main thread for certain. There is no separate index file:
 // the slot headers have the name and the time, so the list is always the same as the files.
 // Every call reads the files again (no cache), so two tabs see the changes of each other.
 import { decodeSlot, encodeSlot, type Slot } from './slots.js';
-import { PROJECT_ID, type ProjectInfo, type StoredProject } from './types.js';
+import { PROJECT_ID, type MyFabric, type ProjectInfo, type StoredProject } from './types.js';
 
 // The parts of the OPFS API that the store uses. Tests give an in-memory copy (fake-opfs.ts).
 // Safari before 16.4 gives promises from getSize, truncate, flush and close: the store awaits them.
@@ -35,6 +37,11 @@ export interface DirectoryLike {
 
 const SLOT_FILE = /^([a-z0-9-]{1,64})\.([01])\.toile$/;
 const LAST = 'last-project';
+const FABRICS = 'my-fabrics';
+/** The JSON of My fabrics: `{ "format": "toile-my-fabrics", "version": 1, "fabrics": [...] }`. */
+const FABRICS_FORMAT = 'toile-my-fabrics';
+const FABRIC_ID = /^f[a-z0-9-]{1,63}$/;
+const NAME_LENGTH = 200;
 
 /** A missing file. (A DOMException; not `instanceof Error` in every environment.) */
 function isNotFound(error: unknown): boolean {
@@ -131,6 +138,59 @@ export class OpfsStore {
     await this.#writeFile(this.#folder, LAST, new TextEncoder().encode(id));
   }
 
+  /** My fabrics (ticket 35), in the order they were added. A damaged entry is left out. */
+  async listFabrics(): Promise<MyFabric[]> {
+    return (await this.#newestFabrics())?.fabrics ?? [];
+  }
+
+  async putFabric(fabric: MyFabric): Promise<void> {
+    const entry = checkFabric(fabric);
+    if (!entry) throw new Error('The fabric is not valid.');
+    await this.#changeFabrics((list) => {
+      const at = list.findIndex((f) => f.id === entry.id);
+      if (at < 0) list.push(entry);
+      else list[at] = entry;
+    });
+  }
+
+  async renameFabric(id: string, name: string): Promise<void> {
+    const clean = name.trim();
+    if (!clean || clean.length > NAME_LENGTH) throw new Error('The name is not valid.');
+    await this.#changeFabrics((list) => {
+      const fabric = list.find((f) => f.id === id);
+      if (fabric) fabric.name = clean;
+    });
+  }
+
+  async removeFabric(id: string): Promise<void> {
+    await this.#changeFabrics((list) => {
+      const at = list.findIndex((f) => f.id === id);
+      if (at >= 0) list.splice(at, 1);
+    });
+  }
+
+  /** Reads the list again (another tab may have changed it), changes it and writes it to the other slot. */
+  async #changeFabrics(change: (list: MyFabric[]) => void): Promise<void> {
+    const newest = await this.#newestFabrics();
+    const list = newest?.fabrics ?? [];
+    change(list);
+    const text = JSON.stringify({ format: FABRICS_FORMAT, version: 1, fabrics: list });
+    const header = { seq: (newest?.copy.header.seq ?? 0) + 1, name: 'My fabrics', modified: this.#now() };
+    const slot = newest?.slot === 0 ? 1 : 0;
+    await this.#writeFile(this.#folder, `${FABRICS}.${slot}`, encodeSlot(header, new TextEncoder().encode(text)));
+  }
+
+  async #newestFabrics(): Promise<{ slot: 0 | 1; copy: Slot; fabrics: MyFabric[] } | null> {
+    let newest: { slot: 0 | 1; copy: Slot; fabrics: MyFabric[] } | null = null;
+    for (const slot of [0, 1] as const) {
+      const data = await this.#readFile(this.#folder, `${FABRICS}.${slot}`);
+      const copy = data && decodeSlot(data);
+      const fabrics = copy && parseFabrics(copy.bytes);
+      if (copy && fabrics && (!newest || copy.header.seq > newest.copy.header.seq)) newest = { slot, copy, fabrics };
+    }
+    return newest;
+  }
+
   async #newest(id: string): Promise<Newest | null> {
     let newest: Newest | null = null;
     for (const slot of [0, 1] as const) {
@@ -171,4 +231,46 @@ function slotFile(id: string, slot: 0 | 1): string {
 
 function info(id: string, copy: Slot): ProjectInfo {
   return { id, name: copy.header.name, modified: copy.header.modified };
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const PROPERTIES = ['stretchWarp', 'stretchWeft', 'shear', 'bendWarp', 'bendWeft', 'density', 'thickness', 'friction'] as const;
+
+/** A fabric with the right shape (the engine checks the ranges when it goes into a project), or null. */
+export function checkFabric(value: unknown): MyFabric | null {
+  if (!isObject(value) || !isObject(value.properties)) return null;
+  const { id, name, color, properties, preset, measurements, added } = value;
+  if (typeof id !== 'string' || !FABRIC_ID.test(id)) return null;
+  if (typeof name !== 'string' || !name.trim() || name.length > NAME_LENGTH) return null;
+  if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/.test(color)) return null;
+  if (!PROPERTIES.every((key) => typeof properties[key] === 'number' && Number.isFinite(properties[key]))) return null;
+  if (preset !== null && typeof preset !== 'string') return null;
+  if (measurements !== null && !isObject(measurements)) return null;
+  if (typeof added !== 'number' || !Number.isSafeInteger(added) || added < 0) return null;
+  return {
+    id,
+    name: name.trim(),
+    color,
+    properties: Object.fromEntries(PROPERTIES.map((key) => [key, properties[key]])) as unknown as MyFabric['properties'],
+    preset,
+    measurements: measurements as MyFabric['measurements'],
+    added,
+  };
+}
+
+function parseFabrics(bytes: Uint8Array): MyFabric[] | null {
+  try {
+    const data: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (!isObject(data) || data.format !== FABRICS_FORMAT || data.version !== 1 || !Array.isArray(data.fabrics)) return null;
+    const seen = new Set<string>();
+    const list: MyFabric[] = [];
+    for (const item of data.fabrics) {
+      const fabric = checkFabric(item);
+      if (fabric && !seen.has(fabric.id)) list.push(fabric), seen.add(fabric.id);
+    }
+    return list;
+  } catch {
+    return null;
+  }
 }

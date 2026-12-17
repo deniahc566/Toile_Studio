@@ -22,6 +22,8 @@ import type {
   SegmentKind,
   SegmentSnapshot,
 } from './generated/toile_web.js';
+import { addMyFabric } from './fabric/my-fabrics.js';
+import type { MyFabric } from './storage/types.js';
 import type { MarkHost } from './pattern/mark-tools.svelte.js';
 import type { EditHost } from './pattern/select-tool.js';
 import { isApple, isModShiftShortcut, isModShortcut } from './shortcuts.js';
@@ -83,6 +85,11 @@ export class Editor implements EditHost, MarkHost {
   /** Adds a copy of a library fabric to the project and puts it on pieces: one undo step. */
   addFabric(preset: string, pieces: PieceId[]): boolean {
     return this.#engine.dispatch({ type: 'addFabric', preset, pieces });
+  }
+
+  /** Adds a copy of a fabric of My fabrics to the project and puts it on pieces: one undo step (ticket 35). */
+  addMyFabric(fabric: MyFabric, pieces: PieceId[]): boolean {
+    return addMyFabric(this.#engine, fabric, pieces) !== null;
   }
 
   /** True if the engine is ready and a project is open. */

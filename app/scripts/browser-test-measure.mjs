@@ -132,7 +132,7 @@ export async function measureChecks(h) {
     await page.emulateMedia({ media: 'screen' });
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid="bending-guide"]')).display), 'none');
 
-    // Add fabric: on the piece, under My fabrics, in its color in 3D.
+    // Add fabric: on the piece, under In this project, in its color in 3D.
     await dialog.getByRole('button', { name: 'Add fabric' }).click();
     await dialog.waitFor({ state: 'detached' });
     assert.equal(await page.locator('[data-testid="bending-guide"]').count(), 0);
@@ -140,7 +140,7 @@ export async function measureChecks(h) {
     assert.match(await fabricSelect.innerText(), /Canvas/);
     await fabricSelect.click();
     const listbox = page.getByRole('listbox');
-    await listbox.getByText('My fabrics').waitFor();
+    await listbox.getByText('In this project').waitFor();
     assert.equal(await listbox.getByRole('option', { name: 'Canvas' }).count(), 1);
     await page.keyboard.press('Escape');
     await listbox.waitFor({ state: 'detached' });

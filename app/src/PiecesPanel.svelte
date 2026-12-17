@@ -24,8 +24,9 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
   import { commonFabric, pieceFabricLook } from './fabric/fabric.js';
   import { defaultFabricPreset, fabricPresets, type FabricPreset } from './generated/toile_web.js';
   import { formatArea, formatLength } from './format.js';
+  import type { MyFabrics } from './fabric/my-fabrics.svelte.js';
 
-  let { editor }: { editor: Editor } = $props();
+  let { editor, myFabrics }: { editor: Editor; myFabrics?: MyFabrics } = $props();
 
   let presets: FabricPreset[] = [];
   function library(): FabricPreset[] {
@@ -78,21 +79,18 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
           {@const pieces = ids.map(Number)}
           {@const current = menuFabric(ids)}
           <MenuSub label="Fabric" icon={Shirt}>
-            {#each [{ title: 'My fabrics', own: true }, { title: 'Library fabrics', own: false }] as part (part.title)}
-              {@const list = editor.fabrics.filter((f) => Boolean(f.measurements) === part.own)}
-              {#if list.length > 0}
-                <MenuGroup label={part.title}>
-                  {#each list as fabric (fabric.id)}
-                    <MenuItem
-                      label={fabric.name}
-                      swatch={fabric.color}
-                      checked={current === fabric.id}
-                      onSelect={() => editor.setFabric(pieces, fabric.id)}
-                    />
-                  {/each}
-                </MenuGroup>
-              {/if}
-            {/each}
+            {#if editor.fabrics.length > 0}
+              <MenuGroup label="In this project">
+                {#each editor.fabrics as fabric (fabric.id)}
+                  <MenuItem
+                    label={fabric.name}
+                    swatch={fabric.color}
+                    checked={current === fabric.id}
+                    onSelect={() => editor.setFabric(pieces, fabric.id)}
+                  />
+                {/each}
+              </MenuGroup>
+            {/if}
             <MenuItem
               label={`Default fabric (${defaultPreset?.name ?? 'library'})`}
               swatch={defaultPreset?.color}
@@ -100,6 +98,13 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
               onSelect={() => editor.setFabric(pieces, null)}
             />
             <MenuSeparator />
+            {#if myFabrics && myFabrics.items.length > 0}
+              <MenuGroup label="Add from My fabrics">
+                {#each myFabrics.items as mine (mine.id)}
+                  <MenuItem label={mine.name} swatch={mine.color} onSelect={() => editor.addMyFabric(mine, pieces)} />
+                {/each}
+              </MenuGroup>
+            {/if}
             <MenuGroup label="Add from the library">
               {#each library() as preset (preset.key)}
                 <MenuItem

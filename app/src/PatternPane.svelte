@@ -24,7 +24,7 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
   import type { EngineStore } from './engine.svelte.js';
   import FoldMenuItems from './fold/FoldMenuItems.svelte';
   import { Engine } from './generated/toile_web.js';
-  import type { GpuStore } from './gpu.svelte.js';
+  import { noWebGpuAdvice, type GpuStore } from './gpu.svelte.js';
   import type { MeshStore } from './mesh/meshes.svelte.js';
   import LengthLabels from './pattern/LengthLabels.svelte';
   import SeamTags from './pattern/SeamTags.svelte';
@@ -192,7 +192,7 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
           {:else if gpu.status === 'unsupported'}
             <div class="notice" role="status">
               <p><strong>The 2D pattern cannot show.</strong></p>
-              <p>This browser does not have WebGPU. Use Safari 26 or later, Chrome or Edge.</p>
+              <p>{noWebGpuAdvice(navigator)}</p>
             </div>
           {:else if gpu.status === 'failed'}
             <div class="notice" role="status">
