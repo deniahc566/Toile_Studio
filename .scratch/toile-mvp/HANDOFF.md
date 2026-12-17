@@ -59,7 +59,13 @@ The new design-system artifact "Toile" is slug `501ce70c-32e1-4584-b617-75670886
 ## Order of work
 
 1. Running (agents, 2026-12-17): 43 (draft buttons on touch), 44 (mannequin measurements), 45 (as many library fabrics as sources allow: the user widened it).
-2. Queue, as agents free up (at most 3 at a time): 46 (self-collision and layers) → 47 (darts, pleats) → 48 (DXF-AAMA) → 49 (grading) → 27 (after 46 is merged: both change the solver).
+2. Queue, as agents free up (at most 3 at a time), in this order: 46 (self-collision and layers) → 47 (darts, pleats) → 48 (DXF-AAMA) → 49 (grading) → 50 (duplicate, rotate, mirror) → 51 (measure 2D and 3D) → 27 (nonlinear stretch) → 53 (buttons, zippers, topstitch) → 52 (tack, freeze, fold angle) → 55 (textures, prints, colorways) → 56 (advanced pattern tools) → 54 (elastic, shirring, fusing, shrinkage) → 57 (more mannequin measurements, bodies, poses) → 58 (stress and pressure maps) → 59 (render, snapshots, export formats) → 60 (tech pack, BOM, marker) → 61 (cloud, sharing, API).
+   Rules for the queue:
+   - The solver tickets never run at the same time (they change `cpu.rs`/`energy.rs`/`solver.wgsl`): 46 → 27 → 52 → 54. Start the next one only after the one before is merged.
+   - 57 after 44; 60 after 48, 49, 51, 53 and 55 (it prints their data); 58 after 27.
+   - 61 needs the user's decisions first (hosting, accounts, cost, privacy): ask before starting it.
+   - Skip a ticket whose blocker is not merged and take the next one.
+   The gap list (`.scratch/toile-mvp/gap-list.md`) says where each ticket comes from.
 3. 22 with the user (41 is live).
 4. Review with the user: the glossary rows added in ticket 39.
 

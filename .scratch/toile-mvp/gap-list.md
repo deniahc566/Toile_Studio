@@ -118,6 +118,8 @@ Ký hiệu: **Có** = Toile đã có · **Đang** = agent đang làm · **Chờ*
 
 ## Đề xuất thứ tự cho các mục Thiếu (sau hàng chờ 46 → 47 → 48 → 49 → 27)
 
+Đã thành ticket 50–61 (2026-12-17), theo đúng 12 mục dưới đây: 1 → 50, 2 → 51, 3 → 52, 4 → 53, 5 → 54, 6 → 55, 7 → 56, 8 → 57, 9 → 58, 10 → 59, 11 → 60, 12 → 61. Thứ tự chạy và các phụ thuộc: HANDOFF.md, "Order of work".
+
 1. **Lệnh chi tiết cơ bản:** nhân bản, xoay, lật, di chuyển bằng số; bản sao đối xứng liên kết. Nhỏ, dùng hằng ngày.
 2. **Đo trên rập và trên vải 3D.** Thợ rập cần ngay.
 3. **Ghim, đóng băng, góc gập đường may, kiểu đường may.** Cần cho cổ áo, nẹp, túi.
