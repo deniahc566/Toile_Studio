@@ -124,7 +124,8 @@ pub struct FabricPreset {
     pub thickness: f64,
     pub friction: f64,
     /// The drape coefficient that the source measured (Cusick: a 30 cm circle on an 18 cm disc),
-    /// %, if it gives one. The lab checks it within 10 points only for a
+    /// %, if it gives one: the median if it gives several values of one fabric (ticket 64: the
+    /// cotton interlock's four stitch lengths). The lab checks it within 10 points only for a
     /// [`BendingFrom::Measured`] bending; for the others it prints the difference (ticket 45).
     pub drape: Option<f64>,
     /// Where the bending comes from.
@@ -141,8 +142,8 @@ pub enum BendingFrom {
     Measured,
     /// Fitted to the measured drape coefficient (`drape`): the `B`, with the warp/weft ratio of
     /// the estimate it replaces, at which the preset drapes as measured on the lab's 5 mm mesh
-    /// (`DRAPE_AT_5_MM` in `crates/sim/tests/lab.rs`), inside a published range of the fabric. So
-    /// its drape checks nothing.
+    /// (`DRAPE_AT_5_MM` in `crates/sim/tests/lab.rs`), inside a published range of the fabric.
+    /// Several measured values of one fabric: their median. So its drape checks nothing.
     FittedToDrape,
     /// A range, a typical value or an assumption (the catalogs' `preset.<key>.assumed` say
     /// which). A preset whose `B` was chosen with its measured drape known but not fitted to it
@@ -530,7 +531,7 @@ pub const PRESETS: &[FabricPreset] = &[
         shear: Shear::Kes(0.4),
         thickness: 0.9,
         friction: 0.4,
-        drape: Some(41.0),
+        drape: Some(40.5),
         bending_from: BendingFrom::FittedToDrape,
     },
     FabricPreset {

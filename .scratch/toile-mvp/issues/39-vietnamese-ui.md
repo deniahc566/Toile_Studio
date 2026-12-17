@@ -135,6 +135,7 @@ Words of the knit presets' source texts. No Vietnamese source was checked: the u
 |---|---|---|
 | estimate (a value) | ước lượng | common word; no source checked |
 | geometric mean | trung bình nhân | the school mathematics term |
+| median | trung vị | the school mathematics term |
 | check (a value against a measurement) | kiểm chứng | common word; no source checked |
 | patent application | đơn sáng chế | plain words (the law's term is "đơn đăng ký sáng chế"); no source checked |
 
