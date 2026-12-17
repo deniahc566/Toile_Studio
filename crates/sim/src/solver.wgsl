@@ -51,6 +51,8 @@ struct Triangle {
     stiffness: vec4<f32>,
 }
 
+// A bending hinge (ticket 32, setup.rs `Hinge`): w.xyz the weights of the first three corners
+// (the fourth is minus their sum), w.w 1 / S².
 struct Hinge {
     v: vec4<u32>,
     w: vec4<f32>,
@@ -106,6 +108,8 @@ const KIND_SPRING: u32 = 2u;
 const ELEMENT_MASK: u32 = 0x0fffffffu;
 const WORKGROUP: u32 = 64u;
 const MOTION_WORKGROUP: u32 = 256u;
+// energy.rs `FOLD_CAP`: the largest sin²(θ / 2) a hinge's energy follows exactly.
+const FOLD_CAP: f32 = 0.99;
 // The distance outside the body's grid (body.rs `FAR`).
 const FAR: f32 = 1.0e9;
 
@@ -401,12 +405,23 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
             force -= block.gradient;
             hessian += block.hessian;
         } else if kind == KIND_HINGE {
+            // Bending (ticket 32): energy.rs `hinge_force`, ½ S² tan²(θ / 2).
             let hinge = hinges[element];
-            let sum = positions[hinge.v.x].xyz * hinge.w.x + positions[hinge.v.y].xyz * hinge.w.y
-                + positions[hinge.v.z].xyz * hinge.w.z + positions[hinge.v.w].xyz * hinge.w.w;
-            let w = hinge.w[corner];
-            force -= sum * w;
-            hessian += diagonal(w * w);
+            let x3 = positions[hinge.v.w].xyz;
+            let s = (positions[hinge.v.x].xyz - x3) * hinge.w.x + (positions[hinge.v.y].xyz - x3) * hinge.w.y
+                + (positions[hinge.v.z].xyz - x3) * hinge.w.z;
+            var w = -(hinge.w.x + hinge.w.y + hinge.w.z);
+            if corner < 3u {
+                w = hinge.w[corner];
+            }
+            let q = dot(s, s) * hinge.w.w;
+            let r = 1.0 / (1.0 - min(q, FOLD_CAP));
+            let g = r * r;
+            // No second term beyond the cap (the energy is quadratic there).
+            let curve = select(0.0, 4.0 * r * g * hinge.w.w, q <= FOLD_CAP);
+            let ws = s * w;
+            force -= ws * g;
+            hessian += diagonal(w * w * g) + outer(ws, ws * curve);
         } else if kind == KIND_SPRING {
             // A seam (ticket 16): energy.rs `spring_gap`.
             let spring = springs[element];
