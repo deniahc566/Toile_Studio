@@ -1,4 +1,5 @@
-//! Ticket 16: the seams of the pattern sew the pieces together in the simulation.
+//! Ticket 16: the seams of the pattern sew the pieces together in the simulation. Ticket 31: in
+//! the test fabric and in every fabric of the library, without a jerk.
 
 use std::sync::{Arc, OnceLock};
 
@@ -6,7 +7,7 @@ use glam::{DVec2, Vec3};
 use toile_avatar::mannequin;
 use toile_engine::geometry::Point;
 use toile_engine::sample::sample;
-use toile_engine::{Command, EdgeSpan, Engine, PieceId, PointId};
+use toile_engine::{Command, EdgeSpan, Engine, PRESETS, PieceId, PointId};
 use toile_mesher::{Mesh, mesh, mesh_inputs};
 use toile_sim::color::is_valid_coloring;
 use toile_sim::sew::{SEAM_CLOSED, seam_gaps};
@@ -36,24 +37,31 @@ fn bodice() -> (Engine, Vec<(PieceId, Mesh)>) {
     (engine, meshes)
 }
 
-/// The fabric of these tests: the test fabric of tickets 13, 15 and 25, which they were made with.
-/// With the default fabric (ticket 18, cotton poplin: stiffer in stretch, lighter) the bodice sews
-/// with a vertex at 8.3 m/s and the eased seam closes to 1.07 mm.
-const FABRIC: Fabric = Fabric::COTTON;
+/// The fabrics of these tests: the test fabric of tickets 13, 15 and 25 (ticket 16 was made with
+/// it) and the library's (ticket 18), by key. Before ticket 31, in the default fabric (cotton
+/// poplin: stiffer in stretch, lighter) the bodice sewed with a vertex at 8.3 m/s and the eased
+/// seam closed to 1.07 mm.
+fn fabrics() -> Vec<(&'static str, Fabric)> {
+    let mut fabrics = vec![("test", Fabric::COTTON)];
+    fabrics.extend(
+        PRESETS
+            .iter()
+            .map(|p| (p.key, Fabric::preset(p.key).unwrap())),
+    );
+    fabrics
+}
 
-/// The pieces of the cloth as the app takes them: the placed pieces of `meshes` (in [`FABRIC`]),
+/// The pieces of the cloth as the app takes them: the placed pieces of `meshes` in `fabric`,
 /// their seams, no pins on sewn pieces.
 fn placed<'a>(
     engine: &Engine,
     meshes: &'a [(PieceId, Mesh)],
+    fabric: Fabric,
 ) -> (Vec<ClothPiece<'a>>, Vec<ClothSeam>) {
     let mut pieces: Vec<ClothPiece<'a>> = meshes
         .iter()
         .filter_map(|(id, mesh)| ClothPiece::placed(engine.piece(*id)?, mesh, 1))
-        .map(|piece| ClothPiece {
-            fabric: FABRIC,
-            ..piece
-        })
+        .map(|piece| ClothPiece { fabric, ..piece })
         .collect();
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
@@ -70,10 +78,134 @@ fn max_gap(setup: &ClothSetup, x: &[Vec3]) -> f32 {
     seam_gaps(setup, x).fold(0.0, f32::max)
 }
 
+/// The frames the bodice has to come to rest in: 10 s.
+const FRAMES: usize = 600;
+
+/// The sample bodice sewn on the avatar, simulated until it is at rest by the app's rule (the app
+/// stops there) or for [`FRAMES`].
+struct Sewn {
+    /// The first frame with every seam closed (gap under 1 mm).
+    closed: Option<usize>,
+    /// The frame at which it is at rest.
+    rest: Option<usize>,
+    /// The fastest vertex in any frame, m/s.
+    fastest: f32,
+    /// At the end: the largest seam gap (m), the lowest and highest vertex (m), the elastic
+    /// energy (J).
+    gap: f32,
+    low: f32,
+    high: f32,
+    energy: f32,
+    /// The nearest vertex to the body (every 10 frames and at the end), m.
+    nearest: f64,
+}
+
+fn sew(fabric: Fabric) -> Sewn {
+    let (engine, meshes) = bodice();
+    let (pieces, seams) = placed(&engine, &meshes, fabric);
+    let setup = ClothSetup::sewn(&pieces, &seams).with_body(mannequin_body());
+    let params = SimParams::default();
+    let rest_frames = (REST_TIME / params.frame_time).round() as usize;
+    let mut solver = CpuSolver::new(setup, params);
+    let mut closed = None;
+    let mut calm_from = None;
+    let mut rest = None;
+    let mut nearest = f64::MAX;
+    let mut fastest = 0.0f32;
+    for frame in 1..=FRAMES {
+        solver.frame();
+        fastest = fastest.max(solver.max_speed());
+        if closed.is_none() && solver.max_seam_gap() < 2.0 * SEAM_CLOSED {
+            closed = Some(frame);
+        }
+        if is_calm(solver.rms_speed(), solver.max_speed()) {
+            let from = *calm_from.get_or_insert(frame);
+            if frame + 1 - from >= rest_frames {
+                rest = Some(frame);
+                break;
+            }
+        } else {
+            calm_from = None;
+        }
+        if frame % 10 == 0 {
+            nearest = nearest.min(nearest_to_the_body(&solver.x));
+        }
+    }
+    assert!(solver.x.iter().all(|x| x.is_finite()));
+    let (low, high) = solver.x.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| {
+        (lo.min(p.y), hi.max(p.y))
+    });
+    Sewn {
+        closed,
+        rest,
+        fastest,
+        gap: max_gap(solver.setup(), &solver.x),
+        low,
+        high,
+        energy: solver.elastic_energy(),
+        nearest: nearest.min(nearest_to_the_body(&solver.x)),
+    }
+}
+
+impl Sewn {
+    /// The rules of tickets 16 and 31 for the bodice sewn in the fabric `name`.
+    fn check(&self, name: &str) {
+        let Sewn {
+            closed,
+            rest,
+            fastest,
+            gap,
+            low,
+            high,
+            energy,
+            nearest,
+        } = *self;
+        println!(
+            "{name}: closed at frame {closed:?}, at rest at frame {rest:?}, fastest vertex \
+             {fastest:.2} m/s, seam gap {:.2} mm, nearest to the body {:.2} mm, y {low:.3}..{high:.3} \
+             m, elastic energy {energy:.4} J",
+            gap * 1000.0,
+            nearest * 1000.0
+        );
+        // The edges meet within a second (the shoulder seams start 27 cm apart and close at
+        // about `SEAM_SPEED` to `SEAM_TOP_SPEED`, 0.375 to 0.75 m/s).
+        assert!(
+            closed.is_some_and(|f| f <= 60),
+            "{name}: closed at frame {closed:?}"
+        );
+        // It comes to rest by the app's rule (frames 256 to 491 in the six fabrics: the cloth
+        // slides down the shoulders after the seams close, and its folds settle).
+        assert!(rest.is_some(), "{name}: not at rest after {FRAMES} frames");
+        // At rest the seams are closed: the gap is at most 1 mm everywhere.
+        assert!(
+            gap < 2.0 * SEAM_CLOSED,
+            "{name}: seam gap {} mm",
+            gap * 1000.0
+        );
+        // No vertex inside the body.
+        assert!(
+            nearest > 0.0,
+            "{name}: {} mm into the body",
+            -nearest * 1000.0
+        );
+        // It hangs on the shoulders (at 1.45–1.5 m) and does not slide down the body: the hem
+        // stays about where it started (the pattern is 54 cm long).
+        assert!(high > 1.45 && high < 1.56, "{name}: top at {high} m");
+        assert!(low > 0.95, "{name}: hem at {low} m");
+        // Sewn without a jerk: the fastest vertex below the test fabric's before ticket 31 (2.8
+        // m/s; 8.3 m/s in cotton poplin; 1.4–1.8 m/s now), and not crumpled at rest (a ramp on time
+        // alone left 0.009 J of membrane and bending energy in the test fabric; now 0.0006 J in
+        // silk satin to 0.0046 J in denim, which is stiffer in bending: the folds a garment
+        // settles into depend on its fabric and its mesh).
+        assert!(fastest < 2.5, "{name}: a vertex at {fastest} m/s");
+        assert!(energy < 0.008, "{name}: elastic energy {energy} J at rest");
+    }
+}
+
 #[test]
 fn the_sample_bodice_sews_into_a_garment_that_rests_on_the_shoulders() {
     let (engine, meshes) = bodice();
-    let (pieces, seams) = placed(&engine, &meshes);
+    let (pieces, seams) = placed(&engine, &meshes, Fabric::COTTON);
     assert_eq!(pieces.len(), 2);
     // The four seams, each with as many vertices on its two sides (`mesh_inputs`): a spring per
     // vertex pair.
@@ -101,68 +233,54 @@ fn the_sample_bodice_sews_into_a_garment_that_rests_on_the_shoulders() {
     assert!(is_valid_coloring(&colors, setup.elements()));
     assert!(setup.colors.len() <= 8, "{} colours", setup.colors.len());
 
-    let params = SimParams::default();
-    let rest_frames = (REST_TIME / params.frame_time).round() as usize;
-    let mut solver = CpuSolver::new(setup, params);
-    let mut closed = None;
-    let mut calm_from = None;
-    let mut rest = None;
-    let mut nearest = f64::MAX;
-    let mut fastest = 0.0f32;
-    for frame in 1..=420 {
-        solver.frame();
-        fastest = fastest.max(solver.max_speed());
-        if closed.is_none() && solver.max_seam_gap() < 2.0 * SEAM_CLOSED {
-            closed = Some(frame);
-        }
-        if is_calm(solver.rms_speed(), solver.max_speed()) {
-            let from = *calm_from.get_or_insert(frame);
-            if frame + 1 - from >= rest_frames {
-                rest.get_or_insert(frame);
-            }
-        } else {
-            calm_from = None;
-        }
-        if frame % 10 == 0 {
-            nearest = nearest.min(nearest_to_the_body(&solver.x));
-        }
-    }
-    assert!(solver.x.iter().all(|x| x.is_finite()));
-    let gap = max_gap(solver.setup(), &solver.x);
-    let (low, high) = solver.x.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| {
-        (lo.min(p.y), hi.max(p.y))
-    });
-    let energy = solver.elastic_energy();
-    println!(
-        "closed at frame {closed:?}, at rest at frame {rest:?}, fastest vertex {fastest:.2} m/s, \
-         seam gap {:.2} mm, nearest to the body {:.2} mm, y {low:.3}..{high:.3} m, elastic energy \
-         {energy:.4} J",
-        gap * 1000.0,
-        nearest * 1000.0
+    sew(Fabric::COTTON).check("test fabric");
+}
+
+/// Ticket 31: the bodice sews as smoothly in each fabric of the library (one test each, so they
+/// run side by side).
+fn sews_in(key: &str) {
+    let fabric = Fabric::preset(key).unwrap();
+    sew(fabric).check(key);
+}
+
+#[test]
+fn the_sample_bodice_sews_in_silk_satin() {
+    sews_in("silk-satin");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_cotton_poplin() {
+    sews_in("cotton-poplin");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_cotton_jersey() {
+    sews_in("cotton-jersey");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_wool_suiting() {
+    sews_in("wool-suiting");
+}
+
+#[test]
+fn the_sample_bodice_sews_in_denim() {
+    sews_in("denim");
+}
+
+#[test]
+fn every_fabric_of_the_library_has_a_bodice_test() {
+    let keys: Vec<&str> = PRESETS.iter().map(|p| p.key).collect();
+    assert_eq!(
+        keys,
+        [
+            "silk-satin",
+            "cotton-poplin",
+            "cotton-jersey",
+            "wool-suiting",
+            "denim"
+        ]
     );
-    // The edges meet within a second (they close at about `SEAM_SPEED`, 0.5 m/s, from 27 cm apart
-    // at the shoulders).
-    assert!(
-        closed.is_some_and(|f| f <= 60),
-        "closed at frame {closed:?}"
-    );
-    // It comes to rest by the app's rule within 6 s, and is still at rest at 7 s.
-    assert!(rest.is_some_and(|f| f <= 360), "at rest at frame {rest:?}");
-    assert!(calm_from.is_some(), "not at rest at the end");
-    // At rest the seams are closed: the gap is at most 1 mm everywhere.
-    assert!(gap < 2.0 * SEAM_CLOSED, "seam gap {} mm", gap * 1000.0);
-    // No vertex inside the body.
-    assert!(nearest > 0.0, "{} mm into the body", -nearest * 1000.0);
-    // It hangs on the shoulders (at 1.45–1.5 m) and does not slide down the body: the hem stays
-    // about where it started (the pattern is 54 cm long).
-    assert!(high > 1.45 && high < 1.56, "top at {high} m");
-    assert!(low > 0.95, "hem at {low} m");
-    // Sewn without a jerk: no vertex near the speed of a ramp on time alone (7 m/s here), and
-    // not crumpled at rest (that ramp left 0.009 J of membrane and bending energy; this one 0.0015
-    // J on this mesh, and 0.0014–0.0054 J on the meshes of the back drawn elsewhere in 2D: the
-    // folds a garment settles into depend on its mesh).
-    assert!(fastest < 5.0, "a vertex at {fastest} m/s");
-    assert!(energy < 0.008, "elastic energy {energy} J at rest");
 }
 
 /// A rectangle `width` × `height` mm at the origin (y down), as a new piece, and its points in
@@ -183,15 +301,16 @@ fn rectangle(engine: &mut Engine, width: f64, height: f64) -> (PieceId, Vec<Poin
     )
 }
 
-/// A piece flat in the plane z = 0, metres (y up), moved right by `offset` mm, without pins.
-fn flat(piece: PieceId, mesh: &Mesh, offset: f64) -> ClothPiece<'_> {
+/// A piece of `fabric` flat in the plane z = 0, metres (y up), moved right by `offset` mm,
+/// without pins.
+fn flat(piece: PieceId, mesh: &Mesh, offset: f64, fabric: Fabric) -> ClothPiece<'_> {
     ClothPiece {
         piece,
         mesh,
         generation: 1,
         warp: DVec2::Y,
         weft: DVec2::X,
-        fabric: FABRIC,
+        fabric,
         positions: mesh
             .positions
             .iter()
@@ -239,79 +358,95 @@ fn a_longer_side_is_eased_onto_a_shorter_one_along_the_whole_seam() {
         })
         .unwrap();
     let meshes = meshes(&engine);
-    let pieces = vec![flat(a, &meshes[0].1, 0.0), flat(b, &meshes[1].1, 220.0)];
-    let seams = cloth_seams(&engine, &pieces);
-    assert_eq!(seams.len(), 1);
-    let seam = &seams[0];
-    // The same number of vertices on the two sides: the 30 mm is spread over all the edges.
-    assert_eq!(seam.a.vertices.len(), seam.b.vertices.len());
-    let n = seam.a.vertices.len();
-    assert!(n >= 16, "{n} vertices");
-    let setup = ClothSetup::sewn(&pieces, &seams);
-    assert_eq!(setup.springs.len(), n);
-    let slot = |piece: usize, vertex: u32| setup.pieces[piece].slots[vertex as usize] as usize;
-    let side_a: Vec<usize> = seam.a.vertices.iter().map(|&v| slot(0, v)).collect();
-    let side_b: Vec<usize> = seam.b.vertices.iter().map(|&v| slot(1, v)).collect();
-    let pattern = setup.pattern.clone();
+    // In every fabric (ticket 31): the full stiffness of a seam follows the fabric's stretch
+    // stiffness, so the eased seam closes as well in denim as in the test fabric.
+    for (name, fabric) in fabrics() {
+        let pieces = vec![
+            flat(a, &meshes[0].1, 0.0, fabric),
+            flat(b, &meshes[1].1, 220.0, fabric),
+        ];
+        let seams = cloth_seams(&engine, &pieces);
+        assert_eq!(seams.len(), 1);
+        let seam = &seams[0];
+        // The same number of vertices on the two sides: the 30 mm is spread over all the edges.
+        assert_eq!(seam.a.vertices.len(), seam.b.vertices.len());
+        let n = seam.a.vertices.len();
+        assert!(n >= 16, "{n} vertices");
+        let setup = ClothSetup::sewn(&pieces, &seams);
+        assert_eq!(setup.springs.len(), n);
+        let slot = |piece: usize, vertex: u32| setup.pieces[piece].slots[vertex as usize] as usize;
+        let side_a: Vec<usize> = seam.a.vertices.iter().map(|&v| slot(0, v)).collect();
+        let side_b: Vec<usize> = seam.b.vertices.iter().map(|&v| slot(1, v)).collect();
+        let pattern = setup.pattern.clone();
 
-    let params = SimParams {
-        gravity: Vec3::ZERO,
-        ..SimParams::default()
-    };
-    let mut solver = CpuSolver::new(setup, params);
-    for _ in 0..120 {
-        solver.frame();
+        let params = SimParams {
+            gravity: Vec3::ZERO,
+            ..SimParams::default()
+        };
+        let mut solver = CpuSolver::new(setup, params);
+        let mut closed = None;
+        let mut fastest = 0.0f32;
+        for frame in 1..=120 {
+            solver.frame();
+            fastest = fastest.max(solver.max_speed());
+            if closed.is_none() && solver.max_seam_gap() < 2.0 * SEAM_CLOSED {
+                closed = Some(frame);
+            }
+        }
+        let x = &solver.x;
+        assert!(x.iter().all(|x| x.is_finite()));
+        let gap = max_gap(solver.setup(), x);
+        // How much each edge of B's side is shortened: its length now over its pattern length
+        // (mm).
+        let rest = |p: usize, q: usize| {
+            let d = [pattern[p][0] - pattern[q][0], pattern[p][1] - pattern[q][1]];
+            (d[0] * d[0] + d[1] * d[1]).sqrt() / 1000.0
+        };
+        let shares: Vec<f32> = side_b
+            .windows(2)
+            .map(|e| x[e[0]].distance(x[e[1]]) / rest(e[0], e[1]))
+            .collect();
+        let length =
+            |side: &[usize]| -> f32 { side.windows(2).map(|e| x[e[0]].distance(x[e[1]])).sum() };
+        let (least, most) = shares
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(lo, hi), &s| (lo.min(s), hi.max(s)));
+        println!(
+            "{name}: {n} vertices a side, closed at frame {closed:?}, fastest vertex {fastest:.2} \
+             m/s, gap {:.2} mm, sewn length A {:.1} mm B {:.1} mm, B's edges at \
+             {least:.3}..{most:.3} of their length",
+            gap * 1000.0,
+            length(&side_a) * 1000.0,
+            length(&side_b) * 1000.0
+        );
+        // Closed: the two sides are sewn point to point along the whole seam (before ticket 31
+        // the seam's ends stayed 0.67 mm open in the test fabric and up to 1.69 mm in denim).
+        assert!(gap < 2.0 * SEAM_CLOSED, "{name}: gap {} mm", gap * 1000.0);
+        for (&p, &q) in side_a.iter().zip(&side_b) {
+            assert!(x[p].distance(x[q]) < 2.0 * SEAM_CLOSED, "{name}");
+        }
+        // B's side is now as long as A's, so B is eased onto A; over the whole seam, not bunched
+        // at one end: each of B's edges is shortened by about the same share.
+        assert!((length(&side_a) - length(&side_b)).abs() < 2.0e-3, "{name}");
+        assert!(most < 1.0, "{name}: an edge of B is not eased: {most}");
+        assert!(
+            most - least < 0.05,
+            "{name}: B's edges are eased unevenly: {least}..{most}"
+        );
     }
-    let x = &solver.x;
-    assert!(x.iter().all(|x| x.is_finite()));
-    let gap = max_gap(solver.setup(), x);
-    // How much each edge of B's side is shortened: its length now over its pattern length (mm).
-    let rest = |p: usize, q: usize| {
-        let d = [pattern[p][0] - pattern[q][0], pattern[p][1] - pattern[q][1]];
-        (d[0] * d[0] + d[1] * d[1]).sqrt() / 1000.0
-    };
-    let shares: Vec<f32> = side_b
-        .windows(2)
-        .map(|e| x[e[0]].distance(x[e[1]]) / rest(e[0], e[1]))
-        .collect();
-    let length =
-        |side: &[usize]| -> f32 { side.windows(2).map(|e| x[e[0]].distance(x[e[1]])).sum() };
-    let (least, most) = shares
-        .iter()
-        .fold((f32::MAX, f32::MIN), |(lo, hi), &s| (lo.min(s), hi.max(s)));
-    println!(
-        "{n} vertices a side, gap {:.2} mm, sewn length A {:.1} mm B {:.1} mm, B's edges at \
-         {least:.3}..{most:.3} of their length",
-        gap * 1000.0,
-        length(&side_a) * 1000.0,
-        length(&side_b) * 1000.0
-    );
-    // Closed: the two sides are sewn point to point along the whole seam.
-    assert!(gap < 2.0 * SEAM_CLOSED, "gap {} mm", gap * 1000.0);
-    for (&p, &q) in side_a.iter().zip(&side_b) {
-        assert!(x[p].distance(x[q]) < 2.0 * SEAM_CLOSED);
-    }
-    // B's side is now as long as A's, so B is eased onto A; over the whole seam, not bunched at
-    // one end: each of B's edges is shortened by about the same share.
-    assert!((length(&side_a) - length(&side_b)).abs() < 2.0e-3);
-    assert!(most < 1.0, "an edge of B is not eased: {most}");
-    assert!(
-        most - least < 0.05,
-        "B's edges are eased unevenly: {least}..{most}"
-    );
 }
 
 #[test]
 fn a_piece_with_no_seam_to_another_piece_of_the_cloth_keeps_its_pins() {
     let (engine, meshes) = bodice();
     // The front alone: its seams go to the back, which is not in the cloth.
-    let (front, seams) = placed(&engine, &meshes[..1]);
+    let (front, seams) = placed(&engine, &meshes[..1], Fabric::default());
     assert_eq!(front.len(), 1);
     assert!(seams.is_empty());
     assert_eq!(front[0].pins.len(), 2);
     assert_eq!(front[0].gravity_start, None);
     // With the back: both are sewn, without pins.
-    let (both, seams) = placed(&engine, &meshes);
+    let (both, seams) = placed(&engine, &meshes, Fabric::default());
     assert_eq!(seams.len(), 4);
     assert!(both.iter().all(|p| p.pins.is_empty()));
 }

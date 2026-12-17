@@ -129,7 +129,8 @@ fn rested_bodice(cloth: Cloth) -> &'static Rested {
         let meshes = remesh(&engine, &mut SeamCounts::new(), &[]);
         let setup = build(&engine, &meshes, cloth);
         let mut solver = CpuSolver::new(setup.clone(), SimParams::default());
-        let rest = settle(&mut solver, 420);
+        // Frame 309 in the test fabric, 491 in cotton poplin (ticket 31; see `tests/sew.rs`).
+        let rest = settle(&mut solver, 600);
         println!("the bodice ({cloth:?} fabric) is at rest at frame {rest:?}");
         assert!(rest.is_some());
         Rested {

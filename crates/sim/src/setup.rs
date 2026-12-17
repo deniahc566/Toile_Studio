@@ -30,7 +30,7 @@ use crate::body::{Body, CONTACT_STIFFNESS, SKIN_OFFSET};
 use crate::color::color_vertices;
 use crate::fabric::Fabric;
 use crate::place::top_corners;
-use crate::sew::{ClothSeam, SEAM_START, SEAM_STIFFNESS, SewnSide, pair_sides};
+use crate::sew::{ClothSeam, SEAM_START, SewnSide, pair_sides, seam_stiffness};
 
 /// Adjacency entry kinds (the top two bits of an entry).
 pub const KIND_TRIANGLE: u32 = 0;
@@ -88,9 +88,10 @@ pub struct Hinge {
 /// vertex (the meshes of the two sides have matching vertices), or a place between two vertices
 /// (if they do not match). Its energy is `½ k |g|²` with the gap `g = Σ w_j x_j`; the gradient
 /// for corner `c` is `k w_c g`, the Hessian `k w_c² I` (constant). `k` starts soft and rises
-/// while the gap is open and closes slowly ([`crate::energy::sew_stiffness`], after each step):
-/// the seam pulls the pieces together at a moderate speed, and is as stiff as it needs to be to
-/// stay closed.
+/// while the gap is open and closes slowly ([`crate::energy::sew_stiffness`], after each step),
+/// and a damper on the gap keeps the pair from closing faster than
+/// [`crate::sew::SEAM_TOP_SPEED`] ([`crate::energy::spring_force`]): the seam pulls the pieces
+/// together at a moderate speed, and is as stiff as it needs to be to stay closed.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct Spring {
@@ -451,12 +452,14 @@ impl Builder {
         let (Some(a), Some(b)) = (side(&seam.a), side(&seam.b)) else {
             return;
         };
+        // Both pieces exist: their sides resolved.
+        let per_metre = seam_stiffness(&pieces[seam.a.piece].fabric, &pieces[seam.b.piece].fabric);
         for pair in pair_sides(&a, &b) {
             let [v0, v1, v2] = pair.vertices;
             if v0 == v1 || v0 == v2 {
                 continue;
             }
-            let full = SEAM_STIFFNESS * pair.length as f32;
+            let full = per_metre * pair.length as f32;
             self.springs.push(Spring {
                 v: [v0, v1, v2, if pair.t == 0.0 { 2 } else { 3 }],
                 w: [1.0, -(1.0 - pair.t as f32), -(pair.t as f32), 0.0],

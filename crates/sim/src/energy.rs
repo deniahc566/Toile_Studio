@@ -10,7 +10,8 @@
 //! - Bending: the quadratic model of Bergou et al. 2006 (constant Hessian), see [`crate::Hinge`].
 //! - Seams (ticket 16): a zero-length spring per sewn pair, `½ k |Σ w_j x_j|²` (constant
 //!   Hessian), see [`crate::Spring`]; its stiffness rises while it is open and closes slowly
-//!   ([`sew_stiffness`]).
+//!   ([`sew_stiffness`]); a damper on its gap keeps it from closing faster than
+//!   [`crate::sew::SEAM_TOP_SPEED`] (ticket 31, [`spring_force`]).
 //! - Inertia: `m / (2h²) |x − y|²`.
 //! - Contact with the body and the floor (ticket 15): [`contact_start`], [`add_contact`],
 //!   [`keep_out`].
@@ -76,6 +77,27 @@ pub fn hinge_sum(hinge: &Hinge, x: [Vec3; 4]) -> Vec3 {
 /// vertex, metres. The gradient for corner `c` is `k w_c` times this, the Hessian `k w_c² I`.
 pub fn spring_gap(spring: &Spring, x: [Vec3; 3]) -> Vec3 {
     x[0] * spring.w[0] + x[1] * spring.w[1] + x[2] * spring.w[2]
+}
+
+/// The gradient of a seam spring and its damper for `corner` in a step, and its Hessian block:
+/// `½ k |g|² + ½ d |g − g₀|²` with `g` the gap now ([`spring_gap`]), `g₀` the gap at the start of
+/// the step (`before`) and `d = k |g₀| ramp[3]` ([`crate::sew::seam_ramp`]: `1 / (V h)`, `V` =
+/// [`crate::sew::SEAM_TOP_SPEED`]). The second term is implicit damping of the gap's rate with
+/// `c = d h = k |g₀| / V`: a spring that pulls with `k |g|` closes at `V` at most, whatever its
+/// stiffness, and the damper fades as the gap closes (it does not change a closed seam). The
+/// same operations as the spring in `solve` in `solver.wgsl`.
+pub fn spring_force(
+    spring: &Spring,
+    corner: u32,
+    gap: Vec3,
+    before: Vec3,
+    ramp: [f32; 4],
+) -> (Vec3, Mat3) {
+    let w = spring.w[corner as usize];
+    let k = spring.stiffness[0];
+    let d = k * before.dot(before).sqrt() * ramp[3];
+    let pull = gap * k + (gap - before) * d;
+    (pull * w, Mat3::from_diagonal(Vec3::splat((k + d) * w * w)))
 }
 
 /// The energy of a seam spring at its stiffness now, J.
@@ -154,7 +176,14 @@ pub fn keep_out(step: Vec3, obstacle: Vec4, contact: &Contact) -> Vec3 {
 /// operations as `add_contact` in `solver.wgsl`.
 ///
 /// - Normal: a penalty `½ k (d₀ − d)²` while d < d₀ (the contact distance), Hessian `k n nᵀ`
-///   (Gauss–Newton: the body's curvature is left out).
+///   (Gauss–Newton: the body's curvature is left out). Also for a vertex outside whose Newton
+///   step without the penalty ends inside (ticket 31): the step is then the one of the penalty
+///   continued past d₀, which ends inside too, where the energy (convex along n) is least.
+///   Without this, a vertex that the cloth round it presses onto the body crossed d₀ in every
+///   iteration (in by the cloth's pull, with a step that does not see the penalty; out by the
+///   penalty) and ended each step at another depth: on the sewn sample bodice a vertex of the
+///   back's hem went 0.3 mm in and out every five steps (0.14 m/s) and the garment never came to
+///   rest.
 /// - Friction: lagged Coulomb friction as in IPC (Li et al. 2020) and VBD: the tangential motion
 ///   of the step `u = (I − n nᵀ)(x − previous)` meets `−μ λ f₁(|u|)/|u| u`, with
 ///   `f₁(y)/y = (2 − y/ε)/ε` below ε (static: a stiff spring back to where the step started) and
@@ -174,10 +203,17 @@ pub fn add_contact(
     epsilon: f32,
 ) -> (Vec3, Mat3) {
     let depth = contact.distance - obstacle.w;
-    if depth.is_nan() || depth <= 0.0 {
+    if depth.is_nan() {
         return (force, hessian);
     }
     let n = obstacle.truncate();
+    if depth <= 0.0 {
+        // Outside: the penalty counts only if the step without it ends inside.
+        match solve3(hessian, force) {
+            Some(free) if n.dot(free) < depth => {}
+            _ => return (force, hessian),
+        }
+    }
     let k = contact.stiffness;
     let force = force + n * (k * depth);
     let hessian = hessian + outer(n, n * k);
@@ -307,6 +343,68 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_seam_closes_no_faster_than_its_top_speed_whatever_its_stiffness() {
+        // Ticket 31: one corner of a pair, the other side held, a vertex too light to matter (the
+        // inertia left out): one Newton step from the gap at the start of the step.
+        let params = crate::SimParams::default();
+        let h = params.step();
+        let ramp = crate::sew::seam_ramp(&params);
+        let most = crate::sew::SEAM_TOP_SPEED * h;
+        for gap in [0.27f32, 0.01, 1.0e-4] {
+            let before = Vec3::new(gap, 0.0, 0.0);
+            for k in [1.0e-3f32, 1.0, 1.0e3, 1.0e6] {
+                let spring = Spring {
+                    v: [0, 1, 1, 2],
+                    w: [1.0, -1.0, 0.0, 0.0],
+                    stiffness: [k, k, 0.0, 0.0],
+                };
+                let (gradient, block) = spring_force(&spring, 0, before, before, ramp);
+                let step = solve3(block, -gradient).unwrap();
+                // Closes, never past the other side, at most `SEAM_TOP_SPEED h` in the step.
+                assert!(step.x < 0.0 && -step.x < gap, "gap {gap} k {k}: {step}");
+                assert!(-step.x <= most * 1.0001, "gap {gap} k {k}: {step}");
+                // The damper fades as the gap closes: a 0.1 mm gap closes almost all at once.
+                if gap < 0.1 * most {
+                    assert!(-step.x > 0.9 * gap, "gap {gap} k {k}: {step}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_vertex_pressed_onto_the_body_from_just_outside_stops_at_the_penalty() {
+        // Ticket 31: a vertex 6 µm outside its contact distance that the cloth round it presses
+        // onto the body (7 mN inward, a soft block). The step without the penalty would take it
+        // 0.35 mm in; with it, it stops where the piecewise energy is least, just inside.
+        let contact = Contact {
+            distance: 0.0021,
+            friction: 0.3,
+            stiffness: 1350.0,
+            pad: 0.0,
+        };
+        let n = Vec3::new(0.0, 0.6, 0.8);
+        let d = contact.distance + 6.0e-6;
+        let obstacle = n.extend(d);
+        let x = Vec3::new(0.1, 1.0, -0.1);
+        let force = -n * 7.0e-3;
+        let hessian = Mat3::from_diagonal(Vec3::splat(20.0));
+        let (f, hm) = add_contact(force, hessian, x, x, obstacle, &contact, 1.0e-6);
+        let step = solve3(hm, f).unwrap();
+        let least =
+            (contact.stiffness * (contact.distance - d) - 7.0e-3) / (20.0 + contact.stiffness);
+        assert!(
+            (n.dot(step) - least).abs() < 1.0e-8,
+            "{} vs {least}",
+            n.dot(step)
+        );
+        assert!(d + n.dot(step) < contact.distance);
+        assert!(d + n.dot(step) > contact.distance - 2.0e-5);
+        // A step that stays outside does not see the body.
+        let (f, hm) = add_contact(-force, hessian, x, x, obstacle, &contact, 1.0e-6);
+        assert_eq!((f, hm), (-force, hessian));
     }
 
     #[test]

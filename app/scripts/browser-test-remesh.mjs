@@ -50,9 +50,14 @@ export async function remeshChecks(h) {
     await waitForStatus(page, '2 pieces');
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS, { timeout: 30_000 });
 
-    // Simulate until the seams are closed and the garment is on the shoulders, then pause.
+    // Simulate until the seams are closed and the garment is on the shoulders, then pause. Since
+    // ticket 31 the seams close at frame 36 and the garment then settles down the shoulders: the
+    // front's hem corner, the point edited below, flaps over (folded up to 174° between frames 40
+    // and 105) and is flat again by frame 110. An edit of a corner folded over on itself maps the
+    // new strip across the fold (an edge at 0.45 of its length) and the cloth throws it out at
+    // 1.7 m/s: a limit of `carry_state` (README, Edit while simulating).
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
-    await page.waitForFunction(() => window.__toileSimulation?.info().frames >= 90, null, { timeout: 120_000 });
+    await page.waitForFunction(() => window.__toileSimulation?.info().frames >= 150, null, { timeout: 180_000 });
     await page.getByRole('button', { name: 'Pause simulation' }).click();
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.simulation === 'paused', CANVAS);
     const built = await hook(page);
