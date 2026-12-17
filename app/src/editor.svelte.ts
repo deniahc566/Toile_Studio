@@ -6,7 +6,13 @@
 // The selection has pieces, points and segments (a segment by its start point), or notches. The
 // pieces of the selected points, segments and notches are always selected too. Internal lines
 // (ticket 08) have points and segments like outlines.
-import { t, type MessageKey } from './i18n/i18n.svelte.js';
+//
+// Undo and Redo act on the draft first (ticket 43): while the outline, the internal line or the
+// Sew tool's side A has points, Undo removes the last one (the draft source of the constructor:
+// the 2D tools' active draft) and Redo puts it back while nothing else changed; else they undo
+// and redo commands.
+import { engineText, t, type MessageKey } from './i18n/i18n.svelte.js';
+import { lowerFirst } from './format.js';
 import { presetName } from './fabric/fabric.js';
 import { isShortcutBlocked, toast } from '@toile/ui';
 import type { EngineStore } from './engine.svelte.js';
@@ -50,6 +56,16 @@ export interface NotchInfo extends NotchSnapshot {
 /** The step of the arrow keys, mm (Shift: 10 times). */
 export const NUDGE_STEP = 1;
 
+/** A draft that Undo and Redo act on before the commands (ticket 43): the 2D tools' active draft. */
+export interface DraftHistory {
+  /** What Undo takes from the draft, a key of the catalogs ("draft.point"); null: Undo undoes a command. */
+  readonly undoLabel: MessageKey | null;
+  /** What Redo puts back in the draft; null: Redo redoes a command. */
+  readonly redoLabel: MessageKey | null;
+  undo(): boolean;
+  redo(): boolean;
+}
+
 export class Editor implements EditHost, MarkHost {
   #store: () => EngineStore;
   /** Can keep IDs that are not in the project now (after an undo): `selected` leaves them out, and a redo selects them again. */
@@ -60,9 +76,15 @@ export class Editor implements EditHost, MarkHost {
   /** The selected notches (never with points or segments). */
   #notches: NotchId[] = $state([]);
 
-  /** `engine` gives the engine store (a function, so a component can pass its prop). */
-  constructor(engine: () => EngineStore) {
+  #draft: () => DraftHistory | null;
+
+  /**
+   * `engine` gives the engine store (a function, so a component can pass its prop). `draft` gives
+   * the draft that Undo and Redo act on first (ticket 43), or null.
+   */
+  constructor(engine: () => EngineStore, draft: () => DraftHistory | null = () => null) {
     this.#store = engine;
+    this.#draft = draft;
   }
 
   get #engine(): EngineStore {
@@ -170,11 +192,27 @@ export class Editor implements EditHost, MarkHost {
   }
 
   get canUndo(): boolean {
-    return this.#engine.status === 'ready' && this.undoLabel !== null;
+    return this.#engine.status === 'ready' && (this.#draft()?.undoLabel != null || this.undoLabel !== null);
   }
 
   get canRedo(): boolean {
-    return this.#engine.status === 'ready' && this.redoLabel !== null;
+    return this.#engine.status === 'ready' && (this.#draft()?.redoLabel != null || this.redoLabel !== null);
+  }
+
+  /** The text of Undo in the Edit menu: "Undo point" while a draft has points, "Undo add piece", or "Undo". */
+  get undoText(): string {
+    return this.#historyText('undo', this.#draft()?.undoLabel ?? null, this.undoLabel);
+  }
+
+  /** The text of Redo in the Edit menu: "Redo point", "Redo add piece", or "Redo". */
+  get redoText(): string {
+    return this.#historyText('redo', this.#draft()?.redoLabel ?? null, this.redoLabel);
+  }
+
+  #historyText(verb: 'undo' | 'redo', draftKey: MessageKey | null, commandLabel: string | null): string {
+    const action = draftKey ? t(draftKey) : commandLabel ? engineText({ key: commandLabel }) : null;
+    if (action === null) return t(verb === 'undo' ? 'history.undo' : 'history.redo');
+    return t(verb === 'undo' ? 'history.undoAction' : 'history.redoAction', { action: lowerFirst(action) });
   }
 
   /** Selects pieces. Selected points and segments of other pieces are no longer selected. */
@@ -218,12 +256,20 @@ export class Editor implements EditHost, MarkHost {
     this.#notches = [];
   }
 
+  /** Removes the draft's last point (ticket 43), else undoes the last command. */
   undo(): boolean {
-    return this.canUndo && this.#engine.dispatch({ type: 'undo' });
+    if (this.#engine.status !== 'ready') return false;
+    const draft = this.#draft();
+    if (draft?.undoLabel && draft.undo()) return true;
+    return this.undoLabel !== null && this.#engine.dispatch({ type: 'undo' });
   }
 
+  /** Puts back the draft's point that Undo removed while nothing else changed, else redoes the last undone command. */
   redo(): boolean {
-    return this.canRedo && this.#engine.dispatch({ type: 'redo' });
+    if (this.#engine.status !== 'ready') return false;
+    const draft = this.#draft();
+    if (draft?.redoLabel && draft.redo()) return true;
+    return this.redoLabel !== null && this.#engine.dispatch({ type: 'redo' });
   }
 
   /** Sends an addPiece command and selects the new piece. False if the engine refused it. */
@@ -404,7 +450,7 @@ export class Editor implements EditHost, MarkHost {
    * key (then prevent its default).
    */
   keydown(event: KeyboardEvent): boolean {
-    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return false;
+    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target, event)) return false;
     if (isModShortcut(event, 'z')) {
       this.undo();
       return true;

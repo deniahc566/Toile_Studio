@@ -113,19 +113,25 @@ export const en = {
 
   'gpu.deviceStopped': 'The graphics device stopped. Reload the page.',
 
-  'draw.hintClose': 'Click the first point or use Enter to close the piece. Esc cancels.',
-  'draw.hintMore': 'Click to add points. A piece needs 3 or more points. Esc cancels.',
+  'draw.hintClose': 'Click or tap the first point, or select Close piece (Enter). Select Cancel (Esc) to stop.',
+  'draw.hintMore': 'Click or tap to add points. A piece needs 3 or more points. Select Cancel (Esc) to stop.',
   'draw.hintFirst': 'Click or tap to add the first point of a piece.',
 
-  'mark.lineFinish': 'Click the last point or use Enter to add the line. Esc cancels.',
-  'mark.lineMore': 'Click to add points inside the piece. A line needs 2 or more points. Esc cancels.',
+  'draft.removeLast': 'Remove last point',
+  'draft.closePiece': 'Close piece',
+  'draft.point': 'Point',
+  'draft.sewPoint': 'Point',
+  'draft.sewEdge': 'Edge',
+
+  'mark.lineFinish': 'Click or tap the last point, or select Add internal line (Enter). Select Cancel (Esc) to stop.',
+  'mark.lineMore': 'Click or tap to add points inside the piece. A line needs 2 or more points. Select Cancel (Esc) to stop.',
   'mark.lineStart': 'Click inside a piece or on its outline to start an internal line.',
   'mark.notch': 'Click or tap on an outline to add a notch.',
   'mark.grain': 'Drag on a piece to draw its grainline.',
 
-  'sew.hintLast': 'Click the last point of side {side}. Esc cancels.',
+  'sew.hintLast': 'Click or tap the last point of side {side}. Select Cancel (Esc) to stop.',
   'sew.hintA': 'Click or tap an edge for side A, or click two points of an outline.',
-  'sew.hintB': 'Side A: {count} {count|edge|edges}{length}. Click an edge for side B, or the next edge to add it to side A. Esc cancels.',
+  'sew.hintB': 'Side A: {count} {count|edge|edges}{length}. Click or tap an edge for side B, or the next edge to add it to side A. Select Cancel (Esc) to stop.',
 
   'mark.lineOutside': 'An internal line must stay inside its piece. Click inside the outline or on it.',
   'mark.lineNoPiece': 'Click inside a piece to start an internal line.',

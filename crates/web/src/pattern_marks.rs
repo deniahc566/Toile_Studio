@@ -31,6 +31,8 @@ export interface LineDraftSnapshot {
   finishing: boolean;
   /** The piece of the line (chosen by the first point), or null. */
   piece: PieceId | null;
+  /** True when linePutBack() can put back a point that lineBack() removed (Redo, ticket 43). */
+  canPutBack: boolean;
 }
 
 /** What a click with the Internal line tool did: added a point, asks to finish (send lineCommand()), or nothing: the point or the line to it is outside the piece, the first click is not on a piece, or nothing to do. */
@@ -65,6 +67,7 @@ struct LineDraftSnapshot {
     can_finish: bool,
     finishing: bool,
     piece: Option<PieceId>,
+    can_put_back: bool,
 }
 
 /// The marks of one piece: its internal lines (the selected segments in the selection color), its
@@ -222,6 +225,7 @@ impl PatternCanvas {
             can_finish: line.can_finish(),
             finishing: line.finishing(),
             piece: line.piece(),
+            can_put_back: line.can_put_back(self.engine.borrow().revision()),
         })
     }
 
@@ -264,11 +268,22 @@ impl PatternCanvas {
         .to_owned()
     }
 
-    /// Removes the last point of the internal line. False if there was none.
+    /// Removes the last point of the internal line (Backspace, Remove last point, Undo). False if
+    /// there was none.
     #[wasm_bindgen(js_name = lineBack)]
     pub fn line_back(&mut self) -> bool {
         self.overlay_version += 1;
-        self.marks.line.remove_last()
+        let revision = self.engine.borrow().revision();
+        self.marks.line.remove_last(revision)
+    }
+
+    /// Puts back the last point that `lineBack` removed (Redo, ticket 43). False if a point was
+    /// added or the project changed since.
+    #[wasm_bindgen(js_name = linePutBack)]
+    pub fn line_put_back(&mut self) -> bool {
+        self.overlay_version += 1;
+        let revision = self.engine.borrow().revision();
+        self.marks.line.put_back(revision)
     }
 
     /// Removes all points of the internal line (Esc, another tool, or after the line was added).
