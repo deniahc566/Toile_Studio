@@ -714,7 +714,9 @@ impl GpuCloth {
                 "the cloth ({count} vertices) needs a {largest}-byte buffer"
             )));
         }
-        if count.max(element_count(&setup)).div_ceil(WORKGROUP as usize)
+        if count
+            .max(element_count(&setup))
+            .div_ceil(WORKGROUP as usize)
             > limits.max_compute_workgroups_per_dimension as usize
         {
             return Err(LimitError(format!(
@@ -822,9 +824,8 @@ impl GpuCloth {
         // The uniforms: the params at 0, the colour ranges after, one per stride.
         let stride = pipelines.range_stride as usize;
         let mut uniforms = vec![0u8; stride * (1 + setup.colors.len())];
-        uniforms[..std::mem::size_of::<ParamsUniform>()].copy_from_slice(bytemuck::bytes_of(
-            &ParamsUniform::new(&params, &setup),
-        ));
+        uniforms[..std::mem::size_of::<ParamsUniform>()]
+            .copy_from_slice(bytemuck::bytes_of(&ParamsUniform::new(&params, &setup)));
         let mut range_offsets = Vec::with_capacity(setup.colors.len());
         for (c, colour) in setup.colors.iter().enumerate() {
             let offset = stride * (1 + c);

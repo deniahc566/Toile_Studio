@@ -265,9 +265,10 @@ fn strip_release(h: f64, params: SimParams) -> (f64, f64) {
 fn a_stiff_strip_released_flat_gains_no_energy_at_any_mesh_edge() {
     // Ticket 42 (found by ticket 38): at 6 steps of 6 sweeps the strip swung as a stiff flap
     // about the clamp's line of hinges, 45° past the vertical, and gained 0.29, 0.84, 1.24, 1.13
-    // and 0.78 mJ at 5, 7, 10, 14 and 20 mm, where gravity gives it about 0.3 mJ (converged, at
-    // 6 × 100 sweeps, it gained 0.07 mJ at 10 mm). The energy check of each step
-    // (energy.rs `limit_energy`) takes off what a step gains, within its slack (16 nJ here).
+    // and 0.78 mJ at 5, 7, 10, 14 and 20 mm, where gravity gives it about 0.35 mJ (converged runs
+    // lose energy, ticket 38). The energy check of each step (energy.rs `limit_energy`) takes
+    // off what a step gains, within its slack (10⁻⁵ J per kg): now its energy never rises above
+    // the start.
     for h in [5.0, 7.0, 10.0, 14.0, 20.0] {
         let (gain, given) = strip_release(h, SimParams::INTERACTIVE);
         println!(
