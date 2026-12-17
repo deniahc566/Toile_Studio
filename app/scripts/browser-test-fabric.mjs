@@ -192,4 +192,87 @@ export async function fabricChecks(h) {
     assert.deepEqual(problems, []);
     await context.close();
   });
+
+  await check('Fabric from the pieces list (ticket 37): two pieces, Denim from the list menu; the inspector and the 3D view show it on both; keyboard; axe', async () => {
+    const { context, page, problems } = await open3d();
+    for (let i = 0; i < 2; i++) await page.keyboard.press('-');
+    await drawPiece(page, RECT);
+    await waitForStatus(page, '1 piece');
+    await drawPiece(page, [[170, -100], [240, -100], [240, 100], [170, 100]]);
+    await waitForStatus(page, '2 pieces');
+    await page.keyboard.press('v');
+    for (const [name, point] of [['Piece 1', 'torso-front'], ['Piece 2', 'hips-front']]) {
+      await page.getByRole('treeitem', { name }).click();
+      const box = await page.locator(`[data-point="${point}"]`).boundingBox({ timeout: 10_000 });
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    }
+    await waitForPlaced(page, 2);
+
+    // Each row has the fabric in its name and a swatch.
+    const rows = page.getByRole('tree', { name: 'Pieces' }).getByRole('treeitem');
+    assert.deepEqual(await rows.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label'))), [
+      'Piece 1, Cotton poplin',
+      'Piece 2, Cotton poplin',
+    ]);
+    assert.equal(await page.locator('.tl-tree__swatch').count(), 2);
+
+    // Select both: the menu opens from the keyboard (Shift + F10); the arrows open the submenu.
+    await page.getByRole('treeitem', { name: 'Piece 1' }).click();
+    await page.getByRole('treeitem', { name: 'Piece 2' }).click({ modifiers: ['Control'] });
+    await page.getByRole('treeitem', { name: 'Piece 2' }).focus();
+    await page.keyboard.press('Shift+F10');
+    const trigger = page.getByRole('menuitem', { name: 'Fabric', exact: true });
+    await trigger.waitFor();
+    await page.waitForFunction(() => document.activeElement?.closest('[role="menu"]') != null);
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await trigger.evaluate((el) => el === document.activeElement), true, 'the Fabric item has the focus');
+    await page.keyboard.press('ArrowRight');
+    await page.getByRole('menuitem', { name: 'Denim', exact: true }).waitFor();
+    assert.ok(await page.getByRole('menuitemcheckbox', { name: 'Default fabric (Cotton poplin)' }).isVisible());
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-context-menu-sub-content]') != null), true, 'the arrows move in the submenu');
+    await axe(page, 'fabric submenu of the pieces list');
+    await shot(page, 'fabric-submenu');
+    await page.keyboard.press('ArrowLeft');
+    await page.getByRole('menuitem', { name: 'Denim', exact: true }).waitFor({ state: 'detached' });
+    assert.equal(await trigger.evaluate((el) => el === document.activeElement), true, 'Left closes the submenu and returns to Fabric');
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents !== 'none');
+
+    // Right click on a selected row: Denim from the library on both pieces.
+    const before = await picture(page);
+    assert.ok(count(before, blue) < 100, `no blue before: ${where(before, blue)}`);
+    await page.getByRole('treeitem', { name: 'Piece 2' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Fabric', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Denim', exact: true }).click();
+    await page.getByRole('menu').first().waitFor({ state: 'detached' });
+    await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents !== 'none');
+    assert.equal(await undoLabel(page), 'Undo add fabric');
+
+    // The list: both rows say Denim. The inspector: both pieces selected show Denim.
+    assert.deepEqual(await rows.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label'))), ['Piece 1, Denim', 'Piece 2, Denim']);
+    const fabricSelect = page.getByRole('combobox', { name: 'Fabric', exact: true });
+    assert.match(await fabricSelect.innerText(), /Denim/);
+    for (const name of ['Piece 1', 'Piece 2']) {
+      await page.getByRole('treeitem', { name }).click();
+      assert.match(await fabricSelect.innerText(), /Denim/, `${name} has Denim in the inspector`);
+    }
+    // The 3D view: both pieces are blue (one fabric, so one color).
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Escape');
+    await page.getByTestId('bending-length').waitFor({ state: 'detached' });
+    const after = await picture(page);
+    console.log(`      two denim pieces: ${count(after, blue)} blue px`);
+    assert.ok(count(after, blue) > 800, `both pieces show in denim: ${where(after, blue)}`);
+
+    // One undo step puts the default fabric back on both.
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    assert.deepEqual(await rows.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label'))), [
+      'Piece 1, Cotton poplin',
+      'Piece 2, Cotton poplin',
+    ]);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
 }

@@ -4,17 +4,47 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
 -->
 <script lang="ts">
   import Trash2 from '@lucide/svelte/icons/trash-2';
-  import { Button, InspectorSection, PieceIcon, Prop, TextField, TreeList, type TreeNode } from '@toile/ui';
+  import Shirt from '@lucide/svelte/icons/shirt';
+  import {
+    Button,
+    InspectorSection,
+    MenuGroup,
+    MenuItem,
+    MenuSeparator,
+    MenuSub,
+    PieceIcon,
+    Prop,
+    TextField,
+    TreeList,
+    type TreeNode,
+  } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import AllowanceField from './allowance/AllowanceField.svelte';
   import FoldPiece from './fold/FoldPiece.svelte';
+  import { commonFabric, pieceFabricLook } from './fabric/fabric.js';
+  import { defaultFabricPreset, fabricPresets, type FabricPreset } from './generated/toile_web.js';
   import { formatArea, formatLength } from './format.js';
 
   let { editor }: { editor: Editor } = $props();
 
+  let presets: FabricPreset[] = [];
+  function library(): FabricPreset[] {
+    if (presets.length === 0) presets = fabricPresets();
+    return presets;
+  }
+  const defaultPreset = $derived(editor.canEdit ? library().find((p) => p.key === defaultFabricPreset()) : undefined);
+
   const items: TreeNode[] = $derived(
-    editor.pieces.map((piece) => ({ id: String(piece.id), label: piece.name, icon: PieceIcon })),
+    editor.pieces.map((piece) => ({
+      id: String(piece.id),
+      label: piece.name,
+      icon: PieceIcon,
+      swatch: pieceFabricLook(piece.fabric, editor.fabrics, defaultPreset) ?? undefined,
+    })),
   );
+
+  /** The fabric of the rows that the Fabric menu acts on: an ID, null (default), or undefined (different). */
+  const menuFabric = (ids: string[]) => commonFabric(editor.pieces.filter((p) => ids.includes(String(p.id))));
   const piece = $derived(editor.selectedPieces.length === 1 ? editor.selectedPieces[0] : null);
 
   /** The text in the Name field. It follows the piece until the user types. */
@@ -43,7 +73,45 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
         {items}
         label="Pieces"
         bind:selected={() => editor.selected.map(String), (ids) => editor.select(ids.map(Number))}
-      />
+      >
+        {#snippet menu(ids)}
+          {@const pieces = ids.map(Number)}
+          {@const current = menuFabric(ids)}
+          <MenuSub label="Fabric" icon={Shirt}>
+            {#each [{ title: 'My fabrics', own: true }, { title: 'Library fabrics', own: false }] as part (part.title)}
+              {@const list = editor.fabrics.filter((f) => Boolean(f.measurements) === part.own)}
+              {#if list.length > 0}
+                <MenuGroup label={part.title}>
+                  {#each list as fabric (fabric.id)}
+                    <MenuItem
+                      label={fabric.name}
+                      swatch={fabric.color}
+                      checked={current === fabric.id}
+                      onSelect={() => editor.setFabric(pieces, fabric.id)}
+                    />
+                  {/each}
+                </MenuGroup>
+              {/if}
+            {/each}
+            <MenuItem
+              label={`Default fabric (${defaultPreset?.name ?? 'library'})`}
+              swatch={defaultPreset?.color}
+              checked={current === null}
+              onSelect={() => editor.setFabric(pieces, null)}
+            />
+            <MenuSeparator />
+            <MenuGroup label="Add from the library">
+              {#each library() as preset (preset.key)}
+                <MenuItem
+                  label={preset.name}
+                  swatch={preset.color}
+                  onSelect={() => editor.addFabric(preset.key, pieces)}
+                />
+              {/each}
+            </MenuGroup>
+          </MenuSub>
+        {/snippet}
+      </TreeList>
     {:else}
       <p class="tl-muted empty">No pieces. Use Draw piece (P) to add a piece.</p>
     {/if}

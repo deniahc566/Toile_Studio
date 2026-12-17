@@ -55,6 +55,16 @@ export function commonFabric(pieces: PieceSnapshot[]): number | null | undefined
   return ids.size === 1 ? [...ids][0] : undefined;
 }
 
+/** The color and name of a piece's fabric: a fabric of the project, or the default fabric (null). Null while the default is not known. */
+export function pieceFabricLook(
+  fabric: number | null | undefined,
+  fabrics: FabricSnapshot[],
+  fallback: { color: string; name: string } | undefined,
+): { color: string; name: string } | null {
+  const own = fabricById(fabrics, fabric);
+  return own ? { color: own.color, name: own.name } : (fallback ?? null);
+}
+
 /** The fabric of the project with this ID. */
 export function fabricById(fabrics: FabricSnapshot[], id: number | null | undefined): FabricSnapshot | null {
   return id == null ? null : (fabrics.find((fabric) => fabric.id === id) ?? null);
