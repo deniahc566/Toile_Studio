@@ -14,15 +14,24 @@
 //!   difference is spread along the seam); otherwise (a segment in two seams that cannot both
 //!   match) each vertex is sewn to the place at the same fraction of the other side's length.
 //! - **Springs.** One [`crate::Spring`] per pair, with a zero rest length: its stiffness starts
-//!   far too soft to move the cloth ([`SEAM_START`] × the full stiffness) and, after each step,
-//!   rises (doubling every [`SEAM_DOUBLING`] s, [`seam_ramp`]) while its gap is more than
-//!   [`SEAM_CLOSED`] and closes slower than [`SEAM_SPEED`], up to the full stiffness
-//!   ([`SEAM_STIFFNESS`] per metre of seam). So the seams pull the pieces together at about that
-//!   speed, and each part of a seam becomes as stiff as it must be to stay closed. A ramp on time
-//!   alone (doubling while open) pulled the sample bodice's seams shut in 11 frames with vertices
-//!   at 7 m/s, which crumpled the cloth near the hem for good (6 times the elastic energy at
-//!   rest). The colouring of [`crate::ClothSetup::sewn`] keeps the two ends of a spring in
-//!   different colours.
+//!   soft ([`SEAM_START`] × the full stiffness) and, after each step, rises (doubling every
+//!   [`SEAM_DOUBLING`] s, [`seam_ramp`]) while its gap is more than [`SEAM_CLOSED`] and closes
+//!   slower than [`SEAM_SPEED`], up to the full stiffness ([`seam_stiffness`] per metre of seam:
+//!   the fabric's stretch stiffness over 10 mm). So each part of a seam becomes as stiff as it
+//!   must be to close and to stay closed. A ramp on time alone (doubling while open) pulled the
+//!   sample bodice's seams shut in 11 frames with vertices at 7 m/s, which crumpled the cloth near
+//!   the hem for good (6 times the elastic energy at rest). The colouring of
+//!   [`crate::ClothSetup::sewn`] keeps the two ends of a spring in different colours.
+//! - **Closing speed** (ticket 31): each spring has a damper on its gap, `c = k |g| /`
+//!   [`SEAM_TOP_SPEED`] (`g` the gap at the start of the step; [`crate::energy::spring_force`]),
+//!   so a pair closes no faster than that speed whatever its stiffness, and the damper fades as
+//!   the gap closes (it does nothing to a closed seam). Without it, nothing stopped a pair once
+//!   its spring pulled: the ramp only stops the stiffness from rising, and the spring kept
+//!   accelerating the pair. In the default fabric (cotton poplin) the front's neck corner, the
+//!   lightest seam vertex (9.8 mg), was pulled at 28 times its weight by the start stiffness
+//!   alone (0.01 N/m over 27 cm) and reached 2.3 m/s in the first frame, and 8.3 m/s at frame 5
+//!   while the stiffness rose as the corner swung out (the gap opened from 165 to 213 mm); pairs
+//!   closed at up to 6.3 m/s in one step. See the README (Seams) for the numbers of every fabric.
 //! - **Pins** ([`unpin_sewn`]): a piece sewn to another piece of the cloth loses its pins. The
 //!   seams hold the garment together and the body holds it up (a bodice rests on the shoulders).
 //!   Its vertices start each step without gravity (`gravity_start` 0), as a pinned piece's do: the
@@ -36,34 +45,62 @@ use toile_engine::{EdgeSpan, Engine, SeamId};
 use toile_mesher::{span_segments, span_vertices};
 
 use crate::energy::spring_gap;
+use crate::fabric::Fabric;
 use crate::params::SimParams;
 use crate::setup::{ClothPiece, ClothSetup};
 
-/// The full stiffness of the seam springs per metre of seam, N/m²: a seam that carries a line
-/// load of 10 N/m (cloth pulled tight round the body) opens 0.1 mm at most.
-pub const SEAM_STIFFNESS: f32 = 1.0e5;
-/// The stiffness a seam spring starts with, as a share of its full stiffness: far too soft to
-/// move the cloth (a cloth vertex's inertia in one step, `m / h²`, is a few N/m).
+/// The full stiffness of the seam springs per metre of seam and per N/m of the fabric's stretch
+/// stiffness, 1/m ([`seam_stiffness`]): the stretch stiffness over 10 mm. A line load that
+/// stretches the fabric by 1 % opens the seam by 0.1 mm, so a side eased by 5 % onto a shorter
+/// one stays closed (within [`SEAM_CLOSED`]) in any fabric. Ticket 16's fixed 10⁵ N/m² is the
+/// test fabric's warp (1500 N/m) over 15 mm: the eased seam opened 0.67 mm in it, and 1.07 to
+/// 1.69 mm in the library's fabrics that are stiffer in stretch (cotton poplin to denim).
+pub const SEAM_STIFFNESS: f32 = 100.0;
+/// The stiffness a seam spring starts with, as a share of its full stiffness. Soft, but not too
+/// soft to move the cloth: on a 27 cm gap it pulls a light seam vertex at many times its weight;
+/// the damper ([`SEAM_TOP_SPEED`]) keeps that from becoming a jerk.
 pub const SEAM_START: f32 = 1.0e-5;
 /// How fast the stiffness of an open seam rises: it doubles in this many seconds.
 pub const SEAM_DOUBLING: f32 = 0.02;
 /// An open seam's stiffness rises only while its gap closes slower than this, m/s: the seams pull
-/// the pieces together at about this speed, not with a jerk.
-pub const SEAM_SPEED: f32 = 0.5;
+/// the pieces together at about this speed, not with a jerk. Ticket 16 had 0.5; with the damper
+/// at twice that (1 m/s) the seams drew the cotton jersey's front over the bust at up to 0.9 m/s
+/// and a vertex there buckled off the body at 3.2 m/s. At 0.375 the fastest vertex of the sample
+/// bodice was 1.4 to 1.8 m/s in every fabric of the library (1.3 to 1.6 m/s with the bending of
+/// ticket 32), and its seams close 6 frames later.
+pub const SEAM_SPEED: f32 = 0.375;
+/// An open seam closes no faster than this, m/s: the terminal speed of the damper on each seam
+/// spring's gap ([`crate::energy::spring_force`]). Twice [`SEAM_SPEED`]: a pair that closes at
+/// `SEAM_SPEED` loses half its spring's pull to the damper, keeps the other half to move the
+/// cloth, and its stiffness stops rising. (With the damper's speed at `SEAM_SPEED` itself, the
+/// stiffness never stopped rising: on the sample bodice it reached the full stiffness on 27 cm
+/// gaps, 65 J in the springs.)
+pub const SEAM_TOP_SPEED: f32 = 0.75;
 /// A seam is closed (its edges have met) where its gap is at most this, metres.
 pub const SEAM_CLOSED: f32 = 5.0e-4;
 
-/// The numbers of the seams' stiffness ramp for one step of `params`
-/// ([`crate::energy::sew_stiffness`]): the growth factor of one step, the closed gap (m), the
-/// closing speed in one step (m) and 0. Computed once on the CPU and given to the GPU (in the
-/// params uniform), so the two solvers use the same numbers.
+/// The full stiffness of a seam per metre of seam between pieces of fabrics `a` and `b`, N/m²:
+/// [`SEAM_STIFFNESS`] times the larger stretch stiffness (warp or weft) of the two.
+pub fn seam_stiffness(a: &Fabric, b: &Fabric) -> f32 {
+    let stretch = a
+        .stretch_warp
+        .max(a.stretch_weft)
+        .max(b.stretch_warp.max(b.stretch_weft));
+    SEAM_STIFFNESS * stretch
+}
+
+/// The numbers of the seams for one step of `params` ([`crate::energy::sew_stiffness`],
+/// [`crate::energy::spring_force`]): the growth factor of one step, the closed gap (m), the
+/// closing speed in one step (m) and the damping per metre of gap, `1 / (`[`SEAM_TOP_SPEED`]` h)`
+/// (1/m). Computed once on the CPU and given to the GPU (in the params uniform), so the two
+/// solvers use the same numbers.
 pub fn seam_ramp(params: &SimParams) -> [f32; 4] {
     let h = params.step();
     [
         2.0f32.powf(h / SEAM_DOUBLING),
         SEAM_CLOSED,
         SEAM_SPEED * h,
-        0.0,
+        1.0 / (SEAM_TOP_SPEED * h),
     ]
 }
 

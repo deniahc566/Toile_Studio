@@ -6,7 +6,7 @@
 //!
 //! | binding | buffer | per slot | usage | predict | solve | update | sew | normals | motion |
 //! |---|---|---|---|---|---|---|---|---|---|
-//! | 0 | params (uniform) | | | ✓ | | ✓ | ✓ | ✓ | ✓ |
+//! | 0 | params (uniform) | | | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 //! | 1 | colour range (uniform, dynamic offset) | | | | ✓ | | | | |
 //! | 2 | positions `vec4` (w = 1) | 16 B | VERTEX, STORAGE | rw | rw | r | r | r | |
 //! | 3 | slots (velocity, previous, inertia) | 48 B | STORAGE | rw | r | rw | | | r |
@@ -23,8 +23,9 @@
 //! | 16 | drag (uniform, 32 B; ticket 17) | | UNIFORM, COPY_DST | | ✓ | | | | |
 //!
 //! Storage buffers per stage: predict 4, solve 7, update 2, sew 2, normals 4, motion 3 (1 of the
-//! default 8 is free in `solve`; ticket 17's drag is a uniform). Uniform buffers per stage: 3 in
-//! `solve` (colour range, body, drag). The index buffer (u32, the triangles' corners) is for
+//! default 8 is free in `solve`; ticket 17's drag is a uniform). Uniform buffers per stage: 4 in
+//! `solve` (params for the seams' damper of ticket 31, colour range, body, drag; the default is
+//! 12). The index buffer (u32, the triangles' corners) is for
 //! drawing only.
 //! The body's field (ticket 15) is a texture, not a storage buffer: it is made once per body and
 //! device ([`ClothPipelines`] keeps the last one, so a cloth built again does not upload it
@@ -71,6 +72,8 @@ pub const WORKGROUP: u32 = 64;
 pub const MOTION_WORKGROUP: u32 = 256;
 /// The most storage buffers one entry point binds (`solve`).
 pub const STORAGE_BUFFERS_PER_STAGE: u32 = 7;
+/// The most uniform buffers one entry point binds (`solve`: params, colour range, body, drag).
+pub const UNIFORM_BUFFERS_PER_STAGE: u32 = 4;
 /// The largest binding number (the drag; the seams' `springs` are 13).
 const LAST_BINDING: u32 = DRAG_BINDING;
 /// Workgroup memory of `measure_motion`, bytes.
@@ -92,7 +95,7 @@ pub struct ParamsUniform {
     /// The seam spring count (ticket 16).
     pub springs: u32,
     pub pad: u32,
-    /// The seams' stiffness ramp ([`seam_ramp`]).
+    /// The seams' stiffness ramp and damping ([`seam_ramp`]).
     pub seam: [f32; 4],
 }
 
@@ -221,8 +224,8 @@ pub fn check_limits(limits: &wgpu::Limits) -> Result<(), LimitError> {
         "it allows no texture in a compute shader",
     )?;
     need(
-        limits.max_uniform_buffers_per_shader_stage >= 3,
-        "it allows fewer than 3 uniform buffers per shader stage",
+        limits.max_uniform_buffers_per_shader_stage >= UNIFORM_BUFFERS_PER_STAGE,
+        "it allows fewer than 4 uniform buffers per shader stage",
     )?;
     need(
         limits.max_dynamic_uniform_buffers_per_pipeline_layout >= 1,
@@ -475,7 +478,7 @@ impl ClothPipelines {
 
 /// The bindings of each entry point (the table in the module docs).
 pub const PREDICT: [u32; 7] = [0, 2, 3, 4, 10, 11, 12];
-pub const SOLVE: [u32; 11] = [1, 2, 3, 5, 6, 7, 10, 11, 12, 13, DRAG_BINDING];
+pub const SOLVE: [u32; 12] = [0, 1, 2, 3, 5, 6, 7, 10, 11, 12, 13, DRAG_BINDING];
 pub const UPDATE: [u32; 3] = [0, 2, 3];
 pub const SEW: [u32; 3] = [0, 2, 13];
 pub const NORMALS: [u32; 5] = [0, 2, 5, 6, 8];
@@ -1239,6 +1242,19 @@ mod tests {
                 })
                 .count() as u32;
             assert!(storage <= STORAGE_BUFFERS_PER_STAGE, "{name}");
+            let uniform = expected
+                .iter()
+                .filter(|&&b| {
+                    matches!(
+                        binding_type(b),
+                        wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            ..
+                        }
+                    )
+                })
+                .count() as u32;
+            assert!(uniform <= UNIFORM_BUFFERS_PER_STAGE, "{name}");
             // Read-write in the shader exactly where the layout says so.
             for (_, var) in module.global_variables.iter() {
                 let Some(binding) = &var.binding else {
@@ -1338,6 +1354,8 @@ mod tests {
         assert!((uniform.seam[0].powf(steps) - 2.0).abs() < 1e-4);
         assert_eq!(uniform.seam[1], crate::sew::SEAM_CLOSED);
         assert_eq!(uniform.seam[2], crate::sew::SEAM_SPEED * h);
+        // The seams' damper (ticket 31): a gap closes at SEAM_TOP_SPEED at most.
+        assert_eq!(uniform.seam[3], 1.0 / (crate::sew::SEAM_TOP_SPEED * h));
     }
 
     #[test]

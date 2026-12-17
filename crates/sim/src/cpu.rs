@@ -16,7 +16,9 @@
 //!    body ([`crate::energy::keep_out`]);
 //! 3. update: `v = (x − x_prev) / h`;
 //! 4. sew (ticket 16): the stiffness of each seam spring that is still open and does not close
-//!    fast rises ([`crate::energy::sew_stiffness`]); the next step uses it.
+//!    fast rises ([`crate::energy::sew_stiffness`]); the next step uses it. In the iterations a
+//!    spring's block has its damper too (ticket 31, [`crate::energy::spring_force`]), from the
+//!    gap at the start of the step.
 //!
 //! A drag (ticket 17, [`Drag`]) adds its spring `½ k |x − target|²` to the dragged vertex's block.
 //!
@@ -45,7 +47,7 @@ use crate::body::{CONTACT_RANGE, FRICTION_SPEED};
 use crate::drag::Drag;
 use crate::energy::{
     add_contact, contact_start, hinge_energy, hinge_force, keep_out, membrane_energy,
-    membrane_force, sew_stiffness, solve3, spring_gap,
+    membrane_force, sew_stiffness, solve3, spring_force, spring_gap,
 };
 use crate::params::SimParams;
 use crate::remesh::ClothState;
@@ -183,11 +185,12 @@ impl CpuSolver {
         }
         // 2. Block descent, colour by colour (no two vertices of a colour share an element, so
         //    the order inside a colour does not matter).
+        let ramp = seam_ramp(&self.params);
         for _ in 0..self.params.iterations {
             for c in 0..self.setup.colors.len() {
                 for i in self.setup.colors[c].clone() {
                     let i = i as usize;
-                    if let Some(x) = self.solve_vertex(i, h) {
+                    if let Some(x) = self.solve_vertex(i, h, ramp) {
                         self.x[i] = x;
                     }
                 }
@@ -202,7 +205,6 @@ impl CpuSolver {
             };
         }
         // 4. Seams (ticket 16): an open seam that does not close fast gets stiffer.
-        let ramp = seam_ramp(&self.params);
         for spring in &mut self.springs {
             let gap = spring_gap(spring, [0, 1, 2].map(|c| self.x[spring.v[c] as usize]));
             let [k, open] = sew_stiffness(spring.stiffness, gap, ramp);
@@ -212,7 +214,8 @@ impl CpuSolver {
     }
 
     /// The new position of vertex `i`: one Newton step on its block. `None`: it does not move.
-    fn solve_vertex(&self, i: usize, h: f32) -> Option<Vec3> {
+    /// `ramp` is [`seam_ramp`] (the seams' damper).
+    fn solve_vertex(&self, i: usize, h: f32, ramp: [f32; 4]) -> Option<Vec3> {
         if self.setup.pinned[i] {
             return None;
         }
@@ -246,10 +249,13 @@ impl CpuSolver {
             } else if kind == KIND_SPRING {
                 let spring = &self.springs[element as usize];
                 let gap = spring_gap(spring, [0, 1, 2].map(|c| x[spring.v[c] as usize]));
-                let w = spring.w[corner as usize];
-                let kw = spring.stiffness[0] * w;
-                force -= gap * kw;
-                hessian += Mat3::from_diagonal(Vec3::splat(kw * w));
+                let before = spring_gap(
+                    spring,
+                    [0, 1, 2].map(|c| self.previous[spring.v[c] as usize]),
+                );
+                let (gradient, block) = spring_force(spring, corner, gap, before, ramp);
+                force -= gradient;
+                hessian += block;
             }
         }
         // The body and the floor (ticket 15), after the elements.
