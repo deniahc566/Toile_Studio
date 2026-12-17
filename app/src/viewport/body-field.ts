@@ -16,8 +16,10 @@ export type BodyRequest =
 export type BodyResponse =
   /** The field's bytes (transferred) and the time to make them, ms. */
   | { type: 'field'; bytes: Uint8Array; ms: number }
-  /** The avatar: its mesh (.glb), its shape and points (for setAvatar), and the time of each, ms. */
-  | { type: 'avatar'; glb: Uint8Array; shape: Uint8Array; ms: { shape: number; mesh: number } }
+  /** The avatar's shape and points (a copy, sent before the mesh: the field can start on it) and the time to make them, ms. */
+  | { type: 'shape'; shape: Uint8Array; ms: number }
+  /** Then its mesh (.glb, transferred) and the time to make it, ms. */
+  | { type: 'mesh'; glb: Uint8Array; ms: number }
   | { type: 'error'; error: string };
 
 /** An avatar (ticket 44): the arguments of ViewportCanvas.setAvatar, its mesh and its shape and points. */
@@ -28,47 +30,94 @@ export interface AvatarModel {
   ms: { shape: number; mesh: number } | null;
 }
 
-/** Runs one job in a new worker with `module` (the compiled engine module). */
-function runJob(
+/** The worker's avatar job: its shape and points come first (the collision field can start on them), then the whole model. */
+export interface AvatarJob {
+  shape: Promise<Uint8Array>;
+  model: Promise<AvatarModel>;
+}
+
+/**
+ * Starts one job in a new worker with `module` (the compiled engine module). `answer` gets each
+ * message and returns true when the job is done (the worker stops); `fail` gets an error.
+ */
+function startJob(
   module: () => Promise<WebAssembly.Module>,
   request: (module: WebAssembly.Module) => BodyRequest,
-): Promise<BodyResponse> {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./body-worker.ts', import.meta.url), { type: 'module' });
-    const stop = (error: Error) => {
-      worker.terminate();
-      reject(error);
-    };
-    worker.onmessage = (event: MessageEvent<BodyResponse>) => {
-      const answer = event.data;
-      worker.terminate();
-      if (answer.type === 'error') reject(new Error(answer.error));
-      else resolve(answer);
-    };
-    worker.onerror = (event) => {
-      event.preventDefault();
-      stop(new Error(event.message || 'The body worker did not start.'));
-    };
-    module().then(
-      (compiled) => worker.postMessage(request(compiled)),
-      (error: unknown) => stop(error instanceof Error ? error : new Error(String(error))),
-    );
+  answer: (message: BodyResponse) => boolean,
+  fail: (error: Error) => void,
+) {
+  const worker = new Worker(new URL('./body-worker.ts', import.meta.url), { type: 'module' });
+  const stop = (error: Error) => {
+    worker.terminate();
+    fail(error);
+  };
+  worker.onmessage = (event: MessageEvent<BodyResponse>) => {
+    const message = event.data;
+    if (message.type === 'error') stop(new Error(message.error));
+    else if (answer(message)) worker.terminate();
+  };
+  worker.onerror = (event) => {
+    event.preventDefault();
+    stop(new Error(event.message || 'The body worker did not start.'));
+  };
+  module().then(
+    (compiled) => worker.postMessage(request(compiled)),
+    (error: unknown) => stop(error instanceof Error ? error : new Error(String(error))),
+  );
+}
+
+/** Makes the collision field of the avatar of `shape` (copied to the worker: the page keeps its bytes). */
+export function makeBodyField(module: () => Promise<WebAssembly.Module>, shape: Uint8Array): Promise<Uint8Array> {
+  return new Promise((resolve, reject) =>
+    startJob(
+      module,
+      (compiled) => ({ type: 'field', module: compiled, shape }),
+      (message) => {
+        if (message.type !== 'field') return false;
+        resolve(message.bytes);
+        return true;
+      },
+      reject,
+    ),
+  );
+}
+
+/** A promise and its two ends (Promise.withResolvers is newer than Safari 17.5). */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
   });
+  return { promise, resolve, reject };
 }
 
-/** Makes the collision field of the avatar of `shape`. */
-export async function makeBodyField(module: () => Promise<WebAssembly.Module>, shape: Uint8Array): Promise<Uint8Array> {
-  // The shape is copied: the page keeps its own bytes for the canvas.
-  const answer = await runJob(module, (compiled) => ({ type: 'field', module: compiled, shape }));
-  if (answer.type !== 'field') throw new Error('The body worker gave no field.');
-  return answer.bytes;
-}
-
-/** Makes the avatar of `mannequin` (ticket 44). */
-export async function makeAvatarModel(module: () => Promise<WebAssembly.Module>, mannequin: Mannequin): Promise<AvatarModel> {
-  const answer = await runJob(module, (compiled) => ({ type: 'avatar', module: compiled, mannequin: { ...mannequin } }));
-  if (answer.type !== 'avatar') throw new Error('The body worker gave no avatar.');
-  return { glb: answer.glb, shape: answer.shape, ms: answer.ms };
+/** Makes the avatar of `mannequin` (ticket 44): its shape and points first, then its mesh. */
+export function makeAvatarModel(module: () => Promise<WebAssembly.Module>, mannequin: Mannequin): AvatarJob {
+  const shape = deferred<Uint8Array>();
+  const model = deferred<AvatarModel>();
+  let made: { shape: Uint8Array; ms: number } | null = null;
+  startJob(
+    module,
+    (compiled) => ({ type: 'avatar', module: compiled, mannequin: { ...mannequin } }),
+    (message) => {
+      if (message.type === 'shape') {
+        made = { shape: message.shape, ms: message.ms };
+        shape.resolve(message.shape);
+        return false;
+      }
+      if (message.type !== 'mesh' || !made) return false;
+      model.resolve({ glb: message.glb, shape: made.shape, ms: { shape: made.ms, mesh: message.ms } });
+      return true;
+    },
+    (error) => {
+      // A rejection after a resolution does nothing.
+      shape.reject(error);
+      model.reject(error);
+    },
+  );
+  return { shape: shape.promise, model: model.promise };
 }
 
 /** The field of an avatar, made with the page's engine module. */
@@ -77,6 +126,6 @@ export function loadBodyField(shape: Uint8Array): Promise<Uint8Array> {
 }
 
 /** The avatar of `mannequin`, made with the page's engine module. */
-export function loadAvatarModel(mannequin: Mannequin): Promise<AvatarModel> {
+export function loadAvatarModel(mannequin: Mannequin): AvatarJob {
   return makeAvatarModel(wasmModule, mannequin);
 }

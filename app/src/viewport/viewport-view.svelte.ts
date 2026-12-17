@@ -26,7 +26,7 @@ import {
   type PointMarker,
   type ViewPreset,
 } from '../generated/toile_web.js';
-import type { AvatarModel } from './body-field.js';
+import type { AvatarJob, AvatarModel } from './body-field.js';
 import { sampleAvatarShape, sampleMannequin } from './avatar.js';
 import { presetName } from '../fabric/fabric.js';
 import { blockPageGestures, capturePointer } from '../input/canvas-input.js';
@@ -70,6 +70,8 @@ export interface AvatarTimes {
 /** One avatar in the view's cache: its measurements, its model and, once asked for, its collision field. */
 interface Entry {
   mannequin: Mannequin;
+  /** The shape and points, before the mesh: the field starts on them. */
+  shape: Promise<Uint8Array>;
   model: Promise<AvatarModel>;
   /** undefined: the field could not be made (the cloth does not collide). */
   field: Promise<Uint8Array | undefined> | null;
@@ -111,7 +113,7 @@ export class ViewportView {
   #dirty = false;
   #loadAvatar: () => Promise<Uint8Array>;
   #loadBody: ((shape: Uint8Array) => Promise<Uint8Array>) | null;
-  #makeAvatar: ((mannequin: Mannequin) => Promise<AvatarModel>) | null;
+  #makeAvatar: ((mannequin: Mannequin) => AvatarJob) | null;
   /** The measurements of the project (ticket 44); null: the default. */
   #wanted: Mannequin | null = null;
   /** The avatars by measurements, the newest last; the default one stays. */
@@ -142,7 +144,7 @@ export class ViewportView {
     loadBody: ((shape: Uint8Array) => Promise<Uint8Array>) | null = null,
     input: InputSession = new InputSession(),
     startSolver: (() => Promise<Worker>) | null = null,
-    makeAvatar: ((mannequin: Mannequin) => Promise<AvatarModel>) | null = null,
+    makeAvatar: ((mannequin: Mannequin) => AvatarJob) | null = null,
   ) {
     this.#loadAvatar = loadAvatar;
     this.#loadBody = loadBody;
@@ -344,12 +346,19 @@ export class ViewportView {
     if (!this.#makeAvatar) key = defaultKey;
     let entry = this.#cache.get(key);
     if (!entry) {
-      const model =
+      const job: AvatarJob =
         key === defaultKey
-          ? this.#loadAvatar().then((glb): AvatarModel => ({ glb, shape: sampleAvatarShape(), ms: null }))
+          ? {
+              shape: Promise.resolve(sampleAvatarShape()),
+              model: this.#loadAvatar().then((glb): AvatarModel => ({ glb, shape: sampleAvatarShape(), ms: null })),
+            }
           : this.#makeAvatar!({ ...mannequin });
+      const model = job.model;
+      // A failed shape fails the model too: one handler is enough.
+      job.shape.catch(() => {});
       const made: Entry = {
         mannequin: key === defaultKey ? sampleMannequin() : { ...mannequin },
+        shape: job.shape,
         model,
         field: null,
         times: { shape: null, mesh: null, field: null },
@@ -381,8 +390,9 @@ export class ViewportView {
   #field(entry: Entry): Promise<Uint8Array | undefined> {
     if (!entry.field) {
       const load = this.#loadBody;
+      // On the shape, while the worker makes the mesh.
       entry.field = load
-        ? entry.model.then((model) => load(model.shape)).catch((error: unknown) => {
+        ? entry.shape.then((shape) => load(shape)).catch((error: unknown) => {
             console.warn('The avatar collision field could not be made:', error);
             entry.field = null;
             return undefined;
