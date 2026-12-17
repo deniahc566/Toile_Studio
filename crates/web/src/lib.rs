@@ -7,6 +7,7 @@
 //! ([`PatternCanvas`]) has its own surface on that device. A canvas reads the engine directly
 //! (shared `Rc`), so the pattern never goes through JavaScript.
 
+mod avatar;
 mod cloth;
 mod cloth_drag;
 mod cloth_wire;
@@ -173,6 +174,7 @@ export type Command =
   | { type: "setPlacement"; piece: PieceId; placement: Placement }
   /** Take pieces off the avatar ("Remove from avatar"). */
   | { type: "unplacePieces"; pieces: PieceId[] }
+  | { type: "setMannequin"; mannequin: Mannequin }
   /** The seam allowance of pieces, mm (ticket 07; 0 to 100, 0: none). One undo step. */
   | { type: "setAllowance"; pieces: PieceId[]; width: number }
   /** Give outline segments (by their start points) a seam allowance of their own, mm, or (width null) their piece's again. One undo step. */
@@ -215,6 +217,16 @@ export interface ProjectSnapshot {
   seams: SeamSnapshot[];
   /** The fabrics of the project (ticket 18), in the order they were added. */
   fabrics: FabricSnapshot[];
+  /** The mannequin's measurements (ticket 44). */
+  mannequin: Mannequin;
+}
+
+/** The mannequin's measurements, cm (ticket 44; toile_avatar::Measurements). Ranges: mannequinRanges(). */
+export interface Mannequin {
+  height: number;
+  bust: number;
+  waist: number;
+  hip: number;
 }
 
 /** A fabric of the project (ticket 18). */
@@ -417,9 +429,9 @@ pub fn message_keys() -> Vec<String> {
         .map(str::to_owned)
         .chain(toile_engine::message::data_keys())
         .chain(
-            toile_avatar::arrange::points()
+            toile_avatar::arrange::KEYS
                 .iter()
-                .map(|point| format!("placementPoint.{}", point.key)),
+                .map(|key| format!("placementPoint.{key}")),
         )
         .collect()
 }

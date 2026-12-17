@@ -30,6 +30,7 @@ mod history;
 mod hit;
 mod id;
 pub mod line_draft;
+mod mannequin;
 mod marks;
 pub mod measure;
 mod mesh_edge;
@@ -58,6 +59,7 @@ pub use fabric::{
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
 pub use id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
+pub use mannequin::check_mannequin;
 pub use marks::{NotchHit, OutlineHit};
 pub use measure::{
     FABRIC_TYPES, FabricMeasurements, FabricType, HangingTest, MeasuredValues, MeasurementError,
@@ -81,6 +83,7 @@ pub use snapshot::{
     GrainlineSnapshot, InternalLineSnapshot, NotchSnapshot, PieceSnapshot, PointSnapshot,
     ProjectSnapshot, SegmentSnapshot, Snapshot,
 };
+pub use toile_avatar::Measurements;
 
 use geometry::Point;
 use history::History;
@@ -189,6 +192,13 @@ impl Engine {
         self.project
             .as_ref()
             .map_or(&[], |project| &project.fabrics)
+    }
+
+    /// The mannequin's measurements of the open project (ticket 44), or the default without one.
+    pub fn mannequin(&self) -> Measurements {
+        self.project
+            .as_ref()
+            .map_or(Measurements::DEFAULT, |project| project.mannequin)
     }
 
     /// The fabric of a piece for the solver and the 3D view: its project fabric's properties and
@@ -723,6 +733,17 @@ mod tests {
                 },
                 json!({ "type": "setMeshEdgeLength", "pieces": [3], "length": 12.5 }),
             ),
+            (
+                Command::SetMannequin {
+                    mannequin: Measurements {
+                        height: 168.0,
+                        bust: 92.0,
+                        waist: 74.5,
+                        hip: 100.0,
+                    },
+                },
+                json!({ "type": "setMannequin", "mannequin": { "height": 168.0, "bust": 92.0, "waist": 74.5, "hip": 100.0 } }),
+            ),
             (Command::BeginGesture, json!({ "type": "beginGesture" })),
             (Command::CommitGesture, json!({ "type": "commitGesture" })),
             (Command::CancelGesture, json!({ "type": "cancelGesture" })),
@@ -963,7 +984,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             serde_json::to_value(engine.snapshot()).unwrap(),
-            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [] }, "undo": null, "redo": null })
+            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 } }, "undo": null, "redo": null })
         );
         engine
             .apply(add(vec![p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]))
@@ -998,7 +1019,8 @@ mod tests {
                         "fabric": null
                     }],
                     "seams": [],
-                    "fabrics": []
+                    "fabrics": [],
+                    "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 }
                 },
                 "undo": "undo.addPiece",
                 "redo": null
@@ -1128,6 +1150,7 @@ mod tests {
             CommandError::ColorNotValid,
             CommandError::FabricValueNotValid(fabric::FabricValue::Shear),
             CommandError::MeasurementNotValid(measurement),
+            CommandError::MannequinNotValid(toile_avatar::Measurement::Hip),
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

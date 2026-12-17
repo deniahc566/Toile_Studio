@@ -165,6 +165,15 @@ These terms were not in the final glossary. No Vietnamese source was checked for
 | untitled, sample, front, back (pieces) | chưa đặt tên, mẫu, thân trước, thân sau | common words (pattern making) |
 | remove (the last point of a drawing), cancel, close (an outline) | bỏ ("Bỏ điểm cuối"), huỷ, đóng ("Đóng chi tiết") | common words, ticket 43; "xoá" is delete (a command), "bỏ" takes a point away from an outline that is not a piece yet |
 
+### Terms added in ticket 44 (the avatar's measurements)
+
+No Vietnamese source was checked (no web access): the user should review them. English uses the glossary's "avatar" for the section ("Avatar", "Change avatar measurements"), not "mannequin".
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| height, bust, waist, hip (body measurements) | chiều cao, vòng ngực, vòng eo, vòng mông | common words of pattern making (Vn, Ve, Vm); no source checked |
+| Reset measurements | Đặt lại số đo | as "Đặt lại góc nhìn" (Reset camera) |
+
 ### Terms added for ticket 45: the library's fabrics (2026-12-17)
 
 The names of the fabrics of the library and its families. Where a Vietnamese fabric guide or shop uses the name, the table names it (found with a web search; the pages themselves could not be opened). The other names are trade names that no checked Vietnamese source gave: the user should review them.
