@@ -10,6 +10,10 @@
 //!   bodice drawn as two halves on a fold line (the centre front and the centre back), the same
 //!   full pieces. Its two seams sew the front's drawn half to the back's mirrored half at the
 //!   shoulder and the side; their mirrors sew the other side.
+//! - `"t-shirt"` (ticket 41; the tests use it, the File menu does not show it): a T-shirt with
+//!   short sleeves cut in one with the body (kimono sleeves), a front and a back sewn along the
+//!   shoulders and the top of the sleeves, and under the sleeves and down the sides. The browser
+//!   checks and the native tests time the solver on it (about 2 400 vertices at 20 mm).
 
 use serde::Deserialize;
 
@@ -17,7 +21,7 @@ use crate::geometry::Point;
 use crate::{Command, EdgeSpan, Engine, HandleEnd, PieceId, PointId, SegmentKind};
 
 /// The keys of the samples.
-pub const SAMPLES: [&str; 2] = ["bodice", "folded-bodice"];
+pub const SAMPLES: [&str; 3] = ["bodice", "folded-bodice", "t-shirt"];
 
 /// The names in a sample project, in the language of the user (ticket 39: the app gives them).
 /// Wire format: `{ "project": "Sample bodice", "front": "Front", "back": "Back" }`.
@@ -44,6 +48,7 @@ pub fn sample(key: &str, names: &SampleNames) -> Option<Vec<u8>> {
     match key {
         "bodice" => bodice(&mut engine, names),
         "folded-bodice" => folded_bodice(&mut engine, names),
+        "t-shirt" => t_shirt(&mut engine, names),
         _ => return None,
     }
     engine.save()
@@ -262,6 +267,106 @@ fn folded_bodice(engine: &mut Engine, names: &SampleNames) {
     );
 }
 
+/// The T-shirt's outline, mm (y down), clockwise on the screen from the neck point on the right,
+/// as [`OUTLINE`]: shoulder, sleeve end (top, bottom), underarm, side, hem, and back up the other
+/// side; the neckline (a curve) from the last point to the first.
+const T_SHIRT: [Xy; 12] = [
+    (100.0, 0.0),
+    (205.0, 40.0),
+    (400.0, 140.0),
+    (350.0, 300.0),
+    (255.0, 250.0),
+    (270.0, 680.0),
+    (-270.0, 680.0),
+    (-255.0, 250.0),
+    (-350.0, 300.0),
+    (-400.0, 140.0),
+    (-205.0, 40.0),
+    (-100.0, 0.0),
+];
+/// The back is drawn this far to the right of the front, mm.
+const T_SHIRT_SHIFT: f64 = 900.0;
+
+/// The T-shirt (see the module docs): sewn like the bodice, neck to neck and hem to hem.
+fn t_shirt(engine: &mut Engine, names: &SampleNames) {
+    apply(
+        engine,
+        Command::NewProject {
+            name: names.project.clone(),
+        },
+    );
+    let mut pieces = Vec::new();
+    for (name, neck, shift) in [
+        (&names.front, FRONT_NECK, 0.0),
+        (&names.back, BACK_NECK, T_SHIRT_SHIFT),
+    ] {
+        apply(
+            engine,
+            Command::AddPiece {
+                points: T_SHIRT
+                    .iter()
+                    .map(|&(x, y)| Point::new(x + shift, y))
+                    .collect(),
+                name: name.clone(),
+            },
+        );
+        let (id, points) = last_piece(engine);
+        apply(
+            engine,
+            Command::RenamePiece {
+                piece: id,
+                name: name.clone(),
+            },
+        );
+        let segment = points[11];
+        apply(
+            engine,
+            Command::ConvertSegment {
+                segment,
+                kind: SegmentKind::Cubic,
+            },
+        );
+        for (handle, (x, y)) in [
+            (HandleEnd::Start, (-90.0, neck)),
+            (HandleEnd::End, (90.0, neck)),
+        ] {
+            apply(
+                engine,
+                Command::MoveHandle {
+                    segment,
+                    handle,
+                    position: Point::new(x + shift, y),
+                },
+            );
+        }
+        pieces.push((id, points));
+    }
+    let [(front, f), (back, k)] = [pieces[0].clone(), pieces[1].clone()];
+    // The shoulder and the top of the sleeve, then under the sleeve and the side: the front's
+    // right (the body's left) with the back's left, and the other way round.
+    for (a, b) in [
+        ((0, 2), (9, 11)),
+        ((9, 11), (0, 2)),
+        ((3, 5), (6, 8)),
+        ((6, 8), (3, 5)),
+    ] {
+        apply(
+            engine,
+            Command::AddSeam {
+                a: EdgeSpan::new(front, f[a.0], f[a.1]),
+                b: EdgeSpan::new(back, k[b.0], k[b.1]),
+            },
+        );
+    }
+    apply(
+        engine,
+        Command::PlacePieces {
+            pieces: vec![front, back],
+            point: None,
+        },
+    );
+}
+
 fn apply(engine: &mut Engine, command: Command) {
     engine
         .apply(command)
@@ -311,6 +416,29 @@ mod tests {
         }
         // Opened from the file: nothing to undo.
         assert_eq!(snapshot.undo, None);
+    }
+
+    #[test]
+    fn the_t_shirt_is_a_front_and_a_back_with_sleeves_sewn_at_four_seams() {
+        let mut engine = Engine::new();
+        engine
+            .load(&sample("t-shirt", &names("Sample T-shirt")).unwrap())
+            .unwrap();
+        let project = engine.snapshot().project.unwrap();
+        assert_eq!(project.name, "Sample T-shirt");
+        let names: Vec<&str> = project.pieces.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["Front", "Back"]);
+        for piece in &project.pieces {
+            let point = &piece.placement.as_ref().unwrap().point;
+            assert!(point.starts_with("torso-"), "{point}");
+            // 800 mm across the sleeves, 680 mm long.
+            assert!((piece.width - 800.0).abs() < 1e-9, "{}", piece.width);
+            assert!((piece.height - 680.0).abs() < 1e-9, "{}", piece.height);
+        }
+        assert_eq!(project.seams.len(), 4);
+        for seam in &project.seams {
+            assert!(!seam.unequal && seam.difference < 1e-9, "{seam:?}");
+        }
     }
 
     #[test]

@@ -7,6 +7,8 @@
 // to ViewportInput: a placed piece, the cloth (ticket 17) or the camera (viewport-input.ts).
 // The fit map (ticket 33) is a view setting too: the canvas computes the strain on the GPU in each
 // frame it draws, so it follows the cloth while it runs, rests and is dragged.
+// Without WebGPU (ticket 41) the cloth simulates on the CPU in a worker (cloth-worker.ts): the
+// first Simulate starts it for the canvas, with the avatar's collision field (prepareBody).
 import {
   ViewportCanvas,
   defaultFabricPreset,
@@ -73,6 +75,9 @@ export class ViewportView {
   #avatarFile: Promise<Uint8Array> | null = null;
   #loadBody: (() => Promise<Uint8Array>) | null;
   #bodyField: Promise<Uint8Array> | null = null;
+  #startSolver: (() => Promise<Worker>) | null;
+  /** The canvas whose cloth worker is starting (ticket 41). */
+  #solverStarting = $state<ViewportCanvas | null>(null);
   /** The simulation asked for the field (ticket 29); nothing makes it before. */
   #bodyWanted = $state(false);
   #selection: PieceId[] = [];
@@ -83,12 +88,19 @@ export class ViewportView {
    * `loadAvatar` gets the avatar glTF binary file; it is called once (again after a failure).
    * `loadBody` makes the avatar's collision field (ticket 15, in a worker), once; without it the
    * cloth does not collide. `input` is the window's pointer state (pen mode, palms), shared with
-   * the 2D canvas.
+   * the 2D canvas. `startSolver` starts a cloth worker (cloth-solver.ts) for a canvas without
+   * WebGPU (ticket 41); without it such a canvas does not simulate.
    */
-  constructor(loadAvatar: () => Promise<Uint8Array>, loadBody: (() => Promise<Uint8Array>) | null = null, input: InputSession = new InputSession()) {
+  constructor(
+    loadAvatar: () => Promise<Uint8Array>,
+    loadBody: (() => Promise<Uint8Array>) | null = null,
+    input: InputSession = new InputSession(),
+    startSolver: (() => Promise<Worker>) | null = null,
+  ) {
     this.#loadAvatar = loadAvatar;
     this.#loadBody = loadBody;
     this.input = input;
+    this.#startSolver = startSolver;
   }
 
   /** Draws the 3D scene on `element` with the shared device. Returns a function that stops it. */
@@ -273,7 +285,10 @@ export class ViewportView {
       console.warn(error);
     }
     this.#changed();
-    if (this.avatar === 'ready' && this.#bodyWanted) void this.#setBody(canvas);
+    if (this.avatar === 'ready' && this.#bodyWanted) {
+      void this.#setBody(canvas);
+      void this.#startClothWorker(canvas);
+    }
   }
 
   /**
@@ -281,15 +296,48 @@ export class ViewportView {
    * Simulate calls it. The field is kept for the session (a canvas shown again gets it at once).
    */
   prepareBody(): void {
+    const canvas = this.#canvas;
+    // Without WebGPU: the cloth worker too (again if it stopped).
+    if (canvas && this.#bodyWanted && this.avatar === 'ready') void this.#startClothWorker(canvas);
     if (this.#bodyWanted) return;
     this.#bodyWanted = true;
-    const canvas = this.#canvas;
-    if (canvas && this.avatar === 'ready') void this.#setBody(canvas);
+    if (canvas && this.avatar === 'ready') {
+      void this.#setBody(canvas);
+      void this.#startClothWorker(canvas);
+    }
   }
 
-  /** The field was asked for and is not made yet (the simulation shows "Preparing the avatar"). */
+  /** The field (or the cloth worker) was asked for and is not ready yet (the simulation shows "Preparing the avatar"). */
   get bodyPending(): boolean {
-    return this.#bodyWanted && this.body !== 'ready' && this.body !== 'none';
+    return this.#bodyWanted && ((this.body !== 'ready' && this.body !== 'none') || this.#solverStarting !== null);
+  }
+
+  /** Starts the cloth worker of a canvas that simulates on the CPU (ticket 41), if it needs one. */
+  async #startClothWorker(canvas: ViewportCanvas) {
+    if (!this.#startSolver || this.#solverStarting === canvas || !canvas.wantsClothWorker) return;
+    this.#solverStarting = canvas;
+    let worker: Worker;
+    try {
+      worker = await this.#startSolver();
+    } catch (error) {
+      // The simulation waits; the next Simulate tries again.
+      console.warn('The cloth worker did not start:', error);
+      if (this.#solverStarting === canvas) this.#solverStarting = null;
+      return;
+    }
+    if (this.#solverStarting === canvas) this.#solverStarting = null;
+    if (this.#canvas !== canvas) {
+      worker.terminate();
+      return;
+    }
+    try {
+      canvas.setClothWorker(worker, () => this.#request());
+    } catch (error) {
+      worker.terminate();
+      this.#fail(error);
+      return;
+    }
+    this.#changed();
   }
 
   /** Gives the canvas the avatar's collision field; the simulation waits for it (a frame wakes it). */

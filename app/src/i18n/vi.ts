@@ -148,7 +148,6 @@ export const vi: Record<MessageKey, string> = {
   'viewport.stopped': 'Khung nhìn 3D đã dừng.',
   'viewport.cannotShow': 'Toile không thể hiện khung nhìn 3D.',
   'viewport.avatarFailed': 'Toile không thể tải manơcanh. Tải lại trang.',
-  'viewport.needsWebgpu': 'Mô phỏng cần WebGPU. Phiên bản Toile sau sẽ chạy mô phỏng trên CPU.',
 
   'app.reloadPage': 'Tải lại trang.',
 
@@ -189,6 +188,11 @@ export const vi: Record<MessageKey, string> = {
   'mesh.internalLineCrosses': 'Một đường nội vi ra ngoài chi tiết hoặc giao với đường khác. Dời các điểm của đường.',
   'mesh.tooLarge': 'Chi tiết quá lớn so với độ dài cạnh lưới này. Dùng độ dài cạnh lưới lớn hơn.',
   'mesh.failed': 'Toile không thể chia lưới chi tiết này.',
+
+  'simulation.notReady': 'Mô phỏng chưa sẵn sàng. Thử lại.',
+  'simulation.stopped': 'Mô phỏng đã dừng vì có lỗi. Tải lại trang.',
+  'simulation.slow': 'Mô phỏng chạy chậm trên thiết bị này: {ms} ms cho mỗi khung hình. Độ dài cạnh lưới lớn hơn giúp mô phỏng nhanh hơn.',
+  'simulation.useEdge': 'Dùng {length} mm',
 
   'project.untitled': 'Chưa đặt tên',
   'project.theProject': 'dự án',

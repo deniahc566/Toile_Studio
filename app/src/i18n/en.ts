@@ -147,7 +147,6 @@ export const en = {
   'viewport.stopped': 'The 3D view stopped.',
   'viewport.cannotShow': 'The 3D view cannot show.',
   'viewport.avatarFailed': 'The avatar did not load. Reload the page.',
-  'viewport.needsWebgpu': 'The simulation needs WebGPU. Toile will run it on the CPU in a later version.',
 
   'app.reloadPage': 'Reload the page.',
 
@@ -188,6 +187,11 @@ export const en = {
   'mesh.internalLineCrosses': 'An internal line goes outside the piece or crosses another line. Move its points.',
   'mesh.tooLarge': 'The piece is too large for this mesh edge length. Use a larger mesh edge length.',
   'mesh.failed': 'The piece could not be meshed.',
+
+  'simulation.notReady': 'The simulation is not ready. Try again.',
+  'simulation.stopped': 'The simulation stopped because of an error. Reload the page.',
+  'simulation.slow': 'The simulation is slow on this device: {ms} ms for each frame. A larger mesh edge length makes it faster.',
+  'simulation.useEdge': 'Use {length} mm',
 
   'project.untitled': 'Untitled',
   'project.theProject': 'the project',

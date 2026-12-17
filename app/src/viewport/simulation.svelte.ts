@@ -17,10 +17,13 @@
 //   to the new mesh: toile_sim::carry_state). A cloth at rest simulates again.
 // - While it runs (or is at rest), the user can take the cloth and pull it (ticket 17,
 //   viewport-input.ts): a drag wakes a cloth at rest, and the release lets it fall back.
+// - Without WebGPU (ticket 41) the same steps run on the CPU in the cloth worker (cloth-worker.ts):
+//   stepCloth() sends a step and takes the frame that came back, so the frame time is the CPU's.
+//   The worker measures its own time for a frame once per cloth (cpuFrameMs; cpu-speed.ts).
 // The cloth is not part of the project: nothing here is saved or undone.
 import type { ClothCarried, ClothDrag, ClothInfo, ClothMotion, ClothSync, Engine, LabCantilever } from '../generated/toile_web.js';
 import { isApple } from '../shortcuts.js';
-import { t, type MessageKey } from '../i18n/i18n.svelte.js';
+import { hasKey, t, type MessageKey } from '../i18n/i18n.svelte.js';
 
 /** "off": no cloth. "waiting": Simulate was pressed, the meshes (or the avatar's collision field) are being made. */
 export type SimulationState = 'off' | 'waiting' | 'running' | 'paused' | 'rest';
@@ -147,6 +150,8 @@ export class Simulation {
   frameMs: number | null = $state(null);
   /** Why the cloth cannot be simulated: a key of the catalogs, or null. */
   errorKey: MessageKey | null = $state(null);
+  /** Without WebGPU (ticket 41): the CPU solver's time for one frame of this cloth, ms, once measured; else null. */
+  cpuFrameMs: number | null = $state(null);
 
   /** Why the cloth cannot be simulated, for the user in the language in use, or null. */
   get error(): string | null {
@@ -303,7 +308,9 @@ export class Simulation {
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       console.error(error);
-      this.errorKey = 'simulation.cannotRun';
+      // A key of the catalogs ("simulation.notReady"), else the GPU cannot run the solver.
+      const message = error instanceof Error ? error.message : '';
+      this.errorKey = hasKey(message) ? message : 'simulation.cannotRun';
       this.#off();
       return;
     }
@@ -313,6 +320,7 @@ export class Simulation {
     this.#builds += 1;
     this.#carried = info.carried ?? null;
     this.#fastest = 0;
+    this.cpuFrameMs = null;
     if (info.vertices === 0) {
       // Every piece failed to mesh (or there is none): nothing to simulate.
       if (info.meshing > 0) this.state = 'waiting';
@@ -339,6 +347,7 @@ export class Simulation {
     this.state = 'off';
     this.vertices = 0;
     this.frameMs = null;
+    this.cpuFrameMs = null;
     this.#meshes.setNeeded(false);
     const canvas = this.#host.wasm;
     if (canvas?.hasCloth) {
@@ -372,7 +381,14 @@ export class Simulation {
     const stepped = canvas.stepCloth();
     if (stepped) this.#timeFrame();
     const motion = canvas.clothMotion();
+    if (motion.error) {
+      // The cloth worker stopped (ticket 41).
+      this.#off();
+      this.errorKey = motion.error && hasKey(motion.error) ? motion.error : 'simulation.stopped';
+      return { draw: true, more: false };
+    }
     this.#frames = motion.frames;
+    if (this.cpuFrameMs === null && motion.cpuFrameMs != null) this.cpuFrameMs = motion.cpuFrameMs;
     if (motion.maxSpeed !== null) this.#fastest = Math.max(this.#fastest, motion.maxSpeed);
     if (motion.atRest) {
       this.state = 'rest';
@@ -410,6 +426,7 @@ export class Simulation {
         builds: this.#builds,
         carried: this.#carried,
         fastest: this.#fastest,
+        cpuFrameMs: this.cpuFrameMs,
       }),
       /** The GPU positions of the cloth and where each vertex is in the pattern (ticket 19). */
       slots: async (): Promise<ClothSlots> => {

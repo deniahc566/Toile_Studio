@@ -25,6 +25,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     ToileProvider,
     ToolRail,
     isShortcutBlocked,
+    toast,
     type Locale,
     type Theme,
     type Tool,
@@ -61,6 +62,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import { isModShortcut, isPlainKey, isShiftDigit, shiftShortcutLabel } from './shortcuts.js';
   import { loadSampleAvatar } from './viewport/avatar.js';
   import { loadBodyField } from './viewport/body-field.js';
+  import { startAppClothWorker } from './viewport/cloth-solver.js';
+  import { proposeEdgeLength, slowMessage, useEdgeLabel } from './viewport/cpu-speed.js';
   import { cameraCommandFor, cameraCommands, type CameraCommand } from './viewport/camera-commands.js';
   import { ViewportView } from './viewport/viewport-view.svelte.js';
   import { ViewSettings } from './viewport/view-settings.svelte.js';
@@ -95,7 +98,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   const patternView = new PatternView(editor, input, seams);
   const canZoom = $derived(patternView.view !== null);
   /** The 3D camera: UI state, not commands. */
-  const viewportView = new ViewportView(loadSampleAvatar, loadBodyField, input);
+  const viewportView = new ViewportView(loadSampleAvatar, loadBodyField, input, startAppClothWorker);
   const canMoveCamera = $derived(viewportView.camera !== null);
   /** The view settings kept on this device: the fit map (ticket 33). */
   const viewSettings = new ViewSettings();
@@ -189,9 +192,26 @@ Everything on screen comes from the engine snapshot; every change goes through e
     });
   });
   const canSimulate = $derived(canMoveCamera && anyPlaced);
-  /** The simulation and the fit map need WebGPU (compute); with WebGL2 they are off (ticket 40). */
+  /** The simulation needs a device: the GPU solver with WebGPU, the CPU solver with WebGL2 (ticket 41). */
   const canDrape = $derived(canSimulate && gpu.canSimulate);
   const webgl2 = $derived(gpu.status === 'ready' && gpu.api === 'webgl2');
+  // Without WebGPU (ticket 41): if the CPU is slow for this cloth, propose a larger mesh edge
+  // length for the pieces on the avatar (once a page load).
+  let edgeProposed = false;
+  $effect(() => {
+    const frameMs = simulation.cpuFrameMs;
+    if (frameMs === null || edgeProposed) return;
+    untrack(() => {
+      const proposal = proposeEdgeLength(project?.pieces.filter((piece) => piece.placement) ?? [], frameMs);
+      if (!proposal) return;
+      edgeProposed = true;
+      const { pieces, length } = proposal;
+      toast(slowMessage(frameMs), {
+        duration: 0,
+        action: { label: useEdgeLabel(length), run: () => engine.dispatch({ type: 'setMeshEdgeLength', pieces, length }) },
+      });
+    });
+  });
   function runSimulationCommand(run: () => void) {
     paneTab = '3d';
     run();
@@ -300,9 +320,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
             onSelect={() => meshes.setShow(!meshes.show)}
           />
           <MenuSeparator />
-          {#if !webgl2}
-            <MenuItem label={t('view.fitMap')} checked={viewSettings.fitMap} disabled={!canMoveCamera} onSelect={toggleFitMap} />
-          {/if}
+          <MenuItem label={t('view.fitMap')} checked={viewSettings.fitMap} disabled={!canMoveCamera} onSelect={toggleFitMap} />
           {#each cameraCommands as command (command.label)}
             <MenuItem
               label={t(command.label)}

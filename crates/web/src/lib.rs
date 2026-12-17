@@ -7,7 +7,11 @@
 //! ([`PatternCanvas`]) has its own surface on that device. A canvas reads the engine directly
 //! (shared `Rc`), so the pattern never goes through JavaScript.
 
+mod cloth;
 mod cloth_drag;
+mod cloth_wire;
+mod cloth_worker;
+mod cpu_cloth;
 mod document;
 mod export;
 mod fabric;
@@ -33,6 +37,7 @@ use serde::Serialize;
 use toile_engine::Command;
 use wasm_bindgen::prelude::*;
 
+pub use cloth_worker::ClothWorker;
 pub use gpu::Gpu;
 pub use meshes::{Meshes, SharedMeshes};
 pub use pattern_canvas::PatternCanvas;
@@ -408,6 +413,7 @@ pub fn message_keys() -> Vec<String> {
     toile_engine::message::keys()
         .into_iter()
         .chain(toile_mesher::MESSAGE_KEYS.iter().copied())
+        .chain(simulation::MESSAGE_KEYS.iter().copied())
         .map(str::to_owned)
         .chain(toile_engine::message::data_keys())
         .chain(

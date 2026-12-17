@@ -89,7 +89,7 @@ describe('panes', () => {
     }
   });
 
-  it('names WebGL2 in the status bar, and has no fit map with it (ticket 40)', async () => {
+  it('names WebGL2 in the status bar, and has the fit map with it (tickets 40 and 41)', async () => {
     // jsdom cannot draw: the canvases fail with this stand-in device, and show their notices.
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const user = userEvent.setup();
@@ -97,7 +97,7 @@ describe('panes', () => {
     expect(screen.getByTestId('graphics-status').textContent).toBe('Graphics WebGL2');
     await user.click(screen.getByRole('button', { name: 'View' }));
     const menu = within(await screen.findByRole('menu', { hidden: true }));
-    expect(menu.queryByText('Fit map')).toBeNull();
+    expect(menu.getByText('Fit map')).toBeTruthy();
     expect(menu.getByText('Reset camera')).toBeTruthy();
   });
 

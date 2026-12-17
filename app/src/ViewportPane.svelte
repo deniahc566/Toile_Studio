@@ -1,8 +1,8 @@
 <!--
 The 3D pane: the canvas with the avatar (crates/render viewport), and the notices on it. With
 WebGPU it is on the same device as the 2D pane; with WebGL2 (ticket 40) it has its own context, and
-the simulation and the fit map are off (they need compute): a note tells why Simulate is off.
-Without WebGPU and WebGL2 it shows a message, and the rest of the app works.
+the cloth simulates on the CPU in a worker (ticket 41). Without WebGPU and WebGL2 it shows a
+message, and the rest of the app works.
 The canvas has the camera in data attributes (degrees and metres; see CameraSnapshot), for tests
 and diagnostics.
 
@@ -62,8 +62,6 @@ its legend at the bottom right.
 
   // The canvas uses the wasm module of the engine: after a Rust panic it stops too.
   const showCanvas = $derived(engine.status === 'ready' && gpu.status === 'ready' && view.status !== 'failed');
-  /** WebGL2 (ticket 40): no compute, so no simulation and no fit map until the CPU solver (ticket 41). */
-  const webgl2 = $derived(gpu.api === 'webgl2');
 
   $effect(() => {
     view.onerror = (error) => {
@@ -86,7 +84,7 @@ its legend at the bottom right.
   const pointsShown = $derived(showCanvas && editor.canEdit && (showPoints || unplaced));
 
   $effect(() => view.setSelection(editor.selected));
-  const fitMap = $derived((settings?.fitMap ?? false) && !webgl2);
+  const fitMap = $derived(settings?.fitMap ?? false);
   $effect(() => view.setFitMap(fitMap));
   // The browser test's hook for the fit map (not used by the UI).
   $effect(() => {
@@ -138,7 +136,6 @@ its legend at the bottom right.
         shortcut={simulateShortcutLabel()}
         pressed={simulation.running}
         disabled={!canSimulate && !simulation.running}
-        aria-describedby={webgl2 ? 'simulation-note' : undefined}
         onclick={() => simulation.toggle()}
       />
       <IconButton
@@ -148,7 +145,7 @@ its legend at the bottom right.
         onclick={() => simulation.reset()}
       />
     {/if}
-    {#if showCanvas && settings && !webgl2}
+    {#if showCanvas && settings}
       <IconButton
         icon={Gauge}
         label={t('view.fitMap')}
@@ -227,11 +224,6 @@ its legend at the bottom right.
       {:else if showCanvas && view.avatar === 'failed'}
         <div class="notice" role="status">
           <p>{t('viewport.avatarFailed')}</p>
-        </div>
-      {/if}
-      {#if showCanvas && simulation && webgl2}
-        <div class="notice" role="note" id="simulation-note">
-          <p>{t('viewport.needsWebgpu')}</p>
         </div>
       {/if}
       {#if showCanvas && simulation?.error}

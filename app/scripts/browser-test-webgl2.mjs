@@ -4,7 +4,8 @@
 // 17.5 on iPadOS 17). In both the app draws with WebGL2 (ANGLE on SwiftShader in headless Chromium):
 // the 2D pattern (the reference piece, the grid, in both themes) and the 3D view (the avatar and a
 // placed piece) are checked by their pixels, and against the same scene drawn with WebGPU (mean
-// difference below 0.5 of 255; 0.07 when written). Two more pages (a computer, an iPad) have neither
+// difference below 0.5 of 255; 0.07 when written). Simulate and the fit map are there (ticket 41:
+// the cloth on the CPU, browser-test-cpu.mjs). Two more pages (a computer, an iPad) have neither
 // WebGPU nor WebGL2: the panes show a message and the rest of the app works.
 import assert from 'node:assert/strict';
 
@@ -153,8 +154,8 @@ export async function webgl2Checks(h) {
   }
 
   /**
-   * Mean absolute difference (0–255) of two scene pictures in each canvas, every 2 CSS px. The 3D
-   * view's top 150 px (the WebGL2 note) and both canvases' bottom 120 px (toasts) are left out.
+   * Mean absolute difference (0–255) of two scene pictures in each canvas, every 2 CSS px. Both
+   * canvases' bottom 120 px (toasts) are left out.
    */
   function compare(a, b) {
     const mean = (box, top, bottom) => {
@@ -171,7 +172,7 @@ export async function webgl2Checks(h) {
       return sum / count;
     };
     assert.deepEqual([b.pattern, b.view], [a.pattern, a.view], 'the canvases are at the same places');
-    return { pattern: mean(a.pattern, 2, 120), view: mean(a.view, 150, 120) };
+    return { pattern: mean(a.pattern, 2, 120), view: mean(a.view, 2, 120) };
   }
 
   let reference = null;
@@ -199,18 +200,17 @@ export async function webgl2Checks(h) {
         await checkViewport(page, 'dark');
         await setTheme(page, 'Light');
 
-        // Simulate is off with a note; there is no fit map.
+        // Ticket 41: Simulate (the CPU solver) and the fit map are there, as with WebGPU, with no note.
         const simulate = pane3d.getByRole('button', { name: 'Simulate' });
-        assert.equal(await simulate.isDisabled(), true);
-        const note = 'The simulation needs WebGPU. Toile will run it on the CPU in a later version.';
-        assert.equal(await pane3d.getByRole('note').innerText(), note);
-        assert.equal(await page.locator(`#${await simulate.getAttribute('aria-describedby')}`).innerText(), note);
-        assert.equal(await pane3d.getByRole('button', { name: 'Fit map' }).count(), 0);
+        assert.equal(await simulate.isDisabled(), false);
+        assert.equal(await simulate.getAttribute('aria-describedby'), null);
+        assert.equal(await pane3d.getByRole('note').count(), 0);
+        assert.equal(await pane3d.getByRole('button', { name: 'Fit map' }).count(), 1);
         await page.getByRole('button', { name: 'View' }).click();
-        assert.equal(await page.getByRole('menuitem', { name: /Fit map/ }).count(), 0);
+        assert.equal(await page.getByRole('menuitemcheckbox', { name: 'Fit map' }).count(), 1);
         await page.keyboard.press('Escape');
         await page.getByRole('button', { name: 'Simulation', exact: true }).click();
-        assert.equal(await page.getByRole('menuitem', { name: /^Simulate/ }).getAttribute('aria-disabled'), 'true');
+        assert.equal(await page.getByRole('menuitem', { name: /^Simulate/ }).getAttribute('aria-disabled'), 'false');
         await page.keyboard.press('Escape');
         await page.getByRole('menu').waitFor({ state: 'detached' });
 

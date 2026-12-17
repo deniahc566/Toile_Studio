@@ -19,7 +19,7 @@ export async function sampleFile(key) {
   const { Engine } = await engineModule();
   const engine = new Engine();
   try {
-    const project = key === 'folded-bodice' ? 'Sample folded bodice' : 'Sample bodice';
+    const project = { 'folded-bodice': 'Sample folded bodice', 't-shirt': 'Sample T-shirt' }[key] ?? 'Sample bodice';
     const bytes = engine.sample(key, { project, front: 'Front', back: 'Back' });
     if (!bytes) throw new Error(`No sample ${key}`);
     return Buffer.from(bytes);
