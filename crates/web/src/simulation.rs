@@ -103,6 +103,8 @@ export interface ClothMotion {
   atRest: boolean;
   /** The cloth stopped: without WebGPU, the cloth worker failed (ticket 41; the console has why). */
   stopped: boolean;
+  /** Without WebGPU (ticket 41): the cloth worker has steps out, and the frame that comes back wakes the view (setClothWorker's onFrame); no animation frame is needed until then. False with WebGPU. */
+  waits: boolean;
   /** Without WebGPU: the CPU solver's mean time for one frame of this cloth, ms (frames 11 to 40; null before, and with WebGPU). */
   cpuFrameMs: number | null;
 }
@@ -306,6 +308,7 @@ struct ClothMotion {
     max_speed: Option<f32>,
     at_rest: bool,
     stopped: bool,
+    waits: bool,
     cpu_frame_ms: Option<f64>,
 }
 
@@ -638,6 +641,7 @@ impl ViewportCanvas {
                 max_speed: None,
                 at_rest: false,
                 stopped: false,
+                waits: false,
                 cpu_frame_ms: None,
             });
         };
@@ -656,6 +660,7 @@ impl ViewportCanvas {
             max_speed: sim.last.map(|m| m.max_speed),
             at_rest: sim.at_rest,
             stopped: error.is_some(),
+            waits: cloth.waits(),
             cpu_frame_ms: cloth.frame_ms(),
         })
     }

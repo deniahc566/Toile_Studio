@@ -106,7 +106,8 @@ impl Inbox {
         }
     }
 
-    /// A frame came: the newest of the cloth now, unless it is of an epoch before.
+    /// A frame came: the newest of the cloth now, unless it is of an epoch before. Either way
+    /// `on_frame` wakes the view: a step can go out again.
     fn receive_frame(
         &mut self,
         head: FrameHead,
@@ -114,8 +115,9 @@ impl Inbox {
         message: Uint8Array,
     ) -> Option<Call> {
         self.out = self.out.saturating_sub(1);
+        let wake = self.on_frame.clone().map(|f| (f, JsValue::UNDEFINED));
         if head.epoch != self.epoch {
-            return None;
+            return wake;
         }
         if head.frames > WARM_UP_FRAMES && self.timed < TIMED_FRAMES && head.ms > 0.0 {
             self.solve_ms += f64::from(head.ms);
@@ -127,7 +129,7 @@ impl Inbox {
             max_speed: head.max_speed,
         });
         self.frame = Some((head, vertices, message));
-        self.on_frame.clone().map(|f| (f, JsValue::UNDEFINED))
+        wake
     }
 
     /// The worker stopped: every read fails.
@@ -413,6 +415,11 @@ impl CpuCloth {
     pub(crate) fn frame_ms(&self) -> Option<f64> {
         let inbox = self.link.inbox.borrow();
         (inbox.timed >= TIMED_FRAMES).then(|| inbox.solve_ms / f64::from(inbox.timed))
+    }
+
+    /// True while steps are out: the frame of each wakes the view (`on_frame`).
+    pub(crate) fn waits(&self) -> bool {
+        self.link.inbox.borrow().out > 0
     }
 
     /// True while [`STEPS_OUT`] steps are out (or the worker stopped): do not step.

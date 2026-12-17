@@ -109,6 +109,16 @@ impl Cloth {
         }
     }
 
+    /// True while the cloth worker has steps out (without WebGPU, ticket 41): the frame that comes
+    /// back wakes the view, so the loop needs no animation frame until then. The GPU's progress
+    /// is seen only in the animation frames.
+    pub(crate) fn waits(&self) -> bool {
+        match self {
+            Cloth::Gpu(_) => false,
+            Cloth::Cpu(cloth) => cloth.waits(),
+        }
+    }
+
     /// Why the solver stopped (without WebGPU: the cloth worker failed, ticket 41), if it did.
     pub(crate) fn error(&self) -> Option<String> {
         match self {

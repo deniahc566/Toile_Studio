@@ -18,8 +18,9 @@ class FakeCanvas implements ClothCanvas {
   builds = 0;
   buildError: Error | null = null;
   vertices = 120;
-  /** Without WebGPU (ticket 41): the cloth worker stopped; its frame time. */
+  /** Without WebGPU (ticket 41): the cloth worker stopped; it has steps out; its frame time. */
   stopped = false;
+  waits = false;
   cpuFrameMs: number | null = null;
   /** The state reads for a re-mesh (ticket 19): call `finish` to let one come back. */
   reads = 0;
@@ -65,6 +66,7 @@ class FakeCanvas implements ClothCanvas {
       maxSpeed: 0.2,
       atRest: this.frames >= this.restAfter,
       stopped: this.stopped,
+      waits: this.waits,
       cpuFrameMs: this.cpuFrameMs,
     };
   }
@@ -285,10 +287,13 @@ describe('Simulation', () => {
     canvas.sync = 'remesh';
     simulation.sync();
     canvas.sync = 'meshing';
+    const requests = host.requests;
     canvas.finish!();
     await Promise.resolve();
     await Promise.resolve();
     expect(canvas.builds).toBe(4);
+    // A frame is asked for: without WebGPU no frame of the worker would wake the loop.
+    expect(host.requests).toBe(requests + 1);
     expect(host.beforeFrame!().draw).toBe(true);
   });
 
@@ -349,6 +354,17 @@ describe('Simulation', () => {
     simulation.play();
     expect(simulation.state).toBe('off');
     expect(simulation.error).toBe('This GPU cannot run the cloth simulation.');
+  });
+
+  it('asks for no animation frame while the cloth worker has steps out: its frame wakes the loop (ticket 41)', () => {
+    const { host, canvas, simulation } = setup();
+    canvas.restAfter = 100;
+    simulation.play();
+    canvas.waits = true;
+    expect(host.beforeFrame!()).toEqual({ draw: true, more: false });
+    canvas.waits = false;
+    expect(host.beforeFrame!()).toEqual({ draw: true, more: true });
+    expect(simulation.state).toBe('running');
   });
 
   it('stops when the cloth worker stops, and says why (ticket 41)', () => {
