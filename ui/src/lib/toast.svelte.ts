@@ -1,5 +1,5 @@
 /**
- * Messages that come and go at the bottom of the window. Show them with `toast()`; render them
+ * Messages that come and go at the top centre of the window (ticket 62). Show them with `toast()`; render them
  * once with <Toaster /> (ToileProvider does this). Danger messages stay until the person closes them.
  */
 
