@@ -67,7 +67,6 @@ opt-level = 3
 [profile.wasm.package.glam]
 opt-level = 3
 
-
 [profile.wasm.package.spade]
 opt-level = 3
 
