@@ -55,10 +55,12 @@ npm install @toile/ui   # peer: svelte ^5.33
 | | `StatusBar` | Drape state (a live region) and counts in mono. |
 | | `MapLegend` | `continuous` (the perceptual map scale with numbers) or `fit` (three levels told apart by hatching and lightness). A `continuous` legend with `bins` shows both (the fit map); a bin's `range` puts its values at the end of its row. |
 | Icons | `ToolIcon`, `SelectIcon`, `DrawIcon`, `DartIcon`, `NotchIcon`, `SewIcon`, … | Garment tool icons on the Lucide grid. Use `@lucide/svelte` for the other icons. |
-| Helpers | `longPress()`, `evaluate()`, `format()`, `roundTo()` | The long-press attachment and the number parsing that the components use. |
+| Helpers | `longPress()`, `evaluate()`, `format()`, `formatCount()`, `roundTo()` | The long-press attachment (with `onpress`, it calls that and sends no `contextmenu`: the Tooltip), the number parsing that the components use, and a whole count with its groups of three digits. |
 | | `isShortcutBlocked(target)` | True when a shortcut must do nothing: text field, menu, list box or dialog. The ToolRail uses it; use it for app shortcuts too. |
 
 The `tl-surface` class turns off the browser's touch defaults (pan, double-tap zoom, overscroll, text selection, loupe, callout, tap highlight) on your 2D and 3D canvases.
+
+Layout classes: `tl-pane-header` (a pane's header: `__title` with its `__short` form, `__grow`, `__group`; in a narrow header the captions and each `tl-btn__label` go, then the title; under `[data-layout="tabs"]` the short title goes), `tl-section__actions` (an inspector section's button row: 8 px apart, a `quiet-danger` button at the end), `tl-steady` (a label that keeps the width of its longest form: the others in `data-alt1` and `data-alt2`, hidden) and `tl-sr-only` (for screen readers only). A button in `tl-statusbar` has a `--tl-hit` target.
 
 ## Writing
 

@@ -65,11 +65,11 @@ The name is the look. *Toile de Jouy* is the printed cotton of Jouy-en-Josas (fr
 - Invalid: `status-danger` border and one STE sentence under the field that gives the valid value.
 
 ### Motion
-- Almost none: the fabric is what moves. `duration-fast` (120 ms) for hover, press and selection; `duration-base` (200 ms) for panels and dialogs; `easing-standard` for both. No bounce, no spring.
-- Press: a control answers at pointer down, within 100 ms, because a finger has no hover. Buttons, segments, tools and swatches shrink to 0.97 (`duration-fast`, `easing-out`); menu items and list rows take the pressed fill (`surface-control-hover`).
+- Almost none: the fabric is what moves. `duration-fast` (120 ms) for hover, press and selection; `duration-base` (200 ms) for panels and dialogs; `easing-standard` for hover, selection and panels, `easing-out` for a press and for what opens from a trigger (below). No bounce, no spring.
+- Press: a control answers at pointer down, within 100 ms, because a finger has no hover. Buttons, segments, tools and swatches shrink to 0.97 (`duration-fast`, `easing-out`; one rule, `transform: var(--tl-press)`); menu items and list rows take the pressed fill (`surface-control-hover`).
 - Menus, popovers and tooltips open from their trigger (`transform-origin` at the trigger): from 0.96 and transparent, in `duration-fast` with `easing-out` (a strong ease-out: the first frames move most). They close faster than they open: `duration-exit` (80 ms). The inspector sheet slides in with `easing-out`.
 - One exception: on the splash the mark draws itself like an engraving (1.6 s, once).
-- With `prefers-reduced-motion`, remove all UI transitions and show the mark at once; a press darkens the fill instead of a change of size. The simulation still runs.
+- With `prefers-reduced-motion`, remove all UI transitions and show the mark at once; a press darkens the fill instead of a change of size (`--tl-press: none` and `--tl-press-filter`). The simulation still runs.
 
 ### Layout
 - The window: the header at the top, tool rail at the left, the 2D pattern canvas and the 3D viewport side by side (tabs in portrait), the inspector at the right, the 24 px status bar at the bottom.
