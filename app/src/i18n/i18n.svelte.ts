@@ -10,6 +10,7 @@ import { browserLocale, formatNumber, formatPlain, interpolate, isLocale, type L
 import { en, type MessageKey } from './en.js';
 import { vi } from './vi.js';
 import { localMemory, type Memory } from '../pwa/persistence.svelte.js';
+import type { EngineMessage } from '../generated/toile_web.js';
 
 export type { MessageKey } from './en.js';
 export type { Locale } from '@toile/ui';
@@ -61,19 +62,13 @@ export function hasKey(key: string): key is MessageKey {
   return Object.hasOwn(en, key);
 }
 
-/** A message of the engine (ticket 39): a key and its values. A value is a number, a text or another key. */
-export interface EngineMessage {
-  key: string;
-  values?: Readonly<Record<string, number | string | { key: string }>>;
-}
-
 /** The text of a key that the engine gives; the key itself if the catalogs do not have it (a test finds that). */
 function engineKeyText(key: string): string {
   return hasKey(key) ? catalogs[current][key] : key;
 }
 
-/** The text of a message of the engine, in the language in use. */
-export function engineText(message: EngineMessage): string {
+/** The text of a message of the engine (`EngineMessage`: a key and the values of its text, if it has any), in the language in use. */
+export function engineText(message: Pick<EngineMessage, 'key'> & Partial<EngineMessage>): string {
   const values: Record<string, string | number> = {};
   for (const [name, value] of Object.entries(message.values ?? {})) {
     values[name] = typeof value === 'object' ? engineKeyText(value.key) : value;
