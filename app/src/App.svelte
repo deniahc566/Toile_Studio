@@ -49,7 +49,6 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import SimulationMenu from './SimulationMenu.svelte';
   import { Seams } from './seams.svelte.js';
   import { Editor } from './editor.svelte.js';
-  import { KeyboardSeen } from './input/keyboard.svelte.js';
   import ViewportPane from './ViewportPane.svelte';
   import PaneLayout, { type PaneTab } from './layout/PaneLayout.svelte';
   import type { EngineStore } from './engine.svelte.js';
@@ -100,8 +99,6 @@ Everything on screen comes from the engine snapshot; every change goes through e
   const seams = new Seams(() => engine);
   /** The 2D view (zoom and pan) and its tools: UI state, not commands. */
   const patternView: PatternView = new PatternView(editor, input, seams);
-  /** A key outside a text field went down: the device has a keyboard, so the hints name the keys (ticket 43). */
-  const keyboard = new KeyboardSeen();
   const canZoom = $derived(patternView.view !== null);
   /** The 3D camera: UI state, not commands. */
   const viewportView = new ViewportView(loadSampleAvatar, loadBodyField, input, startAppClothWorker);
@@ -248,7 +245,6 @@ Everything on screen comes from the engine snapshot; every change goes through e
   }
 
   function onkeydown(event: KeyboardEvent) {
-    keyboard.note(event);
     if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return;
     // The Draw tool's keys first (Esc, Enter, Backspace while drawing), then undo, redo, delete.
     if (patternView.tools.keydown(event) || seams.keydown(event, editor.selected.length > 0) || editor.keydown(event)) {
@@ -382,7 +378,6 @@ Everything on screen comes from the engine snapshot; every change goes through e
               onNewProject={newProject}
               onOpenProject={projects.available ? () => (openDialog = true) : undefined}
               fitShortcut={shiftShortcutLabel('1')}
-              keyboardSeen={keyboard.seen}
             />
           {/snippet}
           {#snippet viewport()}

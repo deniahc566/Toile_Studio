@@ -1,7 +1,6 @@
 // Browser checks of ticket 43 (cancel, undo a point and close a draft without a keyboard), run by
 // browser-test.mjs with its helpers. Synthetic touch and pen PointerEvents on the 2D canvas, as the
-// ticket 06 and 23 checks. The touch checks use no key until their last step: the app shows the
-// hints for a person without a keyboard until a key goes down (input/keyboard.svelte.ts).
+// ticket 06 and 23 checks. The touch checks use no key until their last step.
 import assert from 'node:assert/strict';
 
 const TOUCH_CONTEXT = { viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, hasTouch: true };
@@ -87,7 +86,7 @@ export async function draftChecks(h) {
     return texts.slice(0, 2);
   }
 
-  await check('Draft without a keyboard (ticket 43): finger taps, Remove last point, Undo, Edit > Redo point, Close piece; the hints name the buttons', async () => {
+  await check('Draft without a keyboard (ticket 43): finger taps, Remove last point, Undo, Edit > Redo point, Close piece; the hints name the buttons and their keys', async () => {
     const { context, page, problems, info, at } = await openTouchDrawing();
     assert.equal(await overlay(page).count(), 0, 'no draft: no overlay');
     assert.equal(await hint(page), 'Click or tap to add the first point of a piece.');
@@ -95,11 +94,10 @@ export async function draftChecks(h) {
     await tapAt(page, 'touch', 60, at(A));
     await overlay(page).waitFor();
     assert.deepEqual(await buttons(page), ['Remove last point', 'Cancel']);
-    assert.equal(await hint(page), 'Tap to add points. A piece needs 3 or more points. Select Cancel to stop.');
+    assert.equal(await hint(page), 'Click or tap to add points. A piece needs 3 or more points. Select Cancel (Esc) to stop.');
     for (const point of [B, C]) await tapAt(page, 'touch', 60, at(point));
     assert.deepEqual(await buttons(page), ['Remove last point', 'Cancel', 'Close piece']);
-    assert.equal(await hint(page), 'Tap the first point or select Close piece. Select Cancel to stop.');
-    assert.doesNotMatch(await hint(page), /Esc|Enter|Backspace|press/i);
+    assert.equal(await hint(page), 'Click or tap the first point, or select Close piece (Enter). Select Cancel (Esc) to stop.');
 
     // Touch targets of 44 px, at the top right of the pane, away from the draft.
     const box = await overlay(page).boundingBox();
@@ -136,12 +134,9 @@ export async function draftChecks(h) {
     assert.deepEqual(await pieceValues(page), TRIANGLE, 'the piece is A B C');
     assert.equal(await overlay(page).count(), 0);
 
-    // With a keyboard the hints keep the keys.
+    // Esc (a keyboard) cancels a new draft too.
     await tapAt(page, 'touch', 60, at(X));
-    assert.match(await hint(page), /Select Cancel to stop\.$/);
-    await page.keyboard.press('Shift');
-    await page.waitForFunction(() => /Esc cancels\./.test(document.querySelector('[data-testid="draw-hint"]')?.textContent ?? ''));
-    assert.equal(await hint(page), 'Click to add points. A piece needs 3 or more points. Esc cancels.');
+    await overlay(page).waitFor();
     await page.keyboard.press('Escape');
     assert.equal(await overlay(page).count(), 0, 'Esc cancels the draft');
     assert.deepEqual(await historyTexts(page), ['Undo add piece', 'Redo'], 'no draft: Undo is for the commands');
@@ -207,7 +202,7 @@ export async function draftChecks(h) {
     assert.equal(await overlay(page).getAttribute('aria-label'), 'Sew');
     assert.equal(
       await hint(page, 'sew-hint'),
-      'Side A: 1 edge, 50.0 mm. Tap an edge for side B, or the next edge to add it to side A. Select Cancel to stop.',
+      'Side A: 1 edge, 50.0 mm. Click or tap an edge for side B, or the next edge to add it to side A. Select Cancel (Esc) to stop.',
     );
     // Undo steps back side A (not the last piece), Redo picks it again.
     assert.deepEqual(await historyTexts(page), ['Undo edge', 'Redo']);
@@ -228,7 +223,7 @@ export async function draftChecks(h) {
     await tapAt(page, 'touch', 65, at([-30, -20]));
     await tapAt(page, 'touch', 65, at([-20, 10]));
     assert.deepEqual(await buttons(page), ['Remove last point', 'Cancel', 'Add internal line']);
-    assert.equal(await hint(page), 'Tap the last point or select Add internal line. Select Cancel to stop.');
+    assert.equal(await hint(page), 'Click or tap the last point, or select Add internal line (Enter). Select Cancel (Esc) to stop.');
     await button(page, 'Add internal line').tap();
     assert.equal(await overlay(page).count(), 0);
     assert.deepEqual(await historyTexts(page), ['Undo add internal line', 'Redo']);
@@ -257,7 +252,6 @@ export async function draftChecks(h) {
       const height = (await button(page, 'Cancel').boundingBox()).height;
       assert.equal(Math.round(height), touch ? 44 : 28, 'the control height of the density');
       if (!touch) {
-        assert.match(await hint(page), /use Enter to close the piece\. Esc cancels\.$/, 'with a keyboard the hint names the keys');
         await page.keyboard.press('ControlOrMeta+z');
         assert.deepEqual(await buttons(page), ['Remove last point', 'Cancel'], 'Ctrl+Z removes a point');
         await page.keyboard.press('ControlOrMeta+Shift+z');

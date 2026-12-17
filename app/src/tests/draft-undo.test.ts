@@ -1,6 +1,6 @@
 // Ticket 43: a draft without a keyboard. Undo and Redo act on the draft of the 2D tools first (the
-// Editor asks the Tools), the Edit menu's text says so, the overlay's buttons do what the keys do,
-// and the hints name the keys only with a keyboard. The fake canvas has the rule of the Rust one
+// Editor asks the Tools), the Edit menu's text says so, and the overlay's buttons do what the keys
+// do. The fake canvas has the rule of the Rust one
 // (crates/engine/src/draft.rs, tested there): a removed point comes back only at the same project
 // revision and before a new point.
 import { afterEach, describe, expect, it } from 'vitest';
@@ -11,7 +11,6 @@ import { Editor } from '../editor.svelte.js';
 import { EngineStore } from '../engine.svelte.js';
 import type { Command, DraftClick, DraftSnapshot } from '../generated/toile_web.js';
 import { setLocale } from '../i18n/i18n.svelte.js';
-import { KeyboardSeen, hintsNameKeys } from '../input/keyboard.svelte.js';
 import { Tools, type ToolCanvas, type ToolPointer } from '../pattern/tools.svelte.js';
 import DraftActionsHarness from './DraftActionsHarness.svelte';
 import { openNodeEngine } from './wasm-node.js';
@@ -205,25 +204,5 @@ describe('the draft overlay (ticket 43)', () => {
     remove.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     window.removeEventListener('keydown', listen);
     expect(keys).toEqual(['Escape']);
-  });
-});
-
-describe('a keyboard (ticket 43)', () => {
-  it('a key outside a text field is a keyboard; the hints name the keys with one, or at compact density', () => {
-    const keydown = (target: EventTarget) => {
-      const event = new KeyboardEvent('keydown', { key: 'a' });
-      Object.defineProperty(event, 'target', { value: target });
-      return event;
-    };
-    const keyboard = new KeyboardSeen();
-    const field = document.createElement('input');
-    keyboard.note(keydown(field));
-    expect(keyboard.seen, 'the on-screen keyboard types into text fields').toBe(false);
-    keyboard.note(keydown(document.body));
-    expect(keyboard.seen).toBe(true);
-
-    expect(hintsNameKeys(false, 'touch')).toBe(false);
-    expect(hintsNameKeys(true, 'touch')).toBe(true);
-    expect(hintsNameKeys(false, 'compact')).toBe(true);
   });
 });

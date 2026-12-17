@@ -5,7 +5,8 @@ import { toasts } from '@toile/ui';
 import { EngineStore } from '../engine.svelte.js';
 import type { Command, SewClick, SewSnapshot } from '../generated/toile_web.js';
 import { Seams, removedSeamsMessage } from '../seams.svelte.js';
-import { NO_SEW, SewTool, sewHint, type SewCanvas } from '../pattern/sew-tool.svelte.js';
+import { NO_SEW, SewTool, type SewCanvas } from '../pattern/sew-tool.svelte.js';
+import { sewHint } from '../pattern/hints.js';
 import { Tools, type ToolPointer } from '../pattern/tools.svelte.js';
 import { overlayButtons, press } from './fake-canvas.js';
 import { openNodeEngine } from './wasm-node.js';
@@ -257,7 +258,7 @@ describe('SewTool', () => {
     expect(canvas.calls).toEqual(['click 10 5 8 true']);
     expect(tool.state).toMatchObject({ side: 'b', segments: 1 });
     expect(sewHint(tool.state)).toBe(
-      'Side A: 1 edge, 100.0 mm. Click an edge for side B, or the next edge to add it to side A. Esc cancels.',
+      'Side A: 1 edge, 100.0 mm. Click or tap an edge for side B, or the next edge to add it to side A. Select Cancel (Esc) to stop.',
     );
     const command: Command = { type: 'deleteSeams', seams: [] };
     canvas.result = { kind: 'sew', command };
@@ -308,19 +309,11 @@ describe('SewTool', () => {
     expect(overlayButtons(tools)).toBeNull();
   });
 
-  it('without a keyboard (ticket 43) the hints name the Cancel button', () => {
-    expect(sewHint({ ...NO_SEW, point: true }, false)).toBe('Tap the last point of side A. Select Cancel to stop.');
-    expect(sewHint({ ...NO_SEW, side: 'b', length: 100, segments: 2 }, false)).toBe(
-      'Side A: 2 edges, 100.0 mm. Tap an edge for side B, or the next edge to add it to side A. Select Cancel to stop.',
-    );
-    expect(sewHint(NO_SEW, false)).toBe(sewHint(NO_SEW));
-  });
-
   it('tells the person what to click', () => {
     expect(sewHint(NO_SEW)).toBe('Click or tap an edge for side A, or click two points of an outline.');
-    expect(sewHint({ ...NO_SEW, point: true })).toBe('Click the last point of side A. Esc cancels.');
+    expect(sewHint({ ...NO_SEW, point: true })).toBe('Click or tap the last point of side A. Select Cancel (Esc) to stop.');
     expect(sewHint({ side: 'b', point: true, length: 100, segments: 1, tag: 'S1', undo: null, redo: null })).toBe(
-      'Click the last point of side B. Esc cancels.',
+      'Click or tap the last point of side B. Select Cancel (Esc) to stop.',
     );
   });
 });

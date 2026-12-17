@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Command, DraftClick, DraftSnapshot, LineClick, LineDraftSnapshot, PieceId } from '../generated/toile_web.js';
-import { areaHint, drawHint, markHint } from '../pattern/hints.js';
+import { drawHint, markHint } from '../pattern/hints.js';
 import {
   GRAIN_NO_PIECE,
   LINE_NO_PIECE,
@@ -303,22 +303,20 @@ describe('Hints', () => {
     expect(markHint('select', none)).toBeNull();
   });
 
-  it('without a keyboard (ticket 43) they name the buttons, not the keys', () => {
+  it('name the buttons of the draft overlay with their keys (ticket 43): never "press a key" alone', () => {
     const none: LineDraftSnapshot = { pointCount: 0, canFinish: false, finishing: false, piece: null, canPutBack: false };
     const one = { ...none, pointCount: 1, piece: 1 };
     const two = { ...none, pointCount: 2, canFinish: true, piece: 1 };
-    expect(markHint('line', one, false)).toBe('Tap to add points inside the piece. A line needs 2 or more points. Select Cancel to stop.');
-    expect(markHint('line', two, false)).toBe('Tap the last point or select Add internal line. Select Cancel to stop.');
-    expect(markHint('line', none, false)).toBe(markHint('line', none));
+    expect(markHint('line', one)).toBe('Click or tap to add points inside the piece. A line needs 2 or more points. Select Cancel (Esc) to stop.');
+    expect(markHint('line', two)).toBe('Click or tap the last point, or select Add internal line (Enter). Select Cancel (Esc) to stop.');
     const draft: DraftSnapshot = { pointCount: 0, canClose: false, closing: false, canPutBack: false };
-    expect(drawHint(draft, false)).toBe('Click or tap to add the first point of a piece.');
-    expect(drawHint({ ...draft, pointCount: 2 }, false)).toBe('Tap to add points. A piece needs 3 or more points. Select Cancel to stop.');
-    expect(drawHint({ ...draft, pointCount: 3, canClose: true }, false)).toBe('Tap the first point or select Close piece. Select Cancel to stop.');
-    expect(drawHint({ ...draft, pointCount: 3, canClose: true })).toBe('Click the first point or use Enter to close the piece. Esc cancels.');
-    expect(areaHint(false)).toBe('Drag to select the points in an area. A tap cancels.');
-    expect(areaHint()).toContain('Esc');
-    for (const text of [markHint('line', one, false), markHint('line', two, false), drawHint({ ...draft, pointCount: 3, canClose: true }, false), areaHint(false)]) {
-      expect(text).not.toMatch(/Esc|Enter|Backspace|press/);
+    expect(drawHint(draft)).toBe('Click or tap to add the first point of a piece.');
+    expect(drawHint({ ...draft, pointCount: 2 })).toBe('Click or tap to add points. A piece needs 3 or more points. Select Cancel (Esc) to stop.');
+    expect(drawHint({ ...draft, pointCount: 3, canClose: true })).toBe(
+      'Click or tap the first point, or select Close piece (Enter). Select Cancel (Esc) to stop.',
+    );
+    for (const text of [markHint('line', one), markHint('line', two), drawHint({ ...draft, pointCount: 3, canClose: true })]) {
+      expect(text).not.toMatch(/press|use Enter|Esc cancels/i);
     }
   });
 });

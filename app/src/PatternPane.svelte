@@ -7,8 +7,8 @@ pattern origin; the grid step in mm), for tests and diagnostics: a pattern point
 origin + scale × (x, y). Right click or long press opens the context menu of the piece there; the
 long press is the pointer policy's (input/pointer-policy.svelte.ts), so the ContextMenu has none.
 Its Select area item is the one-finger marquee: the next drag selects the points in an area.
-While a draft has points, an overlay at the top has the buttons for what the keys do (ticket 43,
-DraftActions.svelte); without a keyboard the hints name those buttons, not the keys.
+While a draft has points, an overlay at the top right has the buttons for what the keys do (ticket
+43, DraftActions.svelte); the hints name those buttons with their keys.
 Without a project, or with a project without pieces, the pane shows an empty state (a brand surface,
 ticket 24) in place of the canvas; the canvas itself, the cutting table, is never decorated.
 -->
@@ -23,20 +23,18 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Triangle from '@lucide/svelte/icons/triangle';
   import { untrack } from 'svelte';
-  import { Button, ContextMenu, DrawIcon, EmptyState, IconButton, MenuItem, MenuSeparator, getToileSettings, type Theme } from '@toile/ui';
+  import { Button, ContextMenu, DrawIcon, EmptyState, IconButton, MenuItem, MenuSeparator, type Theme } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
   import FoldMenuItems from './fold/FoldMenuItems.svelte';
   import { Engine } from './generated/toile_web.js';
   import { noGraphicsAdvice, type GpuStore } from './gpu.svelte.js';
-  import { hintsNameKeys } from './input/keyboard.svelte.js';
   import type { MeshStore } from './mesh/meshes.svelte.js';
   import DraftActions from './pattern/DraftActions.svelte';
   import LengthLabels from './pattern/LengthLabels.svelte';
   import SeamTags from './pattern/SeamTags.svelte';
   import type { PatternView } from './pattern/pattern-view.svelte.js';
-  import { areaHint, drawHint, markHint } from './pattern/hints.js';
-  import { sewHint } from './pattern/sew-tool.svelte.js';
+  import { drawHint, markHint, sewHint } from './pattern/hints.js';
   import { deleteShortcutLabel } from './shortcuts.js';
 
   interface Props {
@@ -52,20 +50,14 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
     onOpenProject?: () => void;
     /** The hint of the Zoom to fit shortcut. */
     fitShortcut: string;
-    /** A key went down outside a text field (input/keyboard.svelte.ts): the hints can name the keys. */
-    keyboardSeen?: boolean;
   }
-  let { engine, gpu, view, editor, meshes, theme, onNewProject, onOpenProject, fitShortcut, keyboardSeen = false }: Props = $props();
-
-  const settings = getToileSettings();
-  /** The hints name the keys (Esc, Enter) with a keyboard, else the buttons of the draft overlay (ticket 43). */
-  const keys = $derived(hintsNameKeys(keyboardSeen, settings?.resolvedDensity));
+  let { engine, gpu, view, editor, meshes, theme, onNewProject, onOpenProject, fitShortcut }: Props = $props();
 
   const tools = $derived(view.tools);
   const drawing = $derived(tools.tool === 'draw');
   const sewing = $derived(tools.tool === 'sew' && tools.sew !== null);
   /** The hint of the tool, for the tools that place things (ticket 08: Internal line, Notch, Grainline). */
-  const hint = $derived(drawing ? drawHint(tools.draft, keys) : markHint(tools.tool, tools.line, keys));
+  const hint = $derived(drawing ? drawHint(tools.draft) : markHint(tools.tool, tools.line));
   const snapHint = $derived(
     !tools.snap || !view.view
       ? null
@@ -181,7 +173,7 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
       <SeamTags tags={view.seamTags} seams={project?.seams ?? []} selected={view.seams?.selected ?? []} />
       <LengthLabels labels={view.labels} />
       {#if view.selectingArea}
-        <p class="draw-hint" data-testid="area-hint">{areaHint(keys)}</p>
+        <p class="draw-hint" data-testid="area-hint">{t('pattern.areaHint')}</p>
       {/if}
       {#if hint && project}
         <p class="draw-hint" data-testid="draw-hint">
@@ -189,7 +181,7 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
           {#if snapHint}<span class="tl-mono">{snapHint}</span>{/if}
         </p>
       {:else if sewing && tools.sew && project && project.pieceCount > 0}
-        <p class="draw-hint" data-testid="sew-hint">{sewHint(tools.sew.state, keys)}</p>
+        <p class="draw-hint" data-testid="sew-hint">{sewHint(tools.sew.state)}</p>
       {/if}
       {#if project}
         <DraftActions {tools} onfocuslost={() => canvas?.focus({ preventScroll: true })} />

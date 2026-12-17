@@ -101,7 +101,6 @@ export const vi: Record<MessageKey, string> = {
   'pattern.snapStep': 'Bắt ô kẻ {step} mm',
   'pattern.selectArea': 'Chọn vùng',
   'pattern.areaHint': 'Kéo để chọn các điểm trong một vùng. Chạm một lần hoặc nhấn Esc để huỷ.',
-  'pattern.areaHintTouch': 'Kéo để chọn các điểm trong một vùng. Chạm một lần để huỷ.',
   'pattern.cannotShow': 'Toile không thể hiện rập 2D.',
   'pattern.stopped': 'Rập 2D đã dừng.',
   'pattern.emptyProjectOpen': 'Tạo dự án mới hoặc mở một dự án.',
@@ -115,10 +114,8 @@ export const vi: Record<MessageKey, string> = {
 
   'gpu.deviceStopped': 'Thiết bị đồ hoạ đã dừng. Tải lại trang.',
 
-  'draw.hintClose': 'Nhấp điểm đầu tiên hoặc nhấn Enter để đóng chi tiết. Nhấn Esc để huỷ.',
-  'draw.hintMore': 'Nhấp để thêm điểm. Một chi tiết cần từ 3 điểm trở lên. Nhấn Esc để huỷ.',
-  'draw.hintCloseTouch': 'Chạm điểm đầu tiên hoặc chọn Đóng chi tiết. Chọn Huỷ để dừng.',
-  'draw.hintMoreTouch': 'Chạm để thêm điểm. Một chi tiết cần từ 3 điểm trở lên. Chọn Huỷ để dừng.',
+  'draw.hintClose': 'Nhấp hoặc chạm điểm đầu tiên, hoặc chọn Đóng chi tiết (Enter). Chọn Huỷ (Esc) để dừng.',
+  'draw.hintMore': 'Nhấp hoặc chạm để thêm điểm. Một chi tiết cần từ 3 điểm trở lên. Chọn Huỷ (Esc) để dừng.',
   'draw.hintFirst': 'Nhấp hoặc chạm để thêm điểm đầu tiên của chi tiết.',
 
   'draft.removeLast': 'Bỏ điểm cuối',
@@ -128,19 +125,15 @@ export const vi: Record<MessageKey, string> = {
   'draft.sewPoint': 'Chọn điểm',
   'draft.sewEdge': 'Chọn cạnh',
 
-  'mark.lineFinish': 'Nhấp điểm cuối hoặc nhấn Enter để thêm đường. Nhấn Esc để huỷ.',
-  'mark.lineMore': 'Nhấp để thêm điểm trong chi tiết. Một đường cần từ 2 điểm trở lên. Nhấn Esc để huỷ.',
-  'mark.lineFinishTouch': 'Chạm điểm cuối hoặc chọn Thêm đường nội vi. Chọn Huỷ để dừng.',
-  'mark.lineMoreTouch': 'Chạm để thêm điểm trong chi tiết. Một đường cần từ 2 điểm trở lên. Chọn Huỷ để dừng.',
+  'mark.lineFinish': 'Nhấp hoặc chạm điểm cuối, hoặc chọn Thêm đường nội vi (Enter). Chọn Huỷ (Esc) để dừng.',
+  'mark.lineMore': 'Nhấp hoặc chạm để thêm điểm trong chi tiết. Một đường cần từ 2 điểm trở lên. Chọn Huỷ (Esc) để dừng.',
   'mark.lineStart': 'Nhấp trong chi tiết hoặc trên đường bao để bắt đầu một đường nội vi.',
   'mark.notch': 'Nhấp hoặc chạm vào đường bao để thêm dấu bấm.',
   'mark.grain': 'Kéo trên chi tiết để vẽ canh sợi.',
 
-  'sew.hintLast': 'Nhấp điểm cuối của bên {side}. Nhấn Esc để huỷ.',
-  'sew.hintLastTouch': 'Chạm điểm cuối của bên {side}. Chọn Huỷ để dừng.',
+  'sew.hintLast': 'Nhấp hoặc chạm điểm cuối của bên {side}. Chọn Huỷ (Esc) để dừng.',
   'sew.hintA': 'Nhấp hoặc chạm một cạnh cho bên A, hoặc nhấp hai điểm của một đường bao.',
-  'sew.hintB': 'Bên A: {count} cạnh{length}. Nhấp một cạnh cho bên B, hoặc nhấp cạnh kế tiếp để thêm vào bên A. Nhấn Esc để huỷ.',
-  'sew.hintBTouch': 'Bên A: {count} cạnh{length}. Chạm một cạnh cho bên B, hoặc chạm cạnh kế tiếp để thêm vào bên A. Chọn Huỷ để dừng.',
+  'sew.hintB': 'Bên A: {count} cạnh{length}. Nhấp hoặc chạm một cạnh cho bên B, hoặc cạnh kế tiếp để thêm vào bên A. Chọn Huỷ (Esc) để dừng.',
 
   'mark.lineOutside': 'Đường nội vi phải nằm trong chi tiết. Nhấp trong đường bao hoặc trên đường bao.',
   'mark.lineNoPiece': 'Nhấp trong một chi tiết để bắt đầu đường nội vi.',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isShortcutBlocked } from '../lib/shortcuts.js';
+import { isShortcutBlocked, isTextField } from '../lib/shortcuts.js';
 
 function element(html: string, selector: string): HTMLElement {
   document.body.innerHTML = html;
@@ -24,5 +24,20 @@ describe('isShortcutBlocked', () => {
     expect(isShortcutBlocked(element('<ul role="listbox"><li role="option">A</li></ul>', '[role=option]'))).toBe(true);
     expect(isShortcutBlocked(element('<div role="dialog"><button>Close</button></div>', 'button'))).toBe(true);
     expect(isShortcutBlocked(element('<div role="alertdialog"><button>Delete</button></div>', 'button'))).toBe(true);
+  });
+});
+
+describe('isTextField', () => {
+  it('is true for the elements that take typed text', () => {
+    expect(isTextField(element('<input />', 'input'))).toBe(true);
+    expect(isTextField(element('<textarea></textarea>', 'textarea'))).toBe(true);
+    expect(isTextField(element('<select></select>', 'select'))).toBe(true);
+    const editable = element('<div contenteditable="true">x</div>', 'div');
+    // jsdom has no isContentEditable: the property stands in for the browser's.
+    Object.defineProperty(editable, 'isContentEditable', { value: true });
+    expect(isTextField(editable)).toBe(true);
+    expect(isTextField(element('<button>Draw</button>', 'button'))).toBe(false);
+    expect(isTextField(document.body)).toBe(false);
+    expect(isTextField(null)).toBe(false);
   });
 });

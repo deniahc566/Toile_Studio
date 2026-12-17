@@ -9,8 +9,6 @@
 //   (ticket 43; the steps are in Rust, SewState).
 // Side A and the edge under the mouse or the pen show in the canvas overlay; nothing depends on
 // hover (a pen without hover and a finger work the same).
-import { t } from '../i18n/i18n.svelte.js';
-import { formatLength } from '../format.js';
 import type { Command, SewClick, SewSnapshot } from '../generated/toile_web.js';
 import type { ToolPointer } from './tools.svelte.js';
 
@@ -36,14 +34,6 @@ export interface SewHost {
 }
 
 export const NO_SEW: SewSnapshot = { side: 'a', point: false, length: null, segments: 0, tag: 'S1', undo: null, redo: null };
-
-/** The hint over the canvas for the Sew tool's state. `keys`: name Esc, else the Cancel button (ticket 43, hints.ts). */
-export function sewHint(state: SewSnapshot, keys = true): string {
-  if (state.point) return t(keys ? 'sew.hintLast' : 'sew.hintLastTouch', { side: state.side.toUpperCase() });
-  if (state.side === 'a') return t('sew.hintA');
-  const length = state.length === null ? '' : `, ${formatLength(state.length)}`;
-  return t(keys ? 'sew.hintB' : 'sew.hintBTouch', { count: state.segments, length });
-}
 
 export class SewTool {
   /** The tool's state, as the canvas has it. */

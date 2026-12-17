@@ -789,7 +789,7 @@ try {
     const colors = await canvasColors(page);
     // Clicks 2 mm away from the grid points: snap puts them on the grid.
     for (const [x, y] of QUAD) await page.mouse.click(...pageXY(info, [x + 2, y - 2]));
-    await page.getByTestId('draw-hint').getByText(/Click the first point or use Enter to close the piece/).waitFor();
+    await page.getByTestId('draw-hint').getByText(/Click or tap the first point, or select Close piece \(Enter\)/).waitFor();
     // The placed lines are drawn before the piece exists.
     let image = await grab(page, info.ratio);
     assertColorNear(image, info.ratio, pageXY(info, [65, 60]), colors['canvas-outline'], 'placed line C -> D');
