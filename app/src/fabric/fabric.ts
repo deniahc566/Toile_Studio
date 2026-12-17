@@ -78,10 +78,14 @@ export function bendingLengths(properties: FabricProperties): [number, number] {
 }
 
 /**
- * The longest mesh edge length (mm) with which the fabric drapes as it should: a quarter of its
- * shorter bending length (the fabric lab tests of tickets 18 and 25), at least the smallest edge.
+ * The longest mesh edge length (mm) with which the fabric drapes as it should: 1.8 × its longer
+ * bending length, rounded to the mm, at least the smallest edge. From the drape lab tests of
+ * ticket 38 (`crates/sim/tests/lab.rs`, `mesh_edge_limit`): every library fabric drapes within 10
+ * points of its 5 mm drape at 10 and 20 mm; on coarser meshes the drape is too stiff. The limits:
+ * cotton jersey 20 mm, silk satin 28, wool suiting 29, cotton poplin 34, denim 65 (see the README
+ * for the drapes between).
  */
 export function meshEdgeLimit(properties: FabricProperties): number {
   const [warp, weft] = bendingLengths(properties);
-  return Math.max(MIN_EDGE, Math.floor(Math.min(warp, weft) / 4));
+  return Math.max(MIN_EDGE, Math.round(1.8 * Math.max(warp, weft)));
 }
