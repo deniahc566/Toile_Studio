@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectSnapshot } from '../generated/toile_web.js';
-import { meshEdgeLimit } from '../fabric/fabric.js';
-import { SLOW_FRAME_MS, placedEdgePieces, proposeEdgeLength } from '../viewport/cpu-speed.js';
+import { SLOW_FRAME_MS, proposeEdgeLength } from '../viewport/cpu-speed.js';
 import { openNodeEngine } from './wasm-node.js';
 
-const piece = (id: number, meshEdgeLength: number, edgeLimit = 40) => ({ id, meshEdgeLength, edgeLimit });
+const piece = (id: number, meshEdgeLength: number, meshEdgeLimit = 40) => ({ id, meshEdgeLength, meshEdgeLimit });
 
 describe('the mesh edge length proposed for a slow CPU (ticket 41)', () => {
   it('proposes nothing while a frame takes at most two frames of time (1/30 s)', () => {
@@ -26,7 +25,7 @@ describe('the mesh edge length proposed for a slow CPU (ticket 41)', () => {
     expect(proposeEdgeLength([piece(1, 35, 34), piece(2, 50)], 40)).toBeNull();
   });
 
-  it('takes the edge limit of each placed piece from its fabric, else from the default fabric', () => {
+  it("takes each placed piece's limit from the engine's snapshot", () => {
     const engine = openNodeEngine();
     engine.dispatch({ type: 'newProject', name: 'Test' });
     const square = [
@@ -35,16 +34,13 @@ describe('the mesh edge length proposed for a slow CPU (ticket 41)', () => {
       { x: 200, y: 200 },
       { x: 0, y: 200 },
     ];
-    for (const name of ['A', 'B', 'C']) engine.dispatch({ type: 'addPiece', points: square, name });
+    for (const name of ['A', 'B']) engine.dispatch({ type: 'addPiece', points: square, name });
     let project = engine.snapshot().project as ProjectSnapshot;
     const [a, b] = project.pieces.map((p) => p.id);
     engine.dispatch({ type: 'placePieces', pieces: [a, b], point: 'torso-front' });
     project = engine.dispatch({ type: 'addFabric', pieces: [b], preset: 'denim', name: 'Denim' }).project as ProjectSnapshot;
-    const denim = project.fabrics[0];
-    const pieces = placedEdgePieces(project);
-    expect(pieces.map((p) => p.id)).toEqual([a, b]);
-    expect(pieces[1].edgeLimit).toBe(meshEdgeLimit(denim.properties));
-    // The default fabric (cotton poplin) drapes well up to 34 mm (ticket 38).
-    expect(pieces[0].edgeLimit).toBe(34);
+    // The default fabric (cotton poplin) drapes well up to 34 mm, denim up to 65 mm.
+    expect(project.pieces.map((p) => p.meshEdgeLimit)).toEqual([34, 65]);
+    expect(proposeEdgeLength(project.pieces, 160)).toEqual({ length: 34, pieces: [a, b] });
   });
 });

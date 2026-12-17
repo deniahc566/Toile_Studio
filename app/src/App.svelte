@@ -64,7 +64,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import { loadSampleAvatar } from './viewport/avatar.js';
   import { loadAvatarModel, loadBodyField } from './viewport/body-field.js';
   import { startAppClothWorker } from './viewport/cloth-solver.js';
-  import { placedEdgePieces, proposeEdgeLength } from './viewport/cpu-speed.js';
+  import { SLOW_FRAME_MS, proposeEdgeLength } from './viewport/cpu-speed.js';
   import { cameraCommandFor, cameraCommands, type CameraCommand } from './viewport/camera-commands.js';
   import { ViewportView } from './viewport/viewport-view.svelte.js';
   import { ViewSettings } from './viewport/view-settings.svelte.js';
@@ -207,9 +207,9 @@ Everything on screen comes from the engine snapshot; every change goes through e
   let edgeProposed = false;
   $effect(() => {
     const frameMs = simulation.cpuFrameMs;
-    if (frameMs === null || edgeProposed) return;
+    if (frameMs === null || edgeProposed || !(frameMs > SLOW_FRAME_MS)) return;
     untrack(() => {
-      const proposal = project ? proposeEdgeLength(placedEdgePieces(project), frameMs) : null;
+      const proposal = project ? proposeEdgeLength(project.pieces.filter((piece) => piece.placement), frameMs) : null;
       if (!proposal) return;
       edgeProposed = true;
       const { pieces, length } = proposal;
