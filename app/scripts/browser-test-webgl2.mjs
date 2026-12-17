@@ -38,7 +38,7 @@ function noWebGpuNoWebGl2() {
 }
 
 export async function webgl2Checks(h) {
-  const { check, openPlain: open, openWebGpu, url, waitForStatus, statusBar, afterFrames, decodePng, shot, axe, canvasColors, assertColorNear, near, drawPiece, REFERENCE } = h;
+  const { check, openPlain: open, openWebGpu, url, waitForStatus, waitForCanvasData, statusBar, grab, setTheme, pageXY, shot, axe, canvasColors, assertColorNear, near, drawPiece, REFERENCE } = h;
 
   /** The 2D canvas's position and view (its data attributes), as canvasInfo in browser-test.mjs. */
   async function info2d(page) {
@@ -49,20 +49,8 @@ export async function webgl2Checks(h) {
       return { left: rect.left, top: rect.top, width: rect.width, height: rect.height, ratio: devicePixelRatio, scale: Number(d.scale), originX: Number(d.originX), originY: Number(d.originY) };
     }, CANVAS_2D);
   }
-  async function setTheme(page, theme) {
-    await page.getByRole('radio', { name: theme }).click();
-    await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme.toLowerCase());
-  }
-
-  const pageXY = (info, [x, y]) => [info.left + info.originX + x * info.scale, info.top + info.originY + y * info.scale];
-
-  async function picture(page) {
-    await afterFrames(page);
-    const ratio = await page.evaluate(() => devicePixelRatio);
-    const png = await page.screenshot();
-    const image = decodePng(png);
-    return { png, image, ratio, css: (x, y) => image.at(Math.floor(x * ratio), Math.floor(y * ratio)) };
-  }
+  /** The page as pixels at its device pixel ratio (grab). */
+  const picture = async (page) => grab(page, await page.evaluate(() => devicePixelRatio));
 
   /** The 2D pixel checks of the WebGPU canvas, on the WebGL2 canvas. */
   async function checkPattern(page, label) {
@@ -72,9 +60,9 @@ export async function webgl2Checks(h) {
     const at = (point) => shot2d.css(...pageXY(info, point));
     assert.ok(near(at(INSIDE), colors['canvas-bg'], 1), `${label}: inside the piece ${at(INSIDE)} is canvas-bg ${colors['canvas-bg']}`);
     assert.ok(near(at(OUTSIDE), colors['canvas-bg'], 1), `${label}: outside the piece ${at(OUTSIDE)} is canvas-bg`);
-    assertColorNear(shot2d.image, info.ratio, pageXY(info, MAJOR_LINE), colors['canvas-grid-major'], `${label}: 100 mm grid line`);
-    assertColorNear(shot2d.image, info.ratio, pageXY(info, MINOR_LINE), colors['canvas-grid'], `${label}: 10 mm grid line`);
-    assertColorNear(shot2d.image, info.ratio, pageXY(info, OUTLINE), colors['canvas-outline'], `${label}: piece outline`);
+    assertColorNear(shot2d, info.ratio, pageXY(info, MAJOR_LINE), colors['canvas-grid-major'], `${label}: 100 mm grid line`);
+    assertColorNear(shot2d, info.ratio, pageXY(info, MINOR_LINE), colors['canvas-grid'], `${label}: 10 mm grid line`);
+    assertColorNear(shot2d, info.ratio, pageXY(info, OUTLINE), colors['canvas-outline'], `${label}: piece outline`);
   }
 
   /** The pixels of the 3D canvas: the selected cloth (warm: the gilt tint), the avatar (gray, not the background). */
@@ -110,12 +98,12 @@ export async function webgl2Checks(h) {
     await drawPiece(page, REFERENCE);
     await waitForStatus(page, '1 piece');
     await page.keyboard.press('v');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS_3D, { timeout: 20_000 });
+    await waitForCanvasData(page, 'avatar', 'ready', 20_000);
     await page.locator('[data-point="torso-front"]').waitFor({ timeout: 10_000 });
     // The markers do not take pointer events: a tap on the canvas at a marker is a tap at the point.
     const front = await page.locator('[data-point="torso-front"]').boundingBox();
     await page.mouse.click(front.x + front.width / 2, front.y + front.height / 2);
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '1', CANVAS_3D, { timeout: 30_000 });
+    await waitForCanvasData(page, 'placed', '1', 30_000);
     // The toast about storage covers the bottom of both canvases.
     const close = page.getByRole('button', { name: 'Close message' });
     if (await close.count()) await close.first().click();
@@ -177,8 +165,8 @@ export async function webgl2Checks(h) {
     const folder = fileURLToPath(new URL('../test-failures/', import.meta.url));
     mkdirSync(folder, { recursive: true });
     const file = name.replace(/[^a-z0-9]+/gi, '-');
-    writeFileSync(join(folder, `${file}-webgpu.png`), a.png);
-    writeFileSync(join(folder, `${file}-webgl2.png`), b.png);
+    writeFileSync(join(folder, `${file}-webgpu.png`), a.buffer);
+    writeFileSync(join(folder, `${file}-webgl2.png`), b.buffer);
   }
 
   let reference = null;

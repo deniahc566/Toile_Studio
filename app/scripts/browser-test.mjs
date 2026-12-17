@@ -109,16 +109,21 @@ async function check(name, run) {
   }
 }
 
-/** Opens the app in a new context and waits until the engine is ready (the status bar says `status`). */
-async function openApp(contextOptions = {}, at = url, status = 'No project') {
-  const context = await browser.newContext(contextOptions);
+/**
+ * Opens the app in a new context of `target` (default: the browser with WebGPU) and waits until the
+ * engine is ready (the status bar says `status`). `init` runs in the page before the app; with
+ * `allowWarnings` console warnings are not problems (Chromium warns about WebGL).
+ */
+async function openApp(contextOptions = {}, at = url, status = 'No project', { target = browser, init = null, allowWarnings = false } = {}) {
+  const context = await target.newContext(contextOptions);
   const page = await context.newPage();
   const problems = [];
   const wasmResponses = [];
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
   page.on('console', (message) => {
-    if (message.type() === 'error' || message.type() === 'warning') problems.push(`console ${message.type()}: ${message.text()}`);
+    if (message.type() === 'error' || (message.type() === 'warning' && !allowWarnings)) problems.push(`console ${message.type()}: ${message.text()}`);
   });
+  if (init) await page.addInitScript(init);
   page.on('response', (response) => {
     if (new URL(response.url()).pathname.endsWith('.wasm')) wasmResponses.push(response);
   });
@@ -272,13 +277,12 @@ const seamGaps = (page) => page.evaluate(() => window.__toileSimulation.seams())
 
 /** The 3D canvas as pixels after the next frames: `at(x, y)` in canvas CSS px (with the device pixel ratio), and its box on the page. */
 async function picture3d(page) {
-  await afterFrames(page);
   const box = await page.evaluate((sel) => {
     const r = document.querySelector(sel).getBoundingClientRect();
     return { left: r.left, top: r.top, width: r.width, height: r.height, ratio: window.devicePixelRatio };
   }, CANVAS_3D);
-  const image = decodePng(await page.screenshot());
-  return { box, at: (x, y) => image.at(Math.floor((box.left + x) * box.ratio), Math.floor((box.top + y) * box.ratio)) };
+  const image = await grab(page, box.ratio);
+  return { box, at: (x, y) => image.css(box.left + x, box.top + y) };
 }
 
 /** The colors of the cloth: the default fabric (ecru) is warm, denim is blue. */
@@ -304,29 +308,20 @@ async function onCloth(page, test) {
 let plainBrowser = null;
 
 /**
- * A page of the app in the browser without WebGPU, open (no project), with its errors: console
- * warnings are allowed (Chromium warns about WebGL). `init` runs in the page before the app.
+ * A page of the app in the browser without WebGPU (openApp), open (no project), with its errors:
+ * console warnings are allowed (Chromium warns about WebGL). `init` runs in the page before the app.
  */
 async function openPlain(init, contextOptions = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }) {
   plainBrowser ??= pinLocale(await chromium.launch({ executablePath }));
-  const context = await plainBrowser.newContext(contextOptions);
-  const page = await context.newPage();
-  const problems = [];
-  page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
-  page.on('console', (message) => {
-    if (message.type() === 'error') problems.push(`console error: ${message.text()}`);
-  });
-  if (init) await page.addInitScript(init);
-  await page.goto(url);
-  await waitForStatus(page, 'No project');
-  return { context, page, problems };
+  return openApp(contextOptions, url, 'No project', { target: plainBrowser, init, allowWarnings: true });
 }
 
-/** A screenshot of the page as pixels; `at(x, y)` takes page CSS px. */
+/** A screenshot of the page as pixels (after the next frames); `css(x, y)` takes page CSS px; `buffer` is the PNG file. */
 async function grab(page, ratio) {
   await afterFrames(page);
-  const png = decodePng(await page.screenshot());
-  return { ...png, css: (x, y) => png.at(Math.floor(x * ratio), Math.floor(y * ratio)) };
+  const buffer = await page.screenshot();
+  const png = decodePng(buffer);
+  return { ...png, buffer, css: (x, y) => png.at(Math.floor(x * ratio), Math.floor(y * ratio)) };
 }
 
 /** The canvas colors of the current theme, from the CSS variables (sRGB hex), as [r, g, b]. */
@@ -1641,7 +1636,7 @@ try {
   await (await import('./browser-test-mannequin.mjs')).mannequinChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, shot, axe, waitForSaved, setField, undoLabel, waitForCanvasData }); // ticket 44
   await (await import('./browser-test-drag.mjs')).dragChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot }); // ticket 17
   await (await import('./browser-test-remesh.mjs')).remeshChecks({ check, openDrawing, waitForStatus, canvasInfo, pageXY, afterFrames, shot }); // ticket 19
-  await (await import('./browser-test-fabric.mjs')).fabricChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 18
+  await (await import('./browser-test-fabric.mjs')).fabricChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, warm, blue }); // ticket 18
   await (await import('./browser-test-measure.mjs')).measureChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 26
   await (await import('./browser-test-myfabrics.mjs')).myFabricsChecks({ check, openDrawing, drawPiece, waitForStatus, shot, axe, waitForSaved }); // ticket 35
   await (await import('./browser-test-fold.mjs')).foldChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 09
@@ -1662,9 +1657,11 @@ try {
     openWebGpu: (options) => browser.newContext(options),
     url,
     waitForStatus,
+    waitForCanvasData,
     statusBar,
-    afterFrames,
-    decodePng,
+    grab,
+    setTheme,
+    pageXY,
     shot,
     axe,
     canvasColors,
@@ -1685,6 +1682,7 @@ try {
     canvasInfo,
     pageXY,
     setField,
+    CANVAS_3D,
     mm,
     simulationInfo,
     seamGaps,

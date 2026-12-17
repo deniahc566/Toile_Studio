@@ -17,7 +17,6 @@ import { largerAvatarWhileSimulating } from './browser-test-mannequin.mjs';
 import { openProjectFile, sampleFile } from './node-engine.mjs';
 
 const require = createRequire(import.meta.url);
-const CANVAS = 'canvas[aria-label="3D view canvas"]';
 /** A CPU frame slower than this (ms) gets a larger mesh edge length proposed (SLOW_FRAME_MS, cpu-speed.ts). */
 const SLOW_FRAME_MS = 2000 / 60;
 /** The longest animation frame callback or cloth worker message allowed on the main thread, ms (a long task). */
@@ -75,10 +74,9 @@ function timeClothWork() {
 }
 
 export async function cpuClothChecks(h) {
-  const { check, openPlain, waitForStatus, waitForCanvasData, afterFrames, shot, axe, canvasInfo, pageXY, mm, simulationInfo: hook, seamGaps: seams, picture3d: picture, onCloth, blue } = h;
-  const waitForState = (page, value, timeout) => waitForCanvasData(page, 'simulation', value, timeout);
+  const { check, openPlain, waitForStatus, waitForCanvasData, afterFrames, shot, axe, canvasInfo, pageXY, CANVAS_3D, mm, simulationInfo, seamGaps, picture3d, onCloth, blue } = h;
   const framesFrom = async (page, count) => {
-    const from = (await hook(page)).frames;
+    const from = (await simulationInfo(page)).frames;
     await page.waitForFunction((n) => window.__toileSimulation.info().frames >= n, from + count, { timeout: 120_000 });
   };
 
@@ -143,24 +141,24 @@ export async function cpuClothChecks(h) {
     assert.equal(await simulate.isDisabled(), false, 'Simulate is on with WebGL2');
     const started = Date.now();
     await simulate.click();
-    await waitForState(page, 'running', 60_000);
+    await waitForCanvasData(page, 'simulation', 'running', 60_000);
     // From the first frames on (building the cloth is the main thread's work, as with WebGPU).
     await framesFrom(page, 2);
     const tasks = await watchTasks(page);
     const workers = await page.evaluate(() => performance.getEntriesByType('resource').filter((e) => /cloth-worker/.test(e.name)).length);
     assert.equal(workers, 1, 'the cloth worker script loaded once');
-    const opening = await seams(page);
+    const opening = await seamGaps(page);
     await framesFrom(page, 60);
-    const running = await hook(page);
+    const running = await simulationInfo(page);
     await shot(page, 'cpu-cloth-running');
-    await waitForState(page, 'rest', 300_000);
+    await waitForCanvasData(page, 'simulation', 'rest', 300_000);
     const took = Date.now() - started;
     const work = await tasks.stop();
-    const info = await hook(page);
-    const rest = await seams(page);
+    const info = await simulationInfo(page);
+    const rest = await seamGaps(page);
     const against = await page.evaluate(() => window.__toileSimulation.contact());
     assert.match((await page.getByTestId('simulation-status').innerText()).replace(/\s+/g, ' '), /Cloth At rest/);
-    await page.locator(CANVAS).focus();
+    await page.locator(CANVAS_3D).focus();
     await page.keyboard.press('1');
     await afterFrames(page);
     await shot(page, 'cpu-cloth-rest');
@@ -187,18 +185,18 @@ export async function cpuClothChecks(h) {
   await check('without WebGPU (ticket 41): while the bodice simulates on the CPU, a fabric change and a point edit go on from the cloth; a drag takes it (the same as the CPU reference); the fit map; the glTF export has its positions', async () => {
     const { context, page, problems } = await open();
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
-    await waitForState(page, 'running', 60_000);
+    await waitForCanvasData(page, 'simulation', 'running', 60_000);
     await framesFrom(page, 60);
 
     // Denim on both pieces, while it runs: the cloth goes on from its state, blue.
-    let builds = (await hook(page)).builds;
+    let builds = (await simulationInfo(page)).builds;
     await page.getByRole('treeitem', { name: /Front/ }).first().click();
     await page.getByRole('treeitem', { name: /Back/ }).first().click({ modifiers: ['Shift'] });
     await page.getByRole('combobox', { name: 'Library', exact: true }).click();
     await page.getByRole('option', { name: 'Denim', exact: true }).click();
     await page.getByRole('option', { name: 'Denim', exact: true }).waitFor({ state: 'detached' });
     await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 30_000 });
-    const denim = await hook(page);
+    const denim = await simulationInfo(page);
     assert.ok(denim.carried, 'the cloth went on from its state (fabric)');
     assert.equal(denim.state, 'running');
     await framesFrom(page, 10);
@@ -215,16 +213,16 @@ export async function cpuClothChecks(h) {
     await x.fill('270');
     await page.keyboard.press('Enter');
     await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 30_000 });
-    const edited = await hook(page);
+    const edited = await simulationInfo(page);
     assert.ok(edited.carried, 'the cloth went on from its state (edit)');
     assert.equal(edited.carried.kept, 1, JSON.stringify(edited.carried));
     assert.equal(edited.carried.mapped, 1, JSON.stringify(edited.carried));
     await framesFrom(page, 20);
-    const sewn = await seams(page);
+    const sewn = await seamGaps(page);
     assert.ok(sewn.maxGap < 0.0105, `a seam is ${mm(sewn.maxGap)} open after the edit`);
 
     // Take the cloth with the mouse and pull it up 40 px.
-    await page.locator(CANVAS).focus();
+    await page.locator(CANVAS_3D).focus();
     await page.keyboard.press('Escape');
     await page.keyboard.press('1');
     const [px, py] = await onCloth(page, blue);
@@ -254,15 +252,15 @@ export async function cpuClothChecks(h) {
     assert.equal(compared.maxDifference, 0, `with a drag: max difference ${compared.maxDifference} m`);
 
     // The fit map, at rest: the worker's cloth, its strains made on the page (the CPU reference's).
-    const plainCloth = await picture(page);
+    const plainCloth = await picture3d(page);
     await page.getByRole('button', { name: 'Fit map', exact: true }).click();
     await page.getByTestId('fit-legend').waitFor();
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
-    await waitForState(page, 'running');
-    await waitForState(page, 'rest', 300_000);
+    await waitForCanvasData(page, 'simulation', 'running');
+    await waitForCanvasData(page, 'simulation', 'rest', 300_000);
     const strains = await page.evaluate(() => window.__toileFitMap.cloth());
     const difference = Math.max(...strains.gpu.map((s, i) => Math.abs(s - strains.cpu[i])));
-    const mapped = await picture(page);
+    const mapped = await picture3d(page);
     let changed = 0;
     let samples = 0;
     for (let y = 0; y < mapped.box.height * 0.75; y += 4) {
@@ -312,13 +310,13 @@ export async function cpuClothChecks(h) {
   await check('without WebGPU (ticket 41): the T-shirt at 20 mm on the CPU: the frame time; a slow CPU gets a larger mesh edge length proposed, and the cloth goes on with it', async () => {
     const { context, page, problems } = await open('t-shirt');
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
-    await waitForState(page, 'running', 60_000);
+    await waitForCanvasData(page, 'simulation', 'running', 60_000);
     await framesFrom(page, 2);
     const tasks = await watchTasks(page);
     await page.waitForFunction(() => window.__toileSimulation.info().cpuFrameMs !== null, null, { timeout: 120_000 });
     await framesFrom(page, 20);
     const work = await tasks.stop();
-    const info = await hook(page);
+    const info = await simulationInfo(page);
     const slow = info.cpuFrameMs > SLOW_FRAME_MS;
     const message = page.locator('.tl-toast__text', { hasText: /^The simulation is slow on this device: \d+ ms for each frame\. A larger mesh edge length makes it faster\.$/ });
     const benchmark = await page.evaluate(() => window.__toileSimulation.benchmark(60));
@@ -336,10 +334,10 @@ export async function cpuClothChecks(h) {
       assert.ok(length > 20 && length <= 40, `${length} mm`);
       await shot(page, 'cpu-cloth-slow');
       await axe(page, 'the proposal of a larger mesh edge length');
-      const { builds } = await hook(page);
+      const { builds } = await simulationInfo(page);
       await use.click();
       await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 60_000 });
-      const coarser = await hook(page);
+      const coarser = await simulationInfo(page);
       console.log(`      Use ${length} mm: ${coarser.vertices} vertices (carried ${JSON.stringify(coarser.carried)})`);
       assert.equal(await message.count(), 0, 'the message goes');
       assert.ok(coarser.vertices < info.vertices * 0.8, `${coarser.vertices} vertices`);
