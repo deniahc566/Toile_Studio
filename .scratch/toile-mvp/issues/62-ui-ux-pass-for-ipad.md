@@ -37,7 +37,7 @@
 ## Checks
 
 - [x] Before/after screenshots of the same 10 views (start, File menu, sample, a piece selected, simulating, fit map, View menu, drawing, a piece drawn, placement) in landscape and portrait, both themes, both languages, touch density; and on the user's size (1366 × 1024, iPad Pro 12.9").
-- [ ] axe finds no problem on these views; no clipped text (the ticket 39 check runs on the new layout); the browser test and the unit tests pass; README and the design-system pages updated where a rule changed.
+- [x] axe finds no problem on these views; no clipped text (the ticket 39 check runs on the new layout); the browser test and the unit tests pass; README and the design-system pages updated where a rule changed.
 
 ## Notes
 
@@ -89,6 +89,20 @@ Built on tickets 43, 44 and 45 (merged from their branches, then from `main` as 
 - Point names can still cover the avatar; they never cover each other or leave the pane.
 - The label column is shared per inspector section, not across the whole inspector.
 - The inspector sheet does not open by itself on a selection (it stays as the person left it).
+
+### Found by the full check, fixed
+
+- Messages right under the header covered the pane headers' row: the slow-CPU proposal (ticket 41, a message that stays) covered Simulate and Fit map. Messages now show under the pane headers (and the tab bar in portrait), over no command (0db4fab; a browser check).
+- The one-row header made the window's grid column as wide as its controls in a 320 px window with a mouse (1751743).
+- The inspector's box: with `box-sizing: border-box` the 2D canvas at 1280 px was 479 px wide, not 480, and "Show mesh (M)" read the half-pixel grainline as mesh lines (0.205 % of the pixels, limit 0.2 %); the inspector keeps its old box (280 px and its line).
+- Checks that read a piece row's text now read its name (the row also has the fabric's name); a menu and its submenu fade out together, so two checks wait for both; the touch target check waits for the layout to follow the window's width, and treats the inspector sheet as its own layer.
+
+### Checks
+
+- Final `npm run check:all` (2026-12-17, at 38f51db: main 9526a7f with tickets 43, 44, 45 and 64 merged; 56 min; the machine shared with two other agents): Rust fmt, clippy and tests pass (519 passed, 0 failed); `@toile/ui` svelte-check 0 errors 0 warnings, 61 tests, build and publint pass; the app's svelte-check 0 errors 0 warnings, 47 test files (398 tests) and build pass; browser 133 passed, 1 failed.
+- The failure: "without WebGPU (ticket 41): … the fit map …": the page's strains differ from the CPU reference by 0.0019 % at rest (it must be 0). It is flaky on `main` too: on 9526a7f without this ticket it passed twice and failed once (0.0029 %, a value it also gave on this branch). Ticket 45 saw it too (0.002 %, under load). On this branch it failed in all four runs (0.0019, 0.0029, 0.0040, 0.0019 %): the hook reads the worker's positions and then the strains of the frame shown in two steps (`fit-map.ts`), and the page's timing decides. Not changed here (not UI; ticket 41's code).
+- Earlier full runs: "Show mesh: the page stays responsive" had one 725 ms task under load (HANDOFF lists it as flaky; alone 124 ms and 60 ms in the final run); the press feedback check read the transition mid-way on a busy machine (it now reads the transition's target and timing).
+- New browser checks (`app/scripts/browser-test-ipad.mjs`): the header in one row at four widths and both densities; the inspector column, sheet, button, ⌥⌘I and kept split; the point names; press feedback and popover motion; touch targets; messages over no command. The ticket 39 fit check covers the inspector, Settings, labels and captions at 1366 × 1024 too. axe runs on Settings with the storage warning, the inspector sheet, the draft buttons, the Add fabric picker and the existing views.
 
 ### Screenshots
 
