@@ -3,11 +3,12 @@ use std::fmt;
 use crate::allowance::MAX_ALLOWANCE;
 use crate::id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
 use crate::mesh_edge::{MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
+use crate::message::Message;
 use crate::piece::MIN_SEGMENT_LENGTH;
 use crate::placement::{MAX_OFFSET_MM, MIN_OFFSET_MM};
 
-/// Why the engine refused a command. The state does not change. The message is for the user
-/// (ASD-STE100): what is wrong, then what to do.
+/// Why the engine refused a command. The state does not change. [`CommandError::message`] is for
+/// the user: what is wrong, then what to do.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CommandError {
     NoProject,
@@ -87,137 +88,132 @@ pub enum CommandError {
 /// The longest piece name, in characters.
 pub const MAX_NAME_LENGTH: usize = 200;
 
-impl fmt::Display for CommandError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+/// The keys of the errors ([`CommandError::message`]).
+pub const KEYS: &[&str] = &[
+    "error.noProject",
+    "error.tooFewPoints",
+    "error.pointNotValid",
+    "error.zeroLengthSegment",
+    "error.noArea",
+    "error.pieceNotFound",
+    "error.emptyName",
+    "error.nameTooLong",
+    "error.pointNotFound",
+    "error.segmentNotFound",
+    "error.notACurve",
+    "error.positionNotValid",
+    "error.lengthNotValid",
+    "error.tooFewPointsLeft",
+    "error.seamNotFound",
+    "error.spanNotValid",
+    "error.sidesOverlap",
+    "error.alreadySewn",
+    "error.noMirroredHalf",
+    "error.internalLineNotFound",
+    "error.tooFewLinePoints",
+    "error.outsidePiece",
+    "error.notchNotFound",
+    "error.angleNotValid",
+    "error.grainlineNotValid",
+    "error.meshEdgeLengthNotValid",
+    "error.placementPointNotFound",
+    "error.placementOffsetNotValid",
+    "error.placementNotValid",
+    "error.foldNotValid",
+    "error.notchOnFold",
+    "error.seamOnFold",
+    "error.acrossFold",
+    "error.allowanceNotValid",
+    "error.allowanceOnFold",
+    "error.fabricNotFound",
+    "error.presetNotFound",
+    "error.colorNotValid",
+    "error.fabricValueNotValid",
+];
+
+impl CommandError {
+    /// The message for the user (ticket 39): what is wrong, then what to do. The app has the text
+    /// of each key in English and Vietnamese (ASD-STE100 and its Vietnamese rules).
+    pub fn message(&self) -> Message {
+        let id = |key, name, id: u64| Message::new(key).number(name, id as f64);
         match self {
-            Self::NoProject => write!(f, "No project is open. Start a new project."),
-            Self::TooFewPoints => write!(f, "A piece needs 3 or more points."),
-            Self::PointNotValid => write!(f, "A point of the outline is not a valid position."),
-            Self::ZeroLengthSegment => write!(
-                f,
-                "Two points that follow each other are at the same position. Move one of them."
-            ),
-            Self::NoArea => write!(
-                f,
-                "The outline has no area. Put the points around an area, not on one line."
-            ),
-            Self::PieceNotFound(id) => write!(f, "Piece {} is not in the project.", id.0),
-            Self::EmptyName => write!(f, "The name is empty. Type a name."),
-            Self::NameTooLong => write!(
-                f,
-                "The name is too long. Use {MAX_NAME_LENGTH} characters or fewer."
-            ),
-            Self::PointNotFound(id) => write!(f, "Point {} is not in the project.", id.0),
-            Self::SegmentNotFound(id) => {
-                write!(f, "No segment starts at point {} in the project.", id.0)
+            Self::NoProject => Message::new("error.noProject"),
+            Self::TooFewPoints => Message::new("error.tooFewPoints"),
+            Self::PointNotValid => Message::new("error.pointNotValid"),
+            Self::ZeroLengthSegment => Message::new("error.zeroLengthSegment"),
+            Self::NoArea => Message::new("error.noArea"),
+            Self::PieceNotFound(piece) => id("error.pieceNotFound", "piece", piece.0),
+            Self::EmptyName => Message::new("error.emptyName"),
+            Self::NameTooLong => {
+                Message::new("error.nameTooLong").number("max", MAX_NAME_LENGTH as f64)
             }
-            Self::NotACurve => write!(
-                f,
-                "The segment is a straight line. Change it to a curve first."
-            ),
-            Self::PositionNotValid => write!(
-                f,
-                "The position is not on the segment. Use a position between its two points."
-            ),
-            Self::LengthNotValid => write!(
-                f,
-                "The length is not valid. Type a length of {MIN_SEGMENT_LENGTH} mm or more."
-            ),
-            Self::TooFewPointsLeft => write!(
-                f,
-                "A piece needs 3 or more points. Delete fewer points, or delete the piece."
-            ),
-            Self::SeamNotFound(id) => write!(f, "Seam {} is not in the project.", id.0),
-            Self::SpanNotValid => write!(
-                f,
-                "The edge is not valid. Select a segment of an outline, or two different points of one outline."
-            ),
-            Self::SidesOverlap => write!(
-                f,
-                "The two sides of the seam overlap. Select two different edges."
-            ),
-            Self::AlreadySewn(number) => write!(
-                f,
-                "The two edges are already sewn together in seam S{number}."
-            ),
-            Self::NoMirroredHalf => write!(
-                f,
-                "The piece has no fold line, so it has no mirrored half. Select an edge of the piece."
-            ),
-            Self::InternalLineNotFound(id) => {
-                write!(f, "Internal line {} is not in the project.", id.0)
+            Self::PointNotFound(point) => id("error.pointNotFound", "point", point.0),
+            Self::SegmentNotFound(point) => id("error.segmentNotFound", "point", point.0),
+            Self::NotACurve => Message::new("error.notACurve"),
+            Self::PositionNotValid => Message::new("error.positionNotValid"),
+            Self::LengthNotValid => {
+                Message::new("error.lengthNotValid").number("min", MIN_SEGMENT_LENGTH)
             }
-            Self::TooFewLinePoints => write!(f, "An internal line needs 2 or more points."),
-            Self::OutsidePiece => write!(
-                f,
-                "An internal line must stay inside its piece. Keep its points inside the outline or on it."
-            ),
-            Self::NotchNotFound(id) => write!(f, "Notch {} is not in the project.", id.0),
-            Self::AngleNotValid => write!(f, "The angle is not valid. Type a number of degrees."),
-            Self::GrainlineNotValid => write!(
-                f,
-                "The grainline is too short or not at a valid position. Draw a longer grainline."
-            ),
-            Self::MeshEdgeLengthNotValid => write!(
-                f,
-                "The mesh edge length is not valid. Type a length from {MIN_MESH_EDGE_LENGTH} to {MAX_MESH_EDGE_LENGTH} mm."
-            ),
-            Self::PlacementPointNotFound(key) => write!(
-                f,
-                "The placement point \"{key}\" is not on the avatar. Select a placement point of the avatar."
-            ),
-            Self::PlacementOffsetNotValid => write!(
-                f,
-                "The offset is not valid. Type an offset from {MIN_OFFSET_MM} to {MAX_OFFSET_MM} mm."
-            ),
-            Self::PlacementNotValid => write!(
-                f,
-                "The position on the avatar is not valid. Type a number for the rotation and the shift."
-            ),
-            Self::FoldNotValid => write!(
-                f,
-                "A fold line must be a straight segment of an outline. Change the segment to a line first."
-            ),
-            Self::NotchOnFold => write!(
-                f,
-                "A notch cannot be on the fold line. Use another segment, or delete the notch first."
-            ),
-            Self::SeamOnFold => write!(
-                f,
-                "The fold line cannot be sewn. Select another edge, or delete the seam first."
-            ),
-            Self::AcrossFold => write!(f, "The piece must stay on one side of its fold line."),
-            Self::AllowanceNotValid => write!(
-                f,
-                "The seam allowance is not valid. Type a width from 0 to {MAX_ALLOWANCE} mm."
-            ),
-            Self::AllowanceOnFold => write!(
-                f,
-                "The fold line has no seam allowance: it is not a cut edge. Select another segment."
-            ),
-            Self::FabricNotFound(id) => write!(f, "Fabric {} is not in the project.", id.0),
-            Self::PresetNotFound(key) => write!(
-                f,
-                "The fabric \"{key}\" is not in the library. Select a fabric of the library."
-            ),
-            Self::ColorNotValid => write!(
-                f,
-                "The color is not valid. Type a color code such as #1f2a44."
-            ),
+            Self::TooFewPointsLeft => Message::new("error.tooFewPointsLeft"),
+            Self::SeamNotFound(seam) => id("error.seamNotFound", "seam", seam.0),
+            Self::SpanNotValid => Message::new("error.spanNotValid"),
+            Self::SidesOverlap => Message::new("error.sidesOverlap"),
+            Self::AlreadySewn(number) => {
+                Message::new("error.alreadySewn").text("tag", format!("S{number}"))
+            }
+            Self::NoMirroredHalf => Message::new("error.noMirroredHalf"),
+            Self::InternalLineNotFound(line) => id("error.internalLineNotFound", "line", line.0),
+            Self::TooFewLinePoints => Message::new("error.tooFewLinePoints"),
+            Self::OutsidePiece => Message::new("error.outsidePiece"),
+            Self::NotchNotFound(notch) => id("error.notchNotFound", "notch", notch.0),
+            Self::AngleNotValid => Message::new("error.angleNotValid"),
+            Self::GrainlineNotValid => Message::new("error.grainlineNotValid"),
+            Self::MeshEdgeLengthNotValid => Message::new("error.meshEdgeLengthNotValid")
+                .number("min", MIN_MESH_EDGE_LENGTH)
+                .number("max", MAX_MESH_EDGE_LENGTH),
+            Self::PlacementPointNotFound(key) => {
+                Message::new("error.placementPointNotFound").text("point", key.clone())
+            }
+            Self::PlacementOffsetNotValid => Message::new("error.placementOffsetNotValid")
+                .number("min", MIN_OFFSET_MM)
+                .number("max", MAX_OFFSET_MM),
+            Self::PlacementNotValid => Message::new("error.placementNotValid"),
+            Self::FoldNotValid => Message::new("error.foldNotValid"),
+            Self::NotchOnFold => Message::new("error.notchOnFold"),
+            Self::SeamOnFold => Message::new("error.seamOnFold"),
+            Self::AcrossFold => Message::new("error.acrossFold"),
+            Self::AllowanceNotValid => {
+                Message::new("error.allowanceNotValid").number("max", MAX_ALLOWANCE)
+            }
+            Self::AllowanceOnFold => Message::new("error.allowanceOnFold"),
+            Self::FabricNotFound(fabric) => id("error.fabricNotFound", "fabric", fabric.0),
+            Self::PresetNotFound(key) => {
+                Message::new("error.presetNotFound").text("preset", key.clone())
+            }
+            Self::ColorNotValid => Message::new("error.colorNotValid"),
             Self::FabricValueNotValid(value) => {
                 let (min, max) = value.range();
-                let unit = match value.unit() {
-                    "" => String::new(),
-                    unit => format!(" {unit}"),
-                };
-                write!(
-                    f,
-                    "The {} is not valid. Type a value from {min} to {max}{unit}.",
-                    value.name()
-                )
+                Message::new("error.fabricValueNotValid")
+                    .key("value", value.key())
+                    .number("min", min)
+                    .number("max", max)
+                    .text(
+                        "unit",
+                        match value.unit() {
+                            "" => String::new(),
+                            unit => format!(" {unit}"),
+                        },
+                    )
             }
-            Self::MeasurementNotValid(error) => write!(f, "{error}"),
+            Self::MeasurementNotValid(error) => error.message(),
         }
+    }
+}
+
+/// For logs and the developer console: the key and the values ([`CommandError::message`]).
+impl fmt::Display for CommandError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.message().fmt(f)
     }
 }
 

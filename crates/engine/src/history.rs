@@ -20,7 +20,7 @@ pub(crate) struct History {
 
 #[derive(Debug)]
 struct Step {
-    /// What the change did: "Add piece".
+    /// What the change did: a key of `message::UNDO_LABELS` ("undo.addPiece").
     label: &'static str,
     project: Project,
 }
@@ -28,6 +28,10 @@ struct Step {
 impl History {
     /// Records a change: `before` is the project before it. Clears the redo steps.
     pub(crate) fn record(&mut self, label: &'static str, before: Project) {
+        debug_assert!(
+            crate::message::UNDO_LABELS.contains(&label),
+            "the undo label {label} is not in message::UNDO_LABELS"
+        );
         if self.undo.len() == MAX_UNDO_STEPS {
             self.undo.remove(0);
         }

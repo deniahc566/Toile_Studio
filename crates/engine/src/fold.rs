@@ -63,12 +63,12 @@ impl Project {
                     return Err(CommandError::SeamOnFold);
                 }
                 self.change(index, |p| p.set_fold(segment))
-                    .map(|changed| changed.then_some("Set fold line"))
+                    .map(|changed| changed.then_some("undo.setFoldLine"))
             }
             Command::ClearFold { piece } => {
                 let index = self.index_of(piece)?;
                 self.change(index, |p| Ok(p.clear_fold()))
-                    .map(|changed| changed.then_some("Clear fold line"))
+                    .map(|changed| changed.then_some("undo.clearFoldLine"))
             }
             Command::Unfold { piece } => {
                 let index = self.index_of(piece)?;
@@ -97,7 +97,7 @@ impl Project {
                     seam.number = self.next_seam_number();
                     self.seams.push(seam);
                 }
-                Ok(Some("Unfold"))
+                Ok(Some("undo.unfold"))
             }
             other => unreachable!("not a fold command: {other:?}"),
         }
@@ -181,10 +181,15 @@ mod tests {
     /// An engine with one piece through `points`, and the piece's outline point IDs.
     fn engine_with(points: &[Point]) -> (Engine, PieceId, Vec<PointId>) {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::AddPiece {
                 points: points.to_vec(),
+                name: "Piece".into(),
             })
             .unwrap();
         let piece = engine.pieces().next().unwrap();
@@ -230,7 +235,7 @@ mod tests {
     fn a_folded_rectangle_is_twice_the_half() {
         let (mut engine, id, ids) = half_rectangle();
         let snapshot = set_fold(&mut engine, ids[3]);
-        assert_eq!(snapshot.undo.as_deref(), Some("Set fold line"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.setFoldLine"));
         let wire = snapshot_piece(&snapshot);
         assert_eq!(wire.fold, Some(ids[3]));
         assert_eq!((wire.width, wire.height), (200.0, 100.0));
@@ -475,6 +480,7 @@ mod tests {
             engine
                 .apply(Command::AddPiece {
                     points: vec![p(300.0, 0.0), p(400.0, 0.0), p(350.0, 50.0)],
+                    name: "Piece".into(),
                 })
                 .unwrap();
             set_fold(&mut engine, ids[3]);
@@ -557,6 +563,7 @@ mod tests {
         engine
             .apply(Command::AddPiece {
                 points: vec![p(300.0, 0.0), p(400.0, 0.0), p(400.0, 100.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         let other = engine.pieces().nth(1).unwrap();
@@ -617,7 +624,7 @@ mod tests {
         let full = piece(&engine, id).full_path();
         assert_eq!(bounds(&full).min, p(0.0, -100.0), "mirrored on y = 0");
         let snapshot = engine.apply(Command::ClearFold { piece: id }).unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Clear fold line"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.clearFoldLine"));
         assert_eq!(snapshot_piece(&snapshot).area, 10_000.0);
         let revision = engine.revision();
         engine.apply(Command::ClearFold { piece: id }).unwrap();
@@ -663,7 +670,7 @@ mod tests {
         let geometry = folded.geometry();
         let before_ids: BTreeSet<u64> = folded.ids().collect();
         let snapshot = engine.apply(Command::Unfold { piece: id }).unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Unfold"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.unfold"));
         let unfolded = piece(&engine, id);
         assert_eq!(unfolded.fold(), None);
         assert_eq!(unfolded.id(), id);
@@ -903,6 +910,7 @@ mod tests {
         engine
             .apply(Command::AddPiece {
                 points: vec![p(300.0, 0.0), p(400.0, 0.0), p(400.0, 100.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         let other = engine.pieces().nth(1).unwrap();

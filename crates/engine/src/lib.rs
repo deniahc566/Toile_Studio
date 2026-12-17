@@ -33,6 +33,7 @@ pub mod line_draft;
 mod marks;
 pub mod measure;
 mod mesh_edge;
+pub mod message;
 mod offset;
 mod piece;
 mod placement;
@@ -62,6 +63,7 @@ pub use measure::{
     MeasurementField,
 };
 pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
+pub use message::Message;
 pub use offset::{AllowanceError, MITER_LIMIT};
 pub use piece::{
     AUTOMATIC_LENGTH, Allowance, Curve, FullLine, FullNotch, FullSegment, GrainPlacement,
@@ -107,8 +109,8 @@ impl Engine {
     /// state does not change and the error says why.
     pub fn apply(&mut self, command: Command) -> Result<Snapshot, CommandError> {
         let changed = match command {
-            Command::NewProject => {
-                self.project = Some(Project::new());
+            Command::NewProject { name } => {
+                self.project = Some(Project::new(piece::clean_name(&name)?));
                 self.history.clear();
                 self.gesture = None;
                 true
@@ -242,13 +244,20 @@ mod tests {
     }
 
     fn add(points: Vec<Point>) -> Command {
-        Command::AddPiece { points }
+        Command::AddPiece {
+            points,
+            name: "Piece".into(),
+        }
     }
 
     /// An engine with a new project.
     fn engine() -> Engine {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
     }
 
@@ -283,12 +292,16 @@ mod tests {
     #[test]
     fn new_project_gives_an_empty_project() {
         let mut engine = Engine::new();
-        let snapshot = engine.apply(Command::NewProject).unwrap();
+        let snapshot = engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         assert_eq!(snapshot.revision, 1);
         assert_eq!(engine.revision(), 1);
         let project = snapshot.project.expect("a project after NewProject");
         assert_eq!(project.piece_count, 0);
-        assert_eq!(project.name, project::DEFAULT_NAME);
+        assert_eq!(project.name, "Untitled");
         assert_eq!((snapshot.undo, snapshot.redo), (None, None));
     }
 
@@ -325,7 +338,7 @@ mod tests {
         assert_eq!(piece.area, 600.0);
         assert_eq!(piece.perimeter, 120.0);
         assert_eq!(snapshot.project.as_ref().unwrap().piece_count, 1);
-        assert_eq!(snapshot.undo.as_deref(), Some("Add piece"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.addPiece"));
 
         // The next free name.
         engine.apply(add(rectangle(200.0, 0.0))).unwrap();
@@ -375,12 +388,12 @@ mod tests {
         assert_eq!(undone.revision, 3);
         assert_eq!(pieces(&undone).len(), 0);
         assert_eq!(undone.undo, None);
-        assert_eq!(undone.redo.as_deref(), Some("Add piece"));
+        assert_eq!(undone.redo.as_deref(), Some("undo.addPiece"));
 
         let redone = engine.apply(Command::Redo).unwrap();
         assert_eq!(redone.revision, 4);
         assert_eq!(model(&engine), added, "the same piece, with the same IDs");
-        assert_eq!(redone.undo.as_deref(), Some("Add piece"));
+        assert_eq!(redone.undo.as_deref(), Some("undo.addPiece"));
         assert_eq!(redone.redo, None);
     }
 
@@ -396,7 +409,7 @@ mod tests {
             })
             .unwrap();
         assert_eq!(names(&renamed), ["Front bodice"]);
-        assert_eq!(renamed.undo.as_deref(), Some("Rename piece"));
+        assert_eq!(renamed.undo.as_deref(), Some("undo.renamePiece"));
         assert_eq!(engine.piece(id).unwrap().name(), "Front bodice");
 
         let undone = engine.apply(Command::Undo).unwrap();
@@ -451,14 +464,14 @@ mod tests {
             })
             .unwrap();
         assert_eq!(names(&one), ["Piece 1", "Piece 3"]);
-        assert_eq!(one.undo.as_deref(), Some("Delete piece"));
+        assert_eq!(one.undo.as_deref(), Some("undo.deletePiece"));
         let two = engine
             .apply(Command::DeletePieces {
                 pieces: vec![ids[2], ids[0]],
             })
             .unwrap();
         assert_eq!(pieces(&two).len(), 0);
-        assert_eq!(two.undo.as_deref(), Some("Delete pieces"));
+        assert_eq!(two.undo.as_deref(), Some("undo.deletePieces"));
 
         engine.apply(Command::Undo).unwrap();
         let back = engine.apply(Command::Undo).unwrap();
@@ -467,7 +480,7 @@ mod tests {
             all,
             "the pieces come back in their places, with their IDs"
         );
-        assert_eq!(back.redo.as_deref(), Some("Delete piece"));
+        assert_eq!(back.redo.as_deref(), Some("undo.deletePiece"));
         engine.apply(Command::Redo).unwrap();
         let redone = engine.apply(Command::Redo).unwrap();
         assert_eq!(pieces(&redone).len(), 0);
@@ -550,7 +563,11 @@ mod tests {
         let mut engine = engine();
         engine.apply(add(rectangle(0.0, 0.0))).unwrap();
         engine.apply(Command::Undo).unwrap();
-        let snapshot = engine.apply(Command::NewProject).unwrap();
+        let snapshot = engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         assert_eq!((snapshot.undo, snapshot.redo), (None, None));
         assert_eq!(snapshot.project.unwrap().piece_count, 0);
     }
@@ -608,7 +625,12 @@ mod tests {
     #[test]
     fn command_wire_format() {
         let cases = [
-            (Command::NewProject, json!({ "type": "newProject" })),
+            (
+                Command::NewProject {
+                    name: "Untitled".into(),
+                },
+                json!({ "type": "newProject", "name": "Untitled" }),
+            ),
             (
                 Command::RenameProject {
                     name: "Shirt".into(),
@@ -618,8 +640,9 @@ mod tests {
             (
                 Command::AddPiece {
                     points: vec![p(0.0, 0.0), p(10.5, 0.0), p(0.0, 20.0)],
+                    name: "Piece".into(),
                 },
-                json!({ "type": "addPiece", "points": [{ "x": 0.0, "y": 0.0 }, { "x": 10.5, "y": 0.0 }, { "x": 0.0, "y": 20.0 }] }),
+                json!({ "type": "addPiece", "points": [{ "x": 0.0, "y": 0.0 }, { "x": 10.5, "y": 0.0 }, { "x": 0.0, "y": 20.0 }], "name": "Piece" }),
             ),
             (
                 Command::RenamePiece {
@@ -821,9 +844,10 @@ mod tests {
             (
                 Command::AddFabric {
                     preset: "denim".into(),
+                    name: "Denim".into(),
                     pieces: vec![PieceId(1)],
                 },
-                json!({ "type": "addFabric", "preset": "denim", "pieces": [1] }),
+                json!({ "type": "addFabric", "preset": "denim", "name": "Denim", "pieces": [1] }),
             ),
             (
                 Command::SetPieceFabric {
@@ -931,7 +955,11 @@ mod tests {
             serde_json::to_value(engine.snapshot()).unwrap(),
             json!({ "revision": 0, "project": null, "undo": null, "redo": null })
         );
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         assert_eq!(
             serde_json::to_value(engine.snapshot()).unwrap(),
             json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [] }, "undo": null, "redo": null })
@@ -971,7 +999,7 @@ mod tests {
                     "seams": [],
                     "fabrics": []
                 },
-                "undo": "Add piece",
+                "undo": "undo.addPiece",
                 "redo": null
             })
         );
@@ -1043,13 +1071,77 @@ mod tests {
 
     #[test]
     fn command_errors_have_a_message_for_the_user() {
+        // A key of the app's catalogs and its values (ticket 39); `to_string` is for logs.
         assert_eq!(
-            CommandError::TooFewPoints.to_string(),
-            "A piece needs 3 or more points."
+            serde_json::to_value(CommandError::PieceNotFound(PieceId(4)).message()).unwrap(),
+            json!({ "key": "error.pieceNotFound", "values": { "piece": 4.0 } })
         );
         assert_eq!(
             CommandError::PieceNotFound(PieceId(4)).to_string(),
-            "Piece 4 is not in the project."
+            "error.pieceNotFound { piece: 4 }"
         );
+        assert_eq!(
+            CommandError::TooFewPoints.to_string(),
+            "error.tooFewPoints"
+        );
+        // Every error has a listed key.
+        let measurement = measure::MeasurementError {
+            field: MeasurementField::Square,
+            problem: measure::Problem::Missing,
+        };
+        let errors = [
+            CommandError::NoProject,
+            CommandError::TooFewPoints,
+            CommandError::PointNotValid,
+            CommandError::ZeroLengthSegment,
+            CommandError::NoArea,
+            CommandError::PieceNotFound(PieceId(1)),
+            CommandError::EmptyName,
+            CommandError::NameTooLong,
+            CommandError::PointNotFound(PointId(1)),
+            CommandError::SegmentNotFound(PointId(1)),
+            CommandError::NotACurve,
+            CommandError::PositionNotValid,
+            CommandError::LengthNotValid,
+            CommandError::TooFewPointsLeft,
+            CommandError::SeamNotFound(SeamId(1)),
+            CommandError::SpanNotValid,
+            CommandError::SidesOverlap,
+            CommandError::AlreadySewn(1),
+            CommandError::NoMirroredHalf,
+            CommandError::InternalLineNotFound(InternalLineId(1)),
+            CommandError::TooFewLinePoints,
+            CommandError::OutsidePiece,
+            CommandError::NotchNotFound(NotchId(1)),
+            CommandError::AngleNotValid,
+            CommandError::GrainlineNotValid,
+            CommandError::MeshEdgeLengthNotValid,
+            CommandError::PlacementPointNotFound("elbow".into()),
+            CommandError::PlacementOffsetNotValid,
+            CommandError::PlacementNotValid,
+            CommandError::FoldNotValid,
+            CommandError::NotchOnFold,
+            CommandError::SeamOnFold,
+            CommandError::AcrossFold,
+            CommandError::AllowanceNotValid,
+            CommandError::AllowanceOnFold,
+            CommandError::FabricNotFound(FabricId(1)),
+            CommandError::PresetNotFound("tweed".into()),
+            CommandError::ColorNotValid,
+            CommandError::FabricValueNotValid(fabric::FabricValue::Shear),
+            CommandError::MeasurementNotValid(measurement),
+        ];
+        // Each error key once, and the measurement error with its own keys.
+        assert_eq!(errors.len(), error::KEYS.len() + 1);
+        let keys = message::keys();
+        for error in errors {
+            let message = error.message();
+            assert!(keys.contains(&message.key), "{error:?}");
+            for value in message.values.values() {
+                if let message::Value::Key { key } = value {
+                    assert!(keys.contains(key), "{error:?}: {key}");
+                }
+            }
+        }
     }
 }

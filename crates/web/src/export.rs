@@ -277,12 +277,17 @@ mod tests {
     #[test]
     fn the_uvs_of_the_mirrored_half_follow_the_mirrored_warp() {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         // The right half of a 400 × 300 mm rectangle, folded on x = 0, the grainline at 45°.
         let corners = [(0.0, 0.0), (200.0, 0.0), (200.0, 300.0), (0.0, 300.0)];
         engine
             .apply(Command::AddPiece {
                 points: corners.iter().map(|&(x, y)| Point::new(x, y)).collect(),
+                name: "Piece".into(),
             })
             .unwrap();
         let piece = engine.pieces().next().unwrap();

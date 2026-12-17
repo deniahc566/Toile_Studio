@@ -162,11 +162,16 @@ mod tests {
     /// Two rectangles: 0..100 × 0..50, and 100..200 × 0..50 on top (they share an edge).
     fn engine() -> (Engine, Vec<PointId>, Vec<PointId>) {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         for x in [0.0, 100.0] {
             engine
                 .apply(Command::AddPiece {
                     points: vec![p(x, 0.0), p(x + 100.0, 0.0), p(x + 100.0, 50.0), p(x, 50.0)],
+                    name: "Piece".into(),
                 })
                 .unwrap();
         }

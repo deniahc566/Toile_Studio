@@ -109,7 +109,7 @@ impl Project {
                     p.add_internal_line(line, &points, &point_ids)
                         .map(|()| true)
                 })?;
-                Ok(Some("Add internal line"))
+                Ok(Some("undo.addInternalLine"))
             }
             Command::DeleteInternalLines { lines } => {
                 let groups = group(&lines, |id| {
@@ -122,8 +122,8 @@ impl Project {
                 }
                 Ok(changed.then_some(plural(
                     &groups,
-                    "Delete internal line",
-                    "Delete internal lines",
+                    "undo.deleteInternalLine",
+                    "undo.deleteInternalLines",
                 )))
             }
             Command::AddNotch { segment, fraction } => {
@@ -132,7 +132,7 @@ impl Project {
                     .ok_or(CommandError::SegmentNotFound(segment))?;
                 let id = ids.notch();
                 self.change(index, |p| p.add_notch(id, segment, fraction).map(|()| true))?;
-                Ok(Some("Add notch"))
+                Ok(Some("undo.addNotch"))
             }
             Command::MoveNotch {
                 notch,
@@ -143,7 +143,7 @@ impl Project {
                     .position(|p| p.notch(notch).is_some())
                     .ok_or(CommandError::NotchNotFound(notch))?;
                 self.change(index, |p| p.move_notch(notch, segment, fraction))
-                    .map(|changed| changed.then_some("Move notch"))
+                    .map(|changed| changed.then_some("undo.moveNotch"))
             }
             Command::DeleteNotches { notches } => {
                 let groups = group(&notches, |id| {
@@ -154,12 +154,12 @@ impl Project {
                 for (index, ids) in &groups {
                     changed |= self.change(*index, |p| Ok(p.delete_notches(ids)))?;
                 }
-                Ok(changed.then_some(plural(&groups, "Delete notch", "Delete notches")))
+                Ok(changed.then_some(plural(&groups, "undo.deleteNotch", "undo.deleteNotches")))
             }
             Command::SetGrainAngle { piece, angle } => {
                 let index = self.index_of(piece)?;
                 self.change(index, |p| p.set_grain_angle(angle))
-                    .map(|changed| changed.then_some("Change grain angle"))
+                    .map(|changed| changed.then_some("undo.changeGrainAngle"))
             }
             Command::SetGrainline {
                 piece,
@@ -168,9 +168,9 @@ impl Project {
             } => {
                 let index = self.index_of(piece)?;
                 let label = if placement.is_some() {
-                    "Draw grainline"
+                    "undo.drawGrainline"
                 } else {
-                    "Center grainline"
+                    "undo.centerGrainline"
                 };
                 self.change(index, |p| p.set_grainline(angle, placement))
                     .map(|changed| changed.then_some(label))
@@ -358,10 +358,15 @@ mod tests {
     /// An engine with one 200 × 100 mm rectangle: points A(0, 0) B(200, 0) C(200, 100) D(0, 100).
     fn engine() -> (Engine, PieceId, [PointId; 4]) {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::AddPiece {
                 points: vec![p(0.0, 0.0), p(200.0, 0.0), p(200.0, 100.0), p(0.0, 100.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         let piece = engine.pieces().next().unwrap();
@@ -451,7 +456,7 @@ mod tests {
                 piece: id,
                 points: vec![p(50.0, 20.0), p(100.0, 80.0), p(150.0, 20.0)],
             },
-            "Add internal line",
+            "undo.addInternalLine",
         );
         let piece_now = piece(&engine, id);
         let line = &piece_now.internal_lines()[0];
@@ -522,7 +527,11 @@ mod tests {
     fn an_internal_line_cannot_cross_out_of_a_concave_piece() {
         // A U shape: the gap between its two arms is outside.
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::AddPiece {
                 points: vec![
@@ -535,6 +544,7 @@ mod tests {
                     p(100.0, 100.0),
                     p(0.0, 100.0),
                 ],
+                name: "Piece".into(),
             })
             .unwrap();
         let id = engine.pieces().next().unwrap().id();
@@ -588,7 +598,7 @@ mod tests {
                 points: vec![e],
                 delta: p(10.0, 20.0),
             },
-            "Move point",
+            "undo.movePoint",
         );
         assert_eq!(line_points(&engine, id, line)[1], p(160.0, 70.0));
         // Out of the piece: refused.
@@ -609,7 +619,7 @@ mod tests {
             });
         }
         let committed = engine.apply(Command::CommitGesture).unwrap();
-        assert_eq!(committed.undo.as_deref(), Some("Move point"));
+        assert_eq!(committed.undo.as_deref(), Some("undo.movePoint"));
         assert_eq!(line_points(&engine, id, line)[0], p(65.0, 50.0));
         engine.apply(Command::Undo).unwrap();
         assert_eq!(model(&engine), before);
@@ -621,7 +631,7 @@ mod tests {
                 segment: s,
                 kind: SegmentKind::Cubic,
             },
-            "Change to curve",
+            "undo.changeToCurve",
         );
         let snapshot = apply_and_check_undo(
             &mut engine,
@@ -630,7 +640,7 @@ mod tests {
                 handle: HandleEnd::Start,
                 position: p(80.0, 10.0),
             },
-            "Move handle",
+            "undo.moveHandle",
         );
         let segment = &snapshot.project.unwrap().pieces[0].internal_lines[0].segments[0];
         assert_eq!(segment.kind, SegmentKind::Cubic);
@@ -641,7 +651,7 @@ mod tests {
         apply_and_check_undo(
             &mut engine,
             Command::InsertPoint { segment: s, t: 0.5 },
-            "Add point",
+            "undo.addPoint",
         );
         let points = line_points(&engine, id, line);
         assert_eq!(points.len(), 3);
@@ -654,7 +664,7 @@ mod tests {
                 segment: middle,
                 length: 20.0,
             },
-            "Change length",
+            "undo.changeLength",
         );
         let (from, second) = piece(&engine, id).segment(middle).unwrap();
         assert!((second.length(from) - 20.0).abs() < 1e-6);
@@ -681,7 +691,7 @@ mod tests {
             Command::DeletePoints {
                 points: vec![ids[1]],
             },
-            "Delete point",
+            "undo.deletePoint",
         );
         assert_eq!(
             line_points(&engine, id, line),
@@ -695,7 +705,7 @@ mod tests {
             Command::DeletePoints {
                 points: vec![ids[2], a],
             },
-            "Delete points",
+            "undo.deletePoints",
         );
         let piece_now = piece(&engine, id);
         assert!(piece_now.internal_lines().is_empty());
@@ -710,7 +720,7 @@ mod tests {
             Command::DeleteInternalLines {
                 lines: vec![line, other],
             },
-            "Delete internal lines",
+            "undo.deleteInternalLines",
         );
         let piece_now = piece(&engine, id);
         assert!(piece_now.internal_lines().is_empty());
@@ -725,7 +735,7 @@ mod tests {
         apply_and_check_undo(
             &mut engine,
             Command::DeleteInternalLines { lines: vec![other] },
-            "Delete internal line",
+            "undo.deleteInternalLine",
         );
     }
 
@@ -762,7 +772,7 @@ mod tests {
                 segment: a,
                 fraction: 0.25,
             },
-            "Add notch",
+            "undo.addNotch",
         );
         let notch_id = piece(&engine, id).notches()[0].id();
         let wire = &snapshot.project.unwrap().pieces[0].notches[0];
@@ -862,10 +872,15 @@ mod tests {
         ));
         // On a curve too: the place on the curve is the same.
         let mut curved = Engine::new();
-        curved.apply(Command::NewProject).unwrap();
+        curved
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         curved
             .apply(Command::AddPiece {
                 points: vec![p(0.0, 0.0), p(200.0, 0.0), p(200.0, 100.0), p(0.0, 100.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         let a = curved.pieces().next().unwrap().outline()[0].start;
@@ -895,7 +910,11 @@ mod tests {
     fn a_notch_goes_to_the_nearest_place_when_a_point_of_its_segment_is_deleted() {
         // A pentagon: A(0, 0) B(100, -40) C(200, 0) D(200, 100) E(0, 100). The notch is on B -> C.
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::AddPiece {
                 points: vec![
@@ -905,6 +924,7 @@ mod tests {
                     p(200.0, 100.0),
                     p(0.0, 100.0),
                 ],
+                name: "Piece".into(),
             })
             .unwrap();
         let id = engine.pieces().next().unwrap().id();
@@ -920,7 +940,7 @@ mod tests {
         let snapshot = apply_and_check_undo(
             &mut engine,
             Command::DeletePoints { points: vec![b] },
-            "Delete point",
+            "undo.deletePoint",
         );
         let moved = notch(&engine, on_bc);
         assert_eq!(moved.segment(), a);
@@ -967,7 +987,7 @@ mod tests {
                 segment: b,
                 fraction: 0.5,
             },
-            "Move notch",
+            "undo.moveNotch",
         );
         assert!(close(notch_position(&engine, first), p(200.0, 50.0), 1e-12));
         let revision = engine.revision();
@@ -1019,6 +1039,7 @@ mod tests {
         engine
             .apply(Command::AddPiece {
                 points: vec![p(300.0, 0.0), p(400.0, 0.0), p(350.0, 80.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         let other = engine.pieces().nth(1).unwrap().outline()[0].start;
@@ -1035,7 +1056,7 @@ mod tests {
             Command::DeleteNotches {
                 notches: vec![first, second],
             },
-            "Delete notches",
+            "undo.deleteNotches",
         );
         assert!(piece(&engine, id).notches().is_empty());
         assert_eq!(
@@ -1068,7 +1089,7 @@ mod tests {
                 piece: id,
                 angle: 90.0,
             },
-            "Change grain angle",
+            "undo.changeGrainAngle",
         );
         let grain = &snapshot.project.unwrap().pieces[0].grainline;
         assert_eq!((grain.angle, grain.length), (90.0, 120.0));
@@ -1144,7 +1165,7 @@ mod tests {
                 angle: 30.0,
                 placement: Some(placement),
             },
-            "Draw grainline",
+            "undo.drawGrainline",
         );
         let grain = &snapshot.project.unwrap().pieces[0].grainline;
         assert_eq!(
@@ -1188,7 +1209,7 @@ mod tests {
                 angle: 0.0,
                 placement: None,
             },
-            "Center grainline",
+            "undo.centerGrainline",
         );
         assert_eq!(piece(&engine, id).grainline().placement(), None);
         for bad in [
@@ -1357,7 +1378,7 @@ mod tests {
         let snapshot = engine
             .apply(Command::DeletePoints { points: vec![b] })
             .unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Delete point"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.deletePoint"));
         assert!(snapshot.project.as_ref().unwrap().seams.is_empty());
         assert_eq!(notch(&engine, on_bc).segment(), a);
         assert_eq!(snapshot.project.unwrap().pieces[0].internal_lines.len(), 1);

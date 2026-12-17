@@ -77,6 +77,13 @@ pub const DENSITY_RANGE: (f64, f64) = (10.0, 2000.0);
 pub const THICKNESS_RANGE: (f64, f64) = (0.01, 20.0);
 pub const FRICTION_RANGE: (f64, f64) = (0.0, 2.0);
 
+/// A thread direction of a measured value (for an error message).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Warp,
+    Weft,
+}
+
 /// One kind of value of [`FabricProperties`] (for an error message).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FabricValue {
@@ -88,16 +95,42 @@ pub enum FabricValue {
     Friction,
 }
 
+/// The keys of the names of the values in a sentence ([`FabricValue::key`]; a measured value
+/// along the warp or the weft: [`FabricValue::key_along`]).
+pub const VALUE_KEYS: &[&str] = &[
+    "fabricValue.stretch",
+    "fabricValue.shear",
+    "fabricValue.bending",
+    "fabricValue.weight",
+    "fabricValue.thickness",
+    "fabricValue.friction",
+    "fabricValue.stretch.warp",
+    "fabricValue.stretch.weft",
+    "fabricValue.bending.warp",
+    "fabricValue.bending.weft",
+];
+
 impl FabricValue {
-    /// Its name in a sentence for the user.
-    pub fn name(self) -> &'static str {
+    /// The key of its name in a sentence for the user (ticket 39: the app has the text).
+    pub fn key(self) -> &'static str {
         match self {
-            Self::Stretch => "stretch",
-            Self::Shear => "shear",
-            Self::Bending => "bending",
-            Self::Weight => "weight",
-            Self::Thickness => "thickness",
-            Self::Friction => "friction",
+            Self::Stretch => "fabricValue.stretch",
+            Self::Shear => "fabricValue.shear",
+            Self::Bending => "fabricValue.bending",
+            Self::Weight => "fabricValue.weight",
+            Self::Thickness => "fabricValue.thickness",
+            Self::Friction => "fabricValue.friction",
+        }
+    }
+
+    /// The key of its name along a thread direction ("warp stretch"), or [`FabricValue::key`].
+    pub fn key_along(self, direction: Option<Direction>) -> &'static str {
+        match (self, direction) {
+            (Self::Stretch, Some(Direction::Warp)) => "fabricValue.stretch.warp",
+            (Self::Stretch, Some(Direction::Weft)) => "fabricValue.stretch.weft",
+            (Self::Bending, Some(Direction::Warp)) => "fabricValue.bending.warp",
+            (Self::Bending, Some(Direction::Weft)) => "fabricValue.bending.weft",
+            _ => self.key(),
         }
     }
 
@@ -240,9 +273,11 @@ impl Project {
         ids: &mut IdSource,
     ) -> Result<Option<&'static str>, CommandError> {
         match command {
-            Command::AddFabric { preset, pieces } => {
-                self.add_fabric(&preset, &pieces, ids).map(Some)
-            }
+            Command::AddFabric {
+                preset,
+                name,
+                pieces,
+            } => self.add_fabric(&preset, &name, &pieces, ids).map(Some),
             Command::SetPieceFabric { pieces, fabric } => self.set_piece_fabric(&pieces, fabric),
             Command::EditFabric {
                 fabric,
@@ -267,24 +302,26 @@ impl Project {
     fn add_fabric(
         &mut self,
         key: &str,
+        name: &str,
         pieces: &[PieceId],
         ids: &mut IdSource,
     ) -> Result<&'static str, CommandError> {
         let preset = preset(key).ok_or_else(|| CommandError::PresetNotFound(key.to_owned()))?;
+        let name = clean_name(name)?;
         let indices = pieces
             .iter()
             .map(|&id| self.index_of(id))
             .collect::<Result<Vec<_>, _>>()?;
         let fabric = Fabric {
             id: ids.fabric(),
-            name: self.free_fabric_name(preset.name),
+            name: self.free_fabric_name(&name),
             preset: Some(preset.key.to_owned()),
             color: preset.color.to_owned(),
             properties: preset.properties(),
             measurements: None,
         };
         self.push_fabric(fabric, &indices);
-        Ok("Add fabric")
+        Ok("undo.addFabric")
     }
 
     /// Adds a fabric and puts it on the pieces at `indices`.
@@ -324,7 +361,7 @@ impl Project {
             measurements: Some(measurements),
         };
         self.push_fabric(fabric, &indices);
-        Ok("Add measured fabric")
+        Ok("undo.addMeasuredFabric")
     }
 
     /// `name`, or "name 2", "name 3" … if a fabric has it.
@@ -353,7 +390,7 @@ impl Project {
                 changed = true;
             }
         }
-        Ok(changed.then_some("Set fabric"))
+        Ok(changed.then_some("undo.setFabric"))
     }
 
     fn edit_fabric(
@@ -373,11 +410,11 @@ impl Project {
         properties.check()?;
         let fabric = &mut self.fabrics[index];
         let label = if fabric.properties != properties {
-            "Change fabric"
+            "undo.changeFabric"
         } else if fabric.color != color {
-            "Change fabric color"
+            "undo.changeFabricColor"
         } else if fabric.name != name {
-            "Rename fabric"
+            "undo.renameFabric"
         } else {
             return Ok(None);
         };
@@ -398,7 +435,7 @@ impl Project {
                 Arc::make_mut(piece).set_fabric(None);
             }
         }
-        Ok(Some("Delete fabric"))
+        Ok(Some("undo.deleteFabric"))
     }
 
     pub(crate) fn fabric_snapshots(&self) -> Vec<FabricSnapshot> {
@@ -431,7 +468,7 @@ impl Project {
             fabric.color = parse_color(&fabric.color)
                 .ok_or_else(|| format!("fabric {id}: the color is not valid"))?;
             if let Some(value) = fabric.properties.invalid() {
-                return Err(format!("fabric {id}: the {} is not valid", value.name()));
+                return Err(format!("fabric {id}: the {} is not valid", value.key()));
             }
             if let Some(measurements) = &fabric.measurements {
                 measurements
@@ -490,7 +527,11 @@ mod tests {
 
     fn engine_with_pieces(count: usize) -> (Engine, Vec<PieceId>) {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         for i in 0..count {
             let x = i as f64 * 200.0;
             engine
@@ -500,6 +541,7 @@ mod tests {
                         Point::new(x + 100.0, 0.0),
                         Point::new(x + 100.0, 50.0),
                     ],
+                    name: "Piece".into(),
                 })
                 .unwrap();
         }
@@ -547,14 +589,18 @@ mod tests {
         let snapshot = engine
             .apply(Command::AddFabric {
                 preset: key.into(),
+                name: " Silk satin ".into(),
                 pieces: ids[..2].to_vec(),
             })
             .unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Add fabric"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.addFabric"));
         let list = fabrics(&snapshot);
         assert_eq!(list.len(), 1);
         let fabric = &list[0];
-        assert_eq!(fabric.name, PRESETS[0].name);
+        assert_eq!(
+            fabric.name, "Silk satin",
+            "the name of the command, cleaned"
+        );
         assert_eq!(fabric.preset.as_deref(), Some(key));
         assert_eq!(fabric.color, PRESETS[0].color);
         assert_eq!(fabric.properties, PRESETS[0].properties());
@@ -567,10 +613,11 @@ mod tests {
         let snapshot = engine
             .apply(Command::AddFabric {
                 preset: key.into(),
+                name: "Silk satin".into(),
                 pieces: vec![],
             })
             .unwrap();
-        assert_eq!(fabrics(&snapshot)[1].name, format!("{} 2", PRESETS[0].name));
+        assert_eq!(fabrics(&snapshot)[1].name, "Silk satin 2");
         // Undo takes away the copy, then the first fabric and its pieces' links.
         engine.apply(Command::Undo).unwrap();
         let undone = engine.apply(Command::Undo).unwrap();
@@ -587,6 +634,7 @@ mod tests {
         assert_eq!(
             engine.apply(Command::AddFabric {
                 preset: "tweed".into(),
+                name: "Cotton poplin".into(),
                 pieces: ids.clone()
             }),
             Err(CommandError::PresetNotFound("tweed".into()))
@@ -594,9 +642,18 @@ mod tests {
         assert_eq!(
             engine.apply(Command::AddFabric {
                 preset: PRESETS[0].key.into(),
+                name: "Cotton poplin".into(),
                 pieces: vec![PieceId(999)]
             }),
             Err(CommandError::PieceNotFound(PieceId(999)))
+        );
+        assert_eq!(
+            engine.apply(Command::AddFabric {
+                preset: PRESETS[0].key.into(),
+                name: " ".into(),
+                pieces: vec![]
+            }),
+            Err(CommandError::EmptyName)
         );
         assert_eq!(
             engine.apply(Command::SetPieceFabric {
@@ -610,6 +667,7 @@ mod tests {
         let snapshot = engine
             .apply(Command::AddFabric {
                 preset: PRESETS[0].key.into(),
+                name: "Cotton poplin".into(),
                 pieces: ids.clone(),
             })
             .unwrap();
@@ -650,8 +708,11 @@ mod tests {
         let message = CommandError::FabricValueNotValid(FabricValue::Weight).to_string();
         assert_eq!(
             message,
-            "The weight is not valid. Type a value from 10 to 2000 g/m²."
+            "error.fabricValueNotValid { max: 2000, min: 10, unit: \" g/m²\", value: fabricValue.weight }"
         );
+        // Friction has no unit.
+        let friction = CommandError::FabricValueNotValid(FabricValue::Friction).message();
+        assert_eq!(friction.values["unit"], crate::message::Value::Text(String::new()));
     }
 
     #[test]
@@ -660,6 +721,7 @@ mod tests {
         let snapshot = engine
             .apply(Command::AddFabric {
                 preset: PRESETS[0].key.into(),
+                name: "Cotton poplin".into(),
                 pieces: ids,
             })
             .unwrap();
@@ -685,13 +747,13 @@ mod tests {
         for (command, label) in [
             (
                 edit(&fabric.name, "#112233", fabric.properties),
-                "Change fabric color",
+                "undo.changeFabricColor",
             ),
             (
                 edit(" Shirt ", "#112233", fabric.properties),
-                "Rename fabric",
+                "undo.renameFabric",
             ),
-            (edit("Shirt", "#112233", heavier), "Change fabric"),
+            (edit("Shirt", "#112233", heavier), "undo.changeFabric"),
         ] {
             let snapshot = engine.apply(command).unwrap();
             assert_eq!(snapshot.undo.as_deref(), Some(label));
@@ -713,6 +775,7 @@ mod tests {
         let snapshot = engine
             .apply(Command::AddFabric {
                 preset: PRESETS[0].key.into(),
+                name: "Cotton poplin".into(),
                 pieces: vec![ids[0]],
             })
             .unwrap();
@@ -723,7 +786,7 @@ mod tests {
                 fabric: Some(id),
             })
             .unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Set fabric"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.setFabric"));
         assert_eq!(piece_fabrics(&snapshot), [Some(id), Some(id)]);
         assert_eq!(fabrics(&snapshot)[0].pieces, ids);
         // The same again: no step.
@@ -744,7 +807,7 @@ mod tests {
         assert_eq!(piece_fabrics(&snapshot), [Some(id), None]);
         // Delete: the pieces get the default fabric; undo gives both back.
         let snapshot = engine.apply(Command::DeleteFabric { fabric: id }).unwrap();
-        assert_eq!(snapshot.undo.as_deref(), Some("Delete fabric"));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.deleteFabric"));
         assert!(fabrics(&snapshot).is_empty());
         assert_eq!(piece_fabrics(&snapshot), [None, None]);
         assert_eq!(
@@ -839,6 +902,7 @@ mod tests {
         let snapshot = engine
             .apply(Command::AddFabric {
                 preset: DEFAULT_PRESET.into(),
+                name: "Cotton poplin".into(),
                 pieces: vec![],
             })
             .unwrap();

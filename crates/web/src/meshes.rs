@@ -214,13 +214,22 @@ mod tests {
     #[test]
     fn the_cache_follows_the_project() {
         let mut engine = toile_engine::Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         let points = vec![
             Point::new(0.0, 0.0),
             Point::new(200.0, 0.0),
             Point::new(200.0, 100.0),
         ];
-        engine.apply(Command::AddPiece { points }).unwrap();
+        engine
+            .apply(Command::AddPiece {
+                points,
+                name: "Piece".into(),
+            })
+            .unwrap();
         let mut meshes = Meshes::default();
         meshes.sync(&engine);
         let jobs = meshes.cache.jobs(4);

@@ -149,10 +149,15 @@ mod tests {
     #[test]
     fn a_drag_on_the_mirrored_half_is_mirrored() {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::AddPiece {
                 points: vec![p(0.0, 0.0), p(100.0, 0.0), p(100.0, 100.0), p(0.0, 100.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         let ids: Vec<PointId> = engine

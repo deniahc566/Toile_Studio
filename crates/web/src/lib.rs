@@ -194,9 +194,9 @@ export interface Snapshot {
   revision: number;
   /** The open project, or null before the first newProject. */
   project: ProjectSnapshot | null;
-  /** What undo reverts ("Add piece"), or null if there is nothing to undo. */
+  /** What undo reverts, a message key of the app's catalogs ("undo.addPiece", ticket 39), or null if there is nothing to undo. */
   undo: string | null;
-  /** What redo does again, or null if there is nothing to redo. */
+  /** What redo does again (a message key), or null if there is nothing to redo. */
   redo: string | null;
 }
 

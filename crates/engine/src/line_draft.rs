@@ -226,10 +226,15 @@ mod tests {
     /// A 100 × 100 mm square at the origin.
     fn engine() -> Engine {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::AddPiece {
                 points: vec![p(0.0, 0.0), p(100.0, 0.0), p(100.0, 100.0), p(0.0, 100.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         engine
@@ -296,7 +301,11 @@ mod tests {
     #[test]
     fn a_line_out_of_a_concave_piece_is_refused_at_the_click() {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         // An L: the square (50..100, 0..50) is outside.
         engine
             .apply(Command::AddPiece {
@@ -308,6 +317,7 @@ mod tests {
                     p(100.0, 100.0),
                     p(0.0, 100.0),
                 ],
+                name: "Piece".into(),
             })
             .unwrap();
         let mut draft = LineDraft::default();

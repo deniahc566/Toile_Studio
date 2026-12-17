@@ -5,7 +5,7 @@
 //! folded pieces, match too.
 
 use toile_engine::geometry::Point;
-use toile_engine::sample::sample;
+use toile_engine::sample::{SampleNames, sample};
 use toile_engine::{Command, EdgeSpan, Engine, PieceId, PointId, Seam};
 use toile_mesher::{
     Mesh, SeamCounts, mesh, mesh_inputs, mesh_inputs_keeping, side_vertices, span_segments,
@@ -19,6 +19,7 @@ fn add_piece(engine: &mut Engine, points: &[(f64, f64)]) -> (PieceId, Vec<PointI
     engine
         .apply(Command::AddPiece {
             points: points.iter().map(|&(x, y)| p(x, y)).collect(),
+            name: "Piece".into(),
         })
         .unwrap();
     let piece = engine.pieces().last().unwrap();
@@ -79,7 +80,7 @@ fn check_matching(engine: &Engine, meshes: &[(PieceId, Mesh)], seam: &Seam, tole
 #[test]
 fn the_sample_bodice_has_matching_vertices_on_its_four_seams() {
     let mut engine = Engine::new();
-    engine.load(&sample("bodice").unwrap()).unwrap();
+    engine.load(&sample("bodice", &SampleNames::new("Sample bodice", "Front", "Back")).unwrap()).unwrap();
     let meshes = meshes(&engine);
     assert_eq!(engine.seams().len(), 4);
     for seam in engine.seams() {
@@ -91,7 +92,11 @@ fn the_sample_bodice_has_matching_vertices_on_its_four_seams() {
 #[test]
 fn sides_of_different_lengths_and_edge_lengths_get_the_same_count() {
     let mut engine = Engine::new();
-    engine.apply(Command::NewProject).unwrap();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
     // A: 300 mm edge at 20 mm; B: 330 mm edge made of two segments, at 12 mm.
     let (a, pa) = add_piece(
         &mut engine,
@@ -138,7 +143,11 @@ fn sides_of_different_lengths_and_edge_lengths_get_the_same_count() {
 #[test]
 fn a_segment_in_two_seams_keeps_the_first_count() {
     let mut engine = Engine::new();
-    engine.apply(Command::NewProject).unwrap();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
     let square = [(0.0, 0.0), (200.0, 0.0), (200.0, 200.0), (0.0, 200.0)];
     let (a, pa) = add_piece(&mut engine, &square);
     let (b, pb) = add_piece(&mut engine, &square.map(|(x, y)| (x + 300.0, y)));
@@ -172,7 +181,11 @@ fn a_segment_in_two_seams_keeps_the_first_count() {
 #[test]
 fn a_folded_piece_sews_its_real_half_and_keeps_its_mesh_symmetric() {
     let mut engine = Engine::new();
-    engine.apply(Command::NewProject).unwrap();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
     // A half front, fold line x = 0 (the last segment), and a back without a fold.
     let (front, pf) = add_piece(
         &mut engine,
@@ -227,7 +240,11 @@ fn a_folded_piece_sews_its_real_half_and_keeps_its_mesh_symmetric() {
 #[test]
 fn sides_on_the_mirrored_half_match_and_the_mirror_of_a_seam_matches_too() {
     let mut engine = Engine::new();
-    engine.apply(Command::NewProject).unwrap();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
     // Two halves folded on x = 0 (the last segment of each, from the bottom left to the top
     // left): a front with a two-segment right side, and a back. A plain piece.
     let (front, pf) = add_piece(
@@ -325,7 +342,7 @@ fn while_the_pattern_is_edited_a_seam_keeps_its_count_so_only_the_edited_piece_i
     // seam is 270 mm instead of 260 mm, so a fresh mesh would give that seam 14 edges instead of
     // 13, and mesh the back again too.
     let mut engine = Engine::new();
-    engine.load(&sample("bodice").unwrap()).unwrap();
+    engine.load(&sample("bodice", &SampleNames::new("Sample bodice", "Front", "Back")).unwrap()).unwrap();
     let mut kept = SeamCounts::new();
     let first = mesh_inputs_keeping(&engine, &mut kept);
     assert_eq!(first, mesh_inputs(&engine));

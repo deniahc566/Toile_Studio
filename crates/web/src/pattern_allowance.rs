@@ -187,10 +187,15 @@ mod tests {
     fn fit_bounds_include_the_cutting_line_else_the_outline() {
         use toile_engine::Command;
         let mut engine = toile_engine::Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         engine
             .apply(Command::AddPiece {
                 points: vec![p(0.0, 0.0), p(80.0, 0.0), p(80.0, 60.0), p(0.0, 60.0)],
+                name: "Piece".into(),
             })
             .unwrap();
         let piece = engine.pieces().next().unwrap().id();

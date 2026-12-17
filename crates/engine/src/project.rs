@@ -9,8 +9,6 @@ use crate::id::{IdSource, PieceId};
 use crate::piece::{Piece, clean_name};
 use crate::snapshot::{PieceSnapshot, PointSnapshot, ProjectSnapshot, SegmentSnapshot};
 
-pub(crate) const DEFAULT_NAME: &str = "Untitled";
-
 /// One garment project: its pieces, seams and fabrics, and later its avatar.
 ///
 /// `Clone` is cheap: the pieces are shared until a command changes one (`Arc::make_mut`). The
@@ -34,9 +32,10 @@ pub(crate) struct Project {
 }
 
 impl Project {
-    pub(crate) fn new() -> Self {
+    /// An empty project named `name` (checked with `clean_name`).
+    pub(crate) fn new(name: String) -> Self {
         Self {
-            name: DEFAULT_NAME.to_owned(),
+            name,
             pieces: Vec::new(),
             seams: Vec::new(),
             fabrics: Vec::new(),
@@ -64,7 +63,7 @@ impl Project {
     ) -> Result<Option<&'static str>, CommandError> {
         let label = match command {
             Command::RenameProject { name } => self.rename(&name),
-            Command::AddPiece { points } => self.add_piece(&points, ids).map(Some),
+            Command::AddPiece { points, name } => self.add_piece(&points, &name, ids).map(Some),
             Command::RenamePiece { piece, name } => self.rename_piece(piece, &name),
             Command::DeletePieces { pieces } => self.delete_pieces(&pieces),
             Command::SetMeshEdgeLength { pieces, length } => {
@@ -84,7 +83,7 @@ impl Project {
             | Command::EditFabric { .. }
             | Command::DeleteFabric { .. }
             | Command::AddMeasuredFabric { .. }) => self.apply_fabric(fabric, ids),
-            Command::NewProject
+            Command::NewProject { .. }
             | Command::Undo
             | Command::Redo
             | Command::BeginGesture
@@ -124,25 +123,26 @@ impl Project {
             return Ok(None);
         }
         self.name = name;
-        Ok(Some("Rename project"))
+        Ok(Some("undo.renameProject"))
     }
 
     fn add_piece(
         &mut self,
         points: &[Point],
+        name: &str,
         ids: &mut IdSource,
     ) -> Result<&'static str, CommandError> {
-        let name = self.next_piece_name();
+        let name = self.next_piece_name(&clean_name(name)?);
         let piece = Piece::polygon(ids.piece(), name, points, ids)?;
         self.pieces.push(Arc::new(piece));
-        Ok("Add piece")
+        Ok("undo.addPiece")
     }
 
-    /// "Piece n" with the smallest n that no piece has as its name.
-    fn next_piece_name(&self) -> String {
+    /// "{name} n" with the smallest n that no piece has as its name ("Piece 1").
+    fn next_piece_name(&self, name: &str) -> String {
         (1..)
-            .map(|n| format!("Piece {n}"))
-            .find(|name| self.pieces.iter().all(|p| p.name() != name))
+            .map(|n| format!("{name} {n}"))
+            .find(|candidate| self.pieces.iter().all(|p| p.name() != candidate))
             .expect("a free name")
     }
 
@@ -157,7 +157,7 @@ impl Project {
             return Ok(None);
         }
         Arc::make_mut(&mut self.pieces[index]).set_name(name);
-        Ok(Some("Rename piece"))
+        Ok(Some("undo.renamePiece"))
     }
 
     fn delete_pieces(&mut self, ids: &[PieceId]) -> Result<Option<&'static str>, CommandError> {
@@ -168,8 +168,8 @@ impl Project {
         self.pieces.retain(|p| !ids.contains(&p.id()));
         Ok(match before - self.pieces.len() {
             0 => None,
-            1 => Some("Delete piece"),
-            _ => Some("Delete pieces"),
+            1 => Some("undo.deletePiece"),
+            _ => Some("undo.deletePieces"),
         })
     }
 

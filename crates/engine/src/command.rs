@@ -15,15 +15,18 @@ use crate::seam::EdgeSpan;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Command {
-    /// Close the open project, if there is one, and open an empty project. This also clears
+    /// Close the open project, if there is one, and open an empty project named `name` (the
+    /// app's default name in the language of the user, ticket 39: "Untitled"). This also clears
     /// the undo history.
-    NewProject,
+    NewProject { name: String },
     /// Give the open project a new name. Spaces at the two ends are removed; the name cannot be
     /// empty. (To open a project file, see `Engine::load`: it is not a command.)
     RenameProject { name: String },
     /// Add a piece with a straight closed outline through `points` (mm), in this order. Do not
-    /// repeat the first point at the end. The engine names it "Piece 1", "Piece 2" …
-    AddPiece { points: Vec<Point> },
+    /// repeat the first point at the end. `name` is the default name without a number, in the
+    /// language of the user (ticket 39: "Piece", "Chi tiết"): the engine names the piece with
+    /// the smallest number that no piece has ("Piece 1", "Piece 2" …).
+    AddPiece { points: Vec<Point>, name: String },
     /// Give a piece a new name. Spaces at the two ends are removed; the name cannot be empty.
     RenamePiece { piece: PieceId, name: String },
     /// Delete pieces (one undo step for all of them).
@@ -135,10 +138,12 @@ pub enum Command {
         width: Option<f64>,
     },
     // Fabrics (ticket 18). See `fabric.rs`.
-    /// Add a fabric to the project: a copy of the library preset `preset` (its key), named after
-    /// it. Put it on `pieces` (none: only add it).
+    /// Add a fabric to the project: a copy of the library preset `preset` (its key), named
+    /// `name` (the preset's name in the language of the user, ticket 39; "name 2" if a fabric has
+    /// it). Put it on `pieces` (none: only add it).
     AddFabric {
         preset: String,
+        name: String,
         #[serde(default)]
         pieces: Vec<PieceId>,
     },

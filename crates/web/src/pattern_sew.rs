@@ -622,11 +622,16 @@ mod tests {
     /// Two 100 × 50 mm rectangles, at x = 0 and x = 200, and their points in outline order.
     fn engine() -> (Engine, [PieceId; 2], [[PointId; 4]; 2]) {
         let mut engine = Engine::new();
-        engine.apply(Command::NewProject).unwrap();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
         for x in [0.0, 200.0] {
             engine
                 .apply(Command::AddPiece {
                     points: vec![p(x, 0.0), p(x + 100.0, 0.0), p(x + 100.0, 50.0), p(x, 50.0)],
+                    name: "Piece".into(),
                 })
                 .unwrap();
         }

@@ -1,0 +1,186 @@
+//! Messages for the user (ticket 39). The engine has no text for the user: an error, the label of
+//! an undo step and the name of a value in a sentence are a key of the app's catalogs
+//! (`app/src/i18n/`, English and Vietnamese) and the values that the text needs. The app shows
+//! them in the language of the user. The names that the engine gives to new things (a project,
+//! a piece, a fabric) come in the command, in the language of the user.
+//!
+//! Wire format: `{ "key": "error.pieceNotFound", "values": { "piece": 4 } }`. A value is a number
+//! (the app writes it in the language: "3,4" in Vietnamese), a text (a name, a unit), or
+//! `{ "key": … }`: another key whose text goes in (a field name).
+//!
+//! [`keys`] lists every key that the engine can give; the app's tests check that both catalogs
+//! have each of them. A new key goes into its list here and into both catalogs.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::Serialize;
+
+/// A key of the app's catalogs and the values of its text.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Message {
+    pub key: &'static str,
+    pub values: BTreeMap<&'static str, Value>,
+}
+
+/// One value of a message.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Value {
+    Number(f64),
+    Text(String),
+    /// The text of another key (a field name in a sentence).
+    Key {
+        key: &'static str,
+    },
+}
+
+impl Message {
+    /// A message without values.
+    pub fn new(key: &'static str) -> Self {
+        Self {
+            key,
+            values: BTreeMap::new(),
+        }
+    }
+
+    /// Adds a number.
+    pub fn number(mut self, name: &'static str, value: f64) -> Self {
+        self.values.insert(name, Value::Number(value));
+        self
+    }
+
+    /// Adds a text (a name or a unit, as it is).
+    pub fn text(mut self, name: &'static str, value: impl Into<String>) -> Self {
+        self.values.insert(name, Value::Text(value.into()));
+        self
+    }
+
+    /// Adds the text of another key.
+    pub fn key(mut self, name: &'static str, key: &'static str) -> Self {
+        self.values.insert(name, Value::Key { key });
+        self
+    }
+}
+
+/// For logs and the developer console: the key and the values, not a text for the user.
+impl fmt::Display for Message {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.key)?;
+        if self.values.is_empty() {
+            return Ok(());
+        }
+        let values: Vec<String> = self
+            .values
+            .iter()
+            .map(|(name, value)| match value {
+                Value::Number(n) => format!("{name}: {n}"),
+                Value::Text(t) => format!("{name}: {t:?}"),
+                Value::Key { key } => format!("{name}: {key}"),
+            })
+            .collect();
+        write!(f, " {{ {} }}", values.join(", "))
+    }
+}
+
+/// The labels of the undo steps (`Snapshot::undo`, `Snapshot::redo`).
+pub const UNDO_LABELS: &[&str] = &[
+    "undo.addFabric",
+    "undo.addInternalLine",
+    "undo.addMeasuredFabric",
+    "undo.addNotch",
+    "undo.addPiece",
+    "undo.addPoint",
+    "undo.centerGrainline",
+    "undo.changeFabric",
+    "undo.changeFabricColor",
+    "undo.changeGrainAngle",
+    "undo.changeLength",
+    "undo.changeMeshEdgeLength",
+    "undo.changePlacement",
+    "undo.changeSeamAllowance",
+    "undo.changeSegmentAllowance",
+    "undo.changeToCurve",
+    "undo.changeToLine",
+    "undo.clearFoldLine",
+    "undo.deleteFabric",
+    "undo.deleteInternalLine",
+    "undo.deleteInternalLines",
+    "undo.deleteNotch",
+    "undo.deleteNotches",
+    "undo.deletePiece",
+    "undo.deletePieces",
+    "undo.deletePoint",
+    "undo.deletePoints",
+    "undo.deleteSeam",
+    "undo.deleteSeams",
+    "undo.drawGrainline",
+    "undo.edit",
+    "undo.flipSeam",
+    "undo.moveHandle",
+    "undo.moveNotch",
+    "undo.movePoint",
+    "undo.movePoints",
+    "undo.placePiece",
+    "undo.placePieces",
+    "undo.removeFromAvatar",
+    "undo.renameFabric",
+    "undo.renamePiece",
+    "undo.renameProject",
+    "undo.resetSegmentAllowance",
+    "undo.setFabric",
+    "undo.setFoldLine",
+    "undo.sewEdges",
+    "undo.unfold",
+];
+
+/// Every key that the engine can give: errors, undo labels, the names of values in a sentence.
+pub fn keys() -> Vec<&'static str> {
+    let mut keys = Vec::new();
+    keys.extend_from_slice(crate::error::KEYS);
+    keys.extend_from_slice(UNDO_LABELS);
+    keys.extend_from_slice(crate::document::LOAD_KEYS);
+    keys.extend_from_slice(crate::offset::ALLOWANCE_KEYS);
+    keys.extend_from_slice(crate::fabric::VALUE_KEYS);
+    keys.extend_from_slice(crate::measure::KEYS);
+    keys
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_message_is_a_key_and_its_values() {
+        let message = Message::new("error.fabricValueNotValid")
+            .key("value", "fabricValue.stretch")
+            .number("min", 10.0)
+            .text("unit", " N/m");
+        assert_eq!(
+            serde_json::to_value(&message).unwrap(),
+            json!({
+                "key": "error.fabricValueNotValid",
+                "values": { "min": 10.0, "unit": " N/m", "value": { "key": "fabricValue.stretch" } }
+            })
+        );
+        assert_eq!(
+            message.to_string(),
+            "error.fabricValueNotValid { min: 10, unit: \" N/m\", value: fabricValue.stretch }"
+        );
+        assert_eq!(
+            Message::new("error.noProject").to_string(),
+            "error.noProject"
+        );
+    }
+
+    #[test]
+    fn keys_are_unique_and_named_by_their_list() {
+        let keys = keys();
+        let unique: std::collections::BTreeSet<_> = keys.iter().collect();
+        assert_eq!(unique.len(), keys.len(), "a key is in two lists");
+        for key in UNDO_LABELS {
+            assert!(key.starts_with("undo."), "{key}");
+        }
+    }
+}
