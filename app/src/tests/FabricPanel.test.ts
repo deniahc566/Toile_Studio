@@ -47,7 +47,9 @@ describe('fabric helpers (ticket 18)', () => {
     const [warp, weft] = bendingLengths(properties);
     expect(warp).toBeCloseTo(20, 2);
     expect(weft).toBeCloseTo(10, 2);
-    expect(meshEdgeLimit(properties)).toBe(5);
+    // Ticket 38: 1.8 × the longer bending length, rounded; at least 5 mm.
+    expect(meshEdgeLimit(properties)).toBe(36);
+    expect(meshEdgeLimit({ bendWarp: 0.01, bendWeft: 0.01, density: 2000 } as never)).toBe(5);
   });
 });
 
@@ -122,8 +124,15 @@ describe('FabricPanel (ticket 18)', () => {
     expect(engine.snapshot?.undo).toBe('Set fabric');
     expect(screen.getByText('Silk satin')).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: 'Weight' })).toBeTruthy();
-    // A silk drapes too much with the default 20 mm mesh edge.
-    expect(screen.getByRole('status').textContent).toMatch(/If the mesh edge length is more than \d+ mm, this fabric drapes too much./);
+    // Ticket 38: a silk satin drapes as it should with the default 20 mm mesh edge (no warning);
+    // more than 28 mm (1.8 × its bending length of 15.4 mm) drapes too stiffly.
+    expect(screen.queryByRole('status')).toBeNull();
+    engine.dispatch({ type: 'setMeshEdgeLength', pieces: editor.selected, length: 30 });
+    flushSync();
+    expect(screen.getByRole('status').textContent).toMatch(/If the mesh edge length is more than 28 mm, this fabric drapes too stiffly./);
+    engine.dispatch({ type: 'setMeshEdgeLength', pieces: editor.selected, length: 28 });
+    flushSync();
+    expect(screen.queryByRole('status')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Delete fabric' }));
     expect(project(engine).pieces.map((p) => p.fabric)).toEqual([null, null]);

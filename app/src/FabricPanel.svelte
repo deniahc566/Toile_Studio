@@ -300,7 +300,7 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
     {#if longEdge && edgeLimit != null}
       <p class="note warning" role="status">
         <TriangleAlert class="tl-icon" aria-hidden="true" />
-        If the mesh edge length is more than {edgeLimit} mm, this fabric drapes too much.
+        If the mesh edge length is more than {edgeLimit} mm, this fabric drapes too stiffly.
       </p>
     {/if}
     {#if measured}
