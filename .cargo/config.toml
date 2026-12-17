@@ -1,0 +1,6 @@
+# WebAssembly SIMD (128-bit) for the browser build (ticket 41). Safari has it from 16.4 (the app's
+# build target), Chrome from 91, Firefox from 89. It gives the same numbers bit for bit (one IEEE
+# operation per lane), so the CPU solver still equals solver.wgsl. See "The cloth without WebGPU"
+# in README.md for what it measured.
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "target-feature=+simd128"]
