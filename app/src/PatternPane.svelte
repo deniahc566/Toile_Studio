@@ -7,6 +7,8 @@ pattern origin; the grid step in mm), for tests and diagnostics: a pattern point
 origin + scale × (x, y). Right click or long press opens the context menu of the piece there; the
 long press is the pointer policy's (input/pointer-policy.svelte.ts), so the ContextMenu has none.
 Its Select area item is the one-finger marquee: the next drag selects the points in an area.
+While a draft has points, an overlay at the top right has the buttons for what the keys do (ticket
+43, DraftActions.svelte); the hints name those buttons with their keys.
 Without a project, or with a project without pieces, the pane shows an empty state (a brand surface,
 ticket 24) in place of the canvas; the canvas itself, the cutting table, is never decorated.
 -->
@@ -28,11 +30,11 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
   import { Engine } from './generated/toile_web.js';
   import { noGraphicsAdvice, type GpuStore } from './gpu.svelte.js';
   import type { MeshStore } from './mesh/meshes.svelte.js';
+  import DraftActions from './pattern/DraftActions.svelte';
   import LengthLabels from './pattern/LengthLabels.svelte';
   import SeamTags from './pattern/SeamTags.svelte';
   import type { PatternView } from './pattern/pattern-view.svelte.js';
-  import { markHint } from './pattern/mark-hints.js';
-  import { sewHint } from './pattern/sew-tool.svelte.js';
+  import { drawHint, markHint, sewHint } from './pattern/hints.js';
   import { deleteShortcutLabel } from './shortcuts.js';
 
   interface Props {
@@ -54,11 +56,8 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
   const tools = $derived(view.tools);
   const drawing = $derived(tools.tool === 'draw');
   const sewing = $derived(tools.tool === 'sew' && tools.sew !== null);
-  const drawHint = $derived(
-    t(tools.draft.canClose ? 'draw.hintClose' : tools.draft.pointCount > 0 ? 'draw.hintMore' : 'draw.hintFirst'),
-  );
   /** The hint of the tool, for the tools that place things (ticket 08: Internal line, Notch, Grainline). */
-  const hint = $derived(drawing ? drawHint : markHint(tools.tool, tools.line));
+  const hint = $derived(drawing ? drawHint(tools.draft) : markHint(tools.tool, tools.line));
   const snapHint = $derived(
     !tools.snap || !view.view
       ? null
@@ -107,7 +106,7 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
 
   $effect(() => {
     void engine.snapshot;
-    view.invalidate();
+    untrack(() => view.invalidate());
   });
 
   $effect(() => view.setSelection(editor.selected));
@@ -183,6 +182,9 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
         </p>
       {:else if sewing && tools.sew && project && project.pieceCount > 0}
         <p class="draw-hint" data-testid="sew-hint">{sewHint(tools.sew.state)}</p>
+      {/if}
+      {#if project}
+        <DraftActions {tools} onfocuslost={() => canvas?.focus({ preventScroll: true })} />
       {/if}
     {/if}
     <div class="overlay">

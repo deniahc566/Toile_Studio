@@ -5,11 +5,10 @@
 // - While side A is picked, a click on the segment just before or after it, or a Shift-click on a
 //   segment of the same piece, adds segments to side A.
 // - The next side is side B: the seam is made at once. Esc cancels side A.
+// - Undo steps back one click that changed side A or the first point, Redo steps forward again
+//   (ticket 43; the steps are in Rust, SewState).
 // Side A and the edge under the mouse or the pen show in the canvas overlay; nothing depends on
 // hover (a pen without hover and a finger work the same).
-import { t } from '../i18n/i18n.svelte.js';
-import { isShortcutBlocked } from '@toile/ui';
-import { formatLength } from '../format.js';
 import type { Command, SewClick, SewSnapshot } from '../generated/toile_web.js';
 import type { ToolPointer } from './tools.svelte.js';
 
@@ -19,6 +18,10 @@ export interface SewCanvas {
   sewHover(x: number, y: number, tolerance: number): void;
   sewLeave(): void;
   sewCancel(): boolean;
+  /** Steps back the last click that changed side A or the first point (Undo, ticket 43). */
+  sewUndo(): boolean;
+  /** Steps forward again after sewUndo (Redo). False if a click or the project changed since. */
+  sewRedo(): boolean;
   sewState(): SewSnapshot;
 }
 
@@ -30,15 +33,7 @@ export interface SewHost {
   sew(command: Command): boolean;
 }
 
-export const NO_SEW: SewSnapshot = { side: 'a', point: false, length: null, segments: 0, tag: 'S1' };
-
-/** The hint over the canvas for the Sew tool's state. */
-export function sewHint(state: SewSnapshot): string {
-  if (state.point) return t('sew.hintLast', { side: state.side.toUpperCase() });
-  if (state.side === 'a') return t('sew.hintA');
-  const length = state.length === null ? '' : `, ${formatLength(state.length)}`;
-  return t('sew.hintB', { count: state.segments, length });
-}
+export const NO_SEW: SewSnapshot = { side: 'a', point: false, length: null, segments: 0, tag: 'S1', undo: null, redo: null };
 
 export class SewTool {
   /** The tool's state, as the canvas has it. */
@@ -90,13 +85,23 @@ export class SewTool {
     this.refresh();
   }
 
-  /** Esc cancels side A or the first point. Returns true if it used the key. */
-  keydown(event: KeyboardEvent): boolean {
-    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return false;
-    if (event.key !== 'Escape' || event.ctrlKey || event.metaKey || event.altKey) return false;
-    if (this.state.side === 'a' && !this.state.point) return false;
-    this.cancel();
-    return true;
+  /** Undo on side A: steps back the last click that changed it or the first point. */
+  undo(): boolean {
+    const done = this.#canvas?.sewUndo() ?? false;
+    this.refresh();
+    return done;
+  }
+
+  /** Redo on side A: steps forward again after undo(). False if a click or the project changed since. */
+  redo(): boolean {
+    const done = this.#canvas?.sewRedo() ?? false;
+    this.refresh();
+    return done;
+  }
+
+  /** True while side A or the first point of a side is picked: Esc and Cancel forget it (Tools.activeDraft). */
+  get picking(): boolean {
+    return this.state.side === 'b' || this.state.point;
   }
 
   /** Reads the state again (after a change of the project: undo can remove side A). */

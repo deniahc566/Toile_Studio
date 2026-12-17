@@ -4,10 +4,15 @@
 //! undo history and not saved. Only the finished outline becomes a command
 //! ([`Draft::command`], one undo step). The frontend keeps one draft per canvas and draws it
 //! (the placed points, and the "rubber band" line from the last point to the pointer).
+//!
+//! Undo and Redo act on the draft first (ticket 43): Undo removes the last point
+//! ([`Draft::remove_last`], also Backspace), Redo puts it back ([`Draft::put_back`]) while nothing
+//! else changed: no point was added since, and the project has the same revision ([`RedoStack`]).
 
 use crate::command::Command;
 use crate::geometry::{Path, Point, Segment};
 use crate::piece::MIN_SEGMENT_LENGTH;
+use crate::redo::RedoStack;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Draft {
@@ -17,6 +22,8 @@ pub struct Draft {
     cursor: Option<Point>,
     /// True when the cursor is on the first point and a click closes the outline.
     closing: bool,
+    /// The points that `remove_last` removed, for `put_back`.
+    removed: RedoStack<Point>,
 }
 
 /// What a click did to the draft.
@@ -97,21 +104,44 @@ impl Draft {
             return DraftClick::Ignored;
         }
         self.points.push(point);
+        self.removed.clear();
         DraftClick::Added
     }
 
-    /// Removes the last point. False if there was none.
-    pub fn remove_last(&mut self) -> bool {
-        let removed = self.points.pop().is_some();
+    /// Removes the last point (Backspace, Undo). False if there was none. `revision` is the
+    /// project's revision now: [`Draft::put_back`] puts the point back only at the same revision.
+    pub fn remove_last(&mut self, revision: u64) -> bool {
+        let Some(point) = self.points.pop() else {
+            return false;
+        };
+        self.removed.push(point, revision);
         if !self.can_close() {
             self.closing = false;
         }
-        removed
+        true
     }
 
-    /// Removes all points (Esc, a tool change, or after the piece was added).
+    /// True if [`Draft::put_back`] can put a removed point back at the project's `revision`.
+    pub fn can_put_back(&self, revision: u64) -> bool {
+        self.removed.can(revision)
+    }
+
+    /// Puts back the last point that [`Draft::remove_last`] removed (Redo). False if no point was
+    /// removed, or if a point was added or the project changed since.
+    pub fn put_back(&mut self, revision: u64) -> bool {
+        let Some(point) = self.removed.pop(revision) else {
+            return false;
+        };
+        self.points.push(point);
+        self.closing = false;
+        true
+    }
+
+    /// Removes all points (Esc, a tool change, or after the piece was added). Nothing can be put
+    /// back after it.
     pub fn clear(&mut self) {
         self.points.clear();
+        self.removed.clear();
         self.closing = false;
     }
 
@@ -221,14 +251,15 @@ mod tests {
         let mut draft = draft(&[p(0.0, 0.0), p(10.0, 0.0), p(10.0, 10.0)]);
         draft.hover(p(0.0, 0.0), CLOSE, None);
         assert!(draft.closing());
-        assert!(draft.remove_last());
+        assert!(draft.remove_last(0));
         assert!(!draft.closing(), "2 points cannot close");
         assert_eq!(draft.points().len(), 2);
         draft.leave();
         assert_eq!((draft.cursor(), draft.rubber_band()), (None, None));
         draft.clear();
         assert!(draft.is_empty());
-        assert!(!draft.remove_last());
+        assert!(!draft.remove_last(0));
+        assert!(!draft.can_put_back(0), "clear forgets the removed points");
         assert_eq!(draft.path(), None);
         // A pointer position that is not a number moves no cursor.
         draft.hover(p(f64::NAN, 0.0), CLOSE, None);
@@ -237,5 +268,39 @@ mod tests {
             draft.click(p(f64::NAN, 0.0), CLOSE, None),
             DraftClick::Ignored
         );
+    }
+
+    #[test]
+    fn put_back_returns_the_removed_points_in_order_until_a_new_point() {
+        let a = [p(0.0, 0.0), p(10.0, 0.0), p(10.0, 10.0)];
+        let mut draft = draft(&a);
+        assert!(!draft.can_put_back(0), "nothing removed yet");
+        assert!(!draft.put_back(0));
+        assert!(draft.remove_last(0));
+        assert!(draft.remove_last(0));
+        assert_eq!(draft.points(), &a[..1]);
+        assert!(draft.can_put_back(0));
+        assert!(draft.put_back(0));
+        assert_eq!(
+            draft.points(),
+            &a[..2],
+            "the last point removed comes back first"
+        );
+        assert!(draft.put_back(0));
+        assert_eq!(draft.points(), a);
+        assert!(draft.can_close());
+        assert!(!draft.put_back(0), "nothing more to put back");
+
+        // A new point: what was removed before it does not come back.
+        assert!(draft.remove_last(0));
+        assert_eq!(draft.click(p(20.0, 20.0), CLOSE, None), DraftClick::Added);
+        assert!(!draft.can_put_back(0));
+        assert!(!draft.put_back(0));
+        assert_eq!(draft.points().len(), 3);
+
+        // The revision rule is RedoStack's (redo.rs): the draft passes the project's revision on.
+        assert!(draft.remove_last(4));
+        assert!(!draft.put_back(5));
+        assert_eq!(draft.points().len(), 2);
     }
 }

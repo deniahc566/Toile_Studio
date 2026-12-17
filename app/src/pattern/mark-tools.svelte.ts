@@ -5,14 +5,15 @@
 // - Internal line: each click adds a point inside the piece of the first point (or on its
 //   outline; near the outline it snaps to it). Enter, or a click on the last point (a double
 //   click), adds the line: one command (addInternalLine), one undo step; the second click of a
-//   double click on the last point adds nothing. Esc cancels, Backspace removes the last point. A
-//   click outside the piece adds nothing and says why.
+//   double click on the last point adds nothing. Esc cancels, Backspace removes the last point
+//   (Undo too, and Redo puts it back: ticket 43). A click outside the piece adds nothing and says why.
 // - Notch: a click or a tap on an outline adds a notch at the nearest place (addNotch).
 // - Grainline: a drag on a piece draws its grainline from the press to the pointer (setGrainline);
 //   the angle snaps to 15° steps when snap is on. The drag is live and one undo step (a gesture);
 //   Esc cancels it. Fingers pan, so this tool needs the mouse or the pen.
 import type { MessageKey } from '../i18n/i18n.svelte.js';
 import type { Command, LineClick, LineDraftSnapshot, PieceId } from '../generated/toile_web.js';
+import { sameFields } from './same.js';
 import { DOUBLE_CLICK_TIME } from './select-tool.js';
 import type { ToolPointer } from './tools.svelte.js';
 
@@ -29,6 +30,8 @@ export interface MarkCanvas {
   lineLeave(): void;
   lineClick(x: number, y: number, tolerance: number): LineClick;
   lineBack(): boolean;
+  /** Puts back the last point that lineBack removed (Redo, ticket 43). False if a point was added or the project changed since. */
+  linePutBack(): boolean;
   lineClear(): void;
   lineCommand(): Command | null | undefined;
   notchCommand(x: number, y: number, tolerance: number): Command | null | undefined;
@@ -45,12 +48,11 @@ export interface MarkHost {
   addMark(command: Command): boolean;
   /** Sends one command of a drag: the engine changes now, and a refused command shows no message. */
   liveEdit(command: Command): boolean;
-  /** Says why a click did nothing. */
   /** Says why a click did nothing (a key of the catalogs). */
   warn(key: MessageKey): void;
 }
 
-export const NO_LINE: LineDraftSnapshot = { pointCount: 0, canFinish: false, finishing: false, piece: null };
+export const NO_LINE: LineDraftSnapshot = { pointCount: 0, canFinish: false, finishing: false, piece: null, canPutBack: false };
 
 export const LINE_OUTSIDE: MessageKey = 'mark.lineOutside';
 export const LINE_NO_PIECE: MessageKey = 'mark.lineNoPiece';
@@ -85,7 +87,7 @@ export class MarkTools {
   attach(canvas: MarkCanvas | null): void {
     this.cancel();
     this.#canvas = canvas;
-    this.line = canvas?.lineDraft() ?? NO_LINE;
+    this.#setLine(canvas?.lineDraft() ?? NO_LINE);
   }
 
   /** Removes the points of the internal line and stops a grainline drag (Esc, another tool, another project). */
@@ -105,6 +107,25 @@ export class MarkTools {
     if (added) canvas.lineClear();
     this.#update();
     return added;
+  }
+
+  /** Removes the last point of the internal line (Backspace, Remove last point, Undo). False if there was none. */
+  removeLast(): boolean {
+    const removed = this.#canvas?.lineBack() ?? false;
+    this.#update();
+    return removed;
+  }
+
+  /** Puts back the last point that removeLast removed (Redo). False if a point was added or the project changed since. */
+  putBack(): boolean {
+    const back = this.#canvas?.linePutBack() ?? false;
+    this.#update();
+    return back;
+  }
+
+  /** Reads the internal line again (after a change of the project). */
+  refresh(): void {
+    this.#update();
   }
 
   /** A press of the mouse or the pen with a mark tool. Returns true if the tool takes the pointer. */
@@ -140,7 +161,7 @@ export class MarkTools {
       return true;
     }
     if (tool !== 'line') return false;
-    this.line = canvas.lineMove(p.x, p.y, this.#tolerance(p.pointerType));
+    this.#setLine(canvas.lineMove(p.x, p.y, this.#tolerance(p.pointerType)));
     this.onchange();
     return true;
   }
@@ -192,29 +213,11 @@ export class MarkTools {
     this.#update();
   }
 
-  /** Esc, Enter, Backspace and Delete for the internal line; Esc cancels a grainline drag. Returns true if it used the key. */
-  keydown(tool: string, event: KeyboardEvent): boolean {
-    if (this.#grain) {
-      if (event.key === 'Escape') this.#cancelGrain();
-      return true;
-    }
-    if (tool !== 'line' || !this.#canvas || this.line.pointCount === 0) return false;
-    if (event.ctrlKey || event.metaKey || event.altKey) return false;
-    switch (event.key) {
-      case 'Escape':
-        this.cancel();
-        return true;
-      case 'Enter':
-        if (this.line.canFinish) this.finish();
-        return true;
-      case 'Backspace':
-      case 'Delete':
-        this.#canvas.lineBack();
-        this.#update();
-        return true;
-      default:
-        return false;
-    }
+  /** A grainline drag takes every key; Esc cancels it. (The internal line's keys are its draft's actions: Tools.activeDraft.) Returns true if it used the key. */
+  keydown(event: KeyboardEvent): boolean {
+    if (!this.#grain) return false;
+    if (event.key === 'Escape') this.#cancelGrain();
+    return true;
   }
 
   #cancelGrain() {
@@ -226,7 +229,12 @@ export class MarkTools {
   }
 
   #update() {
-    this.line = this.#canvas?.lineDraft() ?? NO_LINE;
+    this.#setLine(this.#canvas?.lineDraft() ?? NO_LINE);
     this.onchange();
+  }
+
+  /** A hover changes at most `finishing`: the state changes only when a value does. */
+  #setLine(next: LineDraftSnapshot) {
+    if (!sameFields(next, this.line)) this.line = next;
   }
 }

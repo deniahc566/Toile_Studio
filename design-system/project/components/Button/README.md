@@ -9,8 +9,9 @@ Starts one action; the label is an STE verb plus a noun ("Sew edges", "Export pa
 - `tl-btn--danger`: an action that removes data. Fill `status-danger`, text `on-danger`. Always name the object ("Delete piece").
 - `tl-btn--icon`: square, icon only. Give it `aria-label` and a tooltip.
 - `aria-pressed="true"` on an icon button shows an on/off state with `surface-selected`.
+- `tl-btn--dense`: 8 px at the sides and 4 px between the icon and the text, the same height. For a row of text buttons in a narrow place, such as the draft overlay of the 2D pane (three buttons in a 400 px pane at touch density).
 
-**The consumer provides** the label (or `aria-label` for icon buttons) and the handler.
+**The consumer provides** the label (or `aria-label` for icon buttons) and the handler. A button with a shortcut gets a tooltip with the command name and the key (`Button` `tooltip` and `shortcut`, as `IconButton`).
 
 **Rules**
 - Height is `--tl-h`: 28 px compact, 44 px touch. Do not set a fixed height.
