@@ -18,6 +18,7 @@ use glam::{DVec3, Vec3};
 use serde::Serialize;
 use toile_avatar::Shape;
 use toile_avatar::arrange::{self, ArrangementPoint};
+use toile_avatar::scene::smooth_normals;
 use toile_engine::{Piece, PieceId, Placement, placed_positions};
 use toile_mesher::{Mesh, MeshCache};
 use toile_render::PieceMesh;
@@ -157,11 +158,12 @@ impl ViewportCanvas {
             .filter_map(|piece| {
                 let (positions, mesh) = self.placed_positions_of(piece, &meshes.cache)?;
                 let indices: Vec<u32> = mesh.triangles.iter().flatten().copied().collect();
-                let normals = normals(&positions, &indices);
+                let positions: Vec<[f32; 3]> = positions.iter().map(|v| v.to_array()).collect();
+                let normals = smooth_normals(&positions, &indices);
                 Some(Placed {
                     piece: piece.id(),
-                    positions: positions.iter().map(|v| v.to_array()).collect(),
-                    normals: normals.iter().map(|v| v.to_array()).collect(),
+                    positions,
+                    normals,
                     indices,
                     color: crate::fabric::piece_color(&engine, piece.id()),
                 })
@@ -356,21 +358,6 @@ impl ViewportCanvas {
     }
 }
 
-/// Smooth vertex normals from the triangles (area weighted).
-fn normals(positions: &[Vec3], indices: &[u32]) -> Vec<Vec3> {
-    let mut sums = vec![Vec3::ZERO; positions.len()];
-    for triangle in indices.chunks_exact(3) {
-        let [a, b, c] = [0, 1, 2].map(|i| triangle[i] as usize);
-        let normal = (positions[b] - positions[a]).cross(positions[c] - positions[a]);
-        for i in [a, b, c] {
-            sums[i] += normal;
-        }
-    }
-    sums.into_iter()
-        .map(|n| n.try_normalize().unwrap_or(Vec3::Z))
-        .collect()
-}
-
 /// The distance along the ray to the nearest triangle (two-sided), if any (Möller–Trumbore).
 fn ray_mesh(
     origin: DVec3,
@@ -453,8 +440,10 @@ mod tests {
             ray_mesh(DVec3::new(0.9, 0.9, 2.0), -DVec3::Z, &positions, &indices),
             None
         );
-        let vectors = positions.map(Vec3::from_array);
-        assert_eq!(normals(&vectors, &indices), vec![Vec3::Z; 3]);
+        assert_eq!(
+            smooth_normals(&positions, &indices),
+            vec![[0.0, 0.0, 1.0]; 3]
+        );
     }
 
     #[test]

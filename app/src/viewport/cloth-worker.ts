@@ -3,7 +3,8 @@
 // never waits for a frame. ViewportView starts it at the first Simulate and gives it to the 3D
 // canvas (ViewportCanvas.setClothWorker), which sends the messages and takes the replies: each is
 // one ArrayBuffer, transferred (crates/web/src/cloth_wire.rs). The first message gives the compiled
-// module, so the .wasm file is not downloaded again.
+// module, so the .wasm file is not downloaded again. The avatar's collision field comes as its
+// bytes (a Uint8Array, a copy of the page's: bodyField()) before the first setup that collides.
 import { ClothWorker, initSync } from '../generated/toile_web.js';
 
 /** The first message to the cloth worker. */
@@ -20,7 +21,7 @@ export interface ClothWorkerError {
 
 // The app's TypeScript has the DOM types, not the worker types: only what this file uses.
 const scope = self as unknown as {
-  onmessage: ((event: MessageEvent<ClothWorkerInit | ArrayBuffer>) => void) | null;
+  onmessage: ((event: MessageEvent<ClothWorkerInit | ArrayBuffer | Uint8Array>) => void) | null;
   postMessage(message: ArrayBuffer | ClothWorkerError, transfer?: Transferable[]): void;
 };
 
@@ -29,7 +30,7 @@ let failed: string | null = null;
 
 scope.onmessage = (event) => {
   const data = event.data;
-  if (!(data instanceof ArrayBuffer)) {
+  if (!(data instanceof ArrayBuffer || data instanceof Uint8Array)) {
     try {
       initSync({ module: data.module });
       solver = new ClothWorker();
@@ -43,6 +44,10 @@ scope.onmessage = (event) => {
     return;
   }
   try {
+    if (data instanceof Uint8Array) {
+      solver.setBody(data);
+      return;
+    }
     const reply = solver.handle(new Uint8Array(data));
     if (reply) scope.postMessage(reply.buffer as ArrayBuffer, [reply.buffer]);
   } catch (error) {

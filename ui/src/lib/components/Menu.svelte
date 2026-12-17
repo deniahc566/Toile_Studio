@@ -14,8 +14,7 @@ For your own trigger, use the `trigger` snippet and spread its props on a button
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import Tooltip from './Tooltip.svelte';
   import type { TriggerProps } from '../types.js';
-  import { getLocale } from '../context.js';
-  import { uiText } from '../i18n.js';
+  import { getUiText } from '../context.js';
 
   interface Props {
     open?: boolean;
@@ -27,8 +26,8 @@ For your own trigger, use the `trigger` snippet and spread its props on a button
     children: Snippet;
   }
   let { open = $bindable(false), label: given, trigger, align = 'start', side = 'bottom', children }: Props = $props();
-  const locale = getLocale();
-  const label = $derived(given ?? uiText(locale(), 'ui.more'));
+  const ui = getUiText();
+  const label = $derived(given ?? ui.text('ui.more'));
 </script>
 
 <DropdownMenu.Root bind:open>

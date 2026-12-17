@@ -10,23 +10,21 @@ import { browserLocale, formatNumber, formatPlain, interpolate, isLocale, type L
 import { en, type MessageKey } from './en.js';
 import { vi } from './vi.js';
 import { localMemory, type Memory } from '../pwa/persistence.svelte.js';
+import type { EngineMessage } from '../generated/toile_web.js';
 
 export type { MessageKey } from './en.js';
 export type { Locale } from '@toile/ui';
 
 export const LOCALE_KEY = 'toile.locale';
 
-export const catalogs: Readonly<Record<Locale, Readonly<Record<MessageKey, string>>>> = { en, vi };
+const catalogs: Readonly<Record<Locale, Readonly<Record<MessageKey, string>>>> = { en, vi };
 
-class LocaleState {
-  current: Locale = $state('en');
-}
-
-const state = new LocaleState();
+/** The language in use: state, so a template or a `$derived` that calls `t()` follows a change. */
+let current: Locale = $state('en');
 
 /** The language in use. */
 export function locale(): Locale {
-  return state.current;
+  return current;
 }
 
 /** The saved language, else the browser's (the first start). */
@@ -40,13 +38,13 @@ export function startLocale(
   } catch {
     // No localStorage: the browser's language.
   }
-  state.current = isLocale(saved) ? saved : browserLocale(languages);
-  return state.current;
+  current = isLocale(saved) ? saved : browserLocale(languages);
+  return current;
 }
 
 /** Changes the language and keeps the choice on this device (if it can). */
 export function setLocale(next: Locale, memory: Memory | null = typeof window === 'undefined' ? null : localMemory()): void {
-  state.current = next;
+  current = next;
   try {
     memory?.setItem(LOCALE_KEY, next);
   } catch {
@@ -56,33 +54,26 @@ export function setLocale(next: Locale, memory: Memory | null = typeof window ==
 
 /** The text of `key` in the language in use, with its values. */
 export function t(key: MessageKey, values?: MessageValues): string {
-  const current = state.current;
   return interpolate(catalogs[current][key], values, current);
 }
 
 /** True if `key` is a key of the catalogs. */
-export function hasKey(key: string): key is MessageKey {
+function hasKey(key: string): key is MessageKey {
   return Object.hasOwn(en, key);
-}
-
-/** A message of the engine (ticket 39): a key and its values. A value is a number, a text or another key. */
-export interface EngineMessage {
-  key: string;
-  values?: Readonly<Record<string, number | string | { key: string }>>;
 }
 
 /** The text of a key that the engine gives; the key itself if the catalogs do not have it (a test finds that). */
 function engineKeyText(key: string): string {
-  return hasKey(key) ? catalogs[state.current][key] : key;
+  return hasKey(key) ? catalogs[current][key] : key;
 }
 
-/** The text of a message of the engine, in the language in use. */
-export function engineText(message: EngineMessage): string {
+/** The text of a message of the engine (`EngineMessage`: a key and the values of its text, if it has any), in the language in use. */
+export function engineText(message: Pick<EngineMessage, 'key'> & Partial<EngineMessage>): string {
   const values: Record<string, string | number> = {};
   for (const [name, value] of Object.entries(message.values ?? {})) {
     values[name] = typeof value === 'object' ? engineKeyText(value.key) : value;
   }
-  return interpolate(engineKeyText(message.key), values, state.current);
+  return interpolate(engineKeyText(message.key), values, current);
 }
 
 /** The name of a placement point of the avatar by its key ("torso-front": "Front torso"; the catalogs' `placementPoint.<key>`). */
@@ -99,34 +90,32 @@ export function engineMessage(error: unknown): EngineMessage | null {
 }
 
 /**
- * The text for the user of an error: the engine's message in the language in use, else the text
- * of `fallback`. An error without an engine message is for the console (its text is English).
+ * The key of the catalogs that an error carries (an engine message, or `messageError`: the
+ * canvas's "simulation.notReady", the storage's errors), or null.
  */
-export function errorText(error: unknown, fallback: MessageKey): string {
-  const message = engineMessage(error);
-  return message ? engineText(message) : t(fallback);
+export function keyOf(error: unknown): MessageKey | null {
+  const key = engineMessage(error)?.key;
+  return key !== undefined && hasKey(key) ? key : null;
 }
 
 /**
- * Why something failed, for the user in the language in use: the engine's message, an error whose
- * message is a key of the catalogs (the storage's errors, `storage/opfs-store.ts`), else a general
- * text (the error's own text is English, for the console).
+ * The text for the user of an error, in the language in use: its message (the engine's, or
+ * `messageError`), else the text of `fallback` (then the error's own text is English, for the
+ * console).
  */
-export function reasonOf(error: unknown): string {
+export function errorText(error: unknown, fallback: MessageKey): string {
   const message = engineMessage(error);
   if (message) return engineText(message);
-  const text = error instanceof Error ? error.message : String(error);
-  if (hasKey(text)) return t(text);
   console.warn(error);
-  return t('storage.failed');
+  return t(fallback);
 }
 
 /** A number as it is in the language in use: "0.15" or "0,15" (a typed measurement). Not for files. */
 export function plain(value: number): string {
-  return formatPlain(value, state.current);
+  return formatPlain(value, current);
 }
 
 /** A number with fixed decimals in the language in use: "3.4" or "3,4". Not for files. */
 export function num(value: number, decimals: number): string {
-  return formatNumber(value, decimals, state.current);
+  return formatNumber(value, decimals, current);
 }

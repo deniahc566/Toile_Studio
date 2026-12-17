@@ -1,23 +1,21 @@
 // The fit map of the 3D view (ticket 33): the legend's levels from the engine's one table
 // (fitMapScale(), toile_render::FIT_SCALE), and the browser test's hook (window.__toileFitMap).
-import type { FitMapScale, FitMapStrip } from '../generated/toile_web.js';
-import { t } from '../i18n/i18n.svelte.js';
-import { formatPlain, type Locale } from '@toile/ui';
+import type { ClothFit, FitMapScale, FitMapStrip } from '../generated/toile_web.js';
+import { plain, t } from '../i18n/i18n.svelte.js';
 
 export interface FitBin {
   kind: 'ok' | 'tight' | 'over';
-  label: string;
-  /** The values of the level. */
+  /** The values of the level (MapLegend names the level by its kind). */
   range: string;
 }
 
-/** The legend's fit levels, with their values in %, in the language in use. */
-export function fitBins(scale: FitMapScale, locale: Locale): FitBin[] {
-  const n = (value: number) => formatPlain(Math.round(value * 10) / 10, locale);
+/** The legend's fit levels with their values in %, in the language in use. */
+export function fitBins(scale: FitMapScale): FitBin[] {
+  const n = (value: number) => plain(Math.round(value * 10) / 10);
   return [
-    { kind: 'ok', label: t('fit.fits'), range: t('fit.less', { value: n(scale.tight) }) },
-    { kind: 'tight', label: t('fit.tight'), range: t('fit.between', { low: n(scale.tight), high: n(scale.over) }) },
-    { kind: 'over', label: t('fit.tooTight'), range: t('fit.more', { value: n(scale.over) }) },
+    { kind: 'ok', range: t('fit.less', { value: n(scale.tight) }) },
+    { kind: 'tight', range: t('fit.between', { low: n(scale.tight), high: n(scale.over) }) },
+    { kind: 'over', range: t('fit.more', { value: n(scale.over) }) },
   ];
 }
 
@@ -29,10 +27,7 @@ export function fitLevel(scale: FitMapScale, strain: number): FitBin['kind'] {
 /** The part of the wasm ViewportCanvas that the test hook uses. */
 export interface FitMapCanvas {
   readonly fitMap: boolean;
-  /** Where the cloth is simulated: on the GPU (WebGPU) or in the cloth worker (ticket 41). */
-  readonly solver: 'gpu' | 'cpu';
-  readClothPositions(): Promise<Float32Array>;
-  readClothStrains(): Promise<Float32Array>;
+  readClothFit(): Promise<ClothFit>;
   clothStrainReference(positions: Float32Array): Float32Array;
   clothScreenPoints(positions: Float32Array): Float32Array;
   clothSlots(): Float32Array;
@@ -43,7 +38,7 @@ export interface FitMapCanvas {
 export interface ClothStrain {
   /** The map is on in the canvas. */
   on: boolean;
-  /** Per slot: the GPU's strain and the CPU reference's at the same positions, %. */
+  /** Per slot: the strain that the map draws (the GPU's kernel; without WebGPU, the page's) and the CPU reference's of the positions it is of, %. */
   gpu: number[];
   cpu: number[];
   /** Per slot: where it is on the canvas (CSS px), x and y, and its distance to the eye (m). */
@@ -60,21 +55,10 @@ export function fitMapTestHook(canvas: () => FitMapCanvas | null) {
     return c;
   };
   return {
-    /** The GPU and the CPU strain of the cloth at its positions now. */
+    /** What the map draws of the cloth now, and the CPU reference's strain of the same positions. */
     cloth: async (): Promise<ClothStrain> => {
       const c = current();
-      let positions: Float32Array;
-      let gpu: Float32Array;
-      if (c.solver === 'gpu') {
-        // Both reads go out in this task, before an animation frame can step the cloth: they see
-        // the same positions (awaited one after the other, a frame could step between them).
-        [positions, gpu] = await Promise.all([c.readClothPositions(), c.readClothStrains()]);
-      } else {
-        // On the CPU (ticket 41) the strains are those of the frame shown, and the worker's
-        // positions come with the frames sent before them: read the positions first.
-        positions = await c.readClothPositions();
-        gpu = await c.readClothStrains();
-      }
+      const { positions, strains: gpu } = await c.readClothFit();
       return {
         on: c.fitMap,
         gpu: [...gpu],

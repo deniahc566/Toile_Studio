@@ -175,9 +175,6 @@ export const vi: Record<MessageKey, string> = {
   'simulation.noMesh': 'Toile không thể chia lưới chi tiết nào. Chọn Hiện lưới (M) để xem lý do.',
 
   'fit.strain': 'Độ giãn',
-  'fit.fits': 'Vừa',
-  'fit.tight': 'Chật',
-  'fit.tooTight': 'Quá chật',
   'fit.less': 'dưới {value} %',
   'fit.between': 'từ {low} đến {high} %',
   'fit.more': 'trên {value} %',
