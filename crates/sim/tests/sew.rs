@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use glam::{DVec2, Vec3};
-use toile_avatar::mannequin;
+use toile_avatar::{Avatar, Shape};
 use toile_engine::geometry::Point;
 use toile_engine::sample::{SampleNames, sample};
 use toile_engine::{Command, EdgeSpan, Engine, PRESETS, PieceId, PointId};
@@ -20,7 +20,8 @@ use toile_sim::{
 
 fn mannequin_body() -> Arc<Body> {
     static BODY: OnceLock<Arc<Body>> = OnceLock::new();
-    BODY.get_or_init(|| Arc::new(Body::mannequin())).clone()
+    BODY.get_or_init(|| Arc::new(Body::of_shape(Shape::sample())))
+        .clone()
 }
 
 /// The meshes of a project as the app makes them (with the seams' edge counts).
@@ -77,7 +78,7 @@ fn placed<'a>(
 ) -> (Vec<ClothPiece<'a>>, Vec<ClothSeam>) {
     let mut pieces: Vec<ClothPiece<'a>> = meshes
         .iter()
-        .filter_map(|(id, mesh)| ClothPiece::placed(engine.piece(*id)?, mesh, 1))
+        .filter_map(|(id, mesh)| ClothPiece::placed(engine.piece(*id)?, mesh, 1, Avatar::sample()))
         .map(|piece| ClothPiece { fabric, ..piece })
         .collect();
     let seams = cloth_seams(engine, &pieces);
@@ -87,7 +88,7 @@ fn placed<'a>(
 
 fn nearest_to_the_body(x: &[Vec3]) -> f64 {
     x.iter()
-        .map(|p| mannequin::distance(p.as_dvec3()))
+        .map(|p| Shape::sample().distance(p.as_dvec3()))
         .fold(f64::MAX, f64::min)
 }
 

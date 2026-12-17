@@ -1342,6 +1342,33 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-testid="save-state"]')?.textContent === 'Saved', null, { timeout: 10_000 });
   }
 
+  /** Types a value in an inspector field (Enter applies it). */
+  async function setField(page, name, value) {
+    const field = page.getByRole('spinbutton', { name, exact: true });
+    await field.fill(String(value));
+    await field.press('Enter');
+  }
+
+  /** The Undo item of the Edit menu ("Undo place piece"); the menu closes again. */
+  async function undoLabel(page) {
+    await page.getByRole('button', { name: 'Edit' }).click();
+    const item = await page.getByRole('menuitem', { name: /^Undo/ }).innerText();
+    await page.keyboard.press('Escape');
+    // The open menu blocks pointer events on the page: the next tap must wait until it is closed.
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents !== 'none');
+    return item.split('\n')[0].trim();
+  }
+
+  /** Waits until the 3D canvas has `data-<attr>` equal to `value` ("avatar", "ready"). */
+  async function waitForCanvasData(page, attr, value, timeout = 30_000) {
+    await page.waitForFunction(
+      ([name, wanted]) => document.querySelector('canvas[aria-label="3D view canvas"]')?.dataset[name] === wanted,
+      [attr, value],
+      { timeout },
+    );
+  }
+
   async function openProjectDialog(page) {
     await page.getByRole('button', { name: 'File' }).click();
     await page.getByRole('menuitem', { name: /Open project/ }).click();
@@ -1459,7 +1486,7 @@ try {
     const content = await readFile(await file.path());
     const json = JSON.parse(content.toString('utf8'));
     assert.equal(json.format, 'toile');
-    assert.equal(json.version, 10);
+    assert.equal(json.version, 11);
     assert.deepEqual(json.project.pieces.map((p) => p.name), ['Front']);
 
     await page.keyboard.press('ControlOrMeta+n');
@@ -1546,8 +1573,9 @@ try {
   }); // ticket 43
   await marksChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 08: browser-test-marks.mjs
   await meshChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe }); // ticket 11: browser-test-mesh.mjs
-  await (await import('./browser-test-arrange.mjs')).arrangeChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 14
+  await (await import('./browser-test-arrange.mjs')).arrangeChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, setField, undoLabel }); // ticket 14
   await (await import('./browser-test-sim.mjs')).simulationChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 13
+  await (await import('./browser-test-mannequin.mjs')).mannequinChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, shot, axe, waitForSaved, setField, undoLabel, waitForCanvasData }); // ticket 44
   await (await import('./browser-test-drag.mjs')).dragChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot }); // ticket 17
   await (await import('./browser-test-remesh.mjs')).remeshChecks({ check, openDrawing, waitForStatus, canvasInfo, pageXY, afterFrames, shot }); // ticket 19
   await (await import('./browser-test-fabric.mjs')).fabricChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 18
@@ -1594,6 +1622,8 @@ try {
     axe,
     canvasInfo,
     pageXY,
+    setField,
+    waitForCanvasData,
   });
 } finally {
   await browser.close();

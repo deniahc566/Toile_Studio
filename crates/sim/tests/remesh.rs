@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use glam::{DVec2, Vec3};
-use toile_avatar::mannequin;
+use toile_avatar::{Avatar, Shape};
 use toile_engine::geometry::Point;
 use toile_engine::sample::{SampleNames, sample};
 use toile_engine::{Command, Engine, PieceId};
@@ -41,7 +41,8 @@ impl Cloth {
 
 fn mannequin_body() -> Arc<Body> {
     static BODY: OnceLock<Arc<Body>> = OnceLock::new();
-    BODY.get_or_init(|| Arc::new(Body::mannequin())).clone()
+    BODY.get_or_init(|| Arc::new(Body::of_shape(Shape::sample())))
+        .clone()
 }
 
 /// A piece's mesh as the app has it: the input it was made from, the mesh, its generation.
@@ -83,7 +84,14 @@ fn remesh(engine: &Engine, kept: &mut SeamCounts, before: &[PieceMesh]) -> Vec<P
 fn build(engine: &Engine, meshes: &[PieceMesh], cloth: Cloth) -> ClothSetup {
     let mut pieces: Vec<ClothPiece<'_>> = meshes
         .iter()
-        .filter_map(|m| ClothPiece::placed(engine.piece(m.piece)?, &m.mesh, m.generation))
+        .filter_map(|m| {
+            ClothPiece::placed(
+                engine.piece(m.piece)?,
+                &m.mesh,
+                m.generation,
+                Avatar::sample(),
+            )
+        })
         .map(|piece| ClothPiece {
             fabric: cloth.fabric(),
             ..piece
@@ -192,7 +200,7 @@ fn max_gap(setup: &ClothSetup, x: &[Vec3]) -> f32 {
 
 fn nearest_to_the_body(x: &[Vec3]) -> f64 {
     x.iter()
-        .map(|p| mannequin::distance(p.as_dvec3()))
+        .map(|p| Shape::sample().distance(p.as_dvec3()))
         .fold(f64::MAX, f64::min)
 }
 
@@ -581,7 +589,14 @@ fn a_piece_meshed_again_keeps_its_3d_shape() {
 fn build_with(engine: &Engine, meshes: &[PieceMesh], fabric: Fabric, turn: f64) -> ClothSetup {
     let mut pieces: Vec<ClothPiece<'_>> = meshes
         .iter()
-        .filter_map(|m| ClothPiece::placed(engine.piece(m.piece)?, &m.mesh, m.generation))
+        .filter_map(|m| {
+            ClothPiece::placed(
+                engine.piece(m.piece)?,
+                &m.mesh,
+                m.generation,
+                Avatar::sample(),
+            )
+        })
         .map(|mut piece| {
             piece.fabric = fabric;
             let (s, c) = turn.sin_cos();
