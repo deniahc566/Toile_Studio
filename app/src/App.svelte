@@ -53,6 +53,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import { InputSession } from './input/pointer-policy.svelte.js';
   import { PatternView } from './pattern/pattern-view.svelte.js';
   import { ProjectSession } from './projects.svelte.js';
+  import { MyFabrics } from './fabric/my-fabrics.svelte.js';
   import type { ToolId } from './pattern/tools.svelte.js';
   import { formatZoom } from './pattern/zoom.js';
   import { isModShortcut, isPlainKey, isShiftDigit, shiftShortcutLabel } from './shortcuts.js';
@@ -69,6 +70,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
     gpu: GpuStore;
     /** The stored projects and autosave. Without it, nothing is saved (tests). */
     projects?: ProjectSession;
+    /** My fabrics: the fabrics of the user, for all projects (ticket 35). Without storage, none (tests). */
+    myFabrics?: MyFabrics;
     /** The pieces' meshes (Show mesh). Without it, nothing is meshed (tests). */
     meshes?: MeshStore;
   }
@@ -76,6 +79,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     engine,
     gpu,
     projects = new ProjectSession(engine, null),
+    myFabrics = new MyFabrics(null),
     meshes = new MeshStore(() => engine, null),
   }: Props = $props();
 
@@ -362,11 +366,11 @@ Everything on screen comes from the engine snapshot; every change goes through e
             <p class="tl-muted empty">No project is open.</p>
           {/if}
         </InspectorSection>
-        <PiecesPanel {editor} />
+        <PiecesPanel {editor} {myFabrics} />
         <PointPanel {editor} />
         <MarksPanel {editor} />
         <SeamsPanel {seams} onselect={() => editor.clearSelection()} />
-        <FabricPanel {editor} {engine} />
+        <FabricPanel {editor} {engine} {myFabrics} />
         <MeshPanel {editor} {engine} {meshes} />
         <PlacementPanel {editor} {engine} />
       </Inspector>
