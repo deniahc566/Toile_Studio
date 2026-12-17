@@ -171,6 +171,22 @@ describe('long press', () => {
     expect(take(), 'no draw, no pan, no tap').toEqual([]);
   });
 
+  it('a late timer (busy main thread): an up after LONG_PRESS_MS is a long press, by the events\' times', () => {
+    const { policy, take } = setup();
+    // The clock does not move: the timer has not run when the up comes.
+    policy.down(sample('touch', 1, 50, 60, { time: 1000 }));
+    policy.up(sample('touch', 1, 50, 60, { time: 1000 + LONG_PRESS_MS }));
+    expect(take(), 'the menu, no tap').toEqual(['longPress touch#1 50,60']);
+    // A short press whose up comes late is still a tap.
+    policy.down(sample('touch', 2, 50, 60, { time: 2000 }));
+    policy.up(sample('touch', 2, 50, 60, { time: 2000 + LONG_PRESS_MS - 1 }));
+    expect(take()).toEqual(['down touch#2 50,60 tools', 'up touch#2 50,60 tools']);
+    // The pen too.
+    policy.down(sample('pen', 3, 5, 6, { time: 3000 }));
+    policy.up(sample('pen', 3, 5, 6, { time: 3000 + LONG_PRESS_MS + 200 }));
+    expect(take()).toEqual(['longPress pen#3 5,6']);
+  });
+
   it('a move beyond the slop cancels it', () => {
     const { policy, take, wait } = setup();
     policy.down(finger(1, 50, 60));

@@ -57,6 +57,8 @@ export interface ToolPointer extends PenData {
   shiftKey: boolean;
   ctrlKey: boolean;
   metaKey: boolean;
+  /** PointerEvent.timeStamp, ms (the pointer policy's long press). */
+  time?: number;
 }
 
 /** The hit tolerance in CSS px: a finger is less precise than a pen or a mouse. */
