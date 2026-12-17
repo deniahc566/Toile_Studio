@@ -1,6 +1,6 @@
 // Browser checks of ticket 35 (My fabrics across projects), run by browser-test.mjs with its helpers:
 // save a project fabric to My fabrics, rename it in the manage dialog (axe), reload, make a new
-// project, add the fabric from the Library select (My fabrics above Library fabrics) and see it on
+// project, add the fabric from the Library select (My fabrics above the library's families) and see it on
 // the piece with one undo step; the pieces list's Fabric menu; a measured fabric goes there too.
 import assert from 'node:assert/strict';
 
@@ -85,8 +85,9 @@ export async function myFabricsChecks(h) {
     await page.getByRole('combobox', { name: 'Library', exact: true }).click();
     const library = page.getByRole('listbox');
     const text = (await library.innerText()).replace(/\s+/g, ' ');
-    assert.ok(text.indexOf('My fabrics') >= 0 && text.indexOf('My fabrics') < text.indexOf('Library fabrics'), `My fabrics above Library fabrics: ${text}`);
-    assert.ok(text.indexOf('Old jeans') > text.indexOf('My fabrics') && text.indexOf('Old jeans') < text.indexOf('Library fabrics'), text);
+    // My fabrics above the library's first family (ticket 45).
+    assert.ok(text.indexOf('My fabrics') >= 0 && text.indexOf('My fabrics') < text.indexOf('Light wovens'), `My fabrics above the library: ${text}`);
+    assert.ok(text.indexOf('Old jeans') > text.indexOf('My fabrics') && text.indexOf('Old jeans') < text.indexOf('Light wovens'), text);
     await shot(page, 'my-fabrics-library');
     await axe(page, 'the Library select with My fabrics');
     await library.getByRole('option', { name: 'Old jeans', exact: true }).click();

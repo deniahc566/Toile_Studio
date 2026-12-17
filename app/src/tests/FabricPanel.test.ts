@@ -35,6 +35,7 @@ afterEach(() => toasts.clear());
 
 describe('fabric helpers (ticket 18)', () => {
   it('reads color codes, the common fabric and the bending lengths', () => {
+    openNodeEngine();
     expect(parseColor('#1F2A44')).toBe('#1f2a44');
     expect(parseColor('abc')).toBe('#aabbcc');
     expect(parseColor('navy')).toBeNull();
@@ -47,9 +48,13 @@ describe('fabric helpers (ticket 18)', () => {
     const [warp, weft] = bendingLengths(properties);
     expect(warp).toBeCloseTo(20, 2);
     expect(weft).toBeCloseTo(10, 2);
-    // Ticket 38: 1.8 × the longer bending length, rounded; at least 5 mm.
-    expect(meshEdgeLimit(properties)).toBe(36);
-    expect(meshEdgeLimit({ bendWarp: 0.01, bendWeft: 0.01, density: 2000 } as never)).toBe(5);
+    // The engine's rule (tickets 38 and 45): 1.8 × the longer bending length, rounded, but 19 mm
+    // for 19.5–31 mm; at least 5 mm.
+    const values = { ...fabricPresets()[0].properties, bendWarp: 11.768, bendWeft: 11.768 / 8, density: 150 };
+    expect(meshEdgeLimit({ ...values, bendWarp: 11.768 * 0.9 })).toBe(35);
+    expect(meshEdgeLimit(values)).toBe(19);
+    expect(meshEdgeLimit({ ...values, bendWarp: 11.768 * 8 })).toBe(72);
+    expect(meshEdgeLimit({ ...values, bendWarp: 0.01, bendWeft: 0.01, density: 2000 })).toBe(5);
   });
 });
 
@@ -125,11 +130,11 @@ describe('FabricPanel (ticket 18)', () => {
     expect(screen.getByText('Silk satin')).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: 'Weight' })).toBeTruthy();
     // Ticket 38: a silk satin drapes as it should with the default 20 mm mesh edge (no warning);
-    // more than 28 mm (1.8 × its bending length of 15.4 mm) drapes too stiffly.
+    // more than 28 mm (1.8 × its bending length of 15.4 mm) does not drape as it should.
     expect(screen.queryByRole('status')).toBeNull();
     engine.dispatch({ type: 'setMeshEdgeLength', pieces: editor.selected, length: 30 });
     flushSync();
-    expect(screen.getByRole('status').textContent).toMatch(/If the mesh edge length is more than 28 mm, this fabric drapes too stiffly./);
+    expect(screen.getByRole('status').textContent).toMatch(/If the mesh edge length is more than 28 mm, the drape of this fabric is not correct./);
     engine.dispatch({ type: 'setMeshEdgeLength', pieces: editor.selected, length: 28 });
     flushSync();
     expect(screen.queryByRole('status')).toBeNull();
