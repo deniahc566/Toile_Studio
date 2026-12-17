@@ -6,18 +6,20 @@
 
 use std::sync::Arc;
 
-use glam::Vec3;
+use toile_avatar::scene::smooth_normals;
 use toile_sim::gpu::vec4_positions;
-use toile_sim::{Body, ClothSetup, CpuSolver, KIND_TRIANGLE, split_entry};
+use toile_sim::{Body, CpuSolver};
 use wasm_bindgen::prelude::*;
 
-use crate::cloth_wire::{Frame, Reply, Request, encode_state};
+use crate::cloth_wire::{FrameHead, Reply, Request, encode_frame, encode_state};
 
 /// The worker's side, without JavaScript (native tests run it).
 #[derive(Debug, Default)]
 pub(crate) struct ClothRunner {
     body: Option<Arc<Body>>,
     solver: Option<CpuSolver>,
+    /// The corners of the solver's triangles (`ClothSetup::draw_indices`), for the normals.
+    indices: Vec<u32>,
     /// The time now, ms, to measure each step (the page proposes a larger mesh edge length if the
     /// CPU is slow); none in native tests.
     clock: Option<fn() -> f64>,
@@ -31,8 +33,8 @@ extern "C" {
 }
 
 impl ClothRunner {
-    /// Does what `request` asks; returns the reply to send, if it has one.
-    pub(crate) fn handle(&mut self, request: Request) -> Result<Option<Reply>, String> {
+    /// Does what `request` asks; returns the reply to send (its bytes), if it has one.
+    pub(crate) fn handle(&mut self, request: Request) -> Result<Option<Vec<u8>>, String> {
         match request {
             Request::Body(bytes) => {
                 self.body = Some(Arc::new(
@@ -51,9 +53,13 @@ impl ClothRunner {
                             .ok_or("The cloth worker has no collision field.")?,
                     );
                 }
+                self.indices = setup.draw_indices();
                 self.solver = Some(CpuSolver::new(*setup, params));
             }
-            Request::Clear => self.solver = None,
+            Request::Clear => {
+                self.solver = None;
+                self.indices = Vec::new();
+            }
             Request::Reset => {
                 if let Some(solver) = &mut self.solver {
                     solver.reset();
@@ -72,15 +78,14 @@ impl ClothRunner {
             Request::Step { epoch, frames } => {
                 let Some(solver) = &mut self.solver else {
                     // Every step gets its frame (the page counts the steps that are out).
-                    return Ok(Some(Reply::Frame(Frame {
+                    let head = FrameHead {
                         epoch,
                         frames: 0,
                         rms_speed: 0.0,
                         max_speed: 0.0,
                         ms: 0.0,
-                        positions: Vec::new(),
-                        normals: Vec::new(),
-                    })));
+                    };
+                    return Ok(Some(encode_frame(&head, &[], &[])));
                 };
                 let start = self.clock.map(|now| now());
                 for _ in 0..frames {
@@ -92,15 +97,16 @@ impl ClothRunner {
                     }
                     _ => 0.0,
                 };
-                return Ok(Some(Reply::Frame(Frame {
+                let head = FrameHead {
                     epoch,
                     frames: solver.frames(),
                     rms_speed: solver.rms_speed(),
                     max_speed: solver.max_speed(),
                     ms,
-                    positions: solver.x.iter().map(|p| p.to_array()).collect(),
-                    normals: vertex_normals(solver.setup(), &solver.x),
-                })));
+                };
+                let positions = bytemuck::cast_slice(&solver.x);
+                let normals = smooth_normals(positions, &self.indices);
+                return Ok(Some(encode_frame(&head, positions, &normals)));
             }
             Request::ReadState { id } => {
                 let bytes = self
@@ -108,7 +114,7 @@ impl ClothRunner {
                     .as_ref()
                     .map(|s| encode_state(&s.state()))
                     .unwrap_or_default();
-                return Ok(Some(Reply::Read { id, bytes }));
+                return Ok(Some(Reply::Read { id, bytes }.encode()));
             }
             Request::ReadPositions { id } => {
                 let positions = self
@@ -116,38 +122,12 @@ impl ClothRunner {
                     .as_ref()
                     .map(|s| vec4_positions(&s.x))
                     .unwrap_or_default();
-                return Ok(Some(Reply::Read {
-                    id,
-                    bytes: bytemuck::cast_slice(&positions).to_vec(),
-                }));
+                let bytes = bytemuck::cast_slice(&positions).to_vec();
+                return Ok(Some(Reply::Read { id, bytes }.encode()));
             }
         }
         Ok(None)
     }
-}
-
-/// The unit normal of each slot for drawing: the sum of the face normals of its triangles
-/// (area-weighted), as `vertex_normals` in `solver.wgsl`; (0, 0, 1) for a slot without area.
-pub(crate) fn vertex_normals(setup: &ClothSetup, x: &[Vec3]) -> Vec<[f32; 3]> {
-    (0..setup.vertex_count().min(x.len()))
-        .map(|slot| {
-            let mut n = Vec3::ZERO;
-            for &entry in setup.entries(slot) {
-                let (kind, _, element) = split_entry(entry);
-                if kind == KIND_TRIANGLE {
-                    let t = &setup.triangles[element as usize];
-                    let x0 = x[t.v[0] as usize];
-                    n += (x[t.v[1] as usize] - x0).cross(x[t.v[2] as usize] - x0);
-                }
-            }
-            let length_squared = n.dot(n);
-            if length_squared > 0.0 {
-                (n / length_squared.sqrt()).to_array()
-            } else {
-                [0.0, 0.0, 1.0]
-            }
-        })
-        .collect()
 }
 
 /// The cloth worker's solver, for `cloth-worker.ts`: `handle(message)` takes a message of the
@@ -180,19 +160,18 @@ impl ClothWorker {
     /// Does what the page's message asks. Throws an `Error` if the message is damaged.
     pub fn handle(&mut self, message: &[u8]) -> Result<Option<Vec<u8>>, JsError> {
         let request = Request::decode(message).map_err(|e| JsError::new(&e.to_string()))?;
-        let reply = self.runner.handle(request).map_err(|e| JsError::new(&e))?;
-        Ok(reply.map(|reply| reply.encode()))
+        self.runner.handle(request).map_err(|e| JsError::new(&e))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::{DVec2, DVec3};
+    use glam::{DVec2, DVec3, Vec3};
     use toile_sim::lab::{grain, piece, strip};
-    use toile_sim::{Drag, Fabric, SimParams};
+    use toile_sim::{ClothSetup, Drag, Fabric, SimParams};
 
-    use crate::cloth_wire::decode_state;
+    use crate::cloth_wire::{Frame, decode_state};
 
     /// A strip held at one corner, level, above a ball (with the ball's collision field).
     fn strip_over_a_ball() -> ClothSetup {
@@ -225,7 +204,7 @@ mod tests {
     fn send(runner: &mut ClothRunner, request: Request) -> Option<Reply> {
         let request = Request::decode(&request.encode()).expect("a request");
         let reply = runner.handle(request).expect("the worker takes it")?;
-        Some(Reply::decode(&reply.encode()).expect("a reply"))
+        Some(Reply::decode(&reply).expect("a reply"))
     }
 
     fn step(runner: &mut ClothRunner, frames: u32) -> Frame {
@@ -267,18 +246,19 @@ mod tests {
         let target = setup.positions[far as usize] + Vec3::new(0.0, 0.05, 0.02);
         let drag = Drag::vertex(far, target, Drag::STIFFNESS).for_setup(&setup);
         assert!(drag.is_some());
+        let indices = setup.draw_indices();
         let check = |frame: &Frame, reference: &CpuSolver| {
-            assert_eq!(frame.epoch, 1);
-            assert_eq!(frame.frames, reference.frames());
-            let expected: Vec<[f32; 3]> = reference.x.iter().map(|p| p.to_array()).collect();
-            assert_eq!(frame.positions, expected, "frame {}", frame.frames);
+            let head = &frame.head;
+            assert_eq!(head.epoch, 1);
+            assert_eq!(head.frames, reference.frames());
+            assert_eq!(frame.positions, reference.x, "frame {}", head.frames);
             assert_eq!(
                 frame.normals,
-                vertex_normals(reference.setup(), &reference.x)
+                smooth_normals(bytemuck::cast_slice(&reference.x), &indices)
             );
-            assert_eq!(frame.rms_speed, reference.rms_speed());
-            assert_eq!(frame.max_speed, reference.max_speed());
-            assert_eq!(frame.ms, 0.0, "no clock natively");
+            assert_eq!(head.rms_speed, reference.rms_speed());
+            assert_eq!(head.max_speed, reference.max_speed());
+            assert_eq!(head.ms, 0.0, "no clock natively");
         };
         for n in 0..60 {
             if n == 20 {

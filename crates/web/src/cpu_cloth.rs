@@ -19,14 +19,17 @@ use std::rc::Rc;
 
 use glam::Vec3;
 use js_sys::{Array, Function, Promise, Uint8Array};
+use toile_avatar::scene::smooth_normals;
 use toile_render::{CpuMesh, MeshBuffers};
 use toile_sim::gpu::Motion;
 use toile_sim::{Body, ClothSetup, ClothState, Drag, SimParams};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
-use crate::cloth_wire::{Frame, Reply, Request, decode_state, encode_setup};
-use crate::cloth_worker::vertex_normals;
+use crate::cloth_wire::{
+    FRAME_START, FrameHead, Reply, Request, decode_state, encode_setup, frame_lists,
+    read_frame_head,
+};
 use crate::gpu::GpuShared;
 
 /// Bytes on their way back from the GPU or the worker.
@@ -64,8 +67,9 @@ struct Inbox {
     /// The epoch of the cloth now: it goes up with each setup, reset, state and clear, and the
     /// frames of the steps sent before are dropped.
     epoch: u64,
-    /// The newest frame of that epoch.
-    frame: Option<Frame>,
+    /// The newest frame of that epoch: its head, its vertex count and its message (the page
+    /// copies the positions and normals out of it when it takes it).
+    frame: Option<(FrameHead, usize, Uint8Array)>,
     /// Its motion readings, in order.
     motions: Vec<Motion>,
     /// Steps sent whose frame did not come back.
@@ -83,34 +87,51 @@ struct Inbox {
 }
 
 impl Inbox {
-    /// Takes a reply; returns the functions to call after the inbox is let go.
-    fn receive(&mut self, reply: Reply) -> Vec<(Function, JsValue)> {
-        match reply {
-            Reply::Frame(frame) => {
-                self.out = self.out.saturating_sub(1);
-                if frame.epoch != self.epoch {
-                    return Vec::new();
-                }
-                if frame.frames > WARM_UP_FRAMES && self.timed < TIMED_FRAMES && frame.ms > 0.0 {
-                    self.solve_ms += f64::from(frame.ms);
-                    self.timed += 1;
-                }
-                self.motions.push(Motion {
-                    frame: frame.frames,
-                    rms_speed: frame.rms_speed,
-                    max_speed: frame.max_speed,
-                });
-                self.frame = Some(frame);
-                self.on_frame
-                    .iter()
-                    .map(|f| (f.clone(), JsValue::UNDEFINED))
-                    .collect()
-            }
-            Reply::Read { id, bytes } => match self.reads.remove(&id) {
-                Some((resolve, _)) => vec![(resolve, Uint8Array::from(&bytes[..]).into())],
-                None => Vec::new(),
+    /// Takes a message of the worker (an `ArrayBuffer`); returns the functions to call after the
+    /// inbox is let go.
+    fn receive(&mut self, buffer: &js_sys::ArrayBuffer) -> Vec<(Function, JsValue)> {
+        let message = Uint8Array::new(buffer);
+        let len = message.length() as usize;
+        let start = message.subarray(0, len.min(FRAME_START) as u32).to_vec();
+        match read_frame_head(&start, len) {
+            Ok(Some((head, vertices))) => self.receive_frame(head, vertices, message),
+            Ok(None) => match Reply::decode(&message.to_vec()) {
+                Ok(Reply::Read { id, bytes }) => match self.reads.remove(&id) {
+                    Some((resolve, _)) => vec![(resolve, Uint8Array::from(&bytes[..]).into())],
+                    None => Vec::new(),
+                },
+                Ok(Reply::Frame(_)) => Vec::new(),
+                Err(e) => self.fail(e.to_string()),
             },
+            Err(e) => self.fail(e.to_string()),
         }
+    }
+
+    /// A frame came: the newest of the cloth now, unless it is of an epoch before.
+    fn receive_frame(
+        &mut self,
+        head: FrameHead,
+        vertices: usize,
+        message: Uint8Array,
+    ) -> Vec<(Function, JsValue)> {
+        self.out = self.out.saturating_sub(1);
+        if head.epoch != self.epoch {
+            return Vec::new();
+        }
+        if head.frames > WARM_UP_FRAMES && self.timed < TIMED_FRAMES && head.ms > 0.0 {
+            self.solve_ms += f64::from(head.ms);
+            self.timed += 1;
+        }
+        self.motions.push(Motion {
+            frame: head.frames,
+            rms_speed: head.rms_speed,
+            max_speed: head.max_speed,
+        });
+        self.frame = Some((head, vertices, message));
+        self.on_frame
+            .iter()
+            .map(|f| (f.clone(), JsValue::UNDEFINED))
+            .collect()
     }
 
     /// The worker stopped: every read fails.
@@ -149,10 +170,7 @@ impl WorkerLink {
             Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
                 let data = event.data();
                 let calls = match data.dyn_ref::<js_sys::ArrayBuffer>() {
-                    Some(buffer) => match Reply::decode(&Uint8Array::new(buffer).to_vec()) {
-                        Ok(reply) => inbox.borrow_mut().receive(reply),
-                        Err(e) => inbox.borrow_mut().fail(e.to_string()),
-                    },
+                    Some(buffer) => inbox.borrow_mut().receive(buffer),
                     // `{ type: "error", error }` from cloth-worker.ts.
                     None => {
                         let error = js_sys::Reflect::get(&data, &"error".into())
@@ -287,6 +305,8 @@ pub(crate) struct CpuCloth {
     /// The positions and normals of the last frame that came back.
     positions: Vec<Vec3>,
     normals: Vec<[f32; 3]>,
+    /// The corners of the setup's triangles (the mesh's indices, and the normals of a reset).
+    indices: Vec<u32>,
     mesh: CpuMesh,
     /// The positions changed since they were written to the mesh.
     unwritten: bool,
@@ -308,9 +328,14 @@ impl CpuCloth {
         let indices = setup.draw_indices();
         let mut mesh = CpuMesh::new(&gpu.device, "cloth", setup.vertex_count(), indices.len());
         let positions = setup.positions.clone();
-        let normals = vertex_normals(&setup, &positions);
-        let arrays: Vec<[f32; 3]> = positions.iter().map(|p| p.to_array()).collect();
-        mesh.write(&gpu.device, &gpu.queue, &arrays, &normals, &indices);
+        let normals = smooth_normals(bytemuck::cast_slice(&positions), &indices);
+        mesh.write(
+            &gpu.device,
+            &gpu.queue,
+            bytemuck::cast_slice(&positions),
+            &normals,
+            &indices,
+        );
         Self {
             link,
             setup,
@@ -319,6 +344,7 @@ impl CpuCloth {
             drag: None,
             positions,
             normals,
+            indices,
             mesh,
             unwritten: false,
             strained: true,
@@ -375,19 +401,23 @@ impl CpuCloth {
         self.link.post(&Request::Step { epoch, frames });
     }
 
-    /// Takes the newest frame that came back; true if there was one.
+    /// Takes the newest frame that came back; true if there was one. Its positions and normals
+    /// are copied once, from its message into this cloth's.
     pub(crate) fn take_frame(&mut self) -> bool {
-        let Some(frame) = self.link.inbox.borrow_mut().frame.take() else {
+        let Some((head, vertices, message)) = self.link.inbox.borrow_mut().frame.take() else {
             return false;
         };
-        if frame.positions.len() != self.setup.vertex_count()
-            || frame.normals.len() != frame.positions.len()
-        {
+        let n = self.setup.vertex_count();
+        if vertices != n {
             return false;
         }
-        self.frames = frame.frames;
-        self.positions = frame.positions.iter().map(|&p| Vec3::from(p)).collect();
-        self.normals = frame.normals;
+        let [positions, normals] =
+            frame_lists(n).map(|r| message.subarray(r.start as u32, r.end as u32));
+        self.positions.resize(n, Vec3::ZERO);
+        self.normals.resize(n, [0.0; 3]);
+        positions.copy_to(bytemuck::cast_slice_mut(&mut self.positions));
+        normals.copy_to(bytemuck::cast_slice_mut(&mut self.normals));
+        self.frames = head.frames;
         self.unwritten = true;
         self.strained = true;
         true
@@ -401,8 +431,8 @@ impl CpuCloth {
     /// Writes the last positions into the mesh, if they are not there yet.
     pub(crate) fn write(&mut self, queue: &wgpu::Queue) {
         if self.unwritten {
-            let arrays: Vec<[f32; 3]> = self.positions.iter().map(|p| p.to_array()).collect();
-            self.mesh.set_vertices(queue, &arrays, &self.normals);
+            self.mesh
+                .set_vertices(queue, bytemuck::cast_slice(&self.positions), &self.normals);
             self.unwritten = false;
         }
     }
@@ -440,7 +470,7 @@ impl CpuCloth {
 
     /// Shows `positions` at frame 0.
     fn show(&mut self, positions: Vec<Vec3>) {
-        self.normals = vertex_normals(&self.setup, &positions);
+        self.normals = smooth_normals(bytemuck::cast_slice(&positions), &self.indices);
         self.positions = positions;
         self.frames = 0;
         self.unwritten = true;
