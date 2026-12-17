@@ -11,7 +11,7 @@
   - Partly. Each preset records its source, what is assumed and why, and the conversion (`crates/engine/src/presets.rs`, the README table). No value was tuned to make a test pass. But the journal and PDF hosts were blocked from the agent's environment, so only numbers quoted in search excerpts could be used: the denim bending lengths are a published measurement (Akter et al. 2021, Heliyon 7 e08532, ASTM D1388-14); the bending of silk, wool and jersey is a typical value or inside a published range; the poplin values, all E100 strains, shear, thickness and friction, and the denim and silk weights are assumed. Replace them when the tables can be read.
 - [x] Every preset passes the lab tests of ticket 25.
 - [x] One lab test of ticket 25 (the cantilever of one preset) also runs on the GPU in the browser test and agrees with the CPU (moved here from ticket 25).
-- [x] Put a fabric on a piece from the inspector or the pieces list. (The inspector's Fabric section, also for several selected pieces.)
+- [x] Put a fabric on a piece from the inspector or the pieces list. (The inspector's Fabric section, also for several selected pieces; the pieces list's Fabric submenu, ticket 37.)
 - [x] Edit the fabric parameters in the inspector. Change the fabric color with a color swatch; the 3D color changes.
 - [x] The warp and weft directions come from the grainline if there is one, else vertical.
 - [x] A heavy fabric and a light fabric drape differently on the same piece.

@@ -6,3 +6,5 @@ Lists the pieces of a garment in groups; selecting a row selects the piece in 2D
 - A piece with a problem shows a danger Badge that names the seam ("S2"). The tooltip gives the STE sentence.
 - The eye icon hides the piece in 3D. It does not delete it.
 - Use `role="tree"` and `role="treeitem"`. Arrow keys move and expand.
+- A row can show a small color chip (`swatch`) after its name, 12 px with a `line-strong` ring. The chip is decoration; the color name is in the row's accessible name ("Front, Denim").
+- `menu` gives the rows a context menu (right click, long press, Shift + F10). It acts on all selected rows; a right click on an unselected row selects that row first.

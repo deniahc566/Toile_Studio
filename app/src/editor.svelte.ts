@@ -10,6 +10,7 @@ import { isShortcutBlocked, toast } from '@toile/ui';
 import type { EngineStore } from './engine.svelte.js';
 import type {
   Command,
+  FabricSnapshot,
   HandleEnd,
   InternalLineId,
   NotchId,
@@ -67,6 +68,21 @@ export class Editor implements EditHost, MarkHost {
   /** The pieces of the open project, in drawing order. */
   get pieces(): PieceSnapshot[] {
     return this.#engine.snapshot?.project?.pieces ?? [];
+  }
+
+  /** The fabrics of the open project (ticket 18). */
+  get fabrics(): FabricSnapshot[] {
+    return this.#engine.snapshot?.project?.fabrics ?? [];
+  }
+
+  /** Puts a fabric of the project (an ID) or the default fabric (null) on pieces: one undo step. */
+  setFabric(pieces: PieceId[], fabric: number | null): boolean {
+    return pieces.length > 0 && this.#engine.dispatch({ type: 'setPieceFabric', pieces, fabric });
+  }
+
+  /** Adds a copy of a library fabric to the project and puts it on pieces: one undo step. */
+  addFabric(preset: string, pieces: PieceId[]): boolean {
+    return this.#engine.dispatch({ type: 'addFabric', preset, pieces });
   }
 
   /** True if the engine is ready and a project is open. */
