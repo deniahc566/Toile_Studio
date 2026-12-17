@@ -89,6 +89,8 @@ the other buttons have a caption under the icon at touch density, and the view b
   // The selected pieces that are not on the avatar: the points show, so a tap can put them there.
   const unplaced = $derived(editor.selectedPieces.length > 0 && editor.selectedPieces.every((p) => !p.placement));
   const pointsShown = $derived(showCanvas && editor.canEdit && (showPoints || unplaced));
+  /** The placement point of the selected piece: its name is placed first (ticket 62). */
+  const selectedPoint = $derived(editor.selectedPieces.find((piece) => piece.placement)?.placement?.point ?? null);
 
   $effect(() => view.setSelection(editor.selected));
   const fitMap = $derived(settings?.fitMap ?? false);
@@ -230,7 +232,7 @@ the other buttons have a caption under the icon at touch density, and the view b
         tabindex="0"
         aria-label={t('viewport.canvas')}
       ></canvas>
-      <PlacementMarkers markers={view.markers} />
+      <PlacementMarkers markers={view.markers} selected={selectedPoint} />
       {#if fitMap}
         <FitMapLegend hasCloth={simulation?.hasCloth ?? false} />
       {/if}
@@ -321,6 +323,7 @@ the other buttons have a caption under the icon at touch density, and the view b
   }
   .labels > span {
     grid-area: 1 / 1;
+    text-align: start;
   }
   .labels > .off {
     visibility: hidden;

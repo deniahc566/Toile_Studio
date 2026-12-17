@@ -10,3 +10,4 @@ The chrome of the 3D window: a neutral ground, floating controls and the axis gi
 - The Salon backdrop (see Salon) replaces the wall for presentations. Fit work, color work and the maps use the neutral Studio ground.
 - The axis gizmo draws warp, weft and bias in the axis colors, each over a `viewport-halo` line so it reads on any fabric.
 - A map shows its legend in an overlay at the bottom right (see MapLegend).
+- Names of points on the avatar (placement points) never cover each other and stay inside the pane: beside the dot, else moved up or down with a thin leader line (`canvas-outline` over a `viewport-halo` line), else not shown. The selected piece's point comes first, in bold. A narrow pane shows the dots only.

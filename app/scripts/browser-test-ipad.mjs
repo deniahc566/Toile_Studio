@@ -100,4 +100,41 @@ export async function ipadChecks(h) {
     assert.deepEqual(problems, []);
     await context.close();
   });
+
+  await check('Placement point names (ticket 62): no two over each other and all inside the 3D pane, at 1366 x 1024, 1180 x 820 and 820 x 1180', async () => {
+    const { context, page, problems } = await openApp({ viewport: SIZES.pro, ...TOUCH });
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'Open sample' }).click();
+    await waitForStatus(page, '2 pieces');
+    const pane = page.getByRole('region', { name: '3D view' });
+    for (const [name, size] of [['pro', SIZES.pro], ['landscape', SIZES.landscape], ['portrait', SIZES.portrait]]) {
+      await page.setViewportSize(size);
+      if (name === 'portrait') await page.getByRole('tab', { name: '3D view' }).click();
+      const toggle = pane.getByRole('button', { name: 'Show placement points' });
+      if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
+      await page.locator('[data-point="torso-front"]').waitFor();
+      await page.waitForTimeout(300);
+      const { labels, dots, area } = await page.evaluate(() => {
+        const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+        return {
+          labels: [...document.querySelectorAll('[data-label-for]')].map((el) => ({ key: el.dataset.labelFor, ...box(el) })),
+          dots: document.querySelectorAll('[data-point]').length,
+          area: box(document.querySelector('canvas[aria-label="3D view canvas"]')),
+        };
+      });
+      assert.ok(labels.length >= 4, `${name}: ${labels.length} names for ${dots} points`);
+      for (const label of labels) {
+        assert.ok(label.left >= area.left && label.right <= area.right && label.top >= area.top && label.bottom <= area.bottom, `${name}: ${label.key} is inside the pane`);
+      }
+      for (let i = 0; i < labels.length; i++) {
+        for (let j = i + 1; j < labels.length; j++) {
+          const [a, b] = [labels[i], labels[j]];
+          assert.ok(!(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom), `${name}: ${a.key} and ${b.key} overlap`);
+        }
+      }
+      await shot(page, `ipad-points-${name}`);
+    }
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
 }
