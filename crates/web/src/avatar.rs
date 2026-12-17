@@ -7,8 +7,8 @@
 //! - `bodyField(shape)`: its collision field for the cloth (ticket 15, about a second).
 //!
 //! The page gives the mesh and the shape to the 3D canvas (`ViewportCanvas.setAvatar`), then the
-//! field (`setBody`). The default measurements need no worker: the bundled `mannequin.glb` is the
-//! default mesh, and the canvas makes the default points itself.
+//! field (`setBody`). The default avatar is data like the others, but needs no worker: its mesh is
+//! the bundled `mannequin.glb` and its shape `defaultAvatarShape()` (the bundled bytes).
 
 use serde::Serialize;
 use toile_avatar::{Avatar, Measurement, Measurements, glb, mannequin};
@@ -32,7 +32,7 @@ export interface AvatarState {
 export type MannequinRanges = Record<keyof Mannequin, [number, number]>;
 "#;
 
-fn avatar_of(shape: &[u8]) -> Result<Avatar, JsError> {
+pub(crate) fn avatar_of(shape: &[u8]) -> Result<Avatar, JsError> {
     Avatar::from_bytes(shape).map_err(|e| JsError::new(&e.to_string()))
 }
 
@@ -61,16 +61,18 @@ pub fn avatar_mesh(shape: &[u8]) -> Result<Vec<u8>, JsError> {
 }
 
 /// The avatar's collision field (ticket 15): the signed distance field of the mannequin of
-/// `shape` (the bytes of `avatarShape`), or of the default mannequin without it
-/// (`toile_sim::Body::mannequin`), as bytes for `ViewportCanvas.setBody`. It takes about a
-/// second: the app makes it in a worker.
+/// `shape` (the bytes of `avatarShape` or `defaultAvatarShape`), as bytes for
+/// `ViewportCanvas.setBody`. It takes 0.1–1 s: the app makes it in a worker.
 #[wasm_bindgen(js_name = bodyField)]
-pub fn body_field(shape: Option<Vec<u8>>) -> Result<Vec<u8>, JsError> {
-    let body = match shape {
-        Some(bytes) => Body::of_shape(avatar_of(&bytes)?.shape()),
-        None => Body::of_shape(toile_avatar::Shape::sample()),
-    };
-    Ok(body.to_bytes())
+pub fn body_field(shape: &[u8]) -> Result<Vec<u8>, JsError> {
+    Ok(Body::of_shape(avatar_of(shape)?.shape()).to_bytes())
+}
+
+/// The shape and the points of the default mannequin (`toile_avatar::SAMPLE_AVATAR`): with the
+/// bundled `mannequin.glb`, the default avatar for `ViewportCanvas.setAvatar`.
+#[wasm_bindgen(js_name = defaultAvatarShape)]
+pub fn default_avatar_shape() -> Vec<u8> {
+    toile_avatar::model::SAMPLE_AVATAR.to_vec()
 }
 
 /// The range of each measurement, cm (`toile_avatar::Measurement::range`).

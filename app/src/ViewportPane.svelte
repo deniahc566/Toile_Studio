@@ -36,7 +36,7 @@ canvas has the measurements of the avatar it shows in data-mannequin ("175,88,70
   import { fitMapTestHook } from './viewport/fit-map.js';
   import PlacementMarkers from './viewport/PlacementMarkers.svelte';
   import type { ViewSettings } from './viewport/view-settings.svelte.js';
-  import { DEFAULT_MANNEQUIN, mannequinKey, type ViewportView } from './viewport/viewport-view.svelte.js';
+  import { mannequinKey, type ViewportView } from './viewport/viewport-view.svelte.js';
   import { simulateShortcutLabel, type Simulation } from './viewport/simulation.svelte.js';
 
   interface Props {
@@ -100,12 +100,14 @@ canvas has the measurements of the avatar it shows in data-mannequin ("175,88,70
   });
   $effect(() => view.setShowPoints(pointsShown));
   // The avatar of the project's measurements (ticket 44).
-  const mannequin = $derived(engine.snapshot?.project?.mannequin ?? DEFAULT_MANNEQUIN);
-  $effect(() => view.setMannequin(mannequin));
+  const mannequin = $derived(engine.snapshot?.project?.mannequin ?? null);
+  $effect(() => {
+    if (mannequin) view.setMannequin(mannequin);
+  });
   // The browser test's hook for the avatar's times (ticket 44; not used by the UI).
   $effect(() => {
     const hook = globalThis as { __toileAvatar?: unknown };
-    hook.__toileAvatar = { times: () => view.avatarTimes, mannequin: () => view.mannequin, state: () => view.wasm?.avatarState() ?? null };
+    hook.__toileAvatar = { times: () => view.avatarTimes, state: () => view.wasm?.avatarState() ?? null };
     return () => {
       delete hook.__toileAvatar;
     };

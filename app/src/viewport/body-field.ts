@@ -8,8 +8,8 @@ import { wasmModule } from '../wasm-engine.js';
 
 /** A message to the avatar worker, with the compiled engine module. */
 export type BodyRequest =
-  /** The collision field of the avatar of `shape` (the bytes of avatarShape), or of the default mannequin (null). */
-  | { type: 'field'; module: WebAssembly.Module; shape: Uint8Array | null }
+  /** The collision field of the avatar of `shape` (the bytes of avatarShape or defaultAvatarShape). */
+  | { type: 'field'; module: WebAssembly.Module; shape: Uint8Array }
   /** The avatar of these measurements (ticket 44). */
   | { type: 'avatar'; module: WebAssembly.Module; mannequin: Mannequin };
 
@@ -56,8 +56,8 @@ function runJob(
   });
 }
 
-/** Makes the collision field of the avatar of `shape` (null: the default mannequin). */
-export async function makeBodyField(module: () => Promise<WebAssembly.Module>, shape: Uint8Array | null = null): Promise<Uint8Array> {
+/** Makes the collision field of the avatar of `shape`. */
+export async function makeBodyField(module: () => Promise<WebAssembly.Module>, shape: Uint8Array): Promise<Uint8Array> {
   // The shape is copied: the page keeps its own bytes for the canvas.
   const answer = await runJob(module, (compiled) => ({ type: 'field', module: compiled, shape }));
   if (answer.type !== 'field') throw new Error('The body worker gave no field.');
@@ -72,7 +72,7 @@ export async function makeAvatarModel(module: () => Promise<WebAssembly.Module>,
 }
 
 /** The field of an avatar, made with the page's engine module. */
-export function loadBodyField(shape: Uint8Array | null = null): Promise<Uint8Array> {
+export function loadBodyField(shape: Uint8Array): Promise<Uint8Array> {
   return makeBodyField(wasmModule, shape);
 }
 

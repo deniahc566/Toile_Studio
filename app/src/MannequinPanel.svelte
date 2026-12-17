@@ -16,7 +16,8 @@ has only icon buttons, and four number fields do not fit there on an iPad in por
   import { Button, InspectorSection, NumberField, Prop } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
-  import { defaultMannequin, mannequinRanges, type Mannequin, type MannequinRanges } from './generated/toile_web.js';
+  import { mannequinRanges, type Mannequin, type MannequinRanges } from './generated/toile_web.js';
+  import { sampleMannequin } from './viewport/avatar.js';
   import { t, type MessageKey } from './i18n/i18n.svelte.js';
 
   let { editor, engine }: { editor: Editor; engine: EngineStore } = $props();
@@ -33,20 +34,15 @@ has only icon buttons, and four number fields do not fit there on an iPad in por
   const mannequin = $derived(engine.snapshot?.project?.mannequin ?? null);
 
   let ranges: MannequinRanges | null = null;
-  let defaults: Mannequin | null = null;
-  /** The engine's ranges and default (toile_avatar::Measurement::range), read once. */
+  /** The engine's ranges (toile_avatar::Measurement::range), read once. */
   function range(key: Measure): [number, number] {
     ranges ??= mannequinRanges();
     return ranges[key];
   }
-  function fallback(): Mannequin {
-    defaults ??= defaultMannequin();
-    return defaults;
-  }
 
   const atDefault = $derived.by(() => {
     if (!mannequin) return true;
-    const d = fallback();
+    const d = sampleMannequin();
     return MEASURES.every(({ key }) => mannequin[key] === d[key]);
   });
 
@@ -56,7 +52,7 @@ has only icon buttons, and four number fields do not fit there on an iPad in por
   }
 
   function reset() {
-    if (!atDefault) engine.dispatch({ type: 'setMannequin', mannequin: { ...fallback() } });
+    if (!atDefault) engine.dispatch({ type: 'setMannequin', mannequin: { ...sampleMannequin() } });
   }
 </script>
 

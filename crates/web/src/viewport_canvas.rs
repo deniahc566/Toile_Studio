@@ -53,8 +53,6 @@ export interface AvatarInfo {
   triangleCount: number;
   /** Metres. */
   height: number;
-  /** The measurements of the avatar (ticket 44). */
-  mannequin: Mannequin;
 }
 "#;
 
@@ -79,7 +77,6 @@ struct AvatarInfo {
     vertex_count: usize,
     triangle_count: usize,
     height: f32,
-    mannequin: toile_avatar::Measurements,
 }
 
 #[wasm_bindgen]
@@ -150,21 +147,15 @@ impl ViewportCanvas {
         }
     }
 
-    /// Shows the avatar from a glTF binary (`.glb`) file: the bundled `mannequin.glb` of the
-    /// default measurements, or (ticket 44) the mesh of `avatarMesh(shape)` with `shape`, the
-    /// bytes of `avatarShape(mannequin)`: the placed pieces, the placement points and the cloth
-    /// follow its shape. Throws an `Error` if the file or the shape cannot be read; then the
-    /// scene does not change.
+    /// Shows the avatar: its mesh as a glTF binary (`.glb`) file and `shape`, its shape and
+    /// placement points (ticket 44): the bundled `mannequin.glb` and `defaultAvatarShape()`, or
+    /// `avatarMesh(shape)` and `avatarShape(mannequin)`. The placed pieces, the placement points
+    /// and the cloth follow its shape; another avatar drops the collision field (`setBody`).
+    /// Throws an `Error` if the file or the shape cannot be read; then the scene does not change.
     #[wasm_bindgen(js_name = setAvatar, unchecked_return_type = "AvatarInfo")]
-    pub fn set_avatar(&mut self, glb: &[u8], shape: Option<Vec<u8>>) -> Result<JsValue, JsError> {
+    pub fn set_avatar(&mut self, glb: &[u8], shape: &[u8]) -> Result<JsValue, JsError> {
         let mesh = toile_avatar::glb::read(glb).map_err(|e| JsError::new(&e.to_string()))?;
-        let avatar = match shape {
-            Some(bytes) => Arc::new(
-                toile_avatar::Avatar::from_bytes(&bytes)
-                    .map_err(|e| JsError::new(&e.to_string()))?,
-            ),
-            None => toile_avatar::Avatar::sample().clone(),
-        };
+        let avatar = Arc::new(crate::avatar::avatar_of(shape)?);
         if avatar.measurements() != self.avatar.measurements() {
             // The placed pieces move with their points; a drag of one ends; the field is the old
             // avatar's.
@@ -194,7 +185,6 @@ impl ViewportCanvas {
             vertex_count: mesh.vertex_count(),
             triangle_count: mesh.triangle_count(),
             height: bounds.size().y,
-            mannequin: self.avatar.measurements(),
         })
     }
 

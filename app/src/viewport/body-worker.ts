@@ -21,7 +21,7 @@ scope.onmessage = (event) => {
     initSync({ module: request.module });
     if (request.type === 'field') {
       const start = performance.now();
-      const bytes = bodyField(request.shape ?? undefined);
+      const bytes = bodyField(request.shape);
       scope.postMessage({ type: 'field', bytes, ms: performance.now() - start }, [bytes.buffer]);
       return;
     }

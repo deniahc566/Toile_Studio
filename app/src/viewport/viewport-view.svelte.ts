@@ -27,6 +27,7 @@ import {
   type ViewPreset,
 } from '../generated/toile_web.js';
 import type { AvatarModel } from './body-field.js';
+import { sampleAvatarShape, sampleMannequin } from './avatar.js';
 import { presetName } from '../fabric/fabric.js';
 import { blockPageGestures, capturePointer } from '../input/canvas-input.js';
 import { onContextLost } from '../context-lost.js';
@@ -49,15 +50,11 @@ export type AvatarStatus = 'idle' | 'loading' | 'ready' | 'failed';
 /** The avatar's collision field (ticket 15). "none": it could not be made; the cloth does not collide. */
 export type BodyStatus = 'idle' | 'loading' | 'ready' | 'none';
 
-/** The measurements of the default mannequin (the bundled mannequin.glb), cm. */
-export const DEFAULT_MANNEQUIN: Mannequin = { height: 175, bust: 88, waist: 70, hip: 96 };
-
 /** The key of a set of measurements ("175,88,70,96"). */
 export function mannequinKey(m: Mannequin): string {
   return `${m.height},${m.bust},${m.waist},${m.hip}`;
 }
 
-const DEFAULT_KEY = mannequinKey(DEFAULT_MANNEQUIN);
 /** How many avatars and collision fields the view keeps (undo and redo show them at once). */
 const KEEP_AVATARS = 4;
 const KEEP_FIELDS = 2;
@@ -71,18 +68,21 @@ export interface AvatarTimes {
   field: number | null;
 }
 
-/** An avatar for the canvas: its .glb, its shape (null: the default) and the worker's times. */
+/** An avatar for the canvas: its .glb, its shape and points, and the worker's times (null: the default, made by make-mannequin). */
 interface ShownModel {
   glb: Uint8Array;
-  shape: Uint8Array | null;
+  shape: Uint8Array;
   ms: AvatarModel['ms'] | null;
 }
 
-/** Keeps at most `keep` entries, the newest last. */
-function remember<T>(cache: Map<string, T>, key: string, value: T, keep: number) {
+/** Keeps at most `keep` entries, the newest last; `pinned` is never dropped. */
+function remember<T>(cache: Map<string, T>, key: string, value: T, keep: number, pinned: string | null) {
   cache.delete(key);
   cache.set(key, value);
-  while (cache.size > keep) cache.delete(cache.keys().next().value as string);
+  for (const old of cache.keys()) {
+    if (cache.size <= keep) break;
+    if (old !== pinned) cache.delete(old);
+  }
 }
 export class ViewportView {
   /** The last camera, or null while no canvas draws. */
@@ -121,13 +121,12 @@ export class ViewportView {
   /** Something changed since the last drawing. */
   #dirty = false;
   #loadAvatar: () => Promise<Uint8Array>;
-  #avatarFile: Promise<Uint8Array> | null = null;
-  #loadBody: ((shape: Uint8Array | null) => Promise<Uint8Array>) | null;
+  #loadBody: ((shape: Uint8Array) => Promise<Uint8Array>) | null;
   #makeAvatar: ((mannequin: Mannequin) => Promise<AvatarModel>) | null;
-  /** The measurements of the project (ticket 44). */
-  #wanted: Mannequin = DEFAULT_MANNEQUIN;
-  /** The avatars made (not the default), and the collision fields, by measurements. */
-  #models = new Map<string, Promise<AvatarModel>>();
+  /** The measurements of the project (ticket 44); null: the default. */
+  #wanted: Mannequin | null = null;
+  /** The avatars, the default first (kept), and the collision fields, by measurements. */
+  #models = new Map<string, Promise<ShownModel>>();
   #fields = new Map<string, Promise<Uint8Array>>();
   /** What the canvas shows: the key of its avatar and of its field, and the avatar's .glb (for the export). */
   #shownKey: string | null = null;
@@ -146,16 +145,15 @@ export class ViewportView {
 
   /**
    * `loadAvatar` gets the default avatar's glTF binary file; it is called once (again after a
-   * failure). `loadBody` makes the collision field of an avatar (ticket 15, in a worker; the shape
-   * of makeAvatar, or null for the default), once per avatar; without it the cloth does not
-   * collide. `input` is the window's pointer state (pen mode, palms), shared with the 2D canvas.
+   * failure). `loadBody` makes the collision field of an avatar (ticket 15, in a worker; from its
+   * shape), once per avatar; without it the cloth does not collide. `input` is the window's pointer state (pen mode, palms), shared with the 2D canvas.
    * `startSolver` starts a cloth worker (cloth-solver.ts) for a canvas without WebGPU (ticket 41);
    * without it such a canvas does not simulate. `makeAvatar` makes the avatar of other
    * measurements (ticket 44, in a worker); without it the canvas shows the default avatar.
    */
   constructor(
     loadAvatar: () => Promise<Uint8Array>,
-    loadBody: ((shape: Uint8Array | null) => Promise<Uint8Array>) | null = null,
+    loadBody: ((shape: Uint8Array) => Promise<Uint8Array>) | null = null,
     input: InputSession = new InputSession(),
     startSolver: (() => Promise<Worker>) | null = null,
     makeAvatar: ((mannequin: Mannequin) => Promise<AvatarModel>) | null = null,
@@ -228,14 +226,7 @@ export class ViewportView {
   async exportGlb(includeAvatar: boolean): Promise<Uint8Array> {
     const canvas = this.#canvas;
     if (!canvas) throw new Error('The 3D view is not open.');
-    let avatar: Uint8Array | undefined;
-    if (includeAvatar) {
-      if (this.#shownGlb) avatar = this.#shownGlb;
-      else {
-        this.#avatarFile ??= this.#loadAvatar();
-        avatar = await this.#avatarFile;
-      }
-    }
+    const avatar = includeAvatar ? (this.#shownGlb ?? (await this.#model(this.#mannequin())).glb) : undefined;
     return canvas.exportGlb(avatar, presetName(defaultFabricPreset()));
   }
 
@@ -331,44 +322,64 @@ export class ViewportView {
 
   /** The project's mannequin (ticket 44): the canvas shows its avatar once it is made. */
   setMannequin(mannequin: Mannequin): void {
-    if (mannequinKey(mannequin) === mannequinKey(this.#wanted)) return;
+    if (this.#wanted && mannequinKey(mannequin) === mannequinKey(this.#wanted)) return;
     this.#wanted = { ...mannequin };
     const canvas = this.#canvas;
     if (canvas) void this.#sync(canvas);
   }
 
-  /** The avatar of `mannequin`: the bundled file for the default, else the worker's (kept). */
+  /** The measurements that the canvas should show. */
+  #mannequin(): Mannequin {
+    return this.#wanted ?? sampleMannequin();
+  }
+
+  /**
+   * The avatar of `mannequin`, kept: the default one is data like the others (the bundled
+   * mannequin.glb and the engine's default shape; it stays in the cache), another one the
+   * worker's.
+   */
   #model(mannequin: Mannequin): Promise<ShownModel> {
+    const defaultKey = this.#seedDefault();
     const key = mannequinKey(mannequin);
-    if (key === DEFAULT_KEY || !this.#makeAvatar) {
-      this.#avatarFile ??= this.#loadAvatar();
-      const file = this.#avatarFile;
-      return file.then(
-        (glb) => ({ glb, shape: null, ms: null }),
-        (error: unknown) => {
-          this.#avatarFile = null;
-          throw error;
-        },
-      );
-    }
     let model = this.#models.get(key);
     if (!model) {
+      // Without the worker, the default avatar.
+      if (!this.#makeAvatar) return this.#models.get(defaultKey)!;
       model = this.#makeAvatar({ ...mannequin });
-      model.catch(() => this.#models.delete(key));
+      this.#forgetIfFailed(key, model);
     }
-    remember(this.#models, key, model, KEEP_AVATARS);
+    if (key !== defaultKey) remember(this.#models, key, model, KEEP_AVATARS + 1, defaultKey);
     return model;
   }
 
-  /** The collision field of the avatar of `key` (shape: its bytes, null for the default), kept; undefined if it cannot be made. */
-  async #field(key: string, shape: Uint8Array | null): Promise<Uint8Array | undefined> {
+  /** Puts the default avatar in the cache (once, and again after a failed load); its key. */
+  #seedDefault(): string {
+    const key = mannequinKey(sampleMannequin());
+    if (!this.#models.has(key)) {
+      const shape = sampleAvatarShape();
+      const model = this.#loadAvatar().then((glb) => ({ glb, shape, ms: null }));
+      this.#forgetIfFailed(key, model);
+      this.#models.set(key, model);
+    }
+    return key;
+  }
+
+  /** A failed job leaves the cache: the next time makes it again. */
+  #forgetIfFailed(key: string, model: Promise<ShownModel>) {
+    model.catch(() => {
+      if (this.#models.get(key) === model) this.#models.delete(key);
+    });
+  }
+
+  /** The collision field of the avatar of `key` (shape: its bytes), kept; undefined if it cannot be made. */
+  async #field(key: string, shape: Uint8Array): Promise<Uint8Array | undefined> {
     if (!this.#loadBody) return undefined;
     let field = this.#fields.get(key);
     if (!field) {
       field = this.#loadBody(shape);
       field.catch(() => this.#fields.delete(key));
     }
-    remember(this.#fields, key, field, KEEP_FIELDS);
+    remember(this.#fields, key, field, KEEP_FIELDS, null);
     try {
       return await field;
     } catch (error) {
@@ -387,7 +398,7 @@ export class ViewportView {
     this.#syncing = canvas;
     try {
       while (this.#canvas === canvas) {
-        const wanted = this.#wanted;
+        const wanted = this.#mannequin();
         const key = mannequinKey(wanted);
         const needsAvatar = this.#shownKey !== key;
         const needsBody = this.#bodyWanted && this.#bodyKey !== key;
@@ -403,18 +414,18 @@ export class ViewportView {
           return;
         }
         // Newer measurements already: make those first (this avatar is kept for undo).
-        if (mannequinKey(this.#wanted) !== key) continue;
+        if (mannequinKey(this.#mannequin()) !== key) continue;
         const start = performance.now();
         const field = needsBody ? await this.#field(key, model.shape) : undefined;
         const fieldMs = needsBody ? performance.now() - start : null;
         if (this.#canvas !== canvas) return;
         // Newer measurements meanwhile: make those (this avatar is kept for undo).
-        if (mannequinKey(this.#wanted) !== key) continue;
+        if (mannequinKey(this.#mannequin()) !== key) continue;
         try {
           if (needsAvatar) {
-            canvas.setAvatar(model.glb, model.shape ?? undefined);
+            canvas.setAvatar(model.glb, model.shape);
             this.#shownKey = key;
-            this.#shownGlb = model.shape ? model.glb : null;
+            this.#shownGlb = model.glb;
             this.mannequin = wanted;
             if (model.ms) this.avatarTimes = { mannequin: key, ...model.ms, field: fieldMs };
           }
