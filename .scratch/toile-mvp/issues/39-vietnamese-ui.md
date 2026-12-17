@@ -127,6 +127,17 @@ The names of the fabrics of the library and its families. Where a Vietnamese fab
 
 Two choices to review: the Simulate button is "Chạy mô phỏng" (the menu is "Mô phỏng", and a menu and a button with the same name confuse a screen reader); the placement points on the avatar are "Thân, phía trước", "Hông, phía sau" … so that "thân trước" stays the front piece of a pattern.
 
+### Terms added for ticket 64: the knits' bending (2026-12-17)
+
+Words of the knit presets' source texts. No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| estimate (a value) | ước lượng | common word; no source checked |
+| geometric mean | trung bình nhân | the school mathematics term |
+| check (a value against a measurement) | kiểm chứng | common word; no source checked |
+| patent application | đơn sáng chế | plain words (the law's term is "đơn đăng ký sáng chế"); no source checked |
+
 Tone marks: the Ministry of Education's spelling rule for textbooks (Quyết định 1989/QĐ-BGDĐT, 2018) puts the mark on the main vowel: "hoà", "quý hoá", "thuỷ thủ". Toile writes "xoá", "hoà", "thuỷ".
 Numbers: iPadOS in Vietnamese writes "48,02 GB" and "12,9 inch" (a decimal comma, a space before the unit); Toile does the same.
 
