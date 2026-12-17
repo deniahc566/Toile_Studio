@@ -99,26 +99,27 @@ export function engineMessage(error: unknown): EngineMessage | null {
 }
 
 /**
- * The text for the user of an error: the engine's message in the language in use, else the text
- * of `fallback`. An error without an engine message is for the console (its text is English).
+ * The key of the catalogs that an error carries, or null: the key of the engine's message (the
+ * canvas's "simulation.notReady" too), or an error whose message is a key (the storage's errors,
+ * `storage/opfs-store.ts`).
  */
-export function errorText(error: unknown, fallback: MessageKey): string {
-  const message = engineMessage(error);
-  return message ? engineText(message) : t(fallback);
+export function keyOf(error: unknown): MessageKey | null {
+  const key = engineMessage(error)?.key ?? (error instanceof Error ? error.message : null);
+  return key !== null && hasKey(key) ? key : null;
 }
 
 /**
- * Why something failed, for the user in the language in use: the engine's message, an error whose
- * message is a key of the catalogs (the storage's errors, `storage/opfs-store.ts`), else a general
- * text (the error's own text is English, for the console).
+ * The text for the user of an error, in the language in use: the engine's message, the text of
+ * the key that the error carries (`keyOf`), else the text of `fallback` (then the error's own
+ * text is English, for the console).
  */
-export function reasonOf(error: unknown): string {
+export function errorText(error: unknown, fallback: MessageKey): string {
   const message = engineMessage(error);
   if (message) return engineText(message);
-  const text = error instanceof Error ? error.message : String(error);
-  if (hasKey(text)) return t(text);
+  const key = keyOf(error);
+  if (key) return t(key);
   console.warn(error);
-  return t('storage.failed');
+  return t(fallback);
 }
 
 /** A number as it is in the language in use: "0.15" or "0,15" (a typed measurement). Not for files. */

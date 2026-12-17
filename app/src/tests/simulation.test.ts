@@ -18,8 +18,8 @@ class FakeCanvas implements ClothCanvas {
   builds = 0;
   buildError: Error | null = null;
   vertices = 120;
-  /** Without WebGPU (ticket 41): the cloth worker's error and its frame time. */
-  error: string | null = null;
+  /** Without WebGPU (ticket 41): the cloth worker stopped; its frame time. */
+  stopped = false;
   cpuFrameMs: number | null = null;
   /** The state reads for a re-mesh (ticket 19): call `finish` to let one come back. */
   reads = 0;
@@ -64,7 +64,7 @@ class FakeCanvas implements ClothCanvas {
       rmsSpeed: 0.1,
       maxSpeed: 0.2,
       atRest: this.frames >= this.restAfter,
-      error: this.error,
+      stopped: this.stopped,
       cpuFrameMs: this.cpuFrameMs,
     };
   }
@@ -356,7 +356,7 @@ describe('Simulation', () => {
     canvas.restAfter = 100;
     simulation.play();
     expect(host.frames(2)).toBe(2);
-    canvas.error = 'simulation.stopped';
+    canvas.stopped = true;
     expect(host.beforeFrame!()).toEqual({ draw: true, more: false });
     expect(simulation.state).toBe('off');
     expect(simulation.error).toBe('The simulation stopped because of an error. Reload the page.');

@@ -11,7 +11,7 @@ import type { EngineCore, EngineStore } from './engine.svelte.js';
 import { exportFile } from './export.js';
 import type { StoragePersistence } from './pwa/persistence.svelte.js';
 import { newProjectId, type ProjectInfo, type ProjectStorage } from './storage/types.js';
-import { reasonOf, t } from './i18n/i18n.svelte.js';
+import { errorText, t } from './i18n/i18n.svelte.js';
 
 export type { ProjectInfo } from './storage/types.js';
 
@@ -103,7 +103,7 @@ export class ProjectSession {
       try {
         stored = await storage.read(info.id);
       } catch (error) {
-        toast(t('project.restoreFailed', { name: info.name, reason: reasonOf(error) }), { tone: 'danger' });
+        toast(t('project.restoreFailed', { name: info.name, reason: errorText(error, 'storage.failed') }), { tone: 'danger' });
         return;
       }
       await ready;
@@ -134,7 +134,7 @@ export class ProjectSession {
       stored = await storage.read(id);
     } catch (error) {
       const name = this.projects.find((project) => project.id === id)?.name ?? t('project.theProject');
-      toast(t('project.openFailed', { name, reason: reasonOf(error) }), { tone: 'danger' });
+      toast(t('project.openFailed', { name, reason: errorText(error, 'storage.failed') }), { tone: 'danger' });
       return false;
     }
     if (generation !== this.#generation) return false;
@@ -193,7 +193,7 @@ export class ProjectSession {
       this.#remember(await storage.write(id, snapshot.project.name, bytes));
       return true;
     } catch (error) {
-      toast(reasonOf(error), { tone: 'danger' });
+      toast(errorText(error, 'storage.failed'), { tone: 'danger' });
       return false;
     } finally {
       (engine as { free?: () => void }).free?.();
@@ -212,7 +212,7 @@ export class ProjectSession {
     try {
       await storage.remove(id);
     } catch (error) {
-      toast(t('project.deleteFailed', { reason: reasonOf(error) }), { tone: 'danger' });
+      toast(t('project.deleteFailed', { reason: errorText(error, 'storage.failed') }), { tone: 'danger' });
       if (open && !this.current) {
         this.current = open;
         this.autosave.start(this.#engine.snapshot?.revision ?? 0, false);
@@ -242,7 +242,7 @@ export class ProjectSession {
     try {
       this.projects = await this.#storage.list();
     } catch (error) {
-      toast(t('project.listFailed', { reason: reasonOf(error) }), { tone: 'danger' });
+      toast(t('project.listFailed', { reason: errorText(error, 'storage.failed') }), { tone: 'danger' });
     }
   }
 
@@ -314,7 +314,7 @@ export class ProjectSession {
     if (error instanceof WebAssembly.RuntimeError) return;
     const detail = (error as { detail?: unknown } | null)?.detail;
     if (detail) console.warn(`${name}: ${String(detail)}`);
-    toast(t('project.fileFailed', { name, reason: reasonOf(error) }), { tone: 'danger' });
+    toast(t('project.fileFailed', { name, reason: errorText(error, 'storage.failed') }), { tone: 'danger' });
   }
 }
 

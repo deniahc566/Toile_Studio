@@ -23,7 +23,7 @@
 // The cloth is not part of the project: nothing here is saved or undone.
 import type { ClothCarried, ClothDrag, ClothInfo, ClothMotion, ClothSync, Engine, LabCantilever } from '../generated/toile_web.js';
 import { isApple } from '../shortcuts.js';
-import { hasKey, t, type MessageKey } from '../i18n/i18n.svelte.js';
+import { keyOf, t, type MessageKey } from '../i18n/i18n.svelte.js';
 
 /** "off": no cloth. "waiting": Simulate was pressed, the meshes (or the avatar's collision field) are being made. */
 export type SimulationState = 'off' | 'waiting' | 'running' | 'paused' | 'rest';
@@ -308,9 +308,8 @@ export class Simulation {
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       console.error(error);
-      // A key of the catalogs ("simulation.notReady"), else the GPU cannot run the solver.
-      const message = error instanceof Error ? error.message : '';
-      this.errorKey = hasKey(message) ? message : 'simulation.cannotRun';
+      // A message of the canvas ("simulation.notReady"), else the GPU cannot run the solver.
+      this.errorKey = keyOf(error) ?? 'simulation.cannotRun';
       this.#off();
       return;
     }
@@ -381,10 +380,10 @@ export class Simulation {
     const stepped = canvas.stepCloth();
     if (stepped) this.#timeFrame();
     const motion = canvas.clothMotion();
-    if (motion.error) {
+    if (motion.stopped) {
       // The cloth worker stopped (ticket 41).
       this.#off();
-      this.errorKey = motion.error && hasKey(motion.error) ? motion.error : 'simulation.stopped';
+      this.errorKey = 'simulation.stopped';
       return { draw: true, more: false };
     }
     this.#frames = motion.frames;
