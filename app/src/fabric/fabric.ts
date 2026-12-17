@@ -7,9 +7,19 @@ export function presetName(key: string): string {
   return engineText({ key: `preset.${key}.name` });
 }
 
+/** The sources that several presets cite, by the name of their value in the texts (`{alam}` …, ticket 45). */
+const SOURCES = {
+  alam: { key: 'source.alam2019' },
+  knit: { key: 'source.us5427156' },
+  fast: { key: 'source.csiroFast' },
+};
+
 /** Where the values of a library preset come from, and which values are assumed (the catalogs' `preset.<key>.source` and `.assumed`). */
 export function presetNotes(key: string): { source: string; assumed: string } {
-  return { source: engineText({ key: `preset.${key}.source` }), assumed: engineText({ key: `preset.${key}.assumed` }) };
+  return {
+    source: engineText({ key: `preset.${key}.source`, values: SOURCES }),
+    assumed: engineText({ key: `preset.${key}.assumed`, values: SOURCES }),
+  };
 }
 
 /** The short heading of a fabric type in the library (`fabricTypeHeading.<key>`, ticket 45). */
