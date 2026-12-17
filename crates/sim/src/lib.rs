@@ -24,6 +24,8 @@
 //!   browser's GPU check of the cantilever (ticket 18).
 //! - [`remesh`]: the pattern is edited while the cloth simulates (ticket 19): [`carry_state`]
 //!   moves the [`ClothState`] (positions, velocities, seams) to the new meshes.
+//! - [`strain`]: the strain of the cloth for the fit map (ticket 33): the CPU reference of the
+//!   GPU kernel in `toile-render`.
 //!
 //! Units: metres, kilograms, seconds; y up (the 3D view's world).
 
@@ -40,6 +42,7 @@ pub mod place;
 pub mod remesh;
 mod setup;
 pub mod sew;
+pub mod strain;
 
 pub use body::Body;
 pub use cpu::CpuSolver;

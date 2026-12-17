@@ -272,6 +272,16 @@
             <h2 class="panel-title">Maps</h2>
             <MapLegend title="Strain" unit="%" min={0} max={40} />
             <MapLegend title="Fit" mode="fit" />
+            <MapLegend
+              title="Strain"
+              unit="%"
+              max={20}
+              bins={[
+                { kind: 'ok', label: 'Fits', range: 'less than 3 %' },
+                { kind: 'tight', label: 'Tight', range: '3 to 10 %' },
+                { kind: 'over', label: 'Too tight', range: 'more than 10 %' },
+              ]}
+            />
 
             <h2 class="panel-title">Canvas</h2>
             <ContextMenu class="surface tl-surface">

@@ -52,7 +52,7 @@ npm install @toile/ui   # peer: svelte ^5.33
 | Feedback | `toast()`, `Toaster` | Messages at the bottom. Danger messages stay until closed and are read out at once. Hover or focus stops the countdown. |
 | | `Badge` | `neutral`, `danger`, `warning`, `success`. Status tones always show an icon. |
 | | `StatusBar` | Drape state (a live region) and counts in mono. |
-| | `MapLegend` | `continuous` (the perceptual map scale with numbers) or `fit` (three levels told apart by hatching and lightness). |
+| | `MapLegend` | `continuous` (the perceptual map scale with numbers) or `fit` (three levels told apart by hatching and lightness). A `continuous` legend with `bins` shows both (the fit map); a bin's `range` puts its values at the end of its row. |
 | Icons | `ToolIcon`, `SelectIcon`, `DrawIcon`, `DartIcon`, `NotchIcon`, `SewIcon`, … | Garment tool icons on the Lucide grid. Use `@lucide/svelte` for the other icons. |
 | Helpers | `longPress()`, `evaluate()`, `format()`, `roundTo()` | The long-press attachment and the number parsing that the components use. |
 | | `isShortcutBlocked(target)` | True when a shortcut must do nothing: text field, menu, list box or dialog. The ToolRail uses it; use it for app shortcuts too. |

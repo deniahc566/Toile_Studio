@@ -11,6 +11,7 @@ mod cloth_drag;
 mod document;
 mod export;
 mod fabric;
+mod fit_map;
 mod gpu;
 mod meshes;
 mod pattern_allowance;

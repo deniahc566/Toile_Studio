@@ -8,8 +8,10 @@
 //! - [`pattern`]: the wgpu pipelines of the 2D pattern view.
 //! - [`camera`]: the 3D orbit camera (metres, y up). Pure.
 //! - [`viewport`]: the wgpu pipelines of the 3D viewport (ground, lit meshes).
+//! - [`fit_map`]: the cloth's fit map (ticket 33): the fit levels, the strain kernel.
 
 pub mod camera;
+pub mod fit_map;
 pub mod grid;
 pub mod palette;
 pub mod pattern;
@@ -17,6 +19,7 @@ pub mod strokes;
 pub mod view;
 pub mod viewport;
 
+pub use fit_map::{FIT_SCALE, FitClothData, FitLevel, FitScale, FitTriangle, StrainCloth};
 pub use palette::{Palette, SEAM_BANDS, SEAM_MARKS, StrokeStyle};
 pub use pattern::{Layer, LayerKey, PatternRenderer};
 pub use strokes::Strokes;

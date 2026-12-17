@@ -420,6 +420,9 @@ body {
 figure.tl-legend { margin: 0; }
 .tl-legend__title { display: flex; align-items: baseline; gap: var(--space-2); }
 .tl-legend__bins { margin: 0; padding: 0; list-style: none; }
+/* Fit levels with their values (the fit map): one per row, the values at the end in mono. */
+.tl-legend__bins--ranges { grid-template-columns: 1fr; gap: 2px; }
+.tl-bin__range { margin-left: auto; font-family: var(--font-mono); font-feature-settings: "tnum" 1; color: var(--ink-muted); }
 .tl-switch-row label { cursor: pointer; }
 .tl-num { gap: var(--space-1); padding: 0 6px; }
 /* In a pair (W and H) the unit is not shown: put it in the row label ("Size (mm)"). Screen readers still get it. */
