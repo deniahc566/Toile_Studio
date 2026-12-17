@@ -1,10 +1,10 @@
-# 27: Nonlinear stretch and buckling (after the MVP)
+# 27: Nonlinear stretch and buckling
 
 **What to build:** Stretch follows the measured load–strain curve of the fabric (soft at first while the yarn crimp opens, then stiff), and bending gets softer after a fold. A garment that is tight on the body then shows the real strain and fit, and folds look like the real fabric.
 
-**Blocked by:** 18 Fabric library, 25 Fabric lab tests in the simulation
+**Blocked by:** 18 Fabric library, 25 Fabric lab tests in the simulation, 32 Bending that holds at the garment mesh size (both change bending), 33 Fit map
 
-**Status:** later (not in the MVP)
+**Status:** ready-for-agent (after the MVP)
 
 - [ ] A fabric keeps a stretch curve per direction (warp, weft, bias) as measured points (for example FAST at 5, 20 and 100 gf/cm, or a KES tensile curve). The solver uses a smooth fit that stays stable for the solver.
 - [ ] Bending buckling: after a fold, the bending stiffness falls to `buckling_ratio` of its value (the field is already in `Fabric`).
