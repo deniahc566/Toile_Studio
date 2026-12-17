@@ -1,23 +1,21 @@
 // The fit map of the 3D view (ticket 33): the legend's levels from the engine's one table
 // (fitMapScale(), toile_render::FIT_SCALE), and the browser test's hook (window.__toileFitMap).
 import type { ClothFit, FitMapScale, FitMapStrip } from '../generated/toile_web.js';
-import { locale, plain, t } from '../i18n/i18n.svelte.js';
-import { uiText } from '@toile/ui';
+import { plain, t } from '../i18n/i18n.svelte.js';
 
 export interface FitBin {
   kind: 'ok' | 'tight' | 'over';
-  label: string;
-  /** The values of the level. */
+  /** The values of the level (MapLegend names the level by its kind). */
   range: string;
 }
 
-/** The legend's fit levels (their names are the ones of @toile/ui's MapLegend), with their values in %, in the language in use. */
+/** The legend's fit levels with their values in %, in the language in use. */
 export function fitBins(scale: FitMapScale): FitBin[] {
   const n = (value: number) => plain(Math.round(value * 10) / 10);
   return [
-    { kind: 'ok', label: uiText(locale(), 'ui.fits'), range: t('fit.less', { value: n(scale.tight) }) },
-    { kind: 'tight', label: uiText(locale(), 'ui.tight'), range: t('fit.between', { low: n(scale.tight), high: n(scale.over) }) },
-    { kind: 'over', label: uiText(locale(), 'ui.tooTight'), range: t('fit.more', { value: n(scale.over) }) },
+    { kind: 'ok', range: t('fit.less', { value: n(scale.tight) }) },
+    { kind: 'tight', range: t('fit.between', { low: n(scale.tight), high: n(scale.over) }) },
+    { kind: 'over', range: t('fit.more', { value: n(scale.over) }) },
   ];
 }
 
