@@ -2,6 +2,7 @@
 // engine converts the measurements (toile_engine::measure, `measureFabric()` in wasm); this file
 // only holds the form's defaults and the text.
 import { locale, num } from '../i18n/i18n.svelte.js';
+import { sameProperties } from './fabric.js';
 import type {
   FabricMeasurements,
   FabricProperties,
@@ -84,8 +85,5 @@ export function measuredProperties(values: MeasuredValues): Omit<FabricPropertie
 /** True if a fabric's values are not the ones its measurements give: the user changed them in the inspector. */
 export function changedSinceMeasured(properties: FabricProperties, values: MeasuredValues): boolean {
   const measured = measuredProperties(values);
-  if (!measured) return false;
-  return (Object.keys(measured) as (keyof typeof measured)[]).some(
-    (key) => Math.abs(properties[key] - measured[key]) > 1e-9 * Math.max(1, Math.abs(measured[key])),
-  );
+  return measured != null && !sameProperties(measured, properties);
 }

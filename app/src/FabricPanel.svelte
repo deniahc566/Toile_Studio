@@ -34,6 +34,7 @@ puts it on the pieces (one undo step).
     fabricTypeHeading,
     presetName,
     presetNotes,
+    sameProperties,
     swatchName,
   } from './fabric/fabric.js';
   import { num, plain, t, type MessageKey } from './i18n/i18n.svelte.js';
@@ -75,6 +76,8 @@ puts it on the pieces (one undo step).
   const edgeLimit = $derived(properties ? meshEdgeLimit(properties) : null);
   const longEdge = $derived(edgeLimit != null && pieces.some((piece) => piece.meshEdgeLength > edgeLimit));
   const source = $derived(fabric?.preset ? library().find((p) => p.key === fabric.preset) : common === null ? defaultPreset : undefined);
+  /** A project fabric whose values are not its preset's now (ticket 64): edited, or the library changed after it was added. */
+  const notLibraryValues = $derived(fabric != null && source != null && !sameProperties(source.properties, fabric.properties));
 
   const fabricItems = $derived([
     { value: 'default', label: t('fabric.defaultNamed', { name: defaultPreset ? presetName(defaultPreset.key) : t('fabric.library') }) },
@@ -338,6 +341,9 @@ puts it on the pieces (one undo step).
     {#if source}
       <details class="source">
         <summary>{t('fabric.source')}</summary>
+        {#if notLibraryValues}
+          <p>{t('fabric.notLibraryValues', { name: presetName(source.key) })}</p>
+        {/if}
         <p>{presetNotes(source.key).source}</p>
         <p>{presetNotes(source.key).assumed}</p>
       </details>

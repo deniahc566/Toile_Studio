@@ -7,10 +7,18 @@ export function presetName(key: string): string {
   return engineText({ key: `preset.${key}.name` });
 }
 
-/** The sources that several presets cite, by the name of their value in the texts (`{alam}` …, ticket 45). */
+/**
+ * The sources that several presets cite, by the name of their value in the texts (`{alam}` …, ticket
+ * 45), and the knits' rule for their bending (ticket 64: `{fitted}` for a knit fitted to its
+ * measured drape, `{fit}` for the others).
+ */
 const SOURCES = {
   alam: { key: 'source.alam2019' },
   knit: { key: 'source.us5427156' },
+  jp: { key: 'source.jpH073590' },
+  assefa: { key: 'source.assefa2020' },
+  fitted: { key: 'source.knitFitted' },
+  fit: { key: 'source.knitFit' },
   fast: { key: 'source.csiroFast' },
 };
 
@@ -100,6 +108,17 @@ export function pieceFabricLook(
   return own ? { color: own.color, name: own.name } : (fallback ?? null);
 }
 
+/**
+ * True if every value of `a` is the same in `b`, within the rounding of the engine's numbers (a
+ * relative 1e-9). `a` can hold only some values (a measurement has no thickness or friction).
+ */
+export function sameProperties(a: Partial<FabricProperties>, b: FabricProperties): boolean {
+  return (Object.keys(a) as (keyof FabricProperties)[]).every((key) => {
+    const value = a[key] ?? 0;
+    return Math.abs(b[key] - value) <= 1e-9 * Math.max(1, Math.abs(value));
+  });
+}
+
 /** The fabric of the project with this ID. */
 export function fabricById(fabrics: FabricSnapshot[], id: number | null | undefined): FabricSnapshot | null {
   return id == null ? null : (fabrics.find((fabric) => fabric.id === id) ?? null);
@@ -117,8 +136,8 @@ export function bendingLengths(properties: FabricProperties): [number, number] {
  * a 5 mm mesh: the engine's rule (`FabricProperties::mesh_edge_limit`, tickets 38 and 45, fitted on
  * the drape lab of `crates/sim/tests/lab.rs`, which checks this same rule). With c the longer
  * bending length: 1.8 × c, rounded (a limp fabric drapes too stiffly on a coarser mesh), but 19 mm
- * for c from 19.5 to 31 mm (those drape too softly at 20 mm), at least 5 mm. At the 20 mm default
- * nine library fabrics warn: rib knit (17 mm) and the eight of that band (19 mm).
+ * for c from 19.5 to 31 mm (those drape too softly at 20 mm), at least 5 mm. Which library fabrics
+ * warn at the 20 mm default: the engine's test `the_mesh_edge_limits_of_the_library`.
  */
 export function meshEdgeLimit(properties: FabricProperties): number {
   return engineMeshEdgeLimit(properties);
