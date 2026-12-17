@@ -25,7 +25,7 @@ use toile_sim::{Body, ClothSetup, ClothState, Drag, SimParams};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
-use crate::cloth_wire::{Frame, Reply, Request, decode_state};
+use crate::cloth_wire::{Frame, Reply, Request, decode_state, encode_setup};
 use crate::cloth_worker::vertex_normals;
 use crate::gpu::GpuShared;
 
@@ -195,10 +195,15 @@ impl WorkerLink {
     }
 
     fn post(&self, request: &Request) {
+        self.send(&request.encode());
+    }
+
+    /// Posts the bytes of a message (one transferred `ArrayBuffer`).
+    fn send(&self, message: &[u8]) {
         if self.inbox.borrow().error.is_some() {
             return;
         }
-        let bytes = Uint8Array::from(&request.encode()[..]);
+        let bytes = Uint8Array::from(message);
         let buffer = bytes.buffer();
         if let Err(error) = self
             .worker
@@ -299,14 +304,7 @@ impl CpuCloth {
         params: SimParams,
     ) -> Self {
         link.next_epoch();
-        link.post(&Request::Setup {
-            params,
-            setup: Box::new(ClothSetup {
-                body: None,
-                ..setup.clone()
-            }),
-            body: setup.body.is_some(),
-        });
+        link.send(&encode_setup(&params, &setup, setup.body.is_some()));
         let indices = setup.draw_indices();
         let mut mesh = CpuMesh::new(&gpu.device, "cloth", setup.vertex_count(), indices.len());
         let positions = setup.positions.clone();

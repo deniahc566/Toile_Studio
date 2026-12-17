@@ -98,6 +98,10 @@ const READ: u32 = 11;
 struct Writer(Vec<u8>);
 
 impl Writer {
+    fn with_capacity(bytes: usize) -> Self {
+        Self(Vec::with_capacity(bytes))
+    }
+
     fn u32(&mut self, v: u32) -> &mut Self {
         self.0.extend_from_slice(&v.to_le_bytes());
         self
@@ -190,11 +194,7 @@ impl Request {
                 params,
                 setup,
                 body,
-            } => {
-                w.u32(SETUP).u32(u32::from(*body));
-                write_params(&mut w, params);
-                write_setup(&mut w, setup);
-            }
+            } => return encode_setup(params, setup, *body),
             Request::Clear => {
                 w.u32(CLEAR);
             }
@@ -323,6 +323,46 @@ impl Reply {
         r.end()?;
         Ok(reply)
     }
+}
+
+/// The bytes of [`Request::Setup`] (the page sends its own setup without a copy of it).
+pub(crate) fn encode_setup(params: &SimParams, setup: &ClothSetup, body: bool) -> Vec<u8> {
+    let size = SETUP_HEAD + setup_size(setup);
+    let mut w = Writer::with_capacity(size);
+    w.u32(SETUP).u32(u32::from(body));
+    write_params(&mut w, params);
+    write_setup(&mut w, setup);
+    debug_assert_eq!(w.0.len(), size, "setup_size is the size of write_setup");
+    w.0
+}
+
+/// The bytes of a setup message before the setup: the tag, the body flag and the params.
+const SETUP_HEAD: usize = 4 + 4 + 7 * 4;
+
+/// The bytes of a list on the wire.
+fn list_size<T>(items: &[T]) -> usize {
+    4 + std::mem::size_of_val(items)
+}
+
+/// The bytes of [`write_setup`].
+fn setup_size(s: &ClothSetup) -> usize {
+    list_size(&s.positions)
+        + list_size(&s.pattern)
+        + list_size(&s.masses)
+        + list_size(&s.pinned)
+        + list_size(&s.gravity_start)
+        + list_size(&s.contacts)
+        + list_size(&s.triangles)
+        + list_size(&s.hinges)
+        + list_size(&s.springs)
+        + 4
+        + 8 * s.colors.len()
+        + list_size(&s.adjacency)
+        + 4
+        + s.pieces
+            .iter()
+            .map(|p| 8 + list_size(&p.slots) + 8 + 8)
+            .sum::<usize>()
 }
 
 fn write_params(w: &mut Writer, p: &SimParams) {
