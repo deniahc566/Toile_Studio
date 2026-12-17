@@ -397,9 +397,9 @@ export class Simulation {
       this.state = 'rest';
       return { draw: stepped, more: false };
     }
-    // Without WebGPU the frame that the worker sends back wakes the loop (no polling meanwhile:
-    // the iPad's battery).
-    return { draw: stepped, more: !motion.waits };
+    // Without WebGPU the loop goes on only after a frame came or while a step can be sent: the
+    // next frame that the worker sends back wakes it (no polling meanwhile: the iPad's battery).
+    return { draw: stepped, more: stepped || !motion.waits };
   }
 
   #timeFrame() {
