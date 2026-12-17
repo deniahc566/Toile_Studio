@@ -197,13 +197,6 @@ export class Tools implements DraftHistory {
     this.#update();
   }
 
-  /** Removes the last point of the outline (Backspace, Remove last point, Undo). False if there was none. */
-  removeLast(): boolean {
-    const removed = this.#canvas?.draftBack() ?? false;
-    this.#update();
-    return removed;
-  }
-
   /** The buttons of the draft overlay now, or null when no draft has points (ticket 43). */
   get draftActions(): DraftActions | null {
     if (this.tool === 'draw' && this.draft.pointCount > 0) return { tool: 'draw', removeLast: true, finish: this.draft.canClose };
@@ -214,9 +207,9 @@ export class Tools implements DraftHistory {
     return null;
   }
 
-  /** Remove last point of the overlay: of the outline or of the internal line. */
+  /** Removes the last point of the outline or of the internal line (Backspace, Remove last point, Undo). False if there was none. */
   removeLastPoint(): boolean {
-    if (this.tool === 'draw') return this.removeLast();
+    if (this.tool === 'draw') return this.#removeOutlinePoint();
     if (this.tool === 'line') return this.#marks?.removeLast() ?? false;
     return false;
   }
@@ -361,11 +354,17 @@ export class Tools implements DraftHistory {
         return true;
       case 'Backspace':
       case 'Delete':
-        this.removeLast();
+        this.#removeOutlinePoint();
         return true;
       default:
         return false;
     }
+  }
+
+  #removeOutlinePoint(): boolean {
+    const removed = this.#canvas?.draftBack() ?? false;
+    this.#update();
+    return removed;
   }
 
   #click(p: ToolPointer) {
