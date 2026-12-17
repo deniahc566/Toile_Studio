@@ -10,7 +10,8 @@
 //!   coarse pass skips the nodes far from the surface (they get the coarse value, which is far
 //!   enough: no cloth touches them). [`Body::mannequin`] is the field of the bundled avatar
 //!   (`toile_avatar::mannequin::distance`, the function its `.glb` was made from): about 0.2 s
-//!   natively. The app makes it once, in a worker ([`Body::to_bytes`] crosses to the page).
+//!   natively; [`Body::of_shape`] the field of a mannequin of other measurements (ticket 44).
+//!   The app makes it in a worker ([`Body::to_bytes`] crosses to the page).
 //! - **The floor**: the plane y = [`Body::floor`], a second obstacle (a piece that slides off the
 //!   body lands on it and comes to rest).
 //!
@@ -94,17 +95,18 @@ impl fmt::Display for BodyError {
 impl std::error::Error for BodyError {}
 
 impl Body {
-    /// The field of the bundled avatar (the mannequin), the floor at y = 0.
+    /// The field of the bundled avatar (the default mannequin), the floor at y = 0.
     pub fn mannequin() -> Body {
-        // The mannequin is inside x ±0.78, y 0–1.75, z −0.23–0.25 (its surface-nets box); the
-        // grid adds room for the largest contact distance and one cell.
-        Body::from_distance(
-            toile_avatar::mannequin::distance,
-            DVec3::new(-0.80, -0.03, -0.26),
-            DVec3::new(0.80, 1.80, 0.29),
-            BODY_CELL,
-            0.0,
-        )
+        Body::of_shape(toile_avatar::Shape::sample())
+    }
+
+    /// The field of a mannequin of the project's measurements (ticket 44), the floor at y = 0.
+    /// The grid is the shape's field box (`Shape::field_box`): for the default, x ±0.80,
+    /// y −0.03–1.80, z −0.26–0.29 (its surface-nets box with room for the largest contact
+    /// distance and one cell), 161 × 184 × 56 nodes; larger for a larger shape.
+    pub fn of_shape(shape: &toile_avatar::Shape) -> Body {
+        let (min, max) = shape.field_box();
+        Body::from_distance(|p| shape.distance(p), min, max, BODY_CELL, 0.0)
     }
 
     /// Samples `distance` (signed, metres, negative inside; about a true distance near the

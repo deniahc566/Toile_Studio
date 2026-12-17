@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 use glam::{DVec2, Vec3};
 use serde::{Deserialize, Serialize};
+use toile_avatar::Avatar;
 use toile_avatar::arrange::{self, ArrangementPoint, Wrap};
 
 use crate::command::Command;
@@ -74,9 +75,16 @@ impl Placement {
         }
     }
 
-    /// The arrangement point, or `None` if the avatar has no point with this key.
+    /// The arrangement point of the default mannequin, or `None` if the avatar has no point
+    /// with this key.
     pub fn arrangement_point(&self) -> Option<&'static ArrangementPoint> {
         arrange::point(&self.point)
+    }
+
+    /// The arrangement point on `avatar` (ticket 44: the mannequin of the project's
+    /// measurements), or `None` if the avatar has no point with this key.
+    pub fn arrangement_point_on<'a>(&self, avatar: &'a Avatar) -> Option<&'a ArrangementPoint> {
+        avatar.point(&self.point)
     }
 
     /// The wrap parameters of `toile_avatar::arrange` (everything but the point).

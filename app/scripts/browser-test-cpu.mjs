@@ -341,6 +341,43 @@ export async function cpuClothChecks(h) {
       await context.close();
     });
 
+    await check('without WebGPU (ticket 44): a larger avatar while the bodice simulates on the CPU: the cloth worker gets its field, the cloth is built on it (the same as the CPU reference) and rests with no vertex inside', async () => {
+      const { context, page, problems } = await open();
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+      await waitForState(page, 'running', 60_000);
+      await framesFrom(page, 20);
+      const before = await hook(page);
+      const setField = async (name, value) => {
+        const field = page.getByRole('spinbutton', { name, exact: true });
+        await field.fill(String(value));
+        await field.press('Enter');
+      };
+      await setField('Avatar bust', 104);
+      await setField('Avatar waist', 88);
+      await setField('Avatar hip', 112);
+      await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.mannequin === '175,104,88,112', CANVAS, { timeout: 120_000 });
+      await page.waitForFunction((builds) => window.__toileSimulation.info().builds > builds, before.builds, { timeout: 30_000 });
+      const compared = await page.evaluate(() => window.__toileSimulation.compare(40));
+      await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+      await waitForState(page, 'rest', 300_000);
+      const info = await hook(page);
+      const rest = await seams(page);
+      const against = await page.evaluate(() => window.__toileSimulation.contact());
+      console.log(
+        `      on the larger avatar: the worker against the CPU reference after 40 frames ${compared.maxDifference} m; at rest after ${info.frames} frames; ` +
+          `seam gap ${mm(rest.maxGap)}; nearest to the body ${mm(against.body)}, ${against.touching} vertices touch`,
+      );
+      assert.equal(compared.maxDifference, 0, 'the worker has the new field');
+      // The bodice is cut for the default bust (88 cm): on 104 cm it is tight, and its seams hold
+      // under the pull (about 1 mm open; on the default avatar under 0.3 mm).
+      assert.ok(rest.maxGap < 1.5e-3, `a seam is ${mm(rest.maxGap)} open`);
+      assert.ok(against.touching >= 10, `${against.touching} vertices touch the body`);
+      assert.ok(against.body > 0, `a vertex is ${mm(-against.body)} inside the body`);
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
     await check('without WebGPU (ticket 41): the T-shirt at 20 mm on the CPU: the frame time; a slow CPU gets a larger mesh edge length proposed, and the cloth goes on with it', async () => {
       const { context, page, problems } = await open('t-shirt');
       await page.getByRole('button', { name: 'Simulate', exact: true }).click();

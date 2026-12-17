@@ -9,7 +9,7 @@ use crate::id::{IdSource, PieceId};
 use crate::piece::{Piece, clean_name};
 use crate::snapshot::{PieceSnapshot, PointSnapshot, ProjectSnapshot, SegmentSnapshot};
 
-/// One garment project: its pieces, seams and fabrics, and later its avatar.
+/// One garment project: its pieces, seams and fabrics, and its mannequin's measurements.
 ///
 /// `Clone` is cheap: the pieces are shared until a command changes one (`Arc::make_mut`). The
 /// undo history keeps such copies.
@@ -29,6 +29,9 @@ pub(crate) struct Project {
     /// In the order they were added (ticket 18, `fabric.rs`). A piece refers to one by its ID.
     #[serde(default)]
     pub(crate) fabrics: Vec<crate::fabric::Fabric>,
+    /// The mannequin's measurements (ticket 44, `mannequin.rs`). An older file has the default.
+    #[serde(default)]
+    pub(crate) mannequin: crate::mannequin::Mannequin,
 }
 
 impl Project {
@@ -39,6 +42,7 @@ impl Project {
             pieces: Vec::new(),
             seams: Vec::new(),
             fabrics: Vec::new(),
+            mannequin: crate::mannequin::Mannequin::default(),
         }
     }
 
@@ -73,6 +77,8 @@ impl Project {
             placement @ (Command::PlacePieces { .. }
             | Command::SetPlacement { .. }
             | Command::UnplacePieces { .. }) => self.apply_placement(placement),
+            // The mannequin's measurements (ticket 44): mannequin.rs.
+            mannequin @ Command::SetMannequin { .. } => self.apply_mannequin(mannequin),
             // Seam allowance (ticket 07): allowance.rs.
             allowance @ (Command::SetAllowance { .. } | Command::SetSegmentAllowance { .. }) => {
                 self.apply_allowance(allowance)
@@ -180,6 +186,7 @@ impl Project {
             pieces: self.pieces.iter().map(piece_snapshot).collect(),
             seams: self.seam_snapshots(),
             fabrics: self.fabric_snapshots(),
+            mannequin: self.mannequin,
         }
     }
 }

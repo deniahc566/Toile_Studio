@@ -7,6 +7,7 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use glam::DVec3;
 use serde::Serialize;
@@ -52,6 +53,8 @@ export interface AvatarInfo {
   triangleCount: number;
   /** Metres. */
   height: number;
+  /** The measurements of the avatar (ticket 44). */
+  mannequin: Mannequin;
 }
 "#;
 
@@ -76,6 +79,7 @@ struct AvatarInfo {
     vertex_count: usize,
     triangle_count: usize,
     height: f32,
+    mannequin: toile_engine::Mannequin,
 }
 
 #[wasm_bindgen]
@@ -95,6 +99,10 @@ pub struct ViewportCanvas {
     pub(crate) sim: Simulation,
     /// The triangles the fit map's rest shape was made from (ticket 33, `fit_map.rs`).
     pub(crate) fit_source: Option<FitSource>,
+    /// The avatar that the canvas shows (ticket 44, `avatar.rs`): its shape (picking, the cloth's
+    /// test hooks) and its arrangement points (the placed pieces, the markers, the cloth). The
+    /// default mannequin until `setAvatar` gives another.
+    pub(crate) avatar: Arc<toile_avatar::Avatar>,
 }
 
 #[wasm_bindgen]
@@ -123,6 +131,7 @@ impl ViewportCanvas {
             placed: PlacedPieces::default(),
             sim: Simulation::default(),
             fit_source: None,
+            avatar: toile_avatar::Avatar::sample(),
         })
     }
 
@@ -141,11 +150,27 @@ impl ViewportCanvas {
         }
     }
 
-    /// Shows the avatar from a glTF binary (`.glb`) file. Throws an `Error` if the file cannot be
-    /// read; then the scene does not change.
+    /// Shows the avatar from a glTF binary (`.glb`) file: the bundled `mannequin.glb` of the
+    /// default measurements, or (ticket 44) the mesh of `avatarMesh(shape)` with `shape`, the
+    /// bytes of `avatarShape(mannequin)`: the placed pieces, the placement points and the cloth
+    /// follow its shape. Throws an `Error` if the file or the shape cannot be read; then the
+    /// scene does not change.
     #[wasm_bindgen(js_name = setAvatar, unchecked_return_type = "AvatarInfo")]
-    pub fn set_avatar(&mut self, glb: &[u8]) -> Result<JsValue, JsError> {
+    pub fn set_avatar(&mut self, glb: &[u8], shape: Option<Vec<u8>>) -> Result<JsValue, JsError> {
         let mesh = toile_avatar::glb::read(glb).map_err(|e| JsError::new(&e.to_string()))?;
+        let avatar = match shape {
+            Some(bytes) => Arc::new(
+                toile_avatar::Avatar::from_bytes(&bytes)
+                    .map_err(|e| JsError::new(&e.to_string()))?,
+            ),
+            None => toile_avatar::Avatar::sample(),
+        };
+        if avatar.measurements() != self.avatar.measurements() {
+            // The placed pieces move with their points; a drag of one ends.
+            self.placed.invalidate();
+            self.end_placement_drag();
+        }
+        self.avatar = avatar;
         let bounds = mesh.bounds().expect("a mesh that reads has vertices");
         self.renderer.set_avatar(
             &self.gpu.device,
@@ -167,6 +192,7 @@ impl ViewportCanvas {
             vertex_count: mesh.vertex_count(),
             triangle_count: mesh.triangle_count(),
             height: bounds.size().y,
+            mannequin: self.avatar.measurements().into(),
         })
     }
 

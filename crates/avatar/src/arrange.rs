@@ -7,12 +7,15 @@
 //! `radius + offset` from the axis, so it is never inside the body (ticket 15 must not start
 //! with cloth inside the avatar; ticket 16 pulls the placed pieces together).
 //!
-//! Nothing here is typed by hand: [`points`] derives every point from the mannequin's signed
-//! distance function (`mannequin.rs`) and its proportions (bust, waist and hip lines, shoulder,
-//! elbow, hip joint and knee). For each part it samples the outer surface around the part's bone
-//! line, finds the most prominent place on the point's side (the bust, the shoulder blades …)
-//! and makes the smallest cylinder that touches the body there (with [`MARGIN`]) and holds all of
-//! the part. The work runs once, at the first call (a few milliseconds).
+//! Nothing here is typed by hand: [`derive_points`] derives every point from a mannequin's signed
+//! distance function (`mannequin.rs`, a [`Shape`]: the project's measurements, ticket 44) and its
+//! proportions (bust, waist and hip lines, shoulder, elbow, hip joint and knee). For each part it
+//! samples the outer surface around the part's bone line, finds the most prominent place on the
+//! point's side (the bust, the shoulder blades …) and makes the smallest cylinder that touches
+//! the body there (with [`MARGIN`]) and holds all of the part. A point on the avatar's right side
+//! is the mirror image of its left twin. It takes about 40 ms natively; the app makes the points
+//! of a new shape in a worker, with its mesh (`crate::Avatar`). [`points`] are the points of the
+//! default mannequin, made at the first call.
 //!
 //! The piece frame. Seen from outside the body, looking at the point: a piece's pattern x (right)
 //! goes around the cylinder to the right ([`ArrangementPoint::across`]), its pattern y (down)
@@ -24,11 +27,10 @@
 //! Left and right are the avatar's: its left side is +x.
 
 use std::f64::consts::TAU;
-use std::sync::OnceLock;
 
 use glam::{DVec2, DVec3, Vec3};
 
-use crate::mannequin;
+use crate::mannequin::{self, Shape, outer_surface};
 
 /// The distance of a placed piece from its wrap cylinder when it is placed, mm.
 pub const DEFAULT_OFFSET_MM: f64 = 30.0;
@@ -111,18 +113,50 @@ pub fn is_key(key: &str) -> bool {
     KEYS.contains(&key)
 }
 
-/// The arrangement points of the sample mannequin, in the order of [`KEYS`].
+/// The arrangement points of the default mannequin ([`Shape::sample`]), in the order of [`KEYS`].
 pub fn points() -> &'static [ArrangementPoint] {
-    static POINTS: OnceLock<Vec<ArrangementPoint>> = OnceLock::new();
-    POINTS.get_or_init(|| specs().iter().map(derive).collect())
+    crate::Avatar::sample_ref().points()
 }
 
-/// The arrangement point with this key.
+/// The arrangement point of the default mannequin with this key.
 pub fn point(key: &str) -> Option<&'static ArrangementPoint> {
-    if !is_key(key) {
-        return None;
+    crate::Avatar::sample_ref().point(key)
+}
+
+/// The arrangement points of `shape`, in the order of [`KEYS`].
+pub fn derive_points(shape: &Shape) -> Vec<ArrangementPoint> {
+    let mut made: Vec<ArrangementPoint> = Vec::with_capacity(KEYS.len());
+    for spec in specs(shape) {
+        let point = match spec.twin {
+            // The right side: the mirror image of the left one.
+            Some(twin) => {
+                let left = made
+                    .iter()
+                    .find(|p| p.key == twin)
+                    .expect("the left twin comes first");
+                mirrored(left, spec.key)
+            }
+            None => derive(shape, &spec),
+        };
+        made.push(point);
     }
-    points().iter().find(|p| p.key == key)
+    made
+}
+
+/// `point` mirrored to the other side of the avatar (x → −x), with the key `key`.
+fn mirrored(point: &ArrangementPoint, key: &'static str) -> ArrangementPoint {
+    let mirror = |v: Vec3| Vec3::new(-v.x, v.y, v.z);
+    ArrangementPoint {
+        key,
+        position: mirror(point.position),
+        normal: mirror(point.normal),
+        cylinder: Cylinder {
+            origin: mirror(point.cylinder.origin),
+            axis: mirror(point.cylinder.axis),
+            radius: point.cylinder.radius,
+        },
+        facing: mirror(point.facing),
+    }
 }
 
 /// The point for a piece that is placed without a choice ("Place on avatar"), from its name:
@@ -293,11 +327,11 @@ enum Part {
 }
 
 impl Part {
-    fn distance(self, p: DVec3) -> f64 {
+    fn distance(self, shape: &Shape, p: DVec3) -> f64 {
         match self {
-            Part::Trunk => mannequin::trunk_distance(p),
-            Part::Arm => mannequin::arm_distance(p),
-            Part::Leg => mannequin::leg_distance(p),
+            Part::Trunk => shape.trunk_distance(p),
+            Part::Arm => shape.arm_distance(p),
+            Part::Leg => shape.leg_distance(p),
         }
     }
 }
@@ -309,6 +343,8 @@ struct Spec {
     part: Part,
     /// Mirror the result to the avatar's right side (x → −x).
     mirror: bool,
+    /// The point on the left side whose mirror image this point is (it is not derived again).
+    twin: Option<&'static str>,
     /// A point of the part's bone line (inside the body) and the direction up the part.
     origin: DVec3,
     axis: DVec3,
@@ -321,57 +357,64 @@ struct Spec {
     side: DVec3,
 }
 
-fn specs() -> Vec<Spec> {
-    use mannequin::{BUST_Y, HIP_JOINT, HIP_Y, KNEE, SHOULDER, UPPER_ARM, WAIST_Y};
-    let torso_center = |y: f64| DVec3::new(0.0, 0.0, mannequin::torso_section(y)[2]);
+fn specs(shape: &Shape) -> Vec<Spec> {
+    let s = shape.scale();
+    let (bust_y, waist_y, hip_y) = (shape.bust_y(), shape.waist_y(), shape.hip_y());
+    let (shoulder, upper_arm) = (shape.shoulder_joint(), shape.upper_arm());
+    let (hip_joint, knee) = (shape.hip_joint(), shape.knee());
+    let torso_center = |y: f64| DVec3::new(0.0, 0.0, shape.torso_center_z(y));
     // The torso from the waist to the shoulders; the hips from the top of the thighs to the waist.
-    let torso_band = [WAIST_Y, SHOULDER.y + 0.02];
-    let hips_band = [HIP_Y - 0.06, WAIST_Y];
+    let torso_band = [waist_y, shoulder.y + 0.02 * s];
+    let hips_band = [hip_y - 0.06 * s, waist_y];
     // The upper arm from above the elbow to below the armpit.
     let arm_up = -mannequin::arm_direction();
     let arm_out = arm_up.cross(DVec3::Z);
-    let arm_band = [-UPPER_ARM + 0.02, -0.08];
+    let arm_band = [-upper_arm + 0.02 * s, -0.08 * s];
     // The thigh from above the knee to below the crotch.
-    let thigh_up = (HIP_JOINT - KNEE).normalize();
-    let thigh_length = HIP_JOINT.distance(KNEE);
-    let thigh_band = [-thigh_length + 0.03, -0.12];
+    let thigh_up = (hip_joint - knee).normalize();
+    let thigh_length = hip_joint.distance(knee);
+    let thigh_band = [-thigh_length + 0.03 * s, -0.12 * s];
     let thigh_at = -thigh_length * 0.55;
 
     let torso = |key, side| Spec {
         key,
         part: Part::Trunk,
         mirror: false,
-        origin: torso_center(BUST_Y),
+        twin: None,
+        origin: torso_center(bust_y),
         axis: DVec3::Y,
         band: torso_band,
-        at: BUST_Y,
+        at: bust_y,
         side,
     };
     let hips = |key, side| Spec {
         key,
         part: Part::Trunk,
         mirror: false,
-        origin: torso_center(HIP_Y),
+        twin: None,
+        origin: torso_center(hip_y),
         axis: DVec3::Y,
         band: hips_band,
-        at: HIP_Y,
+        at: hip_y,
         side,
     };
-    let arm = |key, mirror| Spec {
+    let arm = |key, twin: Option<&'static str>| Spec {
         key,
         part: Part::Arm,
-        mirror,
-        origin: SHOULDER,
+        mirror: twin.is_some(),
+        twin,
+        origin: shoulder,
         axis: arm_up,
         band: arm_band,
-        at: -UPPER_ARM * 0.5,
+        at: -upper_arm * 0.5,
         side: arm_out,
     };
-    let thigh = |key, mirror, side| Spec {
+    let thigh = |key, twin: Option<&'static str>, side| Spec {
         key,
         part: Part::Leg,
-        mirror,
-        origin: HIP_JOINT,
+        mirror: twin.is_some(),
+        twin,
+        origin: hip_joint,
         axis: thigh_up,
         band: thigh_band,
         at: thigh_at,
@@ -382,12 +425,12 @@ fn specs() -> Vec<Spec> {
         torso("torso-back", -DVec3::Z),
         hips("hips-front", DVec3::Z),
         hips("hips-back", -DVec3::Z),
-        arm("arm-left", false),
-        arm("arm-right", true),
-        thigh("thigh-left-front", false, DVec3::Z),
-        thigh("thigh-left-back", false, -DVec3::Z),
-        thigh("thigh-right-front", true, DVec3::Z),
-        thigh("thigh-right-back", true, -DVec3::Z),
+        arm("arm-left", None),
+        arm("arm-right", Some("arm-left")),
+        thigh("thigh-left-front", None, DVec3::Z),
+        thigh("thigh-left-back", None, -DVec3::Z),
+        thigh("thigh-right-front", Some("thigh-left-front"), DVec3::Z),
+        thigh("thigh-right-back", Some("thigh-left-back"), -DVec3::Z),
     ]
 }
 
@@ -397,7 +440,7 @@ const ANGLES: usize = 64;
 /// Rays start this far from the bone line, metres (outside every part).
 const REACH: f64 = 0.5;
 
-fn derive(spec: &Spec) -> ArrangementPoint {
+fn derive(shape: &Shape, spec: &Spec) -> ArrangementPoint {
     let axis = spec.axis.normalize();
     let facing = (spec.side - axis * spec.side.dot(axis)).normalize();
     let across = axis.cross(facing);
@@ -410,7 +453,7 @@ fn derive(spec: &Spec) -> ArrangementPoint {
         for j in 0..ANGLES {
             let angle = TAU * j as f64 / ANGLES as f64;
             let direction = facing * angle.cos() + across * angle.sin();
-            let reach = outer_surface(|p| spec.part.distance(p), bone(h), direction)
+            let reach = outer_surface(|p| spec.part.distance(shape, p), bone(h), direction, REACH)
                 .expect("the bone line is inside its part");
             samples.push(direction * reach);
         }
@@ -437,10 +480,10 @@ fn derive(spec: &Spec) -> ArrangementPoint {
     let origin = bone(spec.at) + facing * (front - radius);
 
     // The point itself: on the surface of the whole body, on the point's side of the bone line.
-    let reach = outer_surface(mannequin::distance, bone(spec.at), facing)
+    let reach = outer_surface(|p| shape.distance(p), bone(spec.at), facing, REACH)
         .expect("the bone line is inside the body");
     let position = bone(spec.at) + facing * reach;
-    let normal = mannequin::gradient(position).normalize();
+    let normal = shape.gradient(position).normalize();
 
     let mirror = |v: DVec3| {
         if spec.mirror {
@@ -460,41 +503,6 @@ fn derive(spec: &Spec) -> ArrangementPoint {
         },
         facing: mirror(facing).as_vec3(),
     }
-}
-
-/// The distance from `from` (inside the part) to the outermost surface of the part along the ray
-/// `direction`: marches in from [`REACH`] metres away, then bisects. `None` if the ray finds no
-/// inside before it comes back to `from`.
-fn outer_surface(distance: impl Fn(DVec3) -> f64, from: DVec3, direction: DVec3) -> Option<f64> {
-    let at = |s: f64| distance(from + direction * s);
-    let mut outside = REACH;
-    if at(outside) <= 0.0 {
-        return None;
-    }
-    let mut s = outside;
-    loop {
-        let d = at(s);
-        if d < 0.0 {
-            break;
-        }
-        outside = s;
-        // The SDF is close to a true distance near the surface: steps of 80 % of it, at least
-        // 0.5 mm, at most 2 cm, do not jump over a part.
-        s -= (d * 0.8).clamp(0.0005, 0.02);
-        if s <= 0.0 {
-            return (at(0.0) < 0.0).then_some(0.0);
-        }
-    }
-    let mut inside = s;
-    for _ in 0..24 {
-        let middle = 0.5 * (inside + outside);
-        if at(middle) < 0.0 {
-            inside = middle;
-        } else {
-            outside = middle;
-        }
-    }
-    Some(0.5 * (inside + outside))
 }
 
 #[cfg(test)]
@@ -588,7 +596,7 @@ mod tests {
 
     #[test]
     fn each_cylinder_encloses_its_part() {
-        for (spec, point) in specs().iter().zip(points()) {
+        for (spec, point) in specs(Shape::sample()).iter().zip(points()) {
             let axis = point.cylinder.axis.as_dvec3();
             let origin = point.cylinder.origin.as_dvec3();
             let radius = f64::from(point.cylinder.radius);
@@ -603,7 +611,13 @@ mod tests {
                     let angle = TAU * j as f64 / 90.0;
                     let direction = facing * angle.cos() + across * angle.sin();
                     let start = spec.origin + up * h;
-                    let reach = outer_surface(|p| spec.part.distance(p), start, direction).unwrap();
+                    let reach = outer_surface(
+                        |p| spec.part.distance(Shape::sample(), p),
+                        start,
+                        direction,
+                        REACH,
+                    )
+                    .unwrap();
                     let mut surface = start + direction * reach;
                     if spec.mirror {
                         surface.x = -surface.x;

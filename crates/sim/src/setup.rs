@@ -204,8 +204,24 @@ impl<'a> ClothPiece<'a> {
     /// are what holds a garment on the body: [`crate::unpin_sewn`] takes the pins off a piece
     /// sewn to another.
     pub fn placed(piece: &Piece, mesh: &'a Mesh, generation: u64) -> Option<Self> {
+        Self::placed_on(
+            piece,
+            mesh,
+            generation,
+            toile_avatar::Avatar::sample().as_ref(),
+        )
+    }
+
+    /// The same on `avatar` (ticket 44: the mannequin of the project's measurements and its
+    /// arrangement points); [`Self::placed`] is on the default mannequin.
+    pub fn placed_on(
+        piece: &Piece,
+        mesh: &'a Mesh,
+        generation: u64,
+        avatar: &toile_avatar::Avatar,
+    ) -> Option<Self> {
         let placement = piece.placement()?;
-        let point = placement.arrangement_point()?;
+        let point = placement.arrangement_point_on(avatar)?;
         let positions = placed_positions(&mesh.positions, placement, point);
         let pins = top_corners(mesh, &positions);
         let grain = piece.grainline();

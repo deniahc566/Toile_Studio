@@ -134,7 +134,7 @@ impl ViewportCanvas {
                 let Some(placement) = piece.placement() else {
                     continue;
                 };
-                let Some(point) = placement.arrangement_point() else {
+                let Some(point) = placement.arrangement_point_on(&self.avatar) else {
                     continue;
                 };
                 let Some(mesh) = meshes.cache.mesh(id) else {
