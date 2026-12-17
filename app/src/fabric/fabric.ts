@@ -1,5 +1,5 @@
 // The fabric of the selected pieces in the inspector (ticket 18): pure helpers for FabricPanel.
-import type { FabricProperties, FabricSnapshot, PieceSnapshot } from '../generated/toile_web.js';
+import { fabricTypes, type FabricPreset, type FabricProperties, type FabricSnapshot, type PieceSnapshot } from '../generated/toile_web.js';
 import { engineText, t, type MessageKey } from '../i18n/i18n.svelte.js';
 
 /** The name of a library preset in the language in use (ticket 39: the catalogs have it, `preset.<key>.name`). */
@@ -12,20 +12,16 @@ export function presetNotes(key: string): { source: string; assumed: string } {
   return { source: engineText({ key: `preset.${key}.source` }), assumed: engineText({ key: `preset.${key}.assumed` }) };
 }
 
-/** The heading of a family of library presets in the language in use (`presetFamily.<family>`, ticket 45). */
-export function presetFamilyName(family: string): string {
-  return engineText({ key: `presetFamily.${family}` });
+/** The short heading of a fabric type in the library (`fabricTypeHeading.<key>`, ticket 45). */
+export function fabricTypeHeading(key: string): string {
+  return engineText({ key: `fabricTypeHeading.${key}` });
 }
 
-/** The library presets by family, in the library's order (the families in order, lightest first in each). */
-export function presetFamilies<P extends { family: string }>(presets: readonly P[]): { family: string; presets: P[] }[] {
-  const list: { family: string; presets: P[] }[] = [];
-  for (const preset of presets) {
-    let group = list.find((g) => g.family === preset.family);
-    if (!group) list.push((group = { family: preset.family, presets: [] }));
-    group.presets.push(preset);
-  }
-  return list;
+/** The library presets under each fabric type, in the types' order (the library's order in each). */
+export function presetFamilies(presets: readonly FabricPreset[]): { type: string; presets: FabricPreset[] }[] {
+  return fabricTypes()
+    .map((type) => ({ type: type.key, presets: presets.filter((preset) => preset.family === type.key) }))
+    .filter((group) => group.presets.length > 0);
 }
 
 /** The name of a fabric type of a measured fabric in the language in use (`fabricType.<key>`). */

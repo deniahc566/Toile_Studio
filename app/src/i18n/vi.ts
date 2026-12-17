@@ -698,15 +698,15 @@ export const vi: Record<MessageKey, string> = {
   'preset.scuba.source': 'Toile chưa có nguồn nào ghi số liệu của vải scuba (vải dệt kim hai mặt dày, polyester và spandex).',
   'preset.scuba.assumed': 'Mọi giá trị đều là giả định. Định lượng 300 g/m²; B 0,15 gf·cm²/cm (cột vòng và hàng vòng), lớn hơn khoảng vải dệt kim của US 5427156 (0,002–0,050), vì scuba chắc. E100 15 % và 20 %; độ trượt 0,5 gf/(cm·độ), nửa dưới của khoảng vải dệt kim; độ dày 1,6 mm; ma sát 0,45. Với 0,8, phép thử canh xéo đọc thấp hơn G 16 %: công thức FAST tính cả độ giãn của sợi vào độ trượt.',
 
-  'presetFamily.light': 'Vải dệt thoi mỏng',
-  'presetFamily.shirt': 'Vải sơ mi',
-  'presetFamily.heavy': 'Vải dệt thoi dày',
-  'presetFamily.wool': 'Len, dạ',
-  'presetFamily.knit': 'Vải dệt kim',
 
   'fabricType.light-woven': 'Dệt thoi mỏng: lụa, voan, batit',
   'fabricType.medium-woven': 'Dệt thoi vừa: vải sơ mi, poplin',
   'fabricType.knit': 'Dệt kim: jersey, interlock',
   'fabricType.suiting': 'Vải may vest: len, len chải kỹ',
   'fabricType.heavy-woven': 'Dệt thoi dày: denim, canvas, vân chéo',
+  'fabricTypeHeading.light-woven': 'Dệt thoi mỏng',
+  'fabricTypeHeading.medium-woven': 'Dệt thoi vừa',
+  'fabricTypeHeading.knit': 'Dệt kim',
+  'fabricTypeHeading.suiting': 'Vải may vest, len',
+  'fabricTypeHeading.heavy-woven': 'Dệt thoi dày',
 };

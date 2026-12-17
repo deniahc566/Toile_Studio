@@ -65,7 +65,7 @@ The garment terms are the ones Vietnamese pattern-making textbooks and trade sit
 | placement point | điểm đặt | Toile's own term, plain words |
 | mesh edge length | độ dài cạnh lưới | plain words |
 | fit map (strain) | bản đồ độ giãn | plain words |
-| My fabrics, Library fabrics, In this project | Vải của tôi, Vải mẫu, Trong dự án này | plain words |
+| My fabrics, the library ("Library"), In this project | Vải của tôi, Vải mẫu, Trong dự án này | plain words |
 | project | dự án | common word |
 | undo, redo | hoàn tác, làm lại | Vietnamese shortcut lists (VNU), LibreOffice Vietnamese |
 | open, save, import, export | mở, lưu, nhập, xuất | common words |
@@ -106,7 +106,7 @@ The names of the fabrics of the library and its families. Where a Vietnamese fab
 
 | English | Tiếng Việt | Source |
 |---|---|---|
-| the library's families: Light wovens, Shirt wovens, Heavy wovens, Wool, Knits | Vải dệt thoi mỏng, Vải sơ mi, Vải dệt thoi dày, Len, dạ, Vải dệt kim | plain words; "dệt thoi", "dệt kim" from the table above |
+| the library's headings (one per fabric type): Light wovens, Medium wovens, Knits, Suiting and wool, Heavy wovens | Dệt thoi mỏng, Dệt thoi vừa, Dệt kim, Vải may vest, len, Dệt thoi dày | the first words of the fabric types' names (ticket 26), plain words |
 | search (in a list) | tìm | common word |
 | stretch (a fabric with elastane), elastane, spandex | co giãn, elastane, spandex | hydrashop.vn ("kaki thun thì pha thêm sợi Spandex để tăng độ co giãn"); fibre names |
 | chiffon, georgette (polyester); voile (cotton) | voan chiffon, voan georgette; voan cotton | hydrashop.vn ("Voan bắt nguồn từ 'voile' trong tiếng Pháp – là một loại vải mỏng, trơn và nhẹ") |

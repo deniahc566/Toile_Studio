@@ -21,7 +21,7 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
   import type { Editor } from './editor.svelte.js';
   import AllowanceField from './allowance/AllowanceField.svelte';
   import FoldPiece from './fold/FoldPiece.svelte';
-  import { commonFabric, pieceFabricLook, presetFamilies, presetFamilyName, presetName } from './fabric/fabric.js';
+  import { commonFabric, fabricTypeHeading, pieceFabricLook, presetFamilies, presetName } from './fabric/fabric.js';
   import { t } from './i18n/i18n.svelte.js';
   import { defaultFabricPreset, fabricPresets, type FabricPreset } from './generated/toile_web.js';
   import { formatArea, formatLength } from './format.js';
@@ -110,8 +110,8 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
               </MenuGroup>
             {/if}
             <MenuGroup label={t('fabric.addFromLibrary')}>
-              {#each presetFamilies(library()) as group (group.family)}
-                <MenuSub label={presetFamilyName(group.family)}>
+              {#each presetFamilies(library()) as group (group.type)}
+                <MenuSub label={fabricTypeHeading(group.type)}>
                   {#each group.presets as preset (preset.key)}
                     <MenuItem
                       label={presetName(preset.key)}

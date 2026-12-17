@@ -697,17 +697,17 @@ export const en = {
   'preset.scuba.source': 'No source with numbers for a scuba (a thick polyester and spandex double knit).',
   'preset.scuba.assumed': 'All values are assumed. Weight 300 g/m². B 0.15 gf·cm²/cm (wales and courses): above the knit range of US patent 5,427,156 (0.002–0.050), as a scuba is firm. E100 15 % and 20 %. Shear 0.5 gf/(cm·degree), in the lower half of the knit range: with 0.8 the bias test read 16 % below G, as the FAST relation takes the stretch of the threads for shear. Thickness 1.6 mm, friction 0.45.',
 
-  'presetFamily.light': 'Light wovens',
-  'presetFamily.shirt': 'Shirt wovens',
-  'presetFamily.heavy': 'Heavy wovens',
-  'presetFamily.wool': 'Wool',
-  'presetFamily.knit': 'Knits',
 
   'fabricType.light-woven': 'Light woven: silk, voile, lawn',
   'fabricType.medium-woven': 'Medium woven: shirting, poplin',
   'fabricType.knit': 'Knit: jersey, interlock',
   'fabricType.suiting': 'Suiting: wool, worsted',
   'fabricType.heavy-woven': 'Heavy woven: denim, canvas, twill',
+  'fabricTypeHeading.light-woven': 'Light wovens',
+  'fabricTypeHeading.medium-woven': 'Medium wovens',
+  'fabricTypeHeading.knit': 'Knits',
+  'fabricTypeHeading.suiting': 'Suiting and wool',
+  'fabricTypeHeading.heavy-woven': 'Heavy wovens',
 } as const;
 
 export type MessageKey = keyof typeof en;

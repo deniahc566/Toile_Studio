@@ -9,7 +9,7 @@ The Fabric list shows the fabrics of the project under "In this project"; the se
 fabric shows the measurements and the date.
 My fabrics (ticket 35): the fabrics of the user, kept on the device for all projects (MyFabrics).
 "Save to My fabrics" keeps a copy of the project fabric. The Library select shows "My fabrics" above
-the library's families ("Light wovens" … "Knits", ticket 45): a choice adds a copy to the project and
+the library's fabric types ("Light wovens" … "Heavy wovens", ticket 45): a choice adds a copy to the project and
 puts it on the pieces (one undo step).
 "Manage My fabrics" opens MyFabricsDialog (rename, delete).
 -->
@@ -31,7 +31,7 @@ puts it on the pieces (one undo step).
     fabricTypeName,
     meshEdgeLimit,
     parseColor,
-    presetFamilyName,
+    fabricTypeHeading,
     presetName,
     presetNotes,
     swatchName,
@@ -94,7 +94,7 @@ puts it on the pieces (one undo step).
       : null,
   );
   /**
-   * My fabrics above the library, the library under the heading of each family (ticket 45; over 12
+   * My fabrics above the library, the library under the heading of each fabric type (ticket 45; over 12
    * items the Select has a search field). A value of My fabrics starts with "my:" (a library key never
    * has a colon).
    */
@@ -102,7 +102,7 @@ puts it on the pieces (one undo step).
     editor.canEdit
       ? [
           ...myFabrics.items.map((f) => ({ value: `my:${f.id}`, label: f.name, group: t('fabric.mine') })),
-          ...library().map((p) => ({ value: p.key, label: presetName(p.key), group: presetFamilyName(p.family) })),
+          ...library().map((p) => ({ value: p.key, label: presetName(p.key), group: fabricTypeHeading(p.family) })),
         ]
       : [],
   );

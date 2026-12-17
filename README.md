@@ -424,15 +424,15 @@ The library has 30 presets in five families since ticket 45 (see More library fa
 
 ## More library fabrics (ticket 45)
 
-The library has 25 more presets (30 in all), in five families (`FabricPreset.family`, `FAMILIES` in `presets.rs`; the catalogs' `presetFamily.<family>`), each lightest first:
+The library has 25 more presets (30 in all). Each has a fabric type (`FabricPreset.family`, one of `FABRIC_TYPES` in `measure.rs`, the five types of a measured fabric, ticket 26), and the library shows the presets under the type's short heading (`fabricTypeHeading.<key>` in the catalogs), the types in their order (the measure dialog's order), lightest first in each:
 
-| Family (key) | Presets (key) |
+| Fabric type (heading) | Presets (key) |
 |---|---|
-| Light wovens (`light`) | silk organza (`silk-organza`), polyester chiffon (`polyester-chiffon`), cotton voile (`cotton-voile`), polyester taffeta (`polyester-taffeta`), polyester georgette (`polyester-georgette`), silk satin, polyester crepe (`polyester-crepe`), viscose challis (`viscose-challis`) |
-| Shirt wovens (`shirt`) | cotton poplin, stretch poplin (`stretch-poplin`), cotton oxford (`cotton-oxford`), linen (`linen`) |
-| Heavy wovens (`heavy`) | stretch khaki (`stretch-twill`), cotton khaki (`cotton-twill`), corduroy (`corduroy`), velvet (`velvet`), denim, cotton canvas (`canvas`) |
-| Wool (`wool`) | wool crepe (`wool-crepe`), wool suiting, wool flannel (`wool-flannel`), wool coating (`wool-coating`) |
-| Knits (`knit`) | cotton jersey, cotton–spandex jersey (`cotton-spandex-jersey`), cotton piqué (`cotton-pique`), rib knit (`rib-knit`), cotton interlock (`cotton-interlock`), French terry (`french-terry`), cotton fleece (`fleece`), scuba knit (`scuba`) |
+| `light-woven` (Light wovens) | silk organza (`silk-organza`), polyester chiffon (`polyester-chiffon`), cotton voile (`cotton-voile`), polyester taffeta (`polyester-taffeta`), polyester georgette (`polyester-georgette`), silk satin, polyester crepe (`polyester-crepe`), viscose challis (`viscose-challis`) |
+| `medium-woven` (Medium wovens) | cotton poplin, stretch poplin (`stretch-poplin`), cotton oxford (`cotton-oxford`), linen (`linen`) |
+| `knit` (Knits) | cotton jersey, cotton–spandex jersey (`cotton-spandex-jersey`), cotton piqué (`cotton-pique`), rib knit (`rib-knit`), cotton interlock (`cotton-interlock`), French terry (`french-terry`), cotton fleece (`fleece`), scuba knit (`scuba`) |
+| `suiting` (Suiting and wool) | wool crepe (`wool-crepe`), wool suiting, wool flannel (`wool-flannel`), wool coating (`wool-coating`) |
+| `heavy-woven` (Heavy wovens) | stretch khaki (`stretch-twill`), cotton khaki (`cotton-twill`), corduroy (`corduroy`), velvet (`velvet`), denim, cotton canvas (`canvas`) |
 
 - **Data status.** As in ticket 18, the journal and PDF hosts were blocked from the agent's environment (a page fetch did not resolve), so only numbers that a web search excerpt quotes could be used. Each preset's `preset.<key>.source` says what a source gave and `preset.<key>.assumed` says every other value and the range it comes from. Most new values are assumed. What the sources gave:
   - Measured: the linen's weight, 190 g/m² (the plain-weave linen L1 of a study of drape and shear, Indian J. Fibre Text. Res. 48 (2023): 99–102; its L2 weighs 198 g/m²); the silk organza's drape coefficient, 87.2 % (Kim & Lee 2024, Fashion and Textiles 11:21: taffeta 81.4 %, faille 82.2 %, organza 87.2 % among 30 silks for Hanbok); a cotton single piqué's drape coefficient, 46.8 %, and a 163 g/m² single jersey's, 41.0 % (Assefa & Govindan 2020, J. Eng. Fibers Fabr. 15, 19.67 tex cotton).

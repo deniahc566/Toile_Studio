@@ -381,7 +381,7 @@ export async function fabricChecks(h) {
     // The field takes the focus after the click (the closed field takes it at the click first).
     await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'), null, { timeout: 5_000 });
     const text = (await list.innerText()).replace(/\s+/g, ' ');
-    const families = ['Light wovens', 'Shirt wovens', 'Heavy wovens', 'Wool', 'Knits'];
+    const families = ['Light wovens', 'Medium wovens', 'Knits', 'Suiting and wool', 'Heavy wovens'];
     const at = families.map((f) => text.indexOf(f));
     assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), `the families in order: ${text}`);
     const presets = await list.getByRole('option').count();

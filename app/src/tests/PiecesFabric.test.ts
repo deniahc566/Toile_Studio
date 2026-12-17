@@ -81,7 +81,7 @@ describe('Fabric from the pieces list (ticket 37)', () => {
     // Ticket 45: one submenu per family of the library, in the library's order.
     await waitFor(() => expect(item('Heavy wovens')).toBeTruthy());
     expect(item('Default fabric (Cotton poplin)')).toBeTruthy();
-    const families = ['Light wovens', 'Shirt wovens', 'Heavy wovens', 'Wool', 'Knits'];
+    const families = ['Light wovens', 'Medium wovens', 'Knits', 'Suiting and wool', 'Heavy wovens'];
     expect(items().map((el) => el.textContent?.trim()).filter((text) => families.includes(text ?? ''))).toEqual(families);
     await user.click(item('Heavy wovens'));
     await waitFor(() => expect(item('Denim')).toBeTruthy());
