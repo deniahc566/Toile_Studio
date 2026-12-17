@@ -101,7 +101,7 @@ export async function draftChecks(h) {
     assert.equal(await hint(page), 'Tap the first point or select Close piece. Select Cancel to stop.');
     assert.doesNotMatch(await hint(page), /Esc|Enter|Backspace|press/i);
 
-    // Touch targets of 44 px, at the top of the pane, in the middle, away from the draft.
+    // Touch targets of 44 px, at the top right of the pane, away from the draft.
     const box = await overlay(page).boundingBox();
     const tops = new Set();
     for (const name of ['Remove last point', 'Cancel', 'Close piece']) {
@@ -111,7 +111,7 @@ export async function draftChecks(h) {
     }
     assert.equal(tops.size, 1, 'one row in the 2D pane of an 11-inch iPad');
     assert.ok(box.y >= info.top && box.y - info.top <= 16, `at the top of the canvas: ${box.y} (canvas ${info.top})`);
-    assert.ok(Math.abs(box.x + box.width / 2 - (info.left + info.width / 2)) <= 1, 'in the middle');
+    assert.ok(Math.abs(info.left + info.width - (box.x + box.width) - 8) <= 1, 'at the right edge');
     const middle = at([(A[0] + B[0] + C[0]) / 3, (A[1] + B[1] + C[1]) / 3]);
     for (const [x, y] of [at(A), at(B), at(C), middle]) {
       assert.ok(!(x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height), 'the overlay covers no point of the draft');
