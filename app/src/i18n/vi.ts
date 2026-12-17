@@ -120,7 +120,6 @@ export const vi: Record<MessageKey, string> = {
 
   'draft.removeLast': 'Bỏ điểm cuối',
   'draft.closePiece': 'Đóng chi tiết',
-  'draft.addLine': 'Thêm đường nội vi',
   'draft.point': 'Thêm điểm',
   'draft.sewPoint': 'Chọn điểm',
   'draft.sewEdge': 'Chọn cạnh',

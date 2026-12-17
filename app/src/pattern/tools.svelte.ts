@@ -352,7 +352,7 @@ export class Tools {
         return {
           tool,
           open: line.pointCount > 0,
-          actions: [removeLastAction(() => marks.removeLast()), cancel, finishAction('draft.addLine', line.canFinish, () => marks.finish())],
+          actions: [removeLastAction(() => marks.removeLast()), cancel, finishAction('undo.addInternalLine', line.canFinish, () => marks.finish())],
           undoLabel: line.pointCount > 0 ? 'draft.point' : null,
           redoLabel: line.canPutBack ? 'draft.point' : null,
           undo: () => marks.removeLast(),

@@ -119,7 +119,6 @@ export const en = {
 
   'draft.removeLast': 'Remove last point',
   'draft.closePiece': 'Close piece',
-  'draft.addLine': 'Add internal line',
   'draft.point': 'Point',
   'draft.sewPoint': 'Point',
   'draft.sewEdge': 'Edge',
