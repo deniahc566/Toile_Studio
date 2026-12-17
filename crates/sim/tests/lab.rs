@@ -685,6 +685,9 @@ struct Drape {
     at_rest: bool,
     smallest: f64,
     crossings: usize,
+    /// The most contacts of the cloth with itself in a frame, read every 0.5 s while it settles
+    /// (ticket 46; 0 without the collision).
+    contacts: usize,
 }
 
 /// The edges of a cloth (the mesh `mesh`, slot `slots[v]` of its vertex `v`, at `x`) that pass
@@ -851,7 +854,13 @@ fn drape_run(
     if lowered {
         lower(&mut lab);
     }
-    let (value, seconds) = settle(&mut lab, coefficient, 0.002, max_seconds);
+    let contacts = std::cell::Cell::new(0);
+    let measure = |lab: &Lab| {
+        let found = lab.solver.contacts().map_or(0, |c| c.count());
+        contacts.set(contacts.get().max(found));
+        coefficient(lab)
+    };
+    let (value, seconds) = settle(&mut lab, measure, 0.002, max_seconds);
     let at_rest = seconds < max_seconds;
     let seconds = seconds + if lowered { LOWER_SECONDS } else { 0.0 };
     let outline: Vec<Vec3> = (0..mesh.boundary_len())
@@ -879,6 +888,7 @@ fn drape_run(
         at_rest,
         smallest,
         crossings: crossings(&mesh, &lab.slots, x),
+        contacts: contacts.get(),
     }
 }
 
@@ -1553,7 +1563,8 @@ fn the_drape_at_10_mm_does_not_fold_through_itself() {
     for (key, runs) in all {
         for (lowered, collide, run) in &runs {
             println!(
-                "drape {key}, h 10 mm, {}, {}: DC {:.1} % after {} s{}, {} edges through the cloth",
+                "drape {key}, h 10 mm, {}, {}: DC {:.1} % after {} s{}, {} edges through the cloth, \
+                 at most {} contacts",
                 if *lowered { "lowered" } else { "dropped flat" },
                 if *collide {
                     "colliding with itself"
@@ -1564,6 +1575,7 @@ fn the_drape_at_10_mm_does_not_fold_through_itself() {
                 run.seconds,
                 if run.at_rest { "" } else { " (not at rest)" },
                 run.crossings,
+                run.contacts,
             );
         }
         for (lowered, collide, run) in &runs {

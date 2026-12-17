@@ -31,7 +31,7 @@ export async function collideChecks(h) {
     const result = await page.evaluate(() => window.__toileSimulation.compare(40));
     console.log(
       `      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference} m, max move ${mm(result.maxMove)}; ` +
-        `contacts ${result.contacts.found} found, ${result.contacts.touching} pushing (the most in a step)`,
+        `contacts ${result.contacts.found} found, ${result.contacts.touching} pushing (the most in a frame)`,
     );
     assert.ok(result.contacts.touching > 20, `${result.contacts.touching} contacts pushed`);
     assert.ok(result.maxMove > 0.005, `the cloth moved ${result.maxMove} m`);

@@ -190,18 +190,20 @@ const CORNER_BITS: u32 = 3u;
 // The change of each element's energy over a step (ticket 42): the seam springs, then the
 // triangles, then the hinges. `element_energy` writes it, `update` adds up what each slot owns.
 @group(0) @binding(14) var<storage, read_write> changes: array<f32>;
-// The cloth's contacts with itself in a step (ticket 46, collide.rs): per slot its list (LIST
+// The cloth's contacts with itself in a frame (ticket 46, collide.rs): per slot its list (LIST
 // vec4: the count, then 3 per contact: its slots, its weights, its normal and the slot's corner),
 // then the positions at the start of the iteration (a vec4 per slot), then per patch its bounds
-// (BOUNDS vec4: the box's corners, the cone's axis and cosine) and the patches it may touch
-// (CANDIDATES vec4: the count, then 4 per vec4).
+// (BOUNDS vec4: the box's corners with the spread, the cone's axis and cosine, the mean
+// velocity), then per patch the patches it may touch (CANDIDATES vec4: the count, then 4 per
+// vec4), then per triangle its box (2 vec4).
 @group(0) @binding(15) var<storage, read_write> collisions: array<vec4<u32>>;
 // Written by the CPU when the pointer moves (gpu.rs `set_drag`).
 @group(0) @binding(16) var<uniform> drag: Drag;
 // The broad phase's data that does not change (collide.rs `Collision::words`): per slot 4 words
 // (its pattern position; its piece, layer, pin and patch; its rest distance to a seam), per
-// triangle its flags, per patch 4 words (its slots and triangles), the patches' slots, their
-// triangles, the links of the patches and the pieces sewn to each other (a bit per pair).
+// triangle its flags, per patch 6 words (its slots, triangles and region), the patches' slots,
+// their triangles, the links of the patches, the pieces sewn to each other (a bit per pair) and
+// the patches' regions.
 @group(0) @binding(17) var<storage, read> shape: array<u32>;
 
 // ---------------------------------------------------------------------------------------------

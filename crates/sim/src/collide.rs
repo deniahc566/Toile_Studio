@@ -9,12 +9,13 @@
 //! weights, so that the gap `g = Σ wⱼ xⱼ` is the vector between the two nearest points (VF: `1`
 //! and the triangle's barycentric weights with a minus; EE: `1 − s, s, −(1 − t), −t`), and a unit
 //! normal `n`. The weights and the normal are taken when the contact is found, at the start of
-//! the step, and stay for the step: the distance `d = n · g` is then linear in the positions, and
-//! the energy `½ k (r − d)²` for `d < r` (the paper's quadratic penalty) has the exact block
+//! the frame, and stay for its steps: the distance `d = n · g` is then linear in the positions,
+//! and the energy `½ k (r − d)²` for `d < r` (the paper's quadratic penalty) has the exact block
 //! `k wᵢ² n nᵀ`, positive semi-definite, as a seam spring has. The paper measures the distance
-//! again at each iteration, `|x − p(x)|`: in a step of 2.8 ms the nearest points and the normal
-//! hardly move, and a fixed side cannot flip when a vertex passes through the plane (the
-//! unsigned distance would push it on through, the paper needs its CCD pass to stop that). `r`
+//! again at each iteration, `|x − p(x)|`: in a frame of 16.7 ms the nearest points and the normal
+//! of a contact move little (its slots are within twice the contact distance), and a fixed side
+//! cannot flip when a vertex passes through the plane (the unsigned distance would push it on
+//! through, the paper needs its CCD pass to stop that). `r`
 //! is the contact distance: [`CLOTH_GAP`] and half of each fabric's thickness. Friction is the
 //! body's (IPC's lagged Coulomb friction) on the gap's motion along the surface over the step.
 //! Like the body's contact, the energy check of ticket 42 does not count it: the cloth does not
@@ -31,23 +32,30 @@
 //! a contact are neighbours if they are of one piece and their rest distance (in the pattern) is
 //! at most the contact's reach plus [`REST_SLACK`] (about 15 mm: a sheet bends, it does not fold
 //! onto them), or of two pieces sewn to each other and their rest distances to the seams of their
-//! pieces add up to at most that (the cloth across a seam, also while the seam is open). A
-//! contact counts no pair of neighbours. So a fold of a piece onto itself collides once its two
-//! sides are farther apart than that in the pattern, the edges of a seam do not push apart, and a
-//! facing sewn to a neckline lies on the front from about 7 mm below the seam.
+//! pieces add up to at most the reach plus [`SEAM_SLACK`] (the cloth across a seam, also while
+//! the seam is open). A contact counts no pair of neighbours. So a fold of a piece onto itself
+//! collides once its two sides are farther apart than that in the pattern, the edges of a seam do
+//! not push apart, and a facing sewn to a neckline lies on the front from about 12 mm below the
+//! seam.
 //!
 //! **Broad phase** (the same on the GPU and the CPU, without atomics, so that both find the same
 //! contacts in the same order): the slots of each piece are cut into patches by a grid in the
 //! pattern (about [`PATCH_SLOTS`] slots each, at most [`MAX_PATCHES`]); a triangle belongs to the
-//! patch of its first corner. In each step each patch gets its box and the cone of its
-//! triangles' normals (`patch_bounds`), then the patches it may touch (`patch_pairs`): their boxes
-//! are within the reach, and, for itself and its neighbours in the pattern or across a seam, the
-//! normals of the two turn by more than 60° (a surface that turns less cannot fold onto itself,
-//! after Volino and Magnenat-Thalmann 1994). Then each slot finds its own contacts
-//! (`find_contacts`, gather: one thread writes one list): as the vertex of a vertex–triangle
-//! contact, as a corner of the triangle of one, and as an end of an edge–edge contact, among the
-//! slots and triangles of those patches, the [`MAX_CONTACTS`] nearest. The same contact is found
-//! by each of its slots, with the same numbers.
+//! patch of its first corner. Once a frame, before its steps, each patch gets the box and the
+//! cone of the normals of its region (the triangles with a corner in it), the mean velocity of
+//! its slots and their spread about it, and each triangle its box (`patch_bounds`); then the
+//! patches it may touch (`patch_pairs`): their boxes are within the reach plus the most the two
+//! can close on each other in the frame ([`PatchBounds::closing`]), and, for itself and its
+//! neighbours in the pattern or across a seam, the normals of the two turn by more than 60° (a
+//! surface that turns less cannot fold onto itself, after Volino and Magnenat-Thalmann 1994).
+//! Then each slot finds its own contacts (`find_contacts`, gather: one thread writes one list;
+//! the GPU takes the slots in patch order, so that the threads of a group look at the same
+//! patches): its triangles and edges (its ring, at most [`RING`]) against the slots, triangles and
+//! edges of its patch's candidates, as the vertex of a vertex–triangle contact, as a corner of
+//! the triangle of one, and as an end of an edge–edge contact, the [`MAX_CONTACTS`] nearest within
+//! the reach plus the closing. The same contact is found by each of its slots, with the same
+//! numbers. The distance of each list's first contact is measured again at the end of each step:
+//! the next step's start uses it.
 //!
 //! **In the solve** each slot adds its list after its elements and before the body. The other
 //! slots of a contact are read as the iteration has them, except those of the slot's own colour
@@ -69,8 +77,8 @@ use crate::setup::{ClothSetup, Contact, KIND_TRIANGLE, Triangle, split_entry};
 /// is the sum of the radii of its two sides. Less, and the flat triangles of two layers on a
 /// curved body (a 20 mm edge on an arm of 26 mm bulges 1.9 mm) show through each other.
 pub const CLOTH_GAP: f32 = 0.002;
-/// A contact is found when its gap is less than this many times its contact distance (at the
-/// start of a step): the two sides may close that far in the step and still collide.
+/// A contact is found when its gap is less than this many times its contact distance (where a
+/// frame starts), plus the most its two sides can close on each other in the frame.
 pub const REACH: f32 = 2.0;
 /// Two slots of one piece are neighbours (no contact) while their rest distance is at most their
 /// distance now plus this, metres (see the module docs).
@@ -83,7 +91,7 @@ pub const SEAM_SLACK: f32 = 0.02;
 pub const MAX_CONTACTS: usize = 8;
 /// The patches that one patch may touch.
 pub const MAX_CANDIDATES: usize = 28;
-/// The most patches of a cloth: a patch looks at every other one in each step.
+/// The most patches of a cloth: a patch looks at every other one in each frame.
 pub const MAX_PATCHES: usize = 256;
 /// The slots of a patch (about).
 pub const PATCH_SLOTS: usize = 20;
@@ -629,7 +637,7 @@ pub fn cross3(a: Vec3, b: Vec3) -> Vec3 {
     )
 }
 
-/// The cloth's contacts in a step on the CPU (the GPU has them in its `collisions` buffer).
+/// The cloth's contacts in a frame on the CPU (the GPU has them in its `collisions` buffer).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ClothContacts {
     pub bounds: Vec<PatchBounds>,
