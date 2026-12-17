@@ -26,6 +26,16 @@ use crate::measure::{FabricType, HEAVY_WOVEN, KNIT, LIGHT_WOVEN, MEDIUM_WOVEN, S
 /// The fabric of a piece that has none.
 pub const DEFAULT_PRESET: &str = "cotton-poplin";
 
+/// The factors that fit three knits' bending to their measured drapes (ticket 64,
+/// [`BendingFrom::FittedToDrape`]): × ticket 45's estimate from the knit range of US patent
+/// 5,427,156.
+const JERSEY_FIT: f64 = 3.25;
+const PIQUE_FIT: f64 = 2.75;
+const INTERLOCK_FIT: f64 = 2.0;
+/// The other knits' bending is ticket 45's estimate × this: the geometric mean of the three fitted
+/// factors, rounded (each fitted knit needed two to three times its estimate).
+const KNIT_BENDING_FACTOR: f64 = 2.6;
+
 /// A measured bending rigidity, as the source gives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Bending {
@@ -123,7 +133,7 @@ pub struct FabricPreset {
 
 /// Where the bending of a preset comes from. The knits have one rule for the family (ticket 64):
 /// a knit with a measured drape coefficient is [`BendingFrom::FittedToDrape`], the others are
-/// [`BendingFrom::Assumed`] with ticket 45's estimate scaled by the fitted knits' mean factor.
+/// [`BendingFrom::Assumed`] with ticket 45's estimate × `KNIT_BENDING_FACTOR`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BendingFrom {
     /// Measured on this fabric (a KES or FAST `B`, a cantilever bending length): its measured
@@ -434,8 +444,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#a7adb5",
         weight: 150.0,
         bending: Bending::Kes {
-            warp: 0.065,
-            weft: 0.0325,
+            warp: 0.02 * JERSEY_FIT,
+            weft: 0.01 * JERSEY_FIT,
         },
         stretch: Stretch::E100 {
             warp: 8.0,
@@ -453,8 +463,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#e8e8e6",
         weight: 200.0,
         bending: Bending::Kes {
-            warp: 0.078,
-            weft: 0.039,
+            warp: 0.03 * KNIT_BENDING_FACTOR,
+            weft: 0.015 * KNIT_BENDING_FACTOR,
         },
         stretch: Stretch::E100 {
             warp: 20.0,
@@ -472,8 +482,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#1f3b63",
         weight: 200.0,
         bending: Bending::Kes {
-            warp: 0.11,
-            weft: 0.055,
+            warp: 0.04 * PIQUE_FIT,
+            weft: 0.02 * PIQUE_FIT,
         },
         stretch: Stretch::E100 {
             warp: 8.0,
@@ -491,8 +501,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#c9c2b8",
         weight: 220.0,
         bending: Bending::Kes {
-            warp: 0.052,
-            weft: 0.052,
+            warp: 0.02 * KNIT_BENDING_FACTOR,
+            weft: 0.02 * KNIT_BENDING_FACTOR,
         },
         stretch: Stretch::E100 {
             warp: 15.0,
@@ -510,8 +520,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#f0d9da",
         weight: 220.0,
         bending: Bending::Kes {
-            warp: 0.08,
-            weft: 0.05,
+            warp: 0.04 * INTERLOCK_FIT,
+            weft: 0.025 * INTERLOCK_FIT,
         },
         stretch: Stretch::E100 {
             warp: 10.0,
@@ -529,8 +539,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#9aa3ad",
         weight: 260.0,
         bending: Bending::Kes {
-            warp: 0.156,
-            weft: 0.104,
+            warp: 0.06 * KNIT_BENDING_FACTOR,
+            weft: 0.04 * KNIT_BENDING_FACTOR,
         },
         stretch: Stretch::E100 {
             warp: 8.0,
@@ -548,8 +558,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#55606e",
         weight: 300.0,
         bending: Bending::Kes {
-            warp: 0.208,
-            weft: 0.13,
+            warp: 0.08 * KNIT_BENDING_FACTOR,
+            weft: 0.05 * KNIT_BENDING_FACTOR,
         },
         stretch: Stretch::E100 {
             warp: 8.0,
@@ -567,8 +577,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#d8554b",
         weight: 300.0,
         bending: Bending::Kes {
-            warp: 0.39,
-            weft: 0.39,
+            warp: 0.15 * KNIT_BENDING_FACTOR,
+            weft: 0.15 * KNIT_BENDING_FACTOR,
         },
         stretch: Stretch::E100 {
             warp: 15.0,
@@ -848,6 +858,13 @@ mod tests {
         for t in FABRIC_TYPES {
             assert!(PRESETS.iter().any(|p| p.family == *t), "{}", t.key);
         }
+    }
+
+    #[test]
+    fn the_knit_factor_is_the_geometric_mean_of_the_fitted_ones() {
+        // Ticket 64: the knits with no measured drape take the fitted knits' mean factor.
+        let mean = (JERSEY_FIT * PIQUE_FIT * INTERLOCK_FIT).cbrt();
+        assert!((mean - KNIT_BENDING_FACTOR).abs() < 0.05, "{mean}");
     }
 
     #[test]
