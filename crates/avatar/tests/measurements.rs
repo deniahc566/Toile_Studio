@@ -66,9 +66,9 @@ fn the_default_is_the_table_and_measures_88_70_96() {
     let shape = Shape::sample();
     assert_eq!(shape.factors(), toile_avatar::mannequin::Factors::ONE);
     for (y, girth) in [
-        (shape.bust_y(), 0.88),
-        (shape.waist_y(), 0.70),
-        (shape.hip_y(), 0.96),
+        (shape.line_y(Measurement::Bust), 0.88),
+        (shape.line_y(Measurement::Waist), 0.70),
+        (shape.line_y(Measurement::Hip), 0.96),
     ] {
         assert!(
             (shape.girth(y) - girth).abs() < 5e-4,
@@ -93,9 +93,13 @@ fn the_mesh_has_the_measurements() {
         );
         assert!(bounds.min.y.abs() < 0.002, "{measurements:?}: on the floor");
         for (name, y, set) in [
-            ("bust", shape.bust_y(), measurements.bust),
-            ("waist", shape.waist_y(), measurements.waist),
-            ("hip", shape.hip_y(), measurements.hip),
+            ("bust", shape.line_y(Measurement::Bust), measurements.bust),
+            (
+                "waist",
+                shape.line_y(Measurement::Waist),
+                measurements.waist,
+            ),
+            ("hip", shape.line_y(Measurement::Hip), measurements.hip),
         ] {
             let field = shape.girth(y) * 100.0;
             let on_mesh = mesh_girth(&shape, &mesh, y as f32) * 100.0;
@@ -144,7 +148,8 @@ fn the_arms_stay_free_of_the_trunk() {
     // the side) there is air: the tape goes round the trunk alone.
     for measurements in shapes() {
         let shape = Shape::new(measurements);
-        for y in [shape.bust_y(), shape.waist_y(), shape.hip_y()] {
+        for y in [Measurement::Bust, Measurement::Waist, Measurement::Hip].map(|m| shape.line_y(m))
+        {
             let z = shape.torso_center_z(y);
             // From the trunk's side outward: first out of the trunk, then out of the whole body
             // before the arm begins (if the arm is at this height).
@@ -206,7 +211,7 @@ fn the_points_follow_the_shape() {
         }
         // The front torso point is at this shape's bust line.
         let front = avatar.point("torso-front").unwrap();
-        assert!((f64::from(front.position.y) - shape.bust_y()).abs() < 0.01);
+        assert!((f64::from(front.position.y) - shape.line_y(Measurement::Bust)).abs() < 0.01);
         // The right side mirrors the left.
         let (left, right) = (
             avatar.point("arm-left").unwrap(),

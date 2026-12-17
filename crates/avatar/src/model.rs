@@ -92,8 +92,8 @@ impl Avatar {
         bytes.extend_from_slice(MAGIC);
         bytes.extend_from_slice(&FORMAT.to_le_bytes());
         let m = self.measurements();
-        let f = self.shape.factors();
-        for value in [m.height, m.bust, m.waist, m.hip, f.bust, f.waist, f.hip] {
+        let f = self.shape.factors().0;
+        for value in [m.height, m.bust, m.waist, m.hip, f[0], f[1], f[2]] {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
         bytes.extend_from_slice(&(points.len() as u32).to_le_bytes());
@@ -158,11 +158,7 @@ impl Avatar {
         measurements
             .check()
             .map_err(|m| AvatarError(format!("the {} is out of range", m.name())))?;
-        let factors = Factors {
-            bust: factor_bust,
-            waist: factor_waist,
-            hip: factor_hip,
-        };
+        let factors = Factors([factor_bust, factor_waist, factor_hip]);
         if ![factor_bust, factor_waist, factor_hip]
             .iter()
             .all(|f| f.is_finite() && (0.2..=5.0).contains(f))

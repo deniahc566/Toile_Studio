@@ -14,9 +14,7 @@
 //!   the perimeter of its convex hull). The rows between and around follow smoothly (the
 //!   Catmull-Rom curve through the rows stays smooth: no kink); the shoulders move out with the
 //!   bust, so the arms keep their room; the tops of the thighs and the hip joints follow the hip.
-//!   The bust and waist sections are ellipses (their perimeter gives the factor at once); at the
-//!   hip line the thighs add to the torso, so its factor is found by a few measurements of the
-//!   field ([`Shape::girth`]).
+//!   The factors are found by a few measurements of the field ([`Shape::girth`]).
 //!
 //! [`Shape::generate`] turns a shape into a closed triangle mesh with surface nets on a [`CELL`]
 //! grid (scaled with the height); each vertex is moved onto the surface and gets the SDF gradient
@@ -66,14 +64,19 @@ pub struct Measurements {
 }
 
 impl Measurements {
-    /// The default mannequin (the one of Toile before ticket 44, and of a project file of
-    /// version 10 or older).
+    /// The default mannequin (the one of a project file of version 10 or older). The base
+    /// body's table is tuned to these girths.
     pub const DEFAULT: Self = Self {
         height: 175.0,
         bust: 88.0,
         waist: 70.0,
         hip: 96.0,
     };
+
+    /// The height over [`BASE_HEIGHT`]: the body is the base body scaled by this.
+    pub fn scale(&self) -> f64 {
+        self.height / 100.0 / BASE_HEIGHT
+    }
 
     /// The value of one measurement, cm.
     pub fn get(&self, measurement: Measurement) -> f64 {
@@ -145,11 +148,16 @@ impl Measurement {
     }
 }
 
-/// The heights of the hip, waist and bust lines of the base body, metres (rows of [`TORSO`]).
-const HIP_Y: f64 = 0.910;
-const WAIST_Y: f64 = 1.080;
-const BUST_Y: f64 = 1.260;
-const WAIST_ROW: usize = 4;
+/// The girths and their rows of [`TORSO`] (the line where the tape goes is the row's height).
+/// [`Factors`] are in this order.
+const GIRTH_ROWS: [(Measurement, usize); 3] = [
+    (Measurement::Bust, 6),
+    (Measurement::Waist, 4),
+    (Measurement::Hip, 2),
+];
+/// The index of the hip in [`GIRTH_ROWS`] (the legs follow its factor).
+const HIP: usize = 2;
+/// The row of the bust line (the shoulders follow its width).
 const BUST_ROW: usize = 6;
 
 /// The torso cross-sections of the base body from the crotch to the base of the neck: height y,
@@ -161,43 +169,33 @@ const BUST_ROW: usize = 6;
 const TORSO: [[f64; 4]; 11] = [
     [0.810, 0.050458, 0.042049, -0.028],
     [0.860, 0.126146, 0.082415, -0.036],
-    [HIP_Y, 0.147170, 0.107644, -0.040], // hip
+    [0.910, 0.147170, 0.107644, -0.040], // hip
     [0.990, 0.146078, 0.103549, -0.020],
-    [WAIST_Y, 0.126014, 0.095771, -0.002], // waist
+    [1.080, 0.126014, 0.095771, -0.002], // waist
     [1.170, 0.139145, 0.100830, 0.006],
-    [BUST_Y, 0.161357, 0.116984, 0.014], // bust
+    [1.260, 0.161357, 0.116984, 0.014], // bust
     [1.340, 0.158, 0.106, 0.002],
     [1.410, 0.140, 0.084, -0.012],
     [1.465, 0.090, 0.066, -0.016],
     [1.500, 0.060, 0.054, -0.014], // base of the neck
 ];
 
-/// How much of the bust's, the waist's or the hip's factor each torso row takes (the rest of
-/// the row stays): the rows near a line follow it, the shoulders and the neck less.
-const ROW_SHARE: [Share; 11] = [
-    Share::Hip(1.0),
-    Share::Hip(1.0),
-    Share::Hip(1.0),
-    Share::Between,
-    Share::Waist,
-    Share::Above,
-    Share::Bust(1.0),
-    Share::Bust(0.7),
-    Share::Bust(0.4),
-    Share::Bust(0.15),
-    Share::Bust(0.0),
+/// How much of the bust's, the waist's and the hip's change each torso row takes (in the order
+/// of [`GIRTH_ROWS`]): a row's factor is `1 + Σ weight × (factor − 1)`. The rows of a line take
+/// all of it, the rows between two lines half of each, the shoulders and the neck less.
+const ROW_WEIGHTS: [[f64; 3]; 11] = [
+    [0.0, 0.0, 1.0],
+    [0.0, 0.0, 1.0],
+    [0.0, 0.0, 1.0],
+    [0.0, 0.5, 0.5],
+    [0.0, 1.0, 0.0],
+    [0.5, 0.5, 0.0],
+    [1.0, 0.0, 0.0],
+    [0.7, 0.0, 0.0],
+    [0.4, 0.0, 0.0],
+    [0.15, 0.0, 0.0],
+    [0.0, 0.0, 0.0],
 ];
-
-#[derive(Debug, Clone, Copy)]
-enum Share {
-    Hip(f64),
-    /// The mean of the hip's and the waist's factor.
-    Between,
-    Waist,
-    /// The mean of the waist's and the bust's factor.
-    Above,
-    Bust(f64),
-}
 
 /// The shoulders move out by this share of the bust line's change of half width.
 const SHOULDER_SHARE: f64 = 0.5;
@@ -216,20 +214,13 @@ const LEG_BLEND: f64 = 0.10;
 /// target is this near the table keeps the table as it is.
 const GIRTH_TOLERANCE: f64 = 2.0e-4;
 
-/// The cross-section factors of a shape (see [`Shape`]): 1 is the base body's section.
+/// The cross-section factors of a shape at the bust, waist and hip lines (the order of
+/// [`GIRTH_ROWS`]; see [`Shape`]): 1 is the base body's section.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Factors {
-    pub bust: f64,
-    pub waist: f64,
-    pub hip: f64,
-}
+pub struct Factors(pub [f64; 3]);
 
 impl Factors {
-    pub const ONE: Factors = Factors {
-        bust: 1.0,
-        waist: 1.0,
-        hip: 1.0,
-    };
+    pub const ONE: Factors = Factors([1.0; 3]);
 }
 
 /// The mannequin for one set of measurements: its signed distance, its mesh and its
@@ -244,8 +235,6 @@ pub struct Shape {
     factors: Factors,
     /// The torso table of the unit body.
     torso: [[f64; 4]; 11],
-    /// The shoulder joint of the unit body (left side).
-    shoulder: DVec3,
     /// The left arm of the unit body, from the shoulder joint.
     arm: Arm,
 }
@@ -296,26 +285,22 @@ impl Shape {
     /// measurement of the field).
     pub fn with_factors(measurements: Measurements, factors: Factors) -> Shape {
         let mut torso = TORSO;
-        for (row, share) in torso.iter_mut().zip(ROW_SHARE) {
-            let factor = match share {
-                Share::Hip(share) => 1.0 + (factors.hip - 1.0) * share,
-                Share::Between => 0.5 * (factors.hip + factors.waist),
-                Share::Waist => factors.waist,
-                Share::Above => 0.5 * (factors.waist + factors.bust),
-                Share::Bust(share) => 1.0 + (factors.bust - 1.0) * share,
-            };
-            row[1] *= factor;
-            row[2] *= factor;
+        for (row, weights) in torso.iter_mut().zip(ROW_WEIGHTS) {
+            let change: f64 = weights
+                .iter()
+                .zip(factors.0)
+                .map(|(weight, factor)| weight * (factor - 1.0))
+                .sum();
+            row[1] *= 1.0 + change;
+            row[2] *= 1.0 + change;
         }
         let shift = SHOULDER_SHARE * (torso[BUST_ROW][1] - TORSO[BUST_ROW][1]);
-        let shoulder = SHOULDER + DVec3::new(shift, 0.0, 0.0);
         Shape {
             measurements,
-            scale: measurements.height / 100.0 / BASE_HEIGHT,
+            scale: measurements.scale(),
             factors,
             torso,
-            shoulder,
-            arm: Arm::new(shoulder),
+            arm: Arm::new(SHOULDER + DVec3::new(shift, 0.0, 0.0)),
         }
     }
 
@@ -369,17 +354,14 @@ impl Shape {
         self.leg(p / self.scale) * self.scale
     }
 
-    /// The heights of the hip, waist and bust lines, metres.
-    pub fn hip_y(&self) -> f64 {
-        HIP_Y * self.scale
-    }
-
-    pub fn waist_y(&self) -> f64 {
-        WAIST_Y * self.scale
-    }
-
-    pub fn bust_y(&self) -> f64 {
-        BUST_Y * self.scale
+    /// The height of the line where the tape takes `measurement`, metres: the bust, waist or
+    /// hip line; for the height, the top of the head.
+    pub fn line_y(&self, measurement: Measurement) -> f64 {
+        GIRTH_ROWS
+            .iter()
+            .find(|(m, _)| *m == measurement)
+            .map_or(BASE_HEIGHT, |&(_, row)| TORSO[row][0])
+            * self.scale
     }
 
     /// The forward offset of the torso's section center at height `y`, metres.
@@ -389,7 +371,7 @@ impl Shape {
 
     /// The shoulder joint (left side), metres.
     pub fn shoulder_joint(&self) -> DVec3 {
-        self.shoulder * self.scale
+        self.arm.shoulder * self.scale
     }
 
     /// The length of the upper arm, metres.
@@ -448,7 +430,7 @@ impl Shape {
             .iter()
             .map(|r| r[3] - r[2])
             .fold(f64::MAX, f64::min);
-        let out = (self.shoulder.x - SHOULDER.x).max(0.0);
+        let out = (self.arm.shoulder.x - SHOULDER.x).max(0.0);
         let forward = (front - base_front).max(0.0);
         let backward = (base_back - back).max(0.0);
         (
@@ -550,12 +532,12 @@ impl Shape {
         let slope = round_cone(
             p,
             DVec3::new(0.05, 1.455, -0.02),
-            self.shoulder + DVec3::new(-0.01, 0.015, 0.0),
+            self.arm.shoulder + DVec3::new(-0.01, 0.015, 0.0),
             0.045,
             0.05,
         );
         let deltoid = ellipsoid(
-            p - (self.shoulder + DVec3::new(0.008, -0.01, 0.0)),
+            p - (self.arm.shoulder + DVec3::new(0.008, -0.01, 0.0)),
             DVec3::new(0.055, 0.065, 0.058),
         );
         smooth_min(slope, deltoid, 0.03)
@@ -579,11 +561,11 @@ impl Shape {
 
     /// The hip joint of the unit body: out with the hip's factor.
     fn hip_joint_unit(&self) -> DVec3 {
-        DVec3::new(HIP_JOINT.x * self.factors.hip, HIP_JOINT.y, HIP_JOINT.z)
+        DVec3::new(HIP_JOINT.x * self.factors.0[HIP], HIP_JOINT.y, HIP_JOINT.z)
     }
 
     fn leg(&self, p: DVec3) -> f64 {
-        let hip_factor = self.factors.hip;
+        let hip_factor = self.factors.0[HIP];
         let (hip, knee) = (self.hip_joint_unit(), KNEE);
         let ankle = DVec3::new(0.102, 0.085, -0.018);
         // The thigh's top sphere grows less than the hip: it reaches up toward the waist.
@@ -800,67 +782,48 @@ impl Shape {
     }
 }
 
-/// The factors that give the girths of `measurements` (see [`Shape`]). The bust and waist
-/// sections are ellipses: their perimeter gives the first factor. At the hip line the thighs add
-/// to the torso (the fillet), and at the other lines a fillet can add a little for a large hip or
-/// bust: each line's girth is measured on the field and its factor corrected (secant steps) until
-/// every line is within [`GIRTH_TOLERANCE`]. A line already within it keeps its factor (the
-/// default shape keeps the table: factors of 1).
+/// The factors that give the girths of `measurements` (see [`Shape`]). The base body measures
+/// the default girths, so a girth over the default's is the first factor (exact for the bust and
+/// waist, which are ellipses; at the hip line the thighs add to the torso). Then each line's
+/// girth is measured on the field and its factor corrected (secant steps) until every line is
+/// within [`GIRTH_TOLERANCE`]; a line already within it keeps its factor.
 fn calibrate(measurements: Measurements) -> Factors {
-    let scale = measurements.height / 100.0 / BASE_HEIGHT;
-    // The girths of the unit body, metres.
-    let target = |cm: f64| cm / 100.0 / scale;
-    let targets = [
-        target(measurements.bust),
-        target(measurements.waist),
-        target(measurements.hip),
-    ];
-    let lines = [BUST_Y, WAIST_Y, HIP_Y];
-    let ellipse = |row: usize| ellipse_perimeter(TORSO[row][1], TORSO[row][2]);
-    let first = |target: f64, base: f64| {
-        if (target - base).abs() <= GIRTH_TOLERANCE {
+    // The girths of the unit body and of the base body, metres.
+    let scale = measurements.scale();
+    let target = GIRTH_ROWS.map(|(m, _)| measurements.get(m) / 100.0 / scale);
+    let base = GIRTH_ROWS.map(|(m, _)| Measurements::DEFAULT.get(m) / 100.0);
+    let mut factors = Factors([0, 1, 2].map(|i| {
+        if (target[i] - base[i]).abs() <= GIRTH_TOLERANCE {
             1.0
         } else {
-            target / base
+            target[i] / base[i]
         }
-    };
-    let mut factors = [
-        first(targets[0], ellipse(BUST_ROW)),
-        first(targets[1], ellipse(WAIST_ROW)),
-        1.0,
-    ];
-    let make = |f: [f64; 3]| Factors {
-        bust: f[0],
-        waist: f[1],
-        hip: f[2],
-    };
+    }));
     // The last factor and girth of each line (for the secant).
     let mut last: [Option<(f64, f64)>; 3] = [None; 3];
     for _ in 0..12 {
-        let shape = Shape::with_factors(measurements, make(factors));
-        let mut done = true;
+        let shape = Shape::with_factors(measurements, factors);
         let mut next = factors;
-        for line in 0..3 {
-            let girth = shape.unit_girth(lines[line]);
-            let error = targets[line] - girth;
+        for (i, &(_, row)) in GIRTH_ROWS.iter().enumerate() {
+            let girth = shape.unit_girth(TORSO[row][0]);
+            let error = target[i] - girth;
             if error.abs() <= GIRTH_TOLERANCE {
                 continue;
             }
-            done = false;
-            let f = factors[line];
-            next[line] = match last[line] {
+            let f = factors.0[i];
+            next.0[i] = match last[i] {
                 Some((f0, g0)) if (girth - g0).abs() > 1e-9 => f + error * (f - f0) / (girth - g0),
-                _ => f * targets[line] / girth,
+                _ => f * target[i] / girth,
             }
             .clamp(0.3, 3.0);
-            last[line] = Some((f, girth));
+            last[i] = Some((f, girth));
         }
-        if done {
+        if next == factors {
             break;
         }
         factors = next;
     }
-    make(factors)
+    factors
 }
 
 /// The arm direction (left arm), down and out.
@@ -954,13 +917,6 @@ pub fn hull_perimeter(mut points: Vec<DVec2>) -> f64 {
     }
     let n = hull.len();
     (0..n).map(|i| hull[i].distance(hull[(i + 1) % n])).sum()
-}
-
-/// The perimeter of an ellipse with half axes `a` and `b` (Ramanujan's second approximation:
-/// within 10⁻⁹ of it for the torso's sections).
-pub fn ellipse_perimeter(a: f64, b: f64) -> f64 {
-    let h = ((a - b) / (a + b)).powi(2);
-    std::f64::consts::PI * (a + b) * (1.0 + 3.0 * h / (10.0 + (4.0 - 3.0 * h).sqrt()))
 }
 
 // ---- SDF primitives (after Inigo Quilez) ----
@@ -1088,17 +1044,17 @@ mod tests {
         // The same girths for the height: the same unit body, scaled by 1.1.
         assert!((tall.scale() - 1.1).abs() < 1e-12);
         let f = tall.factors();
-        for factor in [f.bust, f.waist, f.hip] {
+        for factor in f.0 {
             assert!((factor - 1.0).abs() < 1e-3, "{f:?}");
         }
         let p = DVec3::new(0.12, 1.2, 0.05);
         let d = tall.distance(p * 1.1);
         assert!((d - distance(p) * 1.1).abs() < 2e-4, "{d}");
-        assert!((tall.bust_y() - 1.26 * 1.1).abs() < 1e-12);
+        assert!((tall.line_y(Measurement::Bust) - 1.26 * 1.1).abs() < 1e-12);
     }
 
     #[test]
-    fn the_hull_of_a_square_and_the_perimeter_of_a_circle() {
+    fn the_hull_of_a_square() {
         let square = vec![
             DVec2::new(0.0, 0.0),
             DVec2::new(1.0, 0.0),
@@ -1108,9 +1064,5 @@ mod tests {
             DVec2::new(0.5, 0.0),
         ];
         assert!((hull_perimeter(square) - 4.0).abs() < 1e-12);
-        let circle = ellipse_perimeter(1.0, 1.0);
-        assert!((circle - std::f64::consts::TAU).abs() < 1e-12);
-        // An ellipse of 2 × 1 (half axes): 9.68845 (the exact value to six digits).
-        assert!((ellipse_perimeter(2.0, 1.0) - 9.688448).abs() < 1e-6);
     }
 }

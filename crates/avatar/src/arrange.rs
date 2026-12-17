@@ -30,7 +30,7 @@ use std::f64::consts::TAU;
 
 use glam::{DVec2, DVec3, Vec3};
 
-use crate::mannequin::{self, Shape, outer_surface};
+use crate::mannequin::{self, Measurement, Shape, outer_surface};
 
 /// The distance of a placed piece from its wrap cylinder when it is placed, mm.
 pub const DEFAULT_OFFSET_MM: f64 = 30.0;
@@ -359,7 +359,8 @@ struct Spec {
 
 fn specs(shape: &Shape) -> Vec<Spec> {
     let s = shape.scale();
-    let (bust_y, waist_y, hip_y) = (shape.bust_y(), shape.waist_y(), shape.hip_y());
+    let [bust_y, waist_y, hip_y] =
+        [Measurement::Bust, Measurement::Waist, Measurement::Hip].map(|m| shape.line_y(m));
     let (shoulder, upper_arm) = (shape.shoulder_joint(), shape.upper_arm());
     let (hip_joint, knee) = (shape.hip_joint(), shape.knee());
     let torso_center = |y: f64| DVec3::new(0.0, 0.0, shape.torso_center_z(y));

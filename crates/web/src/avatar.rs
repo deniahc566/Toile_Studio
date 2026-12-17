@@ -158,9 +158,9 @@ impl ViewportCanvas {
         to_js(&AvatarState {
             mannequin: self.avatar.measurements().into(),
             girths: Girths {
-                bust: cm(shape.bust_y()),
-                waist: cm(shape.waist_y()),
-                hip: cm(shape.hip_y()),
+                bust: cm(shape.line_y(Measurement::Bust)),
+                waist: cm(shape.line_y(Measurement::Waist)),
+                hip: cm(shape.line_y(Measurement::Hip)),
             },
             points: self
                 .avatar
