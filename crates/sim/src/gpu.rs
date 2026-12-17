@@ -1307,6 +1307,23 @@ mod tests {
     }
 
     #[test]
+    fn the_shader_constants_are_the_cpu_ones() {
+        let module = module();
+        let value = |name: &str| {
+            let (_, constant) = module
+                .constants
+                .iter()
+                .find(|(_, c)| c.name.as_deref() == Some(name))
+                .unwrap_or_else(|| panic!("{name}"));
+            match module.global_expressions[constant.init] {
+                naga::Expression::Literal(naga::Literal::F32(v)) => v,
+                ref other => panic!("{name}: {other:?}"),
+            }
+        };
+        assert_eq!(value("FOLD_CAP"), crate::energy::FOLD_CAP);
+    }
+
+    #[test]
     fn the_default_limits_are_enough() {
         assert_eq!(check_limits(&wgpu::Limits::default()), Ok(()));
         let small = wgpu::Limits {

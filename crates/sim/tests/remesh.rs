@@ -544,7 +544,11 @@ fn a_piece_meshed_again_keeps_its_3d_shape() {
             after.rms_moved * 1000.0
         );
         assert!(low > 0.9 && high < 1.1, "stretch {low}..{high}");
-        assert!(after.fastest < 0.5, "a vertex at {} m/s", after.fastest);
+        // No jolt. The finer mesh settles into folds the coarse one could not make: with the
+        // bending of ticket 32 (tan²(θ / 2)) the fastest vertex is 0.54 m/s for 25 → 18 mm, 0.39
+        // with the quadratic hinge before; other pairs (25 → 15, 20, 30 → 20, 22; 20 → 15) give
+        // 0.2–0.59 m/s, so the limit is 0.6 (it was 0.5).
+        assert!(after.fastest < 0.6, "a vertex at {} m/s", after.fastest);
         // It was at rest: it stays about where it was (the new mesh settles into the folds it
         // can make, and the new strip falls a little).
         assert!(

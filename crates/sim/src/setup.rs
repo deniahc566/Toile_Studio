@@ -71,15 +71,22 @@ pub struct Triangle {
     pub stiffness: [f32; 4],
 }
 
-/// One bending hinge (32 bytes): the two triangles on an inner edge. Its energy is
-/// `½ |Σ w_j x_j|²` (the quadratic bending model of Bergou et al. 2006, flat rest shape); its
-/// gradient for corner `c` is `w_c Σ w_j x_j`, its Hessian `w_c² I` (constant).
+/// One bending hinge (32 bytes): the two triangles on an inner edge (ticket 32). With the
+/// cotangent weights `w_j` of Bergou et al. 2006 (scaled by `√(k / (A0 + A1))`, flat rest shape),
+/// `s = Σ w_j x_j` measures the fold: for two triangles folded by θ without stretching,
+/// `|s| = S sin(θ / 2)` with `S = 2 |e| √(k / (A0 + A1))`, whatever their shape. The energy is
+/// `½ S² tan²(θ / 2)` through `q = |s|² / S²` ([`crate::energy::hinge_energy`]): the energy of a
+/// discrete shell with `2 tan(θ / 2)` for the angle, `½ k |e|² / (A0 + A1) (2 tan(θ / 2))²`, which
+/// is the plate energy on a smooth bend and grows without bound as a fold closes. The quadratic
+/// model before (`½ |s|²`, sin²(θ / 2)) made a fold over few edges too cheap: at the default 20 mm
+/// mesh edge the light fabrics draped far too much.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct Hinge {
     /// The two vertices of the edge, then the two opposite vertices.
     pub v: [u32; 4],
-    /// The weights (cotangent weights scaled by the stiffness and the area), √(N·m)/m.
+    /// The weights of the first three corners, √(N·m)/m (the fourth is minus their sum,
+    /// [`crate::energy::hinge_weight`]), then `1 / S²` (1/J; 0 for a hinge without stiffness).
     pub w: [f32; 4],
 }
 
@@ -577,45 +584,84 @@ impl Builder {
     }
 }
 
-/// The bending stiffness of the hinge on an edge (N·m). `edge` is in the warp/weft frame; `u` is
-/// the warp share of the direction across it (1 for an edge along the weft, which bends the warp
-/// threads). A hinge does not see only the curvature across its edge (an equilateral hinge
-/// measures `κ_along − 3 κ_across`), so the plain mix `bend_warp u + bend_weft (1 − u)` let the
-/// other direction in: a weft cylinder stored up to `bend_warp / 3 + 2 bend_weft / 3` (the
-/// cantilever test of `tests/lab.rs` found it). The share `u + 4u(1 − u)(2u − 1)` makes a warp
-/// and a weft cylinder exact on the mesher's hexagonal lattice in both orientations and on
-/// evenly spread edge directions (within 10 % at any grain angle, outline included); the two
-/// shares still add up to 1 (an isotropic fabric is unchanged). A share runs from −0.21 to 1.21,
-/// so the stiffness stays positive while the warp/weft bending ratio is between 1 / 5.8 and 5.8;
-/// beyond, it is clamped at 0.
+/// The largest warp/weft bending ratio (and its inverse) that the hinges follow on an equilateral
+/// lattice; beyond, [`bend_stiffness`] keeps the geometric mean and takes this ratio.
+pub const BEND_RATIO: f64 = 9.0;
+
+/// The bending stiffness of the hinge on an edge (N·m). `edge` is in the warp/weft frame; `c` is
+/// `2u − 1`, `u` the warp share of the direction across it (1 for an edge along the weft, which
+/// bends the warp threads).
+///
+/// A hinge does not see only the curvature across its edge (an equilateral hinge measures
+/// `κ_along − 3 κ_across`), so the plain mix `bend_warp u + bend_weft (1 − u)` let the other
+/// direction in (a weft cylinder stored up to `bend_warp / 3 + 2 bend_weft / 3`). With
+/// `B = (Bw + Bf) / 2 + (Bw − Bf)(3c/2 − c³) + |Bw − Bf| (1 − c²)² (4c² − 1) / 3` a warp and a weft
+/// cylinder store their plate energy exactly on an equilateral lattice at any grain angle. The
+/// first two terms are ticket 25's share `u + 4u(1 − u)(2u − 1)`, which went below 0 beyond a
+/// ratio of 5.8; the last term (ticket 32) is invisible to the cylinders on the lattice and keeps
+/// the smallest stiffness at `(9 Bf − Bw) / 8` (for Bw ≥ Bf), the most that a stiffness per edge
+/// can keep: on the lattice at grain 0 the weft cylinder already gets `Bw / 9` from the edges
+/// along the weft. So no hinge goes below 0 up to a ratio of [`BEND_RATIO`]; beyond, the
+/// stiffnesses keep their geometric mean at the ratio 9 (a cylinder off by `√(ratio / 9)`: 5 %
+/// at 10, 49 % at 20). The mesher's edges spread about ±10° from the lattice directions, which
+/// the leak's cancellation does not survive: on a meshed square (any grain angle, either way
+/// round) the soft cylinder stores up to 1.14 × its plate energy at a ratio of 2, 1.34 × at 5,
+/// 1.7 × at 10 and 2.4 × at 20 (`tests/lab.rs`; ticket 25's rule: 1.15, 1.42, 2.2 and 4.1 ×).
+/// Near and above 9 the edges at 60° from the stiff direction have little or no stiffness, so a
+/// fold along them is too cheap.
 fn bend_stiffness(fabric: &Fabric, edge: DVec2) -> f64 {
     let d = edge.normalize_or_zero();
-    // d = (along warp, along weft); the direction across the edge is (−d.y, d.x).
-    let u = d.y * d.y;
-    let share = |u: f64| u + 4.0 * u * (1.0 - u) * (2.0 * u - 1.0);
-    (fabric.bend_warp as f64 * share(u) + fabric.bend_weft as f64 * share(1.0 - u)).max(0.0)
+    // d = (along warp, along weft); the direction across the edge is (−d.y, d.x): u = d.y².
+    let c = 2.0 * d.y * d.y - 1.0;
+    let (warp, weft) = bend_pair(fabric.bend_warp as f64, fabric.bend_weft as f64);
+    let odd = 1.5 * c - c * c * c;
+    let even = (1.0 - c * c).powi(2) * (4.0 * c * c - 1.0) / 3.0;
+    // Rounding only: the smallest value is (9 Bf − Bw) / 8 ≥ 0.
+    (0.5 * (warp + weft) + (warp - weft) * odd + (warp - weft).abs() * even).max(0.0)
+}
+
+/// The warp and weft stiffnesses that the hinges use: the fabric's, or for a ratio beyond
+/// [`BEND_RATIO`] the pair with the same geometric mean at that ratio.
+fn bend_pair(warp: f64, weft: f64) -> (f64, f64) {
+    let (warp, weft) = (warp.max(0.0), weft.max(0.0));
+    if warp > BEND_RATIO * weft || weft > BEND_RATIO * warp {
+        let mean = (warp * weft).sqrt();
+        let k = BEND_RATIO.sqrt();
+        if warp > weft {
+            (mean * k, mean / k)
+        } else {
+            (mean / k, mean * k)
+        }
+    } else {
+        (warp, weft)
+    }
 }
 
 /// The weights of a hinge `[e0, e1, o0, o1]` (edge e0–e1, o0 opposite in the first triangle, o1
-/// in the second): the cotangent weights `K` of Bergou et al. scaled so that the energy
-/// `½ |Σ w_j x_j|²` is `½ k / (A0 + A1) · |Σ K_j x_j|²`. With this scale a mesh bent into a
-/// cylinder of radius R stores `k / (2 R²)` joules per square metre, the plate energy (the paper's
-/// `3 / (A0 + A1)` is three times that; see the test `bending_matches_the_plate_energy`).
-fn hinge_weights([x0, x1, x2, x3]: [DVec2; 4], area: f64, stiffness: f64) -> [f64; 4] {
+/// in the second), see [`Hinge`]: the cotangent weights `K` of Bergou et al. scaled by
+/// `√(k / (A0 + A1))` (the first three; the fourth is minus their sum), then `1 / S²` with
+/// `S = 2 |e| √(k / (A0 + A1))`. With this scale a mesh bent into a cylinder of radius R stores
+/// `k / (2 R²)` joules per square metre, the plate energy (the paper's `3 / (A0 + A1)` is three
+/// times that; see the test `bending_matches_the_plate_energy`).
+pub(crate) fn hinge_weights([x0, x1, x2, x3]: [DVec2; 4], area: f64, stiffness: f64) -> [f64; 4] {
     let cot = |a: DVec2, b: DVec2| a.dot(b) / a.perp_dot(b).abs().max(1.0e-18);
     // Angles at x0 and x1 in the first (alpha, beta) and the second (gamma, delta) triangle.
     let alpha = cot(x1 - x0, x2 - x0);
     let beta = cot(x0 - x1, x2 - x1);
     let gamma = cot(x1 - x0, x3 - x0);
     let delta = cot(x0 - x1, x3 - x1);
-    let k = [
-        beta + delta,
-        alpha + gamma,
-        -(alpha + beta),
-        -(gamma + delta),
-    ];
-    let scale = (stiffness / area.max(1.0e-18)).sqrt();
-    k.map(|k| k * scale)
+    let scale2 = stiffness / area.max(1.0e-18);
+    let edge2 = (x1 - x0).length_squared();
+    if !(scale2 > 0.0 && edge2 > 0.0) {
+        return [0.0; 4];
+    }
+    let scale = scale2.sqrt();
+    [
+        (beta + delta) * scale,
+        (alpha + gamma) * scale,
+        -(alpha + beta) * scale,
+        1.0 / (4.0 * edge2 * scale2),
+    ]
 }
 
 /// The adjacency of the slots (see the module docs).
@@ -652,4 +698,46 @@ fn adjacency(
         adjacency.extend(list);
     }
     adjacency
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hinge_has_the_stiffness_of_its_direction_and_none_below_zero_at_any_ratio() {
+        // Across an edge along the weft the warp bends: Bw; along the warp, Bf. The smallest
+        // stiffness, at 60° from the stiff direction, is (9 Bf − Bw) / 8 of the pair the hinges
+        // use: 0 or more at any ratio, so the `max(0)` in `bend_stiffness` is only for rounding.
+        for ratio in [0.05f64, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 9.0, 10.0, 20.0] {
+            let fabric = Fabric {
+                bend_warp: (1.0e-5 * ratio) as f32,
+                bend_weft: 1.0e-5,
+                ..Fabric::COTTON
+            };
+            let (warp, weft) = bend_pair(fabric.bend_warp as f64, fabric.bend_weft as f64);
+            let scale = warp.max(weft);
+            assert!((warp / weft - ratio.clamp(1.0 / BEND_RATIO, BEND_RATIO)).abs() < 1.0e-6);
+            assert!(
+                ((warp * weft).sqrt() / (fabric.bend_warp as f64 * 1.0e-5).sqrt() - 1.0).abs()
+                    < 1.0e-6
+            );
+            let along_weft = bend_stiffness(&fabric, DVec2::Y);
+            let along_warp = bend_stiffness(&fabric, DVec2::X);
+            assert!((along_weft - warp).abs() < 1.0e-9 * scale, "{ratio}");
+            assert!((along_warp - weft).abs() < 1.0e-9 * scale, "{ratio}");
+            let lowest = (0..=720)
+                .map(|i| {
+                    let a = (i as f64 * 0.25).to_radians();
+                    bend_stiffness(&fabric, DVec2::new(a.cos(), a.sin()))
+                })
+                .fold(f64::MAX, f64::min);
+            let expected = (9.0 * warp.min(weft) - warp.max(weft)) / 8.0;
+            assert!(expected >= -1.0e-12 * scale, "{ratio}: {expected}");
+            assert!(
+                (lowest - expected.max(0.0)).abs() < 1.0e-6 * scale,
+                "{ratio}: {lowest}"
+            );
+        }
+    }
 }

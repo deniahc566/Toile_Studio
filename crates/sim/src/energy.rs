@@ -7,7 +7,9 @@
 //!   deformation gradient, no Poisson coupling). The Hessian block is made positive
 //!   semi-definite: the strain part `Σ ∂Eᵀ C ∂E` always is, and the stress part `(gᵀ S g) I` is
 //!   kept only when positive (it is negative under compression, where the cloth buckles).
-//! - Bending: the quadratic model of Bergou et al. 2006 (constant Hessian), see [`crate::Hinge`].
+//! - Bending (ticket 32): per hinge `½ S² tan²(θ / 2)`, the discrete-shell energy with
+//!   `2 tan(θ / 2)` in the place of the angle, measured through the cotangent weights of
+//!   Bergou et al. 2006, see [`crate::Hinge`] and [`hinge_energy`].
 //! - Seams (ticket 16): a zero-length spring per sewn pair, `½ k |Σ w_j x_j|²` (constant
 //!   Hessian), see [`crate::Spring`]; its stiffness rises while it is open and closes slowly
 //!   ([`sew_stiffness`]); a damper on its gap keeps it from closing faster than
@@ -62,15 +64,64 @@ pub fn membrane_force(t: &Triangle, corner: u32, x: [Vec3; 3]) -> (Vec3, Mat3) {
     (gradient, hessian)
 }
 
-/// The bending energy of a hinge, J.
-pub fn hinge_energy(hinge: &Hinge, x: [Vec3; 4]) -> f32 {
-    let s = hinge_sum(hinge, x);
-    0.5 * s.dot(s)
+/// The largest fold a hinge's energy follows exactly: `q = sin²(θ / 2)` of 168.5°. Beyond it
+/// (a fold of more than 168.5°, or a hinge stretched open) the energy goes on with the slope it has
+/// there (quadratic in `s`), so that it stays finite and convex. With 0.97 (160°) a silk satin at
+/// 20 mm edges settled once in ten starts into a collapsed drape with hinges at up to 172°.
+pub const FOLD_CAP: f32 = 0.99;
+
+/// The weight of `corner` (0–3) in a hinge ([`Hinge::w`]): the fourth is minus the sum of the
+/// others (the cotangent weights add up to 0).
+pub fn hinge_weight(hinge: &Hinge, corner: u32) -> f32 {
+    if corner < 3 {
+        hinge.w[corner as usize]
+    } else {
+        -(hinge.w[0] + hinge.w[1] + hinge.w[2])
+    }
 }
 
-/// `Σ w_j x_j`: the gradient for corner `c` is `w_c` times this.
+/// `s = Σ w_j x_j`, taken from the fourth corner (the weights add up to 0): for a hinge folded
+/// without stretching, `|s|² / S² = sin²(θ / 2)`, θ the angle between the two triangles' planes
+/// (0 when flat), see [`crate::Hinge`].
 pub fn hinge_sum(hinge: &Hinge, x: [Vec3; 4]) -> Vec3 {
-    x[0] * hinge.w[0] + x[1] * hinge.w[1] + x[2] * hinge.w[2] + x[3] * hinge.w[3]
+    (x[0] - x[3]) * hinge.w[0] + (x[1] - x[3]) * hinge.w[1] + (x[2] - x[3]) * hinge.w[2]
+}
+
+/// The bending energy of a hinge, J: `½ S² Ψ(q)` with `q = |s|² / S²` (sin²(θ / 2)) and
+/// `Ψ(q) = q / (1 − q)` (tan²(θ / 2)) up to [`FOLD_CAP`], then linear in `q`.
+pub fn hinge_energy(hinge: &Hinge, x: [Vec3; 4]) -> f32 {
+    let s = hinge_sum(hinge, x);
+    let ss = s.dot(s);
+    let inv = hinge.w[3];
+    let q = ss * inv;
+    if q <= FOLD_CAP {
+        return 0.5 * ss / (1.0 - q);
+    }
+    let r = 1.0 / (1.0 - FOLD_CAP);
+    0.5 * (ss * r * r - FOLD_CAP * r * (r - 1.0) / inv)
+}
+
+/// The gradient of a hinge's energy for `corner` and its Hessian block (positive semi-definite),
+/// exact: with `r = 1 / (1 − q)` (q at most [`FOLD_CAP`]), the gradient is `r² w s` and the block
+/// `r² w² I + 4 r³ / S² (w s)(w s)ᵀ` (Ψ' = r², Ψ'' = 2 r³), without the second term beyond the
+/// cap, where Ψ is linear (kept there, that term grows with q, and a jersey drape at 20 mm blew
+/// up). The same operations as the hinge part of `solve` in `solver.wgsl`.
+pub fn hinge_force(hinge: &Hinge, corner: u32, x: [Vec3; 4]) -> (Vec3, Mat3) {
+    let s = hinge_sum(hinge, x);
+    let w = hinge_weight(hinge, corner);
+    let q = s.dot(s) * hinge.w[3];
+    let r = 1.0 / (1.0 - q.min(FOLD_CAP));
+    let g = r * r;
+    let curve = if q <= FOLD_CAP {
+        4.0 * r * g * hinge.w[3]
+    } else {
+        0.0
+    };
+    let ws = s * w;
+    (
+        ws * g,
+        Mat3::from_diagonal(Vec3::splat(w * w * g)) + outer(ws, ws * curve),
+    )
 }
 
 /// The gap of a seam spring (ticket 16): `Σ w_j x_j`, from its place on the other side to its
@@ -342,6 +393,129 @@ mod tests {
                     "corner {corner} axis {axis}: {column} vs {exact}"
                 );
             }
+        }
+    }
+
+    /// A hinge of stiffness `k` on a flat quad that is not symmetric: the edge (0,0)–(0.02,0),
+    /// opposite vertices above and below; returns it, |e|² / (A0 + A1), and the rest positions.
+    fn hinge(k: f64) -> (Hinge, f64, [glam::DVec2; 4]) {
+        use glam::DVec2;
+        let rest = [
+            DVec2::new(0.0, 0.0),
+            DVec2::new(0.02, 0.0),
+            DVec2::new(0.006, 0.015),
+            DVec2::new(0.013, -0.011),
+        ];
+        let area = 0.5 * 0.02 * 0.015 + 0.5 * 0.02 * 0.011;
+        let w = crate::setup::hinge_weights(rest, area, k);
+        let hinge = Hinge {
+            v: [0, 1, 2, 3],
+            w: w.map(|w| w as f32),
+        };
+        (hinge, 0.02 * 0.02 / area, rest)
+    }
+
+    /// The hinge's quad folded by `theta` (radians) about its edge without stretching, turned and
+    /// moved away from the origin.
+    fn folded(rest: [glam::DVec2; 4], theta: f64) -> [Vec3; 4] {
+        let turn = glam::DQuat::from_euler(glam::EulerRot::XYZ, 0.3, -0.5, 0.8);
+        let at = glam::DVec3::new(0.4, 1.1, -0.2);
+        rest.map(|p| {
+            // The second triangle (below the edge) turns about the x axis.
+            let q = if p.y < 0.0 {
+                glam::DVec3::new(p.x, p.y * theta.cos(), -p.y * theta.sin())
+            } else {
+                glam::DVec3::new(p.x, p.y, 0.0)
+            };
+            (turn * q + at).as_vec3()
+        })
+    }
+
+    #[test]
+    fn a_folded_hinge_stores_tan_squared_of_half_its_angle() {
+        // ½ k |e|² / (A0 + A1) (2 tan(θ / 2))², the plate energy on a smooth bend (2 tan(θ / 2) ≈
+        // θ) and without bound as the fold closes; the quadratic model stored sin²(θ / 2).
+        let k = 2.0e-5;
+        let (h, scale, rest) = hinge(k);
+        for degrees in [5.0f64, 30.0, 60.0, 90.0, 120.0, 150.0, 165.0] {
+            let theta = degrees.to_radians();
+            let expected = 0.5 * k * scale * (2.0 * (theta / 2.0).tan()).powi(2);
+            let energy = hinge_energy(&h, folded(rest, theta)) as f64;
+            assert!(
+                (energy / expected - 1.0).abs() < 2.0e-3,
+                "{degrees}°: {energy} J, expected {expected} J"
+            );
+        }
+        // Beyond the cap (168.5°) it goes on rising, finite, also at 180°.
+        let at_cap = hinge_energy(&h, folded(rest, 168.0f64.to_radians()));
+        let closed = hinge_energy(&h, folded(rest, std::f64::consts::PI));
+        assert!(closed > at_cap && closed.is_finite(), "{at_cap} {closed}");
+        // Flat, turned and moved: no energy.
+        assert!(hinge_energy(&h, folded(rest, 0.0)) < 1.0e-12);
+    }
+
+    #[test]
+    fn the_hinge_gradient_and_hessian_match_finite_differences() {
+        let (h, _, rest) = hinge(2.0e-5);
+        // Folds of 50°, 140° and 176° (beyond the cap), each with a little stretch (not
+        // isometric).
+        for (degrees, stretch) in [(50.0f64, 1.0), (140.0, 1.0), (176.0, -1.0)] {
+            let mut x = folded(rest, degrees.to_radians());
+            x[2] += Vec3::new(0.0004, -0.0003, 0.0002) * stretch;
+            let q = hinge_sum(&h, x).length_squared() * h.w[3];
+            // Beyond the cap the energy is quadratic (a central difference is exact at any step)
+            // and large against its change: a longer step for f32.
+            let eps = if degrees > 170.0 {
+                assert!(q > FOLD_CAP + 0.005, "{q}");
+                1.0e-4f32
+            } else {
+                assert!(q < FOLD_CAP, "{q}");
+                2.0e-5
+            };
+            for corner in 0..4u32 {
+                let (g, block) = hinge_force(&h, corner, x);
+                for axis in 0..3 {
+                    let mut plus = x;
+                    let mut minus = x;
+                    plus[corner as usize][axis] += eps;
+                    minus[corner as usize][axis] -= eps;
+                    let numeric = (hinge_energy(&h, plus) as f64 - hinge_energy(&h, minus) as f64)
+                        / (2.0 * eps as f64);
+                    assert!(
+                        (numeric - g[axis] as f64).abs() <= 2.0e-3 * g.length() as f64,
+                        "{degrees}° corner {corner} axis {axis}: {numeric} vs {}",
+                        g[axis]
+                    );
+                    let column = (hinge_force(&h, corner, plus).0
+                        - hinge_force(&h, corner, minus).0)
+                        / (2.0 * eps);
+                    let exact = block.col(axis);
+                    assert!(
+                        (column - exact).length()
+                            <= 1.0e-2 * block.col(0).length().max(exact.length()),
+                        "{degrees}° corner {corner} axis {axis}: {column} vs {exact}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_hinge_block_is_positive_semi_definite_and_finite_beyond_the_cap() {
+        let (h, _, rest) = hinge(2.0e-5);
+        // Closed flat (180°), and pulled open across the edge so that |s| > S (q > 1).
+        let closed = folded(rest, std::f64::consts::PI);
+        let mut stretched = folded(rest, 2.9);
+        stretched[2] += Vec3::new(0.0, 0.0, 0.01);
+        for x in [closed, stretched] {
+            for corner in 0..4 {
+                let (g, block) = hinge_force(&h, corner, x);
+                assert!(g.is_finite() && block.is_finite());
+                for d in [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(1.0, -2.0, 0.5)] {
+                    assert!(d.dot(block * d) >= 0.0);
+                }
+            }
+            assert!(hinge_energy(&h, x).is_finite());
         }
     }
 
