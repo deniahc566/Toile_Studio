@@ -104,8 +104,9 @@ describe('the catalogs (ticket 39)', () => {
     const instruction = /^(Add|Change|Click|Cut|Delete|Do|Draw|Drag|Export|Glue|Hang|Hold|Make|Mark|Measure|Move|Open|Press|Print|Put|Reload|Select|Show|Slowly|Start|Stop|Tap|Then|Try|Type|Update|Use|Weigh)\b/;
     const problems: string[] = [];
     for (const [key, text] of Object.entries(en)) {
-      // The sources of the library fabrics are references (names of papers and tests), not instructions.
-      if (key.startsWith('preset.')) continue;
+      // The sources of the library fabrics (`preset.*` and their shared `source.*` texts) are
+      // references (names of papers and tests, how a value was found), not instructions.
+      if (key.startsWith('preset.') || key.startsWith('source.')) continue;
       if (/n't\b|'(re|ve|ll|m|d)\b|\b(it|that|there|what|let)'s\b/i.test(text)) problems.push(`${key}: a contraction: ${text}`);
       if (/\b(please|simply|just)\b/i.test(text)) problems.push(`${key}: a word to avoid: ${text}`);
       for (const word of text.match(/\b[A-Za-z]+ing\b/g) ?? []) {

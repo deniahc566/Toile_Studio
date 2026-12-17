@@ -2,7 +2,7 @@
 
 All text in Toile follows ASD-STE100 Simplified Technical English, Issue 9 (January 2025). The standard is free from ASD on request. Many people who use Toile read English as a second language; STE makes each sentence mean one thing.
 
-`app/src/tests/i18n.test.ts` checks the rules that a test can check in `en.ts` (marked ✓ below; ticket 62). A procedural sentence is one that starts with an instruction verb. The sources of the library fabrics are references and are not checked.
+`app/src/tests/i18n.test.ts` checks the rules that a test can check in `en.ts` (marked ✓ below; ticket 62). A procedural sentence is one that starts with an instruction verb. The sources of the library fabrics (`preset.*`, `source.*`) are references and are not checked.
 
 ## Rules we apply
 
