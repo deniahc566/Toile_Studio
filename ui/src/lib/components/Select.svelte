@@ -18,6 +18,7 @@ choice runs `onchange` and the button stays as it is, so it never looks like a s
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Search from '@lucide/svelte/icons/search';
+  import Button from './Button.svelte';
   import TextField from './TextField.svelte';
   import { getLocale, getPropContext } from '../context.js';
   import { uiText } from '../i18n.js';
@@ -56,6 +57,10 @@ choice runs `onchange` and the button stays as it is, so it never looks like a s
   const searching = $derived(items.length > SEARCH_ABOVE);
   /** The list in a popover: with a search field, or from an action button. */
   const popover = $derived(searching || action !== undefined);
+  /** How the list is named: by the action's label, else by the field's label (its own, or its Prop's). */
+  const naming = $derived(action ? { 'aria-label': action.label } : { 'aria-labelledby': labelledBy });
+  /** The field's own attributes: a combobox with its placeholder state (an action is a plain button). */
+  const fieldAttrs = $derived({ role: 'combobox', 'aria-labelledby': labelledBy, 'data-placeholder': current ? undefined : '' });
   /** The items without a group, then each group. */
   const groups = $derived.by(() => {
     const list: { heading?: string; items: Item[] }[] = [{ items: [] }];
@@ -103,7 +108,7 @@ choice runs `onchange` and the button stays as it is, so it never looks like a s
 {/snippet}
 
 {#snippet list()}
-  <Command.Viewport class="tl-select__list" role="listbox" aria-labelledby={action ? undefined : labelledBy} aria-label={action?.label}>
+  <Command.Viewport class="tl-select__list" role="listbox" {...naming}>
     <Command.Empty class="tl-select__empty">{uiText(locale(), 'ui.noMatch', { query })}</Command.Empty>
     {#each groups as group (group.heading ?? '')}
       {#snippet options()}
@@ -149,10 +154,6 @@ choice runs `onchange` and the button stays as it is, so it never looks like a s
       }
     >
       <Popover.Trigger
-        class={action ? 'tl-btn' : 'tl-field tl-select'}
-        role={action ? undefined : 'combobox'}
-        aria-labelledby={action ? undefined : labelledBy}
-        data-placeholder={current || action ? undefined : ''}
         {disabled}
         onpointerdowncapture={(event: PointerEvent) => (pointer = event.pointerType)}
         onkeydown={(event: KeyboardEvent) => {
@@ -163,18 +164,18 @@ choice runs `onchange` and the button stays as it is, so it never looks like a s
           }
         }}
       >
-        {#if action}
-          {#if action.icon}<action.icon class="tl-icon" aria-hidden="true" />{/if}
-          {action.label}
-        {:else}
-          {@render trigger()}
-        {/if}
+        {#snippet child({ props })}
+          {#if action}
+            <Button {...props} icon={action.icon}>{action.label}</Button>
+          {:else}
+            <button {...props} {...fieldAttrs} type="button" class="tl-field tl-select">{@render trigger()}</button>
+          {/if}
+        {/snippet}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
           class="tl-menu tl-select__menu"
-          aria-labelledby={action ? undefined : labelledBy}
-          aria-label={action?.label}
+          {...naming}
           sideOffset={4}
           collisionPadding={8}
           bind:ref={content}
