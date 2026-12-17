@@ -131,7 +131,7 @@ const FOLD_CAP: f32 = 0.99;
 const AREA_FLOOR: f32 = 0.7;
 // energy.rs `ENERGY_SHARE`: the most of its kinetic energy a cloth gives to the energy check in
 // one step (ticket 42).
-const ENERGY_SHARE: f32 = 0.1;
+const ENERGY_SHARE: f32 = 0.2;
 // The distance outside the body's grid (body.rs `FAR`).
 const FAR: f32 = 1.0e9;
 

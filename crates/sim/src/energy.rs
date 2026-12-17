@@ -339,8 +339,9 @@ pub const ENERGY_SLACK: f32 = 1.0e-5;
 
 /// The most of its kinetic energy a cloth gives to [`limit_energy`] in one step: the rest of the
 /// excess waits for the next steps. A burst in one place (a fold that snaps through) then slows
-/// the cloth over a few steps instead of stopping it in one.
-pub const ENERGY_SHARE: f32 = 0.1;
+/// the cloth over a few steps instead of stopping it in one. Measured (see `limit_energy`): 0.5
+/// and more slow a push that folds the cloth; 0.2 has the most margin of the values tried.
+pub const ENERGY_SHARE: f32 = 0.2;
 
 /// The slack of [`limit_energy`] for a cloth of these slot masses, J.
 pub fn energy_slack(masses: &[f32]) -> f32 {
@@ -373,14 +374,15 @@ pub enum Limit {
 /// The sweeps of a step are far from converged with an interactive budget, and an unconverged
 /// implicit Euler step is not dissipative: the residual force does work. A stiff flap that swings
 /// about a line of hinges (a denim strip at 10 mm, released flat) gained up to 1.2 mJ, four
-/// times what gravity gives it, and a fold that closed fast ran away. The gain comes from what
-/// the sweeps did in the step, so it is taken first from the step's change of velocity: the
-/// motion the cloth had (a fall, a push) goes on. Scaling every velocity stopped the whole cloth
-/// at a burst in one place: a push in the plane of a sheet at 10 mm fell 42 mm behind the pointer
-/// when the cloth snapped through (16 mm before ticket 42, 16 mm with this). Without the slack
-/// (from each step's own gain) a cantilever near rest froze 0.7° from where the other start
-/// rested: the rounding of an f32 step (the strip moved by a few nanometres a step) took all its
-/// motion, and with it the creep toward rest.
+/// times what gravity gives it, and denim dropped flat on the drape disc at 10 mm blew up (it
+/// still does with the area term alone). The gain comes from what the sweeps did in the step, so
+/// it is taken first from the step's change of velocity: the motion the cloth had (a fall, a
+/// push) goes on. Paying all the excess at once slowed the whole cloth at a burst in one place:
+/// a push in the plane of a sheet at 10 mm (the cloth above folds) fell 41.8 mm behind the
+/// pointer with a share of 1, 27.4 mm with 0.5, 15.2 mm with 0.2 (16.4 mm before ticket 42).
+/// Without the slack (from each step's own gain) a cantilever near rest froze 0.7° from where
+/// the other start rested: the rounding of an f32 step (the strip moved by a few nanometres a
+/// step) took all its motion, and with it the creep toward rest.
 pub fn limit_energy(excess: f32, sums: [f32; 3], slack: f32) -> (Limit, f32) {
     let excess = excess.max(0.0);
     let over = excess - slack;
@@ -389,8 +391,7 @@ pub fn limit_energy(excess: f32, sums: [f32; 3], slack: f32) -> (Limit, f32) {
     if !(over > 0.0 && kinetic > 0.0) {
         return (Limit::Keep, excess);
     }
-    let share = std::env::var("T42_SHARE").ok().and_then(|v| v.parse().ok()).unwrap_or(ENERGY_SHARE); // PROBE42
-    let paid = if std::env::var("T42_V").is_ok() && a <= kinetic - over && c > 0.0 { over } else { over.min(share * kinetic) }; // PROBE42
+    let paid = over.min(ENERGY_SHARE * kinetic);
     let goal = kinetic - paid;
     if a <= goal && c > 0.0 {
         // A + B s + C s² = goal, the larger root (A ≤ goal < A + B + C: it is in [0, 1)).
@@ -826,7 +827,8 @@ mod tests {
         };
         assert!((kinetic(slow, 1.0) * (1.0 - s * s) - gain).abs() < 1.0e-3 * gain);
         assert!((left - slack).abs() < 1.0e-9);
-        // More than a tenth of the kinetic energy: a tenth goes, the rest stays in the excess.
+        // More than ENERGY_SHARE of the kinetic energy: that share goes, the rest stays in the
+        // excess.
         let big = kinetic(slow, 1.0) + 1.0e-3;
         let (limit, left) = limit_energy(big, sums(slow), slack);
         let Limit::All(s) = limit else {
