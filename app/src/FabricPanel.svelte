@@ -169,7 +169,7 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
       />
     </Prop>
     {#key added}
-      <Prop label={t('fabric.libraryGroup')}>
+      <Prop label={t('fabric.libraryLabel')}>
         <Select items={libraryItems} value="" placeholder={t('fabric.add')} onchange={addFabric} />
       </Prop>
     {/key}

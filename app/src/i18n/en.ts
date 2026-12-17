@@ -341,6 +341,7 @@ export const en = {
   'fabric.inProject': 'In this project',
   'fabric.mine': 'My fabrics',
   'fabric.libraryGroup': 'Library fabrics',
+  'fabric.libraryLabel': 'Library',
   'fabric.addFromMine': 'Add from My fabrics',
   'fabric.addFromLibrary': 'Add from the library',
   'fabric.different': 'Different fabrics',
