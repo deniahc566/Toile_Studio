@@ -289,7 +289,8 @@ the other buttons have a caption under the icon at touch density, and the view b
     gap: var(--tl-gap-target);
     min-width: 0;
     min-height: var(--tl-h);
-    padding: 0 var(--space-1) 0 var(--space-3);
+    /* 8 px from the header's buttons and the inspector's at touch density (ticket 62). */
+    padding: calc(var(--tl-gap-row) / 2) var(--space-2) calc(var(--tl-gap-row) / 2) var(--space-3);
     border-bottom: 1px solid var(--line);
     container: viewport-header / inline-size;
   }

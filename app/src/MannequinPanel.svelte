@@ -88,7 +88,7 @@ has only icon buttons, and four number fields do not fit there on an iPad in por
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-1);
+    gap: var(--tl-gap-target);
     padding-top: var(--space-2);
   }
 </style>

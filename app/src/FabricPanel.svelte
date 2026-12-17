@@ -359,7 +359,7 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
 <style>
   .swatches {
     flex-wrap: wrap;
-    gap: var(--space-1);
+    gap: var(--tl-gap-target);
   }
   .note {
     margin: 0;
@@ -404,7 +404,7 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-1);
+    gap: var(--tl-gap-target);
     padding-top: var(--space-2);
   }
 </style>

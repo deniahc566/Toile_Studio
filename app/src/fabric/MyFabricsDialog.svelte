@@ -114,7 +114,7 @@ here goes to storage at once (MyFabrics); it is not an undo step of a project.
   }
   .ask {
     display: flex;
-    gap: var(--space-1);
+    gap: var(--tl-gap-target);
   }
   @media (max-width: 480px) {
     .row {

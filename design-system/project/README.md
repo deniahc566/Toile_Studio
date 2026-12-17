@@ -49,7 +49,7 @@ The name is the look. *Toile de Jouy* is the printed cotton of Jouy-en-Josas (fr
 ### Spacing, size and density
 - Spacing is on a 4 px grid: `space-1` (4) to `space-12` (48).
 - Two densities. **Compact** (mouse, trackpad): controls `size-control-compact` (28 px), icons 16 px. **Touch** (finger): controls `size-control-touch` (44 px), icons 24 px, tool rail with labels. `(pointer: coarse)` selects touch; `data-density` overrides it.
-- No touch target is smaller than `size-hit-min` (44 px) at touch density.
+- No touch target is smaller than `size-hit-min` (44 px) at touch density, and two targets are 8 px apart (see Density). The color swatches are 44 px at touch density.
 
 ### Shape, borders and depth
 - Corners: `radius-sm` (4) on controls, `radius-md` (6) on panels, menus and dialogs, `radius-xs` (2) on badges and handles. Plates and the cover blocks are square, like a printed plate.

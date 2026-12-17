@@ -14,6 +14,8 @@
   --tl-pad-x: var(--space-3);
   --tl-gap: var(--space-2);
   --tl-gap-target: var(--space-1);
+  --tl-gap-row: 0px;
+  --tl-hit: 0px;
   --tl-inspector: 280px;
 }
 @media (pointer: coarse) {
@@ -27,6 +29,8 @@
     --tl-pad-x: var(--space-4);
     --tl-gap: var(--space-3);
     --tl-gap-target: var(--space-2);
+    --tl-gap-row: var(--space-2);
+    --tl-hit: var(--size-hit-min);
     --tl-inspector: 304px;
   }
 }
@@ -40,8 +44,13 @@
   --tl-pad-x: var(--space-4);
   --tl-gap: var(--space-3);
   --tl-gap-target: var(--space-2);
+  --tl-gap-row: var(--space-2);
+  --tl-hit: var(--size-hit-min);
   --tl-inspector: 304px;
 }
+/* Touch targets (ticket 62): at touch density every control is 44 x 44 px or larger, with 8 px
+   between targets. --tl-gap-target is the space between controls in a row (4 px compact, 8 px
+   touch); --tl-gap-row the space between the rows of a list or a menu (none compact, 8 px touch). */
 
 /* ---------- base ---------- */
 body {
@@ -120,7 +129,7 @@ body {
 /* ---------- segmented control ---------- */
 .tl-seg { display: inline-flex; align-self: flex-start; padding: 2px; gap: 2px; background: var(--surface-control); border-radius: var(--radius-sm); }
 .tl-seg__item {
-  height: calc(var(--tl-h) - 4px); padding: 0 var(--tl-pad-x); display: inline-flex; align-items: center; gap: var(--space-1);
+  height: max(calc(var(--tl-h) - 4px), var(--tl-hit)); padding: 0 var(--tl-pad-x); display: inline-flex; align-items: center; gap: var(--space-1);
   font: inherit; font-size: var(--tl-label); font-weight: 500; color: var(--ink-muted);
   background: transparent; border: 1px solid transparent; border-radius: calc(var(--radius-sm) - 1px); cursor: pointer;
 }
@@ -215,6 +224,7 @@ body {
   width: var(--tl-icon); height: var(--tl-icon); flex: none; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 .tl-menu__item--danger { color: var(--status-danger); }
+.tl-menu__item + .tl-menu__item { margin-top: var(--tl-gap-row); }
 .tl-menu__sep { height: 1px; margin: var(--space-1) 0; background: var(--line); }
 .tl-menu__group { padding: var(--space-2) var(--space-2) var(--space-1); font-size: 11px; color: var(--ink-muted); }
 
@@ -229,7 +239,7 @@ body {
 
 /* ---------- tool rail ---------- */
 .tl-rail {
-  display: flex; flex-direction: column; align-items: center; gap: var(--space-1);
+  display: flex; flex-direction: column; align-items: center; gap: var(--tl-gap-target);
   width: var(--tl-rail); padding: var(--space-2) 0; background: var(--surface-panel); border-right: 1px solid var(--line);
 }
 .tl-rail__tool {
@@ -248,7 +258,7 @@ body {
 /* ---------- inspector ---------- */
 /* 280 px (compact) or 304 px (touch): the longest Vietnamese label and a field. A sheet floats over
    the panes at the right edge in a narrow window (under about 1200 px wide). */
-.tl-inspector { width: var(--tl-inspector); background: var(--surface-panel); border-left: 1px solid var(--line); }
+.tl-inspector { width: var(--tl-inspector); padding-top: calc(var(--tl-gap-row) / 2); background: var(--surface-panel); border-left: 1px solid var(--line); }
 .tl-inspector[hidden] { display: none; }
 .tl-inspector--sheet {
   position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; max-width: calc(100% - var(--space-12));
@@ -268,8 +278,8 @@ body {
    is a syllable), never cut. In an inspector under 260 px the label goes above its field. */
 .tl-inspector { container: inspector / inline-size; }
 .tl-section__body {
-  display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: var(--space-1) var(--space-2);
-  padding: 0 var(--space-3) var(--space-3);
+  display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: var(--tl-gap-target) var(--space-2);
+  padding: var(--tl-gap-row) var(--space-3) var(--space-3);
 }
 .tl-section__body > * { grid-column: 1 / -1; min-width: 0; }
 .tl-prop { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); align-items: center; gap: var(--space-1) var(--space-2); min-height: var(--tl-h); }
@@ -279,7 +289,7 @@ body {
   .tl-section__body, .tl-section__body > .tl-prop { grid-template-columns: minmax(0, 1fr); }
   .tl-section__body > .tl-prop { row-gap: 0; padding-top: var(--space-1); }
 }
-.tl-prop__pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1); }
+.tl-prop__pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--tl-gap-target); }
 
 /* ---------- tooltip ---------- */
 .tl-tooltip {
@@ -335,11 +345,12 @@ body {
   width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-xs); cursor: pointer;
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
-[data-density="touch"] .tl-swatch { width: 36px; height: 36px; }
+[data-density="touch"] .tl-swatch { width: var(--size-hit-min); height: var(--size-hit-min); }
 .tl-swatch[aria-pressed="true"] { outline: var(--stroke-selection) solid var(--selection-line); outline-offset: 2px; }
 
 /* ---------- tree ---------- */
 .tl-tree { list-style: none; margin: 0; padding: var(--space-1); }
+.tl-tree__row + .tl-tree__row { margin-top: var(--tl-gap-row); }
 .tl-tree__row {
   display: flex; align-items: center; gap: var(--space-2); height: var(--tl-h); padding: 0 var(--space-2);
   border-radius: var(--radius-sm); cursor: pointer; color: var(--ink);

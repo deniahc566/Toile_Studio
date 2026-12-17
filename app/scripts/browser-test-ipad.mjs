@@ -182,4 +182,77 @@ export async function ipadChecks(h) {
       await context.close();
     }
   });
+
+  /**
+   * The touch targets in `scope` (a CSS selector): every visible control is 44 x 44 px or larger,
+   * and two controls side by side or one over the other are 8 px apart. A segmented control's
+   * options are one control (2 px apart); a field's input is inside its field.
+   */
+  const targetProblems = (page, scope) =>
+    page.evaluate((scope) => {
+      // A switch's row is its target (its label toggles it too).
+      const selector = 'button, [role="radio"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="treeitem"], .tl-switch-row, [role="combobox"], .tl-field, a[href]';
+      const roots = [...document.querySelectorAll(scope)];
+      const all = roots.flatMap((root) => [...root.querySelectorAll(selector)]);
+      const targets = all.filter((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0 || getComputedStyle(el).visibility === 'hidden') return false;
+        if (el.closest('.tl-statusbar, canvas')) return false;
+        // An element inside another target (an input in its field, a select's trigger in its field) is part of it.
+        return !all.some((other) => other !== el && other.contains(el));
+      });
+      const name = (el) => (el.getAttribute('aria-label') || el.textContent || el.className).trim().replace(/\s+/g, ' ').slice(0, 30);
+      const problems = [];
+      const boxes = targets.map((el) => ({ el, r: el.getBoundingClientRect() }));
+      for (const { el, r } of boxes) {
+        if (r.width < 43.5 || r.height < 43.5) problems.push(`${name(el)}: ${r.width.toFixed(1)} x ${r.height.toFixed(1)} px`);
+      }
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const [a, b] = [boxes[i], boxes[j]];
+          const seg = a.el.closest('.tl-seg');
+          if (seg && seg === b.el.closest('.tl-seg')) continue;
+          const overlapX = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+          const overlapY = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+          let gap = null;
+          if (overlapY > 0 && overlapX <= 0) gap = -overlapX;
+          else if (overlapX > 0 && overlapY <= 0) gap = -overlapY;
+          else if (overlapX > 0 && overlapY > 0) gap = -1;
+          if (gap !== null && gap < 7.5) problems.push(`${name(a.el)} / ${name(b.el)}: ${gap.toFixed(1)} px apart`);
+        }
+      }
+      return problems;
+    }, scope);
+
+  await check('Touch targets (ticket 62): at touch density every control of the header, the pane toolbars, the tool rail, the inspector, the pieces list and the menus is 44 x 44 px or larger, 8 px apart (1366 x 1024, 1180 x 820)', async () => {
+    const { context, page, problems } = await openApp({ viewport: SIZES.pro, ...TOUCH });
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'Open sample' }).click();
+    await waitForStatus(page, '2 pieces');
+    await page.getByRole('treeitem').first().click();
+    for (const [name, size] of [['pro', SIZES.pro], ['landscape', SIZES.landscape]]) {
+      await page.setViewportSize(size);
+      await inspector(page).waitFor({ state: 'attached' });
+      if (!(await inspector(page).isVisible())) await toggle(page).click();
+      await inspector(page).waitFor();
+      await settled(page);
+      assert.deepEqual(await targetProblems(page, 'header.top, .pane-header, .rail, #app-inspector'), [], `${name}: the window`);
+      for (const menu of ['File', 'View']) {
+        await page.getByRole('button', { name: menu, exact: true }).click();
+        await page.getByRole('menu').waitFor();
+        await settled(page);
+        assert.deepEqual(await targetProblems(page, '[role="menu"]'), [], `${name}: the ${menu} menu`);
+        await page.keyboard.press('Escape');
+        await page.getByRole('menu').waitFor({ state: 'detached' });
+      }
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await page.getByRole('dialog', { name: 'Settings' }).waitFor();
+      await settled(page);
+      assert.deepEqual(await targetProblems(page, '[role="dialog"]'), [], `${name}: Settings`);
+      await page.keyboard.press('Escape');
+      await shot(page, `ipad-targets-${name}`);
+    }
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
 }

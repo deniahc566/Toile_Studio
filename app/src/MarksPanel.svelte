@@ -118,7 +118,7 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
   .presets {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-1);
+    gap: var(--tl-gap-target);
     padding-top: var(--space-1);
   }
   .actions {

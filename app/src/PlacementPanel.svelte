@@ -123,7 +123,7 @@ a placement point puts all of them there (each keeps its offset, rotation and Mi
   .actions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-1);
+    gap: var(--tl-gap-target);
     padding-top: var(--space-2);
   }
 </style>
