@@ -31,6 +31,20 @@ export function formatNumber(value: number, decimals: number, locale: Locale): s
   return locale === 'vi' ? text.replace('.', ',') : text;
 }
 
+/** The space between groups of three digits: a narrow no-break space (U+202F), as SI writes it. */
+export const THOUSANDS = '\u202f';
+
+/**
+ * A count (vertices, triangles, ms) as a whole number, with a narrow space between groups of three
+ * digits from 1 000 (ticket 62): "1 509" in both languages, so it is not read as a decimal ("1.509"
+ * is 1,509 in Vietnamese and 1.509 in English).
+ */
+export function formatCount(value: number): string {
+  const text = String(Math.round(Math.abs(value)));
+  const grouped = text.length > 3 ? text.replace(/\B(?=(\d{3})+$)/g, THOUSANDS) : text;
+  return value < 0 && Math.round(value) !== 0 ? `−${grouped}` : grouped;
+}
+
 /** A number as it is (the shortest text that gives it back): "0.01" in English, "0,01" in Vietnamese. */
 export function formatPlain(value: number, locale: Locale): string {
   const text = Object.is(value, -0) ? '0' : String(value);

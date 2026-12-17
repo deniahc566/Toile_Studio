@@ -199,7 +199,7 @@ export async function cpuClothChecks(h) {
       const info = await hook(page);
       const rest = await seams(page);
       const against = await page.evaluate(() => window.__toileSimulation.contact());
-      assert.match((await page.getByTestId('simulation-status').innerText()).replace(/\s+/g, ' '), /Cloth At rest/);
+      assert.match((await page.getByTestId('simulation-status').innerText()).replace(/\s+/g, ' '), /Cloth at rest/);
       await page.locator(CANVAS).focus();
       await page.keyboard.press('1');
       await afterFrames(page);

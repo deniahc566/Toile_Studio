@@ -16,6 +16,7 @@ import {
   engineText,
   errorText,
   locale,
+  count,
   num,
   placementPointName,
   plain,
@@ -163,6 +164,12 @@ describe('the language', () => {
     ]);
     expect(evaluate('3,4')).toBe(3.4);
     expect(evaluate('3.4')).toBe(3.4);
+  });
+
+  it('writes a count with a narrow space between groups of three digits in both languages (ticket 62)', () => {
+    expect([count(7), count(795.9), count(1509), count(1234567), count(-2500)]).toEqual(['7', '796', '1\u202f509', '1\u202f234\u202f567', '−2\u202f500']);
+    setLocale('vi', null);
+    expect(count(1509)).toBe('1\u202f509');
   });
 
   it('shows the engine messages in the language: keys, values and the names of values', () => {

@@ -30,7 +30,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     toast,
     type Tool,
   } from '@toile/ui';
-  import { locale, t, type MessageKey } from './i18n/i18n.svelte.js';
+  import { count, locale, t, type MessageKey } from './i18n/i18n.svelte.js';
   import AppSplash, { isStarting } from './AppSplash.svelte';
   import EditMenu from './EditMenu.svelte';
   import FileMenu from './FileMenu.svelte';
@@ -439,7 +439,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     <footer>
       <StatusBar state={engine.status === 'failed' ? 'error' : 'idle'} {stateLabel}>
         {#if project}
-          <span class="tl-statusbar__item"><b>{project.pieceCount}</b> {t('status.pieces', { count: project.pieceCount })}</span>
+          <span class="tl-statusbar__item"><b>{count(project.pieceCount)}</b> {t('status.pieces', { count: project.pieceCount })}</span>
         {/if}
         <span class="tl-statusbar__item">{t('status.tool')} <b>{toolLabel}</b></span>
         {#if patternView.view}
@@ -450,20 +450,21 @@ Everything on screen comes from the engine snapshot; every change goes through e
           <!-- Ticket 40: WebGPU is the normal case, so only WebGL2 shows. -->
           <span class="tl-statusbar__item" data-testid="graphics-status">{t('status.graphics')} <b>WebGL2</b></span>
         {/if}
+        <!-- Ticket 62: one short phrase per item, the numbers in the language ("1 509 đỉnh", "796 ms mỗi khung"). -->
         {#if project && meshCounts}
           <span class="tl-statusbar__item" data-testid="mesh-status">
             {#if meshCounts.meshing > 0 || meshes.stopped}
-              {t('status.mesh')} <b>{t(meshes.stopped ? 'status.meshStopped' : 'status.meshing')}</b>
+              {t('status.mesh')} <b>{t(meshes.stopped ? 'status.meshStopped' : 'status.meshing')}</b> ·
             {/if}
-            <b>{meshCounts.vertices}</b> {t('status.vertices')} <b>{meshCounts.triangles}</b> {t('status.triangles')}
-            {#if meshCounts.failed > 0}· <b>{meshCounts.failed}</b> {t('status.notMeshed')}{/if}
+            <b>{count(meshCounts.vertices)}</b> {t('status.vertices')} · <b>{count(meshCounts.triangles)}</b> {t('status.triangles')}
+            {#if meshCounts.failed > 0}· <b>{count(meshCounts.failed)}</b> {t('status.notMeshed')}{/if}
           </span>
         {/if}
         {#if simulation.state !== 'off'}
           <span class="tl-statusbar__item" data-testid="simulation-status">
             {t('status.cloth')} <b>{simulation.label}</b>
-            {#if simulation.state === 'running' && simulation.frameMs !== null}<b>{simulation.frameMs}</b> ms{/if}
-            {#if simulation.vertices > 0}<b>{simulation.vertices}</b> {t('status.vertices')}{/if}
+            {#if simulation.state === 'running' && simulation.frameMs !== null}· <b>{count(simulation.frameMs)}</b> {t('status.msPerFrame')}{/if}
+            {#if simulation.vertices > 0}· <b>{count(simulation.vertices)}</b> {t('status.vertices')}{/if}
           </span>
         {/if}
         {#if project}

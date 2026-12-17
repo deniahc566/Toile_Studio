@@ -55,15 +55,17 @@ export async function meshChecks(h) {
     await page.waitForTimeout(250);
     await page.waitForFunction(
       ([unlike, like]) => {
+        // "Mesh not ready · 1 509 vertices · 3 000 triangles" (ticket 62: a narrow space in a count).
         const text = document.querySelector('[data-testid="mesh-status"]')?.textContent?.replace(/\s+/g, ' ') ?? '';
-        const match = /(\d+) vertices (\d+) triangles/.exec(text);
-        return match && !text.includes('Meshing') && match[0] !== unlike && (like === null || match[0] === like);
+        const match = /(\d[\d ]*) vertices · (\d[\d ]*) triangles/.exec(text);
+        const counts = match && `${match[1].replaceAll(' ', '')} vertices ${match[2].replaceAll(' ', '')} triangles`;
+        return match && !text.includes('not ready') && counts !== unlike && (like === null || counts === like);
       },
       [unlike, like],
       { timeout: 20_000 },
     );
     const text = (await page.getByTestId('mesh-status').innerText()).replace(/\s+/g, ' ').trim();
-    const [, vertices, triangles] = /(\d+) vertices (\d+) triangles/.exec(text).map(Number);
+    const [, vertices, triangles] = /(\d[\d ]*) vertices · (\d[\d ]*) triangles/.exec(text).map((n) => Number(n.replaceAll(' ', '')));
     return { vertices, triangles, text: `${vertices} vertices ${triangles} triangles` };
   }
 
@@ -85,7 +87,7 @@ export async function meshChecks(h) {
     assert.ok(inside > 0.03, `mesh lines inside the piece: ${(inside * 100).toFixed(1)} % of the pixels`);
     assert.ok((await meshShare(page, info, OUTSIDE)) < 0.002, 'no mesh lines outside the piece');
     assert.equal(await page.getByRole('button', { name: 'Show mesh' }).getAttribute('aria-pressed'), 'true');
-    assert.equal(await page.getByTestId('mesh-vertices').innerText(), String(counts.vertices));
+    assert.equal((await page.getByTestId('mesh-vertices').innerText()).replace(/\s/g, ''), String(counts.vertices));
     await shot(page, 'mesh-shown');
     await axe(page, 'Show mesh on, the Mesh section of the inspector');
 
@@ -122,7 +124,7 @@ export async function meshChecks(h) {
     await page.keyboard.press('Enter');
     const fine = await meshCounts(page, { unlike: coarse.text });
     assert.ok(fine.vertices > 3 * coarse.vertices, `${coarse.text} -> ${fine.text}`);
-    assert.equal(await page.getByTestId('mesh-vertices').innerText(), String(fine.vertices));
+    assert.equal((await page.getByTestId('mesh-vertices').innerText()).replace(/\s/g, ''), String(fine.vertices));
     assert.ok((await meshShare(page, info, INSIDE)) > 1.5 * coarseShare, 'more mesh lines');
     await shot(page, 'mesh-10mm');
 

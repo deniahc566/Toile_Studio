@@ -280,7 +280,8 @@ async function renderWithPieces(count: number) {
 }
 
 const tree = () => screen.getByRole('tree', { name: 'Pieces' });
-const rows = () => within(tree()).getAllByRole('treeitem').map((row) => row.textContent?.trim());
+/** The names of the rows (each row also has the name of its fabric after its chip, ticket 62). */
+const rows = () => within(tree()).getAllByRole('treeitem').map((row) => row.querySelector('.tl-tree__name')?.textContent?.trim());
 const nameField = () => screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
 
 describe('pieces', () => {

@@ -71,6 +71,8 @@ export async function simulationChecks(h) {
   const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
   const hook = (page) => page.evaluate(() => window.__toileSimulation.info());
   const status = async (page) => (await page.getByTestId('simulation-status').innerText()).replace(/\s+/g, ' ').trim();
+  /** A count as the status bar writes it, after the spaces are made plain: 1509 -> "1 509". */
+  const count = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ' ');
 
   async function waitForState(page, expected, timeout = 20_000) {
     await page.waitForFunction(([sel, value]) => document.querySelector(sel)?.dataset.simulation === value, [CANVAS, expected], { timeout });
@@ -160,7 +162,7 @@ export async function simulationChecks(h) {
     await waitForState(page, 'running');
     assert.equal(await workerLoads(), 1, 'one body worker script after the first Simulate');
     const texts = await page.evaluate(() => [...window.__toileTexts]);
-    assert.ok(texts.some((text) => text.startsWith('Cloth Preparing the avatar')), `the status says that it prepares the avatar (saw: ${texts.join(' | ')})`);
+    assert.ok(texts.some((text) => text.startsWith('Cloth waits for the avatar')), `the status says that it prepares the avatar (saw: ${texts.join(' | ')})`);
     assert.equal(await page.locator(CANVAS).getAttribute('data-body'), 'ready');
     await page.waitForTimeout(2000);
     const long = await page.evaluate(() => ({ pressed: Math.round(window.__pressed), arrived: Math.round(window.__arrived), long: window.__long }));
@@ -189,7 +191,7 @@ export async function simulationChecks(h) {
     await page.keyboard.press('Shift+Space');
     await waitForState(page, 'running');
     await page.getByRole('button', { name: 'Pause simulation' }).waitFor();
-    assert.match(await status(page), /^Cloth Simulating/);
+    assert.match(await status(page), /^Cloth active/);
     // The cloth starts where the piece was placed and replaces its preview.
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '0', CANVAS, { timeout: 10_000 });
     const start = await picture(page);
@@ -198,7 +200,8 @@ export async function simulationChecks(h) {
     const later = await picture(page);
     const vertices = (await hook(page)).vertices;
     assert.ok(vertices > 200, `${vertices} vertices`);
-    assert.match(await status(page), new RegExp(`Cloth Simulating (\\d+(\\.\\d)? ms )?${vertices} vertices`));
+    // Ticket 62: one phrase, the counts with a narrow space ("1 509"), the frame time a whole number.
+    assert.match(await status(page), new RegExp(`Cloth active (· \\d[\\d ]* ms per frame )?· ${count(vertices)} vertices`));
     const shown = clothPixels(start);
     console.log(`      cloth px: placed ${placed}, cloth ${shown}, after 40 frames ${clothPixels(later)}; picture change ${difference(start, later).toFixed(3)}`);
     assert.ok(Math.abs(shown - placed) < 0.3 * placed, `the cloth shows where the piece was (${shown} px, placed ${placed} px)`);
@@ -208,7 +211,7 @@ export async function simulationChecks(h) {
     await waitForState(page, 'rest', 120_000);
     const info = await hook(page);
     console.log(`      at rest after ${info.frames} frames (${(info.frames / 60).toFixed(1)} s simulated), ${vertices} vertices, ${info.frameMs} ms per frame`);
-    assert.match(await status(page), new RegExp(`^Cloth At rest ${vertices} vertices$`));
+    assert.match(await status(page), new RegExp(`^Cloth at rest · ${count(vertices)} vertices$`));
     // At rest within a few simulated seconds, away from its first position.
     assert.ok(info.frames < 600, `${info.frames} frames`);
     const moved = await page.evaluate(() => window.__toileSimulation.distanceFromStart());
@@ -410,7 +413,7 @@ export async function simulationChecks(h) {
     // Pause (Shift+Space): the frames stop, the cloth stays where it is.
     await page.keyboard.press('Shift+Space');
     await waitForState(page, 'paused');
-    assert.match(await status(page), /^Cloth Paused/);
+    assert.match(await status(page), /^Cloth paused/);
     const paused = (await hook(page)).frames;
     await page.waitForTimeout(300);
     assert.equal((await hook(page)).frames, paused);

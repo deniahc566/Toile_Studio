@@ -6,7 +6,7 @@
 // `t()` reads the language, so a component that calls it in its template or in a `$derived` shows
 // the new language at once. A text that the app keeps (a toast, a default name) is made in the
 // language of the moment it is made.
-import { browserLocale, formatNumber, formatPlain, interpolate, isLocale, type Locale, type MessageValues } from '@toile/ui';
+import { browserLocale, formatCount, formatNumber, formatPlain, interpolate, isLocale, type Locale, type MessageValues } from '@toile/ui';
 import { en, type MessageKey } from './en.js';
 import { vi } from './vi.js';
 import { localMemory, type Memory } from '../pwa/persistence.svelte.js';
@@ -129,4 +129,9 @@ export function plain(value: number): string {
 /** A number with fixed decimals in the language in use: "3.4" or "3,4". Not for files. */
 export function num(value: number, decimals: number): string {
   return formatNumber(value, decimals, state.current);
+}
+
+/** A count as a whole number with a narrow space between groups of three digits: "1 509" (ticket 62). Not for files. */
+export function count(value: number): string {
+  return formatCount(value);
 }
