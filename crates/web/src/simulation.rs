@@ -95,7 +95,7 @@ export interface ClothCarried {
   fresh: number;
 }
 
-/** "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "remesh" (ticket 19): only meshes changed; read the cloth's state (readClothState()), then call buildCloth() to go on from it. "refabric" (ticket 30): the same for a change of a piece's fabric or grainline (the mesh may change with it). "meshing": wait, a mesh is being made. "body": wait, the avatar's collision field is not set yet (ViewportCanvas.setBody). */
+/** "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "remesh" (ticket 19): only meshes changed; read the cloth's state (readClothState()), then call buildCloth() to go on from it. "refabric" (ticket 30): the same for a change of a piece's fabric or grainline (the mesh may change with it). "meshing": wait, a mesh is being made. "body": wait, the canvas does not have the field of the avatar it shows yet (ViewportCanvas.setBody; ticket 44: the project's avatar), or, without WebGPU, a cloth worker that works (setClothWorker, ticket 41). */
 export type ClothSync = "current" | "rebuild" | "remesh" | "refabric" | "meshing" | "body";
 
 /** Returned by ViewportCanvas.clothMotion(). */

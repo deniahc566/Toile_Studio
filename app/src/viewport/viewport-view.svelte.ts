@@ -435,7 +435,6 @@ export class ViewportView {
     } finally {
       if (this.#syncing === canvas) this.#syncing = null;
     }
-    if (this.#canvas === canvas && this.avatar === 'ready' && this.#bodyWanted) void this.#startClothWorker(canvas);
   }
 
   /** Shows the avatar of `key`, with its field if the simulation wants one (at once). False if it failed. */
@@ -510,8 +509,8 @@ export class ViewportView {
     const canvas = this.#canvas;
     this.#bodyWanted = true;
     if (!canvas) return;
-    // Without WebGPU: the cloth worker too (again if it stopped).
-    if (this.avatar === 'ready') void this.#startClothWorker(canvas);
+    // Without WebGPU: the cloth worker too (again if it stopped). It does not need the avatar.
+    void this.#startClothWorker(canvas);
     void this.#sync(canvas);
   }
 
@@ -535,10 +534,10 @@ export class ViewportView {
     } catch (error) {
       // The simulation waits; the next Simulate tries again.
       console.warn('The cloth worker did not start:', error);
-      if (this.#solverStarting === canvas) this.#solverStarting = null;
       return;
+    } finally {
+      if (this.#solverStarting === canvas) this.#solverStarting = null;
     }
-    if (this.#solverStarting === canvas) this.#solverStarting = null;
     if (this.#canvas !== canvas) {
       worker.terminate();
       return;
