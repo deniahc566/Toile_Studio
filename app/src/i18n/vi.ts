@@ -20,7 +20,7 @@ export const vi: Record<MessageKey, string> = {
   'pen.mode': 'Chế độ bút',
   'pen.stop': 'Tắt chế độ bút',
 
-  'simulation.simulate': 'Mô phỏng',
+  'simulation.simulate': 'Chạy mô phỏng',
   'simulation.pause': 'Tạm dừng mô phỏng',
   'simulation.reset': 'Đặt lại mô phỏng',
 
