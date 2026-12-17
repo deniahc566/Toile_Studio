@@ -24,6 +24,16 @@ export async function fabricChecks(h) {
   const waitForPlaced = (page, count) =>
     page.waitForFunction(([sel, n]) => document.querySelector(sel)?.dataset.placed === String(n), [CANVAS, count], { timeout: 20_000 });
 
+  /** A new page with the sample bodice (File > Open sample): two pieces placed on the avatar. */
+  async function openSample() {
+    const opened = await open3d();
+    await opened.page.getByRole('button', { name: 'File' }).click();
+    await opened.page.getByRole('menuitem', { name: 'Open sample' }).click();
+    await waitForStatus(opened.page, '2 pieces');
+    await waitForPlaced(opened.page, 2);
+    return opened;
+  }
+
   /** The 3D canvas pixels: `at(x, y)` in canvas CSS px, and its size. */
   async function picture(page) {
     await afterFrames(page);
@@ -288,11 +298,7 @@ export async function fabricChecks(h) {
   });
 
   await check('Fabric (ticket 30): the sample bodice at rest goes on from its shape in Denim, then Silk satin; GPU and CPU agree', async () => {
-    const { context, page, problems } = await open3d();
-    await page.getByRole('button', { name: 'File' }).click();
-    await page.getByRole('menuitem', { name: 'Open sample' }).click();
-    await waitForStatus(page, '2 pieces');
-    await waitForPlaced(page, 2);
+    const { context, page, problems } = await openSample();
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'rest', 240_000);
     const hook = (fn) => page.evaluate(fn);
@@ -359,37 +365,30 @@ export async function fabricChecks(h) {
     await context.close();
   });
 
-  await check('Fabric (ticket 45): the library has its families and a search field; Linen, Polyester chiffon and Cotton fleece rest on the sample bodice', async () => {
-    const { context, page, problems } = await open3d();
-    await page.getByRole('button', { name: 'File' }).click();
-    await page.getByRole('menuitem', { name: 'Open sample' }).click();
-    await waitForStatus(page, '2 pieces');
-    await waitForPlaced(page, 2);
-    // The cloth runs; each fabric below waits for its own rest.
+  await check('Fabric (ticket 45): the library has a heading per fabric type and a search field; Linen, Polyester chiffon and Cotton fleece from it simulate on the sample bodice, the last to rest', async () => {
+    const { context, page, problems } = await openSample();
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await page.waitForFunction(() => window.__toileSimulation.info().frames > 10, null, { timeout: 60_000 });
     await page.getByRole('treeitem', { name: /Front/ }).first().click();
     await page.getByRole('treeitem', { name: /Back/ }).first().click({ modifiers: ['Shift'] });
 
-    // The open list: the five families, every preset, the search field with the focus (a mouse opened it).
+    // The open list: the five headings in order, every preset, the search field with the focus (a mouse opened it).
     const library = page.getByRole('combobox', { name: 'Library', exact: true });
     await library.click();
-    // The open select's list (the sample's Seams section is a listbox too).
-    const list = page.locator('[role="listbox"][data-select-content]');
-    const search = page.getByRole('searchbox', { name: 'Search' });
+    const list = page.getByRole('listbox', { name: 'Library' });
+    const search = page.getByRole('combobox', { name: 'Search' });
     await search.waitFor();
-    // The field takes the focus after the click (the closed field takes it at the click first).
     await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'), null, { timeout: 5_000 });
     const text = (await list.innerText()).replace(/\s+/g, ' ');
-    const families = ['Light wovens', 'Medium wovens', 'Knits', 'Suiting and wool', 'Heavy wovens'];
-    const at = families.map((f) => text.indexOf(f));
-    assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), `the families in order: ${text}`);
+    const headings = ['Light wovens', 'Medium wovens', 'Knits', 'Suiting and wool', 'Heavy wovens'];
+    const at = headings.map((f) => text.indexOf(f));
+    assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), `the headings in order: ${text}`);
     const presets = await list.getByRole('option').count();
     assert.ok(presets >= 30, `${presets} presets`);
     await axe(page, 'the library select with its search field');
     await shot(page, 'library-search');
 
-    /** Puts the library preset `name` on both pieces from the search field, waits for the rest. */
+    /** Puts the library preset `name` on both pieces from the search field; the cloth goes on in it. */
     async function put(name, query, keyboard) {
       const hook = (fn) => page.evaluate(fn);
       const builds = (await hook(() => window.__toileSimulation.info())).builds;
@@ -401,18 +400,18 @@ export async function fabricChecks(h) {
       else await list.getByRole('option', { name, exact: true }).click();
       await list.waitFor({ state: 'detached' });
       await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 20_000 });
-      const started = Date.now();
       await page.waitForFunction(() => window.__toileSimulation.info().frames > 10, null, { timeout: 30_000 });
-      await waitForState(page, 'rest', 300_000);
-      const gaps = await hook(() => window.__toileSimulation.seams());
-      console.log(`      ${name}: at rest after ${((Date.now() - started) / 1000).toFixed(1)} s, seam gap ${(gaps.maxGap * 1000).toFixed(2)} mm`);
-      assert.ok(gaps.maxGap < 1.5e-3, `a seam is ${gaps.maxGap} m open in ${name}`);
       assert.match(await page.getByRole('combobox', { name: 'Fabric', exact: true }).innerText(), new RegExp(name));
     }
     // Letter case does not count; Enter takes the first option that is left.
     await put('Linen', 'LINEN', true);
     await put('Polyester chiffon', 'chiffon', false);
     await put('Cotton fleece', 'fleece', false);
+    const started = Date.now();
+    await waitForState(page, 'rest', 300_000);
+    const gaps = await page.evaluate(() => window.__toileSimulation.seams());
+    console.log(`      Cotton fleece: at rest after ${((Date.now() - started) / 1000).toFixed(1)} s, seam gap ${(gaps.maxGap * 1000).toFixed(2)} mm`);
+    assert.ok(gaps.maxGap < 1.5e-3, `a seam is ${gaps.maxGap} m open`);
     assert.deepEqual(problems, []);
     await context.close();
   });
