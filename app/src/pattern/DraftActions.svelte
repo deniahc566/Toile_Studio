@@ -27,7 +27,18 @@ pointer. Nothing shows without a draft. Enter and Space on a focused button pres
   const draft = $derived(tools.activeDraft);
   const ICONS: Record<DraftAction['id'], IconComponent> = { removeLast: Delete, cancel: X, finish: Check };
 
-  async function run(action: DraftAction) {
+  /**
+   * The button that a pointer went down on. A browser can move the click of a tap next to a button
+   * onto the button (Chromium's touch adjustment): a tap on the canvas near the overlay would add a
+   * point and press the button. So a click acts only on the button that the pointer pressed, or
+   * from the keyboard (Enter, Space: `detail` 0).
+   */
+  let pressed: DraftAction['id'] | null = null;
+
+  async function run(action: DraftAction, event: MouseEvent) {
+    const own = event.detail === 0 || pressed === action.id;
+    pressed = null;
+    if (!own) return;
     action.run();
     await tick();
     const active = document.activeElement;
@@ -45,7 +56,8 @@ pointer. Nothing shows without a draft. Enter and Space on a focused button pres
           icon={ICONS[action.id]}
           tooltip={t(action.label)}
           shortcut={action.shortcut}
-          onclick={() => run(action)}
+          onpointerdown={() => (pressed = action.id)}
+          onclick={(event) => run(action, event)}
         >
           {t(action.label)}
         </Button>
