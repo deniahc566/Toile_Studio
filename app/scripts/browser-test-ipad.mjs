@@ -146,13 +146,17 @@ export async function ipadChecks(h) {
       const pressAt = await button.boundingBox();
       await page.mouse.move(pressAt.x + pressAt.width / 2, pressAt.y + pressAt.height / 2);
       await page.mouse.down();
-      // The transition takes 120 ms; a busy machine draws its frames later.
-      await button.evaluate((el, reduce) => new Promise((resolve) => {
-        const end = performance.now() + 2000;
-        const step = () => (getComputedStyle(el).transform.startsWith(reduce ? 'none' : 'matrix(0.97') || performance.now() > end ? resolve() : requestAnimationFrame(step));
-        step();
-      }), motion === 'reduce');
-      const pressed = await button.evaluate((el) => getComputedStyle(el).transform);
+      await page.waitForTimeout(100);
+      // Within 100 ms of the press the button is smaller, on its way to 0.97 (a transition of
+      // 120 ms: a busy machine draws it later, so read where it goes, not where it is).
+      const pressed = await button.evaluate((el) => {
+        const transition = el.getAnimations().find((a) => a.transitionProperty === 'transform');
+        const timing = transition?.effect.getTiming();
+        return {
+          to: transition ? transition.effect.getKeyframes().at(-1).transform : getComputedStyle(el).transform,
+          timing: timing ? [timing.delay, timing.duration] : null,
+        };
+      });
       await page.mouse.up();
       await button.click(); // the inspector back
       const file = page.getByRole('button', { name: 'File' });
@@ -161,9 +165,11 @@ export async function ipadChecks(h) {
       const menu = page.getByRole('menu');
       await menu.waitFor();
       if (motion === 'reduce') {
-        assert.equal(pressed, 'none', 'no size change with reduced motion');
+        assert.equal(pressed.to, 'none', 'no size change with reduced motion');
       } else {
-        assert.match(pressed, /^matrix\(0\.97, 0, 0, 0\.97/, `pressed: ${pressed}`);
+        // A transition to 0.97 that starts at the press, with no delay, in 120 ms.
+        assert.match(pressed.to, /^(scale\(0\.97\)|matrix\(0\.97, 0, 0, 0\.97, 0, 0\))$/, `to 0.97: ${JSON.stringify(pressed)}`);
+        assert.deepEqual(pressed.timing, [0, 120], 'no delay, 120 ms');
         const opened = await menu.evaluate((el) => ({
           origin: getComputedStyle(el).transformOrigin,
           animations: el.getAnimations().map((a) => [a.animationName, a.effect.getTiming().duration]),
@@ -258,6 +264,40 @@ export async function ipadChecks(h) {
       await shot(page, `ipad-targets-${name}`);
     }
     assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Messages (ticket 62): a message shows at the top centre under the header and the pane headers, over no command (1366 x 1024, 1180 x 820 and 820 x 1180)', async () => {
+    const { context, page, problems } = await openApp({ viewport: SIZES.pro, ...TOUCH });
+    await page.keyboard.press('ControlOrMeta+n');
+    await waitForStatus(page, '0 pieces');
+    // Open file with a file that is not a project: an error message that stays.
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: /Open file/ }).click();
+    await (await chooser).setFiles({ name: 'not-a-project.toile', mimeType: 'application/octet-stream', buffer: Buffer.from('hello') });
+    const toast = page.locator('.tl-toast').first();
+    await toast.waitFor();
+    for (const [name, size] of [['pro', SIZES.pro], ['landscape', SIZES.landscape], ['portrait', SIZES.portrait]]) {
+      await page.setViewportSize(size);
+      await page.waitForTimeout(300);
+      const { message, controls } = await page.evaluate(() => {
+        const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
+        return {
+          message: box(document.querySelector('.tl-toast')),
+          controls: [...document.querySelectorAll('header.top button, .pane-header button, [role="tab"]')]
+            .filter((el) => el.getBoundingClientRect().width > 0)
+            .map((el) => ({ name: el.getAttribute('aria-label') || el.textContent.trim(), ...box(el) })),
+        };
+      });
+      assert.ok(Math.abs((message.left + message.right) / 2 - size.width / 2) <= 1, `${name}: at the centre`);
+      const covered = controls.filter((c) => c.left < message.right && message.left < c.right && c.top < message.bottom && message.top < c.bottom);
+      assert.deepEqual(covered.map((c) => c.name), [], `${name}: the message covers no command`);
+      assert.ok(message.top < size.height / 3, `${name}: at the top (${message.top})`);
+      await shot(page, `ipad-message-${name}`);
+    }
+    // The file's own warning and error are in the console (they are the point of the message).
+    assert.deepEqual(problems.filter((p) => !p.startsWith('console')), []);
     await context.close();
   });
 }

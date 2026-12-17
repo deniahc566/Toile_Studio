@@ -494,9 +494,18 @@ Everything on screen comes from the engine snapshot; every change goes through e
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     background: var(--surface-app);
   }
-  /* The messages at the top centre, under the header (one row: a control, its padding and its line). */
+  /* The messages at the top centre, under the header and the pane headers (a control, its padding
+     and its line each), so they cover no command and leave the bottom of the canvases free. With
+     the tabs (portrait, a narrow window) the tab bar is one row more. */
   :global(:root) {
-    --tl-toaster-top: calc(env(safe-area-inset-top) + var(--tl-h) + 2 * var(--space-1) + 1px + var(--space-2));
+    --app-header: calc(env(safe-area-inset-top) + var(--tl-h) + 2 * var(--space-1) + 1px);
+    --app-pane-header: calc(var(--tl-h) + var(--tl-gap-row) + 1px);
+    --tl-toaster-top: calc(var(--app-header) + var(--app-pane-header) + var(--space-2));
+  }
+  @media (orientation: portrait), (max-width: 959px) {
+    :global(:root) {
+      --tl-toaster-top: calc(var(--app-header) + var(--tl-h) + 1px + var(--app-pane-header) + var(--space-2));
+    }
   }
   /* One row: the project name takes the room that is left (and is cut with an ellipsis); in a
      narrow window the menus scroll sideways and the brand goes (it stays the page's heading). */
