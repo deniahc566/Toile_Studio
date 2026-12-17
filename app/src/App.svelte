@@ -89,14 +89,17 @@ Everything on screen comes from the engine snapshot; every change goes through e
     meshes = new MeshStore(() => engine, null),
   }: Props = $props();
 
-  /** The selection and the edit commands. */
-  const editor = new Editor(() => engine);
+  /** The selection and the edit commands. Undo and Redo act on the draft of the 2D tools first (ticket 43). */
+  const editor: Editor = new Editor(
+    () => engine,
+    () => patternView.tools.activeDraft,
+  );
   /** Pen mode and palm rejection: one for all canvases (2D and 3D). */
   const input = new InputSession();
   /** The seam selection and the seam commands (ticket 10). */
   const seams = new Seams(() => engine);
   /** The 2D view (zoom and pan) and its tools: UI state, not commands. */
-  const patternView = new PatternView(editor, input, seams);
+  const patternView: PatternView = new PatternView(editor, input, seams);
   const canZoom = $derived(patternView.view !== null);
   /** The 3D camera: UI state, not commands. */
   const viewportView = new ViewportView(loadSampleAvatar, loadBodyField, input, startAppClothWorker, loadAvatarModel);
@@ -246,7 +249,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return;
+    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target, event)) return;
     // The Draw tool's keys first (Esc, Enter, Backspace while drawing), then undo, redo, delete.
     if (patternView.tools.keydown(event) || seams.keydown(event, editor.selected.length > 0) || editor.keydown(event)) {
       event.preventDefault();

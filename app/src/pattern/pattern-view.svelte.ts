@@ -148,9 +148,9 @@ export class PatternView {
     this.#request();
   }
 
-  /** The pattern changed: draw again. (An undo can remove the Sew tool's side A.) */
+  /** The pattern changed: draw again. (An undo can remove the Sew tool's side A; Redo cannot put a draft point back after a change.) */
   invalidate(): void {
-    this.tools.sew?.refresh();
+    this.tools.refresh();
     this.#request();
   }
 
@@ -376,7 +376,7 @@ export class PatternView {
     const spaceTarget = (event: KeyboardEvent) =>
       event.key === ' ' &&
       !event.shiftKey &&
-      !isShortcutBlocked(event.target) &&
+      !isShortcutBlocked(event.target, event) &&
       (event.target === element || event.target === document.body);
     const onKeyDown = (event: KeyboardEvent) => {
       if (!spaceTarget(event)) return;

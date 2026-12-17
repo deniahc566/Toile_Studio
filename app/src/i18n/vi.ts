@@ -114,19 +114,25 @@ export const vi: Record<MessageKey, string> = {
 
   'gpu.deviceStopped': 'Thiết bị đồ hoạ đã dừng. Tải lại trang.',
 
-  'draw.hintClose': 'Nhấp điểm đầu tiên hoặc nhấn Enter để đóng chi tiết. Nhấn Esc để huỷ.',
-  'draw.hintMore': 'Nhấp để thêm điểm. Một chi tiết cần từ 3 điểm trở lên. Nhấn Esc để huỷ.',
+  'draw.hintClose': 'Nhấp hoặc chạm điểm đầu tiên, hoặc chọn Đóng chi tiết (Enter). Chọn Huỷ (Esc) để dừng.',
+  'draw.hintMore': 'Nhấp hoặc chạm để thêm điểm. Một chi tiết cần từ 3 điểm trở lên. Chọn Huỷ (Esc) để dừng.',
   'draw.hintFirst': 'Nhấp hoặc chạm để thêm điểm đầu tiên của chi tiết.',
 
-  'mark.lineFinish': 'Nhấp điểm cuối hoặc nhấn Enter để thêm đường. Nhấn Esc để huỷ.',
-  'mark.lineMore': 'Nhấp để thêm điểm trong chi tiết. Một đường cần từ 2 điểm trở lên. Nhấn Esc để huỷ.',
+  'draft.removeLast': 'Bỏ điểm cuối',
+  'draft.closePiece': 'Đóng chi tiết',
+  'draft.point': 'Thêm điểm',
+  'draft.sewPoint': 'Chọn điểm',
+  'draft.sewEdge': 'Chọn cạnh',
+
+  'mark.lineFinish': 'Nhấp hoặc chạm điểm cuối, hoặc chọn Thêm đường nội vi (Enter). Chọn Huỷ (Esc) để dừng.',
+  'mark.lineMore': 'Nhấp hoặc chạm để thêm điểm trong chi tiết. Một đường cần từ 2 điểm trở lên. Chọn Huỷ (Esc) để dừng.',
   'mark.lineStart': 'Nhấp trong chi tiết hoặc trên đường bao để bắt đầu một đường nội vi.',
   'mark.notch': 'Nhấp hoặc chạm vào đường bao để thêm dấu bấm.',
   'mark.grain': 'Kéo trên chi tiết để vẽ canh sợi.',
 
-  'sew.hintLast': 'Nhấp điểm cuối của bên {side}. Nhấn Esc để huỷ.',
+  'sew.hintLast': 'Nhấp hoặc chạm điểm cuối của bên {side}. Chọn Huỷ (Esc) để dừng.',
   'sew.hintA': 'Nhấp hoặc chạm một cạnh cho bên A, hoặc nhấp hai điểm của một đường bao.',
-  'sew.hintB': 'Bên A: {count} cạnh{length}. Nhấp một cạnh cho bên B, hoặc nhấp cạnh kế tiếp để thêm vào bên A. Nhấn Esc để huỷ.',
+  'sew.hintB': 'Bên A: {count} cạnh{length}. Nhấp hoặc chạm một cạnh cho bên B, hoặc cạnh kế tiếp để thêm vào bên A. Chọn Huỷ (Esc) để dừng.',
 
   'mark.lineOutside': 'Đường nội vi phải nằm trong chi tiết. Nhấp trong đường bao hoặc trên đường bao.',
   'mark.lineNoPiece': 'Nhấp trong một chi tiết để bắt đầu đường nội vi.',
