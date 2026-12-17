@@ -176,11 +176,18 @@ pub fn preset(key: &str) -> Option<&'static FabricPreset> {
 
 /// The library, in UI order: by type ([`FABRIC_TYPES`](crate::measure::FABRIC_TYPES)), lightest first in each.
 ///
-/// Data status: the hosts of the journals were blocked for the work on tickets 18 and 45, so only
-/// the numbers that a search excerpt quotes come from a source. The texts of each preset in the
-/// app's catalogs say which values are measured and which are assumed; an assumed value is in the
-/// range that the named source, a trade guide or the neighbouring presets give for that fabric
+/// Data status: the hosts of the journals were blocked for the work on tickets 18, 45 and 64, so
+/// only the numbers that a search excerpt quotes come from a source. The texts of each preset in
+/// the app's catalogs say which values are measured and which are assumed; an assumed value is in
+/// the range that the named source, a trade guide or the neighbouring presets give for that fabric
 /// type, and the catalogs name that range. Replace an assumed value when its table can be read.
+///
+/// The knits' bending (ticket 64, one rule for the family): a knit with a measured drape
+/// coefficient (`drape`: the cotton jersey, piqué and interlock) has the KES `B` at which it drapes
+/// as measured on a 5 mm mesh, with ticket 45's warp/weft ratio, so that drape checks nothing; the
+/// other knits have ticket 45's estimate × 2.6, the geometric mean of the three fitted factors
+/// (3.25, 2.75, 2.0), as the estimates from the knit range of US patent 5,427,156 drape too freely.
+/// A measured bending of a knit would replace this.
 pub const PRESETS: &[FabricPreset] = &[
     FabricPreset {
         key: "silk-organza",
@@ -416,8 +423,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#a7adb5",
         weight: 150.0,
         bending: Bending::Kes {
-            warp: 0.02,
-            weft: 0.01,
+            warp: 0.065,
+            weft: 0.0325,
         },
         stretch: Stretch::E100 {
             warp: 8.0,
@@ -426,7 +433,7 @@ pub const PRESETS: &[FabricPreset] = &[
         shear: Shear::Fast(10.0),
         thickness: 0.6,
         friction: 0.4,
-        drape: None,
+        drape: Some(41.0),
         bending_measured: false,
     },
     FabricPreset {
@@ -435,8 +442,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#e8e8e6",
         weight: 200.0,
         bending: Bending::Kes {
-            warp: 0.03,
-            weft: 0.015,
+            warp: 0.078,
+            weft: 0.039,
         },
         stretch: Stretch::E100 {
             warp: 20.0,
@@ -454,8 +461,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#1f3b63",
         weight: 200.0,
         bending: Bending::Kes {
-            warp: 0.04,
-            weft: 0.02,
+            warp: 0.11,
+            weft: 0.055,
         },
         stretch: Stretch::E100 {
             warp: 8.0,
@@ -473,8 +480,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#c9c2b8",
         weight: 220.0,
         bending: Bending::Kes {
-            warp: 0.02,
-            weft: 0.02,
+            warp: 0.052,
+            weft: 0.052,
         },
         stretch: Stretch::E100 {
             warp: 15.0,
@@ -492,8 +499,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#f0d9da",
         weight: 220.0,
         bending: Bending::Kes {
-            warp: 0.04,
-            weft: 0.025,
+            warp: 0.08,
+            weft: 0.05,
         },
         stretch: Stretch::E100 {
             warp: 10.0,
@@ -502,7 +509,7 @@ pub const PRESETS: &[FabricPreset] = &[
         shear: Shear::Kes(0.4),
         thickness: 0.9,
         friction: 0.4,
-        drape: None,
+        drape: Some(41.0),
         bending_measured: false,
     },
     FabricPreset {
@@ -511,8 +518,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#9aa3ad",
         weight: 260.0,
         bending: Bending::Kes {
-            warp: 0.06,
-            weft: 0.04,
+            warp: 0.156,
+            weft: 0.104,
         },
         stretch: Stretch::E100 {
             warp: 8.0,
@@ -530,8 +537,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#55606e",
         weight: 300.0,
         bending: Bending::Kes {
-            warp: 0.08,
-            weft: 0.05,
+            warp: 0.208,
+            weft: 0.13,
         },
         stretch: Stretch::E100 {
             warp: 8.0,
@@ -549,8 +556,8 @@ pub const PRESETS: &[FabricPreset] = &[
         color: "#d8554b",
         weight: 300.0,
         bending: Bending::Kes {
-            warp: 0.15,
-            weft: 0.15,
+            warp: 0.39,
+            weft: 0.39,
         },
         stretch: Stretch::E100 {
             warp: 15.0,
@@ -835,12 +842,14 @@ mod tests {
     #[test]
     fn the_mesh_edge_limits_of_the_library() {
         // Ticket 45: 1.8 × the longer bending length, but 19 mm for 19.5–31 mm. At the 20 mm
-        // default, nine of the 30 presets warn: the eight of that band and the rib knit.
+        // default, nine of the 30 presets warn: the nine of that band (the scuba since ticket 64,
+        // whose stiffer knits moved the rib knit's limit from 17 to 24 mm).
         let limit = |key: &str| preset(key).unwrap().properties().mesh_edge_limit();
-        assert_eq!(limit("cotton-jersey"), 20.0);
+        assert_eq!(limit("cotton-jersey"), 29.0);
         assert_eq!(limit("silk-satin"), 28.0);
         assert_eq!(limit("cotton-poplin"), 34.0);
-        assert_eq!(limit("rib-knit"), 17.0);
+        assert_eq!(limit("rib-knit"), 24.0);
+        assert_eq!(limit("scuba"), 19.0);
         assert_eq!(limit("cotton-twill"), 19.0);
         assert_eq!(limit("denim"), 65.0);
         let warned: Vec<&str> = PRESETS
@@ -854,7 +863,7 @@ mod tests {
                 "silk-organza",
                 "polyester-taffeta",
                 "linen",
-                "rib-knit",
+                "scuba",
                 "wool-coating",
                 "stretch-twill",
                 "cotton-twill",

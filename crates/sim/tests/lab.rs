@@ -1184,8 +1184,8 @@ const DRAPE_SEEDS: u64 = 5;
 
 /// Each preset's DC (%) at 5 mm, the median over [`DRAPE_SEEDS`] starts, as the slow tests
 /// `every_preset_drapes_at_5_mm_as_its_table_says` and `every_preset_on_a_mesh_twice_as_fine`
-/// measure it (they check this table within 3 points). The rows of ticket 45's presets come from
-/// the first of them.
+/// measure it (they check this table within 3 points). The rows of ticket 45's presets and the
+/// knits' rows of ticket 64 come from the first of them.
 const DRAPE_AT_5_MM: [(&str, f64); 30] = [
     ("silk-organza", 90.7),
     ("polyester-chiffon", 44.4),
@@ -1199,14 +1199,14 @@ const DRAPE_AT_5_MM: [(&str, f64); 30] = [
     ("stretch-poplin", 52.7),
     ("cotton-oxford", 66.1),
     ("linen", 76.3),
-    ("cotton-jersey", 23.8),
-    ("cotton-spandex-jersey", 22.2),
-    ("cotton-pique", 28.8),
-    ("rib-knit", 22.2),
-    ("cotton-interlock", 28.3),
-    ("french-terry", 33.1),
-    ("fleece", 34.7),
-    ("scuba", 54.8),
+    ("cotton-jersey", 41.0),
+    ("cotton-spandex-jersey", 36.7),
+    ("cotton-pique", 47.1),
+    ("rib-knit", 36.0),
+    ("cotton-interlock", 40.1),
+    ("french-terry", 52.9),
+    ("fleece", 54.5),
+    ("scuba", 72.9),
     ("wool-crepe", 43.2),
     ("wool-suiting", 51.3),
     ("wool-flannel", 58.4),
@@ -1464,6 +1464,32 @@ fn every_preset_drapes_at_5_mm_as_its_table_says() {
     {
         check_drape_at_5_mm(key, dc);
     }
+}
+
+#[test]
+fn every_knit_with_a_measured_drape_drapes_as_measured_at_5_mm() {
+    // Ticket 64, the knits' rule: a knit with a measured drape coefficient has its bending fitted
+    // so that it drapes as measured at 5 mm (the slow test above keeps [`DRAPE_AT_5_MM`]); so its
+    // drape is no independent check of its values, and the lab only prints the difference at the
+    // coarser edges. Quick: it reads the table.
+    let knits: Vec<&FabricPreset> = PRESETS.iter().filter(|p| p.family.key == "knit").collect();
+    let fitted: Vec<(&str, f64)> = knits
+        .iter()
+        .filter_map(|p| p.drape.map(|dc| (p.key, dc)))
+        .collect();
+    assert_eq!(
+        fitted.iter().map(|f| f.0).collect::<Vec<_>>(),
+        ["cotton-jersey", "cotton-pique", "cotton-interlock"]
+    );
+    for (key, measured) in fitted {
+        let dc = drape_at_5_mm(key);
+        println!("drape {key}: {dc:.1} % at 5 mm, measured {measured:.1} %");
+        assert!(
+            (dc - measured).abs() < 1.5,
+            "{key}: {dc} at 5 mm, measured {measured}"
+        );
+    }
+    assert!(knits.iter().all(|p| !p.bending_measured));
 }
 
 #[test]

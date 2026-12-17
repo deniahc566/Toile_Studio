@@ -7,10 +7,15 @@ export function presetName(key: string): string {
   return engineText({ key: `preset.${key}.name` });
 }
 
-/** The sources that several presets cite, by the name of their value in the texts (`{alam}` …, ticket 45). */
+/**
+ * The sources that several presets cite, by the name of their value in the texts (`{alam}` …, ticket
+ * 45), and the knits' rule for their bending (`{fit}`, ticket 64).
+ */
 const SOURCES = {
   alam: { key: 'source.alam2019' },
   knit: { key: 'source.us5427156' },
+  jp: { key: 'source.jpH073590' },
+  fit: { key: 'source.knitFit' },
   fast: { key: 'source.csiroFast' },
 };
 
@@ -118,7 +123,7 @@ export function bendingLengths(properties: FabricProperties): [number, number] {
  * the drape lab of `crates/sim/tests/lab.rs`, which checks this same rule). With c the longer
  * bending length: 1.8 × c, rounded (a limp fabric drapes too stiffly on a coarser mesh), but 19 mm
  * for c from 19.5 to 31 mm (those drape too softly at 20 mm), at least 5 mm. At the 20 mm default
- * nine library fabrics warn: rib knit (17 mm) and the eight of that band (19 mm).
+ * nine library fabrics warn: the nine of that band (19 mm; the scuba knit since ticket 64).
  */
 export function meshEdgeLimit(properties: FabricProperties): number {
   return engineMeshEdgeLimit(properties);
