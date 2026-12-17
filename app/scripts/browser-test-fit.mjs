@@ -252,6 +252,35 @@ export async function fitMapChecks(h) {
     return count;
   }
 
+  await check('Fit map (ticket 33, 30): after a grainline change the cloth goes on and the map\'s strains are the CPU reference\'s', async () => {
+    const { context, page, problems } = await open3d();
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'Open sample' }).click();
+    await waitForStatus(page, '2 pieces');
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS, { timeout: 30_000 });
+    await closeMessages(page);
+    await fitButton(page).click();
+    await legend(page).waitFor();
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await page.waitForFunction(() => window.__toileSimulation?.info().frames >= 40, null, { timeout: 120_000 });
+    await page.getByRole('button', { name: 'Pause simulation' }).click();
+    const builds = (await page.evaluate(() => window.__toileSimulation.info())).builds;
+    await page.getByRole('treeitem', { name: /Front/ }).first().click();
+    const angle = page.getByRole('spinbutton', { name: 'Grain angle', exact: true });
+    await angle.fill('45');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 30_000 });
+    assert.ok((await page.evaluate(() => window.__toileSimulation.info())).carried, 'the cloth went on from its state');
+    await afterFrames(page);
+    const now = await cloth(page);
+    assert.ok(now.on, 'the canvas draws the map');
+    const difference = Math.max(...now.gpu.map((g, i) => Math.abs(g - now.cpu[i])));
+    console.log(`      grainline 45°: ${now.gpu.length} slots, GPU − CPU strain at most ${difference.toExponential(1)} %`);
+    assert.ok(difference < 1e-3, `GPU and CPU strain differ by ${difference} %`);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   await check('Fit map (ticket 33): the narrow bodice: the map runs with the cloth, at rest it is tight or too tight where it is stretched and fits elsewhere (GPU = CPU), a drag makes it tight; the glTF export does not change', async () => {
     const { context, page, problems } = await open3d();
     await openNarrowBodice(page);
