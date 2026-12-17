@@ -50,9 +50,11 @@ export const en = {
   'zoom.in': 'Zoom in',
   'zoom.out': 'Zoom out',
   'zoom.fit': 'Zoom to fit',
+  'zoom.fitCaption': 'Fit',
   'zoom.actual': 'Zoom to 100 %',
 
   'view.showMesh': 'Show mesh',
+  'view.meshCaption': 'Mesh',
   'view.fitMap': 'Fit map',
 
   'camera.reset': 'Reset camera',
@@ -101,6 +103,7 @@ export const en = {
 
   'pattern.canvas': '2D pattern canvas',
   'pattern.snapToGrid': 'Snap to grid',
+  'pattern.snapCaption': 'Snap',
   'pattern.snapAngle': 'Snap 15°',
   'pattern.snapStep': 'Snap {step} mm',
   'pattern.selectArea': 'Select area',

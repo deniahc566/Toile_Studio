@@ -51,9 +51,11 @@ export const vi: Record<MessageKey, string> = {
   'zoom.in': 'Phóng to',
   'zoom.out': 'Thu nhỏ',
   'zoom.fit': 'Thu phóng vừa khung',
+  'zoom.fitCaption': 'Vừa khung',
   'zoom.actual': 'Thu phóng 100 %',
 
   'view.showMesh': 'Hiện lưới',
+  'view.meshCaption': 'Lưới',
   'view.fitMap': 'Bản đồ độ giãn',
 
   'camera.reset': 'Đặt lại góc nhìn',
@@ -102,6 +104,7 @@ export const vi: Record<MessageKey, string> = {
 
   'pattern.canvas': 'Vùng vẽ rập 2D',
   'pattern.snapToGrid': 'Bắt theo ô kẻ',
+  'pattern.snapCaption': 'Ô kẻ',
   'pattern.snapAngle': 'Bắt góc 15°',
   'pattern.snapStep': 'Bắt ô kẻ {step} mm',
   'pattern.selectArea': 'Chọn vùng',

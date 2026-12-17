@@ -187,10 +187,10 @@ export async function meshChecks(h) {
     // A piece as large as the canvas shows at 1/4 of the zoom, then a 5 mm mesh: many thousand vertices.
     for (let i = 0; i < 4; i++) await page.keyboard.press('-');
     const view = await canvasInfo(page);
-    // Corners on the 100 mm grid, at least 20 px inside the canvas and 80 px under its top edge
-    // (the draft overlay of ticket 43 is at the top right while the outline has points).
+    // Corners on the 100 mm grid, at least 20 px inside the canvas (ticket 62: the draft buttons are
+    // in the pane header, so the top of the canvas draws too).
     const mm = (px, round) => round(px / view.scale / 100) * 100;
-    const [x0, y0] = [mm(20 - view.originX, Math.ceil), mm(80 - view.originY, Math.ceil)];
+    const [x0, y0] = [mm(20 - view.originX, Math.ceil), mm(20 - view.originY, Math.ceil)];
     const [x1, y1] = [mm(view.width - 20 - view.originX, Math.floor), mm(view.height - 20 - view.originY, Math.floor)];
     await drawPiece(page, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
     await waitForStatus(page, '1 piece');
