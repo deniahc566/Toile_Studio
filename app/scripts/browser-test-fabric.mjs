@@ -9,7 +9,7 @@ const RECT = [[-150, -200], [150, -200], [150, 200], [-150, 200]];
 const CANVAS = 'canvas[aria-label="3D view canvas"]';
 
 export async function fabricChecks(h) {
-  const { check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved } = h;
+  const { check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, warm, blue } = h;
 
   /** A new project with the 3D view ready (device pixel ratio 1: SwiftShader is faster). */
   async function open3d() {
@@ -72,10 +72,6 @@ export async function fabricChecks(h) {
     }
     return `${n} px in x ${box[0]}–${box[2]}, y ${box[1]}–${box[3]} (first ${sample}); canvas ${JSON.stringify(pic.box)}`;
   }
-  /** Indigo and navy cloth: blue; the avatar and the ground are neutral gray. */
-  const blue = ([r, , b]) => b - r >= 15;
-  /** Ecru and champagne cloth: warm. */
-  const warm = ([r, , b]) => r - b >= 10 && r > 90;
 
   /** The first item of the Edit menu: "Undo …" and the change it reverts. */
   async function undoLabel(page) {

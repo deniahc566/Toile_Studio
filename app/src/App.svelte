@@ -64,7 +64,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import { loadSampleAvatar } from './viewport/avatar.js';
   import { loadAvatarModel, loadBodyField } from './viewport/body-field.js';
   import { startAppClothWorker } from './viewport/cloth-solver.js';
-  import { proposeEdgeLength, slowMessage, useEdgeLabel } from './viewport/cpu-speed.js';
+  import { SLOW_FRAME_MS, proposeEdgeLength } from './viewport/cpu-speed.js';
   import { cameraCommandFor, cameraCommands, type CameraCommand } from './viewport/camera-commands.js';
   import { ViewportView } from './viewport/viewport-view.svelte.js';
   import { ViewSettings } from './viewport/view-settings.svelte.js';
@@ -203,19 +203,19 @@ Everything on screen comes from the engine snapshot; every change goes through e
   const canDrape = $derived(canSimulate && gpu.canSimulate);
   const webgl2 = $derived(gpu.status === 'ready' && gpu.api === 'webgl2');
   // Without WebGPU (ticket 41): if the CPU is slow for this cloth, propose a larger mesh edge
-  // length for the pieces on the avatar (once a page load).
+  // length for the pieces on the avatar (once a page load), at most what their fabrics allow.
   let edgeProposed = false;
   $effect(() => {
     const frameMs = simulation.cpuFrameMs;
-    if (frameMs === null || edgeProposed) return;
+    if (frameMs === null || edgeProposed || !(frameMs > SLOW_FRAME_MS)) return;
     untrack(() => {
-      const proposal = proposeEdgeLength(project?.pieces.filter((piece) => piece.placement) ?? [], frameMs);
+      const proposal = project ? proposeEdgeLength(project.pieces.filter((piece) => piece.placement), frameMs) : null;
       if (!proposal) return;
       edgeProposed = true;
       const { pieces, length } = proposal;
-      toast(slowMessage(frameMs), {
+      toast(t('simulation.slow', { ms: Math.round(frameMs) }), {
         duration: 0,
-        action: { label: useEdgeLabel(length), run: () => engine.dispatch({ type: 'setMeshEdgeLength', pieces, length }) },
+        action: { label: t('simulation.useEdge', { length }), run: () => engine.dispatch({ type: 'setMeshEdgeLength', pieces, length }) },
       });
     });
   });

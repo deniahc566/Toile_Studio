@@ -210,4 +210,54 @@ mod tests {
         assert!(data.contains(&"fabricType.knit".to_owned()));
         assert!(data.iter().all(|key| !keys.contains(&key.as_str())));
     }
+
+    /// The key of each load error, allowance error, measurement field and fabric value is in its
+    /// list (the app's tests check the lists against the catalogs).
+    #[test]
+    fn every_key_that_the_enums_give_is_in_a_list() {
+        use crate::document::LoadError;
+        use crate::fabric::{Direction, FabricValue};
+        use crate::measure::MeasurementField::*;
+        use crate::offset::AllowanceError;
+        let loads = [
+            LoadError::NotToile,
+            LoadError::NewerVersion(99),
+            LoadError::Damaged(String::new()),
+            LoadError::TooLarge,
+        ];
+        let allowances = [AllowanceError::OutlineCrosses, AllowanceError::Failed];
+        let fields = [
+            Date,
+            FabricType,
+            Square,
+            OverhangWarp,
+            OverhangWeft,
+            StretchWarpMass,
+            StretchWarpLength,
+            StretchWeftMass,
+            StretchWeftLength,
+            BiasMass,
+            BiasLength,
+        ];
+        let values = [
+            FabricValue::Stretch,
+            FabricValue::Shear,
+            FabricValue::Bending,
+            FabricValue::Weight,
+            FabricValue::Thickness,
+            FabricValue::Friction,
+        ];
+        let given = loads
+            .iter()
+            .map(|e| e.message().key)
+            .chain(allowances.iter().map(|e| e.message().key))
+            .chain(fields.map(|f| f.key()))
+            .chain(values.iter().flat_map(|v| {
+                [None, Some(Direction::Warp), Some(Direction::Weft)].map(|d| v.key_along(d))
+            }));
+        let keys = keys();
+        for key in given {
+            assert!(keys.contains(&key), "{key} is in no list");
+        }
+    }
 }

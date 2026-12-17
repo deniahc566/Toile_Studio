@@ -642,16 +642,34 @@ impl Readback {
         source: &wgpu::Buffer,
         size: u64,
     ) -> Readback {
+        let encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("cloth readback"),
+        });
+        Readback::after(device, queue, encoder, &[(source, size)])
+    }
+
+    /// At the end of `encoder`, copies the first bytes of each source (their sizes given, each a
+    /// multiple of 4) one after the other into a new mappable buffer; then submits it and maps
+    /// the buffer: what the encoder's work wrote, in one readback.
+    pub fn after(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        mut encoder: wgpu::CommandEncoder,
+        sources: &[(&wgpu::Buffer, u64)],
+    ) -> Readback {
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cloth readback"),
-            size,
+            size: sources.iter().map(|&(_, size)| size).sum::<u64>().max(4),
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("cloth readback"),
-        });
-        encoder.copy_buffer_to_buffer(source, 0, &buffer, 0, size);
+        let mut at = 0;
+        for &(source, size) in sources {
+            if size > 0 {
+                encoder.copy_buffer_to_buffer(source, 0, &buffer, at, size);
+            }
+            at += size;
+        }
         queue.submit([encoder.finish()]);
         Readback::map(buffer)
     }
@@ -749,8 +767,6 @@ pub struct GpuCloth {
     /// The drag uniform and the drag in it (ticket 17).
     drag_buffer: wgpu::Buffer,
     drag: Option<Drag>,
-    /// The energy check's slack (ticket 42, [`energy_slack`]).
-    slack: f32,
 }
 
 impl GpuCloth {
@@ -796,11 +812,9 @@ impl GpuCloth {
         }
 
         let init = |label: &str, contents: &[u8], usage: wgpu::BufferUsages| {
-            // An empty buffer cannot be bound: keep at least one element of the largest struct
-            // (48 bytes).
             let padded;
-            let contents = if contents.len() < 48 {
-                padded = [contents, &[0u8; 48][contents.len()..]].concat();
+            let contents = if contents.len() < MIN_BUFFER_BYTES {
+                padded = [contents, &[0u8; MIN_BUFFER_BYTES][contents.len()..]].concat();
                 &padded[..]
             } else {
                 contents
@@ -814,7 +828,7 @@ impl GpuCloth {
         let storage = wgpu::BufferUsages::STORAGE;
         let positions = init(
             "cloth positions",
-            bytemuck::cast_slice(&first_positions(&setup)),
+            bytemuck::cast_slice(&vec4_positions(&setup.positions)),
             storage
                 | wgpu::BufferUsages::VERTEX
                 | wgpu::BufferUsages::COPY_SRC
@@ -863,15 +877,16 @@ impl GpuCloth {
             bytemuck::cast_slice(&setup.springs),
             storage | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
         );
-        let changes = init(
-            "cloth energy changes",
-            bytemuck::cast_slice(&vec![0.0f32; element_count(&setup)]),
-            storage,
-        );
-        let slack = energy_slack(&setup.masses);
+        // wgpu gives a new buffer zeroed.
+        let changes = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cloth energy changes"),
+            size: (element_count(&setup) * 4).max(MIN_BUFFER_BYTES) as u64,
+            usage: storage,
+            mapped_at_creation: false,
+        });
         let motion = init(
             "cloth motion",
-            bytemuck::cast_slice(&motion_start(slack)),
+            bytemuck::cast_slice(&motion_start(&setup)),
             storage | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
         );
         let contacts = init(
@@ -1029,7 +1044,6 @@ impl GpuCloth {
             busy: Arc::new(AtomicBool::new(false)),
             drag_buffer,
             drag: None,
-            slack,
         })
     }
 
@@ -1223,49 +1237,22 @@ impl GpuCloth {
 
     /// Back to the first positions, at rest (and the normals of that shape). A drag stays.
     pub fn reset(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        queue.write_buffer(
-            &self.positions,
-            0,
-            bytemuck::cast_slice(&first_positions(&self.setup)),
-        );
-        queue.write_buffer(
-            &self.slots,
-            0,
-            bytemuck::cast_slice(&first_slots(&self.setup)),
-        );
-        if !self.setup.springs.is_empty() {
-            // The seams start soft again.
-            queue.write_buffer(&self.springs, 0, bytemuck::cast_slice(&self.setup.springs));
-        }
-        // The energy check starts again (ticket 42).
-        queue.write_buffer(
-            &self.motion,
-            16,
-            bytemuck::cast_slice(&motion_start(self.slack)[1]),
-        );
-        self.frames = 0;
-        self.epoch += 1;
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("cloth reset"),
-        });
-        self.encode(&mut encoder, 0);
-        queue.submit([encoder.finish()]);
+        self.set_state(device, queue, &ClothState::first(&self.setup));
     }
 
     /// Starts from `state` (ticket 19: the cloth's state before a re-mesh, [`crate::carry_state`])
     /// instead of the first positions, and makes its normals. A state that does not fit the setup
-    /// is ignored. Frames count from 0 again; [`GpuCloth::reset`] still goes back to the first
-    /// positions.
+    /// is ignored. The energy check starts again (ticket 42) and frames count from 0 (a reading
+    /// from before is dropped); [`GpuCloth::reset`] still goes back to the first positions.
     pub fn set_state(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, state: &ClothState) {
         if !state.fits(&self.setup) {
             return;
         }
-        let positions: Vec<[f32; 4]> = state
-            .positions
-            .iter()
-            .map(|p| [p.x, p.y, p.z, 1.0])
-            .collect();
-        queue.write_buffer(&self.positions, 0, bytemuck::cast_slice(&positions));
+        queue.write_buffer(
+            &self.positions,
+            0,
+            bytemuck::cast_slice(&vec4_positions(&state.positions)),
+        );
         let slots: Vec<SlotState> = state
             .positions
             .iter()
@@ -1277,11 +1264,10 @@ impl GpuCloth {
         if !state.springs.is_empty() {
             queue.write_buffer(&self.springs, 0, bytemuck::cast_slice(&state.springs));
         }
-        // The energy check starts again (ticket 42).
         queue.write_buffer(
             &self.motion,
             16,
-            bytemuck::cast_slice(&motion_start(self.slack)[1]),
+            bytemuck::cast_slice(&motion_start(&self.setup)[1]),
         );
         self.frames = 0;
         self.epoch += 1;
@@ -1322,16 +1308,12 @@ impl GpuCloth {
         if bytes.len() < positions + slots + springs {
             return None;
         }
-        let points: Vec<[f32; 4]> = bytemuck::pod_collect_to_vec(&bytes[..positions]);
         let states: Vec<SlotState> =
             bytemuck::pod_collect_to_vec(&bytes[positions..positions + slots]);
         let springs: Vec<Spring> =
             bytemuck::pod_collect_to_vec(&bytes[positions + slots..positions + slots + springs]);
         Some(ClothState {
-            positions: points
-                .iter()
-                .map(|p| glam::Vec3::new(p[0], p[1], p[2]))
-                .collect(),
+            positions: vec3_positions(&bytes[..positions]),
             velocities: states
                 .iter()
                 .map(|s| glam::Vec3::new(s.velocity[0], s.velocity[1], s.velocity[2]))
@@ -1380,19 +1362,28 @@ fn element_count(setup: &ClothSetup) -> usize {
 }
 
 /// The motion buffer at the start: no reading, and the energy check (ticket 42) with no excess and
-/// its slack.
-fn motion_start(slack: f32) -> [[f32; 4]; 2] {
-    [[0.0; 4], [0.0, slack, 0.0, 0.0]]
+/// the slack of the setup's masses ([`energy_slack`]).
+fn motion_start(setup: &ClothSetup) -> [[f32; 4]; 2] {
+    [[0.0; 4], [0.0, energy_slack(&setup.masses), 0.0, 0.0]]
 }
 
-/// The first positions as `vec4` (w = 1).
-fn first_positions(setup: &ClothSetup) -> Vec<[f32; 4]> {
-    setup
-        .positions
+/// Positions as the solver's buffer has them (and [`GpuCloth::read_positions`] gives them):
+/// `vec4<f32>` per slot, w = 1.
+pub fn vec4_positions(positions: &[glam::Vec3]) -> Vec<[f32; 4]> {
+    positions.iter().map(|p| [p.x, p.y, p.z, 1.0]).collect()
+}
+
+/// The positions in bytes of [`vec4_positions`] (a readback, `readClothPositions`).
+pub fn vec3_positions(bytes: &[u8]) -> Vec<glam::Vec3> {
+    bytemuck::pod_collect_to_vec::<u8, [f32; 4]>(bytes)
         .iter()
-        .map(|p| [p.x, p.y, p.z, 1.0])
+        .map(|p| glam::Vec3::new(p[0], p[1], p[2]))
         .collect()
 }
+
+/// The smallest buffer (one element of the largest struct, 48 bytes): an empty buffer cannot be
+/// bound.
+const MIN_BUFFER_BYTES: usize = 48;
 
 /// The first slot states: at rest, pinned slots marked.
 fn first_slots(setup: &ClothSetup) -> Vec<SlotState> {

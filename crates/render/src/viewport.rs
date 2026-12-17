@@ -674,11 +674,6 @@ impl ViewportRenderer {
         self.fit_strains = Some(buffer);
     }
 
-    /// True if the map draws strains from the CPU ([`Self::set_fit_strains`]) for this cloth.
-    pub fn has_fit_strains(&self) -> bool {
-        self.fit_strains.is_some()
-    }
-
     /// The strain kernel's buffers for the cloth, if it has them (the strain of each slot after
     /// the last frame drawn with the map on, or [`StrainCloth::encode`]).
     pub fn fit_cloth(&self) -> Option<&StrainCloth> {

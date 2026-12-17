@@ -18,11 +18,11 @@ describe('MapLegend', () => {
     expect(container.querySelector('.tl-legend__bar')).toBeNull();
   });
 
-  it('continuous with bins: the scale, then each level on a row with its values', () => {
+  it('continuous with bins: the scale, then each level on a row with its values (named by its kind, or by its label)', () => {
     const bins = [
-      { kind: 'ok' as const, label: 'Fits', range: 'less than 3 %' },
-      { kind: 'tight' as const, label: 'Tight', range: '3 to 10 %' },
-      { kind: 'over' as const, label: 'Too tight', range: 'more than 10 %' },
+      { kind: 'ok' as const, range: 'less than 3 %' },
+      { kind: 'tight' as const, label: 'Snug', range: '3 to 10 %' },
+      { kind: 'over' as const, range: 'more than 10 %' },
     ];
     const { container } = render(MapLegend, { props: { title: 'Strain', unit: '%', max: 20, bins } });
     expect(container.querySelector('.tl-legend__bar')).toBeTruthy();
@@ -31,7 +31,7 @@ describe('MapLegend', () => {
     const items = within(list).getAllByRole('listitem');
     expect(items.map((item) => item.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
       'Fits less than 3 %',
-      'Tight 3 to 10 %',
+      'Snug 3 to 10 %',
       'Too tight more than 10 %',
     ]);
     expect(items.map((item) => item.dataset.kind)).toEqual(['ok', 'tight', 'over']);

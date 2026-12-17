@@ -29,7 +29,6 @@ puts it on the pieces (one undo step).
     commonFabric,
     fabricById,
     fabricTypeName,
-    meshEdgeLimit,
     parseColor,
     fabricTypeHeading,
     presetName,
@@ -73,7 +72,8 @@ puts it on the pieces (one undo step).
   /** The values that the selected pieces drape with. */
   const properties = $derived(fabric?.properties ?? (common === null ? defaultPreset?.properties : undefined));
   const lengths = $derived(properties ? bendingLengths(properties) : null);
-  const edgeLimit = $derived(properties ? meshEdgeLimit(properties) : null);
+  /** The engine's edge limit of the selected pieces' fabric (one fabric for all of them). */
+  const edgeLimit = $derived(properties && pieces.length > 0 ? pieces[0].meshEdgeLimit : null);
   const longEdge = $derived(edgeLimit != null && pieces.some((piece) => piece.meshEdgeLength > edgeLimit));
   const source = $derived(fabric?.preset ? library().find((p) => p.key === fabric.preset) : common === null ? defaultPreset : undefined);
   /** A project fabric whose values are not its preset's now (ticket 64): edited, or the library changed after it was added. */
@@ -160,7 +160,6 @@ puts it on the pieces (one undo step).
     engine.dispatch({ type: 'deleteFabric', fabric: current.id });
   }
 
-  const fixed = (value: number, digits = 1) => num(value, digits);
 </script>
 
 {#if editor.canEdit && pieces.length > 0}
@@ -309,7 +308,7 @@ puts it on the pieces (one undo step).
 
     {#if lengths}
       <p class="note" data-testid="bending-length">
-        {t('fabric.bendingLength', { warp: fixed(lengths[0]), weft: fixed(lengths[1]) })}
+        {t('fabric.bendingLength', { warp: num(lengths[0], 1), weft: num(lengths[1], 1) })}
       </p>
     {/if}
     {#if longEdge && edgeLimit != null}
