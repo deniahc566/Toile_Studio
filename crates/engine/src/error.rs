@@ -83,6 +83,8 @@ pub enum CommandError {
     FabricValueNotValid(crate::fabric::FabricValue),
     /// A measurement of a fabric that is missing or not valid (ticket 26, `measure.rs`).
     MeasurementNotValid(crate::measure::MeasurementError),
+    /// A measurement of the mannequin out of its range (ticket 44, `mannequin.rs`).
+    MannequinNotValid(toile_avatar::Measurement),
 }
 
 /// The longest piece name, in characters.
@@ -129,6 +131,7 @@ pub const KEYS: &[&str] = &[
     "error.presetNotFound",
     "error.colorNotValid",
     "error.fabricValueNotValid",
+    "error.mannequinNotValid",
 ];
 
 impl CommandError {
@@ -206,6 +209,13 @@ impl CommandError {
                     )
             }
             Self::MeasurementNotValid(error) => error.message(),
+            Self::MannequinNotValid(measurement) => {
+                let [min, max] = measurement.range();
+                Message::new("error.mannequinNotValid")
+                    .key("value", crate::mannequin::value_key(*measurement))
+                    .number("min", min)
+                    .number("max", max)
+            }
         }
     }
 }

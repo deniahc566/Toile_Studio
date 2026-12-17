@@ -13,6 +13,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { accessor, parseGlb } from './browser-test-export.mjs';
+import { largerAvatarWhileSimulating } from './browser-test-mannequin.mjs';
 import { openProjectFile, sampleFile } from './node-engine.mjs';
 
 const require = createRequire(import.meta.url);
@@ -337,6 +338,13 @@ export async function cpuClothChecks(h) {
       });
       const [a, b] = [sums(positions, 3), sums(cloth, 4)];
       for (let k = 0; k < 3; k++) assert.ok(Math.abs(a[k] - b[k]) < 1e-5, `axis ${k}: ${a[k]} against ${b[k]}`);
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+
+    await check('without WebGPU (ticket 44): a larger avatar while the bodice simulates on the CPU: the cloth worker gets its field, the cloth is built on it (the same as the CPU reference) and rests with no vertex inside', async () => {
+      const { context, page, problems } = await open();
+      await largerAvatarWhileSimulating(page, h);
       assert.deepEqual(problems, []);
       await context.close();
     });

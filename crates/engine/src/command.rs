@@ -127,6 +127,12 @@ pub enum Command {
     /// Take pieces off the avatar ("Remove from avatar").
     UnplacePieces { pieces: Vec<PieceId> },
 
+    /// Give the project's mannequin these measurements (ticket 44, `mannequin.rs`; cm, each in
+    /// its range). The avatar, its placement points and the cloth follow.
+    SetMannequin {
+        mannequin: toile_avatar::Measurements,
+    },
+
     // Seam allowance (ticket 07). See `allowance.rs`.
     /// The seam allowance of pieces, mm (0 to 100; 0: none). One undo step for all the pieces.
     SetAllowance { pieces: Vec<PieceId>, width: f64 },

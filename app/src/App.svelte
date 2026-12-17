@@ -42,6 +42,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import FabricPanel from './FabricPanel.svelte';
   import MeshPanel from './MeshPanel.svelte';
   import PlacementPanel from './PlacementPanel.svelte';
+  import MannequinPanel from './MannequinPanel.svelte';
   import { MeshStore } from './mesh/meshes.svelte.js';
   import PointPanel from './PointPanel.svelte';
   import MarksPanel from './MarksPanel.svelte';
@@ -61,7 +62,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import { formatZoom } from './pattern/zoom.js';
   import { isModShortcut, isPlainKey, isShiftDigit, shiftShortcutLabel } from './shortcuts.js';
   import { loadSampleAvatar } from './viewport/avatar.js';
-  import { loadBodyField } from './viewport/body-field.js';
+  import { loadAvatarModel, loadBodyField } from './viewport/body-field.js';
   import { startAppClothWorker } from './viewport/cloth-solver.js';
   import { proposeEdgeLength, slowMessage, useEdgeLabel } from './viewport/cpu-speed.js';
   import { cameraCommandFor, cameraCommands, type CameraCommand } from './viewport/camera-commands.js';
@@ -101,7 +102,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   const patternView: PatternView = new PatternView(editor, input, seams);
   const canZoom = $derived(patternView.view !== null);
   /** The 3D camera: UI state, not commands. */
-  const viewportView = new ViewportView(loadSampleAvatar, loadBodyField, input, startAppClothWorker);
+  const viewportView = new ViewportView(loadSampleAvatar, loadBodyField, input, startAppClothWorker, loadAvatarModel);
   const canMoveCamera = $derived(viewportView.camera !== null);
   /** The view settings kept on this device: the fit map (ticket 33). */
   const viewSettings = new ViewSettings();
@@ -186,6 +187,9 @@ Everything on screen comes from the engine snapshot; every change goes through e
   $effect(() => {
     void meshes.status;
     void engine.snapshot;
+    // A new avatar or collision field (ticket 44): the cloth is built again on it.
+    void viewportView.mannequin;
+    void viewportView.body;
     untrack(() => {
       try {
         simulation.sync();
@@ -411,6 +415,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
         <FabricPanel {editor} {engine} {myFabrics} />
         <MeshPanel {editor} {engine} {meshes} />
         <PlacementPanel {editor} {engine} />
+        <MannequinPanel {editor} {engine} />
       </Inspector>
     </div>
 

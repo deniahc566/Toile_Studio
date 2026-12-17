@@ -29,7 +29,7 @@ use toile_avatar::scene::{
 };
 use toile_engine::fabric::color_bytes;
 use toile_engine::geometry::Point;
-use toile_engine::{DEFAULT_PRESET, Mirror, PieceId, placed_positions, preset};
+use toile_engine::{DEFAULT_PRESET, Mirror, PieceId, preset};
 use wasm_bindgen::prelude::*;
 
 use crate::ViewportCanvas;
@@ -131,16 +131,9 @@ impl ViewportCanvas {
                     .collect();
                 (Source::Slots(slots.slots.clone()), pattern, indices)
             } else {
-                let Some(placement) = piece.placement() else {
+                let Some((positions, mesh)) = self.placed_positions_of(piece, &meshes.cache) else {
                     continue;
                 };
-                let Some(point) = placement.arrangement_point() else {
-                    continue;
-                };
-                let Some(mesh) = meshes.cache.mesh(id) else {
-                    continue;
-                };
-                let positions = placed_positions(&mesh.positions, placement, point);
                 (
                     Source::Placed(positions.iter().map(|v| v.to_array()).collect()),
                     mesh.positions
