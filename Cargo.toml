@@ -43,6 +43,16 @@ opt-level = 3
 [profile.dev.package.toile-avatar]
 opt-level = 3
 
+# The mesher and its triangulation: the sim tests mesh many pieces and drape samples (ticket 45).
+[profile.dev.package.toile-mesher]
+opt-level = 3
+
+[profile.dev.package.spade]
+opt-level = 3
+
+[profile.dev.package.robust]
+opt-level = 3
+
 # The wasm profile builds the wasm of the app (app/scripts/build-wasm.mjs). It is its own profile
 # so that native `cargo test --release` (the lab tests) stays fast to build.
 # Size (ticket 40): the GL backend (wgpu-core, wgpu-hal, naga, glow) made the wasm 1.14 MB larger

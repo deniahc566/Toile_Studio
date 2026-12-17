@@ -75,7 +75,9 @@ describe('the catalogs (ticket 39)', () => {
       const own = placeholders(vi[key]);
       expect(own.filter((name) => !placeholders(en[key]).includes(name)), key).toEqual([]);
       expect(placeholders(en[key], false).filter((name) => !own.includes(name)), key).toEqual([]);
-      if (!SAME.has(key)) expect(vi[key], `${key} is not translated`).not.toBe(en[key]);
+      // A text that is only values (a preset's shared source, `{alam}`, ticket 45) is the same too.
+      const onlyValues = en[key].replace(/\{[^{}]*\}/g, '').trim() === '';
+      if (!SAME.has(key) && !onlyValues) expect(vi[key], `${key} is not translated`).not.toBe(en[key]);
     }
   });
 

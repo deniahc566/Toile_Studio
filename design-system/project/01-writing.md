@@ -131,7 +131,7 @@ The final glossary of ticket 39 (2026-12-17), with its sources in the ticket fil
 | placement point | điểm đặt |
 | mesh edge length | độ dài cạnh lưới |
 | fit map (strain) | bản đồ độ giãn |
-| My fabrics, Library fabrics, In this project | Vải của tôi, Vải mẫu, Trong dự án này |
+| My fabrics, the library ("Library"), In this project | Vải của tôi, Vải mẫu, Trong dự án này |
 | project | dự án |
 | undo, redo | hoàn tác, làm lại |
 | open, save, import, export | mở, lưu, nhập, xuất |
@@ -175,6 +175,30 @@ No Vietnamese source was checked (no web access): the user should review them. E
 |---|---|---|
 | height, bust, waist, hip (body measurements) | chiều cao, vòng ngực, vòng eo, vòng mông | common words of pattern making (Vn, Ve, Vm); no source checked |
 | Reset measurements | Đặt lại số đo | as "Đặt lại góc nhìn" (Reset camera) |
+
+### Terms added for ticket 45: the library's fabrics (2026-12-17)
+
+The names of the fabrics of the library and its families. Where a Vietnamese fabric guide or shop uses the name, the table names it (found with a web search; the pages themselves could not be opened). The other names are trade names that no checked Vietnamese source gave: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| the library's headings (one per fabric type): Light wovens, Medium wovens, Knits, Suiting and wool, Heavy wovens | Dệt thoi mỏng, Dệt thoi vừa, Dệt kim, Vải may vest, len, Dệt thoi dày | the first words of the fabric types' names (ticket 26), plain words |
+| search (in a list) | tìm | common word |
+| stretch (a fabric with elastane), elastane, spandex | co giãn, elastane, spandex | hydrashop.vn ("kaki thun thì pha thêm sợi Spandex để tăng độ co giãn"); fibre names |
+| chiffon, georgette (polyester); voile (cotton) | voan chiffon, voan georgette; voan cotton | hydrashop.vn ("Voan bắt nguồn từ 'voile' trong tiếng Pháp – là một loại vải mỏng, trơn và nhẹ") |
+| organza (silk) | organza tơ tằm | trade name; no Vietnamese source checked |
+| taffeta | tafta | fptshop.com.vn ("Vải tafta là gì?": vải dệt trơn bóng, từ tơ tằm, sợi tổng hợp, acetate, polyester) |
+| crepe, viscose (rayon), oxford | crepe, rayon (viscose), oxford | trade names; no Vietnamese source checked |
+| linen | lanh (linen) | hydrashop.vn ("Lanh (linen)") |
+| khaki (cotton twill), stretch khaki | kaki, kaki thun | hydrashop.vn ("Kaki không thun", "kaki thun") |
+| corduroy, velvet | nhung tăm, nhung | trade names; no Vietnamese source checked |
+| canvas | canvas | hydrashop.vn lists "vải thô (canvas)" |
+| wool crepe, wool flannel, wool coating | len crepe, len flannel, dạ | fptshop.com.vn ("Vải dạ là gì?": dạ lông cừu, dạ tweed, dạ lì); "len crepe", "len flannel": trade names, no source checked |
+| cotton–spandex jersey | thun cotton 4 chiều | shop listings ("co giãn 4 chiều") |
+| piqué (a knit) | thun cá sấu | fptshop.com.vn ("Vải Lacoste, còn được gọi là vải thun cá sấu … áo polo") |
+| rib knit, interlock | thun gân, interlock | trade names; no Vietnamese source checked |
+| fleece, French terry | nỉ bông, nỉ da cá | hydrashop.vn ("Nỉ bông (nỉ cotton)"); "nỉ da cá": trade name, no source checked |
+| scuba (a double knit) | scuba | trade name; no Vietnamese source checked |
 
 ### Terms added in ticket 62 (the UI/UX pass for iPad)
 
