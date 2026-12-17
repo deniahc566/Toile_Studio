@@ -21,6 +21,9 @@
 //!   side A (it walks along the outline the shorter way, not over a fold line).
 //! - A click on another segment (or a second point pair) picks side B, and `sewClick` gives the
 //!   `addSeam` command: one undo step. Esc (`sewCancel`) cancels.
+//! - Undo and Redo act on the picks first (ticket 43): `sewUndo` steps back one click that
+//!   changed side A or the first point, `sewRedo` steps forward again while the project has the
+//!   same revision. The seam, Esc and another tool end the steps.
 //!
 //! Positions come in CSS px from the top-left corner of the canvas, tolerances in CSS px.
 
@@ -99,7 +102,14 @@ export interface SewSnapshot {
   segments: number;
   /** The tag of the seam that the tool makes: "S3". */
   tag: string;
+  /** What sewUndo() steps back (ticket 43): a click that picked "edge"s of side A, or a first "point"; null with nothing to step back. */
+  undo: SewStep | null;
+  /** What sewRedo() steps forward again; null with nothing, or after the project changed. */
+  redo: SewStep | null;
 }
+
+/** One click of the Sew tool that Undo and Redo step over: side A's edges, or the first point of a side. */
+export type SewStep = "edge" | "point";
 
 /**
  * Where the canvas shows the tag of one side of a seam: (x, y) CSS px from the top-left corner of
@@ -160,6 +170,8 @@ struct SewSnapshot {
     length: Option<f64>,
     segments: usize,
     tag: String,
+    undo: Option<&'static str>,
+    redo: Option<&'static str>,
 }
 
 #[derive(Debug, Serialize)]
@@ -184,9 +196,94 @@ pub(crate) struct SewState {
     anchor: Option<HalfPoint>,
     /// What the mouse or the pen is on (hover). Only a hint: nothing depends on it.
     hover: Option<Pick>,
+    /// The picks before each click that changed them, the last click last (Undo, ticket 43).
+    undo: Vec<Picks>,
+    /// The picks that Undo stepped back from (Redo), and the project revision then.
+    redo: Vec<Picks>,
+    redo_at: u64,
+}
+
+/// What the Sew tool has picked: side A and the first point of a side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Picks {
+    side_a: Option<EdgeSpan>,
+    anchor: Option<HalfPoint>,
 }
 
 impl SewState {
+    fn picks(&self) -> Picks {
+        Picks {
+            side_a: self.side_a,
+            anchor: self.anchor,
+        }
+    }
+
+    fn set_picks(&mut self, picks: Picks, engine: &Engine) {
+        self.side_a = picks.side_a;
+        self.anchor = picks.anchor;
+        self.drop_stale(engine);
+    }
+
+    /// What a step between the picks now and `other` changes: side A's edges, else the first
+    /// point.
+    fn step_to(&self, other: &Picks) -> &'static str {
+        if other.side_a != self.side_a {
+            "edge"
+        } else {
+            "point"
+        }
+    }
+
+    /// What `step_back` steps back, if anything.
+    fn undo_step(&self) -> Option<&'static str> {
+        self.undo.last().map(|before| self.step_to(before))
+    }
+
+    /// What `step_forward` steps forward again at the project's `revision`, if anything.
+    fn redo_step(&self, revision: u64) -> Option<&'static str> {
+        if self.redo_at != revision {
+            return None;
+        }
+        self.redo.last().map(|after| self.step_to(after))
+    }
+
+    /// Undo (ticket 43): the picks before the last click that changed them. False if there is no
+    /// such click. `revision` is the project's revision now, for `step_forward`.
+    fn step_back(&mut self, engine: &Engine, revision: u64) -> bool {
+        let Some(before) = self.undo.pop() else {
+            return false;
+        };
+        if self.redo_at != revision {
+            self.redo.clear();
+            self.redo_at = revision;
+        }
+        self.redo.push(self.picks());
+        self.set_picks(before, engine);
+        true
+    }
+
+    /// Redo (ticket 43): the picks that `step_back` stepped back from. False if there are none,
+    /// or if a click changed the picks or the project changed since (then it forgets them).
+    fn step_forward(&mut self, engine: &Engine, revision: u64) -> bool {
+        if self.redo_at != revision {
+            self.redo.clear();
+        }
+        let Some(after) = self.redo.pop() else {
+            return false;
+        };
+        self.undo.push(self.picks());
+        self.set_picks(after, engine);
+        true
+    }
+
+    /// Forgets side A, the first point and the steps (Esc, another tool). False if nothing was
+    /// picked.
+    fn cancel(&mut self) -> bool {
+        self.undo.clear();
+        self.redo.clear();
+        self.side_a.take().is_some() | self.anchor.take().is_some()
+    }
+
     /// Forgets side A and the first point if the project no longer has them (an undo).
     fn drop_stale(&mut self, engine: &Engine) {
         if self.side_a.is_some_and(|a| engine.span(&a).is_none()) {
@@ -200,8 +297,23 @@ impl SewState {
         }
     }
 
+    /// A click or a tap on `pick`. A click that changes side A or the first point is one step
+    /// for Undo; the seam ends the steps.
     fn click(&mut self, engine: &Engine, pick: Option<Pick>, extend: bool) -> SewClick {
         self.drop_stale(engine);
+        let before = self.picks();
+        let result = self.pick(engine, pick, extend);
+        if matches!(result, SewClick::Sew { .. }) {
+            self.undo.clear();
+            self.redo.clear();
+        } else if self.picks() != before {
+            self.undo.push(before);
+            self.redo.clear();
+        }
+        result
+    }
+
+    fn pick(&mut self, engine: &Engine, pick: Option<Pick>, extend: bool) -> SewClick {
         let Some(pick) = pick else {
             return SewClick::Ignored;
         };
@@ -526,12 +638,28 @@ impl PatternCanvas {
         }
     }
 
-    /// Forgets side A and the first point (Esc, another tool). False if there was nothing.
+    /// Forgets side A and the first point (Esc, Cancel, another tool). False if there was nothing.
     #[wasm_bindgen(js_name = sewCancel)]
     pub fn sew_cancel(&mut self) -> bool {
-        let had = self.sew.side_a.take().is_some() | self.sew.anchor.take().is_some();
         self.overlay_version += 1;
-        had
+        self.sew.cancel()
+    }
+
+    /// Steps back the last click that changed side A or the first point (Undo, ticket 43). False
+    /// if there is none.
+    #[wasm_bindgen(js_name = sewUndo)]
+    pub fn sew_undo(&mut self) -> bool {
+        self.overlay_version += 1;
+        let engine = self.engine.borrow();
+        self.sew.step_back(&engine, engine.revision())
+    }
+
+    /// Steps forward again after `sewUndo` (Redo). False if a click or the project changed since.
+    #[wasm_bindgen(js_name = sewRedo)]
+    pub fn sew_redo(&mut self) -> bool {
+        self.overlay_version += 1;
+        let engine = self.engine.borrow();
+        self.sew.step_forward(&engine, engine.revision())
     }
 
     /// The Sew tool's state.
@@ -546,6 +674,8 @@ impl PatternCanvas {
             length: geometry.as_ref().map(|g| g.length),
             segments: geometry.map_or(0, |g| g.segments.len()),
             tag: format!("S{}", engine.next_seam_number()),
+            undo: self.sew.undo_step(),
+            redo: self.sew.redo_step(engine.revision()),
         })
     }
 
@@ -914,5 +1044,63 @@ mod tests {
             sew.click(&engine, segment(right, r[0]), false),
             SewClick::SideA
         ));
+    }
+    #[test]
+    fn undo_steps_back_one_click_and_redo_steps_forward_while_nothing_else_changed() {
+        let (engine, [left, right], [l, r]) = engine();
+        let mut sew = SewState::default();
+        assert_eq!((sew.undo_step(), sew.redo_step(0)), (None, None));
+        assert!(!sew.step_back(&engine, 0));
+
+        // A first point, then side A between two points (one edge), then the next edge.
+        sew.click(&engine, point(left, l[0]), false);
+        assert_eq!(sew.undo_step(), Some("point"));
+        sew.click(&engine, point(left, l[1]), false);
+        let one_edge = Some(EdgeSpan::new(left, l[0], l[1]));
+        assert_eq!(sew.side_a, one_edge);
+        assert_eq!(sew.undo_step(), Some("edge"));
+        sew.click(&engine, segment(left, l[1]), false);
+        let two_edges = Some(EdgeSpan::new(left, l[0], l[2]));
+        assert_eq!(sew.side_a, two_edges);
+        // A click that changes nothing (an edge of side A) is not a step.
+        sew.click(&engine, segment(left, l[1]), false);
+        assert_eq!(sew.undo.len(), 3);
+
+        assert!(sew.step_back(&engine, 7));
+        assert_eq!(sew.side_a, one_edge, "Undo: without the last edge");
+        assert_eq!(sew.redo_step(7), Some("edge"));
+        assert!(sew.step_back(&engine, 7));
+        assert_eq!((sew.side_a, sew.anchor), (None, Some((left, l[0], false))));
+        assert_eq!(sew.undo_step(), Some("point"));
+        assert_eq!(sew.redo_step(7), Some("edge"));
+        assert!(sew.step_forward(&engine, 7));
+        assert_eq!(sew.side_a, one_edge, "Redo: side A again");
+        assert!(sew.step_forward(&engine, 7));
+        assert_eq!(sew.side_a, two_edges);
+        assert!(!sew.step_forward(&engine, 7));
+
+        // The project changed: no Redo.
+        assert!(sew.step_back(&engine, 7));
+        assert_eq!(sew.redo_step(8), None);
+        assert!(!sew.step_forward(&engine, 8));
+        assert_eq!(sew.side_a, one_edge);
+        // A click that changes the picks: no Redo.
+        assert!(sew.step_back(&engine, 8));
+        sew.click(&engine, segment(left, l[3]), false);
+        assert_eq!(sew.redo_step(8), None);
+
+        // The seam ends the steps (it is a command: Undo undoes it in the engine).
+        assert!(matches!(
+            sew.click(&engine, segment(right, r[0]), false),
+            SewClick::Sew { .. }
+        ));
+        assert_eq!((sew.undo_step(), sew.redo_step(8)), (None, None));
+
+        // Cancel ends them too.
+        sew.click(&engine, segment(left, l[1]), false);
+        assert_eq!(sew.undo_step(), Some("edge"));
+        assert!(sew.cancel());
+        assert_eq!((sew.side_a, sew.undo_step()), (None, None));
+        assert!(!sew.cancel());
     }
 }

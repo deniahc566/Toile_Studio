@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Command, DraftClick, DraftSnapshot, LineClick, LineDraftSnapshot, PieceId } from '../generated/toile_web.js';
-import { markHint } from '../pattern/mark-hints.js';
+import { areaHint, drawHint, markHint } from '../pattern/hints.js';
 import {
   GRAIN_NO_PIECE,
   LINE_NO_PIECE,
@@ -19,6 +19,8 @@ import { Tools, type ToolCanvas, type ToolHost, type ToolPointer } from '../patt
 class FakeCanvas implements ToolCanvas, MarkCanvas {
   calls: string[] = [];
   points: number[] = [];
+  /** The points that lineBack removed, for linePutBack (Rust also checks the project revision). */
+  removed: number[] = [];
   grain: { piece: PieceId; x: number } | null = null;
 
   setSnap() {}
@@ -26,7 +28,7 @@ class FakeCanvas implements ToolCanvas, MarkCanvas {
     return undefined;
   }
   draft(): DraftSnapshot {
-    return { pointCount: 0, canClose: false, closing: false };
+    return { pointCount: 0, canClose: false, closing: false, canPutBack: false };
   }
   draftMove() {
     return this.draft();
@@ -38,12 +40,21 @@ class FakeCanvas implements ToolCanvas, MarkCanvas {
   draftBack() {
     return false;
   }
+  draftPutBack() {
+    return false;
+  }
   draftClear() {}
   draftCommand(): Command | null {
     return null;
   }
   lineDraft(): LineDraftSnapshot {
-    return { pointCount: this.points.length, canFinish: this.points.length >= 2, finishing: false, piece: this.points.length ? 1 : null };
+    return {
+      pointCount: this.points.length,
+      canFinish: this.points.length >= 2,
+      finishing: false,
+      piece: this.points.length ? 1 : null,
+      canPutBack: this.removed.length > 0,
+    };
   }
   lineMove(x: number) {
     this.calls.push(`line move ${x}`);
@@ -58,13 +69,22 @@ class FakeCanvas implements ToolCanvas, MarkCanvas {
     if (x > 100) return 'outside';
     if (this.points.length >= 2 && this.points[this.points.length - 1] === x) return 'finish';
     this.points.push(x);
+    this.removed = [];
     return 'added';
   }
   lineBack() {
-    return this.points.pop() !== undefined;
+    const point = this.points.pop();
+    if (point !== undefined) this.removed.push(point);
+    return point !== undefined;
+  }
+  linePutBack() {
+    const point = this.removed.pop();
+    if (point !== undefined) this.points.push(point);
+    return point !== undefined;
   }
   lineClear() {
     this.points = [];
+    this.removed = [];
   }
   lineCommand(): Command | null {
     return this.points.length >= 2 ? { type: 'addInternalLine', piece: 1, points: this.points.map((x) => ({ x, y: 0 })) } : null;
@@ -202,6 +222,33 @@ describe('Internal line tool', () => {
     tools.setTool('select');
     expect(tools.line.pointCount).toBe(0);
   });
+
+  it('without a keyboard (ticket 43): the overlay buttons, Undo removes a point and Redo puts it back', () => {
+    const { tools, host, canvas } = setup();
+    tools.setTool('line');
+    expect(tools.draftActions).toBeNull();
+    click(tools, 10);
+    expect(tools.draftActions).toEqual({ tool: 'line', removeLast: true, finish: false });
+    click(tools, 20);
+    click(tools, 30);
+    expect(tools.draftActions).toEqual({ tool: 'line', removeLast: true, finish: true });
+    expect(tools.draftUndo).toBe('point');
+    expect(tools.undoDraft()).toBe(true);
+    expect(canvas.points).toEqual([10, 20]);
+    expect(tools.removeLastPoint()).toBe(true);
+    expect(canvas.points).toEqual([10]);
+    expect(tools.draftRedo).toBe('point');
+    expect(tools.redoDraft()).toBe(true);
+    expect(tools.redoDraft()).toBe(true);
+    expect(canvas.points).toEqual([10, 20, 30]);
+    expect(tools.draftRedo).toBeNull();
+    expect(tools.finishDraft(), 'Add internal line').toBe(true);
+    expect(host.marks).toHaveLength(1);
+    expect(tools.draftActions).toBeNull();
+    click(tools, 10);
+    tools.cancel();
+    expect([tools.draftActions, tools.draftUndo, tools.draftRedo]).toEqual([null, null, null]);
+  });
 });
 
 describe('Notch tool', () => {
@@ -246,12 +293,31 @@ describe('Grainline tool', () => {
 
 describe('Hints', () => {
   it('each mark tool has a hint', () => {
-    const none: LineDraftSnapshot = { pointCount: 0, canFinish: false, finishing: false, piece: null };
+    const none: LineDraftSnapshot = { pointCount: 0, canFinish: false, finishing: false, piece: null, canPutBack: false };
     expect(markHint('line', none)).toContain('start an internal line');
     expect(markHint('line', { ...none, pointCount: 1, piece: 1 })).toContain('2 or more points');
     expect(markHint('line', { ...none, pointCount: 2, canFinish: true, piece: 1 })).toContain('Enter');
     expect(markHint('notch', none)).toContain('outline');
     expect(markHint('grain', none)).toContain('Drag');
     expect(markHint('select', none)).toBeNull();
+  });
+
+  it('without a keyboard (ticket 43) they name the buttons, not the keys', () => {
+    const none: LineDraftSnapshot = { pointCount: 0, canFinish: false, finishing: false, piece: null, canPutBack: false };
+    const one = { ...none, pointCount: 1, piece: 1 };
+    const two = { ...none, pointCount: 2, canFinish: true, piece: 1 };
+    expect(markHint('line', one, false)).toBe('Tap to add points inside the piece. A line needs 2 or more points. Select Cancel to stop.');
+    expect(markHint('line', two, false)).toBe('Tap the last point or select Add internal line. Select Cancel to stop.');
+    expect(markHint('line', none, false)).toBe(markHint('line', none));
+    const draft: DraftSnapshot = { pointCount: 0, canClose: false, closing: false, canPutBack: false };
+    expect(drawHint(draft, false)).toBe('Click or tap to add the first point of a piece.');
+    expect(drawHint({ ...draft, pointCount: 2 }, false)).toBe('Tap to add points. A piece needs 3 or more points. Select Cancel to stop.');
+    expect(drawHint({ ...draft, pointCount: 3, canClose: true }, false)).toBe('Tap the first point or select Close piece. Select Cancel to stop.');
+    expect(drawHint({ ...draft, pointCount: 3, canClose: true })).toBe('Click the first point or use Enter to close the piece. Esc cancels.');
+    expect(areaHint(false)).toBe('Drag to select the points in an area. A tap cancels.');
+    expect(areaHint()).toContain('Esc');
+    for (const text of [markHint('line', one, false), markHint('line', two, false), drawHint({ ...draft, pointCount: 3, canClose: true }, false), areaHint(false)]) {
+      expect(text).not.toMatch(/Esc|Enter|Backspace|press/);
+    }
   });
 });

@@ -46,3 +46,8 @@ export function modShiftShortcutLabel(key: string, apple = isApple): string {
 export function deleteShortcutLabel(apple = isApple): string {
   return apple ? '⌫' : 'Del';
 }
+
+/** The hint for the Enter key (close a piece, add an internal line): "↩" or "Enter". */
+export function enterShortcutLabel(apple = isApple): string {
+  return apple ? '↩' : 'Enter';
+}

@@ -1,7 +1,7 @@
 // Browser test of the production build. Run `npm run build` first.
 // It serves dist/ with a plain static file server (like any host), opens it in Chromium and does
 // what a person does: start a new project from the menu and with the keyboard, then reads the status bar;
-// draw pieces with clicks and taps, select, rename, delete, undo and redo them; Apple Pencil and touch
+// draw pieces with clicks and taps, select, rename, delete, undo and redo them; cancel and undo a draft without a keyboard (browser-test-draft.mjs); Apple Pencil and touch
 // rules with synthetic PointerEvents (pen mode, palms, long press); autosave, reload, the Open project
 // dialog, export and open a .toile file, Export glTF (browser-test-export.mjs, with the Khronos validator); measure a fabric (browser-test-measure.mjs); My fabrics across projects (browser-test-myfabrics.mjs); install as an app (browser-test-pwa.mjs); without WebGPU: WebGL2 (browser-test-webgl2.mjs) and the cloth on the CPU (browser-test-cpu.mjs).
 // The 2D canvas checks read pixels from screenshots and compare them with the canvas tokens (CSS variables).
@@ -1510,6 +1510,7 @@ try {
   await editChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, assertColorNear, near, pieceValues, shot, axe });
   await sewChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, near, shot, axe, waitForSave, waitForSaved });
   await (await import('./browser-test-finger.mjs')).fingerChecks({ check, openDrawing, waitForStatus, canvasInfo, pageXY, grab, canvasColors, assertColorNear, near, pieceValues, shot, axe });
+  await (await import('./browser-test-draft.mjs')).draftChecks({ check, openCanvas, waitForStatus, canvasInfo, pageXY, pieceValues, shot, axe, afterFrames }); // ticket 43
   await marksChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 08: browser-test-marks.mjs
   await meshChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe }); // ticket 11: browser-test-mesh.mjs
   await (await import('./browser-test-arrange.mjs')).arrangeChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 14

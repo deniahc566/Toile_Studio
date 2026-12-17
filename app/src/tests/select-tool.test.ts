@@ -24,7 +24,7 @@ class FakeCanvas implements ToolCanvas, EditCanvas {
     return undefined;
   }
   draft(): DraftSnapshot {
-    return { pointCount: 0, canClose: false, closing: false };
+    return { pointCount: 0, canClose: false, closing: false, canPutBack: false };
   }
   draftMove() {
     return this.draft();
@@ -34,6 +34,9 @@ class FakeCanvas implements ToolCanvas, EditCanvas {
     return 'added';
   }
   draftBack() {
+    return false;
+  }
+  draftPutBack() {
     return false;
   }
   draftClear() {}

@@ -11,6 +11,9 @@
 //! the tolerance (the nearest position); else on the grid when snap is on and the grid point is
 //! inside the piece; else at the pointer. A click on the last point (the second click of a double
 //! click) finishes the line.
+//!
+//! Undo removes the last point and Redo puts it back while nothing else changed (ticket 43), as
+//! for the Draw tool's outline ([`crate::draft::Draft::put_back`]).
 
 use crate::Engine;
 use crate::command::Command;
@@ -26,6 +29,11 @@ pub struct LineDraft {
     cursor: Option<Point>,
     /// True when the cursor is on the last point and a click finishes the line.
     finishing: bool,
+    /// The points that `remove_last` removed (the last one removed last), for `put_back`.
+    removed: Vec<Point>,
+    /// The piece of the removed points, and the project revision when `removed` got its last point.
+    removed_piece: Option<PieceId>,
+    removed_at: u64,
 }
 
 /// What a click did to the line draft.
@@ -138,24 +146,59 @@ impl LineDraft {
         }
         self.piece = Some(id);
         self.points.push(point);
+        self.removed.clear();
         LineClick::Added
     }
 
-    /// Removes the last point. False if there was none.
-    pub fn remove_last(&mut self) -> bool {
-        let removed = self.points.pop().is_some();
+    /// Removes the last point (Backspace, Undo). False if there was none. `revision` is the
+    /// project's revision now: [`LineDraft::put_back`] puts the point back only at the same
+    /// revision.
+    pub fn remove_last(&mut self, revision: u64) -> bool {
+        let Some(point) = self.points.pop() else {
+            return false;
+        };
+        if self.removed_at != revision {
+            self.removed.clear();
+            self.removed_at = revision;
+        }
+        self.removed.push(point);
+        self.removed_piece = self.piece;
         if self.points.is_empty() {
             self.piece = None;
         }
         if !self.can_finish() {
             self.finishing = false;
         }
-        removed
+        true
     }
 
-    /// Removes all points (Esc, a tool change, or after the line was added).
+    /// True if [`LineDraft::put_back`] can put a removed point back at the project's `revision`.
+    pub fn can_put_back(&self, revision: u64) -> bool {
+        !self.removed.is_empty() && self.removed_at == revision
+    }
+
+    /// Puts back the last point that [`LineDraft::remove_last`] removed (Redo), with its piece.
+    /// False if no point was removed, or if a point was added or the project changed since (then
+    /// it forgets them).
+    pub fn put_back(&mut self, revision: u64) -> bool {
+        if !self.can_put_back(revision) {
+            self.removed.clear();
+            return false;
+        }
+        let Some(point) = self.removed.pop() else {
+            return false;
+        };
+        self.points.push(point);
+        self.piece = self.piece.or(self.removed_piece);
+        self.finishing = false;
+        true
+    }
+
+    /// Removes all points (Esc, a tool change, or after the line was added). Nothing can be put
+    /// back after it.
     pub fn clear(&mut self) {
         self.points.clear();
+        self.removed.clear();
         self.piece = None;
         self.finishing = false;
     }
@@ -292,10 +335,28 @@ mod tests {
         engine.apply(command).unwrap();
         assert_eq!(engine.piece(piece).unwrap().internal_lines().len(), 1);
         assert_eq!(draft.path().unwrap().segments.len(), 1);
-        assert!(draft.remove_last());
-        assert!(draft.remove_last());
+        assert!(draft.remove_last(0));
+        assert!(draft.remove_last(0));
         assert_eq!(draft.piece(), None);
-        assert!(!draft.remove_last());
+        assert!(!draft.remove_last(0));
+        // Redo puts the points back, and the piece with the first one.
+        assert!(draft.put_back(0));
+        assert_eq!(draft.piece(), Some(piece));
+        assert!(draft.put_back(0));
+        assert_eq!(draft.points(), [p(20.0, 20.0), p(100.0, 50.0)]);
+        assert!(draft.can_finish());
+        assert!(!draft.put_back(0));
+        // Not after the project changed, and not after a new point.
+        assert!(draft.remove_last(3));
+        assert!(!draft.put_back(4));
+        assert!(draft.remove_last(4));
+        assert_eq!(
+            draft.click(&engine, p(30.0, 30.0), 1.0, None),
+            LineClick::Added
+        );
+        assert!(!draft.can_put_back(4));
+        draft.clear();
+        assert_eq!(draft.piece(), None);
     }
 
     #[test]

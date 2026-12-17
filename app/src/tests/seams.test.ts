@@ -6,7 +6,7 @@ import { EngineStore } from '../engine.svelte.js';
 import type { Command, SewClick, SewSnapshot } from '../generated/toile_web.js';
 import { Seams, removedSeamsMessage } from '../seams.svelte.js';
 import { NO_SEW, SewTool, sewHint, type SewCanvas } from '../pattern/sew-tool.svelte.js';
-import type { ToolPointer } from '../pattern/tools.svelte.js';
+import { Tools, type ToolPointer } from '../pattern/tools.svelte.js';
 import { openNodeEngine } from './wasm-node.js';
 
 const square = (x: number) => [
@@ -181,15 +181,29 @@ describe('Seams', () => {
   });
 });
 
+/** Side A is one edge after a sideA click; Undo steps back to no side A, Redo forward again (the steps are in Rust). */
 class FakeSewCanvas implements SewCanvas {
   calls: string[] = [];
   state: SewSnapshot = NO_SEW;
   result: SewClick = { kind: 'sideA' };
+  static readonly SIDE_A: SewSnapshot = { ...NO_SEW, side: 'b', length: 100, segments: 1, undo: 'edge' };
   sewClick(x: number, y: number, tolerance: number, extend: boolean): SewClick {
     this.calls.push(`click ${x} ${y} ${tolerance} ${extend}`);
-    if (this.result.kind === 'sideA') this.state = { ...NO_SEW, side: 'b', length: 100, segments: 1 };
+    if (this.result.kind === 'sideA') this.state = FakeSewCanvas.SIDE_A;
     if (this.result.kind === 'sew') this.state = NO_SEW;
     return this.result;
+  }
+  sewUndo() {
+    this.calls.push('undo');
+    if (this.state.undo === null) return false;
+    this.state = { ...NO_SEW, redo: 'edge' };
+    return true;
+  }
+  sewRedo() {
+    this.calls.push('redo');
+    if (this.state.redo === null) return false;
+    this.state = FakeSewCanvas.SIDE_A;
+    return true;
   }
   sewHover(x: number, y: number) {
     this.calls.push(`hover ${x} ${y}`);
@@ -260,10 +274,43 @@ describe('SewTool', () => {
     expect(canvas.calls).toEqual([]);
   });
 
+  it('Undo steps back side A, Redo picks it again (ticket 43); the Tools give the overlay and the steps', () => {
+    const tool = new SewTool({ canEdit: true, sew: () => true }, () => 8);
+    const canvas = new FakeSewCanvas();
+    tool.attach(canvas);
+    const tools = new Tools({ canEdit: true, selected: [], select: () => {}, addPiece: () => true });
+    tools.sew = tool;
+    tools.setTool('sew');
+    expect([tools.draftActions, tools.draftUndo, tools.draftRedo]).toEqual([null, null, null]);
+    tool.tap(pointer(10));
+    expect(tools.draftActions).toEqual({ tool: 'sew', removeLast: false, finish: false });
+    expect(tools.draftUndo).toBe('sewEdge');
+    expect(tools.undoDraft()).toBe(true);
+    expect(canvas.calls.at(-1)).toBe('undo');
+    expect(tool.state.side).toBe('a');
+    expect(tools.draftActions, 'no side A: no overlay').toBeNull();
+    expect(tools.draftRedo).toBe('sewEdge');
+    expect(tools.redoDraft()).toBe(true);
+    expect(tool.state.side).toBe('b');
+    // Cancel (the overlay button and Esc) forgets side A.
+    canvas.calls = [];
+    tools.cancel();
+    expect(canvas.calls).toContain('cancel');
+    expect(tools.draftActions).toBeNull();
+  });
+
+  it('without a keyboard (ticket 43) the hints name the Cancel button', () => {
+    expect(sewHint({ ...NO_SEW, point: true }, false)).toBe('Tap the last point of side A. Select Cancel to stop.');
+    expect(sewHint({ ...NO_SEW, side: 'b', length: 100, segments: 2 }, false)).toBe(
+      'Side A: 2 edges, 100.0 mm. Tap an edge for side B, or the next edge to add it to side A. Select Cancel to stop.',
+    );
+    expect(sewHint(NO_SEW, false)).toBe(sewHint(NO_SEW));
+  });
+
   it('tells the person what to click', () => {
     expect(sewHint(NO_SEW)).toBe('Click or tap an edge for side A, or click two points of an outline.');
     expect(sewHint({ ...NO_SEW, point: true })).toBe('Click the last point of side A. Esc cancels.');
-    expect(sewHint({ side: 'b', point: true, length: 100, segments: 1, tag: 'S1' })).toBe(
+    expect(sewHint({ side: 'b', point: true, length: 100, segments: 1, tag: 'S1', undo: null, redo: null })).toBe(
       'Click the last point of side B. Esc cancels.',
     );
   });

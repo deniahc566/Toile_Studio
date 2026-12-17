@@ -6,6 +6,12 @@
 // decides which pointer is a click or a tap and sends it there. Only the finished outline is a
 // command (`addPiece`, one undo step).
 //
+// A draft without a keyboard (ticket 43): while the outline, the internal line or the Sew tool's
+// side A has points, `draftActions` gives the buttons of the 2D pane's overlay (DraftActions.svelte:
+// Remove last point, Cancel, Close piece or Add internal line), and Undo and Redo act on the draft
+// first (`draftUndo`, `undoDraft()`; the Editor asks here before it undoes a command). Redo puts a
+// point back only while nothing else changed: no new point, the same project revision (Rust checks).
+//
 // Pointers: the mouse and the pen click with the primary button (Space + drag and the middle
 // button pan; see navigation.ts). A finger always pans and pinches; a short tap without movement
 // is a click. The pointer policy (input/pointer-policy.svelte.ts) decides before: in pen mode a
@@ -17,7 +23,7 @@
 // (ticket 10).
 import { t } from '../i18n/i18n.svelte.js';
 import { isShortcutBlocked } from '@toile/ui';
-import type { Command, DraftClick, DraftSnapshot, LineDraftSnapshot, PieceId } from '../generated/toile_web.js';
+import type { Command, DraftClick, DraftSnapshot, LineDraftSnapshot, PieceId, SewStep } from '../generated/toile_web.js';
 import type { PenData } from '../input/pointer-policy.svelte.js';
 import { MarkTools, NO_LINE, isMarkTool, type MarkCanvas, type MarkHost, type MarkToolId } from './mark-tools.svelte.js';
 import { SelectTool, type EditCanvas, type EditHost } from './select-tool.js';
@@ -34,6 +40,8 @@ export interface ToolCanvas {
   draftLeave(): void;
   draftClick(x: number, y: number, tolerance: number): DraftClick;
   draftBack(): boolean;
+  /** Puts back the last point that draftBack removed (Redo). False if a point was added or the project changed since. */
+  draftPutBack(): boolean;
   draftClear(): void;
   /** `name`: the default name of a new piece without its number, in the language in use ("Piece"). */
   draftCommand(name: string): Command | null;
@@ -73,7 +81,30 @@ export const TAP_SLOP = 10;
 /** A tap is shorter than this, in ms (a long press opens the context menu). */
 export const TAP_TIME = 500;
 
-export const NO_DRAFT: DraftSnapshot = { pointCount: 0, canClose: false, closing: false };
+export const NO_DRAFT: DraftSnapshot = { pointCount: 0, canClose: false, closing: false, canPutBack: false };
+
+/** What Undo or Redo does to a draft (ticket 43): a point of the outline or of the internal line, or a pick of the Sew tool. */
+export type DraftStep = 'point' | 'sewPoint' | 'sewEdge';
+
+/** Undo and Redo of the draft, for the Editor: it asks here before it undoes or redoes a command. */
+export interface DraftHistory {
+  /** What Undo removes from the draft now, or null: Undo undoes the last command. */
+  readonly draftUndo: DraftStep | null;
+  /** What Redo puts back in the draft now, or null: Redo redoes a command. */
+  readonly draftRedo: DraftStep | null;
+  undoDraft(): boolean;
+  redoDraft(): boolean;
+}
+
+/** The buttons of the draft overlay (ticket 43): what the keys do, for a person without a keyboard. */
+export interface DraftActions {
+  /** The tool of the draft. */
+  tool: 'draw' | 'line' | 'sew';
+  /** Remove last point (Backspace, Delete). */
+  removeLast: boolean;
+  /** Close piece (Draw piece) or Add internal line (Internal line), Enter: true when it is possible now. */
+  finish: boolean;
+}
 
 interface Tap {
   pointerId: number;
@@ -82,7 +113,7 @@ interface Tap {
   time: number;
 }
 
-export class Tools {
+export class Tools implements DraftHistory {
   tool: ToolId = $state('select');
   /** Grid snap for new points: UI state, not a command. */
   snap = $state(true);
@@ -163,6 +194,76 @@ export class Tools {
     this.#marks?.cancel();
     if (!this.#canvas) return;
     this.#canvas.draftClear();
+    this.#update();
+  }
+
+  /** Removes the last point of the outline (Backspace, Remove last point, Undo). False if there was none. */
+  removeLast(): boolean {
+    const removed = this.#canvas?.draftBack() ?? false;
+    this.#update();
+    return removed;
+  }
+
+  /** The buttons of the draft overlay now, or null when no draft has points (ticket 43). */
+  get draftActions(): DraftActions | null {
+    if (this.tool === 'draw' && this.draft.pointCount > 0) return { tool: 'draw', removeLast: true, finish: this.draft.canClose };
+    const line = this.line;
+    if (this.tool === 'line' && line.pointCount > 0) return { tool: 'line', removeLast: true, finish: line.canFinish };
+    const sew = this.sew?.state;
+    if (this.tool === 'sew' && sew && (sew.side === 'b' || sew.point)) return { tool: 'sew', removeLast: false, finish: false };
+    return null;
+  }
+
+  /** Remove last point of the overlay: of the outline or of the internal line. */
+  removeLastPoint(): boolean {
+    if (this.tool === 'draw') return this.removeLast();
+    if (this.tool === 'line') return this.#marks?.removeLast() ?? false;
+    return false;
+  }
+
+  /** Close piece or Add internal line of the overlay (Enter). False if it is not possible now. */
+  finishDraft(): boolean {
+    if (this.tool === 'draw') return this.close();
+    if (this.tool === 'line') return this.#marks?.finish() ?? false;
+    return false;
+  }
+
+  get draftUndo(): DraftStep | null {
+    if (this.tool === 'draw') return this.draft.pointCount > 0 ? 'point' : null;
+    if (this.tool === 'line') return this.line.pointCount > 0 ? 'point' : null;
+    if (this.tool === 'sew') return sewStep(this.sew?.state.undo);
+    return null;
+  }
+
+  get draftRedo(): DraftStep | null {
+    if (this.tool === 'draw') return this.draft.canPutBack ? 'point' : null;
+    if (this.tool === 'line') return this.line.canPutBack ? 'point' : null;
+    if (this.tool === 'sew') return sewStep(this.sew?.state.redo);
+    return null;
+  }
+
+  /** Undo on the draft: removes its last point, or steps back the Sew tool's last pick. False if there was nothing. */
+  undoDraft(): boolean {
+    if (this.tool === 'sew') return this.sew?.undo() ?? false;
+    return this.removeLastPoint();
+  }
+
+  /** Redo on the draft: puts back the point (or the pick) that Undo removed. False if a point was added or the project changed since. */
+  redoDraft(): boolean {
+    if (this.tool === 'draw') {
+      const back = this.#canvas?.draftPutBack() ?? false;
+      this.#update();
+      return back;
+    }
+    if (this.tool === 'line') return this.#marks?.putBack() ?? false;
+    if (this.tool === 'sew') return this.sew?.redo() ?? false;
+    return false;
+  }
+
+  /** Reads the drafts again after a change of the project: Redo cannot put a point back after it, and an undo can remove side A. */
+  refresh(): void {
+    this.sew?.refresh();
+    this.#marks?.refresh();
     this.#update();
   }
 
@@ -260,8 +361,7 @@ export class Tools {
         return true;
       case 'Backspace':
       case 'Delete':
-        this.#canvas.draftBack();
-        this.#update();
+        this.removeLast();
         return true;
       default:
         return false;
@@ -306,4 +406,8 @@ export class Tools {
     this.draft = this.#canvas?.draft() ?? NO_DRAFT;
     this.onchange();
   }
+}
+
+function sewStep(step: SewStep | null | undefined): DraftStep | null {
+  return step === 'point' ? 'sewPoint' : step === 'edge' ? 'sewEdge' : null;
 }

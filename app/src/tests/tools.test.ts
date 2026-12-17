@@ -6,6 +6,8 @@ import { TAP_SLOP, TAP_TIME, Tools, hitTolerance, type ToolCanvas, type ToolHost
 class FakeCanvas implements ToolCanvas {
   calls: string[] = [];
   points: { x: number; y: number }[] = [];
+  /** The points that draftBack removed, for draftPutBack (Rust also checks the project revision). */
+  removed: { x: number; y: number }[] = [];
   snap = true;
   /** The piece at each x (CSS px), for pieceAt. */
   piecesAt = new Map<number, PieceId>();
@@ -18,7 +20,7 @@ class FakeCanvas implements ToolCanvas {
     return this.piecesAt.get(x);
   }
   draft(): DraftSnapshot {
-    return { pointCount: this.points.length, canClose: this.points.length >= 3, closing: false };
+    return { pointCount: this.points.length, canClose: this.points.length >= 3, closing: false, canPutBack: this.removed.length > 0 };
   }
   draftMove(x: number, y: number, tolerance: number) {
     this.calls.push(`move ${x} ${y} ${tolerance}`);
@@ -31,13 +33,22 @@ class FakeCanvas implements ToolCanvas {
     this.calls.push(`click ${x} ${y} ${tolerance}`);
     if (x === 0 && this.points.length >= 3) return 'close';
     this.points.push({ x, y });
+    this.removed = [];
     return 'added';
   }
   draftBack() {
-    return this.points.pop() !== undefined;
+    const point = this.points.pop();
+    if (point) this.removed.push(point);
+    return point !== undefined;
+  }
+  draftPutBack() {
+    const point = this.removed.pop();
+    if (point) this.points.push(point);
+    return point !== undefined;
   }
   draftClear() {
     this.points = [];
+    this.removed = [];
   }
   draftCommand(): Command | null {
     return this.points.length >= 3 ? { type: 'addPiece', name: 'Piece', points: this.points } : null;
@@ -96,7 +107,7 @@ describe('Draw tool', () => {
     expect(tools.pointerDown(mouse(10, 10))).toBe(true);
     tools.pointerDown(mouse(50, 10));
     tools.pointerDown(mouse(50, 40));
-    expect(tools.draft).toEqual({ pointCount: 3, canClose: true, closing: false });
+    expect(tools.draft).toEqual({ pointCount: 3, canClose: true, closing: false, canPutBack: false });
     expect(tools.pointerDown(mouse(0, 0))).toBe(true);
     expect(host.added).toEqual([{ type: 'addPiece', name: 'Piece', points: [{ x: 10, y: 10 }, { x: 50, y: 10 }, { x: 50, y: 40 }] }]);
     expect(tools.draft.pointCount).toBe(0);
@@ -256,5 +267,70 @@ describe('snap', () => {
     const other = new FakeCanvas();
     tools.attach(other);
     expect(other.snap).toBe(false);
+  });
+});
+
+describe('a draft without a keyboard (ticket 43)', () => {
+  it('the overlay buttons: none without points; Remove last point and Cancel; Close piece with 3 points', () => {
+    const { tools, canvas, host } = setup();
+    tools.setTool('draw');
+    expect(tools.draftActions).toBeNull();
+    tools.pointerDown(touch(1, 10, 10));
+    tools.pointerUp(touch(1, 10, 10));
+    expect(tools.draftActions).toEqual({ tool: 'draw', removeLast: true, finish: false });
+    for (const x of [50, 90]) tools.pointerDown(mouse(x, 10));
+    expect(tools.draftActions).toEqual({ tool: 'draw', removeLast: true, finish: true });
+    expect(tools.removeLastPoint()).toBe(true);
+    expect(canvas.points).toHaveLength(2);
+    expect(tools.draftActions?.finish).toBe(false);
+    expect(tools.finishDraft(), 'Close piece with 2 points: nothing').toBe(false);
+    tools.pointerDown(mouse(90, 40));
+    expect(tools.finishDraft()).toBe(true);
+    expect(host.added).toHaveLength(1);
+    expect(tools.draftActions, 'the piece is made: no draft').toBeNull();
+    tools.pointerDown(mouse(10, 10));
+    tools.cancel();
+    expect(tools.draftActions).toBeNull();
+    tools.pointerDown(mouse(10, 10));
+    tools.setTool('select');
+    expect(tools.draftActions, 'another tool cancels the draft').toBeNull();
+  });
+
+  it('Undo removes the last point, one a press; Redo puts it back until a new point', () => {
+    const { tools, canvas } = setup();
+    tools.setTool('draw');
+    expect([tools.draftUndo, tools.draftRedo]).toEqual([null, null]);
+    expect(tools.undoDraft()).toBe(false);
+    for (const x of [10, 50, 90]) tools.pointerDown(mouse(x, 10));
+    expect(tools.draftUndo).toBe('point');
+    expect(tools.undoDraft()).toBe(true);
+    expect(tools.undoDraft()).toBe(true);
+    expect(canvas.points.map((p) => p.x)).toEqual([10]);
+    expect(tools.draftRedo).toBe('point');
+    expect(tools.redoDraft()).toBe(true);
+    expect(canvas.points.map((p) => p.x)).toEqual([10, 50]);
+    // Backspace (and Remove last point) is the same step.
+    expect(tools.keydown(key('Backspace'))).toBe(true);
+    expect(tools.draftRedo).toBe('point');
+    // A new point: nothing to put back.
+    tools.pointerDown(mouse(70, 70));
+    expect(tools.draftRedo).toBeNull();
+    expect(tools.redoDraft()).toBe(false);
+    expect(tools.undoDraft()).toBe(true);
+    expect(tools.undoDraft()).toBe(true);
+    expect(tools.draft.pointCount).toBe(0);
+    expect(tools.draftUndo, 'no points: Undo is for the commands').toBeNull();
+    expect(tools.draftRedo).toBe('point');
+    // Esc ends the draft: nothing to put back.
+    tools.pointerDown(mouse(10, 10));
+    tools.keydown(key('Escape'));
+    expect([tools.draftUndo, tools.draftRedo]).toEqual([null, null]);
+  });
+
+  it('not in the Select tool', () => {
+    const { tools } = setup();
+    expect([tools.draftUndo, tools.draftRedo, tools.draftActions]).toEqual([null, null, null]);
+    expect(tools.undoDraft()).toBe(false);
+    expect(tools.redoDraft()).toBe(false);
   });
 });

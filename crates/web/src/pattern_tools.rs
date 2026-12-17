@@ -24,6 +24,8 @@ export interface DraftSnapshot {
   canClose: boolean;
   /** True when the pointer is on the first point: a click there closes the outline. */
   closing: boolean;
+  /** True when draftPutBack() can put back a point that draftBack() removed (Redo, ticket 43): no point was added and the project did not change since. */
+  canPutBack: boolean;
 }
 
 /** What a click with the Draw tool did: added a point, asks to close the outline (send draftCommand()), or nothing. */
@@ -36,6 +38,7 @@ struct DraftSnapshot {
     point_count: usize,
     can_close: bool,
     closing: bool,
+    can_put_back: bool,
 }
 
 #[wasm_bindgen]
@@ -79,6 +82,7 @@ impl PatternCanvas {
             point_count: self.draft.points().len(),
             can_close: self.draft.can_close(),
             closing: self.draft.closing(),
+            can_put_back: self.draft.can_put_back(self.engine.borrow().revision()),
         })
     }
 
@@ -114,11 +118,21 @@ impl PatternCanvas {
         .to_owned()
     }
 
-    /// Removes the last point. False if there was none.
+    /// Removes the last point (Backspace, Remove last point, Undo). False if there was none.
     #[wasm_bindgen(js_name = draftBack)]
     pub fn draft_back(&mut self) -> bool {
         self.overlay_version += 1;
-        self.draft.remove_last()
+        let revision = self.engine.borrow().revision();
+        self.draft.remove_last(revision)
+    }
+
+    /// Puts back the last point that `draftBack` removed (Redo, ticket 43). False if a point was
+    /// added or the project changed since.
+    #[wasm_bindgen(js_name = draftPutBack)]
+    pub fn draft_put_back(&mut self) -> bool {
+        self.overlay_version += 1;
+        let revision = self.engine.borrow().revision();
+        self.draft.put_back(revision)
     }
 
     /// Removes all points (Esc, another tool, or after the piece was added).
