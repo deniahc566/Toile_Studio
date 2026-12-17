@@ -10,7 +10,7 @@ const RECT = [[-80, -60], [80, -60], [80, 60], [-80, 60]];
 const CANVAS_3D = 'canvas[aria-label="3D view canvas"]';
 
 export async function arrangeChecks(h) {
-  const { check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved } = h;
+  const { check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, setField, undoLabel } = h;
 
   /** A new project with RECT (selected, Select tool) and the avatar in the 3D view. */
   async function openRect() {
@@ -88,23 +88,8 @@ export async function arrangeChecks(h) {
   }
   const describe = (c) => `${c.count} px, ${c.width} × ${c.height}, middle (${c.x.toFixed(1)}, ${c.y.toFixed(1)})`;
 
-  const undoLabel = async (page) => {
-    await page.getByRole('button', { name: 'Edit' }).click();
-    const item = await page.getByRole('menuitem', { name: /^Undo/ }).innerText();
-    await page.keyboard.press('Escape');
-    // The open menu blocks pointer events on the page: the next tap must wait until it is closed.
-    await page.getByRole('menu').waitFor({ state: 'detached' });
-    await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents !== 'none');
-    return item.split('\n')[0].trim();
-  };
   const pane3d = (page) => page.getByRole('region', { name: '3D view' });
 
-  /** Types a value in an inspector field (Enter applies it). */
-  async function setField(page, name, value) {
-    const field = page.getByRole('spinbutton', { name, exact: true });
-    await field.fill(String(value));
-    await field.press('Enter');
-  }
 
   await check('Placement (ticket 14): tap Front torso, the selected piece shows on the avatar; offset, rotation and a drag change it; undo, redo, remove, reload', async () => {
     const { context, page, problems } = await openRect();

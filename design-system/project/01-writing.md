@@ -165,6 +165,15 @@ These terms were not in the final glossary. No Vietnamese source was checked for
 | untitled, sample, front, back (pieces) | chưa đặt tên, mẫu, thân trước, thân sau | common words (pattern making) |
 | remove (the last point of a drawing), cancel, close (an outline) | bỏ ("Bỏ điểm cuối"), huỷ, đóng ("Đóng chi tiết") | common words, ticket 43; "xoá" is delete (a command), "bỏ" takes a point away from an outline that is not a piece yet |
 
+### Terms added in ticket 44 (the avatar's measurements)
+
+No Vietnamese source was checked (no web access): the user should review them. English uses the glossary's "avatar" for the section ("Avatar", "Change avatar measurements"), not "mannequin".
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| height, bust, waist, hip (body measurements) | chiều cao, vòng ngực, vòng eo, vòng mông | common words of pattern making (Vn, Ve, Vm); no source checked |
+| Reset measurements | Đặt lại số đo | as "Đặt lại góc nhìn" (Reset camera) |
+
 ## In the code
 
 - **A text for the person is never in a component or in Rust.** A component calls `t('key', values)` (`app/src/i18n/i18n.svelte.ts`); `@toile/ui` has its own few built-in texts (`ui/src/lib/i18n.ts`, "Close message") in the language of `ToileProvider`.

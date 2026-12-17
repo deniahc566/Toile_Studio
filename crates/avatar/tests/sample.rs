@@ -106,7 +106,7 @@ fn the_mesh_is_closed() {
 fn the_asset_is_what_the_generator_makes() {
     // If this fails after a change in src/mannequin.rs, run:
     //   cargo run -p toile-avatar --release --bin make-mannequin
-    let generated = mannequin::generate();
+    let generated = toile_avatar::Avatar::make_sample().shape().generate();
     let bundled = sample();
     assert_eq!(generated.vertex_count(), bundled.vertex_count());
     assert_eq!(generated.indices, bundled.indices);

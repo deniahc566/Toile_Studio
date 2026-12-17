@@ -73,6 +73,9 @@
 //! - Version 10 (ticket 36) adds `mirrored` to a seam side on the mirrored half of a folded piece
 //!   (see `seam.rs`; written only for such a side). An older file has every side on the drawn
 //!   half, as before.
+//! - Version 11 (ticket 44) adds `mannequin` to the project (see `mannequin.rs`): the
+//!   measurements of the avatar, cm. An older file has the default measurements, the mannequin
+//!   of the older versions.
 //!
 //! Load: bytes → JSON → check `format` and `version` → migrate an older version one step at a time
 //! ([`MIGRATIONS`]) → the typed project → check it (references, positions, unique IDs). Damaged
@@ -97,7 +100,8 @@
 //! 8 (ticket 18: `fabrics` of the project and the `fabric` of a piece, default none; its
 //! fixture test is in `fabric.rs`), 9 (ticket 26: the `measurements` of a fabric, default none;
 //! its fixture test is in `measure.rs`), 10 (ticket 36: `mirrored` of a seam side, default false;
-//! its fixture test is in `seam.rs`).
+//! its fixture test is in `seam.rs`), 11 (ticket 44: the project's `mannequin`, default the
+//! measurements of the older versions; its fixture test is in `mannequin.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -117,7 +121,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 10;
+pub const FILE_VERSION: u32 = 11;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -140,9 +144,11 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 ///   default fabric).
 /// - 8 → 9 (ticket 26): a fabric's `measurements` (default: none).
 /// - 9 → 10 (ticket 36): a seam side's `mirrored` (default: false, the drawn half).
+/// - 10 → 11 (ticket 44): the project's `mannequin` (default: the measurements of the mannequin
+///   of the older versions, 175, 88, 70 and 96 cm).
 const MIGRATIONS: &[Migration] = &[
     no_change, no_change, no_change, no_change, no_change, no_change, no_change, no_change,
-    no_change,
+    no_change, no_change,
 ];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
@@ -338,6 +344,7 @@ fn check_project(project: &mut Project) -> Result<u64, String> {
     project.check_seams()?;
     project.check_folds()?;
     project.check_fabrics()?;
+    crate::mannequin::check_loaded(&project.mannequin)?;
     let others: Vec<u64> = project
         .seams
         .iter()
@@ -1025,7 +1032,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 10,
+                "version": 11,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1050,13 +1057,14 @@ mod tests {
                         "allowance": { "width": 10.0, "segments": {} }
                     }],
                     "seams": [],
-                    "fabrics": []
+                    "fabrics": [],
+                    "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 }
                 }
             })
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 10,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 11,"),
             "readable: {text}"
         );
     }

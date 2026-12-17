@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use glam::Vec3;
 use js_sys::{Array, Function, Promise, Uint8Array};
@@ -46,8 +47,8 @@ const TIMED_FRAMES: u32 = 30;
 pub(crate) struct WorkerLink {
     worker: web_sys::Worker,
     inbox: Rc<RefCell<Inbox>>,
-    /// The avatar's collision field was sent.
-    body_sent: Cell<bool>,
+    /// The avatar's collision field that was sent last (ticket 44: a new avatar has a new one).
+    body_sent: RefCell<Option<Arc<Body>>>,
     /// The last epoch given out: frames of another epoch are dropped.
     epoch: Cell<u64>,
     _on_message: Closure<dyn FnMut(web_sys::MessageEvent)>,
@@ -184,7 +185,7 @@ impl WorkerLink {
         Self {
             worker,
             inbox,
-            body_sent: Cell::new(false),
+            body_sent: RefCell::new(None),
             epoch: Cell::new(0),
             _on_message: on_message,
             _on_error: on_error,
@@ -215,10 +216,13 @@ impl WorkerLink {
         }
     }
 
-    /// Sends the avatar's collision field once (before the first setup that collides).
-    pub(crate) fn send_body(&self, body: &Body) {
-        if !self.body_sent.replace(true) {
+    /// Sends the avatar's collision field before the first setup that collides with it: once
+    /// per field (ticket 44: the field of a new avatar goes again).
+    pub(crate) fn send_body(&self, body: &Arc<Body>) {
+        let mut sent = self.body_sent.borrow_mut();
+        if sent.as_ref().is_none_or(|last| !Arc::ptr_eq(last, body)) {
             self.post(&Request::Body(body.to_bytes()));
+            *sent = Some(body.clone());
         }
     }
 
