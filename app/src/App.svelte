@@ -185,6 +185,9 @@ Everything on screen comes from the engine snapshot; every change goes through e
     });
   });
   const canSimulate = $derived(canMoveCamera && anyPlaced);
+  /** The simulation and the fit map need WebGPU (compute); with WebGL2 they are off (ticket 40). */
+  const canDrape = $derived(canSimulate && gpu.canSimulate);
+  const webgl2 = $derived(gpu.status === 'ready' && gpu.api === 'webgl2');
   function runSimulationCommand(run: () => void) {
     paneTab = '3d';
     run();
@@ -230,7 +233,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     }
     if (isSimulateShortcut(event)) {
       event.preventDefault();
-      if (canSimulate || simulation.running) runSimulationCommand(() => simulation.toggle());
+      if (canDrape || simulation.running) runSimulationCommand(() => simulation.toggle());
       return;
     }
     const cameraCommand = canMoveCamera ? cameraCommandFor(event) : null;
@@ -293,7 +296,9 @@ Everything on screen comes from the engine snapshot; every change goes through e
             onSelect={() => meshes.setShow(!meshes.show)}
           />
           <MenuSeparator />
-          <MenuItem label="Fit map" checked={viewSettings.fitMap} disabled={!canMoveCamera} onSelect={toggleFitMap} />
+          {#if !webgl2}
+            <MenuItem label="Fit map" checked={viewSettings.fitMap} disabled={!canMoveCamera} onSelect={toggleFitMap} />
+          {/if}
           {#each cameraCommands as command (command.label)}
             <MenuItem
               label={command.label}
@@ -303,7 +308,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
             />
           {/each}
         </Menu>
-        <SimulationMenu {simulation} available={canSimulate} onCommand={() => (paneTab = '3d')} />
+        <SimulationMenu {simulation} available={canDrape} onCommand={() => (paneTab = '3d')} />
       </div>
       <HistoryButtons {editor} />
       {#if project}<span class="project-name">{project.name}</span>{/if}
@@ -350,7 +355,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
               view={viewportView}
               resetShortcut={cameraCommands[0].shortcut}
               {simulation}
-              {canSimulate}
+              canSimulate={canDrape}
               settings={viewSettings}
             />
           {/snippet}
@@ -386,6 +391,10 @@ Everything on screen comes from the engine snapshot; every change goes through e
           <span class="tl-statusbar__item" data-testid="zoom">Zoom <b>{formatZoom(patternView.view.zoom)}</b></span>
         {/if}
         <PenModeStatus {input} />
+        {#if webgl2}
+          <!-- Ticket 40: WebGPU is the normal case, so only WebGL2 shows. -->
+          <span class="tl-statusbar__item" data-testid="graphics-status">Graphics <b>WebGL2</b></span>
+        {/if}
         {#if project && meshCounts}
           <span class="tl-statusbar__item" data-testid="mesh-status">
             {#if meshCounts.meshing > 0 || meshes.stopped}

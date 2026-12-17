@@ -20,6 +20,7 @@ import {
   type ViewSnapshot,
 } from '../generated/toile_web.js';
 import { blockPageGestures, capturePointer, contextMenuPointerType, dispatchContextMenu, penData } from '../input/canvas-input.js';
+import { onContextLost } from '../context-lost.js';
 import { InputSession, PointerPolicy, type PointerSink } from '../input/pointer-policy.svelte.js';
 import { observeCanvasSize } from './canvas-size.js';
 import { Navigation } from './navigation.js';
@@ -111,10 +112,14 @@ export class PatternView {
       this.#changed();
     });
     const stopInput = this.#listen(element);
+    const stopLost = onContextLost(element, () => {
+      if (this.#canvas === canvas) this.#fail(new Error('The WebGL2 context of the 2D pattern is lost.'));
+    });
 
     return () => {
       stopSize();
       stopInput();
+      stopLost();
       cancelAnimationFrame(this.#frame);
       this.#frame = 0;
       if (this.#canvas === canvas) {

@@ -1,6 +1,7 @@
 <!--
-The 2D pattern pane: the WebGPU canvas that the engine draws (crates/render), and the notices on it.
-Without WebGPU it shows a message, and the rest of the app works.
+The 2D pattern pane: the canvas that the engine draws (crates/render; WebGPU, or WebGL2 without it,
+ticket 40), and the notices on it. Without WebGPU and WebGL2 it shows a message, and the rest of
+the app works.
 The canvas has the view in data attributes (zoom; scale in CSS px per mm; the CSS position of the
 pattern origin; the grid step in mm), for tests and diagnostics: a pattern point (x, y) mm is at
 origin + scale × (x, y). Right click or long press opens the context menu of the piece there; the
@@ -24,7 +25,7 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
   import type { EngineStore } from './engine.svelte.js';
   import FoldMenuItems from './fold/FoldMenuItems.svelte';
   import { Engine } from './generated/toile_web.js';
-  import { noWebGpuAdvice, type GpuStore } from './gpu.svelte.js';
+  import { noGraphicsAdvice, type GpuStore } from './gpu.svelte.js';
   import type { MeshStore } from './mesh/meshes.svelte.js';
   import LengthLabels from './pattern/LengthLabels.svelte';
   import SeamTags from './pattern/SeamTags.svelte';
@@ -69,7 +70,7 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
 
   const project = $derived(engine.snapshot?.project ?? null);
   const showCanvas = $derived(engine.status === 'ready' && gpu.status === 'ready' && view.status !== 'failed');
-  /** A message at the top of the pane: the engine or the GPU stopped, or the browser has no WebGPU. */
+  /** A message at the top of the pane: the engine or the GPU stopped, or the browser has no WebGPU and no WebGL2. */
   const notice = $derived(
     engine.status === 'failed' || gpu.status === 'unsupported' || gpu.status === 'failed' || gpu.status === 'lost' || view.status === 'failed',
   );
@@ -192,12 +193,12 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
           {:else if gpu.status === 'unsupported'}
             <div class="notice" role="status">
               <p><strong>The 2D pattern cannot show.</strong></p>
-              <p>{noWebGpuAdvice(navigator)}</p>
+              <p>{noGraphicsAdvice(navigator)}</p>
             </div>
           {:else if gpu.status === 'failed'}
             <div class="notice" role="status">
               <p><strong>The 2D pattern cannot show.</strong></p>
-              <p>WebGPU cannot start on this device.</p>
+              <p>{gpu.failure}</p>
             </div>
           {:else}
             <div class="notice" role="status">

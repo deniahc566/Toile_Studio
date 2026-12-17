@@ -17,6 +17,7 @@ import {
   type ViewPreset,
 } from '../generated/toile_web.js';
 import { blockPageGestures, capturePointer } from '../input/canvas-input.js';
+import { onContextLost } from '../context-lost.js';
 import { InputSession, PointerPolicy } from '../input/pointer-policy.svelte.js';
 import { observeCanvasSize } from '../pattern/canvas-size.js';
 import type { ArrangeInput } from './arrange-input.js';
@@ -108,11 +109,15 @@ export class ViewportView {
       this.#changed();
     });
     const stopInput = this.#listen(element);
+    const stopLost = onContextLost(element, () => {
+      if (this.#canvas === canvas) this.#fail(new Error('The WebGL2 context of the 3D view is lost.'));
+    });
     void this.#showAvatar(canvas);
 
     return () => {
       stopSize();
       stopInput();
+      stopLost();
       cancelAnimationFrame(this.#frame);
       this.#frame = 0;
       this.arrange?.cancel(canvas);

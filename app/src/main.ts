@@ -40,3 +40,15 @@ const engineReady = engine.load(openWasmEngine);
 void projects.restore(engineReady);
 // The GPU code is in the same wasm module, so it starts after the engine loaded the module.
 void engineReady.then(() => gpu.load(openWasmGpu));
+// For diagnostics and the browser test: the graphics API in use ("webgpu", "webgl2", or null
+// while it opens or without one) and the adapter.
+Object.defineProperty(window, '__toile', {
+  value: {
+    get graphics() {
+      return gpu.status === 'ready' ? gpu.api : null;
+    },
+    get adapter() {
+      return gpu.gpu?.adapter ?? null;
+    },
+  },
+});
