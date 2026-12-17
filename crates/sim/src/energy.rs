@@ -29,8 +29,9 @@ use crate::setup::{Contact, Hinge, Spring, Triangle};
 pub const AREA_FLOOR: f32 = 0.7;
 
 /// The membrane energy of a triangle, J: StVK, and below [`AREA_FLOOR`] (A) of its rest area
-/// the area term `k (A − J)² / J`, J the area ratio `|f_w × f_f|`, k the smaller of the warp and
-/// weft stiffness (times the rest area, as [`Triangle::stiffness`]).
+/// the area term `k (A − J)² / J`, J the area ratio `|f_w × f_f|` (from the dot products,
+/// `J² = |f_w|² |f_f|² − (f_w · f_f)²`), k the smaller of the warp and weft stiffness (times the
+/// rest area, as [`Triangle::stiffness`]).
 ///
 /// StVK pushes back less and less below a stretch of 1/√3 (0.58), to nothing at 0: a fold that
 /// closed fast crushed a triangle instead of folding further (a stiff 5 mm sheet lifted by a
@@ -48,11 +49,9 @@ pub fn membrane_energy(t: &Triangle, x: [Vec3; 3]) -> f32 {
     let e01 = 0.5 * wf;
     let [kw, kf, ks, _] = t.stiffness;
     let stvk = 0.5 * kw * e00 * e00 + 0.5 * kf * e11 * e11 + 2.0 * ks * e01 * e01;
-    if ww * fff - wf * wf >= AREA_FLOOR * AREA_FLOOR {
-        return stvk;
-    }
-    let j = fw.cross(ff).length();
-    if j > 0.0 {
+    let jj = ww * fff - wf * wf;
+    if jj < AREA_FLOOR * AREA_FLOOR && jj > 0.0 {
+        let j = jj.sqrt();
         let gap = AREA_FLOOR - j;
         stvk + kw.min(kf) * gap * gap / j
     } else {
@@ -68,7 +67,8 @@ fn deformation(t: &Triangle, x: [Vec3; 3]) -> (Vec3, Vec3) {
     (e1 * a + e2 * c, e1 * b + e2 * d)
 }
 
-/// The gradient of the membrane energy for `corner` (0–2) and its Hessian block (PSD).
+/// The gradient of the membrane energy for `corner` (0–2) and its Hessian block (PSD). The same
+/// operations as `membrane` in `solver.wgsl`.
 pub fn membrane_force(t: &Triangle, corner: u32, x: [Vec3; 3]) -> (Vec3, Mat3) {
     let [a, b, c, d] = t.dm_inv;
     let (fw, ff) = deformation(t, x);
@@ -84,28 +84,36 @@ pub fn membrane_force(t: &Triangle, corner: u32, x: [Vec3; 3]) -> (Vec3, Mat3) {
     let s00 = kw * (0.5 * (ww - 1.0));
     let s11 = kf * (0.5 * (fff - 1.0));
     let s01 = ks * wf;
-    let mut gradient = fw * (s00 * g0 + s01 * g1) + ff * (s01 * g0 + s11 * g1);
-    let q = fw * g1 + ff * g0;
     let stress = (s00 * g0 * g0 + 2.0 * s01 * g0 * g1 + s11 * g1 * g1).max(0.0);
-    let mut hessian = outer(fw, fw * (kw * g0 * g0))
+    // The area term (ticket 42, see `membrane_energy`), with `φ(J) = (A − J)² / J`: the gradient
+    // `k φ'(J) ∇J` and the Gauss–Newton block `k φ''(J) ∇J ∇Jᵀ` (`φ' = 1 − A² / J²`,
+    // `φ'' = 2 A² / J³`; the part with the Hessian of J is left out: φ' < 0 and J is convex in one
+    // vertex). `∇J = (f_w u + f_f v) / J` with `u = g0 |f_f|² − g1 (f_w · f_f)` and
+    // `v = g1 |f_w|² − g0 (f_w · f_f)`: the gradient is StVK's with `k φ' / J` (|f_f|²,
+    // −f_w · f_f, |f_w|²) added to its stress. From the dot products StVK has, without cross
+    // products: on the GPU each lane of a SIMD group runs this, needed or not (with the cross
+    // products, the frame of a 5 740-vertex piece took about a fifth longer on SwiftShader).
+    let (mut t00, mut t01, mut t11) = (s00, s01, s11);
+    let mut block = Mat3::ZERO;
+    let jj = ww * fff - wf * wf;
+    if jj < AREA_FLOOR * AREA_FLOOR && jj > 0.0 {
+        let j = jj.sqrt();
+        let k = kw.min(kf);
+        let floor = AREA_FLOOR * AREA_FLOOR;
+        let area = k * (1.0 - floor / jj) / j;
+        t00 += area * fff;
+        t01 -= area * wf;
+        t11 += area * ww;
+        let r = fw * (g0 * fff - g1 * wf) + ff * (g1 * ww - g0 * wf);
+        block = outer(r, r * (2.0 * k * floor / (jj * jj * j)));
+    }
+    let gradient = fw * (t00 * g0 + t01 * g1) + ff * (t01 * g0 + t11 * g1);
+    let q = fw * g1 + ff * g0;
+    let hessian = outer(fw, fw * (kw * g0 * g0))
         + outer(ff, ff * (kf * g1 * g1))
         + outer(q, q * ks)
-        + Mat3::from_diagonal(Vec3::splat(stress));
-    // The area term (ticket 42, see `membrane_energy`): `∇J = (u × n) / J` with `n = f_w × f_f`
-    // and `u = g0 f_f − g1 f_w`; with `φ(J) = (A − J)² / J`, the gradient `k φ'(J) ∇J` and the
-    // Gauss–Newton block `k φ''(J) ∇J ∇Jᵀ` (`φ' = 1 − A² / J²`, `φ'' = 2 A² / J³`; the part with
-    // the Hessian of J is left out: J is convex in one vertex and φ' < 0, so it is negative).
-    if ww * fff - wf * wf < AREA_FLOOR * AREA_FLOOR {
-        let n = fw.cross(ff);
-        let j = n.length();
-        if j > 0.0 {
-            let k = kw.min(kf);
-            let grow = (ff * g0 - fw * g1).cross(n) / j;
-            let floor = AREA_FLOOR * AREA_FLOOR;
-            gradient += grow * (k * (1.0 - floor / (j * j)));
-            hessian += outer(grow, grow * (k * (2.0 * floor / (j * j * j))));
-        }
-    }
+        + Mat3::from_diagonal(Vec3::splat(stress))
+        + block;
     (gradient, hessian)
 }
 

@@ -5,8 +5,8 @@
 //
 // Every buffer is declared once here; each entry point's bind group layout (gpu.rs) has only the
 // bindings it uses. Storage buffers per entry point (WebGPU's default limit is 8 per stage):
-// predict 4, solve 7, update 6, limit 3, sew 2, normals 4, motion 3. The body's field is a
-// texture (ticket 15).
+// predict 4, solve 7, element_energy 6, update 4, limit 3, sew 2, normals 4, motion 3. The body's
+// field is a texture (ticket 15).
 
 struct Params {
     // xyz: the gravity drop of one step, g h² (m); w: h (s).
@@ -17,10 +17,16 @@ struct Params {
     keep_h: f32,
     // The seam spring count (ticket 16).
     springs: u32,
-    _pad: u32,
+    // The triangle count (ticket 42: `element_energy`).
+    triangles: u32,
     // The seams' numbers (sew.rs `seam_ramp`): the growth of one step, the closed gap (m), the
     // closing speed in one step (m), the damping per metre of gap 1 / (SEAM_TOP_SPEED h) (1/m).
     seam: vec4<f32>,
+    // The hinge count (ticket 42: `element_energy`).
+    hinges: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
 }
 
 // The slots of one colour (one per colour, at a dynamic offset).
@@ -154,6 +160,9 @@ const FAR: f32 = 1.0e9;
 @group(0) @binding(12) var<storage, read> contacts: array<Contact>;
 // The seam springs (ticket 16): `solve` reads them, `sew` raises the stiffness of the open ones.
 @group(0) @binding(13) var<storage, read_write> springs: array<Spring>;
+// The change of each element's energy over a step (ticket 42): the seam springs, then the
+// triangles, then the hinges. `element_energy` writes it, `update` adds up what each slot owns.
+@group(0) @binding(14) var<storage, read_write> changes: array<f32>;
 // Written by the CPU when the pointer moves (gpu.rs `set_drag`).
 @group(0) @binding(16) var<uniform> drag: Drag;
 
@@ -405,24 +414,29 @@ fn membrane(t: Triangle, corner: u32, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32
     let s00 = kw * (0.5 * (ww - 1.0));
     let s11 = kf * (0.5 * (fff - 1.0));
     let s01 = ks * wf;
-    var out: Block;
-    out.gradient = fw * (s00 * g0 + s01 * g1) + ff * (s01 * g0 + s11 * g1);
-    let q = fw * g1 + ff * g0;
     let stress = max(s00 * g0 * g0 + 2.0 * s01 * g0 * g1 + s11 * g1 * g1, 0.0);
-    out.hessian = outer(fw, fw * (kw * g0 * g0)) + outer(ff, ff * (kf * g1 * g1)) + outer(q, q * ks)
-        + diagonal(stress);
-    // The area term (ticket 42).
-    if ww * fff - wf * wf < AREA_FLOOR * AREA_FLOOR {
-        let n = cross(fw, ff);
-        let j = sqrt(dot(n, n));
-        if j > 0.0 {
-            let k = min(kw, kf);
-            let grow = cross(ff * g0 - fw * g1, n) / j;
-            let floor = AREA_FLOOR * AREA_FLOOR;
-            out.gradient += grow * (k * (1.0 - floor / (j * j)));
-            out.hessian += outer(grow, grow * (k * (2.0 * floor / (j * j * j))));
-        }
+    // The area term (ticket 42; energy.rs `membrane_force`), folded into the StVK sums.
+    var t00 = s00;
+    var t01 = s01;
+    var t11 = s11;
+    var block = mat3x3<f32>();
+    let jj = ww * fff - wf * wf;
+    if jj < AREA_FLOOR * AREA_FLOOR && jj > 0.0 {
+        let j = sqrt(jj);
+        let k = min(kw, kf);
+        let floor = AREA_FLOOR * AREA_FLOOR;
+        let area = k * (1.0 - floor / jj) / j;
+        t00 += area * fff;
+        t01 -= area * wf;
+        t11 += area * ww;
+        let r = fw * (g0 * fff - g1 * wf) + ff * (g1 * ww - g0 * wf);
+        block = outer(r, r * (2.0 * k * floor / (jj * jj * j)));
     }
+    var out: Block;
+    out.gradient = fw * (t00 * g0 + t01 * g1) + ff * (t01 * g0 + t11 * g1);
+    let q = fw * g1 + ff * g0;
+    out.hessian = outer(fw, fw * (kw * g0 * g0)) + outer(ff, ff * (kf * g1 * g1)) + outer(q, q * ks)
+        + diagonal(stress) + block;
     return out;
 }
 
@@ -536,7 +550,9 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // ---------------------------------------------------------------------------------------------
 // 3. Update: the velocities, and the change of the energy each slot owns over the step (ticket
-// 42; cpu.rs, step 3: `slot_energy`).
+// 42; cpu.rs, step 3: `slot_energy`). First `element_energy`, one thread per element: the
+// change of its energy, so that `update` only adds up the elements a slot owns (computed in
+// `update`, each lane of a SIMD group ran the energies of every kind for every entry).
 
 // energy.rs `membrane_energy`.
 fn membrane_energy(t: Triangle, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>) -> f32 {
@@ -553,12 +569,9 @@ fn membrane_energy(t: Triangle, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>) -> 
     let kw = t.stiffness.x;
     let kf = t.stiffness.y;
     let stvk = 0.5 * kw * e00 * e00 + 0.5 * kf * e11 * e11 + 2.0 * t.stiffness.z * e01 * e01;
-    if ww * fff - wf * wf >= AREA_FLOOR * AREA_FLOOR {
-        return stvk;
-    }
-    let n = cross(fw, ff);
-    let j = sqrt(dot(n, n));
-    if j > 0.0 {
+    let jj = ww * fff - wf * wf;
+    if jj < AREA_FLOOR * AREA_FLOOR && jj > 0.0 {
+        let j = sqrt(jj);
         let gap = AREA_FLOOR - j;
         return stvk + min(kw, kf) * gap * gap / j;
     }
@@ -587,6 +600,40 @@ fn drag_energy(point: DragPoint, x: vec3<f32>) -> f32 {
     return 0.5 * point.goal.w * s * s;
 }
 
+// The change of the energy of one element over the step (the same operations as in cpu.rs
+// `slot_energy`): element `e` is spring e, then triangle e − springs, then hinge
+// e − springs − triangles.
+@compute @workgroup_size(WORKGROUP)
+fn element_energy(@builtin(global_invocation_id) id: vec3<u32>) {
+    let e = id.x;
+    if e < params.springs {
+        // energy.rs `spring_energy`, at the stiffness now.
+        let spring = springs[e];
+        let gap = spring_gap(spring);
+        let before = spring_gap_before(spring);
+        changes[e] = 0.5 * spring.stiffness.x * dot(gap, gap)
+            - 0.5 * spring.stiffness.x * dot(before, before);
+        return;
+    }
+    let n = e - params.springs;
+    if n < params.triangles {
+        let t = triangles[n];
+        changes[e] = membrane_energy(t, positions[t.v.x].xyz, positions[t.v.y].xyz,
+                positions[t.v.z].xyz)
+            - membrane_energy(t, slots[t.v.x].previous.xyz, slots[t.v.y].previous.xyz,
+                slots[t.v.z].previous.xyz);
+        return;
+    }
+    let k = n - params.triangles;
+    if k < params.hinges {
+        let hinge = hinges[k];
+        changes[e] = hinge_energy(hinge, positions[hinge.v.x].xyz, positions[hinge.v.y].xyz,
+                positions[hinge.v.z].xyz, positions[hinge.v.w].xyz)
+            - hinge_energy(hinge, slots[hinge.v.x].previous.xyz, slots[hinge.v.y].previous.xyz,
+                slots[hinge.v.z].previous.xyz, slots[hinge.v.w].previous.xyz);
+    }
+}
+
 @compute @workgroup_size(WORKGROUP)
 fn update(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
@@ -612,7 +659,7 @@ fn update(@builtin(global_invocation_id) id: vec3<u32>) {
             change += drag_energy(drag.points[n], x) - drag_energy(drag.points[n], p);
         }
     }
-    // The elements whose first corner the slot is.
+    // The elements whose first corner the slot is, in the order of its entries.
     let first = adjacency[i];
     let last = adjacency[i + 1u];
     for (var e = first; e < last; e++) {
@@ -622,24 +669,12 @@ fn update(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         let kind = entry >> 30u;
         let element = entry & ELEMENT_MASK;
-        if kind == KIND_TRIANGLE {
-            let t = triangles[element];
-            change += membrane_energy(t, positions[t.v.x].xyz, positions[t.v.y].xyz, positions[t.v.z].xyz)
-                - membrane_energy(t, slots[t.v.x].previous.xyz, slots[t.v.y].previous.xyz,
-                    slots[t.v.z].previous.xyz);
+        if kind == KIND_SPRING {
+            change += changes[element];
+        } else if kind == KIND_TRIANGLE {
+            change += changes[params.springs + element];
         } else if kind == KIND_HINGE {
-            let hinge = hinges[element];
-            change += hinge_energy(hinge, positions[hinge.v.x].xyz, positions[hinge.v.y].xyz,
-                    positions[hinge.v.z].xyz, positions[hinge.v.w].xyz)
-                - hinge_energy(hinge, slots[hinge.v.x].previous.xyz, slots[hinge.v.y].previous.xyz,
-                    slots[hinge.v.z].previous.xyz, slots[hinge.v.w].previous.xyz);
-        } else if kind == KIND_SPRING {
-            // energy.rs `spring_energy`, at the stiffness now.
-            let spring = springs[element];
-            let gap = spring_gap(spring);
-            let before = spring_gap_before(spring);
-            change += 0.5 * spring.stiffness.x * dot(gap, gap)
-                - 0.5 * spring.stiffness.x * dot(before, before);
+            change += changes[params.springs + params.triangles + element];
         }
     }
     slots[i].velocity = vec4<f32>(v, change);
