@@ -15,15 +15,13 @@ export interface MarkerLabel {
   width: number;
 }
 
-export interface LabelBox {
-  key: string;
+/** A marker with its label's place: the box (its height is LABEL_HEIGHT) and the leader line. */
+export type PlacedLabel<T extends MarkerLabel> = T & {
   left: number;
   top: number;
-  width: number;
-  height: number;
-  /** The label moved up or down from its dot: draw a line from the dot to it. */
-  leader: boolean;
-}
+  /** The label moved up or down from its dot: a line from the dot (`from`) to the label's near edge (`to`). */
+  leader: { from: [number, number]; to: [number, number] } | null;
+};
 
 export interface LabelArea {
   width: number;
@@ -50,14 +48,14 @@ interface Box {
 const overlaps = (a: Box, b: Box, gap = 0) =>
   a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap;
 
-/** The label boxes for the markers in an area of `area` CSS px. `first`: the key to place first (the selected piece's point). */
-export function layoutLabels(markers: readonly MarkerLabel[], area: LabelArea, first: string | null = null): LabelBox[] {
+/** The labels' places for the markers in an area of `area` CSS px. `first`: the key to place first (the selected piece's point). */
+export function layoutLabels<T extends MarkerLabel>(markers: readonly T[], area: LabelArea, first: string | null = null): PlacedLabel<T>[] {
   const shown = area.width < NARROW_PANE ? markers.filter((marker) => marker.key === first) : [...markers];
   if (shown.length === 0) return [];
   const middle = markers.reduce((sum, marker) => sum + marker.x, 0) / markers.length;
   const dots: Box[] = markers.map((m) => ({ left: m.x - DOT, top: m.y - DOT, right: m.x + DOT, bottom: m.y + DOT }));
   const order = shown.sort((a, b) => (a.key === first ? -1 : b.key === first ? 1 : a.y - b.y || a.x - b.x));
-  const placed: (Box & { key: string; leader: boolean })[] = [];
+  const placed: (Box & { marker: T; leader: boolean })[] = [];
   const steps = [0, -1, 1, -2, 2, -3, 3];
   for (const marker of order) {
     const width = Math.min(marker.width, area.width - 2 * MARGIN);
@@ -69,10 +67,16 @@ export function layoutLabels(markers: readonly MarkerLabel[], area: LabelArea, f
         const box = { left, top, right: left + width, bottom: top + LABEL_HEIGHT };
         if (box.left < MARGIN || box.top < MARGIN || box.right > area.width - MARGIN || box.bottom > area.height - MARGIN) continue;
         if (placed.some((other) => overlaps(box, other, GAP)) || dots.some((dot) => overlaps(box, dot))) continue;
-        placed.push({ ...box, key: marker.key, leader: step !== 0 });
+        placed.push({ ...box, marker, leader: step !== 0 });
         break search;
       }
     }
   }
-  return placed.map(({ key, left, top, right, bottom, leader }) => ({ key, left, top, width: right - left, height: bottom - top, leader }));
+  return placed.map(({ marker, left, top, right, leader }) => ({
+    ...marker,
+    left,
+    top,
+    width: right - left,
+    leader: leader ? { from: [marker.x, marker.y], to: [left > marker.x ? left : right, top + LABEL_HEIGHT / 2] } : null,
+  }));
 }

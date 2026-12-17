@@ -22,38 +22,49 @@ placed first and in bold; a narrow pane shows the dots and that name only.
 
   let width = $state(0);
   let height = $state(0);
+  let root: HTMLElement | undefined = $state();
 
   const shown = $derived(markers.filter((marker) => marker.visible));
 
-  /** The label's font, as in the style below: 11 px IBM Plex Sans, 4 px at each side. */
+  /** The widths of the names (the label's font: 11 px of the UI font, 4 px at each side, 1 px spare), by weight and text. */
+  const widths = new Map<string, number>();
   let measure: CanvasRenderingContext2D | null | undefined;
   function labelWidth(text: string, bold: boolean): number {
-    measure ??= typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
-    if (!measure) return text.length * 6.5 + 8;
-    measure.font = `${bold ? 600 : 400} 11px "IBM Plex Sans", system-ui, sans-serif`;
-    return Math.ceil(measure.measureText(text).width) + 10;
+    const key = `${bold ? 600 : 400} ${text}`;
+    let width = widths.get(key);
+    if (width === undefined) {
+      measure ??= root ? document.createElement('canvas').getContext('2d') : null;
+      if (measure && root) {
+        measure.font = `${bold ? 600 : 400} 11px ${getComputedStyle(root).getPropertyValue('--font-sans')}`;
+        width = Math.ceil(measure.measureText(text).width) + 10;
+        widths.set(key, width);
+      } else {
+        width = text.length * 6.5 + 8;
+      }
+    }
+    return width;
   }
 
-  const labels = $derived.by(() => {
-    const names = new Map(shown.map((marker) => [marker.key, placementPointName(marker.key)]));
-    const boxes = layoutLabels(
-      shown.map((marker) => ({ key: marker.key, x: marker.x, y: marker.y, width: labelWidth(names.get(marker.key)!, marker.key === selected) })),
+  const labels = $derived(
+    layoutLabels(
+      shown.map((marker) => {
+        const name = placementPointName(marker.key);
+        return { key: marker.key, x: marker.x, y: marker.y, name, width: labelWidth(name, marker.key === selected) };
+      }),
       { width, height },
       selected,
-    );
-    return boxes.map((box) => {
-      const marker = shown.find((m) => m.key === box.key)!;
-      const right = box.left > marker.x;
-      return { ...box, name: names.get(box.key)!, from: [marker.x, marker.y], to: [right ? box.left : box.left + box.width, box.top + box.height / 2] };
-    });
-  });
+    ),
+  );
 </script>
 
-<div class="markers" aria-hidden="true" bind:clientWidth={width} bind:clientHeight={height}>
-  <svg class="leaders" width={width} height={height}>
-    {#each labels.filter((label) => label.leader) as label (label.key)}
-      <line class="halo" x1={label.from[0]} y1={label.from[1]} x2={label.to[0]} y2={label.to[1]} />
-      <line x1={label.from[0]} y1={label.from[1]} x2={label.to[0]} y2={label.to[1]} />
+<div class="markers" aria-hidden="true" bind:this={root} bind:clientWidth={width} bind:clientHeight={height}>
+  <svg class="leaders" {width} {height}>
+    {#each labels as label (label.key)}
+      {#if label.leader}
+        {@const [[x1, y1], [x2, y2]] = [label.leader.from, label.leader.to]}
+        <line class="halo" {x1} {y1} {x2} {y2} />
+        <line {x1} {y1} {x2} {y2} />
+      {/if}
     {/each}
   </svg>
   {#each shown as marker (marker.key)}
