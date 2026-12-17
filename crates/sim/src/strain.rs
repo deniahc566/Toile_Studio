@@ -69,31 +69,100 @@ pub fn triangle_adjacency(setup: &ClothSetup) -> Vec<u32> {
 /// mean of its triangles' strains (0 for a slot without a triangle). The same operations as the
 /// GPU kernel `slot_strain`.
 pub fn slot_strains(setup: &ClothSetup, x: &[Vec3]) -> Vec<f32> {
-    let mut strains = Vec::new();
-    slot_strains_with(setup, &triangle_adjacency(setup), x, &mut strains);
-    strains
+    let adjacency = triangle_adjacency(setup);
+    let count = setup.vertex_count().min(x.len());
+    (0..count)
+        .map(|slot| {
+            let (first, last) = (adjacency[slot], adjacency[slot + 1]);
+            let mut sum = 0.0f32;
+            let mut weight = 0.0f32;
+            for e in first..last {
+                let t = &setup.triangles[adjacency[e as usize] as usize];
+                let w = triangle_weight(t);
+                if w > 0.0 {
+                    let corners = [0, 1, 2].map(|i| x[t.v[i] as usize]);
+                    sum += w * triangle_strain(t, corners);
+                    weight += w;
+                }
+            }
+            if weight > 0.0 { sum / weight } else { 0.0 }
+        })
+        .collect()
 }
 
-/// [`slot_strains`] with the setup's [`triangle_adjacency`] made before, into `out`: for the
-/// strains of a cloth again and again (the fit map without the kernel, ticket 41).
-pub fn slot_strains_with(setup: &ClothSetup, adjacency: &[u32], x: &[Vec3], out: &mut Vec<f32>) {
-    let count = setup.vertex_count().min(x.len());
-    out.clear();
-    out.extend((0..count).map(|slot| {
-        let (first, last) = (adjacency[slot], adjacency[slot + 1]);
-        let mut sum = 0.0f32;
-        let mut weight = 0.0f32;
-        for e in first..last {
-            let t = &setup.triangles[adjacency[e as usize] as usize];
-            let w = triangle_weight(t);
-            if w > 0.0 {
-                let corners = [0, 1, 2].map(|i| x[t.v[i] as usize]);
-                sum += w * triangle_strain(t, corners);
+/// The strains of one cloth again and again (the fit map without the kernel, on the page: ticket
+/// 41): [`slot_strains`]'s numbers bit for bit, with what does not change made once (each slot's
+/// triangles that have a rest area, and each triangle's weight). For new positions each triangle's
+/// strain is made once, then each slot sums its own in [`slot_strains`]'s order.
+#[derive(Debug, Clone)]
+pub struct SlotStrains {
+    /// `slot_count + 1` offsets into `entries`.
+    offsets: Vec<u32>,
+    /// Each slot's triangles with a rest area, in its adjacency order.
+    entries: Vec<u32>,
+    /// Each triangle's weight ([`triangle_weight`]).
+    weights: Vec<f32>,
+    /// Each triangle's strain at the last positions (0 without a rest area), and each slot's.
+    triangles: Vec<f32>,
+    slots: Vec<f32>,
+}
+
+impl SlotStrains {
+    pub fn new(setup: &ClothSetup) -> Self {
+        let adjacency = triangle_adjacency(setup);
+        let weights: Vec<f32> = setup.triangles.iter().map(triangle_weight).collect();
+        let count = setup.vertex_count();
+        let mut offsets = Vec::with_capacity(count + 1);
+        let mut entries = Vec::new();
+        for slot in 0..count {
+            offsets.push(entries.len() as u32);
+            let (first, last) = (adjacency[slot], adjacency[slot + 1]);
+            entries.extend(
+                adjacency[first as usize..last as usize]
+                    .iter()
+                    .filter(|&&t| weights[t as usize] > 0.0),
+            );
+        }
+        offsets.push(entries.len() as u32);
+        Self {
+            offsets,
+            entries,
+            weights,
+            triangles: Vec::new(),
+            slots: Vec::new(),
+        }
+    }
+
+    /// The strain of each slot at `x` (one position per slot of the setup this was made for), %.
+    pub fn of(&mut self, setup: &ClothSetup, x: &[Vec3]) -> &[f32] {
+        self.triangles.clear();
+        self.triangles
+            .extend(setup.triangles.iter().zip(&self.weights).map(|(t, &w)| {
+                if w > 0.0 {
+                    triangle_strain(t, [0, 1, 2].map(|i| x[t.v[i] as usize]))
+                } else {
+                    0.0
+                }
+            }));
+        self.slots.clear();
+        for slot in self.offsets.windows(2) {
+            let mut sum = 0.0f32;
+            let mut weight = 0.0f32;
+            for &t in &self.entries[slot[0] as usize..slot[1] as usize] {
+                let w = self.weights[t as usize];
+                sum += w * self.triangles[t as usize];
                 weight += w;
             }
+            self.slots
+                .push(if weight > 0.0 { sum / weight } else { 0.0 });
         }
-        if weight > 0.0 { sum / weight } else { 0.0 }
-    }));
+        &self.slots
+    }
+
+    /// The strains that [`SlotStrains::of`] made last.
+    pub fn last(&self) -> &[f32] {
+        &self.slots
+    }
 }
 
 #[cfg(test)]
@@ -136,6 +205,31 @@ mod tests {
                     .as_vec3()
             })
             .collect()
+    }
+
+    /// The page's cache gives the reference's strains bit for bit, also after the positions change.
+    #[test]
+    fn slot_strains_of_the_cache_are_the_reference_bit_for_bit() {
+        let setup = setup(30.0);
+        let mut cache = SlotStrains::new(&setup);
+        for (k, (warp, weft)) in [(0.08, 0.02), (-0.03, 0.05), (0.0, 0.0)]
+            .into_iter()
+            .enumerate()
+        {
+            // Each slot moved its own way too, so no two triangles have the same strain.
+            let x: Vec<Vec3> = stretched(&setup, 30.0, warp, weft)
+                .iter()
+                .enumerate()
+                .map(|(i, p)| *p + Vec3::splat(((i * 7 + k) % 5) as f32 * 1.0e-4))
+                .collect();
+            let reference = slot_strains(&setup, &x);
+            let cached = cache.of(&setup, &x).to_vec();
+            assert_eq!(
+                cached.iter().map(|s| s.to_bits()).collect::<Vec<_>>(),
+                reference.iter().map(|s| s.to_bits()).collect::<Vec<_>>()
+            );
+            assert_eq!(cache.last(), &reference[..]);
+        }
     }
 
     #[test]

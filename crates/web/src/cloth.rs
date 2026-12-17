@@ -7,7 +7,8 @@ use std::pin::Pin;
 
 use glam::Vec3;
 use toile_render::MeshBuffers;
-use toile_sim::gpu::{GpuCloth, Motion};
+use toile_render::StrainCloth;
+use toile_sim::gpu::{GpuCloth, Motion, Readback, vec3_positions};
 use toile_sim::{ClothSetup, ClothState, Drag, SimParams};
 
 use crate::cpu_cloth::CpuCloth;
@@ -217,12 +218,56 @@ impl Cloth {
         match self {
             Cloth::Gpu(_) => {
                 let read = self.read_positions(gpu);
-                Box::pin(async move {
-                    let floats: Vec<f32> = bytemuck::pod_collect_to_vec(&read.await?);
-                    Ok(points(&floats))
-                })
+                Box::pin(async move { Ok(vec3_positions(&read.await?)) })
             }
             Cloth::Cpu(cloth) => Box::pin(std::future::ready(Ok(cloth.positions().to_vec()))),
+        }
+    }
+
+    /// What the fit map draws, with the positions it was made of (tests). On the GPU the
+    /// strain kernel (`kernel`, the renderer's) runs on the solver's positions now, and the
+    /// positions and the strains come back in one readback. On the CPU both are the page's: the
+    /// positions that the view shows and the strains last made of them for the renderer.
+    pub(crate) fn read_fit(&self, gpu: &GpuShared, kernel: Option<&StrainCloth>) -> FitRead {
+        match self {
+            Cloth::Gpu(cloth) => {
+                let Some(kernel) = kernel else {
+                    return Box::pin(std::future::ready(Err("no strain kernel".to_owned())));
+                };
+                let mut encoder =
+                    gpu.device
+                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("fit map read"),
+                        });
+                kernel.encode(&mut encoder);
+                let count = cloth.setup().vertex_count();
+                let at = (count * std::mem::size_of::<[f32; 4]>()) as u64;
+                let read = Readback::after(
+                    &gpu.device,
+                    &gpu.queue,
+                    encoder,
+                    &[
+                        (cloth.positions(), at),
+                        (kernel.strains(), (count * 4) as u64),
+                    ],
+                );
+                Box::pin(async move {
+                    let bytes = read.await.map_err(|e| e.to_string())?;
+                    let (positions, strains) = bytes.split_at(at as usize);
+                    Ok((
+                        vec3_positions(positions),
+                        bytemuck::pod_collect_to_vec(strains),
+                    ))
+                })
+            }
+            Cloth::Cpu(cloth) => Box::pin(std::future::ready(
+                cloth
+                    .shown_fit()
+                    .map(|(positions, strains)| (positions.to_vec(), strains.to_vec()))
+                    .ok_or_else(|| {
+                        "The fit map did not draw the cloth's positions yet.".to_owned()
+                    }),
+            )),
         }
     }
 }

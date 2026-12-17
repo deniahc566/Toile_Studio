@@ -1,6 +1,6 @@
 // The fit map of the 3D view (ticket 33): the legend's levels from the engine's one table
 // (fitMapScale(), toile_render::FIT_SCALE), and the browser test's hook (window.__toileFitMap).
-import type { FitMapScale, FitMapStrip } from '../generated/toile_web.js';
+import type { ClothFit, FitMapScale, FitMapStrip } from '../generated/toile_web.js';
 import { locale, plain, t } from '../i18n/i18n.svelte.js';
 import { uiText } from '@toile/ui';
 
@@ -29,8 +29,7 @@ export function fitLevel(scale: FitMapScale, strain: number): FitBin['kind'] {
 /** The part of the wasm ViewportCanvas that the test hook uses. */
 export interface FitMapCanvas {
   readonly fitMap: boolean;
-  readClothPositions(): Promise<Float32Array>;
-  readClothStrains(): Promise<Float32Array>;
+  readClothFit(): Promise<ClothFit>;
   clothStrainReference(positions: Float32Array): Float32Array;
   clothScreenPoints(positions: Float32Array): Float32Array;
   clothSlots(): Float32Array;
@@ -41,7 +40,7 @@ export interface FitMapCanvas {
 export interface ClothStrain {
   /** The map is on in the canvas. */
   on: boolean;
-  /** Per slot: the GPU's strain (without WebGPU, the CPU reference's of the cloth worker's positions) and the CPU reference's at the same positions, %. */
+  /** Per slot: the strain that the map draws (the GPU's kernel; without WebGPU, the page's) and the CPU reference's of the positions it is of, %. */
   gpu: number[];
   cpu: number[];
   /** Per slot: where it is on the canvas (CSS px), x and y, and its distance to the eye (m). */
@@ -58,12 +57,10 @@ export function fitMapTestHook(canvas: () => FitMapCanvas | null) {
     return c;
   };
   return {
-    /** The GPU and the CPU strain of the cloth at its positions now. */
+    /** What the map draws of the cloth now, and the CPU reference's strain of the same positions. */
     cloth: async (): Promise<ClothStrain> => {
       const c = current();
-      // Both reads go out in this task, before an animation frame can step the cloth: they see
-      // the same positions (awaited one after the other, a frame could step between them).
-      const [positions, gpu] = await Promise.all([c.readClothPositions(), c.readClothStrains()]);
+      const { positions, strains: gpu } = await c.readClothFit();
       return {
         on: c.fitMap,
         gpu: [...gpu],
