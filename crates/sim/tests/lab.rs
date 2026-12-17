@@ -1191,10 +1191,13 @@ fn drape_at_5_mm(key: &str) -> f64 {
         .1
 }
 
-/// The drape of a preset at the mesh edge `h`: printed, and within 10 points of the measured DC
-/// if its source gives one. The drape coefficient (the median of [`DRAPE_SEEDS`] starts).
+/// The drape of a preset at the mesh edge `h`, printed with the DC its source measured (if
+/// any) and the difference; within 10 points of it only when the preset's bending is measured too
+/// (`FabricPreset::bending_measured`: with an assumed bending the difference measures the
+/// assumption, ticket 45). The drape coefficient (the median of [`DRAPE_SEEDS`] starts).
 fn check_preset_drape(preset: &FabricPreset, fabric: Fabric, h: f64) -> f64 {
-    check_fabric_drape(preset.key, fabric, h, preset.drape)
+    let measured = preset.drape.map(|dc| (dc, preset.bending_measured));
+    check_fabric_drape(preset.key, fabric, h, measured)
 }
 
 /// The drape runs of a fabric at the mesh edge `h` from each start of [`DRAPE_SEEDS`] (one thread
@@ -1209,9 +1212,9 @@ fn drape_starts(fabric: Fabric, h: f64, lowered: bool) -> Vec<Drape> {
 }
 
 /// The drape of the fabric `name` at the mesh edge `h` from each start of [`DRAPE_SEEDS`] (one
-/// thread each): printed, and the median within 10 points of the `measured` DC (%) if there is
-/// one. The median drape coefficient.
-fn check_fabric_drape(name: &str, fabric: Fabric, h: f64, measured: Option<f64>) -> f64 {
+/// thread each): printed, with the `measured` DC (%) and whether to check it (the median within 10
+/// points). The median drape coefficient.
+fn check_fabric_drape(name: &str, fabric: Fabric, h: f64, measured: Option<(f64, bool)>) -> f64 {
     let runs = drape_starts(fabric, h, true);
     for (seed, run) in runs.iter().enumerate() {
         println!(
@@ -1235,12 +1238,16 @@ fn check_fabric_drape(name: &str, fabric: Fabric, h: f64, measured: Option<f64>)
         median * 100.0,
         values[0] * 100.0,
         values[values.len() - 1] * 100.0,
-        measured.map_or("none".to_string(), |dc| format!("{dc:.1} %")),
+        measured.map_or("none".to_string(), |(dc, checked)| format!(
+            "{dc:.1} % ({:+.1} points, {})",
+            median * 100.0 - dc,
+            if checked { "checked" } else { "printed: the bending is not measured" }
+        )),
     );
-    if let Some(measured) = measured {
+    if let Some((dc, true)) = measured {
         assert!(
-            (median * 100.0 - measured).abs() < 10.0,
-            "{name} h {h}: DC {} against {measured} %",
+            (median * 100.0 - dc).abs() < 10.0,
+            "{name} h {h}: DC {} against {dc} %",
             median * 100.0
         );
     }

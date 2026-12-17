@@ -116,6 +116,10 @@ pub struct FabricPreset {
     /// The drape coefficient that the source measured (Cusick: a 30 cm circle on an 18 cm disc),
     /// %, if it gives one.
     pub drape: Option<f64>,
+    /// The bending comes from a measurement of this fabric (not a range, a typical value or an
+    /// assumption). The lab checks a measured drape coefficient only then: with an assumed
+    /// bending the difference says how far the assumption is, and the lab prints it (ticket 45).
+    pub bending_measured: bool,
 }
 
 /// gf·cm²/cm in µN·m.
@@ -195,6 +199,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.1,
         friction: 0.2,
         drape: Some(87.2),
+        bending_measured: false,
     },
     FabricPreset {
         key: "polyester-chiffon",
@@ -213,6 +218,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.12,
         friction: 0.25,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "cotton-voile",
@@ -231,6 +237,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.15,
         friction: 0.3,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "polyester-taffeta",
@@ -249,6 +256,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.12,
         friction: 0.2,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "polyester-georgette",
@@ -267,6 +275,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.2,
         friction: 0.3,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "silk-satin",
@@ -285,6 +294,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.15,
         friction: 0.2,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "polyester-crepe",
@@ -303,6 +313,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.25,
         friction: 0.3,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "viscose-challis",
@@ -321,6 +332,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.25,
         friction: 0.3,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "cotton-poplin",
@@ -339,6 +351,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.25,
         friction: 0.3,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "stretch-poplin",
@@ -357,6 +370,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.27,
         friction: 0.3,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "cotton-oxford",
@@ -375,6 +389,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.32,
         friction: 0.35,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "linen",
@@ -393,6 +408,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.4,
         friction: 0.4,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "cotton-jersey",
@@ -411,6 +427,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.6,
         friction: 0.4,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "cotton-spandex-jersey",
@@ -429,6 +446,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.7,
         friction: 0.45,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "cotton-pique",
@@ -446,7 +464,8 @@ pub const PRESETS: &[FabricPreset] = &[
         shear: Shear::Kes(0.4),
         thickness: 0.85,
         friction: 0.45,
-        drape: None,
+        drape: Some(46.8),
+        bending_measured: false,
     },
     FabricPreset {
         key: "rib-knit",
@@ -465,6 +484,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.9,
         friction: 0.45,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "cotton-interlock",
@@ -483,6 +503,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.9,
         friction: 0.4,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "french-terry",
@@ -501,6 +522,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 1.2,
         friction: 0.5,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "fleece",
@@ -519,6 +541,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 2.0,
         friction: 0.55,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "scuba",
@@ -537,6 +560,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 1.6,
         friction: 0.45,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "wool-crepe",
@@ -555,6 +579,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.45,
         friction: 0.35,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "wool-suiting",
@@ -573,6 +598,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.5,
         friction: 0.35,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "wool-flannel",
@@ -591,6 +617,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 1.0,
         friction: 0.45,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "wool-coating",
@@ -609,6 +636,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 2.5,
         friction: 0.5,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "stretch-twill",
@@ -627,6 +655,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.55,
         friction: 0.4,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "cotton-twill",
@@ -645,6 +674,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.6,
         friction: 0.4,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "corduroy",
@@ -663,6 +693,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 1.3,
         friction: 0.5,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "velvet",
@@ -681,6 +712,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 1.2,
         friction: 0.5,
         drape: None,
+        bending_measured: false,
     },
     FabricPreset {
         key: "denim",
@@ -699,6 +731,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.9,
         friction: 0.4,
         drape: None,
+        bending_measured: true,
     },
     FabricPreset {
         key: "canvas",
@@ -717,6 +750,7 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.8,
         friction: 0.45,
         drape: None,
+        bending_measured: false,
     },
 ];
 
