@@ -7,6 +7,7 @@ import type { Command, SewClick, SewSnapshot } from '../generated/toile_web.js';
 import { Seams, removedSeamsMessage } from '../seams.svelte.js';
 import { NO_SEW, SewTool, sewHint, type SewCanvas } from '../pattern/sew-tool.svelte.js';
 import { Tools, type ToolPointer } from '../pattern/tools.svelte.js';
+import { overlayButtons, press } from './fake-canvas.js';
 import { openNodeEngine } from './wasm-node.js';
 
 const square = (x: number) => [
@@ -234,6 +235,18 @@ const pointer = (x: number, init: Partial<ToolPointer> = {}): ToolPointer => ({
   ...init,
 });
 
+/** A Sew tool on a fake canvas, in Tools with the Sew tool active. */
+function sewTools() {
+  const tool = new SewTool({ canEdit: true, sew: () => true }, () => 8);
+  const canvas = new FakeSewCanvas();
+  tool.attach(canvas);
+  const tools = new Tools({ canEdit: true, selected: [], select: () => {}, addPiece: () => true });
+  tools.sew = tool;
+  tools.setTool('sew');
+  canvas.calls = [];
+  return { tool, tools, canvas };
+}
+
 describe('SewTool', () => {
   it('picks side A, then sends the seam command of side B', () => {
     const sent: Command[] = [];
@@ -255,12 +268,12 @@ describe('SewTool', () => {
   });
 
   it('Esc cancels side A; without side A it leaves the key to others', () => {
-    const tool = new SewTool({ canEdit: true, sew: () => true }, () => 8);
-    const canvas = new FakeSewCanvas();
-    tool.attach(canvas);
-    expect(tool.keydown(key('Escape'))).toBe(false);
+    const { tool, tools, canvas } = sewTools();
+    expect(tool.picking).toBe(false);
+    expect(tools.keydown(key('Escape'))).toBe(false);
     tool.tap(pointer(10));
-    expect(tool.keydown(key('Escape'))).toBe(true);
+    expect(tool.picking).toBe(true);
+    expect(tools.keydown(key('Escape'))).toBe(true);
     expect(canvas.calls).toContain('cancel');
     expect(tool.state).toEqual(NO_SEW);
   });
@@ -275,28 +288,24 @@ describe('SewTool', () => {
   });
 
   it('Undo steps back side A, Redo picks it again (ticket 43); the Tools give the overlay and the steps', () => {
-    const tool = new SewTool({ canEdit: true, sew: () => true }, () => 8);
-    const canvas = new FakeSewCanvas();
-    tool.attach(canvas);
-    const tools = new Tools({ canEdit: true, selected: [], select: () => {}, addPiece: () => true });
-    tools.sew = tool;
-    tools.setTool('sew');
-    expect([tools.draftActions, tools.draftUndo, tools.draftRedo]).toEqual([null, null, null]);
+    const { tool, tools, canvas } = sewTools();
+    const labels = () => [tools.activeDraft?.undoLabel, tools.activeDraft?.redoLabel];
+    expect([overlayButtons(tools), ...labels()]).toEqual([null, null, null]);
     tool.tap(pointer(10));
-    expect(tools.draftActions).toEqual({ tool: 'sew', removeLast: false, finish: false });
-    expect(tools.draftUndo).toBe('sewEdge');
-    expect(tools.undoDraft()).toBe(true);
+    expect(overlayButtons(tools), 'Cancel only').toEqual(['cancel']);
+    expect(labels()).toEqual(['draft.sewEdge', null]);
+    expect(tools.activeDraft?.undo()).toBe(true);
     expect(canvas.calls.at(-1)).toBe('undo');
     expect(tool.state.side).toBe('a');
-    expect(tools.draftActions, 'no side A: no overlay').toBeNull();
-    expect(tools.draftRedo).toBe('sewEdge');
-    expect(tools.redoDraft()).toBe(true);
+    expect(overlayButtons(tools), 'no side A: no overlay').toBeNull();
+    expect(labels()).toEqual([null, 'draft.sewEdge']);
+    expect(tools.activeDraft?.redo()).toBe(true);
     expect(tool.state.side).toBe('b');
     // Cancel (the overlay button and Esc) forgets side A.
     canvas.calls = [];
-    tools.cancel();
+    expect(press(tools, 'cancel')).toBe(true);
     expect(canvas.calls).toContain('cancel');
-    expect(tools.draftActions).toBeNull();
+    expect(overlayButtons(tools)).toBeNull();
   });
 
   it('without a keyboard (ticket 43) the hints name the Cancel button', () => {

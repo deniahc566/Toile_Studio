@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Command, DraftClick, DraftSnapshot, PieceId } from '../generated/toile_web.js';
 import { TAP_SLOP, TAP_TIME, Tools, hitTolerance, type ToolCanvas, type ToolHost, type ToolPointer } from '../pattern/tools.svelte.js';
+import { overlayButtons, press } from './fake-canvas.js';
 
 /** A canvas that records the calls. Each click adds a point; a click at x = 0 with 3 points closes. */
 class FakeCanvas implements ToolCanvas {
@@ -274,63 +275,61 @@ describe('a draft without a keyboard (ticket 43)', () => {
   it('the overlay buttons: none without points; Remove last point and Cancel; Close piece with 3 points', () => {
     const { tools, canvas, host } = setup();
     tools.setTool('draw');
-    expect(tools.draftActions).toBeNull();
+    expect(overlayButtons(tools)).toBeNull();
     tools.pointerDown(touch(1, 10, 10));
     tools.pointerUp(touch(1, 10, 10));
-    expect(tools.draftActions).toEqual({ tool: 'draw', removeLast: true, finish: false });
+    expect(overlayButtons(tools)).toEqual(['removeLast', 'cancel']);
     for (const x of [50, 90]) tools.pointerDown(mouse(x, 10));
-    expect(tools.draftActions).toEqual({ tool: 'draw', removeLast: true, finish: true });
-    expect(tools.removeLastPoint()).toBe(true);
+    expect(overlayButtons(tools)).toEqual(['removeLast', 'cancel', 'finish']);
+    expect(tools.activeDraft?.actions.map((a) => [a.label, a.keys, a.shortcut])).toEqual([
+      ['draft.removeLast', ['Backspace', 'Delete'], 'Del'],
+      ['common.cancel', ['Escape'], 'Esc'],
+      ['draft.closePiece', ['Enter'], 'Enter'],
+    ]);
+    expect(press(tools, 'removeLast')).toBe(true);
     expect(canvas.points).toHaveLength(2);
-    expect(tools.draftActions?.finish).toBe(false);
-    expect(tools.finishDraft(), 'Close piece with 2 points: nothing').toBe(false);
+    expect(press(tools, 'finish'), 'Close piece with 2 points: no button').toBe(false);
+    expect(tools.keydown(key('Enter')), 'Enter with 2 points: used, nothing happens').toBe(true);
+    expect(host.added).toEqual([]);
     tools.pointerDown(mouse(90, 40));
-    expect(tools.finishDraft()).toBe(true);
+    expect(press(tools, 'finish')).toBe(true);
     expect(host.added).toHaveLength(1);
-    expect(tools.draftActions, 'the piece is made: no draft').toBeNull();
+    expect(overlayButtons(tools), 'the piece is made: no draft').toBeNull();
     tools.pointerDown(mouse(10, 10));
-    tools.cancel();
-    expect(tools.draftActions).toBeNull();
+    expect(press(tools, 'cancel')).toBe(true);
+    expect(overlayButtons(tools)).toBeNull();
     tools.pointerDown(mouse(10, 10));
     tools.setTool('select');
-    expect(tools.draftActions, 'another tool cancels the draft').toBeNull();
+    expect(tools.activeDraft, 'another tool cancels the draft; Select has none').toBeNull();
   });
 
   it('Undo removes the last point, one a press; Redo puts it back until a new point', () => {
     const { tools, canvas } = setup();
     tools.setTool('draw');
-    expect([tools.draftUndo, tools.draftRedo]).toEqual([null, null]);
-    expect(tools.undoDraft()).toBe(false);
+    const labels = () => [tools.activeDraft?.undoLabel, tools.activeDraft?.redoLabel];
+    expect(labels()).toEqual([null, null]);
     for (const x of [10, 50, 90]) tools.pointerDown(mouse(x, 10));
-    expect(tools.draftUndo).toBe('point');
-    expect(tools.undoDraft()).toBe(true);
-    expect(tools.undoDraft()).toBe(true);
+    expect(labels()).toEqual(['draft.point', null]);
+    expect(tools.activeDraft?.undo()).toBe(true);
+    expect(tools.activeDraft?.undo()).toBe(true);
     expect(canvas.points.map((p) => p.x)).toEqual([10]);
-    expect(tools.draftRedo).toBe('point');
-    expect(tools.redoDraft()).toBe(true);
+    expect(labels()).toEqual(['draft.point', 'draft.point']);
+    expect(tools.activeDraft?.redo()).toBe(true);
     expect(canvas.points.map((p) => p.x)).toEqual([10, 50]);
     // Backspace (and Remove last point) is the same step.
     expect(tools.keydown(key('Backspace'))).toBe(true);
-    expect(tools.draftRedo).toBe('point');
+    expect(labels()[1]).toBe('draft.point');
     // A new point: nothing to put back.
     tools.pointerDown(mouse(70, 70));
-    expect(tools.draftRedo).toBeNull();
-    expect(tools.redoDraft()).toBe(false);
-    expect(tools.undoDraft()).toBe(true);
-    expect(tools.undoDraft()).toBe(true);
+    expect(labels()[1]).toBeNull();
+    expect(tools.activeDraft?.redo()).toBe(false);
+    tools.activeDraft?.undo();
+    tools.activeDraft?.undo();
     expect(tools.draft.pointCount).toBe(0);
-    expect(tools.draftUndo, 'no points: Undo is for the commands').toBeNull();
-    expect(tools.draftRedo).toBe('point');
+    expect(labels(), 'no points: Undo is for the commands').toEqual([null, 'draft.point']);
     // Esc ends the draft: nothing to put back.
     tools.pointerDown(mouse(10, 10));
     tools.keydown(key('Escape'));
-    expect([tools.draftUndo, tools.draftRedo]).toEqual([null, null]);
-  });
-
-  it('not in the Select tool', () => {
-    const { tools } = setup();
-    expect([tools.draftUndo, tools.draftRedo, tools.draftActions]).toEqual([null, null, null]);
-    expect(tools.undoDraft()).toBe(false);
-    expect(tools.redoDraft()).toBe(false);
+    expect(labels()).toEqual([null, null]);
   });
 });

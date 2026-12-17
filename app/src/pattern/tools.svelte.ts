@@ -6,11 +6,11 @@
 // decides which pointer is a click or a tap and sends it there. Only the finished outline is a
 // command (`addPiece`, one undo step).
 //
-// A draft without a keyboard (ticket 43): while the outline, the internal line or the Sew tool's
-// side A has points, `draftActions` gives the buttons of the 2D pane's overlay (DraftActions.svelte:
-// Remove last point, Cancel, Close piece or Add internal line), and Undo and Redo act on the draft
-// first (`draftUndo`, `undoDraft()`; the Editor asks here before it undoes a command). Redo puts a
-// point back only while nothing else changed: no new point, the same project revision (Rust checks).
+// A draft without a keyboard (ticket 43): `activeDraft` is the draft of the active tool (the
+// outline, the internal line or the Sew tool's side A) as one object: the buttons of the 2D pane's
+// overlay with their keys (DraftActions.svelte; `keydown` runs the same actions), and what Undo and
+// Redo do to it (the Editor asks it before it undoes a command). Redo puts a point back only while
+// nothing else changed: no new point, the same project revision (Rust, RedoStack).
 //
 // Pointers: the mouse and the pen click with the primary button (Space + drag and the middle
 // button pan; see navigation.ts). A finger always pans and pinches; a short tap without movement
@@ -21,9 +21,10 @@
 // select-tool.ts (ticket 05). With a MarkHost and a MarkCanvas, the Internal line, Notch and
 // Grainline tools work: see mark-tools.svelte.ts (ticket 08). The Sew tool is sew-tool.svelte.ts
 // (ticket 10).
-import { t } from '../i18n/i18n.svelte.js';
+import { t, type MessageKey } from '../i18n/i18n.svelte.js';
 import { isShortcutBlocked } from '@toile/ui';
 import type { Command, DraftClick, DraftSnapshot, LineDraftSnapshot, PieceId, SewStep } from '../generated/toile_web.js';
+import { deleteShortcutLabel, enterShortcutLabel } from '../shortcuts.js';
 import type { PenData } from '../input/pointer-policy.svelte.js';
 import { MarkTools, NO_LINE, isMarkTool, type MarkCanvas, type MarkHost, type MarkToolId } from './mark-tools.svelte.js';
 import { SelectTool, type EditCanvas, type EditHost } from './select-tool.js';
@@ -83,27 +84,51 @@ export const TAP_TIME = 500;
 
 export const NO_DRAFT: DraftSnapshot = { pointCount: 0, canClose: false, closing: false, canPutBack: false };
 
-/** What Undo or Redo does to a draft (ticket 43): a point of the outline or of the internal line, or a pick of the Sew tool. */
-export type DraftStep = 'point' | 'sewPoint' | 'sewEdge';
+/** A tool with a draft (ticket 43). */
+export type DraftTool = 'draw' | 'line' | 'sew';
 
-/** Undo and Redo of the draft, for the Editor: it asks here before it undoes or redoes a command. */
-export interface DraftHistory {
-  /** What Undo removes from the draft now, or null: Undo undoes the last command. */
-  readonly draftUndo: DraftStep | null;
-  /** What Redo puts back in the draft now, or null: Redo redoes a command. */
-  readonly draftRedo: DraftStep | null;
-  undoDraft(): boolean;
-  redoDraft(): boolean;
+/** One button of the draft overlay, and the keys that do the same (ticket 43). */
+export interface DraftAction {
+  readonly id: 'removeLast' | 'cancel' | 'finish';
+  /** The button's text, a key of the catalogs. */
+  readonly label: MessageKey;
+  /** The keys (KeyboardEvent.key) that do it. */
+  readonly keys: readonly string[];
+  /** The key in the tooltip: "Esc", "⌫" or "Del", "↩" or "Enter". */
+  readonly shortcut: string;
+  /** False when it is not possible now (Close piece with fewer than 3 points): no button, and its key does nothing. */
+  readonly enabled: boolean;
+  run(): void;
 }
 
-/** The buttons of the draft overlay (ticket 43): what the keys do, for a person without a keyboard. */
-export interface DraftActions {
-  /** The tool of the draft. */
-  tool: 'draw' | 'line' | 'sew';
-  /** Remove last point (Backspace, Delete). */
-  removeLast: boolean;
-  /** Close piece (Draw piece) or Add internal line (Internal line), Enter: true when it is possible now. */
-  finish: boolean;
+/** The draft of the active tool (ticket 43), the same shape for each tool: its overlay, its keys, and what Undo and Redo do to it. */
+export interface ActiveDraft {
+  readonly tool: DraftTool;
+  /** True while the draft has points (the Sew tool: a pick): the overlay shows and the keys act on it. */
+  readonly open: boolean;
+  /** Remove last point (not the Sew tool), Cancel, and Close piece or Add internal line (not the Sew tool), in this order. */
+  readonly actions: readonly DraftAction[];
+  /** What Undo takes from the draft, a key of the catalogs ("draft.point"); null: Undo undoes a command. */
+  readonly undoLabel: MessageKey | null;
+  /** What Redo puts back in the draft; null: Redo redoes a command. */
+  readonly redoLabel: MessageKey | null;
+  undo(): boolean;
+  redo(): boolean;
+}
+
+/** The undo and redo labels of the Sew tool's steps (SewSnapshot.undo, .redo). */
+const SEW_STEPS: Record<SewStep, MessageKey> = { edge: 'draft.sewEdge', point: 'draft.sewPoint' };
+
+function removeLastAction(run: () => void): DraftAction {
+  return { id: 'removeLast', label: 'draft.removeLast', keys: ['Backspace', 'Delete'], shortcut: deleteShortcutLabel(), enabled: true, run };
+}
+
+function cancelAction(run: () => void): DraftAction {
+  return { id: 'cancel', label: 'common.cancel', keys: ['Escape'], shortcut: 'Esc', enabled: true, run };
+}
+
+function finishAction(label: MessageKey, enabled: boolean, run: () => void): DraftAction {
+  return { id: 'finish', label, keys: ['Enter'], shortcut: enterShortcutLabel(), enabled, run };
 }
 
 interface Tap {
@@ -113,7 +138,7 @@ interface Tap {
   time: number;
 }
 
-export class Tools implements DraftHistory {
+export class Tools {
   tool: ToolId = $state('select');
   /** Grid snap for new points: UI state, not a command. */
   snap = $state(true);
@@ -122,7 +147,9 @@ export class Tools implements DraftHistory {
   /** Called after a change that the canvas must draw. */
   onchange: () => void = () => {};
   /** The Sew tool (ticket 10, sew-tool.svelte.ts), if the app can sew. */
-  sew: SewTool | null = null;
+  sew: SewTool | null = $state.raw(null);
+  /** The draft of the active tool, or null for a tool without one (Select, Notch, Grainline). */
+  readonly activeDraft: ActiveDraft | null = $derived.by(() => this.#draftOf(this.tool));
 
   #host: ToolHost;
   #canvas: ToolCanvas | null = null;
@@ -195,62 +222,6 @@ export class Tools implements DraftHistory {
     if (!this.#canvas) return;
     this.#canvas.draftClear();
     this.#update();
-  }
-
-  /** The buttons of the draft overlay now, or null when no draft has points (ticket 43). */
-  get draftActions(): DraftActions | null {
-    if (this.tool === 'draw' && this.draft.pointCount > 0) return { tool: 'draw', removeLast: true, finish: this.draft.canClose };
-    const line = this.line;
-    if (this.tool === 'line' && line.pointCount > 0) return { tool: 'line', removeLast: true, finish: line.canFinish };
-    const sew = this.sew?.state;
-    if (this.tool === 'sew' && sew && (sew.side === 'b' || sew.point)) return { tool: 'sew', removeLast: false, finish: false };
-    return null;
-  }
-
-  /** Removes the last point of the outline or of the internal line (Backspace, Remove last point, Undo). False if there was none. */
-  removeLastPoint(): boolean {
-    if (this.tool === 'draw') return this.#removeOutlinePoint();
-    if (this.tool === 'line') return this.#marks?.removeLast() ?? false;
-    return false;
-  }
-
-  /** Close piece or Add internal line of the overlay (Enter). False if it is not possible now. */
-  finishDraft(): boolean {
-    if (this.tool === 'draw') return this.close();
-    if (this.tool === 'line') return this.#marks?.finish() ?? false;
-    return false;
-  }
-
-  get draftUndo(): DraftStep | null {
-    if (this.tool === 'draw') return this.draft.pointCount > 0 ? 'point' : null;
-    if (this.tool === 'line') return this.line.pointCount > 0 ? 'point' : null;
-    if (this.tool === 'sew') return sewStep(this.sew?.state.undo);
-    return null;
-  }
-
-  get draftRedo(): DraftStep | null {
-    if (this.tool === 'draw') return this.draft.canPutBack ? 'point' : null;
-    if (this.tool === 'line') return this.line.canPutBack ? 'point' : null;
-    if (this.tool === 'sew') return sewStep(this.sew?.state.redo);
-    return null;
-  }
-
-  /** Undo on the draft: removes its last point, or steps back the Sew tool's last pick. False if there was nothing. */
-  undoDraft(): boolean {
-    if (this.tool === 'sew') return this.sew?.undo() ?? false;
-    return this.removeLastPoint();
-  }
-
-  /** Redo on the draft: puts back the point (or the pick) that Undo removed. False if a point was added or the project changed since. */
-  redoDraft(): boolean {
-    if (this.tool === 'draw') {
-      const back = this.#canvas?.draftPutBack() ?? false;
-      this.#update();
-      return back;
-    }
-    if (this.tool === 'line') return this.#marks?.putBack() ?? false;
-    if (this.tool === 'sew') return this.sew?.redo() ?? false;
-    return false;
   }
 
   /** Reads the drafts again after a change of the project: Redo cannot put a point back after it, and an undo can remove side A. */
@@ -338,26 +309,67 @@ export class Tools implements DraftHistory {
     else if (!this.#host.selected.includes(piece)) this.#host.select([piece]);
   }
 
-  /** Esc cancels the outline, Enter closes it, Backspace or Delete removes its last point. Returns true if it used the key. */
+  /**
+   * The keys of the draft (its overlay's actions): Esc cancels it, Enter closes the outline or adds
+   * the internal line, Backspace or Delete removes the last point. Returns true if it used the key.
+   */
   keydown(event: KeyboardEvent): boolean {
     if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return false;
     if (this.#select?.keydown(event)) return true;
-    if (this.tool === 'sew' && this.sew?.keydown(event)) return true;
-    if (this.#marks?.keydown(this.tool, event)) return true;
-    if (event.ctrlKey || event.metaKey || event.altKey || !this.#canvas || this.draft.pointCount === 0) return false;
-    switch (event.key) {
-      case 'Escape':
-        this.cancel();
-        return true;
-      case 'Enter':
-        if (this.draft.canClose) this.close();
-        return true;
-      case 'Backspace':
-      case 'Delete':
-        this.#removeOutlinePoint();
-        return true;
+    if (this.#marks?.keydown(event)) return true;
+    if (event.ctrlKey || event.metaKey || event.altKey) return false;
+    const draft = this.activeDraft;
+    const action = draft?.open ? draft.actions.find((a) => a.keys.includes(event.key)) : undefined;
+    if (!action) return false;
+    if (action.enabled) action.run();
+    return true;
+  }
+
+  #draftOf(tool: ToolId): ActiveDraft | null {
+    const cancel = cancelAction(() => this.cancel());
+    switch (tool) {
+      case 'draw': {
+        const draft = this.draft;
+        return {
+          tool,
+          open: draft.pointCount > 0,
+          actions: [removeLastAction(() => this.#removeOutlinePoint()), cancel, finishAction('draft.closePiece', draft.canClose, () => this.close())],
+          undoLabel: draft.pointCount > 0 ? 'draft.point' : null,
+          redoLabel: draft.canPutBack ? 'draft.point' : null,
+          undo: () => this.#removeOutlinePoint(),
+          redo: () => this.#putBackOutlinePoint(),
+        };
+      }
+      case 'line': {
+        const marks = this.#marks;
+        if (!marks) return null;
+        const line = marks.line;
+        return {
+          tool,
+          open: line.pointCount > 0,
+          actions: [removeLastAction(() => marks.removeLast()), cancel, finishAction('draft.addLine', line.canFinish, () => marks.finish())],
+          undoLabel: line.pointCount > 0 ? 'draft.point' : null,
+          redoLabel: line.canPutBack ? 'draft.point' : null,
+          undo: () => marks.removeLast(),
+          redo: () => marks.putBack(),
+        };
+      }
+      case 'sew': {
+        const sew = this.sew;
+        if (!sew) return null;
+        const state = sew.state;
+        return {
+          tool,
+          open: sew.picking,
+          actions: [cancel],
+          undoLabel: state.undo ? SEW_STEPS[state.undo] : null,
+          redoLabel: state.redo ? SEW_STEPS[state.redo] : null,
+          undo: () => sew.undo(),
+          redo: () => sew.redo(),
+        };
+      }
       default:
-        return false;
+        return null;
     }
   }
 
@@ -365,6 +377,12 @@ export class Tools implements DraftHistory {
     const removed = this.#canvas?.draftBack() ?? false;
     this.#update();
     return removed;
+  }
+
+  #putBackOutlinePoint(): boolean {
+    const back = this.#canvas?.draftPutBack() ?? false;
+    this.#update();
+    return back;
   }
 
   #click(p: ToolPointer) {
@@ -407,6 +425,3 @@ export class Tools implements DraftHistory {
   }
 }
 
-function sewStep(step: SewStep | null | undefined): DraftStep | null {
-  return step === 'point' ? 'sewPoint' : step === 'edge' ? 'sewEdge' : null;
-}

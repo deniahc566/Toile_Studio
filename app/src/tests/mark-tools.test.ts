@@ -10,6 +10,7 @@ import {
   type MarkHost,
 } from '../pattern/mark-tools.svelte.js';
 import { Tools, type ToolCanvas, type ToolHost, type ToolPointer } from '../pattern/tools.svelte.js';
+import { overlayButtons, press } from './fake-canvas.js';
 
 /**
  * A canvas for the mark tools. Piece 1 is from x = 0 to x = 100; a line click at x > 100 is
@@ -226,28 +227,28 @@ describe('Internal line tool', () => {
   it('without a keyboard (ticket 43): the overlay buttons, Undo removes a point and Redo puts it back', () => {
     const { tools, host, canvas } = setup();
     tools.setTool('line');
-    expect(tools.draftActions).toBeNull();
+    expect(overlayButtons(tools)).toBeNull();
     click(tools, 10);
-    expect(tools.draftActions).toEqual({ tool: 'line', removeLast: true, finish: false });
+    expect(overlayButtons(tools)).toEqual(['removeLast', 'cancel']);
     click(tools, 20);
     click(tools, 30);
-    expect(tools.draftActions).toEqual({ tool: 'line', removeLast: true, finish: true });
-    expect(tools.draftUndo).toBe('point');
-    expect(tools.undoDraft()).toBe(true);
+    expect(overlayButtons(tools)).toEqual(['removeLast', 'cancel', 'finish']);
+    expect(tools.activeDraft?.undoLabel).toBe('draft.point');
+    expect(tools.activeDraft?.undo()).toBe(true);
     expect(canvas.points).toEqual([10, 20]);
-    expect(tools.removeLastPoint()).toBe(true);
+    expect(press(tools, 'removeLast')).toBe(true);
     expect(canvas.points).toEqual([10]);
-    expect(tools.draftRedo).toBe('point');
-    expect(tools.redoDraft()).toBe(true);
-    expect(tools.redoDraft()).toBe(true);
+    expect(tools.activeDraft?.redoLabel).toBe('draft.point');
+    expect(tools.activeDraft?.redo()).toBe(true);
+    expect(tools.activeDraft?.redo()).toBe(true);
     expect(canvas.points).toEqual([10, 20, 30]);
-    expect(tools.draftRedo).toBeNull();
-    expect(tools.finishDraft(), 'Add internal line').toBe(true);
+    expect(tools.activeDraft?.redoLabel).toBeNull();
+    expect(press(tools, 'finish'), 'Add internal line').toBe(true);
     expect(host.marks).toHaveLength(1);
-    expect(tools.draftActions).toBeNull();
+    expect(overlayButtons(tools)).toBeNull();
     click(tools, 10);
-    tools.cancel();
-    expect([tools.draftActions, tools.draftUndo, tools.draftRedo]).toEqual([null, null, null]);
+    press(tools, 'cancel');
+    expect([overlayButtons(tools), tools.activeDraft?.undoLabel, tools.activeDraft?.redoLabel]).toEqual([null, null, null]);
   });
 });
 

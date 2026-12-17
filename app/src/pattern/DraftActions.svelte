@@ -13,9 +13,8 @@ pointer. Nothing shows without a draft.
   import X from '@lucide/svelte/icons/x';
   import { tick } from 'svelte';
   import { Button, Tooltip, type IconComponent, type TriggerProps } from '@toile/ui';
-  import { t, type MessageKey } from '../i18n/i18n.svelte.js';
-  import { deleteShortcutLabel, enterShortcutLabel } from '../shortcuts.js';
-  import type { DraftActions, Tools } from './tools.svelte.js';
+  import { t } from '../i18n/i18n.svelte.js';
+  import type { DraftAction, Tools } from './tools.svelte.js';
 
   interface Props {
     tools: Tools;
@@ -24,8 +23,8 @@ pointer. Nothing shows without a draft.
   }
   let { tools, onfocuslost }: Props = $props();
 
-  const actions = $derived(tools.draftActions);
-  const GROUP: Record<DraftActions['tool'], MessageKey> = { draw: 'tool.draw', line: 'tool.line', sew: 'tool.sew' };
+  const draft = $derived(tools.activeDraft);
+  const ICONS: Record<DraftAction['id'], IconComponent> = { removeLast: Delete, cancel: X, finish: Check };
 
   /**
    * The trigger props of the tooltip, with the action after the tooltip's own click. Enter and
@@ -53,30 +52,19 @@ pointer. Nothing shows without a draft.
   }
 </script>
 
-{#snippet action(label: string, shortcut: string, icon: IconComponent, variant: 'ghost' | 'primary', testid: string, run: () => void)}
-  <Tooltip text={label} {shortcut}>
-    {#snippet trigger(props)}
-      <Button {...withAction(props, run)} {variant} {icon} data-testid={testid}>{label}</Button>
-    {/snippet}
-  </Tooltip>
-{/snippet}
-
-{#if actions}
-  <div class="tl-overlay draft-actions" role="group" aria-label={t(GROUP[actions.tool])} data-testid="draft-actions">
-    {#if actions.removeLast}
-      {@render action(t('draft.removeLast'), deleteShortcutLabel(), Delete, 'ghost', 'draft-remove-last', () => tools.removeLastPoint())}
-    {/if}
-    {@render action(t('common.cancel'), 'Esc', X, 'ghost', 'draft-cancel', () => tools.cancel())}
-    {#if actions.finish}
-      {@render action(
-        t(actions.tool === 'draw' ? 'draft.closePiece' : 'draft.addLine'),
-        enterShortcutLabel(),
-        Check,
-        'primary',
-        'draft-finish',
-        () => tools.finishDraft(),
-      )}
-    {/if}
+{#if draft?.open}
+  <div class="tl-overlay draft-actions" role="group" aria-label={t(`tool.${draft.tool}`)} data-testid="draft-actions">
+    {#each draft.actions as action (action.id)}
+      {#if action.enabled}
+        <Tooltip text={t(action.label)} shortcut={action.shortcut}>
+          {#snippet trigger(props)}
+            <Button {...withAction(props, () => action.run())} variant={action.id === 'finish' ? 'primary' : 'ghost'} icon={ICONS[action.id]}>
+              {t(action.label)}
+            </Button>
+          {/snippet}
+        </Tooltip>
+      {/if}
+    {/each}
   </div>
 {/if}
 

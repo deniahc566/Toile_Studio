@@ -77,11 +77,13 @@ async function setup() {
   const engine = new EngineStore();
   await engine.load(async () => openNodeEngine());
   engine.dispatch({ type: 'newProject', name: 'Untitled' });
-  const editor = new Editor(() => engine);
-  const tools = new Tools(editor);
+  const editor: Editor = new Editor(
+    () => engine,
+    () => tools.activeDraft,
+  );
+  const tools: Tools = new Tools(editor);
   const canvas = new FakeCanvas(() => engine.snapshot?.revision ?? 0);
   tools.attach(canvas);
-  editor.draft = tools;
   tools.setTool('draw');
   const tap = (...points: [number, number][]) => points.forEach(([x, y]) => tools.pointerDown(mouse(x, y)));
   return { engine, editor, tools, canvas, tap };
@@ -144,7 +146,7 @@ describe('Undo and Redo with a draft (ticket 43)', () => {
     expect(canvas.points).toHaveLength(1);
     editor.undo();
     tap([50, 50]);
-    expect(tools.draftRedo).toBeNull();
+    expect(tools.activeDraft?.redoLabel).toBeNull();
     expect(editor.redoText).toBe('Redo');
   });
 

@@ -212,28 +212,11 @@ export class MarkTools {
     this.#update();
   }
 
-  /** Esc, Enter, Backspace and Delete for the internal line; Esc cancels a grainline drag. Returns true if it used the key. */
-  keydown(tool: string, event: KeyboardEvent): boolean {
-    if (this.#grain) {
-      if (event.key === 'Escape') this.#cancelGrain();
-      return true;
-    }
-    if (tool !== 'line' || !this.#canvas || this.line.pointCount === 0) return false;
-    if (event.ctrlKey || event.metaKey || event.altKey) return false;
-    switch (event.key) {
-      case 'Escape':
-        this.cancel();
-        return true;
-      case 'Enter':
-        if (this.line.canFinish) this.finish();
-        return true;
-      case 'Backspace':
-      case 'Delete':
-        this.removeLast();
-        return true;
-      default:
-        return false;
-    }
+  /** A grainline drag takes every key; Esc cancels it. (The internal line's keys are its draft's actions: Tools.activeDraft.) Returns true if it used the key. */
+  keydown(event: KeyboardEvent): boolean {
+    if (!this.#grain) return false;
+    if (event.key === 'Escape') this.#cancelGrain();
+    return true;
   }
 
   #cancelGrain() {

@@ -89,16 +89,17 @@ Everything on screen comes from the engine snapshot; every change goes through e
     meshes = new MeshStore(() => engine, null),
   }: Props = $props();
 
-  /** The selection and the edit commands. */
-  const editor = new Editor(() => engine);
+  /** The selection and the edit commands. Undo and Redo act on the draft of the 2D tools first (ticket 43). */
+  const editor: Editor = new Editor(
+    () => engine,
+    () => patternView.tools.activeDraft,
+  );
   /** Pen mode and palm rejection: one for all canvases (2D and 3D). */
   const input = new InputSession();
   /** The seam selection and the seam commands (ticket 10). */
   const seams = new Seams(() => engine);
   /** The 2D view (zoom and pan) and its tools: UI state, not commands. */
-  const patternView = new PatternView(editor, input, seams);
-  // Undo and Redo act on the draft of the 2D tools first (ticket 43).
-  editor.draft = patternView.tools;
+  const patternView: PatternView = new PatternView(editor, input, seams);
   /** A key outside a text field went down: the device has a keyboard, so the hints name the keys (ticket 43). */
   const keyboard = new KeyboardSeen();
   const canZoom = $derived(patternView.view !== null);

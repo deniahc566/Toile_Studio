@@ -10,7 +10,6 @@
 // Side A and the edge under the mouse or the pen show in the canvas overlay; nothing depends on
 // hover (a pen without hover and a finger work the same).
 import { t } from '../i18n/i18n.svelte.js';
-import { isShortcutBlocked } from '@toile/ui';
 import { formatLength } from '../format.js';
 import type { Command, SewClick, SewSnapshot } from '../generated/toile_web.js';
 import type { ToolPointer } from './tools.svelte.js';
@@ -110,13 +109,9 @@ export class SewTool {
     return done;
   }
 
-  /** Esc cancels side A or the first point. Returns true if it used the key. */
-  keydown(event: KeyboardEvent): boolean {
-    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return false;
-    if (event.key !== 'Escape' || event.ctrlKey || event.metaKey || event.altKey) return false;
-    if (this.state.side === 'a' && !this.state.point) return false;
-    this.cancel();
-    return true;
+  /** True while side A or the first point of a side is picked: Esc and Cancel forget it (Tools.activeDraft). */
+  get picking(): boolean {
+    return this.state.side === 'b' || this.state.point;
   }
 
   /** Reads the state again (after a change of the project: undo can remove side A). */
