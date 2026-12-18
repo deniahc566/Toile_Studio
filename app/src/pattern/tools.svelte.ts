@@ -220,7 +220,6 @@ export class Tools {
     if (tool === this.tool) return;
     this.cancel();
     this.#select?.cancel();
-    this.#darts?.cancel();
     this.#canvas?.draftLeave();
     this.#marks?.leave();
     this.tool = tool;

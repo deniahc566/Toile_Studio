@@ -147,8 +147,8 @@ export class Editor implements EditHost, MarkHost, DartHost {
     const darts = new Map<DartId, DartSnapshot>();
     const pleats = new Map<PleatId, PleatSnapshot>();
     for (const piece of this.pieces) {
-      for (const dart of piece.darts ?? []) darts.set(dart.id, dart);
-      for (const pleat of piece.pleats ?? []) pleats.set(pleat.id, pleat);
+      for (const dart of piece.darts) darts.set(dart.id, dart);
+      for (const pleat of piece.pleats) pleats.set(pleat.id, pleat);
       for (const point of piece.points) points.set(point.id, { ...point, piece: piece.id });
       for (const segment of piece.segments) segments.set(segment.start, { ...segment, piece: piece.id });
       for (const line of piece.internalLines ?? []) {
@@ -243,54 +243,44 @@ export class Editor implements EditHost, MarkHost, DartHost {
   select(pieces: PieceId[]): void {
     const keep = new Set(pieces);
     const index = this.#index;
-    this.#selection = [...keep];
-    this.#points = this.#points.filter((id) => keep.has(index.points.get(id)?.piece ?? -1));
-    this.#segments = this.#segments.filter((id) => keep.has(index.segments.get(id)?.piece ?? -1));
-    this.#notches = this.#notches.filter((id) => keep.has(index.notches.get(id)?.piece ?? -1));
-    this.#darts = this.#darts.filter((id) => keep.has(index.darts.get(id)?.piece ?? -1));
-    this.#pleats = this.#pleats.filter((id) => keep.has(index.pleats.get(id)?.piece ?? -1));
+    const kept = <T extends { piece: PieceId }>(ids: number[], items: Map<number, T>) =>
+      ids.filter((id) => keep.has(items.get(id)?.piece ?? -1));
+    this.#setSelection({
+      pieces: [...keep],
+      points: kept(this.#points, index.points),
+      segments: kept(this.#segments, index.segments),
+      notches: kept(this.#notches, index.notches),
+      darts: kept(this.#darts, index.darts),
+      pleats: kept(this.#pleats, index.pleats),
+    });
   }
 
   /** Selects points, segments and pieces. The pieces of the points and segments are selected too. */
   selectEdit(points: PointId[], segments: PointId[], pieces: PieceId[] = []): void {
     const index = this.#index;
-    const owners = new Set(pieces);
-    for (const id of points) owners.add(index.points.get(id)?.piece ?? -1);
-    for (const id of segments) owners.add(index.segments.get(id)?.piece ?? -1);
-    owners.delete(-1);
-    this.#selection = [...owners];
-    this.#points = [...new Set(points)];
-    this.#segments = [...new Set(segments)];
-    this.#notches = [];
-    this.#darts = [];
-    this.#pleats = [];
+    this.#setSelection({
+      pieces: this.#owners(pieces, [points, index.points], [segments, index.segments]),
+      points: [...new Set(points)],
+      segments: [...new Set(segments)],
+    });
   }
 
   /** Selects notches and pieces (no points or segments). The pieces of the notches are selected too. */
   selectNotches(notches: NotchId[], pieces: PieceId[] = []): void {
-    const owners = new Set(pieces);
-    for (const id of notches) owners.add(this.#index.notches.get(id)?.piece ?? -1);
-    owners.delete(-1);
-    this.#selection = [...owners];
-    this.#points = [];
-    this.#segments = [];
-    this.#notches = [...new Set(notches)];
-    this.#darts = [];
-    this.#pleats = [];
+    this.#setSelection({
+      pieces: this.#owners(pieces, [notches, this.#index.notches]),
+      notches: [...new Set(notches)],
+    });
   }
 
   /** Selects darts, pleats and pieces (ticket 47; no points, segments or notches). Their pieces are selected too. */
   selectDarts(darts: DartId[], pleats: PleatId[], pieces: PieceId[] = []): void {
-    const owners = new Set(pieces);
-    for (const id of darts) owners.add(this.#index.darts.get(id)?.piece ?? -1);
-    for (const id of pleats) owners.add(this.#index.pleats.get(id)?.piece ?? -1);
-    owners.delete(-1);
-    this.#selection = [...owners];
-    this.#points = [];
-    this.#segments = [];
-    this.#notches = [];
-    this.#darts = [...new Set(darts)];
-    this.#pleats = [...new Set(pleats)];
+    const index = this.#index;
+    this.#setSelection({
+      pieces: this.#owners(pieces, [darts, index.darts], [pleats, index.pleats]),
+      darts: [...new Set(darts)],
+      pleats: [...new Set(pleats)],
+    });
   }
 
   /** Selects darts and pleats given as runs (the Select tool): see selectDarts. */
@@ -300,12 +290,32 @@ export class Editor implements EditHost, MarkHost, DartHost {
   }
 
   clearSelection(): void {
-    this.#selection = [];
-    this.#points = [];
-    this.#segments = [];
-    this.#notches = [];
-    this.#darts = [];
-    this.#pleats = [];
+    this.#setSelection({});
+  }
+
+  /** Sets the whole selection: the pieces and what is selected in them (nothing of a kind not given). */
+  #setSelection(selection: {
+    pieces?: PieceId[];
+    points?: PointId[];
+    segments?: PointId[];
+    notches?: NotchId[];
+    darts?: DartId[];
+    pleats?: PleatId[];
+  }): void {
+    this.#selection = selection.pieces ?? [];
+    this.#points = selection.points ?? [];
+    this.#segments = selection.segments ?? [];
+    this.#notches = selection.notches ?? [];
+    this.#darts = selection.darts ?? [];
+    this.#pleats = selection.pleats ?? [];
+  }
+
+  /** `pieces` and the pieces of the items (each a list of IDs with its index), once each. */
+  #owners(pieces: PieceId[], ...lists: [number[], Map<number, { piece: PieceId }>][]): PieceId[] {
+    const owners = new Set(pieces);
+    for (const [ids, items] of lists) for (const id of ids) owners.add(items.get(id)?.piece ?? -1);
+    owners.delete(-1);
+    return [...owners];
   }
 
   /** Removes the draft's last point (ticket 43), else undoes the last command. */

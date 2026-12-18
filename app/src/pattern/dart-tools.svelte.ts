@@ -10,7 +10,7 @@
 // A press away from an outline says why. The engine refuses a curve or a place where it does not
 // fit, and says why (a toast). The inspector changes the numbers (DartsPanel.svelte).
 import type { MessageKey } from '../i18n/i18n.svelte.js';
-import type { Command, DartStart } from '../generated/toile_web.js';
+import type { Command } from '../generated/toile_web.js';
 import type { ToolPointer } from './tools.svelte.js';
 
 export type DartToolId = 'dart' | 'pleat';
@@ -21,7 +21,8 @@ export function isDartTool(tool: string): tool is DartToolId {
 
 /** What the Dart and Pleat tools need from the Rust canvas (PatternCanvas). Positions are CSS px in the canvas. */
 export interface DartCanvas {
-  dartStart(x: number, y: number, tolerance: number): DartStart;
+  /** A press of the Dart tool: true if a straight edge is there (the dart starts there). */
+  dartStart(x: number, y: number, tolerance: number): boolean;
   dartTo(x: number, y: number): void;
   dartEnd(): Command | null | undefined;
   dartCancel(): void;
@@ -86,7 +87,7 @@ export class DartTools {
       return true;
     }
     this.cancel();
-    if (canvas.dartStart(p.x, p.y, this.#tolerance(p.pointerType)) === 'none') {
+    if (!canvas.dartStart(p.x, p.y, this.#tolerance(p.pointerType))) {
       this.#host.warn(DART_NOT_ON_OUTLINE);
       return true;
     }
@@ -128,7 +129,7 @@ export class DartTools {
       command = canvas.pleatCommand(p.x, p.y, tolerance);
     } else {
       this.cancel();
-      command = canvas.dartStart(p.x, p.y, tolerance) === 'edge' ? canvas.dartEnd() : null;
+      command = canvas.dartStart(p.x, p.y, tolerance) ? canvas.dartEnd() : null;
     }
     if (command) this.#host.addDart(command);
     else this.#host.warn(DART_NOT_ON_OUTLINE);

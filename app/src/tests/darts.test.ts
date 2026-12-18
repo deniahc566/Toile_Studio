@@ -9,7 +9,7 @@ import DartsPanel from '../DartsPanel.svelte';
 import { removedDartsMessage } from '../darts.js';
 import { Editor } from '../editor.svelte.js';
 import { EngineStore } from '../engine.svelte.js';
-import type { Command, DartStart } from '../generated/toile_web.js';
+import type { Command } from '../generated/toile_web.js';
 import { markHint } from '../pattern/hints.js';
 import { DART_NOT_ON_OUTLINE, type DartCanvas, type DartHost } from '../pattern/dart-tools.svelte.js';
 import { Tools, type ToolPointer } from '../pattern/tools.svelte.js';
@@ -31,10 +31,10 @@ const pointer = (x: number, y: number, pointerType = 'mouse', pointerId = 1): To
 class FakeCanvas extends FakeToolCanvas implements DartCanvas {
   press: { x: number; apex: [number, number] | null } | null = null;
 
-  dartStart(x: number, y: number): DartStart {
+  dartStart(x: number, y: number): boolean {
     this.calls.push(`start ${x} ${y}`);
     this.press = y === 0 ? { x, apex: null } : null;
-    return this.press ? 'edge' : 'none';
+    return this.press !== null;
   }
   dartTo(x: number, y: number) {
     if (this.press && y >= 5) this.press.apex = [x, y];

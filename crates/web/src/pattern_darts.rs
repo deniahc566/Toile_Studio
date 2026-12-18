@@ -52,8 +52,6 @@ export interface DartRanges {
 /** A dart or a pleat (the Select tool's hit and drag). */
 export type Run = { type: "dart"; id: DartId } | { type: "pleat"; id: PleatId };
 
-/** What a press of the Dart tool found: a place on an edge (the dart's middle), or nothing there. */
-export type DartStart = "edge" | "none";
 "#;
 
 /// A new dart's numbers when the Dart tool gives none: mm, mm, mm and degrees (position, width,
@@ -376,9 +374,9 @@ impl PatternCanvas {
     }
 
     /// A press of the Dart tool at (x, y) CSS px: on a straight edge (within `tolerance` CSS
-    /// px) the dart starts there. Returns "edge", or "none" if no outline is there.
-    #[wasm_bindgen(js_name = dartStart, unchecked_return_type = "DartStart")]
-    pub fn dart_start(&mut self, x: f64, y: f64, tolerance: f64) -> String {
+    /// px) the dart starts there. False if no outline is there.
+    #[wasm_bindgen(js_name = dartStart)]
+    pub fn dart_start(&mut self, x: f64, y: f64, tolerance: f64) -> bool {
         let at = self.view.to_mm([x, y]);
         let tolerance = tolerance / self.view.scale();
         let found = edge_at(&self.engine.borrow(), at, tolerance);
@@ -390,12 +388,7 @@ impl PatternCanvas {
             mirror,
         });
         self.overlay_version += 1;
-        if self.darts.press.is_some() {
-            "edge"
-        } else {
-            "none"
-        }
-        .to_owned()
+        self.darts.press.is_some()
     }
 
     /// The Dart tool's pointer moved to (x, y) CSS px during a press: the apex follows it.
