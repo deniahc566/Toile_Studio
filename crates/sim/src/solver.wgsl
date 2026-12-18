@@ -1214,12 +1214,6 @@ fn patch_bounds(@builtin(global_invocation_id) id: vec3<u32>) {
     collisions[b + 3u] = vec4<u32>(bitcast<vec3<u32>>(velocity), 0u);
 }
 
-// collide.rs `near`.
-fn near(a: PatchBounds, b: PatchBounds, reach: f32) -> bool {
-    let gap = max(b.lo - a.hi, a.lo - b.hi);
-    return gap.x <= reach && gap.y <= reach && gap.z <= reach;
-}
-
 // collide.rs `smooth` (`smooth` is a reserved word in WGSL).
 fn is_smooth(a: PatchBounds, b: PatchBounds, same: bool, smooth_cos: f32) -> bool {
     if same {
@@ -1251,7 +1245,7 @@ fn patch_pairs(@builtin(global_invocation_id) id: vec3<u32>) {
     let cosine = reach / (reach + REST_SLACK * edge_of(patch_slot(patch_record(p).x)));
     for (var q = 0u; q < params.patches; q++) {
         let b = patch_bound(q);
-        if !near(a, b, params.reach + closing(a, b)) {
+        if !overlap(a.lo, a.hi, b.lo, b.hi, params.reach + closing(a, b)) {
             continue;
         }
         if (q == p || linked(p, q)) && is_smooth(a, b, q == p, cosine) {
@@ -1267,12 +1261,6 @@ fn patch_pairs(@builtin(global_invocation_id) id: vec3<u32>) {
 
 fn candidate(base: u32, k: u32) -> u32 {
     return collisions[base + 1u + k / 4u][k % 4u];
-}
-
-// collide.rs `inside`.
-fn inside(x: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>, reach: f32) -> bool {
-    let gap = max(lo - x, x - hi);
-    return gap.x <= reach && gap.y <= reach && gap.z <= reach;
 }
 
 // collide.rs `overlap`.
@@ -1725,11 +1713,11 @@ fn find_contacts(@builtin(global_invocation_id) id: vec3<u32>) {
             for (var m = record.x; m < record.y; m++) {
                 let p = patch_slot(m);
                 let xp = positions[p].xyz;
-                if !inside(xp, ring_lo, ring_hi, reach) {
+                if !overlap(xp, xp, ring_lo, ring_hi, reach) {
                     continue;
                 }
                 for (var k = 0u; k < nt; k++) {
-                    if !inside(xp, ring_triangle_lo[k], ring_triangle_hi[k], reach) {
+                    if !overlap(xp, xp, ring_triangle_lo[k], ring_triangle_hi[k], reach) {
                         continue;
                     }
                     let corner = ring_triangles[k].y;
@@ -1748,7 +1736,7 @@ fn find_contacts(@builtin(global_invocation_id) id: vec3<u32>) {
                 if !overlap(ring_lo, ring_hi, box2.lo, box2.hi, reach) {
                     continue;
                 }
-                if inside(xi, box2.lo, box2.hi, reach) {
+                if overlap(xi, xi, box2.lo, box2.hi, reach) {
                     let found = vertex_triangle(i, t2, margin);
                     if found.ok {
                         add_found(found, 0u);

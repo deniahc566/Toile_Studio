@@ -1071,12 +1071,6 @@ fn patch_bounds(
     }
 }
 
-/// True if two patches' boxes are within `reach` of each other.
-fn near(a: &PatchBounds, b: &PatchBounds, reach: f32) -> bool {
-    let gap = (b.min - a.max).max(a.min - b.max);
-    gap.x <= reach && gap.y <= reach && gap.z <= reach
-}
-
 /// True if a patch and a neighbour (or itself, `a == b`) cannot touch each other: their normals
 /// stay within `acos(smooth)` of one direction (the angle between their axes, halved, plus the
 /// larger cone). With `smooth` the reach over the reach plus the rest slack: on a surface whose
@@ -1113,7 +1107,13 @@ fn patch_pairs(
     let first = collision.patch_slots[collision.patches[p][0] as usize];
     let cosine = reach / (reach + REST_SLACK * collision.edge(first));
     for (q, b) in bounds.iter().enumerate() {
-        if !near(a, b, collision.reach + a.closing(b, frame)) {
+        if !overlap(
+            a.min,
+            a.max,
+            b.min,
+            b.max,
+            collision.reach + a.closing(b, frame),
+        ) {
             continue;
         }
         if (q == p || collision.linked(p, q)) && smooth(a, b, q == p, cosine) {
@@ -1127,13 +1127,7 @@ fn patch_pairs(
     (count as u32, list)
 }
 
-/// True if `x` is within `reach` of the box `lo`–`hi`.
-fn inside(x: Vec3, lo: Vec3, hi: Vec3, reach: f32) -> bool {
-    let gap = (lo - x).max(x - hi);
-    gap.x <= reach && gap.y <= reach && gap.z <= reach
-}
-
-/// True if two boxes are within `reach`.
+/// True if two boxes are within `reach` (a point is the box `x`–`x`).
 fn overlap(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3, reach: f32) -> bool {
     let gap = (b0 - a1).max(a0 - b1);
     gap.x <= reach && gap.y <= reach && gap.z <= reach
@@ -1407,12 +1401,6 @@ impl Scene<'_> {
         ))
     }
 
-    /// The box of a triangle's corners.
-    fn triangle_box(&self, t: u32) -> (Vec3, Vec3) {
-        let [lo, hi] = self.boxes[t as usize];
-        (lo, hi)
-    }
-
     /// The contacts of slot `i` where a frame of `frame` seconds starts: `find_contacts` in
     /// `solver.wgsl`. Against each patch that the slot's patch may touch: as the vertex of a
     /// vertex–triangle contact, as a corner of the triangle of one, and as an end of an edge–edge
@@ -1442,7 +1430,7 @@ impl Scene<'_> {
             if kind != KIND_TRIANGLE || nt == RING {
                 continue;
             }
-            let (lo, hi) = self.triangle_box(t);
+            let [lo, hi] = self.boxes[t as usize];
             triangles[nt] = (t, corner, lo, hi);
             nt += 1;
             ring_lo = ring_lo.min(lo);
@@ -1471,11 +1459,11 @@ impl Scene<'_> {
             // As a corner of a triangle: the patch's slots near the slot's triangles.
             for &p in &c.patch_slots[s0 as usize..s1 as usize] {
                 let xp = self.x[p as usize];
-                if !inside(xp, ring_lo, ring_hi, reach) {
+                if !overlap(xp, xp, ring_lo, ring_hi, reach) {
                     continue;
                 }
                 for &(t, corner, lo, hi) in &triangles[..nt] {
-                    if !inside(xp, lo, hi, reach) {
+                    if !overlap(xp, xp, lo, hi, reach) {
                         continue;
                     }
                     if let Some((mut contact, key)) = self.vertex_triangle(p, t, margin) {
@@ -1490,11 +1478,11 @@ impl Scene<'_> {
             // The patch's triangles: as the vertex of a vertex–triangle contact, and as an end of
             // an edge–edge contact with their edges.
             for &t2 in &c.patch_triangles[t0 as usize..t1 as usize] {
-                let (lo2, hi2) = self.triangle_box(t2);
+                let [lo2, hi2] = self.boxes[t2 as usize];
                 if !overlap(ring_lo, ring_hi, lo2, hi2, reach) {
                     continue;
                 }
-                if inside(xi, lo2, hi2, reach)
+                if overlap(xi, xi, lo2, hi2, reach)
                     && let Some((contact, key)) = self.vertex_triangle(i, t2, margin)
                 {
                     finder.add(contact, key);
@@ -1584,7 +1572,10 @@ impl Scene<'_> {
                 c.patch_slots[t0 as usize..t1 as usize]
                     .iter()
                     .copied()
-                    .filter(|&s| inside(self.x[s as usize], own.min, own.max, reach)),
+                    .filter(|&s| {
+                        let xs = self.x[s as usize];
+                        overlap(xs, xs, own.min, own.max, reach)
+                    }),
             );
             let [t0, t1] = [c.patches[q as usize][2], c.patches[q as usize][3]];
             triangles.clear();
@@ -1607,12 +1598,12 @@ impl Scene<'_> {
                 );
                 for &r in near.iter() {
                     let ring = &mut rings[r];
-                    if !inside(xs, ring.lo, ring.hi, reach) {
+                    if !overlap(xs, xs, ring.lo, ring.hi, reach) {
                         continue;
                     }
                     for k in 0..ring.triangles.len() {
                         let (t, corner, lo, hi) = ring.triangles[k];
-                        if !inside(xs, lo, hi, reach) {
+                        if !overlap(xs, xs, lo, hi, reach) {
                             continue;
                         }
                         let kept = &mut search.by_triangle[t as usize];
@@ -1658,7 +1649,8 @@ impl Scene<'_> {
                         continue;
                     }
                     let i = ring.slot;
-                    if inside(self.x[i as usize], lo2, hi2, reach)
+                    let xi = self.x[i as usize];
+                    if overlap(xi, xi, lo2, hi2, reach)
                         && let Some((contact, key)) = self.vertex_triangle(i, t2, margin)
                     {
                         ring.finder.add(contact, key);
