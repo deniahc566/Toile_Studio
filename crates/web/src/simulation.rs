@@ -48,7 +48,7 @@ use js_sys::{Float32Array, Promise};
 use serde::Serialize;
 use toile_avatar::Measurements;
 use toile_engine::geometry::Point;
-use toile_engine::{FabricProperties, Message, PieceId, Placement, PointId, Seam};
+use toile_engine::{FabricProperties, Message, PieceId, Placement, PointId, SewnSeam};
 use toile_mesher::MeshState;
 use toile_sim::body::HEADER;
 use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch, vec3_positions, vec4_positions};
@@ -128,9 +128,9 @@ pub(crate) struct Simulation {
     last: Option<Motion>,
     /// The pieces of the cloth, with what it was built from.
     built_from: Vec<Built>,
-    /// The seams between those pieces when it was built, and their mirrors (a seam added,
-    /// deleted or flipped builds the cloth again).
-    sewn: Vec<Seam>,
+    /// The sewn seams between those pieces when it was built (`seams_between`: a seam, a dart or a
+    /// pleat added, deleted or flipped builds the cloth again).
+    sewn: Vec<SewnSeam>,
     /// The avatar's collision field (ticket 15).
     body: BodyState,
     /// The measurements of the avatar the cloth was built on (ticket 44).
@@ -412,18 +412,17 @@ fn moved_pieces(
         .collect()
 }
 
-/// The seams of the project whose two sides are on pieces of `list`, then the mirrors that are
-/// sewn too (ticket 36: a fold set or cleared sews or unpicks them), then the seams of the darts
-/// and pleats (ticket 47: one added or deleted builds the cloth again; one moved or resized only
-/// meshes its piece again).
-fn seams_between(engine: &Engine, list: &[Built]) -> Vec<Seam> {
+/// The sewn seams (`Engine::sewn_seams`) whose two sides are on pieces of `list`: the project's,
+/// the mirrors (ticket 36: a fold set or cleared sews or unpicks them), the darts and pleats
+/// (ticket 47: one added or deleted builds the cloth again; one moved or resized only meshes its
+/// piece again).
+fn seams_between(engine: &Engine, list: &[Built]) -> Vec<SewnSeam> {
     let has = |piece: PieceId| list.iter().any(|b| b.piece == piece);
-    let core = engine.core.borrow();
-    core.seams()
-        .iter()
-        .cloned()
-        .chain(core.mirror_seams())
-        .chain(core.dart_seams())
+    engine
+        .core
+        .borrow()
+        .sewn_seams()
+        .into_iter()
         .filter(|s| has(s.a.piece) && has(s.b.piece))
         .collect()
 }
@@ -517,6 +516,7 @@ impl ViewportCanvas {
         // The canvas shows the avatar of the project's measurements, and has its field.
         let project = engine.core.borrow().mannequin();
         let same_avatar = self.sim.cloth.is_none() || self.sim.built_avatar == Some(avatar);
+        let same_seams = seams_between(engine, &list) == self.sim.sewn;
         if meshing > 0 {
             "meshing"
         } else if project != avatar
@@ -526,10 +526,10 @@ impl ViewportCanvas {
             "body"
         } else if !same_avatar {
             "rebuild"
-        } else if list == self.sim.built_from && seams_between(engine, &list) == self.sim.sewn {
+        } else if list == self.sim.built_from && same_seams {
             "current"
         } else if self.sim.cloth.is_some()
-            && seams_between(engine, &list) == self.sim.sewn
+            && same_seams
             && list.len() == self.sim.built_from.len()
             && list
                 .iter()
@@ -539,7 +539,7 @@ impl ViewportCanvas {
             // The same pieces, placements, fabrics and seams: only meshes changed (ticket 19).
             "remesh"
         } else if self.sim.cloth.is_some()
-            && seams_between(engine, &list) == self.sim.sewn
+            && same_seams
             && list.len() == self.sim.built_from.len()
             && list
                 .iter()

@@ -82,7 +82,8 @@ pub use placement::{
     DEFAULT_OFFSET_MM, MAX_OFFSET_MM, MAX_SHIFT_MM, MIN_OFFSET_MM, Placement, placed_positions,
 };
 pub use seam::{
-    EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamSideSnapshot, SeamSnapshot, SpanGeometry,
+    EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamOrigin, SeamSideSnapshot, SeamSnapshot,
+    SewnSeam, SpanGeometry,
 };
 pub use snapshot::{
     GrainlineSnapshot, InternalLineSnapshot, NotchSnapshot, PieceSnapshot, PointSnapshot,

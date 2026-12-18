@@ -11,7 +11,7 @@
 //! - [`Command::DeleteDartsAndPleats`] ("Delete dart", "Delete pleats", "Delete darts and
 //!   pleats" …): the darts close, the edges are one segment again.
 //!
-//! Each is one undo step. In 3D ([`Engine::dart_seams`]) each dart and pleat is sewn as seams of
+//! Each is one undo step. In 3D ([`Engine::sewn_seams`]) each dart and pleat is sewn as seams of
 //! its piece with itself; the simulation sews them as the seams of the project (ticket 16, 31),
 //! and the mesher gives their two sides the same number of edges. They are not in the seams list
 //! and have no tag. Nothing derived from them is saved.
@@ -23,14 +23,13 @@ use serde::{Deserialize, Serialize};
 use crate::command::Command;
 use crate::error::CommandError;
 use crate::geometry::Point;
-use crate::id::{DartId, IdSource, PieceId, PleatId, PointId, SeamId};
+use crate::id::{DartId, IdSource, PieceId, PleatId, PointId};
 use crate::marks::{group, plural};
 use crate::piece::{
     DART_ANGLE, DART_LENGTH, DART_WIDTH, DartSize, PLEAT_DEPTH, PLEAT_LENGTH, Piece, PleatKind,
-    PleatLineKind, PleatSize, Run,
+    PleatLineKind, PleatSize,
 };
 use crate::project::Project;
-use crate::seam::Seam;
 use crate::{EdgeSpan, Engine};
 
 /// A number of a dart or a pleat (the error of a value out of its range).
@@ -360,50 +359,9 @@ impl Project {
             },
         )
     }
-
-    /// See [`Engine::dart_seams`].
-    pub(crate) fn dart_seams(&self) -> Vec<Seam> {
-        let mut out = Vec::new();
-        for piece in &self.pieces {
-            let folded = piece.mirror().is_some();
-            for (run, a, b) in piece.dart_seams() {
-                let id = match run {
-                    Run::Dart(dart) => dart.0,
-                    Run::Pleat(pleat) => pleat.0,
-                };
-                let seam = Seam {
-                    id: SeamId(id),
-                    number: 0,
-                    a,
-                    b,
-                    reversed: false,
-                };
-                // A folded piece: its mirrored half has the images of the darts and pleats.
-                if folded {
-                    let mirror = seam.mirror();
-                    out.push(seam);
-                    out.push(mirror);
-                } else {
-                    out.push(seam);
-                }
-            }
-        }
-        out
-    }
 }
 
 impl Engine {
-    /// The seams that close the darts and fold the pleats of the open project (ticket 47): for
-    /// each, pairs of sides on its piece (see `Piece::dart_seams`), as seams with `reversed`
-    /// false, number 0 and the dart's or pleat's ID; on a folded piece also their mirrors (the
-    /// images on the mirrored half). The simulation sews them and the mesher matches their sides,
-    /// as the project's seams; they are not in [`Engine::seams`].
-    pub fn dart_seams(&self) -> Vec<Seam> {
-        self.project
-            .as_ref()
-            .map_or_else(Vec::new, Project::dart_seams)
-    }
-
     /// The outline segments (by their start points) of a piece that its darts and pleats take in
     /// (see `Piece::intake_segments`): a seam of the project over them does not sew them.
     pub fn intake_segments(&self, piece: PieceId) -> BTreeSet<PointId> {
@@ -474,6 +432,15 @@ mod tests {
         }
     }
 
+    /// The seams of the darts and pleats (`Engine::sewn_seams`).
+    fn run_seams(engine: &Engine) -> Vec<crate::SewnSeam> {
+        engine
+            .sewn_seams()
+            .into_iter()
+            .filter(crate::SewnSeam::is_run)
+            .collect()
+    }
+
     fn piece(engine: &Engine, id: PieceId) -> Piece {
         engine.piece(id).unwrap().clone()
     }
@@ -530,7 +497,7 @@ mod tests {
             piece.intake_segments(),
             BTreeSet::from([dart.start, dart.apex])
         );
-        let seams = engine.dart_seams();
+        let seams = run_seams(&engine);
         assert_eq!(seams.len(), 1);
         assert_eq!(seams[0].a, EdgeSpan::new(id, dart.start, dart.apex));
         assert_eq!(seams[0].b, EdgeSpan::new(id, dart.apex, dart.end));
@@ -699,7 +666,7 @@ mod tests {
             .unwrap();
         assert!(darts(&snapshot).is_empty());
         assert_eq!(piece(&engine, id).outline().len(), 8);
-        assert!(engine.dart_seams().is_empty());
+        assert!(run_seams(&engine).is_empty());
         // Undo: the dart is back.
         let snapshot = engine.apply(Command::Undo).unwrap();
         assert_eq!(darts(&snapshot).len(), 1);
@@ -831,7 +798,7 @@ mod tests {
             pleat.points[3],
         ];
         assert_eq!(piece.intake_segments(), BTreeSet::from([f, m]));
-        let seams = engine.dart_seams();
+        let seams = run_seams(&engine);
         let sides: Vec<(EdgeSpan, EdgeSpan)> = seams.iter().map(|s| (s.a, s.b)).collect();
         let span = |x, y| EdgeSpan::new(id, x, y);
         assert_eq!(sides, [(span(f, m), span(m, pp)), (span(q, f), span(f, m))]);
@@ -889,7 +856,7 @@ mod tests {
         // The lines stop before the hem: 300 mm asked, 200 − 2 there.
         assert!(pleat.lines.iter().all(|l| (l.to.y - 198.0).abs() < 1e-9));
         assert_eq!(pleat.length, 300.0);
-        assert_eq!(engine.dart_seams().len(), 4);
+        assert_eq!(run_seams(&engine).len(), 4);
         // Moved along the edge: "Move pleat". Deleted: the top is one line again.
         apply_and_check_undo(
             &mut engine,
@@ -978,8 +945,8 @@ mod tests {
             })
             .unwrap();
         // Folded: the seams of the darts and pleats, and their mirrors.
-        assert_eq!(engine.dart_seams().len(), 6);
-        assert!(engine.dart_seams()[1].a.mirrored);
+        assert_eq!(run_seams(&engine).len(), 6);
+        assert!(run_seams(&engine)[1].a.mirrored);
         engine.apply(Command::Unfold { piece: id }).unwrap();
         let piece = piece(&engine, id);
         assert_eq!((piece.darts().len(), piece.pleats().len()), (2, 2));
@@ -988,7 +955,7 @@ mod tests {
         let shapes: Vec<_> = piece.dart_shapes().map(|(_, s)| s.size).collect();
         assert_eq!(shapes.len(), 2);
         assert!((shapes[1].width - 20.0).abs() < 1e-9 && (shapes[1].length - 80.0).abs() < 1e-9);
-        assert_eq!(engine.dart_seams().len(), 6);
+        assert_eq!(run_seams(&engine).len(), 6);
         // The mirrored dart's apex is the image of the first one's across x = 300.
         let apexes: Vec<Point> = piece
             .darts()
@@ -1055,7 +1022,7 @@ mod tests {
         let pleat = &pleats(&snapshot)[0];
         assert_eq!((pleat.kind, pleat.reverse), (PleatKind::Knife, false));
         assert!((pleat.depth - 20.0).abs() < 1e-9 && (pleat.position - 100.0).abs() < 1e-9);
-        assert_eq!(engine.dart_seams().len(), 3);
+        assert_eq!(run_seams(&engine).len(), 3);
         // Saved again: the same darts and pleats; "reverse" only when true.
         let file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
         assert_eq!(file["version"], json!(crate::FILE_VERSION));

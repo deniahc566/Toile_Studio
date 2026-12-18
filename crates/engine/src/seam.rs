@@ -152,6 +152,55 @@ impl Seam {
     }
 }
 
+/// Where a sewn seam comes from ([`crate::Engine::sewn_seams`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeamOrigin {
+    /// A seam of the project.
+    Project(SeamId),
+    /// The mirror of a seam of the project between folded pieces (ticket 36).
+    Mirror(SeamId),
+    /// The legs of a dart (ticket 47), or their image on the mirrored half of a folded piece.
+    Dart(crate::id::DartId),
+    /// The folded top of a pleat (ticket 47), or its image.
+    Pleat(crate::id::PleatId),
+}
+
+/// One seam that the garment is sewn with: its two sides, the direction of side B (as
+/// [`Seam::reversed`]) and where it comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SewnSeam {
+    pub a: EdgeSpan,
+    pub b: EdgeSpan,
+    pub reversed: bool,
+    pub origin: SeamOrigin,
+}
+
+impl SewnSeam {
+    fn of(seam: &Seam, origin: SeamOrigin) -> SewnSeam {
+        SewnSeam {
+            a: seam.a,
+            b: seam.b,
+            reversed: seam.reversed,
+            origin,
+        }
+    }
+
+    /// True for the seam of a dart or a pleat: its sides are the run's own segments, which a seam
+    /// of the project does not sew.
+    pub fn is_run(&self) -> bool {
+        matches!(self.origin, SeamOrigin::Dart(_) | SeamOrigin::Pleat(_))
+    }
+
+    /// The point where side B starts (see [`Seam::b_start`]).
+    pub fn b_start(&self) -> PointId {
+        if self.reversed {
+            self.b.from
+        } else {
+            self.b.to
+        }
+    }
+}
+
 /// The geometry of one side of a seam: its segments in outline order, in mm.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpanGeometry {
@@ -294,6 +343,16 @@ impl crate::Engine {
         self.project
             .as_ref()
             .map_or_else(Vec::new, Project::mirror_seams)
+    }
+
+    /// Every seam that the garment is sewn with, in this order: the seams of the project, the
+    /// mirrors that are sewn too ([`crate::Engine::mirror_seams`]), then the seams of the darts and
+    /// pleats (ticket 47, `Piece::dart_seams`, with their images on the mirrored half of a folded
+    /// piece). The mesher matches their sides and the simulation sews them.
+    pub fn sewn_seams(&self) -> Vec<SewnSeam> {
+        self.project
+            .as_ref()
+            .map_or_else(Vec::new, Project::sewn_seams)
     }
 
     /// The number of the tag that the next seam gets.
@@ -447,6 +506,45 @@ impl Project {
     /// True if the piece is in the project and folded (it has a mirrored half).
     fn is_folded(&self, piece: PieceId) -> bool {
         self.piece(piece).is_some_and(|p| p.mirror().is_some())
+    }
+
+    /// See [`crate::Engine::sewn_seams`].
+    pub(crate) fn sewn_seams(&self) -> Vec<SewnSeam> {
+        let mut out: Vec<SewnSeam> = self
+            .seams
+            .iter()
+            .map(|seam| SewnSeam::of(seam, SeamOrigin::Project(seam.id)))
+            .collect();
+        out.extend(
+            self.mirror_seams()
+                .iter()
+                .map(|seam| SewnSeam::of(seam, SeamOrigin::Mirror(seam.id))),
+        );
+        for piece in &self.pieces {
+            let folded = piece.mirror().is_some();
+            for (run, a, b) in piece.dart_seams() {
+                let origin = match run {
+                    crate::piece::Run::Dart(dart) => SeamOrigin::Dart(dart),
+                    crate::piece::Run::Pleat(pleat) => SeamOrigin::Pleat(pleat),
+                };
+                let seam = SewnSeam {
+                    a,
+                    b,
+                    reversed: false,
+                    origin,
+                };
+                out.push(seam);
+                // A folded piece: its mirrored half has the images of the darts and pleats.
+                if folded {
+                    out.push(SewnSeam {
+                        a: a.mirror(),
+                        b: b.mirror(),
+                        ..seam
+                    });
+                }
+            }
+        }
+        out
     }
 
     /// The mirrors of the seams that are sewn too (see [`crate::Engine::mirror_seams`]).

@@ -42,7 +42,7 @@ fn meshes(engine: &Engine) -> Vec<(PieceId, Mesh)> {
 fn side(engine: &Engine, meshes: &[(PieceId, Mesh)], span: &EdgeSpan) -> Vec<Point> {
     let piece = engine.piece(span.piece).unwrap();
     let mesh = &meshes.iter().find(|(id, _)| *id == span.piece).unwrap().1;
-    side_vertices(piece, &piece.geometry(), mesh, span)
+    side_vertices(piece, &piece.geometry(), mesh, span, false)
         .unwrap()
         .iter()
         .map(|&v| mesh.positions[v as usize])
@@ -330,11 +330,13 @@ fn sides_on_the_mirrored_half_match_and_the_mirror_of_a_seam_matches_too() {
     // The images of a span's segments follow each other in outline order, the other way.
     let piece = engine.piece(front).unwrap();
     let geometry = piece.geometry();
-    let drawn = span_segments(piece, &geometry, &EdgeSpan::new(front, pf[1], pf[3])).unwrap();
+    let drawn =
+        span_segments(piece, &geometry, &EdgeSpan::new(front, pf[1], pf[3]), false).unwrap();
     let images = span_segments(
         piece,
         &geometry,
         &EdgeSpan::new(front, pf[1], pf[3]).mirror(),
+        false,
     )
     .unwrap();
     assert_eq!(drawn.len(), 2);

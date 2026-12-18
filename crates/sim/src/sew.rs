@@ -1,11 +1,10 @@
 //! Seams in the simulation (ticket 16): the seams of the pattern pull the pieces together and
 //! hold them sewn.
 //!
-//! - **Which seams.** [`cloth_seams`] reads the project's seams (`Engine::seams`), then the
-//!   mirrors that are sewn too (`Engine::mirror_seams`, ticket 36: a seam between two folded
-//!   pieces also sews its mirror image), then the seams of the darts and pleats
-//!   (`Engine::dart_seams`, ticket 47: a dart's legs sewn to each other, a pleat's top edge sewn
-//!   folded), and keeps those whose two sides are on pieces of the cloth (pieces placed on the
+//! - **Which seams.** [`cloth_seams`] reads `Engine::sewn_seams`: the project's seams, then the
+//!   mirrors that are sewn too (ticket 36: a seam between two folded pieces also sews its mirror
+//!   image), then the seams of the darts and pleats (ticket 47: a dart's legs sewn to each other,
+//!   a pleat's top edge sewn folded), and keeps those whose two sides are on pieces of the cloth (pieces placed on the
 //!   avatar that have a current mesh). A seam whose span no longer resolves is left out (the
 //!   engine removes it after the next command). Nothing derived from seams is saved.
 //! - **Over a dart.** A side of a seam of the project over a dart or a pleat skips the segments
@@ -49,7 +48,7 @@
 //!   seam between two edges of one piece (a dart) does not take the pins off.
 
 use glam::Vec3;
-use toile_engine::{EdgeSpan, Engine, SeamId};
+use toile_engine::{EdgeSpan, Engine, SeamOrigin};
 use toile_mesher::side_runs;
 
 use crate::energy::spring_gap;
@@ -128,23 +127,21 @@ pub struct SewnSide {
 /// One seam between pieces of the cloth.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClothSeam {
-    pub seam: SeamId,
-    /// The mirror of the seam (ticket 36), sewn because its two pieces are folded: it has the
-    /// seam's id.
-    pub mirror: bool,
+    /// A seam of the project, its mirror (ticket 36), a dart or a pleat (ticket 47).
+    pub origin: SeamOrigin,
     pub a: SewnSide,
     pub b: SewnSide,
 }
 
-/// The seams of the open project whose two sides are on `pieces` (the pieces of the cloth, with
-/// the meshes that `toile_mesher::mesh_inputs` made: matching vertices), then the mirrors of the
-/// seams between folded pieces. A seam whose span does not resolve, or whose vertices are not on
-/// the mesh, is left out.
+/// The seams of `Engine::sewn_seams` whose two sides are on `pieces` (the pieces of the cloth,
+/// with the meshes that `toile_mesher::mesh_inputs` made: matching vertices): the project's, the
+/// mirrors, the darts and pleats. A seam whose span does not resolve, or whose vertices are not
+/// on the mesh, is left out.
 pub fn cloth_seams(engine: &Engine, pieces: &[ClothPiece<'_>]) -> Vec<ClothSeam> {
-    let side = |span: &EdgeSpan, against: bool| -> Option<SewnSide> {
+    let side = |span: &EdgeSpan, against: bool, whole: bool| -> Option<SewnSide> {
         let index = pieces.iter().position(|p| p.piece == span.piece)?;
         let piece = engine.piece(span.piece)?;
-        let mut runs = side_runs(piece, &piece.geometry(), pieces[index].mesh, span)?;
+        let mut runs = side_runs(piece, &piece.geometry(), pieces[index].mesh, span, whole)?;
         if against {
             runs.reverse();
             for run in &mut runs {
@@ -165,19 +162,16 @@ pub fn cloth_seams(engine: &Engine, pieces: &[ClothPiece<'_>]) -> Vec<ClothSeam>
             jumps,
         })
     };
-    let mirrors = engine.mirror_seams();
-    let darts = engine.dart_seams();
-    let seams = engine.seams().iter().map(|seam| (seam, false));
-    seams
-        .chain(mirrors.iter().map(|seam| (seam, true)))
-        .chain(darts.iter().map(|seam| (seam, seam.a.mirrored)))
-        .filter_map(|(seam, mirror)| {
+    engine
+        .sewn_seams()
+        .iter()
+        .filter_map(|seam| {
+            let whole = seam.is_run();
             Some(ClothSeam {
-                seam: seam.id,
-                mirror,
-                a: side(&seam.a, false)?,
+                origin: seam.origin,
+                a: side(&seam.a, false, whole)?,
                 // Side B runs against its direction unless the seam is reversed.
-                b: side(&seam.b, !seam.reversed)?,
+                b: side(&seam.b, !seam.reversed, whole)?,
             })
         })
         .collect()

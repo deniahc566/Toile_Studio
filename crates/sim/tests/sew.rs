@@ -9,7 +9,7 @@ use glam::{DVec2, Vec3};
 use toile_avatar::{Avatar, Shape};
 use toile_engine::geometry::Point;
 use toile_engine::sample::{SampleNames, sample};
-use toile_engine::{Command, EdgeSpan, Engine, PRESETS, PieceId, PointId};
+use toile_engine::{Command, EdgeSpan, Engine, PRESETS, PieceId, PointId, SeamOrigin};
 use toile_mesher::{Mesh, mesh, mesh_inputs};
 use toile_sim::color::is_valid_coloring;
 use toile_sim::sew::{SEAM_CLOSED, seam_gaps};
@@ -304,7 +304,10 @@ fn the_folded_bodice_sews_on_both_sides_and_rests() {
     assert_eq!(pieces.len(), 2);
     assert!(pieces.iter().all(|p| p.mirror.is_some()));
     // Two seams and their two mirrors, each with as many vertices on its two sides.
-    let kinds: Vec<bool> = seams.iter().map(|s| s.mirror).collect();
+    let kinds: Vec<bool> = seams
+        .iter()
+        .map(|s| matches!(s.origin, SeamOrigin::Mirror(_)))
+        .collect();
     assert_eq!(kinds, [false, false, true, true]);
     for seam in &seams {
         assert_eq!(seam.a.vertices.len(), seam.b.vertices.len(), "{seam:?}");
@@ -312,7 +315,11 @@ fn the_folded_bodice_sews_on_both_sides_and_rests() {
     // A mirror has the vertices of the mirror images of the seam's: the meshes are symmetric.
     let position = |piece: usize, v: u32| pieces[piece].mesh.positions[v as usize];
     for (seam, mirror) in seams[..2].iter().zip(&seams[2..]) {
-        assert_eq!(seam.seam, mirror.seam);
+        let id = |origin| match origin {
+            SeamOrigin::Project(id) | SeamOrigin::Mirror(id) => Some(id),
+            _ => None,
+        };
+        assert_eq!(id(seam.origin), id(mirror.origin));
         for (side, image) in [(&seam.a, &mirror.a), (&seam.b, &mirror.b)] {
             let fold = pieces[side.piece].mirror.unwrap();
             assert_eq!(side.vertices.len(), image.vertices.len());

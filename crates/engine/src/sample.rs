@@ -428,7 +428,7 @@ mod tests {
         for seam in &project.seams {
             assert!(!seam.unequal && seam.difference < 1e-9, "{seam:?}");
         }
-        assert_eq!(darted.dart_seams().len(), 4);
+        assert_eq!(darted.sewn_seams().iter().filter(|s| s.is_run()).count(), 4);
     }
 
     #[test]
