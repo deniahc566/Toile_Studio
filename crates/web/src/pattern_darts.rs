@@ -25,8 +25,8 @@
 
 use toile_engine::geometry::Point;
 use toile_engine::{
-    Command, DART_ANGLE, DART_LENGTH, DartId, DartShape, EdgeLine, Engine, Mirror, Piece, PieceId,
-    PleatId, PleatKind, PleatLineKind, PleatShape, PointId, Run,
+    Command, DART_ANGLE, DART_LENGTH, DartId, DartShape, DartSize, EdgeLine, Engine, Mirror, Piece,
+    PieceId, PleatId, PleatKind, PleatLineKind, PleatShape, PointId, Run,
 };
 use toile_render::grid::snap_step;
 use toile_render::{StrokeStyle, Strokes};
@@ -76,6 +76,20 @@ struct DartPress {
     apex: Option<Point>,
     /// The fold mirror when the press was on the mirrored half of a folded piece.
     mirror: Option<Mirror>,
+}
+
+impl DartPress {
+    /// The numbers of the dart that the press gives (the default width): its apex toward the
+    /// pointer, or `None` before the pointer moved.
+    fn size(&self) -> Option<DartSize> {
+        let (length, angle) = dart_toward(&self.edge, self.position, self.apex?);
+        Some(DartSize {
+            position: self.position,
+            width: DEFAULT_DART[0],
+            length,
+            angle,
+        })
+    }
 }
 
 impl DartState {
@@ -153,23 +167,19 @@ fn draw_arrow(strokes: &mut Strokes, from: Point, to: Point, style: StrokeStyle)
     }
 }
 
-/// The Dart tool's dart while the pointer drags its apex (the overlay layer).
+/// The Dart tool's dart while the pointer drags its apex (the overlay layer): the dart that the
+/// release adds ([`dart_toward`]).
 pub(crate) fn draw_dart_press(strokes: &mut Strokes, state: &DartState) {
     let Some(press) = state.press else {
         return;
     };
-    let Some(apex) = press.apex else {
+    let Some(size) = press.size() else {
         return;
     };
-    let half = 0.5 * DEFAULT_DART[0];
-    let [start, end] =
-        [press.position - half, press.position + half].map(|s| press.edge.at(s, 0.0));
-    let flip = |p: Point| press.mirror.map_or(p, |m| m.point(p));
-    for (a, b) in [
-        (start, apex),
-        (apex, end),
-        (press.edge.at(press.position, 0.0), apex),
-    ] {
+    let [start, apex, end] = size.points_on(&press.edge);
+    let middle = press.edge.at(press.position, 0.0);
+    let flip = |p: Point| crate::pattern_fold::flip(press.mirror, p);
+    for (a, b) in [(start, apex), (apex, end), (middle, apex)] {
         strokes.line(flip(a), flip(b), StrokeStyle::Draft);
     }
 }
@@ -196,13 +206,12 @@ fn edge_at(
 }
 
 /// The length and the angle of a dart whose middle is `position` on `edge` and whose apex is at
-/// `apex` (mm): the angle within the dart's range, the length at least its least.
+/// `apex` (mm; `EdgeLine::dart_size`): the angle within the dart's range, the length at least its
+/// least.
 fn dart_toward(edge: &EdgeLine, position: f64, apex: Point) -> (f64, f64) {
-    let across = edge.along_of(apex) - position;
-    let into = edge.depth_of(apex);
+    let (length, angle) = edge.dart_size(position, apex);
     let [min, max] = DART_ANGLE;
-    let angle = across.atan2(into).to_degrees().clamp(min, max);
-    (across.hypot(into).max(DART_LENGTH[0]), angle)
+    (length.max(DART_LENGTH[0]), angle.clamp(min, max))
 }
 
 /// The current numbers of a dart, or `None` if it is not in the project.
@@ -367,7 +376,7 @@ impl PatternCanvas {
         let at = self.view.to_mm([x, y]);
         if let Some(press) = &mut self.darts.press {
             // A press on the mirrored half: the real dart's apex is the image of the pointer.
-            let at = press.mirror.map_or(at, |m| m.point(at));
+            let at = crate::pattern_fold::flip(press.mirror, at);
             press.apex =
                 (press.edge.depth_of(at) >= MIN_DRAG || press.apex.is_some()).then_some(at);
             self.overlay_version += 1;
@@ -382,15 +391,18 @@ impl PatternCanvas {
         self.overlay_version += 1;
         let command = press.map(|press| {
             let [width, length, angle] = DEFAULT_DART;
-            let (length, angle) = press.apex.map_or((length, angle), |apex| {
-                dart_toward(&press.edge, press.position, apex)
-            });
-            Command::AddDart {
-                segment: press.segment,
+            let size = press.size().unwrap_or(DartSize {
                 position: press.position,
                 width,
                 length,
                 angle,
+            });
+            Command::AddDart {
+                segment: press.segment,
+                position: size.position,
+                width: size.width,
+                length: size.length,
+                angle: size.angle,
             }
         });
         to_js(&command)

@@ -130,13 +130,22 @@ impl DartSize {
     }
 
     /// Where the three points go on `edge`: start, apex, end.
-    fn points_on(&self, edge: &EdgeLine) -> [Point; 3] {
+    pub fn points_on(&self, edge: &EdgeLine) -> [Point; 3] {
         let half = 0.5 * self.width;
         let (sin, cos) = self.angle.to_radians().sin_cos();
         let start = edge.at(self.position - half, 0.0);
         let end = edge.at(self.position + half, 0.0);
         let apex = edge.at(self.position + self.length * sin, self.length * cos);
         [start, apex, end]
+    }
+}
+
+impl EdgeLine {
+    /// The length (mm) and the angle (degrees) of a dart whose middle is `position` on this edge
+    /// and whose apex is at `apex`, as [`DartSize`] has them (not within their ranges).
+    pub fn dart_size(&self, position: f64, apex: Point) -> (f64, f64) {
+        let (across, into) = (self.along_of(apex) - position, self.depth_of(apex));
+        (across.hypot(into), across.atan2(into).to_degrees())
     }
 }
 
@@ -163,14 +172,14 @@ impl Piece {
         let (s1, s2) = (edge.along_of(start), edge.along_of(end));
         let position = 0.5 * (s1 + s2);
         let middle = edge.at(position, 0.0);
-        let (across, into) = (edge.along_of(apex) - position, edge.depth_of(apex));
+        let (length, angle) = edge.dart_size(position, apex);
         Some(DartShape {
             edge,
             size: DartSize {
                 position,
                 width: s2 - s1,
-                length: across.hypot(into),
-                angle: across.atan2(into).to_degrees(),
+                length,
+                angle,
             },
             middle,
             start,
