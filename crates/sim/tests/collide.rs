@@ -561,3 +561,89 @@ fn the_sample_bodice_with_a_facing_on_layer_1_rests_with_the_facing_outside() {
     assert!(seam < 1.0e-3, "a seam is {seam} m open");
     assert!(nearest > 0.0, "a vertex is inside the body");
 }
+
+/// The cloth of a sample (`bodice`, `t-shirt`) on the sample avatar, sewn, with its body.
+fn sample_setup(key: &str) -> ClothSetup {
+    use toile_avatar::{Avatar, Shape};
+    use toile_engine::sample::{SampleNames, sample};
+    use toile_mesher::mesh_inputs;
+    let mut engine = toile_engine::Engine::new();
+    engine
+        .load(&sample(key, &SampleNames::new("S", "Front", "Back")).unwrap())
+        .unwrap();
+    let meshes: Vec<(PieceId, Mesh)> = mesh_inputs(&engine)
+        .into_iter()
+        .map(|(id, input)| (id, mesh(&input).unwrap()))
+        .collect();
+    let mut pieces: Vec<ClothPiece<'_>> = meshes
+        .iter()
+        .filter_map(|(id, mesh)| ClothPiece::placed(engine.piece(*id)?, mesh, 1, Avatar::sample()))
+        .collect();
+    let seams = toile_sim::cloth_seams(&engine, &pieces);
+    toile_sim::unpin_sewn(&mut pieces, &seams);
+    ClothSetup::sewn(&pieces, &seams).with_body(Arc::new(Body::of_shape(Shape::sample())))
+}
+
+/// The bits of a contact (so that two lists compare bit for bit).
+fn bits(c: &toile_sim::collide::ClothContact) -> [u32; 12] {
+    let mut b = [0; 12];
+    b[..4].copy_from_slice(&c.v);
+    for k in 0..4 {
+        b[4 + k] = c.w[k].to_bits();
+    }
+    for k in 0..3 {
+        b[8 + k] = c.n[k].to_bits();
+    }
+    b[11] = c.corner;
+    b
+}
+
+#[test]
+fn the_search_finds_the_lists_of_the_search_slot_by_slot() {
+    // `ClothContacts::detect` (each patch filters its candidates once, a test that several of its
+    // slots need is done once) against `detect_by_slot` (each slot alone, as `find_contacts` in
+    // the shader): the same lists, bit for bit, every 20 frames of the sewing and the drape.
+    use toile_sim::collide::ClothContacts;
+    let (mesh, positions, pins, _) = folded_strip();
+    let strip = ClothSetup::build(&[piece(1, &mesh, Fabric::COTTON, positions, pins, 0)]);
+    for (name, setup) in [
+        ("folded strip", strip),
+        ("bodice", sample_setup("bodice")),
+        ("t-shirt", sample_setup("t-shirt")),
+    ] {
+        let collision = setup.collision.clone().unwrap();
+        let mut solver = CpuSolver::new(setup, SimParams::default());
+        let (mut compared, mut found) = (0, 0);
+        let (mut fast_time, mut slow_time) = (0.0, 0.0);
+        for frame in 0..=160 {
+            if frame % 20 == 0 {
+                let mut fast = ClothContacts::new(solver.setup(), &collision);
+                let mut slow = fast.clone();
+                let h = solver.params().frame_time;
+                let start = std::time::Instant::now();
+                fast.detect(solver.setup(), &collision, &solver.x, &solver.v, h);
+                fast_time += start.elapsed().as_secs_f64();
+                let start = std::time::Instant::now();
+                slow.detect_by_slot(solver.setup(), &collision, &solver.x, &solver.v, h);
+                slow_time += start.elapsed().as_secs_f64();
+                assert_eq!(fast.active(), slow.active(), "{name}, frame {frame}");
+                for &i in slow.active() {
+                    let (a, b) = (fast.list(i as usize), slow.list(i as usize));
+                    let a_bits: Vec<_> = a.contacts.iter().map(bits).collect();
+                    let b_bits: Vec<_> = b.contacts.iter().map(bits).collect();
+                    assert_eq!(a_bits, b_bits, "{name}, frame {frame}, slot {i}");
+                    assert_eq!(a.first.to_bits(), b.first.to_bits(), "{name}, slot {i}");
+                }
+                compared += 1;
+                found += slow.count();
+            }
+            solver.frame();
+        }
+        println!(
+            "{name}: {compared} searches, {found} contacts; the search {:.2} ms, slot by slot {:.2} ms",
+            fast_time * 1.0e3 / compared as f64,
+            slow_time * 1.0e3 / compared as f64
+        );
+        assert!(found > 0, "{name}: no contact to compare");
+    }
+}

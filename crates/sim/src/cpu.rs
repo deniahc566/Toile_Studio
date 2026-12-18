@@ -238,7 +238,9 @@ impl CpuSolver {
             }
             // A vertex on the cloth (ticket 46): the same, against its nearest contact.
             if let Some(contacts) = &self.contacts {
-                first = x + contacts.lists[i].start(first - x, gravity, &self.setup.contacts);
+                first = x + contacts
+                    .list(i)
+                    .start(first - x, gravity, &self.setup.contacts);
             }
             self.x[i] = first;
         }
@@ -427,8 +429,8 @@ impl CpuSolver {
         }
         // The cloth's contacts with itself (ticket 46), after the elements.
         if let Some(contacts) = &self.contacts {
-            let list = &contacts.lists[i];
-            if list.count > 0 {
+            let list = contacts.list(i).contacts;
+            if !list.is_empty() {
                 (force, hessian) = add_cloth_contacts(
                     force,
                     hessian,
