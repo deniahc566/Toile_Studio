@@ -7,8 +7,9 @@
 //!   square to the edge ([`DEFAULT_DART`]).
 //! - Pleat tool: a click or a tap on a straight edge gives the default pleat there
 //!   ([`DEFAULT_PLEAT`]): a knife pleat.
-//! - Select tool: a press on a dart's centre line or a pleat's fold lines selects it; a drag
-//!   moves it along its edge (`setDart`, `setPleat` in a gesture). The apex of a dart is an
+//! - Select tool: a press on a dart's centre line or a pleat's fold lines selects it
+//!   (`Engine::run_at`, in `editHit`); a drag moves it along its edge (`setDart`, `setPleat` in
+//!   a gesture). The apex of a dart is an
 //!   outline point: a drag of it changes the dart's length and angle.
 //!
 //! Drawing: a dart has its centre line, from the middle of its opening to the apex
@@ -16,17 +17,16 @@
 //! are outline. A pleat has its fold lines dashed as the fold line (the visible fold and the inner
 //! fold), its placement line solid, and a direction mark from the fold to the placement line near
 //! the edge. A selected dart or pleat is in the selection color. A folded piece shows their
-//! mirror images too.
+//! mirror images too (`Piece::dart_images`, `pleat_images`, as in `PieceGeometry`).
 //!
 //! As the rest of the canvas, this is UI state: JavaScript gets the commands and sends them to
 //! `Engine.dispatch`. Positions come in CSS px from the top-left corner of the canvas, tolerances
 //! in CSS px.
 
-use serde::Serialize;
 use toile_engine::geometry::Point;
 use toile_engine::{
     Command, DART_ANGLE, DART_LENGTH, DartId, DartShape, EdgeLine, Engine, Mirror, Piece, PieceId,
-    PleatId, PleatKind, PleatLineKind, PleatShape, PointId,
+    PleatId, PleatKind, PleatLineKind, PleatShape, PointId, Run,
 };
 use toile_render::grid::snap_step;
 use toile_render::{StrokeStyle, Strokes};
@@ -38,8 +38,8 @@ use crate::to_js;
 
 #[wasm_bindgen(typescript_custom_section)]
 const DART_TYPES: &'static str = r#"
-/** A dart or a pleat under the pointer (the Select tool, the Dart and Pleat tools). */
-export type DartHit = { kind: "dart"; piece: PieceId; dart: DartId } | { kind: "pleat"; piece: PieceId; pleat: PleatId };
+/** A dart or a pleat (the Select tool's hit and drag). */
+export type Run = { type: "dart"; id: DartId } | { type: "pleat"; id: PleatId };
 
 /** What a press of the Dart tool found: a place on an edge (the dart's middle), or nothing there. */
 export type DartStart = "edge" | "none";
@@ -78,13 +78,6 @@ struct DartPress {
     mirror: Option<Mirror>,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub(crate) enum DartHit {
-    Dart { piece: PieceId, dart: DartId },
-    Pleat { piece: PieceId, pleat: PleatId },
-}
-
 impl DartState {
     fn has_dart(&self, id: DartId) -> bool {
         self.darts.binary_search(&id).is_ok()
@@ -95,43 +88,35 @@ impl DartState {
     }
 }
 
-/// The darts and pleats of every piece (the pattern layer). `unit` is mm per CSS px for the
-/// dashes.
+/// The darts and pleats of every piece, with their images on a folded piece (the pattern layer).
+/// `unit` is mm per CSS px for the dashes.
 pub(crate) fn draw_darts(strokes: &mut Strokes, engine: &Engine, state: &DartState, unit: f64) {
     for piece in engine.pieces() {
-        let mirror = piece.mirror();
-        let images = |a: Point, b: Point| {
-            std::iter::once((a, b)).chain(mirror.map(|m| (m.point(a), m.point(b))))
-        };
-        for (dart, shape) in piece.dart_shapes() {
-            let selected = state.has_dart(dart.id());
-            let style = if selected {
-                StrokeStyle::Selection
-            } else {
-                StrokeStyle::InternalLine
-            };
-            for (a, b) in images(shape.middle, shape.apex) {
-                strokes.line(a, b, style);
-            }
-            if selected {
-                for (a, b) in images(shape.start, shape.apex).chain(images(shape.apex, shape.end)) {
+        for dart in piece.dart_images() {
+            if state.has_dart(dart.dart) {
+                for (a, b) in [
+                    (dart.middle, dart.apex),
+                    (dart.start, dart.apex),
+                    (dart.apex, dart.end),
+                ] {
                     strokes.line(a, b, StrokeStyle::Selection);
                 }
+            } else {
+                strokes.line(dart.middle, dart.apex, StrokeStyle::InternalLine);
             }
         }
-        for (pleat, shape) in piece.pleat_shapes() {
-            let selected = state.has_pleat(pleat.id());
-            for line in &shape.lines {
-                for (a, b) in images(line.from, line.to) {
-                    match (selected, line.kind) {
-                        (true, _) => strokes.line(a, b, StrokeStyle::Selection),
-                        (false, PleatLineKind::Placement) => {
-                            strokes.line(a, b, StrokeStyle::InternalLine)
-                        }
-                        (false, _) => {
-                            for (p, q) in crate::pattern_fold::dashes(a, b, unit) {
-                                strokes.line(p, q, StrokeStyle::FoldLine);
-                            }
+        for pleat in piece.pleat_images() {
+            let selected = state.has_pleat(pleat.pleat);
+            for line in &pleat.lines {
+                let (a, b) = (line.from, line.to);
+                match (selected, line.kind) {
+                    (true, _) => strokes.line(a, b, StrokeStyle::Selection),
+                    (false, PleatLineKind::Placement) => {
+                        strokes.line(a, b, StrokeStyle::InternalLine)
+                    }
+                    (false, _) => {
+                        for (p, q) in crate::pattern_fold::dashes(a, b, unit) {
+                            strokes.line(p, q, StrokeStyle::FoldLine);
                         }
                     }
                 }
@@ -141,10 +126,8 @@ pub(crate) fn draw_darts(strokes: &mut Strokes, engine: &Engine, state: &DartSta
             } else {
                 StrokeStyle::InternalLine
             };
-            for &(from, to) in &shape.arrows {
-                for (a, b) in images(from, to) {
-                    draw_arrow(strokes, a, b, style);
-                }
+            for &(from, to) in &pleat.arrows {
+                draw_arrow(strokes, from, to, style);
             }
         }
     }
@@ -191,57 +174,6 @@ pub(crate) fn draw_dart_press(strokes: &mut Strokes, state: &DartState) {
     }
 }
 
-/// The dart or pleat nearest to `at` within `tolerance` mm, and its distance (mm): a dart's
-/// centre line, a pleat's fold lines or direction marks (and their images on a folded piece). On
-/// a tie, the piece on top.
-pub(crate) fn dart_at(engine: &Engine, at: Point, tolerance: f64) -> Option<(f64, DartHit)> {
-    let mut best: Option<(f64, DartHit)> = None;
-    for piece in engine.pieces() {
-        let mirror = piece.mirror();
-        let near = |a: Point, b: Point| {
-            let d = toile_engine::geometry::distance_to_segment(at, a, b);
-            mirror.map_or(d, |m| {
-                d.min(toile_engine::geometry::distance_to_segment(
-                    at,
-                    m.point(a),
-                    m.point(b),
-                ))
-            })
-        };
-        for (dart, shape) in piece.dart_shapes() {
-            let distance = near(shape.middle, shape.apex);
-            if distance <= tolerance && best.as_ref().is_none_or(|b| distance <= b.0) {
-                best = Some((
-                    distance,
-                    DartHit::Dart {
-                        piece: piece.id(),
-                        dart: dart.id(),
-                    },
-                ));
-            }
-        }
-        for (pleat, shape) in piece.pleat_shapes() {
-            let distance = shape
-                .lines
-                .iter()
-                .map(|line| (line.from, line.to))
-                .chain(shape.arrows.iter().copied())
-                .map(|(a, b)| near(a, b))
-                .fold(f64::INFINITY, f64::min);
-            if distance <= tolerance && best.as_ref().is_none_or(|b| distance <= b.0) {
-                best = Some((
-                    distance,
-                    DartHit::Pleat {
-                        piece: piece.id(),
-                        pleat: pleat.id(),
-                    },
-                ));
-            }
-        }
-    }
-    best
-}
-
 /// The straight outline segment under `at` (within `tolerance` mm) and where on it, mm from its
 /// start: (piece, segment, edge, position, the fold mirror if `at` is on the mirrored half).
 fn edge_at(
@@ -281,19 +213,35 @@ fn dart_shape(engine: &Engine, dart: DartId) -> Option<DartShape> {
     })
 }
 
-fn pleat_shape(engine: &Engine, pleat: PleatId) -> Option<(PleatShape, &Piece)> {
+/// The current numbers of a pleat with its piece, or `None` if it is not in the project.
+fn pleat_shape(engine: &Engine, pleat: PleatId) -> Option<(&Piece, PleatShape)> {
     engine.pieces().find_map(|piece| {
         let p = piece.pleat(pleat)?;
-        Some((piece.pleat_shape(p)?, piece))
+        Some((piece, piece.pleat_shape(p)?))
     })
 }
 
-/// The command of a drag of `id` (a dart or a pleat) to the pointer at `at` (mm): its middle at the
-/// pointer's place along its edge, less `offset`, snapped to `step` mm (none: 0). `None` if it does
-/// not move.
+/// The piece of a dart or a pleat, its edge and where its middle is on it (mm), or `None` if it
+/// is not in the project.
+fn run_place(engine: &Engine, run: Run) -> Option<(&Piece, EdgeLine, f64)> {
+    match run {
+        Run::Dart(dart) => engine.pieces().find_map(|piece| {
+            let shape = piece.dart_shape(piece.dart(dart)?)?;
+            Some((piece, shape.edge, shape.size.position))
+        }),
+        Run::Pleat(pleat) => {
+            let (piece, shape) = pleat_shape(engine, pleat)?;
+            Some((piece, shape.edge, shape.size.position))
+        }
+    }
+}
+
+/// The command of a drag of `run` (a dart or a pleat) to the pointer at `at` (mm): its middle at
+/// the pointer's place along its edge, less `offset`, snapped to `step` mm (none: 0). `None` if it
+/// does not move.
 pub(crate) fn drag_command(
     engine: &Engine,
-    target: DragTarget,
+    run: Run,
     at: Point,
     offset: f64,
     step: f64,
@@ -305,8 +253,8 @@ pub(crate) fn drag_command(
             s
         }
     };
-    match target {
-        DragTarget::Dart(dart) => {
+    match run {
+        Run::Dart(dart) => {
             let shape = dart_shape(engine, dart)?;
             let position = snap(shape.edge.along_of(at) - offset);
             let size = shape.size;
@@ -318,8 +266,8 @@ pub(crate) fn drag_command(
                 angle: size.angle,
             })
         }
-        DragTarget::Pleat(pleat) => {
-            let (shape, _) = pleat_shape(engine, pleat)?;
+        Run::Pleat(pleat) => {
+            let (_, shape) = pleat_shape(engine, pleat)?;
             let position = snap(shape.edge.along_of(at) - offset);
             let size = shape.size;
             ((position - size.position).abs() > 1e-9).then_some(Command::SetPleat {
@@ -334,23 +282,8 @@ pub(crate) fn drag_command(
     }
 }
 
-/// What a Select tool drag moves along its edge.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum DragTarget {
-    Dart(DartId),
-    Pleat(PleatId),
-}
-
 #[wasm_bindgen]
 impl PatternCanvas {
-    /// The dart or pleat under the pointer at (x, y) CSS px (within `tolerance` CSS px), or null.
-    #[wasm_bindgen(js_name = dartHit, unchecked_return_type = "DartHit | null")]
-    pub fn dart_hit(&self, x: f64, y: f64, tolerance: f64) -> Result<JsValue, JsError> {
-        let at = self.view.to_mm([x, y]);
-        let tolerance = tolerance / self.view.scale();
-        to_js(&dart_at(&self.engine.borrow(), at, tolerance).map(|(_, hit)| hit))
-    }
-
     /// Sets the selected darts and pleats. UI state.
     #[wasm_bindgen(js_name = setDartSelection)]
     pub fn set_dart_selection(
@@ -374,50 +307,35 @@ impl PatternCanvas {
         Ok(())
     }
 
-    /// Starts a drag of a dart (`kind` "dart") or a pleat ("pleat") along its edge with the
-    /// pointer at (x, y) CSS px (Select tool). False if it is not in the project. Then `dragTo`
-    /// gives `setDart` or `setPleat` commands.
-    #[wasm_bindgen(js_name = dragDartStart)]
-    pub fn drag_dart_start(&mut self, kind: &str, id: f64, x: f64, y: f64) -> bool {
+    /// Starts a drag of a dart or a pleat along its edge with the pointer at (x, y) CSS px (Select
+    /// tool). False if it is not in the project. Then `dragTo` gives `setDart` or `setPleat`
+    /// commands.
+    #[wasm_bindgen(js_name = dragRunStart)]
+    pub fn drag_run_start(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Run")] run: JsValue,
+        x: f64,
+        y: f64,
+    ) -> Result<bool, JsError> {
+        let run: Run = serde_wasm_bindgen::from_value(run)
+            .map_err(|e| JsError::new(&format!("Not a dart or a pleat: {e}")))?;
         let pointer = self.view.to_mm([x, y]);
         let engine = self.engine.borrow();
-        let (target, edge, position) = match kind {
-            "dart" => {
-                let dart = DartId(id as u64);
-                let Some(shape) = dart_shape(&engine, dart) else {
-                    drop(engine);
-                    self.edit.drag = None;
-                    return false;
-                };
-                (DragTarget::Dart(dart), shape.edge, shape.size.position)
-            }
-            _ => {
-                let pleat = PleatId(id as u64);
-                let Some((shape, _)) = pleat_shape(&engine, pleat) else {
-                    drop(engine);
-                    self.edit.drag = None;
-                    return false;
-                };
-                (DragTarget::Pleat(pleat), shape.edge, shape.size.position)
-            }
+        let Some((piece, edge, position)) = run_place(&engine, run) else {
+            drop(engine);
+            self.edit.drag = None;
+            return Ok(false);
         };
         // A press on the mirrored half of a folded piece: the pointer's image moves the dart.
-        let mirror = engine
-            .pieces()
-            .find(|p| match target {
-                DragTarget::Dart(d) => p.dart(d).is_some(),
-                DragTarget::Pleat(q) => p.pleat(q).is_some(),
-            })
-            .and_then(Piece::image_mirror)
-            .filter(|m| m.side(pointer) > 0.0);
+        let mirror = piece.image_mirror().filter(|m| m.side(pointer) > 0.0);
         drop(engine);
         let at = crate::pattern_fold::flip(mirror, pointer);
-        self.edit.drag = Some(Drag::Dart {
-            target,
+        self.edit.drag = Some(Drag::Run {
+            run,
             offset: edge.along_of(at) - position,
             mirror,
         });
-        true
+        Ok(true)
     }
 
     /// A press of the Dart tool at (x, y) CSS px: on a straight edge (within `tolerance` CSS
@@ -573,22 +491,6 @@ mod tests {
     }
 
     #[test]
-    fn darts_and_pleats_are_hit_at_their_lines() {
-        let engine = engine();
-        let piece = engine.pieces().next().unwrap();
-        let (dart, pleat) = (piece.darts()[0].id(), piece.pleats()[0].id());
-        // The dart's centre line goes from (150, 200) up to (150, 120).
-        assert!(
-            matches!(dart_at(&engine, p(152.0, 160.0), 3.0), Some((_, DartHit::Dart { dart: d, .. })) if d == dart)
-        );
-        assert!(dart_at(&engine, p(160.0, 160.0), 3.0).is_none());
-        // The pleat's fold line at x = 90, from the top down 120 mm.
-        assert!(
-            matches!(dart_at(&engine, p(91.0, 60.0), 3.0), Some((_, DartHit::Pleat { pleat: q, .. })) if q == pleat)
-        );
-    }
-
-    #[test]
     fn a_drag_moves_a_dart_or_a_pleat_along_its_edge() {
         let engine = engine();
         let piece = engine.pieces().next().unwrap();
@@ -596,7 +498,7 @@ mod tests {
         // The hem runs right to left: 30 mm to the left is 30 mm more along it. Snapped to 5 mm.
         let Some(Command::SetDart {
             position, width, ..
-        }) = drag_command(&engine, DragTarget::Dart(dart), p(118.0, 190.0), 0.0, 5.0)
+        }) = drag_command(&engine, Run::Dart(dart), p(118.0, 190.0), 0.0, 5.0)
         else {
             panic!("a setDart command")
         };
@@ -604,7 +506,7 @@ mod tests {
         assert!((width - 20.0).abs() < 1e-9);
         // The grab 4 mm right of the pleat's middle: the middle follows 4 mm left of the pointer.
         let Some(Command::SetPleat { position, kind, .. }) =
-            drag_command(&engine, DragTarget::Pleat(pleat), p(154.0, 10.0), 4.0, 0.0)
+            drag_command(&engine, Run::Pleat(pleat), p(154.0, 10.0), 4.0, 0.0)
         else {
             panic!("a setPleat command")
         };
@@ -612,7 +514,7 @@ mod tests {
         assert_eq!(kind, PleatKind::Knife);
         // No move: no command.
         assert_eq!(
-            drag_command(&engine, DragTarget::Dart(dart), p(150.0, 150.0), 0.0, 0.0),
+            drag_command(&engine, Run::Dart(dart), p(150.0, 150.0), 0.0, 0.0),
             None
         );
     }

@@ -63,7 +63,7 @@ pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
 pub use id::{DartId, FabricId, InternalLineId, NotchId, PieceId, PleatId, PointId, SeamId};
 pub use mannequin::check_mannequin;
-pub use marks::{NotchHit, OutlineHit};
+pub use marks::{NotchHit, OutlineHit, RunHit};
 pub use measure::{
     FABRIC_TYPES, FabricMeasurements, FabricType, HangingTest, MeasuredValues, MeasurementError,
     MeasurementField,
@@ -73,10 +73,11 @@ pub use message::Message;
 pub use offset::{AllowanceError, MITER_LIMIT};
 pub use piece::{
     AUTOMATIC_LENGTH, Allowance, Curve, DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape,
-    DartSize, EDGE_MARGIN, EdgeLine, FullLine, FullNotch, FullSegment, GrainPlacement, Grainline,
-    InternalLine, MIN_AREA, MIN_GRAIN_LENGTH, MIN_SEGMENT_LENGTH, Mirror, NOTCH_DEPTH, Notch,
-    ON_OUTLINE_TOLERANCE, OutlineSegment, PLEAT_DEPTH, PLEAT_LENGTH, Piece, PieceGeometry, Pleat,
-    PleatKind, PleatLine, PleatLineKind, PleatShape, PleatSize, normalize_angle,
+    DartSize, EDGE_MARGIN, EdgeLine, FullDart, FullLine, FullNotch, FullPleat, FullSegment,
+    GrainPlacement, Grainline, InternalLine, MIN_AREA, MIN_GRAIN_LENGTH, MIN_SEGMENT_LENGTH,
+    Mirror, NOTCH_DEPTH, Notch, ON_OUTLINE_TOLERANCE, OutlineSegment, PLEAT_DEPTH, PLEAT_LENGTH,
+    Piece, PieceGeometry, Pleat, PleatKind, PleatLine, PleatLineKind, PleatShape, PleatSize, Run,
+    normalize_angle,
 };
 pub use placement::{
     DEFAULT_OFFSET_MM, MAX_OFFSET_MM, MAX_SHIFT_MM, MIN_OFFSET_MM, Placement, placed_positions,

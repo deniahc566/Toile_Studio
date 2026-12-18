@@ -6,7 +6,8 @@
 //! Only the half is stored (its points, segments, internal lines and notches); the mirrored half
 //! is derived, so an edit on one half changes the other. Everything that uses the shape of a
 //! piece must use the full piece: [`Piece::geometry`] (the full outline with a map back to the
-//! real segments and points, the internal lines and notches of both halves, the fold line) or
+//! real segments and points, the internal lines, notches, darts and pleats of both halves, the
+//! fold line) or
 //! [`Piece::full_path`] (the full outline only). [`Piece::path`] stays the stored half: the edit
 //! rules (area, internal lines inside, notch normals) work on it.
 //!
@@ -24,10 +25,10 @@
 
 use std::collections::BTreeMap;
 
-use super::{Curve, InternalLine, Notch, OutlineSegment, Piece, SegmentAt};
+use super::{Curve, InternalLine, Notch, OutlineSegment, Piece, PleatLine, SegmentAt};
 use crate::error::CommandError;
 use crate::geometry::{Path, Point, Segment};
-use crate::id::{IdSource, InternalLineId, NotchId, PointId};
+use crate::id::{DartId, IdSource, InternalLineId, NotchId, PleatId, PointId};
 
 /// A point farther than this across the fold line (mm) is on the other side.
 const SIDE_TOLERANCE: f64 = 1e-6;
@@ -140,6 +141,31 @@ pub struct FullNotch {
     pub inward: Point,
 }
 
+/// A dart of the full piece (ticket 47): a real dart (whose points are in order), or the mirror
+/// image of one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FullDart {
+    pub dart: DartId,
+    pub mirrored: bool,
+    /// The middle of its opening on the edge line and its apex (its centre line), and the ends of
+    /// its legs on the edge, mm.
+    pub middle: Point,
+    pub apex: Point,
+    pub start: Point,
+    pub end: Point,
+}
+
+/// A pleat of the full piece (ticket 47): a real pleat (whose points are in order), or the mirror
+/// image of one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FullPleat {
+    pub pleat: PleatId,
+    pub mirrored: bool,
+    /// Its fold and placement lines and its direction marks, as in `PleatShape`, mm.
+    pub lines: Vec<PleatLine>,
+    pub arrows: Vec<(Point, Point)>,
+}
+
 /// The shape of a whole piece: what every consumer of a piece's geometry uses (the canvas, the
 /// sizes in the inspector, the hit tests, the mesher, and later the 3D view and the export). For
 /// a piece without a fold line it is the stored outline, internal lines and notches; for a folded
@@ -156,6 +182,10 @@ pub struct PieceGeometry {
     pub internal_lines: Vec<FullLine>,
     /// The real notches, then their images.
     pub notches: Vec<FullNotch>,
+    /// The real darts, then their images (ticket 47).
+    pub darts: Vec<FullDart>,
+    /// The real pleats, then their images (ticket 47).
+    pub pleats: Vec<FullPleat>,
     /// The fold line (the two ends of the fold segment), mm, or `None`.
     pub fold: Option<(Point, Point)>,
 }
@@ -258,6 +288,8 @@ impl Piece {
             segments,
             internal_lines,
             notches,
+            darts: self.dart_images(),
+            pleats: self.pleat_images(),
             fold: self.mirror().and(self.fold_line()),
         }
     }
@@ -404,6 +436,76 @@ impl Piece {
                 .map(|(id, path, _)| (*id, mirror.path(path), path))
                 .filter(|(_, image, path)| image != *path)
                 .map(|(id, image, _)| (id, image, true))
+                .collect();
+            out.extend(images);
+        }
+        out
+    }
+
+    /// Each dart whose points are in order, then for a folded piece the image of each one
+    /// (ticket 47).
+    pub fn dart_images(&self) -> Vec<FullDart> {
+        let mut out: Vec<FullDart> = self
+            .dart_shapes()
+            .map(|(dart, shape)| FullDart {
+                dart: dart.id(),
+                mirrored: false,
+                middle: shape.middle,
+                apex: shape.apex,
+                start: shape.start,
+                end: shape.end,
+            })
+            .collect();
+        if let Some(mirror) = self.mirror() {
+            let images: Vec<_> = out
+                .iter()
+                .map(|dart| FullDart {
+                    dart: dart.dart,
+                    mirrored: true,
+                    middle: mirror.point(dart.middle),
+                    apex: mirror.point(dart.apex),
+                    start: mirror.point(dart.start),
+                    end: mirror.point(dart.end),
+                })
+                .collect();
+            out.extend(images);
+        }
+        out
+    }
+
+    /// Each pleat whose points are in order, then for a folded piece the image of each one
+    /// (ticket 47).
+    pub fn pleat_images(&self) -> Vec<FullPleat> {
+        let mut out: Vec<FullPleat> = self
+            .pleat_shapes()
+            .map(|(pleat, shape)| FullPleat {
+                pleat: pleat.id(),
+                mirrored: false,
+                lines: shape.lines,
+                arrows: shape.arrows,
+            })
+            .collect();
+        if let Some(mirror) = self.mirror() {
+            let images: Vec<_> = out
+                .iter()
+                .map(|pleat| FullPleat {
+                    pleat: pleat.pleat,
+                    mirrored: true,
+                    lines: pleat
+                        .lines
+                        .iter()
+                        .map(|line| PleatLine {
+                            from: mirror.point(line.from),
+                            to: mirror.point(line.to),
+                            ..*line
+                        })
+                        .collect(),
+                    arrows: pleat
+                        .arrows
+                        .iter()
+                        .map(|&(a, b)| (mirror.point(a), mirror.point(b)))
+                        .collect(),
+                })
                 .collect();
             out.extend(images);
         }

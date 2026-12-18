@@ -952,6 +952,45 @@ mod tests {
         );
     }
 
+    #[test]
+    fn darts_and_pleats_are_hit_at_their_lines_and_their_images() {
+        let (mut engine, id, [a, b, c, _]) = engine();
+        engine.apply(add_dart(c, 150.0, 20.0, 80.0)).unwrap();
+        engine
+            .apply(Command::AddPleat {
+                segment: a,
+                position: 100.0,
+                kind: PleatKind::Knife,
+                depth: 20.0,
+                length: 120.0,
+                reverse: false,
+            })
+            .unwrap();
+        let piece = piece(&engine, id);
+        let dart = crate::Run::Dart(piece.darts()[0].id());
+        let pleat = crate::Run::Pleat(piece.pleats()[0].id());
+        let hit = |engine: &Engine, x: f64, y: f64| engine.run_at(p(x, y), 3.0).map(|h| h.run);
+        // The dart's centre line goes from (150, 200) up to (150, 120).
+        assert_eq!(hit(&engine, 152.0, 160.0), Some(dart));
+        assert_eq!(hit(&engine, 160.0, 160.0), None);
+        // The pleat's fold line at x = 90, from the top down 120 mm.
+        assert_eq!(hit(&engine, 91.0, 60.0), Some(pleat));
+        assert_eq!(engine.run_at(p(f64::NAN, 60.0), 3.0), None);
+        // Folded along B -> C (x = 300): the images are in the geometry and give the real ones.
+        engine.apply(Command::SetFold { segment: b }).unwrap();
+        assert_eq!(hit(&engine, 452.0, 160.0), Some(dart));
+        assert_eq!(hit(&engine, 509.0, 60.0), Some(pleat));
+        let geometry = engine.piece(id).unwrap().geometry();
+        let mirrored = |flags: Vec<bool>| flags == [false, true];
+        assert!(mirrored(
+            geometry.darts.iter().map(|d| d.mirrored).collect()
+        ));
+        assert!(mirrored(
+            geometry.pleats.iter().map(|q| q.mirrored).collect()
+        ));
+        assert!(close(geometry.darts[1].apex, p(450.0, 120.0)));
+    }
+
     /// A version 12 file: a piece with a dart on its hem and a knife pleat on its top.
     const VERSION_12: &str = r#"{
   "format": "toile",

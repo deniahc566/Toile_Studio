@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type {
   Command,
-  DartId,
   DraftClick,
   DraftSnapshot,
   EditHit,
   HandleEnd,
   NotchId,
   PieceId,
-  PleatId,
   PointId,
+  Run,
 } from '../generated/toile_web.js';
 import { InputSession, PALM_MS, PointerPolicy, type PolicyClock } from '../input/pointer-policy.svelte.js';
 import { Navigation } from '../pattern/navigation.js';
@@ -27,8 +26,8 @@ class FakeCanvas implements ToolCanvas, EditCanvas {
     [70, { kind: 'handle', piece: 1, segment: 3, handle: 'start' }],
     [90, { kind: 'piece', piece: 1 }],
     [110, { kind: 'notch', piece: 1, notch: 7 }],
-    [150, { kind: 'dart', piece: 1, dart: 8 }],
-    [170, { kind: 'pleat', piece: 1, pleat: 9 }],
+    [150, { kind: 'run', piece: 1, run: { type: 'dart', id: 8 } }],
+    [170, { kind: 'run', piece: 1, run: { type: 'pleat', id: 9 } }],
   ]);
   inside: PointId[] = [2, 3];
 
@@ -81,8 +80,8 @@ class FakeCanvas implements ToolCanvas, EditCanvas {
     this.calls.push(`drag notch ${notch}`);
     return true;
   }
-  dragDartStart(kind: 'dart' | 'pleat', id: DartId | PleatId) {
-    this.calls.push(`drag ${kind} ${id}`);
+  dragRunStart(run: Run) {
+    this.calls.push(`drag ${run.type} ${run.id}`);
     return true;
   }
   dragTo(x: number, y: number): Command {
@@ -99,8 +98,7 @@ class FakeHost implements EditHost {
   selectedPoints: PointId[] = [];
   selectedSegments: PointId[] = [];
   selectedNotches: NotchId[] = [];
-  selectedDarts: DartId[] = [];
-  selectedPleats: PleatId[] = [];
+  selectedRuns: Run[] = [];
   edits: string[] = [];
   inserted: [PointId, number][] = [];
   get movingPoints() {
@@ -124,13 +122,12 @@ class FakeHost implements EditHost {
     this.selectedNotches = notches;
     this.selected = notches.length ? [...new Set([...pieces, 1])] : pieces;
   }
-  selectDarts(darts: DartId[], pleats: PleatId[], pieces: PieceId[] = []) {
+  selectRuns(runs: Run[], pieces: PieceId[] = []) {
     this.selectedPoints = [];
     this.selectedSegments = [];
     this.selectedNotches = [];
-    this.selectedDarts = darts;
-    this.selectedPleats = pleats;
-    this.selected = darts.length || pleats.length ? [...new Set([...pieces, 1])] : pieces;
+    this.selectedRuns = runs;
+    this.selected = runs.length ? [...new Set([...pieces, 1])] : pieces;
   }
   addPiece() {
     return true;
@@ -271,18 +268,22 @@ describe('Select tool: points and segments', () => {
 
   it('a click selects a dart or a pleat (Shift adds it) and a drag moves it along its edge (ticket 47)', () => {
     const { tools, host, canvas } = setup();
+    const dart: Run = { type: 'dart', id: 8 };
+    const pleat: Run = { type: 'pleat', id: 9 };
     click(tools, 150);
-    expect([host.selectedDarts, host.selectedPleats, host.selected]).toEqual([[8], [], [1]]);
+    expect([host.selectedRuns, host.selected]).toEqual([[dart], [1]]);
     click(tools, 170, { shiftKey: true });
-    expect([host.selectedDarts, host.selectedPleats]).toEqual([[8], [9]]);
+    expect(host.selectedRuns).toEqual([dart, pleat]);
+    click(tools, 170, { shiftKey: true });
+    expect(host.selectedRuns).toEqual([dart]);
     click(tools, 170);
-    expect([host.selectedDarts, host.selectedPleats]).toEqual([[], [9]]);
+    expect(host.selectedRuns).toEqual([pleat]);
     tools.pointerDown(mouse(150));
     tools.pointerMove(mouse(160));
     tools.pointerUp(mouse(160));
     expect(canvas.calls).toEqual(['drag dart 8', 'drag end']);
     expect(host.edits).toEqual(['beginGesture', 'move 160', 'commitGesture']);
-    expect(host.selectedDarts).toEqual([8]);
+    expect(host.selectedRuns).toEqual([dart]);
     // Esc puts back the project.
     tools.pointerDown(mouse(170));
     tools.pointerMove(mouse(190));
@@ -393,7 +394,7 @@ describe('finger edit drags (ticket 23): the pointer policy, navigation and the 
     drag(1, 150, 170, 180);
     expect(canvas.calls).toEqual(['drag dart 8', 'drag end']);
     expect(host.edits).toEqual(['beginGesture', 'move 170', 'move 180', 'commitGesture']);
-    expect(host.selectedDarts).toEqual([8]);
+    expect(host.selectedRuns).toEqual([{ type: 'dart', id: 8 }]);
     expect(pans).toEqual([]);
   });
 

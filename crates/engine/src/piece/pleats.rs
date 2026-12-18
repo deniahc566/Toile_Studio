@@ -186,6 +186,13 @@ pub struct PleatLine {
     pub to: Point,
 }
 
+impl PleatLine {
+    /// The line as an open path, mm (the mesher follows it, as an internal line).
+    pub fn path(&self) -> Path {
+        open_line(self.from, self.to)
+    }
+}
+
 /// What a pleat is now: its edge and numbers, from its points.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PleatShape {
@@ -277,24 +284,6 @@ impl Piece {
         self.pleats
             .iter()
             .filter_map(move |pleat| Some((pleat, self.pleat_shape_with(pleat, clockwise)?)))
-    }
-
-    /// The fold lines of the pleats as open paths, mm, then for a folded piece their mirror
-    /// images: what the mesher follows (ticket 11's internal lines). The flag is true for an image.
-    pub fn pleat_line_images(&self) -> Vec<(Path, bool)> {
-        let mut out: Vec<(Path, bool)> = self
-            .pleat_shapes()
-            .flat_map(|(_, shape)| shape.lines)
-            .map(|line| (open_line(line.from, line.to), false))
-            .collect();
-        if let Some(mirror) = self.mirror() {
-            let images: Vec<_> = out
-                .iter()
-                .map(|(path, _)| (mirror.path(path), true))
-                .collect();
-            out.extend(images);
-        }
-        out
     }
 
     /// Adds the pleat `id` on the straight outline segment that starts at `segment`, with the

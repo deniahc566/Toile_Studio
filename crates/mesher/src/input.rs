@@ -53,10 +53,11 @@ impl MeshInput {
             .into_iter()
             .map(|line| line.path)
             .collect();
-        // The fold lines of the pleats (ticket 47), so the cloth folds along mesh edges there.
+        // The lines of the pleats (ticket 47), so the cloth folds along mesh edges there.
+        let pleat_lines = geometry.pleats.iter().flat_map(|pleat| &pleat.lines);
         input
             .internal_lines
-            .extend(piece.pleat_line_images().into_iter().map(|(path, _)| path));
+            .extend(pleat_lines.map(|line| line.path()));
         input
     }
 

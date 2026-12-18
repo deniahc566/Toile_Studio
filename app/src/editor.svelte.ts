@@ -32,6 +32,7 @@ import type {
   PleatSnapshot,
   PointId,
   PointSnapshot,
+  Run,
   SegmentKind,
   SegmentSnapshot,
 } from './generated/toile_web.js';
@@ -189,6 +190,11 @@ export class Editor implements EditHost, MarkHost, DartHost {
   readonly selectedDarts: DartId[] = $derived(this.selectedDartInfo.map((dart) => dart.id));
   readonly selectedPleatInfo: PleatSnapshot[] = $derived(this.#present(this.#pleats, this.#index.pleats));
   readonly selectedPleats: PleatId[] = $derived(this.selectedPleatInfo.map((pleat) => pleat.id));
+  /** The selected darts, then the selected pleats, as runs (the Select tool). */
+  readonly selectedRuns: Run[] = $derived([
+    ...this.selectedDarts.map((id): Run => ({ type: 'dart', id })),
+    ...this.selectedPleats.map((id): Run => ({ type: 'pleat', id })),
+  ]);
   /** The internal lines that have a selected segment. */
   readonly selectedLines: InternalLineId[] = $derived([
     ...new Set(this.selectedSegmentInfo.flatMap((s) => (s.line === undefined ? [] : [s.line]))),
@@ -285,6 +291,12 @@ export class Editor implements EditHost, MarkHost, DartHost {
     this.#notches = [];
     this.#darts = [...new Set(darts)];
     this.#pleats = [...new Set(pleats)];
+  }
+
+  /** Selects darts and pleats given as runs (the Select tool): see selectDarts. */
+  selectRuns(runs: Run[], pieces: PieceId[] = []): void {
+    const ids = (type: Run['type']) => runs.flatMap((run) => (run.type === type ? [run.id] : []));
+    this.selectDarts(ids('dart'), ids('pleat'), pieces);
   }
 
   clearSelection(): void {

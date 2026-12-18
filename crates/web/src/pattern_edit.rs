@@ -12,7 +12,7 @@
 
 use serde::Serialize;
 use toile_engine::geometry::{Path, Point, Rect, Segment};
-use toile_engine::{Command, Engine, HandleEnd, Mirror, NotchId, PieceId, PointId};
+use toile_engine::{Command, Engine, HandleEnd, Mirror, NotchId, PieceId, PointId, Run};
 use toile_render::grid::snap_step;
 use toile_render::{StrokeStyle, Strokes};
 use wasm_bindgen::prelude::*;
@@ -27,8 +27,7 @@ export type EditHit =
   | { kind: "handle"; piece: PieceId; segment: PointId; handle: HandleEnd }
   | { kind: "point"; piece: PieceId; point: PointId }
   | { kind: "notch"; piece: PieceId; notch: NotchId }
-  | { kind: "dart"; piece: PieceId; dart: DartId }
-  | { kind: "pleat"; piece: PieceId; pleat: PleatId }
+  | { kind: "run"; piece: PieceId; run: Run }
   | { kind: "segment"; piece: PieceId; segment: PointId; t: number }
   | { kind: "piece"; piece: PieceId };
 
@@ -63,13 +62,10 @@ enum EditHit {
         piece: PieceId,
         notch: NotchId,
     },
-    Dart {
+    /// A dart or a pleat (ticket 47).
+    Run {
         piece: PieceId,
-        dart: toile_engine::DartId,
-    },
-    Pleat {
-        piece: PieceId,
-        pleat: toile_engine::PleatId,
+        run: Run,
     },
     Segment {
         piece: PieceId,
@@ -126,8 +122,8 @@ pub(crate) enum Drag {
     Notch { notch: NotchId },
     /// A dart or a pleat follows the pointer along its edge (ticket 47): its middle at the
     /// pointer's place along the edge, less `offset` (mm, where it was grabbed).
-    Dart {
-        target: crate::pattern_darts::DragTarget,
+    Run {
+        run: Run,
         offset: f64,
         /// The fold mirror when the drag started on the mirrored half (the pointer is mirrored).
         mirror: Option<Mirror>,
@@ -300,15 +296,14 @@ impl PatternCanvas {
                 .or_else(|| {
                     // A dart or a pleat, or a segment: the nearer (ticket 47).
                     let segment = engine.segment_at(at, tolerance);
-                    let dart = crate::pattern_darts::dart_at(&engine, at, tolerance)
-                        .filter(|(d, _)| segment.is_none_or(|s| *d < s.distance));
-                    match dart {
-                        Some((_, crate::pattern_darts::DartHit::Dart { piece, dart })) => {
-                            Some(EditHit::Dart { piece, dart })
-                        }
-                        Some((_, crate::pattern_darts::DartHit::Pleat { piece, pleat })) => {
-                            Some(EditHit::Pleat { piece, pleat })
-                        }
+                    match engine
+                        .run_at(at, tolerance)
+                        .filter(|r| segment.is_none_or(|s| r.distance < s.distance))
+                    {
+                        Some(r) => Some(EditHit::Run {
+                            piece: r.piece,
+                            run: r.run,
+                        }),
                         None => segment.map(|s| EditHit::Segment {
                             piece: s.piece,
                             segment: s.segment,
@@ -461,13 +456,13 @@ impl PatternCanvas {
                 let flatten = (0.25 / self.view.scale()).clamp(1e-3, 0.5);
                 crate::pattern_marks::notch_drag_command(&engine, *notch, at, flatten)
             }
-            Some(Drag::Dart {
-                target,
+            Some(Drag::Run {
+                run,
                 offset,
                 mirror,
             }) => {
                 let at = crate::pattern_fold::flip(*mirror, at);
-                crate::pattern_darts::drag_command(&engine, *target, at, *offset, self.edge_snap())
+                crate::pattern_darts::drag_command(&engine, *run, at, *offset, self.edge_snap())
             }
         };
         to_js(&command)

@@ -20,7 +20,7 @@ use crate::command::Command;
 use crate::error::CommandError;
 use crate::geometry::{Point, distance_to_segment};
 use crate::id::{IdSource, InternalLineId, NotchId, PieceId, PointId};
-use crate::piece::{NOTCH_DEPTH, Piece};
+use crate::piece::{NOTCH_DEPTH, Piece, Run};
 use crate::project::Project;
 use crate::snapshot::{PointSnapshot, SegmentSnapshot};
 
@@ -73,6 +73,15 @@ pub struct GrainlineSnapshot {
 pub struct NotchHit {
     pub piece: PieceId,
     pub notch: NotchId,
+    /// mm.
+    pub distance: f64,
+}
+
+/// A dart or a pleat under the pointer (ticket 47).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RunHit {
+    pub piece: PieceId,
+    pub run: Run,
     /// mm.
     pub distance: f64,
 }
@@ -307,6 +316,40 @@ impl Engine {
                     best = Some(NotchHit {
                         piece: piece.id(),
                         notch,
+                        distance,
+                    });
+                }
+            }
+        }
+        best
+    }
+
+    /// The nearest dart or pleat within `tolerance` mm of `at` (ticket 47): the distance to a
+    /// dart's centre line, or to a pleat's fold lines and direction marks (on a folded piece also
+    /// their images, which give the real dart or pleat). On a tie, the piece on top.
+    pub fn run_at(&self, at: Point, tolerance: f64) -> Option<RunHit> {
+        if !at.is_finite() {
+            return None;
+        }
+        let mut best: Option<RunHit> = None;
+        for piece in self.pieces() {
+            let darts = piece.dart_images().into_iter().map(|dart| {
+                let distance = distance_to_segment(at, dart.middle, dart.apex);
+                (Run::Dart(dart.dart), distance)
+            });
+            let pleats = piece.pleat_images().into_iter().map(|pleat| {
+                let lines = pleat.lines.iter().map(|line| (line.from, line.to));
+                let distance = lines
+                    .chain(pleat.arrows.iter().copied())
+                    .map(|(a, b)| distance_to_segment(at, a, b))
+                    .fold(f64::INFINITY, f64::min);
+                (Run::Pleat(pleat.pleat), distance)
+            });
+            for (run, distance) in darts.chain(pleats) {
+                if distance <= tolerance && best.is_none_or(|b| distance <= b.distance) {
+                    best = Some(RunHit {
+                        piece: piece.id(),
+                        run,
                         distance,
                     });
                 }
