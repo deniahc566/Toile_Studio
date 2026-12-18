@@ -93,11 +93,15 @@ export async function collideChecks(h) {
     const after = await page.evaluate(() => window.__toileSimulation.info());
     assert.ok(after.carried, 'the cloth went on from its state');
     assert.deepEqual(await layers(), [0, 1]);
-    // The Simulation menu: the cloth collision is on; off is one undo step, and the cloth goes on
-    // from its state without it.
+    // The Simulation menu: the cloth collision is on (the file turns it on; off by default, with
+    // a hint that the layers need it); off is one undo step, and the cloth goes on from its state
+    // without it. The inspector's layer field then says that the layers have no effect.
+    const note = page.getByText('The layers have no effect while Collide cloth with cloth (Simulation menu) is off.');
+    assert.equal(await note.count(), 0);
     await page.getByRole('button', { name: 'Simulation', exact: true }).click();
     const collide = page.getByRole('menuitemcheckbox', { name: 'Collide cloth with cloth', exact: true });
     assert.equal(await collide.getAttribute('aria-checked'), 'true');
+    assert.equal(await collide.getAttribute('aria-describedby').then((id) => page.locator(`[id="${id}"]`).textContent()), 'The layers have an effect only when this is on.');
     await axe(page, 'the Simulation menu');
     await collide.click();
     await page.getByRole('menu').first().waitFor({ state: 'detached' });
@@ -108,6 +112,7 @@ export async function collideChecks(h) {
     await page.getByRole('button', { name: 'Simulation', exact: true }).click();
     assert.equal(await collide.getAttribute('aria-checked'), 'false');
     await page.keyboard.press('Escape');
+    await note.waitFor();
     assert.deepEqual(problems, []);
     await context.close();
   });

@@ -4,7 +4,8 @@ point, the offset from the body, the rotation, Mirror, the layer (ticket 46), Pl
 (each piece at the point for its name, for example "Sleeve" on an arm) and Remove from avatar.
 Every value is a command (one undo step); the fields show the engine snapshot. With more than one
 piece selected, a placement point puts all of them there (each keeps its offset, rotation and
-Mirror), and the layer puts all of them on it (the field shows the first one's).
+Mirror), and the layer puts all of them on it (the field shows the first one's). While the
+project's cloth collision is off (the default), a note says that the layers have no effect.
 
 "Placement point" is the UI word for an arrangement point (design-system/project/01-writing.md).
 -->
@@ -113,6 +114,9 @@ Mirror), and the layer puts all of them on it (the field shows the first one's).
         bind:value={() => pieces[0]?.layer ?? 0, (layer) => editor.setLayer(editor.selected, Math.round(layer))}
       />
     </Prop>
+    {#if !engine.snapshot?.project?.clothCollision}
+      <p class="note">{t('layer.offNote')}</p>
+    {/if}
     <div class="tl-section__actions">
       {#if placed.length < pieces.length}
         <Button

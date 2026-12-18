@@ -12,7 +12,7 @@ async function collideItem() {
   const menu = within(await screen.findByRole('menu', { hidden: true }));
   const item = menu
     .getAllByRole('menuitemcheckbox', { hidden: true })
-    .find((el) => el.textContent?.trim() === 'Collide cloth with cloth');
+    .find((el) => el.getAttribute('aria-label') === 'Collide cloth with cloth');
   expect(item).toBeDefined();
   return item as HTMLElement;
 }
@@ -37,19 +37,22 @@ async function setup() {
 }
 
 describe('The cloth collision in the Simulation menu (ticket 46)', () => {
-  it('is on in a new project; each change is one undo step', async () => {
+  it('is off in a new project, says what the layers need; each change is one undo step', async () => {
     const { engine, user } = await setup();
     flushSync();
     await user.click(screen.getByRole('button', { name: 'Simulation' }));
     const item = await collideItem();
-    expect(item.getAttribute('aria-checked')).toBe('true');
+    expect(item.getAttribute('aria-checked')).toBe('false');
+    expect(item.getAttribute('aria-label')).toBe('Collide cloth with cloth');
+    const hint = document.getElementById(item.getAttribute('aria-describedby') ?? '');
+    expect(hint?.textContent).toBe('The layers have an effect only when this is on.');
     await user.click(item);
-    expect(engine.snapshot!.project!.clothCollision).toBe(false);
+    expect(engine.snapshot!.project!.clothCollision).toBe(true);
     expect(engine.snapshot!.undo).toBe('undo.changeClothCollision');
     await user.click(screen.getByRole('button', { name: 'Simulation' }));
-    const off = await collideItem();
-    expect(off.getAttribute('aria-checked')).toBe('false');
+    const on = await collideItem();
+    expect(on.getAttribute('aria-checked')).toBe('true');
     engine.dispatch({ type: 'undo' });
-    expect(engine.snapshot!.project!.clothCollision).toBe(true);
+    expect(engine.snapshot!.project!.clothCollision).toBe(false);
   });
 });

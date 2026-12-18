@@ -23,6 +23,7 @@ export const en = {
   'simulation.pause': 'Pause simulation',
   'simulation.reset': 'Reset simulation',
   'simulation.clothCollision': 'Collide cloth with cloth',
+  'simulation.clothCollisionHint': 'The layers have an effect only when this is on.',
   'simulation.resetCaption': 'Reset',
 
   'file.newProject': 'New project',
@@ -346,6 +347,7 @@ export const en = {
   'layer.title': 'Layer',
   'layer.label': 'Layer of the piece in the cloth',
   'layer.item': 'Layer {layer}',
+  'layer.offNote': 'The layers have no effect while Collide cloth with cloth (Simulation menu) is off.',
 
   'mannequin.title': 'Avatar',
   'mannequin.height': 'Height',

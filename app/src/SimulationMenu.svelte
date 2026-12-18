@@ -1,4 +1,4 @@
-<!-- The Simulation menu of the menu bar (ticket 13): Simulate or pause, and reset. The key is in App. And the project's cloth collision (ticket 46): on, the cloth collides with itself and with its other pieces; off, only with the avatar (faster). -->
+<!-- The Simulation menu of the menu bar (ticket 13): Simulate or pause, and reset. The key is in App. And the project's cloth collision (ticket 46): on, the cloth collides with itself and with its other pieces; off (the default), only with the avatar (faster), and the layers do nothing. -->
 <script lang="ts">
   import Pause from '@lucide/svelte/icons/pause';
   import Play from '@lucide/svelte/icons/play';
@@ -47,8 +47,9 @@
   <MenuSeparator />
   <MenuItem
     label={t('simulation.clothCollision')}
-    checked={project?.clothCollision ?? true}
+    hint={t('simulation.clothCollisionHint')}
+    checked={project?.clothCollision ?? false}
     disabled={!project}
-    onSelect={() => engine.dispatch({ type: 'setClothCollision', on: !(project?.clothCollision ?? true) })}
+    onSelect={() => engine.dispatch({ type: 'setClothCollision', on: !(project?.clothCollision ?? false) })}
   />
 </Menu>

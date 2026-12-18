@@ -220,7 +220,8 @@ fn two_sheets_dropped_on_each_other_stay_apart() {
             0,
         ),
         piece(2, &upper, fabric, flat(&upper, 1.015), Vec::new(), 0),
-    ]);
+    ])
+    .with_cloth_collision(true);
     let mut solver = CpuSolver::new(setup, SimParams::default());
     let mut lowest = f32::MAX;
     for frame in 0..300 {
@@ -275,7 +276,8 @@ fn a_piece_of_a_higher_layer_found_inside_a_lower_one_goes_out_through_it() {
                 0,
             ),
             piece(2, &upper, fabric, flat(&upper, 0.9985), Vec::new(), layer),
-        ]);
+        ])
+        .with_cloth_collision(true);
         setup.body = Some(floor_body());
         let mut solver = CpuSolver::new(setup, SimParams::default());
         for _ in 0..240 {
@@ -330,6 +332,7 @@ fn a_piece_of_a_higher_layer_placed_on_a_lower_one_starts_outside_it() {
             ),
             piece(2, &upper, fabric, flat(&upper, start), Vec::new(), 1),
         ])
+        .with_cloth_collision(true)
         .with_body(floor_body());
         let solver = CpuSolver::new(setup, SimParams::default());
         let first = lowest_gap(&solver, &lower, &upper);
@@ -479,7 +482,9 @@ fn the_sample_bodice_with_a_facing_on_layer_1_rests_with_the_facing_outside() {
     let seams = cloth_seams(&engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
     let body = Arc::new(Body::of_shape(Shape::sample()));
-    let setup = ClothSetup::sewn(&pieces, &seams).with_body(body.clone());
+    let setup = ClothSetup::sewn(&pieces, &seams)
+        .with_cloth_collision(true)
+        .with_body(body.clone());
     let gap = contact_distance(&Fabric::default()) / 2.0
         + contact_distance(&Fabric::preset("silk-satin").unwrap()) / 2.0;
     let mut solver = CpuSolver::new(setup, SimParams::default());
@@ -582,7 +587,9 @@ fn sample_setup(key: &str) -> ClothSetup {
         .collect();
     let seams = toile_sim::cloth_seams(&engine, &pieces);
     toile_sim::unpin_sewn(&mut pieces, &seams);
-    ClothSetup::sewn(&pieces, &seams).with_body(Arc::new(Body::of_shape(Shape::sample())))
+    ClothSetup::sewn(&pieces, &seams)
+        .with_cloth_collision(true)
+        .with_body(Arc::new(Body::of_shape(Shape::sample())))
 }
 
 /// The bits of a contact (so that two lists compare bit for bit).
@@ -606,7 +613,8 @@ fn the_search_finds_the_lists_of_the_search_slot_by_slot() {
     // the shader): the same lists, bit for bit, every 20 frames of the sewing and the drape.
     use toile_sim::collide::{ClothContacts, Collision};
     let (mesh, positions, pins, _) = folded_strip();
-    let strip = ClothSetup::build(&[piece(1, &mesh, Fabric::COTTON, positions, pins, 0)]);
+    let strip = ClothSetup::build(&[piece(1, &mesh, Fabric::COTTON, positions, pins, 0)])
+        .with_cloth_collision(true);
     for (name, setup) in [
         ("folded strip", strip),
         ("bodice", sample_setup("bodice")),
@@ -696,7 +704,8 @@ fn two_sheets_sewn_at_an_edge_and_lying_on_each_other_push_apart_near_the_seam()
             piece(2, &upper, fabric, flat(&upper, 1.003), Vec::new(), 0),
         ],
         &[seam],
-    );
+    )
+    .with_cloth_collision(true);
     let mut solver = CpuSolver::new(setup, SimParams::default());
     let (mut touching, mut lowest) = (0, f32::MAX);
     // The sheet's vertices more than 20 mm from the seam in the pattern, over the drum.

@@ -609,6 +609,11 @@ pub(crate) mod tests {
                 setup: Box::new(setup.clone()),
                 body: true,
             },
+            Request::Setup {
+                params: SimParams::INTERACTIVE,
+                setup: Box::new(setup.clone().with_cloth_collision(true)),
+                body: false,
+            },
             Request::Clear,
             Request::Reset,
             Request::State(state),

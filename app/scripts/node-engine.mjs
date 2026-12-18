@@ -56,7 +56,7 @@ export async function openProjectFile(page, bytes, name) {
 /**
  * The file of the layers project (ticket 46): a 300 × 400 mm front and a 200 × 200 mm piece on
  * layer 1, both on the front torso (the second over the middle of the first), not sewn: each
- * hangs from its top corners.
+ * hangs from its top corners. The cloth collision is on (off by default).
  */
 export async function layersFile() {
   return projectFile((dispatch) => {
@@ -71,5 +71,7 @@ export async function layersFile() {
     const pieces = snapshot.project.pieces.map((p) => p.id);
     dispatch({ type: 'placePieces', pieces, point: 'torso-front' });
     dispatch({ type: 'setPieceLayer', pieces: [pieces[1]], layer: 1 });
+    // The cloth collision is off by default: these checks need it.
+    dispatch({ type: 'setClothCollision', on: true });
   });
 }

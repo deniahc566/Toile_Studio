@@ -275,9 +275,10 @@ pub struct ClothSetup {
     /// `slot_count + 1` offsets into this array, then the entries (see the module docs).
     pub adjacency: Vec<u32>,
     pub pieces: Vec<PieceSlots>,
-    /// The cloth collides with itself and its other pieces (ticket 46): on in
-    /// [`ClothSetup::sewn`], set by [`ClothSetup::with_cloth_collision`]. The solvers make the
-    /// broad phase's data ([`crate::collide::Collision::new`]) where they run.
+    /// The cloth collides with itself and its other pieces (ticket 46): off after
+    /// [`ClothSetup::sewn`] (the project's default), set by [`ClothSetup::with_cloth_collision`].
+    /// The solvers make the broad phase's data ([`crate::collide::Collision::new`]) where they
+    /// run.
     pub collide: bool,
 }
 
@@ -379,7 +380,7 @@ impl ClothSetup {
                 .collect(),
             colors: ranges,
             adjacency: Vec::new(),
-            collide: true,
+            collide: false,
             pieces: globals
                 .pieces
                 .into_iter()
@@ -394,7 +395,7 @@ impl ClothSetup {
     }
 
     /// The cloth with its collision with itself and its other pieces on or off (ticket 46: the
-    /// project's switch; on after [`ClothSetup::sewn`]). Before [`ClothSetup::with_body`], which
+    /// project's switch; off after [`ClothSetup::sewn`]). Before [`ClothSetup::with_body`], which
     /// moves the layers apart only in a cloth that collides.
     pub fn with_cloth_collision(mut self, on: bool) -> ClothSetup {
         debug_assert!(

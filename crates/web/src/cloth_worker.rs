@@ -358,8 +358,8 @@ mod tests {
             .filter(|&v| mesh.positions[v as usize].x <= 80.0)
             .collect();
         let setup =
-            ClothSetup::build(&[piece(&mesh, Fabric::COTTON, (warp, weft), positions, pins)]);
-        assert!(setup.collide);
+            ClothSetup::build(&[piece(&mesh, Fabric::COTTON, (warp, weft), positions, pins)])
+                .with_cloth_collision(true);
         let params = SimParams::default();
         let mut reference = CpuSolver::new(setup.clone(), params);
         let mut runner = ClothRunner::default();

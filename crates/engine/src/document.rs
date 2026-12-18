@@ -49,8 +49,8 @@
 //!
 //! - `format` is always `"toile"`. `version` is [`FILE_VERSION`] when this engine writes the file.
 //! - A folded piece (ticket 09) also has `"fold"`: its fold segment by its start point. A piece
-//!   above layer 0 (ticket 46) has `"layer"`, and a project without cloth collision (ticket 46)
-//!   has `"clothCollision": false`.
+//!   above layer 0 (ticket 46) has `"layer"`, and a project with the cloth collision on (ticket
+//!   46) has `"clothCollision": true`.
 //! - `nextId` is the engine's ID counter, so new pieces and points never get an ID of the file.
 //!   If it is too small (a file edited by hand), the engine uses the largest ID + 1.
 //! - `project` is the serde shape of `Project` and its parts (camelCase; enums tagged with
@@ -81,7 +81,7 @@
 //!   of the older versions.
 //! - Version 12 (ticket 46) adds `layer` to a piece and `clothCollision` to the project (see
 //!   `layer.rs`; written only for a piece above layer 0 and a project with the cloth collision
-//!   off). An older file has every piece on layer 0 and the cloth collision on.
+//!   on). An older file has every piece on layer 0 and the cloth collision off.
 //!
 //! Load: bytes → JSON → check `format` and `version` → migrate an older version one step at a time
 //! ([`MIGRATIONS`]) → the typed project → check it (references, positions, unique IDs). Damaged
@@ -108,7 +108,7 @@
 //! its fixture test is in `measure.rs`), 10 (ticket 36: `mirrored` of a seam side, default false;
 //! its fixture test is in `seam.rs`), 11 (ticket 44: the project's `mannequin`, default the
 //! measurements of the older versions; its fixture test is in `mannequin.rs`), 12 (ticket 46: the
-//! `layer` of a piece, default 0, and the project's `clothCollision`, default on; its fixture
+//! `layer` of a piece, default 0, and the project's `clothCollision`, default off; its fixture
 //! test is in `layer.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
@@ -155,7 +155,7 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 10 → 11 (ticket 44): the project's `mannequin` (default: the measurements of the mannequin
 ///   of the older versions, 175, 88, 70 and 96 cm).
 /// - 11 → 12 (ticket 46): a piece's `layer` (default: 0) and the project's `clothCollision`
-///   (default: on).
+///   (default: off).
 const MIGRATIONS: &[Migration] = &[
     no_change, no_change, no_change, no_change, no_change, no_change, no_change, no_change,
     no_change, no_change, no_change,

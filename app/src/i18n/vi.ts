@@ -24,6 +24,7 @@ export const vi: Record<MessageKey, string> = {
   'simulation.pause': 'Tạm dừng mô phỏng',
   'simulation.reset': 'Đặt lại mô phỏng',
   'simulation.clothCollision': 'Va chạm vải với vải',
+  'simulation.clothCollisionHint': 'Lớp chỉ có tác dụng khi bật mục này.',
   'simulation.resetCaption': 'Đặt lại',
 
   'file.newProject': 'Tạo dự án mới',
@@ -347,6 +348,7 @@ export const vi: Record<MessageKey, string> = {
   'layer.title': 'Lớp',
   'layer.label': 'Lớp của chi tiết trong vải',
   'layer.item': 'Lớp {layer}',
+  'layer.offNote': 'Lớp không có tác dụng khi Va chạm vải với vải (menu Mô phỏng) đang tắt.',
 
   'mannequin.title': 'Manơcanh',
   'mannequin.height': 'Chiều cao',
