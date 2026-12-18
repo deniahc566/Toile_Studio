@@ -77,7 +77,7 @@ export class Seams implements SewHost {
    * key (then prevent its default). The seams list handles its own keys.
    */
   keydown(event: KeyboardEvent, piecesSelected: boolean): boolean {
-    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return false;
+    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target, event)) return false;
     if (event.ctrlKey || event.metaKey || event.altKey || this.selected.length === 0) return false;
     if ((event.key === 'Delete' || event.key === 'Backspace') && !piecesSelected) {
       this.deleteSelected();
@@ -93,7 +93,7 @@ export class Seams implements SewHost {
 
 /**
  * The message after a command that removed seams together with their points or pieces (a seam
- * goes when a point at an end of a side is deleted): "1 seam was removed." Null for other changes,
+ * goes when a point at an end of a side is deleted): "Toile removed 1 seam." Null for other changes,
  * and for undo, redo and the seam commands (the person sees what they did).
  */
 export function removedSeamsMessage(command: Command, before: Snapshot | null, after: Snapshot | null): string | null {

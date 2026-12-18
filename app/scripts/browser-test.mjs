@@ -1,7 +1,7 @@
 // Browser test of the production build. Run `npm run build` first.
 // It serves dist/ with a plain static file server (like any host), opens it in Chromium and does
 // what a person does: start a new project from the menu and with the keyboard, then reads the status bar;
-// draw pieces with clicks and taps, select, rename, delete, undo and redo them; Apple Pencil and touch
+// draw pieces with clicks and taps, select, rename, delete, undo and redo them; cancel and undo a draft without a keyboard (browser-test-draft.mjs); darts and pleats (browser-test-darts.mjs); Apple Pencil and touch
 // rules with synthetic PointerEvents (pen mode, palms, long press); autosave, reload, the Open project
 // dialog, export and open a .toile file, Export glTF (browser-test-export.mjs, with the Khronos validator); measure a fabric (browser-test-measure.mjs); My fabrics across projects (browser-test-myfabrics.mjs); install as an app (browser-test-pwa.mjs); without WebGPU: WebGL2 (browser-test-webgl2.mjs) and the cloth on the CPU (browser-test-cpu.mjs).
 // The 2D canvas checks read pixels from screenshots and compare them with the canvas tokens (CSS variables).
@@ -21,6 +21,7 @@ import { editChecks } from './browser-test-edit.mjs';
 import { marksChecks } from './browser-test-marks.mjs';
 import { meshChecks } from './browser-test-mesh.mjs';
 import { pwaChecks } from './browser-test-pwa.mjs';
+import { assertFitsWindow, hideInspector, openFile, setTheme, settled, showInspector, waitForStatus } from './browser-test-window.mjs';
 import { sewChecks } from './browser-test-sew.mjs';
 
 const require = createRequire(import.meta.url);
@@ -85,15 +86,16 @@ function vulkanEnv() {
 
 const browser = await chromium.launch({ args: WEBGPU_ARGS, executablePath, env: vulkanEnv() });
 // The checks run in English (ticket 39): every context has the en-US locale unless a check gives
-// another (browser-test-i18n.mjs starts in Vietnamese).
+// another (browser-test-i18n.mjs starts in Vietnamese). And with reduced motion (ticket 62): no
+// check waits for a menu to fade out; the motion checks (the splash, the press feedback) opt in.
 pinLocale(browser);
 const { server, url } = await serve();
 const results = [];
 
-/** New contexts of `target` get the en-US locale unless the options give one. */
+/** New contexts of `target` get the en-US locale and reduced motion unless the options give them. */
 function pinLocale(target) {
   const newContext = target.newContext.bind(target);
-  target.newContext = (options = {}) => newContext({ locale: 'en-US', ...options });
+  target.newContext = (options = {}) => newContext({ locale: 'en-US', reducedMotion: 'reduce', ...options });
   return target;
 }
 
@@ -109,36 +111,27 @@ async function check(name, run) {
   }
 }
 
-/** Opens the app in a new context and waits until the engine is ready. */
-async function openApp(contextOptions = {}, at = url) {
-  const context = await browser.newContext(contextOptions);
+/**
+ * Opens the app in a new context of `target` (default: the browser with WebGPU) and waits until the
+ * engine is ready (the status bar says `status`). `init` runs in the page before the app; with
+ * `allowWarnings` console warnings are not problems (Chromium warns about WebGL).
+ */
+async function openApp(contextOptions = {}, at = url, status = 'No project', { target = browser, init = null, allowWarnings = false } = {}) {
+  const context = await target.newContext(contextOptions);
   const page = await context.newPage();
   const problems = [];
   const wasmResponses = [];
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
   page.on('console', (message) => {
-    if (message.type() === 'error' || message.type() === 'warning') problems.push(`console ${message.type()}: ${message.text()}`);
+    if (message.type() === 'error' || (message.type() === 'warning' && !allowWarnings)) problems.push(`console ${message.type()}: ${message.text()}`);
   });
+  if (init) await page.addInitScript(init);
   page.on('response', (response) => {
     if (new URL(response.url()).pathname.endsWith('.wasm')) wasmResponses.push(response);
   });
   await page.goto(at);
-  await waitForStatus(page, 'No project');
+  await waitForStatus(page, status);
   return { context, page, problems, wasmResponses };
-}
-
-/**
- * Waits until one item of the status bar (the footer) shows `text`, and the splash has gone (it
- * covers the window while the GPU starts and the last project opens, ticket 24).
- */
-async function waitForStatus(page, text) {
-  await page.waitForFunction(
-    (expected) =>
-      [...document.querySelectorAll('footer .tl-statusbar > *')].some((item) => item.textContent?.trim() === expected) &&
-      !document.querySelector('[data-testid="splash"]'),
-    text,
-    { timeout: 10_000 },
-  );
 }
 
 async function statusBar(page) {
@@ -148,14 +141,7 @@ async function statusBar(page) {
 async function axe(page, label) {
   // Let transitions end first: right after a theme change a button's background is still on its
   // way to the new color while its text already has it, and axe would measure that mix.
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
-        .map((a) => a.finished.catch(() => {})),
-    ),
-  );
+  await settled(page);
   await page.addScriptTag({ content: axeSource });
   const { violations, passes } = await page.evaluate(() =>
     window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } }),
@@ -170,19 +156,6 @@ async function shot(page, name) {
   await mkdir(screenshots, { recursive: true });
   await page.screenshot({ path: join(screenshots, `${name}.png`) });
 }
-
-/** Fails if any part of the page is wider than the window (WCAG reflow), or the status bar is off screen. */
-async function assertFitsWindow(page) {
-  const layout = await page.evaluate(() => ({
-    width: window.innerWidth,
-    height: window.innerHeight,
-    scrollWidth: document.documentElement.scrollWidth,
-    footerBottom: document.querySelector('footer')?.getBoundingClientRect().bottom ?? Infinity,
-  }));
-  assert.ok(layout.scrollWidth <= layout.width, `page is wider than the window: ${JSON.stringify(layout)}`);
-  assert.ok(layout.footerBottom <= layout.height + 0.5, `status bar is not on screen: ${JSON.stringify(layout)}`);
-}
-
 
 // ---------------------------------------------------------------------------------------------
 // 2D canvas helpers
@@ -259,11 +232,64 @@ async function afterFrames(page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
-/** A screenshot of the page as pixels; `at(x, y)` takes page CSS px. */
+// ---- The 3D view and the cloth (browser-test-cpu.mjs) ----
+
+const CANVAS_3D = 'canvas[aria-label="3D view canvas"]';
+
+/** Metres as millimetres with two decimals ("12.34 mm"), for the logs. */
+const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
+
+/** The simulation's test hook (window.__toileSimulation): its info, and how far its seams are open. */
+const simulationInfo = (page) => page.evaluate(() => window.__toileSimulation.info());
+const seamGaps = (page) => page.evaluate(() => window.__toileSimulation.seams());
+
+/** The 3D canvas as pixels after the next frames: `at(x, y)` in canvas CSS px (with the device pixel ratio), and its box on the page. */
+async function picture3d(page) {
+  const box = await page.evaluate((sel) => {
+    const r = document.querySelector(sel).getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height, ratio: window.devicePixelRatio };
+  }, CANVAS_3D);
+  const image = await grab(page, box.ratio);
+  return { box, at: (x, y) => image.css(box.left + x, box.top + y) };
+}
+
+/** The colors of the cloth: the default fabric (ecru) is warm, denim is blue. */
+const warm = ([r, , b]) => r - b >= 10 && r > 90;
+const blue = ([r, , b]) => b - r >= 15;
+
+/** A page point on the cloth: the pixel of the cloth's color (`test`) nearest the middle of all of them, in the canvas's top 3/4. */
+async function onCloth(page, test) {
+  const pic = await picture3d(page);
+  const cloth = [];
+  for (let y = 2; y < pic.box.height * 0.75; y += 2) {
+    for (let x = 2; x < pic.box.width - 2; x += 2) if (test(pic.at(x, y))) cloth.push([x, y]);
+  }
+  assert.ok(cloth.length > 200, `the cloth shows (${cloth.length} px)`);
+  const mx = cloth.reduce((sum, p) => sum + p[0], 0) / cloth.length;
+  const my = cloth.reduce((sum, p) => sum + p[1], 0) / cloth.length;
+  let best = cloth[0];
+  for (const p of cloth) if (Math.hypot(p[0] - mx, p[1] - my) < Math.hypot(best[0] - mx, best[1] - my)) best = p;
+  return [pic.box.left + best[0], pic.box.top + best[1]];
+}
+
+/** Chromium without the WebGPU switches (the app draws with WebGL2, the cloth runs on the CPU), launched at the first openPlain. */
+let plainBrowser = null;
+
+/**
+ * A page of the app in the browser without WebGPU (openApp), open (no project), with its errors:
+ * console warnings are allowed (Chromium warns about WebGL). `init` runs in the page before the app.
+ */
+async function openPlain(init, contextOptions = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }) {
+  plainBrowser ??= pinLocale(await chromium.launch({ executablePath }));
+  return openApp(contextOptions, url, 'No project', { target: plainBrowser, init, allowWarnings: true });
+}
+
+/** A screenshot of the page as pixels (after the next frames); `css(x, y)` takes page CSS px; `buffer` is the PNG file. */
 async function grab(page, ratio) {
   await afterFrames(page);
-  const png = decodePng(await page.screenshot());
-  return { ...png, css: (x, y) => png.at(Math.floor(x * ratio), Math.floor(y * ratio)) };
+  const buffer = await page.screenshot();
+  const png = decodePng(buffer);
+  return { ...png, buffer, css: (x, y) => png.at(Math.floor(x * ratio), Math.floor(y * ratio)) };
 }
 
 /** The canvas colors of the current theme, from the CSS variables (sRGB hex), as [r, g, b]. */
@@ -271,7 +297,10 @@ async function canvasColors(page) {
   const hex = await page.evaluate(() => {
     const style = getComputedStyle(document.documentElement);
     return Object.fromEntries(
-      ['canvas-bg', 'canvas-grid', 'canvas-grid-major', 'canvas-outline', 'selection-line'].map((n) => [n, style.getPropertyValue(`--${n}`).trim()]),
+      ['canvas-bg', 'canvas-grid', 'canvas-grid-major', 'canvas-outline', 'canvas-internal', 'selection-line'].map((n) => [
+        n,
+        style.getPropertyValue(`--${n}`).trim(),
+      ]),
     );
   });
   return Object.fromEntries(
@@ -370,9 +399,11 @@ async function openCanvasWithPiece(contextOptions) {
 async function pieceRows(page) {
   return page.evaluate(() => {
     const rows = [...document.querySelectorAll('[role="tree"][aria-label="Pieces"] [role="treeitem"]')];
+    // The piece's name (a row also has its fabric's name after the chip, ticket 62).
+    const name = (row) => row.querySelector('.tl-tree__name').textContent.trim();
     return {
-      names: rows.map((row) => row.textContent.trim()),
-      selected: rows.filter((row) => row.getAttribute('aria-selected') === 'true').map((row) => row.textContent.trim()),
+      names: rows.map(name),
+      selected: rows.filter((row) => row.getAttribute('aria-selected') === 'true').map(name),
     };
   });
 }
@@ -384,12 +415,6 @@ async function pieceValues(page) {
   );
 }
 
-/** Clicks Light (Ecru, the default) or Dark (Nocturne) and waits until the page has the theme. */
-async function setTheme(page, theme) {
-  await page.getByRole('radio', { name: theme }).click();
-  await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme.toLowerCase());
-}
-
 async function zoomLabel(page) {
   return (await page.getByTestId('zoom').innerText()).replace(/\s+/g, ' ').trim();
 }
@@ -397,6 +422,25 @@ async function zoomLabel(page) {
 /** The pattern point (mm) under a page CSS position. */
 function mmAt(info, [x, y]) {
   return [(x - info.left - info.originX) / info.scale, (y - info.top - info.originY) / info.scale];
+}
+
+// ---- Helpers of ticket 43 (browser-test-draft.mjs) ----
+
+/**
+ * The texts of Undo and Redo in the Edit menu ("Undo point", "Redo"). `tap`: open the menu with a
+ * tap (no mouse); `keepOpen`: leave it open to tap an item next; else Esc closes it.
+ */
+async function historyLabels(page, { tap = false, keepOpen = false } = {}) {
+  const edit = page.getByRole('button', { name: 'Edit', exact: true });
+  await (tap ? edit.tap() : edit.click());
+  const items = page.getByRole('menuitem');
+  await items.first().waitFor();
+  const [undo, redo] = (await items.allInnerTexts()).map((text) => text.split('\n')[0].trim());
+  if (!keepOpen) {
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+  }
+  return [undo, redo];
 }
 
 try {
@@ -464,7 +508,7 @@ try {
       await route.continue();
     });
     await page.goto(url);
-    await page.getByRole('status', { name: 'Opening Toile' }).waitFor();
+    await page.getByRole('status', { name: 'Toile starts' }).waitFor();
     return { context, page, problems, release };
   }
 
@@ -478,7 +522,7 @@ try {
     );
 
   await check('starts in Ecru: the splash (the mark draws itself, the name in Fraunces), then the No project empty state; axe in both themes', async () => {
-    const { context, page, problems, release } = await openHeld();
+    const { context, page, problems, release } = await openHeld({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, reducedMotion: 'no-preference' });
     const root = () => page.evaluate(() => ({ theme: document.documentElement.dataset.theme, inert: document.querySelector('.app').inert }));
     assert.deepEqual(await root(), { theme: 'light', inert: true });
     // The mark draws itself, line by line (CSS animation on pathLength="1").
@@ -488,7 +532,7 @@ try {
     await page.waitForFunction(() => document.fonts.status === 'loaded');
     assert.ok(await frauncesLoaded(page, 56), 'Fraunces is loaded');
     assert.match(await page.locator('.tl-splash__name').evaluate((el) => getComputedStyle(el).fontFamily), /^Fraunces/);
-    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+    await settled(page);
     await axe(page, 'light, splash');
     await shot(page, 'splash-light');
     await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
@@ -789,7 +833,7 @@ try {
     const colors = await canvasColors(page);
     // Clicks 2 mm away from the grid points: snap puts them on the grid.
     for (const [x, y] of QUAD) await page.mouse.click(...pageXY(info, [x + 2, y - 2]));
-    await page.getByTestId('draw-hint').getByText(/Click the first point or use Enter to close the piece/).waitFor();
+    await page.getByTestId('draw-hint').getByText(/Click or tap the first point, or select Close piece \(Enter\)/).waitFor();
     // The placed lines are drawn before the piece exists.
     let image = await grab(page, info.ratio);
     assertColorNear(image, info.ratio, pageXY(info, [65, 60]), colors['canvas-outline'], 'placed line C -> D');
@@ -1015,6 +1059,15 @@ try {
   async function tapWith(page, pointerType, pointerId, point) {
     await sendPointer(page, 'pointerdown', pointerType, pointerId, point);
     await sendPointer(page, 'pointerup', pointerType, pointerId, point);
+  }
+
+  /** Down at `from`, then 6 moves to `to` (page CSS px); it stays down. */
+  async function pressAndMove(page, pointerType, pointerId, from, to, extra = {}) {
+    await sendPointer(page, 'pointerdown', pointerType, pointerId, from, extra);
+    for (let i = 1; i <= 6; i++) {
+      const at = [from[0] + ((to[0] - from[0]) * i) / 6, from[1] + ((to[1] - from[1]) * i) / 6];
+      await sendPointer(page, 'pointermove', pointerType, pointerId, at, extra);
+    }
   }
 
   /** Down, `hold` ms, up, at one point. */
@@ -1261,12 +1314,14 @@ try {
       const { context, page, problems } = await openCanvasWithPiece({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: ratio });
       // No seam allowance (ticket 07): in a narrow window, after Zoom to fit, its dashed cutting
       // line is a few device pixels from the outline, inside the window that measures the outline.
+      await showInspector(page);
       await page.locator('[role="tree"][aria-label="Pieces"] [role="treeitem"]').first().click();
       const allowance = page.getByRole('spinbutton', { name: 'Seam allowance', exact: true });
       await allowance.fill('0');
       await allowance.press('Enter');
       await allowance.blur();
       await page.keyboard.press('Escape'); // clear the selection: the outline is canvas-outline again
+      await hideInspector(page); // the sheet would cover the canvas in the narrow windows
       for (const viewport of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }, { width: 1033, height: 701 }, { width: 320, height: 700 }]) {
         await page.setViewportSize(viewport);
         await page.waitForFunction(
@@ -1323,6 +1378,33 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-testid="save-state"]')?.textContent === 'Saved', null, { timeout: 10_000 });
   }
 
+  /** Types a value in an inspector field (Enter applies it). */
+  async function setField(page, name, value) {
+    const field = page.getByRole('spinbutton', { name, exact: true });
+    await field.fill(String(value));
+    await field.press('Enter');
+  }
+
+  /** The Undo item of the Edit menu ("Undo place piece"); the menu closes again. */
+  async function undoLabel(page) {
+    await page.getByRole('button', { name: 'Edit' }).click();
+    const item = await page.getByRole('menuitem', { name: /^Undo/ }).innerText();
+    await page.keyboard.press('Escape');
+    // The open menu blocks pointer events on the page: the next tap must wait until it is closed.
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents !== 'none');
+    return item.split('\n')[0].trim();
+  }
+
+  /** Waits until the 3D canvas has `data-<attr>` equal to `value` ("avatar", "ready"). */
+  async function waitForCanvasData(page, attr, value, timeout = 30_000) {
+    await page.waitForFunction(
+      ([name, wanted]) => document.querySelector('canvas[aria-label="3D view canvas"]')?.dataset[name] === wanted,
+      [attr, value],
+      { timeout },
+    );
+  }
+
   async function openProjectDialog(page) {
     await page.getByRole('button', { name: 'File' }).click();
     await page.getByRole('menuitem', { name: /Open project/ }).click();
@@ -1334,14 +1416,6 @@ try {
   /** The names of the projects in the Open project dialog. */
   async function projectRows(dialog) {
     return dialog.getByRole('listitem').evaluateAll((rows) => rows.map((row) => row.querySelector('.name')?.textContent));
-  }
-
-  /** File > Open file, and the file picker gets `files`. */
-  async function openFile(page, file) {
-    const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: 'File' }).click();
-    await page.getByRole('menuitem', { name: /Open file/ }).click();
-    await (await chooser).setFiles(file);
   }
 
   await check('autosave: a piece is saved ("Saved") and is there again after a reload', async () => {
@@ -1440,7 +1514,7 @@ try {
     const content = await readFile(await file.path());
     const json = JSON.parse(content.toString('utf8'));
     assert.equal(json.format, 'toile');
-    assert.equal(json.version, 10);
+    assert.equal(json.version, 13);
     assert.deepEqual(json.project.pieces.map((p) => p.name), ['Front']);
 
     await page.keyboard.press('ControlOrMeta+n');
@@ -1510,13 +1584,31 @@ try {
   await editChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, assertColorNear, near, pieceValues, shot, axe });
   await sewChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, near, shot, axe, waitForSave, waitForSaved });
   await (await import('./browser-test-finger.mjs')).fingerChecks({ check, openDrawing, waitForStatus, canvasInfo, pageXY, grab, canvasColors, assertColorNear, near, pieceValues, shot, axe });
+  await (await import('./browser-test-draft.mjs')).draftChecks({
+    check,
+    openCanvas,
+    waitForStatus,
+    canvasInfo,
+    pageXY,
+    pieceValues,
+    shot,
+    axe,
+    afterFrames,
+    setTheme,
+    TOUCH_CONTEXT,
+    tapWith,
+    historyLabels,
+  }); // ticket 43
   await marksChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 08: browser-test-marks.mjs
+  await (await import('./browser-test-darts.mjs')).dartChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, near, shot, axe, waitForSaved, setField, undoLabel, afterFrames, sendPointer, tapWith, pressAndMove }); // ticket 47
   await meshChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe }); // ticket 11: browser-test-mesh.mjs
-  await (await import('./browser-test-arrange.mjs')).arrangeChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 14
+  await (await import('./browser-test-arrange.mjs')).arrangeChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, setField, undoLabel }); // ticket 14
   await (await import('./browser-test-sim.mjs')).simulationChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 13
+  await (await import('./browser-test-collide.mjs')).collideChecks({ check, openDrawing, waitForStatus, shot, axe, undoLabel, waitForCanvasData }); // ticket 46
+  await (await import('./browser-test-mannequin.mjs')).mannequinChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, shot, axe, waitForSaved, setField, undoLabel, waitForCanvasData }); // ticket 44
   await (await import('./browser-test-drag.mjs')).dragChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot }); // ticket 17
   await (await import('./browser-test-remesh.mjs')).remeshChecks({ check, openDrawing, waitForStatus, canvasInfo, pageXY, afterFrames, shot }); // ticket 19
-  await (await import('./browser-test-fabric.mjs')).fabricChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 18
+  await (await import('./browser-test-fabric.mjs')).fabricChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, warm, blue }); // ticket 18
   await (await import('./browser-test-measure.mjs')).measureChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved }); // ticket 26
   await (await import('./browser-test-myfabrics.mjs')).myFabricsChecks({ check, openDrawing, drawPiece, waitForStatus, shot, axe, waitForSaved }); // ticket 35
   await (await import('./browser-test-fold.mjs')).foldChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 09
@@ -1525,7 +1617,10 @@ try {
   await (await import('./browser-test-fit.mjs')).fitMapChecks({ check, openDrawing, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 33
 
   // ---- Vietnamese (ticket 39) ----
-  await (await import('./browser-test-i18n.mjs')).i18nChecks({ check, browser, url, axe, shot, canvasInfo, pageXY, afterFrames });
+  await (await import('./browser-test-i18n.mjs')).i18nChecks({ check, openApp, waitForStatus, url, axe, shot, canvasInfo, pageXY, afterFrames });
+
+  // ---- The UI/UX pass for iPad (ticket 62): header, inspector, split, touch targets ----
+  await (await import('./browser-test-ipad.mjs')).ipadChecks({ check, openApp, waitForStatus, shot, axe });
 
   // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
   await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });
@@ -1533,13 +1628,16 @@ try {
   // Without WebGPU (ticket 40): WebGL2 draws both panes; without WebGL2 too, the panes show a message.
   await (await import('./browser-test-webgl2.mjs')).webgl2Checks({
     check,
-    launchPlain: async () => pinLocale(await chromium.launch({ executablePath })),
+    openPlain,
     openWebGpu: (options) => browser.newContext(options),
     url,
     waitForStatus,
+    waitForCanvasData,
     statusBar,
     afterFrames,
-    decodePng,
+    grab,
+    setTheme,
+    pageXY,
     shot,
     axe,
     canvasColors,
@@ -1551,17 +1649,25 @@ try {
   // Without WebGPU (ticket 41): the cloth simulates on the CPU in a worker.
   await (await import('./browser-test-cpu.mjs')).cpuClothChecks({
     check,
-    launchPlain: async () => pinLocale(await chromium.launch({ executablePath })),
-    url,
+    openPlain,
     waitForStatus,
+    waitForCanvasData,
     afterFrames,
-    decodePng,
     shot,
     axe,
     canvasInfo,
     pageXY,
+    setField,
+    CANVAS_3D,
+    mm,
+    simulationInfo,
+    seamGaps,
+    picture3d,
+    onCloth,
+    blue,
   });
 } finally {
+  await plainBrowser?.close();
   await browser.close();
   server.close();
 }

@@ -6,6 +6,12 @@
 // decides which pointer is a click or a tap and sends it there. Only the finished outline is a
 // command (`addPiece`, one undo step).
 //
+// A draft without a keyboard (ticket 43): `activeDraft` is the draft of the active tool (the
+// outline, the internal line or the Sew tool's side A) as one object: the buttons of the 2D pane's
+// overlay with their keys (DraftActions.svelte; `keydown` runs the same actions), and what Undo and
+// Redo do to it (the Editor asks it before it undoes a command). Redo puts a point back only while
+// nothing else changed: no new point, the same project revision (Rust, RedoStack).
+//
 // Pointers: the mouse and the pen click with the primary button (Space + drag and the middle
 // button pan; see navigation.ts). A finger always pans and pinches; a short tap without movement
 // is a click. The pointer policy (input/pointer-policy.svelte.ts) decides before: in pen mode a
@@ -14,16 +20,20 @@
 // With an EditHost and an EditCanvas, the Select tool also edits points and curves: see
 // select-tool.ts (ticket 05). With a MarkHost and a MarkCanvas, the Internal line, Notch and
 // Grainline tools work: see mark-tools.svelte.ts (ticket 08). The Sew tool is sew-tool.svelte.ts
-// (ticket 10).
-import { t } from '../i18n/i18n.svelte.js';
+// (ticket 10). With a DartHost and a DartCanvas, the Dart and Pleat tools work: see
+// dart-tools.svelte.ts (ticket 47).
+import { t, type MessageKey } from '../i18n/i18n.svelte.js';
 import { isShortcutBlocked } from '@toile/ui';
-import type { Command, DraftClick, DraftSnapshot, LineDraftSnapshot, PieceId } from '../generated/toile_web.js';
+import type { Command, DraftClick, DraftSnapshot, LineDraftSnapshot, PieceId, SewStep } from '../generated/toile_web.js';
+import { deleteShortcutLabel, enterShortcutLabel } from '../shortcuts.js';
 import type { PenData } from '../input/pointer-policy.svelte.js';
+import { DartTools, isDartTool, type DartCanvas, type DartHost, type DartToolId } from './dart-tools.svelte.js';
 import { MarkTools, NO_LINE, isMarkTool, type MarkCanvas, type MarkHost, type MarkToolId } from './mark-tools.svelte.js';
+import { sameFields } from './same.js';
 import { SelectTool, type EditCanvas, type EditHost } from './select-tool.js';
 import type { SewTool } from './sew-tool.svelte.js';
 
-export type ToolId = 'select' | 'draw' | 'sew' | MarkToolId;
+export type ToolId = 'select' | 'draw' | 'sew' | MarkToolId | DartToolId;
 
 /** What the tools need from the Rust canvas (PatternCanvas). Positions are CSS px in the canvas. */
 export interface ToolCanvas {
@@ -34,6 +44,8 @@ export interface ToolCanvas {
   draftLeave(): void;
   draftClick(x: number, y: number, tolerance: number): DraftClick;
   draftBack(): boolean;
+  /** Puts back the last point that draftBack removed (Redo). False if a point was added or the project changed since. */
+  draftPutBack(): boolean;
   draftClear(): void;
   /** `name`: the default name of a new piece without its number, in the language in use ("Piece"). */
   draftCommand(name: string): Command | null;
@@ -73,7 +85,54 @@ export const TAP_SLOP = 10;
 /** A tap is shorter than this, in ms (a long press opens the context menu). */
 export const TAP_TIME = 500;
 
-export const NO_DRAFT: DraftSnapshot = { pointCount: 0, canClose: false, closing: false };
+export const NO_DRAFT: DraftSnapshot = { pointCount: 0, canClose: false, closing: false, canPutBack: false };
+
+/** A tool with a draft (ticket 43): also the Dart tool while its press is down (ticket 47: Cancel). */
+export type DraftTool = 'draw' | 'line' | 'sew' | 'dart';
+
+/** One button of the draft overlay, and the keys that do the same (ticket 43). */
+export interface DraftAction {
+  readonly id: 'removeLast' | 'cancel' | 'finish';
+  /** The button's text, a key of the catalogs. */
+  readonly label: MessageKey;
+  /** The keys (KeyboardEvent.key) that do it. */
+  readonly keys: readonly string[];
+  /** The key in the tooltip: "Esc", "⌫" or "Del", "↩" or "Enter". */
+  readonly shortcut: string;
+  /** False when it is not possible now (Close piece with fewer than 3 points): no button, and its key does nothing. */
+  readonly enabled: boolean;
+  run(): void;
+}
+
+/** The draft of the active tool (ticket 43), the same shape for each tool: its overlay, its keys, and what Undo and Redo do to it. */
+export interface ActiveDraft {
+  readonly tool: DraftTool;
+  /** True while the draft has points (the Sew tool: a pick): the overlay shows and the keys act on it. */
+  readonly open: boolean;
+  /** Remove last point (not the Sew tool), Cancel, and Close piece or Add internal line (not the Sew tool), in this order. */
+  readonly actions: readonly DraftAction[];
+  /** What Undo takes from the draft, a key of the catalogs ("draft.point"); null: Undo undoes a command. */
+  readonly undoLabel: MessageKey | null;
+  /** What Redo puts back in the draft; null: Redo redoes a command. */
+  readonly redoLabel: MessageKey | null;
+  undo(): boolean;
+  redo(): boolean;
+}
+
+/** The undo and redo labels of the Sew tool's steps (SewSnapshot.undo, .redo). */
+const SEW_STEPS: Record<SewStep, MessageKey> = { edge: 'draft.sewEdge', point: 'draft.sewPoint' };
+
+function removeLastAction(run: () => void): DraftAction {
+  return { id: 'removeLast', label: 'draft.removeLast', keys: ['Backspace', 'Delete'], shortcut: deleteShortcutLabel(), enabled: true, run };
+}
+
+function cancelAction(run: () => void): DraftAction {
+  return { id: 'cancel', label: 'common.cancel', keys: ['Escape'], shortcut: 'Esc', enabled: true, run };
+}
+
+function finishAction(label: MessageKey, enabled: boolean, run: () => void): DraftAction {
+  return { id: 'finish', label, keys: ['Enter'], shortcut: enterShortcutLabel(), enabled, run };
+}
 
 interface Tap {
   pointerId: number;
@@ -91,7 +150,9 @@ export class Tools {
   /** Called after a change that the canvas must draw. */
   onchange: () => void = () => {};
   /** The Sew tool (ticket 10, sew-tool.svelte.ts), if the app can sew. */
-  sew: SewTool | null = null;
+  sew: SewTool | null = $state.raw(null);
+  /** The draft of the active tool, or null for a tool without one (Select, Notch, Grainline). */
+  readonly activeDraft: ActiveDraft | null = $derived.by(() => this.#draftOf(this.tool));
 
   #host: ToolHost;
   #canvas: ToolCanvas | null = null;
@@ -104,12 +165,15 @@ export class Tools {
   #select: SelectTool | null = null;
   /** The Internal line, Notch and Grainline tools, if the host can add marks. */
   #marks: MarkTools | null = null;
+  /** The Dart and Pleat tools, if the host can add them (ticket 47). */
+  #darts: DartTools | null = null;
 
   constructor(
     host: ToolHost,
     now: () => number = () => performance.now(),
     edit: EditHost | null = null,
     marks: MarkHost | null = null,
+    darts: DartHost | null = null,
   ) {
     this.#host = host;
     this.#now = now;
@@ -120,6 +184,10 @@ export class Tools {
     if (marks) {
       this.#marks = new MarkTools(marks, hitTolerance, now);
       this.#marks.onchange = () => this.onchange();
+    }
+    if (darts) {
+      this.#darts = new DartTools(darts, hitTolerance);
+      this.#darts.onchange = () => this.onchange();
     }
   }
 
@@ -133,13 +201,19 @@ export class Tools {
     return this.#marks?.line ?? NO_LINE;
   }
 
-  /** The canvas to use, or null when there is none. `edit` and `marks` are the same canvas, for point editing and the mark tools. */
-  attach(canvas: ToolCanvas | null, edit: EditCanvas | null = null, marks: MarkCanvas | null = null): void {
+  /** The canvas to use, or null when there is none. `edit`, `marks` and `darts` are the same canvas, for point editing, the mark tools and the Dart and Pleat tools. */
+  attach(
+    canvas: ToolCanvas | null,
+    edit: EditCanvas | null = null,
+    marks: MarkCanvas | null = null,
+    darts: DartCanvas | null = null,
+  ): void {
     this.#canvas = canvas;
     canvas?.setSnap(this.snap);
-    this.draft = canvas?.draft() ?? NO_DRAFT;
+    this.#setDraft(canvas?.draft() ?? NO_DRAFT);
     this.#select?.attach(canvas ? edit : null);
     this.#marks?.attach(canvas ? marks : null);
+    this.#darts?.attach(canvas ? darts : null);
   }
 
   setTool(tool: ToolId): void {
@@ -157,13 +231,25 @@ export class Tools {
     this.#canvas?.setSnap(on);
   }
 
-  /** Removes the points of the outline (and of the internal line) that the user draws now, and the Sew tool's side A. */
+  /** Removes the points of the outline (and of the internal line) that the user draws now, the Sew tool's side A and the Dart tool's press. */
   cancel(): void {
     this.sew?.cancel();
     this.#marks?.cancel();
+    this.#darts?.cancel();
     if (!this.#canvas) return;
     this.#canvas.draftClear();
     this.#update();
+  }
+
+  /**
+   * Reads the active tool's draft again after a change of the project: Redo cannot put a point
+   * back after it, and an undo can remove side A. Nothing for the other tools (a drag of the
+   * Select or Grainline tool changes the project at each frame).
+   */
+  refresh(): void {
+    if (this.tool === 'sew') this.sew?.refresh();
+    else if (this.tool === 'line' && this.line.canPutBack) this.#marks?.refresh();
+    else if (this.tool === 'draw' && this.draft.canPutBack) this.#update();
   }
 
   /** Closes the outline into a piece (Enter, or a click on the first point). False if it is not possible now. */
@@ -187,6 +273,7 @@ export class Tools {
     if (p.button !== 0 || !this.#canvas) return false;
     if (this.tool === 'select' && this.#select?.attached) this.#select.pointerDown(p);
     else if (isMarkTool(this.tool) && this.#marks?.attached) return this.#marks.pointerDown(this.tool, p);
+    else if (isDartTool(this.tool) && this.#darts?.attached) return this.#darts.pointerDown(this.tool, p);
     else this.#click(p);
     return true;
   }
@@ -199,10 +286,11 @@ export class Tools {
       return;
     }
     if (!navigating && this.#select?.pointerMove(p)) return;
+    if (!navigating && this.#darts?.pointerMove(p)) return;
     if (!navigating && this.tool === 'sew') return this.sew?.hover(p);
     if (!navigating && isMarkTool(this.tool) && this.#marks?.pointerMove(this.tool, p)) return;
     if (navigating || this.tool !== 'draw' || !this.#canvas || !this.#host.canEdit) return;
-    this.draft = this.#canvas.draftMove(p.x, p.y, hitTolerance(p.pointerType));
+    this.#setDraft(this.#canvas.draftMove(p.x, p.y, hitTolerance(p.pointerType)));
     this.onchange();
   }
 
@@ -210,6 +298,7 @@ export class Tools {
     if (p.pointerType !== 'touch') {
       this.#select?.pointerUp(p);
       this.#marks?.pointerUp(p);
+      this.#darts?.pointerUp(p);
       return;
     }
     this.#touches.delete(p.pointerId);
@@ -223,6 +312,7 @@ export class Tools {
   pointerCancel(p: Pick<ToolPointer, 'pointerId'>): void {
     this.#select?.pointerCancel(p);
     this.#marks?.pointerCancel(p);
+    this.#darts?.pointerCancel(p);
     this.#touches.delete(p.pointerId);
     if (this.#tap?.pointerId === p.pointerId) this.#tap = null;
   }
@@ -244,28 +334,95 @@ export class Tools {
     else if (!this.#host.selected.includes(piece)) this.#host.select([piece]);
   }
 
-  /** Esc cancels the outline, Enter closes it, Backspace or Delete removes its last point. Returns true if it used the key. */
+  /**
+   * The keys of the draft (its overlay's actions): Esc cancels it, Enter closes the outline or adds
+   * the internal line, Backspace or Delete removes the last point. Returns true if it used the key.
+   */
   keydown(event: KeyboardEvent): boolean {
-    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return false;
+    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target, event)) return false;
     if (this.#select?.keydown(event)) return true;
-    if (this.tool === 'sew' && this.sew?.keydown(event)) return true;
-    if (this.#marks?.keydown(this.tool, event)) return true;
-    if (event.ctrlKey || event.metaKey || event.altKey || !this.#canvas || this.draft.pointCount === 0) return false;
-    switch (event.key) {
-      case 'Escape':
-        this.cancel();
-        return true;
-      case 'Enter':
-        if (this.draft.canClose) this.close();
-        return true;
-      case 'Backspace':
-      case 'Delete':
-        this.#canvas.draftBack();
-        this.#update();
-        return true;
+    if (this.#marks?.keydown(event)) return true;
+    if (this.#darts?.keydown(event)) return true;
+    if (event.ctrlKey || event.metaKey || event.altKey) return false;
+    const draft = this.activeDraft;
+    const action = draft?.open ? draft.actions.find((a) => a.keys.includes(event.key)) : undefined;
+    if (!action) return false;
+    if (action.enabled) action.run();
+    return true;
+  }
+
+  #draftOf(tool: ToolId): ActiveDraft | null {
+    const cancel = cancelAction(() => this.cancel());
+    switch (tool) {
+      case 'draw': {
+        const draft = this.draft;
+        return {
+          tool,
+          open: draft.pointCount > 0,
+          actions: [removeLastAction(() => this.#removeOutlinePoint()), cancel, finishAction('draft.closePiece', draft.canClose, () => this.close())],
+          undoLabel: draft.pointCount > 0 ? 'draft.point' : null,
+          redoLabel: draft.canPutBack ? 'draft.point' : null,
+          undo: () => this.#removeOutlinePoint(),
+          redo: () => this.#putBackOutlinePoint(),
+        };
+      }
+      case 'line': {
+        const marks = this.#marks;
+        if (!marks) return null;
+        const line = marks.line;
+        return {
+          tool,
+          open: line.pointCount > 0,
+          actions: [removeLastAction(() => marks.removeLast()), cancel, finishAction('undo.addInternalLine', line.canFinish, () => marks.finish())],
+          undoLabel: line.pointCount > 0 ? 'draft.point' : null,
+          redoLabel: line.canPutBack ? 'draft.point' : null,
+          undo: () => marks.removeLast(),
+          redo: () => marks.putBack(),
+        };
+      }
+      case 'dart': {
+        // The press of the Dart tool (a drag to the apex): Cancel stops it without a dart.
+        const darts = this.#darts;
+        if (!darts) return null;
+        return {
+          tool,
+          open: darts.pressing,
+          actions: [cancel],
+          undoLabel: null,
+          redoLabel: null,
+          undo: () => false,
+          redo: () => false,
+        };
+      }
+      case 'sew': {
+        const sew = this.sew;
+        if (!sew) return null;
+        const state = sew.state;
+        return {
+          tool,
+          open: sew.picking,
+          actions: [cancel],
+          undoLabel: state.undo ? SEW_STEPS[state.undo] : null,
+          redoLabel: state.redo ? SEW_STEPS[state.redo] : null,
+          undo: () => sew.undo(),
+          redo: () => sew.redo(),
+        };
+      }
       default:
-        return false;
+        return null;
     }
+  }
+
+  #removeOutlinePoint(): boolean {
+    const removed = this.#canvas?.draftBack() ?? false;
+    this.#update();
+    return removed;
+  }
+
+  #putBackOutlinePoint(): boolean {
+    const back = this.#canvas?.draftPutBack() ?? false;
+    this.#update();
+    return back;
   }
 
   #click(p: ToolPointer) {
@@ -283,6 +440,10 @@ export class Tools {
     }
     if (isMarkTool(this.tool)) {
       this.#marks?.click(this.tool, p);
+      return;
+    }
+    if (isDartTool(this.tool)) {
+      this.#darts?.click(this.tool, p);
       return;
     }
     if (this.#select?.attached) {
@@ -303,7 +464,13 @@ export class Tools {
   }
 
   #update() {
-    this.draft = this.#canvas?.draft() ?? NO_DRAFT;
+    this.#setDraft(this.#canvas?.draft() ?? NO_DRAFT);
     this.onchange();
   }
+
+  /** A hover changes at most `closing`: the state changes only when a value does. */
+  #setDraft(next: DraftSnapshot) {
+    if (!sameFields(next, this.draft)) this.draft = next;
+  }
 }
+

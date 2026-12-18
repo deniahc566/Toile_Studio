@@ -72,9 +72,8 @@ struct PendingPick {
     /// The pointer, CSS px, and how far from it a vertex can be on the screen.
     at: [f64; 2],
     tolerance: f64,
-    /// `None` until the read is done; then the bytes (`vec4<f32>` per slot), or `None` if the
-    /// read failed.
-    bytes: Rc<RefCell<Option<Option<Vec<u8>>>>>,
+    /// `None` until the read is done; then the positions, or `None` if the read failed.
+    positions: Rc<RefCell<Option<Option<Vec<Vec3>>>>>,
 }
 
 /// The cloth that the pointer holds.
@@ -122,18 +121,18 @@ impl ViewportCanvas {
             return Promise::resolve(&JsValue::UNDEFINED);
         };
         let (origin, direction) = self.camera.ray([x, y]);
-        let bytes = Rc::new(RefCell::new(None));
+        let positions = Rc::new(RefCell::new(None));
         hand.pick = Some(PendingPick {
             origin,
             direction,
             at: [x, y],
             tolerance: tolerance.max(0.0),
-            bytes: bytes.clone(),
+            positions: positions.clone(),
         });
         let read = cloth.shown_positions(&self.gpu);
         wasm_bindgen_futures::future_to_promise(async move {
             let result = read.await.ok();
-            *bytes.borrow_mut() = Some(result);
+            *positions.borrow_mut() = Some(result);
             Ok(JsValue::UNDEFINED)
         })
     }
@@ -147,7 +146,7 @@ impl ViewportCanvas {
         let Some(pending) = self.sim.hand.pick.take() else {
             return false;
         };
-        let Some(read) = pending.bytes.borrow_mut().take() else {
+        let Some(read) = pending.positions.borrow_mut().take() else {
             // Not back yet: keep it for a later call.
             self.sim.hand.pick = Some(pending);
             return false;
@@ -155,21 +154,17 @@ impl ViewportCanvas {
         let Some(cloth) = &mut self.sim.cloth else {
             return false;
         };
-        let Some(bytes) = read else {
+        let Some(positions) = read else {
             return false;
         };
-        let floats: Vec<f32> = bytemuck::pod_collect_to_vec(&bytes);
-        let positions: Vec<Vec3> = floats
-            .chunks_exact(4)
-            .map(|p| Vec3::new(p[0], p[1], p[2]))
-            .collect();
         let setup = cloth.setup();
         if positions.len() != setup.vertex_count() {
             return false;
         }
         let (origin, direction) = (pending.origin, pending.direction);
+        let shape = self.avatar.shape();
         let grabbed = match pick(setup, &positions, origin, direction) {
-            Some(hit) => match body_hit(origin, direction, hit.distance) {
+            Some(hit) => match body_hit(shape, origin, direction, hit.distance) {
                 Some(body) if body < hit.distance - 0.002 => None,
                 _ => Some((hit.corners, hit.weights)),
             },
@@ -190,7 +185,7 @@ impl ViewportCanvas {
                     .filter(|&(slot, _)| {
                         let to = positions[slot as usize].as_dvec3() - eye;
                         let distance = to.length();
-                        body_hit(eye, to / distance, distance)
+                        body_hit(shape, eye, to / distance, distance)
                             .is_none_or(|body| body > distance - 0.002)
                     })
                     .map(|(slot, _)| ([slot; 3], [1.0, 0.0, 0.0]))

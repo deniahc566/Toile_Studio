@@ -39,7 +39,7 @@ impl MeshInput {
     /// The input for a piece: its outline, its internal lines and its mesh edge length. A folded
     /// piece (ticket 09) is meshed whole: the full outline and the mirrored lines of
     /// `Piece::geometry` (its `segments` map each outline segment here back to a real one). The
-    /// edge counts are automatic: [`crate::mesh_inputs`] adds those of the seams (ticket 16),
+    /// fold lines of its pleats (ticket 47) are internal lines too. The edge counts are automatic: [`crate::mesh_inputs`] adds those of the seams (ticket 16),
     /// which need the other pieces.
     pub fn from_piece(piece: &Piece) -> Self {
         let geometry = piece.geometry();
@@ -53,6 +53,11 @@ impl MeshInput {
             .into_iter()
             .map(|line| line.path)
             .collect();
+        // The lines of the pleats (ticket 47), so the cloth folds along mesh edges there.
+        let pleat_lines = geometry.pleats.iter().flat_map(|pleat| &pleat.lines);
+        input
+            .internal_lines
+            .extend(pleat_lines.map(|line| line.path()));
         input
     }
 

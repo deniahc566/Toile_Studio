@@ -6,7 +6,7 @@ import { toasts } from '@toile/ui';
 import FabricPanel from './FabricPanelHarness.svelte';
 import { Editor } from '../editor.svelte.js';
 import { EngineStore } from '../engine.svelte.js';
-import { bendingLengths, commonFabric, meshEdgeLimit, parseColor } from '../fabric/fabric.js';
+import { bendingLengths, commonFabric, parseColor } from '../fabric/fabric.js';
 import { fabricPresets } from '../generated/toile_web.js';
 import { openNodeEngine } from './wasm-node.js';
 
@@ -35,6 +35,7 @@ afterEach(() => toasts.clear());
 
 describe('fabric helpers (ticket 18)', () => {
   it('reads color codes, the common fabric and the bending lengths', () => {
+    openNodeEngine();
     expect(parseColor('#1F2A44')).toBe('#1f2a44');
     expect(parseColor('abc')).toBe('#aabbcc');
     expect(parseColor('navy')).toBeNull();
@@ -47,9 +48,6 @@ describe('fabric helpers (ticket 18)', () => {
     const [warp, weft] = bendingLengths(properties);
     expect(warp).toBeCloseTo(20, 2);
     expect(weft).toBeCloseTo(10, 2);
-    // Ticket 38: 1.8 × the longer bending length, rounded; at least 5 mm.
-    expect(meshEdgeLimit(properties)).toBe(36);
-    expect(meshEdgeLimit({ bendWarp: 0.01, bendWeft: 0.01, density: 2000 } as never)).toBe(5);
   });
 });
 
@@ -71,7 +69,10 @@ describe('FabricPanel (ticket 18)', () => {
     expect(fabric.properties).toEqual(denim.properties);
     expect(project(engine).pieces.map((p) => p.fabric)).toEqual([fabric.id, null]);
     expect(engine.snapshot?.undo).toBe('undo.addFabric');
-    expect(screen.getByText('Add a fabric')).toBeTruthy();
+    // One select for the fabric; Add fabric is a button that opens the picker (ticket 62).
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
+    // The picker is a popover (a dialog) with the list in it.
+    expect(screen.getByRole('button', { name: 'Add fabric' }).getAttribute('aria-haspopup')).toBe('dialog');
 
     const weight = screen.getByRole('spinbutton', { name: 'Weight' }) as HTMLInputElement;
     expect(weight.value).toBe('340.0');
@@ -125,11 +126,11 @@ describe('FabricPanel (ticket 18)', () => {
     expect(screen.getByText('Silk satin')).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: 'Weight' })).toBeTruthy();
     // Ticket 38: a silk satin drapes as it should with the default 20 mm mesh edge (no warning);
-    // more than 28 mm (1.8 × its bending length of 15.4 mm) drapes too stiffly.
+    // more than 28 mm (1.8 × its bending length of 15.4 mm) does not drape as it should.
     expect(screen.queryByRole('status')).toBeNull();
     engine.dispatch({ type: 'setMeshEdgeLength', pieces: editor.selected, length: 30 });
     flushSync();
-    expect(screen.getByRole('status').textContent).toMatch(/If the mesh edge length is more than 28 mm, this fabric drapes too stiffly./);
+    expect(screen.getByRole('status').textContent).toMatch(/If the mesh edge length is more than 28 mm, the drape of this fabric is not correct./);
     engine.dispatch({ type: 'setMeshEdgeLength', pieces: editor.selected, length: 28 });
     flushSync();
     expect(screen.queryByRole('status')).toBeNull();
@@ -137,5 +138,26 @@ describe('FabricPanel (ticket 18)', () => {
     await user.click(screen.getByRole('button', { name: 'Delete fabric' }));
     expect(project(engine).pieces.map((p) => p.fabric)).toEqual([null, null]);
     expect(screen.getByText('Default fabric (Cotton poplin)')).toBeTruthy();
+  });
+
+  it("says when a library fabric's values are not the library's now (ticket 64)", async () => {
+    const { engine, editor } = await setup();
+    const note = /These are not the library values for Cotton jersey now/;
+    engine.dispatch({ type: 'addFabric', preset: 'cotton-jersey', name: 'Cotton jersey', pieces: [1] });
+    editor.select([1]);
+    flushSync();
+    expect(screen.getByText('Source of the values')).toBeTruthy();
+    expect(screen.queryByText(note)).toBeNull();
+
+    // An old project's knit, or a copy edited in the inspector: the values differ from the preset's.
+    const fabric = project(engine).fabrics[0];
+    const properties = { ...fabric.properties, bendWarp: fabric.properties.bendWarp / 3.25 };
+    engine.dispatch({ type: 'editFabric', fabric: fabric.id, name: fabric.name, color: fabric.color, properties });
+    flushSync();
+    expect(screen.getByText(note)).toBeTruthy();
+    // The library's values again: no note.
+    engine.dispatch({ type: 'undo' });
+    flushSync();
+    expect(screen.queryByText(note)).toBeNull();
   });
 });

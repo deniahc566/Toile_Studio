@@ -103,7 +103,7 @@ export async function sewChecks(h) {
 
     // Side A, then Esc cancels it.
     await page.mouse.click(...at(LEFT_RIGHT_EDGE));
-    assert.equal(await hint(page), 'Side A: 1 edge, 60.0 mm. Click an edge for side B, or the next edge to add it to side A. Esc cancels.');
+    assert.equal(await hint(page), 'Side A: 1 edge, 60.0 mm. Click or tap an edge for side B, or the next edge to add it to side A. Select Cancel (Esc) to stop.');
     await shot(page, 'sew-side-a');
     await page.keyboard.press('Escape');
     assert.equal(await hint(page), 'Click or tap an edge for side A, or click two points of an outline.');
@@ -217,7 +217,7 @@ export async function sewChecks(h) {
     await context.close();
   });
 
-  await check('Sew: deleting the end point of a side removes the seam ("1 seam was removed."); a reload keeps the seams', async () => {
+  await check('Sew: deleting the end point of a side removes the seam ("Toile removed 1 seam."); a reload keeps the seams', async () => {
     const { context, page, problems, at } = await openPieces();
     await waitForSaved(page);
     await sewS1(page, at);
@@ -230,7 +230,7 @@ export async function sewChecks(h) {
     await page.keyboard.press('Escape');
     await page.mouse.click(...at([-10, 60]));
     await page.keyboard.press('Delete');
-    await page.locator('.tl-toast', { hasText: '1 seam was removed.' }).waitFor();
+    await page.locator('.tl-toast', { hasText: 'Toile removed 1 seam.' }).waitFor();
     assert.deepEqual(await seamRows(page), ['S2 Piece 1 – Piece 2 Δ 30.0 mm | 100.0 mm · 70.0 mm']);
     await expectTags(page, ['S2 Δ 30.0 mm', 'S2 Δ 30.0 mm'], 'S1 is not on the canvas');
     await page.keyboard.press('ControlOrMeta+z');

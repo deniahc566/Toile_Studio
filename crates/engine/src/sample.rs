@@ -14,6 +14,10 @@
 //!   short sleeves cut in one with the body (kimono sleeves), a front and a back sewn along the
 //!   shoulders and the top of the sleeves, and under the sleeves and down the sides. The browser
 //!   checks and the native tests time the solver on it (about 2 400 vertices at 20 mm).
+//! - `"darted-bodice"` (ticket 47; the tests use it, the File menu does not show it): the bodice
+//!   with two waist darts in the front and two in the back, [`WAIST_DART_WIDTH`] wide and
+//!   [`WAIST_DART_LENGTH`] long, square to the hem at [`WAIST_DART_X`] mm each side of the centre.
+//!   Simulate closes them: the garment is narrower at the hem.
 
 use serde::Deserialize;
 
@@ -21,7 +25,7 @@ use crate::geometry::Point;
 use crate::{Command, EdgeSpan, Engine, HandleEnd, PieceId, PointId, SegmentKind};
 
 /// The keys of the samples.
-pub const SAMPLES: [&str; 3] = ["bodice", "folded-bodice", "t-shirt"];
+pub const SAMPLES: [&str; 4] = ["bodice", "folded-bodice", "t-shirt", "darted-bodice"];
 
 /// The names in a sample project, in the language of the user (ticket 39: the app gives them).
 /// Wire format: `{ "project": "Sample bodice", "front": "Front", "back": "Back" }`.
@@ -46,9 +50,24 @@ impl SampleNames {
 pub fn sample(key: &str, names: &SampleNames) -> Option<Vec<u8>> {
     let mut engine = Engine::new();
     match key {
-        "bodice" => bodice(&mut engine, names),
+        "bodice" => front_and_back(
+            &mut engine,
+            names,
+            &OUTLINE,
+            &ARMHOLES,
+            BACK_SHIFT,
+            &BODICE_SEAMS,
+        ),
         "folded-bodice" => folded_bodice(&mut engine, names),
-        "t-shirt" => t_shirt(&mut engine, names),
+        "t-shirt" => front_and_back(
+            &mut engine,
+            names,
+            &T_SHIRT,
+            &[],
+            T_SHIRT_SHIFT,
+            &T_SHIRT_SEAMS,
+        ),
+        "darted-bodice" => darted_bodice(&mut engine, names),
         _ => return None,
     }
     engine.save()
@@ -72,94 +91,129 @@ const OUTLINE: [Xy; 8] = [
     (-100.0, 0.0),
 ];
 /// The outline segments that are curves (by their start point) and their two handles.
-const ARMHOLES: [(usize, Xy, Xy); 2] = [
+const ARMHOLES: [Curve; 2] = [
     (1, (178.0, 150.0), (195.0, 275.0)),
     (5, (-195.0, 275.0), (-178.0, 150.0)),
 ];
-/// The neckline (from point 7 to point 0): the handles' depth below the neck points, mm.
+/// The neckline (from the last point to the first): the handles' depth below the neck points, mm.
 const FRONT_NECK: f64 = 95.0;
 const BACK_NECK: f64 = 25.0;
 /// The back is drawn this far to the right of the front, mm (the pattern pieces do not overlap;
 /// the placement on the avatar does not depend on it).
 const BACK_SHIFT: f64 = 560.0;
+/// Shoulders and sides: the front's right side (the body's left) with the back's left side, and
+/// the other way round. `AddSeam` sews them like a zip (neck to neck, hem to hem).
+const BODICE_SEAMS: [Seam; 4] = [
+    ((0, 1), (6, 7)),
+    ((6, 7), (0, 1)),
+    ((2, 3), (4, 5)),
+    ((4, 5), (2, 3)),
+];
 
-fn bodice(engine: &mut Engine, names: &SampleNames) {
+/// A segment that becomes a curve: its start point (its index in the outline) and its two
+/// handles, mm.
+type Curve = (usize, Xy, Xy);
+/// A seam between a span of the front and a span of the back, by the indices of their points in
+/// the outline.
+type Seam = ((usize, usize), (usize, usize));
+
+/// A sample of a front and a back of `outline` (the back `shift` mm to the right): each with the
+/// curves of `curves` and its neckline from the last point to the first (the handles
+/// [`FRONT_NECK`] or [`BACK_NECK`] below the neck points), sewn by `seams`, each piece on the
+/// placement point of its name.
+fn front_and_back(
+    engine: &mut Engine,
+    names: &SampleNames,
+    outline: &[Xy],
+    curves: &[Curve],
+    shift: f64,
+    seams: &[Seam],
+) {
     apply(
         engine,
         Command::NewProject {
             name: names.project.clone(),
         },
     );
-    let mut pieces = Vec::new();
-    for (name, neck, shift) in [
+    let neckline = outline.len() - 1;
+    let [(front, f), (back, k)] = [
         (&names.front, FRONT_NECK, 0.0),
-        (&names.back, BACK_NECK, BACK_SHIFT),
-    ] {
-        apply(
-            engine,
-            Command::AddPiece {
-                points: OUTLINE
-                    .iter()
-                    .map(|&(x, y)| Point::new(x + shift, y))
-                    .collect(),
-                name: name.clone(),
-            },
-        );
-        let (id, points) = last_piece(engine);
-        apply(
-            engine,
-            Command::RenamePiece {
-                piece: id,
-                name: name.clone(),
-            },
-        );
-        let curves = ARMHOLES
+        (&names.back, BACK_NECK, shift),
+    ]
+    .map(|(name, neck, shift)| {
+        let curves: Vec<Curve> = curves
             .iter()
             .copied()
-            .chain([(7, (-90.0, neck), (90.0, neck))]);
-        for (start, ctrl1, ctrl2) in curves {
-            let segment = points[start];
-            apply(
-                engine,
-                Command::ConvertSegment {
-                    segment,
-                    kind: SegmentKind::Cubic,
-                },
-            );
-            for (handle, (x, y)) in [(HandleEnd::Start, ctrl1), (HandleEnd::End, ctrl2)] {
-                apply(
-                    engine,
-                    Command::MoveHandle {
-                        segment,
-                        handle,
-                        position: Point::new(x + shift, y),
-                    },
-                );
-            }
-        }
-        pieces.push((id, points));
-    }
-    let [(front, f), (back, k)] = [pieces[0].clone(), pieces[1].clone()];
-    let span = |piece: PieceId, points: &[PointId], from: usize, to: usize| {
-        EdgeSpan::new(piece, points[from], points[to])
-    };
-    // Shoulders and sides: the front's right side (the body's left) with the back's left side,
-    // and the other way round. `AddSeam` sews them like a zip (neck to neck, hem to hem).
-    for (a, b) in [
-        ((0, 1), (6, 7)),
-        ((6, 7), (0, 1)),
-        ((2, 3), (4, 5)),
-        ((4, 5), (2, 3)),
-    ] {
+            .chain([(neckline, (-90.0, neck), (90.0, neck))])
+            .collect();
+        add_piece(engine, name, outline, &curves, shift)
+    });
+    for &(a, b) in seams {
         apply(
             engine,
             Command::AddSeam {
-                a: span(front, &f, a.0, a.1),
-                b: span(back, &k, b.0, b.1),
+                a: EdgeSpan::new(front, f[a.0], f[a.1]),
+                b: EdgeSpan::new(back, k[b.0], k[b.1]),
             },
         );
     }
-    // Each piece on the placement point of its name: the front torso and the back torso.
+    place(engine, front, back);
+}
+
+/// Adds a piece named `name` with the outline `outline` (mm) and makes the segments of `curves`
+/// cubic with their handles, all `shift` mm to the right. Returns the piece and its outline
+/// points in outline order.
+fn add_piece(
+    engine: &mut Engine,
+    name: &str,
+    outline: &[Xy],
+    curves: &[Curve],
+    shift: f64,
+) -> (PieceId, Vec<PointId>) {
+    apply(
+        engine,
+        Command::AddPiece {
+            points: outline
+                .iter()
+                .map(|&(x, y)| Point::new(x + shift, y))
+                .collect(),
+            name: name.to_owned(),
+        },
+    );
+    // `AddPiece` numbers the name ("Front 1"); the sample's pieces have it as it is.
+    let (id, points) = last_piece(engine);
+    apply(
+        engine,
+        Command::RenamePiece {
+            piece: id,
+            name: name.to_owned(),
+        },
+    );
+    for &(start, ctrl1, ctrl2) in curves {
+        let segment = points[start];
+        apply(
+            engine,
+            Command::ConvertSegment {
+                segment,
+                kind: SegmentKind::Cubic,
+            },
+        );
+        for (handle, (x, y)) in [(HandleEnd::Start, ctrl1), (HandleEnd::End, ctrl2)] {
+            apply(
+                engine,
+                Command::MoveHandle {
+                    segment,
+                    handle,
+                    position: Point::new(x + shift, y),
+                },
+            );
+        }
+    }
+    (id, points)
+}
+
+/// Each piece on the placement point of its name: the front torso and the back torso.
+fn place(engine: &mut Engine, front: PieceId, back: PieceId) {
     apply(
         engine,
         Command::PlacePieces {
@@ -167,6 +221,46 @@ fn bodice(engine: &mut Engine, names: &SampleNames) {
             point: None,
         },
     );
+}
+
+/// The darted bodice's waist darts (ticket 47): mm between the legs on the hem, mm from the hem
+/// to the apex, and mm from the centre of the piece to each dart.
+pub const WAIST_DART_WIDTH: f64 = 24.0;
+pub const WAIST_DART_LENGTH: f64 = 150.0;
+pub const WAIST_DART_X: f64 = 95.0;
+
+/// The darted bodice (see the module docs): the bodice, then two waist darts on each hem. The hem
+/// runs from the right (point 3, x = 260) to the left (point 4, x = −260): the left dart goes on
+/// first, then the right one on the hem's part between point 3 and the left dart.
+fn darted_bodice(engine: &mut Engine, names: &SampleNames) {
+    front_and_back(
+        engine,
+        names,
+        &OUTLINE,
+        &ARMHOLES,
+        BACK_SHIFT,
+        &BODICE_SEAMS,
+    );
+    let pieces: Vec<(PieceId, Vec<PointId>)> = engine
+        .pieces()
+        .map(|p| (p.id(), p.outline().iter().map(|s| s.start).collect()))
+        .collect();
+    for (_, points) in pieces {
+        let hem = points[3];
+        let right = OUTLINE[3].0;
+        for x in [-WAIST_DART_X, WAIST_DART_X] {
+            apply(
+                engine,
+                Command::AddDart {
+                    segment: hem,
+                    position: right - x,
+                    width: WAIST_DART_WIDTH,
+                    length: WAIST_DART_LENGTH,
+                    angle: 0.0,
+                },
+            );
+        }
+    }
 }
 
 /// The right half of the bodice's outline (from the neck point, as [`OUTLINE`]), then the centre
@@ -192,61 +286,24 @@ fn folded_bodice(engine: &mut Engine, names: &SampleNames) {
             name: names.project.clone(),
         },
     );
-    let mut pieces = Vec::new();
-    for (name, neck, shift) in [
+    let [(front, f), (back, k)] = [
         (&names.front, FRONT_NECK, 0.0),
         (&names.back, BACK_NECK, BACK_SHIFT),
-    ] {
+    ]
+    .map(|(name, neck, shift)| {
         let middle = 0.75 * neck;
-        apply(
-            engine,
-            Command::AddPiece {
-                points: HALF
-                    .iter()
-                    .enumerate()
-                    .map(|(i, &(x, y))| Point::new(x + shift, if i == 5 { middle } else { y }))
-                    .collect(),
-                name: name.clone(),
-            },
-        );
-        let (id, points) = last_piece(engine);
-        apply(
-            engine,
-            Command::RenamePiece {
-                piece: id,
-                name: name.clone(),
-            },
-        );
+        let mut half = HALF;
+        half[5].1 = middle;
         let curves = [ARMHOLES[0], (5, (47.5, middle), (95.0, 0.5 * neck))];
-        for (start, ctrl1, ctrl2) in curves {
-            let segment = points[start];
-            apply(
-                engine,
-                Command::ConvertSegment {
-                    segment,
-                    kind: SegmentKind::Cubic,
-                },
-            );
-            for (handle, (x, y)) in [(HandleEnd::Start, ctrl1), (HandleEnd::End, ctrl2)] {
-                apply(
-                    engine,
-                    Command::MoveHandle {
-                        segment,
-                        handle,
-                        position: Point::new(x + shift, y),
-                    },
-                );
-            }
-        }
+        let (id, points) = add_piece(engine, name, &half, &curves, shift);
         apply(
             engine,
             Command::SetFold {
                 segment: points[HALF_FOLD],
             },
         );
-        pieces.push((id, points));
-    }
-    let [(front, f), (back, k)] = [pieces[0].clone(), pieces[1].clone()];
+        (id, points)
+    });
     // The front's drawn half is the body's left; the back's mirrored half is too. The shoulder
     // and the side seam of the body's left; their mirrors are those of its right.
     for (from, to) in [(0, 1), (2, 3)] {
@@ -258,13 +315,7 @@ fn folded_bodice(engine: &mut Engine, names: &SampleNames) {
             },
         );
     }
-    apply(
-        engine,
-        Command::PlacePieces {
-            pieces: vec![front, back],
-            point: None,
-        },
-    );
+    place(engine, front, back);
 }
 
 /// The T-shirt's outline, mm (y down), clockwise on the screen from the neck point on the right,
@@ -286,86 +337,14 @@ const T_SHIRT: [Xy; 12] = [
 ];
 /// The back is drawn this far to the right of the front, mm.
 const T_SHIRT_SHIFT: f64 = 900.0;
-
-/// The T-shirt (see the module docs): sewn like the bodice, neck to neck and hem to hem.
-fn t_shirt(engine: &mut Engine, names: &SampleNames) {
-    apply(
-        engine,
-        Command::NewProject {
-            name: names.project.clone(),
-        },
-    );
-    let mut pieces = Vec::new();
-    for (name, neck, shift) in [
-        (&names.front, FRONT_NECK, 0.0),
-        (&names.back, BACK_NECK, T_SHIRT_SHIFT),
-    ] {
-        apply(
-            engine,
-            Command::AddPiece {
-                points: T_SHIRT
-                    .iter()
-                    .map(|&(x, y)| Point::new(x + shift, y))
-                    .collect(),
-                name: name.clone(),
-            },
-        );
-        let (id, points) = last_piece(engine);
-        apply(
-            engine,
-            Command::RenamePiece {
-                piece: id,
-                name: name.clone(),
-            },
-        );
-        let segment = points[11];
-        apply(
-            engine,
-            Command::ConvertSegment {
-                segment,
-                kind: SegmentKind::Cubic,
-            },
-        );
-        for (handle, (x, y)) in [
-            (HandleEnd::Start, (-90.0, neck)),
-            (HandleEnd::End, (90.0, neck)),
-        ] {
-            apply(
-                engine,
-                Command::MoveHandle {
-                    segment,
-                    handle,
-                    position: Point::new(x + shift, y),
-                },
-            );
-        }
-        pieces.push((id, points));
-    }
-    let [(front, f), (back, k)] = [pieces[0].clone(), pieces[1].clone()];
-    // The shoulder and the top of the sleeve, then under the sleeve and the side: the front's
-    // right (the body's left) with the back's left, and the other way round.
-    for (a, b) in [
-        ((0, 2), (9, 11)),
-        ((9, 11), (0, 2)),
-        ((3, 5), (6, 8)),
-        ((6, 8), (3, 5)),
-    ] {
-        apply(
-            engine,
-            Command::AddSeam {
-                a: EdgeSpan::new(front, f[a.0], f[a.1]),
-                b: EdgeSpan::new(back, k[b.0], k[b.1]),
-            },
-        );
-    }
-    apply(
-        engine,
-        Command::PlacePieces {
-            pieces: vec![front, back],
-            point: None,
-        },
-    );
-}
+/// The shoulder and the top of the sleeve, then under the sleeve and the side: the front's right
+/// (the body's left) with the back's left, and the other way round.
+const T_SHIRT_SEAMS: [Seam; 4] = [
+    ((0, 2), (9, 11)),
+    ((9, 11), (0, 2)),
+    ((3, 5), (6, 8)),
+    ((6, 8), (3, 5)),
+];
 
 fn apply(engine: &mut Engine, command: Command) {
     engine
@@ -416,6 +395,40 @@ mod tests {
         }
         // Opened from the file: nothing to undo.
         assert_eq!(snapshot.undo, None);
+    }
+
+    #[test]
+    fn the_darted_bodice_is_the_bodice_with_two_waist_darts_in_each_piece() {
+        let open = |key, project| {
+            let mut engine = Engine::new();
+            engine.load(&sample(key, &names(project)).unwrap()).unwrap();
+            engine
+        };
+        let (bodice, darted) = (
+            open("bodice", "Sample bodice"),
+            open("darted-bodice", "Sample bodice with darts"),
+        );
+        let project = darted.snapshot().project.unwrap();
+        let whole = bodice.snapshot().project.unwrap();
+        for (piece, plain) in project.pieces.iter().zip(&whole.pieces) {
+            assert_eq!(piece.darts.len(), 2, "{}", piece.name);
+            assert_eq!(piece.point_count, plain.point_count + 6);
+            for dart in &piece.darts {
+                assert!((dart.width - WAIST_DART_WIDTH).abs() < 1e-9);
+                assert!((dart.length - WAIST_DART_LENGTH).abs() < 1e-9);
+                assert!(dart.angle.abs() < 1e-9);
+            }
+            // The two darts take in the area of two triangles.
+            let taken = 2.0 * 0.5 * WAIST_DART_WIDTH * WAIST_DART_LENGTH;
+            assert!((plain.area - piece.area - taken).abs() < 1e-6);
+            assert_eq!(piece.placement, plain.placement);
+        }
+        // The same four seams, and the four darts sewn as seams of their pieces.
+        assert_eq!(project.seams.len(), 4);
+        for seam in &project.seams {
+            assert!(!seam.unequal && seam.difference < 1e-9, "{seam:?}");
+        }
+        assert_eq!(darted.sewn_seams().iter().filter(|s| s.is_run()).count(), 4);
     }
 
     #[test]

@@ -3,13 +3,14 @@
 // cantilever lab test of ticket 25 for a library fabric on the GPU and on the CPU reference,
 // `positions` reads the cloth's GPU positions.
 import assert from 'node:assert/strict';
+import { addFabric, openSample } from './browser-test-window.mjs';
 
 /** 300 × 400 mm, the top edge at y = −200 (pattern y is down). */
 const RECT = [[-150, -200], [150, -200], [150, 200], [-150, 200]];
 const CANVAS = 'canvas[aria-label="3D view canvas"]';
 
 export async function fabricChecks(h) {
-  const { check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved } = h;
+  const { check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, warm, blue } = h;
 
   /** A new project with the 3D view ready (device pixel ratio 1: SwiftShader is faster). */
   async function open3d() {
@@ -23,6 +24,14 @@ export async function fabricChecks(h) {
     page.waitForFunction(([sel, v]) => document.querySelector(sel)?.dataset.simulation === v, [CANVAS, value], { timeout });
   const waitForPlaced = (page, count) =>
     page.waitForFunction(([sel, n]) => document.querySelector(sel)?.dataset.placed === String(n), [CANVAS, count], { timeout: 20_000 });
+
+  /** A new page with the sample bodice (File > Open sample): two pieces placed on the avatar. */
+  async function openSampleIn3d() {
+    const opened = await open3d();
+    await openSample(opened.page);
+    await waitForPlaced(opened.page, 2);
+    return opened;
+  }
 
   /** The 3D canvas pixels: `at(x, y)` in canvas CSS px, and its size. */
   async function picture(page) {
@@ -62,10 +71,6 @@ export async function fabricChecks(h) {
     }
     return `${n} px in x ${box[0]}–${box[2]}, y ${box[1]}–${box[3]} (first ${sample}); canvas ${JSON.stringify(pic.box)}`;
   }
-  /** Indigo and navy cloth: blue; the avatar and the ground are neutral gray. */
-  const blue = ([r, , b]) => b - r >= 15;
-  /** Ecru and champagne cloth: warm. */
-  const warm = ([r, , b]) => r - b >= 10 && r > 90;
 
   /** The first item of the Edit menu: "Undo …" and the change it reverts. */
   async function undoLabel(page) {
@@ -75,13 +80,6 @@ export async function fabricChecks(h) {
     await page.getByRole('menu').waitFor({ state: 'detached' });
     await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents !== 'none');
     return item.split('\n')[0].trim();
-  }
-
-  /** Selects an item of an inspector select (bits-ui): opens it, clicks the option. */
-  async function choose(page, select, option) {
-    await page.getByRole('combobox', { name: select, exact: true }).click();
-    await page.getByRole('option', { name: option, exact: true }).click();
-    await page.getByRole('option', { name: option, exact: true }).waitFor({ state: 'detached' });
   }
 
   await check('Fabric (ticket 18): the cantilever lab test of a library fabric on the GPU agrees with the CPU reference', async () => {
@@ -116,7 +114,7 @@ export async function fabricChecks(h) {
     // The default fabric, then Denim from the library on the selected piece.
     const fabricSelect = page.getByRole('combobox', { name: 'Fabric', exact: true });
     assert.match(await fabricSelect.innerText(), /Default fabric \(Cotton poplin\)/);
-    await choose(page, 'Library', 'Denim');
+    await addFabric(page, 'Denim');
     assert.match(await fabricSelect.innerText(), /Denim/);
     assert.equal(await undoLabel(page), 'Undo add fabric');
     assert.equal(await page.getByRole('spinbutton', { name: 'Weight', exact: true }).inputValue(), '340.0');
@@ -146,7 +144,7 @@ export async function fabricChecks(h) {
     // fabric, and rests in another shape.
     await page.getByRole('treeitem', { name: 'Piece 1' }).click();
     const builds = (await page.evaluate(() => window.__toileSimulation.info())).builds;
-    await choose(page, 'Library', 'Silk satin');
+    await addFabric(page, 'Silk satin');
     assert.match(await fabricSelect.innerText(), /Silk satin/);
     await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 10_000 });
     assert.ok((await page.evaluate(() => window.__toileSimulation.info())).carried, 'the cloth went on from its state');
@@ -232,21 +230,29 @@ export async function fabricChecks(h) {
     await page.keyboard.press('Shift+F10');
     const trigger = page.getByRole('menuitem', { name: 'Fabric', exact: true });
     await trigger.waitFor();
-    await page.waitForFunction(() => document.activeElement?.closest('[role="menu"]') != null);
+    // Opened from the keyboard, the menu gives its first item (Fabric) the focus; the arrows move
+    // to the next item (Layer, ticket 46) and back.
+    const focused = (item) => item.evaluate((el) => el === document.activeElement);
+    await page.waitForFunction(() => document.activeElement?.closest('[role="menu"]') != null && document.activeElement.getAttribute('role') === 'menuitem');
+    assert.equal(await focused(trigger), true, 'the Fabric item has the focus');
     await page.keyboard.press('ArrowDown');
-    assert.equal(await trigger.evaluate((el) => el === document.activeElement), true, 'the Fabric item has the focus');
+    assert.equal(await focused(page.getByRole('menuitem', { name: 'Layer', exact: true })), true, 'the Layer item has the focus');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await focused(trigger), true, 'the Fabric item has the focus again');
     await page.keyboard.press('ArrowRight');
-    await page.getByRole('menuitem', { name: 'Denim', exact: true }).waitFor();
+    // Ticket 45: the library is one submenu per family ("Heavy wovens" has Denim).
+    await page.getByRole('menuitem', { name: 'Heavy wovens', exact: true }).waitFor();
     assert.ok(await page.getByRole('menuitemcheckbox', { name: 'Default fabric (Cotton poplin)' }).isVisible());
     await page.keyboard.press('ArrowDown');
     assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-context-menu-sub-content]') != null), true, 'the arrows move in the submenu');
     await axe(page, 'fabric submenu of the pieces list');
     await shot(page, 'fabric-submenu');
     await page.keyboard.press('ArrowLeft');
-    await page.getByRole('menuitem', { name: 'Denim', exact: true }).waitFor({ state: 'detached' });
+    await page.getByRole('menuitem', { name: 'Heavy wovens', exact: true }).waitFor({ state: 'detached' });
     assert.equal(await trigger.evaluate((el) => el === document.activeElement), true, 'Left closes the submenu and returns to Fabric');
     await page.keyboard.press('Escape');
-    await page.getByRole('menu').waitFor({ state: 'detached' });
+    // The menu and its submenu close together (ticket 62: they fade out): wait for both.
+    await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
     await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents !== 'none');
 
     // Right click on a selected row: Denim from the library on both pieces.
@@ -254,6 +260,7 @@ export async function fabricChecks(h) {
     assert.ok(count(before, blue) < 100, `no blue before: ${where(before, blue)}`);
     await page.getByRole('treeitem', { name: 'Piece 2' }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Fabric', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Heavy wovens', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Denim', exact: true }).click();
     await page.getByRole('menu').first().waitFor({ state: 'detached' });
     await page.waitForFunction(() => getComputedStyle(document.body).pointerEvents !== 'none');
@@ -286,11 +293,7 @@ export async function fabricChecks(h) {
   });
 
   await check('Fabric (ticket 30): the sample bodice at rest goes on from its shape in Denim, then Silk satin; GPU and CPU agree', async () => {
-    const { context, page, problems } = await open3d();
-    await page.getByRole('button', { name: 'File' }).click();
-    await page.getByRole('menuitem', { name: 'Open sample' }).click();
-    await waitForStatus(page, '2 pieces');
-    await waitForPlaced(page, 2);
+    const { context, page, problems } = await openSampleIn3d();
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'rest', 240_000);
     const hook = (fn) => page.evaluate(fn);
@@ -311,7 +314,7 @@ export async function fabricChecks(h) {
       // Both pieces, in one change.
       await page.getByRole('treeitem', { name: /Front/ }).first().click();
       await page.getByRole('treeitem', { name: /Back/ }).first().click({ modifiers: ['Shift'] });
-      await choose(page, 'Library', name);
+      await addFabric(page, name);
       await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 20_000 });
       const after = await hook(() => window.__toileSimulation.slots());
       const info = await hook(() => window.__toileSimulation.info());
@@ -353,6 +356,57 @@ export async function fabricChecks(h) {
       assert.ok(step.body > 0, `a vertex is inside the body in ${name}`);
       if (compared) assert.ok(compared.maxDifference < 1e-3, `GPU against CPU: ${compared.maxDifference} m`);
     }
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Fabric (ticket 45): the library has a heading per fabric type and a search field; Linen, Polyester chiffon and Cotton fleece from it simulate on the sample bodice, the last to rest', async () => {
+    const { context, page, problems } = await openSampleIn3d();
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await page.waitForFunction(() => window.__toileSimulation.info().frames > 10, null, { timeout: 60_000 });
+    await page.getByRole('treeitem', { name: /Front/ }).first().click();
+    await page.getByRole('treeitem', { name: /Back/ }).first().click({ modifiers: ['Shift'] });
+
+    // The open list: the five headings in order, every preset, the search field with the focus (a mouse opened it).
+    const library = page.getByRole('button', { name: 'Add fabric', exact: true });
+    await library.click();
+    const list = page.getByRole('listbox', { name: 'Add fabric' });
+    const search = page.getByRole('combobox', { name: 'Search' });
+    await search.waitFor();
+    await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'), null, { timeout: 5_000 });
+    const text = (await list.innerText()).replace(/\s+/g, ' ');
+    const headings = ['Light wovens', 'Medium wovens', 'Knits', 'Suiting and wool', 'Heavy wovens'];
+    const at = headings.map((f) => text.indexOf(f));
+    assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), `the headings in order: ${text}`);
+    const presets = await list.getByRole('option').count();
+    assert.ok(presets >= 30, `${presets} presets`);
+    await axe(page, 'the Add fabric picker with its search field');
+    await shot(page, 'library-search');
+
+    /** Puts the library preset `name` on both pieces from the search field; the cloth goes on in it. */
+    async function put(name, query, keyboard) {
+      const hook = (fn) => page.evaluate(fn);
+      const builds = (await hook(() => window.__toileSimulation.info())).builds;
+      if (!(await search.isVisible().catch(() => false))) await library.click();
+      await search.fill(query);
+      await list.getByRole('option', { name, exact: true }).waitFor();
+      assert.equal(await list.getByRole('option').count(), 1, `"${query}" finds only ${name}`);
+      if (keyboard) await page.keyboard.press('Enter');
+      else await list.getByRole('option', { name, exact: true }).click();
+      await list.waitFor({ state: 'detached' });
+      await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 20_000 });
+      await page.waitForFunction(() => window.__toileSimulation.info().frames > 10, null, { timeout: 30_000 });
+      assert.match(await page.getByRole('combobox', { name: 'Fabric', exact: true }).innerText(), new RegExp(name));
+    }
+    // Letter case does not count; Enter takes the first option that is left.
+    await put('Linen', 'LINEN', true);
+    await put('Polyester chiffon', 'chiffon', false);
+    await put('Cotton fleece', 'fleece', false);
+    const started = Date.now();
+    await waitForState(page, 'rest', 300_000);
+    const gaps = await page.evaluate(() => window.__toileSimulation.seams());
+    console.log(`      Cotton fleece: at rest after ${((Date.now() - started) / 1000).toFixed(1)} s, seam gap ${(gaps.maxGap * 1000).toFixed(2)} mm`);
+    assert.ok(gaps.maxGap < 1.5e-3, `a seam is ${gaps.maxGap} m open`);
     assert.deepEqual(problems, []);
     await context.close();
   });

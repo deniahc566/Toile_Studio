@@ -13,6 +13,10 @@
   --tl-label: 12px;
   --tl-pad-x: var(--space-3);
   --tl-gap: var(--space-2);
+  --tl-gap-target: var(--space-1);
+  --tl-gap-row: 0px;
+  --tl-hit: 0px;
+  --tl-inspector: 280px;
 }
 @media (pointer: coarse) {
   :root {
@@ -24,6 +28,10 @@
     --tl-label: 15px;
     --tl-pad-x: var(--space-4);
     --tl-gap: var(--space-3);
+    --tl-gap-target: var(--space-2);
+    --tl-gap-row: var(--space-2);
+    --tl-hit: var(--size-hit-min);
+    --tl-inspector: 304px;
   }
 }
 [data-density="touch"] {
@@ -35,7 +43,14 @@
   --tl-label: 15px;
   --tl-pad-x: var(--space-4);
   --tl-gap: var(--space-3);
+  --tl-gap-target: var(--space-2);
+  --tl-gap-row: var(--space-2);
+  --tl-hit: var(--size-hit-min);
+  --tl-inspector: 304px;
 }
+/* Touch targets (ticket 62): at touch density every control is 44 x 44 px or larger, with 8 px
+   between targets. --tl-gap-target is the space between controls in a row (4 px compact, 8 px
+   touch); --tl-gap-row the space between the rows of a list or a menu (none compact, 8 px touch). */
 
 /* ---------- base ---------- */
 body {
@@ -78,7 +93,7 @@ body {
   color: var(--ink); background: var(--surface-control);
   border: 1px solid transparent; border-radius: var(--radius-sm);
   cursor: pointer; white-space: nowrap;
-  transition: background-color var(--duration-fast) var(--easing-standard);
+  transition: background-color var(--duration-fast) var(--easing-standard), transform var(--duration-fast) var(--easing-out);
 }
 .tl-btn:hover { background: var(--surface-control-hover); }
 .tl-btn--primary { background: var(--accent-fill); color: var(--on-accent); }
@@ -87,15 +102,36 @@ body {
 .tl-btn--ghost:hover { background: var(--surface-control); }
 .tl-btn--danger { background: var(--status-danger); color: var(--on-danger); }
 .tl-btn--danger:hover { background: var(--status-danger); filter: brightness(1.08); }
+/* The delete command of a panel: the danger color on no fill, a hairline in it, not a red block. */
+.tl-btn--quiet-danger { background: transparent; color: var(--status-danger); box-shadow: inset 0 0 0 1px var(--line); }
+.tl-btn--quiet-danger:hover { background: var(--surface-control); }
 .tl-btn--icon { padding: 0; width: var(--tl-h); }
+.tl-btn--dense { padding: 0 var(--space-2); gap: var(--space-1); }
+/* An icon button with a caption: at touch density the words show under the icon (as in the tool
+   rail), in the same 44 px height. A pane can hide the captions where it is narrow. */
+.tl-btn__caption { display: none; }
+[data-density="touch"] .tl-btn--captioned { flex-direction: column; gap: 1px; width: auto; padding: 2px var(--space-1); }
+[data-density="touch"] .tl-btn--captioned .tl-btn__caption { display: block; font-size: 11px; line-height: 13px; font-weight: 500; }
 .tl-btn[aria-pressed="true"] { background: var(--surface-selected); }
 .tl-btn:disabled, .tl-btn[aria-disabled="true"] { background: var(--surface-control) var(--tl-hatch); color: var(--ink-muted); cursor: not-allowed; filter: none; }
+/* An icon button (header, pane toolbars) that is off: the muted icon at half strength, no fill and
+   no hatching; a block of hatching next to the menus is heavier than the commands that work.
+   Hatching stays for disabled controls with text. */
+.tl-btn--icon:disabled, .tl-btn--icon[aria-disabled="true"] { background: transparent; color: var(--ink-muted); box-shadow: none; }
+.tl-btn--icon:disabled > *, .tl-btn--icon[aria-disabled="true"] > * { opacity: 0.5; }
 .tl-kbd { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
+/* Press feedback at pointer down (a finger has no hover): controls shrink a little, rows take the
+   pressed fill. iOS Safari applies :active once the page listens to touchstart (ToileProvider). */
+/* The press: --tl-press (0.97; none with reduced motion, then the fill darkens: --tl-press-filter). */
+:root { --tl-press: scale(0.97); --tl-press-filter: none; }
+.tl-btn:active:not(:disabled, [aria-disabled="true"]), .tl-seg__item:active:not(:disabled), .tl-rail__tool:active, .tl-swatch:active { transform: var(--tl-press); filter: var(--tl-press-filter); }
+.tl-seg__item, .tl-rail__tool, .tl-swatch { transition: transform var(--duration-fast) var(--easing-out); }
+.tl-menu__item:active:not([data-disabled]), .tl-tree__row:active { background: var(--surface-control-hover); }
 
 /* ---------- segmented control ---------- */
 .tl-seg { display: inline-flex; align-self: flex-start; padding: 2px; gap: 2px; background: var(--surface-control); border-radius: var(--radius-sm); }
 .tl-seg__item {
-  height: calc(var(--tl-h) - 4px); padding: 0 var(--tl-pad-x); display: inline-flex; align-items: center; gap: var(--space-1);
+  height: max(calc(var(--tl-h) - 4px), var(--tl-hit)); padding: 0 var(--tl-pad-x); display: inline-flex; align-items: center; gap: var(--space-1);
   font: inherit; font-size: var(--tl-label); font-weight: 500; color: var(--ink-muted);
   background: transparent; border: 1px solid transparent; border-radius: calc(var(--radius-sm) - 1px); cursor: pointer;
 }
@@ -146,6 +182,19 @@ body {
 .tl-axis-dot--bias { background: var(--axis-bias); }
 .tl-select { cursor: pointer; font: inherit; text-align: left; width: 100%; box-sizing: border-box; }
 .tl-select__value { flex: 1; font-size: var(--tl-font); }
+/* Over 12 options: a search field at the top of the open list (ticket 45) */
+.tl-select__menu {
+  display: flex; flex-direction: column;
+  min-width: max(200px, var(--bits-floating-anchor-width, 0px));
+  max-height: min(480px, var(--bits-floating-available-height, 480px));
+}
+.tl-select__command { display: flex; flex-direction: column; gap: var(--space-1); flex: 1; min-height: 0; outline: none; }
+.tl-select__search { flex: none; }
+.tl-select__search .tl-field { display: flex; }
+.tl-select__search .tl-icon { color: var(--ink-muted); }
+.tl-select__frame { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.tl-select__list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.tl-select__empty { margin: 0; padding: var(--space-2); font-size: var(--tl-font); color: var(--ink-muted); }
 .tl-label { font-size: var(--tl-label); font-weight: 500; color: var(--ink-muted); }
 .tl-help { display: flex; align-items: center; gap: 4px; margin: 0; font-size: 11px; line-height: 14px; color: var(--ink-muted); }
 .tl-help .tl-icon { width: 12px; height: 12px; }
@@ -168,21 +217,26 @@ body {
 [data-density="touch"] .tl-slider input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; }
 
 /* ---------- menu ---------- */
-.tl-menu {
-  min-width: 200px; max-width: 320px; box-sizing: border-box; padding: var(--space-1); background: var(--surface-raised);
+/* The floating surface of menus and popovers. */
+.tl-menu, .tl-popover {
+  box-sizing: border-box; background: var(--surface-raised);
   border: 1px solid var(--line); border-radius: var(--radius-md); box-shadow: var(--shadow-pop);
 }
+.tl-menu { min-width: 200px; max-width: 320px; padding: var(--space-1); }
 .tl-menu__item {
   display: flex; align-items: center; gap: var(--space-2); width: 100%; box-sizing: border-box;
   height: var(--tl-h); padding: 0 var(--space-2); font: inherit; font-size: var(--tl-font); text-align: left;
   color: var(--ink); background: transparent; border: 0; border-radius: var(--radius-sm); cursor: pointer;
 }
-.tl-menu__item:hover, .tl-menu__item[data-active], .tl-menu__item[data-highlighted] { background: var(--surface-control); }
+.tl-menu__item:hover, .tl-menu__item[data-active], .tl-menu__item[data-highlighted], .tl-menu__item[data-command-item][data-selected] { background: var(--surface-control); }
 .tl-menu__item[data-disabled] { color: var(--ink-muted); cursor: not-allowed; background: transparent; }
 .tl-menu__item:focus-visible, .tl-menu:focus-visible { outline: none; }
 .tl-menu__item[data-highlighted]:focus-visible { box-shadow: inset 0 0 0 var(--stroke-focus) var(--focus-ring); }
 .tl-menu__check { display: inline-flex; width: var(--tl-icon); flex: none; }
 .tl-menu__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-menu__label { display: block; overflow: hidden; text-overflow: ellipsis; }
+.tl-menu__hint { display: block; font-size: 11px; color: var(--ink-muted); white-space: normal; }
+.tl-menu__item:has(.tl-menu__hint) { height: auto; min-height: var(--tl-h); padding-block: var(--space-1); }
 .tl-menu__item .tl-kbd { margin-left: auto; }
 .tl-menu__item[data-state="open"] { background: var(--surface-control); }
 .tl-menu__more { margin-left: auto; color: var(--ink-muted); }
@@ -190,6 +244,7 @@ body {
   width: var(--tl-icon); height: var(--tl-icon); flex: none; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 .tl-menu__item--danger { color: var(--status-danger); }
+.tl-menu__item + .tl-menu__item { margin-top: var(--tl-gap-row); }
 .tl-menu__sep { height: 1px; margin: var(--space-1) 0; background: var(--line); }
 .tl-menu__group { padding: var(--space-2) var(--space-2) var(--space-1); font-size: 11px; color: var(--ink-muted); }
 
@@ -204,7 +259,7 @@ body {
 
 /* ---------- tool rail ---------- */
 .tl-rail {
-  display: flex; flex-direction: column; align-items: center; gap: var(--space-1);
+  display: flex; flex-direction: column; align-items: center; gap: var(--tl-gap-target);
   width: var(--tl-rail); padding: var(--space-2) 0; background: var(--surface-panel); border-right: 1px solid var(--line);
 }
 .tl-rail__tool {
@@ -214,13 +269,57 @@ body {
 }
 .tl-rail__tool:hover { color: var(--ink); background: var(--surface-control); }
 .tl-rail__tool[aria-pressed="true"], .tl-rail__tool[aria-checked="true"] { color: var(--accent-ink); background: var(--surface-selected); }
-.tl-rail__label { display: none; font-size: 11px; line-height: 13px; color: var(--ink); }
+/* Two short lines at most, broken between words and balanced ("Đường / nội vi", not "Đường nội / vi"). */
+.tl-rail__label { display: none; max-width: calc(var(--tl-rail) - 8px); font-size: 11px; line-height: 13px; color: var(--ink); text-align: center; overflow-wrap: normal; text-wrap: balance; }
 [data-density="touch"] .tl-rail__label { display: block; }
 [data-density="touch"] .tl-rail__tool { padding: var(--space-1) 0; }
 .tl-rail__sep { width: 60%; height: 1px; margin: var(--space-1) 0; background: var(--line); }
 
+/* ---------- pane header ----------
+   The toolbar row of a canvas pane (2D, 3D): a short title, the pane's commands, a spacer, a group
+   of view buttons. It is a container: where it is narrow (under 470 px) the captions of its icon
+   buttons go, and the words of a button's `tl-btn__label` (the icon stays, the name stays for
+   screen readers and in the tooltip: three draft buttons and Snap fit in 420 px); under 440 px the
+   title goes too. With tabs (a layout with data-layout="tabs") the tab names the pane, so the
+   short title goes. */
+.tl-pane-header {
+  display: flex; align-items: center; gap: var(--tl-gap-target); min-width: 0; min-height: var(--tl-h);
+  padding: calc(var(--tl-gap-row) / 2) var(--space-2) calc(var(--tl-gap-row) / 2) var(--space-3);
+  border-bottom: 1px solid var(--line); container: pane-header / inline-size;
+}
+.tl-pane-header__title { flex: none; margin: 0 var(--space-1) 0 0; font-size: 11px; line-height: 16px; font-weight: 600; color: var(--ink-muted); }
+[data-layout="tabs"] .tl-pane-header__short { display: none; }
+.tl-pane-header__grow { flex: 1; }
+.tl-pane-header__group { display: flex; flex: none; align-items: center; gap: var(--tl-gap-target); }
+.tl-pane-header .tl-btn { flex: none; }
+@container pane-header (width < 470px) {
+  [data-density="touch"] .tl-pane-header .tl-btn--captioned { flex-direction: row; width: var(--tl-h); padding: 0; }
+  [data-density="touch"] .tl-pane-header .tl-btn__caption { display: none; }
+  .tl-pane-header .tl-btn__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@container pane-header (width < 440px) {
+  .tl-pane-header__title { display: none; }
+}
+/* Labels that change (Simulate / Pause simulation, Saved / Save in progress) keep the width of the
+   longest, so nothing after them moves: the others are in data-alt1 and data-alt2, hidden. */
+.tl-steady { display: inline-grid; text-align: start; }
+.tl-steady > *, .tl-steady::before, .tl-steady::after { grid-area: 1 / 1; }
+.tl-steady::before { content: attr(data-alt1); visibility: hidden; }
+.tl-steady::after { content: attr(data-alt2); visibility: hidden; }
+
 /* ---------- inspector ---------- */
-.tl-inspector { width: 280px; background: var(--surface-panel); border-left: 1px solid var(--line); }
+/* 280 px (compact) or 304 px (touch): the longest Vietnamese label and a field. A sheet floats over
+   the panes at the right edge in a narrow window (under about 1200 px wide). */
+.tl-inspector {
+  width: var(--tl-inspector); box-sizing: border-box; padding-top: calc(var(--tl-gap-row) / 2);
+  background: var(--surface-panel); border-left: 1px solid var(--line); container: inspector / inline-size;
+}
+.tl-inspector[hidden] { display: none; }
+.tl-inspector--sheet {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 20; max-width: calc(100% - var(--space-12));
+  box-shadow: var(--shadow-pop); animation: tl-sheet-in var(--duration-base) var(--easing-out);
+}
+@keyframes tl-sheet-in { from { opacity: 0; transform: translateX(var(--space-4)); } }
 .tl-section { border-bottom: 1px solid var(--line); }
 .tl-section__head {
   display: flex; align-items: center; gap: var(--space-2); width: 100%; height: var(--tl-h);
@@ -229,10 +328,26 @@ body {
 }
 .tl-section__head .tl-icon { color: var(--ink-muted); transition: transform var(--duration-fast) var(--easing-standard); }
 .tl-section__head[aria-expanded="false"] .tl-icon { transform: rotate(-90deg); }
-.tl-section__body { display: grid; gap: var(--space-1); padding: 0 var(--space-3) var(--space-3); }
-.tl-prop { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: var(--space-2); min-height: var(--tl-h); }
-.tl-prop__label { font-size: var(--tl-label); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tl-prop__pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1); }
+/* The rows of a section share one label column (a subgrid): as wide as the longest label, at most
+   45 % of the section; a longer label goes on two lines, broken between words (a Vietnamese word
+   is a syllable), never cut. In an inspector under 260 px the label goes above its field. */
+.tl-section__body {
+  display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: var(--tl-gap-target) var(--space-2);
+  padding: var(--tl-gap-row) var(--space-3) var(--space-3);
+}
+.tl-section__body > * { grid-column: 1 / -1; min-width: 0; }
+.tl-prop { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); align-items: center; gap: var(--space-1) var(--space-2); min-height: var(--tl-h); }
+.tl-section__body > .tl-prop { grid-template-columns: subgrid; }
+.tl-prop__label { font-size: var(--tl-label); line-height: var(--tl-lh); color: var(--ink-muted); overflow-wrap: normal; text-wrap: balance; }
+@container inspector (width < 260px) {
+  .tl-section__body, .tl-section__body > .tl-prop { grid-template-columns: minmax(0, 1fr); }
+  .tl-section__body > .tl-prop { row-gap: 0; padding-top: var(--space-1); }
+}
+.tl-prop__pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--tl-gap-target); }
+/* A row of buttons in a section (Reset, Save to My fabrics, Delete): touch targets 8 px apart at
+   touch density; a delete (quiet-danger) goes last, at the end of the row. */
+.tl-section__actions { display: flex; flex-wrap: wrap; gap: var(--tl-gap-target); padding-top: var(--space-2); }
+.tl-section__actions > .tl-btn--quiet-danger { order: 1; }
 
 /* ---------- tooltip ---------- */
 .tl-tooltip {
@@ -240,6 +355,11 @@ body {
   font-size: 12px; line-height: 16px; color: var(--ink); background: var(--surface-raised);
   border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--shadow-pop);
 }
+
+/* ---------- popover ----------
+   A small panel that opens from a button (Settings): the menu surface (see menu), not modal. */
+.tl-popover { width: 320px; max-width: calc(100vw - 16px); padding: var(--space-4); }
+.tl-popover:focus-visible { outline: none; }
 
 /* ---------- dialog ---------- */
 .tl-scrim { background: var(--scrim); }
@@ -280,11 +400,12 @@ body {
   width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-xs); cursor: pointer;
   box-shadow: inset 0 0 0 1px var(--line-strong);
 }
-[data-density="touch"] .tl-swatch { width: 36px; height: 36px; }
+[data-density="touch"] .tl-swatch { width: var(--size-hit-min); height: var(--size-hit-min); }
 .tl-swatch[aria-pressed="true"] { outline: var(--stroke-selection) solid var(--selection-line); outline-offset: 2px; }
 
 /* ---------- tree ---------- */
 .tl-tree { list-style: none; margin: 0; padding: var(--space-1); }
+.tl-tree__row + .tl-tree__row { margin-top: var(--tl-gap-row); }
 .tl-tree__row {
   display: flex; align-items: center; gap: var(--space-2); height: var(--tl-h); padding: 0 var(--space-2);
   border-radius: var(--radius-sm); cursor: pointer; color: var(--ink);
@@ -314,7 +435,11 @@ body {
   display: flex; align-items: center; gap: var(--space-4); height: 24px; padding: 0 var(--space-3);
   font-family: var(--font-mono); font-feature-settings: "tnum" 1; font-size: 11px; color: var(--ink-muted);
   background: var(--surface-app); border-top: 1px solid var(--line);
+  /* One line in a narrow window: the items keep their words together and the bar scrolls sideways. */
+  overflow-x: auto; scrollbar-width: none; white-space: nowrap;
 }
+.tl-statusbar::-webkit-scrollbar { display: none; }
+.tl-statusbar > * { flex: none; }
 .tl-statusbar__state { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ink); font-family: var(--font-sans); }
 .tl-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-muted); }
 .tl-dot--running { background: var(--accent-ink); }
@@ -386,8 +511,16 @@ body {
   width: 12px; height: 12px; flex: none; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 .tl-tree__meta { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
+.tl-tree__swatch-name {
+  flex: 0 1 auto; max-width: 45%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  margin-left: calc(var(--space-1) - var(--space-2)); font-size: calc(var(--tl-font) - 2px); color: var(--ink-muted);
+}
+.tl-tree__row[aria-selected="true"] .tl-tree__swatch-name { color: var(--ink); }
 .tl-tree__row[aria-selected="true"] .tl-tree__meta { color: var(--ink); }
 .tl-statusbar__item b { font-weight: 500; color: var(--ink); }
+/* A button in the 24 px bar keeps its size; at touch density its target is --tl-hit around it. */
+.tl-statusbar .tl-btn { position: relative; }
+.tl-statusbar .tl-btn::after { content: ""; position: absolute; inset: calc((min(100%, var(--tl-hit)) - var(--tl-hit)) / 2); }
 .tl-statusbar__spacer { flex: 1; }
 .tl-statusbar__state .tl-icon { width: 12px; height: 12px; color: var(--status-danger); }
 
@@ -395,20 +528,30 @@ body {
 .tl-scrim--fixed { position: fixed; inset: 0; z-index: 40; }
 .tl-dialog--fixed { position: fixed; left: 50%; top: 50%; z-index: 41; transform: translate(-50%, -50%); }
 /* a select, menu or tooltip in a dialog shows over it (Bits UI gives its wrapper this z-index) */
-.tl-menu, .tl-tooltip { z-index: 50; }
+.tl-menu, .tl-tooltip, .tl-popover { z-index: 50; }
 .tl-dialog:focus-visible { outline: none; }
+/* Messages at the top centre, under the app's header (the app sets --tl-toaster-top), so the
+   bottom of the canvases stays free for hints and legends. */
 .tl-toaster {
-  position: fixed; left: 50%; bottom: calc(24px + var(--space-4)); z-index: 60; transform: translateX(-50%);
+  position: fixed; left: 50%; top: var(--tl-toaster-top, var(--space-4)); z-index: 60; transform: translateX(-50%);
   display: grid; justify-items: center; gap: var(--space-2); margin: 0; padding: 0; list-style: none;
 }
 .tl-toast { max-width: min(560px, calc(100vw - 32px)); box-sizing: border-box; }
 .tl-toast__icon--info { color: var(--ink-muted); }
-.tl-menu[data-state="open"], .tl-tooltip[data-state="delayed-open"], .tl-tooltip[data-state="instant-open"] {
-  animation: tl-pop-in var(--duration-fast) var(--easing-standard);
+/* Menus, popovers and tooltips grow from their trigger (Bits UI gives the origin) with a strong
+   ease-out, and close faster than they open; Bits UI keeps them until the closing animation ends. */
+.tl-menu, .tl-popover, .tl-tooltip { transform-origin: var(--bits-floating-transform-origin, top center); }
+.tl-menu[data-state="open"], .tl-popover[data-state="open"], .tl-tooltip[data-state="delayed-open"], .tl-tooltip[data-state="instant-open"] {
+  animation: tl-pop-in var(--duration-fast) var(--easing-out);
+}
+.tl-menu[data-state="closed"], .tl-popover[data-state="closed"], .tl-tooltip[data-state="closed"] {
+  animation: tl-pop-out var(--duration-exit) var(--easing-standard) forwards;
 }
 .tl-dialog[data-state="open"] { animation: tl-dialog-in var(--duration-base) var(--easing-standard); }
-.tl-toast { animation: tl-pop-in var(--duration-base) var(--easing-standard); }
-@keyframes tl-pop-in { from { opacity: 0; transform: translateY(2px); } }
+.tl-toast { animation: tl-toast-in var(--duration-base) var(--easing-standard); }
+@keyframes tl-pop-in { from { opacity: 0; transform: scale(0.96); } }
+@keyframes tl-pop-out { to { opacity: 0; transform: scale(0.98); } }
+@keyframes tl-toast-in { from { opacity: 0; transform: translateY(-4px); } }
 @keyframes tl-dialog-in { from { opacity: 0; transform: translate(-50%, calc(-50% + 4px)); } }
 
 /* canvases: the app's 2D and 3D surfaces (see Input: touch, Pencil, keyboard) */
@@ -419,6 +562,8 @@ body {
   [class*="tl-"], [class*="tl-"]::before, [class*="tl-"]::after {
     animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important;
   }
+  /* No size change at a press: the pressed fill shows it. */
+  :root { --tl-press: none; --tl-press-filter: brightness(0.94); }
 }
 .tl-field[data-disabled], .tl-field[data-disabled] input { color: var(--ink-muted); cursor: not-allowed; }
 .tl-field[data-disabled] { background-image: var(--tl-hatch); }

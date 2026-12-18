@@ -9,6 +9,6 @@ publish.workspace = true
 # `rc`: the project keeps its pieces in `Arc`, and the project file (document.rs) saves them.
 serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
-# The avatar's arrangement points (ticket 14, placement.rs).
-toile-avatar.workspace = true
+# The avatar's arrangement points (ticket 14, placement.rs) and measurements (ticket 44).
+toile-avatar = { workspace = true, features = ["serde"] }
 glam.workspace = true

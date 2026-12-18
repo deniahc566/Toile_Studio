@@ -31,13 +31,13 @@ npm install @toile/ui   # peer: svelte ^5.33
 | Group | Component | Notes |
 |---|---|---|
 | Root | `ToileProvider` | `theme` (`light`: Ecru, the default; `dark`: Nocturne), `density` (`auto`, `compact`, `touch`), both bindable. `getToileSettings()` reads them. |
-| Actions | `Button` | `variant`: `default`, `primary`, `ghost`, `danger`; `icon`; `pressed` for a toggle command. |
-| | `IconButton` | Icon only. `label` is the accessible name and the tooltip; `shortcut` is shown in the tooltip. |
+| Actions | `Button` | `variant`: `default`, `primary`, `ghost`, `quiet-danger` (a delete in a panel), `danger` (the confirm of a dialog); `size`: `default`, `dense` (less space at the sides, the same height); `icon`; `pressed` for a toggle command; `tooltip` and `shortcut` for a tooltip with the key. |
+| | `IconButton` | Icon only. `label` is the accessible name and the tooltip; `shortcut` is shown in the tooltip. `caption`: short words under the icon at touch density (a part of `label`). Disabled, it is the muted icon without hatching. |
 | | `SegmentedControl` | Two to five choices. Always one choice; a click on the current choice does not clear it. |
 | | `Toggle` | On/off setting with its label. |
 | Inputs | `NumberField` | Measurements. Expressions (`400+12`), length units (`16in`, `41.2cm` into mm), arrow keys (Shift × 10, Alt × 0.1), Page Up/Down, scrub on the label, Enter applies, Escape puts back. `axis` colors the dot: warp, weft, bias. |
 | | `TextField` | `label`, `help`, `error` (marks the field, with an icon). |
-| | `Select` | One choice from a long list. An item's `group` puts it under a small heading ("My fabrics"). |
+| | `Select` | One choice from a long list. An item's `group` puts it under a small heading ("My fabrics"); over 12 items a search field. `action` (`{ label, icon }`) opens the list from a button: a choice runs `onchange` ("Add fabric"). |
 | | `Slider` | Native range input with the value shown in mono. Use `NumberField` for measurements. |
 | | `ColorSwatch` | Fabric or colorway color; the name is the tooltip and the accessible name. |
 | Navigation | `Tabs` | `items` and a `panel(value)` snippet. `showAll`: no tab list, every panel shows (the panels stay mounted). |
@@ -45,19 +45,22 @@ npm install @toile/ui   # peer: svelte ^5.33
 | | `Menu`, `MenuItem`, `MenuGroup`, `MenuSeparator` | Dropdown commands. `MenuItem` has `icon`, `shortcut` (a hint), `danger`, `onSelect`. |
 | | `ContextMenu` | Right click, long press 500 ms (finger, Apple Pencil; the `longPress` attachment is the one path, Bits UI's 700 ms press is off), Shift + F10 or the Menu key. Use the same `MenuItem`s. `longPress={false}` for an area that sends its own `contextmenu` for a long press (a canvas). |
 | | `TreeList` | Pieces, seams, layers. Multi-select (Shift, Cmd/Ctrl), WAI-ARIA tree keys. `selected` and `expanded` are bindable. |
-| Containers | `Inspector`, `InspectorSection`, `Prop` | Property panel. A field in a `Prop` gets the row label as its name. In a `pair`, give each field an `axis` and an `aria-label`, and put the unit in the row label: "Size (mm)". |
-| | `Tooltip` | The name and shortcut of a control. |
+| Containers | `Inspector`, `InspectorSection`, `Prop` | Property panel (`sheet`: over the panes in a narrow window; `open`). The rows of a section share one label column. A field in a `Prop` gets the row label as its name. In a `pair`, give each field an `axis` and an `aria-label`, and put the unit in the row label: "Size (mm)". |
+| | `Tooltip` | The name and shortcut of a control, on hover, focus, and a long press on touch (that press does not press the control). |
+| | `Popover` | A small panel from a button, not modal: Settings. |
 | | `Dialog` | A task in a window: title, description, fields, `footer`. `class` gives the window a size of its own (a wider dialog with a guide). |
 | | `ConfirmDialog` | A question before a command that deletes. The confirm label repeats the command ("Delete piece"), never "OK". |
-| Feedback | `toast()`, `Toaster` | Messages at the bottom. Danger messages stay until closed and are read out at once. Hover or focus stops the countdown. |
+| Feedback | `toast()`, `Toaster` | Messages at the top centre (`--tl-toaster-top`: under the app's header). Danger messages stay until closed and are read out at once. Hover or focus stops the countdown. |
 | | `Badge` | `neutral`, `danger`, `warning`, `success`. Status tones always show an icon. |
 | | `StatusBar` | Drape state (a live region) and counts in mono. |
 | | `MapLegend` | `continuous` (the perceptual map scale with numbers) or `fit` (three levels told apart by hatching and lightness). A `continuous` legend with `bins` shows both (the fit map); a bin's `range` puts its values at the end of its row. |
 | Icons | `ToolIcon`, `SelectIcon`, `DrawIcon`, `DartIcon`, `NotchIcon`, `SewIcon`, … | Garment tool icons on the Lucide grid. Use `@lucide/svelte` for the other icons. |
-| Helpers | `longPress()`, `evaluate()`, `format()`, `roundTo()` | The long-press attachment and the number parsing that the components use. |
+| Helpers | `longPress()`, `evaluate()`, `format()`, `formatCount()`, `roundTo()` | The long-press attachment (with `onpress`, it calls that and sends no `contextmenu`: the Tooltip), the number parsing that the components use, and a whole count with its groups of three digits. |
 | | `isShortcutBlocked(target)` | True when a shortcut must do nothing: text field, menu, list box or dialog. The ToolRail uses it; use it for app shortcuts too. |
 
 The `tl-surface` class turns off the browser's touch defaults (pan, double-tap zoom, overscroll, text selection, loupe, callout, tap highlight) on your 2D and 3D canvases.
+
+Layout classes: `tl-pane-header` (a pane's header: `__title` with its `__short` form, `__grow`, `__group`; in a narrow header the captions and each `tl-btn__label` go, then the title; under `[data-layout="tabs"]` the short title goes), `tl-section__actions` (an inspector section's button row: 8 px apart, a `quiet-danger` button at the end), `tl-steady` (a label that keeps the width of its longest form: the others in `data-alt1` and `data-alt2`, hidden) and `tl-sr-only` (for screen readers only). A button in `tl-statusbar` has a `--tl-hit` target.
 
 ## Writing
 

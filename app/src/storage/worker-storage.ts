@@ -2,6 +2,7 @@
 // and gives back a promise of its answer.
 import type { StorageCall, StorageResponse } from './protocol.js';
 import type { FabricStorage, MyFabric, ProjectInfo, ProjectStorage, StoredProject } from './types.js';
+import { messageError } from '../message-error.js';
 
 interface Pending {
   resolve: (value: unknown) => void;
@@ -21,12 +22,12 @@ export class WorkerStorage implements ProjectStorage, FabricStorage {
       if (!pending) return;
       this.#pending.delete(answer.id);
       if (answer.ok) pending.resolve(answer.value);
-      else pending.reject(new Error(answer.error));
+      else pending.reject(messageError(answer.error));
     };
     // The worker did not start (for example, the browser blocked it): every call fails.
     worker.onerror = (event) => {
       event.preventDefault();
-      for (const pending of this.#pending.values()) pending.reject(new Error('storage.notStarted'));
+      for (const pending of this.#pending.values()) pending.reject(messageError('storage.notStarted'));
       this.#pending.clear();
     };
   }

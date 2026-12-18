@@ -32,7 +32,7 @@
 | Menu | `Menu`, `MenuItem`, `MenuGroup`, `MenuSeparator`, `ContextMenu` (right click, long press 500 ms, Shift + F10) |
 | TreeList | `TreeList` (multi-select, tree keys) |
 | InspectorSection | `Inspector`, `InspectorSection`, `Prop` (the row label names the field) |
-| Tooltip, Dialog | `Tooltip`, `Dialog`, `ConfirmDialog` |
+| Tooltip, Popover, Dialog | `Tooltip`, `Popover` (a panel from a button: Settings), `Dialog`, `ConfirmDialog` |
 | Toast, Badge, StatusBar, MapLegend | `toast()` with `Toaster`, `Badge`, `StatusBar`, `MapLegend` |
 | ToolIcons | `ToolIcon` and one component for each tool icon: `SelectIcon`, `DartIcon`, `SewIcon` … |
 | Motifs, Ornament | `Motif` (any motif by name, `currentColor`, optional `label` and `engrave`), `Rule`, `ToileBackground` (the faint repeat), the `.tl-plate`, `.tl-hatch` and `.tl-loading` classes |

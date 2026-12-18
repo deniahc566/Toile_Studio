@@ -85,24 +85,34 @@ impl fmt::Display for Message {
 
 /// The labels of the undo steps (`Snapshot::undo`, `Snapshot::redo`).
 pub const UNDO_LABELS: &[&str] = &[
+    "undo.addDart",
     "undo.addFabric",
     "undo.addInternalLine",
     "undo.addMeasuredFabric",
     "undo.addNotch",
     "undo.addPiece",
+    "undo.addPleat",
     "undo.addPoint",
     "undo.centerGrainline",
+    "undo.changeDart",
     "undo.changeFabric",
     "undo.changeFabricColor",
     "undo.changeGrainAngle",
+    "undo.changeLayer",
+    "undo.changeClothCollision",
     "undo.changeLength",
+    "undo.changeMannequin",
     "undo.changeMeshEdgeLength",
     "undo.changePlacement",
+    "undo.changePleat",
     "undo.changeSeamAllowance",
     "undo.changeSegmentAllowance",
     "undo.changeToCurve",
     "undo.changeToLine",
     "undo.clearFoldLine",
+    "undo.deleteDart",
+    "undo.deleteDarts",
+    "undo.deleteDartsAndPleats",
     "undo.deleteFabric",
     "undo.deleteInternalLine",
     "undo.deleteInternalLines",
@@ -110,6 +120,8 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.deleteNotches",
     "undo.deletePiece",
     "undo.deletePieces",
+    "undo.deletePleat",
+    "undo.deletePleats",
     "undo.deletePoint",
     "undo.deletePoints",
     "undo.deleteSeam",
@@ -117,8 +129,10 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.drawGrainline",
     "undo.edit",
     "undo.flipSeam",
+    "undo.moveDart",
     "undo.moveHandle",
     "undo.moveNotch",
+    "undo.movePleat",
     "undo.movePoint",
     "undo.movePoints",
     "undo.placePiece",
@@ -143,12 +157,14 @@ pub fn keys() -> Vec<&'static str> {
     keys.extend_from_slice(crate::offset::ALLOWANCE_KEYS);
     keys.extend_from_slice(crate::fabric::VALUE_KEYS);
     keys.extend_from_slice(crate::measure::KEYS);
+    keys.extend_from_slice(crate::mannequin::VALUE_KEYS);
+    keys.extend_from_slice(crate::darts::VALUE_KEYS);
     keys
 }
 
 /// The keys of the texts of the fabric library (ticket 39), which the app shows next to a preset's
-/// or a fabric type's key: `preset.<key>.name`, `preset.<key>.source`, `preset.<key>.assumed`
-/// and `fabricType.<key>`.
+/// or a fabric type's key: `preset.<key>.name`, `preset.<key>.source`, `preset.<key>.assumed`,
+/// `fabricType.<key>` and `fabricTypeHeading.<key>` (the library's headings, ticket 45).
 pub fn data_keys() -> Vec<String> {
     let mut keys = Vec::new();
     for preset in crate::presets::PRESETS {
@@ -158,6 +174,7 @@ pub fn data_keys() -> Vec<String> {
     }
     for fabric_type in crate::measure::FABRIC_TYPES {
         keys.push(format!("fabricType.{}", fabric_type.key));
+        keys.push(format!("fabricTypeHeading.{}", fabric_type.key));
     }
     keys
 }
@@ -199,9 +216,60 @@ mod tests {
             assert!(key.starts_with("undo."), "{key}");
         }
         let data = data_keys();
-        assert_eq!(data.len(), 3 * crate::presets::PRESETS.len() + 5);
+        assert_eq!(data.len(), 3 * crate::presets::PRESETS.len() + 2 * 5);
+        assert!(data.contains(&"fabricTypeHeading.knit".to_owned()));
         assert!(data.contains(&"preset.denim.name".to_owned()));
         assert!(data.contains(&"fabricType.knit".to_owned()));
         assert!(data.iter().all(|key| !keys.contains(&key.as_str())));
+    }
+
+    /// The key of each load error, allowance error, measurement field and fabric value is in its
+    /// list (the app's tests check the lists against the catalogs).
+    #[test]
+    fn every_key_that_the_enums_give_is_in_a_list() {
+        use crate::document::LoadError;
+        use crate::fabric::{Direction, FabricValue};
+        use crate::measure::MeasurementField::*;
+        use crate::offset::AllowanceError;
+        let loads = [
+            LoadError::NotToile,
+            LoadError::NewerVersion(99),
+            LoadError::Damaged(String::new()),
+            LoadError::TooLarge,
+        ];
+        let allowances = [AllowanceError::OutlineCrosses, AllowanceError::Failed];
+        let fields = [
+            Date,
+            FabricType,
+            Square,
+            OverhangWarp,
+            OverhangWeft,
+            StretchWarpMass,
+            StretchWarpLength,
+            StretchWeftMass,
+            StretchWeftLength,
+            BiasMass,
+            BiasLength,
+        ];
+        let values = [
+            FabricValue::Stretch,
+            FabricValue::Shear,
+            FabricValue::Bending,
+            FabricValue::Weight,
+            FabricValue::Thickness,
+            FabricValue::Friction,
+        ];
+        let given = loads
+            .iter()
+            .map(|e| e.message().key)
+            .chain(allowances.iter().map(|e| e.message().key))
+            .chain(fields.map(|f| f.key()))
+            .chain(values.iter().flat_map(|v| {
+                [None, Some(Direction::Warp), Some(Direction::Weft)].map(|d| v.key_along(d))
+            }));
+        let keys = keys();
+        for key in given {
+            assert!(keys.contains(&key), "{key} is in no list");
+        }
     }
 }

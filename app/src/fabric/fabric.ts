@@ -1,15 +1,46 @@
 // The fabric of the selected pieces in the inspector (ticket 18): pure helpers for FabricPanel.
-import type { FabricProperties, FabricSnapshot, PieceSnapshot } from '../generated/toile_web.js';
+import { fabricTypes, type FabricPreset, type FabricProperties, type FabricSnapshot, type PieceSnapshot } from '../generated/toile_web.js';
 import { engineText, t, type MessageKey } from '../i18n/i18n.svelte.js';
+import { common } from '../pieces.js';
 
 /** The name of a library preset in the language in use (ticket 39: the catalogs have it, `preset.<key>.name`). */
 export function presetName(key: string): string {
   return engineText({ key: `preset.${key}.name` });
 }
 
+/**
+ * The sources that several presets cite, by the name of their value in the texts (`{alam}` …, ticket
+ * 45), and the knits' rule for their bending (ticket 64: `{fitted}` for a knit fitted to its
+ * measured drape, `{fit}` for the others).
+ */
+const SOURCES = {
+  alam: { key: 'source.alam2019' },
+  knit: { key: 'source.us5427156' },
+  jp: { key: 'source.jpH073590' },
+  assefa: { key: 'source.assefa2020' },
+  fitted: { key: 'source.knitFitted' },
+  fit: { key: 'source.knitFit' },
+  fast: { key: 'source.csiroFast' },
+};
+
 /** Where the values of a library preset come from, and which values are assumed (the catalogs' `preset.<key>.source` and `.assumed`). */
 export function presetNotes(key: string): { source: string; assumed: string } {
-  return { source: engineText({ key: `preset.${key}.source` }), assumed: engineText({ key: `preset.${key}.assumed` }) };
+  return {
+    source: engineText({ key: `preset.${key}.source`, values: SOURCES }),
+    assumed: engineText({ key: `preset.${key}.assumed`, values: SOURCES }),
+  };
+}
+
+/** The short heading of a fabric type in the library (`fabricTypeHeading.<key>`, ticket 45). */
+export function fabricTypeHeading(key: string): string {
+  return engineText({ key: `fabricTypeHeading.${key}` });
+}
+
+/** The library presets under each fabric type, in the types' order (the library's order in each). */
+export function presetFamilies(presets: readonly FabricPreset[]): { type: string; presets: FabricPreset[] }[] {
+  return fabricTypes()
+    .map((type) => ({ type: type.key, presets: presets.filter((preset) => preset.family === type.key) }))
+    .filter((group) => group.presets.length > 0);
 }
 
 /** The name of a fabric type of a measured fabric in the language in use (`fabricType.<key>`). */
@@ -29,9 +60,6 @@ export const RANGES = {
   thickness: [0.01, 20],
   friction: [0, 2],
 } as const;
-
-/** The smallest mesh edge length, mm (toile_engine::MIN_MESH_EDGE_LENGTH). */
-const MIN_EDGE = 5;
 
 /** Fabric colors for the swatches: product data, not tokens. The first five are the library's. `name`: a key of the catalogs. */
 export const FABRIC_COLORS: { name: MessageKey; color: string }[] = [
@@ -67,8 +95,7 @@ export function parseColor(text: string): string | null {
  * undefined (they have different fabrics, or there are no pieces).
  */
 export function commonFabric(pieces: PieceSnapshot[]): number | null | undefined {
-  const ids = new Set(pieces.map((piece) => piece.fabric ?? null));
-  return ids.size === 1 ? [...ids][0] : undefined;
+  return common(pieces, (piece) => piece.fabric ?? null);
 }
 
 /** The color and name of a piece's fabric: a fabric of the project, or the default fabric (null). Null while the default is not known. */
@@ -81,6 +108,17 @@ export function pieceFabricLook(
   return own ? { color: own.color, name: own.name } : (fallback ?? null);
 }
 
+/**
+ * True if every value of `a` is the same in `b`, within the rounding of the engine's numbers (a
+ * relative 1e-9). `a` can hold only some values (a measurement has no thickness or friction).
+ */
+export function sameProperties(a: Partial<FabricProperties>, b: FabricProperties): boolean {
+  return (Object.keys(a) as (keyof FabricProperties)[]).every((key) => {
+    const value = a[key] ?? 0;
+    return Math.abs(b[key] - value) <= 1e-9 * Math.max(1, Math.abs(value));
+  });
+}
+
 /** The fabric of the project with this ID. */
 export function fabricById(fabrics: FabricSnapshot[], id: number | null | undefined): FabricSnapshot | null {
   return id == null ? null : (fabrics.find((fabric) => fabric.id === id) ?? null);
@@ -91,17 +129,4 @@ export function bendingLengths(properties: FabricProperties): [number, number] {
   const weight = properties.density * 1e-3 * GRAVITY; // N/m²
   const c = (bend: number) => Math.cbrt((bend * 1e-6) / weight) * 1e3;
   return [c(properties.bendWarp), c(properties.bendWeft)];
-}
-
-/**
- * The longest mesh edge length (mm) with which the fabric drapes as it should: 1.8 × its longer
- * bending length, rounded to the mm, at least the smallest edge. From the drape lab tests of
- * ticket 38 (`crates/sim/tests/lab.rs`, `mesh_edge_limit`): every library fabric drapes within 10
- * points of its 5 mm drape at 10 and 20 mm; on coarser meshes the drape is too stiff. The limits:
- * cotton jersey 20 mm, silk satin 28, wool suiting 29, cotton poplin 34, denim 65 (see the README
- * for the drapes between).
- */
-export function meshEdgeLimit(properties: FabricProperties): number {
-  const [warp, weft] = bendingLengths(properties);
-  return Math.max(MIN_EDGE, Math.round(1.8 * Math.max(warp, weft)));
 }

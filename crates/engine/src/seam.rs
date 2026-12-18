@@ -75,7 +75,7 @@ pub struct EdgeSpan {
     pub mirrored: bool,
 }
 
-fn is_false(value: &bool) -> bool {
+pub(crate) fn is_false(value: &bool) -> bool {
     !*value
 }
 
@@ -152,6 +152,66 @@ impl Seam {
     }
 }
 
+/// Where a sewn seam comes from ([`crate::Engine::sewn_seams`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeamOrigin {
+    /// A seam of the project.
+    Project(SeamId),
+    /// The mirror of a seam of the project between folded pieces (ticket 36).
+    Mirror(SeamId),
+    /// The legs of a dart (ticket 47), or their image on the mirrored half of a folded piece.
+    Dart(crate::id::DartId),
+    /// The folded top of a pleat (ticket 47), or its image.
+    Pleat(crate::id::PleatId),
+}
+
+/// One seam that the garment is sewn with: its two sides, the direction of side B (as
+/// [`Seam::reversed`]) and where it comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SewnSeam {
+    pub a: EdgeSpan,
+    pub b: EdgeSpan,
+    pub reversed: bool,
+    pub origin: SeamOrigin,
+}
+
+impl SewnSeam {
+    fn of(seam: &Seam, origin: SeamOrigin) -> SewnSeam {
+        SewnSeam {
+            a: seam.a,
+            b: seam.b,
+            reversed: seam.reversed,
+            origin,
+        }
+    }
+
+    /// True for the seam of a dart or a pleat: its sides are the run's own segments, which a seam
+    /// of the project does not sew.
+    pub fn is_run(&self) -> bool {
+        matches!(self.origin, SeamOrigin::Dart(_) | SeamOrigin::Pleat(_))
+    }
+
+    /// The point where side B starts (see [`Seam::b_start`]).
+    pub fn b_start(&self) -> PointId {
+        if self.reversed {
+            self.b.from
+        } else {
+            self.b.to
+        }
+    }
+
+    /// What this seam sews on its side `span` on `piece` (`taken` is the piece's
+    /// [`Piece::taken_in`]): the side's own segments in one run for a dart or a pleat, else
+    /// [`Piece::sewn_edge_in`]. `None` if it is not a span of the piece.
+    pub fn edge(&self, piece: &Piece, span: &EdgeSpan, taken: &TakenIn) -> Option<SewnEdge> {
+        if self.is_run() {
+            piece.edge(span).map(|run| SewnEdge::new(vec![run]))
+        } else {
+            piece.sewn_edge_in(span, taken)
+        }
+    }
+}
+
 /// The geometry of one side of a seam: its segments in outline order, in mm.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SpanGeometry {
@@ -184,6 +244,60 @@ impl SpanGeometry {
                 return (segment.point_at(from, t), segment.direction_at(from, t));
             }
             rest -= length;
+        }
+        (Point::default(), None)
+    }
+}
+
+/// The outline segments (by their start points) that the darts and pleats of a piece take in
+/// (ticket 47): the legs of each dart and the two layers of each knife pleat (`F → M → P`). A
+/// seam of the project over them does not sew them; their own seams do ([`SewnSeam::is_run`]).
+/// [`Piece::taken_in`] makes it; make it once per piece for many sides.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TakenIn(BTreeSet<PointId>);
+
+impl TakenIn {
+    pub(crate) fn new(segments: BTreeSet<PointId>) -> Self {
+        Self(segments)
+    }
+
+    pub fn contains(&self, segment: PointId) -> bool {
+        self.0.contains(&segment)
+    }
+}
+
+/// What a seam side sews ([`Piece::sewn_edge`]): its segments in runs, a run for each part between
+/// the segments that a dart or a pleat takes in (one run for a side that crosses none; none for a
+/// side on a dart's legs only), each in outline order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SewnEdge {
+    pub runs: Vec<SpanGeometry>,
+    /// The arc length of the runs together, mm.
+    pub length: f64,
+}
+
+impl SewnEdge {
+    fn new(runs: Vec<SpanGeometry>) -> Self {
+        let length = runs.iter().map(|run| run.length).sum();
+        Self { runs, length }
+    }
+
+    /// The segments of the runs (by their start points), in outline order.
+    pub fn segments(&self) -> impl Iterator<Item = PointId> + '_ {
+        self.runs
+            .iter()
+            .flat_map(|run| run.segments.iter().map(|s| s.0))
+    }
+
+    /// The point at the arc length `s` mm from the start of the first run, the runs one after the
+    /// other (clamped to them), and the unit direction of the outline there.
+    pub fn at_length(&self, s: f64) -> (Point, Option<Point>) {
+        let mut rest = s.max(0.0);
+        for (index, run) in self.runs.iter().enumerate() {
+            if rest <= run.length || index + 1 == self.runs.len() {
+                return run.at_length(rest);
+            }
+            rest -= run.length;
         }
         (Point::default(), None)
     }
@@ -257,6 +371,39 @@ impl Piece {
         })
     }
 
+    /// What a seam of the project sews on a side ([`SewnEdge`]): its segments (as [`Piece::edge`])
+    /// without those that the darts and pleats take in (ticket 47), in runs. `None` if it is not a
+    /// span of the piece.
+    pub fn sewn_edge(&self, span: &EdgeSpan) -> Option<SewnEdge> {
+        self.sewn_edge_in(span, &self.taken_in())
+    }
+
+    /// [`Piece::sewn_edge`] with the piece's [`TakenIn`] made before (once for many sides).
+    pub fn sewn_edge_in(&self, span: &EdgeSpan, taken: &TakenIn) -> Option<SewnEdge> {
+        let geometry = self.edge(span)?;
+        let mut runs: Vec<SpanGeometry> = Vec::new();
+        let mut open = false;
+        for (segment, length) in geometry.segments.iter().zip(&geometry.lengths) {
+            if taken.contains(segment.0) {
+                open = false;
+                continue;
+            }
+            if !open {
+                runs.push(SpanGeometry {
+                    segments: Vec::new(),
+                    lengths: Vec::new(),
+                    length: 0.0,
+                });
+                open = true;
+            }
+            let run = runs.last_mut().expect("a run was opened");
+            run.segments.push(*segment);
+            run.lengths.push(*length);
+            run.length += length;
+        }
+        Some(SewnEdge::new(runs))
+    }
+
     /// True if the outline goes clockwise on the screen (y down): the inside is on the right of
     /// the direction of travel.
     pub fn is_clockwise(&self) -> bool {
@@ -294,6 +441,16 @@ impl crate::Engine {
         self.project
             .as_ref()
             .map_or_else(Vec::new, Project::mirror_seams)
+    }
+
+    /// Every seam that the garment is sewn with, in this order: the seams of the project, the
+    /// mirrors that are sewn too ([`crate::Engine::mirror_seams`]), then the seams of the darts and
+    /// pleats (ticket 47, `Piece::dart_seams`, with their images on the mirrored half of a folded
+    /// piece). The mesher matches their sides and the simulation sews them.
+    pub fn sewn_seams(&self) -> Vec<SewnSeam> {
+        self.project
+            .as_ref()
+            .map_or_else(Vec::new, Project::sewn_seams)
     }
 
     /// The number of the tag that the next seam gets.
@@ -334,7 +491,8 @@ pub struct SeamSideSnapshot {
     pub to: PointId,
     /// The side is on the mirrored half of its folded piece (ticket 36).
     pub mirrored: bool,
-    /// The segments of the side (by start point), in outline order.
+    /// The segments of the side (by start point), in outline order, without the legs of a dart
+    /// or the folds of a pleat (ticket 47: they are not sewn; `length` is without them too).
     pub segments: Vec<PointId>,
     /// The arc length, mm.
     pub length: f64,
@@ -394,6 +552,15 @@ impl Project {
         if overlap(&a, &indices_a, &b, &indices_b) {
             return Err(CommandError::SidesOverlap);
         }
+        // The legs of a dart and the folds of a pleat are sewn by it (ticket 47).
+        let sews = |piece: &Piece, span: &EdgeSpan| {
+            piece
+                .sewn_edge(span)
+                .is_some_and(|edge| !edge.runs.is_empty())
+        };
+        if !(sews(piece_a, &a) && sews(piece_b, &b)) {
+            return Err(CommandError::SeamOnDart);
+        }
         let reversed = piece_a.turns_clockwise(&a) != piece_b.turns_clockwise(&b);
         let seam = Seam {
             id: ids.seam(),
@@ -442,6 +609,45 @@ impl Project {
     /// True if the piece is in the project and folded (it has a mirrored half).
     fn is_folded(&self, piece: PieceId) -> bool {
         self.piece(piece).is_some_and(|p| p.mirror().is_some())
+    }
+
+    /// See [`crate::Engine::sewn_seams`].
+    pub(crate) fn sewn_seams(&self) -> Vec<SewnSeam> {
+        let mut out: Vec<SewnSeam> = self
+            .seams
+            .iter()
+            .map(|seam| SewnSeam::of(seam, SeamOrigin::Project(seam.id)))
+            .collect();
+        out.extend(
+            self.mirror_seams()
+                .iter()
+                .map(|seam| SewnSeam::of(seam, SeamOrigin::Mirror(seam.id))),
+        );
+        for piece in &self.pieces {
+            let folded = piece.mirror().is_some();
+            for (run, a, b) in piece.dart_seams() {
+                let origin = match run {
+                    crate::piece::Run::Dart(dart) => SeamOrigin::Dart(dart),
+                    crate::piece::Run::Pleat(pleat) => SeamOrigin::Pleat(pleat),
+                };
+                let seam = SewnSeam {
+                    a,
+                    b,
+                    reversed: false,
+                    origin,
+                };
+                out.push(seam);
+                // A folded piece: its mirrored half has the images of the darts and pleats.
+                if folded {
+                    out.push(SewnSeam {
+                        a: a.mirror(),
+                        b: b.mirror(),
+                        ..seam
+                    });
+                }
+            }
+        }
+        out
     }
 
     /// The mirrors of the seams that are sewn too (see [`crate::Engine::mirror_seams`]).
@@ -537,15 +743,15 @@ impl Project {
     }
 
     fn side_snapshot(&self, span: &EdgeSpan) -> Option<SeamSideSnapshot> {
-        let piece = self.piece(span.piece)?;
-        let geometry = piece.edge(span)?;
+        // The legs of a dart and the folds of a pleat on the side are not sewn (ticket 47).
+        let edge = self.piece(span.piece)?.sewn_edge(span)?;
         Some(SeamSideSnapshot {
             piece: span.piece,
             from: span.from,
             to: span.to,
             mirrored: span.mirrored,
-            segments: geometry.segments.iter().map(|s| s.0).collect(),
-            length: geometry.length,
+            segments: edge.segments().collect(),
+            length: edge.length,
         })
     }
 }

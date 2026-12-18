@@ -1,15 +1,17 @@
 <!--
 The fabric of the selected pieces in the inspector (ticket 18). "Fabric" puts a fabric of the
-project on the pieces, or the default fabric; "Library" adds a copy of a library fabric (a preset
-measured in a textile lab) and puts it on the pieces. A fabric of the project has a name, a color
+project on the pieces, or the default fabric; the "Add fabric" button (ticket 62: a button, so it is
+not a second select) opens the grouped picker and adds a copy of a library fabric (a preset
+measured in a textile lab) or of one of My fabrics, and puts it on the pieces. A fabric of the project has a name, a color
 (the swatches or a color code: the 3D view shows its pieces in it) and physical properties in
 real units. Each change is a command and one undo step; the project file keeps the fabrics.
 "Measure a fabric" (ticket 26) opens MeasureFabricDialog: a fabric from the user's own measurements.
 The Fabric list shows the fabrics of the project under "In this project"; the section of a measured
 fabric shows the measurements and the date.
 My fabrics (ticket 35): the fabrics of the user, kept on the device for all projects (MyFabrics).
-"Save to My fabrics" keeps a copy of the project fabric. The Library select shows "My fabrics" above
-"Library fabrics": a choice adds a copy to the project and puts it on the pieces (one undo step).
+"Save to My fabrics" keeps a copy of the project fabric. The Add fabric picker shows "My fabrics" above
+the library's fabric types ("Light wovens" … "Heavy wovens", ticket 45): a choice adds a copy to the project and
+puts it on the pieces (one undo step).
 "Manage My fabrics" opens MyFabricsDialog (rename, delete).
 -->
 <script lang="ts">
@@ -18,6 +20,7 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
   import Trash from '@lucide/svelte/icons/trash-2';
   import Bookmark from '@lucide/svelte/icons/bookmark';
   import Library from '@lucide/svelte/icons/library';
+  import Plus from '@lucide/svelte/icons/plus';
   import { Button, ColorSwatch, InspectorSection, NumberField, Prop, Select, TextField, toast } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
@@ -28,10 +31,11 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
     commonFabric,
     fabricById,
     fabricTypeName,
-    meshEdgeLimit,
     parseColor,
+    fabricTypeHeading,
     presetName,
     presetNotes,
+    sameProperties,
     swatchName,
   } from './fabric/fabric.js';
   import { num, plain, t, type MessageKey } from './i18n/i18n.svelte.js';
@@ -70,9 +74,12 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
   /** The values that the selected pieces drape with. */
   const properties = $derived(fabric?.properties ?? (common === null ? defaultPreset?.properties : undefined));
   const lengths = $derived(properties ? bendingLengths(properties) : null);
-  const edgeLimit = $derived(properties ? meshEdgeLimit(properties) : null);
+  /** The engine's edge limit of the selected pieces' fabric (one fabric for all of them). */
+  const edgeLimit = $derived(properties && pieces.length > 0 ? pieces[0].meshEdgeLimit : null);
   const longEdge = $derived(edgeLimit != null && pieces.some((piece) => piece.meshEdgeLength > edgeLimit));
   const source = $derived(fabric?.preset ? library().find((p) => p.key === fabric.preset) : common === null ? defaultPreset : undefined);
+  /** A project fabric whose values are not its preset's now (ticket 64): edited, or the library changed after it was added. */
+  const notLibraryValues = $derived(fabric != null && source != null && !sameProperties(source.properties, fabric.properties));
 
   const fabricItems = $derived([
     { value: 'default', label: t('fabric.defaultNamed', { name: defaultPreset ? presetName(defaultPreset.key) : t('fabric.library') }) },
@@ -91,22 +98,20 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
         }
       : null,
   );
-  /** My fabrics above the library: a value of My fabrics starts with "my:" (a library key never has a colon). */
+  /**
+   * My fabrics above the library, the library under the heading of each fabric type (ticket 45; over 12
+   * items the Select has a search field). A value of My fabrics starts with "my:" (a library key never
+   * has a colon).
+   */
   const libraryItems = $derived(
     editor.canEdit
       ? [
           ...myFabrics.items.map((f) => ({ value: `my:${f.id}`, label: f.name, group: t('fabric.mine') })),
-          ...library().map((p) => ({
-            value: p.key,
-            label: presetName(p.key),
-            group: myFabrics.items.length > 0 ? t('fabric.libraryGroup') : undefined,
-          })),
+          ...library().map((p) => ({ value: p.key, label: presetName(p.key), group: fabricTypeHeading(p.family) })),
         ]
       : [],
   );
   let managing = $state(false);
-  /** Increases after each Add: the Library select shows its placeholder again. */
-  let added = $state(0);
   let colorError: MessageKey | '' = $state('');
 
   function setFabric(value: string) {
@@ -122,7 +127,6 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
     } else if (key) {
       engine.dispatch({ type: 'addFabric', preset: key, name: presetName(key), pieces: editor.selected });
     }
-    added += 1;
   }
 
   async function saveToMine(current: FabricSnapshot) {
@@ -155,7 +159,6 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
     engine.dispatch({ type: 'deleteFabric', fabric: current.id });
   }
 
-  const fixed = (value: number, digits = 1) => num(value, digits);
 </script>
 
 {#if editor.canEdit && pieces.length > 0}
@@ -168,12 +171,10 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
         onchange={setFabric}
       />
     </Prop>
-    {#key added}
-      <Prop label={t('fabric.libraryLabel')}>
-        <Select items={libraryItems} value="" placeholder={t('fabric.add')} onchange={addFabric} />
-      </Prop>
-    {/key}
-    <div class="actions measure">
+    <!-- One select for the pieces' fabric; Add fabric is a button that opens the grouped picker
+         (ticket 62: two look-alike selects confused). -->
+    <div class="tl-section__actions measure">
+      <Select action={{ label: t('fabric.add'), icon: Plus }} items={libraryItems} onchange={addFabric} />
       <Button icon={Ruler} onclick={() => (measuring = true)}>{t('fabric.measure')}</Button>
       {#if myFabrics.available}
         <Button icon={Library} onclick={() => (managing = true)}>{t('fabric.manage')}</Button>
@@ -304,13 +305,13 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
 
     {#if lengths}
       <p class="note" data-testid="bending-length">
-        {t('fabric.bendingLength', { warp: fixed(lengths[0]), weft: fixed(lengths[1]) })}
+        {t('fabric.bendingLength', { warp: num(lengths[0], 1), weft: num(lengths[1], 1) })}
       </p>
     {/if}
     {#if longEdge && edgeLimit != null}
       <p class="note warning" role="status">
         <TriangleAlert class="tl-icon" aria-hidden="true" />
-        {t('fabric.stiffEdge', { limit: edgeLimit })}
+        {t('fabric.coarseEdge', { limit: edgeLimit })}
       </p>
     {/if}
     {#if measured}
@@ -337,17 +338,20 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
     {#if source}
       <details class="source">
         <summary>{t('fabric.source')}</summary>
+        {#if notLibraryValues}
+          <p>{t('fabric.notLibraryValues', { name: presetName(source.key) })}</p>
+        {/if}
         <p>{presetNotes(source.key).source}</p>
         <p>{presetNotes(source.key).assumed}</p>
       </details>
     {/if}
     {#if fabric}
       {#each [fabric] as current (current.id)}
-        <div class="actions">
+        <div class="tl-section__actions">
           {#if myFabrics.available}
             <Button icon={Bookmark} onclick={() => saveToMine(current)}>{t('fabric.saveToMine')}</Button>
           {/if}
-          <Button icon={Trash} variant="danger" onclick={() => remove(current)}>{t('undo.deleteFabric')}</Button>
+          <Button icon={Trash} variant="quiet-danger" onclick={() => remove(current)}>{t('undo.deleteFabric')}</Button>
         </div>
       {/each}
     {/if}
@@ -359,7 +363,7 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
 <style>
   .swatches {
     flex-wrap: wrap;
-    gap: var(--space-1);
+    gap: var(--tl-gap-target);
   }
   .note {
     margin: 0;
@@ -400,11 +404,5 @@ My fabrics (ticket 35): the fabrics of the user, kept on the device for all proj
   }
   .measure {
     padding-top: var(--space-1);
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1);
-    padding-top: var(--space-2);
   }
 </style>

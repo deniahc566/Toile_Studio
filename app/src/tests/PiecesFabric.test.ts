@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { createRawSnippet, flushSync } from 'svelte';
 import { ToileProvider, toasts } from '@toile/ui';
@@ -78,9 +78,16 @@ describe('Fabric from the pieces list (ticket 37)', () => {
     flushSync();
     contextmenu(rows()[1]);
     await user.click(await screen.findByRole('menuitem', { name: 'Fabric' }));
-    await waitFor(() => expect(item('Denim')).toBeTruthy());
+    // Ticket 45: one submenu per family of the library, in the library's order.
+    await waitFor(() => expect(item('Heavy wovens')).toBeTruthy());
     expect(item('Default fabric (Cotton poplin)')).toBeTruthy();
-    await user.click(item('Denim'));
+    const families = ['Light wovens', 'Medium wovens', 'Knits', 'Suiting and wool', 'Heavy wovens'];
+    expect(items().map((el) => el.textContent?.trim()).filter((text) => families.includes(text ?? ''))).toEqual(families);
+    await user.click(item('Heavy wovens'));
+    await waitFor(() => expect(item('Denim')).toBeTruthy());
+    // A click without a pointer move: jsdom has no layout, so a move to the inner submenu reads
+    // as leaving it (Bits UI's pointer grace) and can close it first.
+    fireEvent.click(item('Denim'));
     flushSync();
     const after = engine.snapshot!.project!;
     expect(after.fabrics.map((f) => f.name)).toEqual(['Denim']);
@@ -110,5 +117,25 @@ describe('Fabric from the pieces list (ticket 37)', () => {
     await user.click(item('Default fabric (Cotton poplin)'));
     flushSync();
     expect(engine.snapshot!.project!.pieces.map((p) => p.fabric ?? null)).toEqual([null, null]);
+  });
+});
+
+describe('Layer from the pieces list (ticket 46)', () => {
+  it('puts the selected pieces on a layer in one undo step; the layer they are on has the check mark', async () => {
+    const { engine, editor, user } = await setup();
+    const ids = engine.snapshot!.project!.pieces.map((p) => p.id);
+    editor.select(ids);
+    flushSync();
+    contextmenu(rows()[1]);
+    await user.click(await screen.findByRole('menuitem', { name: 'Layer' }));
+    await waitFor(() => expect(item('Layer 2')).toBeTruthy());
+    expect(item('Layer 0').getAttribute('aria-checked')).toBe('true');
+    await user.click(item('Layer 2'));
+    flushSync();
+    expect(engine.snapshot!.project!.pieces.map((p) => p.layer)).toEqual([2, 2]);
+    expect(engine.snapshot!.undo).toBe('undo.changeLayer');
+    editor.undo();
+    flushSync();
+    expect(engine.snapshot!.project!.pieces.map((p) => p.layer)).toEqual([0, 0]);
   });
 });

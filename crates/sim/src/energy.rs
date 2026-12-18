@@ -325,19 +325,29 @@ pub fn add_contact(
         return (force, hessian);
     };
     let lambda = k * (depth - n.dot(step)).max(0.0);
-    let dx = x - previous;
-    let u = dx - n * n.dot(dx);
+    let (u, c) = friction(x - previous, n, contact.friction, lambda, epsilon);
+    (force - u * c, hessian + tangent_block(n, c))
+}
+
+/// Lagged Coulomb friction (IPC, Li et al. 2020; see [`add_contact`]) for the motion `d` over the
+/// step, the unit normal `n`, the coefficient `mu`, the normal force `lambda` and the static range
+/// `epsilon`: the tangential motion `u = (I − n nᵀ) d` and the factor `c = μ λ f₁(|u|)/|u|` (the
+/// force is `−c u`, the block [`tangent_block`]). The body's contact and the cloth's
+/// ([`crate::collide::add_cloth_contacts`]); `friction` in `solver.wgsl`.
+pub fn friction(d: Vec3, n: Vec3, mu: f32, lambda: f32, epsilon: f32) -> (Vec3, f32) {
+    let u = d - n * n.dot(d);
     let slip = u.dot(u).sqrt();
     let weight = if slip < epsilon {
         (2.0 - slip / epsilon) / epsilon
     } else {
         1.0 / slip
     };
-    let c = contact.friction * lambda * weight;
-    (
-        force - u * c,
-        hessian + (Mat3::from_diagonal(Vec3::splat(c)) - outer(n, n * c)),
-    )
+    (u, mu * lambda * weight)
+}
+
+/// The friction's block `c (I − n nᵀ)` ([`friction`]); `tangent_block` in `solver.wgsl`.
+pub fn tangent_block(n: Vec3, c: f32) -> Mat3 {
+    Mat3::from_diagonal(Vec3::splat(c)) - outer(n, n * c)
 }
 
 /// How far above the lowest energy it has had a cloth may go before [`limit_energy`] takes
@@ -768,7 +778,7 @@ mod tests {
             distance: 0.0021,
             friction: 0.3,
             stiffness: 1350.0,
-            pad: 0.0,
+            radius: 0.0,
         };
         let n = Vec3::new(0.0, 0.6, 0.8);
         let d = contact.distance + 6.0e-6;

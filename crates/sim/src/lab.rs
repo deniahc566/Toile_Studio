@@ -1,7 +1,8 @@
 //! The fabric lab's test pieces (ticket 25) as a library: the native lab tests (`tests/lab.rs`)
 //! and the browser's GPU check of the cantilever (ticket 18, `toile-web`) build the same strip.
 //!
-//! The lab has no collision and no floor: the table is pinned vertices. The pattern plane is in
+//! The lab has no collision and no floor (but [`folded_strip`], for the cloth's collision with
+//! itself): the table is pinned vertices. The pattern plane is in
 //! mm, the world in m (y up).
 
 use glam::{DVec2, Vec3};
@@ -58,6 +59,44 @@ pub fn strip(along: DVec2, from: f64, to: f64, width: f64, cuts: &[f64], h: f64)
     mesh(&input).expect("a strip meshes")
 }
 
+/// A strip folded over onto itself (ticket 46: the cloth's collision with itself): `length` ×
+/// `width` mm at edge `h` along the pattern's x, its first `bend` mm flat at y = 1 m and pinned (a
+/// table), then a half turn of radius `radius` mm up, then the rest flat 2 `radius` above, back
+/// over the first part. The mesh, the first positions (m), the pins and the pattern x where the
+/// top part starts.
+pub fn folded_strip(
+    length: f64,
+    width: f64,
+    bend: f64,
+    radius: f64,
+    h: f64,
+) -> (Mesh, Vec<Vec3>, Vec<u32>, f64) {
+    let mesh = strip(DVec2::X, 0.0, length, width, &[], h);
+    let top = bend + std::f64::consts::PI * radius;
+    let positions = mesh
+        .positions
+        .iter()
+        .map(|p| {
+            let (s, t) = (p.x, p.y);
+            let (x, y) = if s <= bend {
+                (s, 0.0)
+            } else if s <= top {
+                let a = (s - bend) / radius;
+                (bend + radius * a.sin(), radius * (1.0 - a.cos()))
+            } else {
+                (bend - (s - top), 2.0 * radius)
+            };
+            Vec3::new(
+                (x * 1.0e-3) as f32,
+                (1.0 + y * 1.0e-3) as f32,
+                (t * 1.0e-3) as f32,
+            )
+        })
+        .collect();
+    let pins = vertices(&mesh, |p| p.x <= bend + 1.0e-9);
+    (mesh, positions, pins, top)
+}
+
 /// The mesh vertices for which `keep` holds of their pattern position.
 pub fn vertices(mesh: &Mesh, keep: impl Fn(DVec2) -> bool) -> Vec<u32> {
     (0..mesh.vertex_count() as u32)
@@ -87,6 +126,7 @@ pub fn piece(
         positions,
         pins,
         gravity_start: None,
+        layer: 0,
     }
 }
 
@@ -169,6 +209,14 @@ impl Cantilever {
             fabric.bend_weft
         } as f64;
         (bend / (fabric.density() as f64 * gravity())).cbrt() * 1.0e3
+    }
+
+    /// The mesh edge (mm) of the lab's cantilever: `c / 8`, but at least 8 edges across the
+    /// strip, `min(c, WIDTH) / 8` (ticket 45: at `c / 8` a long bending length leaves few edges
+    /// across the 25 mm strip, whose outline edges have no hinge; canvas, c 42 mm, fell 44.6°
+    /// and wool coating, c 27 mm weft, 44.7°, against 43.0° and 42.8° at `c / 16`).
+    pub fn edge(fabric: &Fabric, warp_strip: bool) -> f64 {
+        Self::bending_length(fabric, warp_strip).min(Self::WIDTH) / 8.0
     }
 
     /// The strip of `fabric` along the warp or the weft, mesh edge `h` (mm).

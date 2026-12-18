@@ -30,6 +30,10 @@ pub struct ProjectSnapshot {
     pub seams: Vec<crate::seam::SeamSnapshot>,
     /// The fabrics of the project, in the order they were added (ticket 18).
     pub fabrics: Vec<crate::fabric::FabricSnapshot>,
+    /// The mannequin's measurements, cm (ticket 44).
+    pub mannequin: toile_avatar::Measurements,
+    /// Whether the cloth collides with itself and its other pieces (ticket 46).
+    pub cloth_collision: bool,
 }
 
 /// One piece as the pieces list and the inspector show it. Lengths in mm, area in mm².
@@ -57,6 +61,11 @@ pub struct PieceSnapshot {
     pub grainline: GrainlineSnapshot,
     /// The target edge length of the piece's triangle mesh, mm (ticket 11).
     pub mesh_edge_length: f64,
+    /// The longest mesh edge length with which the piece drapes as it should, mm: the limit of
+    /// its fabric (its project fabric, else the default; [`FabricProperties::mesh_edge_limit`]).
+    ///
+    /// [`FabricProperties::mesh_edge_limit`]: crate::FabricProperties::mesh_edge_limit
+    pub mesh_edge_limit: f64,
     /// Where the piece is on the avatar (ticket 14), or `None`: not in the 3D view.
     pub placement: Option<crate::placement::Placement>,
     /// The fold line (ticket 09): an outline segment by its start point, or `None`. The sizes
@@ -66,6 +75,11 @@ pub struct PieceSnapshot {
     pub allowance: crate::allowance::AllowanceSnapshot,
     /// The fabric of the piece (ticket 18), or `None`: the default fabric.
     pub fabric: Option<crate::id::FabricId>,
+    /// Its layer (ticket 46): 0 to 9, 0 by default.
+    pub layer: u32,
+    /// The darts and the pleats (ticket 47), in the order they were added.
+    pub darts: Vec<crate::darts::DartSnapshot>,
+    pub pleats: Vec<crate::darts::PleatSnapshot>,
 }
 
 /// One point of a piece. Wire format: `{ "id": 7, "x": 10.0, "y": 20.0 }` (mm).

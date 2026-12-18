@@ -21,9 +21,20 @@
 //! and [`Shear::rigidity`].
 
 use crate::fabric::{FabricProperties, STANDARD_GRAVITY, gf_per_cm, stretch_stiffness};
+use crate::measure::{FabricType, HEAVY_WOVEN, KNIT, LIGHT_WOVEN, MEDIUM_WOVEN, SUITING};
 
 /// The fabric of a piece that has none.
 pub const DEFAULT_PRESET: &str = "cotton-poplin";
+
+/// The factors that fit three knits' bending to their measured drapes (ticket 64,
+/// [`BendingFrom::FittedToDrape`]): × ticket 45's estimate from the knit range of US patent
+/// 5,427,156.
+const JERSEY_FIT: f64 = 3.25;
+const PIQUE_FIT: f64 = 2.75;
+const INTERLOCK_FIT: f64 = 2.0;
+/// The other knits' bending is ticket 45's estimate × this: the geometric mean of the three fitted
+/// factors, rounded (each fitted knit needed two to three times its estimate).
+const KNIT_BENDING_FACTOR: f64 = 2.6;
 
 /// A measured bending rigidity, as the source gives it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -99,6 +110,9 @@ pub struct FabricPreset {
     /// source does not give, with what the preset takes for them (`preset.<key>.assumed`). The
     /// README has the same table.
     pub key: &'static str,
+    /// The type of the fabric ([`FABRIC_TYPES`](crate::measure::FABRIC_TYPES), ticket 45): the library shows the presets under
+    /// its heading (`fabricTypeHeading.<key>` in the app's catalogs), in the types' order.
+    pub family: FabricType,
     /// A typical color of the fabric in the 3D view, sRGB `#rrggbb` (product data, not a token).
     pub color: &'static str,
     /// g/m².
@@ -110,8 +124,31 @@ pub struct FabricPreset {
     pub thickness: f64,
     pub friction: f64,
     /// The drape coefficient that the source measured (Cusick: a 30 cm circle on an 18 cm disc),
-    /// %, if it gives one.
+    /// %, if it gives one: the median if it gives several values of one fabric (ticket 64: the
+    /// cotton interlock's four stitch lengths). The lab checks it within 10 points only for a
+    /// [`BendingFrom::Measured`] bending; for the others it prints the difference (ticket 45).
     pub drape: Option<f64>,
+    /// Where the bending comes from.
+    pub bending_from: BendingFrom,
+}
+
+/// Where the bending of a preset comes from. The knits have one rule for the family (ticket 64):
+/// a knit with a measured drape coefficient is [`BendingFrom::FittedToDrape`], the others are
+/// [`BendingFrom::Assumed`] with ticket 45's estimate × `KNIT_BENDING_FACTOR`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BendingFrom {
+    /// Measured on this fabric (a KES or FAST `B`, a cantilever bending length): its measured
+    /// drape coefficient is an independent check of the values.
+    Measured,
+    /// Fitted to the measured drape coefficient (`drape`): the `B`, with the warp/weft ratio of
+    /// the estimate it replaces, at which the preset drapes as measured on the lab's 5 mm mesh
+    /// (`DRAPE_AT_5_MM` in `crates/sim/tests/lab.rs`), inside a published range of the fabric.
+    /// Several measured values of one fabric: their median. So its drape checks nothing.
+    FittedToDrape,
+    /// A range, a typical value or an assumption (the catalogs' `preset.<key>.assumed` say
+    /// which). A preset whose `B` was chosen with its measured drape known but not fitted to it
+    /// (the silk organza) is assumed too.
+    Assumed,
 }
 
 /// gf·cm²/cm in µN·m.
@@ -166,15 +203,112 @@ pub fn preset(key: &str) -> Option<&'static FabricPreset> {
     PRESETS.iter().find(|p| p.key == key)
 }
 
-/// The library, in UI order (lightest first).
+/// The library, in UI order: by type ([`FABRIC_TYPES`](crate::measure::FABRIC_TYPES)), lightest first in each.
 ///
-/// Data status: the hosts of the journals were blocked for the work on ticket 18, so only the
-/// numbers that a search excerpt quotes come from a source. The texts of each preset in the app's
-/// catalogs say which values are measured and which are assumed; an assumed value is in the range that the named source or the
-/// ticket notes give for that fabric type. Replace an assumed value when its table can be read.
+/// Data status: the hosts of the journals were blocked for the work on tickets 18, 45 and 64, so
+/// only the numbers that a search excerpt quotes come from a source. The texts of each preset in
+/// the app's catalogs say which values are measured and which are assumed; an assumed value is in
+/// the range that the named source, a trade guide or the neighbouring presets give for that fabric
+/// type, and the catalogs name that range. Replace an assumed value when its table can be read.
 pub const PRESETS: &[FabricPreset] = &[
     FabricPreset {
+        key: "silk-organza",
+        family: LIGHT_WOVEN,
+        color: "#ece6d8",
+        weight: 45.0,
+        bending: Bending::Kes {
+            warp: 0.12,
+            weft: 0.1,
+        },
+        stretch: Stretch::E100 {
+            warp: 2.0,
+            weft: 3.0,
+        },
+        shear: Shear::Kes(0.8),
+        thickness: 0.1,
+        friction: 0.2,
+        drape: Some(87.2),
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "polyester-chiffon",
+        family: LIGHT_WOVEN,
+        color: "#d9c3cc",
+        weight: 50.0,
+        bending: Bending::Length {
+            warp: 12.0,
+            weft: 11.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 3.0,
+            weft: 5.0,
+        },
+        shear: Shear::Kes(0.35),
+        thickness: 0.12,
+        friction: 0.25,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "cotton-voile",
+        family: LIGHT_WOVEN,
+        color: "#f5f2ec",
+        weight: 70.0,
+        bending: Bending::Kes {
+            warp: 0.03,
+            weft: 0.02,
+        },
+        stretch: Stretch::E100 {
+            warp: 3.0,
+            weft: 5.0,
+        },
+        shear: Shear::Kes(0.5),
+        thickness: 0.15,
+        friction: 0.3,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "polyester-taffeta",
+        family: LIGHT_WOVEN,
+        color: "#3d5a80",
+        weight: 70.0,
+        bending: Bending::Length {
+            warp: 22.0,
+            weft: 20.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 2.0,
+            weft: 3.0,
+        },
+        shear: Shear::Kes(1.0),
+        thickness: 0.12,
+        friction: 0.2,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "polyester-georgette",
+        family: LIGHT_WOVEN,
+        color: "#7a2e3a",
+        weight: 75.0,
+        bending: Bending::Length {
+            warp: 14.0,
+            weft: 13.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 4.0,
+            weft: 7.0,
+        },
+        shear: Shear::Kes(0.35),
+        thickness: 0.2,
+        friction: 0.3,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
         key: "silk-satin",
+        family: LIGHT_WOVEN,
         color: "#e8dcc8",
         weight: 81.8,
         bending: Bending::Kes {
@@ -189,9 +323,49 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.15,
         friction: 0.2,
         drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "polyester-crepe",
+        family: LIGHT_WOVEN,
+        color: "#1f1f24",
+        weight: 110.0,
+        bending: Bending::Kes {
+            warp: 0.03,
+            weft: 0.025,
+        },
+        stretch: Stretch::E100 {
+            warp: 5.0,
+            weft: 8.0,
+        },
+        shear: Shear::Kes(0.35),
+        thickness: 0.25,
+        friction: 0.3,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "viscose-challis",
+        family: LIGHT_WOVEN,
+        color: "#c8553d",
+        weight: 120.0,
+        bending: Bending::Kes {
+            warp: 0.025,
+            weft: 0.02,
+        },
+        stretch: Stretch::E100 {
+            warp: 4.0,
+            weft: 6.0,
+        },
+        shear: Shear::Kes(0.35),
+        thickness: 0.25,
+        friction: 0.3,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
     },
     FabricPreset {
         key: "cotton-poplin",
+        family: MEDIUM_WOVEN,
         color: "#f3f1ea",
         weight: 120.0,
         bending: Bending::Kes {
@@ -206,14 +380,73 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.25,
         friction: 0.3,
         drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "stretch-poplin",
+        family: MEDIUM_WOVEN,
+        color: "#e9e4da",
+        weight: 125.0,
+        bending: Bending::Kes {
+            warp: 0.07,
+            weft: 0.04,
+        },
+        stretch: Stretch::E100 {
+            warp: 3.0,
+            weft: 12.0,
+        },
+        shear: Shear::Kes(0.7),
+        thickness: 0.27,
+        friction: 0.3,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "cotton-oxford",
+        family: MEDIUM_WOVEN,
+        color: "#a9c4e0",
+        weight: 140.0,
+        bending: Bending::Kes {
+            warp: 0.1,
+            weft: 0.08,
+        },
+        stretch: Stretch::E100 {
+            warp: 3.0,
+            weft: 5.0,
+        },
+        shear: Shear::Kes(1.0),
+        thickness: 0.32,
+        friction: 0.35,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "linen",
+        family: MEDIUM_WOVEN,
+        color: "#d8cbb3",
+        weight: 190.0,
+        bending: Bending::Kes {
+            warp: 0.25,
+            weft: 0.2,
+        },
+        stretch: Stretch::E100 {
+            warp: 2.0,
+            weft: 3.0,
+        },
+        shear: Shear::Kes(0.5),
+        thickness: 0.4,
+        friction: 0.4,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
     },
     FabricPreset {
         key: "cotton-jersey",
+        family: KNIT,
         color: "#a7adb5",
         weight: 150.0,
         bending: Bending::Kes {
-            warp: 0.02,
-            weft: 0.01,
+            warp: 0.02 * JERSEY_FIT,
+            weft: 0.01 * JERSEY_FIT,
         },
         stretch: Stretch::E100 {
             warp: 8.0,
@@ -222,10 +455,164 @@ pub const PRESETS: &[FabricPreset] = &[
         shear: Shear::Fast(10.0),
         thickness: 0.6,
         friction: 0.4,
+        drape: Some(41.0),
+        bending_from: BendingFrom::FittedToDrape,
+    },
+    FabricPreset {
+        key: "cotton-spandex-jersey",
+        family: KNIT,
+        color: "#e8e8e6",
+        weight: 200.0,
+        bending: Bending::Kes {
+            warp: 0.03 * KNIT_BENDING_FACTOR,
+            weft: 0.015 * KNIT_BENDING_FACTOR,
+        },
+        stretch: Stretch::E100 {
+            warp: 20.0,
+            weft: 45.0,
+        },
+        shear: Shear::Kes(0.3),
+        thickness: 0.7,
+        friction: 0.45,
         drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "cotton-pique",
+        family: KNIT,
+        color: "#1f3b63",
+        weight: 200.0,
+        bending: Bending::Kes {
+            warp: 0.04 * PIQUE_FIT,
+            weft: 0.02 * PIQUE_FIT,
+        },
+        stretch: Stretch::E100 {
+            warp: 8.0,
+            weft: 22.0,
+        },
+        shear: Shear::Kes(0.4),
+        thickness: 0.85,
+        friction: 0.45,
+        drape: Some(46.8),
+        bending_from: BendingFrom::FittedToDrape,
+    },
+    FabricPreset {
+        key: "rib-knit",
+        family: KNIT,
+        color: "#c9c2b8",
+        weight: 220.0,
+        bending: Bending::Kes {
+            warp: 0.02 * KNIT_BENDING_FACTOR,
+            weft: 0.02 * KNIT_BENDING_FACTOR,
+        },
+        stretch: Stretch::E100 {
+            warp: 15.0,
+            weft: 50.0,
+        },
+        shear: Shear::Kes(0.3),
+        thickness: 0.9,
+        friction: 0.45,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "cotton-interlock",
+        family: KNIT,
+        color: "#f0d9da",
+        weight: 220.0,
+        bending: Bending::Kes {
+            warp: 0.04 * INTERLOCK_FIT,
+            weft: 0.025 * INTERLOCK_FIT,
+        },
+        stretch: Stretch::E100 {
+            warp: 10.0,
+            weft: 25.0,
+        },
+        shear: Shear::Kes(0.4),
+        thickness: 0.9,
+        friction: 0.4,
+        drape: Some(40.5),
+        bending_from: BendingFrom::FittedToDrape,
+    },
+    FabricPreset {
+        key: "french-terry",
+        family: KNIT,
+        color: "#9aa3ad",
+        weight: 260.0,
+        bending: Bending::Kes {
+            warp: 0.06 * KNIT_BENDING_FACTOR,
+            weft: 0.04 * KNIT_BENDING_FACTOR,
+        },
+        stretch: Stretch::E100 {
+            warp: 8.0,
+            weft: 20.0,
+        },
+        shear: Shear::Kes(0.5),
+        thickness: 1.2,
+        friction: 0.5,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "fleece",
+        family: KNIT,
+        color: "#55606e",
+        weight: 300.0,
+        bending: Bending::Kes {
+            warp: 0.08 * KNIT_BENDING_FACTOR,
+            weft: 0.05 * KNIT_BENDING_FACTOR,
+        },
+        stretch: Stretch::E100 {
+            warp: 8.0,
+            weft: 20.0,
+        },
+        shear: Shear::Kes(0.5),
+        thickness: 2.0,
+        friction: 0.55,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "scuba",
+        family: KNIT,
+        color: "#d8554b",
+        weight: 300.0,
+        bending: Bending::Kes {
+            warp: 0.15 * KNIT_BENDING_FACTOR,
+            weft: 0.15 * KNIT_BENDING_FACTOR,
+        },
+        stretch: Stretch::E100 {
+            warp: 15.0,
+            weft: 20.0,
+        },
+        shear: Shear::Kes(0.8),
+        thickness: 1.6,
+        friction: 0.45,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "wool-crepe",
+        family: SUITING,
+        color: "#2b2b33",
+        weight: 200.0,
+        bending: Bending::Fast {
+            warp: 6.0,
+            weft: 5.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 4.0,
+            weft: 6.0,
+        },
+        shear: Shear::Kes(0.4),
+        thickness: 0.45,
+        friction: 0.35,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
     },
     FabricPreset {
         key: "wool-suiting",
+        family: SUITING,
         color: "#4a4f57",
         weight: 250.0,
         bending: Bending::Fast {
@@ -240,9 +627,125 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.5,
         friction: 0.35,
         drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "wool-flannel",
+        family: SUITING,
+        color: "#8c8c8c",
+        weight: 280.0,
+        bending: Bending::Fast {
+            warp: 16.0,
+            weft: 13.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 3.0,
+            weft: 4.0,
+        },
+        shear: Shear::Kes(0.6),
+        thickness: 1.0,
+        friction: 0.45,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "wool-coating",
+        family: SUITING,
+        color: "#b08d63",
+        weight: 450.0,
+        bending: Bending::Length {
+            warp: 30.0,
+            weft: 27.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 2.0,
+            weft: 3.0,
+        },
+        shear: Shear::Kes(1.0),
+        thickness: 2.5,
+        friction: 0.5,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "stretch-twill",
+        family: HEAVY_WOVEN,
+        color: "#6b6f5a",
+        weight: 226.0,
+        bending: Bending::Length {
+            warp: 22.0,
+            weft: 18.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 2.0,
+            weft: 12.0,
+        },
+        shear: Shear::Kes(1.2),
+        thickness: 0.55,
+        friction: 0.4,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "cotton-twill",
+        family: HEAVY_WOVEN,
+        color: "#c3b091",
+        weight: 250.0,
+        bending: Bending::Length {
+            warp: 26.0,
+            weft: 22.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 2.0,
+            weft: 4.0,
+        },
+        shear: Shear::Kes(1.5),
+        thickness: 0.6,
+        friction: 0.4,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "corduroy",
+        family: HEAVY_WOVEN,
+        color: "#7b4a2e",
+        weight: 290.0,
+        bending: Bending::Length {
+            warp: 30.0,
+            weft: 24.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 2.0,
+            weft: 5.0,
+        },
+        shear: Shear::Kes(1.2),
+        thickness: 1.3,
+        friction: 0.5,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "velvet",
+        family: HEAVY_WOVEN,
+        color: "#5a1f2b",
+        weight: 300.0,
+        bending: Bending::Length {
+            warp: 20.0,
+            weft: 18.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 2.0,
+            weft: 4.0,
+        },
+        shear: Shear::Kes(0.8),
+        thickness: 1.2,
+        friction: 0.5,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
     },
     FabricPreset {
         key: "denim",
+        family: HEAVY_WOVEN,
         color: "#34425e",
         weight: 340.0,
         bending: Bending::Length {
@@ -257,12 +760,33 @@ pub const PRESETS: &[FabricPreset] = &[
         thickness: 0.9,
         friction: 0.4,
         drape: None,
+        bending_from: BendingFrom::Measured,
+    },
+    FabricPreset {
+        key: "canvas",
+        family: HEAVY_WOVEN,
+        color: "#5d6b4f",
+        weight: 340.0,
+        bending: Bending::Length {
+            warp: 42.0,
+            weft: 38.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 1.5,
+            weft: 3.0,
+        },
+        shear: Shear::Kes(2.5),
+        thickness: 0.8,
+        friction: 0.45,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
     },
 ];
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::measure::FABRIC_TYPES;
 
     #[test]
     fn unit_conversions() {
@@ -321,5 +845,57 @@ mod tests {
                 preset.key
             );
         }
+        // The UI order: the types in their order, lightest first in each; every type has a preset.
+        let family = |p: &FabricPreset| FABRIC_TYPES.iter().position(|t| *t == p.family);
+        for pair in PRESETS.windows(2) {
+            let (a, b) = (&pair[0], &pair[1]);
+            assert!(
+                family(a) < family(b) || (family(a) == family(b) && a.weight <= b.weight),
+                "{} before {}",
+                a.key,
+                b.key
+            );
+        }
+        for t in FABRIC_TYPES {
+            assert!(PRESETS.iter().any(|p| p.family == *t), "{}", t.key);
+        }
+    }
+
+    #[test]
+    fn the_knit_factor_is_the_geometric_mean_of_the_fitted_ones() {
+        // Ticket 64: the knits with no measured drape take the fitted knits' mean factor.
+        let mean = (JERSEY_FIT * PIQUE_FIT * INTERLOCK_FIT).cbrt();
+        assert!((mean - KNIT_BENDING_FACTOR).abs() < 0.05, "{mean}");
+    }
+
+    #[test]
+    fn the_mesh_edge_limits_of_the_library() {
+        // 1.8 × the longer bending length, but 19 mm for 19.5–31 mm. At the 20 mm default only
+        // the presets of that band warn.
+        let limit = |key: &str| preset(key).unwrap().properties().mesh_edge_limit();
+        assert_eq!(limit("cotton-jersey"), 29.0);
+        assert_eq!(limit("silk-satin"), 28.0);
+        assert_eq!(limit("cotton-poplin"), 34.0);
+        assert_eq!(limit("cotton-twill"), 19.0);
+        assert_eq!(limit("denim"), 65.0);
+        let warned: Vec<&str> = PRESETS
+            .iter()
+            .filter(|p| p.properties().mesh_edge_limit() < 20.0)
+            .map(|p| p.key)
+            .collect();
+        assert_eq!(
+            warned,
+            [
+                "silk-organza",
+                "polyester-taffeta",
+                "linen",
+                "scuba",
+                "wool-coating",
+                "stretch-twill",
+                "cotton-twill",
+                "corduroy",
+                "velvet",
+            ]
+        );
     }
 }

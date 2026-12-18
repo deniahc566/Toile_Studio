@@ -12,8 +12,8 @@
  */
 import { format } from './numeric.js';
 
-export type Locale = 'en' | 'vi';
-export const LOCALES: readonly Locale[] = ['en', 'vi'];
+const LOCALES = ['en', 'vi'] as const;
+export type Locale = (typeof LOCALES)[number];
 
 /** The language of the first start: Vietnamese if the browser's first language is Vietnamese, else English. */
 export function browserLocale(languages: readonly string[] | undefined): Locale {
@@ -22,18 +22,30 @@ export function browserLocale(languages: readonly string[] | undefined): Locale 
 }
 
 export function isLocale(value: unknown): value is Locale {
-  return value === 'en' || value === 'vi';
+  return LOCALES.includes(value as Locale);
 }
 
 /** A number with fixed decimals: "3.4" in English, "3,4" in Vietnamese. Never "-0". */
 export function formatNumber(value: number, decimals: number, locale: Locale): string {
-  const text = format(value, decimals);
-  return locale === 'vi' ? text.replace('.', ',') : text;
+  return withDecimalMark(format(value, decimals), locale);
+}
+
+/**
+ * A count (vertices, triangles, ms) as a whole number, with a narrow no-break space (U+202F, as SI
+ * writes it) between groups of three digits (ticket 62): "1 509" in both languages, so it is not
+ * read as a decimal ("1.509" is 1,509 in Vietnamese and 1.509 in English).
+ */
+export function formatCount(value: number): string {
+  return format(value, 0).replace(/\B(?=(\d{3})+$)/g, '\u202f');
 }
 
 /** A number as it is (the shortest text that gives it back): "0.01" in English, "0,01" in Vietnamese. */
 export function formatPlain(value: number, locale: Locale): string {
-  const text = Object.is(value, -0) ? '0' : String(value);
+  return withDecimalMark(Object.is(value, -0) ? '0' : String(value), locale);
+}
+
+/** A number's text with the decimal mark of `locale`: a comma in Vietnamese. */
+function withDecimalMark(text: string, locale: Locale): string {
   return locale === 'vi' ? text.replace('.', ',') : text;
 }
 
@@ -61,10 +73,12 @@ const en = {
   'ui.properties': 'Properties',
   'ui.more': 'More',
   'ui.selectOption': 'Select an option',
+  'ui.search': 'Search',
+  'ui.noMatch': 'No option has "{query}".',
   'ui.fits': 'Fits',
   'ui.tight': 'Tight',
   'ui.tooTight': 'Too tight',
-  'ui.opening': 'Opening {name}',
+  'ui.opening': '{name} starts',
   'ui.splashLine': 'Draft the pattern. Sew it. See it drape.',
 } as const;
 
@@ -77,6 +91,8 @@ const vi: Record<UiTextKey, string> = {
   'ui.properties': 'Thuộc tính',
   'ui.more': 'Lệnh khác',
   'ui.selectOption': 'Chọn một mục',
+  'ui.search': 'Tìm',
+  'ui.noMatch': 'Không có mục nào có "{query}".',
   'ui.fits': 'Vừa',
   'ui.tight': 'Chật',
   'ui.tooTight': 'Quá chật',

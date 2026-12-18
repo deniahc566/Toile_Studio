@@ -1,12 +1,18 @@
 //! Seams in the simulation (ticket 16): the seams of the pattern pull the pieces together and
 //! hold them sewn.
 //!
-//! - **Which seams.** [`cloth_seams`] reads the project's seams (`Engine::seams`), then the
-//!   mirrors that are sewn too (`Engine::mirror_seams`, ticket 36: a seam between two folded
-//!   pieces also sews its mirror image), and keeps those whose two sides are on pieces of the
-//!   cloth (pieces placed on the avatar that have a current mesh). A seam whose span no longer
-//!   resolves is left out (the engine removes it after the next command). Nothing derived from
-//!   seams is saved.
+//! - **Which seams.** [`cloth_seams`] reads `Engine::sewn_seams`: the project's seams, then the
+//!   mirrors that are sewn too (ticket 36: a seam between two folded pieces also sews its mirror
+//!   image), then the seams of the darts and pleats (ticket 47: a dart's legs sewn to each other,
+//!   a pleat's top edge sewn folded), and keeps those whose two sides are on pieces of the cloth
+//!   (pieces placed on the avatar that have a current mesh). A seam whose span no longer resolves
+//!   is left out (the engine removes it after the next command). Nothing derived from seams is
+//!   saved.
+//! - **Over a dart.** A side of a seam of the project over a dart or a pleat skips the segments
+//!   that they take in (`SewnSeam::edge`, in runs; `toile_mesher::side_runs` gives the vertices
+//!   of each run): where the dart is closed, the edge goes on at
+//!   the other leg. The side's vertices jump there ([`SewnSide::jumps`]), and the pairs measure the
+//!   side's length without the jump, so the dart's width does not shift them along the seam.
 //! - **Which vertices.** The meshes of the two sides have the same number of vertices along the
 //!   seam (`toile_mesher::mesh_inputs`). Each side is the list of its mesh vertices in its sewing
 //!   direction (side A from `a.from` to `a.to`, side B from `b.to` to `b.from`, or `b.from` to
@@ -44,8 +50,8 @@
 //!   seam between two edges of one piece (a dart) does not take the pins off.
 
 use glam::Vec3;
-use toile_engine::{EdgeSpan, Engine, SeamId};
-use toile_mesher::side_vertices;
+use toile_engine::{EdgeSpan, Engine, Piece, PieceGeometry, SeamOrigin, SewnSeam, TakenIn};
+use toile_mesher::side_runs;
 
 use crate::energy::spring_gap;
 use crate::fabric::Fabric;
@@ -114,47 +120,68 @@ pub struct SewnSide {
     pub piece: usize,
     /// Its mesh vertices along the seam, in the side's sewing direction.
     pub vertices: Vec<u32>,
+    /// The indices `i` of `vertices` after which the side jumps over a dart or a pleat (ticket
+    /// 47): `vertices[i]` and `vertices[i + 1]` are not an edge; where the dart is closed, they
+    /// meet.
+    pub jumps: Vec<usize>,
 }
 
 /// One seam between pieces of the cloth.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClothSeam {
-    pub seam: SeamId,
-    /// The mirror of the seam (ticket 36), sewn because its two pieces are folded: it has the
-    /// seam's id.
-    pub mirror: bool,
+    /// A seam of the project, its mirror (ticket 36), a dart or a pleat (ticket 47).
+    pub origin: SeamOrigin,
     pub a: SewnSide,
     pub b: SewnSide,
 }
 
-/// The seams of the open project whose two sides are on `pieces` (the pieces of the cloth, with
-/// the meshes that `toile_mesher::mesh_inputs` made: matching vertices), then the mirrors of the
-/// seams between folded pieces. A seam whose span does not resolve, or whose vertices are not on
-/// the mesh, is left out.
+/// The seams of `Engine::sewn_seams` whose two sides are on `pieces` (the pieces of the cloth,
+/// with the meshes that `toile_mesher::mesh_inputs` made: matching vertices): the project's, the
+/// mirrors, the darts and pleats. A seam whose span does not resolve, or whose vertices are not
+/// on the mesh, is left out.
 pub fn cloth_seams(engine: &Engine, pieces: &[ClothPiece<'_>]) -> Vec<ClothSeam> {
-    let side = |span: &EdgeSpan, against: bool| -> Option<SewnSide> {
+    // The piece, its geometry and its taken-in segments for each piece of the cloth, once.
+    let resolved: Vec<Option<(&Piece, PieceGeometry, TakenIn)>> = pieces
+        .iter()
+        .map(|p| {
+            let piece = engine.piece(p.piece)?;
+            Some((piece, piece.geometry(), piece.taken_in()))
+        })
+        .collect();
+    let side = |seam: &SewnSeam, span: &EdgeSpan, against: bool| -> Option<SewnSide> {
         let index = pieces.iter().position(|p| p.piece == span.piece)?;
-        let piece = engine.piece(span.piece)?;
-        let mut vertices = side_vertices(piece, &piece.geometry(), pieces[index].mesh, span)?;
+        let (piece, geometry, taken) = resolved[index].as_ref()?;
+        let edge = seam.edge(piece, span, taken)?;
+        let mut runs = side_runs(geometry, pieces[index].mesh, span, &edge)?;
         if against {
-            vertices.reverse();
+            runs.reverse();
+            for run in &mut runs {
+                run.reverse();
+            }
+        }
+        let mut vertices: Vec<u32> = Vec::new();
+        let mut jumps = Vec::new();
+        for run in runs {
+            if !vertices.is_empty() {
+                jumps.push(vertices.len() - 1);
+            }
+            vertices.extend(run);
         }
         Some(SewnSide {
             piece: index,
             vertices,
+            jumps,
         })
     };
-    let mirrors = engine.mirror_seams();
-    let seams = engine.seams().iter().map(|seam| (seam, false));
-    seams
-        .chain(mirrors.iter().map(|seam| (seam, true)))
-        .filter_map(|(seam, mirror)| {
+    engine
+        .sewn_seams()
+        .iter()
+        .filter_map(|seam| {
             Some(ClothSeam {
-                seam: seam.id,
-                mirror,
-                a: side(&seam.a, false)?,
+                origin: seam.origin,
+                a: side(seam, &seam.a, false)?,
                 // Side B runs against its direction unless the seam is reversed.
-                b: side(&seam.b, !seam.reversed)?,
+                b: side(seam, &seam.b, !seam.reversed)?,
             })
         })
         .collect()
@@ -183,6 +210,23 @@ pub struct SeamPair {
     pub vertices: [u32; 3],
     pub t: f64,
     pub length: f64,
+}
+
+/// The pattern positions of a side's vertices (mm) as the pairs measure them: after each jump
+/// ([`SewnSide::jumps`]), moved back by the jump, so the side has no length there.
+pub fn closed_positions(mut side: Vec<(u32, [f64; 2])>, jumps: &[usize]) -> Vec<(u32, [f64; 2])> {
+    for &i in jumps {
+        if i + 1 >= side.len() {
+            continue;
+        }
+        let (a, b) = (side[i].1, side[i + 1].1);
+        let shift = [a[0] - b[0], a[1] - b[1]];
+        for (_, at) in &mut side[i + 1..] {
+            at[0] += shift[0];
+            at[1] += shift[1];
+        }
+    }
+    side
 }
 
 /// The sewn pairs of two sides: each a list of (vertex, pattern position in mm), in sewing
@@ -216,7 +260,7 @@ pub fn pair_sides(a: &[(u32, [f64; 2])], b: &[(u32, [f64; 2])]) -> Vec<SeamPair>
 
 /// The fraction of the side's length at each vertex, and the length of seam each vertex holds
 /// (half of each edge next to it), metres.
-fn measure(side: &[(u32, [f64; 2])]) -> (Vec<f64>, Vec<f64>) {
+pub(crate) fn measure(side: &[(u32, [f64; 2])]) -> (Vec<f64>, Vec<f64>) {
     let edges: Vec<f64> = side
         .windows(2)
         .map(|w| (w[1].1[0] - w[0].1[0]).hypot(w[1].1[1] - w[0].1[1]) * 1.0e-3)
@@ -304,6 +348,21 @@ mod tests {
         // Ends hold half an edge, the others a whole one (the mean of the two sides).
         assert!((pairs[0].length - 0.0525).abs() < 1e-12);
         assert!((pairs[1].length - 0.105).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_side_over_a_dart_has_no_length_where_it_jumps() {
+        // 0 to 100 mm, a 20 mm dart, then 120 to 220 mm: as long as a 200 mm side.
+        let a = side(&[(0.0, 0.0), (100.0, 0.0), (120.0, 0.0), (220.0, 0.0)], 0);
+        let closed = closed_positions(a, &[1]);
+        assert_eq!(closed[2].1, [100.0, 0.0]);
+        assert_eq!(closed[3].1, [200.0, 0.0]);
+        let b = side(&[(0.0, 50.0), (100.0, 50.0), (200.0, 50.0)], 10);
+        let pairs = pair_sides(&closed, &b);
+        // The two legs' ends are sewn to the same place: the middle of B.
+        assert_eq!(pairs[1].vertices, [1, 11, 11]);
+        assert_eq!(pairs[2].vertices, [2, 11, 11]);
+        assert_eq!(pairs[3].vertices, [3, 12, 12]);
     }
 
     #[test]

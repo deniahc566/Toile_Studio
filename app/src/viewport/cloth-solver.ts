@@ -4,15 +4,10 @@
 import { wasmModule } from '../wasm-engine.js';
 import type { ClothWorkerInit } from './cloth-worker.js';
 
-/** A new cloth worker that has `module` (the compiled engine module): messages sent now wait for it. */
-export async function startClothWorker(module: () => Promise<WebAssembly.Module>): Promise<Worker> {
-  const compiled = await module();
+/** A new cloth worker that has the page's engine module (compiled once): messages sent now wait for it. */
+export async function startAppClothWorker(): Promise<Worker> {
+  const compiled = await wasmModule();
   const worker = new Worker(new URL('./cloth-worker.ts', import.meta.url), { type: 'module' });
   worker.postMessage({ type: 'init', module: compiled } satisfies ClothWorkerInit);
   return worker;
-}
-
-/** A cloth worker with the page's engine module. */
-export function startAppClothWorker(): Promise<Worker> {
-  return startClothWorker(wasmModule);
 }

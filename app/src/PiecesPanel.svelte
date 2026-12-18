@@ -5,6 +5,7 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
 <script lang="ts">
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Shirt from '@lucide/svelte/icons/shirt';
+  import Layers from '@lucide/svelte/icons/layers';
   import {
     Button,
     InspectorSection,
@@ -21,9 +22,10 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
   import type { Editor } from './editor.svelte.js';
   import AllowanceField from './allowance/AllowanceField.svelte';
   import FoldPiece from './fold/FoldPiece.svelte';
-  import { commonFabric, pieceFabricLook, presetName } from './fabric/fabric.js';
+  import { commonFabric, fabricTypeHeading, pieceFabricLook, presetFamilies, presetName } from './fabric/fabric.js';
   import { t } from './i18n/i18n.svelte.js';
-  import { defaultFabricPreset, fabricPresets, type FabricPreset } from './generated/toile_web.js';
+  import { defaultFabricPreset, fabricPresets, maxLayer, type FabricPreset } from './generated/toile_web.js';
+  import { common } from './pieces.js';
   import { formatArea, formatLength } from './format.js';
   import type { MyFabrics } from './fabric/my-fabrics.svelte.js';
 
@@ -50,6 +52,10 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
 
   /** The fabric of the rows that the Fabric menu acts on: an ID, null (default), or undefined (different). */
   const menuFabric = (ids: string[]) => commonFabric(editor.pieces.filter((p) => ids.includes(String(p.id))));
+  /** The layer of the rows that the Layer menu acts on, or undefined if they differ (ticket 46). */
+  const menuLayer = (ids: string[]) => common(editor.pieces.filter((p) => ids.includes(String(p.id))), (p) => p.layer);
+  /** The layers a piece can have: 0 to the engine's highest (toile_engine::MAX_LAYER). */
+  const layers = () => Array.from({ length: maxLayer() + 1 }, (_, layer) => layer);
   const piece = $derived(editor.selectedPieces.length === 1 ? editor.selectedPieces[0] : null);
 
   /** The text in the Name field. It follows the piece until the user types. */
@@ -110,14 +116,28 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
               </MenuGroup>
             {/if}
             <MenuGroup label={t('fabric.addFromLibrary')}>
-              {#each library() as preset (preset.key)}
-                <MenuItem
-                  label={presetName(preset.key)}
-                  swatch={preset.color}
-                  onSelect={() => editor.addFabric(preset.key, pieces)}
-                />
+              {#each presetFamilies(library()) as group (group.type)}
+                <MenuSub label={fabricTypeHeading(group.type)}>
+                  {#each group.presets as preset (preset.key)}
+                    <MenuItem
+                      label={presetName(preset.key)}
+                      swatch={preset.color}
+                      onSelect={() => editor.addFabric(preset.key, pieces)}
+                    />
+                  {/each}
+                </MenuSub>
               {/each}
             </MenuGroup>
+          </MenuSub>
+          {@const layer = menuLayer(ids)}
+          <MenuSub label={t('layer.title')} icon={Layers}>
+            {#each layers() as value (value)}
+              <MenuItem
+                label={t('layer.item', { layer: value })}
+                checked={layer === value}
+                onSelect={() => editor.setLayer(pieces, value)}
+              />
+            {/each}
           </MenuSub>
         {/snippet}
       </TreeList>
@@ -139,16 +159,16 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
       </Prop>
       <AllowanceField {editor} pieces={[piece]} />
       <FoldPiece {editor} {piece} />
-      <div class="actions">
-        <Button variant="danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePiece')}</Button>
+      <div class="tl-section__actions">
+        <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePiece')}</Button>
       </div>
     </InspectorSection>
   {:else if editor.selected.length > 1}
     <InspectorSection title={t('piece.title')}>
       <p class="empty">{t('pieces.selected', { count: editor.selected.length })}</p>
       <AllowanceField {editor} pieces={editor.selectedPieces} />
-      <div class="actions">
-        <Button variant="danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePieces')}</Button>
+      <div class="tl-section__actions">
+        <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePieces')}</Button>
       </div>
     </InspectorSection>
   {/if}
@@ -163,9 +183,5 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .actions {
-    display: flex;
-    padding-top: var(--space-2);
   }
 </style>

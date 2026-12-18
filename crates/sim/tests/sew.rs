@@ -2,13 +2,14 @@
 //! the test fabric and in every fabric of the library, without a jerk. Ticket 36: a seam between
 //! two folded pieces sews its mirror too, and the mirrored half has the mirrored grain.
 
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use glam::{DVec2, Vec3};
-use toile_avatar::mannequin;
+use toile_avatar::{Avatar, Shape};
 use toile_engine::geometry::Point;
 use toile_engine::sample::{SampleNames, sample};
-use toile_engine::{Command, EdgeSpan, Engine, PRESETS, PieceId, PointId};
+use toile_engine::{Command, EdgeSpan, Engine, PRESETS, PieceId, PointId, SeamOrigin};
 use toile_mesher::{Mesh, mesh, mesh_inputs};
 use toile_sim::color::is_valid_coloring;
 use toile_sim::sew::{SEAM_CLOSED, seam_gaps};
@@ -19,7 +20,8 @@ use toile_sim::{
 
 fn mannequin_body() -> Arc<Body> {
     static BODY: OnceLock<Arc<Body>> = OnceLock::new();
-    BODY.get_or_init(|| Arc::new(Body::mannequin())).clone()
+    BODY.get_or_init(|| Arc::new(Body::of_shape(Shape::sample())))
+        .clone()
 }
 
 /// The meshes of a project as the app makes them (with the seams' edge counts).
@@ -30,19 +32,27 @@ fn meshes(engine: &Engine) -> Vec<(PieceId, Mesh)> {
         .collect()
 }
 
+/// A sample opened and meshed, read-only (the tests place and sew it, they do not edit it).
+type Opened = (Engine, Vec<(PieceId, Mesh)>);
+
 /// The sample bodice and its meshes.
-fn bodice() -> (Engine, Vec<(PieceId, Mesh)>) {
+fn bodice() -> &'static Opened {
     open_sample("bodice")
 }
 
-/// A sample (`toile_engine::sample`) and its meshes.
-fn open_sample(key: &str) -> (Engine, Vec<(PieceId, Mesh)>) {
-    let mut engine = Engine::new();
-    engine
-        .load(&sample(key, &SampleNames::new("Sample bodice", "Front", "Back")).unwrap())
-        .unwrap();
-    let meshes = meshes(&engine);
-    (engine, meshes)
+/// A sample (`toile_engine::sample`) and its meshes, opened and meshed once per sample: every
+/// fabric's bodice test sews the same pieces (ticket 45).
+fn open_sample(key: &'static str) -> &'static Opened {
+    static OPENED: OnceLock<Mutex<HashMap<&'static str, &'static Opened>>> = OnceLock::new();
+    let mut opened = OPENED.get_or_init(Default::default).lock().unwrap();
+    opened.entry(key).or_insert_with(|| {
+        let mut engine = Engine::new();
+        engine
+            .load(&sample(key, &SampleNames::new("Sample bodice", "Front", "Back")).unwrap())
+            .unwrap();
+        let meshes = meshes(&engine);
+        Box::leak(Box::new((engine, meshes)))
+    })
 }
 
 /// The fabrics of these tests: the test fabric of tickets 13, 15 and 25 (ticket 16 was made with
@@ -68,7 +78,7 @@ fn placed<'a>(
 ) -> (Vec<ClothPiece<'a>>, Vec<ClothSeam>) {
     let mut pieces: Vec<ClothPiece<'a>> = meshes
         .iter()
-        .filter_map(|(id, mesh)| ClothPiece::placed(engine.piece(*id)?, mesh, 1))
+        .filter_map(|(id, mesh)| ClothPiece::placed(engine.piece(*id)?, mesh, 1, Avatar::sample()))
         .map(|piece| ClothPiece { fabric, ..piece })
         .collect();
     let seams = cloth_seams(engine, &pieces);
@@ -78,7 +88,7 @@ fn placed<'a>(
 
 fn nearest_to_the_body(x: &[Vec3]) -> f64 {
     x.iter()
-        .map(|p| mannequin::distance(p.as_dvec3()))
+        .map(|p| Shape::sample().distance(p.as_dvec3()))
         .fold(f64::MAX, f64::min)
 }
 
@@ -107,19 +117,50 @@ struct Sewn {
     /// The nearest vertex to the body (every 10 frames and at the end), m.
     nearest: f64,
     /// At the end: the largest gap of each seam of the cloth (`cloth_seams`: the seams, then the
-    /// mirrors), m.
+    /// mirrors, then the darts), m.
     seams: Vec<f32>,
+    /// At the end: the length of the hem around the body (ticket 47), m: the 3D length of the
+    /// outline vertices on the pattern's hem line (y = 540 mm), in outline order, front and back.
+    hem: f32,
+    /// The seam springs of the cloth.
+    springs: usize,
 }
 
-fn sew(fabric: Fabric) -> Sewn {
-    sew_sample("bodice", fabric)
+/// The fabric of a key of [`fabrics`]: "test" is the test fabric.
+fn fabric(key: &str) -> Fabric {
+    if key == "test" {
+        Fabric::COTTON
+    } else {
+        Fabric::preset(key).unwrap()
+    }
 }
 
-fn sew_sample(key: &str, fabric: Fabric) -> Sewn {
+/// The sample bodice sewn in the fabric `key` (see [`fabric`]).
+fn sew(key: &'static str) -> &'static Sewn {
+    sew_sample("bodice", key)
+}
+
+/// A sample sewn in the fabric `fabric` (a key, see [`fabric`]), once per sample and fabric: the
+/// darted bodice's test compares its hem with the bodice's, which the bodice's own test sews too.
+/// The lock is not held while it sews, so the tests still sew side by side.
+fn sew_sample(key: &'static str, fabric: &'static str) -> &'static Sewn {
+    type Cache = Mutex<HashMap<(&'static str, &'static str), &'static Sewn>>;
+    static SEWN: OnceLock<Cache> = OnceLock::new();
+    let cache = SEWN.get_or_init(Default::default);
+    if let Some(&sewn) = cache.lock().unwrap().get(&(key, fabric)) {
+        return sewn;
+    }
+    let sewn: &'static Sewn = Box::leak(Box::new(simulate(key, self::fabric(fabric))));
+    cache.lock().unwrap().entry((key, fabric)).or_insert(sewn)
+}
+
+/// A sample sewn in `fabric` on the avatar until it is at rest or for [`FRAMES`].
+fn simulate(key: &'static str, fabric: Fabric) -> Sewn {
     let (engine, meshes) = open_sample(key);
-    let (pieces, seams) = placed(&engine, &meshes, fabric);
+    let (pieces, seams) = placed(engine, meshes, fabric);
     let sides = seams.clone();
     let setup = ClothSetup::sewn(&pieces, &seams).with_body(mannequin_body());
+    let springs = setup.springs.len();
     let params = SimParams::default();
     let rest_frames = (REST_TIME / params.frame_time).round() as usize;
     let mut solver = CpuSolver::new(setup, params);
@@ -164,10 +205,24 @@ fn sew_sample(key: &str, fabric: Fabric) -> Sewn {
                 .fold(0.0, f32::max)
         })
         .collect();
+    let hem = slots
+        .iter()
+        .zip(&pieces)
+        .map(|(slots, piece)| {
+            let mesh = piece.mesh;
+            let on_hem: Vec<Vec3> = (0..mesh.boundary_len() as u32)
+                .filter(|&v| (mesh.positions[v as usize].y - 540.0).abs() < 1e-6)
+                .map(|v| solver.x[slots.slots[v as usize] as usize])
+                .collect();
+            on_hem.windows(2).map(|w| w[0].distance(w[1])).sum::<f32>()
+        })
+        .sum();
     Sewn {
         closed,
         rest,
         fastest,
+        hem,
+        springs,
         gap: max_gap(solver.setup(), &solver.x),
         low,
         high,
@@ -237,7 +292,7 @@ impl Sewn {
 #[test]
 fn the_sample_bodice_sews_into_a_garment_that_rests_on_the_shoulders() {
     let (engine, meshes) = bodice();
-    let (pieces, seams) = placed(&engine, &meshes, Fabric::COTTON);
+    let (pieces, seams) = placed(engine, meshes, Fabric::COTTON);
     assert_eq!(pieces.len(), 2);
     // The four seams, each with as many vertices on its two sides (`mesh_inputs`): a spring per
     // vertex pair.
@@ -265,7 +320,7 @@ fn the_sample_bodice_sews_into_a_garment_that_rests_on_the_shoulders() {
     assert!(is_valid_coloring(&colors, setup.elements()));
     assert!(setup.colors.len() <= 8, "{} colours", setup.colors.len());
 
-    sew(Fabric::COTTON).check("test fabric");
+    sew("test").check("test fabric");
 }
 
 /// Ticket 36: the folded bodice (the sample bodice drawn as two halves on fold lines) sews at
@@ -274,11 +329,14 @@ fn the_sample_bodice_sews_into_a_garment_that_rests_on_the_shoulders() {
 #[test]
 fn the_folded_bodice_sews_on_both_sides_and_rests() {
     let (engine, meshes) = open_sample("folded-bodice");
-    let (pieces, seams) = placed(&engine, &meshes, Fabric::COTTON);
+    let (pieces, seams) = placed(engine, meshes, Fabric::COTTON);
     assert_eq!(pieces.len(), 2);
     assert!(pieces.iter().all(|p| p.mirror.is_some()));
     // Two seams and their two mirrors, each with as many vertices on its two sides.
-    let kinds: Vec<bool> = seams.iter().map(|s| s.mirror).collect();
+    let kinds: Vec<bool> = seams
+        .iter()
+        .map(|s| matches!(s.origin, SeamOrigin::Mirror(_)))
+        .collect();
     assert_eq!(kinds, [false, false, true, true]);
     for seam in &seams {
         assert_eq!(seam.a.vertices.len(), seam.b.vertices.len(), "{seam:?}");
@@ -286,7 +344,11 @@ fn the_folded_bodice_sews_on_both_sides_and_rests() {
     // A mirror has the vertices of the mirror images of the seam's: the meshes are symmetric.
     let position = |piece: usize, v: u32| pieces[piece].mesh.positions[v as usize];
     for (seam, mirror) in seams[..2].iter().zip(&seams[2..]) {
-        assert_eq!(seam.seam, mirror.seam);
+        let id = |origin| match origin {
+            SeamOrigin::Project(id) | SeamOrigin::Mirror(id) => Some(id),
+            _ => None,
+        };
+        assert_eq!(id(seam.origin), id(mirror.origin));
         for (side, image) in [(&seam.a, &mirror.a), (&seam.b, &mirror.b)] {
             let fold = pieces[side.piece].mirror.unwrap();
             assert_eq!(side.vertices.len(), image.vertices.len());
@@ -306,7 +368,7 @@ fn the_folded_bodice_sews_on_both_sides_and_rests() {
     println!("folded bodice: sewn pairs of S1, S2 and their mirrors: {pairs:?}");
     assert_eq!(setup.springs.len(), pairs.iter().sum::<usize>());
 
-    let sewn = sew_sample("folded-bodice", Fabric::COTTON);
+    let sewn = sew_sample("folded-bodice", "test");
     sewn.check("folded bodice");
     let gaps: Vec<String> = sewn
         .seams
@@ -317,6 +379,152 @@ fn the_folded_bodice_sews_on_both_sides_and_rests() {
     // Both sides closed: each seam and each mirror.
     assert_eq!(sewn.seams.len(), 4);
     assert!(sewn.seams.iter().all(|&g| g < 2.0 * SEAM_CLOSED));
+}
+
+/// Ticket 47: the darted bodice (the sample bodice with two waist darts in each piece) sews its
+/// darts closed as seams of each piece with itself, and rests on the shoulders as the bodice
+/// does, narrower at the hem.
+#[test]
+fn the_darted_bodice_closes_its_darts_and_rests() {
+    let (engine, meshes) = open_sample("darted-bodice");
+    let (pieces, seams) = placed(engine, meshes, Fabric::COTTON);
+    // The four seams, then the four darts: on one piece each, legs of as many vertices.
+    assert_eq!(seams.len(), 8);
+    for seam in &seams[4..] {
+        assert_eq!(seam.a.piece, seam.b.piece);
+        assert_eq!(seam.a.vertices.len(), seam.b.vertices.len(), "{seam:?}");
+        assert_eq!(seam.a.vertices.last(), seam.b.vertices.last(), "the apex");
+    }
+    // The darts do not take the pins off; the seams to the other piece do.
+    assert!(pieces.iter().all(|p| p.pins.is_empty()));
+    let pairs: usize = seams
+        .iter()
+        .map(|s| s.a.vertices.len() - usize::from(s.a.piece == s.b.piece))
+        .sum();
+
+    let sewn = sew_sample("darted-bodice", "test");
+    assert_eq!(sewn.springs, pairs, "no spring from the apex to itself");
+    sewn.check("darted bodice");
+    let gaps: Vec<String> = sewn
+        .seams
+        .iter()
+        .map(|g| format!("{:.2} mm", g * 1000.0))
+        .collect();
+    println!("darted bodice: the largest gap of each seam and dart: {gaps:?}");
+    assert!(sewn.seams.iter().all(|&g| g < 2.0 * SEAM_CLOSED));
+    // Narrower at the hem than the bodice: the darts take in 4 × 24 mm of its 1 040 mm.
+    let plain = sew("test");
+    println!(
+        "hem girth at rest: {:.0} mm with darts, {:.0} mm without",
+        sewn.hem * 1000.0,
+        plain.hem * 1000.0
+    );
+    assert!(sewn.hem < plain.hem - 0.06, "{} vs {}", sewn.hem, plain.hem);
+}
+
+/// Ticket 47: a skirt panel with a knife pleat at its top, sewn to a waistband that is pinned
+/// along its top. The panel's top is sewn folded: the pleat's fold `F` meets its placement line
+/// `P` and its two layers lie under the panel at `Q`; the waistband's seam skips the layers, so
+/// it sews the 260 mm of the closed top to the 260 mm band. Below the top the pleat falls open.
+#[test]
+fn a_knife_pleat_is_sewn_folded_under_a_waistband() {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
+    let (panel, pp) = rectangle(&mut engine, 300.0, 300.0);
+    let (band, pb) = rectangle(&mut engine, 260.0, 40.0);
+    engine
+        .apply(Command::AddPleat {
+            segment: pp[0],
+            position: 150.0,
+            kind: toile_engine::PleatKind::Knife,
+            depth: 20.0,
+            length: 200.0,
+            reverse: false,
+        })
+        .unwrap();
+    let pleat = engine.piece(panel).unwrap().pleats()[0].clone();
+    let [q, f, m, p] = [0, 1, 2, 3].map(|k| pleat.points()[k]);
+    // The panel's top (A → B) to the band's bottom (its D → C runs the other way: a zip).
+    engine
+        .apply(Command::AddSeam {
+            a: EdgeSpan::new(panel, pp[0], pp[1]),
+            b: EdgeSpan::new(band, pb[2], pb[3]),
+        })
+        .unwrap();
+    let meshes = meshes(&engine);
+    // The band 10 mm above the panel, centred.
+    let mut pieces = vec![
+        flat(panel, &meshes[0].1, 0.0, Fabric::COTTON),
+        flat(band, &meshes[1].1, 20.0, Fabric::COTTON),
+    ];
+    for x in &mut pieces[1].positions {
+        x.y += 0.05;
+    }
+    let seams = cloth_seams(&engine, &pieces);
+    // The waist seam (over the pleat: in two runs), then the pleat's two seams.
+    assert_eq!(seams.len(), 3);
+    assert_eq!(seams[0].a.jumps.len(), 1);
+    unpin_sewn(&mut pieces, &seams);
+    // The band's top held.
+    let band_mesh = &meshes[1].1;
+    pieces[1].pins = (0..band_mesh.boundary_len() as u32)
+        .filter(|&v| band_mesh.positions[v as usize].y.abs() < 1e-6)
+        .collect();
+    let setup = ClothSetup::sewn(&pieces, &seams);
+    // The springs of the waist seam come first.
+    let waist = ClothSetup::sewn(&pieces, &seams[..1]).springs.len();
+    let slots: Vec<Vec<u32>> = setup.pieces.iter().map(|p| p.slots.clone()).collect();
+    let slot = |piece: usize, v: u32| slots[piece][v as usize] as usize;
+    // The outline vertices at the pleat's points on the panel's top.
+    let piece = engine.piece(panel).unwrap();
+    let mesh = &meshes[0].1;
+    let vertex_at = |point: toile_engine::PointId| {
+        let at = piece.point(point).unwrap();
+        (0..mesh.boundary_len() as u32)
+            .find(|&v| {
+                let p = mesh.positions[v as usize];
+                (p.x - at.x).hypot(p.y - at.y) < 1e-6
+            })
+            .unwrap()
+    };
+    let [sq, sf, sm, sp] = [q, f, m, p].map(|point| slot(0, vertex_at(point)));
+    let mut solver = CpuSolver::new(setup, SimParams::default());
+    let mut fastest = 0.0f32;
+    let mut rest = None;
+    for frame in 1..=600 {
+        solver.frame();
+        fastest = fastest.max(solver.max_speed());
+        if rest.is_none() && frame > 30 && is_calm(solver.rms_speed(), solver.max_speed()) {
+            rest = Some(frame);
+        }
+    }
+    let x = &solver.x;
+    assert!(x.iter().all(|x| x.is_finite()));
+    let waist_gap = seam_gaps(solver.setup(), x).take(waist).fold(0.0, f32::max);
+    let mm = |d: f32| d * 1000.0;
+    let (fp, qm) = (x[sf].distance(x[sp]), x[sq].distance(x[sm]));
+    println!(
+        "knife pleat (20 mm deep, 20 mm mesh): calm at frame {rest:?}; after 600 frames F to P \
+         {:.2} mm, Q to M {:.2} mm (40 mm in the pattern), the waist seam's largest gap {:.2} mm, \
+         fastest vertex {fastest:.2} m/s",
+        mm(fp),
+        mm(qm),
+        mm(waist_gap),
+    );
+    // Folded at the top: F on P (40 mm apart in the pattern). The two layers go back under Q
+    // as far as a fold of a flat cloth can (the bending of a hinge grows without bound at 180°:
+    // the fold angle of the fold lines is ticket 52).
+    assert!(fp < 3.0e-3, "F to P {} mm", mm(fp));
+    assert!(qm < 20.0e-3, "Q to M {} mm", mm(qm));
+    // Sewn to the band: the panel hangs from it, still. The waist seam is closed to about 1 mm
+    // next to the pleat, where the layers pull (1.09 mm at 20 mm).
+    assert!(waist_gap < 4.0 * SEAM_CLOSED, "{} mm", mm(waist_gap));
+    assert!(rest.is_some());
+    assert!(fastest < 2.5, "a vertex at {fastest} m/s");
 }
 
 /// Ticket 36: a folded piece with a bias grainline (45°): the triangles of the mirrored half
@@ -392,49 +600,62 @@ fn a_bias_grainline_on_a_folded_piece_gives_mirrored_warp_directions() {
 
 /// Ticket 31: the bodice sews as smoothly in each fabric of the library (one test each, so they
 /// run side by side).
-fn sews_in(key: &str) {
-    let fabric = Fabric::preset(key).unwrap();
-    sew(fabric).check(key);
+fn sews_in(key: &'static str) {
+    sew(key).check(key);
 }
 
-#[test]
-fn the_sample_bodice_sews_in_silk_satin() {
-    sews_in("silk-satin");
+/// One bodice test per fabric of the library (run side by side), and the list of their keys.
+macro_rules! bodice_tests {
+    ($($name:ident => $key:literal,)*) => {
+        $(
+            #[test]
+            fn $name() {
+                sews_in($key);
+            }
+        )*
+        /// The keys that have a bodice test.
+        const BODICE_TESTS: &[&str] = &[$($key),*];
+    };
 }
 
-#[test]
-fn the_sample_bodice_sews_in_cotton_poplin() {
-    sews_in("cotton-poplin");
-}
-
-#[test]
-fn the_sample_bodice_sews_in_cotton_jersey() {
-    sews_in("cotton-jersey");
-}
-
-#[test]
-fn the_sample_bodice_sews_in_wool_suiting() {
-    sews_in("wool-suiting");
-}
-
-#[test]
-fn the_sample_bodice_sews_in_denim() {
-    sews_in("denim");
+bodice_tests! {
+    the_sample_bodice_sews_in_silk_organza => "silk-organza",
+    the_sample_bodice_sews_in_polyester_chiffon => "polyester-chiffon",
+    the_sample_bodice_sews_in_cotton_voile => "cotton-voile",
+    the_sample_bodice_sews_in_polyester_taffeta => "polyester-taffeta",
+    the_sample_bodice_sews_in_polyester_georgette => "polyester-georgette",
+    the_sample_bodice_sews_in_silk_satin => "silk-satin",
+    the_sample_bodice_sews_in_polyester_crepe => "polyester-crepe",
+    the_sample_bodice_sews_in_viscose_challis => "viscose-challis",
+    the_sample_bodice_sews_in_cotton_poplin => "cotton-poplin",
+    the_sample_bodice_sews_in_stretch_poplin => "stretch-poplin",
+    the_sample_bodice_sews_in_cotton_oxford => "cotton-oxford",
+    the_sample_bodice_sews_in_linen => "linen",
+    the_sample_bodice_sews_in_cotton_jersey => "cotton-jersey",
+    the_sample_bodice_sews_in_cotton_spandex_jersey => "cotton-spandex-jersey",
+    the_sample_bodice_sews_in_cotton_pique => "cotton-pique",
+    the_sample_bodice_sews_in_rib_knit => "rib-knit",
+    the_sample_bodice_sews_in_cotton_interlock => "cotton-interlock",
+    the_sample_bodice_sews_in_french_terry => "french-terry",
+    the_sample_bodice_sews_in_fleece => "fleece",
+    the_sample_bodice_sews_in_scuba => "scuba",
+    the_sample_bodice_sews_in_wool_crepe => "wool-crepe",
+    the_sample_bodice_sews_in_wool_suiting => "wool-suiting",
+    the_sample_bodice_sews_in_wool_flannel => "wool-flannel",
+    the_sample_bodice_sews_in_wool_coating => "wool-coating",
+    the_sample_bodice_sews_in_stretch_twill => "stretch-twill",
+    the_sample_bodice_sews_in_cotton_twill => "cotton-twill",
+    the_sample_bodice_sews_in_corduroy => "corduroy",
+    the_sample_bodice_sews_in_velvet => "velvet",
+    the_sample_bodice_sews_in_denim => "denim",
+    the_sample_bodice_sews_in_canvas => "canvas",
 }
 
 #[test]
 fn every_fabric_of_the_library_has_a_bodice_test() {
-    let keys: Vec<&str> = PRESETS.iter().map(|p| p.key).collect();
-    assert_eq!(
-        keys,
-        [
-            "silk-satin",
-            "cotton-poplin",
-            "cotton-jersey",
-            "wool-suiting",
-            "denim"
-        ]
-    );
+    let library: std::collections::BTreeSet<&str> = PRESETS.iter().map(|p| p.key).collect();
+    let tested: std::collections::BTreeSet<&str> = BODICE_TESTS.iter().copied().collect();
+    assert_eq!(tested, library);
 }
 
 /// A rectangle `width` × `height` mm at the origin (y down), as a new piece, and its points in
@@ -480,6 +701,7 @@ fn flat(piece: PieceId, mesh: &Mesh, offset: f64, fabric: Fabric) -> ClothPiece<
             .collect(),
         pins: Vec::new(),
         gravity_start: Some(0.0),
+        layer: 0,
     }
 }
 
@@ -592,13 +814,13 @@ fn a_longer_side_is_eased_onto_a_shorter_one_along_the_whole_seam() {
 fn a_piece_with_no_seam_to_another_piece_of_the_cloth_keeps_its_pins() {
     let (engine, meshes) = bodice();
     // The front alone: its seams go to the back, which is not in the cloth.
-    let (front, seams) = placed(&engine, &meshes[..1], Fabric::default());
+    let (front, seams) = placed(engine, &meshes[..1], Fabric::default());
     assert_eq!(front.len(), 1);
     assert!(seams.is_empty());
     assert_eq!(front[0].pins.len(), 2);
     assert_eq!(front[0].gravity_start, None);
     // With the back: both are sewn, without pins.
-    let (both, seams) = placed(&engine, &meshes, Fabric::default());
+    let (both, seams) = placed(engine, meshes, Fabric::default());
     assert_eq!(seams.len(), 4);
     assert!(both.iter().all(|p| p.pins.is_empty()));
 }

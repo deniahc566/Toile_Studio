@@ -31,8 +31,8 @@ pub use input::MeshInput;
 pub use mesh::{Mesh, Quality, angles};
 pub use sample::{MAX_SEGMENT_EDGES, auto_edge_count, sample_segment};
 pub use seams::{
-    KEEP_RATIO, SeamCounts, mesh_inputs, mesh_inputs_keeping, seam_edge_counts,
-    seam_edge_counts_keeping, side_vertices, span_segments, span_vertices,
+    KEEP_RATIO, SeamCounts, edge_segments, mesh_inputs, mesh_inputs_keeping, seam_edge_counts,
+    seam_edge_counts_keeping, side_runs, side_vertices,
 };
 pub use triangulate::{ANGLE_LIMIT, MAX_VERTICES};
 
@@ -158,4 +158,24 @@ pub fn mesh(input: &MeshInput) -> Result<Mesh, MeshError> {
         constraints: &constraints,
         h,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_key_of_each_error_is_in_the_list() {
+        let errors = [
+            MeshError::EdgeLengthNotValid,
+            MeshError::NoArea,
+            MeshError::OutlineCrosses,
+            MeshError::InternalLineCrosses,
+            MeshError::TooLarge,
+            MeshError::Input(String::new()),
+        ];
+        for error in &errors {
+            assert!(MESSAGE_KEYS.contains(&error.key()), "{}", error.key());
+        }
+    }
 }

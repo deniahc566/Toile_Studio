@@ -18,8 +18,9 @@ class FakeCanvas implements ClothCanvas {
   builds = 0;
   buildError: Error | null = null;
   vertices = 120;
-  /** Without WebGPU (ticket 41): the cloth worker's error and its frame time. */
-  error: string | null = null;
+  /** Without WebGPU (ticket 41): the cloth worker stopped; it has steps out; its frame time. */
+  stopped = false;
+  waits = false;
   cpuFrameMs: number | null = null;
   /** The state reads for a re-mesh (ticket 19): call `finish` to let one come back. */
   reads = 0;
@@ -64,7 +65,8 @@ class FakeCanvas implements ClothCanvas {
       rmsSpeed: 0.1,
       maxSpeed: 0.2,
       atRest: this.frames >= this.restAfter,
-      error: this.error,
+      stopped: this.stopped,
+      waits: this.waits,
       cpuFrameMs: this.cpuFrameMs,
     };
   }
@@ -80,6 +82,9 @@ class FakeCanvas implements ClothCanvas {
   }
   clothReference(): Float32Array {
     return new Float32Array();
+  }
+  clothReferenceContacts() {
+    return { found: 0, touching: 0 };
   }
   labCantilever(): Promise<LabCantilever> {
     return Promise.reject(new Error('Not in this test'));
@@ -97,9 +102,13 @@ class FakeHost implements SimulationHost {
   beforeFrame: (() => { draw: boolean; more: boolean }) | null = null;
   requests = 0;
   prepared = 0;
-  bodyPending = false;
-  prepareBody(): void {
+  released = 0;
+  pending = false;
+  prepareSimulation(): void {
     this.prepared += 1;
+  }
+  releaseSimulation(): void {
+    this.released += 1;
   }
   requestFrame(): void {
     this.requests += 1;
@@ -166,15 +175,15 @@ describe('Simulation', () => {
     expect(simulation.state).toBe('running');
   });
 
-  it('asks for the field at Simulate and says "Preparing the avatar" while it waits', () => {
+  it('asks for the field at Simulate and says "waits for the avatar" while it waits', () => {
     const { host, canvas, simulation } = setup();
     canvas.sync = 'body';
-    host.bodyPending = true;
+    host.pending = true;
     simulation.play();
     expect(host.prepared).toBeGreaterThan(0);
-    expect(simulation.label).toBe('Preparing the avatar');
-    host.bodyPending = false;
-    expect(simulation.label).toBe('Meshing');
+    expect(simulation.label).toBe('waits for the avatar');
+    host.pending = false;
+    expect(simulation.label).toBe('waits for the mesh');
   });
 
   it('draws only after a step: a busy GPU skips the frame', () => {
@@ -285,10 +294,13 @@ describe('Simulation', () => {
     canvas.sync = 'remesh';
     simulation.sync();
     canvas.sync = 'meshing';
+    const requests = host.requests;
     canvas.finish!();
     await Promise.resolve();
     await Promise.resolve();
     expect(canvas.builds).toBe(4);
+    // A frame is asked for: without WebGPU no frame of the worker would wake the loop.
+    expect(host.requests).toBe(requests + 1);
     expect(host.beforeFrame!().draw).toBe(true);
   });
 
@@ -326,8 +338,8 @@ describe('Simulation', () => {
     expect(simulation.state).toBe('paused');
   });
 
-  it('turns off when no piece is left, or when Pause comes before the meshes', () => {
-    const { canvas, simulation, needed } = setup();
+  it('turns off when no piece is left, or when Pause comes before the meshes; off, it wants no field (ticket 44)', () => {
+    const { host, canvas, simulation, needed } = setup();
     simulation.play();
     canvas.vertices = 0;
     canvas.sync = 'rebuild';
@@ -335,12 +347,14 @@ describe('Simulation', () => {
     expect(simulation.state).toBe('off');
     expect(simulation.vertices).toBe(0);
     expect(needed).toEqual([true, false]);
+    expect(host.released).toBe(1);
 
     canvas.sync = 'meshing';
     simulation.play();
     expect(simulation.state).toBe('waiting');
     simulation.toggle();
     expect(simulation.state).toBe('off');
+    expect(host.released).toBe(2);
   });
 
   it('shows why the GPU cannot simulate', () => {
@@ -351,12 +365,25 @@ describe('Simulation', () => {
     expect(simulation.error).toBe('This GPU cannot run the cloth simulation.');
   });
 
+  it('asks for no animation frame while the cloth worker has both steps out: its frame wakes the loop (ticket 41)', () => {
+    const { host, canvas, simulation } = setup();
+    canvas.restAfter = 100;
+    simulation.play();
+    canvas.waits = true;
+    expect(host.beforeFrame!()).toEqual({ draw: true, more: false });
+    canvas.busy = true;
+    expect(host.beforeFrame!()).toEqual({ draw: false, more: false });
+    canvas.waits = false;
+    expect(host.beforeFrame!()).toEqual({ draw: false, more: true });
+    expect(simulation.state).toBe('running');
+  });
+
   it('stops when the cloth worker stops, and says why (ticket 41)', () => {
     const { host, canvas, simulation } = setup();
     canvas.restAfter = 100;
     simulation.play();
     expect(host.frames(2)).toBe(2);
-    canvas.error = 'simulation.stopped';
+    canvas.stopped = true;
     expect(host.beforeFrame!()).toEqual({ draw: true, more: false });
     expect(simulation.state).toBe('off');
     expect(simulation.error).toBe('The simulation stopped because of an error. Reload the page.');

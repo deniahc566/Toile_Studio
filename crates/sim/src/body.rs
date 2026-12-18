@@ -8,9 +8,10 @@
 //!   to rounding. Subnormal halves are stored as zero (a GPU may flush them).
 //! - **Made once.** [`Body::from_distance`] samples a signed distance function on the grid; a
 //!   coarse pass skips the nodes far from the surface (they get the coarse value, which is far
-//!   enough: no cloth touches them). [`Body::mannequin`] is the field of the bundled avatar
-//!   (`toile_avatar::mannequin::distance`, the function its `.glb` was made from): about 0.2 s
-//!   natively. The app makes it once, in a worker ([`Body::to_bytes`] crosses to the page).
+//!   enough: no cloth touches them). [`Body::of_shape`] is the field of a mannequin
+//!   (`toile_avatar::Shape::distance`, the function its mesh is made from; ticket 44: of the
+//!   project's measurements): about 0.1–0.2 s natively.
+//!   The app makes it in a worker ([`Body::to_bytes`] crosses to the page).
 //! - **The floor**: the plane y = [`Body::floor`], a second obstacle (a piece that slides off the
 //!   body lands on it and comes to rest).
 //!
@@ -20,16 +21,22 @@
 use std::fmt;
 
 use glam::{DVec3, Vec3, Vec4};
+use toile_avatar::grid::{grid_size, sample_grid};
 
 /// The grid step of the avatar's field, metres: the interpolation error is about 0.2 mm on the
 /// torso and under 1 mm on the forearm (radius 2.6 cm).
 pub const BODY_CELL: f64 = 0.01;
-/// How far apart, in fine cells, the nodes of the coarse pass of [`Body::from_distance`] are.
-const COARSE: usize = 3;
 /// A fine node whose coarse cell has every corner at least this far from the surface (metres)
 /// gets the coarse value: it is then at least 2.4 cm from the surface (half a coarse diagonal,
 /// 2.6 cm, less), more than any contact distance.
 const BAND: f64 = 0.05;
+/// The room of the field's grid round the body's box, below and above (metres): more than the
+/// largest contact distance and a cell, and the floor below the soles. These are the margins of
+/// ticket 15's grid.
+const FIELD_ROOM: [DVec3; 2] = [
+    DVec3::new(0.038, 0.03, 0.038),
+    DVec3::new(0.038, 0.038, 0.048),
+];
 /// The distance the solver uses outside the grid (no contact), metres.
 pub const FAR: f32 = 1.0e9;
 /// The gap between the body (and the floor) and a fabric of no thickness, metres: it covers the
@@ -53,7 +60,7 @@ pub const HARD_SHARE: f32 = 0.5;
 /// The bytes of [`Body::to_bytes`] start with this.
 const MAGIC: &[u8; 4] = b"TSDF";
 /// The header of [`Body::to_bytes`], bytes.
-const HEADER: usize = 40;
+pub const HEADER: usize = 40;
 
 /// The avatar's signed distance field and the floor.
 #[derive(Clone, PartialEq)]
@@ -94,14 +101,17 @@ impl fmt::Display for BodyError {
 impl std::error::Error for BodyError {}
 
 impl Body {
-    /// The field of the bundled avatar (the mannequin), the floor at y = 0.
-    pub fn mannequin() -> Body {
-        // The mannequin is inside x ±0.78, y 0–1.75, z −0.23–0.25 (its surface-nets box); the
-        // grid adds room for the largest contact distance and one cell.
+    /// The field of a mannequin of the project's measurements (ticket 44), the floor at y = 0.
+    /// The grid is the shape's box (`Shape::bounds`) with [`FIELD_ROOM`] round it: for the
+    /// default, x ±0.80, y −0.03–1.80, z −0.26–0.29, 161 × 184 × 56 nodes; larger for a larger
+    /// shape.
+    pub fn of_shape(shape: &toile_avatar::Shape) -> Body {
+        let (min, max) = shape.bounds();
+        let [below, above] = FIELD_ROOM;
         Body::from_distance(
-            toile_avatar::mannequin::distance,
-            DVec3::new(-0.80, -0.03, -0.26),
-            DVec3::new(0.80, 1.80, 0.29),
+            |p| shape.distance(p),
+            min - below,
+            max + above,
             BODY_CELL,
             0.0,
         )
@@ -117,52 +127,12 @@ impl Body {
         cell: f64,
         floor: f32,
     ) -> Body {
-        let n = ((max - min) / cell).ceil().as_uvec3() + 1;
-        let [nx, ny, nz] = [n.x as usize, n.y as usize, n.z as usize];
-        let at =
-            |i: usize, j: usize, k: usize| min + DVec3::new(i as f64, j as f64, k as f64) * cell;
-        // The coarse nodes cover the fine grid (the last ones may lie past `max`).
-        let [cx, cy, cz] = [nx, ny, nz].map(|n| (n - 1).div_ceil(COARSE) + 1);
-        let mut coarse = vec![0.0f64; cx * cy * cz];
-        for k in 0..cz {
-            for j in 0..cy {
-                for i in 0..cx {
-                    coarse[(k * cy + j) * cx + i] =
-                        distance(at(i * COARSE, j * COARSE, k * COARSE));
-                }
-            }
-        }
-        let coarse_at = |i: usize, j: usize, k: usize| coarse[(k * cy + j) * cx + i];
-        let mut values = Vec::with_capacity(nx * ny * nz);
-        for k in 0..nz {
-            for j in 0..ny {
-                for i in 0..nx {
-                    let (ci, cj, ck) = (
-                        (i / COARSE).min(cx - 2),
-                        (j / COARSE).min(cy - 2),
-                        (k / COARSE).min(cz - 2),
-                    );
-                    let corners = [0, 1, 2, 3, 4, 5, 6, 7]
-                        .map(|c| coarse_at(ci + (c & 1), cj + ((c >> 1) & 1), ck + (c >> 2)));
-                    let far = corners.iter().all(|d| d.abs() > BAND);
-                    let value = if far {
-                        let t = DVec3::new(
-                            (i - ci * COARSE) as f64,
-                            (j - cj * COARSE) as f64,
-                            (k - ck * COARSE) as f64,
-                        ) / COARSE as f64;
-                        let x = |a: usize, b: usize| corners[a] + (corners[b] - corners[a]) * t.x;
-                        let (x00, x10, x01, x11) = (x(0, 1), x(2, 3), x(4, 5), x(6, 7));
-                        let y0 = x00 + (x10 - x00) * t.y;
-                        let y1 = x01 + (x11 - x01) * t.y;
-                        y0 + (y1 - y0) * t.z
-                    } else {
-                        distance(at(i, j, k))
-                    };
-                    values.push(f16_bits(value as f32));
-                }
-            }
-        }
+        let size = grid_size(min, max, cell);
+        let mut values = Vec::with_capacity(size.iter().product());
+        sample_grid(distance, min, cell, size, BAND, |value| {
+            values.push(f16_bits(value as f32));
+        });
+        let [nx, ny, nz] = size;
         Body {
             origin: min.as_vec3(),
             cell: cell as f32,
@@ -284,11 +254,26 @@ impl Body {
 
     /// Reads [`Body::to_bytes`].
     pub fn from_bytes(bytes: &[u8]) -> Result<Body, BodyError> {
+        let header = &bytes[..bytes.len().min(HEADER)];
+        Body::from_header(header, bytes.len(), |values| {
+            values.copy_from_slice(&bytes[HEADER..]);
+        })
+    }
+
+    /// Reads [`Body::to_bytes`] of `len` bytes from its first [`HEADER`] bytes;
+    /// `copy_values` copies the rest (the f16 values, little-endian) into the bytes of the
+    /// field's values, which have their length. So a field from JavaScript is copied once,
+    /// straight into the values.
+    pub fn from_header(
+        header: &[u8],
+        len: usize,
+        copy_values: impl FnOnce(&mut [u8]),
+    ) -> Result<Body, BodyError> {
         let error = |what: &str| BodyError(what.to_owned());
-        if bytes.len() < HEADER || &bytes[..4] != MAGIC {
+        if header.len() < HEADER || &header[..4] != MAGIC {
             return Err(error("not a field"));
         }
-        let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"));
+        let word = |at: usize| u32::from_le_bytes(header[at..at + 4].try_into().expect("4 bytes"));
         let float = |at: usize| f32::from_bits(word(at));
         if word(4) != 1 {
             return Err(error("unknown version"));
@@ -297,18 +282,21 @@ impl Body {
         let count = size.iter().try_fold(1usize, |count, &n| {
             (n >= 2).then(|| count.checked_mul(n as usize)).flatten()
         });
-        if count.is_none_or(|c| bytes.len() != HEADER + 2 * c) {
+        let Some(count) =
+            count.filter(|c| c.checked_mul(2).and_then(|b| b.checked_add(HEADER)) == Some(len))
+        else {
             return Err(error("wrong size"));
-        }
+        };
         let origin = Vec3::new(float(20), float(24), float(28));
         let cell = float(32);
         let floor = float(36);
-        let values: Vec<u16> = bytes[HEADER..]
-            .chunks_exact(2)
-            .map(|b| u16::from_le_bytes([b[0], b[1]]))
-            .collect();
         if !(origin.is_finite() && cell.is_finite() && cell > 0.0 && floor.is_finite()) {
             return Err(error("bad grid"));
+        }
+        let mut values = vec![0u16; count];
+        copy_values(bytemuck::cast_slice_mut(&mut values));
+        for value in &mut values {
+            *value = u16::from_le(*value);
         }
         Ok(Body {
             origin,

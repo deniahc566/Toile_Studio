@@ -6,6 +6,7 @@
 // bodice made narrower (all widths × 0.75, File > Open file): at rest it is tight at the bust and
 // the hips and fits at the waist.
 import assert from 'node:assert/strict';
+import { openFile, openSample, setTheme } from './browser-test-window.mjs';
 
 const CANVAS = 'canvas[aria-label="3D view canvas"]';
 /** The width of the narrow bodice, as a part of the sample's. */
@@ -50,15 +51,10 @@ export async function fitMapChecks(h) {
 
   /** The narrow bodice: File > Open sample, Export project, then File > Open file with it narrower. */
   async function openNarrowBodice(page) {
-    await page.getByRole('button', { name: 'File' }).click();
-    await page.getByRole('menuitem', { name: 'Open sample' }).click();
-    await waitForStatus(page, '2 pieces');
+    await openSample(page);
     const sample = await download(page, 'Export project');
-    const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: 'File' }).click();
-    await page.getByRole('menuitem', { name: /Open file/ }).click();
     const buffer = Buffer.from(JSON.stringify(narrowed(sample.toString('utf8'), NARROW)));
-    await (await chooser).setFiles({ name: 'narrow-bodice.toile', mimeType: 'application/json', buffer });
+    await openFile(page, { name: 'narrow-bodice.toile', mimeType: 'application/json', buffer });
     await waitForStatus(page, '2 pieces');
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS, { timeout: 30_000 });
   }
@@ -194,8 +190,7 @@ export async function fitMapChecks(h) {
       await fitButton(page).click();
       await legend(page).waitFor();
       for (const theme of ['Light', 'Dark']) {
-        await page.getByRole('radio', { name: theme }).click();
-        await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme.toLowerCase());
+        await setTheme(page, theme);
         await axe(page, `fit map legend, ${theme.toLowerCase()}, ${density}`);
         await closeMessages(page);
         await shot(page, `fit-legend-${theme.toLowerCase()}-${density}`);
@@ -254,9 +249,7 @@ export async function fitMapChecks(h) {
 
   await check('Fit map (ticket 33, 30): after a grainline change the cloth goes on and the map\'s strains are the CPU reference\'s', async () => {
     const { context, page, problems } = await open3d();
-    await page.getByRole('button', { name: 'File' }).click();
-    await page.getByRole('menuitem', { name: 'Open sample' }).click();
-    await waitForStatus(page, '2 pieces');
+    await openSample(page);
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS, { timeout: 30_000 });
     await closeMessages(page);
     await fitButton(page).click();
@@ -347,13 +340,11 @@ export async function fitMapChecks(h) {
     assert.ok(share(checked.ok, (m) => m === 0) >= 0.9, 'the points that fit show the plain colors');
     await closeMessages(page);
     await shot(page, 'fit-map-narrow-bodice-light');
-    await page.getByRole('radio', { name: 'Dark' }).click();
-    await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+    await setTheme(page, 'Dark');
     await afterFrames(page);
     await axe(page, 'fit map on the narrow bodice, dark');
     await shot(page, 'fit-map-narrow-bodice-dark');
-    await page.getByRole('radio', { name: 'Light' }).click();
-    await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+    await setTheme(page, 'Light');
 
     // The glTF export: the same file with the map on as with it off.
     const on = await download(page, 'Export glTF');

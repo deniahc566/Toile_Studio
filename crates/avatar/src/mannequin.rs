@@ -1,16 +1,27 @@
-//! The sample mannequin: a smooth, stylised body, 1.75 m tall, in an A-pose (arms 40° from the
-//! body, legs a little apart), so that sleeves and trouser legs have room.
+//! The mannequin: a smooth, stylised body in an A-pose (arms 40° from the body, legs a little
+//! apart), so that sleeves and trouser legs have room. Its measurements are the project's
+//! (ticket 44): height, bust, waist and hip ([`Measurements`]); the default is 175 cm, bust
+//! 88 cm, waist 70 cm, hip 96 cm.
 //!
 //! The body is a signed distance function (SDF): a lofted torso (elliptic cross-sections from a
-//! measurement table: bust 88 cm, waist 70 cm, hip 96 cm) joined by smooth unions to round
-//! cones and ellipsoids for the neck, head, arms, hands, legs and feet. [`generate`] turns it into
-//! a closed triangle mesh with surface nets on a [`CELL`] grid; each vertex is then moved onto
-//! the surface and gets the SDF gradient as its normal.
+//! table of rows, [`TORSO`]) joined by smooth unions to round cones and ellipsoids for the neck,
+//! head, arms, hands, legs and feet. [`Shape`] is that body for one set of measurements:
 //!
-//! The mesh is the bundled `assets/mannequin.glb`. It is Toile's own work (no third-party
-//! model data), under the same license as this repository. To make it again after a change
-//! here: `cargo run -p toile-avatar --release --bin make-mannequin`. A test checks that the file
-//! and this code agree.
+//! - **Height.** The body of [`BASE_HEIGHT`] is scaled as a whole (an SDF scaled by `s` is
+//!   `s · d(p / s)`): every length, the head and the limbs too, follows the height.
+//! - **Girths.** In the scaled body, the cross-sections of the torso at the bust, waist and hip
+//!   lines get the factor that gives the girth set (a tape around the section, under the arms:
+//!   the perimeter of its convex hull). The rows between and around follow smoothly (the
+//!   Catmull-Rom curve through the rows stays smooth: no kink); the shoulders move out with the
+//!   bust, so the arms keep their room; the tops of the thighs and the hip joints follow the hip.
+//!   The factors are found by a few measurements of the field ([`Shape::girth`]).
+//!
+//! [`Shape::generate`] turns a shape into a closed triangle mesh with surface nets on a [`CELL`]
+//! grid (scaled with the height); each vertex is moved onto the surface and gets the SDF gradient
+//! as its normal. The mesh of the default shape is the bundled `assets/mannequin.glb`. It is
+//! Toile's own work (no third-party model data), under the same license as this repository. To
+//! make it again after a change here: `cargo run -p toile-avatar --release --bin make-mannequin`.
+//! A test checks that the file and this code agree.
 
 use std::collections::HashMap;
 
@@ -18,6 +29,7 @@ use glam::{DVec2, DVec3};
 
 use crate::Mesh;
 use crate::glb::AssetInfo;
+use crate::grid::{grid_size, sample_grid};
 
 /// The `asset` object of the `.glb`: who made it and its license.
 pub const ASSET_INFO: AssetInfo<'static> = AssetInfo {
@@ -26,112 +38,839 @@ pub const ASSET_INFO: AssetInfo<'static> = AssetInfo {
     name: "Mannequin",
 };
 
-/// The grid cell of the surface nets, metres. About 7000 vertices: small enough for the app
-/// (the `.glb` is under 300 KB) and fine enough for a smooth silhouette.
+/// The grid cell of the surface nets for the body of [`BASE_HEIGHT`], metres (it scales with the
+/// height, so every shape has about the same vertex count). About 7700 vertices: small enough
+/// for the app (the `.glb` is under 300 KB) and fine enough for a smooth silhouette.
 pub const CELL: f64 = 0.018;
 
-/// The height of the mannequin, metres.
-pub const HEIGHT: f64 = 1.75;
+/// The height of the base body (the default measurements), metres. A shape of another height is
+/// this body scaled.
+pub const BASE_HEIGHT: f64 = 1.75;
 
 /// The arm angle from the vertical, degrees.
 pub const ARM_ANGLE: f64 = 40.0;
 
-/// The heights of the hip, waist and bust lines, metres (rows of [`TORSO`]).
-pub(crate) const HIP_Y: f64 = 0.910;
-pub(crate) const WAIST_Y: f64 = 1.080;
-pub(crate) const BUST_Y: f64 = 1.260;
+/// The body measurements of the mannequin, cm: what a tape measure gives. With the feature
+/// `serde` (the engine), the project file's and the wire's `{ "height", "bust", "waist", "hip" }`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Measurements {
+    /// From the floor to the top of the head.
+    pub height: f64,
+    /// Around the chest at the bust line, under the arms.
+    pub bust: f64,
+    /// Around the trunk at the waist line, its narrowest place.
+    pub waist: f64,
+    /// Around the hips and the seat at the hip line, their fullest place.
+    pub hip: f64,
+}
 
-/// The torso cross-sections from the crotch to the base of the neck: height y, half width rx,
-/// half depth rz, and the forward offset cz of the section center (metres).
+impl Measurements {
+    /// The default mannequin (the one of a project file of version 10 or older). The base
+    /// body's table is tuned to these girths.
+    pub const DEFAULT: Self = Self {
+        height: 175.0,
+        bust: 88.0,
+        waist: 70.0,
+        hip: 96.0,
+    };
+
+    /// The height over [`BASE_HEIGHT`]: the body is the base body scaled by this.
+    pub fn scale(&self) -> f64 {
+        self.height / 100.0 / BASE_HEIGHT
+    }
+
+    /// The value of one measurement, cm.
+    pub fn get(&self, measurement: Measurement) -> f64 {
+        match measurement {
+            Measurement::Height => self.height,
+            Measurement::Bust => self.bust,
+            Measurement::Waist => self.waist,
+            Measurement::Hip => self.hip,
+        }
+    }
+
+    /// The first measurement that is not a number in its range ([`Measurement::range`]).
+    pub fn check(&self) -> Result<(), Measurement> {
+        for measurement in Measurement::ALL {
+            let value = self.get(measurement);
+            let [min, max] = measurement.range();
+            if !(value.is_finite() && (min..=max).contains(&value)) {
+                return Err(measurement);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Default for Measurements {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// One of the four measurements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Measurement {
+    Height,
+    Bust,
+    Waist,
+    Hip,
+}
+
+impl Measurement {
+    pub const ALL: [Measurement; 4] = [
+        Measurement::Height,
+        Measurement::Bust,
+        Measurement::Waist,
+        Measurement::Hip,
+    ];
+
+    /// The smallest and largest value, cm. Every combination in these ranges makes a body that
+    /// keeps its arms free of the trunk and measures what was set (`tests/measurements.rs` checks
+    /// the corners of the ranges).
+    pub fn range(self) -> [f64; 2] {
+        match self {
+            Measurement::Height => [150.0, 195.0],
+            Measurement::Bust => [76.0, 124.0],
+            Measurement::Waist => [56.0, 112.0],
+            Measurement::Hip => [82.0, 128.0],
+        }
+    }
+
+    /// The name of the measurement in the file and in the messages: "height", "bust", "waist",
+    /// "hip".
+    pub fn name(self) -> &'static str {
+        match self {
+            Measurement::Height => "height",
+            Measurement::Bust => "bust",
+            Measurement::Waist => "waist",
+            Measurement::Hip => "hip",
+        }
+    }
+}
+
+/// The girths and their rows of [`TORSO`] (the line where the tape goes is the row's height).
+/// [`Factors`] are in this order.
+const GIRTH_ROWS: [(Measurement, usize); 3] = [
+    (Measurement::Bust, 6),
+    (Measurement::Waist, 4),
+    (Measurement::Hip, 2),
+];
+/// The index of the hip in [`GIRTH_ROWS`] (the legs follow its factor).
+const HIP: usize = 2;
+/// The row of the bust line (the shoulders follow its width).
+const BUST_ROW: usize = 6;
+
+/// The torso cross-sections of the base body from the crotch to the base of the neck: height y,
+/// half width rx, half depth rz, and the forward offset cz of the section center (metres). The
+/// bust and waist rows are ellipses of 88 and 70 cm; the hip row with the tops of the thighs
+/// measures 96 cm. (Ticket 44 tuned the rows from the crotch to the bust and the tops of the
+/// thighs to these girths: the mannequin before measured bust 87.1, waist 69.6 and hip 110.4 cm
+/// on its mesh. The shoulders and the rows above the bust are as before.)
 const TORSO: [[f64; 4]; 11] = [
-    [0.810, 0.060, 0.050, -0.028],
-    [0.860, 0.150, 0.098, -0.036],
-    [HIP_Y, 0.175, 0.128, -0.040], // hip: 96 cm
-    [0.990, 0.158, 0.112, -0.020],
-    [WAIST_Y, 0.125, 0.095, -0.002], // waist: 70 cm
-    [1.170, 0.138, 0.100, 0.006],
-    [BUST_Y, 0.160, 0.116, 0.014], // bust: 88 cm
+    [0.810, 0.050458, 0.042049, -0.028],
+    [0.860, 0.126146, 0.082415, -0.036],
+    [0.910, 0.147170, 0.107644, -0.040], // hip
+    [0.990, 0.146078, 0.103549, -0.020],
+    [1.080, 0.126014, 0.095771, -0.002], // waist
+    [1.170, 0.139145, 0.100830, 0.006],
+    [1.260, 0.161357, 0.116984, 0.014], // bust
     [1.340, 0.158, 0.106, 0.002],
     [1.410, 0.140, 0.084, -0.012],
     [1.465, 0.090, 0.066, -0.016],
     [1.500, 0.060, 0.054, -0.014], // base of the neck
 ];
 
-/// The signed distance from `p` to the mannequin surface (negative inside), metres. Close to a
-/// true distance near the surface; a bound further away.
-pub fn distance(p: DVec3) -> f64 {
-    // The body is symmetric: model the left side (+x) only.
-    let q = DVec3::new(p.x.abs(), p.y, p.z);
+/// How much of the bust's, the waist's and the hip's change each torso row takes (in the order
+/// of [`GIRTH_ROWS`]): a row's factor is `1 + Σ weight × (factor − 1)`. The rows of a line take
+/// all of it, the rows between two lines half of each, the shoulders and the neck less.
+const ROW_WEIGHTS: [[f64; 3]; 11] = [
+    [0.0, 0.0, 1.0],
+    [0.0, 0.0, 1.0],
+    [0.0, 0.0, 1.0],
+    [0.0, 0.5, 0.5],
+    [0.0, 1.0, 0.0],
+    [0.5, 0.5, 0.0],
+    [1.0, 0.0, 0.0],
+    [0.7, 0.0, 0.0],
+    [0.4, 0.0, 0.0],
+    [0.15, 0.0, 0.0],
+    [0.0, 0.0, 0.0],
+];
 
-    let mut d = torso(q);
-    d = smooth_min(d, neck_and_head(q), 0.04);
-    d = smooth_min(d, shoulder(q), 0.05);
-    d = smooth_min(d, arm(q), 0.035);
-    // Both legs, blended: a function of |x| alone would have a crease at x = 0 where the legs
-    // meet the torso.
-    let legs = smooth_min(leg(q), leg(DVec3::new(-q.x, q.y, q.z)), 0.04);
-    d = smooth_min(d, legs, 0.10);
-    // Flat soles on the floor.
-    d.max(-p.y)
+/// The shoulders move out by this share of the bust line's change of half width.
+const SHOULDER_SHARE: f64 = 0.5;
+
+/// The shoulder joint of the base body (left side).
+const SHOULDER: DVec3 = DVec3::new(0.178, 1.405, -0.012);
+/// The length of the upper arm of the base body, from the shoulder joint to the elbow, metres.
+const UPPER_ARM: f64 = 0.29;
+/// The hip joint and the knee of the base body (left leg).
+const HIP_JOINT: DVec3 = DVec3::new(0.075687, 0.90, -0.014);
+const KNEE: DVec3 = DVec3::new(0.098, 0.485, 0.004);
+/// The fillet between the legs and the torso, metres (of the base body).
+const LEG_BLEND: f64 = 0.10;
+
+/// A girth set by a measurement is met within this, metres (of the base body): a shape whose
+/// target is this near the table keeps the table as it is.
+const GIRTH_TOLERANCE: f64 = 2.0e-4;
+
+/// The cross-section factors of a shape at the bust, waist and hip lines (the order of
+/// [`GIRTH_ROWS`]; see [`Shape`]): 1 is the base body's section.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Factors(pub [f64; 3]);
+
+impl Factors {
+    pub const ONE: Factors = Factors([1.0; 3]);
 }
 
-/// The body without the arms (torso, neck, head, shoulders, legs): the same blends as
-/// [`distance`]. The arrangement points (`arrange.rs`) fit their cylinders to body parts.
-pub(crate) fn trunk_distance(p: DVec3) -> f64 {
-    let q = DVec3::new(p.x.abs(), p.y, p.z);
-    let mut d = torso(q);
-    d = smooth_min(d, neck_and_head(q), 0.04);
-    d = smooth_min(d, shoulder(q), 0.05);
-    let legs = smooth_min(leg(q), leg(DVec3::new(-q.x, q.y, q.z)), 0.04);
-    smooth_min(d, legs, 0.10).max(-p.y)
+/// The mannequin for one set of measurements: its signed distance, its mesh and its
+/// proportions (for the arrangement points, `arrange.rs`). Metres, y up, facing +z; the body
+/// stands on the floor (y = 0) and is symmetric about x = 0 (its left side is +x).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shape {
+    measurements: Measurements,
+    /// The height over [`BASE_HEIGHT`]: the body is the "unit" body (the base body with the
+    /// factors) scaled by this.
+    scale: f64,
+    factors: Factors,
+    /// The torso table of the unit body.
+    torso: [[f64; 4]; 11],
+    /// The left arm of the unit body, from the shoulder joint.
+    arm: Arm,
 }
 
-/// The left arm alone (the right one is its mirror image).
-pub(crate) fn arm_distance(p: DVec3) -> f64 {
-    arm(p)
+/// The joints and axes of the left arm of the unit body (made once per shape).
+#[derive(Debug, Clone, PartialEq)]
+struct Arm {
+    shoulder: DVec3,
+    elbow: DVec3,
+    wrist: DVec3,
+    /// The hand's axes: along the forearm, across (front-back), and the palm normal.
+    along: DVec3,
+    across: DVec3,
+    normal: DVec3,
+    hand: DVec3,
 }
 
-/// The left leg alone (the right one is its mirror image).
-pub(crate) fn leg_distance(p: DVec3) -> f64 {
-    leg(p)
-}
-
-fn torso(p: DVec3) -> f64 {
-    let (first, last) = (TORSO[0][0], TORSO[TORSO.len() - 1][0]);
-    let y = p.y.clamp(first, last);
-    let [rx, rz, cz] = torso_section(y);
-    let section = ellipse(DVec2::new(p.x, p.z - cz), DVec2::new(rx, rz));
-    // A capsule-like end below the crotch section and above the neck section.
-    let beyond = (first - p.y).max(p.y - last);
-    if beyond <= 0.0 {
-        section
-    } else if section <= 0.0 {
-        beyond
-    } else {
-        section.hypot(beyond)
+impl Arm {
+    fn new(shoulder: DVec3) -> Arm {
+        let down = arm_direction();
+        let elbow = shoulder + down * UPPER_ARM;
+        // The forearm turns a little forward.
+        let along = (down + DVec3::new(0.0, 0.0, 0.12)).normalize();
+        let wrist = elbow + along * 0.245;
+        // A mitten hand: flat, palm to the body.
+        let across = DVec3::Z.reject_from(along).normalize();
+        let normal = along.cross(across);
+        Arm {
+            shoulder,
+            elbow,
+            wrist,
+            along,
+            across,
+            normal,
+            hand: wrist + along * 0.082,
+        }
     }
 }
 
-/// rx, rz and cz at height `y` (within the table): Catmull-Rom through the table rows.
-pub(crate) fn torso_section(y: f64) -> [f64; 3] {
-    let i = TORSO
-        .windows(2)
-        .position(|w| y <= w[1][0])
-        .unwrap_or(TORSO.len() - 2);
-    let row = |k: isize| TORSO[(i as isize + k).clamp(0, TORSO.len() as isize - 1) as usize];
-    let (p0, p1, p2, p3) = (row(-1), row(0), row(1), row(2));
-    let t = ((y - p1[0]) / (p2[0] - p1[0])).clamp(0.0, 1.0);
-    let mut out = [0.0; 3];
-    for (k, value) in out.iter_mut().enumerate() {
-        let (a, b, c, d) = (p0[k + 1], p1[k + 1], p2[k + 1], p3[k + 1]);
-        *value = 0.5
-            * (2.0 * b
-                + (c - a) * t
-                + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t
-                + (3.0 * b - a - 3.0 * c + d) * t * t * t);
+impl Shape {
+    /// The shape for `measurements` (in their ranges): the factors that give its girths.
+    pub fn new(measurements: Measurements) -> Shape {
+        let factors = calibrate(measurements);
+        Shape::with_factors(measurements, factors)
     }
-    out
+
+    /// The shape for `measurements` with these factors (the result of [`Shape::new`]; no
+    /// measurement of the field).
+    pub fn with_factors(measurements: Measurements, factors: Factors) -> Shape {
+        let mut torso = TORSO;
+        for (row, weights) in torso.iter_mut().zip(ROW_WEIGHTS) {
+            let change: f64 = weights
+                .iter()
+                .zip(factors.0)
+                .map(|(weight, factor)| weight * (factor - 1.0))
+                .sum();
+            row[1] *= 1.0 + change;
+            row[2] *= 1.0 + change;
+        }
+        let shift = SHOULDER_SHARE * (torso[BUST_ROW][1] - TORSO[BUST_ROW][1]);
+        Shape {
+            measurements,
+            scale: measurements.scale(),
+            factors,
+            torso,
+            arm: Arm::new(SHOULDER + DVec3::new(shift, 0.0, 0.0)),
+        }
+    }
+
+    /// The default mannequin ([`Measurements::DEFAULT`]): the shape of [`crate::Avatar::sample`]
+    /// (the base body, factors of 1), whose mesh is the bundled `mannequin.glb`.
+    pub fn sample() -> &'static Shape {
+        crate::Avatar::sample().shape()
+    }
+
+    pub fn measurements(&self) -> Measurements {
+        self.measurements
+    }
+
+    pub fn factors(&self) -> Factors {
+        self.factors
+    }
+
+    /// The height over [`BASE_HEIGHT`].
+    pub fn scale(&self) -> f64 {
+        self.scale
+    }
+
+    /// The signed distance from `p` to the surface (negative inside), metres. Close to a true
+    /// distance near the surface; a bound further away.
+    pub fn distance(&self, p: DVec3) -> f64 {
+        self.unit_distance(p / self.scale) * self.scale
+    }
+
+    /// The gradient of [`Self::distance`] (central differences): the outward normal on the
+    /// surface.
+    pub fn gradient(&self, p: DVec3) -> DVec3 {
+        let e = CELL * 0.05 * self.scale;
+        let d = |v: DVec3| self.distance(p + v) - self.distance(p - v);
+        DVec3::new(d(DVec3::X * e), d(DVec3::Y * e), d(DVec3::Z * e)) / (2.0 * e)
+    }
+
+    /// The body without the arms (torso, neck, head, shoulders, legs): the same blends as
+    /// [`Self::distance`]. The arrangement points fit their cylinders to body parts, and the
+    /// girths are measured on it (the tape goes under the arms).
+    pub fn trunk_distance(&self, p: DVec3) -> f64 {
+        self.unit_trunk_distance(p / self.scale) * self.scale
+    }
+
+    /// The left arm alone (the right one is its mirror image).
+    pub fn arm_distance(&self, p: DVec3) -> f64 {
+        self.arm(p / self.scale) * self.scale
+    }
+
+    /// The left leg alone (the right one is its mirror image).
+    pub fn leg_distance(&self, p: DVec3) -> f64 {
+        self.leg(p / self.scale) * self.scale
+    }
+
+    /// The height of the line where the tape takes `measurement`, metres: the bust, waist or
+    /// hip line; for the height, the top of the head.
+    pub fn line_y(&self, measurement: Measurement) -> f64 {
+        GIRTH_ROWS
+            .iter()
+            .find(|(m, _)| *m == measurement)
+            .map_or(BASE_HEIGHT, |&(_, row)| TORSO[row][0])
+            * self.scale
+    }
+
+    /// The forward offset of the torso's section center at height `y`, metres.
+    pub fn torso_center_z(&self, y: f64) -> f64 {
+        self.torso_section(y / self.scale)[2] * self.scale
+    }
+
+    /// The shoulder joint (left side), metres.
+    pub fn shoulder_joint(&self) -> DVec3 {
+        self.arm.shoulder * self.scale
+    }
+
+    /// The length of the upper arm, metres.
+    pub fn upper_arm(&self) -> f64 {
+        UPPER_ARM * self.scale
+    }
+
+    /// The hip joint (left leg), metres.
+    pub fn hip_joint(&self) -> DVec3 {
+        self.hip_joint_unit() * self.scale
+    }
+
+    /// The knee (left leg), metres.
+    pub fn knee(&self) -> DVec3 {
+        KNEE * self.scale
+    }
+
+    /// The girth of the trunk at height `y` (metres; the arms are not in it): the perimeter of
+    /// the convex hull of its horizontal section, as a tape goes round it.
+    pub fn girth(&self, y: f64) -> f64 {
+        self.unit_girth(y / self.scale) * self.scale
+    }
+
+    /// A box that holds the body, metres: from the floor (y = 0) up, the base body's box (out
+    /// beyond its hands) made larger where this shape is larger, scaled with the height. Each
+    /// user adds its own room: the surface nets one cell, the collision field
+    /// (`toile_sim::Body`) more than its contact distance and a cell.
+    pub fn bounds(&self) -> (DVec3, DVec3) {
+        let (min, max) = self.unit_box(
+            DVec3::new(-0.762, 0.0, -0.222),
+            DVec3::new(0.762, 1.762, 0.242),
+        );
+        (min * self.scale, max * self.scale)
+    }
+
+    /// A box of the base body made larger where this unit body is larger: out by the shoulders'
+    /// move (the hands), and in depth by the torso's sections.
+    fn unit_box(&self, min: DVec3, max: DVec3) -> (DVec3, DVec3) {
+        let base_front = TORSO.iter().map(|r| r[3] + r[2]).fold(f64::MIN, f64::max);
+        let base_back = TORSO.iter().map(|r| r[3] - r[2]).fold(f64::MAX, f64::min);
+        let front = self
+            .torso
+            .iter()
+            .map(|r| r[3] + r[2])
+            .fold(f64::MIN, f64::max);
+        let back = self
+            .torso
+            .iter()
+            .map(|r| r[3] - r[2])
+            .fold(f64::MAX, f64::min);
+        let out = (self.arm.shoulder.x - SHOULDER.x).max(0.0);
+        let forward = (front - base_front).max(0.0);
+        let backward = (base_back - back).max(0.0);
+        (
+            DVec3::new(min.x - out, min.y, min.z - backward),
+            DVec3::new(max.x + out, max.y, max.z + forward),
+        )
+    }
+
+    /// Makes the mesh: surface nets on the [`CELL`] grid (scaled with the height, so every
+    /// shape has about the same vertex count), vertices moved onto the surface, SDF normals.
+    /// Deterministic: the same shape gives the same mesh.
+    pub fn generate(&self) -> Mesh {
+        self.surface_nets(CELL * self.scale)
+    }
+
+    // ---- The unit body (the base height) ----
+
+    fn unit_distance(&self, p: DVec3) -> f64 {
+        // The body is symmetric: model the left side (+x) only.
+        let q = DVec3::new(p.x.abs(), p.y, p.z);
+        let mut d = self.torso(q);
+        d = smooth_min(d, neck_and_head(q), 0.04);
+        d = smooth_min(d, self.shoulder(q), 0.05);
+        d = smooth_min(d, self.arm(q), 0.035);
+        d = smooth_min(d, self.legs(q), LEG_BLEND);
+        // Flat soles on the floor.
+        d.max(-p.y)
+    }
+
+    fn unit_trunk_distance(&self, p: DVec3) -> f64 {
+        let q = DVec3::new(p.x.abs(), p.y, p.z);
+        let mut d = self.torso(q);
+        d = smooth_min(d, neck_and_head(q), 0.04);
+        d = smooth_min(d, self.shoulder(q), 0.05);
+        d = smooth_min(d, self.legs(q), LEG_BLEND);
+        d.max(-p.y)
+    }
+
+    /// Both legs, blended: a function of |x| alone would have a crease at x = 0 where the legs
+    /// meet the torso.
+    fn legs(&self, q: DVec3) -> f64 {
+        smooth_min(self.leg(q), self.leg(DVec3::new(-q.x, q.y, q.z)), 0.04)
+    }
+
+    fn torso(&self, p: DVec3) -> f64 {
+        let torso = &self.torso;
+        let (first, last) = (torso[0][0], torso[torso.len() - 1][0]);
+        let y = p.y.clamp(first, last);
+        let [rx, rz, cz] = self.torso_section(y);
+        let section = ellipse(DVec2::new(p.x, p.z - cz), DVec2::new(rx, rz));
+        // A capsule-like end below the crotch section and above the neck section.
+        let beyond = (first - p.y).max(p.y - last);
+        if beyond <= 0.0 {
+            section
+        } else if section <= 0.0 {
+            beyond
+        } else {
+            section.hypot(beyond)
+        }
+    }
+
+    /// rx, rz and cz at height `y` (within the table): Catmull-Rom through the table rows.
+    fn torso_section(&self, y: f64) -> [f64; 3] {
+        let torso = &self.torso;
+        let i = torso
+            .windows(2)
+            .position(|w| y <= w[1][0])
+            .unwrap_or(torso.len() - 2);
+        let row = |k: isize| torso[(i as isize + k).clamp(0, torso.len() as isize - 1) as usize];
+        let (p0, p1, p2, p3) = (row(-1), row(0), row(1), row(2));
+        let t = ((y - p1[0]) / (p2[0] - p1[0])).clamp(0.0, 1.0);
+        let mut out = [0.0; 3];
+        for (k, value) in out.iter_mut().enumerate() {
+            let (a, b, c, d) = (p0[k + 1], p1[k + 1], p2[k + 1], p3[k + 1]);
+            *value = 0.5
+                * (2.0 * b
+                    + (c - a) * t
+                    + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t
+                    + (3.0 * b - a - 3.0 * c + d) * t * t * t);
+        }
+        out
+    }
+
+    fn shoulder(&self, p: DVec3) -> f64 {
+        // Trapezius slope from the neck to the shoulder, then the deltoid.
+        let slope = round_cone(
+            p,
+            DVec3::new(0.05, 1.455, -0.02),
+            self.arm.shoulder + DVec3::new(-0.01, 0.015, 0.0),
+            0.045,
+            0.05,
+        );
+        let deltoid = ellipsoid(
+            p - (self.arm.shoulder + DVec3::new(0.008, -0.01, 0.0)),
+            DVec3::new(0.055, 0.065, 0.058),
+        );
+        smooth_min(slope, deltoid, 0.03)
+    }
+
+    fn arm(&self, p: DVec3) -> f64 {
+        let arm = &self.arm;
+        let upper = round_cone(p, arm.shoulder, arm.elbow, 0.047, 0.036);
+        let forearm = round_cone(p, arm.elbow, arm.wrist, 0.038, 0.026);
+        let local = p - arm.hand;
+        let hand = ellipsoid(
+            DVec3::new(
+                local.dot(arm.along),
+                local.dot(arm.across),
+                local.dot(arm.normal),
+            ),
+            DVec3::new(0.092, 0.044, 0.022),
+        );
+        smooth_min(smooth_min(upper, forearm, 0.03), hand, 0.025)
+    }
+
+    /// The hip joint of the unit body: out with the hip's factor.
+    fn hip_joint_unit(&self) -> DVec3 {
+        DVec3::new(HIP_JOINT.x * self.factors.0[HIP], HIP_JOINT.y, HIP_JOINT.z)
+    }
+
+    fn leg(&self, p: DVec3) -> f64 {
+        let hip_factor = self.factors.0[HIP];
+        let (hip, knee) = (self.hip_joint_unit(), KNEE);
+        let ankle = DVec3::new(0.102, 0.085, -0.018);
+        // The thigh's top sphere grows less than the hip: it reaches up toward the waist.
+        let thigh = round_cone(p, hip, knee, 0.074005 * (0.5 + 0.5 * hip_factor), 0.050);
+        // The top of the thigh is deeper than wide, and flush with the belly and the seat.
+        let upper = ellipsoid(
+            p - DVec3::new(0.072323 * hip_factor, 0.80, -0.012),
+            DVec3::new(0.071482 * hip_factor, 0.15, 0.082415 * hip_factor),
+        );
+        let thigh = smooth_min(thigh, upper, 0.05);
+        let calf = ellipsoid(
+            p - DVec3::new(0.099, 0.34, -0.016),
+            DVec3::new(0.048, 0.12, 0.05),
+        );
+        let shin = round_cone(p, knee, ankle, 0.048, 0.032);
+        let foot = ellipsoid(
+            p - DVec3::new(0.106, 0.035, 0.045),
+            DVec3::new(0.043, 0.045, 0.118),
+        );
+        let heel = DVec3::new(0.102, 0.045, -0.032);
+        let heel = (p - heel).length() - 0.040;
+        let lower = smooth_min(
+            smooth_min(shin, calf, 0.06),
+            smooth_min(foot, heel, 0.03),
+            0.03,
+        );
+        smooth_min(thigh, lower, 0.06)
+    }
+
+    /// The girth of the unit body's trunk at height `y` (see [`Self::girth`]).
+    fn unit_girth(&self, y: f64) -> f64 {
+        const RAYS: usize = 180;
+        let [rx, rz, cz] = self.torso_section(y);
+        let center = DVec3::new(0.0, y, cz);
+        let distance = |p: DVec3| self.unit_trunk_distance(p);
+        // The rays start outside the torso's section and the thighs' tops (twice the section's
+        // larger half axis, and 5 cm), or 0.6 m out if that is inside; 10 halvings leave the
+        // place within 0.5 µm.
+        let start = 2.0 * rx.max(rz) + 0.05;
+        let hull: Vec<DVec2> = (0..RAYS)
+            .filter_map(|j| {
+                let angle = std::f64::consts::TAU * j as f64 / RAYS as f64;
+                let direction = DVec3::new(angle.cos(), 0.0, angle.sin());
+                let reach = outer_surface(distance, center, direction, start, 10)
+                    .or_else(|| outer_surface(distance, center, direction, 0.6, 10))?;
+                let p = center + direction * reach;
+                Some(DVec2::new(p.x, p.z))
+            })
+            .collect();
+        hull_perimeter(hull)
+    }
+
+    // ---- Surface nets ----
+
+    fn surface_nets(&self, cell: f64) -> Mesh {
+        // One cell of room; under the floor a little more (2 cm on the base body).
+        let (min, max) = self.bounds();
+        let below = DVec3::new(cell, 0.02 * self.scale, cell);
+        let (min, max) = (min - below, max + DVec3::splat(cell));
+        let [nx, ny, nz] = grid_size(min, max, cell);
+        let at =
+            |i: usize, j: usize, k: usize| min + DVec3::new(i as f64, j as f64, k as f64) * cell;
+        let index = |i: usize, j: usize, k: usize| (k * ny + j) * nx + i;
+        // A node far from the surface (every corner of its coarse cell more than the band from
+        // it, so the node is at least the band − half the coarse diagonal, 3.3 cells, from it) is
+        // in no cell that the surface crosses: only its sign matters, and the coarse
+        // interpolation's is right. The mesh is the one of the exact field, with about a third
+        // of the work.
+        let band = 0.08 * self.scale;
+        let mut field = Vec::with_capacity(nx * ny * nz);
+        sample_grid(
+            |p| self.distance(p),
+            min,
+            cell,
+            [nx, ny, nz],
+            band,
+            |value| field.push(value),
+        );
+        let inside = |i: usize, j: usize, k: usize| field[index(i, j, k)] < 0.0;
+
+        // One vertex per cell that the surface crosses (cells are named by their lowest corner).
+        let mut cell_vertex: HashMap<(usize, usize, usize), u32> = HashMap::new();
+        let mut mesh = Mesh::default();
+        const CORNERS: [(usize, usize, usize); 8] = [
+            (0, 0, 0),
+            (1, 0, 0),
+            (0, 1, 0),
+            (1, 1, 0),
+            (0, 0, 1),
+            (1, 0, 1),
+            (0, 1, 1),
+            (1, 1, 1),
+        ];
+        const EDGES: [(usize, usize); 12] = [
+            (0, 1),
+            (2, 3),
+            (4, 5),
+            (6, 7),
+            (0, 2),
+            (1, 3),
+            (4, 6),
+            (5, 7),
+            (0, 4),
+            (1, 5),
+            (2, 6),
+            (3, 7),
+        ];
+        for k in 0..nz - 1 {
+            for j in 0..ny - 1 {
+                for i in 0..nx - 1 {
+                    let values = CORNERS.map(|(a, b, c)| field[index(i + a, j + b, k + c)]);
+                    let negative = values.iter().filter(|v| **v < 0.0).count();
+                    if negative == 0 || negative == 8 {
+                        continue;
+                    }
+                    let corner = |c: usize| {
+                        let (a, b, cc) = CORNERS[c];
+                        at(i + a, j + b, k + cc)
+                    };
+                    let (mut sum, mut count) = (DVec3::ZERO, 0.0);
+                    for (a, b) in EDGES {
+                        let (va, vb) = (values[a], values[b]);
+                        if (va < 0.0) != (vb < 0.0) {
+                            let t = va / (va - vb);
+                            sum += corner(a).lerp(corner(b), t);
+                            count += 1.0;
+                        }
+                    }
+                    let position = self.project(sum / count, at(i, j, k), cell);
+                    cell_vertex.insert((i, j, k), mesh.positions.len() as u32);
+                    mesh.positions.push(position.as_vec3().to_array());
+                    mesh.normals.push(
+                        self.gradient(position)
+                            .normalize_or(DVec3::Y)
+                            .as_vec3()
+                            .to_array(),
+                    );
+                }
+            }
+        }
+
+        // One quad for each grid edge that the surface crosses, between the four cells around it.
+        for k in 1..nz - 1 {
+            for j in 1..ny - 1 {
+                for i in 1..nx - 1 {
+                    let here = inside(i, j, k);
+                    // (axis, the next grid point along it, the four cells around the edge in
+                    // counter-clockwise order seen from +axis)
+                    let edges = [
+                        (
+                            inside(i + 1, j, k),
+                            [(i, j - 1, k - 1), (i, j, k - 1), (i, j, k), (i, j - 1, k)],
+                        ),
+                        (
+                            inside(i, j + 1, k),
+                            [(i - 1, j, k - 1), (i - 1, j, k), (i, j, k), (i, j, k - 1)],
+                        ),
+                        (
+                            inside(i, j, k + 1),
+                            [(i - 1, j - 1, k), (i, j - 1, k), (i, j, k), (i - 1, j, k)],
+                        ),
+                    ];
+                    for (next, cells) in edges {
+                        if next == here {
+                            continue;
+                        }
+                        let quad = cells.map(|c| cell_vertex[&c]);
+                        // Inside to outside along +axis: the surface faces +axis.
+                        let quad = if here {
+                            quad
+                        } else {
+                            [quad[0], quad[3], quad[2], quad[1]]
+                        };
+                        add_quad(&mut mesh, quad);
+                    }
+                }
+            }
+        }
+        mesh
+    }
+
+    /// Moves a surface-nets vertex onto the surface (a few Newton steps), at most one cell away
+    /// from the cell it belongs to.
+    fn project(&self, mut p: DVec3, cell_min: DVec3, cell: f64) -> DVec3 {
+        for _ in 0..4 {
+            let d = self.distance(p);
+            if d.abs() < 1e-7 {
+                break;
+            }
+            let g = self.gradient(p);
+            let g2 = g.length_squared();
+            if g2 < 1e-12 {
+                break;
+            }
+            p -= g * (d / g2);
+        }
+        p.clamp(cell_min - cell * 0.5, cell_min + cell * 1.5)
+    }
 }
+
+/// The factors that give the girths of `measurements` (see [`Shape`]). The base body measures
+/// the default girths, so a girth over the default's is the first factor (exact for the bust and
+/// waist, which are ellipses; at the hip line the thighs add to the torso). Then each line's
+/// girth is measured on the field and its factor corrected (secant steps) until every line is
+/// within [`GIRTH_TOLERANCE`]; a line already within it keeps its factor.
+fn calibrate(measurements: Measurements) -> Factors {
+    // The girths of the unit body and of the base body, metres.
+    let scale = measurements.scale();
+    let target = GIRTH_ROWS.map(|(m, _)| measurements.get(m) / 100.0 / scale);
+    let base = GIRTH_ROWS.map(|(m, _)| Measurements::DEFAULT.get(m) / 100.0);
+    let mut factors = Factors([0, 1, 2].map(|i| {
+        if (target[i] - base[i]).abs() <= GIRTH_TOLERANCE {
+            1.0
+        } else {
+            target[i] / base[i]
+        }
+    }));
+    // The last factor and girth of each line (for the secant).
+    let mut last: [Option<(f64, f64)>; 3] = [None; 3];
+    for _ in 0..12 {
+        let shape = Shape::with_factors(measurements, factors);
+        let mut next = factors;
+        for (i, &(_, row)) in GIRTH_ROWS.iter().enumerate() {
+            let girth = shape.unit_girth(TORSO[row][0]);
+            let error = target[i] - girth;
+            if error.abs() <= GIRTH_TOLERANCE {
+                continue;
+            }
+            let f = factors.0[i];
+            next.0[i] = match last[i] {
+                Some((f0, g0)) if (girth - g0).abs() > 1e-9 => f + error * (f - f0) / (girth - g0),
+                _ => f * target[i] / girth,
+            }
+            .clamp(0.3, 3.0);
+            last[i] = Some((f, girth));
+        }
+        if next == factors {
+            break;
+        }
+        factors = next;
+    }
+    factors
+}
+
+/// The arm direction (left arm), down and out.
+pub fn arm_direction() -> DVec3 {
+    let angle = ARM_ANGLE.to_radians();
+    DVec3::new(angle.sin(), -angle.cos(), 0.0)
+}
+
+/// The distance from `from` (inside) to the outermost surface along the ray `direction`: marches
+/// in from `reach` metres away, then bisects the last step `halvings` times. `None` if the start
+/// is inside, or the ray finds no inside before it comes back to `from`.
+pub(crate) fn outer_surface(
+    distance: impl Fn(DVec3) -> f64,
+    from: DVec3,
+    direction: DVec3,
+    reach: f64,
+    halvings: usize,
+) -> Option<f64> {
+    let at = |s: f64| distance(from + direction * s);
+    let mut outside = reach;
+    if at(outside) <= 0.0 {
+        return None;
+    }
+    let mut s = outside;
+    loop {
+        let d = at(s);
+        if d < 0.0 {
+            break;
+        }
+        outside = s;
+        // The SDF is close to a true distance near the surface: steps of 80 % of it, at least
+        // 0.5 mm, at most 4 cm, do not jump over a part (the parts that the rays cross, the
+        // trunk, an upper arm and a thigh, are thicker).
+        s -= (d * 0.8).clamp(0.0005, 0.04);
+        if s <= 0.0 {
+            return (at(0.0) < 0.0).then_some(0.0);
+        }
+    }
+    let mut inside = s;
+    // The bracket is one step wide (0.5 mm near the surface).
+    for _ in 0..halvings {
+        let middle = 0.5 * (inside + outside);
+        if at(middle) < 0.0 {
+            inside = middle;
+        } else {
+            outside = middle;
+        }
+    }
+    Some(0.5 * (inside + outside))
+}
+
+/// The perimeter of the convex hull of `points` (Andrew's monotone chain).
+pub fn hull_perimeter(mut points: Vec<DVec2>) -> f64 {
+    points.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    points.dedup();
+    if points.len() < 2 {
+        return 0.0;
+    }
+    let cross = |o: DVec2, a: DVec2, b: DVec2| (a - o).perp_dot(b - o);
+    let mut hull: Vec<DVec2> = Vec::with_capacity(points.len() * 2);
+    for pass in 0..2 {
+        let start = hull.len();
+        let ordered: Box<dyn Iterator<Item = &DVec2>> = if pass == 0 {
+            Box::new(points.iter())
+        } else {
+            Box::new(points.iter().rev())
+        };
+        for &p in ordered {
+            while hull.len() >= start + 2
+                && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0.0
+            {
+                hull.pop();
+            }
+            hull.push(p);
+        }
+        hull.pop();
+    }
+    let n = hull.len();
+    (0..n).map(|i| hull[i].distance(hull[(i + 1) % n])).sum()
+}
+
+// ---- SDF primitives (after Inigo Quilez) ----
 
 fn neck_and_head(p: DVec3) -> f64 {
     let neck = round_cone(
@@ -152,98 +891,15 @@ fn neck_and_head(p: DVec3) -> f64 {
     smooth_min(neck, smooth_min(skull, jaw, 0.04), 0.035)
 }
 
-/// The shoulder joint (left side).
-pub(crate) const SHOULDER: DVec3 = DVec3::new(0.178, 1.405, -0.012);
-
-fn shoulder(p: DVec3) -> f64 {
-    // Trapezius slope from the neck to the shoulder, then the deltoid.
-    let slope = round_cone(
-        p,
-        DVec3::new(0.05, 1.455, -0.02),
-        SHOULDER + DVec3::new(-0.01, 0.015, 0.0),
-        0.045,
-        0.05,
-    );
-    let deltoid = ellipsoid(
-        p - (SHOULDER + DVec3::new(0.008, -0.01, 0.0)),
-        DVec3::new(0.055, 0.065, 0.058),
-    );
-    smooth_min(slope, deltoid, 0.03)
-}
-
-/// The length of the upper arm, from the shoulder joint to the elbow, metres.
-pub(crate) const UPPER_ARM: f64 = 0.29;
-
-/// The arm direction (left arm), down and out.
-pub(crate) fn arm_direction() -> DVec3 {
-    let angle = ARM_ANGLE.to_radians();
-    DVec3::new(angle.sin(), -angle.cos(), 0.0)
-}
-
-fn arm(p: DVec3) -> f64 {
-    let down = arm_direction();
-    let elbow = SHOULDER + down * UPPER_ARM;
-    // The forearm turns a little forward.
-    let forearm_dir = (down + DVec3::new(0.0, 0.0, 0.12)).normalize();
-    let wrist = elbow + forearm_dir * 0.245;
-    let upper = round_cone(p, SHOULDER, elbow, 0.047, 0.036);
-    let forearm = round_cone(p, elbow, wrist, 0.038, 0.026);
-    // A mitten hand: flat, palm to the body. Local axes: along the arm, across (front-back),
-    // and the palm normal.
-    let along = forearm_dir;
-    let across = DVec3::Z.reject_from(along).normalize();
-    let normal = along.cross(across);
-    let center = wrist + along * 0.082;
-    let local = p - center;
-    let hand = ellipsoid(
-        DVec3::new(local.dot(along), local.dot(across), local.dot(normal)),
-        DVec3::new(0.092, 0.044, 0.022),
-    );
-    smooth_min(smooth_min(upper, forearm, 0.03), hand, 0.025)
-}
-
-/// The hip joint and the knee (left leg).
-pub(crate) const HIP_JOINT: DVec3 = DVec3::new(0.090, 0.90, -0.014);
-pub(crate) const KNEE: DVec3 = DVec3::new(0.098, 0.485, 0.004);
-
-fn leg(p: DVec3) -> f64 {
-    let (hip, knee) = (HIP_JOINT, KNEE);
-    let ankle = DVec3::new(0.102, 0.085, -0.018);
-    let thigh = round_cone(p, hip, knee, 0.088, 0.050);
-    // The top of the thigh is deeper than wide, and flush with the belly and the seat.
-    let upper = ellipsoid(
-        p - DVec3::new(0.086, 0.80, -0.012),
-        DVec3::new(0.085, 0.15, 0.098),
-    );
-    let thigh = smooth_min(thigh, upper, 0.05);
-    let calf = ellipsoid(
-        p - DVec3::new(0.099, 0.34, -0.016),
-        DVec3::new(0.048, 0.12, 0.05),
-    );
-    let shin = round_cone(p, knee, ankle, 0.048, 0.032);
-    let foot = ellipsoid(
-        p - DVec3::new(0.106, 0.035, 0.045),
-        DVec3::new(0.043, 0.045, 0.118),
-    );
-    let heel = DVec3::new(0.102, 0.045, -0.032);
-    let heel = (p - heel).length() - 0.040;
-    let lower = smooth_min(
-        smooth_min(shin, calf, 0.06),
-        smooth_min(foot, heel, 0.03),
-        0.03,
-    );
-    smooth_min(thigh, lower, 0.06)
-}
-
-// ---- SDF primitives (after Inigo Quilez) ----
-
 /// Polynomial smooth minimum: a fillet of about `k` metres where two parts meet.
+#[inline(always)]
 fn smooth_min(a: f64, b: f64, k: f64) -> f64 {
     let h = (k - (a - b).abs()).max(0.0) / k;
     a.min(b) - h * h * k * 0.25
 }
 
 /// A cone between two spheres (radii `ra` at `a`, `rb` at `b`) with tangent sides.
+#[inline(always)]
 fn round_cone(p: DVec3, a: DVec3, b: DVec3, ra: f64, rb: f64) -> f64 {
     let ba = b - a;
     let l2 = ba.length_squared();
@@ -268,6 +924,7 @@ fn round_cone(p: DVec3, a: DVec3, b: DVec3, ra: f64, rb: f64) -> f64 {
 }
 
 /// An approximate distance to an ellipsoid with radii `r` at the origin.
+#[inline(always)]
 fn ellipsoid(p: DVec3, r: DVec3) -> f64 {
     let k0 = (p / r).length();
     let k1 = (p / (r * r)).length();
@@ -278,6 +935,7 @@ fn ellipsoid(p: DVec3, r: DVec3) -> f64 {
 }
 
 /// The same for an ellipse in 2D.
+#[inline(always)]
 fn ellipse(p: DVec2, r: DVec2) -> f64 {
     let k0 = (p / r).length();
     let k1 = (p / (r * r)).length();
@@ -285,156 +943,6 @@ fn ellipse(p: DVec2, r: DVec2) -> f64 {
         return -r.min_element();
     }
     k0 * (k0 - 1.0) / k1
-}
-
-/// The gradient of [`distance`] (central differences): the outward normal on the surface.
-pub fn gradient(p: DVec3) -> DVec3 {
-    let e = CELL * 0.05;
-    let d = |v: DVec3| distance(p + v) - distance(p - v);
-    DVec3::new(d(DVec3::X * e), d(DVec3::Y * e), d(DVec3::Z * e)) / (2.0 * e)
-}
-
-/// The grid box: the body with one cell of room on each side.
-fn grid_box() -> (DVec3, DVec3) {
-    (
-        DVec3::new(-0.78, -0.02, -0.24),
-        DVec3::new(0.78, HEIGHT + 0.03, 0.26),
-    )
-}
-
-/// Makes the mannequin mesh: surface nets on the [`CELL`] grid, vertices moved onto the
-/// surface, SDF normals. Deterministic: the same code gives the same mesh.
-pub fn generate() -> Mesh {
-    let (min, max) = grid_box();
-    let n = ((max - min) / CELL).ceil().as_uvec3() + 1;
-    let [nx, ny, nz] = [n.x as usize, n.y as usize, n.z as usize];
-    let at = |i: usize, j: usize, k: usize| min + DVec3::new(i as f64, j as f64, k as f64) * CELL;
-    let index = |i: usize, j: usize, k: usize| (k * ny + j) * nx + i;
-
-    let mut field = vec![0.0f64; nx * ny * nz];
-    for k in 0..nz {
-        for j in 0..ny {
-            for i in 0..nx {
-                field[index(i, j, k)] = distance(at(i, j, k));
-            }
-        }
-    }
-    let inside = |i: usize, j: usize, k: usize| field[index(i, j, k)] < 0.0;
-
-    // One vertex per cell that the surface crosses (cells are named by their lowest corner).
-    let mut cell_vertex: HashMap<(usize, usize, usize), u32> = HashMap::new();
-    let mut mesh = Mesh::default();
-    const CORNERS: [(usize, usize, usize); 8] = [
-        (0, 0, 0),
-        (1, 0, 0),
-        (0, 1, 0),
-        (1, 1, 0),
-        (0, 0, 1),
-        (1, 0, 1),
-        (0, 1, 1),
-        (1, 1, 1),
-    ];
-    const EDGES: [(usize, usize); 12] = [
-        (0, 1),
-        (2, 3),
-        (4, 5),
-        (6, 7),
-        (0, 2),
-        (1, 3),
-        (4, 6),
-        (5, 7),
-        (0, 4),
-        (1, 5),
-        (2, 6),
-        (3, 7),
-    ];
-    for k in 0..nz - 1 {
-        for j in 0..ny - 1 {
-            for i in 0..nx - 1 {
-                let values = CORNERS.map(|(a, b, c)| field[index(i + a, j + b, k + c)]);
-                let negative = values.iter().filter(|v| **v < 0.0).count();
-                if negative == 0 || negative == 8 {
-                    continue;
-                }
-                let corner = |c: usize| {
-                    let (a, b, cc) = CORNERS[c];
-                    at(i + a, j + b, k + cc)
-                };
-                let (mut sum, mut count) = (DVec3::ZERO, 0.0);
-                for (a, b) in EDGES {
-                    let (va, vb) = (values[a], values[b]);
-                    if (va < 0.0) != (vb < 0.0) {
-                        let t = va / (va - vb);
-                        sum += corner(a).lerp(corner(b), t);
-                        count += 1.0;
-                    }
-                }
-                let position = project(sum / count, at(i, j, k));
-                cell_vertex.insert((i, j, k), mesh.positions.len() as u32);
-                mesh.positions.push(position.as_vec3().to_array());
-                mesh.normals.push(
-                    gradient(position)
-                        .normalize_or(DVec3::Y)
-                        .as_vec3()
-                        .to_array(),
-                );
-            }
-        }
-    }
-
-    // One quad for each grid edge that the surface crosses, between the four cells around it.
-    for k in 1..nz - 1 {
-        for j in 1..ny - 1 {
-            for i in 1..nx - 1 {
-                let here = inside(i, j, k);
-                // (axis, the next grid point along it, the four cells around the edge in
-                // counter-clockwise order seen from +axis)
-                let edges = [
-                    (
-                        inside(i + 1, j, k),
-                        [(i, j - 1, k - 1), (i, j, k - 1), (i, j, k), (i, j - 1, k)],
-                    ),
-                    (
-                        inside(i, j + 1, k),
-                        [(i - 1, j, k - 1), (i - 1, j, k), (i, j, k), (i, j, k - 1)],
-                    ),
-                    (
-                        inside(i, j, k + 1),
-                        [(i - 1, j - 1, k), (i, j - 1, k), (i, j, k), (i - 1, j, k)],
-                    ),
-                ];
-                for (next, cells) in edges {
-                    if next == here {
-                        continue;
-                    }
-                    let quad = cells.map(|c| cell_vertex[&c]);
-                    // Inside to outside along +axis: the surface faces +axis.
-                    let quad = if here {
-                        quad
-                    } else {
-                        [quad[0], quad[3], quad[2], quad[1]]
-                    };
-                    add_quad(&mut mesh, quad);
-                }
-            }
-        }
-    }
-    mesh
-}
-
-/// Moves a surface-nets vertex onto the surface (a few Newton steps), at most one cell away from
-/// the cell it belongs to.
-fn project(mut p: DVec3, cell_min: DVec3) -> DVec3 {
-    for _ in 0..4 {
-        let d = distance(p);
-        let g = gradient(p);
-        let g2 = g.length_squared();
-        if g2 < 1e-12 || d.abs() < 1e-7 {
-            break;
-        }
-        p -= g * (d / g2);
-    }
-    p.clamp(cell_min - CELL * 0.5, cell_min + CELL * 1.5)
 }
 
 /// Two triangles for a quad, split along the shorter diagonal.
@@ -452,40 +960,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_torso_has_the_table_measurements() {
-        let circumference = |y: f64| {
-            let [rx, rz, _] = torso_section(y);
-            // Ramanujan's ellipse perimeter.
-            std::f64::consts::PI * (3.0 * (rx + rz) - ((3.0 * rx + rz) * (rx + 3.0 * rz)).sqrt())
-        };
-        assert!(
-            (circumference(1.26) - 0.88).abs() < 0.01,
-            "bust {}",
-            circumference(1.26)
-        );
-        assert!(
-            (circumference(1.08) - 0.70).abs() < 0.01,
-            "waist {}",
-            circumference(1.08)
-        );
-        assert!(
-            (circumference(0.91) - 0.96).abs() < 0.01,
-            "hip {}",
-            circumference(0.91)
-        );
-    }
-
-    #[test]
     fn the_sdf_is_inside_the_body_and_outside_around_it() {
+        let shape = Shape::sample();
+        let shoulder = shape.shoulder_joint();
         for inside in [
             DVec3::new(0.0, 1.1, 0.0),
             DVec3::new(0.0, 1.65, 0.0),
             DVec3::new(0.1, 0.5, 0.0),
             DVec3::new(-0.1, 0.02, 0.05),
-            SHOULDER + arm_direction() * 0.4,
-            SHOULDER * DVec3::new(-1.0, 1.0, 1.0) + arm_direction() * DVec3::new(-0.4, 0.4, 0.4),
+            shoulder + arm_direction() * 0.4,
+            shoulder * DVec3::new(-1.0, 1.0, 1.0) + arm_direction() * DVec3::new(-0.4, 0.4, 0.4),
         ] {
-            assert!(distance(inside) < 0.0, "{inside}");
+            assert!(Shape::sample().distance(inside) < 0.0, "{inside}");
         }
         for outside in [
             DVec3::new(0.0, 1.8, 0.0),
@@ -494,7 +980,40 @@ mod tests {
             DVec3::new(0.0, -0.01, 0.0),
             DVec3::new(0.0, 1.1, 0.2),
         ] {
-            assert!(distance(outside) > 0.0, "{outside}");
+            assert!(Shape::sample().distance(outside) > 0.0, "{outside}");
         }
+    }
+
+    #[test]
+    fn a_taller_shape_is_the_body_scaled() {
+        let tall = Shape::new(Measurements {
+            height: 192.5,
+            bust: 88.0 * 1.1,
+            waist: 70.0 * 1.1,
+            hip: 96.0 * 1.1,
+        });
+        // The same girths for the height: the same unit body, scaled by 1.1.
+        assert!((tall.scale() - 1.1).abs() < 1e-12);
+        let f = tall.factors();
+        for factor in f.0 {
+            assert!((factor - 1.0).abs() < 1e-3, "{f:?}");
+        }
+        let p = DVec3::new(0.12, 1.2, 0.05);
+        let d = tall.distance(p * 1.1);
+        assert!((d - Shape::sample().distance(p) * 1.1).abs() < 2e-4, "{d}");
+        assert!((tall.line_y(Measurement::Bust) - 1.26 * 1.1).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_hull_of_a_square() {
+        let square = vec![
+            DVec2::new(0.0, 0.0),
+            DVec2::new(1.0, 0.0),
+            DVec2::new(1.0, 1.0),
+            DVec2::new(0.0, 1.0),
+            DVec2::new(0.5, 0.5),
+            DVec2::new(0.5, 0.0),
+        ];
+        assert!((hull_perimeter(square) - 4.0).abs() < 1e-12);
     }
 }

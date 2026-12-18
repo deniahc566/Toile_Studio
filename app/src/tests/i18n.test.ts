@@ -12,7 +12,6 @@ import { en } from '../i18n/en.js';
 import { vi } from '../i18n/vi.js';
 import {
   LOCALE_KEY,
-  catalogs,
   engineText,
   errorText,
   locale,
@@ -25,7 +24,8 @@ import {
 } from '../i18n/i18n.svelte.js';
 import { formatArea, formatLength } from '../format.js';
 import { formatZoom } from '../pattern/zoom.js';
-import { evaluate } from '@toile/ui';
+import { evaluate, formatCount, uiCatalogs } from '@toile/ui';
+import { steProblems } from './ste.js';
 import { openNodeEngine } from './wasm-node.js';
 
 const src = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -74,7 +74,9 @@ describe('the catalogs (ticket 39)', () => {
       const own = placeholders(vi[key]);
       expect(own.filter((name) => !placeholders(en[key]).includes(name)), key).toEqual([]);
       expect(placeholders(en[key], false).filter((name) => !own.includes(name)), key).toEqual([]);
-      if (!SAME.has(key)) expect(vi[key], `${key} is not translated`).not.toBe(en[key]);
+      // A text that is only values (a preset's shared source, `{alam}`, ticket 45) is the same too.
+      const onlyValues = en[key].replace(/\{[^{}]*\}/g, '').trim() === '';
+      if (!SAME.has(key) && !onlyValues) expect(vi[key], `${key} is not translated`).not.toBe(en[key]);
     }
   });
 
@@ -82,7 +84,7 @@ describe('the catalogs (ticket 39)', () => {
     openNodeEngine();
     const keys = messageKeys();
     expect(keys.length).toBeGreaterThan(100);
-    const missing = keys.filter((key) => !(key in en) || !(key in vi));
+    const missing = keys.filter((key) => !(key in en));
     expect(missing).toEqual([]);
   });
 
@@ -92,6 +94,14 @@ describe('the catalogs (ticket 39)', () => {
     const text = sources();
     const unused = Object.keys(en).filter((key) => !engine.has(key) && !text.includes(`'${key}'`));
     expect(unused).toEqual([]);
+  });
+
+  it("the English text follows the STE rules that a test can check (ticket 62): the app's catalog and @toile/ui's", () => {
+    // The sources of the library fabrics (`preset.*` and their shared `source.*` texts) are
+    // references (names of papers and tests, how a value was found), not instructions.
+    const references = (key: string) => key.startsWith('preset.') || key.startsWith('source.');
+    expect(steProblems(en, references)).toEqual([]);
+    expect(steProblems(uiCatalogs.en)).toEqual([]);
   });
 
   it('the Vietnamese text follows the rules that a test can check', () => {
@@ -165,6 +175,17 @@ describe('the language', () => {
     expect(evaluate('3.4')).toBe(3.4);
   });
 
+  it('writes a count with a narrow space between groups of three digits in both languages (ticket 62)', () => {
+    expect([formatCount(7), formatCount(795.9), formatCount(1509), formatCount(1234567), formatCount(-2500), formatCount(-0.2)]).toEqual([
+      '7',
+      '796',
+      '1\u202f509',
+      '1\u202f234\u202f567',
+      '-2\u202f500',
+      '0',
+    ]);
+  });
+
   it('shows the engine messages in the language: keys, values and the names of values', () => {
     const message = {
       key: 'error.fabricValueNotValid',
@@ -197,9 +218,5 @@ describe('the language', () => {
     expect(refusal()).toBe('Dự án không có chi tiết 42.');
     // An error without an engine message shows the general text, not its English text.
     expect(errorText(new Error('Internal detail'), 'engine.refused')).toBe('Bộ máy không thể làm việc này.');
-  });
-
-  it('every catalog has a text for each key of the other (the type checks it too)', () => {
-    expect(Object.keys(catalogs.vi).length).toBe(Object.keys(catalogs.en).length);
   });
 });

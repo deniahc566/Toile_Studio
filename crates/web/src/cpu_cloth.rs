@@ -11,26 +11,27 @@
 //! The page and the worker share no memory (no `SharedArrayBuffer`, so no cross-origin isolation
 //! headers): each message is one transferred `ArrayBuffer` ([`crate::cloth_wire`]).
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::future::Future;
-use std::pin::Pin;
 use std::rc::Rc;
+use std::sync::{Arc, Weak};
 
 use glam::Vec3;
 use js_sys::{Array, Function, Promise, Uint8Array};
+use toile_avatar::scene::smooth_normals;
 use toile_render::{CpuMesh, MeshBuffers};
 use toile_sim::gpu::Motion;
+use toile_sim::strain::SlotStrains;
 use toile_sim::{Body, ClothSetup, ClothState, Drag, SimParams};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
-use crate::cloth_wire::{Frame, Reply, Request, decode_state};
-use crate::cloth_worker::vertex_normals;
+use crate::cloth::Read;
+use crate::cloth_wire::{
+    FRAME_START, FrameHead, Request, decode_read, decode_state, encode_drag, encode_setup,
+    encode_state_request, encode_step, frame_lists, read_frame_head,
+};
 use crate::gpu::GpuShared;
-
-/// Bytes on their way back from the GPU or the worker.
-pub(crate) type Read = Pin<Box<dyn Future<Output = Result<Vec<u8>, String>>>>;
 
 /// The most steps that are out at a time.
 const STEPS_OUT: u32 = 2;
@@ -46,10 +47,8 @@ const TIMED_FRAMES: u32 = 30;
 pub(crate) struct WorkerLink {
     worker: web_sys::Worker,
     inbox: Rc<RefCell<Inbox>>,
-    /// The avatar's collision field was sent.
-    body_sent: Cell<bool>,
-    /// The last epoch given out: frames of another epoch are dropped.
-    epoch: Cell<u64>,
+    /// The avatar's collision field that was sent last (a new avatar has a new one: ticket 44).
+    body_sent: RefCell<Weak<Body>>,
     _on_message: Closure<dyn FnMut(web_sys::MessageEvent)>,
     _on_error: Closure<dyn FnMut(web_sys::Event)>,
 }
@@ -63,10 +62,12 @@ impl std::fmt::Debug for WorkerLink {
 /// What the worker sent back and the page did not take yet.
 #[derive(Default)]
 struct Inbox {
-    /// The epoch of the cloth now.
+    /// The epoch of the cloth now: it goes up with each setup, reset, state and clear, and the
+    /// frames of the steps sent before are dropped.
     epoch: u64,
-    /// The newest frame of that epoch.
-    frame: Option<Frame>,
+    /// The newest frame of that epoch: its frame count and its message (the page copies the
+    /// positions and normals out of it when it takes it).
+    frame: Option<(u64, Uint8Array)>,
     /// Its motion readings, in order.
     motions: Vec<Motion>,
     /// Steps sent whose frame did not come back.
@@ -83,39 +84,50 @@ struct Inbox {
     on_frame: Option<Function>,
 }
 
+/// A function to call after the inbox is let go, and its argument.
+type Call = (Function, JsValue);
+
 impl Inbox {
-    /// Takes a reply; returns the functions to call after the inbox is let go.
-    fn receive(&mut self, reply: Reply) -> Vec<(Function, JsValue)> {
-        match reply {
-            Reply::Frame(frame) => {
-                self.out = self.out.saturating_sub(1);
-                if frame.epoch != self.epoch {
-                    return Vec::new();
-                }
-                if frame.frames > WARM_UP_FRAMES && self.timed < TIMED_FRAMES && frame.ms > 0.0 {
-                    self.solve_ms += f64::from(frame.ms);
-                    self.timed += 1;
-                }
-                self.motions.push(Motion {
-                    frame: frame.frames,
-                    rms_speed: frame.rms_speed,
-                    max_speed: frame.max_speed,
-                });
-                self.frame = Some(frame);
-                self.on_frame
-                    .iter()
-                    .map(|f| (f.clone(), JsValue::UNDEFINED))
-                    .collect()
-            }
-            Reply::Read { id, bytes } => match self.reads.remove(&id) {
-                Some((resolve, _)) => vec![(resolve, Uint8Array::from(&bytes[..]).into())],
-                None => Vec::new(),
-            },
+    /// Takes a message of the worker (an `ArrayBuffer`); returns the function to call after the
+    /// inbox is let go, or why the message is damaged.
+    fn receive(&mut self, buffer: &js_sys::ArrayBuffer) -> Result<Option<Call>, String> {
+        let message = Uint8Array::new(buffer);
+        let len = (message.length() as usize).min(FRAME_START);
+        let mut start = [0; FRAME_START];
+        message.subarray(0, len as u32).copy_to(&mut start[..len]);
+        if let Some(head) = read_frame_head(&start[..len]) {
+            return Ok(self.receive_frame(head, message));
         }
+        let (id, bytes) = decode_read(&message.to_vec()).map_err(|e| e.to_string())?;
+        Ok(self
+            .reads
+            .remove(&id)
+            .map(|(resolve, _)| (resolve, Uint8Array::from(&bytes[..]).into())))
+    }
+
+    /// A frame came: the newest of the cloth now, unless it is of an epoch before. Either way
+    /// `on_frame` wakes the view: a step can go out again.
+    fn receive_frame(&mut self, head: FrameHead, message: Uint8Array) -> Option<Call> {
+        self.out = self.out.saturating_sub(1);
+        let wake = self.on_frame.clone().map(|f| (f, JsValue::UNDEFINED));
+        if head.epoch != self.epoch {
+            return wake;
+        }
+        if head.frames > WARM_UP_FRAMES && self.timed < TIMED_FRAMES && head.ms > 0.0 {
+            self.solve_ms += f64::from(head.ms);
+            self.timed += 1;
+        }
+        self.motions.push(Motion {
+            frame: head.frames,
+            rms_speed: head.rms_speed,
+            max_speed: head.max_speed,
+        });
+        self.frame = Some((head.frames, message));
+        wake
     }
 
     /// The worker stopped: every read fails.
-    fn fail(&mut self, error: String) -> Vec<(Function, JsValue)> {
+    fn fail(&mut self, error: String) -> Vec<Call> {
         let calls = self
             .reads
             .drain()
@@ -131,7 +143,17 @@ impl Inbox {
     }
 }
 
-fn call_all(calls: Vec<(Function, JsValue)>) {
+/// The text of `value`'s field `key` (an `Error`'s or an `ErrorEvent`'s "message"), else
+/// `fallback`.
+fn text_of(value: &JsValue, key: &str, fallback: &str) -> String {
+    js_sys::Reflect::get(value, &key.into())
+        .ok()
+        .and_then(|text| text.as_string())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| fallback.to_owned())
+}
+
+fn call_all(calls: impl IntoIterator<Item = Call>) {
     for (function, argument) in calls {
         let _ = function.call1(&JsValue::UNDEFINED, &argument);
     }
@@ -149,32 +171,25 @@ impl WorkerLink {
             let inbox = inbox.clone();
             Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
                 let data = event.data();
-                let calls = match data.dyn_ref::<js_sys::ArrayBuffer>() {
-                    Some(buffer) => match Reply::decode(&Uint8Array::new(buffer).to_vec()) {
-                        Ok(reply) => inbox.borrow_mut().receive(reply),
-                        Err(e) => inbox.borrow_mut().fail(e.to_string()),
-                    },
+                let received = match data.dyn_ref::<js_sys::ArrayBuffer>() {
+                    Some(buffer) => inbox.borrow_mut().receive(buffer),
                     // `{ type: "error", error }` from cloth-worker.ts.
-                    None => {
-                        let error = js_sys::Reflect::get(&data, &"error".into())
-                            .ok()
-                            .and_then(|e| e.as_string())
-                            .unwrap_or_else(|| "The cloth worker stopped.".to_owned());
-                        inbox.borrow_mut().fail(error)
-                    }
+                    None => Err(text_of(&data, "error", "The cloth worker stopped.")),
                 };
-                call_all(calls);
+                match received {
+                    Ok(call) => call_all(call),
+                    Err(error) => {
+                        let calls = inbox.borrow_mut().fail(error);
+                        call_all(calls);
+                    }
+                }
             })
         };
         let on_error = {
             let inbox = inbox.clone();
             Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
                 event.prevent_default();
-                let message = js_sys::Reflect::get(&event, &"message".into())
-                    .ok()
-                    .and_then(|m| m.as_string())
-                    .filter(|m| !m.is_empty())
-                    .unwrap_or_else(|| "The cloth worker did not start.".to_owned());
+                let message = text_of(&event, "message", "The cloth worker did not start.");
                 let calls = inbox.borrow_mut().fail(message);
                 call_all(calls);
             })
@@ -184,8 +199,7 @@ impl WorkerLink {
         Self {
             worker,
             inbox,
-            body_sent: Cell::new(false),
-            epoch: Cell::new(0),
+            body_sent: RefCell::new(Weak::new()),
             _on_message: on_message,
             _on_error: on_error,
         }
@@ -197,48 +211,68 @@ impl WorkerLink {
     }
 
     fn post(&self, request: &Request) {
+        self.send(&request.encode());
+    }
+
+    /// Posts the bytes of a message (one transferred `ArrayBuffer`).
+    fn send(&self, message: &[u8]) {
+        let buffer = Uint8Array::from(message).buffer();
+        self.deliver(|worker| worker.post_message_with_transfer(&buffer, &Array::of1(&buffer)));
+    }
+
+    /// Posts a message of a few bytes (copied: no transfer list).
+    fn send_small(&self, message: &[u8]) {
+        let buffer = Uint8Array::from(message).buffer();
+        self.deliver(|worker| worker.post_message(&buffer));
+    }
+
+    /// The worker sent a damaged message: it stops (the next Simulate starts a new one).
+    fn fail(&self, error: &str) {
+        let calls = self.inbox.borrow_mut().fail(error.to_owned());
+        call_all(calls);
+    }
+
+    /// Posts with `post` unless the worker stopped; if the post fails, the worker stops.
+    fn deliver(&self, post: impl FnOnce(&web_sys::Worker) -> Result<(), JsValue>) {
         if self.inbox.borrow().error.is_some() {
             return;
         }
-        let bytes = Uint8Array::from(&request.encode()[..]);
-        let buffer = bytes.buffer();
-        if let Err(error) = self
-            .worker
-            .post_message_with_transfer(&buffer, &Array::of1(&buffer))
-        {
-            let message = error
-                .dyn_ref::<js_sys::Error>()
-                .map(|e| String::from(e.message()))
-                .unwrap_or_else(|| "The cloth worker cannot take a message.".to_owned());
-            let calls = self.inbox.borrow_mut().fail(message);
-            call_all(calls);
+        if let Err(error) = post(&self.worker) {
+            self.fail(&text_of(
+                &error,
+                "message",
+                "The cloth worker cannot take a message.",
+            ));
         }
     }
 
-    /// Sends the avatar's collision field once (before the first setup that collides).
-    pub(crate) fn send_body(&self, body: &Body) {
-        if !self.body_sent.replace(true) {
-            self.post(&Request::Body(body.to_bytes()));
+    /// Sends the avatar's collision field before the first setup that collides with it, once
+    /// per field: `field` is its bytes (`bodyField(shape)`, the whole buffer that the body worker
+    /// transferred), which JavaScript has. The worker gets a copy of them (a `Uint8Array`, not a
+    /// message of the wire): the page does not write them again.
+    pub(crate) fn send_body(&self, body: &Arc<Body>, field: &Uint8Array) {
+        let body = Arc::downgrade(body);
+        if self.body_sent.borrow().ptr_eq(&body) {
+            return;
         }
+        self.deliver(|worker| worker.post_message(field));
+        *self.body_sent.borrow_mut() = body;
     }
 
     /// The cloth is removed: the worker lets its solver go.
-    pub(crate) fn clear(&self) {
+    fn clear(&self) {
         self.next_epoch();
         self.post(&Request::Clear);
     }
 
     /// A new epoch: frames of the cloth before are dropped from now on.
-    fn next_epoch(&self) -> u64 {
-        let epoch = self.epoch.get() + 1;
-        self.epoch.set(epoch);
+    fn next_epoch(&self) {
         let mut inbox = self.inbox.borrow_mut();
-        inbox.epoch = epoch;
+        inbox.epoch += 1;
         inbox.frame = None;
         inbox.motions.clear();
         inbox.solve_ms = 0.0;
         inbox.timed = 0;
-        epoch
     }
 
     /// Asks the worker for bytes; the future resolves when they come.
@@ -258,11 +292,7 @@ impl WorkerLink {
         Box::pin(async move {
             let value = wasm_bindgen_futures::JsFuture::from(promise)
                 .await
-                .map_err(|e| {
-                    e.dyn_ref::<js_sys::Error>()
-                        .map(|e| String::from(e.message()))
-                        .unwrap_or_else(|| "The cloth worker stopped.".to_owned())
-                })?;
+                .map_err(|e| text_of(&e, "message", "The cloth worker stopped."))?;
             Ok(Uint8Array::new(&value).to_vec())
         })
     }
@@ -282,56 +312,65 @@ pub(crate) struct CpuCloth {
     link: Rc<WorkerLink>,
     setup: ClothSetup,
     params: SimParams,
-    epoch: u64,
     frames: u64,
     drag: Option<Drag>,
     /// The positions and normals of the last frame that came back.
     positions: Vec<Vec3>,
     normals: Vec<[f32; 3]>,
+    /// The corners of the setup's triangles (the mesh's indices, and the normals of a reset).
+    indices: Vec<u32>,
     mesh: CpuMesh,
     /// The positions changed since they were written to the mesh.
     unwritten: bool,
     /// They changed since the fit map's strains were made.
-    pub(crate) strained: bool,
+    strained: bool,
+    /// The fit map's strains (made at the first call of [`Self::new_strains`]).
+    fit: Option<SlotStrains>,
 }
 
 impl CpuCloth {
-    /// Sends `setup` to the worker of `link` and shows it at its first positions. The worker must
-    /// have the setup's body ([`WorkerLink::send_body`]).
+    /// Sends `setup` to the worker of `link` and shows it at its first positions, or goes on from
+    /// `state` (ticket 19; a state that does not fit is ignored): one normals pass, one upload.
+    /// The worker must have the setup's body ([`WorkerLink::send_body`]).
     pub(crate) fn new(
         gpu: &GpuShared,
         link: Rc<WorkerLink>,
         setup: ClothSetup,
         params: SimParams,
+        state: Option<&ClothState>,
     ) -> Self {
-        let epoch = link.next_epoch();
-        link.post(&Request::Setup {
-            epoch,
-            params,
-            setup: Box::new(ClothSetup {
-                body: None,
-                ..setup.clone()
-            }),
-            body: setup.body.is_some(),
-        });
+        link.next_epoch();
+        link.send(&encode_setup(&params, &setup, setup.body.is_some()));
+        let state = state.filter(|state| state.fits(&setup));
+        if let Some(state) = state {
+            link.send(&encode_state_request(state));
+        }
         let indices = setup.draw_indices();
         let mut mesh = CpuMesh::new(&gpu.device, "cloth", setup.vertex_count(), indices.len());
-        let positions = setup.positions.clone();
-        let normals = vertex_normals(&setup, &positions);
-        let arrays: Vec<[f32; 3]> = positions.iter().map(|p| p.to_array()).collect();
-        mesh.write(&gpu.device, &gpu.queue, &arrays, &normals, &indices);
+        let positions = state
+            .map_or(&setup.positions, |state| &state.positions)
+            .clone();
+        let normals = smooth_normals(bytemuck::cast_slice(&positions), &indices);
+        mesh.write(
+            &gpu.device,
+            &gpu.queue,
+            bytemuck::cast_slice(&positions),
+            &normals,
+            &indices,
+        );
         Self {
             link,
             setup,
             params,
-            epoch,
             frames: 0,
             drag: None,
             positions,
             normals,
+            indices,
             mesh,
             unwritten: false,
             strained: true,
+            fit: None,
         }
     }
 
@@ -357,6 +396,25 @@ impl CpuCloth {
         &self.positions
     }
 
+    /// The strain of each slot of the last frame (%), for the fit map without the kernel; `None`
+    /// if the positions did not change since the last call.
+    pub(crate) fn new_strains(&mut self) -> Option<&[f32]> {
+        if !std::mem::replace(&mut self.strained, false) {
+            return None;
+        }
+        let fit = self
+            .fit
+            .get_or_insert_with(|| SlotStrains::new(&self.setup));
+        Some(fit.of(&self.setup, &self.positions))
+    }
+
+    /// What the fit map draws (tests): the positions that the 3D view shows and the strains last
+    /// made of them ([`Self::new_strains`]); `None` until the map made them.
+    pub(crate) fn shown_fit(&self) -> Option<(&[Vec3], &[f32])> {
+        let fit = self.fit.as_ref().filter(|_| !self.strained)?;
+        Some((&self.positions, fit.last()))
+    }
+
     /// Why the worker stopped, if it did.
     pub(crate) fn error(&self) -> Option<String> {
         self.link.error()
@@ -377,41 +435,54 @@ impl CpuCloth {
 
     /// Sends a step of `frames` frames.
     pub(crate) fn step(&mut self, frames: u32) {
-        self.link.inbox.borrow_mut().out += 1;
-        self.link.post(&Request::Step {
-            epoch: self.epoch,
-            frames,
-        });
+        let epoch = {
+            let mut inbox = self.link.inbox.borrow_mut();
+            inbox.out += 1;
+            inbox.epoch
+        };
+        self.link.send_small(&encode_step(epoch, frames));
     }
 
-    /// Takes the newest frame that came back; true if there was one.
+    /// Takes the newest frame that came back; true if there was one. Its positions and normals
+    /// are copied once, from its message into this cloth's. A frame of another size is a damaged
+    /// worker: it stops.
     pub(crate) fn take_frame(&mut self) -> bool {
-        let Some(frame) = self.link.inbox.borrow_mut().frame.take() else {
+        let Some((frames, message)) = self.link.inbox.borrow_mut().frame.take() else {
             return false;
         };
-        if frame.positions.len() != self.setup.vertex_count()
-            || frame.normals.len() != frame.positions.len()
-        {
+        let n = self.setup.vertex_count();
+        let lists = frame_lists(n);
+        if message.length() as usize != lists[1].end {
+            self.link
+                .fail("The cloth worker's message is damaged: a frame of another cloth");
             return false;
         }
-        self.frames = frame.frames;
-        self.positions = frame.positions.iter().map(|&p| Vec3::from(p)).collect();
-        self.normals = frame.normals;
+        let [positions, normals] = lists.map(|r| message.subarray(r.start as u32, r.end as u32));
+        self.positions.resize(n, Vec3::ZERO);
+        self.normals.resize(n, [0.0; 3]);
+        positions.copy_to(bytemuck::cast_slice_mut(&mut self.positions));
+        normals.copy_to(bytemuck::cast_slice_mut(&mut self.normals));
+        self.frames = frames;
         self.unwritten = true;
         self.strained = true;
         true
     }
 
-    /// The motion readings that came back since the last call, in order.
-    pub(crate) fn motions(&mut self) -> Vec<Motion> {
-        std::mem::take(&mut self.link.inbox.borrow_mut().motions)
+    /// Gives `each` the motion readings that came back since the last call, in order.
+    pub(crate) fn motions(&mut self, each: impl FnMut(Motion)) {
+        self.link
+            .inbox
+            .borrow_mut()
+            .motions
+            .drain(..)
+            .for_each(each);
     }
 
     /// Writes the last positions into the mesh, if they are not there yet.
     pub(crate) fn write(&mut self, queue: &wgpu::Queue) {
         if self.unwritten {
-            let arrays: Vec<[f32; 3]> = self.positions.iter().map(|p| p.to_array()).collect();
-            self.mesh.set_vertices(queue, &arrays, &self.normals);
+            self.mesh
+                .set_vertices(queue, bytemuck::cast_slice(&self.positions), &self.normals);
             self.unwritten = false;
         }
     }
@@ -420,7 +491,7 @@ impl CpuCloth {
     pub(crate) fn set_drag(&mut self, drag: Option<Drag>) -> Option<&Drag> {
         let drag = drag.and_then(|d| d.for_setup(&self.setup));
         if drag != self.drag {
-            self.link.post(&Request::Drag(drag.clone()));
+            self.link.send(&encode_drag(drag.as_ref()));
             self.drag = drag;
         }
         self.drag.as_ref()
@@ -432,27 +503,14 @@ impl CpuCloth {
 
     /// Back to the first positions, at rest (a drag stays).
     pub(crate) fn reset(&mut self) {
-        self.epoch = self.link.next_epoch();
-        self.link.post(&Request::Reset { epoch: self.epoch });
+        self.link.next_epoch();
+        self.link.post(&Request::Reset);
         self.show(self.setup.positions.clone());
-    }
-
-    /// Goes on from `state` (ticket 19); a state that does not fit is ignored.
-    pub(crate) fn set_state(&mut self, state: &ClothState) {
-        if !state.fits(&self.setup) {
-            return;
-        }
-        self.epoch = self.link.next_epoch();
-        self.link.post(&Request::State {
-            epoch: self.epoch,
-            state: state.clone(),
-        });
-        self.show(state.positions.clone());
     }
 
     /// Shows `positions` at frame 0.
     fn show(&mut self, positions: Vec<Vec3>) {
-        self.normals = vertex_normals(&self.setup, &positions);
+        self.normals = smooth_normals(bytemuck::cast_slice(&positions), &self.indices);
         self.positions = positions;
         self.frames = 0;
         self.unwritten = true;
@@ -471,5 +529,12 @@ impl CpuCloth {
     /// The worker's positions after the steps sent before, `vec4<f32>` per slot (as the GPU's).
     pub(crate) fn read_positions(&self) -> Read {
         self.link.read(|id| Request::ReadPositions { id })
+    }
+}
+
+impl Drop for CpuCloth {
+    /// The cloth is removed: the worker lets its solver go.
+    fn drop(&mut self) {
+        self.link.clear();
     }
 }

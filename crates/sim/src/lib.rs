@@ -27,10 +27,13 @@
 //!   moves the [`ClothState`] (positions, velocities, seams) to the new meshes.
 //! - [`strain`]: the strain of the cloth for the fit map (ticket 33): the CPU reference of the
 //!   GPU kernel in `toile-render`.
+//! - [`collide`]: the cloth collides with itself and with its other pieces, and the pieces have
+//!   layers (ticket 46): vertex–triangle and edge–edge contacts, the broad phase by patches.
 //!
 //! Units: metres, kilograms, seconds; y up (the 3D view's world).
 
 pub mod body;
+pub mod collide;
 pub mod color;
 mod cpu;
 pub mod drag;
@@ -53,6 +56,6 @@ pub use params::{REST_MAX_SPEED, REST_RMS_SPEED, REST_TIME, SimParams, is_calm};
 pub use remesh::{Carried, ClothState, carry_state};
 pub use setup::{
     BEND_RATIO, ClothPiece, ClothSetup, Contact, Hinge, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE,
-    MAX_ELEMENTS, PieceSlots, Spring, Triangle, entry, mirrored_grain, split_entry,
+    MAX_ELEMENTS, PieceSlots, SeamSide, Spring, Triangle, entry, mirrored_grain, split_entry,
 };
 pub use sew::{ClothSeam, SewnSide, cloth_seams, unpin_sewn};

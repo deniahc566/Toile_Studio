@@ -8,17 +8,26 @@
 // The fit map (ticket 33) is a view setting too: the canvas computes the strain on the GPU in each
 // frame it draws, so it follows the cloth while it runs, rests and is dragged.
 // Without WebGPU (ticket 41) the cloth simulates on the CPU in a worker (cloth-worker.ts): the
-// first Simulate starts it for the canvas, with the avatar's collision field (prepareBody).
+// first Simulate starts it for the canvas, with the avatar's collision field (prepareSimulation).
+// The avatar has the project's measurements (ticket 44, setMannequin): the default one is the
+// bundled mannequin.glb; another one is made in the avatar worker (body-field.ts: its mesh,
+// shape and points, and its collision field once the simulation wants one). The canvas keeps the
+// avatar it has until the new one is ready, then takes the mesh, the points and the field at
+// once (the placed pieces and the markers move, the cloth is built again on the new body). The
+// last few avatars and fields are kept, so undo and redo are quick.
 import {
   ViewportCanvas,
   defaultFabricPreset,
   type CameraSnapshot,
   type Engine,
   type Gpu,
+  type Mannequin,
   type PieceId,
   type PointMarker,
   type ViewPreset,
 } from '../generated/toile_web.js';
+import type { AvatarJob, AvatarModel, BodyField } from './body-field.js';
+import { sampleAvatarShape, sampleMannequin } from './avatar.js';
 import { presetName } from '../fabric/fabric.js';
 import { blockPageGestures, capturePointer } from '../input/canvas-input.js';
 import { onContextLost } from '../context-lost.js';
@@ -41,6 +50,35 @@ export type AvatarStatus = 'idle' | 'loading' | 'ready' | 'failed';
 /** The avatar's collision field (ticket 15). "none": it could not be made; the cloth does not collide. */
 export type BodyStatus = 'idle' | 'loading' | 'ready' | 'none';
 
+/** The key of a set of measurements ("175,88,70,96"). */
+export function mannequinKey(m: Mannequin): string {
+  return `${m.height},${m.bust},${m.waist},${m.hip}`;
+}
+
+/** How many avatars (besides the default) and collision fields the view keeps (undo and redo show them at once). */
+const KEEP_AVATARS = 4;
+const KEEP_FIELDS = 2;
+
+/** The worker's times for an avatar (ticket 44; the browser test reads them), ms; null: not made by the worker. */
+export interface AvatarTimes {
+  mannequin: string;
+  shape: number | null;
+  mesh: number | null;
+  field: number | null;
+}
+
+/** One avatar in the view's cache: its measurements, its model and, once asked for, its collision field. */
+interface Entry {
+  mannequin: Mannequin;
+  /** The shape and points, before the mesh: the field starts on them. */
+  shape: Promise<Uint8Array>;
+  model: Promise<AvatarModel>;
+  /** undefined: the field could not be made (the cloth does not collide). */
+  field: Promise<Uint8Array | undefined> | null;
+  /** The workers' times, set where each job finishes. */
+  times: Omit<AvatarTimes, 'mannequin'>;
+}
+
 export class ViewportView {
   /** The last camera, or null while no canvas draws. */
   camera: CameraSnapshot | null = $state.raw(null);
@@ -55,6 +93,8 @@ export class ViewportView {
   markers: PointMarker[] = $state.raw([]);
   /** The placed pieces that the last frame drew. */
   placedCount = $state(0);
+  /** The measurements of the avatar that the canvas shows (ticket 44), or null before it shows one. */
+  mannequin: Mannequin | null = $state.raw(null);
   /** Taps on placement points and pieces, and piece drags (ticket 14); set by the pane. */
   arrange: ArrangeInput | null = null;
   /** The cloth drag (ticket 17); set by the simulation. */
@@ -72,35 +112,45 @@ export class ViewportView {
   /** Something changed since the last drawing. */
   #dirty = false;
   #loadAvatar: () => Promise<Uint8Array>;
-  #avatarFile: Promise<Uint8Array> | null = null;
-  #loadBody: (() => Promise<Uint8Array>) | null;
-  #bodyField: Promise<Uint8Array> | null = null;
+  #loadBody: ((shape: Uint8Array) => Promise<BodyField>) | null;
+  #makeAvatar: ((mannequin: Mannequin) => AvatarJob) | null;
+  /** The measurements of the project (ticket 44); null: the default. */
+  #wanted: Mannequin | null = null;
+  /** The avatars by measurements, the newest last; the default one stays. */
+  #cache = new Map<string, Entry>();
+  /** The .glb of the avatar that the canvas shows (for the export). */
+  #shownGlb: Uint8Array | null = null;
+  /** The canvas that #sync brings up to date. */
+  #syncing: ViewportCanvas | null = null;
   #startSolver: (() => Promise<Worker>) | null;
   /** The canvas whose cloth worker is starting (ticket 41). */
   #solverStarting = $state<ViewportCanvas | null>(null);
-  /** The simulation asked for the field (ticket 29); nothing makes it before. */
+  /** The simulation is on and wants the field (ticket 29); nothing makes it before, nor after it goes off (ticket 44). */
   #bodyWanted = $state(false);
   #selection: PieceId[] = [];
   #showPoints = false;
   #fitMap = false;
 
   /**
-   * `loadAvatar` gets the avatar glTF binary file; it is called once (again after a failure).
-   * `loadBody` makes the avatar's collision field (ticket 15, in a worker), once; without it the
-   * cloth does not collide. `input` is the window's pointer state (pen mode, palms), shared with
-   * the 2D canvas. `startSolver` starts a cloth worker (cloth-solver.ts) for a canvas without
-   * WebGPU (ticket 41); without it such a canvas does not simulate.
+   * `loadAvatar` gets the default avatar's glTF binary file; it is called once (again after a
+   * failure). `loadBody` makes the collision field of an avatar (ticket 15, in a worker; from its
+   * shape), once per avatar; without it the cloth does not collide. `input` is the window's pointer state (pen mode, palms), shared with the 2D canvas.
+   * `startSolver` starts a cloth worker (cloth-solver.ts) for a canvas without WebGPU (ticket 41);
+   * without it such a canvas does not simulate. `makeAvatar` makes the avatar of other
+   * measurements (ticket 44, in a worker); without it the canvas shows the default avatar.
    */
   constructor(
     loadAvatar: () => Promise<Uint8Array>,
-    loadBody: (() => Promise<Uint8Array>) | null = null,
+    loadBody: ((shape: Uint8Array) => Promise<BodyField>) | null = null,
     input: InputSession = new InputSession(),
     startSolver: (() => Promise<Worker>) | null = null,
+    makeAvatar: ((mannequin: Mannequin) => AvatarJob) | null = null,
   ) {
     this.#loadAvatar = loadAvatar;
     this.#loadBody = loadBody;
     this.input = input;
     this.#startSolver = startSolver;
+    this.#makeAvatar = makeAvatar;
   }
 
   /** Draws the 3D scene on `element` with the shared device. Returns a function that stops it. */
@@ -126,7 +176,10 @@ export class ViewportView {
     const stopLost = onContextLost(element, () => {
       if (this.#canvas === canvas) this.#fail(new Error('The WebGL2 context of the 3D view is lost.'));
     });
-    void this.#showAvatar(canvas);
+    // A new canvas shows no avatar and has no field yet.
+    this.mannequin = null;
+    this.body = 'idle';
+    void this.#sync(canvas);
 
     return () => {
       stopSize();
@@ -162,11 +215,7 @@ export class ViewportView {
   async exportGlb(includeAvatar: boolean): Promise<Uint8Array> {
     const canvas = this.#canvas;
     if (!canvas) throw new Error('The 3D view is not open.');
-    let avatar: Uint8Array | undefined;
-    if (includeAvatar) {
-      this.#avatarFile ??= this.#loadAvatar();
-      avatar = await this.#avatarFile;
-    }
+    const avatar = includeAvatar ? (this.#shownGlb ?? (await this.#entry(this.#mannequin()).model).glb) : undefined;
     return canvas.exportGlb(avatar, presetName(defaultFabricPreset()));
   }
 
@@ -260,55 +309,219 @@ export class ViewportView {
     }
   }
 
-  async #showAvatar(canvas: ViewportCanvas) {
-    this.avatar = 'loading';
-    let file: Uint8Array;
-    try {
-      this.#avatarFile ??= this.#loadAvatar();
-      file = await this.#avatarFile;
-    } catch (error) {
-      this.#avatarFile = null;
-      if (this.#canvas === canvas) this.avatar = 'failed';
-      console.warn(error);
-      return;
-    }
-    if (this.#canvas !== canvas) return;
-    try {
-      canvas.setAvatar(file);
-      this.avatar = 'ready';
-    } catch (error) {
-      if (error instanceof WebAssembly.RuntimeError) {
-        this.#fail(error);
-        return;
-      }
-      this.avatar = 'failed';
-      console.warn(error);
-    }
-    this.#changed();
-    if (this.avatar === 'ready' && this.#bodyWanted) {
-      void this.#setBody(canvas);
-      void this.#startClothWorker(canvas);
-    }
+  /** The project's mannequin (ticket 44): the canvas shows its avatar once it is made. */
+  setMannequin(mannequin: Mannequin): void {
+    if (this.#wanted && mannequinKey(mannequin) === mannequinKey(this.#wanted)) return;
+    this.#wanted = { ...mannequin };
+    const canvas = this.#canvas;
+    if (canvas) void this.#sync(canvas);
+  }
+
+  /** The measurements that the canvas should show. */
+  #mannequin(): Mannequin {
+    return this.#wanted ?? sampleMannequin();
+  }
+
+  /** The key of the avatar that the canvas shows, or null. */
+  get #shownKey(): string | null {
+    return this.mannequin ? mannequinKey(this.mannequin) : null;
+  }
+
+  /** The worker's times of the avatar that the canvas shows (ticket 44), or null. */
+  get avatarTimes(): AvatarTimes | null {
+    const key = this.#shownKey;
+    const entry = key === null ? undefined : this.#cache.get(key);
+    return entry ? { mannequin: key!, ...entry.times } : null;
   }
 
   /**
-   * Starts making the avatar's collision field (ticket 29), once the avatar is shown; the first
-   * Simulate calls it. The field is kept for the session (a canvas shown again gets it at once).
+   * The cache entry of `mannequin`, made if needed: the default avatar is data like the others
+   * (the bundled mannequin.glb and the engine's default shape; it stays in the cache), another
+   * one the worker's (the last KEEP_AVATARS stay). A failed job leaves the cache.
    */
-  prepareBody(): void {
-    const canvas = this.#canvas;
-    // Without WebGPU: the cloth worker too (again if it stopped).
-    if (canvas && this.#bodyWanted && this.avatar === 'ready') void this.#startClothWorker(canvas);
-    if (this.#bodyWanted) return;
-    this.#bodyWanted = true;
-    if (canvas && this.avatar === 'ready') {
-      void this.#setBody(canvas);
-      void this.#startClothWorker(canvas);
+  #entry(mannequin: Mannequin): Entry {
+    const defaultKey = mannequinKey(sampleMannequin());
+    let key = mannequinKey(mannequin);
+    // Without the worker, the default avatar.
+    if (!this.#makeAvatar) key = defaultKey;
+    let entry = this.#cache.get(key);
+    if (!entry) {
+      const job: AvatarJob =
+        key === defaultKey
+          ? {
+              shape: Promise.resolve(sampleAvatarShape()),
+              model: this.#loadAvatar().then((glb): AvatarModel => ({ glb, shape: sampleAvatarShape(), ms: null })),
+            }
+          : this.#makeAvatar!({ ...mannequin });
+      const model = job.model;
+      // A failed shape fails the model too: one handler is enough.
+      job.shape.catch(() => {});
+      const made: Entry = {
+        mannequin: key === defaultKey ? sampleMannequin() : { ...mannequin },
+        shape: job.shape,
+        model,
+        field: null,
+        times: { shape: null, mesh: null, field: null },
+      };
+      model.then(
+        (done) => {
+          if (done.ms) made.times = { ...made.times, ...done.ms };
+        },
+        () => {
+          if (this.#cache.get(key) === made) this.#cache.delete(key);
+        },
+      );
+      entry = made;
+    }
+    this.#cache.delete(key);
+    this.#cache.set(key, entry);
+    let avatars = this.#cache.size - (this.#cache.has(defaultKey) ? 1 : 0);
+    for (const old of this.#cache.keys()) {
+      if (avatars <= KEEP_AVATARS) break;
+      if (old !== defaultKey) {
+        this.#cache.delete(old);
+        avatars--;
+      }
+    }
+    return entry;
+  }
+
+  /** The collision field of an entry's avatar, made once on its shape (the last KEEP_FIELDS stay). */
+  #field(entry: Entry): Promise<Uint8Array | undefined> {
+    if (!entry.field) {
+      const load = this.#loadBody;
+      // On the shape, while the worker makes the mesh.
+      entry.field = load
+        ? entry.shape
+            .then((shape) => load(shape))
+            .then((field) => {
+              entry.times = { ...entry.times, field: field.ms };
+              return field.bytes;
+            })
+            .catch((error: unknown) => {
+              console.warn('The avatar collision field could not be made:', error);
+              entry.field = null;
+              return undefined;
+            })
+        : Promise.resolve(undefined);
+      const withFields = [...this.#cache.values()].filter((e) => e.field && e !== entry).reverse();
+      for (const old of withFields.slice(KEEP_FIELDS - 1)) old.field = null;
+    }
+    return entry.field;
+  }
+
+  /** True if the canvas changed or the measurements are not `key` any more (a newer job comes). */
+  #stale(canvas: ViewportCanvas, key: string): boolean {
+    return this.#canvas !== canvas || mannequinKey(this.#mannequin()) !== key;
+  }
+
+  /**
+   * Brings the canvas up to the project's mannequin: its avatar, and its collision field once
+   * the simulation wants one (ticket 29). One run at a time; it goes on until nothing changed
+   * meanwhile, so the newest measurements win.
+   */
+  async #sync(canvas: ViewportCanvas) {
+    if (this.#syncing === canvas) return;
+    this.#syncing = canvas;
+    try {
+      while (this.#canvas === canvas) {
+        const key = mannequinKey(this.#mannequin());
+        if (this.#shownKey !== key) {
+          if (!(await this.#showAvatar(canvas, key))) return;
+        } else if (this.#bodyWanted && this.body === 'idle') {
+          await this.#showBody(canvas, key);
+        } else break;
+      }
+    } finally {
+      if (this.#syncing === canvas) this.#syncing = null;
     }
   }
 
+  /** Shows the avatar of `key`, with its field if the simulation wants one (at once). False if it failed. */
+  async #showAvatar(canvas: ViewportCanvas, key: string): Promise<boolean> {
+    const entry = this.#entry(this.#mannequin());
+    const withBody = this.#bodyWanted;
+    if (this.#shownKey === null) this.avatar = 'loading';
+    if (withBody) this.body = 'loading';
+    let model: AvatarModel;
+    let field: Uint8Array | undefined;
+    try {
+      [model, field] = await Promise.all([entry.model, withBody ? this.#field(entry) : undefined]);
+    } catch (error) {
+      if (this.#canvas === canvas) this.avatar = 'failed';
+      console.warn(error);
+      return false;
+    }
+    if (this.#stale(canvas, key)) return true;
+    try {
+      // A new avatar drops the canvas's field.
+      canvas.setAvatar(model.glb, model.shape);
+      this.#shownGlb = model.glb;
+      this.mannequin = entry.mannequin;
+      this.avatar = 'ready';
+      this.body = 'idle';
+      if (withBody) this.#setBody(canvas, field);
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) this.#fail(error);
+      else {
+        this.avatar = 'failed';
+        console.warn(error);
+      }
+      return false;
+    }
+    this.#changed();
+    return true;
+  }
+
+  /** Gives the canvas the field of the avatar it shows (`key`). */
+  async #showBody(canvas: ViewportCanvas, key: string) {
+    this.body = 'loading';
+    const field = await this.#field(this.#entry(this.#mannequin()));
+    if (this.#stale(canvas, key)) return;
+    try {
+      this.#setBody(canvas, field);
+    } catch (error) {
+      this.#fail(error);
+      return;
+    }
+    this.#changed();
+  }
+
+  /** Sets the canvas's field (undefined: none, the cloth does not collide); a field it refuses is none. */
+  #setBody(canvas: ViewportCanvas, field: Uint8Array | undefined) {
+    try {
+      canvas.setBody(field);
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      console.warn(error);
+      canvas.setBody(undefined);
+      field = undefined;
+    }
+    this.body = field ? 'ready' : 'none';
+  }
+
+  /**
+   * Starts what the cloth waits for (each Simulate, and each "body" sync of the simulation): the
+   * avatar's collision field (ticket 29), once the avatar is shown, and without WebGPU the cloth
+   * worker (ticket 41). The field is kept (a canvas shown again gets it at once; ticket 44: the
+   * fields of the last avatars).
+   */
+  prepareSimulation(): void {
+    const canvas = this.#canvas;
+    this.#bodyWanted = true;
+    if (!canvas) return;
+    // Without WebGPU: the cloth worker too (again if it stopped). It does not need the avatar.
+    void this.#startClothWorker(canvas);
+    void this.#sync(canvas);
+  }
+
+  /** The simulation is off: a new avatar comes without its field (the next Simulate makes it). */
+  releaseSimulation(): void {
+    this.#bodyWanted = false;
+  }
+
   /** The field (or the cloth worker) was asked for and is not ready yet (the simulation shows "Preparing the avatar"). */
-  get bodyPending(): boolean {
+  get pending(): boolean {
     return this.#bodyWanted && ((this.body !== 'ready' && this.body !== 'none') || this.#solverStarting !== null);
   }
 
@@ -322,10 +535,10 @@ export class ViewportView {
     } catch (error) {
       // The simulation waits; the next Simulate tries again.
       console.warn('The cloth worker did not start:', error);
-      if (this.#solverStarting === canvas) this.#solverStarting = null;
       return;
+    } finally {
+      if (this.#solverStarting === canvas) this.#solverStarting = null;
     }
-    if (this.#solverStarting === canvas) this.#solverStarting = null;
     if (this.#canvas !== canvas) {
       worker.terminate();
       return;
@@ -337,35 +550,6 @@ export class ViewportView {
       this.#fail(error);
       return;
     }
-    this.#changed();
-  }
-
-  /** Gives the canvas the avatar's collision field; the simulation waits for it (a frame wakes it). */
-  async #setBody(canvas: ViewportCanvas) {
-    this.body = 'loading';
-    let field: Uint8Array | undefined;
-    if (this.#loadBody) {
-      try {
-        this.#bodyField ??= this.#loadBody();
-        field = await this.#bodyField;
-      } catch (error) {
-        this.#bodyField = null;
-        console.warn('The avatar collision field could not be made:', error);
-      }
-    }
-    if (this.#canvas !== canvas) return;
-    try {
-      canvas.setBody(field);
-    } catch (error) {
-      if (error instanceof WebAssembly.RuntimeError) {
-        this.#fail(error);
-        return;
-      }
-      console.warn(error);
-      field = undefined;
-      canvas.setBody(undefined);
-    }
-    this.body = field ? 'ready' : 'none';
     this.#changed();
   }
 

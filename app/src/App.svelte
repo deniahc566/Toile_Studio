@@ -3,22 +3,27 @@ The Toile window: menu bar, tool rail, 2D and 3D panes, inspector and status bar
 Everything on screen comes from the engine snapshot; every change goes through engine.dispatch().
 -->
 <script lang="ts">
+  import PanelRight from '@lucide/svelte/icons/panel-right';
   import Scan from '@lucide/svelte/icons/scan';
   import { untrack } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
   import ZoomIn from '@lucide/svelte/icons/zoom-in';
   import ZoomOut from '@lucide/svelte/icons/zoom-out';
   import {
+    DartIcon,
     DrawIcon,
     GrainlineIcon,
     Inspector,
     InspectorSection,
+    IconButton,
     InternalLineIcon,
+    formatCount,
     Menu,
     MenuItem,
     MenuSeparator,
     NotchIcon,
+    PleatIcon,
     Prop,
-    SegmentedControl,
     SelectIcon,
     SewIcon,
     StatusBar,
@@ -26,15 +31,14 @@ Everything on screen comes from the engine snapshot; every change goes through e
     ToolRail,
     isShortcutBlocked,
     toast,
-    type Locale,
-    type Theme,
     type Tool,
   } from '@toile/ui';
-  import { locale, setLocale, t, type MessageKey } from './i18n/i18n.svelte.js';
+  import { locale, t, type MessageKey } from './i18n/i18n.svelte.js';
   import AppSplash, { isStarting } from './AppSplash.svelte';
   import EditMenu from './EditMenu.svelte';
   import FileMenu from './FileMenu.svelte';
   import SaveStatus from './SaveStatus.svelte';
+  import SettingsMenu from './SettingsMenu.svelte';
   import HistoryButtons from './HistoryButtons.svelte';
   import PatternPane from './PatternPane.svelte';
   import PenModeStatus from './PenModeStatus.svelte';
@@ -42,9 +46,11 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import FabricPanel from './FabricPanel.svelte';
   import MeshPanel from './MeshPanel.svelte';
   import PlacementPanel from './PlacementPanel.svelte';
+  import MannequinPanel from './MannequinPanel.svelte';
   import { MeshStore } from './mesh/meshes.svelte.js';
   import PointPanel from './PointPanel.svelte';
   import MarksPanel from './MarksPanel.svelte';
+  import DartsPanel from './DartsPanel.svelte';
   import SeamsPanel from './SeamsPanel.svelte';
   import SimulationMenu from './SimulationMenu.svelte';
   import { Seams } from './seams.svelte.js';
@@ -59,11 +65,11 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import { MyFabrics } from './fabric/my-fabrics.svelte.js';
   import type { ToolId } from './pattern/tools.svelte.js';
   import { formatZoom } from './pattern/zoom.js';
-  import { isModShortcut, isPlainKey, isShiftDigit, shiftShortcutLabel } from './shortcuts.js';
+  import { isModAltCode, isModShortcut, isPlainKey, isShiftDigit, modAltShortcutLabel, shiftShortcutLabel } from './shortcuts.js';
   import { loadSampleAvatar } from './viewport/avatar.js';
-  import { loadBodyField } from './viewport/body-field.js';
+  import { loadAvatarModel, loadBodyField } from './viewport/body-field.js';
   import { startAppClothWorker } from './viewport/cloth-solver.js';
-  import { proposeEdgeLength, slowMessage, useEdgeLabel } from './viewport/cpu-speed.js';
+  import { SLOW_FRAME_MS, proposeEdgeLength } from './viewport/cpu-speed.js';
   import { cameraCommandFor, cameraCommands, type CameraCommand } from './viewport/camera-commands.js';
   import { ViewportView } from './viewport/viewport-view.svelte.js';
   import { ViewSettings } from './viewport/view-settings.svelte.js';
@@ -79,6 +85,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
     myFabrics?: MyFabrics;
     /** The pieces' meshes (Show mesh). Without it, nothing is meshed (tests). */
     meshes?: MeshStore;
+    /** The view settings (theme, density, layout, fit map), kept on this device. Without it, nothing is kept (tests). */
+    settings?: ViewSettings;
   }
   let {
     engine,
@@ -86,22 +94,24 @@ Everything on screen comes from the engine snapshot; every change goes through e
     projects = new ProjectSession(engine, null),
     myFabrics = new MyFabrics(null),
     meshes = new MeshStore(() => engine, null),
+    settings = new ViewSettings(null),
   }: Props = $props();
 
-  /** The selection and the edit commands. */
-  const editor = new Editor(() => engine);
+  /** The selection and the edit commands. Undo and Redo act on the draft of the 2D tools first (ticket 43). */
+  const editor: Editor = new Editor(
+    () => engine,
+    () => patternView.tools.activeDraft,
+  );
   /** Pen mode and palm rejection: one for all canvases (2D and 3D). */
   const input = new InputSession();
   /** The seam selection and the seam commands (ticket 10). */
   const seams = new Seams(() => engine);
   /** The 2D view (zoom and pan) and its tools: UI state, not commands. */
-  const patternView = new PatternView(editor, input, seams);
+  const patternView: PatternView = new PatternView(editor, input, seams);
   const canZoom = $derived(patternView.view !== null);
   /** The 3D camera: UI state, not commands. */
-  const viewportView = new ViewportView(loadSampleAvatar, loadBodyField, input, startAppClothWorker);
+  const viewportView = new ViewportView(loadSampleAvatar, loadBodyField, input, startAppClothWorker, loadAvatarModel);
   const canMoveCamera = $derived(viewportView.camera !== null);
-  /** The view settings kept on this device: the fit map (ticket 33). */
-  const viewSettings = new ViewSettings();
   /** The cloth simulation in the 3D view (ticket 13): not part of the project. */
   const simulation = new Simulation(
     viewportView,
@@ -114,8 +124,6 @@ Everything on screen comes from the engine snapshot; every change goes through e
   /** The pane that the tabs show in portrait or a narrow window. */
   let paneTab: PaneTab = $state('2d');
 
-  /** Ecru (light) is the default; Nocturne (dark) is for dark rooms. */
-  let theme: Theme = $state('light');
 
   const tools: Tool[] = $derived([
     { id: 'select', label: t('tool.select'), icon: SelectIcon, shortcut: 'V' },
@@ -123,6 +131,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
     { id: 'sew', label: t('tool.sew'), icon: SewIcon, shortcut: 'S' },
     { id: 'line', label: t('tool.line'), icon: InternalLineIcon, shortcut: 'I' },
     { id: 'notch', label: t('tool.notch'), icon: NotchIcon, shortcut: 'N' },
+    { id: 'dart', label: t('tool.dart'), icon: DartIcon, shortcut: 'D' },
+    { id: 'pleat', label: t('tool.pleat'), icon: PleatIcon, shortcut: 'K' },
     { id: 'grain', label: t('tool.grain'), icon: GrainlineIcon, shortcut: 'G' },
   ]);
   const toolLabel = $derived(tools.find((t) => t.id === patternView.tools.tool)?.label ?? '');
@@ -144,6 +154,22 @@ Everything on screen comes from the engine snapshot; every change goes through e
               : 'state.noProject',
     ),
   );
+
+  /**
+   * The inspector (ticket 62): a column in a wide window, which the person can hide (kept on this
+   * device); under 1200 px wide a sheet over the panes, closed at the start, so the 2D and 3D panes
+   * keep their width. The header button and Mod+Alt+I show and hide it.
+   */
+  const narrowWindow = new MediaQuery('(max-width: 1199px)', false);
+  /** A header under 600 px: the menus scroll sideways and the brand goes. */
+  const narrowHeader = new MediaQuery('(max-width: 599px)', false);
+  let sheetOpen = $state(false);
+  const inspectorShown = $derived(narrowWindow.current ? sheetOpen : settings.inspector);
+  function toggleInspector() {
+    if (narrowWindow.current) sheetOpen = !sheetOpen;
+    else settings.setInspector(!settings.inspector);
+  }
+  const inspectorShortcut = modAltShortcutLabel('I');
 
   /** The Open project dialog (File > Open project, Mod+O). */
   let openDialog = $state(false);
@@ -183,6 +209,9 @@ Everything on screen comes from the engine snapshot; every change goes through e
   $effect(() => {
     void meshes.status;
     void engine.snapshot;
+    // A new avatar or collision field (ticket 44): the cloth is built again on it.
+    void viewportView.mannequin;
+    void viewportView.body;
     untrack(() => {
       try {
         simulation.sync();
@@ -196,19 +225,19 @@ Everything on screen comes from the engine snapshot; every change goes through e
   const canDrape = $derived(canSimulate && gpu.canSimulate);
   const webgl2 = $derived(gpu.status === 'ready' && gpu.api === 'webgl2');
   // Without WebGPU (ticket 41): if the CPU is slow for this cloth, propose a larger mesh edge
-  // length for the pieces on the avatar (once a page load).
+  // length for the pieces on the avatar (once a page load), at most what their fabrics allow.
   let edgeProposed = false;
   $effect(() => {
     const frameMs = simulation.cpuFrameMs;
-    if (frameMs === null || edgeProposed) return;
+    if (frameMs === null || edgeProposed || !(frameMs > SLOW_FRAME_MS)) return;
     untrack(() => {
-      const proposal = proposeEdgeLength(project?.pieces.filter((piece) => piece.placement) ?? [], frameMs);
+      const proposal = project ? proposeEdgeLength(project.pieces.filter((piece) => piece.placement), frameMs) : null;
       if (!proposal) return;
       edgeProposed = true;
       const { pieces, length } = proposal;
-      toast(slowMessage(frameMs), {
+      toast(t('simulation.slow', { ms: Math.round(frameMs) }), {
         duration: 0,
-        action: { label: useEdgeLabel(length), run: () => engine.dispatch({ type: 'setMeshEdgeLength', pieces, length }) },
+        action: { label: t('simulation.useEdge', { length }), run: () => engine.dispatch({ type: 'setMeshEdgeLength', pieces, length }) },
       });
     });
   });
@@ -229,8 +258,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
 
   /** Fit map (View menu, 3D pane header): turned on, it shows the 3D pane (in tabs). */
   function toggleFitMap() {
-    const on = !viewSettings.fitMap;
-    viewSettings.setFitMap(on);
+    const on = !settings.fitMap;
+    settings.setFitMap(on);
     if (on) paneTab = '3d';
   }
 
@@ -242,7 +271,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target)) return;
+    if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target, event)) return;
     // The Draw tool's keys first (Esc, Enter, Backspace while drawing), then undo, redo, delete.
     if (patternView.tools.keydown(event) || seams.keydown(event, editor.selected.length > 0) || editor.keydown(event)) {
       event.preventDefault();
@@ -253,6 +282,11 @@ Everything on screen comes from the engine snapshot; every change goes through e
       event.preventDefault();
       if (event.key.toLowerCase() === 'o') openDialog = ready && projects.available;
       else void projects.autosave.flush();
+      return;
+    }
+    if (isModAltCode(event, 'KeyI')) {
+      event.preventDefault();
+      toggleInspector();
       return;
     }
     if (isSimulateShortcut(event)) {
@@ -290,11 +324,13 @@ Everything on screen comes from the engine snapshot; every change goes through e
 
 <svelte:window {onkeydown} />
 
-<ToileProvider bind:theme locale={locale()}>
+<ToileProvider theme={settings.theme} density={settings.density} locale={locale()}>
   {#if starting}<AppSplash />{/if}
   <div class="app" inert={starting}>
-    <header class="top">
-      <h1 class="brand">Toile</h1>
+    <!-- One row in every window size (ticket 62): the settings are in the Settings panel. -->
+    <header class={['top', narrowHeader.current && 'narrow']}>
+      <!-- Under 600 px the brand is only for screen readers (it stays the page's heading). -->
+      <h1 class={['brand', narrowHeader.current && 'tl-sr-only']}>Toile</h1>
       <div class="menus">
         <FileMenu {engine} {projects} onNewProject={newProject} viewport={viewportView} canExportGltf={canSimulate} bind:dialogOpen={openDialog} />
         <EditMenu {editor} />
@@ -320,7 +356,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
             onSelect={() => meshes.setShow(!meshes.show)}
           />
           <MenuSeparator />
-          <MenuItem label={t('view.fitMap')} checked={viewSettings.fitMap} disabled={!canMoveCamera} onSelect={toggleFitMap} />
+          <MenuItem label={t('view.fitMap')} checked={settings.fitMap} disabled={!canMoveCamera} onSelect={toggleFitMap} />
           {#each cameraCommands as command (command.label)}
             <MenuItem
               label={t(command.label)}
@@ -330,27 +366,19 @@ Everything on screen comes from the engine snapshot; every change goes through e
             />
           {/each}
         </Menu>
-        <SimulationMenu {simulation} available={canDrape} onCommand={() => (paneTab = '3d')} />
+        <SimulationMenu {simulation} {engine} available={canDrape} onCommand={() => (paneTab = '3d')} />
       </div>
       <HistoryButtons {editor} />
-      {#if project}<span class="project-name">{project.name}</span>{/if}
-      <span class="grow"></span>
-      <SegmentedControl
-        label={t('settings.theme')}
-        bind:value={() => theme, (v) => (theme = v as Theme)}
-        items={[
-          { value: 'light', label: t('settings.light') },
-          { value: 'dark', label: t('settings.dark') },
-        ]}
+      <span class="project-name">{project?.name ?? ''}</span>
+      <IconButton
+        icon={PanelRight}
+        label={t('inspector.show')}
+        shortcut={inspectorShortcut}
+        pressed={inspectorShown}
+        aria-controls="app-inspector"
+        onclick={toggleInspector}
       />
-      <SegmentedControl
-        label={t('settings.language')}
-        bind:value={() => locale(), (v) => setLocale(v as Locale)}
-        items={[
-          { value: 'en', label: t('language.en') },
-          { value: 'vi', label: t('language.vi') },
-        ]}
-      />
+      <SettingsMenu {settings} persistence={projects.persistence} onExport={project ? () => projects.exportProject() : null} />
     </header>
 
     <div class="body">
@@ -363,7 +391,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
       </nav>
 
       <main class="panes">
-        <PaneLayout bind:tab={paneTab}>
+        <PaneLayout bind:tab={paneTab} split={settings.split} onsplit={(split) => settings.setSplit(split)}>
           {#snippet pattern()}
             <PatternPane
               {engine}
@@ -371,7 +399,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
               view={patternView}
               {editor}
               {meshes}
-              {theme}
+              theme={settings.theme}
               onNewProject={newProject}
               onOpenProject={projects.available ? () => (openDialog = true) : undefined}
               fitShortcut={shiftShortcutLabel('1')}
@@ -386,13 +414,13 @@ Everything on screen comes from the engine snapshot; every change goes through e
               resetShortcut={cameraCommands[0].shortcut}
               {simulation}
               canSimulate={canDrape}
-              settings={viewSettings}
+              {settings}
             />
           {/snippet}
         </PaneLayout>
       </main>
 
-      <Inspector class="app-inspector">
+      <Inspector class="app-inspector" id="app-inspector" sheet={narrowWindow.current} open={inspectorShown}>
         <InspectorSection title={t('project.title')}>
           {#if project}
             <Prop label={t('project.name')}><span class="value">{project.name}</span></Prop>
@@ -404,17 +432,19 @@ Everything on screen comes from the engine snapshot; every change goes through e
         <PiecesPanel {editor} {myFabrics} />
         <PointPanel {editor} />
         <MarksPanel {editor} />
+        <DartsPanel {editor} />
         <SeamsPanel {seams} onselect={() => editor.clearSelection()} />
         <FabricPanel {editor} {engine} {myFabrics} />
         <MeshPanel {editor} {engine} {meshes} />
         <PlacementPanel {editor} {engine} />
+        <MannequinPanel {editor} {engine} />
       </Inspector>
     </div>
 
     <footer>
       <StatusBar state={engine.status === 'failed' ? 'error' : 'idle'} {stateLabel}>
         {#if project}
-          <span class="tl-statusbar__item"><b>{project.pieceCount}</b> {t('status.pieces', { count: project.pieceCount })}</span>
+          <span class="tl-statusbar__item"><b>{formatCount(project.pieceCount)}</b> {t('status.pieces', { count: project.pieceCount })}</span>
         {/if}
         <span class="tl-statusbar__item">{t('status.tool')} <b>{toolLabel}</b></span>
         {#if patternView.view}
@@ -425,20 +455,21 @@ Everything on screen comes from the engine snapshot; every change goes through e
           <!-- Ticket 40: WebGPU is the normal case, so only WebGL2 shows. -->
           <span class="tl-statusbar__item" data-testid="graphics-status">{t('status.graphics')} <b>WebGL2</b></span>
         {/if}
+        <!-- Ticket 62: one short phrase per item, the numbers in the language ("1 509 đỉnh", "796 ms mỗi khung"). -->
         {#if project && meshCounts}
           <span class="tl-statusbar__item" data-testid="mesh-status">
             {#if meshCounts.meshing > 0 || meshes.stopped}
-              {t('status.mesh')} <b>{t(meshes.stopped ? 'status.meshStopped' : 'status.meshing')}</b>
+              {t('status.mesh')} <b>{t(meshes.stopped ? 'status.meshStopped' : 'status.meshing')}</b> ·
             {/if}
-            <b>{meshCounts.vertices}</b> {t('status.vertices')} <b>{meshCounts.triangles}</b> {t('status.triangles')}
-            {#if meshCounts.failed > 0}· <b>{meshCounts.failed}</b> {t('status.notMeshed')}{/if}
+            <b>{formatCount(meshCounts.vertices)}</b> {t('status.vertices')} · <b>{formatCount(meshCounts.triangles)}</b> {t('status.triangles')}
+            {#if meshCounts.failed > 0}· <b>{formatCount(meshCounts.failed)}</b> {t('status.notMeshed')}{/if}
           </span>
         {/if}
         {#if simulation.state !== 'off'}
           <span class="tl-statusbar__item" data-testid="simulation-status">
             {t('status.cloth')} <b>{simulation.label}</b>
-            {#if simulation.state === 'running' && simulation.frameMs !== null}<b>{simulation.frameMs}</b> ms{/if}
-            {#if simulation.vertices > 0}<b>{simulation.vertices}</b> {t('status.vertices')}{/if}
+            {#if simulation.state === 'running' && simulation.frameMs !== null}· <b>{formatCount(simulation.frameMs)}</b> {t('status.msPerFrame')}{/if}
+            {#if simulation.vertices > 0}· <b>{formatCount(simulation.vertices)}</b> {t('status.vertices')}{/if}
           </span>
         {/if}
         {#if project}
@@ -458,6 +489,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   }
   .app {
     display: grid;
+    /* The header's one row must not widen the window: its menus scroll instead. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr auto;
     box-sizing: border-box;
     height: 100vh;
@@ -466,20 +499,19 @@ Everything on screen comes from the engine snapshot; every change goes through e
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     background: var(--surface-app);
   }
-  /* The messages stay above the status bar. */
-  :global(.tl-toaster) {
-    margin-bottom: env(safe-area-inset-bottom);
-  }
+  /* One row: the project name takes the room that is left (and is cut with an ellipsis); in a
+     narrow window the menus scroll sideways and the brand goes (it stays the page's heading). */
   .top {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2) var(--space-3);
-    padding: var(--space-1) var(--space-3);
+    gap: var(--tl-gap);
+    min-width: 0;
+    padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
     background: var(--surface-panel);
     border-bottom: 1px solid var(--line);
   }
   .brand {
+    flex: none;
     margin: 0;
     font-size: 15px;
     line-height: 20px;
@@ -487,14 +519,32 @@ Everything on screen comes from the engine snapshot; every change goes through e
   }
   .menus {
     display: flex;
+    flex: none;
+    gap: var(--tl-gap-target);
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .menus::-webkit-scrollbar {
+    display: none;
+  }
+  .menus :global(.tl-btn) {
+    flex: none;
   }
   .project-name {
-    color: var(--ink-muted);
-  }
-  .grow {
     flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ink-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .narrow .menus {
+    flex: 0 1 auto;
   }
   .body {
+    position: relative;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     min-height: 0;
@@ -520,20 +570,4 @@ Everything on screen comes from the engine snapshot; every change goes through e
     overflow: auto;
   }
 
-  /* Very narrow window (Split View, phone): the inspector goes under the panes. */
-  @media (max-width: 719px) {
-    .body {
-      grid-template-columns: auto minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr) auto;
-    }
-    .rail {
-      grid-row: 1 / 3;
-    }
-    .body :global(.app-inspector) {
-      width: auto;
-      max-height: 40vh;
-      border-left: 0;
-      border-top: 1px solid var(--line);
-    }
-  }
 </style>

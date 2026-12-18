@@ -48,6 +48,7 @@ fn hanging(mesh: &Mesh, fabric: Fabric) -> ClothPiece<'_> {
         positions,
         pins,
         gravity_start: None,
+        layer: 0,
     }
 }
 

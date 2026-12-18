@@ -7,7 +7,7 @@
 use std::sync::{Arc, OnceLock};
 
 use glam::{DVec2, DVec3, Vec3};
-use toile_avatar::mannequin;
+use toile_avatar::{Avatar, Shape};
 use toile_engine::geometry::{Point, Segment};
 use toile_engine::{Command, Engine, PieceId};
 use toile_mesher::{Mesh, MeshInput, mesh};
@@ -17,7 +17,16 @@ use toile_sim::{Body, ClothPiece, ClothSetup, CpuSolver, Fabric, REST_TIME, SimP
 /// The avatar's field, made once for all the tests of this file.
 fn mannequin_body() -> Arc<Body> {
     static BODY: OnceLock<Arc<Body>> = OnceLock::new();
-    BODY.get_or_init(|| Arc::new(Body::mannequin())).clone()
+    BODY.get_or_init(|| Arc::new(Body::of_shape(Shape::sample())))
+        .clone()
+}
+
+#[test]
+fn the_default_field_has_the_grid_of_ticket_15() {
+    // Shape::bounds and the field's room give the grid the field had before ticket 44.
+    let body = mannequin_body();
+    assert_eq!(body.origin, Vec3::new(-0.80, -0.03, -0.26));
+    assert_eq!(body.size, [161, 184, 56]);
 }
 
 /// A 300 × 400 mm rectangle (coarse mesh, so that the debug build is quick) placed at `point`,
@@ -71,7 +80,7 @@ fn placed_mesh(point: &str, offset: f64, rotation: f64) -> (Engine, PieceId, Mes
 /// not the field), metres: negative if a vertex is inside.
 fn nearest_to_the_body(x: &[Vec3]) -> f64 {
     x.iter()
-        .map(|p| mannequin::distance(p.as_dvec3()))
+        .map(|p| Shape::sample().distance(p.as_dvec3()))
         .fold(f64::MAX, f64::min)
 }
 
@@ -84,11 +93,11 @@ fn the_field_is_the_mannequin_near_its_surface() {
     assert_eq!(body.cell, 0.01);
     // Points near the surface (on the arrangement points' normals): the field is the distance
     // within the interpolation error.
-    for point in toile_avatar::arrange::points() {
+    for point in Avatar::sample().points() {
         for gap in [-0.005f32, 0.0, 0.003, 0.01] {
             let p = point.position + point.normal * gap;
             let field = body.obstacle(p);
-            let exact = mannequin::distance(p.as_dvec3()) as f32;
+            let exact = Shape::sample().distance(p.as_dvec3()) as f32;
             assert!(
                 (field.w - exact).abs() < 1.0e-3,
                 "{} at {gap}: field {} vs {exact}",
@@ -136,7 +145,8 @@ fn a_placed_piece_comes_to_rest_on_the_body_with_no_vertex_inside() {
     // its two top corners (a lone piece would slide off, see below): it falls onto the arm and
     // wraps round it.
     let (engine, id, piece_mesh) = placed_mesh("arm-left", 30.0, 0.0);
-    let cloth = ClothPiece::placed(engine.piece(id).unwrap(), &piece_mesh, 1).unwrap();
+    let cloth =
+        ClothPiece::placed(engine.piece(id).unwrap(), &piece_mesh, 1, Avatar::sample()).unwrap();
     assert_eq!(cloth.pins.len(), 2);
     let contact = SKIN_OFFSET + cloth.fabric.thickness_mm * 0.5e-3;
     let body = mannequin_body();
@@ -193,7 +203,8 @@ fn a_piece_that_starts_inside_the_body_is_pushed_out_first() {
     // No offset: the cylinder is round and the arm is not, and the piece's top reaches into the
     // shoulder.
     let (engine, id, piece_mesh) = placed_mesh("arm-left", 0.0, 0.0);
-    let mut cloth = ClothPiece::placed(engine.piece(id).unwrap(), &piece_mesh, 1).unwrap();
+    let mut cloth =
+        ClothPiece::placed(engine.piece(id).unwrap(), &piece_mesh, 1, Avatar::sample()).unwrap();
     // The test fabric of tickets 13 and 25. The default fabric (ticket 18, cotton poplin, lighter
     // and less stiff in bending) swings on and comes to rest here only after about 17 s.
     cloth.fabric = Fabric::COTTON;
@@ -201,7 +212,7 @@ fn a_piece_that_starts_inside_the_body_is_pushed_out_first() {
     let inside = cloth
         .positions
         .iter()
-        .filter(|p| mannequin::distance(p.as_dvec3()) < 0.0)
+        .filter(|p| Shape::sample().distance(p.as_dvec3()) < 0.0)
         .count();
     assert!(inside > 50, "{inside} vertices start inside the body");
     let body = mannequin_body();
@@ -211,7 +222,7 @@ fn a_piece_that_starts_inside_the_body_is_pushed_out_first() {
     for p in &setup.positions {
         assert!(body.obstacle(*p).w > 0.8 * contact, "{p} starts inside");
         assert!(
-            mannequin::distance(p.as_dvec3()) > 1.0e-3,
+            Shape::sample().distance(p.as_dvec3()) > 1.0e-3,
             "{p} starts inside"
         );
     }
@@ -228,7 +239,8 @@ fn a_piece_that_starts_inside_the_body_is_pushed_out_first() {
 #[test]
 fn without_pins_a_lone_piece_slides_off_the_body_and_rests_on_the_floor() {
     let (engine, id, piece_mesh) = placed_mesh("torso-front", 30.0, 0.0);
-    let mut cloth = ClothPiece::placed(engine.piece(id).unwrap(), &piece_mesh, 1).unwrap();
+    let mut cloth =
+        ClothPiece::placed(engine.piece(id).unwrap(), &piece_mesh, 1, Avatar::sample()).unwrap();
     cloth.pins.clear();
     let contact = SKIN_OFFSET + cloth.fabric.thickness_mm * 0.5e-3;
     let setup = ClothSetup::build(&[cloth]).with_body(mannequin_body());
@@ -310,6 +322,7 @@ fn on_a_slope(angle: f32, fabric: Fabric, frames: usize) -> (f32, f32) {
         positions,
         pins: Vec::new(),
         gravity_start: None,
+        layer: 0,
     };
     let setup = ClothSetup::build(&[piece]).with_body(body);
     let first = setup.positions.clone();

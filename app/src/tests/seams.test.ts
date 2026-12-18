@@ -1,12 +1,14 @@
-// Ticket 10: the seams store (selection, sew, flip, delete), the "1 seam was removed." message,
+// Ticket 10: the seams store (selection, sew, flip, delete), the "Toile removed 1 seam." message,
 // and the Sew tool's state and keys (the hit tests are in Rust: crates/web/src/pattern_sew.rs).
 import { afterEach, describe, expect, it } from 'vitest';
 import { toasts } from '@toile/ui';
 import { EngineStore } from '../engine.svelte.js';
 import type { Command, SewClick, SewSnapshot } from '../generated/toile_web.js';
 import { Seams, removedSeamsMessage } from '../seams.svelte.js';
-import { NO_SEW, SewTool, sewHint, type SewCanvas } from '../pattern/sew-tool.svelte.js';
-import type { ToolPointer } from '../pattern/tools.svelte.js';
+import { NO_SEW, SewTool, type SewCanvas } from '../pattern/sew-tool.svelte.js';
+import { sewHint } from '../pattern/hints.js';
+import { Tools, type ToolPointer } from '../pattern/tools.svelte.js';
+import { overlayButtons, press } from './fake-canvas.js';
 import { openNodeEngine } from './wasm-node.js';
 
 const square = (x: number) => [
@@ -90,16 +92,20 @@ describe('Seams', () => {
     expect(seams.list).toEqual([]);
   });
 
-  it('says "1 seam was removed." when deleting a point removes a seam', async () => {
+  it('says "Toile removed 1 seam." when deleting a point removes a seam', async () => {
     const { engine, seams, first, command } = await setup();
     seams.sew(command);
     toasts.clear();
     engine.dispatch({ type: 'deletePoints', points: [first.points[2].id] });
     expect(seams.list).toEqual([]);
-    expect(messages()).toEqual([['info', '1 seam was removed.']]);
+    // And the delete's own message, with Undo (ticket 62).
+    expect(messages()).toEqual([
+      ['info', 'Toile removed 1 seam.'],
+      ['info', 'Toile deleted 1 point.'],
+    ]);
     engine.dispatch({ type: 'undo' });
     expect(seams.list).toHaveLength(1);
-    expect(messages(), 'no message for undo').toHaveLength(1);
+    expect(messages(), 'no message for undo').toHaveLength(2);
   });
 
   it('sews an edge of the mirrored half of a folded piece, with undo and redo (ticket 36)', async () => {
@@ -137,7 +143,7 @@ describe('Seams', () => {
     toasts.clear();
     engine.dispatch({ type: 'clearFold', piece: first.id });
     expect(seams.list.map((s) => s.tag)).toEqual(['S2']);
-    expect(messages()).toEqual([['info', '1 seam was removed.']]);
+    expect(messages()).toEqual([['info', 'Toile removed 1 seam.']]);
   });
 
   it('a seam between two folded pieces sews its mirror too (ticket 36)', async () => {
@@ -175,21 +181,35 @@ describe('Seams', () => {
     expect(removedSeamsMessage(command, before, two)).toBeNull();
     engine.dispatch({ type: 'deletePieces', pieces: [first.id] });
     const after = engine.snapshot;
-    expect(removedSeamsMessage({ type: 'deletePieces', pieces: [first.id] }, two, after)).toBe('2 seams were removed.');
+    expect(removedSeamsMessage({ type: 'deletePieces', pieces: [first.id] }, two, after)).toBe('Toile removed 2 seams.');
     expect(removedSeamsMessage({ type: 'undo' }, two, after)).toBeNull();
     expect(removedSeamsMessage({ type: 'deleteSeams', seams: [] }, two, after)).toBeNull();
   });
 });
 
+/** Side A is one edge after a sideA click; Undo steps back to no side A, Redo forward again (the steps are in Rust). */
 class FakeSewCanvas implements SewCanvas {
   calls: string[] = [];
   state: SewSnapshot = NO_SEW;
   result: SewClick = { kind: 'sideA' };
+  static readonly SIDE_A: SewSnapshot = { ...NO_SEW, side: 'b', length: 100, segments: 1, undo: 'edge' };
   sewClick(x: number, y: number, tolerance: number, extend: boolean): SewClick {
     this.calls.push(`click ${x} ${y} ${tolerance} ${extend}`);
-    if (this.result.kind === 'sideA') this.state = { ...NO_SEW, side: 'b', length: 100, segments: 1 };
+    if (this.result.kind === 'sideA') this.state = FakeSewCanvas.SIDE_A;
     if (this.result.kind === 'sew') this.state = NO_SEW;
     return this.result;
+  }
+  sewUndo() {
+    this.calls.push('undo');
+    if (this.state.undo === null) return false;
+    this.state = { ...NO_SEW, redo: 'edge' };
+    return true;
+  }
+  sewRedo() {
+    this.calls.push('redo');
+    if (this.state.redo === null) return false;
+    this.state = FakeSewCanvas.SIDE_A;
+    return true;
   }
   sewHover(x: number, y: number) {
     this.calls.push(`hover ${x} ${y}`);
@@ -220,6 +240,18 @@ const pointer = (x: number, init: Partial<ToolPointer> = {}): ToolPointer => ({
   ...init,
 });
 
+/** A Sew tool on a fake canvas, in Tools with the Sew tool active. */
+function sewTools() {
+  const tool = new SewTool({ canEdit: true, sew: () => true }, () => 8);
+  const canvas = new FakeSewCanvas();
+  tool.attach(canvas);
+  const tools = new Tools({ canEdit: true, selected: [], select: () => {}, addPiece: () => true });
+  tools.sew = tool;
+  tools.setTool('sew');
+  canvas.calls = [];
+  return { tool, tools, canvas };
+}
+
 describe('SewTool', () => {
   it('picks side A, then sends the seam command of side B', () => {
     const sent: Command[] = [];
@@ -230,7 +262,7 @@ describe('SewTool', () => {
     expect(canvas.calls).toEqual(['click 10 5 8 true']);
     expect(tool.state).toMatchObject({ side: 'b', segments: 1 });
     expect(sewHint(tool.state)).toBe(
-      'Side A: 1 edge, 100.0 mm. Click an edge for side B, or the next edge to add it to side A. Esc cancels.',
+      'Side A: 1 edge, 100.0 mm. Click or tap an edge for side B, or the next edge to add it to side A. Select Cancel (Esc) to stop.',
     );
     const command: Command = { type: 'deleteSeams', seams: [] };
     canvas.result = { kind: 'sew', command };
@@ -241,12 +273,12 @@ describe('SewTool', () => {
   });
 
   it('Esc cancels side A; without side A it leaves the key to others', () => {
-    const tool = new SewTool({ canEdit: true, sew: () => true }, () => 8);
-    const canvas = new FakeSewCanvas();
-    tool.attach(canvas);
-    expect(tool.keydown(key('Escape'))).toBe(false);
+    const { tool, tools, canvas } = sewTools();
+    expect(tool.picking).toBe(false);
+    expect(tools.keydown(key('Escape'))).toBe(false);
     tool.tap(pointer(10));
-    expect(tool.keydown(key('Escape'))).toBe(true);
+    expect(tool.picking).toBe(true);
+    expect(tools.keydown(key('Escape'))).toBe(true);
     expect(canvas.calls).toContain('cancel');
     expect(tool.state).toEqual(NO_SEW);
   });
@@ -260,11 +292,32 @@ describe('SewTool', () => {
     expect(canvas.calls).toEqual([]);
   });
 
+  it('Undo steps back side A, Redo picks it again (ticket 43); the Tools give the overlay and the steps', () => {
+    const { tool, tools, canvas } = sewTools();
+    const labels = () => [tools.activeDraft?.undoLabel, tools.activeDraft?.redoLabel];
+    expect([overlayButtons(tools), ...labels()]).toEqual([null, null, null]);
+    tool.tap(pointer(10));
+    expect(overlayButtons(tools), 'Cancel only').toEqual(['cancel']);
+    expect(labels()).toEqual(['draft.sewEdge', null]);
+    expect(tools.activeDraft?.undo()).toBe(true);
+    expect(canvas.calls.at(-1)).toBe('undo');
+    expect(tool.state.side).toBe('a');
+    expect(overlayButtons(tools), 'no side A: no overlay').toBeNull();
+    expect(labels()).toEqual([null, 'draft.sewEdge']);
+    expect(tools.activeDraft?.redo()).toBe(true);
+    expect(tool.state.side).toBe('b');
+    // Cancel (the overlay button and Esc) forgets side A.
+    canvas.calls = [];
+    expect(press(tools, 'cancel')).toBe(true);
+    expect(canvas.calls).toContain('cancel');
+    expect(overlayButtons(tools)).toBeNull();
+  });
+
   it('tells the person what to click', () => {
     expect(sewHint(NO_SEW)).toBe('Click or tap an edge for side A, or click two points of an outline.');
-    expect(sewHint({ ...NO_SEW, point: true })).toBe('Click the last point of side A. Esc cancels.');
-    expect(sewHint({ side: 'b', point: true, length: 100, segments: 1, tag: 'S1' })).toBe(
-      'Click the last point of side B. Esc cancels.',
+    expect(sewHint({ ...NO_SEW, point: true })).toBe('Click or tap the last point of side A. Select Cancel (Esc) to stop.');
+    expect(sewHint({ side: 'b', point: true, length: 100, segments: 1, tag: 'S1', undo: null, redo: null })).toBe(
+      'Click or tap the last point of side B. Select Cancel (Esc) to stop.',
     );
   });
 });

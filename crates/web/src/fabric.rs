@@ -32,6 +32,8 @@ const FABRIC_TYPES: &'static str = r##"
 export interface FabricPreset {
   /** The key that addFabric takes. The app's catalogs have its name (`preset.<key>.name`), where its values come from (`preset.<key>.source`) and which values are assumed (`preset.<key>.assumed`). */
   key: string;
+  /** The key of its fabric type (fabricTypes(), ticket 45): the library shows it under that type's heading (`fabricTypeHeading.<key>` in the catalogs), in the types' order. */
+  family: string;
   /** A typical color, sRGB "#rrggbb". */
   color: string;
   /** The values in the solver's units (bending in µN·m). */
@@ -119,6 +121,7 @@ export interface LabCantilever {
 #[serde(rename_all = "camelCase")]
 struct PresetInfo {
     key: &'static str,
+    family: &'static str,
     color: &'static str,
     properties: FabricProperties,
     bending_length: (f64, f64),
@@ -134,6 +137,7 @@ pub fn fabric_presets() -> Result<JsValue, JsError> {
             let properties = preset.properties();
             PresetInfo {
                 key: preset.key,
+                family: preset.family.key,
                 color: preset.color,
                 properties,
                 bending_length: properties.bending_lengths(),
@@ -262,7 +266,7 @@ impl ViewportCanvas {
     // ---- For tests only (the browser test's GPU check of the lab); not used by the UI.
 
     /// The cantilever lab test of ticket 25 (`toile_sim::lab::Cantilever`) for the preset `key`,
-    /// a strip along the warp (`warp`) or the weft, at a mesh edge of 1/8 of its bending length:
+    /// a strip along the warp (`warp`) or the weft, at the lab's mesh edge (`Cantilever::edge`):
     /// `frames` frames on the GPU and on the CPU reference, from a start bent less and a start
     /// bent more than the rest shape. Resolves to a `LabCantilever`. Does not touch the cloth.
     #[wasm_bindgen(js_name = labCantilever, unchecked_return_type = "Promise<LabCantilever>")]
@@ -275,7 +279,8 @@ impl ViewportCanvas {
         let fabric = Fabric::preset(key)
             .ok_or_else(|| JsError::new(&format!("No fabric preset \"{key}\"")))?;
         let c = Cantilever::bending_length(&fabric, warp);
-        let strip = Cantilever::new(fabric, warp, c / 8.0);
+        let edge = Cantilever::edge(&fabric, warp);
+        let strip = Cantilever::new(fabric, warp, edge);
         let params = SimParams::INTERACTIVE;
         let device = self.gpu.device.clone();
         let queue = self.gpu.queue.clone();
@@ -309,17 +314,13 @@ impl ViewportCanvas {
                 let bytes = read
                     .await
                     .map_err(|e| JsError::new(&format!("Cannot read the strip: {e}")))?;
-                let floats: Vec<f32> = bytemuck::pod_collect_to_vec(&bytes);
-                let x: Vec<glam::Vec3> = floats
-                    .chunks_exact(4)
-                    .map(|p| glam::Vec3::new(p[0], p[1], p[2]))
-                    .collect();
+                let x = toile_sim::gpu::vec3_positions(&bytes);
                 gpu[i] = strip.angle(&x, &slots[i]);
             }
             to_js(&LabResult {
                 preset,
                 bending_length: c,
-                edge: c / 8.0,
+                edge,
                 vertices,
                 frames,
                 expected: Cantilever::expected(),

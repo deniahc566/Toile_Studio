@@ -9,7 +9,7 @@ use crate::id::{IdSource, PieceId};
 use crate::piece::{Piece, clean_name};
 use crate::snapshot::{PieceSnapshot, PointSnapshot, ProjectSnapshot, SegmentSnapshot};
 
-/// One garment project: its pieces, seams and fabrics, and later its avatar.
+/// One garment project: its pieces, seams and fabrics, and its mannequin's measurements.
 ///
 /// `Clone` is cheap: the pieces are shared until a command changes one (`Arc::make_mut`). The
 /// undo history keeps such copies.
@@ -29,6 +29,13 @@ pub(crate) struct Project {
     /// In the order they were added (ticket 18, `fabric.rs`). A piece refers to one by its ID.
     #[serde(default)]
     pub(crate) fabrics: Vec<crate::fabric::Fabric>,
+    /// The mannequin's measurements (ticket 44, `mannequin.rs`). An older file has the default.
+    #[serde(default)]
+    pub(crate) mannequin: toile_avatar::Measurements,
+    /// Whether the cloth collides with itself and its other pieces (ticket 46, `layer.rs`). Off by
+    /// default; written only when on.
+    #[serde(default, skip_serializing_if = "crate::layer::is_off")]
+    pub(crate) cloth_collision: bool,
 }
 
 impl Project {
@@ -39,6 +46,8 @@ impl Project {
             pieces: Vec::new(),
             seams: Vec::new(),
             fabrics: Vec::new(),
+            mannequin: toile_avatar::Measurements::DEFAULT,
+            cloth_collision: false,
         }
     }
 
@@ -73,6 +82,11 @@ impl Project {
             placement @ (Command::PlacePieces { .. }
             | Command::SetPlacement { .. }
             | Command::UnplacePieces { .. }) => self.apply_placement(placement),
+            // The mannequin's measurements (ticket 44): mannequin.rs.
+            mannequin @ Command::SetMannequin { .. } => self.apply_mannequin(mannequin),
+            // The layer of a piece and the cloth collision (ticket 46): layer.rs.
+            Command::SetPieceLayer { pieces, layer } => self.apply_layer(&pieces, layer),
+            Command::SetClothCollision { on } => Ok(self.apply_cloth_collision(on)),
             // Seam allowance (ticket 07): allowance.rs.
             allowance @ (Command::SetAllowance { .. } | Command::SetSegmentAllowance { .. }) => {
                 self.apply_allowance(allowance)
@@ -99,6 +113,12 @@ impl Project {
             Command::AddSeam { .. } | Command::FlipSeam { .. } | Command::DeleteSeams { .. } => {
                 self.apply_seam(command, ids)
             }
+            // Darts and pleats (ticket 47): darts.rs.
+            darts @ (Command::AddDart { .. }
+            | Command::SetDart { .. }
+            | Command::AddPleat { .. }
+            | Command::SetPleat { .. }
+            | Command::DeleteDartsAndPleats { .. }) => self.apply_darts(darts, ids),
             // Internal lines, notches and the grainline (ticket 08): marks.rs.
             marks @ (Command::AddInternalLine { .. }
             | Command::DeleteInternalLines { .. }
@@ -177,14 +197,20 @@ impl Project {
         ProjectSnapshot {
             name: self.name.clone(),
             piece_count: self.pieces.len(),
-            pieces: self.pieces.iter().map(piece_snapshot).collect(),
+            pieces: self
+                .pieces
+                .iter()
+                .map(|piece| piece_snapshot(piece, &self.fabrics))
+                .collect(),
             seams: self.seam_snapshots(),
             fabrics: self.fabric_snapshots(),
+            mannequin: self.mannequin,
+            cloth_collision: self.cloth_collision,
         }
     }
 }
 
-fn piece_snapshot(piece: &Arc<Piece>) -> PieceSnapshot {
+fn piece_snapshot(piece: &Arc<Piece>, fabrics: &[crate::fabric::Fabric]) -> PieceSnapshot {
     // The sizes of the whole piece: a folded piece with its mirrored half (ticket 09).
     let path = piece.full_path();
     let bounds = path.bounds();
@@ -202,10 +228,16 @@ fn piece_snapshot(piece: &Arc<Piece>) -> PieceSnapshot {
         notches: crate::marks::notch_snapshots(piece),
         grainline: crate::marks::grainline_snapshot(piece),
         mesh_edge_length: piece.mesh_edge_length(),
+        mesh_edge_limit: crate::fabric::piece_fabric(fabrics, piece.fabric())
+            .0
+            .mesh_edge_limit(),
         placement: piece.placement().cloned(),
         fold: piece.fold(),
         allowance: crate::allowance::allowance_snapshot(piece),
         fabric: piece.fabric(),
+        layer: piece.layer(),
+        darts: crate::darts::dart_snapshots(piece),
+        pleats: crate::darts::pleat_snapshots(piece),
     }
 }
 

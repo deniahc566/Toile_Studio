@@ -7,6 +7,7 @@
 //! ([`PatternCanvas`]) has its own surface on that device. A canvas reads the engine directly
 //! (shared `Rc`), so the pattern never goes through JavaScript.
 
+mod avatar;
 mod cloth;
 mod cloth_drag;
 mod cloth_wire;
@@ -20,6 +21,7 @@ mod gpu;
 mod meshes;
 mod pattern_allowance;
 mod pattern_canvas;
+mod pattern_darts;
 mod pattern_edit;
 mod pattern_fold;
 mod pattern_marks;
@@ -61,6 +63,15 @@ export type NotchId = number;
 
 /** A stable fabric ID (ticket 18), from the same counter. */
 export type FabricId = number;
+
+/** A stable dart ID (ticket 47), from the same counter. */
+export type DartId = number;
+
+/** A stable pleat ID (ticket 47), from the same counter. */
+export type PleatId = number;
+
+/** A knife pleat (one fold) or a box pleat (two folds that turn away from each other). */
+export type PleatKind = "knife" | "box";
 
 /** The physical properties of a fabric (ticket 18): the solver's units, except bending. */
 export interface FabricProperties {
@@ -165,6 +176,16 @@ export type Command =
   | { type: "clearFold"; piece: PieceId }
   /** A folded piece becomes a normal piece with the full outline; the mirrored half gets new IDs. */
   | { type: "unfold"; piece: PieceId }
+  /** A dart on a straight outline segment (ticket 47): its middle `position` mm from the segment's start point, `width` mm between its legs, its apex `length` mm into the piece, turned `angle` degrees from square to the edge (positive toward the segment's end). One undo step. */
+  | { type: "addDart"; segment: PointId; position: number; width: number; length: number; angle: number }
+  /** New numbers for a dart (`position` from the start of its edge: the outline point before the dart). A drag along its edge sends it in a gesture. */
+  | { type: "setDart"; dart: DartId; position: number; width: number; length: number; angle: number }
+  /** A pleat on a straight outline segment (ticket 47): its middle `position` mm from the segment's start point, `depth` mm between its fold lines, the fold lines `length` mm into the piece. `reverse`: a knife pleat folds toward the segment's start, a box pleat is inverted. One undo step. */
+  | { type: "addPleat"; segment: PointId; position: number; kind: PleatKind; depth: number; length: number; reverse?: boolean }
+  /** New numbers for a pleat (`position` from the start of its edge). Another kind gets new points. */
+  | { type: "setPleat"; pleat: PleatId; position: number; kind: PleatKind; depth: number; length: number; reverse?: boolean }
+  /** Delete darts and pleats: each dart closes, each edge is one segment again. One undo step for all of them. */
+  | { type: "deleteDartsAndPleats"; darts?: DartId[]; pleats?: PleatId[] }
   /** The target edge length of the pieces' meshes, mm (5 to 100). One undo step. */
   | { type: "setMeshEdgeLength"; pieces: PieceId[]; length: number }
   /** Put pieces on an arrangement point of the avatar (ticket 14; point null: each on the point its name suggests). A placed piece keeps its offset, rotation and flip; its shift goes back to 0. */
@@ -173,6 +194,10 @@ export type Command =
   | { type: "setPlacement"; piece: PieceId; placement: Placement }
   /** Take pieces off the avatar ("Remove from avatar"). */
   | { type: "unplacePieces"; pieces: PieceId[] }
+  | { type: "setMannequin"; mannequin: Mannequin }
+  /** Put pieces on a layer (ticket 46; 0 to 9): where pieces of the cloth overlap, a piece of a higher layer stays outside one of a lower layer. One undo step. */
+  | { type: "setPieceLayer"; pieces: PieceId[]; layer: number }
+  | { type: "setClothCollision"; on: boolean }
   /** The seam allowance of pieces, mm (ticket 07; 0 to 100, 0: none). One undo step. */
   | { type: "setAllowance"; pieces: PieceId[]; width: number }
   /** Give outline segments (by their start points) a seam allowance of their own, mm, or (width null) their piece's again. One undo step. */
@@ -215,6 +240,18 @@ export interface ProjectSnapshot {
   seams: SeamSnapshot[];
   /** The fabrics of the project (ticket 18), in the order they were added. */
   fabrics: FabricSnapshot[];
+  /** The mannequin's measurements (ticket 44). */
+  mannequin: Mannequin;
+  /** Whether the cloth collides with itself and its other pieces (ticket 46; on by default). */
+  clothCollision: boolean;
+}
+
+/** The mannequin's measurements, cm (ticket 44; toile_avatar::Measurements). Ranges: mannequinRanges(). */
+export interface Mannequin {
+  height: number;
+  bust: number;
+  waist: number;
+  hip: number;
 }
 
 /** A fabric of the project (ticket 18). */
@@ -254,6 +291,8 @@ export interface PieceSnapshot {
   grainline: GrainlineSnapshot;
   /** The target edge length of the piece's mesh, mm (saved in the file). */
   meshEdgeLength: number;
+  /** The longest mesh edge length with which the piece drapes as it should, mm: the limit of its fabric (meshEdgeLimit of its project fabric, else of the default fabric; the inspector warns above it). Not saved. */
+  meshEdgeLimit: number;
   /** Where the piece is on the avatar (ticket 14), or null: not in the 3D view. */
   placement: Placement | null;
   /** The fold line (ticket 09): an outline segment by its start point, or null. */
@@ -262,6 +301,44 @@ export interface PieceSnapshot {
   allowance: AllowanceSnapshot;
   /** The fabric of the piece (ticket 18), or null: the default fabric (defaultFabricPreset()). */
   fabric: FabricId | null;
+  /** The darts and pleats (ticket 47), in the order they were added. */
+  darts: DartSnapshot[];
+  pleats: PleatSnapshot[];
+  /** Its layer in the cloth (ticket 46): 0 to 9, 0 by default. */
+  layer: number;
+}
+
+/** A dart (ticket 47): three outline points in a row (its legs meet at the apex) and its numbers, mm and degrees. Its edge runs from the outline point before the dart to the point after it. */
+export interface DartSnapshot {
+  id: DartId;
+  piece: PieceId;
+  /** The length of its edge line. */
+  edgeLength: number;
+  /** From the start of its edge along it to the middle of the dart. */
+  position: number;
+  /** Between the legs on the edge. */
+  width: number;
+  /** From the middle on the edge to the apex. */
+  length: number;
+  /** The turn of the apex from square to the edge, degrees (positive toward the edge's end). */
+  angle: number;
+}
+
+/** A pleat (ticket 47): outline points on an edge and its numbers, mm. Its edge runs from the outline point before its points to the point after them. */
+export interface PleatSnapshot {
+  id: PleatId;
+  piece: PieceId;
+  kind: PleatKind;
+  /** A knife pleat folds toward the start of its edge; a box pleat is inverted. */
+  reverse: boolean;
+  points: PointId[];
+  edgeLength: number;
+  /** From the start of its edge along it to the middle of the pleat. */
+  position: number;
+  /** Between two fold lines. */
+  depth: number;
+  /** The length of the fold lines as given (inside the piece they can be shorter). */
+  length: number;
 }
 
 /** An open path of its own points inside the piece. Its points and segments have the shape of the outline's. */
@@ -404,6 +481,12 @@ pub(crate) fn message_error(message: &toile_engine::Message) -> JsValue {
     error.into()
 }
 
+/// The highest layer of a piece (ticket 46, `toile_engine::MAX_LAYER`).
+#[wasm_bindgen(js_name = maxLayer)]
+pub fn max_layer() -> u32 {
+    toile_engine::MAX_LAYER
+}
+
 /// Every key of the app's catalogs that the engine gives (ticket 39): the messages (the mesher's
 /// too), the undo labels, the names of values in a sentence, and the texts of the fabric presets
 /// and types, and the names of the avatar's placement points. The
@@ -417,9 +500,9 @@ pub fn message_keys() -> Vec<String> {
         .map(str::to_owned)
         .chain(toile_engine::message::data_keys())
         .chain(
-            toile_avatar::arrange::points()
+            toile_avatar::arrange::KEYS
                 .iter()
-                .map(|point| format!("placementPoint.{}", point.key)),
+                .map(|key| format!("placementPoint.{key}")),
         )
         .collect()
 }

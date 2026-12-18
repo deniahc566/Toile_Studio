@@ -1,6 +1,6 @@
 // The list of My fabrics in the app (ticket 35): reads it from storage, and each change goes to
 // storage first, then to the list. Without storage (no OPFS) the list is empty and `available` is false.
-import { reasonOf, t, type MessageKey } from '../i18n/i18n.svelte.js';
+import { errorText, t, type MessageKey } from '../i18n/i18n.svelte.js';
 import { toast } from '@toile/ui';
 import type { FabricSnapshot } from '../generated/toile_web.js';
 import type { FabricStorage, MyFabric } from '../storage/types.js';
@@ -72,6 +72,6 @@ export class MyFabrics {
 
   #failed(key: MessageKey, error: unknown): void {
     console.error(error);
-    toast(t(key, { reason: reasonOf(error) }), { tone: 'danger' });
+    toast(t(key, { reason: errorText(error, 'storage.failed') }), { tone: 'danger' });
   }
 }

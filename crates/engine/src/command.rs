@@ -3,9 +3,9 @@ use serde::{Deserialize, Serialize};
 use crate::edit::{HandleEnd, SegmentKind};
 use crate::fabric::FabricProperties;
 use crate::geometry::Point;
-use crate::id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
+use crate::id::{DartId, FabricId, InternalLineId, NotchId, PieceId, PleatId, PointId, SeamId};
 use crate::measure::FabricMeasurements;
-use crate::piece::GrainPlacement;
+use crate::piece::{GrainPlacement, PleatKind};
 use crate::placement::Placement;
 use crate::seam::EdgeSpan;
 
@@ -106,6 +106,58 @@ pub enum Command {
     /// points, and copies of the internal lines and notches with new IDs.
     Unfold { piece: PieceId },
 
+    // Darts and pleats (ticket 47). See `darts.rs`, `piece/darts.rs`, `piece/pleats.rs`.
+    /// Add a dart on a straight outline segment: its middle at `position` mm from the segment's
+    /// start point, `width` mm between its legs on the edge, its apex `length` mm into the piece,
+    /// turned `angle` degrees from square to the edge (positive toward the segment's end).
+    AddDart {
+        segment: PointId,
+        position: f64,
+        width: f64,
+        length: f64,
+        angle: f64,
+    },
+    /// Give a dart new numbers (as `AddDart`; `position` from the start of its edge). A drag of a
+    /// dart along its edge sends it in a gesture.
+    SetDart {
+        dart: DartId,
+        position: f64,
+        width: f64,
+        length: f64,
+        angle: f64,
+    },
+
+    /// Add a pleat on a straight outline segment: its middle at `position` mm from the segment's
+    /// start point, `depth` mm between its fold lines, the fold lines `length` mm into the piece.
+    /// `reverse`: a knife pleat folds toward the segment's start; a box pleat is inverted.
+    AddPleat {
+        segment: PointId,
+        position: f64,
+        kind: PleatKind,
+        depth: f64,
+        length: f64,
+        #[serde(default)]
+        reverse: bool,
+    },
+    /// Give a pleat new numbers (as `AddPleat`; `position` from the start of its edge).
+    SetPleat {
+        pleat: PleatId,
+        position: f64,
+        kind: PleatKind,
+        depth: f64,
+        length: f64,
+        #[serde(default)]
+        reverse: bool,
+    },
+    /// Delete darts and pleats: each dart closes, each edge is one segment again (one undo step for
+    /// all of them).
+    DeleteDartsAndPleats {
+        #[serde(default)]
+        darts: Vec<DartId>,
+        #[serde(default)]
+        pleats: Vec<PleatId>,
+    },
+
     /// Give pieces a mesh edge length (mm, from 5 to 100): the target edge length of their
     /// triangle mesh (ticket 11, `mesh_edge.rs`). One undo step for all the pieces.
     SetMeshEdgeLength { pieces: Vec<PieceId>, length: f64 },
@@ -126,6 +178,19 @@ pub enum Command {
     },
     /// Take pieces off the avatar ("Remove from avatar").
     UnplacePieces { pieces: Vec<PieceId> },
+
+    /// Give the project's mannequin these measurements (ticket 44, `mannequin.rs`; cm, each in
+    /// its range). The avatar, its placement points and the cloth follow.
+    SetMannequin {
+        mannequin: toile_avatar::Measurements,
+    },
+    /// Put pieces on a layer (ticket 46, `layer.rs`; 0 to 9): where pieces of the cloth overlap,
+    /// a piece of a higher layer stays outside one of a lower layer. One undo step for all the
+    /// pieces.
+    SetPieceLayer { pieces: Vec<PieceId>, layer: u32 },
+    /// Turn the project's cloth collision on or off (ticket 46, `layer.rs`): on, the cloth
+    /// collides with itself and with its other pieces; off, only with the avatar.
+    SetClothCollision { on: bool },
 
     // Seam allowance (ticket 07). See `allowance.rs`.
     /// The seam allowance of pieces, mm (0 to 100; 0: none). One undo step for all the pieces.

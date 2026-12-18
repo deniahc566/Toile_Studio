@@ -36,10 +36,13 @@ use crate::command::Command;
 use crate::error::CommandError;
 use crate::id::{FabricId, IdSource, PieceId};
 use crate::measure::FabricMeasurements;
+use crate::mesh_edge::MIN_MESH_EDGE_LENGTH;
 use crate::piece::clean_name;
 use crate::project::Project;
 
-pub use crate::presets::{Bending, DEFAULT_PRESET, FabricPreset, PRESETS, Shear, Stretch, preset};
+pub use crate::presets::{
+    Bending, BendingFrom, DEFAULT_PRESET, FabricPreset, PRESETS, Shear, Stretch, preset,
+};
 
 /// Standard gravity, m/s²: a gram-force is 9.80665 mN.
 pub const STANDARD_GRAVITY: f64 = 9.80665;
@@ -190,7 +193,29 @@ impl FabricProperties {
         let c = |b: f64| (b * 1.0e-6 / w).cbrt() * 1.0e3;
         (c(self.bend_warp), c(self.bend_weft))
     }
+
+    /// The longest mesh edge length (mm) with which the fabric drapes within 10 points of its
+    /// drape on a 5 mm mesh (the drape lab, `crates/sim/tests/lab.rs`, tickets 38 and 45; the
+    /// inspector warns above it). With c the longer bending length: 1.8 × c, rounded (a limp
+    /// fabric drapes too stiffly on a coarser mesh: up to +28 points at 30 and 40 mm), but 19 mm
+    /// for c from 19.5 to 31 mm (those drape too softly at 20 mm: −7 to −12 points; at 30 and
+    /// 40 mm, and above 31 mm, within 9), and at least [`MIN_MESH_EDGE_LENGTH`].
+    pub fn mesh_edge_limit(&self) -> f64 {
+        let (warp, weft) = self.bending_lengths();
+        let c = warp.max(weft);
+        let limit = if (SOFT_BAND.0..=SOFT_BAND.1).contains(&c) {
+            SOFT_BAND_LIMIT
+        } else {
+            (1.8 * c).round()
+        };
+        limit.max(MIN_MESH_EDGE_LENGTH)
+    }
 }
+
+/// The longer bending lengths (mm) that drape too softly at the 20 mm default (ticket 45), and
+/// their mesh edge limit (mm): see [`FabricProperties::mesh_edge_limit`].
+const SOFT_BAND: (f64, f64) = (19.5, 31.0);
+const SOFT_BAND_LIMIT: f64 = 19.0;
 
 /// The solver's stretch stiffness (N/m, on the Green strain) for a measured point of a
 /// load–strain curve: a strip under the tension `load` (N/m) stretches `strain` (0.03 for 3 %).
@@ -524,6 +549,46 @@ mod tests {
     use super::*;
     use crate::geometry::Point;
     use crate::{Engine, Snapshot};
+
+    /// The rule of the mesh edge limit (tickets 38 and 45), and each piece's limit in the
+    /// snapshot: its fabric's (ticket 63: the app's proposal and warning take it from there).
+    #[test]
+    fn each_piece_has_the_mesh_edge_limit_of_its_fabric() {
+        // 11.768 µN·m at 150 g/m² is a bending length of 20 mm.
+        let base = FabricProperties {
+            bend_warp: 11.768,
+            bend_weft: 11.768 / 8.0,
+            density: 150.0,
+            ..crate::preset(crate::DEFAULT_PRESET).unwrap().properties()
+        };
+        let limit = |bend_warp: f64, bend_weft: f64, density: f64| {
+            FabricProperties {
+                bend_warp,
+                bend_weft,
+                density,
+                ..base
+            }
+            .mesh_edge_limit()
+        };
+        // 1.8 × the longer bending length, rounded, but 19 mm for 19.5–31 mm; at least 5 mm.
+        assert_eq!(limit(11.768 * 0.9, 11.768 / 8.0, 150.0), 35.0);
+        assert_eq!(base.mesh_edge_limit(), 19.0);
+        assert_eq!(limit(11.768 * 8.0, 11.768 / 8.0, 150.0), 72.0);
+        assert_eq!(limit(0.01, 0.01, 2000.0), 5.0);
+
+        let (mut engine, pieces) = engine_with_pieces(2);
+        engine
+            .apply(Command::AddFabric {
+                preset: "denim".into(),
+                name: "Denim".into(),
+                pieces: vec![pieces[1]],
+            })
+            .unwrap();
+        let project = engine.snapshot().project.unwrap();
+        let of = |key: &str| crate::preset(key).unwrap().properties().mesh_edge_limit();
+        assert_eq!(project.pieces[0].mesh_edge_limit, of(crate::DEFAULT_PRESET));
+        assert_eq!(project.pieces[1].mesh_edge_limit, of("denim"));
+    }
 
     fn engine_with_pieces(count: usize) -> (Engine, Vec<PieceId>) {
         let mut engine = Engine::new();

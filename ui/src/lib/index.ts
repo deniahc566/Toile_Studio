@@ -32,6 +32,7 @@ export { default as Inspector } from './components/Inspector.svelte';
 export { default as InspectorSection } from './components/InspectorSection.svelte';
 export { default as Prop } from './components/Prop.svelte';
 export { default as Tooltip } from './components/Tooltip.svelte';
+export { default as Popover } from './components/Popover.svelte';
 export { default as Dialog } from './components/Dialog.svelte';
 export { default as ConfirmDialog } from './components/ConfirmDialog.svelte';
 
@@ -59,13 +60,13 @@ export { toolIconNodes, toolIconNames, type ToolIconName, type IconNode } from '
 export { toast, toasts, ToastQueue, MAX_TOASTS } from './toast.svelte.js';
 export type { ToastItem, ToastOptions, ToastTone, ToastAction } from './toast.svelte.js';
 export { longPress } from './long-press.js';
-export { isShortcutBlocked } from './shortcuts.js';
+export { isShortcutBlocked, isTextField, type ShortcutKey } from './shortcuts.js';
 export { evaluate, format, clamp, roundTo, decimalsOf } from './numeric.js';
-export { getToileSettings, getLocale, type ToileSettings, type Theme, type Density, type DensitySetting } from './context.js';
+export { getToileSettings, getUiText, type ToileSettings, type Theme, type Density, type DensitySetting, type UiText } from './context.js';
 export {
-  LOCALES,
   browserLocale,
   isLocale,
+  formatCount,
   formatNumber,
   formatPlain,
   interpolate,

@@ -2,20 +2,22 @@
 
 All text in Toile follows ASD-STE100 Simplified Technical English, Issue 9 (January 2025). The standard is free from ASD on request. Many people who use Toile read English as a second language; STE makes each sentence mean one thing.
 
+`app/src/tests/i18n.test.ts` checks the rules that a test can check in `en.ts` (marked ✓ below; ticket 62). A procedural sentence is one that starts with an instruction verb. The sources of the library fabrics (`preset.*`, `source.*`) are references and are not checked.
+
 ## Rules we apply
 
 | Rule | In Toile |
 |---|---|
 | One instruction per sentence | "Select two edges. Then select Sew edges." |
-| Procedural sentences: 20 words or fewer | Tooltips, help text, empty states, error text |
-| Descriptive sentences: 25 words or fewer | Help pages, onboarding |
+| Procedural sentences: 20 words or fewer (✓) | Tooltips, help text, empty states, error text |
+| Descriptive sentences: 25 words or fewer (✓) | Help pages, onboarding |
 | Imperative for instructions | "Add a notch", not "You can add a notch" |
 | Active voice | "Toile saved the pattern as tee-v3.dxf.", not "The pattern was saved." |
 | Simple tenses only (present, past, future) | No "has been", no "would" |
-| No -ing forms except in technical names | "Drape active", not "Simulating" |
+| No -ing forms except in technical names (✓: bending, shirting, suiting) | "Cloth active", not "Simulating"; "Save in progress", not "Saving" |
 | Articles before nouns where possible | "Delete the piece" |
 | Noun clusters of three words or fewer | "Mesh edge length" is the limit |
-| No contractions | "do not", never "don't" |
+| No contractions (✓) | "do not", never "don't" |
 | One word, one meaning | "piece" is always a pattern piece; never "part", "panel" or "shape" |
 | Warnings first | Put the condition before the instruction: "If the seam is open, close it first." |
 
@@ -71,7 +73,7 @@ Check each new word against the Issue 9 dictionary before it goes into the produ
 | Simulate, simulating | Drape, Drape active |
 | Panel (for a piece) | Piece |
 | OK, Yes, Submit | The name of the result: "Delete piece" |
-| Please, simply, just | (nothing) |
+| Please, simply, just (✓) | (nothing) |
 
 # Tiếng Việt: simple Vietnamese (ticket 39)
 
@@ -129,7 +131,7 @@ The final glossary of ticket 39 (2026-12-17), with its sources in the ticket fil
 | placement point | điểm đặt |
 | mesh edge length | độ dài cạnh lưới |
 | fit map (strain) | bản đồ độ giãn |
-| My fabrics, Library fabrics, In this project | Vải của tôi, Vải mẫu, Trong dự án này |
+| My fabrics, the library ("Library"), In this project | Vải của tôi, Vải mẫu, Trong dự án này |
 | project | dự án |
 | undo, redo | hoàn tác, làm lại |
 | open, save, import, export | mở, lưu, nhập, xuất |
@@ -163,6 +165,82 @@ These terms were not in the final glossary. No Vietnamese source was checked for
 | fits, tight, too tight (the fit map) | vừa, chật, quá chật | common words |
 | measurements, default fabric, color code | số đo, vải mặc định, mã màu | common words |
 | untitled, sample, front, back (pieces) | chưa đặt tên, mẫu, thân trước, thân sau | common words (pattern making) |
+| remove (the last point of a drawing), cancel, close (an outline) | bỏ ("Bỏ điểm cuối"), huỷ, đóng ("Đóng chi tiết") | common words, ticket 43; "xoá" is delete (a command), "bỏ" takes a point away from an outline that is not a piece yet |
+
+### Terms added in ticket 44 (the avatar's measurements)
+
+No Vietnamese source was checked (no web access): the user should review them. English uses the glossary's "avatar" for the section ("Avatar", "Change avatar measurements"), not "mannequin".
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| height, bust, waist, hip (body measurements) | chiều cao, vòng ngực, vòng eo, vòng mông | common words of pattern making (Vn, Ve, Vm); no source checked |
+| Reset measurements | Đặt lại số đo | as "Đặt lại góc nhìn" (Reset camera) |
+
+### Terms added for ticket 45: the library's fabrics (2026-12-17)
+
+The names of the fabrics of the library and its families. Where a Vietnamese fabric guide or shop uses the name, the table names it (found with a web search; the pages themselves could not be opened). The other names are trade names that no checked Vietnamese source gave: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| the library's headings (one per fabric type): Light wovens, Medium wovens, Knits, Suiting and wool, Heavy wovens | Dệt thoi mỏng, Dệt thoi vừa, Dệt kim, Vải may vest, len, Dệt thoi dày | the first words of the fabric types' names (ticket 26), plain words |
+| search (in a list) | tìm | common word |
+| stretch (a fabric with elastane), elastane, spandex | co giãn, elastane, spandex | hydrashop.vn ("kaki thun thì pha thêm sợi Spandex để tăng độ co giãn"); fibre names |
+| chiffon, georgette (polyester); voile (cotton) | voan chiffon, voan georgette; voan cotton | hydrashop.vn ("Voan bắt nguồn từ 'voile' trong tiếng Pháp – là một loại vải mỏng, trơn và nhẹ") |
+| organza (silk) | organza tơ tằm | trade name; no Vietnamese source checked |
+| taffeta | tafta | fptshop.com.vn ("Vải tafta là gì?": vải dệt trơn bóng, từ tơ tằm, sợi tổng hợp, acetate, polyester) |
+| crepe, viscose (rayon), oxford | crepe, rayon (viscose), oxford | trade names; no Vietnamese source checked |
+| linen | lanh (linen) | hydrashop.vn ("Lanh (linen)") |
+| khaki (cotton twill), stretch khaki | kaki, kaki thun | hydrashop.vn ("Kaki không thun", "kaki thun") |
+| corduroy, velvet | nhung tăm, nhung | trade names; no Vietnamese source checked |
+| canvas | canvas | hydrashop.vn lists "vải thô (canvas)" |
+| wool crepe, wool flannel, wool coating | len crepe, len flannel, dạ | fptshop.com.vn ("Vải dạ là gì?": dạ lông cừu, dạ tweed, dạ lì); "len crepe", "len flannel": trade names, no source checked |
+| cotton–spandex jersey | thun cotton 4 chiều | shop listings ("co giãn 4 chiều") |
+| piqué (a knit) | thun cá sấu | fptshop.com.vn ("Vải Lacoste, còn được gọi là vải thun cá sấu … áo polo") |
+| rib knit, interlock | thun gân, interlock | trade names; no Vietnamese source checked |
+| fleece, French terry | nỉ bông, nỉ da cá | hydrashop.vn ("Nỉ bông (nỉ cotton)"); "nỉ da cá": trade name, no source checked |
+| scuba (a double knit) | scuba | trade name; no Vietnamese source checked |
+
+### Terms added for ticket 64: the knits' bending (2026-12-17)
+
+Words of the knit presets' source texts. No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| estimate (a value) | ước lượng | common word; no source checked |
+| geometric mean | trung bình nhân | the school mathematics term |
+| median | trung vị | the school mathematics term |
+| check (a value against a measurement) | kiểm chứng | common word; no source checked |
+| patent application | đơn sáng chế | plain words (the law's term is "đơn đăng ký sáng chế"); no source checked |
+
+### Terms added for ticket 47: darts and pleats (2026-12-17)
+
+"Pen" and "ly" are in the final glossary. The words around them were not: no Vietnamese source was checked (no web access), so the user should review them. English uses the glossary's "dart" and "pleat", and "knife pleat", "box pleat", "apex", "legs" of a dart as the pattern-making terms.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| knife pleat, box pleat | ly dao, ly hộp | the words of the project's gap list (`.scratch/toile-mvp/gap-list.md`); no source checked |
+| apex (of a dart), legs (of a dart) | đầu pen, cạnh pen | plain words of pattern making; no source checked |
+| width, length, angle (of a dart) | độ rộng, độ dài, góc ("độ rộng pen") | common words |
+| depth (of a pleat), fold lines (of a pleat), the folds | độ sâu ("độ sâu ly"), đường gấp, nếp gấp | plain words; no source checked |
+| type (knife or box) | kiểu ("Kiểu ly") | common word |
+
+### Terms added in ticket 62 (the UI/UX pass for iPad)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| Settings (the header button and its panel) | Cài đặt | common word (iPadOS says "Cài đặt"); no source checked |
+| density (Auto, Compact, Touch) | mật độ (Tự động, Gọn, Cảm ứng) | plain words; no source checked |
+
+### Terms added for ticket 46: the layers and the collision of the cloth (2026-12-17)
+
+No Vietnamese source was checked (no web access): the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| layer (of a piece in the cloth: "Layer", "Layer 1", "Change layer") | lớp ("Lớp", "Lớp 1", "Đổi lớp") | common word; unchecked (no source) |
+| cloth collision, to collide ("Collide cloth with cloth", "Change cloth collision") | va chạm vải, va chạm ("Va chạm vải với vải", "Đổi va chạm vải") | common word (physics); unchecked (no source) |
 
 ## In the code
 

@@ -403,7 +403,13 @@ pub fn pick(
 
 /// The distance along the ray to the triangle (either side) and the hit point's barycentric
 /// weights of `b` and `c`, if the ray meets it.
-fn ray_triangle(origin: DVec3, direction: DVec3, a: DVec3, b: DVec3, c: DVec3) -> Option<[f64; 3]> {
+pub fn ray_triangle(
+    origin: DVec3,
+    direction: DVec3,
+    a: DVec3,
+    b: DVec3,
+    c: DVec3,
+) -> Option<[f64; 3]> {
     let (e1, e2) = (b - a, c - a);
     let p = direction.cross(e2);
     let det = e1.dot(p);

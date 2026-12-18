@@ -154,16 +154,16 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
           {t('seam.unequal', { tag: seam.tag, difference: formatLength(seam.difference) })}
         </p>
       {/if}
-      <div class="actions">
+      <div class="tl-section__actions">
         <Button icon={ArrowRightLeft} onclick={() => seams.flip(seam.id)}>{t('seam.flip')}</Button>
-        <Button variant="danger" icon={Trash2} onclick={() => seams.deleteSelected()}>{t('undo.deleteSeam')}</Button>
+        <Button variant="quiet-danger" icon={Trash2} onclick={() => seams.deleteSelected()}>{t('undo.deleteSeam')}</Button>
       </div>
     </InspectorSection>
   {:else if seams.selected.length > 1}
     <InspectorSection title={t('seam.title')}>
       <p class="empty">{t('seams.selected', { count: seams.selected.length })}</p>
-      <div class="actions">
-        <Button variant="danger" icon={Trash2} onclick={() => seams.deleteSelected()}>{t('undo.deleteSeams')}</Button>
+      <div class="tl-section__actions">
+        <Button variant="quiet-danger" icon={Trash2} onclick={() => seams.deleteSelected()}>{t('undo.deleteSeams')}</Button>
       </div>
     </InspectorSection>
   {/if}
@@ -239,11 +239,5 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    padding-top: var(--space-2);
   }
 </style>

@@ -1,5 +1,5 @@
 // App keyboard shortcuts with a modifier: Command (⌘) on Apple devices, Ctrl on the others.
-// Check isShortcutBlocked(event.target) from @toile/ui before you use these.
+// Check isShortcutBlocked(event.target, event) from @toile/ui before you use these.
 
 /** iPadOS Safari says "MacIntel", so this is also true on an iPad. */
 export const isApple: boolean =
@@ -45,4 +45,24 @@ export function modShiftShortcutLabel(key: string, apple = isApple): string {
 /** The hint for the key that deletes the selection: "⌫" or "Del". */
 export function deleteShortcutLabel(apple = isApple): string {
   return apple ? '⌫' : 'Del';
+}
+
+/** The hint for the Enter key (close a piece, add an internal line): "↩" or "Enter". */
+export function enterShortcutLabel(apple = isApple): string {
+  return apple ? '↩' : 'Enter';
+}
+
+/**
+ * True for Mod + Alt + the key at `code` ("KeyI"), with no Shift: ⌥⌘I on Apple devices (the
+ * inspector key of Apple's apps), Ctrl+Alt+I on the others. By key position: Option changes
+ * `event.key` on a Mac.
+ */
+export function isModAltCode(event: KeyboardEvent, code: string, apple = isApple): boolean {
+  const mod = apple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  return mod && event.altKey && !event.shiftKey && event.code === code;
+}
+
+/** The hint for Mod + Alt + key: "⌥⌘I" or "Ctrl+Alt+I". */
+export function modAltShortcutLabel(key: string, apple = isApple): string {
+  return apple ? `⌥⌘${key.toUpperCase()}` : `Ctrl+Alt+${key.toUpperCase()}`;
 }

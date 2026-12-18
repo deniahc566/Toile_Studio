@@ -31,6 +31,8 @@ export interface LineDraftSnapshot {
   finishing: boolean;
   /** The piece of the line (chosen by the first point), or null. */
   piece: PieceId | null;
+  /** True when linePutBack() can put back a point that lineBack() removed (Redo, ticket 43). */
+  canPutBack: boolean;
 }
 
 /** What a click with the Internal line tool did: added a point, asks to finish (send lineCommand()), or nothing: the point or the line to it is outside the piece, the first click is not on a piece, or nothing to do. */
@@ -41,9 +43,10 @@ export type LineClick = "added" | "finish" | "outside" | "noPiece" | "ignored";
 pub(crate) const GRAIN_SNAP_DEGREES: f64 = 15.0;
 /// Half the bar of a notch's T, along the outline, mm.
 const NOTCH_BAR: f64 = 2.0;
-/// The arrowheads of a grainline: their side (mm, at most this part of the line) and angle.
+/// The arrowheads of a grainline: their side (mm, at most this part of the line).
 const ARROW_SIZE: f64 = 6.0;
 const ARROW_PART: f64 = 0.2;
+/// The angle of an arrowhead's sides to its line, degrees ([`arrowhead`]).
 const ARROW_ANGLE: f64 = 28.0;
 /// Half the weft cross mark: this part of the grainline's length, at most `CROSS_MAX` mm.
 const CROSS_PART: f64 = 0.08;
@@ -65,6 +68,7 @@ struct LineDraftSnapshot {
     can_finish: bool,
     finishing: bool,
     piece: Option<PieceId>,
+    can_put_back: bool,
 }
 
 /// The marks of one piece: its internal lines (the selected segments in the selection color), its
@@ -113,12 +117,8 @@ pub(crate) fn draw_marks(strokes: &mut Strokes, piece: &Piece, edit: &EditState)
     let (a, b) = (offset(center, warp, -half), offset(center, warp, half));
     strokes.line(a, b, StrokeStyle::Grainline);
     let size = ARROW_SIZE.min(ARROW_PART * placement.length);
-    let back = Point::new(-warp.x, -warp.y);
-    for (tip, inward) in [(a, warp), (b, back)] {
-        for turn in [ARROW_ANGLE, -ARROW_ANGLE] {
-            let arm = offset(tip, rotate(inward, turn), size);
-            strokes.line(tip, arm, StrokeStyle::Grainline);
-        }
+    for (tip, back) in [(a, warp), (b, Point::new(-warp.x, -warp.y))] {
+        arrowhead(strokes, tip, back, size, StrokeStyle::Grainline);
     }
     let cross = (CROSS_PART * placement.length).min(CROSS_MAX);
     strokes.line(
@@ -155,6 +155,20 @@ pub(crate) fn draw_line_draft(strokes: &mut Strokes, draft: &LineDraft) {
 /// `from` + `k` × `direction`.
 fn offset(from: Point, direction: Point, k: f64) -> Point {
     Point::new(from.x + direction.x * k, from.y + direction.y * k)
+}
+
+/// An arrowhead at `tip` of a line that goes back from it along the unit vector `back`: two sides
+/// of `size` mm (the grainline's, a pleat's direction mark).
+pub(crate) fn arrowhead(
+    strokes: &mut Strokes,
+    tip: Point,
+    back: Point,
+    size: f64,
+    style: StrokeStyle,
+) {
+    for turn in [ARROW_ANGLE, -ARROW_ANGLE] {
+        strokes.line(tip, offset(tip, rotate(back, turn), size), style);
+    }
 }
 
 /// `v` turned by `degrees` (clockwise on the screen).
@@ -222,6 +236,7 @@ impl PatternCanvas {
             can_finish: line.can_finish(),
             finishing: line.finishing(),
             piece: line.piece(),
+            can_put_back: line.can_put_back(self.engine.borrow().revision()),
         })
     }
 
@@ -264,11 +279,22 @@ impl PatternCanvas {
         .to_owned()
     }
 
-    /// Removes the last point of the internal line. False if there was none.
+    /// Removes the last point of the internal line (Backspace, Remove last point, Undo). False if
+    /// there was none.
     #[wasm_bindgen(js_name = lineBack)]
     pub fn line_back(&mut self) -> bool {
         self.overlay_version += 1;
-        self.marks.line.remove_last()
+        let revision = self.engine.borrow().revision();
+        self.marks.line.remove_last(revision)
+    }
+
+    /// Puts back the last point that `lineBack` removed (Redo, ticket 43). False if a point was
+    /// added or the project changed since.
+    #[wasm_bindgen(js_name = linePutBack)]
+    pub fn line_put_back(&mut self) -> bool {
+        self.overlay_version += 1;
+        let revision = self.engine.borrow().revision();
+        self.marks.line.put_back(revision)
     }
 
     /// Removes all points of the internal line (Esc, another tool, or after the line was added).
