@@ -93,7 +93,7 @@ export class Seams implements SewHost {
 
 /**
  * The message after a command that removed seams together with their points or pieces (a seam
- * goes when a point at an end of a side is deleted): "1 seam was removed." Null for other changes,
+ * goes when a point at an end of a side is deleted): "Toile removed 1 seam." Null for other changes,
  * and for undo, redo and the seam commands (the person sees what they did).
  */
 export function removedSeamsMessage(command: Command, before: Snapshot | null, after: Snapshot | null): string | null {

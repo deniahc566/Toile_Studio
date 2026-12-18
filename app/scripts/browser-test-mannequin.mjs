@@ -6,6 +6,7 @@
 // largerAvatarWhileSimulating is the same check on the GPU (here) and on the CPU
 // (browser-test-cpu.mjs).
 import assert from 'node:assert/strict';
+import { openSample } from './browser-test-window.mjs';
 
 const RECT = [[-80, -60], [80, -60], [80, 60], [-80, 60]];
 const CANVAS_3D = 'canvas[aria-label="3D view canvas"]';
@@ -160,9 +161,7 @@ export async function mannequinChecks(h) {
     // Device pixel ratio 1: SwiftShader draws the 3D view on the CPU, 4 × fewer pixels is faster.
     const { context, page, problems } = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     await waitForCanvasData(page, 'avatar', 'ready', 15_000);
-    await page.getByRole('button', { name: 'File' }).click();
-    await page.getByRole('menuitem', { name: 'Open sample' }).click();
-    await waitForStatus(page, '2 pieces');
+    await openSample(page);
     await waitForCanvasData(page, 'placed', '2', 30_000);
     await largerAvatarWhileSimulating(page, h);
     await page.locator(CANVAS_3D).focus();

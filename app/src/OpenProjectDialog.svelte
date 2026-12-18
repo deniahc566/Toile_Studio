@@ -121,7 +121,7 @@ Delete, and "Open file" for a .toile file (the Files app and iCloud Drive on iPa
   .row {
     display: flex;
     align-items: center;
-    gap: var(--space-1);
+    gap: var(--tl-gap-target);
     padding-right: var(--space-1);
   }
   .row + .row {

@@ -172,15 +172,15 @@ describe('Simulation', () => {
     expect(simulation.state).toBe('running');
   });
 
-  it('asks for the field at Simulate and says "Preparing the avatar" while it waits', () => {
+  it('asks for the field at Simulate and says "waits for the avatar" while it waits', () => {
     const { host, canvas, simulation } = setup();
     canvas.sync = 'body';
     host.pending = true;
     simulation.play();
     expect(host.prepared).toBeGreaterThan(0);
-    expect(simulation.label).toBe('Preparing the avatar');
+    expect(simulation.label).toBe('waits for the avatar');
     host.pending = false;
-    expect(simulation.label).toBe('Meshing');
+    expect(simulation.label).toBe('waits for the mesh');
   });
 
   it('draws only after a step: a busy GPU skips the frame', () => {

@@ -100,7 +100,7 @@ a placement point puts all of them there (each keeps its offset, rotation and Mi
     {:else if placed.length > 0}
       <p class="note">{t('placement.someOn', { placed: placed.length, count: pieces.length })}</p>
     {/if}
-    <div class="actions">
+    <div class="tl-section__actions">
       {#if placed.length < pieces.length}
         <Button
           icon={MapPin}
@@ -119,11 +119,5 @@ a placement point puts all of them there (each keeps its offset, rotation and Mi
 <style>
   .note {
     margin: 0;
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1);
-    padding-top: var(--space-2);
   }
 </style>

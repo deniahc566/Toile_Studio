@@ -1,7 +1,9 @@
 <!--
 @component
 A command. Label it with a verb and a noun in sentence case: "Sew edges", "Export pattern".
-Use `primary` for the one main command of a view, `danger` for a command that deletes.
+Use `primary` for the one main command of a view. A command that deletes is `quiet-danger` in a
+panel (the danger color on no fill, at the end of its section, with an undo message after it) and
+`danger` (filled) only for the confirm button of a dialog.
 `tooltip` (usually the label again) with `shortcut` shows the key on hover and keyboard focus, as
 `IconButton` does. `size="dense"` has less space at the sides and the same height (44 px at touch
 density): for a row of text buttons in a narrow place, such as a floating toolbar.
@@ -14,7 +16,7 @@ density): for a row of text buttons in a narrow place, such as a floating toolba
   import type { IconComponent, TriggerProps } from '../types.js';
 
   interface Props extends HTMLButtonAttributes {
-    variant?: 'default' | 'primary' | 'ghost' | 'danger';
+    variant?: 'default' | 'primary' | 'ghost' | 'danger' | 'quiet-danger';
     size?: 'default' | 'dense';
     icon?: IconComponent;
     /** A toggle command: true or false sets aria-pressed. */

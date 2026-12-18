@@ -73,7 +73,7 @@ has only icon buttons, and four number fields do not fit there on an iPad in por
       </Prop>
     {/each}
     <p class="note">{t('mannequin.note')}</p>
-    <div class="actions">
+    <div class="tl-section__actions">
       <Button icon={RotateCcw} disabled={atDefault} onclick={reset}>{t('mannequin.reset')}</Button>
     </div>
   </InspectorSection>
@@ -84,11 +84,5 @@ has only icon buttons, and four number fields do not fit there on an iPad in por
     margin: 0;
     padding-top: var(--space-1);
     color: var(--ink-muted);
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1);
-    padding-top: var(--space-2);
   }
 </style>

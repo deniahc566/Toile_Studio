@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
+import { settled, setTheme } from './browser-test-window.mjs';
 
 /** A static server for dist/ with a request log and replaced files. */
 async function serveSite(dist, types) {
@@ -98,8 +99,6 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
     );
 
   /** Waits until the dialog has finished its opening animation (axe reads the colors). */
-  const settled = (page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
-
   const pageVersion = (page) => page.locator('meta[name="toile-version"]').getAttribute('content');
   const messages = (page) => page.getByRole('region', { name: 'Messages' });
 
@@ -158,7 +157,7 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
       // theme-color follows the theme of the app: Ecru first, then Nocturne. The splash ground is the manifest's background_color.
       assert.equal(await meta('theme-color'), chrome.panel);
       assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
-      await page.getByRole('radio', { name: 'Dark' }).click();
+      await setTheme(page, 'Dark');
       await page.waitForFunction(
         () => document.querySelector('meta[name="theme-color"]').content === getComputedStyle(document.documentElement).getPropertyValue('--surface-panel').trim(),
       );
@@ -279,27 +278,37 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
       await context.close();
     });
 
-    await check('persistent storage refused: asked once after the first change; the warning shows once; the Open project dialog shows it with Export project', async () => {
+    await check('persistent storage refused: asked once after the first change; no message over the canvases: the Settings button has a mark once; Settings and the Open project dialog show the warning with Export project (ticket 62)', async () => {
       const { context, page, problems } = await openApp({ viewport: { width: 1280, height: 800 } }, site.url);
       await context.addInitScript(persistentStorage, [false, false]);
       await page.reload();
       await waitForStatus(page, 'No project');
       await page.waitForTimeout(300);
       assert.deepEqual(await page.evaluate(() => window.__storageCalls), { persisted: 0, persist: 0 }, 'not asked at the start');
+      const settings = page.getByRole('button', { name: 'Settings' });
       await newProjectWith(page, 1);
-      const warning = messages(page).getByText(WARNING);
-      await warning.waitFor();
+      await page.waitForFunction(() => document.querySelector('[data-attention]') !== null);
       assert.deepEqual(await page.evaluate(() => window.__storageCalls), { persisted: 1, persist: 1 });
+      assert.equal(await messages(page).count(), 0, 'no message over the canvases');
+      // The mark has words for a screen reader: the warning is the button's description.
+      assert.equal(await settings.getAttribute('aria-describedby') !== null, true);
       await drawPiece(page, square(60));
       await waitForStatus(page, '2 pieces');
       await waitForSaved(page);
       assert.deepEqual(await page.evaluate(() => window.__storageCalls), { persisted: 1, persist: 1 }, 'once per session');
-      assert.equal(await messages(page).getByText(WARNING).count(), 1);
       await shot(page, 'storage-warning');
-      // The message's Export project gives the .toile file.
+      // Settings shows the warning in a banner with Export project; the mark goes.
+      await settings.click();
+      const panel = page.getByRole('dialog', { name: 'Settings' });
+      await panel.getByText(WARNING).waitFor();
+      await settled(page);
+      await axe(page, 'Settings with the storage warning');
+      await shot(page, 'storage-warning-settings');
       const download = page.waitForEvent('download');
-      await messages(page).getByRole('button', { name: 'Export project' }).click();
+      await panel.getByRole('button', { name: 'Export project' }).click();
       assert.equal((await download).suggestedFilename(), 'Untitled.toile');
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('[data-attention]').count(), 0, 'the mark goes once Settings opened');
 
       // The Open project dialog shows the state, with Export project.
       await page.getByRole('button', { name: 'File' }).click();
@@ -314,7 +323,7 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
       assert.equal((await again).suggestedFilename(), 'Untitled.toile');
       await page.keyboard.press('Escape');
 
-      // The next start: asked again after a change, but no message (only in the dialog).
+      // The next start: asked again after a change, but no mark (the warning is in Settings and the dialog).
       await page.reload();
       await waitForStatus(page, '2 pieces');
       // Between the two pieces (the reload zooms to fit them).
@@ -323,7 +332,8 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
       await waitForSaved(page);
       assert.deepEqual(await page.evaluate(() => window.__storageCalls), { persisted: 1, persist: 1 });
       await page.waitForTimeout(300);
-      assert.equal(await messages(page).count(), 0, 'the warning shows once on this device');
+      assert.equal(await page.locator('[data-attention]').count(), 0, 'the mark shows once on this device');
+      assert.equal(await messages(page).count(), 0);
       assert.deepEqual(problems, []);
       await context.close();
     });
@@ -337,6 +347,7 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
       await page.waitForFunction(() => window.__storageCalls.persist === 1);
       await page.waitForTimeout(300);
       assert.equal(await messages(page).count(), 0);
+      assert.equal(await page.locator('[data-attention]').count(), 0, 'no mark');
       await page.getByRole('button', { name: 'File' }).click();
       await page.getByRole('menuitem', { name: /Open project/ }).click();
       const dialog = page.getByRole('dialog', { name: 'Open project' });

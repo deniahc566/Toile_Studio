@@ -14,7 +14,10 @@ Enter activates.
     icon?: IconComponent;
     /** Short data at the right, in mono: "S2", "412 mm". */
     meta?: string;
-    /** A small color chip at the right of the name, and its name ("Denim"): the row's accessible name is "Front, Denim". */
+    /**
+     * A small color chip at the right of the name, and its name ("Denim") in muted text after it
+     * (ticket 62: a chip alone looked like an empty check box). The row's accessible name is "Front, Denim".
+     */
     swatch?: { color: string; name: string };
     children?: TreeNode[];
   }
@@ -76,6 +79,9 @@ Enter activates.
     walk(items, 1, null);
     return out;
   });
+
+  /** No row has children: no twisty column (it would be an empty square of space). */
+  const flat = $derived(items.every((node) => !node.children?.length));
 
   let focusId = $state<string | null>(null);
   const tabId = $derived(
@@ -202,20 +208,25 @@ Enter activates.
       onkeydown={(e) => onkeydown(e, row, index)}
     >
       {#each { length: row.level - 1 }, i (i)}<span class="tl-tree__indent"></span>{/each}
-      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <span
-        class="tl-tree__twisty"
-        onclick={(e) => {
-          if (!row.hasChildren) return;
-          e.stopPropagation();
-          setOpen(id, !row.open);
-        }}
-      >
-        {#if row.hasChildren}<ChevronRight class="tl-icon" aria-hidden="true" />{/if}
-      </span>
+      {#if !flat}
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+        <span
+          class="tl-tree__twisty"
+          onclick={(e) => {
+            if (!row.hasChildren) return;
+            e.stopPropagation();
+            setOpen(id, !row.open);
+          }}
+        >
+          {#if row.hasChildren}<ChevronRight class="tl-icon" aria-hidden="true" />{/if}
+        </span>
+      {/if}
       {#if row.node.icon}<row.node.icon class="tl-icon" aria-hidden="true" />{/if}
       <span class="tl-tree__name">{row.node.label}</span>
-      {#if row.node.swatch}<span class="tl-tree__swatch" style:background-color={row.node.swatch.color} aria-hidden="true"></span>{/if}
+      {#if row.node.swatch}
+        <span class="tl-tree__swatch" style:background-color={row.node.swatch.color} aria-hidden="true"></span>
+        <span class="tl-tree__swatch-name" aria-hidden="true">{row.node.swatch.name}</span>
+      {/if}
       {#if row.node.meta}<span class="tl-tree__meta">{row.node.meta}</span>{/if}
     </li>
   {/each}

@@ -9,6 +9,9 @@
 // engine in node and opened with File > Open file) sews on both sides of its fold lines.
 import assert from 'node:assert/strict';
 import { openProjectFile, sampleFile } from './node-engine.mjs';
+// The status bar's count format, from the library (ticket 62: one rounding path).
+import { formatCount } from '../../ui/dist/i18n.js';
+import { openSample } from './browser-test-window.mjs';
 
 /** 300 × 400 mm, the top edge at y = −200 (pattern y is down). */
 const RECT = [[-150, -200], [150, -200], [150, 200], [-150, 200]];
@@ -53,14 +56,12 @@ export async function simulationChecks(h) {
   }
 
   /** A new page with the sample bodice (File > Open sample): two pieces placed on the avatar, four seams. */
-  async function openSample() {
+  async function openSampleIn3d() {
     const opened = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     const { page } = opened;
     await page.evaluate(countFrames);
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
-    await page.getByRole('button', { name: 'File' }).click();
-    await page.getByRole('menuitem', { name: 'Open sample' }).click();
-    await waitForStatus(page, '2 pieces');
+    await openSample(page);
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS, { timeout: 30_000 });
     return opened;
   }
@@ -71,6 +72,8 @@ export async function simulationChecks(h) {
   const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
   const hook = (page) => page.evaluate(() => window.__toileSimulation.info());
   const status = async (page) => (await page.getByTestId('simulation-status').innerText()).replace(/\s+/g, ' ').trim();
+  /** A count as the status bar writes it, after the spaces are made plain: 1509 -> "1 509". */
+  const count = (n) => formatCount(n).replace(/\s/g, ' ');
 
   async function waitForState(page, expected, timeout = 20_000) {
     await page.waitForFunction(([sel, value]) => document.querySelector(sel)?.dataset.simulation === value, [CANVAS, expected], { timeout });
@@ -160,7 +163,7 @@ export async function simulationChecks(h) {
     await waitForState(page, 'running');
     assert.equal(await workerLoads(), 1, 'one body worker script after the first Simulate');
     const texts = await page.evaluate(() => [...window.__toileTexts]);
-    assert.ok(texts.some((text) => text.startsWith('Cloth Preparing the avatar')), `the status says that it prepares the avatar (saw: ${texts.join(' | ')})`);
+    assert.ok(texts.some((text) => text.startsWith('Cloth waits for the avatar')), `the status says that it prepares the avatar (saw: ${texts.join(' | ')})`);
     assert.equal(await page.locator(CANVAS).getAttribute('data-body'), 'ready');
     await page.waitForTimeout(2000);
     const long = await page.evaluate(() => ({ pressed: Math.round(window.__pressed), arrived: Math.round(window.__arrived), long: window.__long }));
@@ -189,7 +192,7 @@ export async function simulationChecks(h) {
     await page.keyboard.press('Shift+Space');
     await waitForState(page, 'running');
     await page.getByRole('button', { name: 'Pause simulation' }).waitFor();
-    assert.match(await status(page), /^Cloth Simulating/);
+    assert.match(await status(page), /^Cloth active/);
     // The cloth starts where the piece was placed and replaces its preview.
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '0', CANVAS, { timeout: 10_000 });
     const start = await picture(page);
@@ -198,7 +201,8 @@ export async function simulationChecks(h) {
     const later = await picture(page);
     const vertices = (await hook(page)).vertices;
     assert.ok(vertices > 200, `${vertices} vertices`);
-    assert.match(await status(page), new RegExp(`Cloth Simulating (\\d+(\\.\\d)? ms )?${vertices} vertices`));
+    // Ticket 62: one phrase, the counts with a narrow space ("1 509"), the frame time a whole number.
+    assert.match(await status(page), new RegExp(`Cloth active (· \\d[\\d ]* ms per frame )?· ${count(vertices)} vertices`));
     const shown = clothPixels(start);
     console.log(`      cloth px: placed ${placed}, cloth ${shown}, after 40 frames ${clothPixels(later)}; picture change ${difference(start, later).toFixed(3)}`);
     assert.ok(Math.abs(shown - placed) < 0.3 * placed, `the cloth shows where the piece was (${shown} px, placed ${placed} px)`);
@@ -208,7 +212,7 @@ export async function simulationChecks(h) {
     await waitForState(page, 'rest', 120_000);
     const info = await hook(page);
     console.log(`      at rest after ${info.frames} frames (${(info.frames / 60).toFixed(1)} s simulated), ${vertices} vertices, ${info.frameMs} ms per frame`);
-    assert.match(await status(page), new RegExp(`^Cloth At rest ${vertices} vertices$`));
+    assert.match(await status(page), new RegExp(`^Cloth at rest · ${count(vertices)} vertices$`));
     // At rest within a few simulated seconds, away from its first position.
     assert.ok(info.frames < 600, `${info.frames} frames`);
     const moved = await page.evaluate(() => window.__toileSimulation.distanceFromStart());
@@ -279,7 +283,7 @@ export async function simulationChecks(h) {
   });
 
   await check('File > Open sample, Simulate: the seams sew the bodice into a garment that rests on the avatar, the seams closed (ticket 16)', async () => {
-    const { context, page, problems } = await openSample();
+    const { context, page, problems } = await openSampleIn3d();
     await shot(page, 'sew-sample-placed');
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'running');
@@ -318,7 +322,7 @@ export async function simulationChecks(h) {
   });
 
   await check('the GPU solver matches the CPU reference (wasm) after 40 frames with seams (the sample bodice)', async () => {
-    const { context, page, problems } = await openSample();
+    const { context, page, problems } = await openSampleIn3d();
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'running');
     const result = await page.evaluate(() => window.__toileSimulation.compare(40));
@@ -410,7 +414,7 @@ export async function simulationChecks(h) {
     // Pause (Shift+Space): the frames stop, the cloth stays where it is.
     await page.keyboard.press('Shift+Space');
     await waitForState(page, 'paused');
-    assert.match(await status(page), /^Cloth Paused/);
+    assert.match(await status(page), /^Cloth paused/);
     const paused = (await hook(page)).frames;
     await page.waitForTimeout(300);
     assert.equal((await hook(page)).frames, paused);

@@ -5,6 +5,7 @@
 // test hook) gives the cloth's vertices with their pattern positions before and after, how far the
 // seams are open, the fastest vertex since the cloth was built, and where it is against the body.
 import assert from 'node:assert/strict';
+import { openSample } from './browser-test-window.mjs';
 
 export async function remeshChecks(h) {
   const { check, openDrawing, waitForStatus, canvasInfo, pageXY, afterFrames, shot } = h;
@@ -45,9 +46,7 @@ export async function remeshChecks(h) {
     // Device pixel ratio 1: SwiftShader draws the 3D view on the CPU, 4 × fewer pixels is faster.
     const { context, page, problems } = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
-    await page.getByRole('button', { name: 'File' }).click();
-    await page.getByRole('menuitem', { name: 'Open sample' }).click();
-    await waitForStatus(page, '2 pieces');
+    await openSample(page);
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS, { timeout: 30_000 });
 
     // Simulate until the seams are closed and the garment is on the shoulders, then pause. Since

@@ -1,6 +1,7 @@
 <!--
-Under the project list of the Open project dialog: does the browser keep the projects on this
-device? "Projects are kept on this device", or a warning with "Export project".
+In the Open project dialog (under the project list) and the Settings panel: does the browser keep
+the projects on this device? "Projects are kept on this device", or a warning with "Export project"
+in a calm banner (ticket 62: not a message over the canvases).
 -->
 <script lang="ts">
   import { t } from '../i18n/i18n.svelte.js';
@@ -39,16 +40,26 @@ device? "Projects are kept on this device", or a warning with "Export project".
 {/if}
 
 <style>
+  /* The icon at the left of the text; Export project under the text. */
   .note {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-3);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-2) var(--space-2);
     margin-top: var(--space-3);
   }
+  /* A calm banner: a line in the warning color around it, no fill (ticket 62). */
+  .note[data-tone='warning'] {
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-md);
+    box-shadow: inset 0 0 0 1px var(--status-warning);
+  }
   p {
-    flex: 1 1 16em;
     margin: 0;
+  }
+  .note :global(.tl-btn) {
+    grid-column: 2;
+    justify-self: start;
   }
   .note :global(.success) {
     color: var(--status-success);

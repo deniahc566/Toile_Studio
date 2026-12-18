@@ -21,6 +21,7 @@ import { editChecks } from './browser-test-edit.mjs';
 import { marksChecks } from './browser-test-marks.mjs';
 import { meshChecks } from './browser-test-mesh.mjs';
 import { pwaChecks } from './browser-test-pwa.mjs';
+import { assertFitsWindow, hideInspector, openFile, setTheme, settled, showInspector, waitForStatus } from './browser-test-window.mjs';
 import { sewChecks } from './browser-test-sew.mjs';
 
 const require = createRequire(import.meta.url);
@@ -85,15 +86,16 @@ function vulkanEnv() {
 
 const browser = await chromium.launch({ args: WEBGPU_ARGS, executablePath, env: vulkanEnv() });
 // The checks run in English (ticket 39): every context has the en-US locale unless a check gives
-// another (browser-test-i18n.mjs starts in Vietnamese).
+// another (browser-test-i18n.mjs starts in Vietnamese). And with reduced motion (ticket 62): no
+// check waits for a menu to fade out; the motion checks (the splash, the press feedback) opt in.
 pinLocale(browser);
 const { server, url } = await serve();
 const results = [];
 
-/** New contexts of `target` get the en-US locale unless the options give one. */
+/** New contexts of `target` get the en-US locale and reduced motion unless the options give them. */
 function pinLocale(target) {
   const newContext = target.newContext.bind(target);
-  target.newContext = (options = {}) => newContext({ locale: 'en-US', ...options });
+  target.newContext = (options = {}) => newContext({ locale: 'en-US', reducedMotion: 'reduce', ...options });
   return target;
 }
 
@@ -132,20 +134,6 @@ async function openApp(contextOptions = {}, at = url, status = 'No project', { t
   return { context, page, problems, wasmResponses };
 }
 
-/**
- * Waits until one item of the status bar (the footer) shows `text`, and the splash has gone (it
- * covers the window while the GPU starts and the last project opens, ticket 24).
- */
-async function waitForStatus(page, text) {
-  await page.waitForFunction(
-    (expected) =>
-      [...document.querySelectorAll('footer .tl-statusbar > *')].some((item) => item.textContent?.trim() === expected) &&
-      !document.querySelector('[data-testid="splash"]'),
-    text,
-    { timeout: 10_000 },
-  );
-}
-
 async function statusBar(page) {
   return (await page.getByRole('contentinfo').innerText()).replace(/\s+/g, ' ').trim();
 }
@@ -153,14 +141,7 @@ async function statusBar(page) {
 async function axe(page, label) {
   // Let transitions end first: right after a theme change a button's background is still on its
   // way to the new color while its text already has it, and axe would measure that mix.
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
-        .map((a) => a.finished.catch(() => {})),
-    ),
-  );
+  await settled(page);
   await page.addScriptTag({ content: axeSource });
   const { violations, passes } = await page.evaluate(() =>
     window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } }),
@@ -175,19 +156,6 @@ async function shot(page, name) {
   await mkdir(screenshots, { recursive: true });
   await page.screenshot({ path: join(screenshots, `${name}.png`) });
 }
-
-/** Fails if any part of the page is wider than the window (WCAG reflow), or the status bar is off screen. */
-async function assertFitsWindow(page) {
-  const layout = await page.evaluate(() => ({
-    width: window.innerWidth,
-    height: window.innerHeight,
-    scrollWidth: document.documentElement.scrollWidth,
-    footerBottom: document.querySelector('footer')?.getBoundingClientRect().bottom ?? Infinity,
-  }));
-  assert.ok(layout.scrollWidth <= layout.width, `page is wider than the window: ${JSON.stringify(layout)}`);
-  assert.ok(layout.footerBottom <= layout.height + 0.5, `status bar is not on screen: ${JSON.stringify(layout)}`);
-}
-
 
 // ---------------------------------------------------------------------------------------------
 // 2D canvas helpers
@@ -428,9 +396,11 @@ async function openCanvasWithPiece(contextOptions) {
 async function pieceRows(page) {
   return page.evaluate(() => {
     const rows = [...document.querySelectorAll('[role="tree"][aria-label="Pieces"] [role="treeitem"]')];
+    // The piece's name (a row also has its fabric's name after the chip, ticket 62).
+    const name = (row) => row.querySelector('.tl-tree__name').textContent.trim();
     return {
-      names: rows.map((row) => row.textContent.trim()),
-      selected: rows.filter((row) => row.getAttribute('aria-selected') === 'true').map((row) => row.textContent.trim()),
+      names: rows.map(name),
+      selected: rows.filter((row) => row.getAttribute('aria-selected') === 'true').map(name),
     };
   });
 }
@@ -440,12 +410,6 @@ async function pieceValues(page) {
   return page.evaluate(() =>
     Object.fromEntries(['width', 'height', 'area', 'perimeter'].map((n) => [n, document.querySelector(`[data-testid="piece-${n}"]`)?.textContent])),
   );
-}
-
-/** Clicks Light (Ecru, the default) or Dark (Nocturne) and waits until the page has the theme. */
-async function setTheme(page, theme) {
-  await page.getByRole('radio', { name: theme }).click();
-  await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme.toLowerCase());
 }
 
 async function zoomLabel(page) {
@@ -541,7 +505,7 @@ try {
       await route.continue();
     });
     await page.goto(url);
-    await page.getByRole('status', { name: 'Opening Toile' }).waitFor();
+    await page.getByRole('status', { name: 'Toile starts' }).waitFor();
     return { context, page, problems, release };
   }
 
@@ -555,7 +519,7 @@ try {
     );
 
   await check('starts in Ecru: the splash (the mark draws itself, the name in Fraunces), then the No project empty state; axe in both themes', async () => {
-    const { context, page, problems, release } = await openHeld();
+    const { context, page, problems, release } = await openHeld({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, reducedMotion: 'no-preference' });
     const root = () => page.evaluate(() => ({ theme: document.documentElement.dataset.theme, inert: document.querySelector('.app').inert }));
     assert.deepEqual(await root(), { theme: 'light', inert: true });
     // The mark draws itself, line by line (CSS animation on pathLength="1").
@@ -565,7 +529,7 @@ try {
     await page.waitForFunction(() => document.fonts.status === 'loaded');
     assert.ok(await frauncesLoaded(page, 56), 'Fraunces is loaded');
     assert.match(await page.locator('.tl-splash__name').evaluate((el) => getComputedStyle(el).fontFamily), /^Fraunces/);
-    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+    await settled(page);
     await axe(page, 'light, splash');
     await shot(page, 'splash-light');
     await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
@@ -1338,12 +1302,14 @@ try {
       const { context, page, problems } = await openCanvasWithPiece({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: ratio });
       // No seam allowance (ticket 07): in a narrow window, after Zoom to fit, its dashed cutting
       // line is a few device pixels from the outline, inside the window that measures the outline.
+      await showInspector(page);
       await page.locator('[role="tree"][aria-label="Pieces"] [role="treeitem"]').first().click();
       const allowance = page.getByRole('spinbutton', { name: 'Seam allowance', exact: true });
       await allowance.fill('0');
       await allowance.press('Enter');
       await allowance.blur();
       await page.keyboard.press('Escape'); // clear the selection: the outline is canvas-outline again
+      await hideInspector(page); // the sheet would cover the canvas in the narrow windows
       for (const viewport of [{ width: 1180, height: 820 }, { width: 820, height: 1180 }, { width: 1033, height: 701 }, { width: 320, height: 700 }]) {
         await page.setViewportSize(viewport);
         await page.waitForFunction(
@@ -1438,14 +1404,6 @@ try {
   /** The names of the projects in the Open project dialog. */
   async function projectRows(dialog) {
     return dialog.getByRole('listitem').evaluateAll((rows) => rows.map((row) => row.querySelector('.name')?.textContent));
-  }
-
-  /** File > Open file, and the file picker gets `files`. */
-  async function openFile(page, file) {
-    const chooser = page.waitForEvent('filechooser');
-    await page.getByRole('button', { name: 'File' }).click();
-    await page.getByRole('menuitem', { name: /Open file/ }).click();
-    await (await chooser).setFiles(file);
   }
 
   await check('autosave: a piece is saved ("Saved") and is there again after a reload', async () => {
@@ -1646,6 +1604,9 @@ try {
 
   // ---- Vietnamese (ticket 39) ----
   await (await import('./browser-test-i18n.mjs')).i18nChecks({ check, openApp, waitForStatus, url, axe, shot, canvasInfo, pageXY, afterFrames });
+
+  // ---- The UI/UX pass for iPad (ticket 62): header, inspector, split, touch targets ----
+  await (await import('./browser-test-ipad.mjs')).ipadChecks({ check, openApp, waitForStatus, shot, axe });
 
   // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
   await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });
