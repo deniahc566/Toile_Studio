@@ -1604,7 +1604,7 @@ try {
   await meshChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe }); // ticket 11: browser-test-mesh.mjs
   await (await import('./browser-test-arrange.mjs')).arrangeChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, setField, undoLabel }); // ticket 14
   await (await import('./browser-test-sim.mjs')).simulationChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 13
-  await (await import('./browser-test-collide.mjs')).collideChecks({ check, openDrawing, waitForStatus, shot, axe, undoLabel }); // ticket 46
+  await (await import('./browser-test-collide.mjs')).collideChecks({ check, openDrawing, waitForStatus, shot, axe, undoLabel, waitForCanvasData }); // ticket 46
   await (await import('./browser-test-mannequin.mjs')).mannequinChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, shot, axe, waitForSaved, setField, undoLabel, waitForCanvasData }); // ticket 44
   await (await import('./browser-test-drag.mjs')).dragChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot }); // ticket 17
   await (await import('./browser-test-remesh.mjs')).remeshChecks({ check, openDrawing, waitForStatus, canvasInfo, pageXY, afterFrames, shot }); // ticket 19

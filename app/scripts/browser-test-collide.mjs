@@ -8,20 +8,38 @@
 import assert from 'node:assert/strict';
 import { collidingSampleFile, layersFile, openProjectFile } from './node-engine.mjs';
 
+const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
+
+/**
+ * The solver of the page (the GPU, or the cloth worker) against the CPU reference after 40 frames
+ * with the cloth's contacts (ticket 46): 0 m, the cloth moved, contacts found, and more than
+ * `touching` of them pushing in a frame. Also the worker's check (browser-test-cpu.mjs).
+ */
+export async function compareWithContacts(page, what, touching = 20) {
+  const result = await page.evaluate(() => window.__toileSimulation.compare(40));
+  console.log(
+    `      ${what}: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference} m, max move ${mm(result.maxMove)}; ` +
+      `contacts ${result.contacts.found} found, ${result.contacts.touching} pushing (the most in a frame)`,
+  );
+  assert.ok(result.contacts.found > 0, `${result.contacts.found} contacts found`);
+  assert.ok(result.contacts.touching > touching, `${result.contacts.touching} contacts pushed`);
+  assert.ok(result.maxMove > 0.005, `the cloth moved ${result.maxMove} m`);
+  assert.equal(result.maxDifference, 0, `max difference ${result.maxDifference} m`);
+  return result;
+}
+
 export async function collideChecks(h) {
-  const { check, openDrawing, waitForStatus, shot, axe, undoLabel } = h;
+  const { check, openDrawing, waitForStatus, shot, axe, undoLabel, waitForCanvasData } = h;
   const CANVAS = 'canvas[aria-label="3D view canvas"]';
-  const waitForState = (page, value, timeout = 30_000) =>
-    page.waitForFunction(([sel, v]) => document.querySelector(sel)?.dataset.simulation === v, [CANVAS, value], { timeout });
-  const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
+  const waitForState = (page, value, timeout = 30_000) => waitForCanvasData(page, 'simulation', value, timeout);
 
   async function openLayers() {
     const opened = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     const { page } = opened;
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
+    await waitForCanvasData(page, 'avatar', 'ready', 15_000);
     await openProjectFile(page, await layersFile(), 'layers.toile');
     await waitForStatus(page, '2 pieces');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS, { timeout: 30_000 });
+    await waitForCanvasData(page, 'placed', '2');
     return opened;
   }
 
@@ -29,14 +47,7 @@ export async function collideChecks(h) {
     const { context, page, problems } = await openLayers();
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'running');
-    const result = await page.evaluate(() => window.__toileSimulation.compare(40));
-    console.log(
-      `      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference} m, max move ${mm(result.maxMove)}; ` +
-        `contacts ${result.contacts.found} found, ${result.contacts.touching} pushing (the most in a frame)`,
-    );
-    assert.ok(result.contacts.touching > 20, `${result.contacts.touching} contacts pushed`);
-    assert.ok(result.maxMove > 0.005, `the cloth moved ${result.maxMove} m`);
-    assert.equal(result.maxDifference, 0, `max difference ${result.maxDifference} m`);
+    await compareWithContacts(page, 'GPU vs CPU');
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'rest', 300_000);
     const info = await page.evaluate(() => window.__toileSimulation.info());
@@ -53,19 +64,13 @@ export async function collideChecks(h) {
 
   await check('self-collision (ticket 46): the sample bodice with the cloth collision on: the GPU matches the CPU reference across its seams (0 m)', async () => {
     const { context, page, problems } = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
+    await waitForCanvasData(page, 'avatar', 'ready', 15_000);
     await openProjectFile(page, await collidingSampleFile('bodice'), 'bodice.toile');
     await page.waitForFunction((sel) => Number(document.querySelector(sel)?.dataset.placed) >= 2, CANVAS, { timeout: 30_000 });
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'running');
-    const result = await page.evaluate(() => window.__toileSimulation.compare(40));
-    console.log(
-      `      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference} m, max move ${mm(result.maxMove)}; ` +
-        `contacts ${result.contacts.found} found, ${result.contacts.touching} pushing (the most in a frame)`,
-    );
-    assert.ok(result.contacts.found > 0, `${result.contacts.found} contacts found`);
-    assert.ok(result.maxMove > 0.005, `the cloth moved ${result.maxMove} m`);
-    assert.equal(result.maxDifference, 0, `max difference ${result.maxDifference} m`);
+    // Sewing, a few contacts push: the seams' neighbours are not contacts.
+    await compareWithContacts(page, 'GPU vs CPU', 0);
     assert.deepEqual(problems, []);
     await context.close();
   });

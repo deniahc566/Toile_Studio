@@ -4,12 +4,11 @@
 
 use std::sync::Arc;
 
-use glam::{DVec2, DVec3, Vec3};
+use glam::{DVec3, Vec3};
 use toile_engine::PieceId;
 use toile_engine::geometry::{Point, Segment};
 use toile_mesher::{Mesh, MeshInput, mesh};
-use toile_sim::collide::CLOTH_GAP;
-use toile_sim::{Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams};
+use toile_sim::{Body, ClothPiece, ClothSetup, Contact, CpuSolver, Fabric, SimParams, lab};
 
 /// A rectangle mesh in the pattern (mm, y down): `x0`, `y0`, `width`, `height`, edge `h`.
 fn rectangle(x0: f64, y0: f64, width: f64, height: f64, h: f64) -> Mesh {
@@ -34,6 +33,7 @@ fn rectangle(x0: f64, y0: f64, width: f64, height: f64, h: f64) -> Mesh {
     mesh(&MeshInput::new(outline, h)).unwrap()
 }
 
+/// A piece of the lab ([`lab::piece`], grainline vertical) with its id and layer.
 fn piece<'a>(
     id: u64,
     mesh: &'a Mesh,
@@ -44,57 +44,21 @@ fn piece<'a>(
 ) -> ClothPiece<'a> {
     ClothPiece {
         piece: PieceId(id),
-        mesh,
-        generation: 1,
-        warp: DVec2::new(0.0, 1.0),
-        weft: DVec2::new(1.0, 0.0),
-        mirror: None,
-        fabric,
-        positions,
-        pins,
-        gravity_start: None,
         layer,
+        ..lab::piece(mesh, fabric, lab::grain(0.0), positions, pins)
     }
 }
 
-/// The contact distance of two layers of `fabric`: [`CLOTH_GAP`] and its thickness.
+/// The contact distance of two layers of `fabric` (twice a slot's radius: `CLOTH_GAP` and its
+/// thickness).
 fn contact_distance(fabric: &Fabric) -> f32 {
-    CLOTH_GAP + fabric.thickness_mm * 1.0e-3
+    2.0 * Contact::new(fabric, 0.0).radius
 }
 
-/// The strip of the fold test, 240 × 80 mm at edge `h` mm, folded over in 3D: its first 100 mm
-/// flat at y = 1 m and pinned (a table), then a half turn of radius 20 mm up, then the rest flat
-/// 40 mm above, back over the first part. Returns the mesh, the positions, the pins and the
-/// pattern x where the top part starts.
+/// The strip of the fold test ([`lab::folded_strip`]): 240 × 80 mm at edge `h` mm, the first
+/// 100 mm a table, a half turn of radius 20 mm, the rest 40 mm above.
 fn folded_strip(h: f64) -> (Mesh, Vec<Vec3>, Vec<u32>, f64) {
-    let mesh = rectangle(0.0, 0.0, 240.0, 80.0, h);
-    let radius = 20.0;
-    let bend = 100.0;
-    let top = bend + std::f64::consts::PI * radius;
-    let positions = mesh
-        .positions
-        .iter()
-        .map(|p| {
-            let (s, t) = (p.x, p.y);
-            let (x, y) = if s <= bend {
-                (s, 0.0)
-            } else if s <= top {
-                let a = (s - bend) / radius;
-                (bend + radius * a.sin(), radius * (1.0 - a.cos()))
-            } else {
-                (bend - (s - top), 2.0 * radius)
-            };
-            Vec3::new(
-                (x * 1.0e-3) as f32,
-                (1.0 + y * 1.0e-3) as f32,
-                (t * 1.0e-3) as f32,
-            )
-        })
-        .collect();
-    let pins = (0..mesh.vertex_count() as u32)
-        .filter(|&v| mesh.positions[v as usize].x <= bend + 1.0e-9)
-        .collect();
-    (mesh, positions, pins, top)
+    lab::folded_strip(240.0, 80.0, 100.0, 20.0, h)
 }
 
 /// The folded strip at edge `h` (see [`folded_strip`]) for 240 frames: the lowest its top part
@@ -176,38 +140,39 @@ fn flat(mesh: &Mesh, y: f32) -> Vec<Vec3> {
 
 /// The outline vertices of a rectangle mesh.
 fn border(mesh: &Mesh, x0: f64, y0: f64, width: f64, height: f64) -> Vec<u32> {
-    (0..mesh.vertex_count() as u32)
-        .filter(|&v| {
-            let p = mesh.positions[v as usize];
-            (p.x - x0).abs() < 1e-9
-                || (p.x - x0 - width).abs() < 1e-9
-                || (p.y - y0).abs() < 1e-9
-                || (p.y - y0 - height).abs() < 1e-9
-        })
-        .collect()
+    let on = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    lab::vertices(mesh, |p| {
+        on(p.x, x0) || on(p.x, x0 + width) || on(p.y, y0) || on(p.y, y0 + height)
+    })
 }
 
-/// The lowest gap of `upper`'s vertices over `lower` in the solver, metres (vertices with no
-/// lower triangle under them are left out).
-fn lowest_gap(solver: &CpuSolver, lower: &Mesh, upper: &Mesh) -> f32 {
+/// The gap of each of `upper`'s vertices over `lower` in the solver, metres (vertices with no
+/// lower triangle under them are left out); `lower` and `upper` are the first two pieces.
+fn gaps<'a>(
+    solver: &'a CpuSolver,
+    lower: &'a Mesh,
+    upper: &'a Mesh,
+) -> impl Iterator<Item = f32> + 'a {
     let setup = solver.setup();
     let (lo, up) = (&setup.pieces[0].slots, &setup.pieces[1].slots);
-    (0..upper.vertex_count())
-        .filter_map(|v| {
-            let p = solver.x[up[v] as usize];
-            Some(p.y - height_under(lower, lo, &solver.x, p)?)
-        })
-        .fold(f32::MAX, f32::min)
+    (0..upper.vertex_count()).filter_map(move |v| {
+        let p = solver.x[up[v] as usize];
+        Some(p.y - height_under(lower, lo, &solver.x, p)?)
+    })
 }
 
-#[test]
-fn two_sheets_dropped_on_each_other_stay_apart() {
-    // A 200 mm square held at its border (a drum) and a 140 mm square of another piece dropped
-    // on it from 15 mm above.
+/// The lowest gap of `upper`'s vertices over `lower` ([`gaps`]).
+fn lowest_gap(solver: &CpuSolver, lower: &Mesh, upper: &Mesh) -> f32 {
+    gaps(solver, lower, upper).fold(f32::MAX, f32::min)
+}
+
+/// A 200 mm square held at its border (a drum) at y = 1 m on layer 0, and a 140 mm square over
+/// its middle at height `y` on `layer`, the cloth colliding with itself: the setup and the two
+/// meshes.
+fn drum_and_square(y: f32, layer: u32) -> (ClothSetup, Mesh, Mesh) {
     let lower = rectangle(0.0, 0.0, 200.0, 200.0, 10.0);
     let upper = rectangle(30.0, 30.0, 140.0, 140.0, 10.0);
     let fabric = Fabric::COTTON;
-    let gap = contact_distance(&fabric);
     let setup = ClothSetup::build(&[
         piece(
             1,
@@ -217,9 +182,17 @@ fn two_sheets_dropped_on_each_other_stay_apart() {
             border(&lower, 0.0, 0.0, 200.0, 200.0),
             0,
         ),
-        piece(2, &upper, fabric, flat(&upper, 1.015), Vec::new(), 0),
+        piece(2, &upper, fabric, flat(&upper, y), Vec::new(), layer),
     ])
     .with_cloth_collision(true);
+    (setup, lower, upper)
+}
+
+#[test]
+fn two_sheets_dropped_on_each_other_stay_apart() {
+    // The drum and the square of another piece dropped on it from 15 mm above.
+    let (setup, lower, upper) = drum_and_square(1.015, 0);
+    let gap = contact_distance(&Fabric::COTTON);
     let mut solver = CpuSolver::new(setup, SimParams::default());
     let mut lowest = f32::MAX;
     for frame in 0..300 {
@@ -256,33 +229,19 @@ fn floor_body() -> Arc<Body> {
 
 #[test]
 fn a_piece_of_a_higher_layer_found_inside_a_lower_one_goes_out_through_it() {
-    // The drum of the test above on layer 0, and a 140 mm square of layer 1 1.5 mm under it
-    // (inside: on the side of the body, here a floor below them), free. The setup gets the body
-    // without `with_body`, so that the solver itself has to put it outside.
-    let lower = rectangle(0.0, 0.0, 200.0, 200.0, 10.0);
-    let upper = rectangle(30.0, 30.0, 140.0, 140.0, 10.0);
-    let fabric = Fabric::COTTON;
-    let gap = contact_distance(&fabric);
+    // The drum on layer 0, and the square of layer 1 1.5 mm under it (inside: on the side of the
+    // body, here a floor below them), free. The setup gets the body without `with_body`, so that
+    // the solver itself has to put it outside.
+    let gap = contact_distance(&Fabric::COTTON);
     for (layer, outside) in [(1, true), (0, false)] {
-        let mut setup = ClothSetup::build(&[
-            piece(
-                1,
-                &lower,
-                fabric,
-                flat(&lower, 1.0),
-                border(&lower, 0.0, 0.0, 200.0, 200.0),
-                0,
-            ),
-            piece(2, &upper, fabric, flat(&upper, 0.9985), Vec::new(), layer),
-        ])
-        .with_cloth_collision(true);
+        let (mut setup, lower, upper) = drum_and_square(0.9985, layer);
         setup.body = Some(floor_body());
         let mut solver = CpuSolver::new(setup, SimParams::default());
         for _ in 0..240 {
             solver.frame();
         }
         let end = lowest_gap(&solver, &lower, &upper);
-        let highest = lowest_gap_max(&solver, &lower, &upper);
+        let highest = gaps(&solver, &lower, &upper).fold(f32::MIN, f32::max);
         println!(
             "layer {layer}: gap of the square over the drum {:.2} to {:.2} mm (contact distance {:.2} mm)",
             end * 1.0e3,
@@ -298,41 +257,14 @@ fn a_piece_of_a_higher_layer_found_inside_a_lower_one_goes_out_through_it() {
     }
 }
 
-/// The highest gap of `upper`'s vertices over `lower` (see [`lowest_gap`]).
-fn lowest_gap_max(solver: &CpuSolver, lower: &Mesh, upper: &Mesh) -> f32 {
-    let setup = solver.setup();
-    let (lo, up) = (&setup.pieces[0].slots, &setup.pieces[1].slots);
-    (0..upper.vertex_count())
-        .filter_map(|v| {
-            let p = solver.x[up[v] as usize];
-            Some(p.y - height_under(lower, lo, &solver.x, p)?)
-        })
-        .fold(f32::MIN, f32::max)
-}
-
 #[test]
 fn a_piece_of_a_higher_layer_placed_on_a_lower_one_starts_outside_it() {
-    // Both squares at the same height: `with_body` puts the one of layer 1 outside (above, away
-    // from the floor body), at the contact distance.
-    let lower = rectangle(0.0, 0.0, 200.0, 200.0, 10.0);
-    let upper = rectangle(30.0, 30.0, 140.0, 140.0, 10.0);
-    let fabric = Fabric::COTTON;
-    let gap = contact_distance(&fabric);
+    // The square at the drum's height or below: `with_body` puts the one of layer 1 outside
+    // (above, away from the floor body), at the contact distance.
+    let gap = contact_distance(&Fabric::COTTON);
     for start in [1.0f32, 0.995] {
-        let setup = ClothSetup::build(&[
-            piece(
-                1,
-                &lower,
-                fabric,
-                flat(&lower, 1.0),
-                border(&lower, 0.0, 0.0, 200.0, 200.0),
-                0,
-            ),
-            piece(2, &upper, fabric, flat(&upper, start), Vec::new(), 1),
-        ])
-        .with_cloth_collision(true)
-        .with_body(floor_body());
-        let solver = CpuSolver::new(setup, SimParams::default());
+        let (setup, lower, upper) = drum_and_square(start, 1);
+        let solver = CpuSolver::new(setup.with_body(floor_body()), SimParams::default());
         let first = lowest_gap(&solver, &lower, &upper);
         assert!(first >= gap, "{start}: {first}");
         assert!(first < gap + 0.5e-3, "{start}: {first}");

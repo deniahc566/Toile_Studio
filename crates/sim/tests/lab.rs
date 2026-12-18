@@ -36,6 +36,7 @@ use glam::{DVec2, Vec3};
 use toile_engine::geometry::{Path, Point, Segment};
 use toile_engine::{BendingFrom, FabricMeasurements, FabricPreset, HangingTest, PRESETS};
 use toile_mesher::{MeshInput, mesh};
+use toile_sim::drag::ray_triangle;
 use toile_sim::energy::hinge_energy;
 use toile_sim::lab::{Cantilever, grain, gravity, piece, strip, vertices};
 use toile_sim::{BEND_RATIO, ClothSetup, CpuSolver, Fabric, SimParams, is_calm};
@@ -699,19 +700,13 @@ fn crossings(mesh: &toile_mesher::Mesh, slots: &[u32], x: &[Vec3]) -> usize {
         let p = mesh.positions[v as usize];
         DVec2::new(p.x, p.y)
     };
-    let mut edges: Vec<(u32, u32)> = mesh
-        .triangles
-        .iter()
-        .flat_map(|t| (0..3).map(move |k| (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]))))
-        .collect();
-    edges.sort_unstable();
-    edges.dedup();
+    let edges = mesh.edges();
     let mut count = 0;
     for t in &mesh.triangles {
         let [a, b, c] = t.map(at);
         let (lo, hi) = (a.min(b).min(c), a.max(b).max(c));
         let centre = (rest(t[0]) + rest(t[1]) + rest(t[2])) / 3.0;
-        for &(p, q) in &edges {
+        for &[p, q] in &edges {
             if t.contains(&p) || t.contains(&q) {
                 continue;
             }
@@ -722,20 +717,8 @@ fn crossings(mesh: &toile_mesher::Mesh, slots: &[u32], x: &[Vec3]) -> usize {
             if ((rest(p) + rest(q)) * 0.5).distance(centre) < 20.0 {
                 continue;
             }
-            // Möller–Trumbore: the segment p–q through the triangle.
-            let d = xq - xp;
-            let (e1, e2) = (b - a, c - a);
-            let pv = d.cross(e2);
-            let det = e1.dot(pv);
-            if det.abs() < 1.0e-18 {
-                continue;
-            }
-            let tv = xp - a;
-            let u = tv.dot(pv) / det;
-            let qv = tv.cross(e1);
-            let v = d.dot(qv) / det;
-            let s = e2.dot(qv) / det;
-            if u >= 0.0 && v >= 0.0 && u + v <= 1.0 && s > 0.0 && s < 1.0 {
+            // The segment p–q through the triangle: the ray from p hits it before q.
+            if ray_triangle(xp, xq - xp, a, b, c).is_some_and(|[s, _, _]| s < 1.0) {
                 count += 1;
             }
         }
@@ -812,9 +795,10 @@ fn drape_mesh(h: f64) -> Arc<toile_mesher::Mesh> {
 /// A circle 30 cm across, its vertices over the 18 cm disc pinned (an internal line on the disc's
 /// edge gives them a ring of vertices), the rest hanging, at rest or after `max_seconds` (after
 /// it is lowered, [`lower`], if `lowered`; else dropped flat at full gravity). It starts flat,
-/// each vertex raised by [`lift`] for the start `seed`.
+/// each vertex raised by [`lift`] for the start `seed`. Without the cloth's collision (off by
+/// default; see [`drape_run`]).
 fn drape(fabric: Fabric, h: f64, max_seconds: f64, seed: u64, lowered: bool) -> Drape {
-    drape_run(fabric, h, max_seconds, seed, lowered, true)
+    drape_run(fabric, h, max_seconds, seed, lowered, false)
 }
 
 /// [`drape`], with the cloth colliding with itself or not (ticket 46).
@@ -1526,9 +1510,10 @@ fn check_drapes_at_10_mm(keys: Option<&[&str]>) {
 fn the_drape_at_10_mm_does_not_fold_through_itself() {
     // Ticket 46 (README "Found, not fixed" of tickets 32 and 38: without self-collision a fold
     // could close through the cloth and stay there): every preset at 10 mm, dropped flat (the
-    // hard start of ticket 42) and lowered, start 0, with and without the cloth colliding with
-    // itself. With it no edge of the cloth is through the cloth at rest. The five presets of
-    // tickets 32–42 (the lightest to the stiffest), one thread each.
+    // hard start of ticket 42) and lowered, start 0, the cloth colliding with itself: no edge of
+    // the cloth is through the cloth at rest. (That a fold onto itself does not pass through is
+    // the folded strip's test, tests/collide.rs.) The five presets of tickets 32–42 (the lightest
+    // to the stiffest), one thread each.
     let keys = [
         "silk-satin",
         "cotton-poplin",
@@ -1536,20 +1521,20 @@ fn the_drape_at_10_mm_does_not_fold_through_itself() {
         "wool-suiting",
         "denim",
     ];
-    // Per preset: (lowered, colliding, the run) for each of the four runs.
-    type Runs = Vec<(bool, bool, Drape)>;
+    // Per preset: (lowered, the run) for each of the two runs.
+    type Runs = Vec<(bool, Drape)>;
     let all: Vec<(&str, Runs)> = std::thread::scope(|scope| {
         let threads: Vec<_> = keys
             .iter()
             .map(|&key| {
                 scope.spawn(move || {
                     let fabric = Fabric::preset(key).unwrap();
-                    let runs = [(false, true), (false, false), (true, true), (true, false)]
+                    let runs = [false, true]
                         .into_iter()
-                        .map(|(lowered, collide)| {
+                        .map(|lowered| {
                             let run =
-                                drape_run(fabric, 10.0, PRESET_DRAPE_SECONDS, 0, lowered, collide);
-                            (lowered, collide, run)
+                                drape_run(fabric, 10.0, PRESET_DRAPE_SECONDS, 0, lowered, true);
+                            (lowered, run)
                         })
                         .collect();
                     (key, runs)
@@ -1559,16 +1544,11 @@ fn the_drape_at_10_mm_does_not_fold_through_itself() {
         threads.into_iter().map(|t| t.join().unwrap()).collect()
     });
     for (key, runs) in all {
-        for (lowered, collide, run) in &runs {
+        for (lowered, run) in &runs {
             println!(
-                "drape {key}, h 10 mm, {}, {}: DC {:.1} % after {} s{}, {} edges through the cloth, \
+                "drape {key}, h 10 mm, {}: DC {:.1} % after {} s{}, {} edges through the cloth, \
                  at most {} contacts",
                 if *lowered { "lowered" } else { "dropped flat" },
-                if *collide {
-                    "colliding with itself"
-                } else {
-                    "without self-collision"
-                },
                 run.coefficient * 100.0,
                 run.seconds,
                 if run.at_rest { "" } else { " (not at rest)" },
@@ -1576,11 +1556,9 @@ fn the_drape_at_10_mm_does_not_fold_through_itself() {
                 run.contacts,
             );
         }
-        for (lowered, collide, run) in &runs {
-            if *collide {
-                assert_eq!(run.crossings, 0, "{key} lowered {lowered}");
-                assert!(run.at_rest, "{key} lowered {lowered}: not at rest");
-            }
+        for (lowered, run) in &runs {
+            assert_eq!(run.crossings, 0, "{key} lowered {lowered}");
+            assert!(run.at_rest, "{key} lowered {lowered}: not at rest");
         }
     }
 }

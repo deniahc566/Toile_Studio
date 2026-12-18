@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { accessor, parseGlb } from './browser-test-export.mjs';
 import { largerAvatarWhileSimulating } from './browser-test-mannequin.mjs';
+import { compareWithContacts } from './browser-test-collide.mjs';
 import { layersFile, openProjectFile, sampleFile } from './node-engine.mjs';
 import { addFabric, openSample } from './browser-test-window.mjs';
 
@@ -308,14 +309,7 @@ export async function cpuClothChecks(h) {
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForCanvasData(page, 'simulation', 'running', 60_000);
     await framesFrom(page, 2);
-    const result = await page.evaluate(() => window.__toileSimulation.compare(40));
-    console.log(
-      `      worker against the CPU reference after 40 frames: ${result.maxDifference} m (moved ${mm(result.maxMove)}); ` +
-        `contacts ${result.contacts.found} found, ${result.contacts.touching} pushing (the most in a frame)`,
-    );
-    assert.ok(result.contacts.touching > 20, `${result.contacts.touching} contacts pushed`);
-    assert.ok(result.maxMove > 0.005, `the cloth moved ${result.maxMove} m`);
-    assert.equal(result.maxDifference, 0, `max difference ${result.maxDifference} m`);
+    await compareWithContacts(page, 'worker against the CPU reference');
     assert.deepEqual(problems, []);
     await context.close();
   });

@@ -335,28 +335,9 @@ mod tests {
     #[test]
     fn the_worker_collides_the_cloth_with_itself_as_the_cpu_reference_does() {
         use toile_sim::Fabric;
-        use toile_sim::lab::{grain, piece, strip};
-        let mesh = strip(glam::DVec2::X, 0.0, 200.0, 60.0, &[], 10.0);
+        use toile_sim::lab::{folded_strip, grain, piece};
+        let (mesh, positions, pins, _) = folded_strip(200.0, 60.0, 80.0, 15.0, 10.0);
         let (warp, weft) = grain(0.0);
-        let positions: Vec<Vec3> = mesh
-            .positions
-            .iter()
-            .map(|p| {
-                let (s, t) = (p.x, p.y);
-                let (x, y) = if s <= 80.0 {
-                    (s, 0.0)
-                } else if s <= 80.0 + std::f64::consts::PI * 15.0 {
-                    let a = (s - 80.0) / 15.0;
-                    (80.0 + 15.0 * a.sin(), 15.0 * (1.0 - a.cos()))
-                } else {
-                    (80.0 - (s - 80.0 - std::f64::consts::PI * 15.0), 30.0)
-                };
-                Vec3::new(x as f32, y as f32, t as f32) * 1.0e-3 + Vec3::Y
-            })
-            .collect();
-        let pins = (0..mesh.vertex_count() as u32)
-            .filter(|&v| mesh.positions[v as usize].x <= 80.0)
-            .collect();
         let setup =
             ClothSetup::build(&[piece(&mesh, Fabric::COTTON, (warp, weft), positions, pins)])
                 .with_cloth_collision(true);
