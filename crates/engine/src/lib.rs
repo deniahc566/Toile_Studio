@@ -957,12 +957,6 @@ mod tests {
                 json!({ "type": "setDart", "dart": 9, "position": 120.0, "width": 24.0, "length": 90.0, "angle": -10.0 }),
             ),
             (
-                Command::DeleteDarts {
-                    darts: vec![DartId(9)],
-                },
-                json!({ "type": "deleteDarts", "darts": [9] }),
-            ),
-            (
                 Command::AddPleat {
                     segment: PointId(4),
                     position: 100.0,
@@ -985,10 +979,11 @@ mod tests {
                 json!({ "type": "setPleat", "pleat": 10, "position": 90.0, "kind": "box", "depth": 15.0, "length": 100.0, "reverse": true }),
             ),
             (
-                Command::DeletePleats {
+                Command::DeleteDartsAndPleats {
+                    darts: vec![DartId(9)],
                     pleats: vec![PleatId(10)],
                 },
-                json!({ "type": "deletePleats", "pleats": [10] }),
+                json!({ "type": "deleteDartsAndPleats", "darts": [9], "pleats": [10] }),
             ),
         ];
         for (command, wire) in cases {

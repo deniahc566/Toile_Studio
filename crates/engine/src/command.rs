@@ -126,8 +126,7 @@ pub enum Command {
         length: f64,
         angle: f64,
     },
-    /// Delete darts: each closes, its edge is one segment again (one undo step for all).
-    DeleteDarts { darts: Vec<DartId> },
+
     /// Add a pleat on a straight outline segment: its middle at `position` mm from the segment's
     /// start point, `depth` mm between its fold lines, the fold lines `length` mm into the piece.
     /// `reverse`: a knife pleat folds toward the segment's start; a box pleat is inverted.
@@ -150,8 +149,14 @@ pub enum Command {
         #[serde(default)]
         reverse: bool,
     },
-    /// Delete pleats: each edge is one segment again (one undo step for all).
-    DeletePleats { pleats: Vec<PleatId> },
+    /// Delete darts and pleats: each dart closes, each edge is one segment again (one undo step for
+    /// all of them).
+    DeleteDartsAndPleats {
+        #[serde(default)]
+        darts: Vec<DartId>,
+        #[serde(default)]
+        pleats: Vec<PleatId>,
+    },
 
     /// Give pieces a mesh edge length (mm, from 5 to 100): the target edge length of their
     /// triangle mesh (ticket 11, `mesh_edge.rs`). One undo step for all the pieces.

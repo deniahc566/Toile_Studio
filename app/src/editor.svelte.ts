@@ -476,17 +476,15 @@ export class Editor implements EditHost, MarkHost, DartHost {
     return this.#engine.dispatch({ type: 'setPleat', pleat: id, position, kind, depth, length, reverse });
   }
 
-  /** Closes the selected darts and deletes the selected pleats (one undo step each kind). */
+  /** Closes the selected darts and deletes the selected pleats (one undo step). */
   deleteDarts(): boolean {
     const darts = this.selectedDarts;
     const pleats = this.selectedPleats;
     if (darts.length === 0 && pleats.length === 0) return false;
-    let deleted = false;
-    if (darts.length > 0) deleted = this.#engine.dispatch({ type: 'deleteDarts', darts }) || deleted;
-    if (pleats.length > 0) deleted = this.#engine.dispatch({ type: 'deletePleats', pleats }) || deleted;
+    if (!this.#engine.dispatch({ type: 'deleteDartsAndPleats', darts, pleats })) return false;
     this.#darts = [];
     this.#pleats = [];
-    return deleted;
+    return true;
   }
 
   // ---- Fold line (ticket 09: fold/fold.ts) ----
@@ -519,6 +517,7 @@ export class Editor implements EditHost, MarkHost, DartHost {
   get deleteLabel(): string {
     const darts = this.selectedDarts.length;
     const pleats = this.selectedPleats.length;
+    if (darts > 0 && pleats > 0) return t('undo.deleteDartsAndPleats');
     if (darts > 0) return t(darts > 1 ? 'undo.deleteDarts' : 'undo.deleteDart');
     if (pleats > 0) return t(pleats > 1 ? 'undo.deletePleats' : 'undo.deletePleat');
     const notches = this.selectedNotches.length;

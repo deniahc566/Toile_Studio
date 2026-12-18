@@ -9,11 +9,10 @@ mod grain;
 mod lines;
 mod notches;
 mod pleats;
+mod runs;
 
 pub use allowance::Allowance;
-pub use darts::{
-    DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape, DartSize, EDGE_MARGIN, EdgeLine,
-};
+pub use darts::{DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape, DartSize};
 pub use fold::{FullLine, FullNotch, FullSegment, Mirror, PieceGeometry};
 pub use grain::{AUTOMATIC_LENGTH, GrainPlacement, Grainline, MIN_GRAIN_LENGTH, normalize_angle};
 pub(crate) use lines::SegmentAt;
@@ -22,6 +21,7 @@ pub use notches::{NOTCH_DEPTH, Notch};
 pub use pleats::{
     PLEAT_DEPTH, PLEAT_LENGTH, Pleat, PleatKind, PleatLine, PleatLineKind, PleatShape, PleatSize,
 };
+pub use runs::{EDGE_MARGIN, EdgeLine, Run};
 
 use std::collections::BTreeMap;
 
@@ -281,8 +281,7 @@ impl Piece {
             .map_err(|error| format!("piece {id}: {error}"))?;
         self.check_loaded_marks()
             .and_then(|()| self.check_loaded_fold())
-            .and_then(|()| self.check_loaded_pleats())
-            .and_then(|()| self.check_loaded_darts())
+            .and_then(|()| self.check_loaded_runs())
             .map_err(|error| format!("piece {id}: {error}"))
     }
 
@@ -292,7 +291,7 @@ impl Piece {
             .chain(self.points.keys().map(|p| p.0))
             .chain(self.internal_lines.iter().map(|l| l.id().0))
             .chain(self.notches.iter().map(|n| n.id().0))
-            .chain(self.dart_ids())
+            .chain(self.run_ids())
     }
 }
 

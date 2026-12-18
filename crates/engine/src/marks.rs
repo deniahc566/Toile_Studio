@@ -179,13 +179,14 @@ impl Project {
         }
     }
 
-    fn position(&self, test: impl Fn(&Piece) -> bool) -> Option<usize> {
+    /// The index of the first piece for which `test` is true.
+    pub(crate) fn position(&self, test: impl Fn(&Piece) -> bool) -> Option<usize> {
         self.pieces.iter().position(|piece| test(piece))
     }
 }
 
 /// The IDs by the index of their piece. Fails on the first ID that is not in the project.
-fn group<T: Copy + Ord>(
+pub(crate) fn group<T: Copy + Ord>(
     ids: &[T],
     mut piece_of: impl FnMut(T) -> Result<usize, CommandError>,
 ) -> Result<BTreeMap<usize, BTreeSet<T>>, CommandError> {
@@ -196,7 +197,8 @@ fn group<T: Copy + Ord>(
     Ok(groups)
 }
 
-fn plural<T>(
+/// `one` if the groups have one ID, else `more`.
+pub(crate) fn plural<T>(
     groups: &BTreeMap<usize, BTreeSet<T>>,
     one: &'static str,
     more: &'static str,

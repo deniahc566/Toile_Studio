@@ -110,6 +110,7 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.clearFoldLine",
     "undo.deleteDart",
     "undo.deleteDarts",
+    "undo.deleteDartsAndPleats",
     "undo.deleteFabric",
     "undo.deleteInternalLine",
     "undo.deleteInternalLines",

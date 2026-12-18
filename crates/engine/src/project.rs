@@ -108,10 +108,9 @@ impl Project {
             // Darts and pleats (ticket 47): darts.rs.
             darts @ (Command::AddDart { .. }
             | Command::SetDart { .. }
-            | Command::DeleteDarts { .. }
             | Command::AddPleat { .. }
             | Command::SetPleat { .. }
-            | Command::DeletePleats { .. }) => self.apply_darts(darts, ids),
+            | Command::DeleteDartsAndPleats { .. }) => self.apply_darts(darts, ids),
             // Internal lines, notches and the grainline (ticket 08): marks.rs.
             marks @ (Command::AddInternalLine { .. }
             | Command::DeleteInternalLines { .. }

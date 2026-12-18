@@ -547,7 +547,7 @@ impl Piece {
         piece.outline.splice(index..=index, chain);
         piece.prune_allowance();
         // The darts and pleats of the half get their images (ticket 47).
-        piece.mirror_darts(&images, ids);
+        piece.mirror_runs(&images, ids);
         // Each notch on a real segment gets an image on the reversed image of that segment.
         for notch in &self.notches {
             let Some(at) = self

@@ -256,6 +256,19 @@ describe('darts and pleats in the editor', () => {
     expect(editor.selectedPleats).toEqual([]);
   });
 
+  it('a dart and a pleat selected together are deleted in one undo step', async () => {
+    const { engine, editor } = await project();
+    editor.addDart({ type: 'addDart', segment: 4, position: 150, width: 20, length: 80, angle: 0 });
+    editor.addDart({ type: 'addPleat', segment: 2, position: 150, kind: 'knife', depth: 20, length: 150 });
+    editor.selectDarts([piece(engine).darts[0].id], [piece(engine).pleats[0].id]);
+    expect(editor.deleteLabel).toBe('Delete darts and pleats');
+    expect(editor.deleteSelection()).toBe(true);
+    expect([piece(engine).darts, piece(engine).pleats]).toEqual([[], []]);
+    expect(engine.snapshot?.undo).toBe('undo.deleteDartsAndPleats');
+    editor.undo();
+    expect([piece(engine).darts.length, piece(engine).pleats.length]).toEqual([1, 1]);
+  });
+
   it('an edit that puts a point on a leg removes the dart and says so', async () => {
     const { engine, editor } = await project();
     editor.addDart({ type: 'addDart', segment: 4, position: 150, width: 20, length: 80, angle: 0 });

@@ -384,8 +384,8 @@ impl Piece {
             .map_err(|error| format!("internal lines: {error}"))
     }
 
-    /// The outline as a polygon for the inside test.
-    fn outline_polygon(&self) -> Vec<Point> {
+    /// The outline as a polygon for the inside test (and a pleat's fold lines).
+    pub(super) fn outline_polygon(&self) -> Vec<Point> {
         let mut polygon = Vec::new();
         self.path()
             .flatten(INSIDE_FLATTEN, |point| polygon.push(point));

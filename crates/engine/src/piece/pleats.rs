@@ -23,27 +23,25 @@
 //! `P`, the inner fold at `M`) and `Q → F` to `M → F` (the two layers under the piece next to
 //! `F`). Below the edge the fold lines are edges of the mesh, so the cloth folds there, but
 //! nothing holds the folds closed: the pleat falls open as an unpressed pleat does. A seam of the
-//! project along the edge (a waistband) skips the two layers (`F → M → P`,
-//! [`Piece::intake_segments`]).
+//! project along the edge (a waistband) skips the two layers (`F → M → P`).
 //!
-//! The rules are the dart's (`piece/darts.rs`): added on a straight segment that is not the fold
-//! segment, fitting on it; an edit that takes its points out of order removes it; `deletePleats`
-//! joins the edge again.
+//! The rules are the dart's (`piece/darts.rs`; what they share is in `piece/runs.rs`): added on a
+//! straight segment that is not the fold segment, fitting on it; an edit that takes its points out
+//! of order removes it; a delete joins the edge again.
 //!
 //! File format (version 12): `"pleats": [{ "id": 30, "kind": "knife", "points": [25, 26, 27,
 //! 28], "length": 120.0 }]` on a piece, and `"reverse": true` only for a reversed pleat; written
 //! only for a piece with pleats.
 
-use std::collections::BTreeSet;
-
 use serde::{Deserialize, Serialize};
 
-use super::darts::{EDGE_MARGIN, EdgeLine};
+use super::runs::{EDGE_MARGIN, EdgeLine};
 use super::{Piece, SegmentAt};
+use crate::darts::DartValue;
 use crate::error::CommandError;
 use crate::geometry::{Path, Point, Segment};
 use crate::id::{IdSource, PleatId, PointId};
-use crate::seam::EdgeSpan;
+use crate::seam::is_false;
 
 /// The range of a pleat's depth, mm.
 pub const PLEAT_DEPTH: [f64; 2] = [2.0, 200.0];
@@ -51,8 +49,6 @@ pub const PLEAT_DEPTH: [f64; 2] = [2.0, 200.0];
 pub const PLEAT_LENGTH: [f64; 2] = [5.0, 2000.0];
 /// A pleat's fold line stops this far from an outline that it would reach, mm.
 const LINE_MARGIN: f64 = 2.0;
-/// The flattening tolerance of the outline for the fold lines, mm.
-const LINE_FLATTEN: f64 = 0.01;
 
 /// The kind of a pleat. Wire and file format: `"knife"` or `"box"`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,11 +85,17 @@ pub struct Pleat {
     reverse: bool,
 }
 
-fn is_false(value: &bool) -> bool {
-    !*value
-}
-
 impl Pleat {
+    /// The image of a pleat on the mirrored half of an unfolded piece (`Piece::mirror_runs`).
+    pub(super) fn image(&self, id: PleatId, points: Vec<PointId>, reverse: bool) -> Pleat {
+        Pleat {
+            id,
+            points,
+            reverse,
+            ..self.clone()
+        }
+    }
+
     pub fn id(&self) -> PleatId {
         self.id
     }
@@ -116,14 +118,14 @@ impl Pleat {
 
     /// The knife pleats of the pleat: each as four of its outline points in outline order and
     /// true if it folds toward the edge's end (`Q F M P`), false if toward its start (`P M F Q`).
-    /// A box pleat is two, the second from the middle point.
+    /// A box pleat is two, the second from the middle point. (A pleat has the points of its kind:
+    /// the commands make them, a file is checked.)
     pub fn knives(&self) -> Vec<([PointId; 4], bool)> {
         let p = &self.points;
         let four = |k: usize| [p[k], p[k + 1], p[k + 2], p[k + 3]];
-        match (self.kind, p.len()) {
-            (PleatKind::Knife, 4) => vec![(four(0), !self.reverse)],
-            (PleatKind::Box, 7) => vec![(four(0), self.reverse), (four(3), !self.reverse)],
-            _ => Vec::new(),
+        match self.kind {
+            PleatKind::Knife => vec![(four(0), !self.reverse)],
+            PleatKind::Box => vec![(four(0), self.reverse), (four(3), !self.reverse)],
         }
     }
 }
@@ -143,19 +145,11 @@ pub struct PleatSize {
 
 impl PleatSize {
     pub(crate) fn check(&self) -> Result<(), CommandError> {
-        use crate::darts::DartValue;
-        let within =
-            |value: f64, [min, max]: [f64; 2]| value.is_finite() && (min..=max).contains(&value);
         if !self.position.is_finite() {
             return Err(CommandError::NotOnSegment);
         }
-        if !within(self.depth, PLEAT_DEPTH) {
-            return Err(CommandError::DartValueNotValid(DartValue::Depth));
-        }
-        if !within(self.length, PLEAT_LENGTH) {
-            return Err(CommandError::DartValueNotValid(DartValue::FoldLength));
-        }
-        Ok(())
+        DartValue::Depth.check(self.depth)?;
+        DartValue::FoldLength.check(self.length)
     }
 
     /// The distances along the edge of the pleat's points, if they fit on an edge of this length.
@@ -213,21 +207,15 @@ impl Piece {
         self.pleats.iter().find(|pleat| pleat.id == id)
     }
 
-    /// The pleat that has this outline point, if any.
-    pub fn pleat_of_point(&self, point: PointId) -> Option<&Pleat> {
-        self.pleats
-            .iter()
-            .find(|pleat| pleat.points.contains(&point))
-    }
-
     /// The edge, numbers, fold lines and direction marks of a pleat, or `None` if its points are
     /// not in order on the outline or its edge has no length.
     pub fn pleat_shape(&self, pleat: &Pleat) -> Option<PleatShape> {
-        if pleat.points.len() != pleat.kind.point_count() {
-            return None;
-        }
-        let (from, to) = self.run_ends(&pleat.points)?;
-        let edge = self.edge_line(from, to)?;
+        self.pleat_shape_with(pleat, self.clockwise())
+    }
+
+    /// [`Piece::pleat_shape`] with the outline's winding ([`Piece::clockwise`]).
+    fn pleat_shape_with(&self, pleat: &Pleat, clockwise: bool) -> Option<PleatShape> {
+        let edge = self.run_edge(&pleat.points, clockwise)?;
         let along: Vec<f64> = pleat
             .points
             .iter()
@@ -241,7 +229,7 @@ impl Piece {
             length: pleat.length,
             reverse: pleat.reverse,
         };
-        let polygon = self.outline_points();
+        let polygon = self.outline_polygon();
         let mut lines: Vec<PleatLine> = Vec::new();
         let mut arrows = Vec::new();
         for (four, forward) in pleat.knives() {
@@ -285,9 +273,10 @@ impl Piece {
 
     /// The pleats with their shapes (those whose points are in order).
     pub fn pleat_shapes(&self) -> impl Iterator<Item = (&Pleat, PleatShape)> + '_ {
+        let clockwise = self.clockwise();
         self.pleats
             .iter()
-            .filter_map(|pleat| Some((pleat, self.pleat_shape(pleat)?)))
+            .filter_map(move |pleat| Some((pleat, self.pleat_shape_with(pleat, clockwise)?)))
     }
 
     /// The fold lines of the pleats as open paths, mm, then for a folded piece their mirror
@@ -395,200 +384,6 @@ impl Piece {
         pleat.length = size.length;
         pleat.reverse = size.reverse;
         Ok(changed)
-    }
-
-    /// Deletes the pleats in `ids`: their points go, and each edge is one segment again. True if
-    /// one was in this piece.
-    pub(crate) fn delete_pleats(&mut self, ids: &BTreeSet<PleatId>) -> Result<bool, CommandError> {
-        let runs: Vec<Vec<PointId>> = self
-            .pleats
-            .iter()
-            .filter(|pleat| ids.contains(&pleat.id))
-            .map(|pleat| pleat.points.clone())
-            .collect();
-        if runs.is_empty() {
-            return Ok(false);
-        }
-        self.close_runs(&runs)?;
-        Ok(true)
-    }
-
-    /// After an edit: removes the pleats whose points are no longer in order on the outline.
-    /// Returns how many.
-    pub(crate) fn settle_pleats(&mut self) -> usize {
-        let before = self.pleats.len();
-        let valid: Vec<bool> = self
-            .pleats
-            .iter()
-            .map(|pleat| {
-                pleat.points.len() == pleat.kind.point_count()
-                    && self.run_ends(&pleat.points).is_some()
-            })
-            .collect();
-        let mut index = 0;
-        self.pleats.retain(|_| {
-            index += 1;
-            valid[index - 1]
-        });
-        before - self.pleats.len()
-    }
-
-    /// Checks the pleats of a piece read from a file: as many points as the kind needs, in order
-    /// on the outline, and a fold line length in its range.
-    pub(crate) fn check_loaded_pleats(&self) -> Result<(), String> {
-        for pleat in &self.pleats {
-            let id = pleat.id.0;
-            if pleat.points.len() != pleat.kind.point_count() {
-                return Err(format!("pleat {id}: the number of points is not valid"));
-            }
-            if self.run_ends(&pleat.points).is_none() {
-                return Err(format!(
-                    "pleat {id}: its points are not in order on the outline"
-                ));
-            }
-            if !(pleat.length.is_finite()
-                && (PLEAT_LENGTH[0]..=PLEAT_LENGTH[1]).contains(&pleat.length))
-            {
-                return Err(format!("pleat {id}: the fold line length is not valid"));
-            }
-        }
-        Ok(())
-    }
-
-    /// The outline as a closed polygon, mm (curves flattened).
-    fn outline_points(&self) -> Vec<Point> {
-        let mut polygon = Vec::new();
-        self.path().flatten(LINE_FLATTEN, |p| polygon.push(p));
-        polygon
-    }
-}
-
-/// Darts and pleats together.
-impl Piece {
-    /// The outline segments (by their start points) between two points of a dart or a pleat:
-    /// its legs, its folds. No other dart or pleat goes on them.
-    pub fn run_segments(&self) -> BTreeSet<PointId> {
-        let mut out = BTreeSet::new();
-        for dart in &self.darts {
-            out.extend([dart.start(), dart.apex()]);
-        }
-        for pleat in &self.pleats {
-            out.extend(&pleat.points[..pleat.points.len().saturating_sub(1)]);
-        }
-        out
-    }
-
-    /// The outline segments (by their start points) that a dart or a pleat takes in: the legs of
-    /// each dart and the two layers of each knife pleat (`F → M → P`). A seam of the project over
-    /// them does not sew them (they are sewn by their dart or pleat, [`Piece::dart_seams`]).
-    pub fn intake_segments(&self) -> BTreeSet<PointId> {
-        let mut out = BTreeSet::new();
-        for dart in &self.darts {
-            out.extend([dart.start(), dart.apex()]);
-        }
-        for pleat in &self.pleats {
-            for ([a, b, c, _], forward) in pleat.knives() {
-                out.extend(if forward { [b, c] } else { [a, b] });
-            }
-        }
-        out
-    }
-
-    /// The seams that close the darts and fold the pleats of this piece: pairs of sides on the
-    /// piece itself, as a seam's (side B runs against its outline order, `Seam::reversed`
-    /// false). Each dart: `start → apex` with `end → apex`. Each knife pleat (`Q F M P`):
-    /// `F → M` with `P → M`, and `Q → F` with `M → F`. Only darts and pleats whose points are in
-    /// order. With the dart's or the pleat's ID.
-    pub fn dart_seams(&self) -> Vec<(u64, EdgeSpan, EdgeSpan)> {
-        let id = self.id();
-        let span = |from: PointId, to: PointId| EdgeSpan::new(id, from, to);
-        let mut out = Vec::new();
-        for dart in &self.darts {
-            if self.run_ends(&dart.points()).is_some() {
-                out.push((
-                    dart.id().0,
-                    span(dart.start(), dart.apex()),
-                    span(dart.apex(), dart.end()),
-                ));
-            }
-        }
-        for pleat in &self.pleats {
-            if pleat.points.len() != pleat.kind.point_count()
-                || self.run_ends(&pleat.points).is_none()
-            {
-                continue;
-            }
-            for ([a, b, c, d], forward) in pleat.knives() {
-                if forward {
-                    // Q F M P: F → M with P → M, Q → F with M → F.
-                    out.push((pleat.id.0, span(b, c), span(c, d)));
-                    out.push((pleat.id.0, span(a, b), span(b, c)));
-                } else {
-                    // P M F Q: F → M is c → b against the outline: the sides run from F and Q.
-                    out.push((pleat.id.0, span(a, b), span(b, c)));
-                    out.push((pleat.id.0, span(c, d), span(b, c)));
-                }
-            }
-        }
-        out
-    }
-
-    /// The IDs of the darts and pleats (for the unique ID check of a file).
-    pub(crate) fn dart_ids(&self) -> impl Iterator<Item = u64> + '_ {
-        self.darts
-            .iter()
-            .map(|d| d.id().0)
-            .chain(self.pleats.iter().map(|p| p.id.0))
-    }
-
-    /// The piece's darts and pleats on the mirrored half too, after `unfolded`: `images` maps each
-    /// outline point of the half to its image (the fold ends to themselves). The images run the
-    /// other way round the outline, so a knife pleat's image folds the other way.
-    pub(crate) fn mirror_darts(
-        &mut self,
-        images: &std::collections::BTreeMap<PointId, PointId>,
-        ids: &mut IdSource,
-    ) {
-        let darts: Vec<_> = self.darts.clone();
-        for dart in darts {
-            // In outline order the images are the image of `end`, of the apex, of `start`.
-            let images: Option<Vec<PointId>> = dart
-                .points()
-                .iter()
-                .rev()
-                .map(|p| images.get(p).copied())
-                .collect();
-            if let Some(images) = images
-                && images.iter().all(|p| !dart.points().contains(p))
-            {
-                self.darts.push(super::darts::Dart::new(
-                    ids.dart(),
-                    [images[0], images[1], images[2]],
-                ));
-            }
-        }
-        let pleats: Vec<_> = self.pleats.clone();
-        for pleat in pleats {
-            let points: Option<Vec<PointId>> = pleat
-                .points
-                .iter()
-                .rev()
-                .map(|p| images.get(p).copied())
-                .collect();
-            if let Some(points) = points
-                && points.iter().all(|p| !pleat.points.contains(p))
-            {
-                self.pleats.push(Pleat {
-                    id: ids.pleat(),
-                    points,
-                    reverse: match pleat.kind {
-                        PleatKind::Knife => !pleat.reverse,
-                        PleatKind::Box => pleat.reverse,
-                    },
-                    ..pleat
-                });
-            }
-        }
     }
 }
 

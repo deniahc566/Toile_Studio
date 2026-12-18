@@ -19,26 +19,25 @@
 //! - An edit that takes its three points out of order (a point added on a leg, a dart point
 //!   deleted) removes the dart in the same command (the points stay: no longer sewn); the app says
 //!   so. An edit that moves a dart point keeps the dart: its numbers follow.
-//! - `deleteDarts` closes the dart: its three points go and the edge is one segment again.
+//! - `deleteDartsAndPleats` closes the dart: its three points go and the edge is one segment again.
 //! - In 3D (`crate::darts`, [`Piece::dart_seams`]): the leg `start → apex` is sewn to the leg
 //!   `end → apex`, `start` to `end` and the apex to itself, as a seam of the piece with itself. A
-//!   seam of the project over the dart's edge skips the legs ([`Piece::intake_segments`]).
+//!   seam of the project over the dart's edge skips the legs.
+//!
+//! What darts share with pleats (the run of outline points, its edge, settle, load, delete) is in
+//! `piece/runs.rs`.
 //!
 //! File format (version 12): `"darts": [{ "id": 20, "start": 17, "apex": 18, "end": 19 }]` on a
 //! piece, written only for a piece with darts.
 
-use std::collections::BTreeSet;
-
 use serde::{Deserialize, Serialize};
 
-use super::{Curve, Piece, SegmentAt};
+use super::runs::{EDGE_MARGIN, EdgeLine};
+use super::{Piece, SegmentAt};
+use crate::darts::DartValue;
 use crate::error::CommandError;
 use crate::geometry::Point;
 use crate::id::{DartId, IdSource, PointId};
-
-/// A dart or a pleat ends at least this far from the ends of its edge, mm; a dart's apex is at
-/// least this far from the other edges.
-pub const EDGE_MARGIN: f64 = 1.0;
 /// The range of a dart's width, mm.
 pub const DART_WIDTH: [f64; 2] = [1.0, 300.0];
 /// The range of a dart's length, mm.
@@ -105,42 +104,6 @@ pub struct DartSize {
     pub angle: f64,
 }
 
-/// The straight line of an edge between two outline points, and its frame.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct EdgeLine {
-    /// The outline points at its two ends: the start of the edge and its end.
-    pub from: PointId,
-    pub to: PointId,
-    /// The position of `from`, mm.
-    pub origin: Point,
-    /// The unit direction from `from` to `to`.
-    pub along: Point,
-    /// The unit normal into the piece.
-    pub inward: Point,
-    /// The distance from `from` to `to`, mm.
-    pub length: f64,
-}
-
-impl EdgeLine {
-    /// The point at `s` mm along the line and `depth` mm into the piece.
-    pub fn at(&self, s: f64, depth: f64) -> Point {
-        Point::new(
-            self.origin.x + self.along.x * s + self.inward.x * depth,
-            self.origin.y + self.along.y * s + self.inward.y * depth,
-        )
-    }
-
-    /// The distance of `p` along the line from `from`, mm.
-    pub fn along_of(&self, p: Point) -> f64 {
-        (p.x - self.origin.x) * self.along.x + (p.y - self.origin.y) * self.along.y
-    }
-
-    /// The distance of `p` into the piece from the line, mm.
-    pub fn depth_of(&self, p: Point) -> f64 {
-        (p.x - self.origin.x) * self.inward.x + (p.y - self.origin.y) * self.inward.y
-    }
-}
-
 /// What a dart is now: its edge and numbers, from its points.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DartShape {
@@ -158,22 +121,12 @@ impl DartSize {
     /// Checks the numbers that do not need the piece: a width, a length and an angle in their
     /// ranges.
     pub(crate) fn check(&self) -> Result<(), CommandError> {
-        use crate::darts::DartValue;
-        let within =
-            |value: f64, [min, max]: [f64; 2]| value.is_finite() && (min..=max).contains(&value);
         if !self.position.is_finite() {
             return Err(CommandError::NotOnSegment);
         }
-        if !within(self.width, DART_WIDTH) {
-            return Err(CommandError::DartValueNotValid(DartValue::Width));
-        }
-        if !within(self.length, DART_LENGTH) {
-            return Err(CommandError::DartValueNotValid(DartValue::Length));
-        }
-        if !within(self.angle, DART_ANGLE) {
-            return Err(CommandError::DartValueNotValid(DartValue::Angle));
-        }
-        Ok(())
+        DartValue::Width.check(self.width)?;
+        DartValue::Length.check(self.length)?;
+        DartValue::Angle.check(self.angle)
     }
 
     /// Where the three points go on `edge`: start, apex, end.
@@ -197,66 +150,15 @@ impl Piece {
         self.darts.iter().find(|dart| dart.id == id)
     }
 
-    /// The dart that has this outline point, if any.
-    pub fn dart_of_point(&self, point: PointId) -> Option<&Dart> {
-        self.darts
-            .iter()
-            .find(|dart| dart.points().contains(&point))
-    }
-
-    /// The straight line of the edge from the outline point `from` to `to` and its frame, or
-    /// `None` if they are not outline points or are at the same place.
-    pub fn edge_line(&self, from: PointId, to: PointId) -> Option<EdgeLine> {
-        self.segment_index(from)?;
-        self.segment_index(to)?;
-        let (a, b) = (self.point(from)?, self.point(to)?);
-        let (dx, dy) = (b.x - a.x, b.y - a.y);
-        let length = dx.hypot(dy);
-        if !(length > 0.0 && length.is_finite()) {
-            return None;
-        }
-        let along = Point::new(dx / length, dy / length);
-        // The inside is on the right of the direction of travel of a clockwise outline (y down).
-        let side = if self.path().signed_area() >= 0.0 {
-            1.0
-        } else {
-            -1.0
-        };
-        Some(EdgeLine {
-            from,
-            to,
-            origin: a,
-            along,
-            inward: Point::new(-along.y * side, along.x * side),
-            length,
-        })
-    }
-
-    /// The outline points just before and just after a run of outline points that follow each
-    /// other in outline order, or `None` if they do not (or the run leaves no other point).
-    pub(crate) fn run_ends(&self, run: &[PointId]) -> Option<(PointId, PointId)> {
-        let n = self.outline.len();
-        let first = self.segment_index(*run.first()?)?;
-        if run.len() + 1 > n {
-            return None;
-        }
-        let follows = run
-            .iter()
-            .enumerate()
-            .all(|(k, &point)| self.outline[(first + k) % n].start == point);
-        follows.then(|| {
-            (
-                self.outline[(first + n - 1) % n].start,
-                self.outline[(first + run.len()) % n].start,
-            )
-        })
-    }
-
     /// The edge and the numbers of a dart, or `None` if its points are not in order on the
     /// outline or its edge has no length.
     pub fn dart_shape(&self, dart: &Dart) -> Option<DartShape> {
-        let (from, to) = self.run_ends(&dart.points())?;
-        let edge = self.edge_line(from, to)?;
+        self.dart_shape_with(dart, self.clockwise())
+    }
+
+    /// [`Piece::dart_shape`] with the outline's winding ([`Piece::clockwise`]).
+    fn dart_shape_with(&self, dart: &Dart, clockwise: bool) -> Option<DartShape> {
+        let edge = self.run_edge(&dart.points(), clockwise)?;
         let [start, apex, end] = dart.points().map(|id| self.points[&id]);
         let (s1, s2) = (edge.along_of(start), edge.along_of(end));
         let position = 0.5 * (s1 + s2);
@@ -279,9 +181,10 @@ impl Piece {
 
     /// The darts with their shapes (those whose points are in order).
     pub fn dart_shapes(&self) -> impl Iterator<Item = (&Dart, DartShape)> + '_ {
+        let clockwise = self.clockwise();
         self.darts
             .iter()
-            .filter_map(|dart| Some((dart, self.dart_shape(dart)?)))
+            .filter_map(move |dart| Some((dart, self.dart_shape_with(dart, clockwise)?)))
     }
 
     /// Adds the dart `id` on the straight outline segment that starts at `segment`, with the
@@ -325,12 +228,7 @@ impl Piece {
                 notch.put(end, 0.0);
             }
         }
-        self.darts.push(Dart {
-            id,
-            start,
-            apex,
-            end,
-        });
+        self.darts.push(Dart::new(id, [start, apex, end]));
         Ok(())
     }
 
@@ -347,114 +245,6 @@ impl Piece {
         probe.close_runs(&[dart.points().to_vec()])?;
         let positions = fit_dart(&probe, &shape.edge, &size)?;
         Ok(self.move_close(&dart.points(), &positions))
-    }
-
-    /// Puts the points at these positions, but not a point that is there to rounding (numbers
-    /// read back from a snapshot give the same points). True if one moved.
-    pub(crate) fn move_close(&mut self, points: &[PointId], positions: &[Point]) -> bool {
-        let mut changed = false;
-        for (point, &position) in points.iter().zip(positions) {
-            if self.points[point].distance(position) > 1e-9 {
-                changed |= self.set_point(*point, position);
-            }
-        }
-        changed
-    }
-
-    /// Deletes the darts in `ids`: their points go, and each edge is one segment again. True if
-    /// one was in this piece.
-    pub(crate) fn delete_darts(&mut self, ids: &BTreeSet<DartId>) -> Result<bool, CommandError> {
-        let runs: Vec<Vec<PointId>> = self
-            .darts
-            .iter()
-            .filter(|dart| ids.contains(&dart.id))
-            .map(|dart| dart.points().to_vec())
-            .collect();
-        if runs.is_empty() {
-            return Ok(false);
-        }
-        self.darts.retain(|dart| !ids.contains(&dart.id));
-        self.close_runs(&runs)?;
-        Ok(true)
-    }
-
-    /// Deletes runs of outline points (of darts and pleats) and joins each edge again: one line
-    /// from the point before the run to the point after it (a curve if a segment of the run was
-    /// one). The darts and pleats on them are the caller's. The outline keeps 3 or more points.
-    pub(crate) fn close_runs(&mut self, runs: &[Vec<PointId>]) -> Result<(), CommandError> {
-        let points: BTreeSet<PointId> = runs.iter().flatten().copied().collect();
-        self.darts
-            .retain(|dart| !dart.points().iter().any(|p| points.contains(p)));
-        self.pleats
-            .retain(|pleat| !pleat.points().iter().any(|p| points.contains(p)));
-        self.delete_points(&points).map(|_| ())
-    }
-
-    /// After an edit: removes the darts whose points are no longer in order on the outline.
-    /// Returns how many.
-    pub(crate) fn settle_darts(&mut self) -> usize {
-        let before = self.darts.len();
-        let valid: Vec<bool> = self
-            .darts
-            .iter()
-            .map(|dart| self.dart_shape(dart).is_some())
-            .collect();
-        let mut index = 0;
-        self.darts.retain(|_| {
-            index += 1;
-            valid[index - 1]
-        });
-        before - self.darts.len()
-    }
-
-    /// The outline segment at `index` can take a dart or a pleat: a straight line that is not the
-    /// fold segment and not between two points of another dart or pleat.
-    pub(crate) fn check_edge_segment(&self, index: usize) -> Result<(), CommandError> {
-        let segment = self.outline[index];
-        if self.fold == Some(segment.start) {
-            return Err(CommandError::OnFoldSegment);
-        }
-        if self.run_segments().contains(&segment.start) {
-            return Err(CommandError::OnDartOrPleat);
-        }
-        if segment.curve != Curve::Line {
-            return Err(CommandError::NotStraight);
-        }
-        Ok(())
-    }
-
-    /// Checks the darts of a piece read from a file: their points in order on the outline, each
-    /// point in one dart or pleat only.
-    pub(crate) fn check_loaded_darts(&self) -> Result<(), String> {
-        let mut seen = BTreeSet::new();
-        for dart in &self.darts {
-            let id = dart.id.0;
-            if self.dart_shape(dart).is_none() {
-                return Err(format!(
-                    "dart {id}: its points are not in order on the outline"
-                ));
-            }
-            for point in dart.points() {
-                if !seen.insert(point) {
-                    return Err(format!(
-                        "dart {id}: point {} is in another dart or pleat",
-                        point.0
-                    ));
-                }
-            }
-        }
-        for pleat in &self.pleats {
-            for &point in pleat.points() {
-                if !seen.insert(point) {
-                    return Err(format!(
-                        "pleat {}: point {} is in another dart or pleat",
-                        pleat.id().0,
-                        point.0
-                    ));
-                }
-            }
-        }
-        Ok(())
     }
 }
 

@@ -180,14 +180,12 @@ export type Command =
   | { type: "addDart"; segment: PointId; position: number; width: number; length: number; angle: number }
   /** New numbers for a dart (`position` from the start of its edge, DartSnapshot.edgeStart). A drag along its edge sends it in a gesture. */
   | { type: "setDart"; dart: DartId; position: number; width: number; length: number; angle: number }
-  /** Close darts: the edge is one segment again. One undo step. */
-  | { type: "deleteDarts"; darts: DartId[] }
   /** A pleat on a straight outline segment (ticket 47): its middle `position` mm from the segment's start point, `depth` mm between its fold lines, the fold lines `length` mm into the piece. `reverse`: a knife pleat folds toward the segment's start, a box pleat is inverted. One undo step. */
   | { type: "addPleat"; segment: PointId; position: number; kind: PleatKind; depth: number; length: number; reverse?: boolean }
   /** New numbers for a pleat (`position` from the start of its edge). Another kind gets new points. */
   | { type: "setPleat"; pleat: PleatId; position: number; kind: PleatKind; depth: number; length: number; reverse?: boolean }
-  /** Delete pleats: the edge is one segment again. One undo step. */
-  | { type: "deletePleats"; pleats: PleatId[] }
+  /** Delete darts and pleats: each dart closes, each edge is one segment again. One undo step for all of them. */
+  | { type: "deleteDartsAndPleats"; darts?: DartId[]; pleats?: PleatId[] }
   /** The target edge length of the pieces' meshes, mm (5 to 100). One undo step. */
   | { type: "setMeshEdgeLength"; pieces: PieceId[]; length: number }
   /** Put pieces on an arrangement point of the avatar (ticket 14; point null: each on the point its name suggests). A placed piece keeps its offset, rotation and flip; its shift goes back to 0. */

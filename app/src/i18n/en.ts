@@ -648,6 +648,7 @@ export const en = {
   'undo.clearFoldLine': 'Clear fold line',
   'undo.deleteDart': 'Delete dart',
   'undo.deleteDarts': 'Delete darts',
+  'undo.deleteDartsAndPleats': 'Delete darts and pleats',
   'undo.deleteFabric': 'Delete fabric',
   'undo.deleteInternalLine': 'Delete internal line',
   'undo.deleteInternalLines': 'Delete internal lines',

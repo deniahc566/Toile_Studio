@@ -117,8 +117,7 @@ impl Project {
             // An edit that breaks the fold segment clears the fold (ticket 09, piece/fold.rs), one
             // that takes the points of a dart or a pleat out of order removes it (ticket 47).
             piece.settle_fold(fold);
-            piece.settle_darts();
-            piece.settle_pleats();
+            piece.settle_runs();
             piece.check()?;
         }
         Ok(changed)

@@ -6,16 +6,17 @@
 //! - [`Command::SetDart`] ("Move dart" when only the position changes, else "Change dart"): new
 //!   numbers for a dart; its three points go there, on its edge line. The Select tool's drag of a
 //!   dart along its edge sends it in a gesture.
-//! - [`Command::DeleteDarts`] ("Delete dart"): the darts close, the edges are one segment again.
-//! - [`Command::AddPleat`], [`Command::SetPleat`], [`Command::DeletePleats`]: the same for pleats
-//!   (a knife or a box pleat, a depth, the length of its fold lines, its direction).
+//! - [`Command::AddPleat`], [`Command::SetPleat`]: the same for pleats (a knife or a box pleat, a
+//!   depth, the length of its fold lines, its direction).
+//! - [`Command::DeleteDartsAndPleats`] ("Delete dart", "Delete pleats", "Delete darts and
+//!   pleats" …): the darts close, the edges are one segment again.
 //!
 //! Each is one undo step. In 3D ([`Engine::dart_seams`]) each dart and pleat is sewn as seams of
 //! its piece with itself; the simulation sews them as the seams of the project (ticket 16, 31),
 //! and the mesher gives their two sides the same number of edges. They are not in the seams list
 //! and have no tag. Nothing derived from them is saved.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
@@ -23,9 +24,10 @@ use crate::command::Command;
 use crate::error::CommandError;
 use crate::geometry::Point;
 use crate::id::{DartId, IdSource, PieceId, PleatId, PointId, SeamId};
+use crate::marks::{group, plural};
 use crate::piece::{
     DART_ANGLE, DART_LENGTH, DART_WIDTH, DartSize, PLEAT_DEPTH, PLEAT_LENGTH, Piece, PleatKind,
-    PleatLineKind, PleatSize,
+    PleatLineKind, PleatSize, Run,
 };
 use crate::project::Project;
 use crate::seam::Seam;
@@ -51,6 +53,16 @@ impl DartValue {
             Self::Angle => "dartValue.angle",
             Self::Depth => "dartValue.depth",
             Self::FoldLength => "dartValue.foldLength",
+        }
+    }
+
+    /// `value` if it is a number in its range, else the error that says so.
+    pub fn check(self, value: f64) -> Result<(), CommandError> {
+        let ([min, max], _) = self.range();
+        if value.is_finite() && (min..=max).contains(&value) {
+            Ok(())
+        } else {
+            Err(CommandError::DartValueNotValid(self))
         }
     }
 
@@ -236,24 +248,6 @@ impl Project {
                         })
                     })
             }
-            Command::DeleteDarts { darts } => {
-                let groups = self.group(
-                    &darts,
-                    |p, id| p.dart(id).is_some(),
-                    CommandError::DartNotFound,
-                )?;
-                let mut count = 0;
-                for (index, ids) in &groups {
-                    if self.change(*index, |p| p.delete_darts(ids))? {
-                        count += ids.len();
-                    }
-                }
-                Ok(match count {
-                    0 => None,
-                    1 => Some("undo.deleteDart"),
-                    _ => Some("undo.deleteDarts"),
-                })
-            }
             Command::AddPleat {
                 segment,
                 position,
@@ -313,23 +307,36 @@ impl Project {
                         })
                     })
             }
-            Command::DeletePleats { pleats } => {
-                let groups = self.group(
-                    &pleats,
-                    |p, id| p.pleat(id).is_some(),
-                    CommandError::PleatNotFound,
-                )?;
-                let mut count = 0;
-                for (index, ids) in &groups {
-                    if self.change(*index, |p| p.delete_pleats(ids))? {
-                        count += ids.len();
-                    }
+            Command::DeleteDartsAndPleats { darts, pleats } => {
+                let dart_groups = group(&darts, |id| {
+                    self.position(|p| p.dart(id).is_some())
+                        .ok_or(CommandError::DartNotFound(id))
+                })?;
+                let pleat_groups = group(&pleats, |id| {
+                    self.position(|p| p.pleat(id).is_some())
+                        .ok_or(CommandError::PleatNotFound(id))
+                })?;
+                let (no_darts, no_pleats) = (BTreeSet::new(), BTreeSet::new());
+                let pieces: BTreeSet<usize> = dart_groups
+                    .keys()
+                    .chain(pleat_groups.keys())
+                    .copied()
+                    .collect();
+                let mut changed = false;
+                for index in pieces {
+                    let darts = dart_groups.get(&index).unwrap_or(&no_darts);
+                    let pleats = pleat_groups.get(&index).unwrap_or(&no_pleats);
+                    changed |= self.change(index, |p| p.delete_runs(darts, pleats))?;
                 }
-                Ok(match count {
-                    0 => None,
-                    1 => Some("undo.deletePleat"),
-                    _ => Some("undo.deletePleats"),
-                })
+                Ok(
+                    changed.then_some(match (darts.is_empty(), pleats.is_empty()) {
+                        (false, false) => "undo.deleteDartsAndPleats",
+                        (false, true) => {
+                            plural(&dart_groups, "undo.deleteDart", "undo.deleteDarts")
+                        }
+                        _ => plural(&pleat_groups, "undo.deletePleat", "undo.deletePleats"),
+                    }),
+                )
             }
             other => unreachable!("not a dart or pleat command: {other:?}"),
         }
@@ -354,31 +361,16 @@ impl Project {
         )
     }
 
-    /// The IDs by the index of their piece. Fails on the first ID that no piece has.
-    fn group<T: Copy + Ord>(
-        &self,
-        ids: &[T],
-        has: impl Fn(&Piece, T) -> bool,
-        missing: impl Fn(T) -> CommandError,
-    ) -> Result<BTreeMap<usize, BTreeSet<T>>, CommandError> {
-        let mut groups: BTreeMap<usize, BTreeSet<T>> = BTreeMap::new();
-        for &id in ids {
-            let index = self
-                .pieces
-                .iter()
-                .position(|p| has(p, id))
-                .ok_or_else(|| missing(id))?;
-            groups.entry(index).or_default().insert(id);
-        }
-        Ok(groups)
-    }
-
     /// See [`Engine::dart_seams`].
     pub(crate) fn dart_seams(&self) -> Vec<Seam> {
         let mut out = Vec::new();
         for piece in &self.pieces {
             let folded = piece.mirror().is_some();
-            for (id, a, b) in piece.dart_seams() {
+            for (run, a, b) in piece.dart_seams() {
+                let id = match run {
+                    Run::Dart(dart) => dart.0,
+                    Run::Pleat(pleat) => pleat.0,
+                };
                 let seam = Seam {
                     id: SeamId(id),
                     number: 0,
@@ -604,7 +596,10 @@ mod tests {
         // Deleted: the hem is one line again.
         let snapshot = apply_and_check_undo(
             &mut engine,
-            Command::DeleteDarts { darts: vec![dart] },
+            Command::DeleteDartsAndPleats {
+                darts: vec![dart],
+                pleats: vec![],
+            },
             "undo.deleteDart",
         );
         assert!(darts(&snapshot).is_empty());
@@ -612,7 +607,10 @@ mod tests {
         assert_eq!(piece.outline().len(), 4);
         assert_eq!(piece.segment_end(c), Some(d));
         assert_eq!(
-            engine.apply(Command::DeleteDarts { darts: vec![dart] }),
+            engine.apply(Command::DeleteDartsAndPleats {
+                darts: vec![dart],
+                pleats: vec![],
+            }),
             Err(CommandError::DartNotFound(dart))
         );
     }
@@ -918,7 +916,8 @@ mod tests {
         );
         apply_and_check_undo(
             &mut engine,
-            Command::DeletePleats {
+            Command::DeleteDartsAndPleats {
+                darts: vec![],
                 pleats: vec![pleat_id],
             },
             "undo.deletePleat",
@@ -926,6 +925,41 @@ mod tests {
         let piece = self::piece(&engine, id);
         assert_eq!(piece.outline().len(), 4);
         assert_eq!(piece.segment_end(a), Some(b));
+    }
+
+    #[test]
+    fn a_dart_and_a_pleat_are_deleted_in_one_step() {
+        let (mut engine, id, [a, _, c, _]) = engine();
+        engine.apply(add_dart(c, 150.0, 20.0, 80.0)).unwrap();
+        engine
+            .apply(Command::AddPleat {
+                segment: a,
+                position: 100.0,
+                kind: PleatKind::Knife,
+                depth: 20.0,
+                length: 120.0,
+                reverse: false,
+            })
+            .unwrap();
+        let piece = piece(&engine, id);
+        let (dart, pleat) = (piece.darts()[0].id(), piece.pleats()[0].id());
+        let snapshot = apply_and_check_undo(
+            &mut engine,
+            Command::DeleteDartsAndPleats {
+                darts: vec![dart],
+                pleats: vec![pleat],
+            },
+            "undo.deleteDartsAndPleats",
+        );
+        assert!(darts(&snapshot).is_empty() && pleats(&snapshot).is_empty());
+        assert_eq!(self::piece(&engine, id).outline().len(), 4);
+        assert_eq!(
+            engine.apply(Command::DeleteDartsAndPleats {
+                darts: vec![],
+                pleats: vec![pleat],
+            }),
+            Err(CommandError::PleatNotFound(pleat))
+        );
     }
 
     #[test]

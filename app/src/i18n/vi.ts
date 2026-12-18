@@ -649,6 +649,7 @@ export const vi: Record<MessageKey, string> = {
   'undo.clearFoldLine': 'Bỏ đường xếp đôi',
   'undo.deleteDart': 'Xoá pen',
   'undo.deleteDarts': 'Xoá các pen',
+  'undo.deleteDartsAndPleats': 'Xoá pen và ly',
   'undo.deleteFabric': 'Xoá vải',
   'undo.deleteInternalLine': 'Xoá đường nội vi',
   'undo.deleteInternalLines': 'Xoá các đường nội vi',
