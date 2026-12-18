@@ -1,5 +1,5 @@
-// The hints at the bottom of the 2D canvas: Draw piece (ticket 03), the mark tools (ticket 08) and
-// the Sew tool (ticket 10). A hint names the buttons of the draft overlay with their keys ("Select
+// The hints at the bottom of the 2D canvas: Draw piece (ticket 03), the mark tools (ticket 08), the
+// Dart and Pleat tools (ticket 47) and the Sew tool (ticket 10). A hint names the buttons of the draft overlay with their keys ("Select
 // Cancel (Esc) to stop.", ticket 43): it never tells a person without a keyboard to press a key, and
 // a person with one sees the key.
 import type { DraftSnapshot, LineDraftSnapshot, SewSnapshot } from '../generated/toile_web.js';
@@ -11,7 +11,7 @@ export function drawHint(draft: DraftSnapshot): string {
   return t(draft.canClose ? 'draw.hintClose' : draft.pointCount > 0 ? 'draw.hintMore' : 'draw.hintFirst');
 }
 
-/** The hint of a mark tool, or null for a tool without one. */
+/** The hint of a mark tool (also the Dart and Pleat tools), or null for a tool without one. */
 export function markHint(tool: string, line: LineDraftSnapshot): string | null {
   switch (tool) {
     case 'line':
@@ -20,6 +20,10 @@ export function markHint(tool: string, line: LineDraftSnapshot): string | null {
       return t('mark.notch');
     case 'grain':
       return t('mark.grain');
+    case 'dart':
+      return t('dart.hint');
+    case 'pleat':
+      return t('pleat.hint');
     default:
       return null;
   }

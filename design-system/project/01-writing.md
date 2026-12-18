@@ -212,6 +212,18 @@ Words of the knit presets' source texts. No Vietnamese source was checked: the u
 | check (a value against a measurement) | kiểm chứng | common word; no source checked |
 | patent application | đơn sáng chế | plain words (the law's term is "đơn đăng ký sáng chế"); no source checked |
 
+### Terms added for ticket 47: darts and pleats (2026-12-17)
+
+"Pen" and "ly" are in the final glossary. The words around them were not: no Vietnamese source was checked (no web access), so the user should review them. English uses the glossary's "dart" and "pleat", and "knife pleat", "box pleat", "apex", "legs" of a dart as the pattern-making terms.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| knife pleat, box pleat | ly dao, ly hộp | the words of the project's gap list (`.scratch/toile-mvp/gap-list.md`); no source checked |
+| apex (of a dart), legs (of a dart) | đầu pen, cạnh pen | plain words of pattern making; no source checked |
+| width, length, angle (of a dart) | độ rộng, độ dài, góc ("độ rộng pen") | common words |
+| depth (of a pleat), fold lines (of a pleat), the folds | độ sâu ("độ sâu ly"), đường gấp, nếp gấp | plain words; no source checked |
+| type (knife or box) | kiểu ("Kiểu ly") | common word |
+
 ### Terms added in ticket 62 (the UI/UX pass for iPad)
 
 No Vietnamese source was checked: the user should review them.

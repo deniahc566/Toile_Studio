@@ -11,9 +11,9 @@
 //! Commands (one undo step each): [`Command::SetPieceLayer`] ("Change layer", for all the
 //! pieces) and [`Command::SetClothCollision`] ("Change cloth collision").
 //!
-//! File (version 12): a piece on a layer above 0 has `"layer": 1`, and a project with the cloth
+//! File (version 13): a piece on a layer above 0 has `"layer": 1`, and a project with the cloth
 //! collision on has `"clothCollision": true` (each written only then). A file without them
-//! (version 11 or older) opens with every piece on layer 0 and the cloth collision off.
+//! (version 12 or older) opens with every piece on layer 0 and the cloth collision off.
 
 use std::sync::Arc;
 
@@ -222,11 +222,11 @@ mod tests {
         );
     }
 
-    /// A version 12 file (ticket 46): a front on layer 0, a pocket on layer 1, and the cloth
+    /// A version 13 file (ticket 46): a front on layer 0, a pocket on layer 1, and the cloth
     /// collision on. Keep this test (the fixture test of the version; see `document.rs`).
-    const VERSION_12: &str = r#"{
+    const VERSION_13: &str = r#"{
   "format": "toile",
-  "version": 12,
+  "version": 13,
   "nextId": 11,
   "project": {
     "name": "Pocket",
@@ -272,9 +272,9 @@ mod tests {
 }"#;
 
     #[test]
-    fn the_version_12_file_opens_with_its_layers_and_cloth_collision() {
+    fn the_version_13_file_opens_with_its_layers_and_cloth_collision() {
         let mut engine = Engine::new();
-        engine.load(VERSION_12.as_bytes()).unwrap();
+        engine.load(VERSION_13.as_bytes()).unwrap();
         assert_eq!(layers(&engine), [0, 1]);
         assert!(cloth_collision(&engine));
         // Saved again: the pocket writes its layer, the front (layer 0) does not; the project
@@ -290,8 +290,8 @@ mod tests {
         let file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
         assert!(file["project"].get("clothCollision").is_none());
         // Not a boolean: damaged data.
-        let text = VERSION_12.replace(r#""clothCollision": true"#, r#""clothCollision": 1"#);
-        assert_ne!(text, VERSION_12);
+        let text = VERSION_13.replace(r#""clothCollision": true"#, r#""clothCollision": 1"#);
+        assert_ne!(text, VERSION_13);
         assert!(matches!(
             Engine::new().load(text.as_bytes()),
             Err(crate::LoadError::Damaged(_))
@@ -303,8 +303,8 @@ mod tests {
             r#""layer": "1""#,
             r#""layer": 1.5"#,
         ] {
-            let text = VERSION_12.replace(r#""layer": 1"#, to);
-            assert_ne!(text, VERSION_12);
+            let text = VERSION_13.replace(r#""layer": 1"#, to);
+            assert_ne!(text, VERSION_13);
             assert!(
                 matches!(
                     Engine::new().load(text.as_bytes()),
@@ -317,9 +317,9 @@ mod tests {
 
     #[test]
     fn an_older_file_opens_with_every_piece_on_layer_0_and_no_cloth_collision() {
-        // A version 11 file: the same project without "layer" and "clothCollision".
-        let old = VERSION_12
-            .replace(r#""version": 12"#, r#""version": 11"#)
+        // A version 12 file: the same project without "layer" and "clothCollision".
+        let old = VERSION_13
+            .replace(r#""version": 13"#, r#""version": 12"#)
             .replace(",\n        \"layer\": 1", "")
             .replace(",\n    \"clothCollision\": true", "");
         assert!(!old.contains("\"layer\"") && !old.contains("clothCollision"));
@@ -331,7 +331,7 @@ mod tests {
         assert_eq!(file["version"], json!(crate::FILE_VERSION));
         // A newer file is refused.
         let newer = crate::FILE_VERSION + 1;
-        let text = VERSION_12.replace(r#""version": 12"#, &format!(r#""version": {newer}"#));
+        let text = VERSION_13.replace(r#""version": 13"#, &format!(r#""version": {newer}"#));
         assert!(matches!(
             Engine::new().load(text.as_bytes()),
             Err(crate::LoadError::NewerVersion(n)) if n == u64::from(newer)

@@ -26,6 +26,8 @@
 //!       "placement": { "point": "torso-front", "offset": 30.0, "shift": { "x": 0.0, "y": 0.0 }, "rotation": 0.0, "flip": false },
 //!       "allowance": { "width": 10.0, "segments": { "3": 15.0 } },
 //!       "fabric": 10,
+//!       "darts": [{ "id": 20, "start": 17, "apex": 18, "end": 19 }],
+//!       "pleats": [{ "id": 30, "kind": "knife", "points": [25, 26, 27, 28], "length": 120.0 }],
 //!       "layer": 1
 //!     }],
 //!     "seams": [{
@@ -79,7 +81,10 @@
 //! - Version 11 (ticket 44) adds `mannequin` to the project (see `mannequin.rs`): the
 //!   measurements of the avatar, cm. An older file has the default measurements, the mannequin
 //!   of the older versions.
-//! - Version 12 (ticket 46) adds `layer` to a piece and `clothCollision` to the project (see
+//! - Version 12 (ticket 47) adds `darts` and `pleats` to a piece (see `piece/darts.rs`,
+//!   `piece/pleats.rs`; written only for a piece that has them): runs of its outline points. An
+//!   older file has none.
+//! - Version 13 (ticket 46) adds `layer` to a piece and `clothCollision` to the project (see
 //!   `layer.rs`; written only for a piece above layer 0 and a project with the cloth collision
 //!   on). An older file has every piece on layer 0 and the cloth collision off.
 //!
@@ -107,9 +112,10 @@
 //! fixture test is in `fabric.rs`), 9 (ticket 26: the `measurements` of a fabric, default none;
 //! its fixture test is in `measure.rs`), 10 (ticket 36: `mirrored` of a seam side, default false;
 //! its fixture test is in `seam.rs`), 11 (ticket 44: the project's `mannequin`, default the
-//! measurements of the older versions; its fixture test is in `mannequin.rs`), 12 (ticket 46: the
-//! `layer` of a piece, default 0, and the project's `clothCollision`, default off; its fixture
-//! test is in `layer.rs`).
+//! measurements of the older versions; its fixture test is in `mannequin.rs`), 12 (ticket 47: the
+//! `darts` and `pleats` of a piece, default none; its fixture test is in `darts.rs`), 13 (ticket
+//! 46: the `layer` of a piece, default 0, and the project's `clothCollision`, default off; its
+//! fixture test is in `layer.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -129,7 +135,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 12;
+pub const FILE_VERSION: u32 = 13;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -154,11 +160,12 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 9 → 10 (ticket 36): a seam side's `mirrored` (default: false, the drawn half).
 /// - 10 → 11 (ticket 44): the project's `mannequin` (default: the measurements of the mannequin
 ///   of the older versions, 175, 88, 70 and 96 cm).
-/// - 11 → 12 (ticket 46): a piece's `layer` (default: 0) and the project's `clothCollision`
+/// - 11 → 12 (ticket 47): a piece's `darts` and `pleats` (default: none).
+/// - 12 → 13 (ticket 46): a piece's `layer` (default: 0) and the project's `clothCollision`
 ///   (default: off).
 const MIGRATIONS: &[Migration] = &[
     no_change, no_change, no_change, no_change, no_change, no_change, no_change, no_change,
-    no_change, no_change, no_change,
+    no_change, no_change, no_change, no_change,
 ];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
@@ -1042,7 +1049,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 12,
+                "version": 13,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1074,7 +1081,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 12,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 13,"),
             "readable: {text}"
         );
     }

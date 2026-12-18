@@ -775,15 +775,16 @@ fn edge_at(mesh: &Mesh, y: f64) -> Vec<u32> {
 /// A seam between the edges at pattern `ya` of piece `a` and `yb` of piece `b`.
 fn seam_between(id: u64, a: (usize, &Mesh, f64), b: (usize, &Mesh, f64)) -> toile_sim::ClothSeam {
     toile_sim::ClothSeam {
-        seam: toile_engine::SeamId(id),
-        mirror: false,
+        origin: toile_engine::SeamOrigin::Project(toile_engine::SeamId(id)),
         a: toile_sim::SewnSide {
             piece: a.0,
             vertices: edge_at(a.1, a.2),
+            jumps: Vec::new(),
         },
         b: toile_sim::SewnSide {
             piece: b.0,
             vertices: edge_at(b.1, b.2),
+            jumps: Vec::new(),
         },
     }
 }

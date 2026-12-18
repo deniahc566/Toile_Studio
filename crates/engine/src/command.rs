@@ -3,9 +3,9 @@ use serde::{Deserialize, Serialize};
 use crate::edit::{HandleEnd, SegmentKind};
 use crate::fabric::FabricProperties;
 use crate::geometry::Point;
-use crate::id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
+use crate::id::{DartId, FabricId, InternalLineId, NotchId, PieceId, PleatId, PointId, SeamId};
 use crate::measure::FabricMeasurements;
-use crate::piece::GrainPlacement;
+use crate::piece::{GrainPlacement, PleatKind};
 use crate::placement::Placement;
 use crate::seam::EdgeSpan;
 
@@ -105,6 +105,58 @@ pub enum Command {
     /// Make a folded piece a normal piece with the full outline: the mirrored half gets new
     /// points, and copies of the internal lines and notches with new IDs.
     Unfold { piece: PieceId },
+
+    // Darts and pleats (ticket 47). See `darts.rs`, `piece/darts.rs`, `piece/pleats.rs`.
+    /// Add a dart on a straight outline segment: its middle at `position` mm from the segment's
+    /// start point, `width` mm between its legs on the edge, its apex `length` mm into the piece,
+    /// turned `angle` degrees from square to the edge (positive toward the segment's end).
+    AddDart {
+        segment: PointId,
+        position: f64,
+        width: f64,
+        length: f64,
+        angle: f64,
+    },
+    /// Give a dart new numbers (as `AddDart`; `position` from the start of its edge). A drag of a
+    /// dart along its edge sends it in a gesture.
+    SetDart {
+        dart: DartId,
+        position: f64,
+        width: f64,
+        length: f64,
+        angle: f64,
+    },
+
+    /// Add a pleat on a straight outline segment: its middle at `position` mm from the segment's
+    /// start point, `depth` mm between its fold lines, the fold lines `length` mm into the piece.
+    /// `reverse`: a knife pleat folds toward the segment's start; a box pleat is inverted.
+    AddPleat {
+        segment: PointId,
+        position: f64,
+        kind: PleatKind,
+        depth: f64,
+        length: f64,
+        #[serde(default)]
+        reverse: bool,
+    },
+    /// Give a pleat new numbers (as `AddPleat`; `position` from the start of its edge).
+    SetPleat {
+        pleat: PleatId,
+        position: f64,
+        kind: PleatKind,
+        depth: f64,
+        length: f64,
+        #[serde(default)]
+        reverse: bool,
+    },
+    /// Delete darts and pleats: each dart closes, each edge is one segment again (one undo step for
+    /// all of them).
+    DeleteDartsAndPleats {
+        #[serde(default)]
+        darts: Vec<DartId>,
+        #[serde(default)]
+        pleats: Vec<PleatId>,
+    },
 
     /// Give pieces a mesh edge length (mm, from 5 to 100): the target edge length of their
     /// triangle mesh (ticket 11, `mesh_edge.rs`). One undo step for all the pieces.

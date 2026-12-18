@@ -69,7 +69,8 @@ export class EngineStore {
       if (removed) toast(removed);
       const fold = removedFoldsMessage(command, before, this.snapshot);
       if (fold) toast(fold);
-      // A delete says what went, with Undo while nothing else changed (ticket 62).
+      // A delete says what went, and an edit the darts and pleats that it removed (ticket 47), with
+      // Undo while nothing else changed (ticket 62).
       const deleted = deletedMessage(command, before, this.snapshot);
       if (deleted) {
         const revision = this.snapshot.revision;

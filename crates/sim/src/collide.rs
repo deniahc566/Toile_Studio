@@ -408,6 +408,10 @@ fn near_seams(setup: &ClothSetup, piece_of: &[u32]) -> Vec<[[u32; 3]; NEAR_SEAMS
             for side in &sides[piece_of[slot] as usize] {
                 let mut best = (f64::MAX, 0.0);
                 for k in 0..side.slots.len().saturating_sub(1) {
+                    // A side that jumps over a dart or a pleat (ticket 47) has no length there.
+                    if side.along[k + 1] == side.along[k] {
+                        continue;
+                    }
                     let (a, b) = (at(side.slots[k]), at(side.slots[k + 1]));
                     let ab = [b[0] - a[0], b[1] - a[1]];
                     let ap = [p[0] - a[0], p[1] - a[1]];

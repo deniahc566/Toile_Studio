@@ -35,7 +35,9 @@ use crate::collide::CLOTH_GAP;
 use crate::color::color_vertices;
 use crate::fabric::Fabric;
 use crate::place::top_corners;
-use crate::sew::{ClothSeam, SEAM_START, SewnSide, measure, pair_sides, seam_stiffness};
+use crate::sew::{
+    ClothSeam, SEAM_START, SewnSide, closed_positions, measure, pair_sides, seam_stiffness,
+};
 
 /// The grid cell of [`ClothSetup::separate_layers`], metres: a vertex looks for the triangles of
 /// the lower layers within about this distance.
@@ -625,13 +627,16 @@ impl Builder {
             let piece = pieces.get(side.piece)?;
             let base = (*bases.get(side.piece)?)?;
             let positions = &piece.mesh.positions;
-            side.vertices
+            let vertices = side
+                .vertices
                 .iter()
                 .map(|&v| {
                     let at = positions.get(v as usize)?;
                     Some((base + v, [at.x, at.y]))
                 })
-                .collect::<Option<Vec<_>>>()
+                .collect::<Option<Vec<_>>>()?;
+            // Over a dart (ticket 47): no length where the side jumps.
+            Some(closed_positions(vertices, &side.jumps))
         };
         let (Some(a), Some(b)) = (side(&seam.a), side(&seam.b)) else {
             return;

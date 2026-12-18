@@ -2,18 +2,26 @@
 //! those points.
 
 mod allowance;
+mod darts;
 mod edit;
 mod fold;
 mod grain;
 mod lines;
 mod notches;
+mod pleats;
+mod runs;
 
 pub use allowance::Allowance;
-pub use fold::{FullLine, FullNotch, FullSegment, Mirror, PieceGeometry};
+pub use darts::{DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape, DartSize};
+pub use fold::{FullDart, FullLine, FullNotch, FullPleat, FullSegment, Mirror, PieceGeometry};
 pub use grain::{AUTOMATIC_LENGTH, GrainPlacement, Grainline, MIN_GRAIN_LENGTH, normalize_angle};
 pub(crate) use lines::SegmentAt;
 pub use lines::{InternalLine, ON_OUTLINE_TOLERANCE};
 pub use notches::{NOTCH_DEPTH, Notch};
+pub use pleats::{
+    PLEAT_DEPTH, PLEAT_LENGTH, Pleat, PleatKind, PleatLine, PleatLineKind, PleatShape, PleatSize,
+};
+pub use runs::{EDGE_MARGIN, EdgeLine, Run};
 
 use std::collections::BTreeMap;
 
@@ -74,7 +82,15 @@ pub struct Piece {
     /// not write it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fabric: Option<crate::id::FabricId>,
-    /// The layer of the piece (ticket 46, `layer.rs`): 0 to 9. Files of versions 1 to 11 do not
+    /// The darts (ticket 47, `piece/darts.rs`): runs of outline points. Files of versions 1 to 11
+    /// do not have them; a piece without darts does not write them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    darts: Vec<Dart>,
+    /// The pleats (ticket 47, `piece/pleats.rs`): runs of outline points. Files of versions 1 to
+    /// 11 do not have them; a piece without pleats does not write them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pleats: Vec<Pleat>,
+    /// The layer of the piece (ticket 46, `layer.rs`): 0 to 9. Files of versions 1 to 12 do not
     /// have it; a piece on layer 0 does not write it.
     #[serde(default, skip_serializing_if = "crate::layer::is_bottom")]
     layer: u32,
@@ -131,6 +147,8 @@ impl Piece {
             fold: None,
             allowance: Allowance::default(),
             fabric: None,
+            darts: Vec::new(),
+            pleats: Vec::new(),
             layer: 0,
         };
         for point in ordered {
@@ -279,15 +297,17 @@ impl Piece {
             .map_err(|error| format!("piece {id}: {error}"))?;
         self.check_loaded_marks()
             .and_then(|()| self.check_loaded_fold())
+            .and_then(|()| self.check_loaded_runs())
             .map_err(|error| format!("piece {id}: {error}"))
     }
 
-    /// The ID of the piece and the IDs of its points, internal lines and notches.
+    /// The ID of the piece and the IDs of its points, internal lines, notches, darts and pleats.
     pub(crate) fn ids(&self) -> impl Iterator<Item = u64> + '_ {
         std::iter::once(self.id.0)
             .chain(self.points.keys().map(|p| p.0))
             .chain(self.internal_lines.iter().map(|l| l.id().0))
             .chain(self.notches.iter().map(|n| n.id().0))
+            .chain(self.run_ids())
     }
 }
 

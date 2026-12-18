@@ -43,9 +43,10 @@ export type LineClick = "added" | "finish" | "outside" | "noPiece" | "ignored";
 pub(crate) const GRAIN_SNAP_DEGREES: f64 = 15.0;
 /// Half the bar of a notch's T, along the outline, mm.
 const NOTCH_BAR: f64 = 2.0;
-/// The arrowheads of a grainline: their side (mm, at most this part of the line) and angle.
+/// The arrowheads of a grainline: their side (mm, at most this part of the line).
 const ARROW_SIZE: f64 = 6.0;
 const ARROW_PART: f64 = 0.2;
+/// The angle of an arrowhead's sides to its line, degrees ([`arrowhead`]).
 const ARROW_ANGLE: f64 = 28.0;
 /// Half the weft cross mark: this part of the grainline's length, at most `CROSS_MAX` mm.
 const CROSS_PART: f64 = 0.08;
@@ -116,12 +117,8 @@ pub(crate) fn draw_marks(strokes: &mut Strokes, piece: &Piece, edit: &EditState)
     let (a, b) = (offset(center, warp, -half), offset(center, warp, half));
     strokes.line(a, b, StrokeStyle::Grainline);
     let size = ARROW_SIZE.min(ARROW_PART * placement.length);
-    let back = Point::new(-warp.x, -warp.y);
-    for (tip, inward) in [(a, warp), (b, back)] {
-        for turn in [ARROW_ANGLE, -ARROW_ANGLE] {
-            let arm = offset(tip, rotate(inward, turn), size);
-            strokes.line(tip, arm, StrokeStyle::Grainline);
-        }
+    for (tip, back) in [(a, warp), (b, Point::new(-warp.x, -warp.y))] {
+        arrowhead(strokes, tip, back, size, StrokeStyle::Grainline);
     }
     let cross = (CROSS_PART * placement.length).min(CROSS_MAX);
     strokes.line(
@@ -158,6 +155,20 @@ pub(crate) fn draw_line_draft(strokes: &mut Strokes, draft: &LineDraft) {
 /// `from` + `k` × `direction`.
 fn offset(from: Point, direction: Point, k: f64) -> Point {
     Point::new(from.x + direction.x * k, from.y + direction.y * k)
+}
+
+/// An arrowhead at `tip` of a line that goes back from it along the unit vector `back`: two sides
+/// of `size` mm (the grainline's, a pleat's direction mark).
+pub(crate) fn arrowhead(
+    strokes: &mut Strokes,
+    tip: Point,
+    back: Point,
+    size: f64,
+    style: StrokeStyle,
+) {
+    for turn in [ARROW_ANGLE, -ARROW_ANGLE] {
+        strokes.line(tip, offset(tip, rotate(back, turn), size), style);
+    }
 }
 
 /// `v` turned by `degrees` (clockwise on the screen).

@@ -77,6 +77,9 @@ pub struct PieceSnapshot {
     pub fabric: Option<crate::id::FabricId>,
     /// Its layer (ticket 46): 0 to 9, 0 by default.
     pub layer: u32,
+    /// The darts and the pleats (ticket 47), in the order they were added.
+    pub darts: Vec<crate::darts::DartSnapshot>,
+    pub pleats: Vec<crate::darts::PleatSnapshot>,
 }
 
 /// One point of a piece. Wire format: `{ "id": 7, "x": 10.0, "y": 20.0 }` (mm).

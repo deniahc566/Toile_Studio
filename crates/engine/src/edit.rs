@@ -114,8 +114,10 @@ impl Project {
         let fold = piece.fold_ends();
         let changed = edit(piece)?;
         if changed {
-            // An edit that breaks the fold segment clears the fold (ticket 09, piece/fold.rs).
+            // An edit that breaks the fold segment clears the fold (ticket 09, piece/fold.rs), one
+            // that takes the points of a dart or a pleat out of order removes it (ticket 47).
             piece.settle_fold(fold);
+            piece.settle_runs();
             piece.check()?;
         }
         Ok(changed)

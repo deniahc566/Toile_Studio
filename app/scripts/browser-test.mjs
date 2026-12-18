@@ -1,7 +1,7 @@
 // Browser test of the production build. Run `npm run build` first.
 // It serves dist/ with a plain static file server (like any host), opens it in Chromium and does
 // what a person does: start a new project from the menu and with the keyboard, then reads the status bar;
-// draw pieces with clicks and taps, select, rename, delete, undo and redo them; cancel and undo a draft without a keyboard (browser-test-draft.mjs); Apple Pencil and touch
+// draw pieces with clicks and taps, select, rename, delete, undo and redo them; cancel and undo a draft without a keyboard (browser-test-draft.mjs); darts and pleats (browser-test-darts.mjs); Apple Pencil and touch
 // rules with synthetic PointerEvents (pen mode, palms, long press); autosave, reload, the Open project
 // dialog, export and open a .toile file, Export glTF (browser-test-export.mjs, with the Khronos validator); measure a fabric (browser-test-measure.mjs); My fabrics across projects (browser-test-myfabrics.mjs); install as an app (browser-test-pwa.mjs); without WebGPU: WebGL2 (browser-test-webgl2.mjs) and the cloth on the CPU (browser-test-cpu.mjs).
 // The 2D canvas checks read pixels from screenshots and compare them with the canvas tokens (CSS variables).
@@ -297,7 +297,10 @@ async function canvasColors(page) {
   const hex = await page.evaluate(() => {
     const style = getComputedStyle(document.documentElement);
     return Object.fromEntries(
-      ['canvas-bg', 'canvas-grid', 'canvas-grid-major', 'canvas-outline', 'selection-line'].map((n) => [n, style.getPropertyValue(`--${n}`).trim()]),
+      ['canvas-bg', 'canvas-grid', 'canvas-grid-major', 'canvas-outline', 'canvas-internal', 'selection-line'].map((n) => [
+        n,
+        style.getPropertyValue(`--${n}`).trim(),
+      ]),
     );
   });
   return Object.fromEntries(
@@ -1058,6 +1061,15 @@ try {
     await sendPointer(page, 'pointerup', pointerType, pointerId, point);
   }
 
+  /** Down at `from`, then 6 moves to `to` (page CSS px); it stays down. */
+  async function pressAndMove(page, pointerType, pointerId, from, to, extra = {}) {
+    await sendPointer(page, 'pointerdown', pointerType, pointerId, from, extra);
+    for (let i = 1; i <= 6; i++) {
+      const at = [from[0] + ((to[0] - from[0]) * i) / 6, from[1] + ((to[1] - from[1]) * i) / 6];
+      await sendPointer(page, 'pointermove', pointerType, pointerId, at, extra);
+    }
+  }
+
   /** Down, `hold` ms, up, at one point. */
   async function holdWith(page, pointerType, pointerId, point, hold) {
     await sendPointer(page, 'pointerdown', pointerType, pointerId, point);
@@ -1502,7 +1514,7 @@ try {
     const content = await readFile(await file.path());
     const json = JSON.parse(content.toString('utf8'));
     assert.equal(json.format, 'toile');
-    assert.equal(json.version, 12);
+    assert.equal(json.version, 13);
     assert.deepEqual(json.project.pieces.map((p) => p.name), ['Front']);
 
     await page.keyboard.press('ControlOrMeta+n');
@@ -1588,6 +1600,7 @@ try {
     historyLabels,
   }); // ticket 43
   await marksChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 08: browser-test-marks.mjs
+  await (await import('./browser-test-darts.mjs')).dartChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, near, shot, axe, waitForSaved, setField, undoLabel, afterFrames, sendPointer, tapWith, pressAndMove }); // ticket 47
   await meshChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe }); // ticket 11: browser-test-mesh.mjs
   await (await import('./browser-test-arrange.mjs')).arrangeChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, setField, undoLabel }); // ticket 14
   await (await import('./browser-test-sim.mjs')).simulationChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 13
