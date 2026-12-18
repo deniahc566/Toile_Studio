@@ -53,6 +53,7 @@ The new design-system artifact "Toile" is slug `501ce70c-32e1-4584-b617-75670886
 ### Flaky checks (seen in this session)
 
 - "the T-shirt at 20 mm on the CPU" (ticket 41): a long task of 150–160 ms under load (SwiftShader drawing). Run it alone with `ONLY="T-shirt at 20 mm"`.
+- "Fabric (ticket 30): the sample bodice at rest goes on from its shape …" (since ticket 46): its first wait for rest (240 s) ran out in `check:all` at a load of about 40; alone it passed (Denim 43 s, Silk satin 46 s to the new rest). The cloth collision makes the bodice's SwiftShader frame about twice as long. Run it alone with `ONLY="Fabric (ticket 30)"`.
 - The fit map's drag check needed its test hook to read positions and strains in one task (24be99c); a race like it can hide in other hooks that await two reads.
 - "without WebGPU (no adapter): WebGL2 draws …": in CI the first variant gave 0.31–0.55 of 255 against WebGPU (limit 0.5); here it gives 0.07. If it fails again, look at the uploaded pictures.
 

@@ -32,6 +32,10 @@ pub(crate) struct Project {
     /// The mannequin's measurements (ticket 44, `mannequin.rs`). An older file has the default.
     #[serde(default)]
     pub(crate) mannequin: toile_avatar::Measurements,
+    /// Whether the cloth collides with itself and its other pieces (ticket 46, `layer.rs`). Off by
+    /// default; written only when on.
+    #[serde(default, skip_serializing_if = "crate::layer::is_off")]
+    pub(crate) cloth_collision: bool,
 }
 
 impl Project {
@@ -43,6 +47,7 @@ impl Project {
             seams: Vec::new(),
             fabrics: Vec::new(),
             mannequin: toile_avatar::Measurements::DEFAULT,
+            cloth_collision: false,
         }
     }
 
@@ -79,6 +84,9 @@ impl Project {
             | Command::UnplacePieces { .. }) => self.apply_placement(placement),
             // The mannequin's measurements (ticket 44): mannequin.rs.
             mannequin @ Command::SetMannequin { .. } => self.apply_mannequin(mannequin),
+            // The layer of a piece and the cloth collision (ticket 46): layer.rs.
+            Command::SetPieceLayer { pieces, layer } => self.apply_layer(&pieces, layer),
+            Command::SetClothCollision { on } => Ok(self.apply_cloth_collision(on)),
             // Seam allowance (ticket 07): allowance.rs.
             allowance @ (Command::SetAllowance { .. } | Command::SetSegmentAllowance { .. }) => {
                 self.apply_allowance(allowance)
@@ -197,6 +205,7 @@ impl Project {
             seams: self.seam_snapshots(),
             fabrics: self.fabric_snapshots(),
             mannequin: self.mannequin,
+            cloth_collision: self.cloth_collision,
         }
     }
 }
@@ -226,6 +235,7 @@ fn piece_snapshot(piece: &Arc<Piece>, fabrics: &[crate::fabric::Fabric]) -> Piec
         fold: piece.fold(),
         allowance: crate::allowance::allowance_snapshot(piece),
         fabric: piece.fabric(),
+        layer: piece.layer(),
         darts: crate::darts::dart_snapshots(piece),
         pleats: crate::darts::pleat_snapshots(piece),
     }

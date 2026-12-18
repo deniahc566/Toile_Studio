@@ -119,3 +119,23 @@ describe('Fabric from the pieces list (ticket 37)', () => {
     expect(engine.snapshot!.project!.pieces.map((p) => p.fabric ?? null)).toEqual([null, null]);
   });
 });
+
+describe('Layer from the pieces list (ticket 46)', () => {
+  it('puts the selected pieces on a layer in one undo step; the layer they are on has the check mark', async () => {
+    const { engine, editor, user } = await setup();
+    const ids = engine.snapshot!.project!.pieces.map((p) => p.id);
+    editor.select(ids);
+    flushSync();
+    contextmenu(rows()[1]);
+    await user.click(await screen.findByRole('menuitem', { name: 'Layer' }));
+    await waitFor(() => expect(item('Layer 2')).toBeTruthy());
+    expect(item('Layer 0').getAttribute('aria-checked')).toBe('true');
+    await user.click(item('Layer 2'));
+    flushSync();
+    expect(engine.snapshot!.project!.pieces.map((p) => p.layer)).toEqual([2, 2]);
+    expect(engine.snapshot!.undo).toBe('undo.changeLayer');
+    editor.undo();
+    flushSync();
+    expect(engine.snapshot!.project!.pieces.map((p) => p.layer)).toEqual([0, 0]);
+  });
+});

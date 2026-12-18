@@ -5,6 +5,7 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
 <script lang="ts">
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Shirt from '@lucide/svelte/icons/shirt';
+  import Layers from '@lucide/svelte/icons/layers';
   import {
     Button,
     InspectorSection,
@@ -23,7 +24,8 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
   import FoldPiece from './fold/FoldPiece.svelte';
   import { commonFabric, fabricTypeHeading, pieceFabricLook, presetFamilies, presetName } from './fabric/fabric.js';
   import { t } from './i18n/i18n.svelte.js';
-  import { defaultFabricPreset, fabricPresets, type FabricPreset } from './generated/toile_web.js';
+  import { defaultFabricPreset, fabricPresets, maxLayer, type FabricPreset } from './generated/toile_web.js';
+  import { common } from './pieces.js';
   import { formatArea, formatLength } from './format.js';
   import type { MyFabrics } from './fabric/my-fabrics.svelte.js';
 
@@ -50,6 +52,10 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
 
   /** The fabric of the rows that the Fabric menu acts on: an ID, null (default), or undefined (different). */
   const menuFabric = (ids: string[]) => commonFabric(editor.pieces.filter((p) => ids.includes(String(p.id))));
+  /** The layer of the rows that the Layer menu acts on, or undefined if they differ (ticket 46). */
+  const menuLayer = (ids: string[]) => common(editor.pieces.filter((p) => ids.includes(String(p.id))), (p) => p.layer);
+  /** The layers a piece can have: 0 to the engine's highest (toile_engine::MAX_LAYER). */
+  const layers = () => Array.from({ length: maxLayer() + 1 }, (_, layer) => layer);
   const piece = $derived(editor.selectedPieces.length === 1 ? editor.selectedPieces[0] : null);
 
   /** The text in the Name field. It follows the piece until the user types. */
@@ -122,6 +128,16 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
                 </MenuSub>
               {/each}
             </MenuGroup>
+          </MenuSub>
+          {@const layer = menuLayer(ids)}
+          <MenuSub label={t('layer.title')} icon={Layers}>
+            {#each layers() as value (value)}
+              <MenuItem
+                label={t('layer.item', { layer: value })}
+                checked={layer === value}
+                onSelect={() => editor.setLayer(pieces, value)}
+              />
+            {/each}
           </MenuSub>
         {/snippet}
       </TreeList>

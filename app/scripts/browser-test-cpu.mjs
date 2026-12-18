@@ -14,7 +14,8 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { accessor, parseGlb } from './browser-test-export.mjs';
 import { largerAvatarWhileSimulating } from './browser-test-mannequin.mjs';
-import { openProjectFile, sampleFile } from './node-engine.mjs';
+import { compareWithContacts } from './browser-test-collide.mjs';
+import { layersFile, openProjectFile, sampleFile } from './node-engine.mjs';
 import { addFabric, openSample } from './browser-test-window.mjs';
 
 const require = createRequire(import.meta.url);
@@ -88,6 +89,7 @@ export async function cpuClothChecks(h) {
     await page.waitForFunction(() => window.__toile?.graphics === 'webgl2', null, { timeout: 15_000 });
     await waitForCanvasData(page, 'avatar', 'ready', 30_000);
     if (key === 'bodice') await openSample(page);
+    else if (key === 'layers') await openProjectFile(page, await layersFile(), 'layers.toile');
     else await openProjectFile(page, await sampleFile(key), `${key}.toile`);
     await waitForStatus(page, '2 pieces');
     await waitForCanvasData(page, 'placed', '2', 30_000);
@@ -298,6 +300,16 @@ export async function cpuClothChecks(h) {
   await check('without WebGPU (ticket 44): a larger avatar while the bodice simulates on the CPU: the cloth worker gets its field, the cloth is built on it (the same as the CPU reference) and rests with no vertex inside', async () => {
     const { context, page, problems } = await open();
     await largerAvatarWhileSimulating(page, h);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('without WebGPU (ticket 46): a piece on layer 1 over another: the cloth worker collides the cloth with itself as the CPU reference does (0 m), the contacts pushing', async () => {
+    const { context, page, problems } = await open('layers');
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await waitForCanvasData(page, 'simulation', 'running', 60_000);
+    await framesFrom(page, 2);
+    await compareWithContacts(page, 'worker against the CPU reference');
     assert.deepEqual(problems, []);
     await context.close();
   });

@@ -16,6 +16,9 @@
 //!   order: the CPU and the GPU sum the forces in the same order.
 //! - **Body** (ticket 15): [`ClothSetup::with_body`] adds the avatar ([`Body`]); each slot has
 //!   its [`Contact`] numbers (from its piece's fabric) for the contact term.
+//! - **Collision** (ticket 46): [`ClothSetup::collide`], whether the cloth collides with itself
+//!   ([`crate::collide`]; the solvers make the broad phase's data); each piece has its layer
+//!   ([`PieceSlots::layer`]).
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -28,10 +31,17 @@ use toile_engine::{Mirror, Piece, PieceId, placed_positions};
 use toile_mesher::Mesh;
 
 use crate::body::{Body, CONTACT_STIFFNESS, SKIN_OFFSET};
+use crate::collide::CLOTH_GAP;
 use crate::color::color_vertices;
 use crate::fabric::Fabric;
 use crate::place::top_corners;
-use crate::sew::{ClothSeam, SEAM_START, SewnSide, closed_positions, pair_sides, seam_stiffness};
+use crate::sew::{
+    ClothSeam, SEAM_START, SewnSide, closed_positions, measure, pair_sides, seam_stiffness,
+};
+
+/// The grid cell of [`ClothSetup::separate_layers`], metres: a vertex looks for the triangles of
+/// the lower layers within about this distance.
+const LAYER_CELL: f32 = 0.06;
 
 /// Adjacency entry kinds (the top two bits of an entry).
 pub const KIND_TRIANGLE: u32 = 0;
@@ -127,6 +137,19 @@ impl Spring {
     }
 }
 
+/// One side of a seam in the cloth (ticket 46: two points near the same place of a seam do not
+/// collide, [`crate::collide`]): its slots in sewing order and the position of each along the
+/// seam.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SeamSide {
+    /// The seam: its index in the seams of [`ClothSetup::sewn`].
+    pub seam: u32,
+    pub slots: Vec<u32>,
+    /// The position of each slot along the seam, metres: the fraction of the side's length times
+    /// the mean length of the seam's two sides, so that two sewn points have the same.
+    pub along: Vec<f32>,
+}
+
 /// How one slot touches the body and the floor (16 bytes, the GPU layout).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
@@ -136,19 +159,23 @@ pub struct Contact {
     pub distance: f32,
     /// The fabric's friction coefficient against the body.
     pub friction: f32,
-    /// The contact stiffness, N/m: [`CONTACT_STIFFNESS`] times the vertex's area.
+    /// The contact stiffness, N/m: [`CONTACT_STIFFNESS`] times the vertex's area (also against
+    /// the cloth, ticket 46).
     pub stiffness: f32,
-    pub pad: f32,
+    /// Its side of a contact with the cloth (ticket 46), metres: half of [`CLOTH_GAP`] and half
+    /// the fabric's thickness. Two layers rest the sum of their radii apart.
+    pub radius: f32,
 }
 
 impl Contact {
     /// The contact of a vertex of `area` square metres of `fabric`.
     pub fn new(fabric: &Fabric, area: f64) -> Contact {
+        let half = fabric.thickness_mm.max(0.0) * 0.5e-3;
         Contact {
-            distance: SKIN_OFFSET + fabric.thickness_mm.max(0.0) * 0.5e-3,
+            distance: SKIN_OFFSET + half,
             friction: fabric.friction.max(0.0),
             stiffness: (CONTACT_STIFFNESS as f64 * area) as f32,
-            pad: 0.0,
+            radius: 0.5 * CLOTH_GAP + half,
         }
     }
 }
@@ -163,6 +190,8 @@ pub struct PieceSlots {
     pub triangles: Range<u32>,
     /// The mesh generation it was built from (`MeshCache::generation`; ticket 19).
     pub generation: u64,
+    /// Its layer (ticket 46, [`ClothPiece::layer`]).
+    pub layer: u32,
 }
 
 /// What the setup needs to know about one piece.
@@ -187,6 +216,9 @@ pub struct ClothPiece<'a> {
     /// The share of gravity in the start point of its vertices (see `cpu.rs`); `None`: 0 if the
     /// piece has pins (it hangs), else 1 (it falls).
     pub gravity_start: Option<f32>,
+    /// Its layer (ticket 46, `Piece::layer`): where it overlaps a piece of a lower layer, it stays
+    /// outside it, on the side away from the body. 0 by default.
+    pub layer: u32,
 }
 
 impl<'a> ClothPiece<'a> {
@@ -226,6 +258,7 @@ impl<'a> ClothPiece<'a> {
             positions,
             pins,
             gravity_start: None,
+            layer: piece.layer(),
         })
     }
 }
@@ -252,11 +285,18 @@ pub struct ClothSetup {
     pub hinges: Vec<Hinge>,
     /// The seam springs (ticket 16), at their first stiffness.
     pub springs: Vec<Spring>,
+    /// The two sides of each seam that has springs (ticket 46).
+    pub seam_sides: Vec<SeamSide>,
     /// The slots of each colour, in dispatch order.
     pub colors: Vec<Range<u32>>,
     /// `slot_count + 1` offsets into this array, then the entries (see the module docs).
     pub adjacency: Vec<u32>,
     pub pieces: Vec<PieceSlots>,
+    /// The cloth collides with itself and its other pieces (ticket 46): off after
+    /// [`ClothSetup::sewn`] (the project's default), set by [`ClothSetup::with_cloth_collision`].
+    /// The solvers make the broad phase's data ([`crate::collide::Collision::new`]) where they
+    /// run.
+    pub collide: bool,
 }
 
 impl ClothSetup {
@@ -280,8 +320,8 @@ impl ClothSetup {
             bases.push(Some(globals.positions.len() as u32));
             globals.add_piece(piece);
         }
-        for seam in seams {
-            globals.add_seam(seam, pieces, &bases);
+        for (index, seam) in seams.iter().enumerate() {
+            globals.add_seam(index as u32, seam, pieces, &bases);
         }
         let count = globals.positions.len();
 
@@ -355,8 +395,17 @@ impl ClothSetup {
                     ..*s
                 })
                 .collect(),
+            seam_sides: globals
+                .seam_sides
+                .into_iter()
+                .map(|side| SeamSide {
+                    slots: side.slots.iter().map(|&g| slot(g)).collect(),
+                    ..side
+                })
+                .collect(),
             colors: ranges,
             adjacency: Vec::new(),
+            collide: false,
             pieces: globals
                 .pieces
                 .into_iter()
@@ -370,15 +419,133 @@ impl ClothSetup {
         setup
     }
 
+    /// The cloth with its collision with itself and its other pieces on or off (ticket 46: the
+    /// project's switch; off after [`ClothSetup::sewn`]). Before [`ClothSetup::with_body`], which
+    /// moves the layers apart only in a cloth that collides.
+    pub fn with_cloth_collision(mut self, on: bool) -> ClothSetup {
+        debug_assert!(
+            self.body.is_none(),
+            "the cloth collision goes before the body"
+        );
+        self.collide = on;
+        self
+    }
+
     /// Adds the body: the cloth collides with it and with its floor. First positions nearer to
     /// them than their contact distance (a piece placed with offset 0, or turned into an arm)
     /// are moved out first, so that no vertex starts inside.
+    ///
+    /// Then, if the cloth collides with itself, the pieces of each layer are moved outside those
+    /// of the lower layers where they lie on them (ticket 46, [`ClothSetup::separate_layers`]).
     pub fn with_body(mut self, body: Arc<Body>) -> ClothSetup {
         for (x, contact) in self.positions.iter_mut().zip(&self.contacts) {
             *x = body.push_out(*x, contact.distance);
         }
+        if self.collide {
+            self.separate_layers(&body);
+        }
         self.body = Some(body);
         self
+    }
+
+    /// Moves the first positions of the pieces of each layer outside the pieces of the lower
+    /// layers (ticket 46), layer by layer from the lowest: a vertex over the face of a triangle of
+    /// a lower layer, on the side of the body (between it and the triangle) or outside nearer than
+    /// their contact distance, goes out along the triangle's normal (turned away from the body)
+    /// to a little more than the contact distance. Two pieces placed at the same point and offset
+    /// lie on each other: the one of the higher layer starts outside.
+    pub fn separate_layers(&mut self, body: &Body) {
+        let layer_of: Vec<u32> = {
+            let mut layers = vec![0u32; self.vertex_count()];
+            for piece in &self.pieces {
+                for &s in &piece.slots {
+                    layers[s as usize] = piece.layer;
+                }
+            }
+            layers
+        };
+        let mut layers: Vec<u32> = self.pieces.iter().map(|p| p.layer).collect();
+        layers.sort_unstable();
+        layers.dedup();
+        // The triangles a vertex has looked at: a stamp per triangle.
+        let mut seen = vec![0u32; self.triangles.len()];
+        let mut stamp = 0u32;
+        for &layer in layers.iter().skip(1) {
+            // The triangles of the lower layers, in a grid of LAYER_CELL cells by their boxes.
+            let cell = |p: Vec3| (p / LAYER_CELL).floor().as_ivec3();
+            let mut grid: HashMap<glam::IVec3, Vec<u32>> = HashMap::new();
+            for (t, triangle) in self.triangles.iter().enumerate() {
+                if layer_of[triangle.v[0] as usize] >= layer {
+                    continue;
+                }
+                let [a, b, c] = [0, 1, 2].map(|k| self.positions[triangle.v[k] as usize]);
+                let (lo, hi) = (cell(a.min(b).min(c)), cell(a.max(b).max(c)));
+                for z in lo.z..=hi.z {
+                    for y in lo.y..=hi.y {
+                        for x in lo.x..=hi.x {
+                            grid.entry(glam::IVec3::new(x, y, z))
+                                .or_default()
+                                .push(t as u32);
+                        }
+                    }
+                }
+            }
+            for (slot, &of) in layer_of.iter().enumerate() {
+                if of != layer {
+                    continue;
+                }
+                let x = self.positions[slot];
+                // Away from the body there is no outside.
+                let o = body.obstacle(x);
+                if o.w >= 0.5 * crate::body::FAR {
+                    continue;
+                }
+                let at = cell(x);
+                stamp += 1;
+                // The largest push out that a triangle under the vertex asks for.
+                let mut push = Vec3::ZERO;
+                let mut most = 0.0f32;
+                for dz in -1..=1 {
+                    for dy in -1..=1 {
+                        for dx in -1..=1 {
+                            let Some(list) = grid.get(&(at + glam::IVec3::new(dx, dy, dz))) else {
+                                continue;
+                            };
+                            for &t in list {
+                                if std::mem::replace(&mut seen[t as usize], stamp) == stamp {
+                                    continue;
+                                }
+                                let v = self.triangles[t as usize].v;
+                                let [a, b, c] = [0, 1, 2].map(|k| self.positions[v[k] as usize]);
+                                let (_, wb, wc) = crate::collide::nearest_on_triangle(x, a, b, c);
+                                let q = a + (b - a) * wb + (c - a) * wc;
+                                let n = crate::collide::cross3(b - a, c - a).normalize_or_zero();
+                                if n == Vec3::ZERO {
+                                    continue;
+                                }
+                                // Over the triangle: the nearest point is under the vertex (to
+                                // 0.1 mm), also on an edge or a corner of the triangle.
+                                let off = (x - q) - n * n.dot(x - q);
+                                if off.length_squared() > 1.0e-8 {
+                                    continue;
+                                }
+                                let under = body.obstacle(q);
+                                let n = if n.dot(o.truncate()) < 0.0 { -n } else { n };
+                                let gap = n.dot(x - q);
+                                let r = self.contacts[slot].radius
+                                    + self.contacts[v[0] as usize].radius;
+                                let need = r - gap;
+                                if gap < r && gap > -(under.w.max(0.0) + r) && need > most {
+                                    most = need;
+                                    push = n * (need * 1.05 + 1.0e-5);
+                                }
+                            }
+                        }
+                    }
+                }
+                self.positions[slot] = x + push;
+            }
+        }
     }
 
     pub fn vertex_count(&self) -> usize {
@@ -450,12 +617,19 @@ struct Builder {
     triangles: Vec<Triangle>,
     hinges: Vec<Hinge>,
     springs: Vec<Spring>,
+    seam_sides: Vec<SeamSide>,
     pieces: Vec<PieceSlots>,
 }
 
 impl Builder {
-    /// The springs of one seam (see [`crate::sew`]), on global indices.
-    fn add_seam(&mut self, seam: &ClothSeam, pieces: &[ClothPiece<'_>], bases: &[Option<u32>]) {
+    /// The springs and the sides of seam `index` (see [`crate::sew`]), on global indices.
+    fn add_seam(
+        &mut self,
+        index: u32,
+        seam: &ClothSeam,
+        pieces: &[ClothPiece<'_>],
+        bases: &[Option<u32>],
+    ) {
         let side = |side: &SewnSide| {
             let piece = pieces.get(side.piece)?;
             let base = (*bases.get(side.piece)?)?;
@@ -476,6 +650,7 @@ impl Builder {
         };
         // Both pieces exist: their sides resolved.
         let per_metre = seam_stiffness(&pieces[seam.a.piece].fabric, &pieces[seam.b.piece].fabric);
+        let springs = self.springs.len();
         for pair in pair_sides(&a, &b) {
             let [v0, v1, v2] = pair.vertices;
             if v0 == v1 || v0 == v2 {
@@ -486,6 +661,24 @@ impl Builder {
                 v: [v0, v1, v2, if pair.t == 0.0 { 2 } else { 3 }],
                 w: [1.0, -(1.0 - pair.t as f32), -(pair.t as f32), 0.0],
                 stiffness: [full * SEAM_START, full, 0.0, 0.0],
+            });
+        }
+        if self.springs.len() == springs {
+            return;
+        }
+        // The positions along the seam: the same fraction of each side is the same place.
+        let (fa, fb) = (measure(&a).0, measure(&b).0);
+        let length = |side: &[(u32, [f64; 2])]| -> f64 {
+            side.windows(2)
+                .map(|w| (w[1].1[0] - w[0].1[0]).hypot(w[1].1[1] - w[0].1[1]) * 1.0e-3)
+                .sum()
+        };
+        let mean = 0.5 * (length(&a) + length(&b));
+        for (side, fractions) in [(&a, fa), (&b, fb)] {
+            self.seam_sides.push(SeamSide {
+                seam: index,
+                slots: side.iter().map(|&(v, _)| v).collect(),
+                along: fractions.iter().map(|f| (f * mean) as f32).collect(),
             });
         }
     }
@@ -628,6 +821,7 @@ impl Builder {
             slots: (base..base + mesh.vertex_count() as u32).collect(),
             triangles: first_triangle..self.triangles.len() as u32,
             generation: piece.generation,
+            layer: piece.layer,
         });
     }
 }

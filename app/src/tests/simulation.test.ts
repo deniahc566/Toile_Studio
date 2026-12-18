@@ -83,6 +83,9 @@ class FakeCanvas implements ClothCanvas {
   clothReference(): Float32Array {
     return new Float32Array();
   }
+  clothReferenceContacts() {
+    return { found: 0, touching: 0 };
+  }
   labCantilever(): Promise<LabCantilever> {
     return Promise.reject(new Error('Not in this test'));
   }

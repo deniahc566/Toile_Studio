@@ -45,6 +45,7 @@ export interface ClothCanvas {
   stepClothFrames(frames: number): void;
   readClothPositions(): Promise<Float32Array>;
   clothReference(frames: number): Float32Array;
+  clothReferenceContacts(): { found: number; touching: number };
   labCantilever(key: string, warp: boolean, frames: number): Promise<LabCantilever>;
   clothBodyDistances(positions: Float32Array): Float32Array;
   clothSeamGaps(positions: Float32Array): Float32Array;
@@ -114,6 +115,8 @@ export interface Comparison {
   maxMove: number;
   /** With a drag (tickets 17 and 34): the distance of the held vertex with the largest share from its target at the first position and after the frames (CPU), m, and how many vertices the drag holds. */
   drag: { before: number; after: number; held: number } | null;
+  /** The cloth's contacts with itself in the frames (ticket 46, CPU): the most found in a frame, and the most that pushed at the end of one. */
+  contacts: { found: number; touching: number };
 }
 
 /** How far the seams of the cloth are open (window.__toileSimulation.seams), metres. */
@@ -453,6 +456,7 @@ export class Simulation {
         cloth.stepClothFrames(frames);
         const gpu = await cloth.readClothPositions();
         const cpu = cloth.clothReference(frames);
+        const contacts = cloth.clothReferenceContacts();
         const start = cloth.clothReference(0);
         let maxDifference = 0;
         let maxMove = 0;
@@ -466,7 +470,7 @@ export class Simulation {
         const lag = (x: Float32Array, at: number) => (held ? Math.hypot(x[at] - held.targetX, x[at + 1] - held.targetY, x[at + 2] - held.targetZ) : 0);
         const drag = held ? { before: lag(start, held.slot * 4), after: lag(cpu, held.slot * 4), held: held.held } : null;
         this.reset();
-        return { frames, vertices: cpu.length / 4, maxDifference, maxMove, drag };
+        return { frames, vertices: cpu.length / 4, maxDifference, maxMove, drag, contacts };
       },
       /** The drag now (tickets 17 and 34), or null. */
       drag: (): ClothDrag | null => canvas().clothDrag?.() ?? null,

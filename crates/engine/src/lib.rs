@@ -30,6 +30,7 @@ mod gesture;
 mod history;
 mod hit;
 mod id;
+mod layer;
 pub mod line_draft;
 mod mannequin;
 mod marks;
@@ -62,6 +63,7 @@ pub use fabric::{
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
 pub use id::{DartId, FabricId, InternalLineId, NotchId, PieceId, PleatId, PointId, SeamId};
+pub use layer::MAX_LAYER;
 pub use mannequin::check_mannequin;
 pub use marks::{NotchHit, OutlineHit, RunHit};
 pub use measure::{
@@ -206,6 +208,13 @@ impl Engine {
         self.project
             .as_ref()
             .map_or(Measurements::DEFAULT, |project| project.mannequin)
+    }
+
+    /// Whether the open project's cloth collides with itself (ticket 46); off without a project.
+    pub fn cloth_collision(&self) -> bool {
+        self.project
+            .as_ref()
+            .is_some_and(|project| project.cloth_collision)
     }
 
     /// The fabric of a piece for the solver and the 3D view: its project fabric's properties and
@@ -741,6 +750,17 @@ mod tests {
                 json!({ "type": "setMeshEdgeLength", "pieces": [3], "length": 12.5 }),
             ),
             (
+                Command::SetPieceLayer {
+                    pieces: vec![PieceId(3), PieceId(4)],
+                    layer: 1,
+                },
+                json!({ "type": "setPieceLayer", "pieces": [3, 4], "layer": 1 }),
+            ),
+            (
+                Command::SetClothCollision { on: false },
+                json!({ "type": "setClothCollision", "on": false }),
+            ),
+            (
                 Command::SetMannequin {
                     mannequin: Measurements {
                         height: 168.0,
@@ -1041,7 +1061,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             serde_json::to_value(engine.snapshot()).unwrap(),
-            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 } }, "undo": null, "redo": null })
+            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 }, "clothCollision": false }, "undo": null, "redo": null })
         );
         engine
             .apply(add(vec![p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]))
@@ -1076,11 +1096,13 @@ mod tests {
                         "allowance": { "width": 10.0, "segments": [], "error": null },
                         "fabric": null,
                         "darts": [],
-                        "pleats": []
+                        "pleats": [],
+                        "layer": 0
                     }],
                     "seams": [],
                     "fabrics": [],
-                    "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 }
+                    "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 },
+                    "clothCollision": false
                 },
                 "undo": "undo.addPiece",
                 "redo": null
@@ -1220,6 +1242,7 @@ mod tests {
             CommandError::OnDartOrPleat,
             CommandError::DartValueNotValid(DartValue::Angle),
             CommandError::SeamOnDart,
+            CommandError::LayerNotValid,
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

@@ -90,6 +90,10 @@ pub struct Piece {
     /// 11 do not have them; a piece without pleats does not write them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pleats: Vec<Pleat>,
+    /// The layer of the piece (ticket 46, `layer.rs`): 0 to 9. Files of versions 1 to 12 do not
+    /// have it; a piece on layer 0 does not write it.
+    #[serde(default, skip_serializing_if = "crate::layer::is_bottom")]
+    layer: u32,
 }
 
 /// One segment of a closed outline: from the point `start` to the start point of the next
@@ -145,6 +149,7 @@ impl Piece {
             fabric: None,
             darts: Vec::new(),
             pleats: Vec::new(),
+            layer: 0,
         };
         for point in ordered {
             let point_id = ids.point();
@@ -228,6 +233,16 @@ impl Piece {
     pub(crate) fn set_fabric(&mut self, fabric: Option<crate::id::FabricId>) {
         self.fabric = fabric;
     }
+
+    /// The layer of the piece (ticket 46): where it overlaps a piece of a lower layer in the
+    /// cloth, it stays outside it.
+    pub fn layer(&self) -> u32 {
+        self.layer
+    }
+
+    pub(crate) fn set_layer(&mut self, layer: u32) {
+        self.layer = layer;
+    }
 }
 
 /// Loading a project file (`document.rs`).
@@ -255,6 +270,7 @@ impl Piece {
         if !crate::mesh_edge::is_valid_mesh_edge_length(self.mesh_edge_length) {
             return Err(format!("piece {id}: the mesh edge length is not valid"));
         }
+        crate::layer::check_loaded(self.layer).map_err(|e| format!("piece {id}: {e}"))?;
         if let Some(placement) = &mut self.placement {
             crate::placement::check_loaded(placement).map_err(|e| format!("piece {id}: {e}"))?;
         }

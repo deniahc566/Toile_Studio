@@ -195,6 +195,9 @@ export type Command =
   /** Take pieces off the avatar ("Remove from avatar"). */
   | { type: "unplacePieces"; pieces: PieceId[] }
   | { type: "setMannequin"; mannequin: Mannequin }
+  /** Put pieces on a layer (ticket 46; 0 to 9): where pieces of the cloth overlap, a piece of a higher layer stays outside one of a lower layer. One undo step. */
+  | { type: "setPieceLayer"; pieces: PieceId[]; layer: number }
+  | { type: "setClothCollision"; on: boolean }
   /** The seam allowance of pieces, mm (ticket 07; 0 to 100, 0: none). One undo step. */
   | { type: "setAllowance"; pieces: PieceId[]; width: number }
   /** Give outline segments (by their start points) a seam allowance of their own, mm, or (width null) their piece's again. One undo step. */
@@ -239,6 +242,8 @@ export interface ProjectSnapshot {
   fabrics: FabricSnapshot[];
   /** The mannequin's measurements (ticket 44). */
   mannequin: Mannequin;
+  /** Whether the cloth collides with itself and its other pieces (ticket 46; on by default). */
+  clothCollision: boolean;
 }
 
 /** The mannequin's measurements, cm (ticket 44; toile_avatar::Measurements). Ranges: mannequinRanges(). */
@@ -299,6 +304,8 @@ export interface PieceSnapshot {
   /** The darts and pleats (ticket 47), in the order they were added. */
   darts: DartSnapshot[];
   pleats: PleatSnapshot[];
+  /** Its layer in the cloth (ticket 46): 0 to 9, 0 by default. */
+  layer: number;
 }
 
 /** A dart (ticket 47): three outline points in a row (its legs meet at the apex) and its numbers, mm and degrees. Its edge runs from the outline point before the dart to the point after it. */
@@ -472,6 +479,12 @@ pub(crate) fn message_error(message: &toile_engine::Message) -> JsValue {
         let _ = js_sys::Reflect::set(&error, &"values".into(), &values);
     }
     error.into()
+}
+
+/// The highest layer of a piece (ticket 46, `toile_engine::MAX_LAYER`).
+#[wasm_bindgen(js_name = maxLayer)]
+pub fn max_layer() -> u32 {
+    toile_engine::MAX_LAYER
 }
 
 /// Every key of the app's catalogs that the engine gives (ticket 39): the messages (the mesher's

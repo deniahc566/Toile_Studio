@@ -260,7 +260,7 @@ pub fn pair_sides(a: &[(u32, [f64; 2])], b: &[(u32, [f64; 2])]) -> Vec<SeamPair>
 
 /// The fraction of the side's length at each vertex, and the length of seam each vertex holds
 /// (half of each edge next to it), metres.
-fn measure(side: &[(u32, [f64; 2])]) -> (Vec<f64>, Vec<f64>) {
+pub(crate) fn measure(side: &[(u32, [f64; 2])]) -> (Vec<f64>, Vec<f64>) {
     let edges: Vec<f64> = side
         .windows(2)
         .map(|w| (w[1].1[0] - w[0].1[0]).hypot(w[1].1[1] - w[0].1[1]) * 1.0e-3)

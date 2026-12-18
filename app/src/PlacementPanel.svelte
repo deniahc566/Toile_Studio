@@ -1,9 +1,11 @@
 <!--
 The placement of the selected pieces on the avatar in the inspector (ticket 14): the placement
-point, the offset from the body, the rotation, Mirror, Place on avatar (each piece at the point
-for its name, for example "Sleeve" on an arm) and Remove from avatar. Every value is a
-command (one undo step); the fields show the engine snapshot. With more than one piece selected,
-a placement point puts all of them there (each keeps its offset, rotation and Mirror).
+point, the offset from the body, the rotation, Mirror, the layer (ticket 46), Place on avatar
+(each piece at the point for its name, for example "Sleeve" on an arm) and Remove from avatar.
+Every value is a command (one undo step); the fields show the engine snapshot. With more than one
+piece selected, a placement point puts all of them there (each keeps its offset, rotation and
+Mirror), and the layer puts all of them on it (the field shows the first one's). While the
+project's cloth collision is off (the default), a note says that the layers have no effect.
 
 "Placement point" is the UI word for an arrangement point (design-system/project/01-writing.md).
 -->
@@ -13,7 +15,7 @@ a placement point puts all of them there (each keeps its offset, rotation and Mi
   import { Button, InspectorSection, NumberField, Prop, Select, Toggle } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
-  import { arrangementPoints, type PieceId, type Placement } from './generated/toile_web.js';
+  import { arrangementPoints, maxLayer, type PieceId, type Placement } from './generated/toile_web.js';
   import { placementPointName, t } from './i18n/i18n.svelte.js';
 
   /** The engine's range of the offset, mm (toile_engine::MIN_OFFSET_MM and MAX_OFFSET_MM). */
@@ -99,6 +101,19 @@ a placement point puts all of them there (each keeps its offset, rotation and Mi
       {/each}
     {:else if placed.length > 0}
       <p class="note">{t('placement.someOn', { placed: placed.length, count: pieces.length })}</p>
+    {/if}
+    <Prop label={t('layer.title')}>
+      <NumberField
+        aria-label={t('layer.label')}
+        min={0}
+        max={maxLayer()}
+        step={1}
+        precision={0}
+        bind:value={() => pieces[0]?.layer ?? 0, (layer) => editor.setLayer(editor.selected, Math.round(layer))}
+      />
+    </Prop>
+    {#if !engine.snapshot?.project?.clothCollision}
+      <p class="note">{t('layer.offNote')}</p>
     {/if}
     <div class="tl-section__actions">
       {#if placed.length < pieces.length}

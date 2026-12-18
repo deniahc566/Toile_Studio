@@ -20,7 +20,7 @@ use toile_engine::PieceId;
 use toile_sim::drag::DragPoint;
 use toile_sim::{
     ClothSetup, ClothState, Contact, Drag, Hinge, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE,
-    PieceSlots, SimParams, Spring, Triangle, split_entry,
+    PieceSlots, SeamSide, SimParams, Spring, Triangle, split_entry,
 };
 
 /// What the page asks the worker. (The avatar's collision field goes before a setup that
@@ -390,7 +390,8 @@ fn read_params(r: &mut Reader<'_>) -> Result<SimParams, WireError> {
     })
 }
 
-/// The setup without its body (the worker has the field already).
+/// The setup without its body (the worker has the field already); whether it collides with itself
+/// (ticket 46: the worker's solver makes the broad phase's data).
 fn write_setup(w: &mut Writer, s: &ClothSetup) {
     w.list(&s.positions)
         .list(&s.pattern)
@@ -408,13 +409,19 @@ fn write_setup(w: &mut Writer, s: &ClothSetup) {
                 .collect::<Vec<[u32; 2]>>(),
         )
         .list(&s.adjacency)
+        .u32(u32::from(s.collide))
         .u32(s.pieces.len() as u32);
     for piece in &s.pieces {
         w.u64(piece.piece.0)
             .list(&piece.slots)
             .u32(piece.triangles.start)
             .u32(piece.triangles.end)
-            .u64(piece.generation);
+            .u64(piece.generation)
+            .u32(piece.layer);
+    }
+    w.u32(s.seam_sides.len() as u32);
+    for side in &s.seam_sides {
+        w.u32(side.seam).list(&side.slots).list(&side.along);
     }
 }
 
@@ -434,6 +441,7 @@ fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
         .map(|[start, end]| start..end)
         .collect::<Vec<Range<u32>>>();
     let adjacency = r.list()?;
+    let collide = r.u32()? != 0;
     let mut pieces = Vec::new();
     for _ in 0..r.u32()? {
         pieces.push(PieceSlots {
@@ -441,6 +449,15 @@ fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
             slots: r.list()?,
             triangles: r.u32()?..r.u32()?,
             generation: r.u64()?,
+            layer: r.u32()?,
+        });
+    }
+    let mut seam_sides = Vec::new();
+    for _ in 0..r.u32()? {
+        seam_sides.push(SeamSide {
+            seam: r.u32()?,
+            slots: r.list()?,
+            along: r.list()?,
         });
     }
     let setup = ClothSetup {
@@ -454,9 +471,11 @@ fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
         triangles,
         hinges,
         springs,
+        seam_sides,
         colors,
         adjacency,
         pieces,
+        collide,
     };
     check_setup(&setup)?;
     Ok(setup)
@@ -506,6 +525,22 @@ fn check_setup(s: &ClothSetup) -> Result<(), WireError> {
         .all(|c| c.start <= c.end && c.end as usize <= n)
     {
         return wrong("colours");
+    }
+    // The pieces' slots and triangles (the broad phase of ticket 46 reads them).
+    if !s.pieces.iter().all(|p| {
+        p.slots.iter().all(|&v| slot(v))
+            && p.triangles.start <= p.triangles.end
+            && p.triangles.end as usize <= s.triangles.len()
+    }) {
+        return wrong("pieces");
+    }
+    // The seams' sides (the broad phase reads them by slot).
+    if !s
+        .seam_sides
+        .iter()
+        .all(|side| side.slots.iter().all(|&v| slot(v)) && side.along.len() == side.slots.len())
+    {
+        return wrong("seams");
     }
     let first = offsets[0] as usize;
     let in_range = |&entry: &u32| {
@@ -594,6 +629,19 @@ pub(crate) mod tests {
                 params: SimParams::INTERACTIVE,
                 setup: Box::new(setup.clone()),
                 body: true,
+            },
+            // With the collision on, and a seam's side (ticket 46).
+            Request::Setup {
+                params: SimParams::INTERACTIVE,
+                setup: Box::new(ClothSetup {
+                    seam_sides: vec![SeamSide {
+                        seam: 3,
+                        slots: vec![0, 1, 2],
+                        along: vec![0.0, 0.01, 0.02],
+                    }],
+                    ..setup.clone().with_cloth_collision(true)
+                }),
+                body: false,
             },
             Request::Clear,
             Request::Reset,

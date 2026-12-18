@@ -230,9 +230,15 @@ export async function fabricChecks(h) {
     await page.keyboard.press('Shift+F10');
     const trigger = page.getByRole('menuitem', { name: 'Fabric', exact: true });
     await trigger.waitFor();
-    await page.waitForFunction(() => document.activeElement?.closest('[role="menu"]') != null);
+    // Opened from the keyboard, the menu gives its first item (Fabric) the focus; the arrows move
+    // to the next item (Layer, ticket 46) and back.
+    const focused = (item) => item.evaluate((el) => el === document.activeElement);
+    await page.waitForFunction(() => document.activeElement?.closest('[role="menu"]') != null && document.activeElement.getAttribute('role') === 'menuitem');
+    assert.equal(await focused(trigger), true, 'the Fabric item has the focus');
     await page.keyboard.press('ArrowDown');
-    assert.equal(await trigger.evaluate((el) => el === document.activeElement), true, 'the Fabric item has the focus');
+    assert.equal(await focused(page.getByRole('menuitem', { name: 'Layer', exact: true })), true, 'the Layer item has the focus');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await focused(trigger), true, 'the Fabric item has the focus again');
     await page.keyboard.press('ArrowRight');
     // Ticket 45: the library is one submenu per family ("Heavy wovens" has Denim).
     await page.getByRole('menuitem', { name: 'Heavy wovens', exact: true }).waitFor();

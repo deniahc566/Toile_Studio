@@ -234,6 +234,9 @@ body {
 .tl-menu__item[data-highlighted]:focus-visible { box-shadow: inset 0 0 0 var(--stroke-focus) var(--focus-ring); }
 .tl-menu__check { display: inline-flex; width: var(--tl-icon); flex: none; }
 .tl-menu__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-menu__label { display: block; overflow: hidden; text-overflow: ellipsis; }
+.tl-menu__hint { display: block; font-size: 11px; color: var(--ink-muted); white-space: normal; }
+.tl-menu__item:has(.tl-menu__hint) { height: auto; min-height: var(--tl-h); padding-block: var(--space-1); }
 .tl-menu__item .tl-kbd { margin-left: auto; }
 .tl-menu__item[data-state="open"] { background: var(--surface-control); }
 .tl-menu__more { margin-left: auto; color: var(--ink-muted); }

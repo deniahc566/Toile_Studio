@@ -95,7 +95,7 @@ export interface ClothCarried {
   fresh: number;
 }
 
-/** "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "remesh" (ticket 19): only meshes changed; read the cloth's state (readClothState()), then call buildCloth() to go on from it. "refabric" (ticket 30): the same for a change of a piece's fabric or grainline (the mesh may change with it). "meshing": wait, a mesh is being made. "body": wait, the canvas does not have the field of the avatar it shows yet (ViewportCanvas.setBody; ticket 44: the project's avatar), or, without WebGPU, a cloth worker that works (setClothWorker, ticket 41). */
+/** "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "remesh" (ticket 19): only meshes changed; read the cloth's state (readClothState()), then call buildCloth() to go on from it. "refabric" (ticket 30): the same for a change of a piece's fabric or grainline (the mesh may change with it), of its layer or of the project's cloth collision (ticket 46). "meshing": wait, a mesh is being made. "body": wait, the canvas does not have the field of the avatar it shows yet (ViewportCanvas.setBody; ticket 44: the project's avatar), or, without WebGPU, a cloth worker that works (setClothWorker, ticket 41). */
 export type ClothSync = "current" | "rebuild" | "remesh" | "refabric" | "meshing" | "body";
 
 /** Returned by ViewportCanvas.clothMotion(). */
@@ -120,6 +120,8 @@ export interface ClothMotion {
 #[derive(Debug, Default)]
 pub(crate) struct Simulation {
     pipelines: Option<ClothPipelines>,
+    /// The contacts of the last CPU reference run (tests, ticket 46).
+    reference_contacts: std::cell::Cell<ReferenceContacts>,
     pub(crate) cloth: Option<Cloth>,
     /// The cloth worker without WebGPU (ticket 41, `cpu_cloth.rs`).
     link: Option<Rc<WorkerLink>>,
@@ -135,6 +137,8 @@ pub(crate) struct Simulation {
     body: BodyState,
     /// The measurements of the avatar the cloth was built on (ticket 44).
     built_avatar: Option<Measurements>,
+    /// Whether the cloth was built with the project's cloth collision on (ticket 46).
+    built_collision: bool,
     /// The pointer's pick and drag (ticket 17, `cloth_drag.rs`).
     pub(crate) hand: ClothHand,
     /// The outline points of the cloth's pieces when it was built (ticket 19: a piece moved as a
@@ -144,6 +148,13 @@ pub(crate) struct Simulation {
     epoch: u64,
     /// The cloth's state read back for a re-mesh (ticket 19).
     carry: Rc<RefCell<Carry>>,
+}
+
+/// The most contacts of a CPU reference run ([`ViewportCanvas::cloth_reference_contacts`]).
+#[derive(Debug, Default, Clone, Copy, Serialize)]
+struct ReferenceContacts {
+    found: usize,
+    touching: usize,
 }
 
 /// The cloth's state on its way back from the GPU (ticket 19).
@@ -170,8 +181,8 @@ enum BodyState {
     Without,
 }
 
-/// A piece of the cloth: its mesh generation, placement, fabric and warp when the cloth was
-/// built (a change of any builds the cloth again).
+/// A piece of the cloth: its mesh generation, placement, fabric, warp and layer when the cloth
+/// was built (a change of any builds the cloth again).
 #[derive(Debug, Clone, PartialEq)]
 struct Built {
     piece: PieceId,
@@ -179,16 +190,22 @@ struct Built {
     placement: Placement,
     fabric: FabricProperties,
     warp: toile_engine::geometry::Point,
+    /// Ticket 46.
+    layer: u32,
 }
 
 impl Built {
     /// True if only the mesh differs (ticket 19: the cloth goes on from its state).
     fn same_but_mesh(&self, other: &Self) -> bool {
-        self.same_but_material(other) && self.fabric == other.fabric && self.warp == other.warp
+        self.same_but_material(other)
+            && self.fabric == other.fabric
+            && self.warp == other.warp
+            && self.layer == other.layer
     }
 
-    /// True if the piece and its placement are the same: its mesh, fabric and warp may differ
-    /// (ticket 30: the cloth goes on from its state with the new material).
+    /// True if the piece and its placement are the same: its mesh, fabric, warp and layer may
+    /// differ (ticket 30: the cloth goes on from its state with the new material; ticket 46: and
+    /// the new layers).
     fn same_but_material(&self, other: &Self) -> bool {
         self.piece == other.piece && self.placement == other.placement
     }
@@ -359,6 +376,7 @@ fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
                 placement: placement.clone(),
                 fabric,
                 warp: piece.grainline().warp(),
+                layer: piece.layer(),
             });
         } else if cache.state(id) == Some(MeshState::Failed) {
             failed += 1;
@@ -470,7 +488,10 @@ impl ViewportCanvas {
         debug_assert_eq!(pieces.len(), built_from.len());
         let seams = cloth_seams(&core, &pieces);
         unpin_sewn(&mut pieces, &seams);
-        let mut setup = ClothSetup::sewn(&pieces, &seams);
+        // The project's cloth collision off (ticket 46): the cloth collides with the body only,
+        // and its layers do not move it.
+        let collision = core.cloth_collision();
+        let mut setup = ClothSetup::sewn(&pieces, &seams).with_cloth_collision(collision);
         if let BodyState::Ready(body, _) = &self.sim.body {
             setup = setup.with_body(body.clone());
         }
@@ -481,6 +502,7 @@ impl ViewportCanvas {
         self.clear_cloth();
         self.sim.built_from = built_from;
         self.sim.built_avatar = Some(self.avatar.measurements());
+        self.sim.built_collision = collision;
         self.sim.sewn = sewn;
         self.sim.outlines = new_outlines;
         self.placed.invalidate();
@@ -516,6 +538,8 @@ impl ViewportCanvas {
         // The canvas shows the avatar of the project's measurements, and has its field.
         let project = engine.core.borrow().mannequin();
         let same_avatar = self.sim.cloth.is_none() || self.sim.built_avatar == Some(avatar);
+        let same_collision = self.sim.cloth.is_none()
+            || self.sim.built_collision == engine.core.borrow().cloth_collision();
         let same_seams = seams_between(engine, &list) == self.sim.sewn;
         if meshing > 0 {
             "meshing"
@@ -526,9 +550,10 @@ impl ViewportCanvas {
             "body"
         } else if !same_avatar {
             "rebuild"
-        } else if list == self.sim.built_from && same_seams {
+        } else if list == self.sim.built_from && same_seams && same_collision {
             "current"
         } else if self.sim.cloth.is_some()
+            && same_collision
             && same_seams
             && list.len() == self.sim.built_from.len()
             && list
@@ -546,8 +571,9 @@ impl ViewportCanvas {
                 .zip(&self.sim.built_from)
                 .all(|(a, b)| a.same_but_material(b))
         {
-            // The same pieces, placements and seams: a fabric or a grainline changed, perhaps
-            // with a mesh too (ticket 30). The cloth goes on from its state the same way.
+            // The same pieces, placements and seams: a fabric, a grainline, a layer or the cloth
+            // collision changed, perhaps with a mesh too (tickets 30 and 46). The cloth goes on
+            // from its state the same way.
             "refabric"
         } else {
             "rebuild"
@@ -754,20 +780,39 @@ impl ViewportCanvas {
     }
 
     /// Runs the CPU reference from the cloth's first position for `frames` frames, with the
-    /// cloth's drag (tests): positions like `readClothPositions`.
+    /// cloth's drag (tests): positions like `readClothPositions`. `clothReferenceContacts()` then
+    /// has the run's contacts (ticket 46).
     #[wasm_bindgen(js_name = clothReference)]
     pub fn cloth_reference(&self, frames: u32) -> Float32Array {
+        let mut most = ReferenceContacts::default();
         let Some(cloth) = &self.sim.cloth else {
+            self.sim.reference_contacts.set(most);
             return Float32Array::new_with_length(0);
         };
         let mut solver = CpuSolver::new(cloth.setup().clone(), *cloth.params());
         solver.set_drag(cloth.drag().cloned());
         for _ in 0..frames {
             solver.frame();
+            if let Some(c) = solver.contacts() {
+                most.found = most.found.max(c.count());
+                most.touching = most
+                    .touching
+                    .max(c.touching(&solver.x, &solver.setup().contacts));
+            }
         }
+        self.sim.reference_contacts.set(most);
         Float32Array::from(bytemuck::cast_slice::<[f32; 4], f32>(&vec4_positions(
             &solver.x,
         )))
+    }
+
+    /// The contacts of the cloth with itself in the last `clothReference` run (tests, ticket 46):
+    /// the most found in a frame (`found`, each contact once per slot that has it in its list)
+    /// and the most of them that push at the end of a frame (`touching`, closer than their
+    /// contact distance); 0 if it does not collide with itself.
+    #[wasm_bindgen(js_name = clothReferenceContacts, unchecked_return_type = "{ found: number; touching: number }")]
+    pub fn cloth_reference_contacts(&self) -> Result<JsValue, JsError> {
+        to_js(&self.sim.reference_contacts.get())
     }
 
     /// The gap of each seam spring at `positions` (as `readClothPositions`; tests): the distance
@@ -865,6 +910,7 @@ mod tests {
                 .expect("the default preset exists")
                 .properties(),
             warp: Point::new(0.0, 1.0),
+            layer: 0,
         }
     }
 
@@ -892,6 +938,11 @@ mod tests {
         // Mesh and fabric together are still a change of material.
         turned.generation += 1;
         assert!(before.same_but_material(&turned));
+        // Another layer (ticket 46): the cloth goes on from its state with it.
+        let mut outside = before.clone();
+        outside.layer = 1;
+        assert!(!before.same_but_mesh(&outside));
+        assert!(before.same_but_material(&outside));
     }
 
     #[test]

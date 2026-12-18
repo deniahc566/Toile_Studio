@@ -330,6 +330,37 @@ mod tests {
         }
     }
 
+    /// Ticket 46: a strip folded over onto itself, its first part pinned (a table): the worker's
+    /// cloth collides with itself as the CPU reference's does, bit for bit.
+    #[test]
+    fn the_worker_collides_the_cloth_with_itself_as_the_cpu_reference_does() {
+        use toile_sim::Fabric;
+        use toile_sim::lab::{folded_strip, grain, piece};
+        let (mesh, positions, pins, _) = folded_strip(200.0, 60.0, 80.0, 15.0, 10.0);
+        let (warp, weft) = grain(0.0);
+        let setup =
+            ClothSetup::build(&[piece(&mesh, Fabric::COTTON, (warp, weft), positions, pins)])
+                .with_cloth_collision(true);
+        let params = SimParams::default();
+        let mut reference = CpuSolver::new(setup.clone(), params);
+        let mut runner = ClothRunner::default();
+        let vertices = setup.vertex_count();
+        let request = Request::Setup {
+            params,
+            setup: Box::new(setup),
+            body: false,
+        };
+        assert_eq!(send(&mut runner, request), None);
+        let mut contacts = 0;
+        for _ in 0..90 {
+            reference.frame();
+            contacts = contacts.max(reference.contacts().map_or(0, |c| c.count()));
+            let frame = step(&mut runner, 1, vertices);
+            assert_eq!(frame.positions, reference.x, "frame {}", frame.frames);
+        }
+        assert!(contacts > 50, "{contacts} contacts");
+    }
+
     #[test]
     fn a_setup_with_a_body_needs_the_field_first() {
         let setup = ClothSetup {
