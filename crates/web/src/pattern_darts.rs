@@ -53,9 +53,8 @@ pub const DEFAULT_DART: [f64; 3] = [20.0, 80.0, 0.0];
 pub const DEFAULT_PLEAT: [f64; 2] = [20.0, 150.0];
 /// A drag of the Dart tool shorter than this (mm from the edge) gives the default dart.
 const MIN_DRAG: f64 = DART_LENGTH[0];
-/// The direction mark of a pleat: its arrowhead's side (mm) and angle.
+/// The direction mark of a pleat: its arrowhead's side, mm.
 const ARROW_SIZE: f64 = 4.0;
-const ARROW_ANGLE: f64 = 28.0;
 
 /// The darts and pleats part of the canvas state.
 #[derive(Debug, Default)]
@@ -156,15 +155,7 @@ fn draw_arrow(strokes: &mut Strokes, from: Point, to: Point, style: StrokeStyle)
     strokes.line(from, to, style);
     let back = Point::new((from.x - to.x) / length, (from.y - to.y) / length);
     let size = ARROW_SIZE.min(0.4 * length);
-    for turn in [ARROW_ANGLE, -ARROW_ANGLE] {
-        let (sin, cos) = turn.to_radians().sin_cos();
-        let arm = Point::new(back.x * cos - back.y * sin, back.x * sin + back.y * cos);
-        strokes.line(
-            to,
-            Point::new(to.x + arm.x * size, to.y + arm.y * size),
-            style,
-        );
-    }
+    crate::pattern_marks::arrowhead(strokes, to, back, size, style);
 }
 
 /// The Dart tool's dart while the pointer drags its apex (the overlay layer): the dart that the
