@@ -1436,6 +1436,77 @@ struct Found {
     key: f32,
 }
 
+// collide.rs `Points`: two nearest points of a contact for `contact_tail`. The sides as
+// `rest_point` takes them: slots (a, b, c) and weights (s, t).
+struct Points {
+    v: vec4<u32>,
+    w: vec4<f32>,
+    g: vec3<f32>,
+    gg: f32,
+    side_a: vec3<u32>,
+    weights_a: vec2<f32>,
+    side_b: vec3<u32>,
+    weights_b: vec2<f32>,
+    span0: vec3<f32>,
+    span1: vec3<f32>,
+    at: vec3<f32>,
+    along_gap: bool,
+}
+
+// collide.rs `within`.
+fn within(gg: f32, reach: f32, margin: f32) -> bool {
+    let far = reach + margin;
+    return gg < far * far;
+}
+
+// collide.rs `orient`.
+fn orient(n: vec3<f32>, g: vec3<f32>) -> vec3<f32> {
+    if dot(n, g) < 0.0 {
+        return -n;
+    }
+    return n;
+}
+
+// collide.rs `Scene::tail`.
+fn contact_tail(c: Points, margin: f32) -> Found {
+    var out: Found;
+    out.ok = false;
+    let reach = REACH * contact_pair(c.side_a.x, c.side_b.x).radius;
+    if !within(c.gg, reach, margin) {
+        return out;
+    }
+    // The two nearest points must not be neighbours in the cloth.
+    let ra = rest_point(c.side_a.x, c.side_a.y, c.side_a.z, c.weights_a.x, c.weights_a.y);
+    let rb = rest_point(c.side_b.x, c.side_b.y, c.side_b.z, c.weights_b.x, c.weights_b.y);
+    if neighbours(ra, rb, reach) {
+        return out;
+    }
+    let f0 = cross3(c.span0, c.span1);
+    let ff = dot(f0, f0);
+    if !(ff > 0.0) {
+        return out;
+    }
+    let f = f0 / sqrt(ff);
+    let side = layer_side(c.side_a.x, c.side_b.x, c.at, f);
+    var n: vec3<f32>;
+    if side != 0.0 {
+        n = f * side;
+    } else if !c.along_gap {
+        n = orient(f, c.g);
+    } else {
+        if !(c.gg > TINY) {
+            return out;
+        }
+        n = c.g / sqrt(c.gg);
+    }
+    out.ok = true;
+    out.v = c.v;
+    out.w = c.w;
+    out.n = n;
+    out.key = c.gg;
+    return out;
+}
+
 // collide.rs `Scene::vertex_triangle`.
 fn vertex_triangle(p: u32, t: u32, margin: f32) -> Found {
     var out: Found;
@@ -1452,13 +1523,6 @@ fn vertex_triangle(p: u32, t: u32, margin: f32) -> Found {
     let ab = b - a;
     let ac = c - a;
     let g = x - (a + ab * near.v + ac * near.w);
-    let gg = dot(g, g);
-    let r = contact_pair(p, v.x).radius;
-    let reach = REACH * r;
-    let far = reach + margin;
-    if !(gg < far * far) {
-        return out;
-    }
     let flags = flags_of(t);
     var owned = true;
     if near.region >= 1u && near.region <= 3u {
@@ -1469,40 +1533,9 @@ fn vertex_triangle(p: u32, t: u32, margin: f32) -> Found {
     if !owned {
         return out;
     }
-    // The two nearest points must not be neighbours in the cloth.
-    let rq = rest_point(v.x, v.y, v.z, near.v, near.w);
-    if neighbours(rest_point(p, p, p, 0.0, 0.0), rq, reach) {
-        return out;
-    }
-    let f0 = cross3(ab, ac);
-    let ff = dot(f0, f0);
-    if !(ff > 0.0) {
-        return out;
-    }
-    let f = f0 / sqrt(ff);
-    let side = layer_side(p, v.x, x, f);
-    var n: vec3<f32>;
-    if side != 0.0 {
-        n = f * side;
-    } else if near.region == 0u {
-        if dot(f, g) < 0.0 {
-            n = -f;
-        } else {
-            n = f;
-        }
-    } else {
-        if !(gg > TINY) {
-            return out;
-        }
-        n = g / sqrt(gg);
-    }
     let wa = 1.0 - near.v - near.w;
-    out.ok = true;
-    out.v = vec4<u32>(p, v.x, v.y, v.z);
-    out.w = vec4<f32>(1.0, -wa, -near.v, -near.w);
-    out.n = n;
-    out.key = gg;
-    return out;
+    return contact_tail(Points(vec4<u32>(p, v.x, v.y, v.z), vec4<f32>(1.0, -wa, -near.v, -near.w), g, dot(g, g),
+        vec3<u32>(p, p, p), vec2<f32>(0.0, 0.0), v.xyz, vec2<f32>(near.v, near.w), ab, ac, x, near.region != 0u), margin);
 }
 
 // collide.rs `Scene::edge_edge`: the two edges in a fixed order.
@@ -1542,33 +1575,9 @@ fn edge_edge(ea: u32, eb: u32, fa: u32, fb: u32, margin: f32) -> Found {
         return out;
     }
     let g = (p1 + d1 * s) - (p2 + d2 * t);
-    let gg = dot(g, g);
-    let r = contact_pair(e.x, f.x).radius;
-    let reach = REACH * r;
-    let far = reach + margin;
-    if !(gg < far * far) {
-        return out;
-    }
-    let re = rest_point(e.x, e.y, e.x, s, 0.0);
-    let rf = rest_point(f.x, f.y, f.x, t, 0.0);
-    if neighbours(re, rf, reach) {
-        return out;
-    }
-    let n0 = cross3(d1, d2);
-    let n1 = n0 / sqrt(dot(n0, n0));
-    let side = layer_side(e.x, f.x, p1 + d1 * s, n1);
-    var n = n1;
-    if side != 0.0 {
-        n = n1 * side;
-    } else if dot(n1, g) < 0.0 {
-        n = -n1;
-    }
-    out.ok = true;
-    out.v = vec4<u32>(e.x, e.y, f.x, f.y);
-    out.w = vec4<f32>(1.0 - s, s, -(1.0 - t), -t);
-    out.n = n;
-    out.key = gg;
-    return out;
+    return contact_tail(Points(vec4<u32>(e.x, e.y, f.x, f.y), vec4<f32>(1.0 - s, s, -(1.0 - t), -t), g, dot(g, g),
+        vec3<u32>(e.x, e.y, e.x), vec2<f32>(s, 0.0), vec3<u32>(f.x, f.y, f.x), vec2<f32>(t, 0.0), d1, d2, p1 + d1 * s,
+        false), margin);
 }
 
 // The list being made (collide.rs `Finder`), per thread of `find_contacts`.

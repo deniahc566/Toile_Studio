@@ -1113,6 +1113,32 @@ fn overlap(a0: Vec3, a1: Vec3, b0: Vec3, b1: Vec3, reach: f32) -> bool {
     gap.x <= reach && gap.y <= reach && gap.z <= reach
 }
 
+/// Two nearest points of a vertex–triangle or an edge–edge contact for [`Scene::tail`]: the
+/// contact's slots and weights, the gap and its square, the two sides as [`Scene::rest_point`]
+/// takes them, the two vectors whose cross product is the surface's normal, the point where the
+/// layers' side is taken, and whether the normal is the gap's direction.
+struct Points {
+    v: [u32; 4],
+    w: [f32; 4],
+    g: Vec3,
+    gg: f32,
+    sides: [([u32; 3], f32, f32); 2],
+    span: [Vec3; 2],
+    at: Vec3,
+    along_gap: bool,
+}
+
+/// True if a gap of square `gg` is within `reach` and `margin` (`within` in `solver.wgsl`).
+fn within(gg: f32, reach: f32, margin: f32) -> bool {
+    let far = reach + margin;
+    gg < far * far
+}
+
+/// `n` turned to the side of `g` (`orient` in `solver.wgsl`).
+fn orient(n: Vec3, g: Vec3) -> Vec3 {
+    if n.dot(g) < 0.0 { -n } else { n }
+}
+
 /// The nearest point of the triangle `a`, `b`, `c` to `x` (Ericson 2005, 5.1.5): the region (0
 /// the face, 1–3 the edges 0–2, 4–6 the corners 0–2) and the weights `v` of `b` and `w` of `c`
 /// (the point is `a + (b − a) v + (c − a) w`). `nearest_on_triangle` in `solver.wgsl`.
@@ -1245,8 +1271,7 @@ impl Scene<'_> {
     }
 
     /// The vertex–triangle contact of slot `p` and triangle `t` within its reach and `margin`
-    /// (m: the frame's closing), with its key: `vertex_triangle`
-    /// in `solver.wgsl`.
+    /// (m: the frame's closing), with its key: `vertex_triangle` in `solver.wgsl`.
     fn vertex_triangle(&self, p: u32, t: u32, margin: f32) -> Option<(ClothContact, f32)> {
         let v = self.setup.triangles[t as usize].v;
         if p == v[0] || p == v[1] || p == v[2] {
@@ -1258,13 +1283,6 @@ impl Scene<'_> {
         let ab = b - a;
         let ac = c - a;
         let g = x - (a + ab * wb + ac * wc);
-        let gg = g.dot(g);
-        let r = pair(&self.setup.contacts, p, v[0]).radius;
-        let reach = REACH * r;
-        let far = reach + margin;
-        if !(gg < far * far) {
-            return None;
-        }
         let flags = self.collision.flags[t as usize];
         let owned = match region {
             0 => true,
@@ -1274,43 +1292,20 @@ impl Scene<'_> {
         if !owned {
             return None;
         }
-        // The two nearest points must not be neighbours in the cloth.
-        let q = self.rest_point([v[0], v[1], v[2]], wb, wc);
-        if self.neighbours(&self.rest_point([p, p, p], 0.0, 0.0), &q, reach) {
-            return None;
-        }
-        let f = cross3(ab, ac);
-        let ff = f.dot(f);
-        if !(ff > 0.0) {
-            return None;
-        }
-        let f = f / ff.sqrt();
-        let n = match self.layer_side(p, v[0], x, f) {
-            Some(side) => f * side,
-            None if region == 0 => {
-                if f.dot(g) < 0.0 {
-                    -f
-                } else {
-                    f
-                }
-            }
-            None => {
-                if !(gg > TINY) {
-                    return None;
-                }
-                g / gg.sqrt()
-            }
-        };
         let wa = 1.0 - wb - wc;
-        Some((
-            ClothContact {
+        self.tail(
+            Points {
                 v: [p, v[0], v[1], v[2]],
                 w: [1.0, -wa, -wb, -wc],
-                n: n.to_array(),
-                corner: 0,
+                gg: g.dot(g),
+                g,
+                sides: [([p, p, p], 0.0, 0.0), ([v[0], v[1], v[2]], wb, wc)],
+                span: [ab, ac],
+                at: x,
+                along_gap: region != 0,
             },
-            gg,
-        ))
+            margin,
+        )
     }
 
     /// The edge–edge contact of the edges `e` and `f` (slot pairs) within its reach and `margin`,
@@ -1346,38 +1341,61 @@ impl Scene<'_> {
             return None;
         }
         let g = (p1 + d1 * s) - (p2 + d2 * t);
-        let gg = g.dot(g);
-        let r = pair(&self.setup.contacts, e[0], f[0]).radius;
-        let reach = REACH * r;
-        let far = reach + margin;
-        if !(gg < far * far) {
+        self.tail(
+            Points {
+                v: [e[0], e[1], f[0], f[1]],
+                w: [1.0 - s, s, -(1.0 - t), -t],
+                gg: g.dot(g),
+                g,
+                sides: [([e[0], e[1], e[0]], s, 0.0), ([f[0], f[1], f[0]], t, 0.0)],
+                span: [d1, d2],
+                at: p1 + d1 * s,
+                along_gap: false,
+            },
+            margin,
+        )
+    }
+
+    /// The end of [`Scene::vertex_triangle`] and [`Scene::edge_edge`]: the contact of two nearest
+    /// points within its reach and `margin` that are not neighbours, its normal the unit
+    /// `span[0] × span[1]` on the layers' side ([`Scene::layer_side`]), else on the side of the
+    /// gap ([`orient`]), or the gap's own direction for a vertex near an edge or a corner of a
+    /// triangle. `contact_tail` in `solver.wgsl`.
+    fn tail(&self, c: Points, margin: f32) -> Option<(ClothContact, f32)> {
+        let [(va, sa, ta), (vb, sb, tb)] = c.sides;
+        let reach = REACH * pair(&self.setup.contacts, va[0], vb[0]).radius;
+        if !within(c.gg, reach, margin) {
             return None;
         }
-        let re = self.rest_point([e[0], e[1], e[0]], s, 0.0);
-        let rf = self.rest_point([f[0], f[1], f[0]], t, 0.0);
-        if self.neighbours(&re, &rf, reach) {
+        // The two nearest points must not be neighbours in the cloth.
+        let (ra, rb) = (self.rest_point(va, sa, ta), self.rest_point(vb, sb, tb));
+        if self.neighbours(&ra, &rb, reach) {
             return None;
         }
-        let n = cross3(d1, d2);
-        let n = n / n.dot(n).sqrt();
-        let n = match self.layer_side(e[0], f[0], p1 + d1 * s, n) {
-            Some(side) => n * side,
+        let f = cross3(c.span[0], c.span[1]);
+        let ff = f.dot(f);
+        if !(ff > 0.0) {
+            return None;
+        }
+        let f = f / ff.sqrt();
+        let n = match self.layer_side(va[0], vb[0], c.at, f) {
+            Some(side) => f * side,
+            None if !c.along_gap => orient(f, c.g),
             None => {
-                if n.dot(g) < 0.0 {
-                    -n
-                } else {
-                    n
+                if !(c.gg > TINY) {
+                    return None;
                 }
+                c.g / c.gg.sqrt()
             }
         };
         Some((
             ClothContact {
-                v: [e[0], e[1], f[0], f[1]],
-                w: [1.0 - s, s, -(1.0 - t), -t],
+                v: c.v,
+                w: c.w,
                 n: n.to_array(),
                 corner: 0,
             },
-            gg,
+            c.gg,
         ))
     }
 
