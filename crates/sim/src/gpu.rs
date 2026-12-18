@@ -129,7 +129,24 @@ pub struct ParamsUniform {
     pub reach: f32,
     /// A frame's length, s (the cloth's contacts are found once a frame).
     pub frame: f32,
-    pub pad: [u32; 4],
+    /// Where the parts of `shape` start after the slots' words ([`Collision::starts`]): the
+    /// slots' seams, the triangles' flags, the patches, their slots, their triangles, the
+    /// patches' links and regions; and the words of a row of the links.
+    pub seams_at: u32,
+    pub flags_at: u32,
+    pub patches_at: u32,
+    pub patch_slots_at: u32,
+    pub patch_triangles_at: u32,
+    pub links_at: u32,
+    pub regions_at: u32,
+    pub link_row: u32,
+    /// Where the parts of `collisions` start after the lists, `vec4`s
+    /// ([`CollisionsLayout`]): the snapshot, the patches' bounds and candidates, the triangles'
+    /// boxes.
+    pub snapshot_at: u32,
+    pub bounds_at: u32,
+    pub candidates_at: u32,
+    pub boxes_at: u32,
 }
 
 impl ParamsUniform {
@@ -139,7 +156,7 @@ impl ParamsUniform {
         let h = params.step();
         let gravity = params.gravity * (h * h);
         let keep = (1.0 - params.air_damping * h).max(0.0);
-        Self {
+        let mut uniform = Self {
             gravity: [gravity.x, gravity.y, gravity.z, h],
             count: setup.vertex_count() as u32,
             keep_h: keep * h,
@@ -150,7 +167,55 @@ impl ParamsUniform {
             patches: collision.map_or(0, |c| c.patch_count() as u32),
             reach: collision.map_or(0.0, |c| c.reach),
             frame: params.frame_time,
-            pad: [0; 4],
+            ..Self::zeroed()
+        };
+        if let Some(c) = collision {
+            let [_, seams, flags, patches, slots, triangles, links, regions] = c.starts();
+            let layout = CollisionsLayout::new(setup, c);
+            uniform.seams_at = seams;
+            uniform.flags_at = flags;
+            uniform.patches_at = patches;
+            uniform.patch_slots_at = slots;
+            uniform.patch_triangles_at = triangles;
+            uniform.links_at = links;
+            uniform.regions_at = regions;
+            uniform.link_row = c.row() as u32;
+            uniform.snapshot_at = layout.snapshot;
+            uniform.bounds_at = layout.bounds;
+            uniform.candidates_at = layout.candidates;
+            uniform.boxes_at = layout.boxes;
+        }
+        uniform
+    }
+}
+
+/// The parts of the `collisions` buffer (ticket 46), `vec4`s: per slot its list ([`LIST`]),
+/// then the snapshot (one per slot), per patch its bounds ([`BOUNDS`]) and its candidates
+/// ([`CANDIDATES`]), per triangle its box (2).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CollisionsLayout {
+    pub snapshot: u32,
+    pub bounds: u32,
+    pub candidates: u32,
+    pub boxes: u32,
+    /// The `vec4`s of the buffer.
+    pub len: u32,
+}
+
+impl CollisionsLayout {
+    pub fn new(setup: &ClothSetup, collision: &Collision) -> Self {
+        let (count, patches) = (setup.vertex_count(), collision.patch_count());
+        let snapshot = count * LIST;
+        let bounds = snapshot + count;
+        let candidates = bounds + patches * BOUNDS;
+        let boxes = candidates + patches * CANDIDATES;
+        let len = boxes + 2 * setup.triangles.len();
+        Self {
+            snapshot: snapshot as u32,
+            bounds: bounds as u32,
+            candidates: candidates as u32,
+            boxes: boxes as u32,
+            len: len as u32,
         }
     }
 }
@@ -1365,15 +1430,10 @@ impl GpuCloth {
     }
 }
 
-/// The bytes of the `collisions` buffer of `setup` with its broad phase's data (ticket 46): the
-/// slots' lists and the snapshot, the patches' bounds and candidates, the triangles' boxes (0
-/// without the collision).
+/// The bytes of the `collisions` buffer of `setup` with its broad phase's data (ticket 46,
+/// [`CollisionsLayout`]; 0 without the collision).
 fn collisions_size(setup: &ClothSetup, collision: Option<&Collision>) -> usize {
-    collision.map_or(0, |c| {
-        16 * (setup.vertex_count() * (LIST + 1)
-            + c.patch_count() * (BOUNDS + CANDIDATES)
-            + 2 * setup.triangles.len())
-    })
+    collision.map_or(0, |c| 16 * CollisionsLayout::new(setup, c).len as usize)
 }
 
 /// The elements of `setup` that `element_energy` measures (ticket 42): seam springs, triangles,
@@ -1611,8 +1671,9 @@ mod tests {
         assert_eq!(value("ON_BODY"), collide::ON_BODY as f64);
         assert_eq!(value("PARALLEL"), collide::PARALLEL as f64);
         assert_eq!(value("EDGE_END"), collide::EDGE_END as f64);
-        assert_eq!(value("TINY"), 1.0e-12f32 as f64);
-        assert_eq!(value("CORNER_BITS"), 3.0);
+        assert_eq!(value("TINY"), collide::TINY as f64);
+        assert_eq!(value("CORNER_BITS"), collide::CORNER_BITS as f64);
+        assert_eq!(value("RING"), collide::RING as f64);
     }
 
     #[test]

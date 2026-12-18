@@ -121,7 +121,9 @@ pub const PARALLEL: f32 = 0.01;
 pub const EDGE_END: f32 = 0.05;
 /// A contact's vertex nearer than this to the edge or corner of the triangle (metres, squared):
 /// no direction.
-const TINY: f32 = 1.0e-12;
+pub const TINY: f32 = 1.0e-12;
+/// The parts of [`Collision::words`].
+pub const SHAPE_PARTS: usize = 8;
 /// The `vec4`s of a slot's list in the GPU buffer: the count, then 3 per contact.
 pub const LIST: usize = 1 + 3 * MAX_CONTACTS;
 /// The `vec4`s of a patch's candidates: the count, then 4 per `vec4`.
@@ -136,7 +138,7 @@ pub const RING: usize = 12;
 /// triangle owns its edge k (from corner k to corner k + 1), bit 3 + k its corner k. The owner of
 /// an edge or a corner is the first triangle that has it, so that a vertex near an edge or a
 /// corner counts it once.
-const CORNER_BITS: u32 = 3;
+pub const CORNER_BITS: u32 = 3;
 
 /// The data of the broad phase that does not change while the cloth runs, made from the setup
 /// where its solver starts (`CpuSolver::new`, `GpuCloth::new`) if [`ClothSetup::collide`]. On the
@@ -294,29 +296,37 @@ impl Collision {
         self.patches.len().div_ceil(32)
     }
 
-    /// The GPU buffer (`shape` in `solver.wgsl`): per slot its 4 words, per slot its seams, per
-    /// triangle its flags, per patch its 6 words, the patches' slots, their triangles, the links
-    /// of the patches, the patches' regions.
+    /// The parts of the GPU buffer ([`Collision::words`]), in order: per slot its 4 words, per
+    /// slot its seams, per triangle its flags, per patch its 6 words, the patches' slots, their
+    /// triangles, the links of the patches, the patches' regions.
+    fn parts(&self) -> [&[u32]; SHAPE_PARTS] {
+        [
+            bytemuck::cast_slice(&self.slots),
+            bytemuck::cast_slice(&self.seams),
+            &self.flags,
+            bytemuck::cast_slice(&self.patches),
+            &self.patch_slots,
+            &self.patch_triangles,
+            &self.links,
+            &self.patch_regions,
+        ]
+    }
+
+    /// The GPU buffer (`shape` in `solver.wgsl`): its parts ([`Collision::parts`]) one after
+    /// the other.
     pub fn words(&self) -> Vec<u32> {
-        let mut words = Vec::with_capacity(
-            self.slots.len() * 4
-                + self.seams.len() * 3 * NEAR_SEAMS
-                + self.flags.len()
-                + self.patches.len() * 6
-                + self.patch_slots.len()
-                + self.patch_triangles.len()
-                + self.links.len()
-                + self.patch_regions.len(),
-        );
-        words.extend(self.slots.iter().flatten());
-        words.extend(self.seams.iter().flatten().flatten());
-        words.extend_from_slice(&self.flags);
-        words.extend(self.patches.iter().flatten());
-        words.extend_from_slice(&self.patch_slots);
-        words.extend_from_slice(&self.patch_triangles);
-        words.extend_from_slice(&self.links);
-        words.extend_from_slice(&self.patch_regions);
-        words
+        self.parts().concat()
+    }
+
+    /// Where each part of [`Collision::words`] starts, words (the shader reads them in its
+    /// `Params`).
+    pub fn starts(&self) -> [u32; SHAPE_PARTS] {
+        let mut at = 0;
+        self.parts().map(|part| {
+            let start = at;
+            at += part.len() as u32;
+            start
+        })
     }
 
     fn piece(&self, slot: u32) -> u32 {

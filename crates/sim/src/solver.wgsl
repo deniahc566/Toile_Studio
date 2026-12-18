@@ -32,10 +32,21 @@ struct Params {
     reach: f32,
     // A frame's length, s (the closing of the cloth's contacts in a frame, ticket 46).
     frame: f32,
-    _pad0: u32,
-    _pad1: u32,
-    _pad2: u32,
-    _pad3: u32,
+    // Where the parts of `shape` start after the slots' words (collide.rs `Collision::starts`),
+    // and the words of a row of the patches' links.
+    seams_at: u32,
+    flags_at: u32,
+    patches_at: u32,
+    patch_slots_at: u32,
+    patch_triangles_at: u32,
+    links_at: u32,
+    regions_at: u32,
+    link_row: u32,
+    // Where the parts of `collisions` start after the lists, vec4 (gpu.rs `CollisionsLayout`).
+    snapshot_at: u32,
+    bounds_at: u32,
+    candidates_at: u32,
+    boxes_at: u32,
 }
 
 // The slots of one colour (one per colour, at a dynamic offset).
@@ -200,7 +211,7 @@ override COLLIDE: bool = true;
 // then the positions at the start of the iteration (a vec4 per slot), then per patch its bounds
 // (BOUNDS vec4: the box's corners with the spread, the cone's axis and cosine, the mean
 // velocity), then per patch the patches it may touch (CANDIDATES vec4: the count, then 4 per
-// vec4), then per triangle its box (2 vec4).
+// vec4), then per triangle its box (2 vec4). The parts start at `params.snapshot_at` and after.
 @group(0) @binding(15) var<storage, read_write> collisions: array<vec4<u32>>;
 // Written by the CPU when the pointer moves (gpu.rs `set_drag`).
 @group(0) @binding(16) var<uniform> drag: Drag;
@@ -208,7 +219,7 @@ override COLLIDE: bool = true;
 // (its pattern position; its piece, layer, pin and patch; its piece's mean edge), per slot its NEAR_SEAMS seams (3 words
 // each: the seam, the rest distance to it, the position along it), per triangle its flags, per
 // patch 6 words (its slots, triangles and region), the patches' slots, their triangles, the links
-// of the patches and the patches' regions.
+// of the patches and the patches' regions. The parts start at `params.seams_at` and after.
 @group(0) @binding(17) var<storage, read> shape: array<u32>;
 
 // ---------------------------------------------------------------------------------------------
@@ -514,7 +525,7 @@ fn contact_slot(s: u32, k: u32, corner: u32, xi: vec3<f32>) -> vec3<f32> {
         return xi;
     }
     if s >= range.start && s < range.start + range.count {
-        return bitcast<vec3<f32>>(collisions[params.count * LIST + s].xyz);
+        return bitcast<vec3<f32>>(collisions[params.snapshot_at + s].xyz);
     }
     return positions[s].xyz;
 }
@@ -1051,45 +1062,40 @@ fn pattern_of(s: u32) -> vec2<f32> {
 
 // The e-th seam of slot s (3 words: the seam, its distance, the position along it).
 fn seam_at(s: u32, e: u32) -> u32 {
-    return 4u * params.count + 3u * (NEAR_SEAMS * s + e);
+    return params.seams_at + 3u * (NEAR_SEAMS * s + e);
 }
 
 fn flags_of(t: u32) -> u32 {
-    return shape[(4u + 3u * NEAR_SEAMS) * params.count + t];
+    return shape[params.flags_at + t];
 }
 
 // A patch's slots (x..y) and triangles (z..w); its region (the triangles with a corner among its
 // slots) is `patch_region_range`.
 fn patch_record(p: u32) -> vec4<u32> {
-    let b = (4u + 3u * NEAR_SEAMS) * params.count + params.triangles + 6u * p;
+    let b = params.patches_at + 6u * p;
     return vec4<u32>(shape[b], shape[b + 1u], shape[b + 2u], shape[b + 3u]);
 }
 
 fn patch_region_range(p: u32) -> vec2<u32> {
-    let b = (4u + 3u * NEAR_SEAMS) * params.count + params.triangles + 6u * p;
+    let b = params.patches_at + 6u * p;
     return vec2<u32>(shape[b + 4u], shape[b + 5u]);
 }
 
 fn patch_slot(k: u32) -> u32 {
-    return shape[(4u + 3u * NEAR_SEAMS) * params.count + params.triangles + 6u * params.patches + k];
+    return shape[params.patch_slots_at + k];
 }
 
 fn patch_triangle(k: u32) -> u32 {
-    return shape[(5u + 3u * NEAR_SEAMS) * params.count + params.triangles + 6u * params.patches + k];
-}
-
-fn links_at() -> u32 {
-    return (5u + 3u * NEAR_SEAMS) * params.count + 2u * params.triangles + 6u * params.patches;
+    return shape[params.patch_triangles_at + k];
 }
 
 fn patch_region(k: u32) -> u32 {
-    return shape[links_at() + params.patches * ((params.patches + 31u) / 32u) + k];
+    return shape[params.regions_at + k];
 }
 
 // collide.rs `Collision::linked`.
 fn linked(p: u32, q: u32) -> bool {
-    let row = (params.patches + 31u) / 32u;
-    let word = shape[links_at() + p * row + q / 32u];
+    let word = shape[params.links_at + p * params.link_row + q / 32u];
     return ((word >> (q % 32u)) & 1u) != 0u;
 }
 
@@ -1109,11 +1115,11 @@ fn closing(a: PatchBounds, b: PatchBounds) -> f32 {
 }
 
 fn bounds_at(p: u32) -> u32 {
-    return params.count * (LIST + 1u) + p * BOUNDS;
+    return params.bounds_at + p * BOUNDS;
 }
 
 fn candidates_at(p: u32) -> u32 {
-    return params.count * (LIST + 1u) + params.patches * BOUNDS + p * CANDIDATES;
+    return params.candidates_at + p * CANDIDATES;
 }
 
 fn patch_bound(p: u32) -> PatchBounds {
@@ -1125,7 +1131,7 @@ fn patch_bound(p: u32) -> PatchBounds {
 
 // The box of each triangle where the frame starts (2 vec4 each), after the patches' candidates.
 fn boxes_at(t: u32) -> u32 {
-    return params.count * (LIST + 1u) + params.patches * (BOUNDS + CANDIDATES) + 2u * t;
+    return params.boxes_at + 2u * t;
 }
 
 fn triangle_normal(t: u32) -> vec3<f32> {
@@ -1793,5 +1799,5 @@ fn snapshot(@builtin(global_invocation_id) id: vec3<u32>) {
     if i >= params.count {
         return;
     }
-    collisions[params.count * LIST + i] = bitcast<vec4<u32>>(positions[i]);
+    collisions[params.snapshot_at + i] = bitcast<vec4<u32>>(positions[i]);
 }
