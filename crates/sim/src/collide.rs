@@ -1801,18 +1801,9 @@ pub fn add_cloth_contacts(
             continue;
         }
         let before = contact.gap(|s| previous[s as usize]);
-        let dg = gap - before;
-        let u = dg - n * n.dot(dg);
-        let slip = u.dot(u).sqrt();
-        let weight = if slip < epsilon {
-            (2.0 - slip / epsilon) / epsilon
-        } else {
-            1.0 / slip
-        };
-        let c = mu * lambda * weight;
+        let (u, c) = crate::energy::friction(gap - before, n, mu, lambda, epsilon);
         force -= u * (c * wi * share);
-        let cw = c * wi * wi;
-        hessian += glam::Mat3::from_diagonal(Vec3::splat(cw)) - crate::energy::outer(n, n * cw);
+        hessian += crate::energy::tangent_block(n, c * wi * wi);
     }
     (force, hessian)
 }

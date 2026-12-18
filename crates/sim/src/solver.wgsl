@@ -356,8 +356,20 @@ fn add_contact(force: vec3<f32>, hessian: mat3x3<f32>, x: vec3<f32>, previous: v
         return out;
     }
     let lambda = k * max(depth - dot(n, step.xyz), 0.0);
-    let dx = x - previous;
-    let u = dx - n * dot(n, dx);
+    let f = friction(x - previous, n, c.friction, lambda, epsilon);
+    out.force = out.force - f.u * f.c;
+    out.hessian = out.hessian + tangent_block(n, f.c);
+    return out;
+}
+
+// energy.rs `friction`: the tangential motion u and the factor c (the force is −c u).
+struct Friction {
+    u: vec3<f32>,
+    c: f32,
+}
+
+fn friction(d: vec3<f32>, n: vec3<f32>, mu: f32, lambda: f32, epsilon: f32) -> Friction {
+    let u = d - n * dot(n, d);
     let slip = sqrt(dot(u, u));
     var weight: f32;
     if slip < epsilon {
@@ -365,10 +377,12 @@ fn add_contact(force: vec3<f32>, hessian: mat3x3<f32>, x: vec3<f32>, previous: v
     } else {
         weight = 1.0 / slip;
     }
-    let cf = c.friction * lambda * weight;
-    out.force = out.force - u * cf;
-    out.hessian = out.hessian + (diagonal(cf) - outer(n, n * cf));
-    return out;
+    return Friction(u, mu * lambda * weight);
+}
+
+// energy.rs `tangent_block`.
+fn tangent_block(n: vec3<f32>, c: f32) -> mat3x3<f32> {
+    return diagonal(c) - outer(n, n * c);
 }
 
 // energy.rs `keep_out`.
@@ -651,19 +665,9 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
                 }
                 let before = weighted(slots[cv.x].previous.xyz, slots[cv.y].previous.xyz, slots[cv.z].previous.xyz,
                     slots[cv.w].previous.xyz, cw);
-                let dg = gap - before;
-                let u = dg - n * dot(n, dg);
-                let slip = sqrt(dot(u, u));
-                var weight: f32;
-                if slip < epsilon {
-                    weight = (2.0 - slip / epsilon) / epsilon;
-                } else {
-                    weight = 1.0 / slip;
-                }
-                let cf = mu * lambda * weight;
-                force -= u * (cf * wi * share);
-                let cww = cf * wi * wi;
-                hessian += diagonal(cww) - outer(n, n * cww);
+                let f = friction(gap - before, n, mu, lambda, epsilon);
+                force -= f.u * (f.c * wi * share);
+                hessian += tangent_block(n, f.c * wi * wi);
             }
         }
     }
