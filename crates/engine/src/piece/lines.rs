@@ -152,11 +152,7 @@ impl Piece {
 
     /// True if the straight line from `a` to `b` is inside the outline or on it (its two ends too).
     pub fn chord_inside(&self, a: Point, b: Point) -> bool {
-        let polygon = self.outline_polygon();
-        [a, b]
-            .iter()
-            .all(|&p| p.is_finite() && inside_or_on(&polygon, p))
-            && chord_inside(&polygon, a, b)
+        chord_in_polygon(&self.outline_polygon(), a, b)
     }
 
     pub(crate) fn locate_segment(&self, start: PointId) -> Option<SegmentAt> {
@@ -408,6 +404,26 @@ pub(super) fn make_segment(from: Point, to: Point, curve: Curve) -> Segment {
 fn valid(p: Point) -> bool {
     p.is_finite() && p.x.abs() <= MAX_COORDINATE && p.y.abs() <= MAX_COORDINATE
 }
+
+/// True if the straight line from `a` to `b` is inside the closed `polygon` or on it, its two ends
+/// too ([`Piece::chord_inside`] on a polygon of its own).
+pub(super) fn chord_in_polygon(polygon: &[Point], a: Point, b: Point) -> bool {
+    [a, b]
+        .iter()
+        .all(|&p| p.is_finite() && inside_or_on(polygon, p))
+        && chord_inside(polygon, a, b)
+}
+
+/// The distance from `p` to the edges of the closed `polygon`, mm.
+pub(super) fn distance_to_polygon(polygon: &[Point], p: Point) -> f64 {
+    let n = polygon.len();
+    (0..n)
+        .map(|i| crate::geometry::distance_to_segment(p, polygon[i], polygon[(i + 1) % n]))
+        .fold(f64::INFINITY, f64::min)
+}
+
+/// The flattening tolerance of the polygons that the inside tests use, mm.
+pub(super) const POLYGON_FLATTEN: f64 = INSIDE_FLATTEN;
 
 /// Inside the closed polygon (even-odd) or within [`ON_OUTLINE_TOLERANCE`] of its edges.
 fn inside_or_on(polygon: &[Point], p: Point) -> bool {

@@ -250,9 +250,9 @@ impl Piece {
             .map_or_else(|| self.path(), |(path, _)| path)
     }
 
-    /// The shape of the whole piece (see [`PieceGeometry`]).
-    pub fn geometry(&self) -> PieceGeometry {
-        let (outline, segments) = self.full_outline().unwrap_or_else(|| {
+    /// The full outline with where each of its segments comes from (see [`PieceGeometry`]).
+    pub(super) fn full_outline_segments(&self) -> (Path, Vec<FullSegment>) {
+        self.full_outline().unwrap_or_else(|| {
             let segments = self
                 .outline
                 .iter()
@@ -263,7 +263,12 @@ impl Piece {
                 })
                 .collect();
             (self.path(), segments)
-        });
+        })
+    }
+
+    /// The shape of the whole piece (see [`PieceGeometry`]).
+    pub fn geometry(&self) -> PieceGeometry {
+        let (outline, segments) = self.full_outline_segments();
         let internal_lines = self
             .line_images()
             .into_iter()

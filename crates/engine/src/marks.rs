@@ -332,12 +332,13 @@ impl Engine {
             return None;
         }
         let mut best: Option<RunHit> = None;
-        for piece in self.pieces() {
-            let darts = piece.dart_images().into_iter().map(|dart| {
+        for piece in self.project.iter().flat_map(|project| &project.pieces) {
+            let images = crate::darts::cached_run_images(piece);
+            let darts = images.darts.iter().map(|dart| {
                 let distance = distance_to_segment(at, dart.middle, dart.apex);
                 (Run::Dart(dart.dart), distance)
             });
-            let pleats = piece.pleat_images().into_iter().map(|pleat| {
+            let pleats = images.pleats.iter().map(|pleat| {
                 let lines = pleat.lines.iter().map(|line| (line.from, line.to));
                 let distance = lines
                     .chain(pleat.arrows.iter().copied())

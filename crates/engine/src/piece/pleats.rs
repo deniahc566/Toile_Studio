@@ -220,22 +220,41 @@ impl Piece {
         self.pleat_shape_with(pleat, self.clockwise())
     }
 
-    /// [`Piece::pleat_shape`] with the outline's winding ([`Piece::clockwise`]).
-    fn pleat_shape_with(&self, pleat: &Pleat, clockwise: bool) -> Option<PleatShape> {
+    /// The edge and the numbers of a pleat, without its lines (lighter than
+    /// [`Piece::pleat_shape`]), or `None` if its points are not in order on the outline or its edge
+    /// has no length.
+    pub fn pleat_size(&self, pleat: &Pleat) -> Option<(EdgeLine, PleatSize)> {
+        self.pleat_size_with(pleat, self.clockwise())
+    }
+
+    /// The pleats with their edges and numbers (those whose points are in order).
+    pub fn pleat_sizes(&self) -> impl Iterator<Item = (&Pleat, EdgeLine, PleatSize)> + '_ {
+        let clockwise = self.clockwise();
+        self.pleats.iter().filter_map(move |pleat| {
+            let (edge, size) = self.pleat_size_with(pleat, clockwise)?;
+            Some((pleat, edge, size))
+        })
+    }
+
+    /// [`Piece::pleat_size`] with the outline's winding ([`Piece::clockwise`]): the distances of
+    /// the run's ends along its edge line.
+    fn pleat_size_with(&self, pleat: &Pleat, clockwise: bool) -> Option<(EdgeLine, PleatSize)> {
         let edge = self.run_edge(&pleat.points, clockwise)?;
-        let along: Vec<f64> = pleat
-            .points
-            .iter()
-            .map(|id| edge.along_of(self.points[id]))
-            .collect();
-        let count = along.len();
+        let first = edge.along_of(self.points[pleat.points.first()?]);
+        let last = edge.along_of(self.points[pleat.points.last()?]);
         let size = PleatSize {
             kind: pleat.kind,
-            position: 0.5 * (along[0] + along[count - 1]),
-            depth: (along[count - 1] - along[0]) / (count - 1) as f64,
+            position: 0.5 * (first + last),
+            depth: (last - first) / (pleat.points.len() - 1) as f64,
             length: pleat.length,
             reverse: pleat.reverse,
         };
+        Some((edge, size))
+    }
+
+    /// [`Piece::pleat_shape`] with the outline's winding ([`Piece::clockwise`]).
+    fn pleat_shape_with(&self, pleat: &Pleat, clockwise: bool) -> Option<PleatShape> {
+        let (edge, size) = self.pleat_size_with(pleat, clockwise)?;
         let polygon = self.outline_polygon();
         let mut lines: Vec<PleatLine> = Vec::new();
         let mut arrows = Vec::new();
@@ -343,8 +362,8 @@ impl Piece {
             .pleat(id)
             .ok_or(CommandError::PleatNotFound(id))?
             .clone();
-        let shape = self
-            .pleat_shape(&pleat)
+        let (edge, _) = self
+            .pleat_size(&pleat)
             .ok_or(CommandError::PleatNotFound(id))?;
         if size.kind != pleat.kind {
             // The edge joined again, then the pleat of the other kind on it, with the same ID.
@@ -354,15 +373,15 @@ impl Piece {
                 .position(|p| p.id == id)
                 .expect("the pleat is in the piece");
             self.close_runs(std::slice::from_ref(&pleat.points))?;
-            let at = shape.edge.from;
+            let at = edge.from;
             self.add_pleat(id, at, size, ids)?;
             // Back in its place in the list.
             let added = self.pleats.pop().expect("the pleat was added");
             self.pleats.insert(index.min(self.pleats.len()), added);
             return Ok(true);
         }
-        let offsets = size.offsets(shape.edge.length)?;
-        let positions: Vec<Point> = offsets.iter().map(|&s| shape.edge.at(s, 0.0)).collect();
+        let offsets = size.offsets(edge.length)?;
+        let positions: Vec<Point> = offsets.iter().map(|&s| edge.at(s, 0.0)).collect();
         let mut changed = self.move_close(&pleat.points, &positions);
         let pleat = self
             .pleats

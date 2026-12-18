@@ -27,7 +27,7 @@ use serde::Serialize;
 use toile_engine::geometry::Point;
 use toile_engine::{
     Command, DART_ANGLE, DART_LENGTH, DartId, DartShape, DartSize, DartValue, EdgeLine, Engine,
-    Mirror, Piece, PieceId, PleatId, PleatKind, PleatLineKind, PleatShape, PointId, Run,
+    Mirror, Piece, PieceId, PleatId, PleatKind, PleatLineKind, PleatSize, PointId, Run,
 };
 use toile_render::grid::snap_step;
 use toile_render::{StrokeStyle, Strokes};
@@ -140,7 +140,10 @@ impl DartState {
 /// `unit` is mm per CSS px for the dashes.
 pub(crate) fn draw_darts(strokes: &mut Strokes, engine: &Engine, state: &DartState, unit: f64) {
     for piece in engine.pieces() {
-        for dart in piece.dart_images() {
+        let Some(images) = engine.run_images(piece.id()) else {
+            continue;
+        };
+        for dart in &images.darts {
             if state.has_dart(dart.dart) {
                 for (a, b) in [
                     (dart.middle, dart.apex),
@@ -153,7 +156,7 @@ pub(crate) fn draw_darts(strokes: &mut Strokes, engine: &Engine, state: &DartSta
                 strokes.line(dart.middle, dart.apex, StrokeStyle::InternalLine);
             }
         }
-        for pleat in piece.pleat_images() {
+        for pleat in &images.pleats {
             let selected = state.has_pleat(pleat.pleat);
             for line in &pleat.lines {
                 let (a, b) = (line.from, line.to);
@@ -248,11 +251,11 @@ fn dart_shape(engine: &Engine, dart: DartId) -> Option<DartShape> {
     })
 }
 
-/// The current numbers of a pleat with its piece, or `None` if it is not in the project.
-fn pleat_shape(engine: &Engine, pleat: PleatId) -> Option<(&Piece, PleatShape)> {
+/// The current edge and numbers of a pleat with its piece, or `None` if it is not in the project.
+fn pleat_size(engine: &Engine, pleat: PleatId) -> Option<(&Piece, EdgeLine, PleatSize)> {
     engine.pieces().find_map(|piece| {
-        let p = piece.pleat(pleat)?;
-        Some((piece, piece.pleat_shape(p)?))
+        let (edge, size) = piece.pleat_size(piece.pleat(pleat)?)?;
+        Some((piece, edge, size))
     })
 }
 
@@ -265,8 +268,8 @@ fn run_place(engine: &Engine, run: Run) -> Option<(&Piece, EdgeLine, f64)> {
             Some((piece, shape.edge, shape.size.position))
         }),
         Run::Pleat(pleat) => {
-            let (piece, shape) = pleat_shape(engine, pleat)?;
-            Some((piece, shape.edge, shape.size.position))
+            let (piece, edge, size) = pleat_size(engine, pleat)?;
+            Some((piece, edge, size.position))
         }
     }
 }
@@ -302,9 +305,8 @@ pub(crate) fn drag_command(
             })
         }
         Run::Pleat(pleat) => {
-            let (_, shape) = pleat_shape(engine, pleat)?;
-            let position = snap(shape.edge.along_of(at) - offset);
-            let size = shape.size;
+            let (_, edge, size) = pleat_size(engine, pleat)?;
+            let position = snap(edge.along_of(at) - offset);
             ((position - size.position).abs() > 1e-9).then_some(Command::SetPleat {
                 pleat,
                 position,

@@ -16,18 +16,20 @@
 //! and the mesher gives their two sides the same number of edges. They are not in the seams list
 //! and have no tag. Nothing derived from them is saved.
 
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 
+use crate::Engine;
 use crate::command::Command;
 use crate::error::CommandError;
-use crate::geometry::Point;
 use crate::id::{DartId, IdSource, PieceId, PleatId, PointId};
 use crate::marks::{group, plural};
 use crate::piece::{
-    DART_ANGLE, DART_LENGTH, DART_WIDTH, DartSize, PLEAT_DEPTH, PLEAT_LENGTH, Piece, PleatKind,
-    PleatLineKind, PleatSize,
+    DART_ANGLE, DART_LENGTH, DART_WIDTH, DartSize, FullDart, FullPleat, PLEAT_DEPTH, PLEAT_LENGTH,
+    Piece, PleatKind, PleatSize,
 };
 use crate::project::Project;
 
@@ -91,14 +93,6 @@ pub(crate) const VALUE_KEYS: &[&str] = &[
 pub struct DartSnapshot {
     pub id: DartId,
     pub piece: PieceId,
-    /// Its outline points: where the first leg leaves the edge, the apex, where the second leg
-    /// comes back.
-    pub start: PointId,
-    pub apex: PointId,
-    pub end: PointId,
-    /// The outline points at the two ends of its edge (the segment it was added on).
-    pub edge_start: PointId,
-    pub edge_end: PointId,
     /// The length of its edge line, mm.
     pub edge_length: f64,
     pub position: f64,
@@ -117,23 +111,11 @@ pub struct PleatSnapshot {
     pub reverse: bool,
     /// Its outline points on the edge, in outline order.
     pub points: Vec<PointId>,
-    pub edge_start: PointId,
-    pub edge_end: PointId,
     pub edge_length: f64,
     pub position: f64,
     pub depth: f64,
     /// The length of its fold lines as they are given (inside the piece they can be shorter).
     pub length: f64,
-    /// The fold lines in the piece: their kind and their two ends, mm.
-    pub lines: Vec<PleatLineSnapshot>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PleatLineSnapshot {
-    pub kind: PleatLineKind,
-    pub from: Point,
-    pub to: Point,
 }
 
 pub(crate) fn dart_snapshots(piece: &Piece) -> Vec<DartSnapshot> {
@@ -142,11 +124,6 @@ pub(crate) fn dart_snapshots(piece: &Piece) -> Vec<DartSnapshot> {
         .map(|(dart, shape)| DartSnapshot {
             id: dart.id(),
             piece: piece.id(),
-            start: dart.start(),
-            apex: dart.apex(),
-            end: dart.end(),
-            edge_start: shape.edge.from,
-            edge_end: shape.edge.to,
             edge_length: shape.edge.length,
             position: shape.size.position,
             width: shape.size.width,
@@ -158,30 +135,68 @@ pub(crate) fn dart_snapshots(piece: &Piece) -> Vec<DartSnapshot> {
 
 pub(crate) fn pleat_snapshots(piece: &Piece) -> Vec<PleatSnapshot> {
     piece
-        .pleat_shapes()
-        .map(|(pleat, shape)| PleatSnapshot {
+        .pleat_sizes()
+        .map(|(pleat, edge, size)| PleatSnapshot {
             id: pleat.id(),
             piece: piece.id(),
             kind: pleat.kind(),
             reverse: pleat.reverse(),
             points: pleat.points().to_vec(),
-            edge_start: shape.edge.from,
-            edge_end: shape.edge.to,
-            edge_length: shape.edge.length,
-            position: shape.size.position,
-            depth: shape.size.depth,
+            edge_length: edge.length,
+            position: size.position,
+            depth: size.depth,
             length: pleat.length(),
-            lines: shape
-                .lines
-                .iter()
-                .map(|line| PleatLineSnapshot {
-                    kind: line.kind,
-                    from: line.from,
-                    to: line.to,
-                })
-                .collect(),
         })
         .collect()
+}
+
+/// The darts and pleats of a piece on the full piece ([`Piece::dart_images`],
+/// [`Piece::pleat_images`]), as the canvas draws them and [`Engine::run_at`] hits them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RunImages {
+    pub darts: Vec<FullDart>,
+    pub pleats: Vec<FullPleat>,
+}
+
+/// The dart and pleat images of each piece, with the piece they are for.
+type RunImageCache = HashMap<PieceId, (Weak<Piece>, Arc<RunImages>)>;
+
+thread_local! {
+    /// The dart and pleat images of each piece (as the cutting lines of `allowance.rs`): a command
+    /// that does not change a piece keeps its `Arc`, so a drag makes those of one piece again, and
+    /// a pointer move over the canvas none.
+    static RUN_IMAGES: RefCell<RunImageCache> = RefCell::default();
+}
+
+/// The dart and pleat images of `piece`, from the cache if the piece did not change.
+pub(crate) fn cached_run_images(piece: &Arc<Piece>) -> Arc<RunImages> {
+    RUN_IMAGES.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some((cached, images)) = cache.get(&piece.id())
+            && cached.upgrade().is_some_and(|p| Arc::ptr_eq(&p, piece))
+        {
+            return images.clone();
+        }
+        let images = Arc::new(RunImages {
+            darts: piece.dart_images(),
+            pleats: piece.pleat_images(),
+        });
+        if cache.len() >= 256 {
+            cache.retain(|_, (cached, _)| cached.strong_count() > 0);
+        }
+        cache.insert(piece.id(), (Arc::downgrade(piece), images.clone()));
+        images
+    })
+}
+
+impl Engine {
+    /// The darts and pleats of a piece on the full piece, kept until the piece changes, or `None`
+    /// if the piece is not in the project.
+    pub fn run_images(&self, piece: PieceId) -> Option<Arc<RunImages>> {
+        let project = self.project.as_ref()?;
+        let piece = project.pieces.iter().find(|p| p.id() == piece)?;
+        Some(cached_run_images(piece))
+    }
 }
 
 impl Project {
@@ -223,11 +238,11 @@ impl Project {
                     .iter()
                     .position(|p| p.dart(dart).is_some())
                     .ok_or(CommandError::DartNotFound(dart))?;
-                let before = self.pieces[index]
+                let shape = self.pieces[index]
                     .dart(dart)
                     .and_then(|d| self.pieces[index].dart_shape(d))
-                    .ok_or(CommandError::DartNotFound(dart))?
-                    .size;
+                    .ok_or(CommandError::DartNotFound(dart))?;
+                let before = shape.size;
                 let size = DartSize {
                     position,
                     width,
@@ -237,7 +252,7 @@ impl Project {
                 let moved = same(size.width, before.width)
                     && same(size.length, before.length)
                     && same(size.angle, before.angle);
-                self.change(index, |p| p.set_dart(dart, size))
+                self.change(index, |p| p.set_dart(dart, &shape.edge, size))
                     .map(|changed| {
                         changed.then_some(if moved {
                             "undo.moveDart"
@@ -281,11 +296,10 @@ impl Project {
                     .iter()
                     .position(|p| p.pleat(pleat).is_some())
                     .ok_or(CommandError::PleatNotFound(pleat))?;
-                let before = self.pieces[index]
+                let (_, before) = self.pieces[index]
                     .pleat(pleat)
-                    .and_then(|p| self.pieces[index].pleat_shape(p))
-                    .ok_or(CommandError::PleatNotFound(pleat))?
-                    .size;
+                    .and_then(|p| self.pieces[index].pleat_size(p))
+                    .ok_or(CommandError::PleatNotFound(pleat))?;
                 let size = PleatSize {
                     kind,
                     position,
@@ -370,7 +384,8 @@ mod tests {
     use super::*;
     use crate::edit::SegmentKind;
     use crate::geometry::Point;
-    use crate::{EdgeSpan, Engine, Snapshot, piece::Curve};
+    use crate::piece::{Curve, Dart, PleatLine, PleatLineKind};
+    use crate::{EdgeSpan, Engine, Snapshot};
     use serde_json::json;
 
     fn p(x: f64, y: f64) -> Point {
@@ -425,6 +440,17 @@ mod tests {
         engine.piece(id).unwrap().clone()
     }
 
+    /// The first dart of the piece: its points (the snapshot has its numbers).
+    fn first_dart(engine: &Engine, id: PieceId) -> Dart {
+        engine.piece(id).unwrap().darts()[0]
+    }
+
+    /// The lines of the first pleat of the piece: the kind and where each starts and ends.
+    fn pleat_lines(engine: &Engine, id: PieceId) -> Vec<PleatLine> {
+        let piece = engine.piece(id).unwrap();
+        piece.pleat_shape(&piece.pleats()[0]).unwrap().lines
+    }
+
     fn darts(snapshot: &Snapshot) -> &[DartSnapshot] {
         &snapshot.project.as_ref().unwrap().pieces[0].darts
     }
@@ -454,36 +480,40 @@ mod tests {
         let [dart] = darts(&snapshot) else {
             panic!("one dart")
         };
-        assert_eq!((dart.edge_start, dart.edge_end), (c, d));
+        let shape = piece(&engine, id)
+            .dart_shape(&first_dart(&engine, id))
+            .unwrap();
+        assert_eq!((shape.edge.from, shape.edge.to), (c, d));
         assert_eq!(dart.edge_length, 300.0);
         assert!((dart.position - 150.0).abs() < 1e-9);
         assert!((dart.width - 20.0).abs() < 1e-9);
         assert!((dart.length - 80.0).abs() < 1e-9);
         assert!(dart.angle.abs() < 1e-9);
         let piece = piece(&engine, id);
+        let dart = piece.darts()[0];
         // C, start, apex, end, D: the legs are lines.
         let outline: Vec<PointId> = piece.outline().iter().map(|s| s.start).collect();
-        assert_eq!(outline, [a, b, c, dart.start, dart.apex, dart.end, d]);
+        assert_eq!(outline, [a, b, c, dart.start(), dart.apex(), dart.end(), d]);
         assert!(piece.outline().iter().all(|s| s.curve == Curve::Line));
-        assert!(close(piece.point(dart.start).unwrap(), p(160.0, 200.0)));
-        assert!(close(piece.point(dart.end).unwrap(), p(140.0, 200.0)));
-        assert!(close(piece.point(dart.apex).unwrap(), p(150.0, 120.0)));
+        assert!(close(piece.point(dart.start()).unwrap(), p(160.0, 200.0)));
+        assert!(close(piece.point(dart.end()).unwrap(), p(140.0, 200.0)));
+        assert!(close(piece.point(dart.apex()).unwrap(), p(150.0, 120.0)));
         // The area: less the triangle of the dart (20 × 80 / 2).
         assert!(
             (snapshot.project.as_ref().unwrap().pieces[0].area - (60_000.0 - 800.0)).abs() < 1e-6
         );
         // Its legs are taken in, and sewn to each other: start → apex with end → apex.
         let taken = piece.taken_in();
-        assert!(taken.contains(dart.start) && taken.contains(dart.apex));
+        assert!(taken.contains(dart.start()) && taken.contains(dart.apex()));
         let hem = piece.sewn_edge(&EdgeSpan::new(id, c, d)).unwrap();
         assert_eq!(hem.runs.len(), 2, "the hem on each side of the dart");
         assert!((hem.length - 280.0).abs() < 1e-9);
         let seams = run_seams(&engine);
         assert_eq!(seams.len(), 1);
-        assert_eq!(seams[0].a, EdgeSpan::new(id, dart.start, dart.apex));
-        assert_eq!(seams[0].b, EdgeSpan::new(id, dart.apex, dart.end));
+        assert_eq!(seams[0].a, EdgeSpan::new(id, dart.start(), dart.apex()));
+        assert_eq!(seams[0].b, EdgeSpan::new(id, dart.apex(), dart.end()));
         assert!(!seams[0].reversed);
-        assert_eq!(seams[0].b_start(), dart.end, "start is sewn to end");
+        assert_eq!(seams[0].b_start(), dart.end(), "start is sewn to end");
         assert!(engine.seams().is_empty(), "not a seam of the project");
     }
 
@@ -511,7 +541,9 @@ mod tests {
         assert!((now.width - 30.0).abs() < 1e-9 && (now.length - 120.0).abs() < 1e-9);
         assert!((now.angle - 20.0).abs() < 1e-9);
         // A positive angle turns the apex toward the edge's end (D, on the left).
-        let apex = piece(&engine, id).point(now.apex).unwrap();
+        let apex = piece(&engine, id)
+            .point(first_dart(&engine, id).apex())
+            .unwrap();
         assert!(apex.x < 300.0 - 100.0);
         // The same numbers: no step.
         let revision = engine.revision();
@@ -587,16 +619,16 @@ mod tests {
         assert_eq!(engine.snapshot(), before);
         // Not on the legs of another dart.
         engine.apply(add_dart(c, 150.0, 20.0, 80.0)).unwrap();
-        let dart = darts(&engine.snapshot())[0].clone();
+        let dart = first_dart(&engine, id);
         assert_eq!(
-            engine.apply(add_dart(dart.start, 40.0, 10.0, 20.0)),
+            engine.apply(add_dart(dart.start(), 40.0, 10.0, 20.0)),
             Err(CommandError::OnDartOrPleat)
         );
         // A second dart on the edge beside it: its edge is from C to the first dart.
         engine.apply(add_dart(c, 70.0, 20.0, 80.0)).unwrap();
-        let snapshot = engine.snapshot();
-        let second = &darts(&snapshot)[1];
-        assert_eq!((second.edge_start, second.edge_end), (c, dart.start));
+        let piece = piece(&engine, id);
+        let second = piece.dart_shape(&piece.darts()[1]).unwrap();
+        assert_eq!((second.edge.from, second.edge.to), (c, dart.start()));
         // Not on the fold segment; and the fold not on a leg.
         let (mut folded, _, [fa, fb, _, _]) = self::engine();
         folded.apply(Command::SetFold { segment: fb }).unwrap();
@@ -604,22 +636,48 @@ mod tests {
             folded.apply(add_dart(fb, 100.0, 20.0, 80.0)),
             Err(CommandError::OnFoldSegment)
         );
+        // On the full piece, the apex stays on the drawn half (the fold line is at x = 300).
+        let toward_fold = |angle| Command::AddDart {
+            segment: fa,
+            position: 250.0,
+            width: 20.0,
+            length: 100.0,
+            angle,
+        };
         assert_eq!(
-            engine.apply(Command::SetFold { segment: dart.apex }),
+            folded.apply(toward_fold(60.0)),
+            Err(CommandError::DartOutside)
+        );
+        folded.apply(toward_fold(20.0)).unwrap();
+        let moved = folded.pieces().next().unwrap().darts()[0].id();
+        assert_eq!(
+            folded.apply(Command::SetDart {
+                dart: moved,
+                position: 250.0,
+                width: 20.0,
+                length: 100.0,
+                angle: 60.0,
+            }),
+            Err(CommandError::DartOutside)
+        );
+        assert_eq!(
+            engine.apply(Command::SetFold {
+                segment: dart.apex()
+            }),
             Err(CommandError::FoldNotValid)
         );
-        let _ = (id, fa);
+        let _ = id;
     }
 
     #[test]
     fn a_dart_follows_its_points_and_goes_when_they_are_out_of_order() {
         let (mut engine, id, [_, _, c, _]) = engine();
         engine.apply(add_dart(c, 150.0, 20.0, 80.0)).unwrap();
-        let dart = darts(&engine.snapshot())[0].clone();
+        let dart = first_dart(&engine, id);
         // The apex dragged: the dart's numbers follow.
         let snapshot = engine
             .apply(Command::SetPointPosition {
-                point: dart.apex,
+                point: dart.apex(),
                 position: p(150.0, 100.0),
             })
             .unwrap();
@@ -641,7 +699,7 @@ mod tests {
         // A point added on a leg: the dart goes, its points stay.
         let snapshot = engine
             .apply(Command::InsertPoint {
-                segment: dart.start,
+                segment: dart.start(),
                 t: 0.5,
             })
             .unwrap();
@@ -654,7 +712,7 @@ mod tests {
         // Its apex deleted: the dart goes.
         let snapshot = engine
             .apply(Command::DeletePoints {
-                points: vec![dart.apex],
+                points: vec![dart.apex()],
             })
             .unwrap();
         assert!(darts(&snapshot).is_empty());
@@ -673,7 +731,7 @@ mod tests {
                 .unwrap();
         }
         engine.apply(add_dart(c, 150.0, 20.0, 80.0)).unwrap();
-        let dart = darts(&engine.snapshot())[0].clone();
+        let dart = first_dart(&engine, id);
         let piece = piece(&engine, id);
         let at = |i: usize| piece.notch_frame(&piece.notches()[i]).unwrap().0;
         assert!(close(at(0), p(160.0, 200.0)), "{:?}", at(0));
@@ -682,7 +740,7 @@ mod tests {
             piece
                 .notches()
                 .iter()
-                .all(|n| n.segment() != dart.start && n.segment() != dart.apex)
+                .all(|n| n.segment() != dart.start() && n.segment() != dart.apex())
         );
         let _ = d;
     }
@@ -760,8 +818,8 @@ mod tests {
             .collect();
         assert_eq!(xs, [70.0, 90.0, 110.0, 130.0]);
         // Q F M P: the fold line at F, the inner fold at M, the placement line at P, all down.
-        let kinds: Vec<(PleatLineKind, f64)> =
-            pleat.lines.iter().map(|l| (l.kind, l.from.x)).collect();
+        let lines = pleat_lines(&engine, id);
+        let kinds: Vec<(PleatLineKind, f64)> = lines.iter().map(|l| (l.kind, l.from.x)).collect();
         assert_eq!(
             kinds,
             [
@@ -770,7 +828,7 @@ mod tests {
                 (PleatLineKind::Placement, 130.0)
             ]
         );
-        assert!(pleat.lines.iter().all(|l| close(l.to, p(l.from.x, 120.0))));
+        assert!(lines.iter().all(|l| close(l.to, p(l.from.x, 120.0))));
         // The two layers are taken in; the top is sewn folded: F → M with P → M, Q → F with M → F.
         let [q, f, m, pp] = [
             pleat.points[0],
@@ -802,8 +860,8 @@ mod tests {
             },
             "undo.changePleat",
         );
-        let lines: Vec<(PleatLineKind, f64)> = pleats(&snapshot)[0]
-            .lines
+        assert_eq!(pleats(&snapshot)[0].id, pleat_id);
+        let lines: Vec<(PleatLineKind, f64)> = pleat_lines(&engine, id)
             .iter()
             .map(|l| (l.kind, l.from.x))
             .collect();
@@ -834,11 +892,12 @@ mod tests {
             .map(|&q| piece.point(q).unwrap().x)
             .collect();
         assert_eq!(xs, [105.0, 120.0, 135.0, 150.0, 165.0, 180.0, 195.0]);
-        let mut at: Vec<f64> = pleat.lines.iter().map(|l| l.from.x).collect();
+        let lines = pleat_lines(&engine, id);
+        let mut at: Vec<f64> = lines.iter().map(|l| l.from.x).collect();
         at.sort_by(f64::total_cmp);
         assert_eq!(at, [105.0, 120.0, 135.0, 165.0, 180.0, 195.0]);
         // The lines stop before the hem: 300 mm asked, 200 − 2 there.
-        assert!(pleat.lines.iter().all(|l| (l.to.y - 198.0).abs() < 1e-9));
+        assert!(lines.iter().all(|l| (l.to.y - 198.0).abs() < 1e-9));
         assert_eq!(pleat.length, 300.0);
         assert_eq!(run_seams(&engine).len(), 4);
         // Moved along the edge: "Move pleat". Deleted: the top is one line again.
@@ -991,6 +1050,27 @@ mod tests {
         assert!(close(geometry.darts[1].apex, p(450.0, 120.0)));
     }
 
+    #[test]
+    fn the_images_of_a_piece_are_kept_until_it_changes() {
+        let (mut engine, id, [_, _, c, _]) = engine();
+        engine.apply(add_dart(c, 150.0, 20.0, 80.0)).unwrap();
+        let first = engine.run_images(id).unwrap();
+        assert!(Arc::ptr_eq(&first, &engine.run_images(id).unwrap()));
+        let dart = first.darts[0].dart;
+        engine
+            .apply(Command::SetDart {
+                dart,
+                position: 100.0,
+                width: 20.0,
+                length: 80.0,
+                angle: 0.0,
+            })
+            .unwrap();
+        let moved = engine.run_images(id).unwrap();
+        assert!(!Arc::ptr_eq(&first, &moved));
+        assert!(close(moved.darts[0].apex, p(200.0, 120.0)));
+    }
+
     /// A version 12 file: a piece with a dart on its hem and a knife pleat on its top.
     const VERSION_12: &str = r#"{
   "format": "toile",
@@ -1040,7 +1120,8 @@ mod tests {
         let mut engine = Engine::new();
         let snapshot = engine.load(VERSION_12.as_bytes()).unwrap();
         let dart = &darts(&snapshot)[0];
-        assert_eq!((dart.id, dart.apex), (DartId(9), PointId(7)));
+        let apex = engine.pieces().next().unwrap().darts()[0].apex();
+        assert_eq!((dart.id, apex), (DartId(9), PointId(7)));
         assert!((dart.width - 20.0).abs() < 1e-9 && (dart.length - 80.0).abs() < 1e-9);
         let pleat = &pleats(&snapshot)[0];
         assert_eq!((pleat.kind, pleat.reverse), (PleatKind::Knife, false));

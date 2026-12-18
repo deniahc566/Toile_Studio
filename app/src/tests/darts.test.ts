@@ -243,7 +243,7 @@ describe('darts and pleats in the editor', () => {
     editor.addDart({ type: 'addPleat', segment: 2, position: 150, kind: 'knife', depth: 20, length: 150 });
     const pleat = piece(engine).pleats[0];
     expect(editor.selectedPleats).toEqual([pleat.id]);
-    expect(pleat.lines.map((line) => line.kind)).toEqual(['fold', 'inner', 'placement']);
+    expect(pleat.points).toHaveLength(4);
     expect(editor.setPleat(pleat.id, { kind: 'box' })).toBe(true);
     expect(editor.pleat(pleat.id)?.points).toHaveLength(7);
     expect(editor.setPleat(pleat.id, { reverse: true })).toBe(true);
@@ -273,10 +273,12 @@ describe('darts and pleats in the editor', () => {
     const { engine, editor } = await project();
     editor.addDart({ type: 'addDart', segment: 4, position: 150, width: 20, length: 80, angle: 0 });
     const before = engine.snapshot;
-    const dart = piece(engine).darts[0];
-    expect(editor.insertPoint(dart.start, 0.5)).toBe(true);
+    // The dart's first leg starts at the outline point after the hem's start (segment 4).
+    const segments = piece(engine).segments;
+    const leg = segments[segments.findIndex((segment) => segment.start === 4) + 1].start;
+    expect(editor.insertPoint(leg, 0.5)).toBe(true);
     expect(piece(engine).darts).toEqual([]);
-    const command: Command = { type: 'insertPoint', segment: dart.start, t: 0.5 };
+    const command: Command = { type: 'insertPoint', segment: leg, t: 0.5 };
     expect(removedDartsMessage(command, before, engine.snapshot)).toBe(
       '1 dart was removed. A dart needs its three points in a row on the outline.',
     );

@@ -32,11 +32,12 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::lines::{POLYGON_FLATTEN, chord_in_polygon, distance_to_polygon};
 use super::runs::{EDGE_MARGIN, EdgeLine};
-use super::{Piece, SegmentAt};
+use super::{ON_OUTLINE_TOLERANCE, Piece, SegmentAt};
 use crate::darts::DartValue;
 use crate::error::CommandError;
-use crate::geometry::Point;
+use crate::geometry::{Path, Point, Segment};
 use crate::id::{DartId, IdSource, PointId};
 /// The range of a dart's width, mm.
 pub const DART_WIDTH: [f64; 2] = [1.0, 300.0];
@@ -215,7 +216,7 @@ impl Piece {
         let edge = self
             .edge_line(segment, self.outline[(index + 1) % n].start)
             .ok_or(CommandError::NotOnSegment)?;
-        let positions = fit_dart(self, &edge, &size)?;
+        let positions = self.fit_dart(&[], &edge, &size)?;
         let (start, end, apex) = (ids.point(), ids.point(), ids.point());
         let first = size.position - 0.5 * size.width;
         // The edge cut at the two legs (the notches keep their places), then the apex between.
@@ -241,33 +242,80 @@ impl Piece {
         Ok(())
     }
 
-    /// Puts the points of the dart `id` where `size` says, on its edge line. True if a point
-    /// moved.
-    pub(crate) fn set_dart(&mut self, id: DartId, size: DartSize) -> Result<bool, CommandError> {
+    /// Puts the points of the dart `id` where `size` says, on its edge line `edge` (from its
+    /// [`DartShape`]). True if a point moved.
+    pub(crate) fn set_dart(
+        &mut self,
+        id: DartId,
+        edge: &EdgeLine,
+        size: DartSize,
+    ) -> Result<bool, CommandError> {
         size.check()?;
         let dart = *self.dart(id).ok_or(CommandError::DartNotFound(id))?;
-        let shape = self
-            .dart_shape(&dart)
-            .ok_or(CommandError::DartNotFound(id))?;
         // Checked against the piece without this dart (its edge one straight line).
-        let mut probe = self.clone();
-        probe.close_runs(&[dart.points().to_vec()])?;
-        let positions = fit_dart(&probe, &shape.edge, &size)?;
+        let positions = self.fit_dart(&dart.points(), edge, &size)?;
         Ok(self.move_close(&dart.points(), &positions))
     }
-}
 
-/// The positions of a dart's three points on `edge` (start, apex, end) if it fits on the edge
-/// and inside `piece` (a piece without this dart).
-fn fit_dart(piece: &Piece, edge: &EdgeLine, size: &DartSize) -> Result<[Point; 3], CommandError> {
-    let half = 0.5 * size.width;
-    if size.position - half < EDGE_MARGIN || size.position + half > edge.length - EDGE_MARGIN {
-        return Err(CommandError::NotOnSegment);
+    /// The positions of a dart's three points on `edge` (start, apex, end) if it fits on the edge
+    /// and inside the piece without the points `skip` (the dart's own, to move it): its legs and
+    /// apex inside the full piece, the apex [`EDGE_MARGIN`] from the edges and, on a folded piece,
+    /// on the drawn half.
+    fn fit_dart(
+        &self,
+        skip: &[PointId],
+        edge: &EdgeLine,
+        size: &DartSize,
+    ) -> Result<[Point; 3], CommandError> {
+        let half = 0.5 * size.width;
+        if size.position - half < EDGE_MARGIN || size.position + half > edge.length - EDGE_MARGIN {
+            return Err(CommandError::NotOnSegment);
+        }
+        let [start, apex, end] = size.points_on(edge);
+        let polygon = self.probe_polygon(skip);
+        let drawn = self
+            .image_mirror()
+            .is_none_or(|m| m.side(apex) <= ON_OUTLINE_TOLERANCE);
+        let inside = drawn
+            && distance_to_polygon(&polygon, apex) >= EDGE_MARGIN
+            && chord_in_polygon(&polygon, start, apex)
+            && chord_in_polygon(&polygon, apex, end);
+        if !inside {
+            return Err(CommandError::DartOutside);
+        }
+        Ok([start, apex, end])
     }
-    let [start, apex, end] = size.points_on(edge);
-    let clear = piece.full_path().distance_to(apex, 0.01) >= EDGE_MARGIN;
-    if !(clear && piece.chord_inside(start, apex) && piece.chord_inside(apex, end)) {
-        return Err(CommandError::DartOutside);
+
+    /// The flattened full outline (with the mirrored half of a folded piece) without the outline
+    /// points `skip`: the segment before a skipped run goes straight to the point after it (a
+    /// dart's points are on a straight edge, so the edge is one line again).
+    fn probe_polygon(&self, skip: &[PointId]) -> Vec<Point> {
+        let (path, sources) = self.full_outline_segments();
+        let segments: Vec<(Point, Segment, PointId)> = path
+            .segments_from()
+            .zip(&sources)
+            .map(|((from, segment), source)| (from, segment, source.point))
+            .collect();
+        let kept: Vec<usize> = (0..segments.len())
+            .filter(|&k| !skip.contains(&segments[k].2))
+            .collect();
+        let mut probe = Path {
+            start: kept.first().map_or(path.start, |&k| segments[k].0),
+            segments: Vec::with_capacity(kept.len()),
+            closed: true,
+        };
+        for (i, &k) in kept.iter().enumerate() {
+            let next = kept[(i + 1) % kept.len()];
+            probe.segments.push(if next == (k + 1) % segments.len() {
+                segments[k].1
+            } else {
+                Segment::Line {
+                    to: segments[next].0,
+                }
+            });
+        }
+        let mut polygon = Vec::new();
+        probe.flatten(POLYGON_FLATTEN, |point| polygon.push(point));
+        polygon
     }
-    Ok([start, apex, end])
 }

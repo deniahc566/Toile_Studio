@@ -51,7 +51,7 @@ pub use allowance::{
     SNAPSHOT_TOLERANCE, SegmentAllowanceSnapshot,
 };
 pub use command::Command;
-pub use darts::{DartSnapshot, DartValue, PleatLineSnapshot, PleatSnapshot};
+pub use darts::{DartSnapshot, DartValue, PleatSnapshot, RunImages};
 pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
 pub use edit::{HandleEnd, SegmentKind};
 pub use error::{CommandError, MAX_NAME_LENGTH};

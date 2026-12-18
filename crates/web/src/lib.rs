@@ -178,7 +178,7 @@ export type Command =
   | { type: "unfold"; piece: PieceId }
   /** A dart on a straight outline segment (ticket 47): its middle `position` mm from the segment's start point, `width` mm between its legs, its apex `length` mm into the piece, turned `angle` degrees from square to the edge (positive toward the segment's end). One undo step. */
   | { type: "addDart"; segment: PointId; position: number; width: number; length: number; angle: number }
-  /** New numbers for a dart (`position` from the start of its edge, DartSnapshot.edgeStart). A drag along its edge sends it in a gesture. */
+  /** New numbers for a dart (`position` from the start of its edge: the outline point before the dart). A drag along its edge sends it in a gesture. */
   | { type: "setDart"; dart: DartId; position: number; width: number; length: number; angle: number }
   /** A pleat on a straight outline segment (ticket 47): its middle `position` mm from the segment's start point, `depth` mm between its fold lines, the fold lines `length` mm into the piece. `reverse`: a knife pleat folds toward the segment's start, a box pleat is inverted. One undo step. */
   | { type: "addPleat"; segment: PointId; position: number; kind: PleatKind; depth: number; length: number; reverse?: boolean }
@@ -301,47 +301,37 @@ export interface PieceSnapshot {
   pleats: PleatSnapshot[];
 }
 
-/** A dart (ticket 47): three outline points (its legs meet at the apex) and its numbers, mm and degrees. */
+/** A dart (ticket 47): three outline points in a row (its legs meet at the apex) and its numbers, mm and degrees. Its edge runs from the outline point before the dart to the point after it. */
 export interface DartSnapshot {
   id: DartId;
   piece: PieceId;
-  /** Where the first leg leaves the edge, the apex, where the second leg comes back (outline points, in outline order). */
-  start: PointId;
-  apex: PointId;
-  end: PointId;
-  /** The outline points at the ends of its edge, and the edge's length. */
-  edgeStart: PointId;
-  edgeEnd: PointId;
+  /** The length of its edge line. */
   edgeLength: number;
-  /** From edgeStart along the edge to the middle of the dart. */
+  /** From the start of its edge along it to the middle of the dart. */
   position: number;
   /** Between the legs on the edge. */
   width: number;
   /** From the middle on the edge to the apex. */
   length: number;
-  /** The turn of the apex from square to the edge, degrees (positive toward edgeEnd). */
+  /** The turn of the apex from square to the edge, degrees (positive toward the edge's end). */
   angle: number;
 }
 
-/** A pleat (ticket 47): outline points on an edge and its numbers, mm. */
+/** A pleat (ticket 47): outline points on an edge and its numbers, mm. Its edge runs from the outline point before its points to the point after them. */
 export interface PleatSnapshot {
   id: PleatId;
   piece: PieceId;
   kind: PleatKind;
-  /** A knife pleat folds toward edgeStart; a box pleat is inverted. */
+  /** A knife pleat folds toward the start of its edge; a box pleat is inverted. */
   reverse: boolean;
   points: PointId[];
-  edgeStart: PointId;
-  edgeEnd: PointId;
   edgeLength: number;
-  /** From edgeStart along the edge to the middle of the pleat. */
+  /** From the start of its edge along it to the middle of the pleat. */
   position: number;
   /** Between two fold lines. */
   depth: number;
   /** The length of the fold lines as given (inside the piece they can be shorter). */
   length: number;
-  /** The fold lines in the piece: the visible fold, the inner fold, the placement line. */
-  lines: { kind: "fold" | "inner" | "placement"; from: Point; to: Point }[];
 }
 
 /** An open path of its own points inside the piece. Its points and segments have the shape of the outline's. */
