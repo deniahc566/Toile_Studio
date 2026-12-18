@@ -54,6 +54,7 @@ The new design-system artifact "Toile" is slug `501ce70c-32e1-4584-b617-75670886
 
 - "the T-shirt at 20 mm on the CPU" (ticket 41): a long task of 150–160 ms under load (SwiftShader drawing). Run it alone with `ONLY="T-shirt at 20 mm"`.
 - "without WebGPU (ticket 41): while the bodice simulates on the CPU, … the fit map …": in the CI of ticket 44 (2026-12-17) the fit map at rest read 0.0019 % against the CPU reference (limit 0). The test hook reads the positions and the strains one after the other on the CPU path, so a cloth that still moves a little between the two reads gives a difference. Ticket 63's item "The fit-map test hook does not branch on the solver" removes that race.
+- "drag the cloth (mouse)" (ticket 47's full check, 2026-12-18): after the release the cloth fell 20 mm against a limit of about 23.5 mm under load; alone it passed twice (27 and 28 mm).
 - The fit map's drag check needed its test hook to read positions and strains in one task (24be99c); a race like it can hide in other hooks that await two reads.
 - "without WebGPU (no adapter): WebGL2 draws …": in CI the first variant gave 0.31–0.55 of 255 against WebGPU (limit 0.5); here it gives 0.07. If it fails again, look at the uploaded pictures.
 
