@@ -553,7 +553,10 @@ fn the_sample_bodice_with_a_facing_on_layer_1_rests_with_the_facing_outside() {
         nearest * 1.0e3
     );
     assert!(rest.is_some(), "not at rest");
-    assert!(over > 20, "{over} vertices of the facing over the front");
+    // Since the patches across a seam are not culled, the facing pushes on the front at its fold
+    // and rests standing off it there (31 vertices within 30 mm before, 10 now): its turned rest
+    // shape is ticket 52's.
+    assert!(over >= 10, "{over} vertices of the facing over the front");
     assert!(
         lowest > gap - 0.5e-3,
         "a facing vertex {lowest} m from the front"
@@ -646,4 +649,88 @@ fn the_search_finds_the_lists_of_the_search_slot_by_slot() {
         );
         assert!(found > 0, "{name}: no contact to compare");
     }
+}
+
+#[test]
+fn two_sheets_sewn_at_an_edge_and_lying_on_each_other_push_apart_near_the_seam() {
+    // A 200 mm drum and a 200 × 120 mm sheet 3 mm over it, sewn to it along one edge (pattern
+    // y = 0), both right side up: their normals are parallel. The sheet rests on the drum up to
+    // the seam's band (the seam rule: about 12 mm), also in the patches next to the seam.
+    let lower = rectangle(0.0, 0.0, 200.0, 200.0, 10.0);
+    let upper = rectangle(0.0, 0.0, 200.0, 120.0, 10.0);
+    let fabric = Fabric::COTTON;
+    let gap = contact_distance(&fabric);
+    let edge = |mesh: &Mesh| {
+        let mut v: Vec<u32> = (0..mesh.vertex_count() as u32)
+            .filter(|&v| mesh.positions[v as usize].y.abs() < 1e-9)
+            .collect();
+        v.sort_by(|&a, &b| {
+            mesh.positions[a as usize]
+                .x
+                .total_cmp(&mesh.positions[b as usize].x)
+        });
+        v
+    };
+    let (a, b) = (edge(&lower), edge(&upper));
+    assert_eq!(a.len(), b.len());
+    let seam = toile_sim::ClothSeam {
+        seam: toile_engine::SeamId(1),
+        mirror: false,
+        a: toile_sim::SewnSide {
+            piece: 0,
+            vertices: a,
+        },
+        b: toile_sim::SewnSide {
+            piece: 1,
+            vertices: b,
+        },
+    };
+    let setup = ClothSetup::sewn(
+        &[
+            piece(
+                1,
+                &lower,
+                fabric,
+                flat(&lower, 1.0),
+                border(&lower, 0.0, 0.0, 200.0, 200.0),
+                0,
+            ),
+            piece(2, &upper, fabric, flat(&upper, 1.003), Vec::new(), 0),
+        ],
+        &[seam],
+    );
+    let mut solver = CpuSolver::new(setup, SimParams::default());
+    let (mut touching, mut lowest) = (0, f32::MAX);
+    // The sheet's vertices more than 20 mm from the seam in the pattern, over the drum.
+    let away: Vec<usize> = (0..upper.vertex_count())
+        .filter(|&v| upper.positions[v].y > 20.0)
+        .collect();
+    let gaps = |solver: &CpuSolver| {
+        let setup = solver.setup();
+        let (lo, up) = (&setup.pieces[0].slots, &setup.pieces[1].slots);
+        away.iter()
+            .filter_map(|&v| {
+                let p = solver.x[up[v] as usize];
+                Some(p.y - height_under(&lower, lo, &solver.x, p)?)
+            })
+            .fold(f32::MAX, f32::min)
+    };
+    for frame in 0..240 {
+        solver.frame();
+        let c = solver.contacts().unwrap();
+        touching = touching.max(c.touching(&solver.x, &solver.setup().contacts));
+        if frame % 5 == 4 {
+            lowest = lowest.min(gaps(&solver));
+        }
+    }
+    let end = gaps(&solver);
+    println!(
+        "sewn sheets: lowest gap away from the seam {:.2} mm (at the end {:.2} mm), contact distance {:.2} mm, {touching} contacts pushing",
+        lowest * 1.0e3,
+        end * 1.0e3,
+        gap * 1.0e3
+    );
+    assert!(touching > 50, "{touching} contacts pushing");
+    assert!(lowest > 0.0, "{lowest}");
+    assert!(end > gap - 0.5e-3, "{end}");
 }

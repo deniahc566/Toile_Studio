@@ -667,7 +667,7 @@ a step: predict ─▶ iterations × colours × solve (membrane: StVK + the area
 ```
 a frame, with the cloth collision on (patches made once with the setup: collide.rs Collision):
    patch_bounds (a thread per patch: the box and the normal cone of its region, the mean velocity of its slots and their spread; the box of each of its triangles)
-   ─▶ patch_pairs (a thread per patch: the patches within the reach plus what the two can close in the frame; itself and its neighbours only if their normals turn by more than 60°)
+   ─▶ patch_pairs (a thread per patch: the patches within the reach plus what the two can close in the frame; itself and its neighbours in the pattern only if their normals turn by more than 60°)
    ─▶ find_contacts (a thread per slot, in patch order: its triangles and edges against those patches; the 8 nearest vertex–triangle and edge–edge contacts)
    ─▶ substeps × (predict (the start against the nearest contact) ─▶ iterations × (snapshot ─▶ colours × solve: the elements, then the slot's contacts, then the body) ─▶ … ─▶ update (the nearest contact measured again))
 ```

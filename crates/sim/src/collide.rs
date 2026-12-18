@@ -46,7 +46,7 @@
 //! its slots and their spread about it, and each triangle its box (`patch_bounds`); then the
 //! patches it may touch (`patch_pairs`): their boxes are within the reach plus the most the two
 //! can close on each other in the frame ([`PatchBounds::closing`]), and, for itself and its
-//! neighbours in the pattern or across a seam, the normals of the two turn by more than 60° (a
+//! neighbours in the pattern (not across a seam), the normals of the two turn by more than 60° (a
 //! surface that turns less cannot fold onto itself, after Volino and Magnenat-Thalmann 1994).
 //! Then each slot finds its own contacts (`find_contacts`, gather: one thread writes one list;
 //! the GPU takes the slots in patch order, so that the threads of a group look at the same
@@ -142,7 +142,7 @@ pub struct Collision {
     pub patch_slots: Vec<u32>,
     pub patch_triangles: Vec<u32>,
     pub patch_regions: Vec<u32>,
-    /// The patches that are neighbours (in the pattern, or across a seam): a bit per pair, a row
+    /// The patches that are neighbours in the pattern (of one piece): a bit per pair, a row
     /// of [`Collision::row`] words per patch.
     pub links: Vec<u32>,
     /// The pieces sewn to each other (also to themselves): a bit per pair, a row of
@@ -267,21 +267,9 @@ impl Collision {
                 }
             }
         }
-        // Neighbours across a seam.
-        for spring in &setup.springs {
-            let ps: Vec<usize> = spring
-                .slots()
-                .iter()
-                .map(|&s| (slots[s as usize][2] >> 17) as usize)
-                .collect();
-            for &p in &ps {
-                for &q in &ps {
-                    if p != q {
-                        link(p, q);
-                    }
-                }
-            }
-        }
+        // Not across a seam: two pieces sewn at an edge and lying on each other have parallel
+        // normals, and must collide (the seam rule of `neighbours` keeps the pairs at the seam
+        // out).
         let radius = setup.contacts.iter().map(|c| c.radius).fold(0.0, f32::max);
         Some(Collision {
             slots,
@@ -897,11 +885,7 @@ type Kept = (u32, Option<(ClothContact, f32)>);
 
 /// A new stamp for the kept results (the search holds borrows of its other buffers): those kept
 /// before are not valid.
-fn search_next(
-    stamp: &mut u32,
-    by_triangle: &mut [Kept],
-    by_edge: &mut [Vec<Kept>; 3],
-) -> u32 {
+fn search_next(stamp: &mut u32, by_triangle: &mut [Kept], by_edge: &mut [Vec<Kept>; 3]) -> u32 {
     *stamp = stamp.wrapping_add(1);
     if *stamp == 0 {
         by_triangle.fill((0, None));
