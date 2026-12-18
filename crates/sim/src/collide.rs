@@ -77,7 +77,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
-use crate::body::{Body, FAR};
+use crate::body::FAR;
 use crate::setup::{ClothSetup, Contact, KIND_TRIANGLE, SeamSide, Triangle, split_entry};
 
 /// The gap between two layers of a fabric of no thickness, metres: 1 mm on each side. A slot's
@@ -733,9 +733,11 @@ pub fn cross3(a: Vec3, b: Vec3) -> Vec3 {
     )
 }
 
-/// The cloth's contacts in a frame on the CPU (the GPU has them in its `collisions` buffer).
-#[derive(Debug, Clone, Default, PartialEq)]
+/// The cloth's contacts in a frame on the CPU (the GPU has them in its `collisions` buffer),
+/// with the broad phase's data they are found with.
+#[derive(Debug, Clone, PartialEq)]
 pub struct ClothContacts {
+    pub collision: std::sync::Arc<Collision>,
     pub bounds: Vec<PatchBounds>,
     /// The box of each triangle where the frame starts.
     pub boxes: Vec<[Vec3; 2]>,
@@ -769,11 +771,10 @@ struct Scene<'a> {
     collision: &'a Collision,
     x: &'a [Vec3],
     boxes: &'a [[Vec3; 2]],
-    body: Option<&'a Body>,
 }
 
 impl ClothContacts {
-    pub fn new(setup: &ClothSetup, collision: &Collision) -> Self {
+    pub fn new(setup: &ClothSetup, collision: std::sync::Arc<Collision>) -> Self {
         let slots = setup.vertex_count();
         Self {
             bounds: vec![
@@ -795,6 +796,7 @@ impl ClothContacts {
             active: Vec::new(),
             snapshot: setup.positions.clone(),
             search: Search::new(setup.triangles.len()),
+            collision,
         }
     }
 
@@ -809,21 +811,13 @@ impl ClothContacts {
     /// a patch it may touch against its own region's box once (each slot's triangles lie in it),
     /// and a vertex–triangle or edge–edge test that several of its slots need is done once for
     /// them.
-    pub fn detect(
-        &mut self,
-        setup: &ClothSetup,
-        collision: &Collision,
-        x: &[Vec3],
-        v: &[Vec3],
-        frame: f32,
-    ) {
-        self.bound(setup, collision, x, v, frame);
+    pub fn detect(&mut self, setup: &ClothSetup, x: &[Vec3], v: &[Vec3], frame: f32) {
+        self.bound(setup, x, v, frame);
         let scene = Scene {
             setup,
-            collision,
+            collision: &self.collision,
             x,
             boxes: &self.boxes,
-            body: setup.body.as_deref(),
         };
         self.counts.fill(0);
         self.active.clear();
@@ -854,21 +848,13 @@ impl ClothContacts {
 
     /// The same lists as [`ClothContacts::detect`], found slot by slot as `find_contacts` in
     /// `solver.wgsl` does (the reference of the faster search; tests).
-    pub fn detect_by_slot(
-        &mut self,
-        setup: &ClothSetup,
-        collision: &Collision,
-        x: &[Vec3],
-        v: &[Vec3],
-        frame: f32,
-    ) {
-        self.bound(setup, collision, x, v, frame);
+    pub fn detect_by_slot(&mut self, setup: &ClothSetup, x: &[Vec3], v: &[Vec3], frame: f32) {
+        self.bound(setup, x, v, frame);
         let scene = Scene {
             setup,
-            collision,
+            collision: &self.collision,
             x,
             boxes: &self.boxes,
-            body: setup.body.as_deref(),
         };
         self.active.clear();
         for i in 0..self.counts.len() {
@@ -885,14 +871,8 @@ impl ClothContacts {
     }
 
     /// `patch_bounds` and `patch_pairs` of [`ClothContacts::detect`].
-    fn bound(
-        &mut self,
-        setup: &ClothSetup,
-        collision: &Collision,
-        x: &[Vec3],
-        v: &[Vec3],
-        frame: f32,
-    ) {
+    fn bound(&mut self, setup: &ClothSetup, x: &[Vec3], v: &[Vec3], frame: f32) {
+        let collision = &*self.collision;
         for (p, bounds) in self.bounds.iter_mut().enumerate() {
             *bounds = patch_bounds(setup, collision, x, v, p, &mut self.boxes);
         }
@@ -1252,7 +1232,7 @@ impl Scene<'_> {
         if la == lb {
             return None;
         }
-        let o = self.body?.obstacle(x);
+        let o = self.setup.body.as_deref()?.obstacle(x);
         if !(o.w < 0.5 * FAR) {
             return None;
         }

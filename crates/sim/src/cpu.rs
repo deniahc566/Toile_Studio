@@ -96,10 +96,9 @@ pub struct CpuSolver {
     /// lowest it has had, and the slack, J.
     excess: f32,
     slack: f32,
-    /// The cloth's contacts with itself in the step (ticket 46), if it collides with itself.
+    /// The cloth's contacts with itself in the step and the broad phase's data (ticket 46, made
+    /// with the solver), if it collides with itself.
     contacts: Option<ClothContacts>,
-    /// The broad phase's data (ticket 46), made with the solver if the setup collides.
-    collision: Option<Arc<Collision>>,
 }
 
 impl CpuSolver {
@@ -111,8 +110,7 @@ impl CpuSolver {
     /// The solver at the setup's first positions, with the broad phase's data made already.
     fn start(setup: ClothSetup, params: SimParams, collision: Option<Arc<Collision>>) -> Self {
         Self {
-            contacts: collision.as_ref().map(|c| ClothContacts::new(&setup, c)),
-            collision,
+            contacts: collision.map(|c| ClothContacts::new(&setup, c)),
             x: setup.positions.clone(),
             v: vec![Vec3::ZERO; setup.vertex_count()],
             previous: setup.positions.clone(),
@@ -173,7 +171,7 @@ impl CpuSolver {
     /// Back to the first positions, at rest (a drag stays).
     pub fn reset(&mut self) {
         let drag = self.drag.take();
-        let collision = self.collision.take();
+        let collision = self.contacts.take().map(|c| c.collision);
         *self = Self::start(self.setup.clone(), self.params, collision);
         self.drag = drag;
     }
@@ -197,7 +195,7 @@ impl CpuSolver {
     }
 
     /// Simulates one frame (`params.substeps` steps). The cloth's contacts with itself are found
-    /// where the frame starts (ticket 46, [`CpuSolver::find_contacts`]).
+    /// where the frame starts (ticket 46, [`ClothContacts::detect`]).
     pub fn frame(&mut self) {
         self.find_contacts();
         for _ in 0..self.params.substeps.max(1) {
@@ -206,17 +204,11 @@ impl CpuSolver {
         self.frames += 1;
     }
 
-    /// Finds the cloth's contacts with itself for the next frame ([`ClothContacts::detect`]);
-    /// [`CpuSolver::frame`] does it. Nothing if the cloth does not collide with itself.
-    pub fn find_contacts(&mut self) {
-        if let (Some(contacts), Some(collision)) = (&mut self.contacts, &self.collision) {
-            contacts.detect(
-                &self.setup,
-                collision,
-                &self.x,
-                &self.v,
-                self.params.frame_time,
-            );
+    /// Finds the cloth's contacts with itself for the next frame ([`ClothContacts::detect`]).
+    /// Nothing if the cloth does not collide with itself.
+    fn find_contacts(&mut self) {
+        if let Some(contacts) = &mut self.contacts {
+            contacts.detect(&self.setup, &self.x, &self.v, self.params.frame_time);
         }
     }
 

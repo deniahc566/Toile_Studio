@@ -620,20 +620,20 @@ fn the_search_finds_the_lists_of_the_search_slot_by_slot() {
         ("bodice", sample_setup("bodice")),
         ("t-shirt", sample_setup("t-shirt")),
     ] {
-        let collision = Collision::new(&setup).unwrap();
+        let collision = std::sync::Arc::new(Collision::new(&setup).unwrap());
         let mut solver = CpuSolver::new(setup, SimParams::default());
         let (mut compared, mut found) = (0, 0);
         let (mut fast_time, mut slow_time) = (0.0, 0.0);
         for frame in 0..=160 {
             if frame % 20 == 0 {
-                let mut fast = ClothContacts::new(solver.setup(), &collision);
+                let mut fast = ClothContacts::new(solver.setup(), collision.clone());
                 let mut slow = fast.clone();
                 let h = solver.params().frame_time;
                 let start = std::time::Instant::now();
-                fast.detect(solver.setup(), &collision, &solver.x, &solver.v, h);
+                fast.detect(solver.setup(), &solver.x, &solver.v, h);
                 fast_time += start.elapsed().as_secs_f64();
                 let start = std::time::Instant::now();
-                slow.detect_by_slot(solver.setup(), &collision, &solver.x, &solver.v, h);
+                slow.detect_by_slot(solver.setup(), &solver.x, &solver.v, h);
                 slow_time += start.elapsed().as_secs_f64();
                 assert_eq!(fast.active(), slow.active(), "{name}, frame {frame}");
                 for &i in slow.active() {
