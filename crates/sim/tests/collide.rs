@@ -103,11 +103,9 @@ fn a_sheet_folded_onto_itself_does_not_pass_through() {
     let fabric = Fabric::COTTON;
     let gap = contact_distance(&fabric);
     for collide in [true, false] {
-        let mut setup =
-            ClothSetup::build(&[piece(1, &mesh, fabric, positions.clone(), pins.clone(), 0)]);
-        if !collide {
-            setup.collision = None;
-        }
+        let setup =
+            ClothSetup::build(&[piece(1, &mesh, fabric, positions.clone(), pins.clone(), 0)])
+                .with_cloth_collision(collide);
         let slots = setup.pieces[0].slots.clone();
         let mut solver = CpuSolver::new(setup, SimParams::default());
         // The lowest the top part comes over the table, metres (y − 1), in any frame.
@@ -508,7 +506,7 @@ fn the_sample_bodice_with_a_facing_on_layer_1_rests_with_the_facing_outside() {
     let facing_mesh = &meshes.iter().find(|(id, _)| *id == facing).unwrap().1;
     let front_mesh = &meshes[0].1;
     let x = &solver.x;
-    let collision = setup.collision.as_ref().unwrap();
+    let collision = toile_sim::collide::Collision::new(setup).unwrap();
     let top =
         |v: usize| f32::from_bits(collision.slots[cloth_facing.slots[v] as usize][3]) * 1000.0;
     let mut over = 0;
@@ -606,7 +604,7 @@ fn the_search_finds_the_lists_of_the_search_slot_by_slot() {
     // `ClothContacts::detect` (each patch filters its candidates once, a test that several of its
     // slots need is done once) against `detect_by_slot` (each slot alone, as `find_contacts` in
     // the shader): the same lists, bit for bit, every 20 frames of the sewing and the drape.
-    use toile_sim::collide::ClothContacts;
+    use toile_sim::collide::{ClothContacts, Collision};
     let (mesh, positions, pins, _) = folded_strip();
     let strip = ClothSetup::build(&[piece(1, &mesh, Fabric::COTTON, positions, pins, 0)]);
     for (name, setup) in [
@@ -614,7 +612,7 @@ fn the_search_finds_the_lists_of_the_search_slot_by_slot() {
         ("bodice", sample_setup("bodice")),
         ("t-shirt", sample_setup("t-shirt")),
     ] {
-        let collision = setup.collision.clone().unwrap();
+        let collision = Collision::new(&setup).unwrap();
         let mut solver = CpuSolver::new(setup, SimParams::default());
         let (mut compared, mut found) = (0, 0);
         let (mut fast_time, mut slow_time) = (0.0, 0.0);

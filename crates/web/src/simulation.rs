@@ -486,13 +486,10 @@ impl ViewportCanvas {
         debug_assert_eq!(pieces.len(), built_from.len());
         let seams = cloth_seams(&core, &pieces);
         unpin_sewn(&mut pieces, &seams);
-        let mut setup = ClothSetup::sewn(&pieces, &seams);
         // The project's cloth collision off (ticket 46): the cloth collides with the body only,
         // and its layers do not move it.
         let collision = core.cloth_collision();
-        if !collision {
-            setup.collision = None;
-        }
+        let mut setup = ClothSetup::sewn(&pieces, &seams).with_cloth_collision(collision);
         if let BodyState::Ready(body, _) = &self.sim.body {
             setup = setup.with_body(body.clone());
         }

@@ -13,12 +13,10 @@
 //! ([`frame_lists`]: the page knows the vertex count from its setup).
 
 use std::ops::Range;
-use std::sync::Arc;
 
 use bytemuck::Pod;
 use glam::Vec3;
 use toile_engine::PieceId;
-use toile_sim::collide::Collision;
 use toile_sim::drag::DragPoint;
 use toile_sim::{
     ClothSetup, ClothState, Contact, Drag, Hinge, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE,
@@ -392,9 +390,8 @@ fn read_params(r: &mut Reader<'_>) -> Result<SimParams, WireError> {
     })
 }
 
-/// The setup without its body (the worker has the field already) and without the broad phase's
-/// data of its contacts with itself (ticket 46: the worker makes the same from the setup, only
-/// whether it has them goes).
+/// The setup without its body (the worker has the field already); whether it collides with itself
+/// (ticket 46: the worker's solver makes the broad phase's data).
 fn write_setup(w: &mut Writer, s: &ClothSetup) {
     w.list(&s.positions)
         .list(&s.pattern)
@@ -412,7 +409,7 @@ fn write_setup(w: &mut Writer, s: &ClothSetup) {
                 .collect::<Vec<[u32; 2]>>(),
         )
         .list(&s.adjacency)
-        .u32(u32::from(s.collision.is_some()))
+        .u32(u32::from(s.collide))
         .u32(s.pieces.len() as u32);
     for piece in &s.pieces {
         w.u64(piece.piece.0)
@@ -451,7 +448,7 @@ fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
             layer: r.u32()?,
         });
     }
-    let mut setup = ClothSetup {
+    let setup = ClothSetup {
         positions,
         pattern,
         masses,
@@ -465,12 +462,9 @@ fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
         colors,
         adjacency,
         pieces,
-        collision: None,
+        collide,
     };
     check_setup(&setup)?;
-    if collide {
-        setup.collision = Collision::new(&setup).map(Arc::new);
-    }
     Ok(setup)
 }
 

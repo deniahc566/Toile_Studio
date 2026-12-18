@@ -835,10 +835,8 @@ fn drape_run(
         .collect();
     // The disc's edge is cubic arcs: within 0.03 mm of the circle.
     let pins = vertices(&mesh, |p| p.length() <= DISC_RADIUS + 0.05);
-    let mut setup = ClothSetup::build(&[piece(&mesh, fabric, grain(0.0), positions, pins)]);
-    if !collide {
-        setup.collision = None;
-    }
+    let setup = ClothSetup::build(&[piece(&mesh, fabric, grain(0.0), positions, pins)])
+        .with_cloth_collision(collide);
     let mut lab = Lab::new(setup);
     let triangles: Vec<[u32; 3]> = mesh
         .triangles

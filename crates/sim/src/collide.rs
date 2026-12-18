@@ -125,8 +125,9 @@ const REST_SLACK_MM: f32 = REST_SLACK * 1000.0;
 /// corner counts it once.
 const CORNER_BITS: u32 = 3;
 
-/// The data of the broad phase that does not change while the cloth runs (made with the setup).
-/// On the GPU it is one `u32` buffer ([`Collision::words`]).
+/// The data of the broad phase that does not change while the cloth runs, made from the setup
+/// where its solver starts (`CpuSolver::new`, `GpuCloth::new`) if [`ClothSetup::collide`]. On the
+/// GPU it is one `u32` buffer ([`Collision::words`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Collision {
     /// Per slot: its pattern position (mm, f32 bits); its piece (bits 0–11), layer (12–15),

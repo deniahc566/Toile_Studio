@@ -16,8 +16,9 @@
 //!   order: the CPU and the GPU sum the forces in the same order.
 //! - **Body** (ticket 15): [`ClothSetup::with_body`] adds the avatar ([`Body`]); each slot has
 //!   its [`Contact`] numbers (from its piece's fabric) for the contact term.
-//! - **Collision** (ticket 46): [`ClothSetup::collision`], the broad phase's data of the cloth's
-//!   contacts with itself ([`crate::collide`]); each piece has its layer ([`PieceSlots::layer`]).
+//! - **Collision** (ticket 46): [`ClothSetup::collide`], whether the cloth collides with itself
+//!   ([`crate::collide`]; the solvers make the broad phase's data); each piece has its layer
+//!   ([`PieceSlots::layer`]).
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -30,7 +31,7 @@ use toile_engine::{Mirror, Piece, PieceId, placed_positions};
 use toile_mesher::Mesh;
 
 use crate::body::{Body, CONTACT_STIFFNESS, SKIN_OFFSET};
-use crate::collide::{CLOTH_GAP, Collision};
+use crate::collide::CLOTH_GAP;
 use crate::color::color_vertices;
 use crate::fabric::Fabric;
 use crate::place::top_corners;
@@ -274,9 +275,10 @@ pub struct ClothSetup {
     /// `slot_count + 1` offsets into this array, then the entries (see the module docs).
     pub adjacency: Vec<u32>,
     pub pieces: Vec<PieceSlots>,
-    /// The cloth collides with itself and its other pieces (ticket 46): the broad phase's data, or
-    /// `None` (no collision of the cloth with the cloth). [`ClothSetup::sewn`] makes it.
-    pub collision: Option<Arc<Collision>>,
+    /// The cloth collides with itself and its other pieces (ticket 46): on in
+    /// [`ClothSetup::sewn`], set by [`ClothSetup::with_cloth_collision`]. The solvers make the
+    /// broad phase's data ([`crate::collide::Collision::new`]) where they run.
+    pub collide: bool,
 }
 
 impl ClothSetup {
@@ -377,7 +379,7 @@ impl ClothSetup {
                 .collect(),
             colors: ranges,
             adjacency: Vec::new(),
-            collision: None,
+            collide: true,
             pieces: globals
                 .pieces
                 .into_iter()
@@ -388,8 +390,19 @@ impl ClothSetup {
                 .collect(),
         };
         setup.adjacency = adjacency(count, &setup.triangles, &setup.hinges, &setup.springs);
-        setup.collision = Collision::new(&setup).map(Arc::new);
         setup
+    }
+
+    /// The cloth with its collision with itself and its other pieces on or off (ticket 46: the
+    /// project's switch; on after [`ClothSetup::sewn`]). Before [`ClothSetup::with_body`], which
+    /// moves the layers apart only in a cloth that collides.
+    pub fn with_cloth_collision(mut self, on: bool) -> ClothSetup {
+        debug_assert!(
+            self.body.is_none(),
+            "the cloth collision goes before the body"
+        );
+        self.collide = on;
+        self
     }
 
     /// Adds the body: the cloth collides with it and with its floor. First positions nearer to
@@ -402,7 +415,7 @@ impl ClothSetup {
         for (x, contact) in self.positions.iter_mut().zip(&self.contacts) {
             *x = body.push_out(*x, contact.distance);
         }
-        if self.collision.is_some() {
+        if self.collide {
             self.separate_layers(&body);
         }
         self.body = Some(body);

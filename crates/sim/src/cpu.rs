@@ -55,10 +55,12 @@
 //! in their plane in the sweeps), so friction acts there as well as in the iterations: a free
 //! piece on a slope slides as `g (sin θ − μ cos θ)` and stops where `tan θ < μ` (`tests/body.rs`).
 
+use std::sync::Arc;
+
 use glam::{Mat3, Vec3};
 
 use crate::body::{CONTACT_RANGE, FRICTION_SPEED};
-use crate::collide::{ClothContacts, add_cloth_contacts};
+use crate::collide::{ClothContacts, Collision, add_cloth_contacts};
 use crate::drag::Drag;
 use crate::energy::{
     Limit, add_contact, contact_start, energy_slack, hinge_energy, hinge_force, keep_out,
@@ -96,15 +98,21 @@ pub struct CpuSolver {
     slack: f32,
     /// The cloth's contacts with itself in the step (ticket 46), if it collides with itself.
     contacts: Option<ClothContacts>,
+    /// The broad phase's data (ticket 46), made with the solver if the setup collides.
+    collision: Option<Arc<Collision>>,
 }
 
 impl CpuSolver {
     pub fn new(setup: ClothSetup, params: SimParams) -> Self {
+        let collision = setup.collide.then(|| Collision::new(&setup)).flatten();
+        Self::start(setup, params, collision.map(Arc::new))
+    }
+
+    /// The solver at the setup's first positions, with the broad phase's data made already.
+    fn start(setup: ClothSetup, params: SimParams, collision: Option<Arc<Collision>>) -> Self {
         Self {
-            contacts: setup
-                .collision
-                .as_ref()
-                .map(|c| ClothContacts::new(&setup, c)),
+            contacts: collision.as_ref().map(|c| ClothContacts::new(&setup, c)),
+            collision,
             x: setup.positions.clone(),
             v: vec![Vec3::ZERO; setup.vertex_count()],
             previous: setup.positions.clone(),
@@ -165,7 +173,8 @@ impl CpuSolver {
     /// Back to the first positions, at rest (a drag stays).
     pub fn reset(&mut self) {
         let drag = self.drag.take();
-        *self = Self::new(self.setup.clone(), self.params);
+        let collision = self.collision.take();
+        *self = Self::start(self.setup.clone(), self.params, collision);
         self.drag = drag;
     }
 
@@ -200,7 +209,7 @@ impl CpuSolver {
     /// Finds the cloth's contacts with itself for the next frame ([`ClothContacts::detect`]);
     /// [`CpuSolver::frame`] does it. Nothing if the cloth does not collide with itself.
     pub fn find_contacts(&mut self) {
-        if let (Some(contacts), Some(collision)) = (&mut self.contacts, &self.setup.collision) {
+        if let (Some(contacts), Some(collision)) = (&mut self.contacts, &self.collision) {
             contacts.detect(
                 &self.setup,
                 collision,

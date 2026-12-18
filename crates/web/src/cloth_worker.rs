@@ -359,7 +359,7 @@ mod tests {
             .collect();
         let setup =
             ClothSetup::build(&[piece(&mesh, Fabric::COTTON, (warp, weft), positions, pins)]);
-        assert!(setup.collision.is_some());
+        assert!(setup.collide);
         let params = SimParams::default();
         let mut reference = CpuSolver::new(setup.clone(), params);
         let mut runner = ClothRunner::default();

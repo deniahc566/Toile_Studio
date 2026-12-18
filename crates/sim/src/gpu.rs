@@ -74,7 +74,7 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
 use crate::body::{Body, CONTACT_RANGE, FRICTION_SPEED, HARD_SHARE};
-use crate::collide::{BOUNDS, CANDIDATES, LIST};
+use crate::collide::{BOUNDS, CANDIDATES, Collision, LIST};
 use crate::drag::{Drag, MAX_POINTS};
 use crate::energy::energy_slack;
 use crate::params::{REST_TIME, SimParams, is_calm};
@@ -135,8 +135,9 @@ pub struct ParamsUniform {
 }
 
 impl ParamsUniform {
-    /// The same numbers as `CpuSolver::step`, and the counts of `setup`.
-    pub fn new(params: &SimParams, setup: &ClothSetup) -> Self {
+    /// The same numbers as `CpuSolver::step`, and the counts of `setup` and of its broad phase's
+    /// data (ticket 46; `None`: it does not collide with itself).
+    pub fn new(params: &SimParams, setup: &ClothSetup, collision: Option<&Collision>) -> Self {
         let h = params.step();
         let gravity = params.gravity * (h * h);
         let keep = (1.0 - params.air_damping * h).max(0.0);
@@ -148,12 +149,9 @@ impl ParamsUniform {
             triangles: setup.triangles.len() as u32,
             seam: seam_ramp(params),
             hinges: setup.hinges.len() as u32,
-            patches: setup
-                .collision
-                .as_ref()
-                .map_or(0, |c| c.patch_count() as u32),
-            reach: setup.collision.as_ref().map_or(0.0, |c| c.reach),
-            pieces: setup.collision.as_ref().map_or(0, |c| c.pieces),
+            patches: collision.map_or(0, |c| c.patch_count() as u32),
+            reach: collision.map_or(0.0, |c| c.reach),
+            pieces: collision.map_or(0, |c| c.pieces),
             frame: params.frame_time,
             pad: [0; 3],
         }
@@ -795,7 +793,8 @@ pub struct GpuCloth {
 }
 
 impl GpuCloth {
-    /// Uploads `setup` (it must not be empty). The cloth starts at the setup's first positions.
+    /// Uploads `setup` (it must not be empty), with the broad phase's data of its contacts with
+    /// itself if it collides (ticket 46). The cloth starts at the setup's first positions.
     pub fn new(
         device: &wgpu::Device,
         pipelines: &ClothPipelines,
@@ -803,6 +802,9 @@ impl GpuCloth {
         params: SimParams,
     ) -> Result<Self, LimitError> {
         let count = setup.vertex_count();
+        let collision = setup.collide.then(|| Collision::new(&setup)).flatten();
+        let shape = collision.as_ref().map(Collision::words).unwrap_or_default();
+        let patches = collision.as_ref().map_or(0, |c| c.patch_count() as u32);
         let limits = device.limits();
         let largest = [
             count * std::mem::size_of::<SlotState>(),
@@ -811,8 +813,8 @@ impl GpuCloth {
             setup.hinges.len() * std::mem::size_of::<crate::Hinge>(),
             setup.springs.len() * std::mem::size_of::<Spring>(),
             element_count(&setup) * 4,
-            collisions_size(&setup),
-            setup.collision.as_ref().map_or(0, |c| c.words().len() * 4),
+            collisions_size(&setup, collision.as_ref()),
+            shape.len() * 4,
         ]
         .into_iter()
         .max()
@@ -922,25 +924,11 @@ impl GpuCloth {
         // The cloth's contacts with itself (ticket 46): written by the kernels.
         let collisions = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cloth collisions"),
-            size: collisions_size(&setup).max(48) as u64,
+            size: collisions_size(&setup, collision.as_ref()).max(MIN_BUFFER_BYTES) as u64,
             usage: storage,
             mapped_at_creation: false,
         });
-        let shape = init(
-            "cloth shape",
-            bytemuck::cast_slice(
-                &setup
-                    .collision
-                    .as_ref()
-                    .map(|c| c.words())
-                    .unwrap_or_default(),
-            ),
-            storage,
-        );
-        let patches = setup
-            .collision
-            .as_ref()
-            .map_or(0, |c| c.patch_count() as u32);
+        let shape = init("cloth shape", bytemuck::cast_slice(&shape), storage);
         let body = pipelines.body_texture(device, setup.body.as_ref())?;
         let body_uniform = init(
             "cloth body",
@@ -957,8 +945,9 @@ impl GpuCloth {
         // The uniforms: the params at 0, the colour ranges after, one per stride.
         let stride = pipelines.range_stride as usize;
         let mut uniforms = vec![0u8; stride * (1 + setup.colors.len())];
-        uniforms[..std::mem::size_of::<ParamsUniform>()]
-            .copy_from_slice(bytemuck::bytes_of(&ParamsUniform::new(&params, &setup)));
+        uniforms[..std::mem::size_of::<ParamsUniform>()].copy_from_slice(bytemuck::bytes_of(
+            &ParamsUniform::new(&params, &setup, collision.as_ref()),
+        ));
         let mut range_offsets = Vec::with_capacity(setup.colors.len());
         for (c, colour) in setup.colors.iter().enumerate() {
             let offset = stride * (1 + c);
@@ -1379,11 +1368,11 @@ impl GpuCloth {
     }
 }
 
-/// The bytes of the `collisions` buffer of `setup` (ticket 46): the slots' lists and the
-/// snapshot, the patches' bounds and candidates, the triangles' boxes (0 without the
-/// collision).
-fn collisions_size(setup: &ClothSetup) -> usize {
-    setup.collision.as_ref().map_or(0, |c| {
+/// The bytes of the `collisions` buffer of `setup` with its broad phase's data (ticket 46): the
+/// slots' lists and the snapshot, the patches' bounds and candidates, the triangles' boxes (0
+/// without the collision).
+fn collisions_size(setup: &ClothSetup, collision: Option<&Collision>) -> usize {
+    collision.map_or(0, |c| {
         16 * (setup.vertex_count() * (LIST + 1)
             + c.patch_count() * (BOUNDS + CANDIDATES)
             + 2 * setup.triangles.len())
@@ -1651,7 +1640,7 @@ mod tests {
             hinges: vec![bytemuck::Zeroable::zeroed(); 4],
             ..ClothSetup::default()
         };
-        let uniform = ParamsUniform::new(&params, &setup);
+        let uniform = ParamsUniform::new(&params, &setup, None);
         let h = params.step();
         assert_eq!(uniform.gravity[3], h);
         assert_eq!(uniform.gravity[1], -9.81 * (h * h));
