@@ -467,6 +467,9 @@ impl ClothSetup {
         let mut layers: Vec<u32> = self.pieces.iter().map(|p| p.layer).collect();
         layers.sort_unstable();
         layers.dedup();
+        // The triangles a vertex has looked at: a stamp per triangle.
+        let mut seen = vec![0u32; self.triangles.len()];
+        let mut stamp = 0u32;
         for &layer in layers.iter().skip(1) {
             // The triangles of the lower layers, in a grid of LAYER_CELL cells by their boxes.
             let cell = |p: Vec3| (p / LAYER_CELL).floor().as_ivec3();
@@ -492,11 +495,16 @@ impl ClothSetup {
                     continue;
                 }
                 let x = self.positions[slot];
+                // Away from the body there is no outside.
+                let o = body.obstacle(x);
+                if o.w >= 0.5 * crate::body::FAR {
+                    continue;
+                }
                 let at = cell(x);
+                stamp += 1;
                 // The largest push out that a triangle under the vertex asks for.
                 let mut push = Vec3::ZERO;
                 let mut most = 0.0f32;
-                let mut seen = std::collections::BTreeSet::new();
                 for dz in -1..=1 {
                     for dy in -1..=1 {
                         for dx in -1..=1 {
@@ -504,7 +512,7 @@ impl ClothSetup {
                                 continue;
                             };
                             for &t in list {
-                                if !seen.insert(t) {
+                                if std::mem::replace(&mut seen[t as usize], stamp) == stamp {
                                     continue;
                                 }
                                 let v = self.triangles[t as usize].v;
@@ -512,9 +520,7 @@ impl ClothSetup {
                                 let (_, wb, wc) = crate::collide::nearest_on_triangle(x, a, b, c);
                                 let q = a + (b - a) * wb + (c - a) * wc;
                                 let n = crate::collide::cross3(b - a, c - a).normalize_or_zero();
-                                let o = body.obstacle(x);
-                                let under = body.obstacle(q);
-                                if n == Vec3::ZERO || o.w >= 0.5 * crate::body::FAR {
+                                if n == Vec3::ZERO {
                                     continue;
                                 }
                                 // Over the triangle: the nearest point is under the vertex (to
@@ -523,6 +529,7 @@ impl ClothSetup {
                                 if off.length_squared() > 1.0e-8 {
                                     continue;
                                 }
+                                let under = body.obstacle(q);
                                 let n = if n.dot(o.truncate()) < 0.0 { -n } else { n };
                                 let gap = n.dot(x - q);
                                 let r = self.contacts[slot].radius
