@@ -83,7 +83,7 @@ pub use placement::{
 };
 pub use seam::{
     EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamOrigin, SeamSideSnapshot, SeamSnapshot,
-    SewnSeam, SpanGeometry,
+    SewnEdge, SewnSeam, SpanGeometry, TakenIn,
 };
 pub use snapshot::{
     GrainlineSnapshot, InternalLineSnapshot, NotchSnapshot, PieceSnapshot, PointSnapshot,

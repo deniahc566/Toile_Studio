@@ -199,6 +199,17 @@ impl SewnSeam {
             self.b.to
         }
     }
+
+    /// What this seam sews on its side `span` on `piece` (`taken` is the piece's
+    /// [`Piece::taken_in`]): the side's own segments in one run for a dart or a pleat, else
+    /// [`Piece::sewn_edge_in`]. `None` if it is not a span of the piece.
+    pub fn edge(&self, piece: &Piece, span: &EdgeSpan, taken: &TakenIn) -> Option<SewnEdge> {
+        if self.is_run() {
+            piece.edge(span).map(|run| SewnEdge::new(vec![run]))
+        } else {
+            piece.sewn_edge_in(span, taken)
+        }
+    }
 }
 
 /// The geometry of one side of a seam: its segments in outline order, in mm.
@@ -233,6 +244,60 @@ impl SpanGeometry {
                 return (segment.point_at(from, t), segment.direction_at(from, t));
             }
             rest -= length;
+        }
+        (Point::default(), None)
+    }
+}
+
+/// The outline segments (by their start points) that the darts and pleats of a piece take in
+/// (ticket 47): the legs of each dart and the two layers of each knife pleat (`F → M → P`). A
+/// seam of the project over them does not sew them; their own seams do ([`SewnSeam::is_run`]).
+/// [`Piece::taken_in`] makes it; make it once per piece for many sides.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TakenIn(BTreeSet<PointId>);
+
+impl TakenIn {
+    pub(crate) fn new(segments: BTreeSet<PointId>) -> Self {
+        Self(segments)
+    }
+
+    pub fn contains(&self, segment: PointId) -> bool {
+        self.0.contains(&segment)
+    }
+}
+
+/// What a seam side sews ([`Piece::sewn_edge`]): its segments in runs, a run for each part between
+/// the segments that a dart or a pleat takes in (one run for a side that crosses none; none for a
+/// side on a dart's legs only), each in outline order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SewnEdge {
+    pub runs: Vec<SpanGeometry>,
+    /// The arc length of the runs together, mm.
+    pub length: f64,
+}
+
+impl SewnEdge {
+    fn new(runs: Vec<SpanGeometry>) -> Self {
+        let length = runs.iter().map(|run| run.length).sum();
+        Self { runs, length }
+    }
+
+    /// The segments of the runs (by their start points), in outline order.
+    pub fn segments(&self) -> impl Iterator<Item = PointId> + '_ {
+        self.runs
+            .iter()
+            .flat_map(|run| run.segments.iter().map(|s| s.0))
+    }
+
+    /// The point at the arc length `s` mm from the start of the first run, the runs one after the
+    /// other (clamped to them), and the unit direction of the outline there.
+    pub fn at_length(&self, s: f64) -> (Point, Option<Point>) {
+        let mut rest = s.max(0.0);
+        for (index, run) in self.runs.iter().enumerate() {
+            if rest <= run.length || index + 1 == self.runs.len() {
+                return run.at_length(rest);
+            }
+            rest -= run.length;
         }
         (Point::default(), None)
     }
@@ -304,6 +369,39 @@ impl Piece {
                 .collect(),
             ..geometry
         })
+    }
+
+    /// What a seam of the project sews on a side ([`SewnEdge`]): its segments (as [`Piece::edge`])
+    /// without those that the darts and pleats take in (ticket 47), in runs. `None` if it is not a
+    /// span of the piece.
+    pub fn sewn_edge(&self, span: &EdgeSpan) -> Option<SewnEdge> {
+        self.sewn_edge_in(span, &self.taken_in())
+    }
+
+    /// [`Piece::sewn_edge`] with the piece's [`TakenIn`] made before (once for many sides).
+    pub fn sewn_edge_in(&self, span: &EdgeSpan, taken: &TakenIn) -> Option<SewnEdge> {
+        let geometry = self.edge(span)?;
+        let mut runs: Vec<SpanGeometry> = Vec::new();
+        let mut open = false;
+        for (segment, length) in geometry.segments.iter().zip(&geometry.lengths) {
+            if taken.contains(segment.0) {
+                open = false;
+                continue;
+            }
+            if !open {
+                runs.push(SpanGeometry {
+                    segments: Vec::new(),
+                    lengths: Vec::new(),
+                    length: 0.0,
+                });
+                open = true;
+            }
+            let run = runs.last_mut().expect("a run was opened");
+            run.segments.push(*segment);
+            run.lengths.push(*length);
+            run.length += length;
+        }
+        Some(SewnEdge::new(runs))
     }
 
     /// True if the outline goes clockwise on the screen (y down): the inside is on the right of
@@ -455,7 +553,12 @@ impl Project {
             return Err(CommandError::SidesOverlap);
         }
         // The legs of a dart and the folds of a pleat are sewn by it (ticket 47).
-        if crate::darts::side_is_intake(piece_a, &a) || crate::darts::side_is_intake(piece_b, &b) {
+        let sews = |piece: &Piece, span: &EdgeSpan| {
+            piece
+                .sewn_edge(span)
+                .is_some_and(|edge| !edge.runs.is_empty())
+        };
+        if !(sews(piece_a, &a) && sews(piece_b, &b)) {
             return Err(CommandError::SeamOnDart);
         }
         let reversed = piece_a.turns_clockwise(&a) != piece_b.turns_clockwise(&b);
@@ -640,20 +743,15 @@ impl Project {
     }
 
     fn side_snapshot(&self, span: &EdgeSpan) -> Option<SeamSideSnapshot> {
-        let piece = self.piece(span.piece)?;
-        let geometry = piece.edge(span)?;
         // The legs of a dart and the folds of a pleat on the side are not sewn (ticket 47).
-        let intake = piece.intake_segments();
-        let sewn: Vec<usize> = (0..geometry.segments.len())
-            .filter(|&i| !intake.contains(&geometry.segments[i].0))
-            .collect();
+        let edge = self.piece(span.piece)?.sewn_edge(span)?;
         Some(SeamSideSnapshot {
             piece: span.piece,
             from: span.from,
             to: span.to,
             mirrored: span.mirrored,
-            segments: sewn.iter().map(|&i| geometry.segments[i].0).collect(),
-            length: sewn.iter().map(|&i| geometry.lengths[i]).sum(),
+            segments: edge.segments().collect(),
+            length: edge.length,
         })
     }
 }

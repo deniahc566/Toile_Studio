@@ -30,7 +30,6 @@ use crate::piece::{
     PleatLineKind, PleatSize,
 };
 use crate::project::Project;
-use crate::{EdgeSpan, Engine};
 
 /// A number of a dart or a pleat (the error of a value out of its range).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -361,28 +360,9 @@ impl Project {
     }
 }
 
-impl Engine {
-    /// The outline segments (by their start points) of a piece that its darts and pleats take in
-    /// (see `Piece::intake_segments`): a seam of the project over them does not sew them.
-    pub fn intake_segments(&self, piece: PieceId) -> BTreeSet<PointId> {
-        self.piece(piece)
-            .map(Piece::intake_segments)
-            .unwrap_or_default()
-    }
-}
-
 /// The same number but for rounding (a value that the inspector read from a snapshot).
 fn same(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0)
-}
-
-/// True if every segment of a seam side is taken in by a dart or a pleat.
-pub(crate) fn side_is_intake(piece: &Piece, span: &EdgeSpan) -> bool {
-    let intake = piece.intake_segments();
-    !intake.is_empty()
-        && piece
-            .span_segments(span.from, span.to)
-            .is_some_and(|segments| segments.iter().all(|s| intake.contains(s)))
 }
 
 #[cfg(test)]
@@ -390,7 +370,7 @@ mod tests {
     use super::*;
     use crate::edit::SegmentKind;
     use crate::geometry::Point;
-    use crate::{Snapshot, piece::Curve};
+    use crate::{EdgeSpan, Engine, Snapshot, piece::Curve};
     use serde_json::json;
 
     fn p(x: f64, y: f64) -> Point {
@@ -493,10 +473,11 @@ mod tests {
             (snapshot.project.as_ref().unwrap().pieces[0].area - (60_000.0 - 800.0)).abs() < 1e-6
         );
         // Its legs are taken in, and sewn to each other: start → apex with end → apex.
-        assert_eq!(
-            piece.intake_segments(),
-            BTreeSet::from([dart.start, dart.apex])
-        );
+        let taken = piece.taken_in();
+        assert!(taken.contains(dart.start) && taken.contains(dart.apex));
+        let hem = piece.sewn_edge(&EdgeSpan::new(id, c, d)).unwrap();
+        assert_eq!(hem.runs.len(), 2, "the hem on each side of the dart");
+        assert!((hem.length - 280.0).abs() < 1e-9);
         let seams = run_seams(&engine);
         assert_eq!(seams.len(), 1);
         assert_eq!(seams[0].a, EdgeSpan::new(id, dart.start, dart.apex));
@@ -797,7 +778,10 @@ mod tests {
             pleat.points[2],
             pleat.points[3],
         ];
-        assert_eq!(piece.intake_segments(), BTreeSet::from([f, m]));
+        let taken = piece.taken_in();
+        assert!(
+            taken.contains(f) && taken.contains(m) && !taken.contains(q) && !taken.contains(pp)
+        );
         let seams = run_seams(&engine);
         let sides: Vec<(EdgeSpan, EdgeSpan)> = seams.iter().map(|s| (s.a, s.b)).collect();
         let span = |x, y| EdgeSpan::new(id, x, y);

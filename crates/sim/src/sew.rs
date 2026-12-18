@@ -4,11 +4,13 @@
 //! - **Which seams.** [`cloth_seams`] reads `Engine::sewn_seams`: the project's seams, then the
 //!   mirrors that are sewn too (ticket 36: a seam between two folded pieces also sews its mirror
 //!   image), then the seams of the darts and pleats (ticket 47: a dart's legs sewn to each other,
-//!   a pleat's top edge sewn folded), and keeps those whose two sides are on pieces of the cloth (pieces placed on the
-//!   avatar that have a current mesh). A seam whose span no longer resolves is left out (the
-//!   engine removes it after the next command). Nothing derived from seams is saved.
+//!   a pleat's top edge sewn folded), and keeps those whose two sides are on pieces of the cloth
+//!   (pieces placed on the avatar that have a current mesh). A seam whose span no longer resolves
+//!   is left out (the engine removes it after the next command). Nothing derived from seams is
+//!   saved.
 //! - **Over a dart.** A side of a seam of the project over a dart or a pleat skips the segments
-//!   that they take in (`toile_mesher::side_runs`): where the dart is closed, the edge goes on at
+//!   that they take in (`SewnSeam::edge`, in runs; `toile_mesher::side_runs` gives the vertices
+//!   of each run): where the dart is closed, the edge goes on at
 //!   the other leg. The side's vertices jump there ([`SewnSide::jumps`]), and the pairs measure the
 //!   side's length without the jump, so the dart's width does not shift them along the seam.
 //! - **Which vertices.** The meshes of the two sides have the same number of vertices along the
@@ -48,7 +50,7 @@
 //!   seam between two edges of one piece (a dart) does not take the pins off.
 
 use glam::Vec3;
-use toile_engine::{EdgeSpan, Engine, SeamOrigin};
+use toile_engine::{EdgeSpan, Engine, Piece, PieceGeometry, SeamOrigin, SewnSeam, TakenIn};
 use toile_mesher::side_runs;
 
 use crate::energy::spring_gap;
@@ -138,10 +140,19 @@ pub struct ClothSeam {
 /// mirrors, the darts and pleats. A seam whose span does not resolve, or whose vertices are not
 /// on the mesh, is left out.
 pub fn cloth_seams(engine: &Engine, pieces: &[ClothPiece<'_>]) -> Vec<ClothSeam> {
-    let side = |span: &EdgeSpan, against: bool, whole: bool| -> Option<SewnSide> {
+    // The piece, its geometry and its taken-in segments for each piece of the cloth, once.
+    let resolved: Vec<Option<(&Piece, PieceGeometry, TakenIn)>> = pieces
+        .iter()
+        .map(|p| {
+            let piece = engine.piece(p.piece)?;
+            Some((piece, piece.geometry(), piece.taken_in()))
+        })
+        .collect();
+    let side = |seam: &SewnSeam, span: &EdgeSpan, against: bool| -> Option<SewnSide> {
         let index = pieces.iter().position(|p| p.piece == span.piece)?;
-        let piece = engine.piece(span.piece)?;
-        let mut runs = side_runs(piece, &piece.geometry(), pieces[index].mesh, span, whole)?;
+        let (piece, geometry, taken) = resolved[index].as_ref()?;
+        let edge = seam.edge(piece, span, taken)?;
+        let mut runs = side_runs(geometry, pieces[index].mesh, span, &edge)?;
         if against {
             runs.reverse();
             for run in &mut runs {
@@ -166,12 +177,11 @@ pub fn cloth_seams(engine: &Engine, pieces: &[ClothPiece<'_>]) -> Vec<ClothSeam>
         .sewn_seams()
         .iter()
         .filter_map(|seam| {
-            let whole = seam.is_run();
             Some(ClothSeam {
                 origin: seam.origin,
-                a: side(&seam.a, false, whole)?,
+                a: side(seam, &seam.a, false)?,
                 // Side B runs against its direction unless the seam is reversed.
-                b: side(&seam.b, !seam.reversed, whole)?,
+                b: side(seam, &seam.b, !seam.reversed)?,
             })
         })
         .collect()

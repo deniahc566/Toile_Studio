@@ -8,7 +8,7 @@ use toile_engine::geometry::Point;
 use toile_engine::sample::{SampleNames, sample};
 use toile_engine::{Command, EdgeSpan, Engine, PieceId, PointId, Seam};
 use toile_mesher::{
-    Mesh, SeamCounts, mesh, mesh_inputs, mesh_inputs_keeping, side_vertices, span_segments,
+    Mesh, SeamCounts, edge_segments, mesh, mesh_inputs, mesh_inputs_keeping, side_vertices,
 };
 
 fn p(x: f64, y: f64) -> Point {
@@ -42,11 +42,16 @@ fn meshes(engine: &Engine) -> Vec<(PieceId, Mesh)> {
 fn side(engine: &Engine, meshes: &[(PieceId, Mesh)], span: &EdgeSpan) -> Vec<Point> {
     let piece = engine.piece(span.piece).unwrap();
     let mesh = &meshes.iter().find(|(id, _)| *id == span.piece).unwrap().1;
-    side_vertices(piece, &piece.geometry(), mesh, span, false)
-        .unwrap()
-        .iter()
-        .map(|&v| mesh.positions[v as usize])
-        .collect()
+    side_vertices(
+        &piece.geometry(),
+        mesh,
+        span,
+        &piece.sewn_edge(span).unwrap(),
+    )
+    .unwrap()
+    .iter()
+    .map(|&v| mesh.positions[v as usize])
+    .collect()
 }
 
 /// The fraction of the side's length at each vertex (along the vertices).
@@ -330,15 +335,13 @@ fn sides_on_the_mirrored_half_match_and_the_mirror_of_a_seam_matches_too() {
     // The images of a span's segments follow each other in outline order, the other way.
     let piece = engine.piece(front).unwrap();
     let geometry = piece.geometry();
-    let drawn =
-        span_segments(piece, &geometry, &EdgeSpan::new(front, pf[1], pf[3]), false).unwrap();
-    let images = span_segments(
-        piece,
-        &geometry,
-        &EdgeSpan::new(front, pf[1], pf[3]).mirror(),
-        false,
-    )
-    .unwrap();
+    let segments = |span: EdgeSpan| {
+        edge_segments(&geometry, &span, &piece.sewn_edge(&span).unwrap())
+            .unwrap()
+            .concat()
+    };
+    let drawn = segments(EdgeSpan::new(front, pf[1], pf[3]));
+    let images = segments(EdgeSpan::new(front, pf[1], pf[3]).mirror());
     assert_eq!(drawn.len(), 2);
     assert_eq!(images.len(), 2);
     assert!(drawn[1] == drawn[0] + 1 && images[1] == images[0] + 1);

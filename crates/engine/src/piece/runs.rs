@@ -18,7 +18,7 @@ use super::{Curve, Piece};
 use crate::error::CommandError;
 use crate::geometry::Point;
 use crate::id::{DartId, IdSource, PleatId, PointId};
-use crate::seam::EdgeSpan;
+use crate::seam::{EdgeSpan, TakenIn};
 
 /// A dart or a pleat ends at least this far from the ends of its edge, mm; a dart's apex is at
 /// least this far from the other edges.
@@ -279,10 +279,8 @@ impl Piece {
         out
     }
 
-    /// The outline segments (by their start points) that a dart or a pleat takes in: the legs of
-    /// each dart and the two layers of each knife pleat (`F → M → P`). A seam of the project over
-    /// them does not sew them (they are sewn by their dart or pleat, [`Piece::dart_seams`]).
-    pub fn intake_segments(&self) -> BTreeSet<PointId> {
+    /// The outline segments that the darts and pleats take in (see [`TakenIn`]).
+    pub fn taken_in(&self) -> TakenIn {
         let mut out = BTreeSet::new();
         for dart in &self.darts {
             out.extend([dart.start(), dart.apex()]);
@@ -292,7 +290,7 @@ impl Piece {
                 out.extend(if forward { [b, c] } else { [a, b] });
             }
         }
-        out
+        TakenIn::new(out)
     }
 
     /// The seams that close the darts and fold the pleats of this piece: pairs of sides on the
