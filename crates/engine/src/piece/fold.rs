@@ -6,7 +6,8 @@
 //! Only the half is stored (its points, segments, internal lines and notches); the mirrored half
 //! is derived, so an edit on one half changes the other. Everything that uses the shape of a
 //! piece must use the full piece: [`Piece::geometry`] (the full outline with a map back to the
-//! real segments and points, the internal lines and notches of both halves, the fold line) or
+//! real segments and points, the internal lines, notches, darts and pleats of both halves, the
+//! fold line) or
 //! [`Piece::full_path`] (the full outline only). [`Piece::path`] stays the stored half: the edit
 //! rules (area, internal lines inside, notch normals) work on it.
 //!
@@ -24,10 +25,10 @@
 
 use std::collections::BTreeMap;
 
-use super::{Curve, InternalLine, Notch, OutlineSegment, Piece, SegmentAt};
+use super::{Curve, InternalLine, Notch, OutlineSegment, Piece, PleatLine, SegmentAt};
 use crate::error::CommandError;
 use crate::geometry::{Path, Point, Segment};
-use crate::id::{IdSource, InternalLineId, NotchId, PointId};
+use crate::id::{DartId, IdSource, InternalLineId, NotchId, PleatId, PointId};
 
 /// A point farther than this across the fold line (mm) is on the other side.
 const SIDE_TOLERANCE: f64 = 1e-6;
@@ -140,6 +141,31 @@ pub struct FullNotch {
     pub inward: Point,
 }
 
+/// A dart of the full piece (ticket 47): a real dart (whose points are in order), or the mirror
+/// image of one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FullDart {
+    pub dart: DartId,
+    pub mirrored: bool,
+    /// The middle of its opening on the edge line and its apex (its centre line), and the ends of
+    /// its legs on the edge, mm.
+    pub middle: Point,
+    pub apex: Point,
+    pub start: Point,
+    pub end: Point,
+}
+
+/// A pleat of the full piece (ticket 47): a real pleat (whose points are in order), or the mirror
+/// image of one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FullPleat {
+    pub pleat: PleatId,
+    pub mirrored: bool,
+    /// Its fold and placement lines and its direction marks, as in `PleatShape`, mm.
+    pub lines: Vec<PleatLine>,
+    pub arrows: Vec<(Point, Point)>,
+}
+
 /// The shape of a whole piece: what every consumer of a piece's geometry uses (the canvas, the
 /// sizes in the inspector, the hit tests, the mesher, and later the 3D view and the export). For
 /// a piece without a fold line it is the stored outline, internal lines and notches; for a folded
@@ -156,6 +182,10 @@ pub struct PieceGeometry {
     pub internal_lines: Vec<FullLine>,
     /// The real notches, then their images.
     pub notches: Vec<FullNotch>,
+    /// The real darts, then their images (ticket 47).
+    pub darts: Vec<FullDart>,
+    /// The real pleats, then their images (ticket 47).
+    pub pleats: Vec<FullPleat>,
     /// The fold line (the two ends of the fold segment), mm, or `None`.
     pub fold: Option<(Point, Point)>,
 }
@@ -220,9 +250,9 @@ impl Piece {
             .map_or_else(|| self.path(), |(path, _)| path)
     }
 
-    /// The shape of the whole piece (see [`PieceGeometry`]).
-    pub fn geometry(&self) -> PieceGeometry {
-        let (outline, segments) = self.full_outline().unwrap_or_else(|| {
+    /// The full outline with where each of its segments comes from (see [`PieceGeometry`]).
+    pub(super) fn full_outline_segments(&self) -> (Path, Vec<FullSegment>) {
+        self.full_outline().unwrap_or_else(|| {
             let segments = self
                 .outline
                 .iter()
@@ -233,7 +263,12 @@ impl Piece {
                 })
                 .collect();
             (self.path(), segments)
-        });
+        })
+    }
+
+    /// The shape of the whole piece (see [`PieceGeometry`]).
+    pub fn geometry(&self) -> PieceGeometry {
+        let (outline, segments) = self.full_outline_segments();
         let internal_lines = self
             .line_images()
             .into_iter()
@@ -258,6 +293,8 @@ impl Piece {
             segments,
             internal_lines,
             notches,
+            darts: self.dart_images(),
+            pleats: self.pleat_images(),
             fold: self.mirror().and(self.fold_line()),
         }
     }
@@ -409,6 +446,76 @@ impl Piece {
         }
         out
     }
+
+    /// Each dart whose points are in order, then for a folded piece the image of each one
+    /// (ticket 47).
+    pub fn dart_images(&self) -> Vec<FullDart> {
+        let mut out: Vec<FullDart> = self
+            .dart_shapes()
+            .map(|(dart, shape)| FullDart {
+                dart: dart.id(),
+                mirrored: false,
+                middle: shape.middle,
+                apex: shape.apex,
+                start: shape.start,
+                end: shape.end,
+            })
+            .collect();
+        if let Some(mirror) = self.mirror() {
+            let images: Vec<_> = out
+                .iter()
+                .map(|dart| FullDart {
+                    dart: dart.dart,
+                    mirrored: true,
+                    middle: mirror.point(dart.middle),
+                    apex: mirror.point(dart.apex),
+                    start: mirror.point(dart.start),
+                    end: mirror.point(dart.end),
+                })
+                .collect();
+            out.extend(images);
+        }
+        out
+    }
+
+    /// Each pleat whose points are in order, then for a folded piece the image of each one
+    /// (ticket 47).
+    pub fn pleat_images(&self) -> Vec<FullPleat> {
+        let mut out: Vec<FullPleat> = self
+            .pleat_shapes()
+            .map(|(pleat, shape)| FullPleat {
+                pleat: pleat.id(),
+                mirrored: false,
+                lines: shape.lines,
+                arrows: shape.arrows,
+            })
+            .collect();
+        if let Some(mirror) = self.mirror() {
+            let images: Vec<_> = out
+                .iter()
+                .map(|pleat| FullPleat {
+                    pleat: pleat.pleat,
+                    mirrored: true,
+                    lines: pleat
+                        .lines
+                        .iter()
+                        .map(|line| PleatLine {
+                            from: mirror.point(line.from),
+                            to: mirror.point(line.to),
+                            ..*line
+                        })
+                        .collect(),
+                    arrows: pleat
+                        .arrows
+                        .iter()
+                        .map(|&(a, b)| (mirror.point(a), mirror.point(b)))
+                        .collect(),
+                })
+                .collect();
+            out.extend(images);
+        }
+        out
+    }
 }
 
 /// The edits of the fold (the commands are in `crate::fold`).
@@ -419,7 +526,8 @@ impl Piece {
         let index = self
             .segment_index(segment)
             .ok_or(CommandError::FoldNotValid)?;
-        if self.outline[index].curve != Curve::Line {
+        // Not a leg of a dart or a fold of a pleat either (ticket 47).
+        if self.outline[index].curve != Curve::Line || self.run_segments().contains(&segment) {
             return Err(CommandError::FoldNotValid);
         }
         if self.fold == Some(segment) {
@@ -486,6 +594,12 @@ impl Piece {
         if self.outline[index].curve != Curve::Line {
             return Err(format!("the fold segment {} is not a line", fold.0));
         }
+        if self.run_segments().contains(&fold) {
+            return Err(format!(
+                "the fold segment {} is in a dart or a pleat",
+                fold.0
+            ));
+        }
         if self.mirror().is_none() {
             return Err(format!("the fold segment {} has no length", fold.0));
         }
@@ -498,8 +612,8 @@ impl Piece {
 
     /// The piece unfolded: a normal piece with the full outline. The real points, segments,
     /// internal lines and notches keep their IDs; the mirrored half gets new points, and copies of
-    /// the internal lines and notches with new IDs (from `ids`, in outline order, then notches,
-    /// then lines). The name, grainline and mesh edge length stay. A piece without a fold comes
+    /// the internal lines and notches with new IDs (from `ids`, in outline order, then the images
+    /// of the darts and pleats, then notches, then lines). The name, grainline and mesh edge length stay. A piece without a fold comes
     /// back unchanged. Also the new point of each outline point's image (the two fold ends are
     /// their own images), for the seams on the mirrored half (ticket 36).
     pub(crate) fn unfolded(&self, ids: &mut IdSource) -> (Piece, BTreeMap<PointId, PointId>) {
@@ -539,6 +653,8 @@ impl Piece {
         piece.points.insert(fold_start, self.points[&fold_start]);
         piece.outline.splice(index..=index, chain);
         piece.prune_allowance();
+        // The darts and pleats of the half get their images (ticket 47).
+        piece.mirror_runs(&images, ids);
         // Each notch on a real segment gets an image on the reversed image of that segment.
         for notch in &self.notches {
             let Some(at) = self

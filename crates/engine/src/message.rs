@@ -85,13 +85,16 @@ impl fmt::Display for Message {
 
 /// The labels of the undo steps (`Snapshot::undo`, `Snapshot::redo`).
 pub const UNDO_LABELS: &[&str] = &[
+    "undo.addDart",
     "undo.addFabric",
     "undo.addInternalLine",
     "undo.addMeasuredFabric",
     "undo.addNotch",
     "undo.addPiece",
+    "undo.addPleat",
     "undo.addPoint",
     "undo.centerGrainline",
+    "undo.changeDart",
     "undo.changeFabric",
     "undo.changeFabricColor",
     "undo.changeGrainAngle",
@@ -99,11 +102,15 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.changeMannequin",
     "undo.changeMeshEdgeLength",
     "undo.changePlacement",
+    "undo.changePleat",
     "undo.changeSeamAllowance",
     "undo.changeSegmentAllowance",
     "undo.changeToCurve",
     "undo.changeToLine",
     "undo.clearFoldLine",
+    "undo.deleteDart",
+    "undo.deleteDarts",
+    "undo.deleteDartsAndPleats",
     "undo.deleteFabric",
     "undo.deleteInternalLine",
     "undo.deleteInternalLines",
@@ -111,6 +118,8 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.deleteNotches",
     "undo.deletePiece",
     "undo.deletePieces",
+    "undo.deletePleat",
+    "undo.deletePleats",
     "undo.deletePoint",
     "undo.deletePoints",
     "undo.deleteSeam",
@@ -118,8 +127,10 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.drawGrainline",
     "undo.edit",
     "undo.flipSeam",
+    "undo.moveDart",
     "undo.moveHandle",
     "undo.moveNotch",
+    "undo.movePleat",
     "undo.movePoint",
     "undo.movePoints",
     "undo.placePiece",
@@ -145,6 +156,7 @@ pub fn keys() -> Vec<&'static str> {
     keys.extend_from_slice(crate::fabric::VALUE_KEYS);
     keys.extend_from_slice(crate::measure::KEYS);
     keys.extend_from_slice(crate::mannequin::VALUE_KEYS);
+    keys.extend_from_slice(crate::darts::VALUE_KEYS);
     keys
 }
 

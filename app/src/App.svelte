@@ -10,6 +10,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import ZoomIn from '@lucide/svelte/icons/zoom-in';
   import ZoomOut from '@lucide/svelte/icons/zoom-out';
   import {
+    DartIcon,
     DrawIcon,
     GrainlineIcon,
     Inspector,
@@ -21,6 +22,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     MenuItem,
     MenuSeparator,
     NotchIcon,
+    PleatIcon,
     Prop,
     SelectIcon,
     SewIcon,
@@ -48,6 +50,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import { MeshStore } from './mesh/meshes.svelte.js';
   import PointPanel from './PointPanel.svelte';
   import MarksPanel from './MarksPanel.svelte';
+  import DartsPanel from './DartsPanel.svelte';
   import SeamsPanel from './SeamsPanel.svelte';
   import SimulationMenu from './SimulationMenu.svelte';
   import { Seams } from './seams.svelte.js';
@@ -128,6 +131,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
     { id: 'sew', label: t('tool.sew'), icon: SewIcon, shortcut: 'S' },
     { id: 'line', label: t('tool.line'), icon: InternalLineIcon, shortcut: 'I' },
     { id: 'notch', label: t('tool.notch'), icon: NotchIcon, shortcut: 'N' },
+    { id: 'dart', label: t('tool.dart'), icon: DartIcon, shortcut: 'D' },
+    { id: 'pleat', label: t('tool.pleat'), icon: PleatIcon, shortcut: 'K' },
     { id: 'grain', label: t('tool.grain'), icon: GrainlineIcon, shortcut: 'G' },
   ]);
   const toolLabel = $derived(tools.find((t) => t.id === patternView.tools.tool)?.label ?? '');
@@ -427,6 +432,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
         <PiecesPanel {editor} {myFabrics} />
         <PointPanel {editor} />
         <MarksPanel {editor} />
+        <DartsPanel {editor} />
         <SeamsPanel {seams} onselect={() => editor.clearSelection()} />
         <FabricPanel {editor} {engine} {myFabrics} />
         <MeshPanel {editor} {engine} {meshes} />

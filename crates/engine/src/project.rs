@@ -105,6 +105,12 @@ impl Project {
             Command::AddSeam { .. } | Command::FlipSeam { .. } | Command::DeleteSeams { .. } => {
                 self.apply_seam(command, ids)
             }
+            // Darts and pleats (ticket 47): darts.rs.
+            darts @ (Command::AddDart { .. }
+            | Command::SetDart { .. }
+            | Command::AddPleat { .. }
+            | Command::SetPleat { .. }
+            | Command::DeleteDartsAndPleats { .. }) => self.apply_darts(darts, ids),
             // Internal lines, notches and the grainline (ticket 08): marks.rs.
             marks @ (Command::AddInternalLine { .. }
             | Command::DeleteInternalLines { .. }
@@ -220,6 +226,8 @@ fn piece_snapshot(piece: &Arc<Piece>, fabrics: &[crate::fabric::Fabric]) -> Piec
         fold: piece.fold(),
         allowance: crate::allowance::allowance_snapshot(piece),
         fabric: piece.fabric(),
+        darts: crate::darts::dart_snapshots(piece),
+        pleats: crate::darts::pleat_snapshots(piece),
     }
 }
 

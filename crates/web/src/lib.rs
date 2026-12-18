@@ -21,6 +21,7 @@ mod gpu;
 mod meshes;
 mod pattern_allowance;
 mod pattern_canvas;
+mod pattern_darts;
 mod pattern_edit;
 mod pattern_fold;
 mod pattern_marks;
@@ -62,6 +63,15 @@ export type NotchId = number;
 
 /** A stable fabric ID (ticket 18), from the same counter. */
 export type FabricId = number;
+
+/** A stable dart ID (ticket 47), from the same counter. */
+export type DartId = number;
+
+/** A stable pleat ID (ticket 47), from the same counter. */
+export type PleatId = number;
+
+/** A knife pleat (one fold) or a box pleat (two folds that turn away from each other). */
+export type PleatKind = "knife" | "box";
 
 /** The physical properties of a fabric (ticket 18): the solver's units, except bending. */
 export interface FabricProperties {
@@ -166,6 +176,16 @@ export type Command =
   | { type: "clearFold"; piece: PieceId }
   /** A folded piece becomes a normal piece with the full outline; the mirrored half gets new IDs. */
   | { type: "unfold"; piece: PieceId }
+  /** A dart on a straight outline segment (ticket 47): its middle `position` mm from the segment's start point, `width` mm between its legs, its apex `length` mm into the piece, turned `angle` degrees from square to the edge (positive toward the segment's end). One undo step. */
+  | { type: "addDart"; segment: PointId; position: number; width: number; length: number; angle: number }
+  /** New numbers for a dart (`position` from the start of its edge: the outline point before the dart). A drag along its edge sends it in a gesture. */
+  | { type: "setDart"; dart: DartId; position: number; width: number; length: number; angle: number }
+  /** A pleat on a straight outline segment (ticket 47): its middle `position` mm from the segment's start point, `depth` mm between its fold lines, the fold lines `length` mm into the piece. `reverse`: a knife pleat folds toward the segment's start, a box pleat is inverted. One undo step. */
+  | { type: "addPleat"; segment: PointId; position: number; kind: PleatKind; depth: number; length: number; reverse?: boolean }
+  /** New numbers for a pleat (`position` from the start of its edge). Another kind gets new points. */
+  | { type: "setPleat"; pleat: PleatId; position: number; kind: PleatKind; depth: number; length: number; reverse?: boolean }
+  /** Delete darts and pleats: each dart closes, each edge is one segment again. One undo step for all of them. */
+  | { type: "deleteDartsAndPleats"; darts?: DartId[]; pleats?: PleatId[] }
   /** The target edge length of the pieces' meshes, mm (5 to 100). One undo step. */
   | { type: "setMeshEdgeLength"; pieces: PieceId[]; length: number }
   /** Put pieces on an arrangement point of the avatar (ticket 14; point null: each on the point its name suggests). A placed piece keeps its offset, rotation and flip; its shift goes back to 0. */
@@ -276,6 +296,42 @@ export interface PieceSnapshot {
   allowance: AllowanceSnapshot;
   /** The fabric of the piece (ticket 18), or null: the default fabric (defaultFabricPreset()). */
   fabric: FabricId | null;
+  /** The darts and pleats (ticket 47), in the order they were added. */
+  darts: DartSnapshot[];
+  pleats: PleatSnapshot[];
+}
+
+/** A dart (ticket 47): three outline points in a row (its legs meet at the apex) and its numbers, mm and degrees. Its edge runs from the outline point before the dart to the point after it. */
+export interface DartSnapshot {
+  id: DartId;
+  piece: PieceId;
+  /** The length of its edge line. */
+  edgeLength: number;
+  /** From the start of its edge along it to the middle of the dart. */
+  position: number;
+  /** Between the legs on the edge. */
+  width: number;
+  /** From the middle on the edge to the apex. */
+  length: number;
+  /** The turn of the apex from square to the edge, degrees (positive toward the edge's end). */
+  angle: number;
+}
+
+/** A pleat (ticket 47): outline points on an edge and its numbers, mm. Its edge runs from the outline point before its points to the point after them. */
+export interface PleatSnapshot {
+  id: PleatId;
+  piece: PieceId;
+  kind: PleatKind;
+  /** A knife pleat folds toward the start of its edge; a box pleat is inverted. */
+  reverse: boolean;
+  points: PointId[];
+  edgeLength: number;
+  /** From the start of its edge along it to the middle of the pleat. */
+  position: number;
+  /** Between two fold lines. */
+  depth: number;
+  /** The length of the fold lines as given (inside the piece they can be shorter). */
+  length: number;
 }
 
 /** An open path of its own points inside the piece. Its points and segments have the shape of the outline's. */

@@ -18,6 +18,7 @@
 mod allowance;
 mod command;
 mod curve;
+mod darts;
 mod document;
 pub mod draft;
 mod edit;
@@ -50,6 +51,7 @@ pub use allowance::{
     SNAPSHOT_TOLERANCE, SegmentAllowanceSnapshot,
 };
 pub use command::Command;
+pub use darts::{DartSnapshot, DartValue, PleatSnapshot, RunImages};
 pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
 pub use edit::{HandleEnd, SegmentKind};
 pub use error::{CommandError, MAX_NAME_LENGTH};
@@ -59,9 +61,9 @@ pub use fabric::{
 };
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
-pub use id::{FabricId, InternalLineId, NotchId, PieceId, PointId, SeamId};
+pub use id::{DartId, FabricId, InternalLineId, NotchId, PieceId, PleatId, PointId, SeamId};
 pub use mannequin::check_mannequin;
-pub use marks::{NotchHit, OutlineHit};
+pub use marks::{NotchHit, OutlineHit, RunHit};
 pub use measure::{
     FABRIC_TYPES, FabricMeasurements, FabricType, HangingTest, MeasuredValues, MeasurementError,
     MeasurementField,
@@ -70,15 +72,19 @@ pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDG
 pub use message::Message;
 pub use offset::{AllowanceError, MITER_LIMIT};
 pub use piece::{
-    AUTOMATIC_LENGTH, Allowance, Curve, FullLine, FullNotch, FullSegment, GrainPlacement,
-    Grainline, InternalLine, MIN_AREA, MIN_GRAIN_LENGTH, MIN_SEGMENT_LENGTH, Mirror, NOTCH_DEPTH,
-    Notch, ON_OUTLINE_TOLERANCE, OutlineSegment, Piece, PieceGeometry, normalize_angle,
+    AUTOMATIC_LENGTH, Allowance, Curve, DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape,
+    DartSize, EDGE_MARGIN, EdgeLine, FullDart, FullLine, FullNotch, FullPleat, FullSegment,
+    GrainPlacement, Grainline, InternalLine, MIN_AREA, MIN_GRAIN_LENGTH, MIN_SEGMENT_LENGTH,
+    Mirror, NOTCH_DEPTH, Notch, ON_OUTLINE_TOLERANCE, OutlineSegment, PLEAT_DEPTH, PLEAT_LENGTH,
+    Piece, PieceGeometry, Pleat, PleatKind, PleatLine, PleatLineKind, PleatShape, PleatSize, Run,
+    normalize_angle,
 };
 pub use placement::{
     DEFAULT_OFFSET_MM, MAX_OFFSET_MM, MAX_SHIFT_MM, MIN_OFFSET_MM, Placement, placed_positions,
 };
 pub use seam::{
-    EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamSideSnapshot, SeamSnapshot, SpanGeometry,
+    EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamOrigin, SeamSideSnapshot, SeamSnapshot,
+    SewnEdge, SewnSeam, SpanGeometry, TakenIn,
 };
 pub use snapshot::{
     GrainlineSnapshot, InternalLineSnapshot, NotchSnapshot, PieceSnapshot, PointSnapshot,
@@ -931,6 +937,56 @@ mod tests {
                 },
                 json!({ "type": "addMeasuredFabric", "name": "Linen", "measurements": { "date": "2026-12-16", "fabricType": "medium-woven", "square": 1.85, "overhangWarp": 50.0, "overhangWeft": 44.0, "stretchWarp": { "mass": 500.0, "length": 102.5 }, "stretchWeft": { "mass": 500.0, "length": 104.0 }, "bias": { "mass": 25.0, "length": 102.0 } }, "thickness": 0.3, "friction": 0.35, "pieces": [1] }),
             ),
+            // Darts and pleats (ticket 47).
+            (
+                Command::AddDart {
+                    segment: PointId(4),
+                    position: 100.0,
+                    width: 20.0,
+                    length: 80.0,
+                    angle: 0.0,
+                },
+                json!({ "type": "addDart", "segment": 4, "position": 100.0, "width": 20.0, "length": 80.0, "angle": 0.0 }),
+            ),
+            (
+                Command::SetDart {
+                    dart: DartId(9),
+                    position: 120.0,
+                    width: 24.0,
+                    length: 90.0,
+                    angle: -10.0,
+                },
+                json!({ "type": "setDart", "dart": 9, "position": 120.0, "width": 24.0, "length": 90.0, "angle": -10.0 }),
+            ),
+            (
+                Command::AddPleat {
+                    segment: PointId(4),
+                    position: 100.0,
+                    kind: PleatKind::Knife,
+                    depth: 20.0,
+                    length: 120.0,
+                    reverse: false,
+                },
+                json!({ "type": "addPleat", "segment": 4, "position": 100.0, "kind": "knife", "depth": 20.0, "length": 120.0, "reverse": false }),
+            ),
+            (
+                Command::SetPleat {
+                    pleat: PleatId(10),
+                    position: 90.0,
+                    kind: PleatKind::Box,
+                    depth: 15.0,
+                    length: 100.0,
+                    reverse: true,
+                },
+                json!({ "type": "setPleat", "pleat": 10, "position": 90.0, "kind": "box", "depth": 15.0, "length": 100.0, "reverse": true }),
+            ),
+            (
+                Command::DeleteDartsAndPleats {
+                    darts: vec![DartId(9)],
+                    pleats: vec![PleatId(10)],
+                },
+                json!({ "type": "deleteDartsAndPleats", "darts": [9], "pleats": [10] }),
+            ),
         ];
         for (command, wire) in cases {
             assert_eq!(serde_json::to_value(&command).unwrap(), wire);
@@ -1018,7 +1074,9 @@ mod tests {
                         "placement": null,
                         "fold": null,
                         "allowance": { "width": 10.0, "segments": [], "error": null },
-                        "fabric": null
+                        "fabric": null,
+                        "darts": [],
+                        "pleats": []
                     }],
                     "seams": [],
                     "fabrics": [],
@@ -1153,6 +1211,15 @@ mod tests {
             CommandError::FabricValueNotValid(fabric::FabricValue::Shear),
             CommandError::MeasurementNotValid(measurement),
             CommandError::MannequinNotValid(toile_avatar::Measurement::Hip),
+            CommandError::DartNotFound(DartId(1)),
+            CommandError::PleatNotFound(PleatId(1)),
+            CommandError::NotStraight,
+            CommandError::NotOnSegment,
+            CommandError::DartOutside,
+            CommandError::OnFoldSegment,
+            CommandError::OnDartOrPleat,
+            CommandError::DartValueNotValid(DartValue::Angle),
+            CommandError::SeamOnDart,
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

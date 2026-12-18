@@ -22,7 +22,7 @@ Toile runs in a browser and on iPad (Safari, iPadOS 26 or later). Every interact
 
 ## Keyboard
 
-- Every command is in the menu bar with a shortcut. Tools have single-key shortcuts (V select, P draw, L internal line, D dart, N notch, S sew, G grainline).
+- Every command is in the menu bar with a shortcut. Tools have single-key shortcuts (V select, P draw, L internal line, D dart, K pleat, N notch, S sew, G grainline).
 - Undo and redo: ⌘Z and ⇧⌘Z (Ctrl on Windows and Linux).
 - Tab moves through the chrome. The canvases take focus as one element; arrow keys move the selection by 1 mm (Shift: 10 mm).
 - On iPad with a Magic Keyboard, the same shortcuts work.
