@@ -600,8 +600,27 @@ impl ContactList {
     }
 }
 
+/// The numbers of a cloth contact between slots `a` and `b` (the first slot of each side): the
+/// contact distance (`radius`: the sum of their radii), the smaller stiffness and the mean
+/// friction. `contact_pair` in `solver.wgsl`.
+pub fn pair(contacts: &[Contact], a: u32, b: u32) -> Contact {
+    let (ca, cb) = (&contacts[a as usize], &contacts[b as usize]);
+    Contact {
+        distance: 0.0,
+        friction: 0.5 * (ca.friction + cb.friction),
+        stiffness: ca.stiffness.min(cb.stiffness),
+        radius: ca.radius + cb.radius,
+    }
+}
+
 impl ClothContact {
-    /// The gap `Σ wⱼ xⱼ` of the contact's slots at `x` (`at(slot)`).
+    /// The numbers of the contact ([`pair`] of its slots 0 and 2).
+    pub fn pair(&self, contacts: &[Contact]) -> Contact {
+        pair(contacts, self.v[0], self.v[2])
+    }
+
+    /// The gap `Σ wⱼ xⱼ` of the contact's slots at `x` (`at(slot)`; `weighted` in
+    /// `solver.wgsl`).
     pub fn gap(&self, at: impl Fn(u32) -> Vec3) -> Vec3 {
         at(self.v[0]) * self.w[0]
             + at(self.v[1]) * self.w[1]
@@ -626,16 +645,12 @@ impl Contacts<'_> {
         let Some(c) = self.contacts.first() else {
             return motion;
         };
-        let (c0, c2) = (&contacts[c.v[0] as usize], &contacts[c.v[2] as usize]);
-        if !(self.first < c0.radius + c2.radius + crate::body::CONTACT_RANGE) {
+        let pair = c.pair(contacts);
+        if !(self.first < pair.radius + crate::body::CONTACT_RANGE) {
             return motion;
         }
         let n = Vec3::from_array(c.n);
         let n = if c.w[c.corner as usize] < 0.0 { -n } else { n };
-        let pair = Contact {
-            friction: 0.5 * (c0.friction + c2.friction),
-            ..*c0
-        };
         crate::energy::contact_start(motion, gravity, n.extend(0.0), &pair)
     }
 }
@@ -920,10 +935,7 @@ impl ClothContacts {
         self.active
             .iter()
             .flat_map(|&i| self.list(i as usize).contacts)
-            .filter(|c| {
-                let r = contacts[c.v[0] as usize].radius + contacts[c.v[2] as usize].radius;
-                c.distance(x) < r
-            })
+            .filter(|c| c.distance(x) < c.pair(contacts).radius)
             .count()
     }
 }
@@ -1179,10 +1191,6 @@ struct RestPoint {
 }
 
 impl Scene<'_> {
-    fn radius(&self, slot: u32) -> f32 {
-        self.setup.contacts[slot as usize].radius
-    }
-
     /// The point of slots `v` with the weights `1 − s − t`, `s`, `t` (its pattern position
     /// `v[0] + (v[1] − v[0]) s + (v[2] − v[0]) t`): `rest_point` in `solver.wgsl`.
     fn rest_point(&self, v: [u32; 3], s: f32, t: f32) -> RestPoint {
@@ -1277,7 +1285,7 @@ impl Scene<'_> {
         let ac = c - a;
         let g = x - (a + ab * wb + ac * wc);
         let gg = g.dot(g);
-        let r = self.radius(p) + self.radius(v[0]);
+        let r = pair(&self.setup.contacts, p, v[0]).radius;
         let reach = REACH * r;
         let far = reach + margin;
         if !(gg < far * far) {
@@ -1365,7 +1373,7 @@ impl Scene<'_> {
         }
         let g = (p1 + d1 * s) - (p2 + d2 * t);
         let gg = g.dot(g);
-        let r = self.radius(e[0]) + self.radius(f[0]);
+        let r = pair(&self.setup.contacts, e[0], f[0]).radius;
         let reach = REACH * r;
         let far = reach + margin;
         if !(gg < far * far) {
@@ -1761,26 +1769,21 @@ pub fn add_cloth_contacts(
         let corner = contact.corner as usize;
         let wi = contact.w[corner];
         let n = Vec3::from_array(contact.n);
-        let at = |k: usize| {
-            let s = contact.v[k];
-            if k == corner {
+        // The slot itself, the others of its colour from the snapshot (the slots of a contact
+        // are four different ones).
+        let own = contact.v[corner];
+        let gap = contact.gap(|s| {
+            if s == own {
                 xi
             } else if colour.contains(&s) {
                 snapshot[s as usize]
             } else {
                 x[s as usize]
             }
-        };
-        let gap = at(0) * contact.w[0]
-            + at(1) * contact.w[1]
-            + at(2) * contact.w[2]
-            + at(3) * contact.w[3];
+        });
         let d = n.dot(gap);
-        let (c0, c2) = (
-            &contacts[contact.v[0] as usize],
-            &contacts[contact.v[2] as usize],
-        );
-        let r = c0.radius + c2.radius;
+        let pair = contact.pair(contacts);
+        let r = pair.radius;
         let ahead = match free {
             Some(step) => d + n.dot(step) * wi,
             None => d,
@@ -1798,19 +1801,16 @@ pub fn add_cloth_contacts(
             }
         }
         let share = 1.0 / moving.max(1) as f32;
-        let k = c0.stiffness.min(c2.stiffness);
+        let k = pair.stiffness;
         let depth = r - d;
         force += n * (k * depth * wi * share);
         hessian += crate::energy::outer(n, n * (k * wi * wi));
         let lambda = k * depth.max(0.0).min(r);
-        let mu = 0.5 * (c0.friction + c2.friction);
+        let mu = pair.friction;
         if !(lambda > 0.0 && mu > 0.0) {
             continue;
         }
-        let before = previous[contact.v[0] as usize] * contact.w[0]
-            + previous[contact.v[1] as usize] * contact.w[1]
-            + previous[contact.v[2] as usize] * contact.w[2]
-            + previous[contact.v[3] as usize] * contact.w[3];
+        let before = contact.gap(|s| previous[s as usize]);
         let dg = gap - before;
         let u = dg - n * n.dot(dg);
         let slip = u.dot(u).sqrt();

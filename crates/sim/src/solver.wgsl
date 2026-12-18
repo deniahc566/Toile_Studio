@@ -382,6 +382,19 @@ fn keep_out(step: vec3<f32>, o: vec4<f32>, c: Contact) -> vec3<f32> {
     return step;
 }
 
+// collide.rs `pair`: the numbers of a cloth contact between slots a and b (ticket 46): radius
+// the contact distance (the sum), the smaller stiffness, the mean friction.
+fn contact_pair(a: u32, b: u32) -> Contact {
+    let ca = contacts[a];
+    let cb = contacts[b];
+    return Contact(0.0, 0.5 * (ca.friction + cb.friction), min(ca.stiffness, cb.stiffness), ca.radius + cb.radius);
+}
+
+// collide.rs `ClothContact::gap`: Σ wⱼ xⱼ.
+fn weighted(a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, d: vec3<f32>, w: vec4<f32>) -> vec3<f32> {
+    return a * w.x + b * w.y + c * w.z + d * w.w;
+}
+
 // ---------------------------------------------------------------------------------------------
 // 1. Predict: the inertia target and the start point of the iterations (cpu.rs, step 1).
 
@@ -420,15 +433,12 @@ fn predict(@builtin(global_invocation_id) id: vec3<u32>) {
             let cv = collisions[base + 1u];
             let cw = bitcast<vec4<f32>>(collisions[base + 2u]);
             let cn = collisions[base + 3u];
-            let c0 = contacts[cv.x];
-            let c2 = contacts[cv.z];
-            if bitcast<f32>(head.y) < c0.radius + c2.radius + body.contact.z {
+            let pair = contact_pair(cv.x, cv.z);
+            if bitcast<f32>(head.y) < pair.radius + body.contact.z {
                 var n = bitcast<vec3<f32>>(cn.xyz);
                 if cw[cn.w] < 0.0 {
                     n = -n;
                 }
-                var pair = c0;
-                pair.friction = 0.5 * (c0.friction + c2.friction);
                 first = x + contact_start(first - x, gravity, vec4<f32>(n, 0.0), pair);
             }
         }
@@ -610,12 +620,11 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
                 let n = bitcast<vec3<f32>>(cn.xyz);
                 let corner = cn.w;
                 let wi = cw[corner];
-                let gap = contact_slot(cv.x, 0u, corner, xi) * cw.x + contact_slot(cv.y, 1u, corner, xi) * cw.y
-                    + contact_slot(cv.z, 2u, corner, xi) * cw.z + contact_slot(cv.w, 3u, corner, xi) * cw.w;
+                let gap = weighted(contact_slot(cv.x, 0u, corner, xi), contact_slot(cv.y, 1u, corner, xi),
+                    contact_slot(cv.z, 2u, corner, xi), contact_slot(cv.w, 3u, corner, xi), cw);
                 let d = dot(n, gap);
-                let c0 = contacts[cv.x];
-                let c2 = contacts[cv.z];
-                let r = c0.radius + c2.radius;
+                let pair = contact_pair(cv.x, cv.z);
+                let r = pair.radius;
                 var ahead = d;
                 if free.w != 0.0 {
                     ahead = d + dot(n, free.xyz) * wi;
@@ -631,17 +640,17 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
                     }
                 }
                 let share = 1.0 / f32(max(moving, 1u));
-                let kc = min(c0.stiffness, c2.stiffness);
+                let kc = pair.stiffness;
                 let depth = r - d;
                 force += n * (kc * depth * wi * share);
                 hessian += outer(n, n * (kc * wi * wi));
                 let lambda = kc * min(max(depth, 0.0), r);
-                let mu = 0.5 * (c0.friction + c2.friction);
+                let mu = pair.friction;
                 if !(lambda > 0.0 && mu > 0.0) {
                     continue;
                 }
-                let before = slots[cv.x].previous.xyz * cw.x + slots[cv.y].previous.xyz * cw.y
-                    + slots[cv.z].previous.xyz * cw.z + slots[cv.w].previous.xyz * cw.w;
+                let before = weighted(slots[cv.x].previous.xyz, slots[cv.y].previous.xyz, slots[cv.z].previous.xyz,
+                    slots[cv.w].previous.xyz, cw);
                 let dg = gap - before;
                 let u = dg - n * dot(n, dg);
                 let slip = sqrt(dot(u, u));
@@ -1456,7 +1465,7 @@ fn vertex_triangle(p: u32, t: u32, margin: f32) -> Found {
     let ac = c - a;
     let g = x - (a + ab * near.v + ac * near.w);
     let gg = dot(g, g);
-    let r = contacts[p].radius + contacts[v.x].radius;
+    let r = contact_pair(p, v.x).radius;
     let reach = REACH * r;
     let far = reach + margin;
     if !(gg < far * far) {
@@ -1546,7 +1555,7 @@ fn edge_edge(ea: u32, eb: u32, fa: u32, fb: u32, margin: f32) -> Found {
     }
     let g = (p1 + d1 * s) - (p2 + d2 * t);
     let gg = dot(g, g);
-    let r = contacts[e.x].radius + contacts[f.x].radius;
+    let r = contact_pair(e.x, f.x).radius;
     let reach = REACH * r;
     let far = reach + margin;
     if !(gg < far * far) {
@@ -1641,8 +1650,7 @@ fn measure_first(i: u32) {
     }
     let v = collisions[base + 1u];
     let w = bitcast<vec4<f32>>(collisions[base + 2u]);
-    let gap = positions[v.x].xyz * w.x + positions[v.y].xyz * w.y + positions[v.z].xyz * w.z
-        + positions[v.w].xyz * w.w;
+    let gap = weighted(positions[v.x].xyz, positions[v.y].xyz, positions[v.z].xyz, positions[v.w].xyz, w);
     collisions[base].y = bitcast<u32>(dot(bitcast<vec3<f32>>(collisions[base + 3u].xyz), gap));
 }
 
