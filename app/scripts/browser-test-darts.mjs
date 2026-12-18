@@ -5,7 +5,8 @@
 // darted bodice (the sample `darted-bodice`, made by the engine in node) is opened with File > Open
 // file and simulated on the avatar.
 import assert from 'node:assert/strict';
-import { openProjectFile, sampleFile } from './node-engine.mjs';
+import { openFile, showInspector } from './browser-test-window.mjs';
+import { sampleFile } from './node-engine.mjs';
 
 const SQUARE = [[-60, -60], [60, -60], [60, 60], [-60, 60]];
 const TOUCH_CONTEXT = { viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, hasTouch: true };
@@ -169,6 +170,8 @@ export async function dartChecks(h) {
 
   await check('Dart and Pleat with a finger and the Pencil (tickets 06, 23, 43): a tap adds the default dart, a finger drags it along its edge, the Pencil drags its apex, Cancel stops it', async () => {
     const { context, page, problems, info } = await openSquare(TOUCH_CONTEXT);
+    // Under 1200 px wide the inspector is a sheet over the 3D pane, closed at the start (ticket 62).
+    await showInspector(page);
     const position = () => value(page, 'Distance from the start of the edge to the middle of the dart');
     // Fingers first (no pen mode yet). A tap on the hem with the Dart tool: the default dart.
     await page.getByRole('radio', { name: 'Dart', exact: true }).tap();
@@ -228,7 +231,7 @@ export async function dartChecks(h) {
     const CANVAS = 'canvas[aria-label="3D view canvas"]';
     const { context, page, problems } = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
-    await openProjectFile(page, await sampleFile('darted-bodice'), 'darted-bodice.toile');
+    await openFile(page, { name: 'darted-bodice.toile', mimeType: 'application/json', buffer: await sampleFile('darted-bodice') });
     await waitForStatus(page, '2 pieces');
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS, { timeout: 30_000 });
     await shot(page, 'darted-bodice-2d');

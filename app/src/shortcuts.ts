@@ -51,3 +51,18 @@ export function deleteShortcutLabel(apple = isApple): string {
 export function enterShortcutLabel(apple = isApple): string {
   return apple ? '↩' : 'Enter';
 }
+
+/**
+ * True for Mod + Alt + the key at `code` ("KeyI"), with no Shift: ⌥⌘I on Apple devices (the
+ * inspector key of Apple's apps), Ctrl+Alt+I on the others. By key position: Option changes
+ * `event.key` on a Mac.
+ */
+export function isModAltCode(event: KeyboardEvent, code: string, apple = isApple): boolean {
+  const mod = apple ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  return mod && event.altKey && !event.shiftKey && event.code === code;
+}
+
+/** The hint for Mod + Alt + key: "⌥⌘I" or "Ctrl+Alt+I". */
+export function modAltShortcutLabel(key: string, apple = isApple): string {
+  return apple ? `⌥⌘${key.toUpperCase()}` : `Ctrl+Alt+${key.toUpperCase()}`;
+}

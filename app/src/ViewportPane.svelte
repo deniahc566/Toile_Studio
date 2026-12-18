@@ -15,6 +15,10 @@ its legend at the bottom right.
 
 Ticket 44: the avatar has the project's measurements (the Avatar section of the inspector). The
 canvas has the measurements of the avatar it shows in data-mannequin ("175,88,70,96").
+
+Ticket 62: the header has words. Simulate (Pause while it runs) is the pane's primary text button;
+the other buttons have a caption under the icon at touch density, and the view buttons are a group
+("View"). A long press shows each tooltip.
 -->
 <script lang="ts">
   import { t } from './i18n/i18n.svelte.js';
@@ -85,6 +89,8 @@ canvas has the measurements of the avatar it shows in data-mannequin ("175,88,70
   // The selected pieces that are not on the avatar: the points show, so a tap can put them there.
   const unplaced = $derived(editor.selectedPieces.length > 0 && editor.selectedPieces.every((p) => !p.placement));
   const pointsShown = $derived(showCanvas && editor.canEdit && (showPoints || unplaced));
+  /** The placement point of the selected piece: its name is placed first (ticket 62). */
+  const selectedPoint = $derived(editor.selectedPieces.find((piece) => piece.placement)?.placement?.point ?? null);
 
   $effect(() => view.setSelection(editor.selected));
   const fitMap = $derived(settings?.fitMap ?? false);
@@ -143,47 +149,62 @@ canvas has the measurements of the avatar it shows in data-mannequin ("175,88,70
 </script>
 
 <section class="pane" aria-labelledby="pane-3d-title">
-  <div class="pane-header">
-    <h2 class="pane-title" id="pane-3d-title">{t('pane.viewport')}</h2>
+  <div class="tl-pane-header">
+    <h2 class="tl-pane-header__title" id="pane-3d-title">
+      <span class="tl-sr-only">{t('pane.viewport')}</span><span class="tl-pane-header__short" aria-hidden="true">3D</span>
+    </h2>
     {#if showCanvas && simulation}
-      <IconButton
+      <!-- The one primary action of the pane, with words (ticket 62). Both labels keep one width, so
+           the header does not move when it changes; in a narrow header only the icon shows. -->
+      {@const label = t(simulation.running ? 'simulation.pause' : 'simulation.simulate')}
+      <Button
+        variant="primary"
+        size="dense"
         icon={simulation.running ? Pause : Play}
-        label={t(simulation.running ? 'simulation.pause' : 'simulation.simulate')}
+        tooltip={label}
         shortcut={simulateShortcutLabel()}
-        pressed={simulation.running}
         disabled={!canSimulate && !simulation.running}
         onclick={() => simulation.toggle()}
-      />
+      >
+        <span class="tl-btn__label tl-steady" data-alt1={t(simulation.running ? 'simulation.simulate' : 'simulation.pause')}><span>{label}</span></span>
+      </Button>
       <IconButton
         icon={RotateCcw}
         label={t('simulation.reset')}
+        caption={t('simulation.resetCaption')}
         disabled={!simulation.hasCloth}
         onclick={() => simulation.reset()}
       />
     {/if}
-    {#if showCanvas && settings}
-      <IconButton
-        icon={Gauge}
-        label={t('view.fitMap')}
-        pressed={fitMap}
-        onclick={() => settings.setFitMap(!fitMap)}
-      />
-    {/if}
+    <span class="tl-pane-header__grow"></span>
     {#if showCanvas}
-      <IconButton
-        icon={MapPin}
-        label={t('viewport.showPoints')}
-        pressed={showPoints}
-        disabled={!editor.canEdit}
-        onclick={() => (showPoints = !showPoints)}
-      />
-      <IconButton
-        icon={House}
-        label={t('camera.reset')}
-        shortcut={resetShortcut}
-        disabled={!view.camera}
-        onclick={() => view.resetCamera()}
-      />
+      <div class="tl-pane-header__group" role="group" aria-label={t('menu.view')}>
+        {#if settings}
+          <IconButton
+            icon={Gauge}
+            label={t('view.fitMap')}
+            caption={t('view.fitMapCaption')}
+            pressed={fitMap}
+            onclick={() => settings.setFitMap(!fitMap)}
+          />
+        {/if}
+        <IconButton
+          icon={MapPin}
+          label={t('viewport.showPoints')}
+          caption={t('viewport.pointsCaption')}
+          pressed={showPoints}
+          disabled={!editor.canEdit}
+          onclick={() => (showPoints = !showPoints)}
+        />
+        <IconButton
+          icon={House}
+          label={t('camera.reset')}
+          caption={t('camera.resetCaption')}
+          shortcut={resetShortcut}
+          disabled={!view.camera}
+          onclick={() => view.resetCamera()}
+        />
+      </div>
     {/if}
   </div>
   <div class="view tl-viewport">
@@ -208,7 +229,7 @@ canvas has the measurements of the avatar it shows in data-mannequin ("175,88,70
         tabindex="0"
         aria-label={t('viewport.canvas')}
       ></canvas>
-      <PlacementMarkers markers={view.markers} />
+      <PlacementMarkers markers={view.markers} selected={selectedPoint} />
       {#if fitMap}
         <FitMapLegend hasCloth={simulation?.hasCloth ?? false} />
       {/if}
@@ -258,22 +279,6 @@ canvas has the measurements of the avatar it shows in data-mannequin ("175,88,70
     grid-template-rows: auto minmax(0, 1fr);
     min-height: 0;
     background: var(--surface-panel);
-  }
-  .pane-header {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--tl-h);
-    padding: 0 var(--space-1) 0 var(--space-3);
-    border-bottom: 1px solid var(--line);
-  }
-  .pane-title {
-    flex: 1;
-    margin: 0;
-    font-size: 11px;
-    line-height: 16px;
-    font-weight: 600;
-    color: var(--ink-muted);
   }
   .view {
     min-height: 0;

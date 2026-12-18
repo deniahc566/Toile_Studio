@@ -6,8 +6,9 @@ import { toasts } from '@toile/ui';
 import { EngineStore } from '../engine.svelte.js';
 import { ProjectSession } from '../projects.svelte.js';
 import StorageNote from '../pwa/StorageNote.svelte';
-import { persistenceMessage, StoragePersistence, WARNING_KEY, type Memory, type PersistenceManager } from '../pwa/persistence.svelte.js';
+import { persistenceMessage, StoragePersistence, WARNING_KEY, type PersistenceManager } from '../pwa/persistence.svelte.js';
 import { MemoryStorage } from './memory-storage.js';
+import { blocked as blockedMemory, memory } from './fake-memory.js';
 import { openNodeEngine } from './wasm-node.js';
 
 const KEPT = 'Projects are kept on this device.';
@@ -22,10 +23,6 @@ function manager(persisted: boolean, grant: boolean) {
   } satisfies PersistenceManager;
 }
 
-function memory(): Memory & { items: Map<string, string> } {
-  const items = new Map<string, string>();
-  return { items, getItem: (key) => items.get(key) ?? null, setItem: (key, value) => void items.set(key, value) };
-}
 
 const messages = () => toasts.items.map((t) => [t.tone, t.text, t.action?.label]);
 
@@ -62,47 +59,43 @@ describe('StoragePersistence', () => {
     expect(messages()).toEqual([]);
   });
 
-  it('refused: a warning with "Export project" that stays, once on this device', async () => {
+  it('refused: no message over the canvases; the Settings mark, once on this device, until Settings opens (ticket 62)', async () => {
     const remembered = memory();
-    const onExport = vi.fn();
     const first = new StoragePersistence(manager(false, false), { memory: remembered });
-    expect(await first.request(onExport)).toBe('not-persisted');
-    expect(messages()).toEqual([['warning', WARNING, 'Export project']]);
-    expect(toasts.items[0].duration).toBe(0);
-    toasts.items[0].action!.run();
-    expect(onExport).toHaveBeenCalledOnce();
+    expect(await first.request()).toBe('not-persisted');
+    expect(messages()).toEqual([]);
+    expect(first.attention).toBe(true);
+    expect(first.message?.text).toBe(WARNING);
+    expect(remembered.items.has(WARNING_KEY), 'not seen yet').toBe(false);
+    first.seen();
+    expect(first.attention).toBe(false);
     expect(remembered.items.has(WARNING_KEY)).toBe(true);
-    toasts.clear();
 
-    // The next session (a reload): asks again, but the warning shows only in the Open project dialog.
+    // The next session (a reload): asks again, but no mark (the warning stays in the Open project dialog and Settings).
     const browser = manager(false, false);
     const next = new StoragePersistence(browser, { memory: remembered });
-    expect(await next.request(onExport)).toBe('not-persisted');
+    expect(await next.request()).toBe('not-persisted');
     expect(browser.persist).toHaveBeenCalledTimes(1);
-    expect(messages()).toEqual([]);
+    expect(next.attention).toBe(false);
     expect(next.message?.text).toBe(WARNING);
   });
 
-  it('a browser without persist(), or an error: the warning', async () => {
+  it('a browser without persist(), or an error: the mark', async () => {
     const none = new StoragePersistence(undefined, { memory: memory() });
     expect(await none.request()).toBe('unsupported');
-    expect(messages()).toEqual([['warning', WARNING, undefined]]);
-    toasts.clear();
+    expect(none.attention).toBe(true);
     const failing = new StoragePersistence({ persisted: async () => false, persist: () => Promise.reject(new Error('no')) }, { memory: memory() });
     expect(await failing.request()).toBe('not-persisted');
+    expect(failing.attention).toBe(true);
   });
 
-  it('without localStorage, the warning shows once per session', async () => {
-    const blocked: Memory = {
-      getItem: () => {
-        throw new DOMException('denied', 'SecurityError');
-      },
-      setItem: () => {},
-    };
-    const persistence = new StoragePersistence(manager(false, false), { memory: blocked });
+  it('without localStorage, the mark shows once per session', async () => {
+    const persistence = new StoragePersistence(manager(false, false), { memory: blockedMemory() });
     await persistence.request();
+    expect(persistence.attention).toBe(true);
+    persistence.seen();
     await persistence.request();
-    expect(messages()).toHaveLength(1);
+    expect(persistence.attention).toBe(false);
   });
 
   it('check() reads the state without asking', async () => {
@@ -151,13 +144,14 @@ describe('ProjectSession asks for persistent storage', () => {
       engine.dispatch({ type: 'addPiece', name: 'Piece', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }] });
       flushSync();
       await vi.waitFor(() => expect(session.autosave.state).toBe('saved'));
-      await vi.waitFor(() => expect(messages()).toEqual([['warning', WARNING, 'Export project']]));
+      await vi.waitFor(() => expect(session.persistence?.attention).toBe(true));
+      expect(messages()).toEqual([]);
       expect(browser.persist).toHaveBeenCalledTimes(1);
       expect(session.newProject()).toBe(true);
       await vi.waitFor(() => expect(session.autosave.state).toBe('saved'));
       expect(browser.persisted).toHaveBeenCalledTimes(1);
       expect(browser.persist).toHaveBeenCalledTimes(1);
-      expect(messages()).toHaveLength(1);
+      expect(messages()).toEqual([]);
     } finally {
       session.dispose();
     }

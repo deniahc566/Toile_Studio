@@ -34,20 +34,49 @@ afterEach(() => {
 });
 
 describe('App', () => {
-  it('starts in Ecru (the light theme); the theme switch gives Nocturne (dark)', async () => {
+  /**
+   * Opens the Settings panel (ticket 62: theme, language, density and storage). jsdom cannot place
+   * it, so Testing Library sees it as hidden, without the names of its parts: find a group by its
+   * aria-label, and a radio of it by its text.
+   */
+  async function openSettings(user: ReturnType<typeof userEvent.setup>, name = 'Settings') {
+    await user.click(screen.getByRole('button', { name }));
+    const panel = await screen.findByRole('dialog', { hidden: true });
+    expect(panel.getAttribute('aria-label')).toBe(name);
+    const group = (label: string) => {
+      const element = panel.querySelector<HTMLElement>(`[role="group"][aria-label="${label}"]`);
+      expect(element, label).toBeTruthy();
+      const radios = () => within(element!).getAllByRole('radio', { hidden: true });
+      return {
+        texts: () => radios().map((radio) => radio.textContent?.trim()),
+        radio: (text: string) => radios().find((radio) => radio.textContent?.trim() === text)!,
+      };
+    };
+    return { panel, group };
+  }
+
+  it('starts in Ecru (the light theme); Settings > Theme gives Nocturne (dark); Settings > Density (ticket 62)', async () => {
     const user = userEvent.setup();
     await renderApp();
     const root = document.documentElement;
     expect(root.dataset.theme).toBe('light');
     expect(root.style.colorScheme).toBe('light');
-    const theme = screen.getByRole('group', { name: 'Theme' });
-    expect(within(theme).getAllByRole('radio').map((radio) => radio.textContent?.trim())).toEqual(['Light', 'Dark']);
-    expect(within(theme).getByRole('radio', { name: 'Light' }).getAttribute('aria-checked')).toBe('true');
-    await user.click(within(theme).getByRole('radio', { name: 'Dark' }));
+    // The header has no theme switch: it is in the Settings panel.
+    expect(screen.queryByRole('group', { name: 'Theme' })).toBeNull();
+    const settings = await openSettings(user);
+    const theme = settings.group('Theme');
+    expect(theme.texts()).toEqual(['Light', 'Dark']);
+    expect(theme.radio('Light').getAttribute('aria-checked')).toBe('true');
+    await user.click(theme.radio('Dark'));
     expect(root.dataset.theme).toBe('dark');
+    const density = settings.group('Density');
+    expect(density.texts()).toEqual(['Auto', 'Compact', 'Touch']);
+    await user.click(density.radio('Touch'));
+    expect(root.dataset.density).toBe('touch');
+    await user.click(density.radio('Auto'));
   });
 
-  it('the language switch next to the theme switch gives Vietnamese at once; <html lang> follows; the choice is kept (ticket 39)', async () => {
+  it('Settings > Language gives Vietnamese at once; <html lang> follows; the choice is kept (ticket 39)', async () => {
     const user = userEvent.setup();
     localStorage.removeItem(LOCALE_KEY);
     const engine = await renderApp();
@@ -56,13 +85,16 @@ describe('App', () => {
     await tick();
     const root = document.documentElement;
     expect(root.lang).toBe('en');
-    const language = screen.getByRole('group', { name: 'Language' });
-    expect(within(language).getAllByRole('radio').map((radio) => radio.textContent?.trim())).toEqual(['English', 'Tiếng Việt']);
-    await user.click(within(language).getByRole('radio', { name: 'Tiếng Việt' }));
+    let settings = await openSettings(user);
+    const language = settings.group('Language');
+    expect(language.texts()).toEqual(['English', 'Tiếng Việt']);
+    await user.click(language.radio('Tiếng Việt'));
     expect(root.lang).toBe('vi');
     expect(localStorage.getItem(LOCALE_KEY)).toBe('vi');
-    // The menus, the status bar, the inspector and the undo label show in Vietnamese.
-    expect(screen.getByRole('group', { name: 'Ngôn ngữ' })).toBeTruthy();
+    // The panel, the menus, the status bar, the inspector and the undo label show in Vietnamese.
+    expect(settings.panel.getAttribute('aria-label')).toBe('Cài đặt');
+    settings.group('Ngôn ngữ');
+    await user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Tệp' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Hoàn tác' })).toBeTruthy();
     expect(statusBar().textContent).toContain('1 chi tiết');
@@ -74,9 +106,22 @@ describe('App', () => {
     // A new piece gets its default name in the language in use; the first piece keeps its name.
     engine.dispatch({ type: 'addPiece', name: 'Chi tiết', points: [{ x: 200, y: 0 }, { x: 300, y: 0 }, { x: 200, y: 100 }] });
     expect(engine.snapshot?.project?.pieces.map((piece) => piece.name)).toEqual(['Piece 1', 'Chi tiết 1']);
-    await user.click(within(screen.getByRole('group', { name: 'Ngôn ngữ' })).getByRole('radio', { name: 'English' }));
+    settings = await openSettings(user, 'Cài đặt');
+    await user.click(settings.group('Ngôn ngữ').radio('English'));
     expect(root.lang).toBe('en');
     expect(localStorage.getItem(LOCALE_KEY)).toBe('en');
+  });
+
+  it('the inspector button and Ctrl+Alt+I hide and show the inspector column (ticket 62)', async () => {
+    const user = userEvent.setup();
+    await renderApp();
+    const toggle = screen.getByRole('button', { name: 'Show properties' });
+    const inspector = document.getElementById('app-inspector')!;
+    expect([toggle.getAttribute('aria-pressed'), toggle.getAttribute('aria-controls'), inspector.hidden]).toEqual(['true', 'app-inspector', false]);
+    await user.click(toggle);
+    expect([toggle.getAttribute('aria-pressed'), inspector.hidden]).toEqual(['false', true]);
+    await user.keyboard('{Control>}{Alt>}i{/Alt}{/Control}');
+    expect([toggle.getAttribute('aria-pressed'), inspector.hidden]).toEqual(['true', false]);
   });
 
   it('shows the splash while the engine and the GPU start; then the window and the No project empty state', async () => {
@@ -85,7 +130,7 @@ describe('App', () => {
     render(App, { props: { engine, gpu } });
     const app = document.querySelector<HTMLElement>('.app')!;
     // The splash is one status region; the window behind it is inert.
-    expect(screen.getByRole('status', { name: 'Opening Toile' })).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'Toile starts' })).toBeTruthy();
     expect(app.inert).toBe(true);
     await engine.load(async () => openNodeEngine());
     await tick();
@@ -235,7 +280,8 @@ async function renderWithPieces(count: number) {
 }
 
 const tree = () => screen.getByRole('tree', { name: 'Pieces' });
-const rows = () => within(tree()).getAllByRole('treeitem').map((row) => row.textContent?.trim());
+/** The names of the rows (each row also has the name of its fabric after its chip, ticket 62). */
+const rows = () => within(tree()).getAllByRole('treeitem').map((row) => row.querySelector('.tl-tree__name')?.textContent?.trim());
 const nameField = () => screen.getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
 
 describe('pieces', () => {
@@ -346,6 +392,30 @@ describe('pieces', () => {
     await user.keyboard('{Control>}z{/Control}');
     expect(rows()).toEqual(['Piece 3']);
     expect(nameField().value).toBe('Piece 3');
+  });
+
+  it('a delete says what went, with Undo; the delete button is quiet (ticket 62)', async () => {
+    const user = userEvent.setup();
+    await renderWithPieces(2);
+    await user.click(within(tree()).getByText('Piece 1'));
+    const button = screen.getByRole('button', { name: 'Delete piece' });
+    expect(button.classList.contains('tl-btn--quiet-danger')).toBe(true);
+    await user.click(button);
+    expect(rows()).toEqual(['Piece 2']);
+    expect(toasts.items.map((item) => [item.text, item.action?.label])).toEqual([['Toile deleted the piece "Piece 1".', 'Undo']]);
+    toasts.items[0].action!.run();
+    await tick();
+    expect(rows()).toEqual(['Piece 1', 'Piece 2']);
+    // After another change the message's Undo does nothing (Edit > Undo is for that change).
+    toasts.clear();
+    await user.click(within(tree()).getByText('Piece 2'));
+    await user.keyboard('{Delete}');
+    const undo = toasts.items.at(-1)!.action!;
+    await user.click(within(tree()).getByText('Piece 1'));
+    await user.keyboard('{Delete}');
+    undo.run();
+    await tick();
+    expect(statusBar().textContent).toContain('0 pieces');
   });
 
   it('Esc clears the selection; New project clears it too', async () => {

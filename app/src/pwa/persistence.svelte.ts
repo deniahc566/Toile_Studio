@@ -1,10 +1,11 @@
 // Persistent storage: Safari can delete the data of a website that the person did not open for
 // some time, and every browser can delete it when the disk is full, unless the site has
 // persistent storage. Toile asks for it once per session, after the first change to a project
-// (ProjectSession calls request()). If the browser does not give it, a warning shows once on this
-// device; the Open project dialog always shows the state (StorageNote.svelte).
+// (ProjectSession calls request()). If the browser does not give it, the Settings button gets a
+// mark once on this device (`attention`), until the person opens Settings; the Open project dialog
+// and the Settings panel always show the state with Export project (StorageNote.svelte). The
+// warning is not a message over the canvases (ticket 62).
 import { t } from '../i18n/i18n.svelte.js';
-import { toast } from '@toile/ui';
 
 export type Persistence =
   /** Not known yet. */
@@ -58,6 +59,8 @@ export interface PersistenceOptions {
 
 export class StoragePersistence {
   state: Persistence = $state('unknown');
+  /** The browser refused persistent storage and the person did not see the warning yet (once on this device). */
+  attention = $state(false);
   readonly standalone: boolean;
   #manager: PersistenceManager | null;
   #memory: Memory | null;
@@ -90,14 +93,25 @@ export class StoragePersistence {
 
   /**
    * Asks for persistent storage, once per session (later calls give the same answer). If the
-   * browser does not give it, a warning with "Export project" (`onExport`) shows, once per device.
+   * browser does not give it, `attention` turns on, once per device.
    */
-  request(onExport?: () => void): Promise<Persistence> {
+  request(): Promise<Persistence> {
     this.#request ??= this.#ask().then((state) => {
-      if (state !== 'persisted') this.#warnOnce(onExport);
+      if (state !== 'persisted') this.#warnOnce();
       return state;
     });
     return this.#request;
+  }
+
+  /** The person saw the warning (the Settings panel opened): the mark goes, also at the next starts. */
+  seen(): void {
+    if (!this.attention) return;
+    this.attention = false;
+    try {
+      this.#memory?.setItem(WARNING_KEY, String(Date.now()));
+    } catch {
+      // No localStorage (some private modes): the mark shows once per session.
+    }
   }
 
   async #ask(): Promise<Persistence> {
@@ -111,16 +125,13 @@ export class StoragePersistence {
     }
   }
 
-  #warnOnce(onExport: (() => void) | undefined): void {
+  #warnOnce(): void {
     try {
       if (this.#memory?.getItem(WARNING_KEY)) return;
-      this.#memory?.setItem(WARNING_KEY, String(Date.now()));
     } catch {
-      // No localStorage (some private modes): the warning shows once per session.
+      // No localStorage (some private modes): the mark shows once per session.
     }
-    const message = this.message;
-    if (!message) return;
-    toast(message.text, { tone: 'warning', duration: 0, action: onExport ? { label: t('file.exportProject'), run: onExport } : undefined });
+    if (this.message?.tone === 'warning') this.attention = true;
   }
 }
 

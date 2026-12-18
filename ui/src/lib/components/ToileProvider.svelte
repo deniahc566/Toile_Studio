@@ -47,6 +47,13 @@ from `toast()`. The components take their built-in texts and number format from 
   $effect(() => {
     document.documentElement.lang = locale;
   });
+  // iOS Safari shows :active (the press feedback of the controls) only on a page that listens to
+  // touchstart. A passive listener that does nothing.
+  $effect(() => {
+    const listen = () => {};
+    document.addEventListener('touchstart', listen, { passive: true });
+    return () => document.removeEventListener('touchstart', listen);
+  });
 
   setToileSettings({
     get theme() {

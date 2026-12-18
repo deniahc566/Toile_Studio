@@ -1,4 +1,4 @@
-// Ticket 10: the seams store (selection, sew, flip, delete), the "1 seam was removed." message,
+// Ticket 10: the seams store (selection, sew, flip, delete), the "Toile removed 1 seam." message,
 // and the Sew tool's state and keys (the hit tests are in Rust: crates/web/src/pattern_sew.rs).
 import { afterEach, describe, expect, it } from 'vitest';
 import { toasts } from '@toile/ui';
@@ -92,16 +92,20 @@ describe('Seams', () => {
     expect(seams.list).toEqual([]);
   });
 
-  it('says "1 seam was removed." when deleting a point removes a seam', async () => {
+  it('says "Toile removed 1 seam." when deleting a point removes a seam', async () => {
     const { engine, seams, first, command } = await setup();
     seams.sew(command);
     toasts.clear();
     engine.dispatch({ type: 'deletePoints', points: [first.points[2].id] });
     expect(seams.list).toEqual([]);
-    expect(messages()).toEqual([['info', '1 seam was removed.']]);
+    // And the delete's own message, with Undo (ticket 62).
+    expect(messages()).toEqual([
+      ['info', 'Toile removed 1 seam.'],
+      ['info', 'Toile deleted 1 point.'],
+    ]);
     engine.dispatch({ type: 'undo' });
     expect(seams.list).toHaveLength(1);
-    expect(messages(), 'no message for undo').toHaveLength(1);
+    expect(messages(), 'no message for undo').toHaveLength(2);
   });
 
   it('sews an edge of the mirrored half of a folded piece, with undo and redo (ticket 36)', async () => {
@@ -139,7 +143,7 @@ describe('Seams', () => {
     toasts.clear();
     engine.dispatch({ type: 'clearFold', piece: first.id });
     expect(seams.list.map((s) => s.tag)).toEqual(['S2']);
-    expect(messages()).toEqual([['info', '1 seam was removed.']]);
+    expect(messages()).toEqual([['info', 'Toile removed 1 seam.']]);
   });
 
   it('a seam between two folded pieces sews its mirror too (ticket 36)', async () => {
@@ -177,7 +181,7 @@ describe('Seams', () => {
     expect(removedSeamsMessage(command, before, two)).toBeNull();
     engine.dispatch({ type: 'deletePieces', pieces: [first.id] });
     const after = engine.snapshot;
-    expect(removedSeamsMessage({ type: 'deletePieces', pieces: [first.id] }, two, after)).toBe('2 seams were removed.');
+    expect(removedSeamsMessage({ type: 'deletePieces', pieces: [first.id] }, two, after)).toBe('Toile removed 2 seams.');
     expect(removedSeamsMessage({ type: 'undo' }, two, after)).toBeNull();
     expect(removedSeamsMessage({ type: 'deleteSeams', seams: [] }, two, after)).toBeNull();
   });

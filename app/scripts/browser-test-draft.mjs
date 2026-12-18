@@ -3,6 +3,7 @@
 // ticket 06 and 23 checks (`tapWith`), and real taps where the browser must find the element under
 // the finger (`page.touchscreen`). The touch checks use no key until their last step.
 import assert from 'node:assert/strict';
+import { targetProblems } from './browser-test-window.mjs';
 
 const PEN = 51;
 /** A triangle A B C (mm, on the grid) and a fourth point X. */
@@ -69,21 +70,15 @@ export async function draftChecks(h) {
     assert.deepEqual(await buttons(page), ['Remove last point', 'Cancel', 'Close piece']);
     assert.equal(await hint(page), 'Click or tap the first point, or select Close piece (Enter). Select Cancel (Esc) to stop.');
 
-    // Touch targets of 44 px, at the top right of the pane, away from the draft.
+    // Touch targets of 44 px, 8 px apart, in one row of the 2D pane header (ticket 62): not over the canvas.
     const box = await overlay(page).boundingBox();
+    assert.deepEqual(await targetProblems(page, '[data-testid="draft-actions"]'), []);
     const tops = new Set();
-    for (const name of ['Remove last point', 'Cancel', 'Close piece']) {
-      const b = await button(page, name).boundingBox();
-      assert.ok(b.width >= 44 && b.height >= 44, `${name}: ${b.width}x${b.height}`);
-      tops.add(Math.round(b.y));
-    }
+    for (const name of ['Remove last point', 'Cancel', 'Close piece']) tops.add(Math.round((await button(page, name).boundingBox()).y));
     assert.equal(tops.size, 1, 'one row in the 2D pane of an 11-inch iPad');
-    assert.ok(box.y >= info.top && box.y - info.top <= 16, `at the top of the canvas: ${box.y} (canvas ${info.top})`);
-    assert.ok(Math.abs(info.left + info.width - (box.x + box.width) - 8) <= 1, 'at the right edge');
-    const middle = at([(A[0] + B[0] + C[0]) / 3, (A[1] + B[1] + C[1]) / 3]);
-    for (const [x, y] of [at(A), at(B), at(C), middle]) {
-      assert.ok(!(x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height), 'the overlay covers no point of the draft');
-    }
+    assert.ok(box.y + box.height <= info.top, `in the pane header, above the canvas: ${box.y + box.height} (canvas ${info.top})`);
+    assert.ok(box.x >= info.left && box.x + box.width <= info.left + info.width, 'in the 2D pane');
+    assert.equal(await page.getByRole('button', { name: 'Snap to grid' }).isVisible(), true, 'Snap stays next to them');
     await shot(page, 'draft-touch-3-points');
 
     await tapAt(page, 'touch', 60, at(X));
@@ -114,15 +109,15 @@ export async function draftChecks(h) {
     await context.close();
   });
 
-  await check('Draft without a keyboard (ticket 43): the canvas around the overlay draws, a long press opens the menu, the pen cancels with Cancel, a palm adds nothing', async () => {
-    const { context, page, problems, at } = await openTouchDrawing();
+  await check('Draft without a keyboard (ticket 43): the canvas under the header buttons draws, a long press opens the menu, the pen cancels with Cancel, a palm adds nothing', async () => {
+    const { context, page, problems, at, info: canvas } = await openTouchDrawing();
     await tapAt(page, 'touch', 61, at(A));
     const box = await overlay(page).boundingBox();
     // Real taps (the browser finds the element under the finger, and Chromium can move the click of
-    // a tap onto a button next to it) just under the overlay and just left of it: each adds a point
-    // and presses no button.
-    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height + 12);
-    await page.touchscreen.tap(box.x - 12, box.y + box.height / 2);
+    // a tap onto a button next to it) on the canvas just under the buttons, and at its top right
+    // corner (where the overlay was before ticket 62): each adds a point and presses no button.
+    await page.touchscreen.tap(box.x + box.width / 2, canvas.top + 12);
+    await page.touchscreen.tap(canvas.left + canvas.width - 30, canvas.top + 30);
     await afterFrames(page);
     assert.deepEqual(await buttons(page), ['Remove last point', 'Cancel', 'Close piece'], 'both taps added a point');
 
@@ -204,7 +199,7 @@ export async function draftChecks(h) {
   });
 
   for (const [density, touch] of [['compact', false], ['touch', true]]) {
-    await check(`Draft overlay (ticket 43), ${density} density: both themes, axe finds no problem${touch ? '' : '; the tooltips give the keys; Ctrl+Z and Ctrl+Shift+Z undo and redo a point; Enter presses the focused button'}`, async () => {
+    await check(`Draft buttons (ticket 43), ${density} density: both themes, axe finds no problem${touch ? '' : '; the tooltips give the keys; Ctrl+Z and Ctrl+Shift+Z undo and redo a point; Enter presses the focused button'}`, async () => {
       let opened;
       if (touch) {
         opened = await openTouchDrawing();
@@ -239,7 +234,7 @@ export async function draftChecks(h) {
       }
       for (const theme of ['Light', 'Dark']) {
         await setTheme(page, theme);
-        await axe(page, `draft overlay, ${theme.toLowerCase()}, ${density}`);
+        await axe(page, `draft buttons, ${theme.toLowerCase()}, ${density}`);
         await shot(page, `draft-actions-${theme.toLowerCase()}-${density}`);
       }
       if (!touch) {

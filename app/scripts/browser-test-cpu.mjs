@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import { accessor, parseGlb } from './browser-test-export.mjs';
 import { largerAvatarWhileSimulating } from './browser-test-mannequin.mjs';
 import { openProjectFile, sampleFile } from './node-engine.mjs';
+import { addFabric, openSample } from './browser-test-window.mjs';
 
 const require = createRequire(import.meta.url);
 /** A CPU frame slower than this (ms) gets a larger mesh edge length proposed (SLOW_FRAME_MS, cpu-speed.ts). */
@@ -86,12 +87,8 @@ export async function cpuClothChecks(h) {
     const { context, page, problems } = await openPlain(timeClothWork, { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     await page.waitForFunction(() => window.__toile?.graphics === 'webgl2', null, { timeout: 15_000 });
     await waitForCanvasData(page, 'avatar', 'ready', 30_000);
-    if (key === 'bodice') {
-      await page.getByRole('button', { name: 'File' }).click();
-      await page.getByRole('menuitem', { name: 'Open sample' }).click();
-    } else {
-      await openProjectFile(page, await sampleFile(key), `${key}.toile`);
-    }
+    if (key === 'bodice') await openSample(page);
+    else await openProjectFile(page, await sampleFile(key), `${key}.toile`);
     await waitForStatus(page, '2 pieces');
     await waitForCanvasData(page, 'placed', '2', 30_000);
     // The storage message covers the bottom of the canvases.
@@ -157,7 +154,7 @@ export async function cpuClothChecks(h) {
     const info = await simulationInfo(page);
     const rest = await seamGaps(page);
     const against = await page.evaluate(() => window.__toileSimulation.contact());
-    assert.match((await page.getByTestId('simulation-status').innerText()).replace(/\s+/g, ' '), /Cloth At rest/);
+    assert.match((await page.getByTestId('simulation-status').innerText()).replace(/\s+/g, ' '), /Cloth at rest/);
     await page.locator(CANVAS_3D).focus();
     await page.keyboard.press('1');
     await afterFrames(page);
@@ -192,9 +189,7 @@ export async function cpuClothChecks(h) {
     let builds = (await simulationInfo(page)).builds;
     await page.getByRole('treeitem', { name: /Front/ }).first().click();
     await page.getByRole('treeitem', { name: /Back/ }).first().click({ modifiers: ['Shift'] });
-    await page.getByRole('combobox', { name: 'Library', exact: true }).click();
-    await page.getByRole('option', { name: 'Denim', exact: true }).click();
-    await page.getByRole('option', { name: 'Denim', exact: true }).waitFor({ state: 'detached' });
+    await addFabric(page, 'Denim');
     await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 30_000 });
     const denim = await simulationInfo(page);
     assert.ok(denim.carried, 'the cloth went on from its state (fabric)');

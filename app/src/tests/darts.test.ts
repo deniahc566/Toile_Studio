@@ -237,11 +237,29 @@ describe('darts and pleats in the editor', () => {
     editor.addDart({ type: 'addPleat', segment: 2, position: 150, kind: 'knife', depth: 20, length: 150 });
     editor.selectDarts([piece(engine).darts[0].id], [piece(engine).pleats[0].id]);
     expect(editor.deleteLabel).toBe('Delete darts and pleats');
+    toasts.clear();
     expect(editor.deleteSelection()).toBe(true);
     expect([piece(engine).darts, piece(engine).pleats]).toEqual([[], []]);
     expect(engine.snapshot?.undo).toBe('undo.deleteDartsAndPleats');
-    editor.undo();
+    // One message (ticket 62), with Undo: the deleted darts are not "removed" too.
+    expect(toasts.items.map((item) => [item.text, item.action?.label])).toEqual([['Toile deleted 1 dart and 1 pleat.', 'Undo']]);
+    toasts.items[0].action!.run();
     expect([piece(engine).darts.length, piece(engine).pleats.length]).toEqual([1, 1]);
+  });
+
+  it('a deleted point of a dart says what went in one message, with Undo', async () => {
+    const { engine, editor } = await project();
+    editor.addDart({ type: 'addDart', segment: 4, position: 150, width: 20, length: 80, angle: 0 });
+    const segments = piece(engine).segments;
+    const apex = segments[segments.findIndex((segment) => segment.start === 4) + 2].start;
+    toasts.clear();
+    expect(engine.dispatch({ type: 'deletePoints', points: [apex] })).toBe(true);
+    expect(piece(engine).darts).toEqual([]);
+    expect(toasts.items.map((item) => [item.text, item.action?.label])).toEqual([
+      ['Toile deleted 1 point. Toile removed 1 dart. A dart needs its three points in a row on the outline.', 'Undo'],
+    ]);
+    toasts.items[0].action!.run();
+    expect(piece(engine).darts).toHaveLength(1);
   });
 
   it('an edit that puts a point on a leg removes the dart and says so', async () => {
@@ -255,10 +273,10 @@ describe('darts and pleats in the editor', () => {
     expect(piece(engine).darts).toEqual([]);
     const command: Command = { type: 'insertPoint', segment: leg, t: 0.5 };
     expect(removedDartsMessage(command, before, engine.snapshot)).toBe(
-      '1 dart was removed. A dart needs its three points in a row on the outline.',
+      'Toile removed 1 dart. A dart needs its three points in a row on the outline.',
     );
     expect(toasts.items.map((toast) => toast.text)).toContain(
-      '1 dart was removed. A dart needs its three points in a row on the outline.',
+      'Toile removed 1 dart. A dart needs its three points in a row on the outline.',
     );
     expect(removedDartsMessage({ type: 'undo' }, before, engine.snapshot)).toBeNull();
   });

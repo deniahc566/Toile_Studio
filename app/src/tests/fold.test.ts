@@ -75,7 +75,7 @@ describe('fold line', () => {
     flushSync();
     await user.click(screen.getByRole('radio', { name: 'Curve' }));
     expect(piece(engine).fold).toBeNull();
-    expect(messages()).toEqual(['The fold line was removed. A fold line must be a straight segment.']);
+    expect(messages()).toEqual(['Toile removed the fold line. A fold line must be a straight segment.']);
     // Undo puts the fold back (one step), with no message.
     toasts.clear();
     editor.undo();
@@ -120,7 +120,7 @@ describe('fold line', () => {
     const move: Command = { type: 'deletePoints', points: [2] };
     expect(removedFoldsMessage(move, snapshot([5, 9]), snapshot([5, 9]))).toBeNull();
     expect(removedFoldsMessage(move, snapshot([5, 9]), snapshot([null, null]))).toBe(
-      '2 fold lines were removed. A fold line must be a straight segment.',
+      'Toile removed 2 fold lines. A fold line must be a straight segment.',
     );
     expect(removedFoldsMessage(move, snapshot([5]), snapshot([])), 'a deleted piece').toBeNull();
     expect(removedFoldsMessage({ type: 'clearFold', piece: 1 }, snapshot([5]), snapshot([null]))).toBeNull();

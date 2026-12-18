@@ -3,20 +3,13 @@
 // project, add the fabric from the Library select (My fabrics above the library's families) and see it on
 // the piece with one undo step; the pieces list's Fabric menu; a measured fabric goes there too.
 import assert from 'node:assert/strict';
+import { addFabric, settled } from './browser-test-window.mjs';
 
 /** 300 × 400 mm, the top edge at y = −200 (pattern y is down). */
 const RECT = [[-150, -200], [150, -200], [150, 200], [-150, 200]];
 
 export async function myFabricsChecks(h) {
   const { check, openDrawing, drawPiece, waitForStatus, shot, axe } = h;
-
-  async function choose(page, select, option) {
-    await page.getByRole('combobox', { name: select, exact: true }).click();
-    await page.getByRole('option', { name: option, exact: true }).click();
-    await page.getByRole('listbox').waitFor({ state: 'detached' });
-  }
-
-  const settled = (page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
 
   /** The first item of the Edit menu: "Undo …". */
   async function undoLabel(page) {
@@ -40,7 +33,7 @@ export async function myFabricsChecks(h) {
     await pieceAndSelect(page);
 
     // Denim from the library; the project select calls its group "In this project".
-    await choose(page, 'Library', 'Denim');
+    await addFabric(page, 'Denim');
     const fabricSelect = page.getByRole('combobox', { name: 'Fabric', exact: true });
     await fabricSelect.click();
     const listbox = page.getByRole('listbox');
@@ -49,8 +42,8 @@ export async function myFabricsChecks(h) {
     await page.keyboard.press('Escape');
     await listbox.waitFor({ state: 'detached' });
 
-    // The Library select has no My fabrics yet. Save the fabric.
-    await page.getByRole('combobox', { name: 'Library', exact: true }).click();
+    // The Add fabric picker has no My fabrics yet. Save the fabric.
+    await page.getByRole('button', { name: 'Add fabric', exact: true }).click();
     assert.equal(await page.getByRole('listbox').getByText('My fabrics').count(), 0);
     await page.keyboard.press('Escape');
     await page.getByRole('listbox').waitFor({ state: 'detached' });
@@ -82,14 +75,14 @@ export async function myFabricsChecks(h) {
     await waitForStatus(page, '0 pieces');
     await pieceAndSelect(page);
     assert.match(await page.getByRole('combobox', { name: 'Fabric', exact: true }).innerText(), /Default fabric/);
-    await page.getByRole('combobox', { name: 'Library', exact: true }).click();
+    await page.getByRole('button', { name: 'Add fabric', exact: true }).click();
     const library = page.getByRole('listbox');
     const text = (await library.innerText()).replace(/\s+/g, ' ');
     // My fabrics above the library's first family (ticket 45).
     assert.ok(text.indexOf('My fabrics') >= 0 && text.indexOf('My fabrics') < text.indexOf('Light wovens'), `My fabrics above the library: ${text}`);
     assert.ok(text.indexOf('Old jeans') > text.indexOf('My fabrics') && text.indexOf('Old jeans') < text.indexOf('Light wovens'), text);
     await shot(page, 'my-fabrics-library');
-    await axe(page, 'the Library select with My fabrics');
+    await axe(page, 'the Add fabric picker with My fabrics');
     await library.getByRole('option', { name: 'Old jeans', exact: true }).click();
     await library.waitFor({ state: 'detached' });
     assert.match(await page.getByRole('combobox', { name: 'Fabric', exact: true }).innerText(), /Old jeans/);
@@ -104,7 +97,8 @@ export async function myFabricsChecks(h) {
     await page.getByRole('menuitem', { name: 'Fabric' }).click();
     await page.getByText('Add from My fabrics').waitFor();
     await page.getByRole('menuitem', { name: 'Old jeans' }).click();
-    await page.getByRole('menu').waitFor({ state: 'detached' });
+    // The menu and its submenu close together (ticket 62: they fade out): wait for both.
+    await page.waitForFunction(() => !document.querySelector('[role="menu"]'));
     assert.deepEqual(await page.getByRole('treeitem').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label'))), ['Piece 1, Old jeans']);
 
     // Measure a fabric: the dialog says that it goes to My fabrics too, and it does.

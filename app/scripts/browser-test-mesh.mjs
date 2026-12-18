@@ -5,6 +5,7 @@
 // count the pixels of the canvas-mesh color inside the piece (the mesh lines are opaque and
 // 1 CSS px wide, so their middle has exactly that color).
 import assert from 'node:assert/strict';
+import { setTheme } from './browser-test-window.mjs';
 
 const RECT = [[-80, -60], [80, -60], [80, 60], [-80, 60]];
 
@@ -54,15 +55,17 @@ export async function meshChecks(h) {
     await page.waitForTimeout(250);
     await page.waitForFunction(
       ([unlike, like]) => {
+        // "Mesh not ready · 1 509 vertices · 3 000 triangles" (ticket 62: a narrow space in a count).
         const text = document.querySelector('[data-testid="mesh-status"]')?.textContent?.replace(/\s+/g, ' ') ?? '';
-        const match = /(\d+) vertices (\d+) triangles/.exec(text);
-        return match && !text.includes('Meshing') && match[0] !== unlike && (like === null || match[0] === like);
+        const match = /(\d[\d ]*) vertices · (\d[\d ]*) triangles/.exec(text);
+        const counts = match && `${match[1].replaceAll(' ', '')} vertices ${match[2].replaceAll(' ', '')} triangles`;
+        return match && !text.includes('not ready') && counts !== unlike && (like === null || counts === like);
       },
       [unlike, like],
       { timeout: 20_000 },
     );
     const text = (await page.getByTestId('mesh-status').innerText()).replace(/\s+/g, ' ').trim();
-    const [, vertices, triangles] = /(\d+) vertices (\d+) triangles/.exec(text).map(Number);
+    const [, vertices, triangles] = /(\d[\d ]*) vertices · (\d[\d ]*) triangles/.exec(text).map((n) => Number(n.replaceAll(' ', '')));
     return { vertices, triangles, text: `${vertices} vertices ${triangles} triangles` };
   }
 
@@ -73,27 +76,30 @@ export async function meshChecks(h) {
   await check('Show mesh (M): the canvas draws the mesh inside the piece; the status bar counts vertices and triangles', async () => {
     const { context, page, problems, info, wasmResponses } = await openRect();
     assert.equal(await page.getByTestId('mesh-status').count(), 0, 'no mesh counts while the mesh is hidden');
-    assert.ok((await meshShare(page, info, INSIDE)) < 0.002, 'no mesh lines before Show mesh');
+    // Relative shares (ticket 62): the mesh color is near the anti-aliased edges of the other lines
+    // (the grainline), so what counts is the share that Show mesh adds to the same picture.
+    const without = { inside: await meshShare(page, info, INSIDE), outside: await meshShare(page, info, OUTSIDE) };
+    console.log(`      mesh-colored pixels before Show mesh: ${(without.inside * 100).toFixed(2)} % inside, ${(without.outside * 100).toFixed(2)} % outside`);
+    assert.ok(without.inside < 0.01, `hardly any mesh-colored pixel before Show mesh: ${(without.inside * 100).toFixed(2)} %`);
 
     await page.keyboard.press('m');
     const counts = await meshCounts(page);
     // A 160 × 120 mm piece at 20 mm: about 70 vertices (28 on the outline).
     assert.ok(counts.vertices > 50 && counts.vertices < 110, counts.text);
     assert.ok(counts.triangles > counts.vertices, counts.text);
-    const inside = await meshShare(page, info, INSIDE);
+    const inside = (await meshShare(page, info, INSIDE)) - without.inside;
     assert.ok(inside > 0.03, `mesh lines inside the piece: ${(inside * 100).toFixed(1)} % of the pixels`);
-    assert.ok((await meshShare(page, info, OUTSIDE)) < 0.002, 'no mesh lines outside the piece');
+    assert.ok((await meshShare(page, info, OUTSIDE)) - without.outside < 0.002, 'no mesh lines outside the piece');
     assert.equal(await page.getByRole('button', { name: 'Show mesh' }).getAttribute('aria-pressed'), 'true');
-    assert.equal(await page.getByTestId('mesh-vertices').innerText(), String(counts.vertices));
+    assert.equal((await page.getByTestId('mesh-vertices').innerText()).replace(/\s/g, ''), String(counts.vertices));
     await shot(page, 'mesh-shown');
     await axe(page, 'Show mesh on, the Mesh section of the inspector');
 
     // The dark theme (Nocturne) has its own mesh color.
-    await page.getByRole('radio', { name: 'Dark' }).click();
-    await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+    await setTheme(page, 'Dark');
     assert.ok((await meshShare(page, info, INSIDE)) > 0.03, 'mesh lines in the dark theme');
     await shot(page, 'mesh-dark');
-    await page.getByRole('radio', { name: 'Light' }).click();
+    await setTheme(page, 'Light');
 
     // View > Show mesh is a checked item; it hides the mesh.
     await page.getByRole('button', { name: 'View' }).click();
@@ -101,7 +107,7 @@ export async function meshChecks(h) {
     assert.equal(await item.getAttribute('aria-checked'), 'true');
     await item.click();
     await page.getByTestId('mesh-status').waitFor({ state: 'detached' });
-    assert.ok((await meshShare(page, info, INSIDE)) < 0.002, 'the mesh is hidden again');
+    assert.ok((await meshShare(page, info, INSIDE)) - without.inside < 0.002, 'the mesh is hidden again');
     // The pane button shows it again, from the cache: no new meshing.
     await page.getByRole('button', { name: 'Show mesh' }).click();
     assert.equal((await meshCounts(page)).text, counts.text);
@@ -121,7 +127,7 @@ export async function meshChecks(h) {
     await page.keyboard.press('Enter');
     const fine = await meshCounts(page, { unlike: coarse.text });
     assert.ok(fine.vertices > 3 * coarse.vertices, `${coarse.text} -> ${fine.text}`);
-    assert.equal(await page.getByTestId('mesh-vertices').innerText(), String(fine.vertices));
+    assert.equal((await page.getByTestId('mesh-vertices').innerText()).replace(/\s/g, ''), String(fine.vertices));
     assert.ok((await meshShare(page, info, INSIDE)) > 1.5 * coarseShare, 'more mesh lines');
     await shot(page, 'mesh-10mm');
 
@@ -186,10 +192,10 @@ export async function meshChecks(h) {
     // A piece as large as the canvas shows at 1/4 of the zoom, then a 5 mm mesh: many thousand vertices.
     for (let i = 0; i < 4; i++) await page.keyboard.press('-');
     const view = await canvasInfo(page);
-    // Corners on the 100 mm grid, at least 20 px inside the canvas and 80 px under its top edge
-    // (the draft overlay of ticket 43 is at the top right while the outline has points).
+    // Corners on the 100 mm grid, at least 20 px inside the canvas (ticket 62: the draft buttons are
+    // in the pane header, so the top of the canvas draws too).
     const mm = (px, round) => round(px / view.scale / 100) * 100;
-    const [x0, y0] = [mm(20 - view.originX, Math.ceil), mm(80 - view.originY, Math.ceil)];
+    const [x0, y0] = [mm(20 - view.originX, Math.ceil), mm(20 - view.originY, Math.ceil)];
     const [x1, y1] = [mm(view.width - 20 - view.originX, Math.floor), mm(view.height - 20 - view.originY, Math.floor)];
     await drawPiece(page, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
     await waitForStatus(page, '1 piece');

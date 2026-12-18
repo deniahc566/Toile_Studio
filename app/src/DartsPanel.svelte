@@ -88,8 +88,8 @@ the dart that it was typed for, also after a click on the canvas changed the sel
             bind:value={() => dartValue(id, 'angle'), (angle) => editor.setDart(id, { angle })}
           />
         </Prop>
-        <div class="actions">
-          <Button variant="danger" icon={Trash2} onclick={() => editor.deleteDarts()}>{t('undo.deleteDart')}</Button>
+        <div class="tl-section__actions">
+          <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteDarts()}>{t('undo.deleteDart')}</Button>
         </div>
       </InspectorSection>
     {/each}
@@ -136,19 +136,19 @@ the dart that it was typed for, also after a click on the canvas changed the sel
             bind:value={() => pleatValue(id, 'length'), (length) => editor.setPleat(id, { length })}
           />
         </Prop>
-        <div class="actions">
+        <div class="tl-section__actions">
           <Button icon={ArrowLeftRight} onclick={() => editor.setPleat(id, { reverse: !editor.pleat(id)?.reverse })}>
             {t('pleat.flip')}
           </Button>
-          <Button variant="danger" icon={Trash2} onclick={() => editor.deleteDarts()}>{t('undo.deletePleat')}</Button>
+          <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteDarts()}>{t('undo.deletePleat')}</Button>
         </div>
       </InspectorSection>
     {/each}
   {:else if count > 1}
     <InspectorSection title={t('darts.title')}>
       <p class="empty">{t('darts.selected', { count })}</p>
-      <div class="actions">
-        <Button variant="danger" icon={Trash2} onclick={() => editor.deleteDarts()}>{editor.deleteLabel}</Button>
+      <div class="tl-section__actions">
+        <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteDarts()}>{editor.deleteLabel}</Button>
       </div>
     </InspectorSection>
   {/if}
@@ -157,11 +157,5 @@ the dart that it was typed for, also after a click on the canvas changed the sel
 <style>
   .empty {
     margin: 0;
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1);
-    padding-top: var(--space-2);
   }
 </style>

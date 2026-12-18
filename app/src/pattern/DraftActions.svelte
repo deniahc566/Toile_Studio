@@ -2,11 +2,10 @@
 The buttons of a draft (ticket 43): what the keys do while the outline (Draw piece), the internal
 line or the Sew tool's side A has points, for a person without a keyboard (an iPad). Remove last
 point (Backspace), Cancel (Esc), and Close piece or Add internal line (Enter) when it is possible.
-The tooltips give the keys. The overlay floats at the top right of the 2D pane (the design
-system's `tl-overlay`, at an edge): away from the hand that draws and from the middle of the view,
-where a piece is drawn. It is only as large as its buttons, so the canvas around it gets every
-pointer. Nothing shows without a draft. Enter and Space on a focused button press it
-(`isShortcutBlocked` of `@toile/ui`), not the draft's keys.
+The tooltips give the keys. Ticket 62: they are in the 2D pane header (PatternPane.svelte), at its
+left, near the tool rail and the hand that does not draw, so they never cover the drawing area.
+Nothing shows without a draft. Enter and Space on a focused button press it (`isShortcutBlocked`
+of `@toile/ui`), not the draft's keys.
 -->
 <script lang="ts">
   import Check from '@lucide/svelte/icons/check';
@@ -47,7 +46,7 @@ pointer. Nothing shows without a draft. Enter and Space on a focused button pres
 </script>
 
 {#if draft?.open}
-  <div class="tl-overlay draft-actions" role="group" aria-label={t(`tool.${draft.tool}`)} data-testid="draft-actions">
+  <div class="tl-pane-header__group" role="group" aria-label={t(`tool.${draft.tool}`)} data-testid="draft-actions">
     {#each draft.actions as action (action.id)}
       {#if action.enabled}
         <Button
@@ -59,23 +58,10 @@ pointer. Nothing shows without a draft. Enter and Space on a focused button pres
           onpointerdown={() => (pressed = action.id)}
           onclick={(event) => run(action, event)}
         >
-          {t(action.label)}
+          <!-- In a narrow pane header Remove last point and Cancel show their icon only (tl-btn__label). -->
+          <span class={action.id === 'finish' ? undefined : 'tl-btn__label'}>{t(action.label)}</span>
         </Button>
       {/if}
     {/each}
   </div>
 {/if}
-
-<style>
-  /* At the top right of the pane (the design system keeps floating controls at the edges); it
-     wraps in a narrow pane. The buttons are dense (the same 44 px height at touch density), so the
-     three of them fit on one row in the 2D pane of an 11-inch iPad in landscape (400 px). */
-  .draft-actions {
-    top: var(--space-2);
-    right: var(--space-2);
-    max-width: calc(100% - 2 * var(--space-2));
-    box-sizing: border-box;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-</style>

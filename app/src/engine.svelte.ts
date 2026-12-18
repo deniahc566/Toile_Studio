@@ -3,9 +3,9 @@
 import { toast } from '@toile/ui';
 import type { Command, SampleNames, Snapshot } from './generated/toile_web.js';
 import { errorText, t } from './i18n/i18n.svelte.js';
-import { removedDartsMessage } from './darts.js';
 import { removedFoldsMessage } from './fold/fold.js';
 import { removedSeamsMessage } from './seams.svelte.js';
+import { deletedMessage } from './deleted.js';
 
 export type { Command, Snapshot, ProjectSnapshot } from './generated/toile_web.js';
 
@@ -69,8 +69,20 @@ export class EngineStore {
       if (removed) toast(removed);
       const fold = removedFoldsMessage(command, before, this.snapshot);
       if (fold) toast(fold);
-      const darts = removedDartsMessage(command, before, this.snapshot);
-      if (darts) toast(darts);
+      // A delete says what went, and an edit the darts and pleats that it removed (ticket 47), with
+      // Undo while nothing else changed (ticket 62).
+      const deleted = deletedMessage(command, before, this.snapshot);
+      if (deleted) {
+        const revision = this.snapshot.revision;
+        toast(deleted, {
+          action: {
+            label: t('history.undo'),
+            run: () => {
+              if (this.snapshot?.revision === revision) this.dispatch({ type: 'undo' });
+            },
+          },
+        });
+      }
       return true;
     } catch (error) {
       // A Rust panic shows as a RuntimeError ("unreachable"). After a panic the engine state is not safe.

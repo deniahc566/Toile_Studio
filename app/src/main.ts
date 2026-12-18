@@ -20,6 +20,7 @@ import { startPwa } from './pwa/start.js';
 import { openProjectStorage } from './storage/worker-storage.js';
 import { newWasmEngine, openWasmEngine, wasmModule } from './wasm-engine.js';
 import { openWasmGpu } from './wasm-gpu.js';
+import { ViewSettings } from './viewport/view-settings.svelte.js';
 
 // The language (ticket 39): the saved choice, else the browser's. The page's lang, title and
 // manifest follow it.
@@ -40,7 +41,9 @@ void myFabrics.refresh();
 startPwa({ flush: () => projects.autosave.flush() });
 // Piece meshes are made in a worker with its own instance of the engine module (mesh/).
 const meshes = new MeshStore(() => engine, () => new WorkerMeshRunner(wasmModule));
-mount(App, { target: document.getElementById('app')!, props: { engine, gpu, projects, myFabrics, meshes } });
+// The view settings (theme, density, layout, fit map), kept on this device.
+const settings = new ViewSettings(localMemory());
+mount(App, { target: document.getElementById('app')!, props: { engine, gpu, projects, myFabrics, meshes, settings } });
 const engineReady = engine.load(openWasmEngine);
 // Storage reads the last project while the engine loads; it opens when the engine is ready.
 void projects.restore(engineReady);

@@ -58,7 +58,7 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
         {/each}
       </div>
       {#if !piece.grainline.automatic}
-        <div class="actions">
+        <div class="tl-section__actions">
           <Button icon={Crosshair} onclick={() => editor.centerGrainline(id)}>{t('undo.centerGrainline')}</Button>
         </div>
       {/if}
@@ -69,8 +69,8 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
     <Prop label={t('marks.lines')}><span class="value tl-mono" data-testid="line-count">{piece.internalLines.length}</span></Prop>
     <Prop label={t('marks.notches')}><span class="value tl-mono" data-testid="notch-count">{piece.notches.length}</span></Prop>
     {#if lines.length > 0}
-      <div class="actions">
-        <Button variant="danger" icon={Trash2} onclick={() => editor.deleteLines()}>
+      <div class="tl-section__actions">
+        <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteLines()}>
           {t(lines.length > 1 ? 'undo.deleteInternalLines' : 'undo.deleteInternalLine')}
         </Button>
       </div>
@@ -90,16 +90,16 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
             bind:value={() => editor.notch(id)?.distance ?? 0, (distance) => editor.moveNotchTo(id, distance)}
           />
         </Prop>
-        <div class="actions">
-          <Button variant="danger" icon={Trash2} onclick={() => editor.deleteNotches()}>{t('undo.deleteNotch')}</Button>
+        <div class="tl-section__actions">
+          <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteNotches()}>{t('undo.deleteNotch')}</Button>
         </div>
       </InspectorSection>
     {/each}
   {:else if notches.length > 1}
     <InspectorSection title={t('marks.notches')}>
       <p class="empty">{t('notches.selected', { count: notches.length })}</p>
-      <div class="actions">
-        <Button variant="danger" icon={Trash2} onclick={() => editor.deleteNotches()}>{t('undo.deleteNotches')}</Button>
+      <div class="tl-section__actions">
+        <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteNotches()}>{t('undo.deleteNotches')}</Button>
       </div>
     </InspectorSection>
   {/if}
@@ -118,11 +118,7 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
   .presets {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-1);
+    gap: var(--tl-gap-target);
     padding-top: var(--space-1);
-  }
-  .actions {
-    display: flex;
-    padding-top: var(--space-2);
   }
 </style>

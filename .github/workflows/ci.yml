@@ -72,6 +72,13 @@ jobs:
           name: wasm-glue
           path: app/src/generated
           retention-days: 7
+      # The built @toile/ui, for the browser test's own imports (browser-test-sim.mjs formats
+      # counts with ui/dist/i18n.js, the text the status bar shows).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+          retention-days: 7
 
   # The slow cloth tests, beside the check job (not on the way to the browser test): the fabric
   # lab (every library fabric's cantilever, stretch, bias and drapes) and the sample bodice sewn
@@ -107,6 +114,10 @@ jobs:
         with:
           name: wasm-glue
           path: app/src/generated
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
       - uses: actions/setup-node@v4
         with:
           node-version: 22
