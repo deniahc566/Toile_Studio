@@ -45,7 +45,7 @@ export interface ClothCanvas {
   stepClothFrames(frames: number): void;
   readClothPositions(): Promise<Float32Array>;
   clothReference(frames: number): Float32Array;
-  clothReferenceContacts(frames: number): { found: number; touching: number };
+  clothReferenceContacts(): { found: number; touching: number };
   labCantilever(key: string, warp: boolean, frames: number): Promise<LabCantilever>;
   clothBodyDistances(positions: Float32Array): Float32Array;
   clothSeamGaps(positions: Float32Array): Float32Array;
@@ -456,6 +456,7 @@ export class Simulation {
         cloth.stepClothFrames(frames);
         const gpu = await cloth.readClothPositions();
         const cpu = cloth.clothReference(frames);
+        const contacts = cloth.clothReferenceContacts();
         const start = cloth.clothReference(0);
         let maxDifference = 0;
         let maxMove = 0;
@@ -468,7 +469,6 @@ export class Simulation {
         const held = cloth.clothDrag?.() ?? null;
         const lag = (x: Float32Array, at: number) => (held ? Math.hypot(x[at] - held.targetX, x[at + 1] - held.targetY, x[at + 2] - held.targetZ) : 0);
         const drag = held ? { before: lag(start, held.slot * 4), after: lag(cpu, held.slot * 4), held: held.held } : null;
-        const contacts = cloth.clothReferenceContacts(frames);
         this.reset();
         return { frames, vertices: cpu.length / 4, maxDifference, maxMove, drag, contacts };
       },

@@ -120,6 +120,8 @@ export interface ClothMotion {
 #[derive(Debug, Default)]
 pub(crate) struct Simulation {
     pipelines: Option<ClothPipelines>,
+    /// The contacts of the last CPU reference run (tests, ticket 46).
+    reference_contacts: std::cell::Cell<ReferenceContacts>,
     pub(crate) cloth: Option<Cloth>,
     /// The cloth worker without WebGPU (ticket 41, `cpu_cloth.rs`).
     link: Option<Rc<WorkerLink>>,
@@ -146,6 +148,13 @@ pub(crate) struct Simulation {
     epoch: u64,
     /// The cloth's state read back for a re-mesh (ticket 19).
     carry: Rc<RefCell<Carry>>,
+}
+
+/// The most contacts of a CPU reference run ([`ViewportCanvas::cloth_reference_contacts`]).
+#[derive(Debug, Default, Clone, Copy, Serialize)]
+struct ReferenceContacts {
+    found: usize,
+    touching: usize,
 }
 
 /// The cloth's state on its way back from the GPU (ticket 19).
@@ -774,52 +783,39 @@ impl ViewportCanvas {
     }
 
     /// Runs the CPU reference from the cloth's first position for `frames` frames, with the
-    /// cloth's drag (tests): positions like `readClothPositions`.
+    /// cloth's drag (tests): positions like `readClothPositions`. `clothReferenceContacts()` then
+    /// has the run's contacts (ticket 46).
     #[wasm_bindgen(js_name = clothReference)]
     pub fn cloth_reference(&self, frames: u32) -> Float32Array {
+        let mut most = ReferenceContacts::default();
         let Some(cloth) = &self.sim.cloth else {
+            self.sim.reference_contacts.set(most);
             return Float32Array::new_with_length(0);
         };
         let mut solver = CpuSolver::new(cloth.setup().clone(), *cloth.params());
         solver.set_drag(cloth.drag().cloned());
         for _ in 0..frames {
             solver.frame();
+            if let Some(c) = solver.contacts() {
+                most.found = most.found.max(c.count());
+                most.touching = most
+                    .touching
+                    .max(c.touching(&solver.x, &solver.setup().contacts));
+            }
         }
+        self.sim.reference_contacts.set(most);
         Float32Array::from(bytemuck::cast_slice::<[f32; 4], f32>(&vec4_positions(
             &solver.x,
         )))
     }
 
-    /// Runs the CPU reference from the cloth's first position for `frames` frames, with the
-    /// cloth's drag (tests, ticket 46): the most contacts of the cloth with itself in a frame
-    /// (`found`, each contact once per slot that has it in its list) and the most of them that
-    /// push at the end of a frame (`touching`, closer than their contact distance); 0 if it does
-    /// not collide with itself.
+    /// The contacts of the cloth with itself in the last `clothReference` run (tests, ticket 46):
+    /// the most found in a frame (`found`, each contact once per slot that has it in its list)
+    /// and the most of them that push at the end of a frame (`touching`, closer than their
+    /// contact distance); 0 if it does not collide with itself.
     #[wasm_bindgen(js_name = clothReferenceContacts, unchecked_return_type = "{ found: number; touching: number }")]
-    pub fn cloth_reference_contacts(&self, frames: u32) -> Result<JsValue, JsError> {
-        #[derive(Serialize)]
-        struct Contacts {
-            found: usize,
-            touching: usize,
-        }
-        let mut most = Contacts {
-            found: 0,
-            touching: 0,
-        };
-        if let Some(cloth) = &self.sim.cloth {
-            let mut solver = CpuSolver::new(cloth.setup().clone(), *cloth.params());
-            solver.set_drag(cloth.drag().cloned());
-            for _ in 0..frames {
-                solver.frame();
-                if let Some(c) = solver.contacts() {
-                    most.found = most.found.max(c.count());
-                    most.touching = most
-                        .touching
-                        .max(c.touching(&solver.x, &solver.setup().contacts));
-                }
-            }
-        }
-        to_js(&most)
+    pub fn cloth_reference_contacts(&self) -> Result<JsValue, JsError> {
+        to_js(&self.sim.reference_contacts.get())
     }
 
     /// The gap of each seam spring at `positions` (as `readClothPositions`; tests): the distance
