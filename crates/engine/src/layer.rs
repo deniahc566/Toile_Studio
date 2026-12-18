@@ -17,8 +17,10 @@
 
 use std::sync::Arc;
 
+#[cfg(doc)]
 use crate::command::Command;
 use crate::error::CommandError;
+use crate::id::PieceId;
 use crate::project::Project;
 
 /// The highest layer of a piece.
@@ -39,18 +41,13 @@ impl Project {
     /// changed.
     pub(crate) fn apply_layer(
         &mut self,
-        command: Command,
+        pieces: &[PieceId],
+        layer: u32,
     ) -> Result<Option<&'static str>, CommandError> {
-        let Command::SetPieceLayer { pieces, layer } = command else {
-            unreachable!("not a layer command: {command:?}")
-        };
         if layer > MAX_LAYER {
             return Err(CommandError::LayerNotValid);
         }
-        let indices = pieces
-            .iter()
-            .map(|&id| self.index_of(id))
-            .collect::<Result<Vec<_>, _>>()?;
+        let indices = self.indices(pieces)?;
         let mut changed = false;
         for index in indices {
             if self.pieces[index].layer() != layer {
@@ -83,6 +80,7 @@ pub(crate) fn check_loaded(layer: u32) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::command::Command;
     use crate::geometry::Point;
     use crate::{Engine, Piece, PieceId};
     use serde_json::json;

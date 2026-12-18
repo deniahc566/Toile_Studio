@@ -185,7 +185,7 @@ impl Collision {
         let edges = mean_edges(setup);
         let mut slots = vec![[0u32; 4]; count];
         for (index, piece) in setup.pieces.iter().enumerate() {
-            let info = index as u32 | (piece.layer.min(MAX_LAYER) << 12);
+            let info = index as u32 | (piece.layer.min(toile_engine::MAX_LAYER) << 12);
             let edge = edges[index].to_bits();
             for &slot in &piece.slots {
                 let [x, y] = setup.pattern[slot as usize];
@@ -381,10 +381,13 @@ impl Collision {
     }
 }
 
-/// The most pieces of a cloth that collides with itself (12 bits of a slot's word), and the
-/// highest layer (4 bits; the engine's `MAX_LAYER` is 9).
+/// The most pieces of a cloth that collides with itself (12 bits of a slot's word). A layer has
+/// 4 bits: the engine's highest fits.
 const MAX_PIECES: usize = 4096;
-const MAX_LAYER: u32 = 15;
+const _: () = assert!(
+    toile_engine::MAX_LAYER < 16,
+    "a layer has 4 bits of a slot's word"
+);
 
 /// The piece (its index in `setup.pieces`) of each slot.
 fn piece_of_slots(setup: &ClothSetup) -> Vec<u32> {

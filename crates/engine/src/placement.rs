@@ -152,7 +152,8 @@ impl Project {
         }
     }
 
-    fn indices(&self, pieces: &[PieceId]) -> Result<Vec<usize>, CommandError> {
+    /// The indices of `pieces` in the project.
+    pub(crate) fn indices(&self, pieces: &[PieceId]) -> Result<Vec<usize>, CommandError> {
         pieces.iter().map(|&id| self.index_of(id)).collect()
     }
 

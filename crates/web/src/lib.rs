@@ -481,6 +481,12 @@ pub(crate) fn message_error(message: &toile_engine::Message) -> JsValue {
     error.into()
 }
 
+/// The highest layer of a piece (ticket 46, `toile_engine::MAX_LAYER`).
+#[wasm_bindgen(js_name = maxLayer)]
+pub fn max_layer() -> u32 {
+    toile_engine::MAX_LAYER
+}
+
 /// Every key of the app's catalogs that the engine gives (ticket 39): the messages (the mesher's
 /// too), the undo labels, the names of values in a sentence, and the texts of the fabric presets
 /// and types, and the names of the avatar's placement points. The

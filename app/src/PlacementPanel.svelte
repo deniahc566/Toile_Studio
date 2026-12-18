@@ -15,14 +15,12 @@ project's cloth collision is off (the default), a note says that the layers have
   import { Button, InspectorSection, NumberField, Prop, Select, Toggle } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
-  import { arrangementPoints, type PieceId, type Placement } from './generated/toile_web.js';
+  import { arrangementPoints, maxLayer, type PieceId, type Placement } from './generated/toile_web.js';
   import { placementPointName, t } from './i18n/i18n.svelte.js';
 
   /** The engine's range of the offset, mm (toile_engine::MIN_OFFSET_MM and MAX_OFFSET_MM). */
   const MIN_OFFSET = 0;
   const MAX_OFFSET = 500;
-  /** The highest layer (toile_engine::MAX_LAYER, ticket 46). */
-  const MAX_LAYER = 9;
 
   let { editor, engine }: { editor: Editor; engine: EngineStore } = $props();
 
@@ -108,7 +106,7 @@ project's cloth collision is off (the default), a note says that the layers have
       <NumberField
         aria-label={t('layer.label')}
         min={0}
-        max={MAX_LAYER}
+        max={maxLayer()}
         step={1}
         precision={0}
         bind:value={() => pieces[0]?.layer ?? 0, (layer) => editor.setLayer(editor.selected, Math.round(layer))}

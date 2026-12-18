@@ -84,8 +84,8 @@ impl Project {
             | Command::UnplacePieces { .. }) => self.apply_placement(placement),
             // The mannequin's measurements (ticket 44): mannequin.rs.
             mannequin @ Command::SetMannequin { .. } => self.apply_mannequin(mannequin),
-            // The layer of a piece (ticket 46): layer.rs.
-            layer @ Command::SetPieceLayer { .. } => self.apply_layer(layer),
+            // The layer of a piece and the cloth collision (ticket 46): layer.rs.
+            Command::SetPieceLayer { pieces, layer } => self.apply_layer(&pieces, layer),
             Command::SetClothCollision { on } => Ok(self.apply_cloth_collision(on)),
             // Seam allowance (ticket 07): allowance.rs.
             allowance @ (Command::SetAllowance { .. } | Command::SetSegmentAllowance { .. }) => {

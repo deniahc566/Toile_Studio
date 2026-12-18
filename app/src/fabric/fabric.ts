@@ -1,6 +1,7 @@
 // The fabric of the selected pieces in the inspector (ticket 18): pure helpers for FabricPanel.
 import { fabricTypes, type FabricPreset, type FabricProperties, type FabricSnapshot, type PieceSnapshot } from '../generated/toile_web.js';
 import { engineText, t, type MessageKey } from '../i18n/i18n.svelte.js';
+import { common } from '../pieces.js';
 
 /** The name of a library preset in the language in use (ticket 39: the catalogs have it, `preset.<key>.name`). */
 export function presetName(key: string): string {
@@ -94,8 +95,7 @@ export function parseColor(text: string): string | null {
  * undefined (they have different fabrics, or there are no pieces).
  */
 export function commonFabric(pieces: PieceSnapshot[]): number | null | undefined {
-  const ids = new Set(pieces.map((piece) => piece.fabric ?? null));
-  return ids.size === 1 ? [...ids][0] : undefined;
+  return common(pieces, (piece) => piece.fabric ?? null);
 }
 
 /** The color and name of a piece's fabric: a fabric of the project, or the default fabric (null). Null while the default is not known. */

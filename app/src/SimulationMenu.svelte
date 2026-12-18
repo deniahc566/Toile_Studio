@@ -19,6 +19,7 @@
   }
   let { simulation, engine, available, onCommand = () => {} }: Props = $props();
   const project = $derived(engine.snapshot?.project ?? null);
+  const clothCollision = $derived(project?.clothCollision === true);
 </script>
 
 <Menu label={t('menu.simulation')}>
@@ -48,8 +49,8 @@
   <MenuItem
     label={t('simulation.clothCollision')}
     hint={t('simulation.clothCollisionHint')}
-    checked={project?.clothCollision ?? false}
+    checked={clothCollision}
     disabled={!project}
-    onSelect={() => engine.dispatch({ type: 'setClothCollision', on: !(project?.clothCollision ?? false) })}
+    onSelect={() => engine.dispatch({ type: 'setClothCollision', on: !clothCollision })}
   />
 </Menu>
