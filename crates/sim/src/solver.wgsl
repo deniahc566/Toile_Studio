@@ -167,6 +167,10 @@ const PARALLEL: f32 = 0.01;
 const EDGE_END: f32 = 0.05;
 const TINY: f32 = 1.0e-12;
 const CORNER_BITS: u32 = 3u;
+// The cloth collides with itself (ticket 46): `predict`, `solve` and `update` run the code of the
+// cloth's contacts. gpu.rs `ClothPipelines` makes them twice, with true and false: without it,
+// the contact code was in the pipelines of a cloth that does not collide, and SwiftShader ran it.
+override COLLIDE: bool = true;
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<uniform> range: Range;
@@ -397,7 +401,7 @@ fn predict(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     // A vertex on the cloth (ticket 46): the same, against its nearest contact (collide.rs
     // `ContactList::start`).
-    if params.patches != 0u {
+    if COLLIDE {
         let base = i * LIST;
         let head = collisions[base];
         if head.x > 0u {
@@ -581,7 +585,7 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     // The cloth's contacts with itself (ticket 46), after the elements: collide.rs
     // `add_cloth_contacts`.
-    if params.patches != 0u {
+    if COLLIDE {
         let base = i * LIST;
         let found = collisions[base].x;
         if found > 0u {
@@ -817,7 +821,7 @@ fn update(@builtin(global_invocation_id) id: vec3<u32>) {
     slots[i].velocity = vec4<f32>(v, change);
     slots[i].inertia = vec4<f32>(start, k);
     // The distance of the slot's nearest contact, for the next step's start (ticket 46).
-    if params.patches != 0u {
+    if COLLIDE {
         measure_first(i);
     }
 }

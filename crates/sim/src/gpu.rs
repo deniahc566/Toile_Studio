@@ -1,4 +1,4 @@
-//! The solver on the GPU: `solver.wgsl` in eight compute pipelines ([`ClothPipelines`], made once
+//! The solver on the GPU: `solver.wgsl` in its compute pipelines ([`ClothPipelines`], made once
 //! per device) and the buffers of one [`ClothSetup`] ([`GpuCloth`]).
 //!
 //! **Buffers** (one bind group per entry point, group 0; every layout has only what its entry
@@ -30,7 +30,9 @@
 //! uniform). The cloth's contacts with itself (ticket 46, [`crate::collide`]) have four more entry
 //! points: `patch_bounds` (bindings 0, 2, 3, 6, 15, 17), `patch_pairs` (0, 15, 17), `find_contacts`
 //! (0, 2, 5, 6, 10, 11, 12, 15, 17: 6 storage buffers) and `snapshot` (0, 2, 15); `predict` and
-//! `update` read and write it too (the start of a step against the nearest contact).
+//! `update` read and write it too (the start of a step against the nearest contact). A cloth that
+//! does not collide with itself runs `predict`, `solve` and `update` made with the shader's
+//! `COLLIDE` false: their pipelines have no contact code.
 //! Uniform buffers per stage: 4 in `solve` (params for the seams' damper of ticket 31, colour
 //! range, body, drag; the default is 12; the drag's 2064 B are far within the default 64 KiB per
 //! binding). The index buffer (u32, the triangles' corners) is for drawing only.
@@ -332,6 +334,12 @@ pub struct ClothPipelines {
     pairs: Kernel,
     find: Kernel,
     snapshot: Kernel,
+    /// `predict`, `solve` and `update` without the code of the cloth's contacts (`COLLIDE` false
+    /// in the shader; ticket 46), for a cloth that does not collide with itself. Their layouts are
+    /// those of the kernels with it, so the same bind groups serve both.
+    predict_alone: Kernel,
+    solve_alone: Kernel,
+    update_alone: Kernel,
     /// The stride of the colour ranges in the uniform buffer (the device's uniform offset
     /// alignment).
     range_stride: u64,
@@ -485,6 +493,26 @@ impl ClothPipelines {
             label: Some("cloth solver"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
         });
+        let pipeline = |entry: &'static str,
+                        layout: &wgpu::BindGroupLayout,
+                        constants: &[(&str, f64)]| {
+            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(entry),
+                bind_group_layouts: &[Some(layout)],
+                immediate_size: 0,
+            });
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&pipeline_layout),
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants,
+                    ..Default::default()
+                },
+                cache: None,
+            })
+        };
         let kernel = |entry: &'static str, bindings: &'static [u32]| {
             let entries: Vec<wgpu::BindGroupLayoutEntry> = bindings
                 .iter()
@@ -499,30 +527,27 @@ impl ClothPipelines {
                 label: Some(entry),
                 entries: &entries,
             });
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(entry),
-                bind_group_layouts: &[Some(&layout)],
-                immediate_size: 0,
-            });
-            let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pipeline_layout),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: Default::default(),
-                cache: None,
-            });
             Kernel {
+                pipeline: pipeline(entry, &layout, &[]),
                 layout,
-                pipeline,
                 bindings,
             }
         };
+        let alone = |entry: &'static str, with: &Kernel| Kernel {
+            pipeline: pipeline(entry, &with.layout, &[("COLLIDE", 0.0)]),
+            ..with.clone()
+        };
+        let predict = kernel("predict", &PREDICT);
+        let solve = kernel("solve", &SOLVE);
+        let update = kernel("update", &UPDATE);
         Ok(Self {
-            predict: kernel("predict", &PREDICT),
-            solve: kernel("solve", &SOLVE),
+            predict_alone: alone("predict", &predict),
+            solve_alone: alone("solve", &solve),
+            update_alone: alone("update", &update),
+            predict,
+            solve,
             elements: kernel("element_energy", &ELEMENTS),
-            update: kernel("update", &UPDATE),
+            update,
             limit: kernel("limit_energy", &LIMIT),
             sew: kernel("sew", &SEW),
             normals: kernel("vertex_normals", &NORMALS),
@@ -1133,6 +1158,16 @@ impl GpuCloth {
             timestamp_writes: None,
         });
         let patches = self.patches;
+        // Without the cloth's contacts, the kernels without their code (ticket 46).
+        let [predict, solve, update] = if patches > 0 {
+            [&pipelines.predict, &pipelines.solve, &pipelines.update]
+        } else {
+            [
+                &pipelines.predict_alone,
+                &pipelines.solve_alone,
+                &pipelines.update_alone,
+            ]
+        };
         for _ in 0..frames {
             if patches > 0 {
                 // The cloth's contacts with itself where the frame starts (ticket 46).
@@ -1147,7 +1182,7 @@ impl GpuCloth {
                 pass.dispatch_workgroups(groups, 1, 1);
             }
             for _ in 0..self.params.substeps.max(1) {
-                pass.set_pipeline(&pipelines.predict.pipeline);
+                pass.set_pipeline(&predict.pipeline);
                 pass.set_bind_group(0, &self.predict, &[]);
                 pass.dispatch_workgroups(groups, 1, 1);
                 for _ in 0..self.params.iterations {
@@ -1156,7 +1191,7 @@ impl GpuCloth {
                         pass.set_bind_group(0, &self.snapshot_group, &[]);
                         pass.dispatch_workgroups(groups, 1, 1);
                     }
-                    pass.set_pipeline(&pipelines.solve.pipeline);
+                    pass.set_pipeline(&solve.pipeline);
                     for (colour, &offset) in self.setup.colors.iter().zip(&self.range_offsets) {
                         let n = colour.end - colour.start;
                         if n == 0 {
@@ -1171,7 +1206,7 @@ impl GpuCloth {
                     pass.set_bind_group(0, &self.elements, &[]);
                     pass.dispatch_workgroups(elements.div_ceil(WORKGROUP), 1, 1);
                 }
-                pass.set_pipeline(&pipelines.update.pipeline);
+                pass.set_pipeline(&update.pipeline);
                 pass.set_bind_group(0, &self.update, &[]);
                 pass.dispatch_workgroups(groups, 1, 1);
                 pass.set_pipeline(&pipelines.limit.pipeline);
@@ -1502,6 +1537,28 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_kernels_without_the_cloths_contacts_are_valid() {
+        let module = module();
+        let info = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .expect("the WGSL is valid");
+        let mut constants = naga::back::PipelineConstants::default();
+        constants.insert("COLLIDE".to_owned(), 0.0);
+        for entry in ["predict", "solve", "update"] {
+            naga::back::pipeline_constants::process_overrides(
+                &module,
+                &info,
+                Some((naga::ShaderStage::Compute, entry)),
+                &constants,
+            )
+            .unwrap_or_else(|e| panic!("{entry}: {e}"));
         }
     }
 
