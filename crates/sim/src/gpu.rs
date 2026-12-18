@@ -127,11 +127,9 @@ pub struct ParamsUniform {
     pub patches: u32,
     /// The largest reach of a contact, m ([`crate::collide::Collision::reach`]).
     pub reach: f32,
-    /// The pieces ([`crate::collide::Collision::pieces`]).
-    pub pieces: u32,
     /// A frame's length, s (the cloth's contacts are found once a frame).
     pub frame: f32,
-    pub pad: [u32; 3],
+    pub pad: [u32; 4],
 }
 
 impl ParamsUniform {
@@ -151,9 +149,8 @@ impl ParamsUniform {
             hinges: setup.hinges.len() as u32,
             patches: collision.map_or(0, |c| c.patch_count() as u32),
             reach: collision.map_or(0.0, |c| c.reach),
-            pieces: collision.map_or(0, |c| c.pieces),
             frame: params.frame_time,
-            pad: [0; 3],
+            pad: [0; 4],
         }
     }
 }
@@ -1608,6 +1605,9 @@ mod tests {
         assert_eq!(value("BOUNDS"), collide::BOUNDS as f64);
         assert_eq!(value("REACH"), collide::REACH as f64);
         assert_eq!(value("REST_SLACK"), collide::REST_SLACK as f64);
+        assert_eq!(value("SEAM_SLACK"), collide::SEAM_SLACK as f64);
+        assert_eq!(value("NEAR_SEAMS"), collide::NEAR_SEAMS as f64);
+        assert_eq!(value("NO_SEAM"), collide::NO_SEAM as f64);
         assert_eq!(value("SMOOTH"), collide::SMOOTH as f64);
         assert_eq!(value("PARALLEL"), collide::PARALLEL as f64);
         assert_eq!(value("EDGE_END"), collide::EDGE_END as f64);

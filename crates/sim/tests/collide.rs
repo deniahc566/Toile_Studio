@@ -512,8 +512,7 @@ fn the_sample_bodice_with_a_facing_on_layer_1_rests_with_the_facing_outside() {
     let front_mesh = &meshes[0].1;
     let x = &solver.x;
     let collision = toile_sim::collide::Collision::new(setup).unwrap();
-    let top =
-        |v: usize| f32::from_bits(collision.slots[cloth_facing.slots[v] as usize][3]) * 1000.0;
+    let top = |v: usize| collision.seam_distance(cloth_facing.slots[v]) * 1000.0;
     let mut over = 0;
     let mut lowest = f32::MAX;
     for v in 0..facing_mesh.vertex_count() {
@@ -738,6 +737,125 @@ fn two_sheets_sewn_at_an_edge_and_lying_on_each_other_push_apart_near_the_seam()
         gap * 1.0e3
     );
     assert!(touching > 50, "{touching} contacts pushing");
+    assert!(lowest > 0.0, "{lowest}");
+    assert!(end > gap - 0.5e-3, "{end}");
+}
+
+/// The vertices of a rectangle mesh's outline at pattern `y`, by x (a side of a seam).
+fn edge_at(mesh: &Mesh, y: f64) -> Vec<u32> {
+    let mut v: Vec<u32> = (0..mesh.vertex_count() as u32)
+        .filter(|&v| (mesh.positions[v as usize].y - y).abs() < 1e-9)
+        .collect();
+    v.sort_by(|&a, &b| {
+        mesh.positions[a as usize]
+            .x
+            .total_cmp(&mesh.positions[b as usize].x)
+    });
+    v
+}
+
+/// A seam between the edges at pattern `ya` of piece `a` and `yb` of piece `b`.
+fn seam_between(id: u64, a: (usize, &Mesh, f64), b: (usize, &Mesh, f64)) -> toile_sim::ClothSeam {
+    toile_sim::ClothSeam {
+        seam: toile_engine::SeamId(id),
+        mirror: false,
+        a: toile_sim::SewnSide {
+            piece: a.0,
+            vertices: edge_at(a.1, a.2),
+        },
+        b: toile_sim::SewnSide {
+            piece: b.0,
+            vertices: edge_at(b.1, b.2),
+        },
+    }
+}
+
+#[test]
+fn two_pieces_sewn_to_each_other_collide_where_they_lie_near_two_other_seams() {
+    // A 200 × 130 mm drum, a table piece sewn to its far edge (y = 130, pinned), a 200 × 120 mm
+    // sheet 3 mm over the drum sewn to it at y = 0, and a strip sewn to the sheet's far edge
+    // (y = 120) lying over the drum and the table. Near y = 120 the sheet lies on the drum near
+    // two other seams (sheet–strip and drum–table): they are not neighbours, and collide.
+    let drum = rectangle(0.0, 0.0, 200.0, 130.0, 10.0);
+    let table = rectangle(0.0, 130.0, 200.0, 40.0, 10.0);
+    let sheet = rectangle(0.0, 0.0, 200.0, 120.0, 10.0);
+    let strip = rectangle(0.0, 120.0, 200.0, 40.0, 10.0);
+    let fabric = Fabric::COTTON;
+    let gap = contact_distance(&fabric);
+    let all = |mesh: &Mesh| (0..mesh.vertex_count() as u32).collect::<Vec<_>>();
+    let seams = [
+        seam_between(1, (0, &drum, 0.0), (2, &sheet, 0.0)),
+        seam_between(2, (0, &drum, 130.0), (1, &table, 130.0)),
+        seam_between(3, (2, &sheet, 120.0), (3, &strip, 120.0)),
+    ];
+    let setup = ClothSetup::sewn(
+        &[
+            piece(
+                1,
+                &drum,
+                fabric,
+                flat(&drum, 1.0),
+                border(&drum, 0.0, 0.0, 200.0, 130.0),
+                0,
+            ),
+            piece(2, &table, fabric, flat(&table, 1.0), all(&table), 0),
+            piece(3, &sheet, fabric, flat(&sheet, 1.003), Vec::new(), 0),
+            piece(4, &strip, fabric, flat(&strip, 1.003), Vec::new(), 0),
+        ],
+        &seams,
+    )
+    .with_cloth_collision(true);
+    // The sheet's vertices within 8 mm of its seam with the strip; the drum under them is within
+    // 18 mm of its seam with the table (before ticket 46's review the two were neighbours: their
+    // pieces are sewn at y = 0, and their distances to a seam of each added up to less than the
+    // slack).
+    let collision = toile_sim::collide::Collision::new(&setup).unwrap();
+    let (drum_slots, sheet_slots) = (setup.pieces[0].slots.clone(), setup.pieces[2].slots.clone());
+    let band: Vec<usize> = (0..sheet.vertex_count())
+        .filter(|&v| sheet.positions[v].y >= 112.0)
+        .collect();
+    assert!(band.len() > 20, "{} vertices", band.len());
+    for &v in &band {
+        assert!(collision.seam_distance(sheet_slots[v]) <= 0.008);
+    }
+    let drum_set: std::collections::HashSet<u32> = drum_slots.iter().copied().collect();
+    let mut solver = CpuSolver::new(setup, SimParams::default());
+    let (mut pushing, mut lowest) = (0, f32::MAX);
+    let gaps = |solver: &CpuSolver| {
+        let setup = solver.setup();
+        let (lo, up) = (&setup.pieces[0].slots, &setup.pieces[2].slots);
+        band.iter()
+            .filter_map(|&v| {
+                let p = solver.x[up[v] as usize];
+                Some(p.y - height_under(&drum, lo, &solver.x, p)?)
+            })
+            .fold(f32::MAX, f32::min)
+    };
+    for frame in 0..240 {
+        solver.frame();
+        let contacts = solver.contacts().unwrap();
+        let radius = |s: u32| solver.setup().contacts[s as usize].radius;
+        let n = band
+            .iter()
+            .flat_map(|&v| contacts.list(sheet_slots[v] as usize).contacts)
+            .filter(|c| {
+                c.v.iter().any(|s| drum_set.contains(s))
+                    && c.distance(&solver.x) < radius(c.v[0]) + radius(c.v[2])
+            })
+            .count();
+        pushing = pushing.max(n);
+        if frame % 5 == 4 {
+            lowest = lowest.min(gaps(&solver));
+        }
+    }
+    let end = gaps(&solver);
+    println!(
+        "near two other seams: {pushing} contacts of the sheet's band with the drum pushing, lowest gap {:.2} mm (at the end {:.2} mm), contact distance {:.2} mm",
+        lowest * 1.0e3,
+        end * 1.0e3,
+        gap * 1.0e3
+    );
+    assert!(pushing > 10, "{pushing} contacts pushing");
     assert!(lowest > 0.0, "{lowest}");
     assert!(end > gap - 0.5e-3, "{end}");
 }

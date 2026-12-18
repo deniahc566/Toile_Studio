@@ -3,9 +3,10 @@
 // second on layer 1 over the middle of the first (the project made by the engine in node and
 // opened with File > Open file): the GPU solver against the CPU reference with the contacts
 // pushing (difference 0), and the cloth at rest; the layer in the inspector and in the pieces
-// list's menu (one undo step each). The cloth worker's check is in browser-test-cpu.mjs.
+// list's menu (one undo step each); the sample bodice with the collision on, the GPU against the
+// CPU reference across its seams. The cloth worker's check is in browser-test-cpu.mjs.
 import assert from 'node:assert/strict';
-import { layersFile, openProjectFile } from './node-engine.mjs';
+import { collidingSampleFile, layersFile, openProjectFile } from './node-engine.mjs';
 
 export async function collideChecks(h) {
   const { check, openDrawing, waitForStatus, shot, axe, undoLabel } = h;
@@ -46,6 +47,25 @@ export async function collideChecks(h) {
     await page.locator(CANVAS).focus();
     await page.keyboard.press('1');
     await shot(page, 'collide-layers-rest');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('self-collision (ticket 46): the sample bodice with the cloth collision on: the GPU matches the CPU reference across its seams (0 m)', async () => {
+    const { context, page, problems } = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
+    await openProjectFile(page, await collidingSampleFile('bodice'), 'bodice.toile');
+    await page.waitForFunction((sel) => Number(document.querySelector(sel)?.dataset.placed) >= 2, CANVAS, { timeout: 30_000 });
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await waitForState(page, 'running');
+    const result = await page.evaluate(() => window.__toileSimulation.compare(40));
+    console.log(
+      `      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference} m, max move ${mm(result.maxMove)}; ` +
+        `contacts ${result.contacts.found} found, ${result.contacts.touching} pushing (the most in a frame)`,
+    );
+    assert.ok(result.contacts.found > 0, `${result.contacts.found} contacts found`);
+    assert.ok(result.maxMove > 0.005, `the cloth moved ${result.maxMove} m`);
+    assert.equal(result.maxDifference, 0, `max difference ${result.maxDifference} m`);
     assert.deepEqual(problems, []);
     await context.close();
   });

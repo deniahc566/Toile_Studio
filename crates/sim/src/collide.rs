@@ -31,12 +31,16 @@
 //! **Which pairs.** Not two places that are near in the cloth itself: the two nearest points of
 //! a contact are neighbours if they are of one piece and their rest distance (in the pattern) is
 //! at most the contact's reach plus [`REST_SLACK`] (about 15 mm: a sheet bends, it does not fold
-//! onto them), or of two pieces sewn to each other and their rest distances to the seams of their
-//! pieces add up to at most the reach plus [`SEAM_SLACK`] (the cloth across a seam, also while
-//! the seam is open). A contact counts no pair of neighbours. So a fold of a piece onto itself
-//! collides once its two sides are farther apart than that in the pattern, the edges of a seam do
-//! not push apart, and a facing sewn to a neckline lies on the front from about 12 mm below the
-//! seam.
+//! onto them), or if they are near the same place of the same seam: for a seam near both, their
+//! rest distances to it and the distance between their places along it add up to at most the
+//! reach plus [`SEAM_SLACK`] (the cloth across a seam, also while the seam is open). Each slot
+//! has its [`NEAR_SEAMS`] nearest seams ([`Collision::seams`]); a point inside a triangle or on an
+//! edge has the weighted distances and places of its corners, for a seam near each of them. A
+//! contact counts no pair of neighbours. So a fold of a piece onto itself collides once its two
+//! sides are farther apart than that in the pattern, the edges of a seam do not push apart, a
+//! facing sewn to a neckline lies on the front from about 12 mm below the seam, and two pieces
+//! that lie on each other near two other seams (two trouser legs at their inseams, a sleeve's
+//! underarm on a side seam) collide.
 //!
 //! **Broad phase** (the same on the GPU and the CPU, without atomics, so that both find the same
 //! contacts in the same order): the slots of each piece are cut into patches by a grid in the
@@ -70,7 +74,7 @@ use bytemuck::{Pod, Zeroable};
 use glam::Vec3;
 
 use crate::body::{Body, FAR};
-use crate::setup::{ClothSetup, Contact, KIND_TRIANGLE, Triangle, split_entry};
+use crate::setup::{ClothSetup, Contact, KIND_TRIANGLE, SeamSide, Triangle, split_entry};
 
 /// The gap between two layers of a fabric of no thickness, metres: 1 mm on each side. A slot's
 /// [`Contact::radius`] is half of it and half of its fabric's thickness, and a contact's distance
@@ -95,6 +99,11 @@ pub const MAX_CANDIDATES: usize = 28;
 pub const MAX_PATCHES: usize = 256;
 /// The slots of a patch (about).
 pub const PATCH_SLOTS: usize = 20;
+/// The seams of a slot that its contacts look at ([`Collision::seams`]): where seams meet, a slot
+/// is near more than one.
+pub const NEAR_SEAMS: usize = 4;
+/// No seam (an empty place in [`Collision::seams`]).
+pub const NO_SEAM: u32 = u32::MAX;
 /// A patch and a neighbour whose normals stay within 60° of one direction (cos 60°) cannot touch
 /// each other.
 pub const SMOOTH: f32 = 0.5;
@@ -131,9 +140,12 @@ const CORNER_BITS: u32 = 3;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Collision {
     /// Per slot: its pattern position (mm, f32 bits); its piece (bits 0–11), layer (12–15),
-    /// whether it is pinned (16) and its patch (17–31); its rest distance to the nearest seam of
-    /// its piece (m, f32 bits; `f32::MAX` without a seam).
-    pub slots: Vec<[u32; 4]>,
+    /// whether it is pinned (16) and its patch (17–31).
+    pub slots: Vec<[u32; 3]>,
+    /// Per slot, its [`NEAR_SEAMS`] nearest seams (with a side on its piece), the nearest first:
+    /// the seam ([`NO_SEAM`] for none), the rest distance to the nearest point of its side (m,
+    /// f32 bits) and that point's position along the seam ([`SeamSide::along`], m, f32 bits).
+    pub seams: Vec<[[u32; 3]; NEAR_SEAMS]>,
     /// Per triangle: the edges and corners it owns (see [`CORNER_BITS`]).
     pub flags: Vec<u32>,
     /// Per patch: its slots, its triangles (those whose first corner is its) and its region (the
@@ -146,11 +158,6 @@ pub struct Collision {
     /// The patches that are neighbours in the pattern (of one piece): a bit per pair, a row
     /// of [`Collision::row`] words per patch.
     pub links: Vec<u32>,
-    /// The pieces sewn to each other (also to themselves): a bit per pair, a row of
-    /// [`Collision::piece_row`] words per piece.
-    pub sewn: Vec<u32>,
-    /// The pieces.
-    pub pieces: u32,
     /// The largest reach of a contact, metres ([`REACH`] times the largest contact distance).
     pub reach: f32,
 }
@@ -167,8 +174,8 @@ impl Collision {
             return None;
         }
         let piece_of = piece_of_slots(setup);
-        let seam = seam_distances(setup, &piece_of);
-        let mut slots = vec![[0u32; 4]; count];
+        let seams = near_seams(setup, &piece_of);
+        let mut slots = vec![[0u32; 3]; count];
         for (index, piece) in setup.pieces.iter().enumerate() {
             let info = index as u32 | (piece.layer.min(MAX_LAYER) << 12);
             for &slot in &piece.slots {
@@ -178,22 +185,7 @@ impl Collision {
                 } else {
                     0
                 };
-                slots[slot as usize] = [
-                    x.to_bits(),
-                    y.to_bits(),
-                    info | pinned,
-                    seam[slot as usize].to_bits(),
-                ];
-            }
-        }
-        let piece_row = setup.pieces.len().div_ceil(32);
-        let mut sewn = vec![0u32; piece_row * setup.pieces.len()];
-        for spring in &setup.springs {
-            for &a in spring.slots() {
-                for &b in spring.slots() {
-                    let (pa, pb) = (piece_of[a as usize] as usize, piece_of[b as usize] as usize);
-                    sewn[pa * piece_row + pb / 32] |= 1 << (pb % 32);
-                }
+                slots[slot as usize] = [x.to_bits(), y.to_bits(), info | pinned];
             }
         }
         let flags = ownership(&setup.triangles, count);
@@ -274,21 +266,15 @@ impl Collision {
         let radius = setup.contacts.iter().map(|c| c.radius).fold(0.0, f32::max);
         Some(Collision {
             slots,
+            seams,
             flags,
             patches,
             patch_slots,
             patch_triangles,
             patch_regions,
             links,
-            sewn,
-            pieces: setup.pieces.len() as u32,
             reach: REACH * (radius + radius),
         })
-    }
-
-    /// The words of a row of [`Collision::sewn`].
-    pub fn piece_row(&self) -> usize {
-        (self.pieces as usize).div_ceil(32)
     }
 
     pub fn patch_count(&self) -> usize {
@@ -300,27 +286,27 @@ impl Collision {
         self.patches.len().div_ceil(32)
     }
 
-    /// The GPU buffer (`shape` in `solver.wgsl`): per slot its 4 words, per triangle its flags,
-    /// per patch its 6 words, the patches' slots, their triangles, the links of the patches, the
-    /// pieces sewn to each other, the patches' regions.
+    /// The GPU buffer (`shape` in `solver.wgsl`): per slot its 3 words, per slot its seams, per
+    /// triangle its flags, per patch its 6 words, the patches' slots, their triangles, the links
+    /// of the patches, the patches' regions.
     pub fn words(&self) -> Vec<u32> {
         let mut words = Vec::with_capacity(
-            self.slots.len() * 4
+            self.slots.len() * 3
+                + self.seams.len() * 3 * NEAR_SEAMS
                 + self.flags.len()
                 + self.patches.len() * 6
                 + self.patch_slots.len()
                 + self.patch_triangles.len()
                 + self.links.len()
-                + self.sewn.len()
                 + self.patch_regions.len(),
         );
         words.extend(self.slots.iter().flatten());
+        words.extend(self.seams.iter().flatten().flatten());
         words.extend_from_slice(&self.flags);
         words.extend(self.patches.iter().flatten());
         words.extend_from_slice(&self.patch_slots);
         words.extend_from_slice(&self.patch_triangles);
         words.extend_from_slice(&self.links);
-        words.extend_from_slice(&self.sewn);
         words.extend_from_slice(&self.patch_regions);
         words
     }
@@ -341,15 +327,30 @@ impl Collision {
         (self.slots[slot as usize][2] >> 17) as usize
     }
 
-    /// The slot's rest distance to the nearest seam of its piece, m.
-    fn seam(&self, slot: u32) -> f32 {
-        f32::from_bits(self.slots[slot as usize][3])
+    /// The slot's rest distance to its nearest seam, m (`f32::MAX` without a seam).
+    pub fn seam_distance(&self, slot: u32) -> f32 {
+        match self.seams[slot as usize][0] {
+            [NO_SEAM, _, _] => f32::MAX,
+            [_, distance, _] => f32::from_bits(distance),
+        }
     }
 
-    /// True if the pieces `a` and `b` are sewn to each other.
-    fn sewn(&self, a: u32, b: u32) -> bool {
-        let row = self.piece_row();
-        (self.sewn[a as usize * row + b as usize / 32] >> (b % 32)) & 1 != 0
+    /// The rest distance to seam `k` (m) and the position along it (m) of `point`: the weighted
+    /// sums of its corners' with a weight, if `k` is near each of them. `seam_point` in
+    /// `solver.wgsl`.
+    fn seam_point(&self, point: &RestPoint, k: u32) -> Option<[f32; 2]> {
+        let mut out = [0.0f32; 2];
+        for c in 0..3 {
+            let w = point.weights[c];
+            if w == 0.0 {
+                continue;
+            }
+            let near = &self.seams[point.corners[c] as usize];
+            let [_, distance, along] = near.iter().find(|e| e[0] == k)?;
+            out[0] += w * f32::from_bits(*distance);
+            out[1] += w * f32::from_bits(*along);
+        }
+        Some(out)
     }
 
     fn linked(&self, p: usize, q: usize) -> bool {
@@ -373,32 +374,59 @@ fn piece_of_slots(setup: &ClothSetup) -> Vec<u32> {
     piece
 }
 
-/// Each slot's rest distance (m) to the nearest slot of its piece that is sewn (in a seam
-/// spring), `f32::MAX` in a piece without a seam.
-fn seam_distances(setup: &ClothSetup, piece_of: &[u32]) -> Vec<f32> {
-    let mut sewn: Vec<Vec<u32>> = vec![Vec::new(); setup.pieces.len()];
-    for spring in &setup.springs {
-        for &s in spring.slots() {
-            sewn[piece_of[s as usize] as usize].push(s);
+/// The seams near each slot ([`Collision::seams`]): for each seam with a side on the slot's
+/// piece, the nearest point of the side (its line through the side's slots in the pattern), its
+/// distance and its position along the seam; the [`NEAR_SEAMS`] nearest, by the distance and then
+/// the seam.
+fn near_seams(setup: &ClothSetup, piece_of: &[u32]) -> Vec<[[u32; 3]; NEAR_SEAMS]> {
+    let mut sides: Vec<Vec<&SeamSide>> = vec![Vec::new(); setup.pieces.len()];
+    for side in &setup.seam_sides {
+        if let Some(&s) = side.slots.first() {
+            sides[piece_of[s as usize] as usize].push(side);
         }
     }
-    for list in &mut sewn {
-        list.sort_unstable();
-        list.dedup();
-    }
+    let at = |s: u32| setup.pattern[s as usize].map(f64::from);
     (0..setup.vertex_count())
         .map(|slot| {
-            let [x, y] = setup.pattern[slot].map(f64::from);
-            sewn[piece_of[slot] as usize]
-                .iter()
-                .map(|&s| {
-                    let [sx, sy] = setup.pattern[s as usize].map(f64::from);
-                    (x - sx).hypot(y - sy)
-                })
-                .fold(None, |best: Option<f64>, d| {
-                    Some(best.map_or(d, |b| b.min(d)))
-                })
-                .map_or(f32::MAX, |d| (d * 1.0e-3) as f32)
+            let p = at(slot as u32);
+            // The nearest point of each seam (both sides of a seam can be on one piece): its
+            // distance (mm), the seam, its position along the seam (m).
+            let mut found: Vec<(f64, u32, f64)> = Vec::new();
+            for side in &sides[piece_of[slot] as usize] {
+                let mut best = (f64::MAX, 0.0);
+                for k in 0..side.slots.len().saturating_sub(1) {
+                    let (a, b) = (at(side.slots[k]), at(side.slots[k + 1]));
+                    let ab = [b[0] - a[0], b[1] - a[1]];
+                    let ap = [p[0] - a[0], p[1] - a[1]];
+                    let ll = ab[0] * ab[0] + ab[1] * ab[1];
+                    let t = if ll > 0.0 {
+                        ((ap[0] * ab[0] + ap[1] * ab[1]) / ll).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let d = (ap[0] - ab[0] * t).hypot(ap[1] - ab[1] * t);
+                    if d < best.0 {
+                        let [ua, ub] = [side.along[k], side.along[k + 1]].map(f64::from);
+                        best = (d, ua + (ub - ua) * t);
+                    }
+                }
+                match found.iter_mut().find(|f| f.1 == side.seam) {
+                    Some(f) if best.0 < f.0 => *f = (best.0, side.seam, best.1),
+                    Some(_) => {}
+                    None if best.0 < f64::MAX => found.push((best.0, side.seam, best.1)),
+                    None => {}
+                }
+            }
+            found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let mut near = [[NO_SEAM, 0, 0]; NEAR_SEAMS];
+            for (to, &(d, seam, along)) in near.iter_mut().zip(&found) {
+                *to = [
+                    seam,
+                    ((d * 1.0e-3) as f32).to_bits(),
+                    (along as f32).to_bits(),
+                ];
+            }
+            near
         })
         .collect()
 }
@@ -1084,50 +1112,74 @@ pub fn nearest_on_triangle(x: Vec3, a: Vec3, b: Vec3, c: Vec3) -> (u32, f32, f32
     (0, vb * denom, vc * denom)
 }
 
+/// A point of the cloth in its rest shape (`RestPoint` in `solver.wgsl`): its piece, its pattern
+/// position (mm), and its corners and their weights (for its seams).
+#[derive(Debug, Clone, Copy)]
+struct RestPoint {
+    piece: u32,
+    pattern: [f32; 2],
+    corners: [u32; 3],
+    weights: [f32; 3],
+}
+
 impl Scene<'_> {
     fn radius(&self, slot: u32) -> f32 {
         self.setup.contacts[slot as usize].radius
     }
 
-    /// The pattern position (mm) and the seam distance (m) of the point of slots `v` with the
-    /// weights `1 − s − t`, `s`, `t` (`v[0] + (v[1] − v[0]) s + (v[2] − v[0]) t`): `rest_point`
-    /// in `solver.wgsl`.
-    fn rest_point(&self, v: [u32; 3], s: f32, t: f32) -> ([f32; 2], f32) {
+    /// The point of slots `v` with the weights `1 − s − t`, `s`, `t` (its pattern position
+    /// `v[0] + (v[1] − v[0]) s + (v[2] − v[0]) t`): `rest_point` in `solver.wgsl`.
+    fn rest_point(&self, v: [u32; 3], s: f32, t: f32) -> RestPoint {
         let c = self.collision;
         let at = |k: usize| {
-            let [x, y, _, seam] = c.slots[v[k] as usize];
-            [f32::from_bits(x), f32::from_bits(y), f32::from_bits(seam)]
+            let [x, y, _] = c.slots[v[k] as usize];
+            [f32::from_bits(x), f32::from_bits(y)]
         };
         let [a, b, d] = [at(0), at(1), at(2)];
         let point = |k: usize| a[k] + (b[k] - a[k]) * s + (d[k] - a[k]) * t;
-        ([point(0), point(1)], point(2))
+        RestPoint {
+            piece: c.piece(v[0]),
+            pattern: [point(0), point(1)],
+            corners: v,
+            weights: [1.0 - s - t, s, t],
+        }
     }
 
-    /// True if two points of the cloth whose contact reaches `reach` metres, of the pieces `a` and
-    /// `b`, at the pattern positions `ra` and `rb` (mm) and the seam distances `sa` and `sb` (m),
-    /// are neighbours (see the module docs): `neighbours` in `solver.wgsl`. The bound is the reach
-    /// and not their distance now: with the distance, a pair near the bound was a contact while
-    /// it was close and none once the contact had pushed it out, every other step.
-    #[allow(clippy::too_many_arguments)]
-    fn neighbours(
-        &self,
-        a: u32,
-        ra: [f32; 2],
-        sa: f32,
-        b: u32,
-        rb: [f32; 2],
-        sb: f32,
-        reach: f32,
-    ) -> bool {
-        let near = reach + REST_SLACK;
-        if a == b {
-            let dx = ra[0] - rb[0];
-            let dy = ra[1] - rb[1];
-            if (dx * dx + dy * dy).sqrt() * 0.001 <= near {
+    /// True if two points of the cloth whose contact reaches `reach` metres are neighbours (see
+    /// the module docs): `neighbours` in `solver.wgsl`. The bound is the reach and not their
+    /// distance now: with the distance, a pair near the bound was a contact while it was close and
+    /// none once the contact had pushed it out, every other step.
+    fn neighbours(&self, a: &RestPoint, b: &RestPoint, reach: f32) -> bool {
+        if a.piece == b.piece {
+            let dx = a.pattern[0] - b.pattern[0];
+            let dy = a.pattern[1] - b.pattern[1];
+            if (dx * dx + dy * dy).sqrt() * 0.001 <= reach + REST_SLACK {
                 return true;
             }
         }
-        self.collision.sewn(a, b) && sa + sb <= reach + SEAM_SLACK
+        // A seam near each corner of `a` with a weight is near the first of them.
+        let c = self.collision;
+        let first = if a.weights[0] != 0.0 {
+            0
+        } else if a.weights[1] != 0.0 {
+            1
+        } else {
+            2
+        };
+        for &[k, _, _] in &c.seams[a.corners[first] as usize] {
+            if k == NO_SEAM {
+                break;
+            }
+            let Some([sa, ua]) = c.seam_point(a, k) else {
+                continue;
+            };
+            if let Some([sb, ub]) = c.seam_point(b, k)
+                && sa + sb + (ua - ub).abs() <= reach + SEAM_SLACK
+            {
+                return true;
+            }
+        }
+        false
     }
 
     /// The side of a contact between slot `a`'s element and slot `b`'s at `x` with the unit
@@ -1183,11 +1235,8 @@ impl Scene<'_> {
             return None;
         }
         // The two nearest points must not be neighbours in the cloth.
-        let c = self.collision;
-        let (rq, sq) = self.rest_point([v[0], v[1], v[2]], wb, wc);
-        let [px, py, _, _] = c.slots[p as usize];
-        let rp = [f32::from_bits(px), f32::from_bits(py)];
-        if self.neighbours(c.piece(p), rp, c.seam(p), c.piece(v[0]), rq, sq, reach) {
+        let q = self.rest_point([v[0], v[1], v[2]], wb, wc);
+        if self.neighbours(&self.rest_point([p, p, p], 0.0, 0.0), &q, reach) {
             return None;
         }
         let f = cross3(ab, ac);
@@ -1264,10 +1313,9 @@ impl Scene<'_> {
         if !(gg < far * far) {
             return None;
         }
-        let c = self.collision;
-        let (re, se) = self.rest_point([e[0], e[1], e[0]], s, 0.0);
-        let (rf, sf) = self.rest_point([f[0], f[1], f[0]], t, 0.0);
-        if self.neighbours(c.piece(e[0]), re, se, c.piece(f[0]), rf, sf, reach) {
+        let re = self.rest_point([e[0], e[1], e[0]], s, 0.0);
+        let rf = self.rest_point([f[0], f[1], f[0]], t, 0.0);
+        if self.neighbours(&re, &rf, reach) {
             return None;
         }
         let n = cross3(d1, d2);

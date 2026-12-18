@@ -28,6 +28,19 @@ export async function sampleFile(key) {
   }
 }
 
+/** The file of a sample with the cloth collision on (ticket 46; off by default). */
+export async function collidingSampleFile(key) {
+  const { Engine } = await engineModule();
+  const engine = new Engine();
+  try {
+    engine.load(await sampleFile(key));
+    engine.dispatch({ type: 'setClothCollision', on: true });
+    return Buffer.from(engine.save());
+  } finally {
+    engine.free();
+  }
+}
+
 /**
  * The file of a project made with commands: `build(dispatch)` sends them (`dispatch` returns the
  * snapshot and throws if the engine refuses a command).

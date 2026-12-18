@@ -20,7 +20,7 @@ use toile_engine::PieceId;
 use toile_sim::drag::DragPoint;
 use toile_sim::{
     ClothSetup, ClothState, Contact, Drag, Hinge, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE,
-    PieceSlots, SimParams, Spring, Triangle, split_entry,
+    PieceSlots, SeamSide, SimParams, Spring, Triangle, split_entry,
 };
 
 /// What the page asks the worker. (The avatar's collision field goes before a setup that
@@ -419,6 +419,10 @@ fn write_setup(w: &mut Writer, s: &ClothSetup) {
             .u64(piece.generation)
             .u32(piece.layer);
     }
+    w.u32(s.seam_sides.len() as u32);
+    for side in &s.seam_sides {
+        w.u32(side.seam).list(&side.slots).list(&side.along);
+    }
 }
 
 fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
@@ -448,6 +452,14 @@ fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
             layer: r.u32()?,
         });
     }
+    let mut seam_sides = Vec::new();
+    for _ in 0..r.u32()? {
+        seam_sides.push(SeamSide {
+            seam: r.u32()?,
+            slots: r.list()?,
+            along: r.list()?,
+        });
+    }
     let setup = ClothSetup {
         positions,
         pattern,
@@ -459,6 +471,7 @@ fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
         triangles,
         hinges,
         springs,
+        seam_sides,
         colors,
         adjacency,
         pieces,
@@ -520,6 +533,14 @@ fn check_setup(s: &ClothSetup) -> Result<(), WireError> {
             && p.triangles.end as usize <= s.triangles.len()
     }) {
         return wrong("pieces");
+    }
+    // The seams' sides (the broad phase reads them by slot).
+    if !s
+        .seam_sides
+        .iter()
+        .all(|side| side.slots.iter().all(|&v| slot(v)) && side.along.len() == side.slots.len())
+    {
+        return wrong("seams");
     }
     let first = offsets[0] as usize;
     let in_range = |&entry: &u32| {
@@ -609,9 +630,17 @@ pub(crate) mod tests {
                 setup: Box::new(setup.clone()),
                 body: true,
             },
+            // With the collision on, and a seam's side (ticket 46).
             Request::Setup {
                 params: SimParams::INTERACTIVE,
-                setup: Box::new(setup.clone().with_cloth_collision(true)),
+                setup: Box::new(ClothSetup {
+                    seam_sides: vec![SeamSide {
+                        seam: 3,
+                        slots: vec![0, 1, 2],
+                        along: vec![0.0, 0.01, 0.02],
+                    }],
+                    ..setup.clone().with_cloth_collision(true)
+                }),
                 body: false,
             },
             Request::Clear,

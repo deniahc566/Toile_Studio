@@ -35,7 +35,7 @@ use crate::collide::CLOTH_GAP;
 use crate::color::color_vertices;
 use crate::fabric::Fabric;
 use crate::place::top_corners;
-use crate::sew::{ClothSeam, SEAM_START, SewnSide, pair_sides, seam_stiffness};
+use crate::sew::{ClothSeam, SEAM_START, SewnSide, measure, pair_sides, seam_stiffness};
 
 /// The grid cell of [`ClothSetup::separate_layers`], metres: a vertex looks for the triangles of
 /// the lower layers within about this distance.
@@ -133,6 +133,19 @@ impl Spring {
     pub fn slots(&self) -> &[u32] {
         &self.v[..self.corners()]
     }
+}
+
+/// One side of a seam in the cloth (ticket 46: two points near the same place of a seam do not
+/// collide, [`crate::collide`]): its slots in sewing order and the position of each along the
+/// seam.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SeamSide {
+    /// The seam: its index in the seams of [`ClothSetup::sewn`].
+    pub seam: u32,
+    pub slots: Vec<u32>,
+    /// The position of each slot along the seam, metres: the fraction of the side's length times
+    /// the mean length of the seam's two sides, so that two sewn points have the same.
+    pub along: Vec<f32>,
 }
 
 /// How one slot touches the body and the floor (16 bytes, the GPU layout).
@@ -270,6 +283,8 @@ pub struct ClothSetup {
     pub hinges: Vec<Hinge>,
     /// The seam springs (ticket 16), at their first stiffness.
     pub springs: Vec<Spring>,
+    /// The two sides of each seam that has springs (ticket 46).
+    pub seam_sides: Vec<SeamSide>,
     /// The slots of each colour, in dispatch order.
     pub colors: Vec<Range<u32>>,
     /// `slot_count + 1` offsets into this array, then the entries (see the module docs).
@@ -303,8 +318,8 @@ impl ClothSetup {
             bases.push(Some(globals.positions.len() as u32));
             globals.add_piece(piece);
         }
-        for seam in seams {
-            globals.add_seam(seam, pieces, &bases);
+        for (index, seam) in seams.iter().enumerate() {
+            globals.add_seam(index as u32, seam, pieces, &bases);
         }
         let count = globals.positions.len();
 
@@ -376,6 +391,14 @@ impl ClothSetup {
                 .map(|s| Spring {
                     v: [slot(s.v[0]), slot(s.v[1]), slot(s.v[2]), s.v[3]],
                     ..*s
+                })
+                .collect(),
+            seam_sides: globals
+                .seam_sides
+                .into_iter()
+                .map(|side| SeamSide {
+                    slots: side.slots.iter().map(|&g| slot(g)).collect(),
+                    ..side
                 })
                 .collect(),
             colors: ranges,
@@ -585,12 +608,19 @@ struct Builder {
     triangles: Vec<Triangle>,
     hinges: Vec<Hinge>,
     springs: Vec<Spring>,
+    seam_sides: Vec<SeamSide>,
     pieces: Vec<PieceSlots>,
 }
 
 impl Builder {
-    /// The springs of one seam (see [`crate::sew`]), on global indices.
-    fn add_seam(&mut self, seam: &ClothSeam, pieces: &[ClothPiece<'_>], bases: &[Option<u32>]) {
+    /// The springs and the sides of seam `index` (see [`crate::sew`]), on global indices.
+    fn add_seam(
+        &mut self,
+        index: u32,
+        seam: &ClothSeam,
+        pieces: &[ClothPiece<'_>],
+        bases: &[Option<u32>],
+    ) {
         let side = |side: &SewnSide| {
             let piece = pieces.get(side.piece)?;
             let base = (*bases.get(side.piece)?)?;
@@ -608,6 +638,7 @@ impl Builder {
         };
         // Both pieces exist: their sides resolved.
         let per_metre = seam_stiffness(&pieces[seam.a.piece].fabric, &pieces[seam.b.piece].fabric);
+        let springs = self.springs.len();
         for pair in pair_sides(&a, &b) {
             let [v0, v1, v2] = pair.vertices;
             if v0 == v1 || v0 == v2 {
@@ -618,6 +649,24 @@ impl Builder {
                 v: [v0, v1, v2, if pair.t == 0.0 { 2 } else { 3 }],
                 w: [1.0, -(1.0 - pair.t as f32), -(pair.t as f32), 0.0],
                 stiffness: [full * SEAM_START, full, 0.0, 0.0],
+            });
+        }
+        if self.springs.len() == springs {
+            return;
+        }
+        // The positions along the seam: the same fraction of each side is the same place.
+        let (fa, fb) = (measure(&a).0, measure(&b).0);
+        let length = |side: &[(u32, [f64; 2])]| -> f64 {
+            side.windows(2)
+                .map(|w| (w[1].1[0] - w[0].1[0]).hypot(w[1].1[1] - w[0].1[1]) * 1.0e-3)
+                .sum()
+        };
+        let mean = 0.5 * (length(&a) + length(&b));
+        for (side, fractions) in [(&a, fa), (&b, fb)] {
+            self.seam_sides.push(SeamSide {
+                seam: index,
+                slots: side.iter().map(|&(v, _)| v).collect(),
+                along: fractions.iter().map(|f| (f * mean) as f32).collect(),
             });
         }
     }

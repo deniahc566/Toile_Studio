@@ -30,13 +30,12 @@ struct Params {
     patches: u32,
     // The largest reach of a contact (collide.rs `Collision::reach`), m.
     reach: f32,
-    // The pieces (collide.rs `Collision::pieces`).
-    pieces: u32,
     // A frame's length, s (the closing of the cloth's contacts in a frame, ticket 46).
     frame: f32,
     _pad0: u32,
     _pad1: u32,
     _pad2: u32,
+    _pad3: u32,
 }
 
 // The slots of one colour (one per colour, at a dynamic offset).
@@ -152,8 +151,8 @@ const ENERGY_SHARE: f32 = 0.2;
 // The distance outside the body's grid (body.rs `FAR`).
 const FAR: f32 = 1.0e9;
 // The cloth's contacts with itself (ticket 46): collide.rs `MAX_CONTACTS`, `LIST`,
-// `MAX_CANDIDATES`, `CANDIDATES`, `BOUNDS`, `REACH`, `REST_SLACK`, `SMOOTH`, `PARALLEL`,
-// `EDGE_END`, `TINY`, `CORNER_BITS`.
+// `MAX_CANDIDATES`, `CANDIDATES`, `BOUNDS`, `REACH`, `REST_SLACK`, `SEAM_SLACK`, `SMOOTH`,
+// `PARALLEL`, `EDGE_END`, `TINY`, `CORNER_BITS`, `NEAR_SEAMS`, `NO_SEAM`.
 const MAX_CONTACTS: u32 = 8u;
 const LIST: u32 = 25u;
 const MAX_CANDIDATES: u32 = 28u;
@@ -167,6 +166,8 @@ const PARALLEL: f32 = 0.01;
 const EDGE_END: f32 = 0.05;
 const TINY: f32 = 1.0e-12;
 const CORNER_BITS: u32 = 3u;
+const NEAR_SEAMS: u32 = 4u;
+const NO_SEAM: u32 = 0xffffffffu;
 // The cloth collides with itself (ticket 46): `predict`, `solve` and `update` run the code of the
 // cloth's contacts. gpu.rs `ClothPipelines` makes them twice, with true and false: without it,
 // the contact code was in the pipelines of a cloth that does not collide, and SwiftShader ran it.
@@ -203,11 +204,11 @@ override COLLIDE: bool = true;
 @group(0) @binding(15) var<storage, read_write> collisions: array<vec4<u32>>;
 // Written by the CPU when the pointer moves (gpu.rs `set_drag`).
 @group(0) @binding(16) var<uniform> drag: Drag;
-// The broad phase's data that does not change (collide.rs `Collision::words`): per slot 4 words
-// (its pattern position; its piece, layer, pin and patch; its rest distance to a seam), per
-// triangle its flags, per patch 6 words (its slots, triangles and region), the patches' slots,
-// their triangles, the links of the patches, the pieces sewn to each other (a bit per pair) and
-// the patches' regions.
+// The broad phase's data that does not change (collide.rs `Collision::words`): per slot 3 words
+// (its pattern position; its piece, layer, pin and patch), per slot its NEAR_SEAMS seams (3 words
+// each: the seam, the rest distance to it, the position along it), per triangle its flags, per
+// patch 6 words (its slots, triangles and region), the patches' slots, their triangles, the links
+// of the patches and the patches' regions.
 @group(0) @binding(17) var<storage, read> shape: array<u32>;
 
 // ---------------------------------------------------------------------------------------------
@@ -1028,59 +1029,56 @@ fn cross3(a: vec3<f32>, b: vec3<f32>) -> vec3<f32> {
 }
 
 fn piece_of(s: u32) -> u32 {
-    return shape[4u * s + 2u] & 0xfffu;
+    return shape[3u * s + 2u] & 0xfffu;
 }
 
 fn layer_of(s: u32) -> u32 {
-    return (shape[4u * s + 2u] >> 12u) & 0xfu;
+    return (shape[3u * s + 2u] >> 12u) & 0xfu;
 }
 
 fn patch_of(s: u32) -> u32 {
-    return shape[4u * s + 2u] >> 17u;
-}
-
-fn seam_of(s: u32) -> f32 {
-    return bitcast<f32>(shape[4u * s + 3u]);
+    return shape[3u * s + 2u] >> 17u;
 }
 
 fn pattern_of(s: u32) -> vec2<f32> {
-    return vec2<f32>(bitcast<f32>(shape[4u * s]), bitcast<f32>(shape[4u * s + 1u]));
+    return vec2<f32>(bitcast<f32>(shape[3u * s]), bitcast<f32>(shape[3u * s + 1u]));
+}
+
+// The e-th seam of slot s (3 words: the seam, its distance, the position along it).
+fn seam_at(s: u32, e: u32) -> u32 {
+    return 3u * params.count + 3u * (NEAR_SEAMS * s + e);
 }
 
 fn flags_of(t: u32) -> u32 {
-    return shape[4u * params.count + t];
+    return shape[3u * (1u + NEAR_SEAMS) * params.count + t];
 }
 
 // A patch's slots (x..y) and triangles (z..w); its region (the triangles with a corner among its
 // slots) is `patch_region_range`.
 fn patch_record(p: u32) -> vec4<u32> {
-    let b = 4u * params.count + params.triangles + 6u * p;
+    let b = 3u * (1u + NEAR_SEAMS) * params.count + params.triangles + 6u * p;
     return vec4<u32>(shape[b], shape[b + 1u], shape[b + 2u], shape[b + 3u]);
 }
 
 fn patch_region_range(p: u32) -> vec2<u32> {
-    let b = 4u * params.count + params.triangles + 6u * p;
+    let b = 3u * (1u + NEAR_SEAMS) * params.count + params.triangles + 6u * p;
     return vec2<u32>(shape[b + 4u], shape[b + 5u]);
 }
 
 fn patch_slot(k: u32) -> u32 {
-    return shape[4u * params.count + params.triangles + 6u * params.patches + k];
+    return shape[3u * (1u + NEAR_SEAMS) * params.count + params.triangles + 6u * params.patches + k];
 }
 
 fn patch_triangle(k: u32) -> u32 {
-    return shape[5u * params.count + params.triangles + 6u * params.patches + k];
+    return shape[(3u * (1u + NEAR_SEAMS) + 1u) * params.count + params.triangles + 6u * params.patches + k];
 }
 
 fn links_at() -> u32 {
-    return 5u * params.count + 2u * params.triangles + 6u * params.patches;
-}
-
-fn sewn_at() -> u32 {
-    return links_at() + params.patches * ((params.patches + 31u) / 32u);
+    return (3u * (1u + NEAR_SEAMS) + 1u) * params.count + 2u * params.triangles + 6u * params.patches;
 }
 
 fn patch_region(k: u32) -> u32 {
-    return shape[sewn_at() + params.pieces * ((params.pieces + 31u) / 32u) + k];
+    return shape[links_at() + params.patches * ((params.patches + 31u) / 32u) + k];
 }
 
 // collide.rs `Collision::linked`.
@@ -1088,13 +1086,6 @@ fn linked(p: u32, q: u32) -> bool {
     let row = (params.patches + 31u) / 32u;
     let word = shape[links_at() + p * row + q / 32u];
     return ((word >> (q % 32u)) & 1u) != 0u;
-}
-
-// collide.rs `Collision::sewn`.
-fn sewn(a: u32, b: u32) -> bool {
-    let row = (params.pieces + 31u) / 32u;
-    let word = shape[sewn_at() + a * row + b / 32u];
-    return ((word >> (b % 32u)) & 1u) != 0u;
 }
 
 struct PatchBounds {
@@ -1322,25 +1313,81 @@ fn nearest_on_triangle(x: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -
     return Nearest(0u, vb * denom, vc * denom);
 }
 
-// collide.rs `Scene::rest_point`: xy the pattern position (mm), z the seam distance (m).
-fn rest_point(a: u32, b: u32, c: u32, s: f32, t: f32) -> vec3<f32> {
-    let pa = vec3<f32>(pattern_of(a), seam_of(a));
-    let pb = vec3<f32>(pattern_of(b), seam_of(b));
-    let pc = vec3<f32>(pattern_of(c), seam_of(c));
-    return pa + (pb - pa) * s + (pc - pa) * t;
+// collide.rs `RestPoint`: a point of the cloth in its rest shape.
+struct RestPoint {
+    piece: u32,
+    // mm.
+    pattern: vec2<f32>,
+    corners: vec3<u32>,
+    weights: vec3<f32>,
+}
+
+// collide.rs `Scene::rest_point`.
+fn rest_point(a: u32, b: u32, c: u32, s: f32, t: f32) -> RestPoint {
+    let pa = pattern_of(a);
+    let pb = pattern_of(b);
+    let pc = pattern_of(c);
+    return RestPoint(piece_of(a), pa + (pb - pa) * s + (pc - pa) * t, vec3<u32>(a, b, c), vec3<f32>(1.0 - s - t, s, t));
+}
+
+// collide.rs `Collision::seam_point`: x the rest distance to seam k (m), y the position along it
+// (m); z 1 if k is near each corner with a weight, else 0.
+fn seam_point(p: RestPoint, k: u32) -> vec3<f32> {
+    var out = vec3<f32>(0.0);
+    for (var c = 0u; c < 3u; c++) {
+        let w = p.weights[c];
+        if w == 0.0 {
+            continue;
+        }
+        var found = false;
+        for (var e = 0u; e < NEAR_SEAMS; e++) {
+            let at = seam_at(p.corners[c], e);
+            if shape[at] == k {
+                out.x += w * bitcast<f32>(shape[at + 1u]);
+                out.y += w * bitcast<f32>(shape[at + 2u]);
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return vec3<f32>(0.0);
+        }
+    }
+    out.z = 1.0;
+    return out;
 }
 
 // collide.rs `Scene::neighbours`.
-fn neighbours(a: u32, ra: vec3<f32>, b: u32, rb: vec3<f32>, reach: f32) -> bool {
-    let near = reach + REST_SLACK;
-    if a == b {
-        let dx = ra.x - rb.x;
-        let dy = ra.y - rb.y;
-        if sqrt(dx * dx + dy * dy) * 0.001 <= near {
+fn neighbours(a: RestPoint, b: RestPoint, reach: f32) -> bool {
+    if a.piece == b.piece {
+        let dx = a.pattern.x - b.pattern.x;
+        let dy = a.pattern.y - b.pattern.y;
+        if sqrt(dx * dx + dy * dy) * 0.001 <= reach + REST_SLACK {
             return true;
         }
     }
-    return sewn(a, b) && ra.z + rb.z <= reach + SEAM_SLACK;
+    // A seam near each corner of a with a weight is near the first of them.
+    var first = 2u;
+    if a.weights.x != 0.0 {
+        first = 0u;
+    } else if a.weights.y != 0.0 {
+        first = 1u;
+    }
+    for (var e = 0u; e < NEAR_SEAMS; e++) {
+        let k = shape[seam_at(a.corners[first], e)];
+        if k == NO_SEAM {
+            break;
+        }
+        let sa = seam_point(a, k);
+        if sa.z == 0.0 {
+            continue;
+        }
+        let sb = seam_point(b, k);
+        if sb.z != 0.0 && sa.x + sb.x + abs(sa.y - sb.y) <= reach + SEAM_SLACK {
+            return true;
+        }
+    }
+    return false;
 }
 
 // collide.rs `Scene::layer_side`: 1 or −1, 0 for none.
@@ -1411,8 +1458,7 @@ fn vertex_triangle(p: u32, t: u32, margin: f32) -> Found {
     }
     // The two nearest points must not be neighbours in the cloth.
     let rq = rest_point(v.x, v.y, v.z, near.v, near.w);
-    let rp = vec3<f32>(pattern_of(p), seam_of(p));
-    if neighbours(piece_of(p), rp, piece_of(v.x), rq, reach) {
+    if neighbours(rest_point(p, p, p, 0.0, 0.0), rq, reach) {
         return out;
     }
     let f0 = cross3(ab, ac);
@@ -1492,7 +1538,7 @@ fn edge_edge(ea: u32, eb: u32, fa: u32, fb: u32, margin: f32) -> Found {
     }
     let re = rest_point(e.x, e.y, e.x, s, 0.0);
     let rf = rest_point(f.x, f.y, f.x, t, 0.0);
-    if neighbours(piece_of(e.x), re, piece_of(f.x), rf, reach) {
+    if neighbours(re, rf, reach) {
         return out;
     }
     let n0 = cross3(d1, d2);
@@ -1598,7 +1644,7 @@ fn find_contacts(@builtin(global_invocation_id) id: vec3<u32>) {
     let own_patch = patch_of(i);
     let cands = candidates_at(own_patch);
     let count = collisions[cands].x;
-    if ((shape[4u * i + 2u] >> 16u) & 1u) == 0u && count > 0u {
+    if ((shape[3u * i + 2u] >> 16u) & 1u) == 0u && count > 0u {
         let xi = positions[i].xyz;
         // The slot's triangles and the edges that end at it, with their boxes.
         var nt = 0u;
