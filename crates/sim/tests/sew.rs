@@ -122,17 +122,45 @@ struct Sewn {
     /// At the end: the length of the hem around the body (ticket 47), m: the 3D length of the
     /// outline vertices on the pattern's hem line (y = 540 mm), in outline order, front and back.
     hem: f32,
+    /// The seam springs of the cloth.
+    springs: usize,
 }
 
-fn sew(fabric: Fabric) -> Sewn {
-    sew_sample("bodice", fabric)
+/// The fabric of a key of [`fabrics`]: "test" is the test fabric.
+fn fabric(key: &str) -> Fabric {
+    if key == "test" {
+        Fabric::COTTON
+    } else {
+        Fabric::preset(key).unwrap()
+    }
 }
 
-fn sew_sample(key: &'static str, fabric: Fabric) -> Sewn {
+/// The sample bodice sewn in the fabric `key` (see [`fabric`]).
+fn sew(key: &'static str) -> &'static Sewn {
+    sew_sample("bodice", key)
+}
+
+/// A sample sewn in the fabric `fabric` (a key, see [`fabric`]), once per sample and fabric: the
+/// darted bodice's test compares its hem with the bodice's, which the bodice's own test sews too.
+/// The lock is not held while it sews, so the tests still sew side by side.
+fn sew_sample(key: &'static str, fabric: &'static str) -> &'static Sewn {
+    type Cache = Mutex<HashMap<(&'static str, &'static str), &'static Sewn>>;
+    static SEWN: OnceLock<Cache> = OnceLock::new();
+    let cache = SEWN.get_or_init(Default::default);
+    if let Some(&sewn) = cache.lock().unwrap().get(&(key, fabric)) {
+        return sewn;
+    }
+    let sewn: &'static Sewn = Box::leak(Box::new(simulate(key, self::fabric(fabric))));
+    cache.lock().unwrap().entry((key, fabric)).or_insert(sewn)
+}
+
+/// A sample sewn in `fabric` on the avatar until it is at rest or for [`FRAMES`].
+fn simulate(key: &'static str, fabric: Fabric) -> Sewn {
     let (engine, meshes) = open_sample(key);
     let (pieces, seams) = placed(engine, meshes, fabric);
     let sides = seams.clone();
     let setup = ClothSetup::sewn(&pieces, &seams).with_body(mannequin_body());
+    let springs = setup.springs.len();
     let params = SimParams::default();
     let rest_frames = (REST_TIME / params.frame_time).round() as usize;
     let mut solver = CpuSolver::new(setup, params);
@@ -194,6 +222,7 @@ fn sew_sample(key: &'static str, fabric: Fabric) -> Sewn {
         rest,
         fastest,
         hem,
+        springs,
         gap: max_gap(solver.setup(), &solver.x),
         low,
         high,
@@ -291,7 +320,7 @@ fn the_sample_bodice_sews_into_a_garment_that_rests_on_the_shoulders() {
     assert!(is_valid_coloring(&colors, setup.elements()));
     assert!(setup.colors.len() <= 8, "{} colours", setup.colors.len());
 
-    sew(Fabric::COTTON).check("test fabric");
+    sew("test").check("test fabric");
 }
 
 /// Ticket 36: the folded bodice (the sample bodice drawn as two halves on fold lines) sews at
@@ -339,7 +368,7 @@ fn the_folded_bodice_sews_on_both_sides_and_rests() {
     println!("folded bodice: sewn pairs of S1, S2 and their mirrors: {pairs:?}");
     assert_eq!(setup.springs.len(), pairs.iter().sum::<usize>());
 
-    let sewn = sew_sample("folded-bodice", Fabric::COTTON);
+    let sewn = sew_sample("folded-bodice", "test");
     sewn.check("folded bodice");
     let gaps: Vec<String> = sewn
         .seams
@@ -368,18 +397,13 @@ fn the_darted_bodice_closes_its_darts_and_rests() {
     }
     // The darts do not take the pins off; the seams to the other piece do.
     assert!(pieces.iter().all(|p| p.pins.is_empty()));
-    let setup = ClothSetup::sewn(&pieces, &seams);
     let pairs: usize = seams
         .iter()
         .map(|s| s.a.vertices.len() - usize::from(s.a.piece == s.b.piece))
         .sum();
-    assert_eq!(
-        setup.springs.len(),
-        pairs,
-        "no spring from the apex to itself"
-    );
 
-    let sewn = sew_sample("darted-bodice", Fabric::COTTON);
+    let sewn = sew_sample("darted-bodice", "test");
+    assert_eq!(sewn.springs, pairs, "no spring from the apex to itself");
     sewn.check("darted bodice");
     let gaps: Vec<String> = sewn
         .seams
@@ -389,7 +413,7 @@ fn the_darted_bodice_closes_its_darts_and_rests() {
     println!("darted bodice: the largest gap of each seam and dart: {gaps:?}");
     assert!(sewn.seams.iter().all(|&g| g < 2.0 * SEAM_CLOSED));
     // Narrower at the hem than the bodice: the darts take in 4 × 24 mm of its 1 040 mm.
-    let plain = sew_sample("bodice", Fabric::COTTON);
+    let plain = sew("test");
     println!(
         "hem girth at rest: {:.0} mm with darts, {:.0} mm without",
         sewn.hem * 1000.0,
@@ -576,9 +600,8 @@ fn a_bias_grainline_on_a_folded_piece_gives_mirrored_warp_directions() {
 
 /// Ticket 31: the bodice sews as smoothly in each fabric of the library (one test each, so they
 /// run side by side).
-fn sews_in(key: &str) {
-    let fabric = Fabric::preset(key).unwrap();
-    sew(fabric).check(key);
+fn sews_in(key: &'static str) {
+    sew(key).check(key);
 }
 
 /// One bodice test per fabric of the library (run side by side), and the list of their keys.

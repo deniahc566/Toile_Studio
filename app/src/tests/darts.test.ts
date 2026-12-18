@@ -9,10 +9,11 @@ import DartsPanel from '../DartsPanel.svelte';
 import { removedDartsMessage } from '../darts.js';
 import { Editor } from '../editor.svelte.js';
 import { EngineStore } from '../engine.svelte.js';
-import type { Command, DartStart, DraftClick, DraftSnapshot } from '../generated/toile_web.js';
+import type { Command, DartStart } from '../generated/toile_web.js';
 import { markHint } from '../pattern/hints.js';
 import { DART_NOT_ON_OUTLINE, type DartCanvas, type DartHost } from '../pattern/dart-tools.svelte.js';
-import { Tools, type ToolCanvas, type ToolPointer } from '../pattern/tools.svelte.js';
+import { Tools, type ToolPointer } from '../pattern/tools.svelte.js';
+import { FakeToolCanvas, overlayButtons, press } from './fake-canvas.js';
 import { openNodeEngine } from './wasm-node.js';
 
 const pointer = (x: number, y: number, pointerType = 'mouse', pointerId = 1): ToolPointer => ({
@@ -27,34 +28,9 @@ const pointer = (x: number, y: number, pointerType = 'mouse', pointerId = 1): To
 });
 
 /** A canvas whose outline is the line y = 0: a press there starts a dart at x; the apex follows the pointer. */
-class FakeCanvas implements ToolCanvas, DartCanvas {
-  calls: string[] = [];
+class FakeCanvas extends FakeToolCanvas implements DartCanvas {
   press: { x: number; apex: [number, number] | null } | null = null;
 
-  setSnap() {}
-  pieceAt() {
-    return undefined;
-  }
-  draft(): DraftSnapshot {
-    return { pointCount: 0, canClose: false, closing: false, canPutBack: false };
-  }
-  draftMove() {
-    return this.draft();
-  }
-  draftLeave() {}
-  draftClick(): DraftClick {
-    return 'ignored';
-  }
-  draftBack() {
-    return false;
-  }
-  draftPutBack() {
-    return false;
-  }
-  draftClear() {}
-  draftCommand(): Command | null {
-    return null;
-  }
   dartStart(x: number, y: number): DartStart {
     this.calls.push(`start ${x} ${y}`);
     this.press = y === 0 ? { x, apex: null } : null;
@@ -160,11 +136,10 @@ describe('the Dart and Pleat tools', () => {
     expect(t.activeDraft?.open).toBe(false);
     t.pointerDown(pointer(100, 0, 'pen'));
     t.pointerMove(pointer(100, 50, 'pen'));
-    const draft = t.activeDraft;
-    expect(draft?.open).toBe(true);
-    expect(draft?.actions.map((a) => [a.id, a.shortcut])).toEqual([['cancel', 'Esc']]);
-    draft?.actions[0].run();
-    expect(t.activeDraft?.open).toBe(false);
+    expect(overlayButtons(t)).toEqual(['cancel']);
+    expect(t.activeDraft?.actions[0].shortcut).toBe('Esc');
+    expect(press(t, 'cancel')).toBe(true);
+    expect(overlayButtons(t)).toBeNull();
     t.pointerUp(pointer(100, 50, 'pen'));
     expect(host.added).toEqual([]);
     expect(t.activeDraft?.undoLabel).toBeNull();

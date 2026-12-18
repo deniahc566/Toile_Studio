@@ -12,7 +12,8 @@ const TOUCH_CONTEXT = { viewport: { width: 1180, height: 820 }, deviceScaleFacto
 const PEN = 61;
 
 export async function dartChecks(h) {
-  const { check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved, setField, undoLabel, afterFrames } = h;
+  const { check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, near, shot, axe, waitForSaved, setField, undoLabel, afterFrames } = h;
+  const { sendPointer, tapWith, pressAndMove } = h;
 
   /** A new project with the square, the Select tool and nothing selected. */
   async function openSquare(contextOptions) {
@@ -23,16 +24,6 @@ export async function dartChecks(h) {
     await page.keyboard.press('v');
     await page.keyboard.press('Escape');
     return { ...opened, info: await canvasInfo(page) };
-  }
-
-  /** The colors of the canvas (sRGB, from the CSS variables), as [r, g, b]. */
-  async function colors(page) {
-    const names = ['canvas-bg', 'canvas-internal', 'canvas-outline', 'selection-line'];
-    const hex = await page.evaluate(
-      (list) => Object.fromEntries(list.map((n) => [n, getComputedStyle(document.documentElement).getPropertyValue(`--${n}`).trim()])),
-      names,
-    );
-    return Object.fromEntries(Object.entries(hex).map(([name, value]) => [name, [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16))]));
   }
 
   /**
@@ -71,44 +62,9 @@ export async function dartChecks(h) {
     await page.mouse.up();
   }
 
-  /** Sends a synthetic PointerEvent to the 2D canvas at a page CSS position. */
-  async function sendPointer(page, type, pointerType, pointerId, [x, y]) {
-    const pressed = type !== 'pointerup';
-    await page.evaluate(
-      ({ type, init }) => document.querySelector('canvas').dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, ...init })),
-      {
-        type,
-        init: {
-          pointerType,
-          pointerId,
-          isPrimary: true,
-          clientX: x,
-          clientY: y,
-          button: type === 'pointermove' ? -1 : 0,
-          buttons: pressed ? 1 : 0,
-          pressure: pressed ? 0.5 : 0,
-        },
-      },
-    );
-  }
-
-  async function tapWith(page, pointerType, pointerId, at) {
-    await sendPointer(page, 'pointerdown', pointerType, pointerId, at);
-    await sendPointer(page, 'pointerup', pointerType, pointerId, at);
-    await afterFrames(page);
-  }
-
-  /** Down at `from`, then 6 moves to `to` (page CSS px); it stays down. */
-  async function pressAndMove(page, pointerType, pointerId, from, to) {
-    await sendPointer(page, 'pointerdown', pointerType, pointerId, from);
-    for (let i = 1; i <= 6; i++) {
-      await sendPointer(page, 'pointermove', pointerType, pointerId, [from[0] + ((to[0] - from[0]) * i) / 6, from[1] + ((to[1] - from[1]) * i) / 6]);
-    }
-  }
-
   await check('Dart (D) and Pleat (K): add each on a straight edge, see it on the canvas, change its numbers, drag it along its edge, undo, redo, delete and reload', async () => {
     const { context, page, problems, info } = await openSquare();
-    const ink = await colors(page);
+    const ink = await canvasColors(page);
     const bg = ink['canvas-bg'];
     // The tools and their shortcuts in the tooltips.
     for (const [name, key] of [['Dart', 'D'], ['Pleat', 'K']]) {
