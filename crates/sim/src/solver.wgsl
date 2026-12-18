@@ -151,7 +151,7 @@ const ENERGY_SHARE: f32 = 0.2;
 // The distance outside the body's grid (body.rs `FAR`).
 const FAR: f32 = 1.0e9;
 // The cloth's contacts with itself (ticket 46): collide.rs `MAX_CONTACTS`, `LIST`,
-// `MAX_CANDIDATES`, `CANDIDATES`, `BOUNDS`, `REACH`, `REST_SLACK`, `SEAM_SLACK`, `SMOOTH`,
+// `MAX_CANDIDATES`, `CANDIDATES`, `BOUNDS`, `REACH`, `REST_SLACK`, `SEAM_SLACK`, `ON_BODY`,
 // `PARALLEL`, `EDGE_END`, `TINY`, `CORNER_BITS`, `NEAR_SEAMS`, `NO_SEAM`.
 const MAX_CONTACTS: u32 = 8u;
 const LIST: u32 = 25u;
@@ -159,9 +159,9 @@ const MAX_CANDIDATES: u32 = 28u;
 const CANDIDATES: u32 = 8u;
 const BOUNDS: u32 = 4u;
 const REACH: f32 = 2.0;
-const REST_SLACK: f32 = 0.01;
-const SEAM_SLACK: f32 = 0.02;
-const SMOOTH: f32 = 0.5;
+const REST_SLACK: f32 = 0.5;
+const SEAM_SLACK: f32 = 1.0;
+const ON_BODY: f32 = 0.5;
 const PARALLEL: f32 = 0.01;
 const EDGE_END: f32 = 0.05;
 const TINY: f32 = 1.0e-12;
@@ -204,8 +204,8 @@ override COLLIDE: bool = true;
 @group(0) @binding(15) var<storage, read_write> collisions: array<vec4<u32>>;
 // Written by the CPU when the pointer moves (gpu.rs `set_drag`).
 @group(0) @binding(16) var<uniform> drag: Drag;
-// The broad phase's data that does not change (collide.rs `Collision::words`): per slot 3 words
-// (its pattern position; its piece, layer, pin and patch), per slot its NEAR_SEAMS seams (3 words
+// The broad phase's data that does not change (collide.rs `Collision::words`): per slot 4 words
+// (its pattern position; its piece, layer, pin and patch; its piece's mean edge), per slot its NEAR_SEAMS seams (3 words
 // each: the seam, the rest distance to it, the position along it), per triangle its flags, per
 // patch 6 words (its slots, triangles and region), the patches' slots, their triangles, the links
 // of the patches and the patches' regions.
@@ -1029,52 +1029,57 @@ fn cross3(a: vec3<f32>, b: vec3<f32>) -> vec3<f32> {
 }
 
 fn piece_of(s: u32) -> u32 {
-    return shape[3u * s + 2u] & 0xfffu;
+    return shape[4u * s + 2u] & 0xfffu;
 }
 
 fn layer_of(s: u32) -> u32 {
-    return (shape[3u * s + 2u] >> 12u) & 0xfu;
+    return (shape[4u * s + 2u] >> 12u) & 0xfu;
 }
 
 fn patch_of(s: u32) -> u32 {
-    return shape[3u * s + 2u] >> 17u;
+    return shape[4u * s + 2u] >> 17u;
+}
+
+// collide.rs `Collision::edge`: the mean edge of the slot's piece, m.
+fn edge_of(s: u32) -> f32 {
+    return bitcast<f32>(shape[4u * s + 3u]);
 }
 
 fn pattern_of(s: u32) -> vec2<f32> {
-    return vec2<f32>(bitcast<f32>(shape[3u * s]), bitcast<f32>(shape[3u * s + 1u]));
+    return vec2<f32>(bitcast<f32>(shape[4u * s]), bitcast<f32>(shape[4u * s + 1u]));
 }
 
 // The e-th seam of slot s (3 words: the seam, its distance, the position along it).
 fn seam_at(s: u32, e: u32) -> u32 {
-    return 3u * params.count + 3u * (NEAR_SEAMS * s + e);
+    return 4u * params.count + 3u * (NEAR_SEAMS * s + e);
 }
 
 fn flags_of(t: u32) -> u32 {
-    return shape[3u * (1u + NEAR_SEAMS) * params.count + t];
+    return shape[(4u + 3u * NEAR_SEAMS) * params.count + t];
 }
 
 // A patch's slots (x..y) and triangles (z..w); its region (the triangles with a corner among its
 // slots) is `patch_region_range`.
 fn patch_record(p: u32) -> vec4<u32> {
-    let b = 3u * (1u + NEAR_SEAMS) * params.count + params.triangles + 6u * p;
+    let b = (4u + 3u * NEAR_SEAMS) * params.count + params.triangles + 6u * p;
     return vec4<u32>(shape[b], shape[b + 1u], shape[b + 2u], shape[b + 3u]);
 }
 
 fn patch_region_range(p: u32) -> vec2<u32> {
-    let b = 3u * (1u + NEAR_SEAMS) * params.count + params.triangles + 6u * p;
+    let b = (4u + 3u * NEAR_SEAMS) * params.count + params.triangles + 6u * p;
     return vec2<u32>(shape[b + 4u], shape[b + 5u]);
 }
 
 fn patch_slot(k: u32) -> u32 {
-    return shape[3u * (1u + NEAR_SEAMS) * params.count + params.triangles + 6u * params.patches + k];
+    return shape[(4u + 3u * NEAR_SEAMS) * params.count + params.triangles + 6u * params.patches + k];
 }
 
 fn patch_triangle(k: u32) -> u32 {
-    return shape[(3u * (1u + NEAR_SEAMS) + 1u) * params.count + params.triangles + 6u * params.patches + k];
+    return shape[(5u + 3u * NEAR_SEAMS) * params.count + params.triangles + 6u * params.patches + k];
 }
 
 fn links_at() -> u32 {
-    return (3u * (1u + NEAR_SEAMS) + 1u) * params.count + 2u * params.triangles + 6u * params.patches;
+    return (5u + 3u * NEAR_SEAMS) * params.count + 2u * params.triangles + 6u * params.patches;
 }
 
 fn patch_region(k: u32) -> u32 {
@@ -1201,9 +1206,9 @@ fn near(a: PatchBounds, b: PatchBounds, reach: f32) -> bool {
 }
 
 // collide.rs `smooth` (`smooth` is a reserved word in WGSL).
-fn is_smooth(a: PatchBounds, b: PatchBounds, same: bool) -> bool {
+fn is_smooth(a: PatchBounds, b: PatchBounds, same: bool, smooth_cos: f32) -> bool {
     if same {
-        return a.cone > SMOOTH;
+        return a.cone > smooth_cos;
     }
     let cone = min(a.cone, b.cone);
     if !(cone > 0.0) {
@@ -1213,7 +1218,7 @@ fn is_smooth(a: PatchBounds, b: PatchBounds, same: bool) -> bool {
     let half_cos = sqrt(max(0.5 * (1.0 + c), 0.0));
     let half_sin = sqrt(max(0.5 * (1.0 - c), 0.0));
     let sine = sqrt(max(1.0 - cone * cone, 0.0));
-    return half_cos * cone - half_sin * sine > SMOOTH;
+    return half_cos * cone - half_sin * sine > smooth_cos;
 }
 
 // collide.rs `patch_pairs`.
@@ -1226,12 +1231,15 @@ fn patch_pairs(@builtin(global_invocation_id) id: vec3<u32>) {
     let a = patch_bound(p);
     let base = candidates_at(p);
     var count = 0u;
+    // The patch's piece: its slack and its pattern neighbours'.
+    let reach = params.reach;
+    let cosine = reach / (reach + REST_SLACK * edge_of(patch_slot(patch_record(p).x)));
     for (var q = 0u; q < params.patches; q++) {
         let b = patch_bound(q);
         if !near(a, b, params.reach + closing(a, b)) {
             continue;
         }
-        if (q == p || linked(p, q)) && is_smooth(a, b, q == p) {
+        if (q == p || linked(p, q)) && is_smooth(a, b, q == p, cosine) {
             continue;
         }
         if count < MAX_CANDIDATES {
@@ -1362,10 +1370,12 @@ fn neighbours(a: RestPoint, b: RestPoint, reach: f32) -> bool {
     if a.piece == b.piece {
         let dx = a.pattern.x - b.pattern.x;
         let dy = a.pattern.y - b.pattern.y;
-        if sqrt(dx * dx + dy * dy) * 0.001 <= reach + REST_SLACK {
+        if sqrt(dx * dx + dy * dy) * 0.001 <= reach + REST_SLACK * edge_of(a.corners.x) {
             return true;
         }
     }
+    // The pair's seam slack.
+    let slack = SEAM_SLACK * (0.5 * (edge_of(a.corners.x) + edge_of(b.corners.x)));
     // A seam near each corner of a with a weight is near the first of them.
     var first = 2u;
     if a.weights.x != 0.0 {
@@ -1383,7 +1393,7 @@ fn neighbours(a: RestPoint, b: RestPoint, reach: f32) -> bool {
             continue;
         }
         let sb = seam_point(b, k);
-        if sb.z != 0.0 && sa.x + sb.x + abs(sa.y - sb.y) <= reach + SEAM_SLACK {
+        if sb.z != 0.0 && sa.x + sb.x + abs(sa.y - sb.y) <= reach + slack {
             return true;
         }
     }
@@ -1402,7 +1412,7 @@ fn layer_side(a: u32, b: u32, x: vec3<f32>, n: vec3<f32>) -> f32 {
         return 0.0;
     }
     let c = dot(n, o.xyz);
-    if !(abs(c) >= SMOOTH) {
+    if !(abs(c) >= ON_BODY) {
         return 0.0;
     }
     var out = 1.0;
@@ -1644,7 +1654,7 @@ fn find_contacts(@builtin(global_invocation_id) id: vec3<u32>) {
     let own_patch = patch_of(i);
     let cands = candidates_at(own_patch);
     let count = collisions[cands].x;
-    if ((shape[3u * i + 2u] >> 16u) & 1u) == 0u && count > 0u {
+    if ((shape[4u * i + 2u] >> 16u) & 1u) == 0u && count > 0u {
         let xi = positions[i].xyz;
         // The slot's triangles and the edges that end at it, with their boxes.
         var nt = 0u;

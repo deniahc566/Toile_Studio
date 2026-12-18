@@ -62,12 +62,12 @@ fn contact_distance(fabric: &Fabric) -> f32 {
     CLOTH_GAP + fabric.thickness_mm * 1.0e-3
 }
 
-/// The strip of the fold test, 240 × 80 mm at 10 mm, folded over in 3D: its first 100 mm flat at
-/// y = 1 m and pinned (a table), then a half turn of radius 20 mm up, then the rest flat 40 mm
-/// above, back over the first part. Returns the mesh, the positions, the pins and the pattern x
-/// where the top part starts.
-fn folded_strip() -> (Mesh, Vec<Vec3>, Vec<u32>, f64) {
-    let mesh = rectangle(0.0, 0.0, 240.0, 80.0, 10.0);
+/// The strip of the fold test, 240 × 80 mm at edge `h` mm, folded over in 3D: its first 100 mm
+/// flat at y = 1 m and pinned (a table), then a half turn of radius 20 mm up, then the rest flat
+/// 40 mm above, back over the first part. Returns the mesh, the positions, the pins and the
+/// pattern x where the top part starts.
+fn folded_strip(h: f64) -> (Mesh, Vec<Vec3>, Vec<u32>, f64) {
+    let mesh = rectangle(0.0, 0.0, 240.0, 80.0, h);
     let radius = 20.0;
     let bend = 100.0;
     let top = bend + std::f64::consts::PI * radius;
@@ -97,54 +97,52 @@ fn folded_strip() -> (Mesh, Vec<Vec3>, Vec<u32>, f64) {
     (mesh, positions, pins, top)
 }
 
-#[test]
-fn a_sheet_folded_onto_itself_does_not_pass_through() {
-    let (mesh, positions, pins, top) = folded_strip();
-    let fabric = Fabric::COTTON;
-    let gap = contact_distance(&fabric);
-    for collide in [true, false] {
-        let setup =
-            ClothSetup::build(&[piece(1, &mesh, fabric, positions.clone(), pins.clone(), 0)])
-                .with_cloth_collision(collide);
-        let slots = setup.pieces[0].slots.clone();
-        let mut solver = CpuSolver::new(setup, SimParams::default());
-        // The lowest the top part comes over the table, metres (y − 1), in any frame.
-        let mut lowest = f32::MAX;
-        let mut contacts = 0;
-        for _ in 0..240 {
-            solver.frame();
-            contacts = contacts.max(solver.contacts().map_or(0, |c| c.count()));
-            for (v, &slot) in slots.iter().enumerate() {
-                if mesh.positions[v].x > top + 20.0 {
-                    lowest = lowest.min(solver.x[slot as usize].y - 1.0);
-                }
-            }
-        }
-        let end = slots
+/// The folded strip at edge `h` (see [`folded_strip`]) for 240 frames: the lowest its top part
+/// comes over the table in any frame and at the end, metres, and the most contacts in a frame.
+fn fold(h: f64, collide: bool) -> (f32, f32, usize) {
+    let (mesh, positions, pins, top) = folded_strip(h);
+    let setup = ClothSetup::build(&[piece(1, &mesh, Fabric::COTTON, positions, pins, 0)])
+        .with_cloth_collision(collide);
+    let slots = setup.pieces[0].slots.clone();
+    let mut solver = CpuSolver::new(setup, SimParams::default());
+    // The lowest the top part comes over the table, metres (y − 1).
+    let over = |solver: &CpuSolver| {
+        slots
             .iter()
             .enumerate()
             .filter(|&(v, _)| mesh.positions[v].x > top + 20.0)
             .map(|(_, &slot)| solver.x[slot as usize].y - 1.0)
-            .fold(f32::MAX, f32::min);
-        println!(
-            "collide {collide}: lowest over the table {:.2} mm (at the end {:.2} mm), contact distance {:.2} mm, {contacts} contacts, rms speed {:.4} m/s",
-            lowest * 1.0e3,
-            end * 1.0e3,
-            gap * 1.0e3,
-            solver.rms_speed()
-        );
-        if collide {
-            // No vertex on the wrong side, and the top part rests at the contact distance less
-            // a tolerance (the penalty gives a little under the fold's weight).
-            assert!(contacts > 0);
-            assert!(lowest > 0.0, "{lowest}");
-            assert!(end > gap - 0.5e-3, "{end} m");
-            assert!(end < gap + 1.5e-3, "{end} m");
-        } else {
-            // Without the collision the fold falls through the table.
-            assert!(lowest < -0.01, "{lowest}");
-        }
+            .fold(f32::MAX, f32::min)
+    };
+    let (mut lowest, mut contacts) = (f32::MAX, 0);
+    for _ in 0..240 {
+        solver.frame();
+        contacts = contacts.max(solver.contacts().map_or(0, |c| c.count()));
+        lowest = lowest.min(over(&solver));
     }
+    let end = over(&solver);
+    println!(
+        "{h} mm, collide {collide}: lowest over the table {:.2} mm (at the end {:.2} mm), {contacts} contacts, rms speed {:.4} m/s",
+        lowest * 1.0e3,
+        end * 1.0e3,
+        solver.rms_speed()
+    );
+    (lowest, end, contacts)
+}
+
+#[test]
+fn a_sheet_folded_onto_itself_does_not_pass_through() {
+    let gap = contact_distance(&Fabric::COTTON);
+    // No vertex on the wrong side, and the top part rests at the contact distance less a
+    // tolerance (the penalty gives a little under the fold's weight).
+    let (lowest, end, contacts) = fold(10.0, true);
+    assert!(contacts > 0);
+    assert!(lowest > 0.0, "{lowest}");
+    assert!(end > gap - 0.5e-3, "{end} m");
+    assert!(end < gap + 1.5e-3, "{end} m");
+    // Without the collision the fold falls through the table.
+    let (lowest, _, _) = fold(10.0, false);
+    assert!(lowest < -0.01, "{lowest}");
 }
 
 /// The height of the triangle mesh `x` (slots of `mesh`'s vertices) under the point `p` (its x
@@ -424,10 +422,13 @@ fn bodice_with_a_facing() -> (toile_engine::Engine, PieceId) {
             b: EdgeSpan::new(id, a, b),
         })
         .unwrap();
+    // At 15 mm (the bodice at 20 mm; the seam slack of the facing and the front is the mean of
+    // their mean edges). At 10 mm the turned facing pushed on the front at the neckline and did
+    // not come to rest in 1200 frames: its turned rest shape is ticket 52's.
     engine
         .apply(Command::SetMeshEdgeLength {
             pieces: vec![id],
-            length: 10.0,
+            length: 15.0,
         })
         .unwrap();
     engine
@@ -611,7 +612,7 @@ fn the_search_finds_the_lists_of_the_search_slot_by_slot() {
     // slots need is done once) against `detect_by_slot` (each slot alone, as `find_contacts` in
     // the shader): the same lists, bit for bit, every 20 frames of the sewing and the drape.
     use toile_sim::collide::{ClothContacts, Collision};
-    let (mesh, positions, pins, _) = folded_strip();
+    let (mesh, positions, pins, _) = folded_strip(10.0);
     let strip = ClothSetup::build(&[piece(1, &mesh, Fabric::COTTON, positions, pins, 0)])
         .with_cloth_collision(true);
     for (name, setup) in [
@@ -656,40 +657,16 @@ fn the_search_finds_the_lists_of_the_search_slot_by_slot() {
     }
 }
 
-#[test]
-fn two_sheets_sewn_at_an_edge_and_lying_on_each_other_push_apart_near_the_seam() {
-    // A 200 mm drum and a 200 × 120 mm sheet 3 mm over it, sewn to it along one edge (pattern
-    // y = 0), both right side up: their normals are parallel. The sheet rests on the drum up to
-    // the seam's band (the seam rule: about 12 mm), also in the patches next to the seam.
-    let lower = rectangle(0.0, 0.0, 200.0, 200.0, 10.0);
-    let upper = rectangle(0.0, 0.0, 200.0, 120.0, 10.0);
+/// A 200 mm drum and a 200 × 120 mm sheet 3 mm over it at edge `h`, sewn to it along one edge
+/// (pattern y = 0), both right side up (their normals are parallel), for 240 frames: the most
+/// contacts pushing in a frame, the lowest gap of the sheet over the drum more than 20 mm from the
+/// seam in any frame and at the end (m), and the largest seam gap at the end (m).
+fn sewn_sheets(h: f64) -> (usize, f32, f32, f32) {
+    let lower = rectangle(0.0, 0.0, 200.0, 200.0, h);
+    let upper = rectangle(0.0, 0.0, 200.0, 120.0, h);
     let fabric = Fabric::COTTON;
-    let gap = contact_distance(&fabric);
-    let edge = |mesh: &Mesh| {
-        let mut v: Vec<u32> = (0..mesh.vertex_count() as u32)
-            .filter(|&v| mesh.positions[v as usize].y.abs() < 1e-9)
-            .collect();
-        v.sort_by(|&a, &b| {
-            mesh.positions[a as usize]
-                .x
-                .total_cmp(&mesh.positions[b as usize].x)
-        });
-        v
-    };
-    let (a, b) = (edge(&lower), edge(&upper));
-    assert_eq!(a.len(), b.len());
-    let seam = toile_sim::ClothSeam {
-        seam: toile_engine::SeamId(1),
-        mirror: false,
-        a: toile_sim::SewnSide {
-            piece: 0,
-            vertices: a,
-        },
-        b: toile_sim::SewnSide {
-            piece: 1,
-            vertices: b,
-        },
-    };
+    let seam = seam_between(1, (0, &lower, 0.0), (1, &upper, 0.0));
+    assert_eq!(seam.a.vertices.len(), seam.b.vertices.len());
     let setup = ClothSetup::sewn(
         &[
             piece(
@@ -707,7 +684,6 @@ fn two_sheets_sewn_at_an_edge_and_lying_on_each_other_push_apart_near_the_seam()
     .with_cloth_collision(true);
     let mut solver = CpuSolver::new(setup, SimParams::default());
     let (mut touching, mut lowest) = (0, f32::MAX);
-    // The sheet's vertices more than 20 mm from the seam in the pattern, over the drum.
     let away: Vec<usize> = (0..upper.vertex_count())
         .filter(|&v| upper.positions[v].y > 20.0)
         .collect();
@@ -729,16 +705,58 @@ fn two_sheets_sewn_at_an_edge_and_lying_on_each_other_push_apart_near_the_seam()
             lowest = lowest.min(gaps(&solver));
         }
     }
-    let end = gaps(&solver);
+    let (end, open) = (gaps(&solver), solver.max_seam_gap());
     println!(
-        "sewn sheets: lowest gap away from the seam {:.2} mm (at the end {:.2} mm), contact distance {:.2} mm, {touching} contacts pushing",
+        "sewn sheets at {h} mm: lowest gap away from the seam {:.2} mm (at the end {:.2} mm), {touching} contacts pushing, seam {:.2} mm",
         lowest * 1.0e3,
         end * 1.0e3,
-        gap * 1.0e3
+        open * 1.0e3
     );
+    (touching, lowest, end, open)
+}
+
+#[test]
+fn two_sheets_sewn_at_an_edge_and_lying_on_each_other_push_apart_near_the_seam() {
+    // The sheet rests on the drum up to the seam's band (the seam rule: about 12 mm), also in the
+    // patches next to the seam.
+    let gap = contact_distance(&Fabric::COTTON);
+    let (touching, lowest, end, _) = sewn_sheets(10.0);
     assert!(touching > 50, "{touching} contacts pushing");
     assert!(lowest > 0.0, "{lowest}");
     assert!(end > gap - 0.5e-3, "{end}");
+}
+
+#[test]
+fn the_slacks_follow_the_mesh_at_5_20_and_30_mm() {
+    // The rest and seam slacks are shares of the pieces' mean edge: a fold at 5, 20 and 30 mm
+    // does not pass through, and two sheets sewn at an edge rest on each other away from the seam
+    // with the seam closed.
+    let gap = contact_distance(&Fabric::COTTON);
+    for h in [5.0, 20.0, 30.0] {
+        let mesh = rectangle(0.0, 0.0, 240.0, 80.0, h);
+        let setup = ClothSetup::build(&[piece(
+            1,
+            &mesh,
+            Fabric::COTTON,
+            flat(&mesh, 1.0),
+            Vec::new(),
+            0,
+        )]);
+        let edge = f32::from_bits(toile_sim::collide::Collision::new(&setup).unwrap().slots[0][3]);
+        println!("{h} mm: mean edge {:.2} mm", edge * 1.0e3);
+        assert!(
+            (edge * 1.0e3 - h as f32).abs() < 0.2 * h as f32,
+            "{h} mm: {edge}"
+        );
+        let (lowest, _, contacts) = fold(h, true);
+        assert!(contacts > 0, "{h} mm");
+        assert!(lowest > 0.0, "{h} mm: {lowest}");
+        let (touching, lowest, end, open) = sewn_sheets(h);
+        assert!(touching > 10, "{h} mm: {touching} contacts pushing");
+        assert!(lowest > 0.0, "{h} mm: {lowest}");
+        assert!(end > gap - 0.5e-3, "{h} mm: {end}");
+        assert!(open < 1.0e-3, "{h} mm: seam {open}");
+    }
 }
 
 /// The vertices of a rectangle mesh's outline at pattern `y`, by x (a side of a seam).

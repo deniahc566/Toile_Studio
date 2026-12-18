@@ -1608,7 +1608,7 @@ mod tests {
         assert_eq!(value("SEAM_SLACK"), collide::SEAM_SLACK as f64);
         assert_eq!(value("NEAR_SEAMS"), collide::NEAR_SEAMS as f64);
         assert_eq!(value("NO_SEAM"), collide::NO_SEAM as f64);
-        assert_eq!(value("SMOOTH"), collide::SMOOTH as f64);
+        assert_eq!(value("ON_BODY"), collide::ON_BODY as f64);
         assert_eq!(value("PARALLEL"), collide::PARALLEL as f64);
         assert_eq!(value("EDGE_END"), collide::EDGE_END as f64);
         assert_eq!(value("TINY"), 1.0e-12f32 as f64);

@@ -30,10 +30,12 @@
 //!
 //! **Which pairs.** Not two places that are near in the cloth itself: the two nearest points of
 //! a contact are neighbours if they are of one piece and their rest distance (in the pattern) is
-//! at most the contact's reach plus [`REST_SLACK`] (about 15 mm: a sheet bends, it does not fold
-//! onto them), or if they are near the same place of the same seam: for a seam near both, their
-//! rest distances to it and the distance between their places along it add up to at most the
-//! reach plus [`SEAM_SLACK`] (the cloth across a seam, also while the seam is open). Each slot
+//! at most the contact's reach plus the rest slack, [`REST_SLACK`] of the piece's mean edge (about
+//! 15 mm at 20 mm: a sheet bends over its triangles, it does not fold onto them), or if they are
+//! near the same place of the same seam: for a seam near both, their rest distances to it and the
+//! distance between their places along it add up to at most the reach plus the seam slack,
+//! [`SEAM_SLACK`] of the two pieces' mean edge (the cloth across a seam, which has no bending,
+//! also while the seam is open). The slacks follow the mesh, from 5 to 100 mm. Each slot
 //! has its [`NEAR_SEAMS`] nearest seams ([`Collision::seams`]); a point inside a triangle or on an
 //! edge has the weighted distances and places of its corners, for a seam near each of them. A
 //! contact counts no pair of neighbours. So a fold of a piece onto itself collides once its two
@@ -50,8 +52,10 @@
 //! its slots and their spread about it, and each triangle its box (`patch_bounds`); then the
 //! patches it may touch (`patch_pairs`): their boxes are within the reach plus the most the two
 //! can close on each other in the frame ([`PatchBounds::closing`]), and, for itself and its
-//! neighbours in the pattern (not across a seam), the normals of the two turn by more than 60° (a
-//! surface that turns less cannot fold onto itself, after Volino and Magnenat-Thalmann 1994).
+//! neighbours in the pattern (not across a seam), the normals of the two turn by more than
+//! `acos(reach / (reach + slack))` (after Volino and Magnenat-Thalmann 1994: a surface whose
+//! normals turn less cannot fold onto itself; two of its points farther apart than the reach plus
+//! the rest slack in the pattern stay farther apart than the reach: [`smooth`]).
 //! Then each slot finds its own contacts (`find_contacts`, gather: one thread writes one list;
 //! the GPU takes the slots in patch order, so that the threads of a group look at the same
 //! patches): its triangles and edges (its ring, at most [`RING`]) against the slots, triangles and
@@ -84,13 +88,15 @@ pub const CLOTH_GAP: f32 = 0.002;
 /// A contact is found when its gap is less than this many times its contact distance (where a
 /// frame starts), plus the most its two sides can close on each other in the frame.
 pub const REACH: f32 = 2.0;
-/// Two slots of one piece are neighbours (no contact) while their rest distance is at most their
-/// distance now plus this, metres (see the module docs).
-pub const REST_SLACK: f32 = 0.01;
-/// Two points of two pieces sewn to each other are neighbours while their rest distances to the
-/// seams add up to at most their contact's reach plus this, metres: about 12 mm on each side of
-/// a seam line, where the two layers are joined.
-pub const SEAM_SLACK: f32 = 0.02;
+/// Two points of one piece are neighbours (no contact) while their rest distance is at most
+/// their contact's reach plus this share of the piece's mean edge (the rest slack: 10 mm at
+/// 20 mm; see the module docs).
+pub const REST_SLACK: f32 = 0.5;
+/// Two points near the same place of a seam are neighbours while their rest distances to it and
+/// the distance between their places along it add up to at most their contact's reach plus this
+/// share of the mean edge of their two pieces (the seam slack: 20 mm at 20 mm, about 12 mm on
+/// each side of the seam line, where the two layers are joined).
+pub const SEAM_SLACK: f32 = 1.0;
 /// The contacts of one slot (the nearest).
 pub const MAX_CONTACTS: usize = 8;
 /// The patches that one patch may touch.
@@ -104,9 +110,9 @@ pub const PATCH_SLOTS: usize = 20;
 pub const NEAR_SEAMS: usize = 4;
 /// No seam (an empty place in [`Collision::seams`]).
 pub const NO_SEAM: u32 = u32::MAX;
-/// A patch and a neighbour whose normals stay within 60° of one direction (cos 60°) cannot touch
-/// each other.
-pub const SMOOTH: f32 = 0.5;
+/// A contact's surface lies on the body where its normal is within 60° (cos 60°) of the body's
+/// (the side of two layers, [`Scene::layer_side`]).
+pub const ON_BODY: f32 = 0.5;
 /// Two edges at less than about 6° (sin² 0.01) are left to the vertex–triangle contacts.
 pub const PARALLEL: f32 = 0.01;
 /// An edge–edge contact's nearest points are at least this share of their edges from the ends:
@@ -125,8 +131,6 @@ pub const BOUNDS: usize = 4;
 /// The triangles (and the edges) of a slot that its search takes: a mesher's vertex has at most
 /// about 8.
 pub const RING: usize = 12;
-/// The rest slack in the pattern's millimetres (patch neighbours).
-const REST_SLACK_MM: f32 = REST_SLACK * 1000.0;
 
 /// A slot's place in its triangle's ownership bits ([`Collision::flags`]): bit k says that the
 /// triangle owns its edge k (from corner k to corner k + 1), bit 3 + k its corner k. The owner of
@@ -140,8 +144,9 @@ const CORNER_BITS: u32 = 3;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Collision {
     /// Per slot: its pattern position (mm, f32 bits); its piece (bits 0–11), layer (12–15),
-    /// whether it is pinned (16) and its patch (17–31).
-    pub slots: Vec<[u32; 3]>,
+    /// whether it is pinned (16) and its patch (17–31); its piece's mean edge (m, f32 bits: the
+    /// mean length of its triangles' edges in the pattern).
+    pub slots: Vec<[u32; 4]>,
     /// Per slot, its [`NEAR_SEAMS`] nearest seams (with a side on its piece), the nearest first:
     /// the seam ([`NO_SEAM`] for none), the rest distance to the nearest point of its side (m,
     /// f32 bits) and that point's position along the seam ([`SeamSide::along`], m, f32 bits).
@@ -175,9 +180,11 @@ impl Collision {
         }
         let piece_of = piece_of_slots(setup);
         let seams = near_seams(setup, &piece_of);
-        let mut slots = vec![[0u32; 3]; count];
+        let edges = mean_edges(setup);
+        let mut slots = vec![[0u32; 4]; count];
         for (index, piece) in setup.pieces.iter().enumerate() {
             let info = index as u32 | (piece.layer.min(MAX_LAYER) << 12);
+            let edge = edges[index].to_bits();
             for &slot in &piece.slots {
                 let [x, y] = setup.pattern[slot as usize];
                 let pinned = if setup.pinned[slot as usize] {
@@ -185,7 +192,7 @@ impl Collision {
                 } else {
                     0
                 };
-                slots[slot as usize] = [x.to_bits(), y.to_bits(), info | pinned];
+                slots[slot as usize] = [x.to_bits(), y.to_bits(), info | pinned, edge];
             }
         }
         let flags = ownership(&setup.triangles, count);
@@ -236,7 +243,7 @@ impl Collision {
             links[p * row + q / 32] |= 1 << (q % 32);
             links[q * row + p / 32] |= 1 << (p % 32);
         };
-        // Neighbours in the pattern: patches of one piece whose boxes are within the rest slack.
+        // Neighbours in the pattern: patches of one piece whose boxes are within its rest slack.
         let boxes: Vec<[f32; 4]> = lists
             .iter()
             .map(|(list, _)| {
@@ -255,7 +262,8 @@ impl Collision {
                 let [a, b] = [boxes[p], boxes[q]];
                 let dx = (b[0] - a[2]).max(a[0] - b[2]);
                 let dy = (b[1] - a[3]).max(a[1] - b[3]);
-                if piece(p) == piece(q) && dx <= REST_SLACK_MM && dy <= REST_SLACK_MM {
+                let slack = REST_SLACK * edges[piece(p) as usize] * 1000.0;
+                if piece(p) == piece(q) && dx <= slack && dy <= slack {
                     link(p, q);
                 }
             }
@@ -286,12 +294,12 @@ impl Collision {
         self.patches.len().div_ceil(32)
     }
 
-    /// The GPU buffer (`shape` in `solver.wgsl`): per slot its 3 words, per slot its seams, per
+    /// The GPU buffer (`shape` in `solver.wgsl`): per slot its 4 words, per slot its seams, per
     /// triangle its flags, per patch its 6 words, the patches' slots, their triangles, the links
     /// of the patches, the patches' regions.
     pub fn words(&self) -> Vec<u32> {
         let mut words = Vec::with_capacity(
-            self.slots.len() * 3
+            self.slots.len() * 4
                 + self.seams.len() * 3 * NEAR_SEAMS
                 + self.flags.len()
                 + self.patches.len() * 6
@@ -325,6 +333,11 @@ impl Collision {
 
     fn patch(&self, slot: u32) -> usize {
         (self.slots[slot as usize][2] >> 17) as usize
+    }
+
+    /// The mean edge of the slot's piece, m.
+    fn edge(&self, slot: u32) -> f32 {
+        f32::from_bits(self.slots[slot as usize][3])
     }
 
     /// The slot's rest distance to its nearest seam, m (`f32::MAX` without a seam).
@@ -427,6 +440,28 @@ fn near_seams(setup: &ClothSetup, piece_of: &[u32]) -> Vec<[[u32; 3]; NEAR_SEAMS
                 ];
             }
             near
+        })
+        .collect()
+}
+
+/// The mean edge of each piece, m: the mean length of its triangles' edges in the pattern.
+fn mean_edges(setup: &ClothSetup) -> Vec<f32> {
+    setup
+        .pieces
+        .iter()
+        .map(|piece| {
+            let at = |s: u32| setup.pattern[s as usize].map(f64::from);
+            let triangles =
+                &setup.triangles[piece.triangles.start as usize..piece.triangles.end as usize];
+            let sum: f64 = triangles
+                .iter()
+                .flat_map(|t| [[t.v[0], t.v[1]], [t.v[1], t.v[2]], [t.v[2], t.v[0]]])
+                .map(|[a, b]| {
+                    let ([xa, ya], [xb, yb]) = (at(a), at(b));
+                    (xb - xa).hypot(yb - ya)
+                })
+                .sum();
+            (sum * 1.0e-3 / (3 * triangles.len()).max(1) as f64) as f32
         })
         .collect()
 }
@@ -1017,10 +1052,13 @@ fn near(a: &PatchBounds, b: &PatchBounds, reach: f32) -> bool {
 }
 
 /// True if a patch and a neighbour (or itself, `a == b`) cannot touch each other: their normals
-/// stay within 60° of one direction (the angle between their axes, halved, plus the larger cone).
-fn smooth(a: &PatchBounds, b: &PatchBounds, same: bool) -> bool {
+/// stay within `acos(smooth)` of one direction (the angle between their axes, halved, plus the
+/// larger cone). With `smooth` the reach over the reach plus the rest slack: on a surface whose
+/// normals turn by at most that angle, two points farther apart than the reach plus the slack in
+/// the pattern (not neighbours) are farther apart than the reach.
+fn smooth(a: &PatchBounds, b: &PatchBounds, same: bool, smooth: f32) -> bool {
     if same {
-        return a.cone > SMOOTH;
+        return a.cone > smooth;
     }
     let cone = a.cone.min(b.cone);
     if !(cone > 0.0) {
@@ -1030,7 +1068,7 @@ fn smooth(a: &PatchBounds, b: &PatchBounds, same: bool) -> bool {
     let half_cos = (0.5 * (1.0 + c)).max(0.0).sqrt();
     let half_sin = (0.5 * (1.0 - c)).max(0.0).sqrt();
     let sin = (1.0 - cone * cone).max(0.0).sqrt();
-    half_cos * cone - half_sin * sin > SMOOTH
+    half_cos * cone - half_sin * sin > smooth
 }
 
 /// `patch_pairs` in `solver.wgsl`: the patches that patch `p` may touch in a frame of `frame`
@@ -1044,11 +1082,15 @@ fn patch_pairs(
     let mut list = [0u32; MAX_CANDIDATES];
     let mut count = 0usize;
     let a = &bounds[p];
+    // The patch's piece: its slack and its pattern neighbours'.
+    let reach = collision.reach;
+    let first = collision.patch_slots[collision.patches[p][0] as usize];
+    let cosine = reach / (reach + REST_SLACK * collision.edge(first));
     for (q, b) in bounds.iter().enumerate() {
         if !near(a, b, collision.reach + a.closing(b, frame)) {
             continue;
         }
-        if (q == p || collision.linked(p, q)) && smooth(a, b, q == p) {
+        if (q == p || collision.linked(p, q)) && smooth(a, b, q == p, cosine) {
             continue;
         }
         if count < MAX_CANDIDATES {
@@ -1132,7 +1174,7 @@ impl Scene<'_> {
     fn rest_point(&self, v: [u32; 3], s: f32, t: f32) -> RestPoint {
         let c = self.collision;
         let at = |k: usize| {
-            let [x, y, _] = c.slots[v[k] as usize];
+            let [x, y, _, _] = c.slots[v[k] as usize];
             [f32::from_bits(x), f32::from_bits(y)]
         };
         let [a, b, d] = [at(0), at(1), at(2)];
@@ -1150,15 +1192,17 @@ impl Scene<'_> {
     /// distance now: with the distance, a pair near the bound was a contact while it was close and
     /// none once the contact had pushed it out, every other step.
     fn neighbours(&self, a: &RestPoint, b: &RestPoint, reach: f32) -> bool {
+        let c = self.collision;
         if a.piece == b.piece {
             let dx = a.pattern[0] - b.pattern[0];
             let dy = a.pattern[1] - b.pattern[1];
-            if (dx * dx + dy * dy).sqrt() * 0.001 <= reach + REST_SLACK {
+            if (dx * dx + dy * dy).sqrt() * 0.001 <= reach + REST_SLACK * c.edge(a.corners[0]) {
                 return true;
             }
         }
+        // The pair's seam slack.
+        let slack = SEAM_SLACK * (0.5 * (c.edge(a.corners[0]) + c.edge(b.corners[0])));
         // A seam near each corner of `a` with a weight is near the first of them.
-        let c = self.collision;
         let first = if a.weights[0] != 0.0 {
             0
         } else if a.weights[1] != 0.0 {
@@ -1174,7 +1218,7 @@ impl Scene<'_> {
                 continue;
             };
             if let Some([sb, ub]) = c.seam_point(b, k)
-                && sa + sb + (ua - ub).abs() <= reach + SEAM_SLACK
+                && sa + sb + (ua - ub).abs() <= reach + slack
             {
                 return true;
             }
@@ -1197,7 +1241,7 @@ impl Scene<'_> {
             return None;
         }
         let c = n.dot(o.truncate());
-        if !(c.abs() >= SMOOTH) {
+        if !(c.abs() >= ON_BODY) {
             return None;
         }
         let out = if c < 0.0 { -1.0 } else { 1.0 };
