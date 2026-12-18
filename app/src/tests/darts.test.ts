@@ -295,6 +295,10 @@ describe('the inspector of a dart and a pleat', () => {
     const user = userEvent.setup();
     const length = screen.getByRole('spinbutton', { name: 'Dart length' }) as HTMLInputElement;
     expect(length.value).toBe('80.0');
+    // The range is the engine's (dartRanges).
+    const angle = screen.getByRole('spinbutton', { name: 'Dart angle' });
+    expect([angle.getAttribute('aria-valuemin'), angle.getAttribute('aria-valuemax')]).toEqual(['-75', '75']);
+    expect(length.getAttribute('aria-valuemax')).toBe('1000');
     await user.clear(length);
     await user.type(length, '100{Enter}');
     flushSync();

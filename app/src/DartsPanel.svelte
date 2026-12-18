@@ -13,7 +13,7 @@ the dart that it was typed for, also after a click on the canvas changed the sel
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Button, InspectorSection, NumberField, Prop, SegmentedControl } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
-  import type { DartId, PleatId, PleatKind } from './generated/toile_web.js';
+  import { dartRanges, type DartId, type DartRanges, type PleatId, type PleatKind } from './generated/toile_web.js';
   import { t } from './i18n/i18n.svelte.js';
 
   let { editor }: { editor: Editor } = $props();
@@ -26,6 +26,13 @@ the dart that it was typed for, also after a click on the canvas changed the sel
 
   /** 0.1 mm and 0.1°: the precision of the fields. */
   const STEP = 0.1;
+
+  let ranges: DartRanges | null = null;
+  /** The engine's range of a number (toile_engine::DartValue::range), read once. */
+  function range(key: keyof DartRanges): [number, number] {
+    ranges ??= dartRanges();
+    return ranges[key];
+  }
 
   function dartValue(id: DartId, key: 'position' | 'width' | 'length' | 'angle'): number {
     return editor.dart(id)?.[key] ?? 0;
@@ -54,8 +61,8 @@ the dart that it was typed for, also after a click on the canvas changed the sel
           <NumberField
             unit="mm"
             step={STEP}
-            min={1}
-            max={300}
+            min={range('width')[0]}
+            max={range('width')[1]}
             aria-label={t('dart.widthLabel')}
             bind:value={() => dartValue(id, 'width'), (width) => editor.setDart(id, { width })}
           />
@@ -64,8 +71,8 @@ the dart that it was typed for, also after a click on the canvas changed the sel
           <NumberField
             unit="mm"
             step={STEP}
-            min={5}
-            max={1000}
+            min={range('length')[0]}
+            max={range('length')[1]}
             aria-label={t('dart.lengthLabel')}
             bind:value={() => dartValue(id, 'length'), (length) => editor.setDart(id, { length })}
           />
@@ -75,8 +82,8 @@ the dart that it was typed for, also after a click on the canvas changed the sel
             unit="°"
             step={STEP}
             precision={1}
-            min={-75}
-            max={75}
+            min={range('angle')[0]}
+            max={range('angle')[1]}
             aria-label={t('dart.angleLabel')}
             bind:value={() => dartValue(id, 'angle'), (angle) => editor.setDart(id, { angle })}
           />
@@ -113,8 +120,8 @@ the dart that it was typed for, also after a click on the canvas changed the sel
           <NumberField
             unit="mm"
             step={STEP}
-            min={2}
-            max={200}
+            min={range('depth')[0]}
+            max={range('depth')[1]}
             aria-label={t('pleat.depthLabel')}
             bind:value={() => pleatValue(id, 'depth'), (depth) => editor.setPleat(id, { depth })}
           />
@@ -123,8 +130,8 @@ the dart that it was typed for, also after a click on the canvas changed the sel
           <NumberField
             unit="mm"
             step={STEP}
-            min={5}
-            max={2000}
+            min={range('foldLength')[0]}
+            max={range('foldLength')[1]}
             aria-label={t('pleat.lengthLabel')}
             bind:value={() => pleatValue(id, 'length'), (length) => editor.setPleat(id, { length })}
           />

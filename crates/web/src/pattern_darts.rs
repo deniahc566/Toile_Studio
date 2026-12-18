@@ -23,10 +23,11 @@
 //! `Engine.dispatch`. Positions come in CSS px from the top-left corner of the canvas, tolerances
 //! in CSS px.
 
+use serde::Serialize;
 use toile_engine::geometry::Point;
 use toile_engine::{
-    Command, DART_ANGLE, DART_LENGTH, DartId, DartShape, DartSize, EdgeLine, Engine, Mirror, Piece,
-    PieceId, PleatId, PleatKind, PleatLineKind, PleatShape, PointId, Run,
+    Command, DART_ANGLE, DART_LENGTH, DartId, DartShape, DartSize, DartValue, EdgeLine, Engine,
+    Mirror, Piece, PieceId, PleatId, PleatKind, PleatLineKind, PleatShape, PointId, Run,
 };
 use toile_render::grid::snap_step;
 use toile_render::{StrokeStyle, Strokes};
@@ -38,6 +39,16 @@ use crate::to_js;
 
 #[wasm_bindgen(typescript_custom_section)]
 const DART_TYPES: &'static str = r#"
+/** The range of each number of a dart or a pleat (dartRanges(); toile_engine::DartValue::range): mm, the angle in degrees. */
+export interface DartRanges {
+  width: [number, number];
+  length: [number, number];
+  angle: [number, number];
+  depth: [number, number];
+  /** The length of a pleat's fold lines. */
+  foldLength: [number, number];
+}
+
 /** A dart or a pleat (the Select tool's hit and drag). */
 export type Run = { type: "dart"; id: DartId } | { type: "pleat"; id: PleatId };
 
@@ -55,6 +66,30 @@ pub const DEFAULT_PLEAT: [f64; 2] = [20.0, 150.0];
 const MIN_DRAG: f64 = DART_LENGTH[0];
 /// The direction mark of a pleat: its arrowhead's side, mm.
 const ARROW_SIZE: f64 = 4.0;
+
+/// The range of each number of a dart or a pleat (`DartValue::range`), for the inspector.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DartRanges {
+    width: [f64; 2],
+    length: [f64; 2],
+    angle: [f64; 2],
+    depth: [f64; 2],
+    fold_length: [f64; 2],
+}
+
+/// The range of each number of a dart or a pleat: mm, the angle in degrees.
+#[wasm_bindgen(js_name = dartRanges, unchecked_return_type = "DartRanges")]
+pub fn dart_ranges() -> Result<JsValue, JsError> {
+    let range = |value: DartValue| value.range().0;
+    to_js(&DartRanges {
+        width: range(DartValue::Width),
+        length: range(DartValue::Length),
+        angle: range(DartValue::Angle),
+        depth: range(DartValue::Depth),
+        fold_length: range(DartValue::FoldLength),
+    })
+}
 
 /// The darts and pleats part of the canvas state.
 #[derive(Debug, Default)]
