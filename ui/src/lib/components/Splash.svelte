@@ -2,7 +2,7 @@
 @component
 The splash screen while the engine and the GPU start: the mark draws itself like an engraving, then
 the name and the line. With reduced motion the mark shows at once. It is a status region, so a
-screen reader says "Opening Toile" once.
+screen reader says "Toile starts" once.
 -->
 <script lang="ts">
   import Motif from './Motif.svelte';

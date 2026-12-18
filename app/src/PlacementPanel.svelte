@@ -113,7 +113,7 @@ Mirror), and the layer puts all of them on it (the field shows the first one's).
         bind:value={() => pieces[0]?.layer ?? 0, (layer) => editor.setLayer(editor.selected, Math.round(layer))}
       />
     </Prop>
-    <div class="actions">
+    <div class="tl-section__actions">
       {#if placed.length < pieces.length}
         <Button
           icon={MapPin}
@@ -132,11 +132,5 @@ Mirror), and the layer puts all of them on it (the field shows the first one's).
 <style>
   .note {
     margin: 0;
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1);
-    padding-top: var(--space-2);
   }
 </style>

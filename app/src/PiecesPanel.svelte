@@ -161,16 +161,16 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
       </Prop>
       <AllowanceField {editor} pieces={[piece]} />
       <FoldPiece {editor} {piece} />
-      <div class="actions">
-        <Button variant="danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePiece')}</Button>
+      <div class="tl-section__actions">
+        <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePiece')}</Button>
       </div>
     </InspectorSection>
   {:else if editor.selected.length > 1}
     <InspectorSection title={t('piece.title')}>
       <p class="empty">{t('pieces.selected', { count: editor.selected.length })}</p>
       <AllowanceField {editor} pieces={editor.selectedPieces} />
-      <div class="actions">
-        <Button variant="danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePieces')}</Button>
+      <div class="tl-section__actions">
+        <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deleteSelected()}>{t('undo.deletePieces')}</Button>
       </div>
     </InspectorSection>
   {/if}
@@ -185,9 +185,5 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .actions {
-    display: flex;
-    padding-top: var(--space-2);
   }
 </style>

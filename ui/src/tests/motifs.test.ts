@@ -62,6 +62,6 @@ describe('brand components', () => {
 
   it('Splash is one status for screen readers', () => {
     const { getByRole } = render(Splash);
-    expect(getByRole('status', { name: 'Opening Toile' })).toBeTruthy();
+    expect(getByRole('status', { name: 'Toile starts' })).toBeTruthy();
   });
 });

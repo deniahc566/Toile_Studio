@@ -116,7 +116,7 @@ describe('Undo and Redo with a draft (ticket 43)', () => {
   });
 });
 
-describe('the draft overlay (ticket 43)', () => {
+describe('the draft buttons (ticket 43; in the 2D pane header since ticket 62)', () => {
   it('shows only with a draft; its buttons remove the last point, cancel and close the piece', async () => {
     const { engine, tools, canvas, tap } = await setup();
     const user = userEvent.setup();

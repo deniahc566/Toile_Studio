@@ -42,7 +42,8 @@ pub(crate) struct FrameUniform {
     grid_step: f32,
     grid_alpha: f32,
     grid_width: f32,
-    _pad: [f32; 2],
+    /// Where `center` is drawn, whole device px (`View::origin`).
+    origin: [f32; 2],
     background: [f32; 4],
     grid: [f32; 4],
     grid_major: [f32; 4],
@@ -62,6 +63,7 @@ impl FrameUniform {
             uniform.width = stroke.width;
         }
         let center = view.center();
+        let origin = view.origin();
         Self {
             center: [center.x as f32, center.y as f32],
             scale: [device_scale[0] as f32, device_scale[1] as f32],
@@ -70,7 +72,7 @@ impl FrameUniform {
             grid_step: levels.minor_step as f32,
             grid_alpha: levels.minor_alpha as f32,
             grid_width: grid_line_width(mean_ratio) as f32,
-            _pad: [0.0; 2],
+            origin: [origin[0] as f32, origin[1] as f32],
             background: palette.background,
             grid: palette.grid,
             grid_major: palette.grid_major,

@@ -34,4 +34,5 @@ contact, fingers only pan and zoom; the button stops pen mode until the pen touc
     width: 14px;
     height: 14px;
   }
+  /* At touch density the button's target is 44 x 44 px around it (the library's status bar rule). */
 </style>

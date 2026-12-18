@@ -7,6 +7,7 @@
 // and both densities. Screenshots of both languages (SCREENSHOTS=<folder>).
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { chooseSetting, closeSettings, openSettings, showInspector } from './browser-test-window.mjs';
 
 /** A catalog file (en.ts or vi.ts) as a map of key to text. */
 async function readCatalog(name) {
@@ -75,6 +76,9 @@ async function clipped(page) {
       '.tl-section__title',
       '.pane-title',
       '.tl-statusbar__item',
+      '.tl-prop__label',
+      '.tl-rail__label',
+      '.tl-btn__caption',
       'h2',
       'h3',
     ];
@@ -85,11 +89,26 @@ async function clipped(page) {
       if (element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 2) {
         list.push(`${element.tagName.toLowerCase()} "${element.textContent?.trim().slice(0, 40)}" ${element.scrollWidth}>${element.clientWidth}`);
       }
-      for (const child of element.querySelectorAll('*')) {
+      for (const child of [element, ...element.querySelectorAll('*')]) {
         const style = getComputedStyle(child);
         if (style.textOverflow === 'ellipsis' && child.scrollWidth > child.clientWidth + 1) {
           list.push(`"${child.textContent?.trim().slice(0, 40)}" is cut with an ellipsis`);
         }
+      }
+    }
+    // Ticket 62: a label on two lines breaks between words (a Vietnamese word is a syllable), never inside one.
+    for (const element of document.querySelectorAll('.tl-prop__label, .tl-rail__label')) {
+      if (element.getBoundingClientRect().width === 0) continue;
+      const text = element.firstChild;
+      if (!text || text.nodeType !== Node.TEXT_NODE) continue;
+      let start = 0;
+      for (const word of text.textContent.split(' ')) {
+        const range = document.createRange();
+        range.setStart(text, start);
+        range.setEnd(text, start + word.length);
+        const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top)));
+        if (lines.size > 1) list.push(`"${word}" of "${text.textContent}" is broken over two lines`);
+        start += word.length + 1;
       }
     }
     return list;
@@ -122,7 +141,7 @@ export async function i18nChecks({ check, openApp, waitForStatus, url, axe, shot
     assert.equal(await page.evaluate(() => document.querySelector('link[rel="manifest"]').getAttribute('href')), '/manifest.vi.webmanifest');
     const manifest = await page.evaluate(async () => (await fetch('/manifest.vi.webmanifest')).json());
     assert.equal(manifest.lang, 'vi');
-    await page.getByRole('radio', { name: 'English' }).click();
+    await chooseSetting(page, 'English');
     await waitForStatus(page, 'No project');
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
     await page.reload();
@@ -132,7 +151,7 @@ export async function i18nChecks({ check, openApp, waitForStatus, url, axe, shot
     // An English browser starts in English; the switch gives Vietnamese, and a reload keeps it.
     const english = await open('en-US');
     assert.equal(await english.page.evaluate(() => document.documentElement.lang), 'en');
-    await english.page.getByRole('radio', { name: 'Tiếng Việt' }).click();
+    await chooseSetting(english.page, 'Tiếng Việt');
     await waitForStatus(english.page, 'Không có dự án');
     await english.page.reload();
     await waitForStatus(english.page, 'Không có dự án');
@@ -177,7 +196,8 @@ export async function i18nChecks({ check, openApp, waitForStatus, url, axe, shot
     await waitForStatus(page, '1 chi tiết');
     await afterFrames(page);
     const names = await page.evaluate(() =>
-      [...document.querySelectorAll('[role="tree"] [role="treeitem"]')].map((row) => row.textContent?.trim()),
+      // The piece's name (the row also has its fabric's name after the chip, ticket 62).
+      [...document.querySelectorAll('[role="tree"] [role="treeitem"]')].map((row) => row.querySelector('.tl-tree__name')?.textContent?.trim()),
     );
     assert.deepEqual(names, ['Chi tiết 1']);
     // The inspector of the selected piece, its measures with a decimal comma.
@@ -238,8 +258,9 @@ export async function i18nChecks({ check, openApp, waitForStatus, url, axe, shot
   for (const [name, viewport] of [
     ['iPad landscape', { width: 1180, height: 820 }],
     ['iPad portrait', { width: 820, height: 1180 }],
+    ['iPad Pro 12.9 landscape', { width: 1366, height: 1024 }],
   ]) {
-    await check(`Vietnamese (ticket 39) fits on ${name} ${viewport.width}x${viewport.height}: no clipped menu item, button, tab or header (both themes, both densities)`, async () => {
+    await check(`Vietnamese (ticket 39) fits on ${name} ${viewport.width}x${viewport.height}: no clipped menu item, button, tab, header or label, no word broken over two lines; the inspector and Settings too (both themes, both densities)`, async () => {
       for (const touch of [true, false]) {
         const { context, page, problems } = await open('vi-VN', { viewport, hasTouch: touch, isMobile: false, deviceScaleFactor: 2 });
         assert.equal(await page.evaluate(() => document.documentElement.dataset.density), touch ? 'touch' : 'compact');
@@ -253,9 +274,16 @@ export async function i18nChecks({ check, openApp, waitForStatus, url, axe, shot
         const info = await canvasInfo(page);
         for (const point of [[0, 0], [100, 0], [100, 150], [0, 0]]) await page.mouse.click(...pageXY(info, point));
         await waitForStatus(page, '1 chi tiết');
-        for (const theme of ['Sáng', 'Tối']) {
-          await page.getByRole('radio', { name: theme }).click();
+        // Ticket 62: the inspector (a sheet under 1200 px) and the Settings panel are checked too.
+        await showInspector(page);
+        for (const [theme, value] of [['Sáng', 'light'], ['Tối', 'dark']]) {
           const where = `${name}, ${touch ? 'touch' : 'compact'}, ${theme}`;
+          // One time in Settings for each theme: pick it there, and check the panel in it.
+          const settings = await openSettings(page);
+          await settings.getByRole('radio', { name: theme, exact: true }).click();
+          await page.waitForFunction((t) => document.documentElement.dataset.theme === t, value);
+          assert.deepEqual(await clipped(page), [], `clipped in Settings (${where})`);
+          await closeSettings(page);
           assert.deepEqual(await clipped(page), [], `clipped (${where})`);
           for (const menu of ['Tệp', 'Sửa', 'Xem', 'Mô phỏng']) {
             await page.getByRole('button', { name: menu, exact: true }).click();
@@ -265,7 +293,7 @@ export async function i18nChecks({ check, openApp, waitForStatus, url, axe, shot
             await page.getByRole('menu').waitFor({ state: 'hidden' });
           }
         }
-        await shot(page, `i18n-vi-${name.split(' ')[1]}-${touch ? 'touch' : 'compact'}`);
+        await shot(page, `i18n-vi-${name.split(' ').slice(1).join('-')}-${touch ? 'touch' : 'compact'}`);
         assert.deepEqual(problems, []);
         await context.close();
       }

@@ -7,8 +7,10 @@ pattern origin; the grid step in mm), for tests and diagnostics: a pattern point
 origin + scale × (x, y). Right click or long press opens the context menu of the piece there; the
 long press is the pointer policy's (input/pointer-policy.svelte.ts), so the ContextMenu has none.
 Its Select area item is the one-finger marquee: the next drag selects the points in an area.
-While a draft has points, an overlay at the top right has the buttons for what the keys do (ticket
-43, DraftActions.svelte); the hints name those buttons with their keys.
+While a draft has points, the pane header has the buttons for what the keys do (ticket 43,
+DraftActions.svelte; in the header since ticket 62, so they never cover the drawing area); the
+hints name those buttons with their keys. In a narrow header, Show mesh and Zoom to fit step aside
+while a draft is open (they stay in the View menu, with M and Shift+1).
 Without a project, or with a project without pieces, the pane shows an empty state (a brand surface,
 ticket 24) in place of the canvas; the canvas itself, the cutting table, is never decorated.
 -->
@@ -54,6 +56,7 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
   let { engine, gpu, view, editor, meshes, theme, onNewProject, onOpenProject, fitShortcut }: Props = $props();
 
   const tools = $derived(view.tools);
+  const draftOpen = $derived(tools.activeDraft?.open ?? false);
   const drawing = $derived(tools.tool === 'draw');
   const sewing = $derived(tools.tool === 'sew' && tools.sew !== null);
   /** The hint of the tool, for the tools that place things (ticket 08: Internal line, Notch, Grainline). */
@@ -116,25 +119,45 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
 </script>
 
 <section class="pane" aria-labelledby="pane-2d-title">
-  <div class="pane-header">
-    <h2 class="pane-title" id="pane-2d-title">{t('pane.pattern')}</h2>
+  <div class="tl-pane-header" data-draft={draftOpen ? '' : undefined}>
+    <h2 class="tl-pane-header__title" id="pane-2d-title">
+      <span class="tl-sr-only">{t('pane.pattern')}</span><span class="tl-pane-header__short" aria-hidden="true">2D</span>
+    </h2>
+    {#if showCanvas && project}
+      <DraftActions {tools} onfocuslost={() => canvas?.focus({ preventScroll: true })} />
+    {/if}
+    <span class="tl-pane-header__grow"></span>
     {#if showCanvas}
-      <IconButton
-        icon={Magnet}
-        label={t('pattern.snapToGrid')}
-        pressed={tools.snap}
-        disabled={!view.view}
-        onclick={() => tools.setSnap(!tools.snap)}
-      />
-      <IconButton
-        icon={Triangle}
-        label={t('view.showMesh')}
-        shortcut="M"
-        pressed={meshes.show}
-        disabled={!project}
-        onclick={() => meshes.setShow(!meshes.show)}
-      />
-      <IconButton icon={Scan} label={t('zoom.fit')} shortcut={fitShortcut} disabled={!view.view} onclick={() => view.zoomToFit()} />
+      <!-- While a draft is open its buttons need the room: the view buttons have no captions. -->
+      <div class="tl-pane-header__group" role="group" aria-label={t('menu.view')}>
+        <IconButton
+          icon={Magnet}
+          label={t('pattern.snapToGrid')}
+          caption={draftOpen ? undefined : t('pattern.snapCaption')}
+          pressed={tools.snap}
+          disabled={!view.view}
+          onclick={() => tools.setSnap(!tools.snap)}
+        />
+        <IconButton
+          class="aside-in-draft"
+          icon={Triangle}
+          label={t('view.showMesh')}
+          caption={draftOpen ? undefined : t('view.meshCaption')}
+          shortcut="M"
+          pressed={meshes.show}
+          disabled={!project}
+          onclick={() => meshes.setShow(!meshes.show)}
+        />
+        <IconButton
+          class="aside-in-draft"
+          icon={Scan}
+          label={t('zoom.fit')}
+          caption={draftOpen ? undefined : t('zoom.fitCaption')}
+          shortcut={fitShortcut}
+          disabled={!view.view}
+          onclick={() => view.zoomToFit()}
+        />
+      </div>
     {/if}
   </div>
   <div class="view tl-canvas">
@@ -182,9 +205,6 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
         </p>
       {:else if sewing && tools.sew && project && project.pieceCount > 0}
         <p class="draw-hint" data-testid="sew-hint">{sewHint(tools.sew.state)}</p>
-      {/if}
-      {#if project}
-        <DraftActions {tools} onfocuslost={() => canvas?.focus({ preventScroll: true })} />
       {/if}
     {/if}
     <div class="overlay">
@@ -251,21 +271,12 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
     min-height: 0;
     background: var(--surface-panel);
   }
-  .pane-header {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--tl-h);
-    padding: 0 var(--space-1) 0 var(--space-3);
-    border-bottom: 1px solid var(--line);
-  }
-  .pane-title {
-    flex: 1;
-    margin: 0;
-    font-size: 11px;
-    line-height: 16px;
-    font-weight: 600;
-    color: var(--ink-muted);
+  /* In a narrow header, while a draft is open, Show mesh and Zoom to fit step aside (View menu, M,
+     Shift+1). */
+  @container pane-header (width < 600px) {
+    [data-draft] :global(.aside-in-draft) {
+      display: none;
+    }
   }
   .view {
     position: relative;

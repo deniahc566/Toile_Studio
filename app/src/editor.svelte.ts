@@ -290,7 +290,7 @@ export class Editor implements EditHost, MarkHost {
     return this.#engine.dispatch({ type: 'renamePiece', piece, name });
   }
 
-  /** Deletes the selected pieces (one undo step). */
+  /** Deletes the selected pieces (one undo step; the engine store says so, with Undo). */
   deleteSelected(): boolean {
     const pieces = this.selected;
     return pieces.length > 0 && this.#engine.dispatch({ type: 'deletePieces', pieces });

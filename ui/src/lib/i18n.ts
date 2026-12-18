@@ -30,6 +30,15 @@ export function formatNumber(value: number, decimals: number, locale: Locale): s
   return withDecimalMark(format(value, decimals), locale);
 }
 
+/**
+ * A count (vertices, triangles, ms) as a whole number, with a narrow no-break space (U+202F, as SI
+ * writes it) between groups of three digits (ticket 62): "1 509" in both languages, so it is not
+ * read as a decimal ("1.509" is 1,509 in Vietnamese and 1.509 in English).
+ */
+export function formatCount(value: number): string {
+  return format(value, 0).replace(/\B(?=(\d{3})+$)/g, '\u202f');
+}
+
 /** A number as it is (the shortest text that gives it back): "0.01" in English, "0,01" in Vietnamese. */
 export function formatPlain(value: number, locale: Locale): string {
   return withDecimalMark(Object.is(value, -0) ? '0' : String(value), locale);
@@ -69,7 +78,7 @@ const en = {
   'ui.fits': 'Fits',
   'ui.tight': 'Tight',
   'ui.tooTight': 'Too tight',
-  'ui.opening': 'Opening {name}',
+  'ui.opening': '{name} starts',
   'ui.splashLine': 'Draft the pattern. Sew it. See it drape.',
 } as const;
 

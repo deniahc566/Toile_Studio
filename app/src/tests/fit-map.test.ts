@@ -5,12 +5,8 @@ import { fitBins, fitLevel } from '../viewport/fit-map.js';
 import { VIEW_SETTINGS_KEY, ViewSettings } from '../viewport/view-settings.svelte.js';
 import { fitMapScale } from '../generated/toile_web.js';
 import type { Memory } from '../pwa/persistence.svelte.js';
+import { memory } from './fake-memory.js';
 import { openNodeEngine } from './wasm-node.js';
-
-function memory(): Memory & { items: Map<string, string> } {
-  const items = new Map<string, string>();
-  return { items, getItem: (key) => items.get(key) ?? null, setItem: (key, value) => void items.set(key, value) };
-}
 
 describe('ViewSettings', () => {
   it('starts with the fit map off, and keeps it on this device', () => {
@@ -19,7 +15,7 @@ describe('ViewSettings', () => {
     expect(settings.fitMap).toBe(false);
     settings.setFitMap(true);
     expect(settings.fitMap).toBe(true);
-    expect(JSON.parse(kept.items.get(VIEW_SETTINGS_KEY)!)).toEqual({ fitMap: true });
+    expect(JSON.parse(kept.items.get(VIEW_SETTINGS_KEY)!)).toMatchObject({ fitMap: true });
     // The next session reads it.
     expect(new ViewSettings(kept).fitMap).toBe(true);
     settings.setFitMap(false);
@@ -30,7 +26,7 @@ describe('ViewSettings', () => {
     const kept = memory();
     kept.items.set(VIEW_SETTINGS_KEY, JSON.stringify({ later: 1 }));
     new ViewSettings(kept).setFitMap(true);
-    expect(JSON.parse(kept.items.get(VIEW_SETTINGS_KEY)!)).toEqual({ later: 1, fitMap: true });
+    expect(JSON.parse(kept.items.get(VIEW_SETTINGS_KEY)!)).toMatchObject({ later: 1, fitMap: true });
     for (const damaged of ['{', 'null', '"on"', JSON.stringify({ fitMap: 'yes' })]) {
       kept.items.set(VIEW_SETTINGS_KEY, damaged);
       expect(new ViewSettings(kept).fitMap).toBe(false);

@@ -254,7 +254,7 @@ export async function foldChecks(h) {
     await page.waitForFunction(
       () => {
         const text = document.querySelector('[data-testid="mesh-status"]')?.textContent ?? '';
-        return /\d+ vertices/.test(text) && !text.includes('Meshing');
+        return /\d+ vertices/.test(text) && !text.includes('not ready');
       },
       null,
       { timeout: 20_000 },

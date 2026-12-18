@@ -49,7 +49,7 @@ The name is the look. *Toile de Jouy* is the printed cotton of Jouy-en-Josas (fr
 ### Spacing, size and density
 - Spacing is on a 4 px grid: `space-1` (4) to `space-12` (48).
 - Two densities. **Compact** (mouse, trackpad): controls `size-control-compact` (28 px), icons 16 px. **Touch** (finger): controls `size-control-touch` (44 px), icons 24 px, tool rail with labels. `(pointer: coarse)` selects touch; `data-density` overrides it.
-- No touch target is smaller than `size-hit-min` (44 px) at touch density.
+- No touch target is smaller than `size-hit-min` (44 px) at touch density, and two targets are 8 px apart (see Density). The color swatches are 44 px at touch density.
 
 ### Shape, borders and depth
 - Corners: `radius-sm` (4) on controls, `radius-md` (6) on panels, menus and dialogs, `radius-xs` (2) on badges and handles. Plates and the cover blocks are square, like a printed plate.
@@ -60,19 +60,24 @@ The name is the look. *Toile de Jouy* is the printed cotton of Jouy-en-Josas (fr
 - Hover: one step darker or lighter fill (`surface-control` → `surface-control-hover`).
 - Focus: a 2 px solid `focus-ring` (gilt) with a 2 px offset, on every focusable element, in both themes. It meets 3:1 on every surface.
 - Selected: `selection-wash` fill with a 1 px `selection-line` ring in lists; `selection-line` at `stroke-selection` on the canvas.
-- Disabled: `ink-muted` text on `surface-control` with hatching, no hover. Tell the person why in a tooltip.
+- Disabled: `ink-muted` text on `surface-control` with hatching, no hover. Tell the person why in a tooltip. An icon button (the header, pane toolbars) that is disabled shows only its icon, in `ink-muted` at half strength, with no fill and no hatching: a block of hatching next to the menus is heavier than the commands that work. Keep the hatching for disabled controls with text.
 - Loading: hatching that moves (`.tl-loading`), with a name for screen readers. It stands still with reduced motion.
 - Invalid: `status-danger` border and one STE sentence under the field that gives the valid value.
 
 ### Motion
-- Almost none: the fabric is what moves. `duration-fast` (120 ms) for hover, press and selection; `duration-base` (200 ms) for panels and dialogs; `easing-standard` for both. No bounce, no spring.
+- Almost none: the fabric is what moves. `duration-fast` (120 ms) for hover, press and selection; `duration-base` (200 ms) for panels and dialogs; `easing-standard` for hover, selection and panels, `easing-out` for a press and for what opens from a trigger (below). No bounce, no spring.
+- Press: a control answers at pointer down, within 100 ms, because a finger has no hover. Buttons, segments, tools and swatches shrink to 0.97 (`duration-fast`, `easing-out`; one rule, `transform: var(--tl-press)`); menu items and list rows take the pressed fill (`surface-control-hover`).
+- Menus, popovers and tooltips open from their trigger (`transform-origin` at the trigger): from 0.96 and transparent, in `duration-fast` with `easing-out` (a strong ease-out: the first frames move most). They close faster than they open: `duration-exit` (80 ms). The inspector sheet slides in with `easing-out`.
 - One exception: on the splash the mark draws itself like an engraving (1.6 s, once).
-- With `prefers-reduced-motion`, remove all UI transitions and show the mark at once. The simulation still runs.
+- With `prefers-reduced-motion`, remove all UI transitions and show the mark at once; a press darkens the fill instead of a change of size (`--tl-press: none` and `--tl-press-filter`). The simulation still runs.
 
 ### Layout
-- The window: tool rail at the left, the 2D pattern canvas and the 3D viewport side by side (tabs in portrait), the inspector at the right, the 24 px status bar at the bottom.
+- The window: the header at the top, tool rail at the left, the 2D pattern canvas and the 3D viewport side by side (tabs in portrait), the inspector at the right, the 24 px status bar at the bottom.
+- The header is one row in every window size: the menus, Undo and Redo, the project name (it gets the room that is left) and a Settings button (gear) at the right. Theme, language, density and the storage state are in the Settings popover, not in the header.
 - The 2D canvas is drafting paper: `canvas-bg` with a `canvas-grid` of 10 mm and a `canvas-grid-major` of 100 mm, outlines in the full ink.
 - On iPad in landscape, keep 2D and 3D side by side. In portrait, switch with a SegmentedControl. Support Split View and Stage Manager: any window width from 320 px works.
+- The inspector is a column in a window of 1200 px or more; the person can hide it (a header button and ⌥⌘I). Under 1200 px it is a sheet over the panes at the right edge, closed until the person opens it, so the 2D and 3D panes keep their width. The 2D/3D split and the inspector's state are kept on the device.
+- Zoom to fit leaves 16 px around the pattern: the pattern fills the pane.
 
 ## Iconography
 
