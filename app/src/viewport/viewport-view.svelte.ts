@@ -15,6 +15,8 @@
 // avatar it has until the new one is ready, then takes the mesh, the points and the field at
 // once (the placed pieces and the markers move, the cloth is built again on the new body). The
 // last few avatars and fields are kept, so undo and redo are quick.
+// v2 ticket 11: the canvas draws each piece's fabric look, print and logos; it needs the pixels of
+// the project's images (setImages: decoded once in look/textures.ts, given to each new canvas).
 import {
   ViewportCanvas,
   defaultFabricPreset,
@@ -36,6 +38,7 @@ import { observeCanvasSize } from '../pattern/canvas-size.js';
 import type { ArrangeInput } from './arrange-input.js';
 import { KEY_ZOOM_STEP, OrbitNavigation, keyAction } from './orbit-navigation.js';
 import { ViewportInput, type ViewportDrag, type ViewportPointer } from './viewport-input.js';
+import { ImageTextures, type WantedImage } from '../look/textures.js';
 
 /** The cloth simulation's part in the input (ticket 17); the simulation sets it. */
 export interface ClothInputHost {
@@ -128,6 +131,9 @@ export class ViewportView {
   /** The simulation is on and wants the field (ticket 29); nothing makes it before, nor after it goes off (ticket 44). */
   #bodyWanted = $state(false);
   #selection: PieceId[] = [];
+  /** The images of the project (v2 ticket 11) and their decoded pixels. */
+  #images: WantedImage[] = [];
+  #textures = new ImageTextures();
   #showPoints = false;
   #fitMap = false;
 
@@ -180,6 +186,7 @@ export class ViewportView {
     this.mannequin = null;
     this.body = 'idle';
     void this.#sync(canvas);
+    void this.#syncImages(canvas);
 
     return () => {
       stopSize();
@@ -306,6 +313,50 @@ export class ViewportView {
       run(canvas);
     } catch (error) {
       this.#fail(error);
+    }
+  }
+
+  /**
+   * The images of the project (v2 ticket 11): the canvas gets the pixels of each one (decoded
+   * once) and drops the others. Its prints and logos show once their pixels are there.
+   */
+  setImages(images: WantedImage[]): void {
+    const same = images.length === this.#images.length && images.every((image, i) => image.id === this.#images[i].id);
+    this.#images = images;
+    if (same) return;
+    this.#textures.keep(images.map((image) => image.id));
+    const canvas = this.#canvas;
+    if (canvas) void this.#syncImages(canvas);
+  }
+
+  /** True when the canvas has the pixels of every image of the project (the browser test waits for it). */
+  get imagesReady(): boolean {
+    const canvas = this.#canvas;
+    return canvas !== null && this.#images.every((image) => canvas.hasImage(image.id));
+  }
+
+  /** Gives the canvas the pixels of the project's images that it does not have, and drops the others. */
+  async #syncImages(canvas: ViewportCanvas) {
+    const wanted = this.#images;
+    for (const id of canvas.imageIds()) {
+      if (!wanted.some((image) => image.id === id)) canvas.dropImage(id);
+    }
+    for (const image of wanted) {
+      if (canvas.hasImage(image.id)) continue;
+      const pixels = await this.#textures.pixels(image);
+      if (this.#canvas !== canvas) return;
+      if (!this.#images.some((other) => other.id === image.id)) continue;
+      if (!pixels || canvas.hasImage(image.id)) continue;
+      try {
+        canvas.setImage(image.id, pixels.width, pixels.height, pixels.rgba);
+      } catch (error) {
+        if (error instanceof WebAssembly.RuntimeError) {
+          this.#fail(error);
+          return;
+        }
+        console.warn(error);
+      }
+      this.#request();
     }
   }
 

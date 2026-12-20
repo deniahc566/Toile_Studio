@@ -7,7 +7,8 @@
 //! again, in one command: one undo step.
 //!
 //! What a remake keeps of each piece (by its template key): its ID, name, placement on the avatar,
-//! fabric, mesh edge length and layer, and the place of the design's pieces on the pattern (the
+//! fabric, print (v2 ticket 11; its logos keep their place by the piece's ID), mesh edge length and
+//! layer, and the place of the design's pieces on the pattern (the
 //! pieces are laid out again from the top-left corner of the old ones). The design's seams keep
 //! their IDs and tags. Everything else comes from the template again.
 //!
@@ -379,6 +380,7 @@ impl Project {
                     piece.set_fabric(old.fabric());
                     piece.set_mesh_edge_length(old.mesh_edge_length());
                     piece.set_layer(old.layer());
+                    piece.set_print(old.print());
                 }
                 None => piece.set_fabric(recipe.fabric),
             }

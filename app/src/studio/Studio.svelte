@@ -157,7 +157,7 @@ editor shows the same project.
   </header>
 
   <div class="body">
-    <Library bind:tab={libraryTab} {engine} {onTemplate} />
+    <Library bind:tab={libraryTab} {engine} {editor} {onTemplate} />
     <main class="work">
       {#if subject}
         <ContextToolbar {subject} ondeselect={() => editor.clearSelection()}>

@@ -67,6 +67,7 @@ impl Piece {
             darts: Vec::new(),
             pleats: Vec::new(),
             layer: 0,
+            print: None,
         };
         piece.set_allowance_width(drafted.allowance);
         for &(segment, width) in &drafted.segment_allowances {

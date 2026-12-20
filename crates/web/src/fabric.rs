@@ -242,7 +242,8 @@ struct LabResult {
 }
 
 impl ViewportCanvas {
-    /// Gives each piece of the cloth its fabric's color. Call it before each draw.
+    /// Gives each piece of the cloth its fabric's color, look, print and logos (v2 ticket 11).
+    /// Call it before each draw.
     pub(crate) fn update_cloth_colors(&mut self) {
         let Some(setup) = self.sim.cloth_setup() else {
             return;
@@ -253,11 +254,12 @@ impl ViewportCanvas {
             .iter()
             .map(|piece| ClothPart {
                 indices: piece.triangles.start * 3..piece.triangles.end * 3,
-                color: piece_color(&engine, piece.piece).unwrap_or(self.palette.cloth),
+                surface: crate::look::piece_surface(&engine, piece.piece),
             })
             .collect();
         drop(engine);
-        self.renderer.set_cloth_parts(&self.gpu.device, &parts);
+        self.renderer
+            .set_cloth_parts(&self.gpu.device, &parts, &self.palette);
     }
 }
 

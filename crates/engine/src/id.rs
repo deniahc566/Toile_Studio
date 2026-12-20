@@ -49,6 +49,26 @@ pub struct PleatId(pub u64);
 #[serde(transparent)]
 pub struct DesignId(pub u64);
 
+/// The ID of an uploaded image of the project (v2 ticket 11). Wire format: a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ImageId(pub u64);
+
+/// The ID of a print of the project (v2 ticket 11). Wire format: a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PrintId(pub u64);
+
+/// The ID of a logo on a piece (v2 ticket 11). Wire format: a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct LogoId(pub u64);
+
+/// The ID of a colorway of the project (v2 ticket 11). Wire format: a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ColorwayId(pub u64);
+
 /// Gives new IDs: one counter for all kinds, so an ID is unique in the session. The engine keeps
 /// it outside the project and the undo history, so undo does not make an ID free again.
 #[derive(Debug, Clone)]
@@ -103,6 +123,22 @@ impl IdSource {
 
     pub(crate) fn design(&mut self) -> DesignId {
         DesignId(self.take())
+    }
+
+    pub(crate) fn image(&mut self) -> ImageId {
+        ImageId(self.take())
+    }
+
+    pub(crate) fn print(&mut self) -> PrintId {
+        PrintId(self.take())
+    }
+
+    pub(crate) fn logo(&mut self) -> LogoId {
+        LogoId(self.take())
+    }
+
+    pub(crate) fn colorway(&mut self) -> ColorwayId {
+        ColorwayId(self.take())
     }
 
     /// The ID that the next `piece()`, `point()`, `seam()`, `line()`, `notch()`, `fabric()`,

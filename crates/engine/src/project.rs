@@ -40,6 +40,20 @@ pub(crate) struct Project {
     /// has them; an older file opens as one detached design with all its pieces.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) designs: Vec<crate::design::Design>,
+    /// The uploaded images (v2 ticket 11, `image.rs`), in the order they were added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) images: Vec<crate::image::Image>,
+    /// The prints and the logos (v2 ticket 11, `print.rs`), in the order they were added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) prints: Vec<crate::print::Print>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) logos: Vec<crate::print::Logo>,
+    /// The colorways and the active one (v2 ticket 11, `colorway.rs`). They move to the design of
+    /// v2 ticket 01 when it exists.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) colorways: Vec<crate::colorway::Colorway>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) colorway: Option<crate::id::ColorwayId>,
 }
 
 impl Project {
@@ -53,6 +67,11 @@ impl Project {
             mannequin: toile_avatar::Measurements::DEFAULT,
             cloth_collision: false,
             designs: Vec::new(),
+            images: Vec::new(),
+            prints: Vec::new(),
+            logos: Vec::new(),
+            colorways: Vec::new(),
+            colorway: None,
         }
     }
 
@@ -116,6 +135,21 @@ impl Project {
             | Command::EditFabric { .. }
             | Command::DeleteFabric { .. }
             | Command::AddMeasuredFabric { .. }) => self.apply_fabric(fabric, ids),
+            // Images, prints and logos (v2 ticket 11): print.rs.
+            decoration @ (Command::AddImage { .. }
+            | Command::DeleteImage { .. }
+            | Command::AddPrint { .. }
+            | Command::EditPrint { .. }
+            | Command::SetPiecePrint { .. }
+            | Command::DeletePrint { .. }
+            | Command::AddLogo { .. }
+            | Command::SetLogo { .. }
+            | Command::DeleteLogos { .. }) => self.apply_decoration(decoration, ids),
+            // Colorways (v2 ticket 11): colorway.rs.
+            colorway @ (Command::AddColorway { .. }
+            | Command::RenameColorway { .. }
+            | Command::SetColorway { .. }
+            | Command::DeleteColorway { .. }) => self.apply_colorway(colorway, ids),
             Command::NewProject { .. }
             | Command::Undo
             | Command::Redo
@@ -149,7 +183,8 @@ impl Project {
             // Point and curve edits: edit.rs.
             edit => self.apply_edit(edit, ids),
         }?;
-        // A seam whose piece or end point is gone goes in the same step (seam.rs).
+        // A seam whose piece or end point is gone goes in the same step (seam.rs); so do the logos
+        // of a deleted piece, and the colorways follow the pieces (print.rs, colorway.rs).
         if label.is_some() {
             self.remove_broken_seams();
             self.follow_design_edits(
@@ -157,6 +192,7 @@ impl Project {
                     .as_ref()
                     .map(|(pieces, seams)| (pieces.as_slice(), seams.as_slice())),
             );
+            self.tidy_decorations();
         }
         Ok(label)
     }
@@ -231,6 +267,11 @@ impl Project {
             mannequin: self.mannequin,
             cloth_collision: self.cloth_collision,
             designs: self.design_snapshots(),
+            images: self.image_snapshots(),
+            image_bytes: self.image_bytes(),
+            prints: self.print_snapshots(),
+            logos: self.logo_snapshots(),
+            colorways: self.colorway_snapshots(),
         }
     }
 }
@@ -263,6 +304,7 @@ fn piece_snapshot(piece: &Arc<Piece>, fabrics: &[crate::fabric::Fabric]) -> Piec
         layer: piece.layer(),
         darts: crate::darts::dart_snapshots(piece),
         pleats: crate::darts::pleat_snapshots(piece),
+        print: piece.print(),
     }
 }
 

@@ -14,6 +14,14 @@
 //! - one material per piece: the fabric's color (sRGB `#rrggbb` as `baseColorFactor` in linear
 //!   RGB; the default fabric uses its preset's color), double-sided, not metallic.
 //! - with the avatar: one more mesh "Avatar", one-sided, no UVs, mid gray.
+//! - v2 ticket 11: a piece with a print has TEXCOORD_1, the print's coordinates
+//!   (`toile_render::look::print_map`), and its material has the print's image as
+//!   `baseColorTexture` (texCoord 1, repeat) with a white factor; its roughness comes from the
+//!   fabric's look. Each logo is one more mesh "<piece> logo <n>": the piece's triangles cut to
+//!   the logo's rectangle, lifted 0.5 mm along the normal on both sides, with the logo's image
+//!   (texCoord 0, clamped, `alphaMode` `BLEND`). The images are the project's files as they are
+//!   (PNG or JPEG) in the binary chunk. A print's transparent parts are not transparent in the
+//!   file (the material is opaque): only the 3D view shows the fabric under them.
 //!
 //! A folded piece is its full shape (`Piece::geometry()`: the mesh is the full outline), so the
 //! export has both halves, with the mirrored UVs on the mirrored half. The writer is in Rust
@@ -25,11 +33,11 @@ use std::collections::HashMap;
 use js_sys::{Promise, Uint8Array};
 use toile_avatar::glb::AssetInfo;
 use toile_avatar::scene::{
-    Material, SceneMesh, grain_uv, smooth_normals, srgb_to_linear, write_scene,
+    Material, SceneImage, SceneMesh, TextureRef, smooth_normals, srgb_to_linear, write_scene,
 };
 use toile_engine::fabric::color_bytes;
-use toile_engine::geometry::Point;
 use toile_engine::{DEFAULT_PRESET, Mirror, PieceId, preset};
+use toile_render::look::{FabricLook, TextureMap};
 use wasm_bindgen::prelude::*;
 
 use crate::ViewportCanvas;
@@ -49,6 +57,10 @@ struct Part {
     indices: Vec<u32>,
     /// Where the positions come from.
     source: Source,
+    /// The look of its fabric, its print and its logos (v2 ticket 11).
+    look: FabricLook,
+    print: Option<TextureMap>,
+    logos: Vec<TextureMap>,
 }
 
 enum Source {
@@ -75,6 +87,7 @@ impl ViewportCanvas {
             .map(|bytes| toile_avatar::glb::read(&bytes).map_err(|e| JsError::new(&e.to_string())))
             .transpose()?;
         let parts = self.export_parts(&default_fabric);
+        let images = self.export_images(&parts);
         if parts.is_empty() && avatar.is_none() {
             return Err(JsError::new("No piece is placed on the avatar."));
         }
@@ -97,7 +110,7 @@ impl ViewportCanvas {
                 }
                 None => Vec::new(),
             };
-            let glb = build_glb(parts, &cloth, avatar, palette_avatar)
+            let glb = build_glb(parts, images, &cloth, avatar, palette_avatar)
                 .map_err(|message| JsError::new(&message))?;
             Ok(Uint8Array::from(&glb[..]).into())
         }))
@@ -146,6 +159,9 @@ impl ViewportCanvas {
                 )
             };
             let (fabric, color) = fabric_name_and_color(&engine, id, default_fabric);
+            let look = crate::look::piece_look(&engine, piece);
+            let print = crate::look::piece_print(&engine, piece);
+            let logos = crate::look::piece_logos(&engine, piece);
             let grain = piece.grainline();
             parts.push(Part {
                 name: piece.name().to_string(),
@@ -157,9 +173,38 @@ impl ViewportCanvas {
                 mirror: piece.image_mirror(),
                 indices,
                 source,
+                look,
+                print,
+                logos,
             });
         }
         parts
+    }
+
+    /// The images that the parts' prints and logos show, by image ID.
+    fn export_images(&self, parts: &[Part]) -> Vec<(u64, SceneImage)> {
+        let engine = self.engine.borrow();
+        let mut images: Vec<(u64, SceneImage)> = Vec::new();
+        let used = parts
+            .iter()
+            .flat_map(|part| part.print.iter().chain(&part.logos))
+            .map(|map| map.image);
+        for id in used {
+            if images.iter().any(|(i, _)| *i == id) {
+                continue;
+            }
+            if let Some(image) = engine.image(toile_engine::ImageId(id)) {
+                images.push((
+                    id,
+                    SceneImage {
+                        name: image.name.clone(),
+                        mime: image.format.mime(),
+                        bytes: image.data.as_slice().to_vec(),
+                    },
+                ));
+            }
+        }
+        images
     }
 }
 
@@ -187,20 +232,124 @@ fn fabric_name_and_color(
 /// The UV of a pattern point (mm) of a piece with this grain ([`grain_uv`]); on the mirrored half
 /// of a folded piece (`mirror`: positive there, `Piece::image_mirror`), the UV of its mirror image.
 fn pattern_uv(p: [f32; 2], warp: [f64; 2], weft: [f64; 2], mirror: Option<&Mirror>) -> [f32; 2] {
-    let at = Point::new(f64::from(p[0]), f64::from(p[1]));
-    let p = match mirror {
-        Some(mirror) if mirror.side(at) > 0.0 => {
-            let image = mirror.point(at);
-            [image.x as f32, image.y as f32]
+    crate::look::grain_uv_of(p, warp, weft, mirror)
+}
+
+/// The glTF roughness of a fabric's look: shinier fabrics are smoother.
+fn roughness(look: &FabricLook) -> f32 {
+    (0.95 - look.specular - 0.35 * look.sheen).clamp(0.35, 0.95)
+}
+
+/// A vertex of a logo's mesh.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct LogoVertex {
+    position: [f32; 3],
+    normal: [f32; 3],
+    st: [f32; 2],
+}
+
+impl LogoVertex {
+    fn lerp(a: &Self, b: &Self, t: f32) -> Self {
+        let mix3 = |x: [f32; 3], y: [f32; 3]| std::array::from_fn(|k| x[k] + (y[k] - x[k]) * t);
+        Self {
+            position: mix3(a.position, b.position),
+            normal: mix3(a.normal, b.normal),
+            st: [
+                a.st[0] + (b.st[0] - a.st[0]) * t,
+                a.st[1] + (b.st[1] - a.st[1]) * t,
+            ],
         }
-        _ => p,
+    }
+}
+
+/// A polygon cut to the side of `st[axis] = bound` where `inside` (Sutherland–Hodgman).
+fn clip(polygon: &[LogoVertex], axis: usize, bound: f32, below: bool) -> Vec<LogoVertex> {
+    let inside = |v: &LogoVertex| {
+        if below {
+            v.st[axis] <= bound
+        } else {
+            v.st[axis] >= bound
+        }
     };
-    grain_uv(p, warp, weft)
+    let mut out = Vec::new();
+    for (i, a) in polygon.iter().enumerate() {
+        let b = &polygon[(i + 1) % polygon.len()];
+        if inside(a) {
+            out.push(*a);
+        }
+        if inside(a) != inside(b) {
+            let t = (bound - a.st[axis]) / (b.st[axis] - a.st[axis]);
+            out.push(LogoVertex::lerp(a, b, t));
+        }
+    }
+    out
+}
+
+/// The mesh of a logo: the triangles of the piece cut to the logo's rectangle (texture
+/// coordinates 0 to 1), lifted `lift` m along the normal on both sides (two layers).
+fn logo_mesh(
+    positions: &[[f32; 3]],
+    normals: &[[f32; 3]],
+    uvs: &[[f32; 4]],
+    indices: &[u32],
+    map: &TextureMap,
+    lift: f32,
+) -> (Vec<LogoVertex>, Vec<u32>) {
+    let mut vertices = Vec::new();
+    let mut out = Vec::new();
+    for t in indices.chunks_exact(3) {
+        let triangle: Vec<LogoVertex> = t
+            .iter()
+            .map(|&i| LogoVertex {
+                position: positions[i as usize],
+                normal: normals[i as usize],
+                st: map.apply(uvs[i as usize]),
+            })
+            .collect();
+        let s: Vec<f32> = triangle.iter().map(|v| v.st[0]).collect();
+        let tt: Vec<f32> = triangle.iter().map(|v| v.st[1]).collect();
+        let outside = s.iter().all(|&v| v < 0.0)
+            || s.iter().all(|&v| v > 1.0)
+            || tt.iter().all(|&v| v < 0.0)
+            || tt.iter().all(|&v| v > 1.0);
+        if outside {
+            continue;
+        }
+        let mut polygon = triangle;
+        for (axis, bound, below) in [
+            (0, 0.0, false),
+            (0, 1.0, true),
+            (1, 0.0, false),
+            (1, 1.0, true),
+        ] {
+            polygon = clip(&polygon, axis, bound, below);
+            if polygon.len() < 3 {
+                break;
+            }
+        }
+        if polygon.len() < 3 {
+            continue;
+        }
+        for side in [1.0f32, -1.0] {
+            let first = vertices.len() as u32;
+            for v in &polygon {
+                let n = v.normal;
+                let mut v = *v;
+                v.position = std::array::from_fn(|k| v.position[k] + n[k] * lift * side);
+                vertices.push(v);
+            }
+            for k in 1..polygon.len() as u32 - 1 {
+                out.extend_from_slice(&[first, first + k, first + k + 1]);
+            }
+        }
+    }
+    (vertices, out)
 }
 
 /// Builds the file from the parts and the cloth's positions (empty without a cloth).
 fn build_glb(
     parts: Vec<Part>,
+    images: Vec<(u64, SceneImage)>,
     cloth: &[[f32; 3]],
     avatar: Option<toile_avatar::Mesh>,
     avatar_color: [f32; 4],
@@ -219,30 +368,82 @@ fn build_glb(
         if positions.iter().flatten().any(|v| !v.is_finite()) {
             return Err("The cloth has a position that is not a number.".into());
         }
-        let uvs = part
+        let uvs4: Vec<[f32; 4]> = part
             .pattern
             .iter()
-            .map(|&p| pattern_uv(p, part.warp, part.weft, part.mirror.as_ref()))
+            .map(|&p| {
+                let [u, v] = pattern_uv(p, part.warp, part.weft, part.mirror.as_ref());
+                [u, v, p[0], p[1]]
+            })
             .collect();
+        let image_index = |map: &TextureMap| images.iter().position(|(id, _)| *id == map.image);
+        let print = part
+            .print
+            .as_ref()
+            .and_then(|map| Some((map, image_index(map)?)));
+        let color = [
+            srgb_to_linear(f32::from(part.color[0]) / 255.0),
+            srgb_to_linear(f32::from(part.color[1]) / 255.0),
+            srgb_to_linear(f32::from(part.color[2]) / 255.0),
+            1.0,
+        ];
         materials.push(Material {
             name: format!("{} ({})", part.fabric, part.name),
-            base_color: [
-                srgb_to_linear(f32::from(part.color[0]) / 255.0),
-                srgb_to_linear(f32::from(part.color[1]) / 255.0),
-                srgb_to_linear(f32::from(part.color[2]) / 255.0),
-                1.0,
-            ],
+            base_color: if print.is_some() { [1.0; 4] } else { color },
             double_sided: true,
-            roughness: 0.9,
+            roughness: roughness(&part.look),
+            texture: print.map(|(_, image)| TextureRef {
+                image,
+                tex_coord: 1,
+                repeat: true,
+            }),
+            blend: false,
         });
+        let piece_material = materials.len() - 1;
+        let normals = smooth_normals(&positions, &part.indices);
+        let mut logos = Vec::new();
+        for (n, map) in part.logos.iter().enumerate() {
+            let Some(image) = image_index(map) else {
+                continue;
+            };
+            let (vertices, indices) =
+                logo_mesh(&positions, &normals, &uvs4, &part.indices, map, 0.0005);
+            if indices.is_empty() {
+                continue;
+            }
+            materials.push(Material {
+                name: format!("{} logo {}", part.name, n + 1),
+                base_color: [1.0; 4],
+                double_sided: true,
+                roughness: roughness(&part.look),
+                texture: Some(TextureRef {
+                    image,
+                    tex_coord: 0,
+                    repeat: false,
+                }),
+                blend: true,
+            });
+            logos.push(SceneMesh {
+                name: format!("{} logo {}", part.name, n + 1),
+                positions: vertices.iter().map(|v| v.position).collect(),
+                normals: vertices.iter().map(|v| v.normal).collect(),
+                uvs: Some(vertices.iter().map(|v| v.st).collect()),
+                uvs1: None,
+                indices,
+                material: materials.len() - 1,
+            });
+        }
+        // The piece, then its logos over it.
         meshes.push(SceneMesh {
             name: part.name,
-            normals: smooth_normals(&positions, &part.indices),
+            uvs1: print.map(|(map, _)| uvs4.iter().map(|&uv| map.apply(uv)).collect()),
+            uvs: Some(uvs4.iter().map(|uv| [uv[0], uv[1]]).collect()),
+            normals,
             positions,
-            uvs: Some(uvs),
             indices: part.indices,
-            material: materials.len() - 1,
+            material: piece_material,
         });
+        meshes.append(&mut logos);
     }
     if let Some(avatar) = avatar {
         materials.push(Material {
@@ -250,19 +451,24 @@ fn build_glb(
             base_color: avatar_color,
             double_sided: false,
             roughness: 1.0,
+            texture: None,
+            blend: false,
         });
         meshes.push(SceneMesh {
             name: "Avatar".into(),
             positions: avatar.positions,
             normals: avatar.normals,
             uvs: None,
+            uvs1: None,
             indices: avatar.indices,
             material: materials.len() - 1,
         });
     }
+    let images: Vec<SceneImage> = images.into_iter().map(|(_, image)| image).collect();
     Ok(write_scene(
         &meshes,
         &materials,
+        &images,
         AssetInfo {
             generator: "Toile",
             copyright: "",
@@ -274,7 +480,8 @@ fn build_glb(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use toile_avatar::scene::grain_axes;
+    use toile_avatar::scene::{grain_axes, grain_uv};
+    use toile_engine::geometry::Point;
     use toile_engine::{Command, Engine};
 
     /// Ticket 36: a folded piece on the bias. The mirrored half has the UVs of its mirror image:
@@ -339,5 +546,53 @@ mod tests {
             pattern_uv([-120.0, 80.0], warp, weft, None),
             grain_uv([-120.0, 80.0], warp, weft)
         );
+    }
+
+    /// A logo's mesh is the piece cut to the logo's rectangle: every vertex has texture
+    /// coordinates from 0 to 1, and the area is the logo's (two layers).
+    #[test]
+    fn a_logo_mesh_is_cut_to_its_rectangle() {
+        // A 200 × 200 mm square in the plane z = 0 (metres), two triangles; UV z, w in mm.
+        let positions = [
+            [0.0, 0.0, 0.0],
+            [0.2, 0.0, 0.0],
+            [0.2, 0.2, 0.0],
+            [0.0, 0.2, 0.0],
+        ];
+        let normals = [[0.0, 0.0, 1.0]; 4];
+        let uvs = [
+            [0.0, 0.0, 0.0, 0.0],
+            [0.2, 0.0, 200.0, 0.0],
+            [0.2, 0.2, 200.0, 200.0],
+            [0.0, 0.2, 0.0, 200.0],
+        ];
+        let indices = [0, 1, 2, 0, 2, 3];
+        let map = toile_render::logo_map(1, [100.0, 100.0], 40.0, 20.0, 30.0);
+        let (vertices, out) = logo_mesh(&positions, &normals, &uvs, &indices, &map, 0.0005);
+        assert!(!out.is_empty());
+        for v in &vertices {
+            assert!((-1e-5..=1.0 + 1e-5).contains(&v.st[0]), "{v:?}");
+            assert!((-1e-5..=1.0 + 1e-5).contains(&v.st[1]), "{v:?}");
+            assert!((v.position[2].abs() - 0.0005).abs() < 1e-7);
+        }
+        let area: f32 = out
+            .chunks_exact(3)
+            .map(|t| {
+                let p = |i: u32| vertices[i as usize].position;
+                let (a, b, c) = (p(t[0]), p(t[1]), p(t[2]));
+                let u = [b[0] - a[0], b[1] - a[1]];
+                let v = [c[0] - a[0], c[1] - a[1]];
+                (u[0] * v[1] - u[1] * v[0]).abs() / 2.0
+            })
+            .sum();
+        // 40 × 20 mm, two layers.
+        assert!((area - 2.0 * 0.04 * 0.02).abs() < 1e-7, "{area}");
+    }
+
+    #[test]
+    fn a_shiny_look_is_smoother() {
+        let satin = toile_render::look::preset_look("silk-satin").unwrap();
+        let denim = toile_render::look::preset_look("denim").unwrap();
+        assert!(roughness(&satin) < roughness(&denim));
     }
 }

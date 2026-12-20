@@ -16,6 +16,9 @@ its legend at the bottom right.
 Ticket 44: the avatar has the project's measurements (the Avatar section of the inspector). The
 canvas has the measurements of the avatar it shows in data-mannequin ("175,88,70,96").
 
+v2 ticket 11: the canvas draws each piece's fabric look, print and logos; the pane gives it the
+project's images (ViewportView.setImages).
+
 Ticket 62: the header has words. Simulate (Pause while it runs) is the pane's primary text button;
 the other buttons have a caption under the icon at touch density, and the view buttons are a group
 ("View"). A long press shows each tooltip.
@@ -114,6 +117,26 @@ v2 (ticket 03): in the design editor the pane is `simple`: Simulate, Fit map and
   const mannequin = $derived(engine.snapshot?.project?.mannequin ?? null);
   $effect(() => {
     if (mannequin) view.setMannequin(mannequin);
+  });
+  // The pixels of the project's images for its prints and logos (v2 ticket 11).
+  const images = $derived(engine.snapshot?.project?.images ?? []);
+  $effect(() => {
+    const core = engine.status === 'ready' ? engine.core : null;
+    view.setImages(
+      images.map((image) => ({
+        id: image.id,
+        format: image.format,
+        bytes: () => (core instanceof Engine ? core.imageBytes(image.id) : undefined),
+      })),
+    );
+  });
+  // The browser test's hook for the images of the 3D view (v2 ticket 11; not used by the UI).
+  $effect(() => {
+    const hook = globalThis as { __toileLook?: unknown };
+    hook.__toileLook = { imagesReady: () => view.imagesReady };
+    return () => {
+      delete hook.__toileLook;
+    };
   });
   // The browser test's hook for the avatar's times (ticket 44; not used by the UI).
   $effect(() => {

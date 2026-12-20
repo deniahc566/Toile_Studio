@@ -352,6 +352,37 @@ fn a_remake_keeps_what_the_user_set_on_a_piece() {
 }
 
 #[test]
+fn a_remake_keeps_the_print_and_the_logo_of_a_piece() {
+    // v2 ticket 11 on a design of v2 ticket 01: a change of the size makes the pieces again; the
+    // print stays on its piece and the logo on its piece, at its place from the top middle.
+    let (mut engine, id) = t_shirt();
+    let front = engine.snapshot().project.unwrap().pieces[1].id;
+    let add = |usage| Command::AddImage {
+        name: "Flowers".into(),
+        bytes: crate::image::ImageBytes::new(crate::image::tests::png(256, 128, 10)),
+        usage,
+        pieces: vec![front],
+    };
+    let snapshot = engine.apply(add(crate::print::ImageUsage::Print)).unwrap();
+    let print = snapshot.project.as_ref().unwrap().prints[0].id;
+    let snapshot = engine.apply(add(crate::print::ImageUsage::Logo)).unwrap();
+    let logo = snapshot.project.as_ref().unwrap().logos[0].clone();
+    let snapshot = engine
+        .apply(Command::SetDesignSize {
+            design: id,
+            size: size("L"),
+        })
+        .unwrap();
+    assert!(design(&snapshot).live);
+    let project = snapshot.project.as_ref().unwrap();
+    let piece = project.pieces.iter().find(|p| p.id == front).unwrap();
+    assert_eq!(piece.print, Some(print));
+    assert_eq!(project.logos.len(), 1);
+    assert_eq!(project.logos[0].piece, front);
+    assert_eq!((project.logos[0].x, project.logos[0].y), (logo.x, logo.y));
+}
+
+#[test]
 fn an_edit_that_a_remake_would_undo_detaches_the_design_in_the_same_step() {
     let (mut engine, id) = t_shirt();
     let front = engine.snapshot().project.unwrap().pieces[1].id;
@@ -454,7 +485,7 @@ fn a_design_saves_its_recipe_and_opens_again() {
     option(&mut engine, id, "length", OptionValue::Number(62.0));
     let bytes = engine.save().unwrap();
     let file: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(file["version"], json!(14));
+    assert_eq!(file["version"], json!(crate::FILE_VERSION));
     let saved = &file["project"]["designs"][0];
     assert_eq!(saved["id"], json!(id.0));
     assert_eq!(saved["name"], json!("T-shirt"));
@@ -574,10 +605,10 @@ fn a_version_13_file_opens_as_one_detached_design_with_its_pieces() {
     // The mannequin: the file's four measurements, the default's others.
     assert_eq!(project.mannequin.height, 168.0);
     assert_eq!(project.mannequin.neck, Measurements::DEFAULT.neck);
-    // Saved as version 14 with the design; it opens the same.
+    // Saved as the current version with the design; it opens the same.
     let bytes = engine.save().unwrap();
     let file: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(file["version"], json!(14));
+    assert_eq!(file["version"], json!(crate::FILE_VERSION));
     assert_eq!(
         file["project"]["designs"],
         json!([{ "id": 12, "name": "Bodice", "pieces": [{ "piece": 1 }, { "piece": 6 }], "seams": [11] }])

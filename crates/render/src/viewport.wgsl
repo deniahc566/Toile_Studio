@@ -2,8 +2,8 @@
 // the placed pieces, the cloth), and the cloth's fit map (ticket 33). World space: metres, y up.
 // Depth is reversed: 1 near, 0 far.
 // Colors are linear sRGB; the render target is an *Srgb view, so the GPU encodes them.
-// Keep `Frame`, `Material` and `Fit` equal to `FrameUniform`, `MaterialUniform` (viewport.rs) and
-// `FitUniform` (fit_map.rs).
+// Keep `Frame`, `Material`, `Cloth` and `Fit` equal to `FrameUniform`, `MaterialUniform`,
+// `ClothUniform` (viewport.rs) and `FitUniform` (fit_map.rs).
 
 struct Frame {
     view_proj: mat4x4<f32>,
@@ -45,10 +45,33 @@ struct Fit {
     hatch: vec4<f32>,
 }
 
+// The look of a piece of cloth (v2 ticket 11, look.rs): its fabric's structure and shine, and an
+// image on it (a print, or a logo in the logo pass).
+struct Cloth {
+    albedo: vec4<f32>,
+    // A selected piece: rgb the selection color, a how much (0: not selected).
+    highlight: vec4<f32>,
+    // x: the structure (`Weave`), y: the cell size (m), z: the relief, w: the weft's contrast.
+    weave: vec4<f32>,
+    // x: slub strength, y: slub length (m), z: twill direction (1 or -1), w: fuzz.
+    fibre: vec4<f32>,
+    // x: specular strength, y: specular power, z: sheen strength, w: sheen power.
+    shine: vec4<f32>,
+    // The image: s = dot(map_s, uv) + map_o.x, t = dot(map_t, uv) + map_o.y. map_o.z: 1 if there
+    // is an image; map_o.w: the sheen along both thread directions (1) or the warp (0).
+    map_s: vec4<f32>,
+    map_t: vec4<f32>,
+    map_o: vec4<f32>,
+}
+
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(1) @binding(0) var<uniform> material: Material;
 // The fit pipeline's group 1 has this in place of the material.
 @group(1) @binding(1) var<uniform> fit: Fit;
+// The cloth and logo pipelines' group 1 has these in place of the material.
+@group(1) @binding(2) var<uniform> cloth: Cloth;
+@group(1) @binding(3) var image: texture_2d<f32>;
+@group(1) @binding(4) var image_sampler: sampler;
 
 fn srgb_encode(c: vec3<f32>) -> vec3<f32> {
     let low = c * 12.92;
@@ -251,4 +274,215 @@ fn fit_fs(in: FitOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         color = mix(color, fit.colors[4].rgb, falling * 0.8);
     }
     return vec4<f32>(color, 1.0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cloth with its look (v2 ticket 11): the placed pieces and the simulated cloth. A third vertex
+// buffer has each vertex's UV: x, y the fabric's grain coordinates (m: along the weft, along the
+// warp; on the mirrored half of a folded piece, those of its mirror image), z, w the pattern
+// position (mm). The structure is procedural (no texture); a print or a logo is a texture. The
+// logo pass draws the same triangles again with the same vertex shader (invariant position) and
+// depth test GreaterEqual, blended over the cloth.
+
+struct ClothIn {
+    @location(0) position: vec4<f32>,
+    @location(1) normal: vec4<f32>,
+    @location(2) uv: vec4<f32>,
+}
+
+struct ClothOut {
+    @invariant @builtin(position) position: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec4<f32>,
+}
+
+@vertex
+fn cloth_vs(vertex: ClothIn) -> ClothOut {
+    var out: ClothOut;
+    out.position = frame.view_proj * vec4<f32>(vertex.position.xyz, 1.0);
+    out.world = vertex.position.xyz;
+    out.normal = vertex.normal.xyz;
+    out.uv = vertex.uv;
+    return out;
+}
+
+fn hash(p: vec2<i32>) -> f32 {
+    var h = (bitcast<u32>(p.x) * 0x8da6b343u) ^ (bitcast<u32>(p.y) * 0xd8163841u);
+    h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
+    h = (h ^ (h >> 12u)) * 0x297a2d39u;
+    h = h ^ (h >> 15u);
+    return f32(h & 0xffffu) / 65535.0;
+}
+
+// Smooth value noise in [0, 1].
+fn noise(p: vec2<f32>) -> f32 {
+    let i = vec2<i32>(floor(p));
+    let f = fract(p);
+    let w = f * f * (3.0 - 2.0 * f);
+    let a = hash(i);
+    let b = hash(i + vec2<i32>(1, 0));
+    let c = hash(i + vec2<i32>(0, 1));
+    let d = hash(i + vec2<i32>(1, 1));
+    return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
+}
+
+// A thread's round profile across `x` (0 to 1 over the cell): 1 in the middle, 0 at the edges.
+fn profile(x: f32) -> f32 {
+    let d = 2.0 * x - 1.0;
+    return sqrt(max(1.0 - d * d, 0.0));
+}
+
+// A woven cell where the warp is on top (`warp_up`): the height and how much weft shows (-0.5
+// to 0.5 about the structure's average).
+fn woven(f: vec2<f32>, warp_up: bool, weft_share: f32) -> vec2<f32> {
+    let warp = profile(f.x);
+    let weft = profile(f.y);
+    let h = select(weft, warp, warp_up);
+    let w = select(1.0, 0.0, warp_up) - weft_share;
+    return vec2<f32>(h - 0.5, w);
+}
+
+// The structure at `p` (in cells; x along the weft, y along the warp): (height, weft) about 0.
+fn weave_at(kind: u32, p: vec2<f32>, twill: f32) -> vec2<f32> {
+    let cell = vec2<i32>(floor(p));
+    let f = fract(p);
+    switch kind {
+        case 1u: {
+            return woven(f, ((cell.x + cell.y) & 1) == 0, 0.5);
+        }
+        case 2u: {
+            // 2/1 twill: the warp on top two cells of three, the diagonal one step per row.
+            let phase = cell.x + select(-cell.y, cell.y, twill > 0.0);
+            return woven(f, ((phase % 3) + 3) % 3 != 0, 1.0 / 3.0);
+        }
+        case 3u: {
+            // 5-end satin: long warp floats, the weft on top one cell of five.
+            let phase = cell.x * 2 + cell.y;
+            let up = ((phase % 5) + 5) % 5 != 0;
+            let warp = select(profile(f.y), 0.85 + 0.15 * profile(f.x), up);
+            return vec2<f32>(warp - 0.5, select(1.0, 0.0, up) - 0.2);
+        }
+        case 4u, 5u: {
+            // Knit: columns (wales) of V-shaped loops; each column has two legs.
+            let x = f.x * 2.0 - 1.0;
+            let leg = fract(p.y + abs(x) * 0.55);
+            var h = profile(leg) * profile(abs(x));
+            if kind == 5u && (cell.x & 1) == 1 {
+                h = h * 0.35;
+            }
+            return vec2<f32>(h - 0.4, 0.0);
+        }
+        case 6u: {
+            let n = noise(p * 1.7) * 0.6 + noise(p * 4.3) * 0.4;
+            return vec2<f32>(n - 0.5, 0.0);
+        }
+        case 7u: {
+            // Basket: pairs of threads.
+            let pair = vec2<i32>(floor(p * 0.5));
+            let f2 = fract(p);
+            return woven(f2, ((pair.x + pair.y) & 1) == 0, 0.5);
+        }
+        case 8u: {
+            // Piqué: raised diamonds.
+            let d = abs(f.x - 0.5) + abs(f.y - 0.5);
+            return vec2<f32>(profile(clamp(d * 1.4, 0.0, 1.0)) - 0.5, 0.0);
+        }
+        case 9u: {
+            // Corduroy: cords along the warp, a fine pile noise on them.
+            let cord = profile(f.x);
+            return vec2<f32>(cord - 0.6 + 0.15 * noise(p * vec2<f32>(6.0, 1.5)), 0.5 - cord);
+        }
+        case 10u: {
+            let n = noise(p) * 0.5 + noise(p * 2.7) * 0.3 + noise(p * 7.1) * 0.2;
+            return vec2<f32>(n - 0.5, 0.0);
+        }
+        default: {
+            return vec2<f32>(0.0);
+        }
+    }
+}
+
+// A cloth fragment lit: the fabric's color with its structure, or `image_color` over it (a
+// print's or a logo's color, its alpha how much).
+fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
+    let n0 = facing_normal(in.normal, front);
+    let kind = u32(cloth.weave.x + 0.5);
+    let period = max(cloth.weave.y, 1.0e-5);
+    let cells = in.uv.xy / period;
+    // Fade the structure where a cell is smaller than about 2 px.
+    let per_pixel = max(length(fwidth(cells)), 1.0e-6);
+    let fade = 1.0 - smoothstep(0.3, 0.6, per_pixel);
+    let pattern = weave_at(kind, cells, cloth.fibre.z) * fade;
+    // The relief in metres, and its screen derivatives (surface gradient bump mapping).
+    let height = pattern.x * cloth.weave.z * period * 0.5;
+    let dp_x = dpdx(in.world);
+    let dp_y = dpdy(in.world);
+    let dh_x = dpdx(height);
+    let dh_y = dpdy(height);
+    let r1 = cross(dp_y, n0);
+    let r2 = cross(n0, dp_x);
+    let det = dot(dp_x, r1);
+    let gradient = sign(det) * (dh_x * r1 + dh_y * r2);
+    let bumped = abs(det) * n0 - gradient;
+    let n = select(n0, normalize(bumped), dot(bumped, bumped) > 1.0e-20 && abs(det) > 1.0e-20);
+    // The warp direction in the world (from the UV's derivatives), for the sheen.
+    let duv_x = dpdx(in.uv.xy);
+    let duv_y = dpdy(in.uv.xy);
+    let warp_raw = r1 * duv_x.y + r2 * duv_y.y;
+    let weft_raw = r1 * duv_x.x + r2 * duv_y.x;
+    let warp = select(vec3<f32>(0.0, 1.0, 0.0), normalize(warp_raw), dot(warp_raw, warp_raw) > 1.0e-30);
+    let weft = select(vec3<f32>(1.0, 0.0, 0.0), normalize(weft_raw), dot(weft_raw, weft_raw) > 1.0e-30);
+    // Slubs: streaks along the warp; mottle for a brushed fabric.
+    let slub_length = max(cloth.fibre.y, 1.0e-4);
+    let slub = noise(vec2<f32>(in.uv.x / (slub_length * 0.08), in.uv.y / slub_length)) - 0.5;
+    // The fabric's color: lighter where the weft is on top, slubs.
+    var fabric = cloth.albedo.rgb * max(1.0 + cloth.weave.w * pattern.y * 1.6 + cloth.fibre.x * slub, 0.0);
+    fabric = mix(fabric, vec3<f32>(0.9), clamp(cloth.weave.w * (pattern.y + 0.5) * 0.35 * fade, 0.0, 1.0) * step(0.2, cloth.weave.w));
+    let albedo = mix(fabric, image_color.rgb * max(1.0 + cloth.fibre.x * slub * 0.5, 0.0), image_color.a);
+    // Light: the hemisphere, the key light, the specular light and the sheen along the threads.
+    let to_eye = normalize(frame.eye.xyz - in.world);
+    let light = frame.light.xyz;
+    let hemisphere = mix(frame.ground_light.rgb, frame.sky.rgb, n.y * 0.5 + 0.5);
+    let diffuse = max((dot(n, light) + 0.15) / 1.15, 0.0);
+    let half_vector = normalize(light + to_eye);
+    let specular = pow(max(dot(n, half_vector), 0.0), max(cloth.shine.y, 1.0)) * cloth.shine.x;
+    // Kajiya-Kay: light along a thread of direction t.
+    let along_warp = dot(warp, half_vector);
+    let along_weft = dot(weft, half_vector);
+    let sheen_warp = pow(sqrt(max(1.0 - along_warp * along_warp, 0.0)), cloth.shine.w);
+    let sheen_weft = pow(sqrt(max(1.0 - along_weft * along_weft, 0.0)), cloth.shine.w);
+    let sheen_mix = mix(sheen_warp, 0.5 * (sheen_warp + sheen_weft), cloth.map_o.w);
+    let sheen = sheen_mix * cloth.shine.z * diffuse;
+    let facing = max(dot(n, to_eye), 0.0);
+    let rim = pow(1.0 - facing, 3.0) * 0.12;
+    let fuzz = pow(1.0 - facing, 2.0) * cloth.fibre.w;
+    var color = albedo * (hemisphere + frame.key.rgb * diffuse) + frame.key.rgb * (specular + sheen * mix(vec3<f32>(1.0), albedo * 2.0, 0.5)) + frame.sky.rgb * rim + mix(albedo, vec3<f32>(1.0), 0.35) * fuzz * (hemisphere + frame.key.rgb * 0.5);
+    // Selection: the selection color at the silhouette, a light tint elsewhere.
+    let edge = pow(1.0 - abs(dot(n0, to_eye)), 2.0);
+    color = mix(color, cloth.highlight.rgb, cloth.highlight.a * (0.18 + 0.82 * edge));
+    return color;
+}
+
+fn image_coordinates(uv: vec4<f32>) -> vec2<f32> {
+    return vec2<f32>(dot(cloth.map_s, uv) + cloth.map_o.x, dot(cloth.map_t, uv) + cloth.map_o.y);
+}
+
+@fragment
+fn cloth_fs(in: ClothOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    // Sample first (uniform control flow), then mix by whether there is a print.
+    let print = textureSample(image, image_sampler, image_coordinates(in.uv));
+    let color = cloth_light(in, front, vec4<f32>(print.rgb, print.a * cloth.map_o.z));
+    return vec4<f32>(color, 1.0);
+}
+
+@fragment
+fn logo_fs(in: ClothOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let st = image_coordinates(in.uv);
+    let logo = textureSample(image, image_sampler, st);
+    let inside = all(st >= vec2<f32>(0.0)) && all(st <= vec2<f32>(1.0));
+    let alpha = select(0.0, logo.a * cloth.map_o.z, inside);
+    let color = cloth_light(in, front, vec4<f32>(logo.rgb, 1.0));
+    // Premultiplied alpha.
+    return vec4<f32>(color * alpha, alpha);
 }

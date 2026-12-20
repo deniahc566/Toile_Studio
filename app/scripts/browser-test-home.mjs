@@ -167,7 +167,7 @@ export async function homeChecks(h) {
     await context.close();
   });
 
-  await check('Home and design editor (ticket 03), English, mouse and keyboard: a card opens with Enter; the library tabs open and close their panels (the later ones say what comes); Avatar sets the measurements; the toolbar shows the options of the selection and sets the fabric (undo); 3D | Pattern | Both; Advanced opens the same project in the advanced editor, and Home goes back; axe', async () => {
+  await check('Home and design editor (ticket 03), English, mouse and keyboard: a card opens with Enter; the library tabs open and close their panels (Details says what comes; Fabrics, Prints and Uploads are ticket 11's); Avatar sets the measurements; the toolbar shows the options of the selection and sets the fabric (undo); 3D | Pattern | Both; Advanced opens the same project in the advanced editor, and Home goes back; axe', async () => {
     const { context, page, problems } = await openHome({ viewport: SIZES.laptop });
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
     await page.getByRole('heading', { name: 'Start a design' }).waitFor();
@@ -187,9 +187,10 @@ export async function homeChecks(h) {
     assert.equal(await panelTitle(), 'Templates');
     for (const [tab, text] of [
       ['Details', /Collars, sleeves, pockets, ruffles and pleats come in a later version/],
-      ['Fabrics', /Fabric looks and colorways come in a later version/],
-      ['Prints', /Prints and logos come in a later version/],
-      ['Uploads', /Uploads come in a later version/],
+      // v2 ticket 11: the colorways, the print and logos of the selected piece, the uploads.
+      ['Fabrics', /Colorways/],
+      ['Prints', /Select a piece in the 3D view or the pattern/],
+      ['Uploads', /No uploads/],
     ]) {
       await rail.getByRole('radio', { name: tab }).click();
       assert.equal(await panelTitle(), tab);

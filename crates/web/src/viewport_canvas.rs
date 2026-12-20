@@ -115,7 +115,7 @@ impl ViewportCanvas {
     ) -> Result<ViewportCanvas, JsError> {
         let (shared, surface) = gpu.for_canvas(canvas)?;
         let surface = CanvasSurface::new(&shared, surface, Use::CopyOrResolve)?;
-        let renderer = ViewportRenderer::new(&shared.device, surface.target_format);
+        let renderer = ViewportRenderer::new(&shared.device, &shared.queue, surface.target_format);
         Ok(ViewportCanvas {
             gpu: shared,
             surface,
