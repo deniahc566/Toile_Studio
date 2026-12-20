@@ -401,7 +401,7 @@ export function drawPageMarks(
   if (page.col < plan.cols - 1) xs.push(MARGIN + plan.stepX);
   if (page.row > 0) ys.push(MARGIN + OVERLAP);
   if (page.row < plan.rows - 1) ys.push(MARGIN + plan.stepY);
-  c.save().style(0.2, 0, []);
+  c.save().style(0.25, 0, []);
   const arm = 3.5;
   for (const x of xs) for (const y of ys) c.line(x - arm, y, x + arm, y).line(x, y - arm, x, y + arm);
   c.restore();

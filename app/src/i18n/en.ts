@@ -142,7 +142,7 @@ export const en = {
   'pdf.title': 'Pattern',
   'pdf.sizes': 'Size: {sizes}',
   'pdf.paper': 'Paper: {paper}',
-  'pdf.print': 'Print at 100 % (actual size). Do not choose "Fit to page".',
+  'pdf.print': 'Print at 100 % (actual size). Do not choose \"Fit to page\".',
   'pdf.testSquare': 'Test square: 5 × 5 cm. Measure it after you print. If it is not 5 cm, check the print scale.',
   'pdf.pageMap': 'Page map',
   'pdf.pageMapHelp': 'Print all pages ({count}). Put them together as in the map. Match the crosses and the page numbers.',
@@ -790,8 +790,8 @@ export const en = {
 
   'allowance.outlineCrosses': 'The outline crosses itself, so the seam allowance cannot show. Move the points so that the outline does not cross.',
   'allowance.failed': 'Toile cannot calculate the seam allowance of this piece.',
-  'pattern.outlineCrosses': 'The outline of "{piece}" crosses itself, so it has no cutting line. Move the points so that the outline does not cross.',
-  'pattern.failed': 'Toile cannot draw "{piece}" for the pattern.',
+  'pattern.outlineCrosses': 'The outline of \"{piece}\" crosses itself, so it has no cutting line. Move the points so that the outline does not cross.',
+  'pattern.failed': 'Toile cannot draw \"{piece}\" for the pattern.',
 
   'undo.addDart': 'Add dart',
   'undo.addFabric': 'Add fabric',

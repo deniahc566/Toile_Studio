@@ -143,7 +143,7 @@ export const vi: Record<MessageKey, string> = {
   'pdf.title': 'Rập',
   'pdf.sizes': 'Cỡ: {sizes}',
   'pdf.paper': 'Giấy: {paper}',
-  'pdf.print': 'In ở tỷ lệ 100 % (kích thước thật). Không chọn "Vừa trang".',
+  'pdf.print': 'In ở tỷ lệ 100 % (kích thước thật). Không chọn \"Vừa trang\".',
   'pdf.testSquare': 'Ô thử 5 × 5 cm. Đo ô này sau khi in. Nếu chưa đúng 5 cm, kiểm tra tỷ lệ in.',
   'pdf.pageMap': 'Sơ đồ trang',
   'pdf.pageMapHelp': 'In đủ các trang ({count}). Ghép các trang như trong sơ đồ. Khớp các dấu chữ thập và số trang.',
@@ -791,8 +791,8 @@ export const vi: Record<MessageKey, string> = {
 
   'allowance.outlineCrosses': 'Đường bao tự giao nhau, nên Toile không thể hiện đường chừa may. Dời các điểm để đường bao không giao nhau.',
   'allowance.failed': 'Toile không thể tính đường chừa may của chi tiết này.',
-  'pattern.outlineCrosses': 'Đường bao của "{piece}" tự giao nhau, nên chi tiết không có đường cắt. Dời các điểm để đường bao không giao nhau.',
-  'pattern.failed': 'Toile không thể vẽ "{piece}" vào rập.',
+  'pattern.outlineCrosses': 'Đường bao của \"{piece}\" tự giao nhau, nên chi tiết không có đường cắt. Dời các điểm để đường bao không giao nhau.',
+  'pattern.failed': 'Toile không thể vẽ \"{piece}\" vào rập.',
 
   'undo.addDart': 'Thêm pen',
   'undo.addFabric': 'Thêm vải',
