@@ -4,6 +4,8 @@
 
 **Blocked by:** 01 (its body-measurement set and size chart)
 
+**Decided with the user (2026-12-20):** a female/male choice and more measurements, after CLO 3D (see "CLO 3D research" below). Split: this ticket does the measurements, the linking and the sizes on the female body; ticket 16 does the male body and the men's size chart. Children, poses (ticket 10), a tape measure on the body and size files come later.
+
 **Status:** ready-for-agent
 
 - [ ] The mannequin is made from a measurement set (at least height, bust, waist, hip, shoulder width, arm length, and the ones the T-shirt needs). Each size of the size chart gives a body whose measured girths are within 1 cm of the chart (native test that measures the generated mesh).
@@ -11,10 +13,15 @@
 - [ ] The arrangement points, the collision field and the fit map follow the new body; a T-shirt at size S on body S and at size XL on body XL both rest with the seams closed and no vertex inside the body.
 - [ ] The design keeps its body (a size or measurements) in the file; the Model tab (or, until ticket 03, the Design panel) changes it; one undo step.
 - [ ] Measurements outside a plausible range are refused with a clear message.
+- [ ] Two levels in the UI: the main measurements (height, bust, waist, hip) and a "More measurements" fold with the details (neck, shoulder width, back length, arm length, upper arm, thigh, crotch height, under-bust). Every value has a NumberField.
+- [ ] Linked by default: a change of a main measurement moves the details in proportion (say from which data, with its source, or "assumed"); a detail that the user set stays, with a mark and a reset. Native tests.
+- [ ] Each input shows the value measured on the generated body (like CLO's difference display).
+- [ ] Presets: the sizes S–XL of the chart; "Save as my body" keeps a named measurement set in the project (one undo step; in the file).
+- [ ] The body has a kind (female for now) in the file and the wire, so ticket 16 adds the male body without a new file format change.
 
-## Proposed change (2026-12-20, waiting for the user's decision)
+## CLO 3D research (2026-12-20)
 
-The user asked for a choice of the mannequin's gender and more measurements, and asked how CLO 3D does it. The brief (`docs/product-v2.md`) has the men's body out of the MVP; this would change that.
+The user asked (2026-12-20) for a choice of the mannequin's gender and more measurements, and asked how CLO 3D does it. The brief (`docs/product-v2.md`) has the men's body out of the MVP; this would change that.
 
 **What CLO 3D does** (from CLO's support pages, seen through search summaries only: support.clo3d.com was not reachable from the session; points marked *unconfirmed* were not in an official source):
 - Bodies: the library has female, male and child avatars (about 3, 4 and 7: a community post, *unconfirmed*); the user drags one from the library. Children 7–20 years are sized by height (e.g. "Size 140").
@@ -24,15 +31,3 @@ The user asked for a choice of the mannequin's gender and more measurements, and
 - Size files (.avs): Save and Open; the library has ASTM size files to drop on the avatar.
 - Tape measures on the body, saved as files (.mea).
 - Grading one avatar per size: *unconfirmed*.
-
-**Proposal for Toile:**
-1. Body: **Female / Male** (children later). The male body is made the same way as the female one (a distance field from a table of cross-sections), with its own size chart S–XL (Vietnamese, with a source; values without a source marked assumed).
-2. Measurements in two levels:
-   - main: height, bust (chest for men), waist, hip;
-   - details (a "More measurements" fold): neck, shoulder width, back length, arm length (these four come with v2 01), upper arm, thigh, crotch height (or inseam), under-bust (female only).
-3. Linked by default: a change of a main measurement moves the details in proportion, unless the user set that detail (then it stays, with a mark and a reset).
-4. Each input shows the value measured on the generated body.
-5. Presets: the sizes S–XL of the chart for the chosen body; "Save as my body" keeps a named measurement set in the project.
-6. Later, not in this ticket: poses (v2 10), a tape measure on the body, children, size files.
-
-**Split (proposed):** 02 = the measurements, the linking, the sizes (female); a new ticket 16 = the male body and the men's size chart, right after 02. The T-shirt template works on both (no bust dart); the men's fit needs the men's chart.
