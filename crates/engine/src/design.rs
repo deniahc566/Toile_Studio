@@ -576,7 +576,7 @@ impl Project {
 
 /// Drafts the garment; an option other than `changed` whose value the recipe no longer takes
 /// goes back to its default. Returns the garment and the options it was drafted with.
-fn draft(
+pub(crate) fn draft(
     template: &Template,
     measurements: &Measurements,
     mut options: BTreeMap<String, OptionValue>,

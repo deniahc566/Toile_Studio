@@ -25,6 +25,7 @@ mod pattern_allowance;
 mod pattern_canvas;
 mod pattern_darts;
 mod pattern_edit;
+mod pattern_export;
 mod pattern_fold;
 mod pattern_marks;
 mod pattern_sew;
