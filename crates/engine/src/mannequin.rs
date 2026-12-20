@@ -260,7 +260,7 @@ mod tests {
         assert_eq!(file["version"], json!(crate::FILE_VERSION));
         assert_eq!(
             file["project"]["mannequin"],
-            json!({ "height": 168.0, "bust": 104.0, "waist": 88.0, "hip": 112.0 })
+            json!({ "height": 168.0, "bust": 104.0, "waist": 88.0, "hip": 112.0, "neck": 34.0, "shoulder": 38.0, "backLength": 41.0, "armLength": 59.0 })
         );
         // A measurement out of its range, or missing, is damaged data.
         for (from, to) in [
@@ -299,7 +299,7 @@ mod tests {
         assert_eq!(file["version"], json!(crate::FILE_VERSION));
         assert_eq!(
             file["project"]["mannequin"],
-            json!({ "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 })
+            json!({ "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 34.0, "shoulder": 38.0, "backLength": 41.0, "armLength": 59.0 })
         );
         // A newer file is refused.
         let newer = crate::FILE_VERSION + 1;

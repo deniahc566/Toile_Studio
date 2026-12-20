@@ -70,13 +70,40 @@ pub struct Measurements {
     /// Around the hips and the seat at the hip line, their fullest place.
     pub hip: f64,
     /// Around the base of the neck (vòng cổ).
+    #[cfg_attr(feature = "serde", serde(default = "defaults::neck"))]
     pub neck: f64,
     /// Across the back from one shoulder point to the other (rộng vai).
+    #[cfg_attr(feature = "serde", serde(default = "defaults::shoulder"))]
     pub shoulder: f64,
     /// Down the back from the prominent neck bone to the waist line (dài eo sau).
+    #[cfg_attr(feature = "serde", serde(default = "defaults::back_length"))]
     pub back_length: f64,
     /// From the shoulder point over the bent elbow to the wrist (dài tay).
+    #[cfg_attr(feature = "serde", serde(default = "defaults::arm_length"))]
     pub arm_length: f64,
+}
+
+/// The defaults of the measurements that a project file of version 11 to 13 does not have (v2
+/// ticket 01 added them): a file or a command without one gets the default's.
+#[cfg(feature = "serde")]
+mod defaults {
+    use super::Measurements;
+
+    pub(super) fn neck() -> f64 {
+        Measurements::DEFAULT.neck
+    }
+
+    pub(super) fn shoulder() -> f64 {
+        Measurements::DEFAULT.shoulder
+    }
+
+    pub(super) fn back_length() -> f64 {
+        Measurements::DEFAULT.back_length
+    }
+
+    pub(super) fn arm_length() -> f64 {
+        Measurements::DEFAULT.arm_length
+    }
 }
 
 impl Measurements {
