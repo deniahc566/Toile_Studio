@@ -1,0 +1,283 @@
+<!--
+The design editor (v2, ticket 03): "Canva for clothing design". Few things on screen, large targets,
+the 3D view large.
+- The top bar: Home, the design's name and its save state, Undo and Redo, Advanced (the MVP's
+  editor, ticket 15), Settings, and Export at the right.
+- The library at the left (Library.svelte): Templates, Details, Fabrics, Prints, Avatar, Uploads.
+- The toolbar above the views (ContextToolbar.svelte): the options of the selected thing.
+- The views: the 3D view, or the pattern, or both side by side in a wide window (the 3D | Pattern
+  switch at the right of the toolbar). Both stay mounted, so their canvases keep their views.
+- The strip of designs at the bottom (DesignStrip.svelte).
+The engine, the selection, the views and the simulation are the app's (App.svelte): the advanced
+editor shows the same project.
+-->
+<script lang="ts">
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+  import { Button, SegmentedControl } from '@toile/ui';
+  import { MediaQuery } from 'svelte/reactivity';
+  import HistoryButtons from '../HistoryButtons.svelte';
+  import PatternPane from '../PatternPane.svelte';
+  import SaveStatus from '../SaveStatus.svelte';
+  import SettingsMenu from '../SettingsMenu.svelte';
+  import ViewportPane from '../ViewportPane.svelte';
+  import type { Editor } from '../editor.svelte.js';
+  import type { EngineStore } from '../engine.svelte.js';
+  import { defaultFabricPreset, fabricPresets, type FabricPreset } from '../generated/toile_web.js';
+  import type { GpuStore } from '../gpu.svelte.js';
+  import type { TemplateCard } from '../home/templates.js';
+  import { t } from '../i18n/i18n.svelte.js';
+  import type { MeshStore } from '../mesh/meshes.svelte.js';
+  import type { PatternView } from '../pattern/pattern-view.svelte.js';
+  import type { ProjectSession } from '../projects.svelte.js';
+  import type { Simulation } from '../viewport/simulation.svelte.js';
+  import type { ViewSettings } from '../viewport/view-settings.svelte.js';
+  import type { ViewportView } from '../viewport/viewport-view.svelte.js';
+  import ContextToolbar from './ContextToolbar.svelte';
+  import DesignStrip from './DesignStrip.svelte';
+  import ExportMenu from './ExportMenu.svelte';
+  import Library, { type LibraryTab } from './Library.svelte';
+  import { studioSubject } from './options.js';
+
+  interface Props {
+    engine: EngineStore;
+    gpu: GpuStore;
+    projects: ProjectSession;
+    settings: ViewSettings;
+    editor: Editor;
+    meshes: MeshStore;
+    patternView: PatternView;
+    viewportView: ViewportView;
+    simulation: Simulation;
+    /** A piece is on the avatar and the device can simulate it. */
+    canDrape: boolean;
+    /** A piece is on the avatar and the 3D view shows it: the 3D model can be exported. */
+    canExportModel: boolean;
+    /** The hints of the Reset camera and Zoom to fit shortcuts. */
+    resetShortcut: string;
+    fitShortcut: string;
+    onHome: () => void;
+    onAdvanced: () => void;
+    onTemplate: (card: TemplateCard) => void;
+    inert?: boolean;
+  }
+  let {
+    engine,
+    gpu,
+    projects,
+    settings,
+    editor,
+    meshes,
+    patternView,
+    viewportView,
+    simulation,
+    canDrape,
+    canExportModel,
+    resetShortcut,
+    fitShortcut,
+    onHome,
+    onAdvanced,
+    onTemplate,
+    inert = false,
+  }: Props = $props();
+
+  type ViewMode = '3d' | 'pattern' | 'both';
+
+  /** Both views side by side need a wide window. */
+  const wide = new MediaQuery('(min-width: 1200px)', false);
+  /** The library starts open in a wide window (Templates), closed in a narrower one (the 3D view gets the room). */
+  let libraryTab: LibraryTab | '' = $state(wide.current ? 'templates' : '');
+  let mode = $state<ViewMode>('3d');
+  const shown: ViewMode = $derived(mode === 'both' && !wide.current ? '3d' : mode);
+  const modes = $derived([
+    { value: '3d', label: t('viewMode.3d') },
+    { value: 'pattern', label: t('viewMode.pattern') },
+    ...(wide.current ? [{ value: 'both', label: t('viewMode.both') }] : []),
+  ]);
+
+  const project = $derived(engine.snapshot?.project ?? null);
+
+  let presets: FabricPreset[] = [];
+  /** The library's fabrics, read once from the engine. */
+  function library(): FabricPreset[] {
+    if (presets.length === 0) presets = fabricPresets();
+    return presets;
+  }
+  const subject = $derived(
+    project
+      ? studioSubject({
+          project,
+          selected: editor.selectedPieces,
+          presets: engine.status === 'ready' ? library() : [],
+          defaultPreset: engine.status === 'ready' ? defaultFabricPreset() : '',
+          dispatch: (command) => engine.dispatch(command),
+        })
+      : null,
+  );
+
+  /** The design editor has no 2D tools: the pattern view selects (the advanced editor draws). */
+  $effect(() => {
+    patternView.tools.cancel();
+    patternView.tools.setTool('select');
+  });
+
+  // Messages show under the header of the view that shows (ticket 62: over no command).
+  let views: HTMLElement | undefined = $state();
+  $effect(() => {
+    void shown;
+    const root = views;
+    if (!root) return;
+    const headers = [...root.querySelectorAll<HTMLElement>('.tl-pane-header')];
+    const update = () => {
+      const header = headers.find((element) => element.getClientRects().length > 0);
+      const bottom = header ? header.getBoundingClientRect().bottom : root.getBoundingClientRect().top;
+      document.documentElement.style.setProperty('--tl-toaster-top', `${Math.round(bottom) + 8}px`);
+    };
+    const observer = new ResizeObserver(update);
+    for (const element of [root, ...headers]) observer.observe(element);
+    update();
+    return () => observer.disconnect();
+  });
+</script>
+
+<div class="studio" {inert} data-testid="studio">
+  <header class="top">
+    <Button variant="ghost" icon={ChevronLeft} onclick={onHome}>{t('studio.home')}</Button>
+    <div class="title">
+      <h1 class="name" title={project?.name}>{project?.name ?? ''}</h1>
+      <span class="save"><SaveStatus {projects} /></span>
+    </div>
+    <HistoryButtons {editor} />
+    <Button variant="ghost" icon={SlidersHorizontal} tooltip={t('studio.advancedHint')} onclick={onAdvanced}>
+      <span class="label">{t('studio.advanced')}</span>
+    </Button>
+    <SettingsMenu {settings} persistence={projects.persistence} onExport={project ? () => projects.exportProject() : null} />
+    <ExportMenu {projects} name={project?.name ?? null} viewport={viewportView} {canExportModel} disabled={engine.status !== 'ready'} />
+  </header>
+
+  <div class="body">
+    <Library bind:tab={libraryTab} {engine} {onTemplate} />
+    <main class="work">
+      {#if subject}
+        <ContextToolbar {subject} ondeselect={() => editor.clearSelection()}>
+          {#snippet end()}
+            <SegmentedControl label={t('viewMode.label')} items={modes} value={shown} onchange={(value) => (mode = value as ViewMode)} />
+          {/snippet}
+        </ContextToolbar>
+      {/if}
+      <div class="views" bind:this={views} data-mode={shown} data-layout={shown === 'both' ? 'split' : 'tabs'}>
+        <div class="view" data-view="3d" hidden={shown === 'pattern'}>
+          <ViewportPane {engine} {gpu} {editor} view={viewportView} {resetShortcut} {simulation} canSimulate={canDrape} {settings} simple />
+        </div>
+        <div class="view" data-view="pattern" hidden={shown === '3d'}>
+          <PatternPane
+            {engine}
+            {gpu}
+            view={patternView}
+            {editor}
+            {meshes}
+            theme={settings.theme}
+            onNewProject={() => projects.newProject()}
+            {fitShortcut}
+            simple
+          />
+        </div>
+      </div>
+      {#if project}
+        <DesignStrip designs={[{ id: 'design', name: project.name, picture: 'bodice' }]} current="design" />
+      {/if}
+    </main>
+  </div>
+</div>
+
+<style>
+  .studio {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    box-sizing: border-box;
+    height: 100vh;
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background: var(--surface-app);
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: var(--tl-gap-target);
+    min-width: 0;
+    min-height: calc(var(--tl-h) + var(--space-3));
+    padding: 0 var(--space-3) 0 var(--space-2);
+    background: var(--surface-panel);
+    border-bottom: 1px solid var(--line);
+  }
+  .top :global(.tl-btn) {
+    flex: none;
+  }
+  .title {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: var(--space-3);
+    min-width: 0;
+    padding: 0 var(--space-2);
+  }
+  .name {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    font-size: var(--tl-font);
+    line-height: var(--tl-lh);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .save {
+    flex: none;
+    font-size: var(--tl-label);
+    color: var(--ink-muted);
+  }
+  .body {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    min-height: 0;
+  }
+  .work {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    min-width: 0;
+    min-height: 0;
+  }
+  .views {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    background: var(--line);
+  }
+  .views[data-mode='both'] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1px;
+  }
+  .view {
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+  }
+  .view[hidden] {
+    display: none;
+  }
+  /* A narrow window: Advanced shows its icon only (its name stays for screen readers and in the tooltip). */
+  @media (max-width: 759px) {
+    .label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .save {
+      display: none;
+    }
+  }
+</style>

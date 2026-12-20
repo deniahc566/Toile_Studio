@@ -1,0 +1,137 @@
+<!--
+The design editor's top toolbar (v2, ticket 03): the options of the selected thing (toolbar.ts), in
+one row above the views. Nothing selected: the design's options. A part selected (a piece tapped in
+the 3D view): its name, its options and Clear selection (Esc does the same). It knows only the kinds
+of option (a list, a choice, a measurement, a command), so new options need no change here. `end`
+holds what is not an option of the subject (the 3D | Pattern switch). In a narrow window the row
+scrolls sideways.
+-->
+<script lang="ts">
+  import X from '@lucide/svelte/icons/x';
+  import { Button, IconButton, NumberField, SegmentedControl, Select } from '@toile/ui';
+  import type { Snippet } from 'svelte';
+  import { t } from '../i18n/i18n.svelte.js';
+  import type { ToolbarSubject } from './toolbar.js';
+
+  interface Props {
+    subject: ToolbarSubject;
+    /** Clears the selection: the toolbar shows the design's options again. */
+    ondeselect?: () => void;
+    end?: Snippet;
+    /** The bar's element, for the app (where the messages go). */
+    ref?: HTMLElement | null;
+  }
+  let { subject, ondeselect, end, ref = $bindable(null) }: Props = $props();
+  const uid = $props.id();
+</script>
+
+<section class="toolbar" aria-labelledby="{uid}-title" bind:this={ref} data-subject={subject.kind}>
+  <div class="options">
+    <h2 class="subject" id="{uid}-title">
+      <span class="tl-sr-only">{t('toolbar.optionsOf')}</span>
+      {subject.title}
+    </h2>
+    {#if subject.kind === 'part' && ondeselect}
+      <IconButton icon={X} label={t('toolbar.deselect')} shortcut="Esc" onclick={ondeselect} />
+    {/if}
+    {#each subject.options as option (option.id)}
+      <div class="option" data-option={option.id}>
+        {#if option.kind === 'select'}
+          <Select
+            label={option.label}
+            items={option.items}
+            value={option.value}
+            placeholder={option.placeholder}
+            disabled={option.disabled}
+            onchange={option.onchange}
+          />
+        {:else if option.kind === 'choice'}
+          <span class="tl-label" aria-hidden="true">{option.label}</span>
+          <SegmentedControl label={option.label} items={option.items} value={option.value} disabled={option.disabled} onchange={option.onchange} />
+        {:else if option.kind === 'number'}
+          <span class="tl-label" aria-hidden="true">{option.label}</span>
+          <span class="number">
+            <NumberField
+              aria-label={option.label}
+              unit={option.unit}
+              min={option.min}
+              max={option.max}
+              step={option.step}
+              precision={option.precision}
+              disabled={option.disabled}
+              bind:value={() => option.value, (value) => option.onchange(value)}
+            />
+          </span>
+        {:else}
+          <Button icon={option.icon} pressed={option.pressed} disabled={option.disabled} onclick={option.onclick}>{option.label}</Button>
+        {/if}
+      </div>
+    {/each}
+  </div>
+  {#if end}
+    <div class="end">{@render end()}</div>
+  {/if}
+</section>
+
+<style>
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+    min-height: calc(var(--tl-h) + var(--space-2));
+    padding: var(--space-1) var(--space-3);
+    background: var(--surface-panel);
+    border-bottom: 1px solid var(--line);
+  }
+  .options {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    /* The focus ring of a control at the edge stays inside the scroll box. */
+    padding: var(--space-1) 2px;
+  }
+  .options::-webkit-scrollbar {
+    display: none;
+  }
+  .subject {
+    flex: none;
+    max-width: 16em;
+    margin: 0;
+    overflow: hidden;
+    font-size: var(--tl-font);
+    line-height: var(--tl-lh);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .option {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  /* A Select's label goes in front of its field, not above it. */
+  .option :global(.tl-control) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .option :global(.tl-select) {
+    width: 220px;
+  }
+  .number {
+    display: block;
+    width: 112px;
+  }
+  .end {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--tl-gap-target);
+  }
+</style>

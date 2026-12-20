@@ -10,11 +10,19 @@ import type { Gpu } from '../generated/toile_web.js';
 import { GpuStore } from '../gpu.svelte.js';
 import { openWasmGpu } from '../wasm-gpu.js';
 import { openNodeEngine } from './wasm-node.js';
+import { Route } from '../route.svelte.js';
+
+/** The advanced editor (the MVP's window, v2 ticket 03): these tests are about it. */
+function advanced(): Route {
+  const route = new Route(null);
+  route.go('advanced');
+  return route;
+}
 
 async function renderApp(open: () => Promise<Gpu> = openWasmGpu) {
   const engine = new EngineStore();
   const gpu = new GpuStore();
-  render(App, { props: { engine, gpu } });
+  render(App, { props: { engine, gpu, route: advanced() } });
   await engine.load(async () => openNodeEngine());
   await gpu.load(open);
 }

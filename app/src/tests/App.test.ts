@@ -10,12 +10,20 @@ import { GpuStore } from '../gpu.svelte.js';
 import { openWasmGpu } from '../wasm-gpu.js';
 import { openNodeEngine } from './wasm-node.js';
 import { LOCALE_KEY, setLocale } from '../i18n/i18n.svelte.js';
+import { Route } from '../route.svelte.js';
+
+/** The advanced editor (the MVP's window, v2 ticket 03): these tests are about it. */
+function advanced(): Route {
+  const route = new Route(null);
+  route.go('advanced');
+  return route;
+}
 
 /** The app as main.ts starts it. jsdom has no WebGPU, so the 2D pane shows its message. */
 async function renderApp(open: () => Promise<EngineCore> = async () => openNodeEngine()) {
   const engine = new EngineStore();
   const gpu = new GpuStore();
-  render(App, { props: { engine, gpu } });
+  render(App, { props: { engine, gpu, route: advanced() } });
   await engine.load(open);
   await gpu.load(openWasmGpu);
   return engine;
@@ -127,7 +135,7 @@ describe('App', () => {
   it('shows the splash while the engine and the GPU start; then the window and the No project empty state', async () => {
     const engine = new EngineStore();
     const gpu = new GpuStore();
-    render(App, { props: { engine, gpu } });
+    render(App, { props: { engine, gpu, route: advanced() } });
     const app = document.querySelector<HTMLElement>('.app')!;
     // The splash is one status region; the window behind it is inert.
     expect(screen.getByRole('status', { name: 'Toile starts' })).toBeTruthy();
@@ -156,7 +164,7 @@ describe('App', () => {
     try {
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const engine = new EngineStore();
-      render(App, { props: { engine, gpu: new GpuStore() } });
+      render(App, { props: { engine, gpu: new GpuStore(), route: advanced() } });
       const splash = screen.getByTestId('splash');
       expect(splash.textContent).not.toContain('The 3D engine is not ready yet.');
       await vi.advanceTimersByTimeAsync(SLOW_START_MS);

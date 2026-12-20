@@ -1,0 +1,109 @@
+// The design editor's toolbar subject (v2, ticket 03) and the template cards: nothing selected, the
+// design's options (until ticket 01: the fabric of all the pieces); pieces selected, theirs. A
+// fabric choice is one command; a library fabric goes on as the project's copy if it has one.
+import { afterEach, describe, expect, it } from 'vitest';
+import type { EngineCore } from '../engine.svelte.js';
+import { defaultFabricPreset, fabricPresets, type Command, type ProjectSnapshot } from '../generated/toile_web.js';
+import { setLocale } from '../i18n/i18n.svelte.js';
+import { TEMPLATE_CARDS, startTemplate } from '../home/templates.js';
+import { studioSubject, type OptionsHost } from '../studio/options.js';
+import type { SelectOption } from '../studio/toolbar.js';
+import { openNodeEngine } from './wasm-node.js';
+
+afterEach(() => setLocale('en', null));
+
+/** The sample bodice (Front, Back) in a node engine, and the commands that the toolbar sends. */
+function bodice() {
+  const core: EngineCore = openNodeEngine();
+  core.load(core.sample('bodice', { project: 'Bodice', front: 'Front', back: 'Back' })!);
+  const sent: Command[] = [];
+  const host = (selected: string[] = []): OptionsHost => {
+    const project = core.snapshot().project as ProjectSnapshot;
+    return {
+      project,
+      selected: project.pieces.filter((piece) => selected.includes(piece.name)),
+      presets: fabricPresets(),
+      defaultPreset: defaultFabricPreset(),
+      dispatch: (command) => {
+        sent.push(command);
+        return core.dispatch(command);
+      },
+    };
+  };
+  return { core, sent, host };
+}
+
+const fabric = (host: OptionsHost) => studioSubject(host).options.find((option) => option.id === 'fabric') as SelectOption;
+
+describe("the design editor's toolbar (v2, ticket 03)", () => {
+  it("nothing selected: the design's options, the fabric of all its pieces (the default fabric)", () => {
+    const { host } = bodice();
+    const subject = studioSubject(host());
+    expect([subject.kind, subject.title]).toEqual(['design', 'Design']);
+    const option = fabric(host());
+    expect(option.kind).toBe('select');
+    expect(option.label).toBe('Fabric');
+    expect(option.value).toBe(defaultFabricPreset());
+    // The library, by fabric type; with a heading per type.
+    expect(option.items.length).toBe(fabricPresets().length);
+    expect(new Set(option.items.map((item) => item.group))).toEqual(new Set(['Light wovens', 'Medium wovens', 'Knits', 'Suiting and wool', 'Heavy wovens']));
+  });
+
+  it('a library fabric goes on all the pieces as one copy; a second choice of it uses that copy; the default fabric is no fabric', () => {
+    const { core, sent, host } = bodice();
+    const other = fabricPresets().find((preset) => preset.key !== defaultFabricPreset())!;
+    fabric(host()).onchange(other.key);
+    expect(sent.at(-1)).toMatchObject({ type: 'addFabric', preset: other.key });
+    let project = core.snapshot().project!;
+    expect(project.fabrics).toHaveLength(1);
+    expect(project.pieces.map((piece) => piece.fabric)).toEqual([project.fabrics[0].id, project.fabrics[0].id]);
+    // The design shows the project's fabric now, under "In this project".
+    const option = fabric(host());
+    expect(option.value).toBe(`project:${project.fabrics[0].id}`);
+    expect(option.items[0]).toEqual({ value: `project:${project.fabrics[0].id}`, label: project.fabrics[0].name, group: 'In this project' });
+    fabric(host()).onchange(defaultFabricPreset());
+    expect(sent.at(-1)).toMatchObject({ type: 'setPieceFabric', fabric: null });
+    fabric(host()).onchange(other.key);
+    expect(sent.at(-1)).toMatchObject({ type: 'setPieceFabric', fabric: project.fabrics[0].id });
+    project = core.snapshot().project!;
+    expect(project.fabrics).toHaveLength(1);
+  });
+
+  it('a selected piece is the subject: its name and its fabric; two pieces with different fabrics show "Different fabrics"', () => {
+    const { core, host } = bodice();
+    const other = fabricPresets().find((preset) => preset.key !== defaultFabricPreset())!;
+    const front = studioSubject(host(['Front']));
+    expect([front.kind, front.title]).toEqual(['part', 'Front']);
+    fabric(host(['Front'])).onchange(other.key);
+    const project = core.snapshot().project!;
+    expect(project.pieces.map((piece) => piece.fabric)).toEqual([project.fabrics[0].id, null]);
+    const both = studioSubject(host(['Front', 'Back']));
+    expect(both.title).toBe('2 pieces');
+    expect([fabric(host(['Front', 'Back'])).value, fabric(host(['Front', 'Back'])).placeholder]).toEqual(['', 'Different fabrics']);
+  });
+
+  it('shows the subject in Vietnamese', () => {
+    setLocale('vi', null);
+    const { host } = bodice();
+    expect(studioSubject(host()).title).toBe('Thiết kế');
+    expect(fabric(host()).label).toBe('Vải');
+    expect(studioSubject(host(['Front', 'Back'])).title).toBe('2 chi tiết');
+  });
+});
+
+describe('the template cards (v2, ticket 03)', () => {
+  it('the T-shirt is coming soon (ticket 01); the sample bodice opens in the design editor; the blank pattern in the advanced editor', () => {
+    expect(TEMPLATE_CARDS.map((card) => [card.id, card.soon ?? false, card.opens])).toEqual([
+      ['tshirt', true, 'design'],
+      ['sample-bodice', false, 'design'],
+      ['blank', false, 'advanced'],
+    ]);
+    const calls: string[] = [];
+    const host = {
+      openSample: (key: string) => (calls.push(`sample:${key}`), true),
+      newProject: () => (calls.push('new'), true),
+    };
+    expect(TEMPLATE_CARDS.map((card) => startTemplate(card, host))).toEqual([false, true, true]);
+    expect(calls).toEqual(['sample:bodice', 'new']);
+  });
+});
