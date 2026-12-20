@@ -164,6 +164,20 @@ No Vietnamese source was checked (no web access): the user should review them. "
 | scale (of a print) | tỉ lệ | common word |
 | Show: 3D, Pattern, Both | Hiển thị: 3D, Rập, Cả hai | common words |
 
+### Terms added for v2 ticket 11: prints, logos, uploads and colorways (2026-12-20)
+
+No Vietnamese source was checked (no web access in the agent's session): the user should review them. "Hoạ tiết" for Prints was already the library tab of v2 ticket 03.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| print (an image that repeats on the fabric) | hoạ tiết | common word (garment trade: "hoạ tiết in"); v2 ticket 03's library tab |
+| repeat, repeat width | mẫu lặp, độ rộng mẫu lặp | plain words |
+| logo | logo | trade word |
+| colorway | phối màu | trade word ("bảng phối màu"); no source checked |
+| upload (verb), uploads | tải lên, ảnh đã tải lên | common words |
+| image | ảnh | common word |
+| weave, sheen (the 3D look) | kiểu dệt, độ bóng | plain words |
+
 Tone marks: the Ministry of Education's spelling rule for textbooks (Quyết định 1989/QĐ-BGDĐT, 2018) puts the mark on the main vowel: "hoà", "quý hoá", "thuỷ thủ". Toile writes "xoá", "hoà", "thuỷ".
 Numbers: iPadOS in Vietnamese writes "48,02 GB" and "12,9 inch" (a decimal comma, a space before the unit); Toile does the same.
 
