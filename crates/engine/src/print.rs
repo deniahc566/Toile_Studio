@@ -19,7 +19,7 @@
 //! logos). After every change, [`Project::tidy_decorations`] drops the logos of deleted pieces
 //! and keeps the colorways in step (`colorway.rs`).
 //!
-//! File (version 14): `"prints": [{ "id", "name", "image", "repeat", "angle", "offset": { "x",
+//! File (version 15): `"prints": [{ "id", "name", "image", "repeat", "angle", "offset": { "x",
 //! "y" } }]`, `"logos": [{ "id", "piece", "image", "x", "y", "width", "angle" }]`, and a piece's
 //! `"print"` (each written only when there is one).
 
@@ -957,11 +957,11 @@ pub(crate) mod tests {
         );
     }
 
-    /// A version 14 file (v2 ticket 11): an image, a print on the front, a logo on the pocket,
+    /// A version 15 file (v2 ticket 11): an image, a print on the front, a logo on the pocket,
     /// two colorways (the second active).
-    const VERSION_14: &str = r#"{
+    const VERSION_15: &str = r#"{
   "format": "toile",
-  "version": 14,
+  "version": 15,
   "nextId": 16,
   "project": {
     "name": "Pocket",
@@ -1018,9 +1018,9 @@ pub(crate) mod tests {
 }"#;
 
     #[test]
-    fn the_version_14_file_opens_with_its_images_prints_logos_and_colorways() {
+    fn the_version_15_file_opens_with_its_images_prints_logos_and_colorways() {
         let mut engine = Engine::new();
-        let snapshot = engine.load(VERSION_14.as_bytes()).unwrap();
+        let snapshot = engine.load(VERSION_15.as_bytes()).unwrap();
         let p = project(&snapshot);
         assert_eq!(p.images[0].bytes, 33);
         assert_eq!(p.image_bytes, 33);
@@ -1032,7 +1032,7 @@ pub(crate) mod tests {
         assert!(p.colorways[1].active);
         // Saved again: the same data, base64 too.
         let file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
-        let fixture: serde_json::Value = serde_json::from_str(VERSION_14).unwrap();
+        let fixture: serde_json::Value = serde_json::from_str(VERSION_15).unwrap();
         assert_eq!(file["version"], serde_json::json!(crate::FILE_VERSION));
         for key in ["images", "prints", "logos", "colorways", "colorway"] {
             assert_eq!(file["project"][key], fixture["project"][key], "{key}");
@@ -1068,8 +1068,8 @@ pub(crate) mod tests {
             ),
             (r#""id": 13,"#, r#""id": 12,"#),
         ] {
-            let text = VERSION_14.replace(from, to);
-            assert_ne!(text, VERSION_14, "{from}");
+            let text = VERSION_15.replace(from, to);
+            assert_ne!(text, VERSION_15, "{from}");
             assert!(
                 matches!(
                     Engine::new().load(text.as_bytes()),
@@ -1077,6 +1077,32 @@ pub(crate) mod tests {
                 ),
                 "{to}"
             );
+        }
+    }
+
+    /// An older file (version 13, or 14 of v2 ticket 01) opens with no images, prints, logos or
+    /// colorways, and is saved as version 15 without them.
+    #[test]
+    fn an_older_file_opens_with_no_images_prints_logos_or_colorways() {
+        let start = VERSION_15.find("\n    \"images\"").unwrap();
+        let end = VERSION_15.find("\n  }\n}").unwrap();
+        for version in [13, 14] {
+            let old = format!("{}{}", &VERSION_15[..start - 1], &VERSION_15[end..])
+                .replace(",\n        \"print\": 12", "")
+                .replace(r#""version": 15"#, &format!(r#""version": {version}"#));
+            assert!(!old.contains("print") && !old.contains("image"), "{old}");
+            let mut engine = Engine::new();
+            let snapshot = engine.load(old.as_bytes()).unwrap();
+            let p = project(&snapshot);
+            assert!(p.images.is_empty() && p.prints.is_empty() && p.logos.is_empty());
+            assert!(p.colorways.is_empty());
+            assert_eq!(p.image_bytes, 0);
+            assert!(p.pieces.iter().all(|piece| piece.print.is_none()));
+            let file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+            assert_eq!(file["version"], serde_json::json!(crate::FILE_VERSION));
+            for key in ["images", "prints", "logos", "colorways", "colorway"] {
+                assert!(file["project"].get(key).is_none(), "{key}");
+            }
         }
     }
 

@@ -8,7 +8,7 @@
 //!   file holds them (base64 in the JSON), so the autosave and the export carry them.
 //! - The bytes are shared (`Arc`): the undo history and a gesture copy no image.
 //!
-//! File (version 14): `"images": [{ "id", "name", "format": "png" | "jpeg", "width", "height",
+//! File (version 15): `"images": [{ "id", "name", "format": "png" | "jpeg", "width", "height",
 //! "data": "<base64>" }]` (written only when the project has images). A load checks that the data
 //! is a PNG or a JPEG of that format and size, and the limits.
 //!

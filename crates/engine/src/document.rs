@@ -87,7 +87,9 @@
 //! - Version 13 (ticket 46) adds `layer` to a piece and `clothCollision` to the project (see
 //!   `layer.rs`; written only for a piece above layer 0 and a project with the cloth collision
 //!   on). An older file has every piece on layer 0 and the cloth collision off.
-//! - Version 14 (v2 ticket 11) adds `images`, `prints`, `logos`, `colorways` and `colorway` to
+//! - Version 14 is v2 ticket 01's (the design model; it is on its own branch). This engine reads a
+//!   version 14 file as a version 13 file with nothing new.
+//! - Version 15 (v2 ticket 11) adds `images`, `prints`, `logos`, `colorways` and `colorway` to
 //!   the project and `print` to a piece (see `image.rs`, `print.rs`, `colorway.rs`; each written
 //!   only when there is one). An image's file is base64 in `data`. An older file has none.
 //!
@@ -118,8 +120,8 @@
 //! measurements of the older versions; its fixture test is in `mannequin.rs`), 12 (ticket 47: the
 //! `darts` and `pleats` of a piece, default none; its fixture test is in `darts.rs`), 13 (ticket
 //! 46: the `layer` of a piece, default 0, and the project's `clothCollision`, default off; its
-//! fixture test is in `layer.rs`), 14 (v2 ticket 11: images, prints, logos and colorways, default
-//! none; its fixture test is in `print.rs`).
+//! fixture test is in `layer.rs`), 14 (v2 ticket 01, on its own branch), 15 (v2 ticket 11: images,
+//! prints, logos and colorways, default none; its fixture test is in `print.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -139,7 +141,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 14;
+pub const FILE_VERSION: u32 = 15;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -167,11 +169,12 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 11 → 12 (ticket 47): a piece's `darts` and `pleats` (default: none).
 /// - 12 → 13 (ticket 46): a piece's `layer` (default: 0) and the project's `clothCollision`
 ///   (default: off).
-/// - 13 → 14 (v2 ticket 11): the project's `images`, `prints`, `logos`, `colorways` and
+/// - 13 → 14 (v2 ticket 01, the design model): its step comes with that ticket's merge.
+/// - 14 → 15 (v2 ticket 11): the project's `images`, `prints`, `logos`, `colorways` and
 ///   `colorway`, and a piece's `print` (default: none).
 const MIGRATIONS: &[Migration] = &[
     no_change, no_change, no_change, no_change, no_change, no_change, no_change, no_change,
-    no_change, no_change, no_change, no_change, no_change,
+    no_change, no_change, no_change, no_change, no_change, no_change,
 ];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
@@ -1059,7 +1062,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 14,
+                "version": 15,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1091,7 +1094,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 14,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 15,"),
             "readable: {text}"
         );
     }

@@ -17,7 +17,7 @@
 //! The colorways are on the project until the design of v2 ticket 01 exists; then they move to
 //! the design, with this code (the commands do not change).
 //!
-//! File (version 14): `"colorways": [{ "id", "name", "pieces": [{ "piece", "fabric", "print" }] }]`
+//! File (version 15): `"colorways": [{ "id", "name", "pieces": [{ "piece", "fabric", "print" }] }]`
 //! and `"colorway"`: the ID of the active one (each written only when there are colorways; the
 //! `fabric` and `print` of a piece only when it has one).
 
