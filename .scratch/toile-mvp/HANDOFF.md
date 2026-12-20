@@ -70,6 +70,27 @@ The MVP gap tickets 27, 48–52, 54, 56, 58 are parked; 53, 55, 57, 59, 60 are r
 
 Run at most **3 agents at a time**. The machine has 4 CPUs; 4 agents crashed Chromium.
 
+## Model and effort (decided with the user, 2026-12-20)
+
+Opus 5.5 at xhigh for everything was too slow and used too many tokens. About 3/4 of the tokens were context read again on each call (long agent transcripts and a 286 000-token main conversation); about 1/4 was output, thinking included. Relative price per token (API prices): Fable 5.2 ×2, Opus 5.5 ×1, Sonnet 5.5 ×½, Haiku 5.5 ×1/40.
+
+| Work | Model | Effort |
+|---|---|---|
+| Main session: tickets, reviews, merges | Opus 5.5 | medium (high for brainstorms and design) |
+| Hard tickets (architecture, solver, rendering): v2 01, 04, 11 | Opus 5.5 | high |
+| Clear tickets (UI, PDF, more templates and details, the rest of v2) | Sonnet 5.5 | high |
+| Mechanical work (search the code, read test logs) | Haiku 5.5 | low |
+| Fable 5.2 | not used (twice the price of Opus; this project does not need it) | |
+
+Set `model` and `effort` on every Agent call by this table. The user sets the main session's model and effort in the app.
+
+Ways of working that save time and tokens:
+- **Agents do not run `npm run check:all`.** They run `cargo fmt`, `cargo clippy` and the Rust tests of the crates they touch, the unit tests (vitest), svelte-check, and only their own browser checks (`ONLY=<text>`). The main session runs the full check once, at the merge; CI runs the browser test again after the push.
+- **Start a new main session** when the conversation gets long (over about 150 000 tokens): write the state into this file first.
+- **Small tickets.** A ticket that will take an agent more than a few hours is split first (v2 01 is a candidate: the format and evaluator, then the T-shirt, then the design model and the file).
+- **Agents do not read all of `README.md`** (it is long): they search it for the sections they need.
+- **Agent briefs are short:** the ticket path, the files to read, the parallel work, and these rules.
+
 ## How we work
 
 - **Tickets** are files in `.scratch/toile-mvp/issues/NN-*.md`. Each has acceptance boxes, a Status and a Result section with numbers. Agents tick boxes and say plainly what is not met.
@@ -81,6 +102,7 @@ Run at most **3 agents at a time**. The machine has 4 CPUs; 4 agents crashed Chr
   5. Tell the agents that are still running that `main` moved, so they merge it.
 - **Checks:**
   - `npm run check:all` runs Rust fmt, clippy and tests; the ui and app checks (svelte-check, vitest); a vite build; and `node app/scripts/browser-test.mjs` (headless Chromium with SwiftShader, about 110 checks).
+  - Only the main session runs it, at the merge (see "Model and effort").
   - It takes 40–60 min. Run it in the background with a long timeout.
   - `ONLY=<text>` runs only the browser checks whose name has that text.
   - Flaky under load: "Show mesh: the page stays responsive", "drag the cloth (mouse)", "Open project dialog…". Run them again alone before you call them failures.
