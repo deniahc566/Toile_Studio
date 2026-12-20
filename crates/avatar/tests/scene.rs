@@ -3,7 +3,8 @@
 
 use toile_avatar::glb::AssetInfo;
 use toile_avatar::scene::{
-    Material, SceneMesh, grain_axes, grain_uv, smooth_normals, srgb_to_linear, write_scene,
+    Material, SceneImage, SceneMesh, TextureRef, grain_axes, grain_uv, smooth_normals,
+    srgb_to_linear, write_scene,
 };
 
 fn close(a: f32, b: f32) -> bool {
@@ -71,6 +72,7 @@ fn quad(name: &str, material: usize, uvs: bool) -> SceneMesh {
         name: name.into(),
         normals: smooth_normals(&positions, &indices),
         uvs: uvs.then(|| vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]),
+        uvs1: None,
         positions,
         indices,
         material,
@@ -85,17 +87,22 @@ fn a_scene_reads_back_with_its_meshes_materials_uvs_and_normals() {
             base_color: [0.1, 0.2, 0.3, 1.0],
             double_sided: true,
             roughness: 0.9,
+            texture: None,
+            blend: false,
         },
         Material {
             name: "Avatar".into(),
             base_color: [0.5, 0.5, 0.5, 1.0],
             double_sided: false,
             roughness: 1.0,
+            texture: None,
+            blend: false,
         },
     ];
     let bytes = write_scene(
         &[quad("Front", 0, true), quad("Avatar", 1, false)],
         &materials,
+        &[],
         AssetInfo {
             generator: "test",
             copyright: "",
@@ -130,4 +137,80 @@ fn a_scene_reads_back_with_its_meshes_materials_uvs_and_normals() {
         .unwrap();
     assert!(avatar.get(&gltf::Semantic::TexCoords(0)).is_none());
     assert!(!avatar.material().double_sided());
+}
+
+/// Toile v2 ticket 11: a print (repeating, on TEXCOORD_1) and a logo (clamped, blended) carry
+/// their image in the binary chunk.
+#[test]
+fn a_scene_carries_its_images_and_textures() {
+    let png = b"\x89PNG\r\n\x1a\n fake".to_vec();
+    let images = [SceneImage {
+        name: "Dots".into(),
+        mime: "image/png",
+        bytes: png.clone(),
+    }];
+    let material = |name: &str, tex_coord, repeat, blend| Material {
+        name: name.into(),
+        base_color: [1.0; 4],
+        double_sided: true,
+        roughness: 0.8,
+        texture: Some(TextureRef {
+            image: 0,
+            tex_coord,
+            repeat,
+        }),
+        blend,
+    };
+    let materials = [
+        material("Print", 1, true, false),
+        material("Logo", 0, false, true),
+    ];
+    let mut front = quad("Front", 0, true);
+    front.uvs1 = Some(vec![[0.0, 0.0], [3.0, 0.0], [3.0, 3.0], [0.0, 3.0]]);
+    let bytes = write_scene(
+        &[front, quad("Logo", 1, true)],
+        &materials,
+        &images,
+        AssetInfo {
+            generator: "test",
+            copyright: "",
+            name: "",
+        },
+    );
+    let file = gltf::Gltf::from_slice(&bytes).unwrap();
+    let document = &file.document;
+    assert_eq!(document.images().count(), 1);
+    assert_eq!(document.textures().count(), 2, "one image, two samplers");
+    let image = document.images().next().unwrap();
+    let gltf::image::Source::View { view, mime_type } = image.source() else {
+        panic!("the image is in a buffer view");
+    };
+    assert_eq!(mime_type, "image/png");
+    let blob = file.blob.as_deref().unwrap();
+    assert_eq!(
+        &blob[view.offset()..view.offset() + view.length()],
+        &png[..]
+    );
+    let mut materials = document.materials();
+    let print = materials.next().unwrap();
+    let info = print.pbr_metallic_roughness().base_color_texture().unwrap();
+    assert_eq!(info.tex_coord(), 1);
+    assert_eq!(
+        info.texture().sampler().wrap_s(),
+        gltf::texture::WrappingMode::Repeat
+    );
+    assert_eq!(print.alpha_mode(), gltf::material::AlphaMode::Opaque);
+    let logo = materials.next().unwrap();
+    let info = logo.pbr_metallic_roughness().base_color_texture().unwrap();
+    assert_eq!(info.tex_coord(), 0);
+    assert_eq!(
+        info.texture().sampler().wrap_t(),
+        gltf::texture::WrappingMode::ClampToEdge
+    );
+    assert_eq!(logo.alpha_mode(), gltf::material::AlphaMode::Blend);
+    let mesh = document.meshes().next().unwrap();
+    let primitive = mesh.primitives().next().unwrap();
+    let reader = primitive.reader(|_| Some(blob));
+    let uvs: Vec<[f32; 2]> = reader.read_tex_coords(1).unwrap().into_f32().collect();
+    assert_eq!(uvs[2], [3.0, 3.0]);
 }

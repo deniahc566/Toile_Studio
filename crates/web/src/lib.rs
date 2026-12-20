@@ -18,6 +18,7 @@ mod export;
 mod fabric;
 mod fit_map;
 mod gpu;
+mod look;
 mod meshes;
 mod pattern_allowance;
 mod pattern_canvas;
@@ -66,6 +67,11 @@ export type FabricId = number;
 
 /** A stable dart ID (ticket 47), from the same counter. */
 export type DartId = number;
+/** The ID of an image, a print, a logo or a colorway of the project (v2 ticket 11). */
+export type ImageId = number;
+export type PrintId = number;
+export type LogoId = number;
+export type ColorwayId = number;
 
 /** A stable pleat ID (ticket 47), from the same counter. */
 export type PleatId = number;
@@ -212,6 +218,29 @@ export type Command =
   | { type: "deleteFabric"; fabric: FabricId }
   /** Add a fabric from the user's measurements (ticket 26), put on `pieces`. The values come from the measurements (see measureFabric()), the color from the fabric type. The fabric keeps the measurements. One undo step. */
   | { type: "addMeasuredFabric"; name: string; measurements: FabricMeasurements; thickness: number; friction: number; pieces?: PieceId[] }
+  /** Add an image (v2 ticket 11): a PNG or JPEG file (imageLimits()). `usage`: only add it ("none", the default), make a print of it on `pieces` ("print"), or a logo of it on each of `pieces` ("logo"). One undo step. */
+  | { type: "addImage"; name: string; bytes: Uint8Array; usage?: "none" | "print" | "logo"; pieces?: PieceId[] }
+  /** Delete an image with its prints (their pieces get no print) and logos. */
+  | { type: "deleteImage"; image: ImageId }
+  /** Make a print of an image and put it on `pieces`. */
+  | { type: "addPrint"; image: ImageId; pieces?: PieceId[] }
+  /** A print's name, repeat width (mm), angle from the grain (degrees, clockwise) and offset (mm: x along the weft, y along the warp). Ranges: imageLimits(). */
+  | { type: "editPrint"; print: PrintId; name: string; repeat: number; angle: number; offset: Point }
+  /** Put a print on pieces (null: no print). */
+  | { type: "setPiecePrint"; pieces: PieceId[]; print?: PrintId | null }
+  | { type: "deletePrint"; print: PrintId }
+  /** Put a logo of an image on each of `pieces`. */
+  | { type: "addLogo"; image: ImageId; pieces: PieceId[] }
+  /** A logo's place (mm from the top middle of its piece's bounding box: x right, y down), width (mm) and angle (degrees, clockwise). */
+  | { type: "setLogo"; logo: LogoId; x: number; y: number; width: number; angle: number }
+  | { type: "deleteLogos"; logos: LogoId[] }
+  /** Add a colorway, a copy of the pieces' look, active (the first time, the current look is also colorway 1). `name`: the default name without a number ("Colorway"). */
+  | { type: "addColorway"; name: string }
+  | { type: "renameColorway"; colorway: ColorwayId; name: string }
+  /** Make a colorway active: the pieces get its fabrics and prints. */
+  | { type: "setColorway"; colorway: ColorwayId }
+  /** Delete a colorway; if it is active, its neighbor becomes active. */
+  | { type: "deleteColorway"; colorway: ColorwayId }
   /** A drag: the next edits are live, and commitGesture makes them one undo step. cancelGesture puts the project back. */
   | { type: "beginGesture" }
   | { type: "commitGesture" }
@@ -244,6 +273,79 @@ export interface ProjectSnapshot {
   mannequin: Mannequin;
   /** Whether the cloth collides with itself and its other pieces (ticket 46; on by default). */
   clothCollision: boolean;
+  /** The uploaded images (v2 ticket 11), in the order they were added, and their size together, bytes. */
+  images: ImageSnapshot[];
+  imageBytes: number;
+  /** The prints and logos (v2 ticket 11), in the order they were added. */
+  prints: PrintSnapshot[];
+  logos: LogoSnapshot[];
+  /** The colorways (v2 ticket 11): none, or one is active. */
+  colorways: ColorwaySnapshot[];
+}
+
+/** An uploaded image (v2 ticket 11). Its file: Engine.imageBytes(id). */
+export interface ImageSnapshot {
+  id: ImageId;
+  name: string;
+  format: "png" | "jpeg";
+  /** Px. */
+  width: number;
+  height: number;
+  /** The size of the file. */
+  bytes: number;
+  /** The prints and logos that show it. */
+  prints: PrintId[];
+  logos: LogoId[];
+}
+
+/** A print (v2 ticket 11): an image that repeats along the grain. */
+export interface PrintSnapshot {
+  id: PrintId;
+  name: string;
+  image: ImageId;
+  /** The width and height of one repeat, mm (the height keeps the image's proportions). */
+  repeat: number;
+  repeatHeight: number;
+  /** Degrees from the grain, clockwise, in (-180, 180]. */
+  angle: number;
+  /** Mm: x along the weft, y along the warp. */
+  offset: Point;
+  /** The pieces that have it, in drawing order. */
+  pieces: PieceId[];
+}
+
+/** A logo on a piece (v2 ticket 11). */
+export interface LogoSnapshot {
+  id: LogoId;
+  piece: PieceId;
+  image: ImageId;
+  /** Its middle, mm right of (x) and below (y) the top middle of the piece's bounding box. */
+  x: number;
+  y: number;
+  /** Mm; the height keeps the image's proportions. */
+  width: number;
+  height: number;
+  /** Degrees, clockwise, in (-180, 180]. */
+  angle: number;
+}
+
+/** A colorway (v2 ticket 11): a fabric and a print for each piece. */
+export interface ColorwaySnapshot {
+  id: ColorwayId;
+  name: string;
+  active: boolean;
+  pieces: { piece: PieceId; fabric?: FabricId; print?: PrintId }[];
+}
+
+/** The limits of images, prints and logos (v2 ticket 11): imageLimits(). Sizes in bytes, lengths in mm. */
+export interface ImageLimits {
+  maxImageBytes: number;
+  maxProjectBytes: number;
+  maxSide: number;
+  repeat: [number, number];
+  offset: [number, number];
+  logoWidth: [number, number];
+  logoPosition: [number, number];
 }
 
 /** The mannequin's measurements, cm (ticket 44; toile_avatar::Measurements). Ranges: mannequinRanges(). */
@@ -306,6 +408,8 @@ export interface PieceSnapshot {
   pleats: PleatSnapshot[];
   /** Its layer in the cloth (ticket 46): 0 to 9, 0 by default. */
   layer: number;
+  /** Its print (v2 ticket 11), or null. */
+  print: PrintId | null;
 }
 
 /** A dart (ticket 47): three outline points in a row (its legs meet at the apex) and its numbers, mm and degrees. Its edge runs from the outline point before the dart to the point after it. */
@@ -468,6 +572,42 @@ impl Engine {
             .map_err(|e| message_error(&e.message()))?;
         Ok(to_js(&snapshot)?)
     }
+}
+
+#[wasm_bindgen]
+impl Engine {
+    /// The file of an image of the project (v2 ticket 11), as it is (PNG or JPEG), or `undefined`.
+    #[wasm_bindgen(js_name = imageBytes)]
+    pub fn image_bytes(&self, id: f64) -> Option<Vec<u8>> {
+        let core = self.core.borrow();
+        let image = core.image(toile_engine::ImageId(id as u64))?;
+        Some(image.data.as_slice().to_vec())
+    }
+}
+
+/// The limits of images, prints and logos (v2 ticket 11).
+#[wasm_bindgen(js_name = imageLimits, unchecked_return_type = "ImageLimits")]
+pub fn image_limits() -> Result<JsValue, JsError> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Limits {
+        max_image_bytes: usize,
+        max_project_bytes: usize,
+        max_side: u32,
+        repeat: (f64, f64),
+        offset: (f64, f64),
+        logo_width: (f64, f64),
+        logo_position: (f64, f64),
+    }
+    to_js(&Limits {
+        max_image_bytes: toile_engine::MAX_IMAGE_BYTES,
+        max_project_bytes: toile_engine::MAX_PROJECT_IMAGE_BYTES,
+        max_side: toile_engine::MAX_IMAGE_SIDE,
+        repeat: toile_engine::REPEAT_RANGE,
+        offset: toile_engine::OFFSET_RANGE,
+        logo_width: toile_engine::LOGO_WIDTH_RANGE,
+        logo_position: toile_engine::LOGO_POSITION_RANGE,
+    })
 }
 
 /// An `Error` with a message for the user (ticket 39): `key` and `values` for the app's catalogs;

@@ -16,6 +16,7 @@
 //! [`Engine::load`] opens them again (`document.rs`: format, version, migrations).
 
 mod allowance;
+mod colorway;
 mod command;
 mod curve;
 mod darts;
@@ -30,6 +31,7 @@ mod gesture;
 mod history;
 mod hit;
 mod id;
+mod image;
 mod layer;
 pub mod line_draft;
 mod mannequin;
@@ -41,6 +43,7 @@ mod offset;
 mod piece;
 mod placement;
 mod presets;
+mod print;
 mod project;
 pub mod redo;
 pub mod sample;
@@ -51,6 +54,7 @@ pub use allowance::{
     AllowanceSnapshot, CuttingLine, DEFAULT_ALLOWANCE, EXPORT_TOLERANCE, MAX_ALLOWANCE,
     SNAPSHOT_TOLERANCE, SegmentAllowanceSnapshot,
 };
+pub use colorway::{ColorwayPiece, ColorwaySnapshot};
 pub use command::Command;
 pub use darts::{DartSnapshot, DartValue, PleatSnapshot, RunImages};
 pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
@@ -62,7 +66,14 @@ pub use fabric::{
 };
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
-pub use id::{DartId, FabricId, InternalLineId, NotchId, PieceId, PleatId, PointId, SeamId};
+pub use id::{
+    ColorwayId, DartId, FabricId, ImageId, InternalLineId, LogoId, NotchId, PieceId, PleatId,
+    PointId, PrintId, SeamId,
+};
+pub use image::{
+    Image, ImageBytes, ImageError, ImageFormat, ImageInfo, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE,
+    MAX_PROJECT_IMAGE_BYTES,
+};
 pub use layer::MAX_LAYER;
 pub use mannequin::check_mannequin;
 pub use marks::{NotchHit, OutlineHit, RunHit};
@@ -83,6 +94,10 @@ pub use piece::{
 };
 pub use placement::{
     DEFAULT_OFFSET_MM, MAX_OFFSET_MM, MAX_SHIFT_MM, MIN_OFFSET_MM, Placement, placed_positions,
+};
+pub use print::{
+    ImageSnapshot, ImageUsage, LOGO_POSITION_RANGE, LOGO_WIDTH_RANGE, Logo, LogoSnapshot,
+    OFFSET_RANGE, Print, PrintSnapshot, PrintValue, REPEAT_RANGE, turn_angle,
 };
 pub use seam::{
     EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamOrigin, SeamSideSnapshot, SeamSnapshot,
@@ -201,6 +216,25 @@ impl Engine {
         self.project
             .as_ref()
             .map_or(&[], |project| &project.fabrics)
+    }
+
+    /// The uploaded images of the open project (v2 ticket 11), in the order they were added.
+    pub fn images(&self) -> &[Image] {
+        self.project.as_ref().map_or(&[], |project| &project.images)
+    }
+
+    pub fn image(&self, id: ImageId) -> Option<&Image> {
+        self.images().iter().find(|image| image.id == id)
+    }
+
+    /// The prints of the open project (v2 ticket 11).
+    pub fn prints(&self) -> &[Print] {
+        self.project.as_ref().map_or(&[], |project| &project.prints)
+    }
+
+    /// The logos of the open project (v2 ticket 11).
+    pub fn logos(&self) -> &[Logo] {
+        self.project.as_ref().map_or(&[], |project| &project.logos)
     }
 
     /// The mannequin's measurements of the open project (ticket 44), or the default without one.
@@ -1061,7 +1095,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             serde_json::to_value(engine.snapshot()).unwrap(),
-            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 }, "clothCollision": false }, "undo": null, "redo": null })
+            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 }, "clothCollision": false, "images": [], "imageBytes": 0, "prints": [], "logos": [], "colorways": [] }, "undo": null, "redo": null })
         );
         engine
             .apply(add(vec![p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]))
@@ -1097,12 +1131,18 @@ mod tests {
                         "fabric": null,
                         "darts": [],
                         "pleats": [],
-                        "layer": 0
+                        "layer": 0,
+                        "print": null
                     }],
                     "seams": [],
                     "fabrics": [],
                     "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 },
-                    "clothCollision": false
+                    "clothCollision": false,
+                    "images": [],
+                    "imageBytes": 0,
+                    "prints": [],
+                    "logos": [],
+                    "colorways": []
                 },
                 "undo": "undo.addPiece",
                 "redo": null
@@ -1243,6 +1283,15 @@ mod tests {
             CommandError::DartValueNotValid(DartValue::Angle),
             CommandError::SeamOnDart,
             CommandError::LayerNotValid,
+            CommandError::ImageNotValid(ImageError::NotValid),
+            CommandError::ImageNotValid(ImageError::TooLarge(1)),
+            CommandError::ImageNotValid(ImageError::TooManyPixels(1, 1)),
+            CommandError::ImageNotValid(ImageError::ProjectFull(1)),
+            CommandError::ImageNotFound(ImageId(1)),
+            CommandError::PrintNotFound(PrintId(1)),
+            CommandError::LogoNotFound(LogoId(1)),
+            CommandError::ColorwayNotFound(ColorwayId(1)),
+            CommandError::PrintValueNotValid(PrintValue::Repeat),
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

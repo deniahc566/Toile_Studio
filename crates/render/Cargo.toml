@@ -13,5 +13,6 @@ bytemuck.workspace = true
 glam.workspace = true
 
 [dev-dependencies]
-# Validates the WGSL and its uniform layout in native tests (the same naga that wgpu uses natively).
-naga = { version = "31", features = ["wgsl-in"] }
+# Validates the WGSL and its uniform layout in native tests (the same naga that wgpu uses natively),
+# and writes it as GLSL ES 3.00 as for WebGL2.
+naga = { version = "31", features = ["wgsl-in", "glsl-out"] }

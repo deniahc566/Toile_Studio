@@ -34,6 +34,15 @@ pub struct ProjectSnapshot {
     pub mannequin: toile_avatar::Measurements,
     /// Whether the cloth collides with itself and its other pieces (ticket 46).
     pub cloth_collision: bool,
+    /// The uploaded images, in the order they were added (v2 ticket 11), and their size
+    /// together, bytes (at most [`MAX_PROJECT_IMAGE_BYTES`](crate::MAX_PROJECT_IMAGE_BYTES)).
+    pub images: Vec<crate::print::ImageSnapshot>,
+    pub image_bytes: usize,
+    /// The prints and the logos, in the order they were added (v2 ticket 11).
+    pub prints: Vec<crate::print::PrintSnapshot>,
+    pub logos: Vec<crate::print::LogoSnapshot>,
+    /// The colorways, in the order they were added (v2 ticket 11); none, or one is active.
+    pub colorways: Vec<crate::colorway::ColorwaySnapshot>,
 }
 
 /// One piece as the pieces list and the inspector show it. Lengths in mm, area in mm².
@@ -80,6 +89,8 @@ pub struct PieceSnapshot {
     /// The darts and the pleats (ticket 47), in the order they were added.
     pub darts: Vec<crate::darts::DartSnapshot>,
     pub pleats: Vec<crate::darts::PleatSnapshot>,
+    /// The print of the piece (v2 ticket 11), or `None`.
+    pub print: Option<crate::id::PrintId>,
 }
 
 /// One point of a piece. Wire format: `{ "id": 7, "x": 10.0, "y": 20.0 }` (mm).

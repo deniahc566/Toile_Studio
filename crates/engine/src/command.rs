@@ -3,10 +3,15 @@ use serde::{Deserialize, Serialize};
 use crate::edit::{HandleEnd, SegmentKind};
 use crate::fabric::FabricProperties;
 use crate::geometry::Point;
-use crate::id::{DartId, FabricId, InternalLineId, NotchId, PieceId, PleatId, PointId, SeamId};
+use crate::id::{
+    ColorwayId, DartId, FabricId, ImageId, InternalLineId, LogoId, NotchId, PieceId, PleatId,
+    PointId, PrintId, SeamId,
+};
+use crate::image::ImageBytes;
 use crate::measure::FabricMeasurements;
 use crate::piece::{GrainPlacement, PleatKind};
 use crate::placement::Placement;
+use crate::print::ImageUsage;
 use crate::seam::EdgeSpan;
 
 /// A request from the frontend to change the engine state.
@@ -238,6 +243,75 @@ pub enum Command {
         #[serde(default)]
         pieces: Vec<PieceId>,
     },
+
+    // Images, prints and logos (v2 ticket 11). See `image.rs` and `print.rs`.
+    /// Add an image to the project: a PNG or a JPEG file (at most 4 MiB and 4096 px on each side;
+    /// all the images of a project at most 16 MiB), named `name`. `usage`: only add it (`none`),
+    /// make a print of it on `pieces` (`print`), or put a logo of it on each of `pieces` (`logo`).
+    /// One undo step.
+    AddImage {
+        name: String,
+        bytes: ImageBytes,
+        #[serde(default)]
+        usage: ImageUsage,
+        #[serde(default)]
+        pieces: Vec<PieceId>,
+    },
+    /// Delete an image, its prints (their pieces get no print) and its logos.
+    DeleteImage { image: ImageId },
+    /// Make a print of an image of the project (named as the image, its repeat from the image's
+    /// size at 150 dpi) and put it on `pieces` (none: only add it).
+    AddPrint {
+        image: ImageId,
+        #[serde(default)]
+        pieces: Vec<PieceId>,
+    },
+    /// Give a print a name, a repeat width (mm, 5 to 2000), an angle from the grain (degrees)
+    /// and an offset (mm, each −1000 to 1000).
+    EditPrint {
+        print: PrintId,
+        name: String,
+        repeat: f64,
+        angle: f64,
+        offset: Point,
+    },
+    /// Put a print of the project on pieces (`print: None`: no print).
+    SetPiecePrint {
+        pieces: Vec<PieceId>,
+        #[serde(default)]
+        print: Option<PrintId>,
+    },
+    /// Delete a print. Its pieces get no print.
+    DeletePrint { print: PrintId },
+    /// Put a logo of an image of the project on each of `pieces`.
+    AddLogo {
+        image: ImageId,
+        pieces: Vec<PieceId>,
+    },
+    /// Give a logo a place (mm from the top middle of its piece's bounding box, each −2000 to
+    /// 2000), a width (mm, 5 to 1000) and an angle (degrees).
+    SetLogo {
+        logo: LogoId,
+        x: f64,
+        y: f64,
+        width: f64,
+        angle: f64,
+    },
+    /// Delete logos (one undo step for all of them).
+    DeleteLogos { logos: Vec<LogoId> },
+
+    // Colorways (v2 ticket 11). See `colorway.rs`.
+    /// Add a colorway: a copy of the look of the pieces, active. `name` is the default name
+    /// without a number, in the language of the user ("Colorway", "Phối màu"): the engine adds
+    /// the smallest number that no colorway has. The first time, the current look also becomes
+    /// colorway 1.
+    AddColorway { name: String },
+    /// Give a colorway a new name.
+    RenameColorway { colorway: ColorwayId, name: String },
+    /// Make a colorway active: the pieces get its fabrics and prints.
+    SetColorway { colorway: ColorwayId },
+    /// Delete a colorway. If it is active, its neighbor becomes active.
+    DeleteColorway { colorway: ColorwayId },
 
     /// Start a gesture (a drag): the next edits change the project live, and
     /// `CommitGesture` makes them one undo step. An open gesture is committed first.
