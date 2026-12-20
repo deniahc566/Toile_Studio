@@ -10,8 +10,13 @@
 //! (ticket 40) the canvas texture is *Srgb itself and cannot be a copy destination: they resolve
 //! into it.
 //!
-//! - Three pipelines: `ground` (a fullscreen triangle), `mesh` (indexed triangles, two-sided) and
-//!   `fit` (the cloth's fit map, ticket 33: the mesh with its strain, see [`crate::fit_map`]).
+//! - Five pipelines: `ground` (a fullscreen triangle), `mesh` (indexed triangles, two-sided: the
+//!   avatar), `cloth` and `logo` (v2 ticket 11: the placed pieces and the cloth with their
+//!   fabric's look and print, then their logos blended over them; see [`crate::look`]) and `fit`
+//!   (the cloth's fit map, ticket 33: the mesh with its strain, see [`crate::fit_map`]).
+//! - Images (prints, logos) are textures with CPU mip levels ([`crate::texture`]), kept by ID
+//!   ([`ViewportRenderer::set_texture`]); until an image has its texture, its print or logo is
+//!   not drawn.
 //! - MSAA 4×, depth `Depth32Float` reversed (clear 0, test `Greater`), both discarded after the
 //!   resolve.
 //! - Vertex buffers: positions and normals are `vec4<f32>` (16-byte stride), u32 indices. A cloth
@@ -29,6 +34,7 @@ use wgpu::util::DeviceExt;
 use crate::camera::{OrbitCamera, key_light};
 use crate::cpu_mesh::CpuMesh;
 use crate::fit_map::{FIT_SCALE, FitClothData, FitUniform, StrainCloth, StrainPipeline};
+use crate::look::{FabricLook, Surface, TextureMap};
 
 /// The WGSL source of the 3D viewport.
 pub const SHADER: &str = include_str!("viewport.wgsl");
@@ -153,35 +159,84 @@ impl MaterialUniform {
             highlight: [0.0; 4],
         }
     }
+}
 
-    /// Cloth (ticket 14: a placed piece): matte, almost no shine; a selected piece gets the
-    /// selection color at its silhouette and a light tint.
-    pub(crate) fn cloth(albedo: Rgba, selection: Option<Rgba>) -> Self {
+/// The look of a piece of cloth (v2 ticket 11): `Cloth` in the shader.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub(crate) struct ClothUniform {
+    albedo: [f32; 4],
+    highlight: [f32; 4],
+    weave: [f32; 4],
+    fibre: [f32; 4],
+    shine: [f32; 4],
+    map_s: [f32; 4],
+    map_t: [f32; 4],
+    map_o: [f32; 4],
+}
+
+impl ClothUniform {
+    /// A fabric of color `albedo` and look `look`, selected or not, with an image (`map`, if its
+    /// texture is there: `has_image`).
+    pub(crate) fn new(
+        albedo: Rgba,
+        look: &FabricLook,
+        selection: Option<Rgba>,
+        map: Option<&TextureMap>,
+        has_image: bool,
+    ) -> Self {
         let highlight = selection.map_or([0.0; 4], |[r, g, b, _]| [r, g, b, 1.0]);
+        let (map_s, map_t, offset) =
+            map.map_or(([0.0; 4], [0.0; 4], [0.0; 2]), |m| (m.s, m.t, m.offset));
         Self {
             albedo,
-            params: [0.12, 0.03, 12.0, 0.0],
             highlight,
+            weave: [
+                look.weave as u32 as f32,
+                look.period,
+                look.relief,
+                look.contrast,
+            ],
+            fibre: [look.slub, look.slub_length, look.twill, look.fuzz],
+            shine: [look.specular, look.power, look.sheen, look.sheen_power],
+            map_s,
+            map_t,
+            map_o: [
+                offset[0],
+                offset[1],
+                if map.is_some() && has_image { 1.0 } else { 0.0 },
+                if look.sheen_both { 1.0 } else { 0.0 },
+            ],
         }
     }
+}
+
+/// The bind groups that draw one surface: the cloth with its print, then each logo.
+#[derive(Debug)]
+struct SurfaceDraw {
+    base: wgpu::BindGroup,
+    logos: Vec<wgpu::BindGroup>,
 }
 
 /// A placed piece for [`ViewportRenderer::set_pieces`] (ticket 14).
 #[derive(Debug, Clone, Copy)]
 pub struct PieceMesh<'a> {
     pub mesh: MeshData<'a>,
+    /// One UV per position: the grain coordinates (m) and the pattern position (mm), see
+    /// [`crate::look`].
+    pub uvs: &'a [[f32; 4]],
     pub selected: bool,
-    /// The color of its fabric (ticket 18, linear: [`fabric_color`]); `None`: the palette's
-    /// cloth color.
-    pub color: Option<Rgba>,
+    /// Its fabric's color (ticket 18, linear: [`fabric_color`]; `None`: the palette's cloth
+    /// color), look, print and logos (v2 ticket 11).
+    pub surface: &'a Surface,
 }
 
-/// A part of the cloth in its own color (ticket 18: the pieces' fabrics): a range of the cloth's
-/// indices (three per triangle) and a linear color ([`fabric_color`]).
+/// A part of the cloth with its own surface (ticket 18: the pieces' fabrics; v2 ticket 11: their
+/// look, print and logos): a range of the cloth's indices (three per triangle).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClothPart {
     pub indices: std::ops::Range<u32>,
-    pub color: Rgba,
+    pub surface: Surface,
 }
 
 /// A fabric color, sRGB bytes (`#rrggbb`: product data, not a token), as the linear color that
@@ -229,25 +284,21 @@ pub struct GpuMesh {
     material: wgpu::BindGroup,
 }
 
-impl GpuMesh {
-    /// Its buffers (handles to the same GPU buffers).
-    fn buffers(&self) -> MeshBuffers {
-        MeshBuffers {
-            positions: self.positions.clone(),
-            normals: self.normals.clone(),
-            indices: self.indices.clone(),
-            index_count: self.index_count,
-        }
-    }
-}
-
-/// A placed piece (ticket 14): its vertices from the CPU and its material, kept from frame to
-/// frame (a change writes the same buffers again).
+/// A placed piece (ticket 14): its vertices from the CPU, kept from frame to frame (a change
+/// writes the same buffers again), and its surface.
 #[derive(Debug)]
 struct PieceSlot {
     mesh: CpuMesh,
-    material: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
+    uvs: wgpu::Buffer,
+    draw: SurfaceDraw,
+}
+
+/// The simulated cloth: the solver's buffers, its UVs, and its surface without parts.
+#[derive(Debug)]
+struct ClothMesh {
+    buffers: MeshBuffers,
+    uvs: wgpu::Buffer,
+    whole: SurfaceDraw,
 }
 
 /// Where a frame of the 3D view goes: the canvas texture of this frame.
@@ -276,9 +327,19 @@ pub struct ViewportRenderer {
     format: wgpu::TextureFormat,
     ground_pipeline: wgpu::RenderPipeline,
     mesh_pipeline: wgpu::RenderPipeline,
+    cloth_pipeline: wgpu::RenderPipeline,
+    logo_pipeline: wgpu::RenderPipeline,
     frame: wgpu::Buffer,
     frame_bind_group: wgpu::BindGroup,
     material_layout: wgpu::BindGroupLayout,
+    cloth_layout: wgpu::BindGroupLayout,
+    /// The images (v2 ticket 11) by ID, a white pixel for a surface without one, the samplers
+    /// of a print (repeat) and a logo (clamp), and a number that changes with the images.
+    textures: std::collections::HashMap<u64, wgpu::TextureView>,
+    white: wgpu::TextureView,
+    repeat_sampler: wgpu::Sampler,
+    clamp_sampler: wgpu::Sampler,
+    texture_version: u64,
     targets: Option<Targets>,
     avatar: Option<GpuMesh>,
     /// The placed pieces (ticket 14), drawn after the avatar: `pieces[..piece_count]` (the
@@ -286,12 +347,12 @@ pub struct ViewportRenderer {
     pieces: Vec<PieceSlot>,
     piece_count: usize,
     /// The simulated cloth (ticket 13): the solver's buffers.
-    cloth: Option<GpuMesh>,
-    /// The parts of the cloth in their fabric's color (ticket 18): index ranges and materials.
-    /// None: the whole cloth in its own material.
-    cloth_parts: Vec<(std::ops::Range<u32>, wgpu::BindGroup)>,
-    /// What `cloth_parts` was made from.
-    cloth_part_list: Vec<ClothPart>,
+    cloth: Option<ClothMesh>,
+    /// The parts of the cloth with their surfaces (ticket 18, v2 ticket 11). None: the whole
+    /// cloth in its own surface.
+    cloth_parts: Vec<(std::ops::Range<u32>, SurfaceDraw)>,
+    /// What `cloth_parts` was made from, and the texture version then.
+    cloth_part_list: (Vec<ClothPart>, u64),
     /// The fit map (ticket 33): on or off, its pipeline and uniform, the strain kernel, and the
     /// kernel's buffers for the cloth (made by [`Self::set_fit_cloth`], dropped with the cloth).
     fit_map: bool,
@@ -309,7 +370,7 @@ pub struct ViewportRenderer {
 impl ViewportRenderer {
     /// `format` is the *Srgb format that the renderer draws in; the canvas texture has this
     /// format or its twin without the *Srgb suffix.
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("viewport"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -357,6 +418,38 @@ impl ViewportRenderer {
             bind_group_layouts: &[Some(&frame_layout), Some(&material_layout)],
             immediate_size: 0,
         });
+        // The cloth's look (v2 ticket 11): its uniform, an image and its sampler.
+        let cloth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("viewport cloth"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    ..uniform_entry(std::mem::size_of::<ClothUniform>())
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let cloth_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("viewport cloth"),
+                bind_group_layouts: &[Some(&frame_layout), Some(&cloth_layout)],
+                immediate_size: 0,
+            });
         let fit_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("viewport fit"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -431,10 +524,15 @@ impl ViewportRenderer {
                     offset: 0,
                     shader_location: 0,
                 }],
-                _ => &[wgpu::VertexAttribute {
+                1 => &[wgpu::VertexAttribute {
                     format: wgpu::VertexFormat::Float32x4,
                     offset: 0,
                     shader_location: 1,
+                }],
+                _ => &[wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: 0,
+                    shader_location: 2,
                 }],
             },
         };
@@ -473,6 +571,80 @@ impl ViewportRenderer {
             multiview_mask: None,
             cache: None,
         });
+        // The cloth with its look, and its logos over it: the same vertices (and UVs), the same
+        // depth (an invariant position), blended (premultiplied alpha), no depth write.
+        let cloth_buffers = [
+            Some(vec4_buffer(0)),
+            Some(vec4_buffer(1)),
+            Some(vec4_buffer(2)),
+        ];
+        let cloth_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("viewport cloth"),
+            layout: Some(&cloth_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("cloth_vs"),
+                compilation_options: Default::default(),
+                buffers: &cloth_buffers,
+            },
+            primitive,
+            depth_stencil: depth_stencil.clone(),
+            multisample,
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("cloth_fs"),
+                compilation_options: Default::default(),
+                targets: &targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let logo_targets = [Some(wgpu::ColorTargetState {
+            format,
+            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        let logo_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("viewport logo"),
+            layout: Some(&cloth_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("cloth_vs"),
+                compilation_options: Default::default(),
+                buffers: &cloth_buffers,
+            },
+            primitive,
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample,
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("logo_fs"),
+                compilation_options: Default::default(),
+                targets: &logo_targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let white = crate::texture::image_texture(device, queue, 1, 1, &[255; 4])
+            .create_view(&Default::default());
+        let sampler = |label: &str, mode: wgpu::AddressMode| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some(label),
+                address_mode_u: mode,
+                address_mode_v: mode,
+                address_mode_w: mode,
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                ..Default::default()
+            })
+        };
         // The fit map: the cloth's positions and normals, and its strain (one f32 per slot).
         let strain_buffer = wgpu::VertexBufferLayout {
             array_stride: 4,
@@ -513,16 +685,24 @@ impl ViewportRenderer {
             format,
             ground_pipeline,
             mesh_pipeline,
+            cloth_pipeline,
+            logo_pipeline,
             frame,
             frame_bind_group,
             material_layout,
+            cloth_layout,
+            textures: std::collections::HashMap::new(),
+            white,
+            repeat_sampler: sampler("print", wgpu::AddressMode::Repeat),
+            clamp_sampler: sampler("logo", wgpu::AddressMode::ClampToEdge),
+            texture_version: 0,
             targets: None,
             avatar: None,
             pieces: Vec::new(),
             piece_count: 0,
             cloth: None,
             cloth_parts: Vec::new(),
-            cloth_part_list: Vec::new(),
+            cloth_part_list: (Vec::new(), 0),
             fit_map: false,
             fit_pipeline,
             fit_uniform,
@@ -540,9 +720,10 @@ impl ViewportRenderer {
             mesh.map(|mesh| self.upload(device, mesh, MaterialUniform::matte(color), "avatar"));
     }
 
-    /// Writes the placed pieces (ticket 14) in the cloth color of `palette`; the selected ones
-    /// get its selection color. Replaces the pieces of the last call. Their vertices come from
-    /// the CPU: each piece keeps its buffers ([`CpuMesh`]) and the next call writes them again.
+    /// Writes the placed pieces (ticket 14) with their surfaces (v2 ticket 11; without a color,
+    /// the cloth color of `palette`); the selected ones get its selection color. Replaces the
+    /// pieces of the last call. Their vertices come from the CPU: each piece keeps its buffers
+    /// ([`CpuMesh`]) and the next call writes them again.
     pub fn set_pieces(
         &mut self,
         device: &wgpu::Device,
@@ -551,29 +732,131 @@ impl ViewportRenderer {
         palette: &ViewportPalette,
     ) {
         for (index, piece) in pieces.iter().enumerate() {
+            let selection = piece.selected.then_some(palette.selection);
+            let draw = self.surface_draw(device, piece.surface, selection, palette, "piece");
+            let mesh = piece.mesh;
+            assert_eq!(mesh.positions.len(), piece.uvs.len(), "one UV per position");
             if index == self.pieces.len() {
-                let mesh = &piece.mesh;
-                let material = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("piece"),
-                    size: std::mem::size_of::<MaterialUniform>() as u64,
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
                 self.pieces.push(PieceSlot {
                     mesh: CpuMesh::new(device, "piece", mesh.positions.len(), mesh.indices.len()),
-                    bind_group: self.bind_material(device, &material, "piece"),
-                    material,
+                    uvs: uv_buffer(device, mesh.positions.len()),
+                    draw,
                 });
+            } else {
+                self.pieces[index].draw = draw;
             }
             let slot = &mut self.pieces[index];
-            let selection = piece.selected.then_some(palette.selection);
-            let material = MaterialUniform::cloth(piece.color.unwrap_or(palette.cloth), selection);
-            queue.write_buffer(&slot.material, 0, bytemuck::bytes_of(&material));
-            let mesh = piece.mesh;
+            if (piece.uvs.len() as u64) * 16 > slot.uvs.size() {
+                slot.uvs = uv_buffer(device, piece.uvs.len());
+            }
+            if !piece.uvs.is_empty() {
+                queue.write_buffer(&slot.uvs, 0, bytemuck::cast_slice(piece.uvs));
+            }
             slot.mesh
                 .write(device, queue, mesh.positions, mesh.normals, mesh.indices);
         }
         self.piece_count = pieces.len();
+    }
+
+    /// Gives the renderer the texture of an image (v2 ticket 11): RGBA, `width × height × 4`
+    /// bytes (sRGB). A print or a logo of image `id` shows from the next frame. The same ID again
+    /// replaces it.
+    pub fn set_texture(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        id: u64,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) {
+        let texture = crate::texture::image_texture(device, queue, width, height, rgba);
+        self.textures
+            .insert(id, texture.create_view(&Default::default()));
+        self.texture_version += 1;
+    }
+
+    /// Drops the texture of an image (it is not in the project any more).
+    pub fn drop_texture(&mut self, id: u64) {
+        if self.textures.remove(&id).is_some() {
+            self.texture_version += 1;
+        }
+    }
+
+    pub fn has_texture(&self, id: u64) -> bool {
+        self.textures.contains_key(&id)
+    }
+
+    /// Changes when a texture comes or goes: surfaces made before show their images after the
+    /// next [`Self::set_pieces`] (the cloth's parts follow by themselves).
+    pub fn texture_version(&self) -> u64 {
+        self.texture_version
+    }
+
+    /// The bind groups of a surface: its cloth with its print (if its texture is there), then its
+    /// logos that have their textures.
+    fn surface_draw(
+        &self,
+        device: &wgpu::Device,
+        surface: &Surface,
+        selection: Option<Rgba>,
+        palette: &ViewportPalette,
+        label: &str,
+    ) -> SurfaceDraw {
+        let color = surface.color.unwrap_or(palette.cloth);
+        let texture = |map: Option<&TextureMap>| map.and_then(|m| self.textures.get(&m.image));
+        let print = texture(surface.print.as_ref());
+        let base = ClothUniform::new(
+            color,
+            &surface.look,
+            selection,
+            surface.print.as_ref(),
+            print.is_some(),
+        );
+        let base = self.bind_cloth(device, &base, print, &self.repeat_sampler, label);
+        let logos = surface
+            .logos
+            .iter()
+            .filter_map(|logo| {
+                let view = texture(Some(logo))?;
+                let uniform = ClothUniform::new(color, &surface.look, selection, Some(logo), true);
+                Some(self.bind_cloth(device, &uniform, Some(view), &self.clamp_sampler, label))
+            })
+            .collect();
+        SurfaceDraw { base, logos }
+    }
+
+    fn bind_cloth(
+        &self,
+        device: &wgpu::Device,
+        uniform: &ClothUniform,
+        image: Option<&wgpu::TextureView>,
+        sampler: &wgpu::Sampler,
+        label: &str,
+    ) -> wgpu::BindGroup {
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some(label),
+            contents: bytemuck::bytes_of(uniform),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: &self.cloth_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(image.unwrap_or(&self.white)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+            ],
+        })
     }
 
     /// The number of placed pieces it draws.
@@ -586,42 +869,62 @@ impl ViewportRenderer {
     }
 
     /// Draws the cloth from the solver's buffers (or nothing with `None`), two-sided, in `color`
-    /// until [`Self::set_cloth_parts`] gives its parts their colors.
+    /// (with the default look) until [`Self::set_cloth_parts`] gives its parts their surfaces.
+    /// Its UVs are zero until [`Self::set_cloth_uvs`].
     pub fn set_cloth(&mut self, device: &wgpu::Device, cloth: Option<MeshBuffers>, color: Rgba) {
         self.cloth_parts.clear();
-        self.cloth_part_list.clear();
+        self.cloth_part_list = (Vec::new(), 0);
         self.fit_cloth = None;
         self.fit_strains = None;
-        self.cloth = cloth.map(|mesh| GpuMesh {
-            material: self.material(device, MaterialUniform::cloth(color, None), "cloth"),
-            positions: mesh.positions,
-            normals: mesh.normals,
-            indices: mesh.indices,
-            index_count: mesh.index_count,
+        let surface = Surface {
+            color: Some(color),
+            ..Surface::default()
+        };
+        let palette = ViewportPalette::default();
+        self.cloth = cloth.map(|buffers| ClothMesh {
+            whole: self.surface_draw(device, &surface, None, &palette, "cloth"),
+            uvs: uv_buffer(device, (buffers.positions.size() / 16) as usize),
+            buffers,
         });
+    }
+
+    /// The UV of each slot of the cloth of the last [`Self::set_cloth`] (see [`crate::look`]).
+    pub fn set_cloth_uvs(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, uvs: &[[f32; 4]]) {
+        let Some(cloth) = &mut self.cloth else {
+            return;
+        };
+        if (uvs.len() as u64) * 16 > cloth.uvs.size() {
+            cloth.uvs = uv_buffer(device, uvs.len());
+        }
+        if !uvs.is_empty() {
+            queue.write_buffer(&cloth.uvs, 0, bytemuck::cast_slice(uvs));
+        }
     }
 
     pub fn has_cloth(&self) -> bool {
         self.cloth.is_some()
     }
 
-    /// Draws each part of the cloth in its color (ticket 18: each piece in its fabric's color);
-    /// indices outside the parts are not drawn. An empty list draws the whole cloth in the color
-    /// of [`Self::set_cloth`] again. The same list as the last call changes nothing (call it in
-    /// each frame).
-    pub fn set_cloth_parts(&mut self, device: &wgpu::Device, parts: &[ClothPart]) {
-        if parts == self.cloth_part_list {
+    /// Draws each part of the cloth with its surface (ticket 18: each piece in its fabric's
+    /// color; v2 ticket 11: its look, print and logos); indices outside the parts are not drawn.
+    /// An empty list draws the whole cloth in the color of [`Self::set_cloth`] again. The same
+    /// list as the last call changes nothing, unless a texture came or went (call it in each
+    /// frame).
+    pub fn set_cloth_parts(
+        &mut self,
+        device: &wgpu::Device,
+        parts: &[ClothPart],
+        palette: &ViewportPalette,
+    ) {
+        if self.cloth_part_list.0 == parts && self.cloth_part_list.1 == self.texture_version {
             return;
         }
-        self.cloth_part_list = parts.to_vec();
+        self.cloth_part_list = (parts.to_vec(), self.texture_version);
         self.cloth_parts = parts
             .iter()
             .map(|part| {
-                let material = MaterialUniform::cloth(part.color, None);
-                (
-                    part.indices.clone(),
-                    self.material(device, material, "cloth part"),
-                )
+                let draw = self.surface_draw(device, &part.surface, None, palette, "cloth part");
+                (part.indices.clone(), draw)
             })
             .collect();
     }
@@ -647,9 +950,12 @@ impl ViewportRenderer {
     /// kernel (WebGL2), it does nothing.
     pub fn set_fit_cloth(&mut self, device: &wgpu::Device, data: Option<FitClothData<'_>>) {
         self.fit_cloth = match (&self.cloth, &self.strain, data) {
-            (Some(cloth), Some(strain), Some(data)) => {
-                Some(StrainCloth::new(device, strain, &cloth.positions, data))
-            }
+            (Some(cloth), Some(strain), Some(data)) => Some(StrainCloth::new(
+                device,
+                strain,
+                &cloth.buffers.positions,
+                data,
+            )),
             _ => None,
         };
     }
@@ -877,44 +1183,64 @@ impl ViewportRenderer {
         pass.set_bind_group(0, &self.frame_bind_group, &[]);
         pass.set_pipeline(&self.ground_pipeline);
         pass.draw(0..3, 0..1);
-        pass.set_pipeline(&self.mesh_pipeline);
-        // The avatar, the placed pieces, then the cloth: each mesh's buffers and its index count.
-        let pieces = self.pieces[..self.piece_count]
-            .iter()
-            .map(|piece| (piece.mesh.buffers(), Some(&piece.bind_group)));
-        let meshes = self
-            .avatar
-            .iter()
-            .map(|avatar| (avatar.buffers(), Some(&avatar.material)))
-            .chain(pieces)
-            .chain(self.cloth.iter().map(|cloth| (cloth.buffers(), None)));
-        for (mesh, material) in meshes {
+        // The avatar.
+        if let Some(avatar) = self.avatar.as_ref().filter(|a| a.index_count > 0) {
+            pass.set_pipeline(&self.mesh_pipeline);
+            pass.set_vertex_buffer(0, avatar.positions.slice(..));
+            pass.set_vertex_buffer(1, avatar.normals.slice(..));
+            pass.set_index_buffer(avatar.indices.slice(..), wgpu::IndexFormat::Uint32);
+            pass.set_bind_group(1, &avatar.material, &[]);
+            pass.draw_indexed(0..avatar.index_count, 0, 0..1);
+        }
+        // A surface over a range of the bound indices: the cloth, then its logos.
+        let draw_surface =
+            |pass: &mut wgpu::RenderPass<'_>, draw: &SurfaceDraw, range: std::ops::Range<u32>| {
+                pass.set_pipeline(&self.cloth_pipeline);
+                pass.set_bind_group(1, &draw.base, &[]);
+                pass.draw_indexed(range.clone(), 0, 0..1);
+                if !draw.logos.is_empty() {
+                    pass.set_pipeline(&self.logo_pipeline);
+                    for logo in &draw.logos {
+                        pass.set_bind_group(1, logo, &[]);
+                        pass.draw_indexed(range.clone(), 0, 0..1);
+                    }
+                }
+            };
+        // The placed pieces.
+        for piece in &self.pieces[..self.piece_count] {
+            let mesh = piece.mesh.buffers();
             if mesh.index_count == 0 {
                 continue;
             }
             pass.set_vertex_buffer(0, mesh.positions.slice(..));
             pass.set_vertex_buffer(1, mesh.normals.slice(..));
+            pass.set_vertex_buffer(2, piece.uvs.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            let cloth = self.cloth.as_ref().filter(|_| material.is_none());
-            if let (Some(strains), Some(_)) = (&fit, cloth) {
+            draw_surface(&mut pass, &piece.draw, 0..mesh.index_count);
+        }
+        // The cloth.
+        if let Some(cloth) = self.cloth.as_ref().filter(|c| c.buffers.index_count > 0) {
+            let mesh = &cloth.buffers;
+            pass.set_vertex_buffer(0, mesh.positions.slice(..));
+            pass.set_vertex_buffer(1, mesh.normals.slice(..));
+            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            if let Some(strains) = &fit {
                 // The whole cloth in the color of its strain (not its fabrics').
                 pass.set_pipeline(&self.fit_pipeline);
                 pass.set_bind_group(1, &self.fit_bind_group, &[]);
                 pass.set_vertex_buffer(2, strains.slice(..));
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
-                pass.set_pipeline(&self.mesh_pipeline);
-            } else if cloth.is_some() && !self.cloth_parts.is_empty() {
-                for (range, material) in &self.cloth_parts {
+            } else {
+                pass.set_vertex_buffer(2, cloth.uvs.slice(..));
+                if self.cloth_parts.is_empty() {
+                    draw_surface(&mut pass, &cloth.whole, 0..mesh.index_count);
+                }
+                for (range, draw) in &self.cloth_parts {
                     let range = range.start.min(mesh.index_count)..range.end.min(mesh.index_count);
                     if !range.is_empty() {
-                        pass.set_bind_group(1, material, &[]);
-                        pass.draw_indexed(range, 0, 0..1);
+                        draw_surface(&mut pass, draw, range);
                     }
                 }
-            } else {
-                let material = material.or(cloth.map(|cloth| &cloth.material));
-                pass.set_bind_group(1, material.expect("a mesh has a material"), &[]);
-                pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
         }
         drop(pass);
@@ -931,6 +1257,16 @@ impl ViewportRenderer {
             );
         }
     }
+}
+
+/// A buffer of UVs (`vec4<f32>` per vertex), at least one.
+fn uv_buffer(device: &wgpu::Device, vertices: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("uvs"),
+        size: (vertices.max(1) * 16) as u64,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
 }
 
 #[cfg(test)]
@@ -966,11 +1302,63 @@ mod tests {
             "mesh_fs",
             "fit_vs",
             "fit_fs",
+            "cloth_vs",
+            "cloth_fs",
+            "logo_fs",
         ] {
             assert!(
                 module.entry_points.iter().any(|e| e.name == entry),
                 "{entry}"
             );
+        }
+    }
+
+    /// WebGL2 (ticket 40): naga writes each entry point as GLSL ES 3.00, as wgpu's GL backend
+    /// does (no storage buffers, no compute in the 3D view's shader).
+    #[test]
+    fn the_shader_writes_as_glsl_es_300() {
+        use naga::back::glsl;
+        let module = module();
+        let info = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .unwrap();
+        for (entry, stage) in [
+            ("ground_vs", naga::ShaderStage::Vertex),
+            ("ground_fs", naga::ShaderStage::Fragment),
+            ("mesh_vs", naga::ShaderStage::Vertex),
+            ("mesh_fs", naga::ShaderStage::Fragment),
+            ("cloth_vs", naga::ShaderStage::Vertex),
+            ("cloth_fs", naga::ShaderStage::Fragment),
+            ("logo_fs", naga::ShaderStage::Fragment),
+            ("fit_fs", naga::ShaderStage::Fragment),
+        ] {
+            let options = glsl::Options {
+                version: glsl::Version::Embedded {
+                    version: 300,
+                    is_webgl: true,
+                },
+                ..Default::default()
+            };
+            let pipeline = glsl::PipelineOptions {
+                shader_stage: stage,
+                entry_point: entry.into(),
+                multiview: None,
+            };
+            let mut out = String::new();
+            let mut writer = glsl::Writer::new(
+                &mut out,
+                &module,
+                &info,
+                &options,
+                &pipeline,
+                naga::proc::BoundsCheckPolicies::default(),
+            )
+            .unwrap_or_else(|e| panic!("{entry}: {e}"));
+            writer.write().unwrap_or_else(|e| panic!("{entry}: {e}"));
+            assert!(out.starts_with("#version 300 es"), "{entry}");
         }
     }
 
@@ -989,6 +1377,7 @@ mod tests {
         };
         assert_eq!(size_of("Frame"), std::mem::size_of::<FrameUniform>());
         assert_eq!(size_of("Material"), std::mem::size_of::<MaterialUniform>());
+        assert_eq!(size_of("Cloth"), std::mem::size_of::<ClothUniform>());
     }
 
     #[test]

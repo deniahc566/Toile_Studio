@@ -521,10 +521,13 @@ impl ViewportCanvas {
         };
         if !setup.is_empty() {
             let carried = carried.filter(|(state, _)| state.is_finite());
+            let uvs = crate::look::cloth_uvs(&engine.core.borrow(), &setup);
             let cloth = self.new_cloth(setup, carried.as_ref().map(|(state, _)| state))?;
             info.carried = carried.map(|(_, carried)| carried.into());
             self.renderer
                 .set_cloth(&self.gpu.device, Some(cloth.buffers()), self.palette.cloth);
+            self.renderer
+                .set_cloth_uvs(&self.gpu.device, &self.gpu.queue, &uvs);
             self.sim.cloth = Some(cloth);
         }
         Ok(to_js(&info)?)

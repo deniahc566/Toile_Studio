@@ -71,7 +71,7 @@ pub use id::{
     PointId, PrintId, SeamId,
 };
 pub use image::{
-    ImageBytes, ImageError, ImageFormat, ImageInfo, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE,
+    Image, ImageBytes, ImageError, ImageFormat, ImageInfo, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE,
     MAX_PROJECT_IMAGE_BYTES,
 };
 pub use layer::MAX_LAYER;
@@ -96,8 +96,8 @@ pub use placement::{
     DEFAULT_OFFSET_MM, MAX_OFFSET_MM, MAX_SHIFT_MM, MIN_OFFSET_MM, Placement, placed_positions,
 };
 pub use print::{
-    ImageSnapshot, ImageUsage, LOGO_POSITION_RANGE, LOGO_WIDTH_RANGE, LogoSnapshot, OFFSET_RANGE,
-    PrintSnapshot, PrintValue, REPEAT_RANGE, turn_angle,
+    ImageSnapshot, ImageUsage, LOGO_POSITION_RANGE, LOGO_WIDTH_RANGE, Logo, LogoSnapshot,
+    OFFSET_RANGE, Print, PrintSnapshot, PrintValue, REPEAT_RANGE, turn_angle,
 };
 pub use seam::{
     EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamOrigin, SeamSideSnapshot, SeamSnapshot,
@@ -216,6 +216,25 @@ impl Engine {
         self.project
             .as_ref()
             .map_or(&[], |project| &project.fabrics)
+    }
+
+    /// The uploaded images of the open project (v2 ticket 11), in the order they were added.
+    pub fn images(&self) -> &[Image] {
+        self.project.as_ref().map_or(&[], |project| &project.images)
+    }
+
+    pub fn image(&self, id: ImageId) -> Option<&Image> {
+        self.images().iter().find(|image| image.id == id)
+    }
+
+    /// The prints of the open project (v2 ticket 11).
+    pub fn prints(&self) -> &[Print] {
+        self.project.as_ref().map_or(&[], |project| &project.prints)
+    }
+
+    /// The logos of the open project (v2 ticket 11).
+    pub fn logos(&self) -> &[Logo] {
+        self.project.as_ref().map_or(&[], |project| &project.logos)
     }
 
     /// The mannequin's measurements of the open project (ticket 44), or the default without one.

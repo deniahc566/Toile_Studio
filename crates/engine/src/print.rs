@@ -90,6 +90,18 @@ pub struct Logo {
     pub angle: f64,
 }
 
+impl Logo {
+    /// Its middle on the pattern, mm: `x` right of and `y` below the top middle of the piece's
+    /// bounding box (of the full piece).
+    pub fn center(&self, piece: &crate::piece::Piece) -> Point {
+        let bounds = piece.full_path().bounds();
+        Point::new(
+            (bounds.min.x + bounds.max.x) / 2.0 + self.x,
+            bounds.min.y + self.y,
+        )
+    }
+}
+
 /// One value of a print or a logo (for an error message).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PrintValue {

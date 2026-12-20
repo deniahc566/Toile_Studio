@@ -87,8 +87,11 @@ pub(crate) struct Placed {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
     indices: Vec<u32>,
-    /// Its fabric's color (ticket 18), or `None`: the cloth color.
-    color: Option<[f32; 4]>,
+    /// One UV per position (v2 ticket 11, `look.rs`).
+    uvs: Vec<[f32; 4]>,
+    /// Its fabric's color (ticket 18; `None`: the cloth color), look, print and logos (v2
+    /// ticket 11).
+    surface: toile_render::Surface,
 }
 
 /// A drag of a placed piece on its cylinder.
@@ -105,8 +108,8 @@ struct Drag {
 /// The 3D view's placed pieces, their selection and a drag.
 #[derive(Debug, Default)]
 pub(crate) struct PlacedPieces {
-    /// (engine revision, meshes version, selection version) of the GPU meshes.
-    key: Option<(u64, u64, u64)>,
+    /// (engine revision, meshes version, selection version, texture version) of the GPU meshes.
+    key: Option<(u64, u64, u64, u64)>,
     pieces: Vec<Placed>,
     selection: Vec<PieceId>,
     selection_version: u64,
@@ -147,6 +150,7 @@ impl ViewportCanvas {
             engine.revision(),
             meshes.cache.version(),
             self.placed.selection_version,
+            self.renderer.texture_version(),
         );
         if self.placed.key == Some(key) {
             return;
@@ -160,12 +164,14 @@ impl ViewportCanvas {
                 let indices: Vec<u32> = mesh.triangles.iter().flatten().copied().collect();
                 let positions: Vec<[f32; 3]> = positions.iter().map(|v| v.to_array()).collect();
                 let normals = smooth_normals(&positions, &indices);
+                let pattern = mesh.positions.iter().map(|p| [p.x as f32, p.y as f32]);
                 Some(Placed {
                     piece: piece.id(),
+                    uvs: crate::look::piece_uvs(piece, pattern),
                     positions,
                     normals,
                     indices,
-                    color: crate::fabric::piece_color(&engine, piece.id()),
+                    surface: crate::look::piece_surface(&engine, piece.id()),
                 })
             })
             .collect();
@@ -180,8 +186,9 @@ impl ViewportCanvas {
                     normals: &placed.normals,
                     indices: &placed.indices,
                 },
+                uvs: &placed.uvs,
                 selected: self.placed.selection.binary_search(&placed.piece).is_ok(),
-                color: placed.color,
+                surface: &placed.surface,
             })
             .collect();
         self.renderer
