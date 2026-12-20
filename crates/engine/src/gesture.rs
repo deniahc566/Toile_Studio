@@ -87,6 +87,7 @@ fn same(a: &Project, b: &Project) -> bool {
             .iter()
             .zip(&b.pieces)
             .all(|(x, y)| Arc::ptr_eq(x, y) || x == y)
+        && a.same_decorations(b)
 }
 
 #[cfg(test)]

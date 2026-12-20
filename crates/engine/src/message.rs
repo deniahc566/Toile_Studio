@@ -85,14 +85,18 @@ impl fmt::Display for Message {
 
 /// The labels of the undo steps (`Snapshot::undo`, `Snapshot::redo`).
 pub const UNDO_LABELS: &[&str] = &[
+    "undo.addColorway",
     "undo.addDart",
     "undo.addFabric",
+    "undo.addImage",
     "undo.addInternalLine",
+    "undo.addLogo",
     "undo.addMeasuredFabric",
     "undo.addNotch",
     "undo.addPiece",
     "undo.addPleat",
     "undo.addPoint",
+    "undo.addPrint",
     "undo.centerGrainline",
     "undo.changeDart",
     "undo.changeFabric",
@@ -101,21 +105,27 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.changeLayer",
     "undo.changeClothCollision",
     "undo.changeLength",
+    "undo.changeLogo",
     "undo.changeMannequin",
     "undo.changeMeshEdgeLength",
     "undo.changePlacement",
     "undo.changePleat",
+    "undo.changePrint",
     "undo.changeSeamAllowance",
     "undo.changeSegmentAllowance",
     "undo.changeToCurve",
     "undo.changeToLine",
     "undo.clearFoldLine",
+    "undo.deleteColorway",
     "undo.deleteDart",
     "undo.deleteDarts",
     "undo.deleteDartsAndPleats",
     "undo.deleteFabric",
+    "undo.deleteImage",
     "undo.deleteInternalLine",
     "undo.deleteInternalLines",
+    "undo.deleteLogo",
+    "undo.deleteLogos",
     "undo.deleteNotch",
     "undo.deleteNotches",
     "undo.deletePiece",
@@ -124,6 +134,7 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.deletePleats",
     "undo.deletePoint",
     "undo.deletePoints",
+    "undo.deletePrint",
     "undo.deleteSeam",
     "undo.deleteSeams",
     "undo.drawGrainline",
@@ -138,13 +149,17 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.placePiece",
     "undo.placePieces",
     "undo.removeFromAvatar",
+    "undo.renameColorway",
     "undo.renameFabric",
     "undo.renamePiece",
+    "undo.renamePrint",
     "undo.renameProject",
     "undo.resetSegmentAllowance",
     "undo.setFabric",
     "undo.setFoldLine",
+    "undo.setPrint",
     "undo.sewEdges",
+    "undo.switchColorway",
     "undo.unfold",
 ];
 
@@ -159,6 +174,7 @@ pub fn keys() -> Vec<&'static str> {
     keys.extend_from_slice(crate::measure::KEYS);
     keys.extend_from_slice(crate::mannequin::VALUE_KEYS);
     keys.extend_from_slice(crate::darts::VALUE_KEYS);
+    keys.extend_from_slice(crate::print::VALUE_KEYS);
     keys
 }
 

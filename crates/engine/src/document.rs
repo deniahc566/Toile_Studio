@@ -87,6 +87,9 @@
 //! - Version 13 (ticket 46) adds `layer` to a piece and `clothCollision` to the project (see
 //!   `layer.rs`; written only for a piece above layer 0 and a project with the cloth collision
 //!   on). An older file has every piece on layer 0 and the cloth collision off.
+//! - Version 14 (v2 ticket 11) adds `images`, `prints`, `logos`, `colorways` and `colorway` to
+//!   the project and `print` to a piece (see `image.rs`, `print.rs`, `colorway.rs`; each written
+//!   only when there is one). An image's file is base64 in `data`. An older file has none.
 //!
 //! Load: bytes → JSON → check `format` and `version` → migrate an older version one step at a time
 //! ([`MIGRATIONS`]) → the typed project → check it (references, positions, unique IDs). Damaged
@@ -115,7 +118,8 @@
 //! measurements of the older versions; its fixture test is in `mannequin.rs`), 12 (ticket 47: the
 //! `darts` and `pleats` of a piece, default none; its fixture test is in `darts.rs`), 13 (ticket
 //! 46: the `layer` of a piece, default 0, and the project's `clothCollision`, default off; its
-//! fixture test is in `layer.rs`).
+//! fixture test is in `layer.rs`), 14 (v2 ticket 11: images, prints, logos and colorways, default
+//! none; its fixture test is in `print.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -135,7 +139,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 13;
+pub const FILE_VERSION: u32 = 14;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -163,9 +167,11 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 11 → 12 (ticket 47): a piece's `darts` and `pleats` (default: none).
 /// - 12 → 13 (ticket 46): a piece's `layer` (default: 0) and the project's `clothCollision`
 ///   (default: off).
+/// - 13 → 14 (v2 ticket 11): the project's `images`, `prints`, `logos`, `colorways` and
+///   `colorway`, and a piece's `print` (default: none).
 const MIGRATIONS: &[Migration] = &[
     no_change, no_change, no_change, no_change, no_change, no_change, no_change, no_change,
-    no_change, no_change, no_change, no_change,
+    no_change, no_change, no_change, no_change, no_change,
 ];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
@@ -361,12 +367,14 @@ fn check_project(project: &mut Project) -> Result<u64, String> {
     project.check_seams()?;
     project.check_folds()?;
     project.check_fabrics()?;
+    project.check_decorations()?;
     crate::mannequin::check_loaded(&project.mannequin)?;
     let others: Vec<u64> = project
         .seams
         .iter()
         .map(|seam| seam.id.0)
         .chain(project.fabric_ids())
+        .chain(project.decoration_ids())
         .collect();
     for id in others {
         if id == 0 || id > MAX_ID {
@@ -376,6 +384,8 @@ fn check_project(project: &mut Project) -> Result<u64, String> {
             return Err(format!("ID {id} is used two times"));
         }
     }
+    // The colorways follow the pieces, fabrics and prints of the file (colorway.rs).
+    project.tidy_decorations();
     Ok(ids.into_iter().max().unwrap_or(0))
 }
 
@@ -1049,7 +1059,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 13,
+                "version": 14,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1081,7 +1091,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 13,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 14,"),
             "readable: {text}"
         );
     }

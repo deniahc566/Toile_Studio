@@ -1,7 +1,10 @@
 use std::fmt;
 
 use crate::allowance::MAX_ALLOWANCE;
-use crate::id::{DartId, FabricId, InternalLineId, NotchId, PieceId, PleatId, PointId, SeamId};
+use crate::id::{
+    ColorwayId, DartId, FabricId, ImageId, InternalLineId, LogoId, NotchId, PieceId, PleatId,
+    PointId, PrintId, SeamId,
+};
 use crate::mesh_edge::{MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 use crate::message::Message;
 use crate::piece::MIN_SEGMENT_LENGTH;
@@ -104,6 +107,16 @@ pub enum CommandError {
     DartValueNotValid(crate::darts::DartValue),
     /// A seam side only on the legs of a dart or the folds of a pleat: they are sewn already.
     SeamOnDart,
+    // Images, prints, logos and colorways (v2 ticket 11, image.rs, print.rs, colorway.rs).
+    /// An image that cannot go into the project: not a PNG or a JPEG, too large, too many pixels,
+    /// or the project's images are full.
+    ImageNotValid(crate::image::ImageError),
+    ImageNotFound(ImageId),
+    PrintNotFound(PrintId),
+    LogoNotFound(LogoId),
+    ColorwayNotFound(ColorwayId),
+    /// A number of a print or a logo out of its range.
+    PrintValueNotValid(crate::print::PrintValue),
 }
 
 /// The longest piece name, in characters.
@@ -161,6 +174,15 @@ pub const KEYS: &[&str] = &[
     "error.onDartOrPleat",
     "error.dartValueNotValid",
     "error.seamOnDart",
+    "error.imageNotValid",
+    "error.imageTooLarge",
+    "error.imageTooManyPixels",
+    "error.imagesFull",
+    "error.imageNotFound",
+    "error.printNotFound",
+    "error.logoNotFound",
+    "error.colorwayNotFound",
+    "error.printValueNotValid",
 ];
 
 impl CommandError {
@@ -264,6 +286,21 @@ impl CommandError {
                     .text("unit", unit.to_owned())
             }
             Self::SeamOnDart => Message::new("error.seamOnDart"),
+            Self::ImageNotValid(error) => Self::image_message(error),
+            Self::ImageNotFound(image) => id("error.imageNotFound", "image", image.0),
+            Self::PrintNotFound(print) => id("error.printNotFound", "print", print.0),
+            Self::LogoNotFound(logo) => id("error.logoNotFound", "logo", logo.0),
+            Self::ColorwayNotFound(colorway) => {
+                id("error.colorwayNotFound", "colorway", colorway.0)
+            }
+            Self::PrintValueNotValid(value) => {
+                let ([min, max], unit) = value.range();
+                Message::new("error.printValueNotValid")
+                    .key("value", value.key())
+                    .number("min", min)
+                    .number("max", max)
+                    .text("unit", unit.to_owned())
+            }
         }
     }
 }
