@@ -24,7 +24,7 @@ async function readCatalog(name) {
  * The English words that must not show on a Vietnamese screen: the parts of each English text
  * between its values, with a word of 3 or more letters that its Vietnamese text does not have.
  */
-async function englishFragments() {
+export async function englishFragments() {
   const en = await readCatalog('en.ts');
   const vi = await readCatalog('vi.ts');
   assert.ok(en.size > 400 && en.size === vi.size, `the catalogs: ${en.size} and ${vi.size} keys`);
@@ -55,7 +55,7 @@ async function screenText(page) {
 }
 
 /** Fails if an English fragment of the catalog is on the screen (as whole words). */
-async function assertNoEnglish(page, fragments, label) {
+export async function assertNoEnglish(page, fragments, label) {
   const text = await screenText(page);
   const found = fragments.filter((fragment) => {
     const escaped = fragment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -64,8 +64,11 @@ async function assertNoEnglish(page, fragments, label) {
   assert.deepEqual(found, [], `English text on the Vietnamese screen (${label})`);
 }
 
-/** The menu items, buttons, tabs and panel headers whose text does not fit (clipped or cut with an ellipsis). */
-async function clipped(page) {
+/**
+ * The menu items, buttons, tabs and panel headers whose text does not fit (clipped or cut with an
+ * ellipsis). Also used by the checks of the home screen and the design editor (browser-test-home.mjs).
+ */
+export async function clipped(page) {
   return page.evaluate(() => {
     const selectors = [
       '.tl-btn',
@@ -86,6 +89,8 @@ async function clipped(page) {
     for (const element of document.querySelectorAll(selectors.join(','))) {
       const rect = element.getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) continue;
+      // A heading for screen readers only (a 1 px box) shows no text to clip.
+      if (element.closest('.tl-sr-only')) continue;
       if (element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 2) {
         list.push(`${element.tagName.toLowerCase()} "${element.textContent?.trim().slice(0, 40)}" ${element.scrollWidth}>${element.clientWidth}`);
       }
@@ -118,11 +123,15 @@ async function clipped(page) {
 export async function i18nChecks({ check, openApp, waitForStatus, url, axe, shot, canvasInfo, pageXY, afterFrames }) {
   const fragments = await englishFragments();
 
-  /** Opens the app in a context with this browser language; it starts in that language (no project). */
+  /**
+   * Opens the app in a context with this browser language (no project). It starts in that language:
+   * the app starts in Vietnamese (v2, ticket 03) and the harness gives an English context English
+   * as the saved choice.
+   */
   const open = (locale, options = {}) =>
     openApp({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, ...options, locale }, url, locale.startsWith('vi') ? 'Không có dự án' : 'No project');
 
-  await check('Vietnamese (ticket 39): the first start follows the browser (Fraunces and IBM Plex load their Vietnamese files); the switch changes the language at once and it stays after a reload', async () => {
+  await check('Vietnamese (ticket 39): the first start is in Vietnamese, also in an English browser (v2, ticket 03); Fraunces and IBM Plex load their Vietnamese files; the switch changes the language at once and it stays after a reload', async () => {
     const { context, page, problems } = await open('vi-VN');
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'vi');
     // The empty state's title is in Fraunces and the window in IBM Plex: their Vietnamese files load.
@@ -148,7 +157,12 @@ export async function i18nChecks({ check, openApp, waitForStatus, url, axe, shot
     await waitForStatus(page, 'No project');
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
     await context.close();
-    // An English browser starts in English; the switch gives Vietnamese, and a reload keeps it.
+    // An English browser on a new device also starts in Vietnamese (the first language of v2).
+    const first = await openApp({ viewport: { width: 1280, height: 800 }, locale: 'en-US', firstStart: true }, url, 'Không có dự án');
+    assert.equal(await first.page.evaluate(() => document.documentElement.lang), 'vi');
+    assert.deepEqual(first.problems, []);
+    await first.context.close();
+    // With English chosen, the switch gives Vietnamese, and a reload keeps it.
     const english = await open('en-US');
     assert.equal(await english.page.evaluate(() => document.documentElement.lang), 'en');
     await chooseSetting(english.page, 'Tiếng Việt');

@@ -139,6 +139,31 @@ Words of the knit presets' source texts. No Vietnamese source was checked: the u
 | check (a value against a measurement) | kiểm chứng | common word; no source checked |
 | patent application | đơn sáng chế | plain words (the law's term is "đơn đăng ký sáng chế"); no source checked |
 
+### Terms added for v2 ticket 03: the home screen and the design editor (2026-12-20)
+
+No Vietnamese source was checked (no web access): the user should review them. "Chi tiết" stays the pattern piece, so a *detail* of a design (a collar, a sleeve, a pocket) is "bộ phận".
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| template (a garment to start a design from) | mẫu thiết kế | plain words; "mẫu" is a sample or a pattern in the trade |
+| detail (a collar, sleeve, pocket, ruffle that you add to a design) | bộ phận | plain words; not "chi tiết" (a pattern piece) |
+| print (a repeat pattern on a fabric), logo | hoạ tiết, logo | common words (QĐ 1989: "hoạ") |
+| uploads (your own pictures) | Tải lên | common word |
+| the library (the left bar of the design editor: Templates, Details, Fabrics, Prints, Avatar, Uploads) | thư viện | common word; not "Vải mẫu", which is the fabric library |
+| Home (the home screen) | Trang chủ | common word |
+| Advanced (the MVP's pattern editor) | Nâng cao | common word |
+| editor | trình chỉnh sửa | common word |
+| toolbar | thanh công cụ | common word |
+| design (a garment in a project), "Options: Design" | thiết kế, "Tuỳ chọn: Thiết kế" | common words |
+| T-shirt; blank pattern | áo thun; rập trống | common words (hydrashop.vn and shops: "áo thun") |
+| Soon | Sắp có | common words |
+| later version | phiên bản sau | common words |
+| ruffle, collar, sleeve, pocket | bèo, cổ áo, tay áo, túi | textbooks and shops |
+| colorway | phối màu | plain words; no source checked |
+| fabric look (the surface of a fabric) | bề mặt vải | plain words |
+| scale (of a print) | tỉ lệ | common word |
+| Show: 3D, Pattern, Both | Hiển thị: 3D, Rập, Cả hai | common words |
+
 Tone marks: the Ministry of Education's spelling rule for textbooks (Quyết định 1989/QĐ-BGDĐT, 2018) puts the mark on the main vowel: "hoà", "quý hoá", "thuỷ thủ". Toile writes "xoá", "hoà", "thuỷ".
 Numbers: iPadOS in Vietnamese writes "48,02 GB" and "12,9 inch" (a decimal comma, a space before the unit); Toile does the same.
 

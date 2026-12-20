@@ -50,7 +50,7 @@ The pivot combines made-to-measure (a pattern that fits) and fashion mockups (im
 |---|---|
 | Q1 | Main way to design: template, then drag-and-drop details, then edit on the 3D garment. |
 | Q2 | 3D is the main view; the 2D pattern is a secondary layer. |
-| Q3 | First templates: T-shirt, shirt, skirt, dress; about 12 details. Women's body first, men's later. |
+| Q3 | First templates: T-shirt, shirt, skirt, dress; about 12 details. Women's body first; the men's body right after (ticket 16, decided 2026-12-20). |
 | Q4 | Drafting method: the common methods of Vietnamese sewing books, with a source for each formula (a formula without a reachable source is marked "assumed" for review). |
 | Q5 | MVP outputs: pattern PDF with sizes S–XL, mockup images in 3 views, tech pack with flats. DXF for factories comes later. |
 | Q6 | A collection (several designs in one project) is in the MVP. |
@@ -88,7 +88,7 @@ Vietnamese is the default language; English stays available.
 - brand kit;
 - DXF import or export for factories;
 - AI;
-- the men's and children's bodies;
+- the children's bodies (the men's body is ticket 16, in the MVP since 2026-12-20);
 - trousers, jackets and áo dài (after the first four templates).
 
 ## Risks

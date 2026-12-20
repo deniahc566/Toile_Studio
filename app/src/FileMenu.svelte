@@ -17,7 +17,7 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
   import { designTemplates, sizeCharts, type DesignTemplate } from './generated/toile_web.js';
   import OpenProjectDialog from './OpenProjectDialog.svelte';
   import type { EngineStore } from './engine.svelte.js';
-  import { exportFile, exportGlbFile } from './export.js';
+  import { exportFile, exportGltf as exportGltfFile } from './export.js';
   import type { ProjectSession } from './projects.svelte.js';
   import { modShortcutLabel } from './shortcuts.js';
   import { errorText, t } from './i18n/i18n.svelte.js';
@@ -70,13 +70,7 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
 
   async function exportGltf(avatar: boolean) {
     if (!viewport || !project) return;
-    try {
-      const bytes = await viewport.exportGlb(avatar);
-      await exportGlbFile(bytes, project.name);
-    } catch (error) {
-      console.error(error);
-      toast(errorText(error, 'file.exportGltfFailed'), { tone: 'danger' });
-    }
+    await exportGltfFile(viewport, project.name, avatar, (error) => toast(errorText(error, 'file.exportGltfFailed'), { tone: 'danger' }));
   }
 </script>
 
