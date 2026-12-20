@@ -61,7 +61,7 @@ The new design-system artifact "Toile" is slug `501ce70c-32e1-4584-b617-75670886
 
 ## Order of work (v2, 2026-12-20)
 
-1. Running: v2 01 (templates and the T-shirt), 03 (the new home and editor), 11 (fabric look, prints, logos, colorways).
+1. Stopped mid-work on 2026-12-20 (to change model and effort); unfinished, unchecked work is on `wip/v2-01` (template format, evaluator, T-shirt, size chart: about 3 900 lines), `wip/v2-03` (new home and editor: about 2 700 lines) and `wip/v2-11` (fabric looks, prints, logos, glTF textures: about 4 600 lines). Each is based on 7a807f8. Continue each from its branch: read its ticket and `git diff 7a807f8..wip/v2-NN`.
 2. After 01: 02, 04, 05, 09; then 06, 07, 08, 10, 12, 13, 14, 15 as their blockers merge.
 3. MVP 22 with the user (iPad, iPadOS 17.5.1): 40 and 41 are live.
 4. Review with the user: the glossary rows added in ticket 39.
