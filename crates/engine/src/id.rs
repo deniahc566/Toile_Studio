@@ -44,6 +44,11 @@ pub struct DartId(pub u64);
 #[serde(transparent)]
 pub struct PleatId(pub u64);
 
+/// The ID of a design of the project (v2 ticket 01). Wire format: a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct DesignId(pub u64);
+
 /// Gives new IDs: one counter for all kinds, so an ID is unique in the session. The engine keeps
 /// it outside the project and the undo history, so undo does not make an ID free again.
 #[derive(Debug, Clone)]
@@ -96,8 +101,12 @@ impl IdSource {
         PleatId(self.take())
     }
 
+    pub(crate) fn design(&mut self) -> DesignId {
+        DesignId(self.take())
+    }
+
     /// The ID that the next `piece()`, `point()`, `seam()`, `line()`, `notch()`, `fabric()`,
-    /// `dart()` or `pleat()` gives. A project file keeps it.
+    /// `dart()`, `pleat()` or `design()` gives. A project file keeps it.
     pub(crate) fn next(&self) -> u64 {
         self.next
     }

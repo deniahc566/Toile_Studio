@@ -1,0 +1,771 @@
+//! Drafting: a template, option values and body measurements → the pieces and seams of the
+//! garment ([`Drafted`]). Deterministic: the same inputs give the same numbers.
+//!
+//! The nodes (measurements, options, values, points, edge lengths) are evaluated in the order of
+//! their dependencies (checked when the template loads, `mod.rs`). Then each piece is built in
+//! centimetres from its points and curves, mirrored for a mirrored copy, laid out left to right
+//! (no two pieces overlap on the pattern) and given in millimetres, the engine's unit.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use toile_avatar::Measurements;
+
+use super::expr::{EvalError, Expr};
+use super::{
+    CurveDef, Node, OptionKind, PieceDef, PlacementDef, Quantity, SourceRef, Template,
+    TemplateError, TemplateErrorKind, error, span,
+};
+use crate::geometry::{Point, cubic_length};
+use crate::placement::Placement;
+
+/// The room between two pieces on the pattern, cm.
+const LAYOUT_GAP: f64 = 5.0;
+
+/// An option value in a design's recipe: a number (cm) or a choice. Wire and file format: a
+/// number or a text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum OptionValue {
+    Number(f64),
+    Choice(String),
+}
+
+/// An option of a template with its value for a recipe: what the Design panel shows.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedOption {
+    pub name: String,
+    #[serde(flatten)]
+    pub kind: ResolvedOptionKind,
+    /// True if the recipe sets it; false: the default.
+    pub set: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ResolvedOptionKind {
+    Choice {
+        choices: Vec<String>,
+        value: String,
+        default: String,
+    },
+    /// cm. The default is in the range (a default formula out of it is brought to its end).
+    Number {
+        value: f64,
+        min: f64,
+        max: f64,
+        default: f64,
+        step: f64,
+    },
+}
+
+/// One drafting step (for the formula view, v2 ticket 14): a measurement, an option, a value, a
+/// point or an edge length, in the order of the dependencies, with its formula and source.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Step {
+    pub name: String,
+    /// "measurement", "option", "value", "point" or "edge".
+    pub kind: &'static str,
+    /// The formulas as written: one (a value), two (a point: x and y), none (an input, an edge).
+    pub formulas: Vec<String>,
+    pub value: StepValue,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<SourceRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum StepValue {
+    Number(f64),
+    Choice(String),
+    Point { x: f64, y: f64 },
+}
+
+/// The garment of a template for one recipe: its options as resolved, the drafting steps, and
+/// the pieces and seams in mm.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drafted {
+    pub options: Vec<ResolvedOption>,
+    pub steps: Vec<Step>,
+    pub pieces: Vec<DraftedPiece>,
+    pub seams: Vec<DraftedSeam>,
+}
+
+/// One cut piece, ready for the engine (mm, y down, clockwise on the screen).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DraftedPiece {
+    /// The cut piece's key (the copy's key; the piece's key for a piece without copies).
+    pub key: String,
+    /// The template piece's key.
+    pub piece: String,
+    /// True for the mirror image of the template piece (the other one of a pair).
+    pub mirror: bool,
+    /// The outline points with their template names, in outline order.
+    pub points: Vec<(String, Point)>,
+    /// For each segment (from point i to point i + 1, the last to the first): the two handles of
+    /// a curve (absolute positions), or `None` for a line.
+    pub curves: Vec<Option<(Point, Point)>>,
+    /// The fold segment's index.
+    pub fold: Option<usize>,
+    /// The seam allowance of the piece, mm, and of single segments (by index).
+    pub allowance: f64,
+    pub segment_allowances: Vec<(usize, f64)>,
+    /// Notches: a segment's index and the fraction of its arc length.
+    pub notches: Vec<(usize, f64)>,
+    /// The grain angle, degrees (as `Command::SetGrainAngle`).
+    pub grain: f64,
+    /// The library fabric (a preset key).
+    pub fabric: Option<String>,
+    pub placement: Option<Placement>,
+}
+
+/// One side of a drafted seam: the span of a piece's outline from point index `from` to `to` in
+/// outline order, on the drawn or the mirrored half; `forward`: the side runs from `from` to
+/// `to`, else from `to` to `from`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DraftedSide {
+    pub piece: usize,
+    pub from: usize,
+    pub to: usize,
+    pub mirrored: bool,
+    pub forward: bool,
+}
+
+/// A drafted seam: the start of side A is sewn to the start of side B.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DraftedSeam {
+    pub a: DraftedSide,
+    pub b: DraftedSide,
+}
+
+/// The value of a node.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Val {
+    Number(f64),
+    Choice(usize),
+    Point(Point),
+}
+
+/// The values while drafting.
+struct State<'a> {
+    template: &'a Template,
+    values: BTreeMap<NodeKey, Val>,
+}
+
+/// A node as an ordered key (for the map of values).
+type NodeKey = (u8, usize, usize);
+
+fn key(node: Node) -> NodeKey {
+    match node {
+        Node::Measurement(i) => (0, i, 0),
+        Node::Option(i) => (1, i, 0),
+        Node::Value(i) => (2, i, 0),
+        Node::Point(i) => (3, i, 0),
+        Node::Edge(p, e) => (4, p, e),
+    }
+}
+
+impl State<'_> {
+    fn number(&self, name: &str) -> Result<f64, String> {
+        let template = self.template;
+        if let Some((base, member)) = name.split_once('.')
+            && (member == "x" || member == "y")
+            && let Some(node @ Node::Point(_)) = template.names.get(base)
+        {
+            return match self.values.get(&key(*node)) {
+                Some(Val::Point(p)) => Ok(if member == "x" { p.x } else { p.y }),
+                _ => Err(name.to_owned()),
+            };
+        }
+        match template
+            .names
+            .get(name)
+            .and_then(|node| self.values.get(&key(*node)))
+        {
+            Some(Val::Number(n)) => Ok(*n),
+            _ => Err(name.to_owned()),
+        }
+    }
+
+    fn eval(&self, quantity: &Quantity, at: &str) -> Result<f64, TemplateError> {
+        let expr: &Expr = match quantity {
+            Quantity::Formula { expr, .. } => expr,
+            Quantity::Table { by, entries } => {
+                let chosen = match self
+                    .template
+                    .names
+                    .get(by.as_str())
+                    .and_then(|n| self.values.get(&key(*n)))
+                {
+                    Some(Val::Choice(c)) => *c,
+                    _ => return Err(error(at, TemplateErrorKind::UnknownName(by.clone()))),
+                };
+                &entries[chosen].expr
+            }
+        };
+        expr.eval(&mut |name| self.number(name))
+            .map_err(|e| match e {
+                EvalError::Name(name) => error(at, TemplateErrorKind::UnknownName(name)),
+                EvalError::Math(math) => error(at, TemplateErrorKind::Math(math)),
+            })
+    }
+
+    fn point(&self, index: usize) -> Point {
+        match self.values.get(&key(Node::Point(index))) {
+            Some(Val::Point(p)) => *p,
+            _ => unreachable!("the points are evaluated before the pieces"),
+        }
+    }
+
+    /// The handles of a curve from `a` to `b` (cm).
+    fn curve(
+        &self,
+        curve: &CurveDef,
+        a: Point,
+        b: Point,
+        at: &str,
+    ) -> Result<(Point, Point), TemplateError> {
+        let chord = a.distance(b);
+        let start = self
+            .eval(&curve.start, &format!("{at}.start"))?
+            .to_radians();
+        let end = self.eval(&curve.end, &format!("{at}.end"))?.to_radians();
+        let length = |q: &Option<Quantity>, field: &str| -> Result<f64, TemplateError> {
+            let value = match q {
+                Some(q) => self.eval(q, &format!("{at}.{field}"))?,
+                None => chord / 3.0,
+            };
+            if value > 0.0 {
+                Ok(value)
+            } else {
+                Err(error(
+                    format!("{at}.{field}"),
+                    TemplateErrorKind::Invalid(format!(
+                        "a handle length is above 0 (it is {value:.3})"
+                    )),
+                ))
+            }
+        };
+        let (l0, l1) = (
+            length(&curve.start_length, "startLength")?,
+            length(&curve.end_length, "endLength")?,
+        );
+        Ok((
+            Point::new(a.x + l0 * start.cos(), a.y + l0 * start.sin()),
+            Point::new(b.x - l1 * end.cos(), b.y - l1 * end.sin()),
+        ))
+    }
+
+    /// The length of a segment of a piece (cm).
+    fn segment_length(&self, piece: &PieceDef, index: usize) -> Result<f64, TemplateError> {
+        let entry = &piece.outline[index];
+        let next = &piece.outline[(index + 1) % piece.outline.len()];
+        let (a, b) = (self.point(entry.index), self.point(next.index));
+        Ok(match &entry.curve {
+            None => a.distance(b),
+            Some(curve) => {
+                let at = format!("pieces.{}.outline.{}.curve", piece.key, entry.point);
+                let (c1, c2) = self.curve(curve, a, b, &at)?;
+                cubic_length(a, c1, c2, b)
+            }
+        })
+    }
+}
+
+impl Template {
+    /// Drafts the garment for these measurements (cm) and option values (the options that are
+    /// not given take their defaults). Errors say which formula and why, or which option value
+    /// the template does not take.
+    pub fn draft(
+        &self,
+        measurements: &Measurements,
+        options: &BTreeMap<String, OptionValue>,
+    ) -> Result<Drafted, TemplateError> {
+        if let Some(name) = options.keys().find(|name| self.option(name).is_none()) {
+            return Err(error(
+                format!("options.{name}"),
+                TemplateErrorKind::OptionNotValid(format!("the template has no option '{name}'")),
+            ));
+        }
+        let mut state = State {
+            template: self,
+            values: BTreeMap::new(),
+        };
+        let mut resolved = Vec::new();
+        let mut steps = Vec::new();
+        for &node in &self.order {
+            let value = match node {
+                Node::Measurement(i) => {
+                    let measurement = self.measurements[i];
+                    let value = measurements.get(measurement);
+                    steps.push(Step {
+                        name: measurement.name().to_owned(),
+                        kind: "measurement",
+                        formulas: Vec::new(),
+                        value: StepValue::Number(value),
+                        source: None,
+                    });
+                    Val::Number(value)
+                }
+                Node::Option(i) => {
+                    let (option, value) =
+                        self.resolve_option(&state, i, options.get(&self.options[i].name))?;
+                    steps.push(Step {
+                        name: option.name.clone(),
+                        kind: "option",
+                        formulas: Vec::new(),
+                        value: match &option.kind {
+                            ResolvedOptionKind::Choice { value, .. } => {
+                                StepValue::Choice(value.clone())
+                            }
+                            ResolvedOptionKind::Number { value, .. } => StepValue::Number(*value),
+                        },
+                        source: None,
+                    });
+                    resolved.push((i, option));
+                    value
+                }
+                Node::Value(i) => {
+                    let def = &self.values[i];
+                    let value = state.eval(&def.value, &format!("values.{}.value", def.name))?;
+                    steps.push(Step {
+                        name: def.name.clone(),
+                        kind: "value",
+                        formulas: vec![def.value.text()],
+                        value: StepValue::Number(value),
+                        source: Some(
+                            table_source(&state, &def.value).unwrap_or_else(|| def.source.clone()),
+                        ),
+                    });
+                    Val::Number(value)
+                }
+                Node::Point(i) => {
+                    let def = &self.points[i];
+                    let at = format!("points.{}", def.name);
+                    let x = state.eval(&def.x, &format!("{at}.x"))?;
+                    let y = state.eval(&def.y, &format!("{at}.y"))?;
+                    steps.push(Step {
+                        name: def.name.clone(),
+                        kind: "point",
+                        formulas: vec![def.x.text(), def.y.text()],
+                        value: StepValue::Point { x, y },
+                        source: Some(def.source.clone()),
+                    });
+                    Val::Point(Point::new(x, y))
+                }
+                Node::Edge(p, e) => {
+                    let piece = &self.pieces[p];
+                    let edge = &piece.edges[e];
+                    let mut length = 0.0;
+                    for index in span(edge.from, edge.to, piece.outline.len()) {
+                        length += state.segment_length(piece, index)?;
+                    }
+                    steps.push(Step {
+                        name: format!("{}.{}", piece.key, edge.name),
+                        kind: "edge",
+                        formulas: Vec::new(),
+                        value: StepValue::Number(length),
+                        source: None,
+                    });
+                    Val::Number(length)
+                }
+            };
+            state.values.insert(key(node), value);
+        }
+        resolved.sort_by_key(|(i, _)| *i);
+        let options = resolved.into_iter().map(|(_, option)| option).collect();
+
+        // The pieces in cm, each in its own frame; then laid out and in mm.
+        let mut pieces = Vec::new();
+        for piece in &self.pieces {
+            for copy in &piece.copies {
+                pieces.push(self.build_piece(
+                    &state,
+                    piece,
+                    copy.mirror,
+                    copy.placement.as_ref(),
+                    &copy.key,
+                )?);
+            }
+        }
+        layout(&mut pieces);
+        let seams = self.build_seams(&pieces);
+        for piece in &mut pieces {
+            scale(piece, 10.0);
+        }
+        Ok(Drafted {
+            options,
+            steps,
+            pieces,
+            seams,
+        })
+    }
+
+    fn resolve_option(
+        &self,
+        state: &State,
+        index: usize,
+        given: Option<&OptionValue>,
+    ) -> Result<(ResolvedOption, Val), TemplateError> {
+        let option = &self.options[index];
+        let at = format!("options.{}", option.name);
+        let not_valid = |text: String| error(&at, TemplateErrorKind::OptionNotValid(text));
+        match &option.kind {
+            OptionKind::Choice { choices, default } => {
+                let value = match given {
+                    None => default.clone(),
+                    Some(OptionValue::Choice(choice)) if choices.contains(choice) => choice.clone(),
+                    Some(other) => {
+                        return Err(not_valid(format!(
+                            "{} is not a choice of '{}' ({})",
+                            describe(other),
+                            option.name,
+                            choices.join(", ")
+                        )));
+                    }
+                };
+                let chosen = choices.iter().position(|c| *c == value).expect("a choice");
+                Ok((
+                    ResolvedOption {
+                        name: option.name.clone(),
+                        kind: ResolvedOptionKind::Choice {
+                            choices: choices.clone(),
+                            value,
+                            default: default.clone(),
+                        },
+                        set: given.is_some(),
+                    },
+                    Val::Choice(chosen),
+                ))
+            }
+            OptionKind::Number {
+                min,
+                max,
+                default,
+                step,
+            } => {
+                let min = state.eval(min, &format!("{at}.min"))?;
+                let max = state.eval(max, &format!("{at}.max"))?;
+                if min > max {
+                    return Err(error(
+                        &at,
+                        TemplateErrorKind::Invalid(format!(
+                            "the range is empty: from {min:.2} to {max:.2} cm"
+                        )),
+                    ));
+                }
+                let default = state
+                    .eval(default, &format!("{at}.default"))?
+                    .clamp(min, max);
+                let value = match given {
+                    None => default,
+                    Some(OptionValue::Number(n))
+                        if n.is_finite() && *n >= min - 1e-9 && *n <= max + 1e-9 =>
+                    {
+                        n.clamp(min, max)
+                    }
+                    Some(other) => {
+                        return Err(not_valid(format!(
+                            "{} is not a number from {} to {} cm",
+                            describe(other),
+                            round(min),
+                            round(max)
+                        )));
+                    }
+                };
+                Ok((
+                    ResolvedOption {
+                        name: option.name.clone(),
+                        kind: ResolvedOptionKind::Number {
+                            value,
+                            min,
+                            max,
+                            default,
+                            step: *step,
+                        },
+                        set: given.is_some(),
+                    },
+                    Val::Number(value),
+                ))
+            }
+        }
+    }
+
+    /// One cut piece in cm, in its template frame (mirrored for a mirrored copy).
+    fn build_piece(
+        &self,
+        state: &State,
+        piece: &PieceDef,
+        mirror: bool,
+        placement: Option<&PlacementDef>,
+        key: &str,
+    ) -> Result<DraftedPiece, TemplateError> {
+        let at = format!("pieces.{}", piece.key);
+        let n = piece.outline.len();
+        let points: Vec<(String, Point)> = piece
+            .outline
+            .iter()
+            .map(|e| (e.point.clone(), state.point(e.index)))
+            .collect();
+        for i in 0..n {
+            let (a, b) = (points[i].1, points[(i + 1) % n].1);
+            if a.distance(b) < 1e-3 {
+                return Err(error(
+                    format!("{at}.outline"),
+                    TemplateErrorKind::Invalid(format!(
+                        "the points {} and {} are at the same place ({:.2}, {:.2})",
+                        points[i].0,
+                        points[(i + 1) % n].0,
+                        a.x,
+                        a.y
+                    )),
+                ));
+            }
+        }
+        let area = 0.5
+            * (0..n)
+                .map(|i| {
+                    let (a, b) = (points[i].1, points[(i + 1) % n].1);
+                    a.x * b.y - b.x * a.y
+                })
+                .sum::<f64>();
+        if area <= 0.0 {
+            return Err(error(
+                format!("{at}.outline"),
+                TemplateErrorKind::Invalid(
+                    "the outline goes counterclockwise on the screen: list its points clockwise (y is down)".into(),
+                ),
+            ));
+        }
+        let mut curves = Vec::with_capacity(n);
+        for (i, entry) in piece.outline.iter().enumerate() {
+            curves.push(match &entry.curve {
+                None => None,
+                Some(curve) => {
+                    let (a, b) = (points[i].1, points[(i + 1) % n].1);
+                    Some(state.curve(
+                        curve,
+                        a,
+                        b,
+                        &format!("{at}.outline.{}.curve", entry.point),
+                    )?)
+                }
+            });
+        }
+        let mut segment_allowances = Vec::new();
+        for &(edge, width) in &piece.edge_allowances {
+            let edge = &piece.edges[edge];
+            for index in span(edge.from, edge.to, n) {
+                segment_allowances.push((index, width * 10.0));
+            }
+        }
+        let mut notches = Vec::new();
+        for (k, notch) in piece.notches.iter().enumerate() {
+            let at_notch = format!("{at}.notches[{k}].at");
+            let distance = state.eval(&notch.at, &at_notch)?;
+            let edge = &piece.edges[notch.edge];
+            let segments = span(edge.from, edge.to, n);
+            let mut walked = 0.0;
+            let mut placed = None;
+            for &index in &segments {
+                let length = state.segment_length(piece, index)?;
+                if distance <= walked + length + 1e-9 {
+                    placed = Some((index, ((distance - walked) / length).clamp(0.0, 1.0)));
+                    break;
+                }
+                walked += length;
+            }
+            match placed {
+                Some(p) if distance >= -1e-9 => notches.push(p),
+                _ => {
+                    return Err(error(
+                        at_notch,
+                        TemplateErrorKind::Invalid(format!(
+                            "{distance:.2} cm is not on the edge '{}' ({walked:.2} cm long)",
+                            edge.name
+                        )),
+                    ));
+                }
+            }
+        }
+        let mut drafted = DraftedPiece {
+            key: key.to_owned(),
+            piece: piece.key.clone(),
+            mirror: false,
+            points,
+            curves,
+            fold: piece.fold,
+            allowance: piece.allowance * 10.0,
+            segment_allowances,
+            notches,
+            grain: piece.grain,
+            fabric: piece.fabric.clone().or_else(|| self.fabric.clone()),
+            placement: placement.map(|p| {
+                let mut placement = Placement::at(&p.point);
+                if let Some(offset) = p.offset {
+                    placement.offset = offset * 10.0;
+                }
+                placement.shift = Point::new(p.shift[0] * 10.0, p.shift[1] * 10.0);
+                placement
+            }),
+        };
+        if mirror {
+            mirror_piece(&mut drafted);
+        }
+        Ok(drafted)
+    }
+
+    /// The seams as spans of the drafted pieces (in the order of `pieces`: each template piece's
+    /// copies in order).
+    fn build_seams(&self, pieces: &[DraftedPiece]) -> Vec<DraftedSeam> {
+        let index_of = |piece: usize, copy: usize| -> usize {
+            self.pieces[..piece]
+                .iter()
+                .map(|p| p.copies.len())
+                .sum::<usize>()
+                + copy
+        };
+        let side = |s: &super::SideDef| -> DraftedSide {
+            let def = &self.pieces[s.piece];
+            let edge = &def.edges[s.edge];
+            let index = index_of(s.piece, s.copy);
+            let n = def.outline.len();
+            let (from, to, forward) = if pieces[index].mirror {
+                // A mirrored copy's outline runs the other way: the edge's segments are the
+                // span from the image of `to` to the image of `from`, run backward.
+                let image = |i: usize| if i == 0 { 0 } else { n - i };
+                (image(edge.to), image(edge.from), false)
+            } else {
+                (edge.from, edge.to, true)
+            };
+            DraftedSide {
+                piece: index,
+                from,
+                to,
+                mirrored: s.mirrored,
+                forward: forward != s.reverse,
+            }
+        };
+        self.seams
+            .iter()
+            .map(|seam| DraftedSeam {
+                a: side(&seam.a),
+                b: side(&seam.b),
+            })
+            .collect()
+    }
+}
+
+/// The source of the chosen entry of a table, if it has its own.
+fn table_source(state: &State, quantity: &Quantity) -> Option<SourceRef> {
+    let Quantity::Table { by, entries } = quantity else {
+        return None;
+    };
+    let node = state.template.names.get(by.as_str())?;
+    match state.values.get(&key(*node)) {
+        Some(Val::Choice(c)) => entries[*c].source.clone(),
+        _ => None,
+    }
+}
+
+fn describe(value: &OptionValue) -> String {
+    match value {
+        OptionValue::Number(n) => format!("{n}"),
+        OptionValue::Choice(c) => format!("'{c}'"),
+    }
+}
+
+/// A number for a message: two decimals at most.
+fn round(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
+/// The mirror image (x → −x) of a piece, with its outline clockwise again: the first point stays
+/// first and the others go in the opposite order.
+fn mirror_piece(piece: &mut DraftedPiece) {
+    let n = piece.points.len();
+    let flip = |p: Point| Point::new(-p.x, p.y);
+    // New point k is old point image(k); new segment k is old segment n − 1 − k, reversed.
+    let image = |k: usize| if k == 0 { 0 } else { n - k };
+    let points: Vec<(String, Point)> = (0..n)
+        .map(|k| {
+            let (name, p) = &piece.points[image(k)];
+            (name.clone(), flip(*p))
+        })
+        .collect();
+    let curves = (0..n)
+        .map(|k| piece.curves[n - 1 - k].map(|(c1, c2)| (flip(c2), flip(c1))))
+        .collect();
+    piece.points = points;
+    piece.curves = curves;
+    piece.fold = piece.fold.map(|f| n - 1 - f);
+    for (segment, _) in &mut piece.segment_allowances {
+        *segment = n - 1 - *segment;
+    }
+    for (segment, fraction) in &mut piece.notches {
+        *segment = n - 1 - *segment;
+        *fraction = 1.0 - *fraction;
+    }
+    piece.grain = -piece.grain + 0.0;
+    piece.mirror = true;
+}
+
+/// The reflection of `p` across the line through `a` and `b`.
+fn reflect(p: Point, a: Point, b: Point) -> Point {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let length2 = dx * dx + dy * dy;
+    let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2;
+    let foot = Point::new(a.x + t * dx, a.y + t * dy);
+    Point::new(2.0 * foot.x - p.x, 2.0 * foot.y - p.y)
+}
+
+/// The box around a piece's outline and handles (with its mirrored half if it is folded), cm.
+fn bounds(piece: &DraftedPiece) -> (Point, Point) {
+    let mut all: Vec<Point> = piece.points.iter().map(|(_, p)| *p).collect();
+    all.extend(piece.curves.iter().flatten().flat_map(|(a, b)| [*a, *b]));
+    if let Some(f) = piece.fold {
+        let n = piece.points.len();
+        let (a, b) = (piece.points[f].1, piece.points[(f + 1) % n].1);
+        let mirrored: Vec<Point> = all.iter().map(|p| reflect(*p, a, b)).collect();
+        all.extend(mirrored);
+    }
+    let mut min = Point::new(f64::INFINITY, f64::INFINITY);
+    let mut max = Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for p in all {
+        min = Point::new(min.x.min(p.x), min.y.min(p.y));
+        max = Point::new(max.x.max(p.x), max.y.max(p.y));
+    }
+    (min, max)
+}
+
+/// Puts the pieces in a row from left to right, their tops at y = 0, [`LAYOUT_GAP`] apart (cm).
+fn layout(pieces: &mut [DraftedPiece]) {
+    let mut cursor = 0.0;
+    for piece in pieces {
+        let (min, max) = bounds(piece);
+        let delta = Point::new(cursor - min.x, -min.y);
+        let shift = |p: &mut Point| *p = Point::new(p.x + delta.x, p.y + delta.y);
+        for (_, p) in &mut piece.points {
+            shift(p);
+        }
+        for (a, b) in piece.curves.iter_mut().flatten() {
+            shift(a);
+            shift(b);
+        }
+        cursor += max.x - min.x + LAYOUT_GAP;
+    }
+}
+
+/// cm → mm for the geometry (the allowances and placements are in mm already).
+fn scale(piece: &mut DraftedPiece, factor: f64) {
+    let s = |p: &mut Point| *p = Point::new(p.x * factor, p.y * factor);
+    for (_, p) in &mut piece.points {
+        s(p);
+    }
+    for (a, b) in piece.curves.iter_mut().flatten() {
+        s(a);
+        s(b);
+    }
+}

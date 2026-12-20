@@ -46,6 +46,7 @@ pub mod redo;
 pub mod sample;
 mod seam;
 mod snapshot;
+pub mod template;
 
 pub use allowance::{
     AllowanceSnapshot, CuttingLine, DEFAULT_ALLOWANCE, EXPORT_TOLERANCE, MAX_ALLOWANCE,
@@ -767,9 +768,10 @@ mod tests {
                         bust: 92.0,
                         waist: 74.5,
                         hip: 100.0,
+                        ..Measurements::DEFAULT
                     },
                 },
-                json!({ "type": "setMannequin", "mannequin": { "height": 168.0, "bust": 92.0, "waist": 74.5, "hip": 100.0 } }),
+                json!({ "type": "setMannequin", "mannequin": { "height": 168.0, "bust": 92.0, "waist": 74.5, "hip": 100.0, "neck": 34.0, "shoulder": 38.0, "backLength": 41.0, "armLength": 59.0 } }),
             ),
             (Command::BeginGesture, json!({ "type": "beginGesture" })),
             (Command::CommitGesture, json!({ "type": "commitGesture" })),
