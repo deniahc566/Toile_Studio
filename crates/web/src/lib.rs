@@ -13,6 +13,7 @@ mod cloth_drag;
 mod cloth_wire;
 mod cloth_worker;
 mod cpu_cloth;
+mod design;
 mod document;
 mod export;
 mod fabric;
@@ -198,6 +199,12 @@ export type Command =
   /** Put pieces on a layer (ticket 46; 0 to 9): where pieces of the cloth overlap, a piece of a higher layer stays outside one of a lower layer. One undo step. */
   | { type: "setPieceLayer"; pieces: PieceId[]; layer: number }
   | { type: "setClothCollision"; on: boolean }
+  /** Add a design from a built-in template (v2 ticket 01; designTemplates()): its pieces and seams, placed on the avatar, with the template's fabric, drafted for `size` with `options` (the others: their defaults). The mannequin gets the size's measurements. One undo step. */
+  | { type: "addDesign"; template: string; size: DesignSize; options?: Record<string, OptionValue>; names: DesignNames }
+  /** Draft a design for another size: its pieces and seams are made again; the mannequin gets the size. One undo step. */
+  | { type: "setDesignSize"; design: DesignId; size: DesignSize }
+  /** Set one option of a design (value null: the default): its pieces and seams are made again. One undo step. */
+  | { type: "setDesignOption"; design: DesignId; option: string; value?: OptionValue | null }
   /** The seam allowance of pieces, mm (ticket 07; 0 to 100, 0: none). One undo step. */
   | { type: "setAllowance"; pieces: PieceId[]; width: number }
   /** Give outline segments (by their start points) a seam allowance of their own, mm, or (width null) their piece's again. One undo step. */
@@ -244,6 +251,8 @@ export interface ProjectSnapshot {
   mannequin: Mannequin;
   /** Whether the cloth collides with itself and its other pieces (ticket 46; on by default). */
   clothCollision: boolean;
+  /** The designs (v2 ticket 01), in the order they were made. */
+  designs: DesignSnapshot[];
 }
 
 /** The mannequin's measurements, cm (ticket 44; toile_avatar::Measurements). Ranges: mannequinRanges(). */
@@ -252,6 +261,14 @@ export interface Mannequin {
   bust: number;
   waist: number;
   hip: number;
+  /** Around the base of the neck (v2 ticket 01; the body does not follow it yet). */
+  neck: number;
+  /** Across the back from one shoulder point to the other. */
+  shoulder: number;
+  /** Down the back from the neck bone to the waist. */
+  backLength: number;
+  /** From the shoulder point over the bent elbow to the wrist. */
+  armLength: number;
 }
 
 /** A fabric of the project (ticket 18). */

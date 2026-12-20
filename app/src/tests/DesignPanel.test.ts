@@ -1,0 +1,82 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { flushSync } from 'svelte';
+import { toasts } from '@toile/ui';
+import DesignPanel from '../design/DesignPanel.svelte';
+import { addDesign, shownDesign } from '../design/design.js';
+import { Editor } from '../editor.svelte.js';
+import { EngineStore } from '../engine.svelte.js';
+import { designTemplates, sizeCharts } from '../generated/toile_web.js';
+import { openNodeEngine } from './wasm-node.js';
+
+async function setup() {
+  const engine = new EngineStore();
+  await engine.load(async () => openNodeEngine());
+  engine.dispatch({ type: 'newProject', name: 'T-shirt' });
+  const template = designTemplates().find((t) => t.id === 't-shirt')!;
+  const chart = sizeCharts().find((c) => c.id === 'vn-women')!;
+  expect(engine.dispatch(addDesign(template, chart, 'Cotton jersey'))).toBe(true);
+  const editor = new Editor(() => engine);
+  render(DesignPanel, { props: { editor, engine } });
+  return { engine, editor, user: userEvent.setup() };
+}
+
+const design = (engine: EngineStore) => shownDesign(engine.snapshot!.project!.designs)!;
+const frontWidth = (engine: EngineStore) => engine.snapshot!.project!.pieces.find((p) => p.name === 'Front')!.width;
+
+afterEach(() => toasts.clear());
+
+describe('DesignPanel (v2 ticket 01)', () => {
+  it('New from template gives the T-shirt with its pieces in the language of the user', async () => {
+    const { engine } = await setup();
+    const project = engine.snapshot!.project!;
+    expect(project.pieces.map((p) => p.name)).toEqual(['Back', 'Front', 'Left sleeve', 'Right sleeve']);
+    expect(project.fabrics.map((f) => f.name)).toEqual(['Cotton jersey']);
+    expect(design(engine)).toMatchObject({ template: 't-shirt', live: true, size: { type: 'chart', chart: 'vn-women', size: 'M' } });
+    expect(engine.snapshot!.undo).toBe('undo.addDesign');
+  });
+
+  it('the size and each option make the pieces again in one undo step', async () => {
+    const { engine, editor, user } = await setup();
+    expect(screen.getByRole('heading', { name: 'Design' })).toBeTruthy();
+    expect(screen.getByTestId('design-template').textContent).toBe('T-shirt');
+    const m = frontWidth(engine);
+
+    await user.click(screen.getByRole('radio', { name: 'XL' }));
+    expect(design(engine).size).toEqual({ type: 'chart', chart: 'vn-women', size: 'XL' });
+    expect(frontWidth(engine)).toBeGreaterThan(m);
+    expect(engine.snapshot!.undo).toBe('undo.changeDesignSize');
+
+    await user.click(screen.getByRole('radio', { name: 'Long' }));
+    expect(design(engine).options.find((o) => o.name === 'sleeve')?.value).toBe('long');
+    const length = screen.getByRole('spinbutton', { name: 'Body length' }) as HTMLInputElement;
+    await user.clear(length);
+    await user.type(length, '70{Enter}');
+    flushSync();
+    expect(design(engine).options.find((o) => o.name === 'length')?.value).toBe(70);
+
+    // Undo goes back one change at a time.
+    engine.dispatch({ type: 'undo' });
+    expect(design(engine).options.find((o) => o.name === 'length')?.set).toBe(false);
+    engine.dispatch({ type: 'undo' });
+    expect(design(engine).options.find((o) => o.name === 'sleeve')?.value).toBe('short');
+    engine.dispatch({ type: 'undo' });
+    expect(frontWidth(engine)).toBe(m);
+
+    // With a piece selected, the piece's sections have the inspector.
+    editor.select([engine.snapshot!.project!.pieces[0].id]);
+    flushSync();
+    expect(screen.queryByRole('heading', { name: 'Design' })).toBeNull();
+  });
+
+  it('a design whose pieces were edited is detached: no fields', async () => {
+    const { engine } = await setup();
+    const front = engine.snapshot!.project!.pieces[1];
+    engine.dispatch({ type: 'movePoints', points: [front.points[1].id], delta: { x: 5, y: 0 } });
+    flushSync();
+    expect(design(engine).live).toBe(false);
+    expect(screen.getByText('Its pieces were edited: they do not follow the template now.')).toBeTruthy();
+    expect(screen.queryByRole('radio', { name: 'XL' })).toBeNull();
+  });
+});

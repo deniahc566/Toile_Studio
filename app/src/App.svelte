@@ -47,6 +47,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import MeshPanel from './MeshPanel.svelte';
   import PlacementPanel from './PlacementPanel.svelte';
   import MannequinPanel from './MannequinPanel.svelte';
+  import DesignPanel from './design/DesignPanel.svelte';
   import { MeshStore } from './mesh/meshes.svelte.js';
   import PointPanel from './PointPanel.svelte';
   import MarksPanel from './MarksPanel.svelte';
@@ -437,6 +438,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
         <FabricPanel {editor} {engine} {myFabrics} />
         <MeshPanel {editor} {engine} {meshes} />
         <PlacementPanel {editor} {engine} />
+        <DesignPanel {editor} {engine} />
         <MannequinPanel {editor} {engine} />
       </Inspector>
     </div>

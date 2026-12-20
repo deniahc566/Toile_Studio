@@ -1,5 +1,5 @@
 <!--
-The File menu: New project, Open project (the dialog of the projects on this device), Open file
+The File menu: New project, New from template (a design from a garment template, v2 ticket 01), Open project (the dialog of the projects on this device), Open file
 (a .toile file from the file picker), Open sample (a copy of the sample bodice, ticket 16), Export
 project and Export glTF (.glb) of the draped garment, with or without the avatar (ticket 20); both
 go to the share sheet on iPad, else to a download.
@@ -12,7 +12,9 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Share from '@lucide/svelte/icons/share';
   import Shirt from '@lucide/svelte/icons/shirt';
-  import { Menu, MenuItem, MenuSeparator, toast } from '@toile/ui';
+  import { Menu, MenuItem, MenuSeparator, MenuSub, toast } from '@toile/ui';
+  import { addDesign, templateName, templateText, SIZE_CHART } from './design/design.js';
+  import { designTemplates, sizeCharts, type DesignTemplate } from './generated/toile_web.js';
   import OpenProjectDialog from './OpenProjectDialog.svelte';
   import type { EngineStore } from './engine.svelte.js';
   import { exportFile, exportGlbFile } from './export.js';
@@ -50,6 +52,17 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
     await projects.openFile(file);
   }
 
+  /** The built-in templates (File › New from template, v2 ticket 01), read once the engine is ready. */
+  const templates = $derived(ready ? designTemplates() : []);
+
+  function newFromTemplate(template: DesignTemplate) {
+    const chart = sizeCharts().find((c) => c.id === SIZE_CHART);
+    if (!chart) return;
+    const name = templateName(template.id);
+    const fabric = template.fabric ? templateText(`preset.${template.fabric}.name`) : name;
+    projects.newFromTemplate(name, addDesign(template, chart, fabric));
+  }
+
   function exportProject() {
     const bytes = engine.save();
     if (bytes && project) void exportFile(bytes, project.name);
@@ -72,6 +85,11 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
     <button {...props} type="button" class="tl-btn tl-btn--ghost">{t('menu.file')}</button>
   {/snippet}
   <MenuItem label={t('file.newProject')} icon={FilePlus} shortcut={modShortcutLabel('N')} disabled={!ready} onSelect={onNewProject} />
+  <MenuSub label={t('file.newFromTemplate')} icon={Shirt} disabled={!ready || templates.length === 0}>
+    {#each templates as template (template.id)}
+      <MenuItem label={templateName(template.id)} onSelect={() => newFromTemplate(template)} />
+    {/each}
+  </MenuSub>
   <MenuItem
     label={t('file.openProject')}
     icon={FolderOpen}
