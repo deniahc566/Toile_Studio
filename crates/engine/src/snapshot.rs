@@ -34,6 +34,8 @@ pub struct ProjectSnapshot {
     pub mannequin: toile_avatar::Measurements,
     /// Whether the cloth collides with itself and its other pieces (ticket 46).
     pub cloth_collision: bool,
+    /// The designs, in the order they were made (v2 ticket 01).
+    pub designs: Vec<crate::design::DesignSnapshot>,
 }
 
 /// One piece as the pieces list and the inspector show it. Lengths in mm, area in mm².

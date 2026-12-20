@@ -36,6 +36,10 @@ pub(crate) struct Project {
     /// default; written only when on.
     #[serde(default, skip_serializing_if = "crate::layer::is_off")]
     pub(crate) cloth_collision: bool,
+    /// The designs (v2 ticket 01, `design.rs`), in the order they were made. A version 14 file
+    /// has them; an older file opens as one detached design with all its pieces.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) designs: Vec<crate::design::Design>,
 }
 
 impl Project {
@@ -48,6 +52,7 @@ impl Project {
             fabrics: Vec::new(),
             mannequin: toile_avatar::Measurements::DEFAULT,
             cloth_collision: false,
+            designs: Vec::new(),
         }
     }
 
@@ -70,6 +75,16 @@ impl Project {
         command: Command,
         ids: &mut IdSource,
     ) -> Result<Option<&'static str>, CommandError> {
+        let is_design_command = matches!(
+            command,
+            Command::AddDesign { .. }
+                | Command::SetDesignSize { .. }
+                | Command::SetDesignOption { .. }
+        );
+        // The pieces and seams before the command (cheap: shared pieces), to see whether it
+        // edits a design's pieces (`design.rs`).
+        let watched = (!is_design_command && self.has_live_designs())
+            .then(|| (self.pieces.clone(), self.seams.clone()));
         let label = match command {
             Command::RenameProject { name } => self.rename(&name),
             Command::AddPiece { points, name } => self.add_piece(&points, &name, ids).map(Some),
@@ -87,6 +102,10 @@ impl Project {
             // The layer of a piece and the cloth collision (ticket 46): layer.rs.
             Command::SetPieceLayer { pieces, layer } => self.apply_layer(&pieces, layer),
             Command::SetClothCollision { on } => Ok(self.apply_cloth_collision(on)),
+            // Designs (v2 ticket 01): design.rs.
+            design @ (Command::AddDesign { .. }
+            | Command::SetDesignSize { .. }
+            | Command::SetDesignOption { .. }) => self.apply_design(design, ids),
             // Seam allowance (ticket 07): allowance.rs.
             allowance @ (Command::SetAllowance { .. } | Command::SetSegmentAllowance { .. }) => {
                 self.apply_allowance(allowance)
@@ -133,6 +152,11 @@ impl Project {
         // A seam whose piece or end point is gone goes in the same step (seam.rs).
         if label.is_some() {
             self.remove_broken_seams();
+            self.follow_design_edits(
+                watched
+                    .as_ref()
+                    .map(|(pieces, seams)| (pieces.as_slice(), seams.as_slice())),
+            );
         }
         Ok(label)
     }
@@ -206,6 +230,7 @@ impl Project {
             fabrics: self.fabric_snapshots(),
             mannequin: self.mannequin,
             cloth_collision: self.cloth_collision,
+            designs: self.design_snapshots(),
         }
     }
 }

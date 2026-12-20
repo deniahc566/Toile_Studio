@@ -239,6 +239,35 @@ pub enum Command {
         pieces: Vec<PieceId>,
     },
 
+    // Designs (v2 ticket 01). See `design.rs`.
+    /// Add a design from a built-in template (its id, `template::templates`): its pieces and
+    /// seams, placed on the avatar, with the template's library fabric (a new fabric of the
+    /// project named `names.fabric`, or the project's fabric of that preset), drafted for `size`
+    /// with `options` (the others take their defaults). The mannequin gets the size's
+    /// measurements. One undo step.
+    AddDesign {
+        template: String,
+        size: crate::design::DesignSize,
+        #[serde(default)]
+        options: std::collections::BTreeMap<String, crate::template::OptionValue>,
+        names: crate::design::DesignNames,
+    },
+    /// Draft a design for another size: its pieces and seams are made again, and the mannequin
+    /// gets the size's measurements. One undo step.
+    SetDesignSize {
+        design: crate::id::DesignId,
+        size: crate::design::DesignSize,
+    },
+    /// Set one option of a design (`value: None`: the template's default): its pieces and seams
+    /// are made again. Another option whose value the template no longer takes goes back to its
+    /// default. One undo step.
+    SetDesignOption {
+        design: crate::id::DesignId,
+        option: String,
+        #[serde(default)]
+        value: Option<crate::template::OptionValue>,
+    },
+
     /// Start a gesture (a drag): the next edits change the project live, and
     /// `CommitGesture` makes them one undo step. An open gesture is committed first.
     BeginGesture,

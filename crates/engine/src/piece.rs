@@ -3,6 +3,7 @@
 
 mod allowance;
 mod darts;
+mod drafted;
 mod edit;
 mod fold;
 mod grain;
@@ -201,16 +202,6 @@ impl Piece {
             })
             .collect();
         Path::closed(position(first.start), segments)
-    }
-
-    /// True if `other` has the same shape: the same points, outline, fold, darts and pleats
-    /// (v2 ticket 01: an edit that changes the shape of a design's piece detaches the design).
-    pub(crate) fn same_shape(&self, other: &Piece) -> bool {
-        self.points == other.points
-            && self.outline == other.outline
-            && self.fold == other.fold
-            && self.darts == other.darts
-            && self.pleats == other.pleats
     }
 
     pub(crate) fn set_name(&mut self, name: String) {

@@ -1,0 +1,625 @@
+//! Designs (v2 ticket 01): a garment of the project made from a template, which keeps its recipe.
+//!
+//! A design ([`Design`]) has a recipe ([`Recipe`]): the template (its id and version), the size
+//! (a size of a size chart, or body measurements), the option values and the fabric. Its pieces
+//! and seams are ordinary pieces and seams of the project, made from the recipe by the template's
+//! evaluator (`template/`). A change of the recipe (`SetDesignSize`, `SetDesignOption`) makes them
+//! again, in one command: one undo step.
+//!
+//! What a remake keeps of each piece (by its template key): its ID, name, placement on the avatar,
+//! fabric, mesh edge length and layer, and the place of the design's pieces on the pattern (the
+//! pieces are laid out again from the top-left corner of the old ones). The design's seams keep
+//! their IDs and tags. Everything else comes from the template again.
+//!
+//! Detached: an edit that a remake would undo (a point, a curve, an internal line, a notch, the
+//! grain, the fold, the seam allowance, a dart or a pleat of one of its pieces, or a delete or
+//! flip of one of its seams) detaches the design in the same undo step: from then on its pieces
+//! are plain pieces, as in the MVP, and the design keeps its recipe only as a record. A design
+//! whose pieces are all deleted goes. Moving a whole piece does not detach.
+//!
+//! The mannequin follows the size: making a design and changing its size set the project's
+//! mannequin to the size's measurements (the same undo step), so the garment drapes on the body
+//! it was drafted for.
+//!
+//! File (version 14): `project.designs`, in the order they were made:
+//!
+//! ```json
+//! "designs": [{
+//!   "id": 40, "name": "T-shirt",
+//!   "recipe": {
+//!     "template": "t-shirt", "templateVersion": 1,
+//!     "size": { "type": "chart", "chart": "vn-women", "size": "M" },
+//!     "options": { "fit": "loose", "length": 62.0 },
+//!     "fabric": 41
+//!   },
+//!   "pieces": [{ "piece": 42, "key": "back" }, { "piece": 50, "key": "front" }],
+//!   "seams": [60, 61]
+//! }]
+//! ```
+//!
+//! `"detached": true` only for a detached design. A design without a recipe is detached: an older
+//! file (version 13 or older) opens as one such design with all its pieces and seams.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use toile_avatar::Measurements;
+
+use crate::command::Command;
+use crate::error::CommandError;
+use crate::fabric::Fabric;
+use crate::geometry::{Point, Rect};
+use crate::id::{DesignId, FabricId, IdSource, PieceId, PointId, SeamId};
+use crate::piece::{Piece, clean_name};
+use crate::project::Project;
+use crate::seam::{EdgeSpan, Seam, is_false};
+use crate::template::{
+    Drafted, OptionValue, ResolvedOption, Template, TemplateErrorKind, size_chart, template,
+};
+
+/// The room between the pieces already in the project and a new design's pieces, mm.
+const NEW_DESIGN_GAP: f64 = 100.0;
+
+/// A design of the project. File format: see the module documentation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Design {
+    /// An older file's design gets its ID when the file opens (`document.rs`): 0 until then.
+    pub(crate) id: DesignId,
+    pub(crate) name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) recipe: Option<Recipe>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(crate) detached: bool,
+    #[serde(default)]
+    pub(crate) pieces: Vec<DesignPiece>,
+    #[serde(default)]
+    pub(crate) seams: Vec<SeamId>,
+}
+
+/// A piece of a design, with its template key (none in a design of an older file).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DesignPiece {
+    pub(crate) piece: PieceId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) key: Option<String>,
+}
+
+/// What a design is made from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recipe {
+    /// A built-in template's id (`template::templates`).
+    pub template: String,
+    /// The template's version when the pieces were made.
+    pub template_version: u32,
+    pub size: DesignSize,
+    /// The options that differ from the template's defaults.
+    #[serde(default)]
+    pub options: BTreeMap<String, OptionValue>,
+    /// The fabric of the project that the design's pieces get.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fabric: Option<FabricId>,
+}
+
+/// The body a design is drafted for. Wire and file format:
+/// `{ "type": "chart", "chart": "vn-women", "size": "M" }` or
+/// `{ "type": "body", "measurements": { "height": 160.0, … } }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum DesignSize {
+    /// A size of a built-in size chart (`template::size_charts`).
+    Chart { chart: String, size: String },
+    /// A person's measurements, cm.
+    Body { measurements: Measurements },
+}
+
+impl DesignSize {
+    /// The measurements of the size, checked (in their ranges).
+    pub fn measurements(&self) -> Result<Measurements, CommandError> {
+        let measurements = match self {
+            DesignSize::Chart { chart, size } => size_chart(chart)
+                .and_then(|c| c.measurements(size))
+                .ok_or_else(|| CommandError::SizeNotFound(format!("{chart} {size}")))?,
+            DesignSize::Body { measurements } => *measurements,
+        };
+        crate::mannequin::check_mannequin(&measurements)?;
+        Ok(measurements)
+    }
+}
+
+/// The names of a new design's parts, in the language of the user (ticket 39: the app gives
+/// them from its catalogs). Wire format: `{ "design": "T-shirt", "fabric": "Cotton jersey",
+/// "pieces": { "front": "Front", … } }`. A piece without a name gets its template key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesignNames {
+    pub design: String,
+    pub fabric: String,
+    #[serde(default)]
+    pub pieces: BTreeMap<String, String>,
+}
+
+/// One design as the Design panel shows it. Wire format (camelCase): `{ "id", "name",
+/// "template", "templateVersion", "size", "options", "fabric", "live", "pieces", "seams" }`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesignSnapshot {
+    pub id: DesignId,
+    pub name: String,
+    /// The template's id, or `None` for a design of an older file.
+    pub template: Option<String>,
+    pub template_version: Option<u32>,
+    pub size: Option<DesignSize>,
+    /// Every option of the template with its value, range or choices (empty for a detached
+    /// design).
+    pub options: Vec<ResolvedOption>,
+    pub fabric: Option<FabricId>,
+    /// True if a change of the recipe makes the pieces again; false: detached.
+    pub live: bool,
+    pub pieces: Vec<PieceId>,
+    pub seams: Vec<SeamId>,
+}
+
+impl Design {
+    /// True if its pieces follow its recipe.
+    pub(crate) fn is_live(&self) -> bool {
+        self.recipe.is_some() && !self.detached
+    }
+}
+
+impl Project {
+    pub(crate) fn design_index(&self, id: DesignId) -> Result<usize, CommandError> {
+        self.designs
+            .iter()
+            .position(|d| d.id == id)
+            .ok_or(CommandError::DesignNotFound(id))
+    }
+
+    pub(crate) fn apply_design(
+        &mut self,
+        command: Command,
+        ids: &mut IdSource,
+    ) -> Result<Option<&'static str>, CommandError> {
+        match command {
+            Command::AddDesign {
+                template,
+                size,
+                options,
+                names,
+            } => self
+                .add_design(&template, size, options, &names, ids)
+                .map(Some),
+            Command::SetDesignSize { design, size } => {
+                let index = self.live_design(design)?;
+                let recipe = self.designs[index].recipe.as_mut().expect("a live design");
+                if recipe.size == size {
+                    return Ok(None);
+                }
+                let measurements = size.measurements()?;
+                recipe.size = size;
+                self.mannequin = measurements;
+                self.make_design(index, None, ids)?;
+                Ok(Some("undo.changeDesignSize"))
+            }
+            Command::SetDesignOption {
+                design,
+                option,
+                value,
+            } => {
+                let index = self.live_design(design)?;
+                let recipe = self.designs[index].recipe.as_mut().expect("a live design");
+                let template = template(&recipe.template)
+                    .ok_or_else(|| CommandError::TemplateNotFound(recipe.template.clone()))?;
+                if template.option(&option).is_none() {
+                    return Err(CommandError::DesignOptionNotValid(option));
+                }
+                let before = recipe.options.get(&option).cloned();
+                if before == value {
+                    return Ok(None);
+                }
+                match value {
+                    Some(value) => recipe.options.insert(option.clone(), value),
+                    None => recipe.options.remove(&option),
+                };
+                self.make_design(index, Some(&option), ids)?;
+                Ok(Some("undo.changeDesignOption"))
+            }
+            other => unreachable!("not a design command: {other:?}"),
+        }
+    }
+
+    /// The index of a design whose pieces follow its recipe.
+    fn live_design(&self, id: DesignId) -> Result<usize, CommandError> {
+        let index = self.design_index(id)?;
+        if !self.designs[index].is_live() {
+            return Err(CommandError::DesignDetached);
+        }
+        Ok(index)
+    }
+
+    fn add_design(
+        &mut self,
+        template_id: &str,
+        size: DesignSize,
+        options: BTreeMap<String, OptionValue>,
+        names: &DesignNames,
+        ids: &mut IdSource,
+    ) -> Result<&'static str, CommandError> {
+        let template = template(template_id)
+            .ok_or_else(|| CommandError::TemplateNotFound(template_id.to_owned()))?;
+        let measurements = size.measurements()?;
+        let name = clean_name(&names.design)?;
+        // The template's library fabric: the project's fabric of that preset, or a new one.
+        let fabric =
+            match &template.fabric {
+                None => None,
+                Some(key) => Some(
+                    match self.fabrics.iter().find(|f| {
+                        f.preset.as_deref() == Some(key.as_str()) && f.measurements.is_none()
+                    }) {
+                        Some(fabric) => fabric.id,
+                        None => {
+                            let preset = crate::fabric::preset(key)
+                                .ok_or_else(|| CommandError::PresetNotFound(key.clone()))?;
+                            let fabric = Fabric {
+                                id: ids.fabric(),
+                                name: self.free_fabric_name(&clean_name(&names.fabric)?),
+                                preset: Some(preset.key.to_owned()),
+                                color: preset.color.to_owned(),
+                                properties: preset.properties(),
+                                measurements: None,
+                            };
+                            let id = fabric.id;
+                            self.push_fabric(fabric, &[]);
+                            id
+                        }
+                    },
+                ),
+            };
+        let design = Design {
+            id: ids.design(),
+            name,
+            recipe: Some(Recipe {
+                template: template.id.clone(),
+                template_version: template.version,
+                size,
+                options,
+                fabric,
+            }),
+            detached: false,
+            pieces: Vec::new(),
+            seams: Vec::new(),
+        };
+        self.designs.push(design);
+        self.mannequin = measurements;
+        let index = self.designs.len() - 1;
+        self.make_design_named(index, None, &names.pieces, ids)?;
+        Ok("undo.addDesign")
+    }
+
+    /// Makes the pieces and seams of a live design from its recipe again (see the module
+    /// documentation). `changed`: the option the user changed; another option whose value the
+    /// new recipe does not take (a sleeve length out of the new range after a change from long
+    /// to short sleeves) goes back to its default.
+    fn make_design(
+        &mut self,
+        index: usize,
+        changed: Option<&str>,
+        ids: &mut IdSource,
+    ) -> Result<(), CommandError> {
+        self.make_design_named(index, changed, &BTreeMap::new(), ids)
+    }
+
+    fn make_design_named(
+        &mut self,
+        index: usize,
+        changed: Option<&str>,
+        names: &BTreeMap<String, String>,
+        ids: &mut IdSource,
+    ) -> Result<(), CommandError> {
+        let recipe = self.designs[index].recipe.clone().expect("a live design");
+        let template = template(&recipe.template)
+            .ok_or_else(|| CommandError::TemplateNotFound(recipe.template.clone()))?;
+        let measurements = recipe.size.measurements()?;
+        let (drafted, options) = draft(template, &measurements, recipe.options.clone(), changed)?;
+
+        // The old pieces and seams of the design, by key and by order.
+        let design = &self.designs[index];
+        let old_pieces: BTreeMap<String, Arc<Piece>> = design
+            .pieces
+            .iter()
+            .filter_map(|dp| {
+                let piece = self.pieces.iter().find(|p| p.id() == dp.piece)?;
+                Some((dp.key.clone()?, Arc::clone(piece)))
+            })
+            .collect();
+        let old_ids: BTreeSet<PieceId> = design.pieces.iter().map(|dp| dp.piece).collect();
+        let old_seams: Vec<Seam> = design
+            .seams
+            .iter()
+            .filter_map(|id| self.seams.iter().find(|s| s.id == *id).cloned())
+            .collect();
+        let old_seam_ids: BTreeSet<SeamId> = design.seams.iter().copied().collect();
+        // The new pieces go where the old ones were: their top-left corner; a new design's to
+        // the right of the pieces of the project.
+        let anchor = match bounds(old_pieces.values().map(Arc::as_ref)) {
+            Some(rect) => rect.min,
+            None => match bounds(self.pieces.iter().map(Arc::as_ref)) {
+                Some(rect) => Point::new(rect.max.x + NEW_DESIGN_GAP, 0.0),
+                None => Point::new(0.0, 0.0),
+            },
+        };
+        let insert_at = self
+            .pieces
+            .iter()
+            .position(|p| old_ids.contains(&p.id()))
+            .unwrap_or(self.pieces.len());
+
+        let mut pieces = Vec::with_capacity(drafted.pieces.len());
+        let mut point_ids: Vec<Vec<PointId>> = Vec::with_capacity(drafted.pieces.len());
+        for drafted_piece in &drafted.pieces {
+            let old = old_pieces.get(&drafted_piece.key);
+            let id = old.map_or_else(|| ids.piece(), |p| p.id());
+            let name = match old {
+                Some(old) => old.name().to_owned(),
+                None => clean_name(
+                    names
+                        .get(&drafted_piece.key)
+                        .map_or(drafted_piece.key.as_str(), String::as_str),
+                )?,
+            };
+            let (mut piece, points) = Piece::drafted(id, name, drafted_piece, ids)
+                .map_err(|_| template_failed(&format!("pieces.{}", drafted_piece.piece)))?;
+            match old {
+                Some(old) => {
+                    piece.set_placement(old.placement().cloned());
+                    piece.set_fabric(old.fabric());
+                    piece.set_mesh_edge_length(old.mesh_edge_length());
+                    piece.set_layer(old.layer());
+                }
+                None => piece.set_fabric(recipe.fabric),
+            }
+            pieces.push(piece);
+            point_ids.push(points);
+        }
+        if let Some(rect) = bounds(pieces.iter()) {
+            let delta = Point::new(anchor.x - rect.min.x, anchor.y - rect.min.y);
+            for piece in &mut pieces {
+                piece.translate(delta);
+            }
+        }
+        let new_ids: Vec<PieceId> = pieces.iter().map(Piece::id).collect();
+
+        self.pieces.retain(|p| !old_ids.contains(&p.id()));
+        let insert_at = insert_at.min(self.pieces.len());
+        self.pieces.splice(
+            insert_at..insert_at,
+            pieces.into_iter().map(Arc::new).collect::<Vec<_>>(),
+        );
+        self.seams.retain(|s| !old_seam_ids.contains(&s.id));
+        let mut seam_ids = Vec::with_capacity(drafted.seams.len());
+        for (k, seam) in drafted.seams.iter().enumerate() {
+            let span = |side: &crate::template::DraftedSide| EdgeSpan {
+                piece: new_ids[side.piece],
+                from: point_ids[side.piece][side.from],
+                to: point_ids[side.piece][side.to],
+                mirrored: side.mirrored,
+            };
+            let old = old_seams.get(k);
+            let seam = Seam {
+                id: old.map_or_else(|| ids.seam(), |s| s.id),
+                number: old.map_or_else(|| self.next_seam_number(), |s| s.number),
+                a: span(&seam.a),
+                b: span(&seam.b),
+                // Side A runs from `from` to `to`; side B as the template says, turned with A.
+                reversed: seam.a.forward == seam.b.forward,
+            };
+            seam_ids.push(seam.id);
+            self.seams.push(seam);
+        }
+        self.check_seams()
+            .map_err(|error| template_failed(&format!("seams: {error}")))?;
+
+        let design = &mut self.designs[index];
+        design.pieces = drafted
+            .pieces
+            .iter()
+            .zip(&new_ids)
+            .map(|(p, &piece)| DesignPiece {
+                piece,
+                key: Some(p.key.clone()),
+            })
+            .collect();
+        design.seams = seam_ids;
+        let recipe = design.recipe.as_mut().expect("a live design");
+        recipe.options = options;
+        recipe.template_version = template.version;
+        Ok(())
+    }
+
+    /// After a command that is not a design command: detaches each live design that the command
+    /// edited in a way a remake would undo (see the module documentation), and forgets the pieces,
+    /// seams and fabric that are gone. `before`: the pieces and seams before the command.
+    pub(crate) fn follow_design_edits(&mut self, before: Option<(&[Arc<Piece>], &[Seam])>) {
+        let pieces = &self.pieces;
+        let seams = &self.seams;
+        let fabrics = &self.fabrics;
+        for design in &mut self.designs {
+            if let (true, Some((old_pieces, old_seams))) = (design.is_live(), before) {
+                let edited_piece = design.pieces.iter().any(|dp| {
+                    let old = old_pieces.iter().find(|p| p.id() == dp.piece);
+                    let new = pieces.iter().find(|p| p.id() == dp.piece);
+                    match (old, new) {
+                        (Some(old), Some(new)) => {
+                            !Arc::ptr_eq(old, new) && !old.same_drafted_part(new)
+                        }
+                        (Some(_), None) => true,
+                        _ => false,
+                    }
+                });
+                let edited_seam = design.seams.iter().any(|id| {
+                    old_seams.iter().find(|s| s.id == *id) != seams.iter().find(|s| s.id == *id)
+                });
+                if edited_piece || edited_seam {
+                    design.detached = true;
+                }
+            }
+            design
+                .pieces
+                .retain(|dp| pieces.iter().any(|p| p.id() == dp.piece));
+            design.seams.retain(|id| seams.iter().any(|s| s.id == *id));
+            if let Some(recipe) = &mut design.recipe
+                && recipe
+                    .fabric
+                    .is_some_and(|id| !fabrics.iter().any(|f| f.id == id))
+            {
+                recipe.fabric = None;
+            }
+        }
+        self.designs.retain(|d| !d.pieces.is_empty());
+    }
+
+    /// True if a design follows its recipe: the commands that are not design commands are
+    /// watched for edits of its pieces.
+    pub(crate) fn has_live_designs(&self) -> bool {
+        self.designs.iter().any(Design::is_live)
+    }
+
+    pub(crate) fn design_snapshots(&self) -> Vec<DesignSnapshot> {
+        self.designs
+            .iter()
+            .map(|design| {
+                let recipe = design.recipe.as_ref();
+                let options = match (design.is_live(), recipe) {
+                    (true, Some(recipe)) => resolved_options(recipe).unwrap_or_default(),
+                    _ => Vec::new(),
+                };
+                DesignSnapshot {
+                    id: design.id,
+                    name: design.name.clone(),
+                    template: recipe.map(|r| r.template.clone()),
+                    template_version: recipe.map(|r| r.template_version),
+                    size: recipe.map(|r| r.size.clone()),
+                    options,
+                    fabric: recipe.and_then(|r| r.fabric),
+                    live: design.is_live(),
+                    pieces: design.pieces.iter().map(|dp| dp.piece).collect(),
+                    seams: design.seams.clone(),
+                }
+            })
+            .collect()
+    }
+
+    /// Checks the designs of a project file: each piece and seam of a design exists and is in one
+    /// design only; a design whose template this engine does not have is detached (its pieces
+    /// stay). Returns the IDs of the designs (0 for a design of an older file).
+    pub(crate) fn check_designs(&mut self) -> Result<Vec<u64>, String> {
+        let mut pieces = BTreeSet::new();
+        let mut seams = BTreeSet::new();
+        for design in &mut self.designs {
+            let id = design.id.0;
+            design.name =
+                clean_name(&design.name).map_err(|e| format!("design {id}: name: {e}"))?;
+            for dp in &design.pieces {
+                if self.pieces.iter().all(|p| p.id() != dp.piece) {
+                    return Err(format!("design {id}: no piece {}", dp.piece.0));
+                }
+                if !pieces.insert(dp.piece) {
+                    return Err(format!("piece {} is in two designs", dp.piece.0));
+                }
+            }
+            for seam in &design.seams {
+                if self.seams.iter().all(|s| s.id != *seam) {
+                    return Err(format!("design {id}: no seam {}", seam.0));
+                }
+                if !seams.insert(*seam) {
+                    return Err(format!("seam {} is in two designs", seam.0));
+                }
+            }
+            if let Some(recipe) = &mut design.recipe {
+                if recipe
+                    .fabric
+                    .is_some_and(|f| self.fabrics.iter().all(|x| x.id != f))
+                {
+                    return Err(format!(
+                        "design {id}: no fabric {}",
+                        recipe.fabric.unwrap().0
+                    ));
+                }
+                if recipe.size.measurements().is_err() {
+                    return Err(format!("design {id}: the size is not valid"));
+                }
+                if template(&recipe.template).is_none() {
+                    design.detached = true;
+                }
+            }
+        }
+        Ok(self.designs.iter().map(|d| d.id.0).collect())
+    }
+
+    /// Gives the designs of an older file their IDs, from `next` on. Returns the next free ID.
+    pub(crate) fn number_designs(&mut self, mut next: u64) -> u64 {
+        for design in &mut self.designs {
+            if design.id.0 == 0 {
+                design.id = DesignId(next);
+                next += 1;
+            }
+        }
+        next
+    }
+}
+
+/// Drafts the garment; an option other than `changed` whose value the recipe no longer takes
+/// goes back to its default. Returns the garment and the options it was drafted with.
+fn draft(
+    template: &Template,
+    measurements: &Measurements,
+    mut options: BTreeMap<String, OptionValue>,
+    changed: Option<&str>,
+) -> Result<(Drafted, BTreeMap<String, OptionValue>), CommandError> {
+    loop {
+        match template.draft(measurements, &options) {
+            Ok(drafted) => return Ok((drafted, options)),
+            Err(error) => {
+                let option = error.at.strip_prefix("options.").map(str::to_owned);
+                match (&error.kind, option) {
+                    (TemplateErrorKind::OptionNotValid(_), Some(option))
+                        if Some(option.as_str()) != changed && options.contains_key(&option) =>
+                    {
+                        options.remove(&option);
+                    }
+                    (TemplateErrorKind::OptionNotValid(_), Some(option)) => {
+                        return Err(CommandError::DesignOptionNotValid(option));
+                    }
+                    _ => return Err(template_failed(&error.to_string())),
+                }
+            }
+        }
+    }
+}
+
+/// The options of a recipe as the Design panel shows them.
+fn resolved_options(recipe: &Recipe) -> Option<Vec<ResolvedOption>> {
+    let template = template(&recipe.template)?;
+    let measurements = recipe.size.measurements().ok()?;
+    let (drafted, _) = draft(template, &measurements, recipe.options.clone(), None).ok()?;
+    Some(drafted.options)
+}
+
+fn template_failed(detail: &str) -> CommandError {
+    CommandError::TemplateFailed(detail.to_owned())
+}
+
+/// The box around the full outlines of pieces, mm; `None` without pieces.
+fn bounds<'a>(pieces: impl Iterator<Item = &'a Piece>) -> Option<Rect> {
+    pieces.map(|p| p.full_path().bounds()).reduce(|a, b| Rect {
+        min: Point::new(a.min.x.min(b.min.x), a.min.y.min(b.min.y)),
+        max: Point::new(a.max.x.max(b.max.x), a.max.y.max(b.max.y)),
+    })
+}
+
+#[cfg(test)]
+mod tests;

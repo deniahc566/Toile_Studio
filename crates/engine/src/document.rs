@@ -87,6 +87,12 @@
 //! - Version 13 (ticket 46) adds `layer` to a piece and `clothCollision` to the project (see
 //!   `layer.rs`; written only for a piece above layer 0 and a project with the cloth collision
 //!   on). An older file has every piece on layer 0 and the cloth collision off.
+//! - Version 14 (v2 ticket 01) adds `designs` to the project (see `design.rs`): the designs and
+//!   their recipes (template, size, options, fabric), pieces and seams. The mannequin has four
+//!   more measurements (`neck`, `shoulder`, `backLength`, `armLength`; an older file has the
+//!   default's). An older file opens as one detached design with all its pieces and seams (the
+//!   migration adds it with ID 0; it gets a free ID when the file opens), or none if it has no
+//!   pieces.
 //!
 //! Load: bytes → JSON → check `format` and `version` → migrate an older version one step at a time
 //! ([`MIGRATIONS`]) → the typed project → check it (references, positions, unique IDs). Damaged
@@ -115,7 +121,8 @@
 //! measurements of the older versions; its fixture test is in `mannequin.rs`), 12 (ticket 47: the
 //! `darts` and `pleats` of a piece, default none; its fixture test is in `darts.rs`), 13 (ticket
 //! 46: the `layer` of a piece, default 0, and the project's `clothCollision`, default off; its
-//! fixture test is in `layer.rs`).
+//! fixture test is in `layer.rs`), 14 (v2 ticket 01: the project's `designs`; an older file is one
+//! detached design; its fixture tests are in `design/tests.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -135,7 +142,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 13;
+pub const FILE_VERSION: u32 = 14;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -163,9 +170,22 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 11 → 12 (ticket 47): a piece's `darts` and `pleats` (default: none).
 /// - 12 → 13 (ticket 46): a piece's `layer` (default: 0) and the project's `clothCollision`
 ///   (default: off).
+/// - 13 → 14 (v2 ticket 01): the project's `designs`: one detached design with all the pieces
+///   and seams ([`one_detached_design`]).
 const MIGRATIONS: &[Migration] = &[
-    no_change, no_change, no_change, no_change, no_change, no_change, no_change, no_change,
-    no_change, no_change, no_change, no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    one_detached_design,
 ];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
@@ -174,6 +194,33 @@ const _: () = assert!(
 
 /// The step for a version that only adds fields with serde defaults.
 fn no_change(_: &mut Map<String, Value>) -> Result<(), String> {
+    Ok(())
+}
+
+/// Version 13 → 14: the project's pieces and seams become one detached design (no recipe), named
+/// as the project, with ID 0 (`read` gives it a free ID). A project without pieces has no design.
+fn one_detached_design(document: &mut Map<String, Value>) -> Result<(), String> {
+    let Some(Value::Object(project)) = document.get_mut("project") else {
+        return Err("no \"project\" object".into());
+    };
+    let ids = |list: Option<&Value>| -> Vec<Value> {
+        list.and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(|i| i.get("id").cloned()).collect())
+            .unwrap_or_default()
+    };
+    let pieces = ids(project.get("pieces"));
+    if pieces.is_empty() {
+        return Ok(());
+    }
+    let seams = ids(project.get("seams"));
+    let name = project.get("name").cloned().unwrap_or(Value::Null);
+    let design = serde_json::json!({
+        "id": 0,
+        "name": name,
+        "pieces": pieces.into_iter().map(|piece| serde_json::json!({ "piece": piece })).collect::<Vec<_>>(),
+        "seams": seams,
+    });
+    project.insert("designs".into(), Value::Array(vec![design]));
     Ok(())
 }
 
@@ -322,7 +369,9 @@ fn read(bytes: &[u8]) -> Result<(Project, u64), LoadError> {
     if next_id > MAX_ID {
         return Err(LoadError::Damaged(format!("nextId {next_id} is too large")));
     }
-    Ok((project, next_id.max(largest + 1)))
+    // The design of an older file gets the next free ID.
+    let next_id = project.number_designs(next_id.max(largest + 1));
+    Ok((project, next_id))
 }
 
 /// Runs the steps after `version`: `steps[i]` changes version `i + 1` into `i + 2`. Each step
@@ -362,11 +411,18 @@ fn check_project(project: &mut Project) -> Result<u64, String> {
     project.check_folds()?;
     project.check_fabrics()?;
     crate::mannequin::check_loaded(&project.mannequin)?;
+    // A design of an older file has ID 0 until `read` numbers it.
+    let designs: Vec<u64> = project
+        .check_designs()?
+        .into_iter()
+        .filter(|&id| id != 0)
+        .collect();
     let others: Vec<u64> = project
         .seams
         .iter()
         .map(|seam| seam.id.0)
         .chain(project.fabric_ids())
+        .chain(designs)
         .collect();
     for id in others {
         if id == 0 || id > MAX_ID {
@@ -927,7 +983,8 @@ mod tests {
         // 3 → 4 → 2 walks over the end of the outline list.
         assert_eq!(seams[1].a.segments, [PointId(3), PointId(4)]);
         assert_eq!(seams[1].color, 2);
-        assert_eq!(engine.ids.next(), 11);
+        // (+ 1: the detached design of an older file takes the next free ID, v2 ticket 01.)
+        assert_eq!(engine.ids.next(), 12);
         assert_eq!(engine.next_seam_number(), 2);
         // A version 2 file has no marks (ticket 08): their defaults.
         for piece in engine.pieces() {
@@ -1002,7 +1059,8 @@ mod tests {
         let small = VERSION_2.replace("\"nextId\": 11", "\"nextId\": 3");
         let mut engine = Engine::new();
         engine.load(small.as_bytes()).unwrap();
-        assert_eq!(engine.ids.next(), 11);
+        // (+ 1: the detached design of an older file takes the next free ID, v2 ticket 01.)
+        assert_eq!(engine.ids.next(), 12);
     }
 
     #[test]
@@ -1026,7 +1084,8 @@ mod tests {
             engine.piece(PieceId(5)).unwrap().point(PointId(8)),
             Some(p(250.0, 80.5))
         );
-        assert_eq!(engine.ids.next(), 9);
+        // (+ 1: the detached design of an older file takes the next free ID, v2 ticket 01.)
+        assert_eq!(engine.ids.next(), 10);
     }
 
     #[test]
@@ -1049,7 +1108,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 13,
+                "version": 14,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1081,7 +1140,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 13,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 14,"),
             "readable: {text}"
         );
     }
@@ -1107,9 +1166,10 @@ mod tests {
         let changed = VERSION_1.replace("\"nextId\": 9", "\"nextId\": 2");
         let mut engine = Engine::new();
         engine.load(changed.as_bytes()).unwrap();
-        assert_eq!(engine.ids.next(), 9);
+        // (+ 1: the detached design of an older file takes the next free ID, v2 ticket 01.)
+        assert_eq!(engine.ids.next(), 10);
         engine.apply(rectangle(500.0)).unwrap();
-        assert_eq!(model(&engine).last().unwrap().id(), PieceId(9));
+        assert_eq!(model(&engine).last().unwrap().id(), PieceId(10));
     }
 
     #[test]
@@ -1354,7 +1414,8 @@ mod tests {
             (project.seams[0].a.length, project.seams[0].b.length),
             (200.0, 100.0)
         );
-        assert_eq!(engine.ids.next(), 17);
+        // (+ 1: the detached design of an older file takes the next free ID, v2 ticket 01.)
+        assert_eq!(engine.ids.next(), 18);
         // New IDs continue after the file's, also those of lines, notches and seams.
         engine
             .apply(Command::AddNotch {
@@ -1363,7 +1424,7 @@ mod tests {
             })
             .unwrap();
         let added = engine.piece(PieceId(1)).unwrap().notches()[2].id();
-        assert_eq!(added, crate::NotchId(17));
+        assert_eq!(added, crate::NotchId(18));
     }
 
     /// A project with marks: an internal line with a curve, notches and a drawn grainline.

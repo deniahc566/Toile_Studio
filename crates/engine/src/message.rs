@@ -86,6 +86,7 @@ impl fmt::Display for Message {
 /// The labels of the undo steps (`Snapshot::undo`, `Snapshot::redo`).
 pub const UNDO_LABELS: &[&str] = &[
     "undo.addDart",
+    "undo.addDesign",
     "undo.addFabric",
     "undo.addInternalLine",
     "undo.addMeasuredFabric",
@@ -95,6 +96,8 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.addPoint",
     "undo.centerGrainline",
     "undo.changeDart",
+    "undo.changeDesignOption",
+    "undo.changeDesignSize",
     "undo.changeFabric",
     "undo.changeFabricColor",
     "undo.changeGrainAngle",
@@ -176,6 +179,15 @@ pub fn data_keys() -> Vec<String> {
         keys.push(format!("fabricType.{}", fabric_type.key));
         keys.push(format!("fabricTypeHeading.{}", fabric_type.key));
     }
+    // The texts of the built-in templates (v2 ticket 01): names, options, choices, pieces and
+    // measurements.
+    for template in crate::template::templates() {
+        for key in template.text_keys() {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
     keys
 }
 
@@ -216,7 +228,15 @@ mod tests {
             assert!(key.starts_with("undo."), "{key}");
         }
         let data = data_keys();
-        assert_eq!(data.len(), 3 * crate::presets::PRESETS.len() + 2 * 5);
+        let templates: std::collections::BTreeSet<String> = crate::template::templates()
+            .iter()
+            .flat_map(|t| t.text_keys())
+            .collect();
+        assert_eq!(
+            data.len(),
+            3 * crate::presets::PRESETS.len() + 2 * 5 + templates.len()
+        );
+        assert!(data.contains(&"template.t-shirt".to_owned()));
         assert!(data.contains(&"fabricTypeHeading.knit".to_owned()));
         assert!(data.contains(&"preset.denim.name".to_owned()));
         assert!(data.contains(&"fabricType.knit".to_owned()));

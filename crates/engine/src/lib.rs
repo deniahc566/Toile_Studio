@@ -19,6 +19,7 @@ mod allowance;
 mod command;
 mod curve;
 mod darts;
+mod design;
 mod document;
 pub mod draft;
 mod edit;
@@ -54,6 +55,7 @@ pub use allowance::{
 };
 pub use command::Command;
 pub use darts::{DartSnapshot, DartValue, PleatSnapshot, RunImages};
+pub use design::{DesignNames, DesignSize, DesignSnapshot, Recipe};
 pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
 pub use edit::{HandleEnd, SegmentKind};
 pub use error::{CommandError, MAX_NAME_LENGTH};
@@ -63,7 +65,9 @@ pub use fabric::{
 };
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
-pub use id::{DartId, FabricId, InternalLineId, NotchId, PieceId, PleatId, PointId, SeamId};
+pub use id::{
+    DartId, DesignId, FabricId, InternalLineId, NotchId, PieceId, PleatId, PointId, SeamId,
+};
 pub use layer::MAX_LAYER;
 pub use mannequin::check_mannequin;
 pub use marks::{NotchHit, OutlineHit, RunHit};
@@ -1063,7 +1067,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             serde_json::to_value(engine.snapshot()).unwrap(),
-            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 34.0, "shoulder": 38.0, "backLength": 41.0, "armLength": 59.0 }, "clothCollision": false }, "undo": null, "redo": null })
+            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 34.0, "shoulder": 38.0, "backLength": 41.0, "armLength": 59.0 }, "clothCollision": false, "designs": [] }, "undo": null, "redo": null })
         );
         engine
             .apply(add(vec![p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]))
@@ -1104,7 +1108,8 @@ mod tests {
                     "seams": [],
                     "fabrics": [],
                     "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 34.0, "shoulder": 38.0, "backLength": 41.0, "armLength": 59.0 },
-                    "clothCollision": false
+                    "clothCollision": false,
+                    "designs": []
                 },
                 "undo": "undo.addPiece",
                 "redo": null
@@ -1245,6 +1250,12 @@ mod tests {
             CommandError::DartValueNotValid(DartValue::Angle),
             CommandError::SeamOnDart,
             CommandError::LayerNotValid,
+            CommandError::DesignNotFound(DesignId(1)),
+            CommandError::TemplateNotFound("coat".into()),
+            CommandError::SizeNotFound("vn-women XXL".into()),
+            CommandError::DesignDetached,
+            CommandError::DesignOptionNotValid("collar".into()),
+            CommandError::TemplateFailed("values.ease: …".into()),
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

@@ -104,6 +104,18 @@ pub enum CommandError {
     DartValueNotValid(crate::darts::DartValue),
     /// A seam side only on the legs of a dart or the folds of a pleat: they are sewn already.
     SeamOnDart,
+    // Designs (v2 ticket 01, design.rs).
+    DesignNotFound(crate::id::DesignId),
+    /// No built-in template has this id.
+    TemplateNotFound(String),
+    /// No built-in size chart has this size ("vn-women XXL").
+    SizeNotFound(String),
+    /// The design's pieces do not follow its recipe any more.
+    DesignDetached,
+    /// The template has no such option, or does not take the value.
+    DesignOptionNotValid(String),
+    /// The template cannot make the pieces for this recipe: where and why, for the console.
+    TemplateFailed(String),
 }
 
 /// The longest piece name, in characters.
@@ -161,6 +173,12 @@ pub const KEYS: &[&str] = &[
     "error.onDartOrPleat",
     "error.dartValueNotValid",
     "error.seamOnDart",
+    "error.designNotFound",
+    "error.templateNotFound",
+    "error.sizeNotFound",
+    "error.designDetached",
+    "error.designOptionNotValid",
+    "error.templateFailed",
 ];
 
 impl CommandError {
@@ -264,6 +282,20 @@ impl CommandError {
                     .text("unit", unit.to_owned())
             }
             Self::SeamOnDart => Message::new("error.seamOnDart"),
+            Self::DesignNotFound(design) => id("error.designNotFound", "design", design.0),
+            Self::TemplateNotFound(template) => {
+                Message::new("error.templateNotFound").text("template", template.clone())
+            }
+            Self::SizeNotFound(size) => {
+                Message::new("error.sizeNotFound").text("size", size.clone())
+            }
+            Self::DesignDetached => Message::new("error.designDetached"),
+            Self::DesignOptionNotValid(option) => {
+                Message::new("error.designOptionNotValid").text("option", option.clone())
+            }
+            Self::TemplateFailed(detail) => {
+                Message::new("error.templateFailed").text("detail", detail.clone())
+            }
         }
     }
 }
