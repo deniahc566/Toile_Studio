@@ -63,8 +63,14 @@ export async function homeChecks(h) {
     await page.getByRole('button', { name: menuName, exact: true }).click();
     const menu = page.getByRole('menu');
     await menu.waitFor();
+    // The name the page gives the link: Chromium on a machine whose file names are not UTF-8 drops
+    // accented letters from the suggested name ("download"), so the test reads the attribute.
+    await page.evaluate(() => {
+      window.__downloadNames = [];
+      document.addEventListener('click', (event) => event.target instanceof HTMLAnchorElement && event.target.download && window.__downloadNames.push(event.target.download), true);
+    });
     const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), menu.getByRole('menuitem', { name: item }).first().click()]);
-    return { name: download.suggestedFilename(), bytes: await readFile(await download.path()) };
+    return { name: (await page.evaluate(() => window.__downloadNames.at(-1))) ?? download.suggestedFilename(), bytes: await readFile(await download.path()) };
   }
 
   /** Fails if the page is wider or higher than the window (the screen scrolls), or a screen ends under it. */
