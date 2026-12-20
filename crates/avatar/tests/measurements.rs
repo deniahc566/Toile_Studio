@@ -34,12 +34,14 @@ fn measurements() -> Vec<Measurements> {
             bust: 96.0,
             waist: 80.0,
             hip: 104.0,
+            ..Measurements::DEFAULT
         },
         Measurements {
             height: 158.0,
             bust: 84.0,
             waist: 66.0,
             hip: 90.0,
+            ..Measurements::DEFAULT
         },
     ];
     let [bust, waist, hip] =
@@ -52,6 +54,7 @@ fn measurements() -> Vec<Measurements> {
                 bust: pick(bust, 0),
                 waist: pick(waist, 1),
                 hip: pick(hip, 2),
+                ..Measurements::DEFAULT
             });
         }
     }
@@ -192,12 +195,14 @@ fn the_points_follow_the_shape() {
         bust: 76.0,
         waist: 56.0,
         hip: 82.0,
+        ..Measurements::DEFAULT
     };
     let large = Measurements {
         height: 195.0,
         bust: 124.0,
         waist: 112.0,
         hip: 128.0,
+        ..Measurements::DEFAULT
     };
     let default = Avatar::sample();
     for measurements in [small, large] {

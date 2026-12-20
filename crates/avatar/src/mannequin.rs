@@ -51,9 +51,15 @@ pub const BASE_HEIGHT: f64 = 1.75;
 pub const ARM_ANGLE: f64 = 40.0;
 
 /// The body measurements of the mannequin, cm: what a tape measure gives. With the feature
-/// `serde` (the engine), the project file's and the wire's `{ "height", "bust", "waist", "hip" }`.
+/// `serde` (the engine), the project file's and the wire's `{ "height", "bust", "waist", "hip",
+/// "neck", "shoulder", "backLength", "armLength" }`.
+///
+/// The body ([`Shape`]) follows the height, bust, waist and hip (ticket 44). The garment templates
+/// (v2 ticket 01) also need the neck, shoulder width, back length and arm length; the body does not
+/// follow those yet (v2 ticket 02 makes it).
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 pub struct Measurements {
     /// From the floor to the top of the head.
     pub height: f64,
@@ -63,16 +69,29 @@ pub struct Measurements {
     pub waist: f64,
     /// Around the hips and the seat at the hip line, their fullest place.
     pub hip: f64,
+    /// Around the base of the neck (vòng cổ).
+    pub neck: f64,
+    /// Across the back from one shoulder point to the other (rộng vai).
+    pub shoulder: f64,
+    /// Down the back from the prominent neck bone to the waist line (dài eo sau).
+    pub back_length: f64,
+    /// From the shoulder point over the bent elbow to the wrist (dài tay).
+    pub arm_length: f64,
 }
 
 impl Measurements {
     /// The default mannequin (the one of a project file of version 10 or older). The base
-    /// body's table is tuned to these girths.
+    /// body's table is tuned to the four girths and the height. The neck, shoulder, back length
+    /// and arm length are estimates for this body (assumed; v2 ticket 02 measures the body).
     pub const DEFAULT: Self = Self {
         height: 175.0,
         bust: 88.0,
         waist: 70.0,
         hip: 96.0,
+        neck: 34.0,
+        shoulder: 38.0,
+        back_length: 41.0,
+        arm_length: 59.0,
     };
 
     /// The height over [`BASE_HEIGHT`]: the body is the base body scaled by this.
@@ -87,6 +106,37 @@ impl Measurements {
             Measurement::Bust => self.bust,
             Measurement::Waist => self.waist,
             Measurement::Hip => self.hip,
+            Measurement::Neck => self.neck,
+            Measurement::Shoulder => self.shoulder,
+            Measurement::BackLength => self.back_length,
+            Measurement::ArmLength => self.arm_length,
+        }
+    }
+
+    /// Sets one measurement, cm.
+    pub fn set(&mut self, measurement: Measurement, value: f64) {
+        let field = match measurement {
+            Measurement::Height => &mut self.height,
+            Measurement::Bust => &mut self.bust,
+            Measurement::Waist => &mut self.waist,
+            Measurement::Hip => &mut self.hip,
+            Measurement::Neck => &mut self.neck,
+            Measurement::Shoulder => &mut self.shoulder,
+            Measurement::BackLength => &mut self.back_length,
+            Measurement::ArmLength => &mut self.arm_length,
+        };
+        *field = value;
+    }
+
+    /// The default measurements with the height, bust, waist and hip of a body (the avatar's
+    /// bytes keep only these four, the ones that shape the body).
+    pub fn of_body(height: f64, bust: f64, waist: f64, hip: f64) -> Self {
+        Self {
+            height,
+            bust,
+            waist,
+            hip,
+            ..Self::DEFAULT
         }
     }
 
@@ -109,44 +159,75 @@ impl Default for Measurements {
     }
 }
 
-/// One of the four measurements.
+/// One of the measurements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Measurement {
     Height,
     Bust,
     Waist,
     Hip,
+    Neck,
+    Shoulder,
+    BackLength,
+    ArmLength,
 }
 
 impl Measurement {
-    pub const ALL: [Measurement; 4] = [
+    pub const ALL: [Measurement; 8] = [
         Measurement::Height,
         Measurement::Bust,
         Measurement::Waist,
         Measurement::Hip,
+        Measurement::Neck,
+        Measurement::Shoulder,
+        Measurement::BackLength,
+        Measurement::ArmLength,
     ];
 
-    /// The smallest and largest value, cm. Every combination in these ranges makes a body that
-    /// keeps its arms free of the trunk and measures what was set (`tests/measurements.rs` checks
-    /// the corners of the ranges).
+    /// The smallest and largest value, cm. Every combination of height, bust, waist and hip in
+    /// these ranges makes a body that keeps its arms free of the trunk and measures what was set
+    /// (`tests/measurements.rs` checks the corners of the ranges). The ranges of the neck,
+    /// shoulder, back length and arm length hold adult women's and men's bodies (assumed; v2
+    /// ticket 02 checks them on the body).
     pub fn range(self) -> [f64; 2] {
         match self {
             Measurement::Height => [150.0, 195.0],
             Measurement::Bust => [76.0, 124.0],
             Measurement::Waist => [56.0, 112.0],
             Measurement::Hip => [82.0, 128.0],
+            Measurement::Neck => [28.0, 46.0],
+            Measurement::Shoulder => [30.0, 50.0],
+            Measurement::BackLength => [30.0, 50.0],
+            Measurement::ArmLength => [45.0, 70.0],
         }
     }
 
-    /// The name of the measurement in the file and in the messages: "height", "bust", "waist",
-    /// "hip".
+    /// The name of the measurement in the file, the wire and the messages: "height", "bust",
+    /// "waist", "hip", "neck", "shoulder", "backLength", "armLength".
     pub fn name(self) -> &'static str {
         match self {
             Measurement::Height => "height",
             Measurement::Bust => "bust",
             Measurement::Waist => "waist",
             Measurement::Hip => "hip",
+            Measurement::Neck => "neck",
+            Measurement::Shoulder => "shoulder",
+            Measurement::BackLength => "backLength",
+            Measurement::ArmLength => "armLength",
         }
+    }
+
+    /// The measurement with this name ([`Self::name`]).
+    pub fn from_name(name: &str) -> Option<Measurement> {
+        Self::ALL.into_iter().find(|m| m.name() == name)
+    }
+
+    /// True for a measurement that shapes the body ([`Shape`]): the height, bust, waist and hip.
+    pub fn shapes_body(self) -> bool {
+        matches!(
+            self,
+            Measurement::Height | Measurement::Bust | Measurement::Waist | Measurement::Hip
+        )
     }
 }
 
@@ -991,6 +1072,7 @@ mod tests {
             bust: 88.0 * 1.1,
             waist: 70.0 * 1.1,
             hip: 96.0 * 1.1,
+            ..Measurements::DEFAULT
         });
         // The same girths for the height: the same unit body, scaled by 1.1.
         assert!((tall.scale() - 1.1).abs() < 1e-12);

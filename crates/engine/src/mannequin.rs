@@ -28,6 +28,10 @@ pub(crate) fn value_key(measurement: Measurement) -> &'static str {
         Measurement::Bust => "mannequinValue.bust",
         Measurement::Waist => "mannequinValue.waist",
         Measurement::Hip => "mannequinValue.hip",
+        Measurement::Neck => "mannequinValue.neck",
+        Measurement::Shoulder => "mannequinValue.shoulder",
+        Measurement::BackLength => "mannequinValue.backLength",
+        Measurement::ArmLength => "mannequinValue.armLength",
     }
 }
 
@@ -37,6 +41,10 @@ pub(crate) const VALUE_KEYS: &[&str] = &[
     "mannequinValue.bust",
     "mannequinValue.waist",
     "mannequinValue.hip",
+    "mannequinValue.neck",
+    "mannequinValue.shoulder",
+    "mannequinValue.backLength",
+    "mannequinValue.armLength",
 ];
 
 impl Project {
@@ -94,6 +102,7 @@ mod tests {
         bust: 104.0,
         waist: 88.0,
         hip: 112.0,
+        ..Measurements::DEFAULT
     };
 
     #[test]
@@ -105,7 +114,8 @@ mod tests {
                 height: 175.0,
                 bust: 88.0,
                 waist: 70.0,
-                hip: 96.0
+                hip: 96.0,
+                ..Measurements::DEFAULT
             }
         );
     }
@@ -196,12 +206,7 @@ mod tests {
         for measurement in Measurement::ALL {
             for end in measurement.range() {
                 let mut m = Measurements::DEFAULT;
-                match measurement {
-                    Measurement::Height => m.height = end,
-                    Measurement::Bust => m.bust = end,
-                    Measurement::Waist => m.waist = end,
-                    Measurement::Hip => m.hip = end,
-                }
+                m.set(measurement, end);
                 engine
                     .apply(Command::SetMannequin { mannequin: m })
                     .unwrap();

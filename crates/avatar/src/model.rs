@@ -162,12 +162,8 @@ impl Avatar {
             factor_waist,
             factor_hip,
         ] = numbers;
-        let measurements = Measurements {
-            height,
-            bust,
-            waist,
-            hip,
-        };
+        // The bytes keep the measurements that shape the body; the others are the default's.
+        let measurements = Measurements::of_body(height, bust, waist, hip);
         measurements
             .check()
             .map_err(|m| AvatarError(format!("the {} is out of range", m.name())))?;
@@ -224,6 +220,7 @@ mod tests {
             bust: 96.0,
             waist: 80.0,
             hip: 104.0,
+            ..Measurements::DEFAULT
         });
         let bytes = avatar.to_bytes();
         let copy = Avatar::from_bytes(&bytes).unwrap();

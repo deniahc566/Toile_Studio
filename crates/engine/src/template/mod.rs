@@ -1,0 +1,1584 @@
+//! Garment templates (v2 ticket 01): a garment as data, not code. A template file holds named
+//! measurements and options, formulas for points and curves, the pieces drawn from those points,
+//! the seams between their edges, the placement on the avatar, the grain, the fold, the seam
+//! allowance and the notches, and a source for each formula. [`Template::draft`] turns a template,
+//! option values and body measurements into pieces and seams ([`Drafted`]); `design.rs` makes them
+//! the pieces of a design in the project.
+//!
+//! The format is documented in the README ("Garment templates"). In short (all lengths in cm,
+//! angles in degrees, the pattern's x to the right and y down):
+//!
+//! ```json
+//! {
+//!   "format": "toile-template", "formatVersion": 1, "id": "t-shirt", "version": 1,
+//!   "fabric": "cotton-jersey",
+//!   "sources": { "book": { "title": "…", "url": "…", "reached": "…" } },
+//!   "measurements": ["bust", "neck", "shoulder"],
+//!   "options": [
+//!     { "name": "fit", "choices": ["fitted", "regular", "loose"], "default": "regular" },
+//!     { "name": "length", "min": 40, "max": 80, "default": "backLength + 23" }
+//!   ],
+//!   "values": [
+//!     { "name": "ease", "value": { "by": "fit", "fitted": 1, "regular": 2, "loose": 4 }, "source": "book" },
+//!     { "name": "chestWidth", "value": "bust / 4 + ease", "source": { "ref": "book", "note": "p. 12" } }
+//!   ],
+//!   "points": [{ "name": "U", "x": "chestWidth", "y": "bust / 4", "source": "book" }],
+//!   "pieces": [{
+//!     "key": "back", "source": "assumed", "fold": ["Hc", "Cb"],
+//!     "outline": ["N", { "point": "S", "curve": { "start": 90, "end": 0, "source": "assumed" } }, "U", "Hs", "Hc", "Cb"],
+//!     "edges": { "shoulder": ["N", "S"], "armhole": ["S", "U"] },
+//!     "placement": { "point": "torso-back" }, "allowance": 1, "edgeAllowances": { "hem": 2 },
+//!     "notches": [{ "edge": "armhole", "at": "8" }], "grain": 0, "copies": [{ "key": "…", "mirror": true }]
+//!   }],
+//!   "seams": [{ "a": "front.shoulder", "b": { "edge": "back.shoulder", "mirrored": true, "reverse": false } }]
+//! }
+//! ```
+//!
+//! A number field takes a number, a formula (a text, see `expr.rs`) or a table by a choice option
+//! (`{ "by": "fit", "fitted": 1, "regular": "bust / 20" }`; an entry can be `{ "value": …,
+//! "source": … }` with its own source). Formulas can use the template's measurements, its number
+//! options, its values, the coordinates of its points (`S.x`, `S.y`) and the lengths of the edges
+//! of its pieces (`front.armhole`), in any order: the template is checked when it loads (every
+//! name known, no cycle), and evaluated in the order of the dependencies. Every value, point,
+//! curve and piece has a source: a key of `sources`, or `"assumed"` when no source could be read.
+//!
+//! The texts of a template are keys of the app's catalogs, by convention: the template's name
+//! `template.<id>`, an option `designOption.<name>`, a choice `designChoice.<option>.<choice>`, a
+//! piece `designPiece.<key>`, a measurement `measurement.<name>` ([`Template::text_keys`]).
+
+mod eval;
+pub mod expr;
+mod sizes;
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::sync::OnceLock;
+
+use serde_json::{Map, Value};
+use toile_avatar::Measurement;
+
+pub use eval::{
+    Drafted, DraftedPiece, DraftedSeam, DraftedSide, OptionValue, ResolvedOption,
+    ResolvedOptionKind, Step, StepValue,
+};
+pub use expr::{Expr, MathError, SyntaxError};
+pub use sizes::{SIZE_CHART_FORMAT, SizeChart, SizeValue, size_chart, size_charts};
+
+/// The `format` of a template file.
+pub const TEMPLATE_FORMAT: &str = "toile-template";
+/// The template format that this engine reads.
+pub const TEMPLATE_FORMAT_VERSION: u64 = 1;
+
+/// The templates that come with Toile: their files (`crates/engine/templates/`). A new template
+/// is a new file and one line here.
+const BUILT_IN: &[(&str, &str)] = &[("t-shirt", include_str!("../../templates/t-shirt.json"))];
+
+/// The built-in templates, parsed and checked once.
+pub fn templates() -> &'static [Template] {
+    static PARSED: OnceLock<Vec<Template>> = OnceLock::new();
+    PARSED.get_or_init(|| {
+        BUILT_IN
+            .iter()
+            .map(|(id, text)| {
+                let template = Template::parse(text)
+                    .unwrap_or_else(|error| panic!("the built-in template {id}: {error}"));
+                assert_eq!(&template.id, id, "the built-in template's id");
+                template
+            })
+            .collect()
+    })
+}
+
+/// The built-in template with this id.
+pub fn template(id: &str) -> Option<&'static Template> {
+    templates().iter().find(|t| t.id == id)
+}
+
+/// Why a template does not load or does not draft: where (`values.chestWidth`, `points.S.x`,
+/// `pieces.front.outline`) and what is wrong.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TemplateError {
+    pub at: String,
+    pub kind: TemplateErrorKind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TemplateErrorKind {
+    /// The file is not JSON, or a field has the wrong type or is missing.
+    Format(String),
+    /// A formula does not parse.
+    Syntax(SyntaxError),
+    /// A formula uses a name that the template does not have.
+    UnknownName(String),
+    /// Values depend on each other in a circle: the names in order, the first again at the end.
+    Cycle(Vec<String>),
+    /// A choice option is used as a number.
+    ChoiceAsNumber(String),
+    /// A formula has no value for these measurements and options.
+    Math(MathError),
+    /// The template's structure is wrong (an outline, an edge, a seam, a source).
+    Invalid(String),
+    /// An option value that the template does not take.
+    OptionNotValid(String),
+}
+
+impl fmt::Display for TemplateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: ", self.at)?;
+        match &self.kind {
+            TemplateErrorKind::Format(text)
+            | TemplateErrorKind::Invalid(text)
+            | TemplateErrorKind::OptionNotValid(text) => f.write_str(text),
+            TemplateErrorKind::Syntax(error) => write!(f, "{error}"),
+            TemplateErrorKind::UnknownName(name) => write!(
+                f,
+                "unknown name '{name}' (not a measurement of the template, an option, a value, a point coordinate like S.x or an edge like front.armhole)"
+            ),
+            TemplateErrorKind::Cycle(names) => {
+                write!(
+                    f,
+                    "a cycle: {} (a value cannot depend on itself)",
+                    names.join(" → ")
+                )
+            }
+            TemplateErrorKind::ChoiceAsNumber(name) => write!(
+                f,
+                "'{name}' is a choice, not a number: use it as \"by\" of a table"
+            ),
+            TemplateErrorKind::Math(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for TemplateError {}
+
+pub(crate) fn error(at: impl Into<String>, kind: TemplateErrorKind) -> TemplateError {
+    TemplateError {
+        at: at.into(),
+        kind,
+    }
+}
+
+pub(crate) fn invalid(at: impl Into<String>, text: impl Into<String>) -> TemplateError {
+    error(at, TemplateErrorKind::Invalid(text.into()))
+}
+
+pub(crate) fn format_error(at: impl Into<String>, text: impl Into<String>) -> TemplateError {
+    error(at, TemplateErrorKind::Format(text.into()))
+}
+
+/// A source of a template or a size chart, as the file gives it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Source {
+    pub title: String,
+    /// Author, site or publisher, and the date.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// How the source was read: the page, or what could not be read (for the review).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reached: Option<String>,
+}
+
+/// Where a formula comes from: a key of the template's `sources` (with a note: the page, the
+/// formula as the source writes it), or assumed (no source could be read; for review).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum SourceRef {
+    Assumed {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
+    Source {
+        key: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
+}
+
+impl SourceRef {
+    pub fn is_assumed(&self) -> bool {
+        matches!(self, SourceRef::Assumed { .. })
+    }
+}
+
+/// A number field: a formula, or a table by a choice option.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Quantity {
+    Formula {
+        expr: Expr,
+        /// The formula as written (a number as its JSON text).
+        text: String,
+    },
+    Table {
+        /// The choice option.
+        by: String,
+        /// One entry per choice, in the order of the option's choices: its formula and text,
+        /// and its own source (if not the table's).
+        entries: Vec<TableEntry>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TableEntry {
+    pub choice: String,
+    pub expr: Expr,
+    pub text: String,
+    pub source: Option<SourceRef>,
+}
+
+impl Quantity {
+    /// The names that the field uses (the table's choice option too).
+    fn names(&self) -> Vec<&str> {
+        match self {
+            Quantity::Formula { expr, .. } => expr.names(),
+            Quantity::Table { by, entries } => std::iter::once(by.as_str())
+                .chain(entries.iter().flat_map(|e| e.expr.names()))
+                .collect(),
+        }
+    }
+
+    /// The formula's text, or the table as `by fit: fitted 1, regular 2`.
+    pub fn text(&self) -> String {
+        match self {
+            Quantity::Formula { text, .. } => text.clone(),
+            Quantity::Table { by, entries } => {
+                let entries: Vec<String> = entries
+                    .iter()
+                    .map(|e| format!("{} {}", e.choice, e.text))
+                    .collect();
+                format!("by {by}: {}", entries.join(", "))
+            }
+        }
+    }
+}
+
+/// An option of a template: a choice or a number (cm).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TemplateOption {
+    pub name: String,
+    pub kind: OptionKind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum OptionKind {
+    Choice {
+        choices: Vec<String>,
+        default: String,
+    },
+    Number {
+        min: Quantity,
+        max: Quantity,
+        default: Quantity,
+        /// The step of the field, cm.
+        step: f64,
+    },
+}
+
+/// A named value: a formula or a table.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ValueDef {
+    pub name: String,
+    pub value: Quantity,
+    pub source: SourceRef,
+}
+
+/// A named point: its x and y.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PointDef {
+    pub name: String,
+    pub x: Quantity,
+    pub y: Quantity,
+    pub source: SourceRef,
+}
+
+/// A curve from an outline point to the next: a cubic Bézier curve with the directions at its two
+/// ends (degrees: 0 is +x, 90 is +y) and its handle lengths (cm; by default a third of the chord).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CurveDef {
+    pub start: Quantity,
+    pub end: Quantity,
+    pub start_length: Option<Quantity>,
+    pub end_length: Option<Quantity>,
+    pub source: SourceRef,
+}
+
+/// A point of an outline and the segment from it to the next point.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutlineEntry {
+    pub point: String,
+    /// The index of the point in [`Template::points`].
+    pub(crate) index: usize,
+    pub curve: Option<CurveDef>,
+}
+
+/// A named span of an outline: from the point at `from` to the point at `to` (outline indices),
+/// in outline order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgeDef {
+    pub name: String,
+    pub from: usize,
+    pub to: usize,
+}
+
+/// Where a piece goes on the avatar: an arrangement point, the distance from its cylinder and a
+/// shift on it (cm).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlacementDef {
+    pub point: String,
+    pub offset: Option<f64>,
+    pub shift: [f64; 2],
+}
+
+/// A notch on an edge, `at` cm from the edge's start along it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NotchDef {
+    pub edge: usize,
+    pub at: Quantity,
+}
+
+/// One cut piece of a template piece: its key (the seams name it), whether it is the mirror image
+/// (the other one of a pair), and its placement.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CopyDef {
+    pub key: String,
+    pub mirror: bool,
+    pub placement: Option<PlacementDef>,
+}
+
+/// A piece of a template.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PieceDef {
+    pub key: String,
+    pub outline: Vec<OutlineEntry>,
+    pub edges: Vec<EdgeDef>,
+    /// The fold segment: the index of its start point in the outline.
+    pub fold: Option<usize>,
+    pub allowance: f64,
+    /// Edge index and seam allowance, cm.
+    pub edge_allowances: Vec<(usize, f64)>,
+    pub notches: Vec<NotchDef>,
+    pub grain: f64,
+    /// A library fabric (its key) for this piece; else the template's.
+    pub fabric: Option<String>,
+    /// The pieces that are cut: one (the piece itself, with its key) or more (a pair of sleeves).
+    pub copies: Vec<CopyDef>,
+    pub source: SourceRef,
+}
+
+/// One side of a seam: an edge of a cut piece, on its drawn or mirrored half, run forward (from
+/// the edge's first point to its second) or reversed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SideDef {
+    /// Indices into [`Template::pieces`], the piece's `copies` and its `edges`.
+    pub piece: usize,
+    pub copy: usize,
+    pub edge: usize,
+    pub mirrored: bool,
+    pub reverse: bool,
+}
+
+/// A seam: the start of side A is sewn to the start of side B, the end to the end.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeamDef {
+    pub a: SideDef,
+    pub b: SideDef,
+}
+
+/// A checked template.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Template {
+    pub id: String,
+    pub version: u32,
+    /// The library fabric of the pieces (a preset key), if the template has one.
+    pub fabric: Option<String>,
+    pub sources: BTreeMap<String, Source>,
+    pub measurements: Vec<Measurement>,
+    pub options: Vec<TemplateOption>,
+    pub values: Vec<ValueDef>,
+    pub points: Vec<PointDef>,
+    pub pieces: Vec<PieceDef>,
+    pub seams: Vec<SeamDef>,
+    /// The dependency graph's nodes in an order where each comes after the ones it uses.
+    pub(crate) order: Vec<Node>,
+    /// What each name refers to (`front.armhole` for an edge).
+    pub(crate) names: HashMap<String, Node>,
+}
+
+/// A thing with a value in a template: what a name refers to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Node {
+    Measurement(usize),
+    Option(usize),
+    Value(usize),
+    Point(usize),
+    /// An edge of a piece: its length.
+    Edge(usize, usize),
+}
+
+impl Template {
+    /// Reads and checks a template file.
+    pub fn parse(text: &str) -> Result<Template, TemplateError> {
+        let value: Value = serde_json::from_str(text)
+            .map_err(|e| format_error("template", format!("not valid JSON: {e}")))?;
+        Template::from_json(&value)
+    }
+
+    /// Checks a template file's JSON.
+    pub fn from_json(value: &Value) -> Result<Template, TemplateError> {
+        let root = Fields::object(value, "template")?;
+        if root.string("format")? != TEMPLATE_FORMAT {
+            return Err(format_error("format", format!("not \"{TEMPLATE_FORMAT}\"")));
+        }
+        let format_version = root.uint("formatVersion")?;
+        if format_version != TEMPLATE_FORMAT_VERSION {
+            return Err(format_error(
+                "formatVersion",
+                format!(
+                    "this engine reads format version {TEMPLATE_FORMAT_VERSION}, not {format_version}"
+                ),
+            ));
+        }
+        let id = root.string("id")?.to_owned();
+        check_key(&id, "id")?;
+        let version = u32::try_from(root.uint("version")?)
+            .map_err(|_| format_error("version", "too large"))?;
+        let fabric = root.optional_string("fabric")?.map(str::to_owned);
+        if let Some(key) = &fabric {
+            check_fabric(key, "fabric")?;
+        }
+        let sources = parse_sources(root.optional("sources"), "sources")?;
+        let mut builder = Builder {
+            sources: &sources,
+            names: HashMap::new(),
+            choices: HashMap::new(),
+        };
+        let measurements = builder.measurements(root.array("measurements")?)?;
+        let options = builder.options(root.optional_array("options")?)?;
+        let values = builder.values(root.optional_array("values")?)?;
+        let points = builder.points(root.optional_array("points")?)?;
+        let pieces = builder.pieces(root.array("pieces")?, &points)?;
+        let seams = builder.seams(root.optional_array("seams")?, &pieces)?;
+        root.no_other(&[
+            "format",
+            "formatVersion",
+            "id",
+            "version",
+            "fabric",
+            "sources",
+            "measurements",
+            "options",
+            "values",
+            "points",
+            "pieces",
+            "seams",
+        ])?;
+        let mut template = Template {
+            id,
+            version,
+            fabric,
+            sources: sources.clone(),
+            measurements,
+            options,
+            values,
+            points,
+            pieces,
+            seams,
+            order: Vec::new(),
+            names: HashMap::new(),
+        };
+        template.order = builder.order(&template)?;
+        template.names = builder.names;
+        Ok(template)
+    }
+
+    /// The catalog keys of the template's texts (the app's tests check that both catalogs have
+    /// them): its name, its options and choices, its pieces and its measurements.
+    pub fn text_keys(&self) -> Vec<String> {
+        let mut keys = vec![format!("template.{}", self.id)];
+        for option in &self.options {
+            keys.push(format!("designOption.{}", option.name));
+            if let OptionKind::Choice { choices, .. } = &option.kind {
+                keys.extend(
+                    choices
+                        .iter()
+                        .map(|c| format!("designChoice.{}.{c}", option.name)),
+                );
+            }
+        }
+        for piece in &self.pieces {
+            keys.extend(
+                piece
+                    .copies
+                    .iter()
+                    .map(|c| format!("designPiece.{}", c.key)),
+            );
+        }
+        keys.extend(
+            self.measurements
+                .iter()
+                .map(|m| format!("measurement.{}", m.name())),
+        );
+        keys
+    }
+
+    /// The library fabrics that the pieces use (preset keys, each once).
+    pub fn fabric_presets(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for piece in &self.pieces {
+            if let Some(key) = piece.fabric.as_deref().or(self.fabric.as_deref())
+                && !out.contains(&key)
+            {
+                out.push(key);
+            }
+        }
+        out
+    }
+
+    /// The option with this name.
+    pub fn option(&self, name: &str) -> Option<&TemplateOption> {
+        self.options.iter().find(|o| o.name == name)
+    }
+}
+
+/// The names a template defines and what they refer to, while it is checked.
+struct Builder<'a> {
+    sources: &'a BTreeMap<String, Source>,
+    names: HashMap<String, Node>,
+    /// The choices of each choice option.
+    choices: HashMap<String, Vec<String>>,
+}
+
+impl Builder<'_> {
+    fn define(&mut self, name: &str, node: Node, at: &str) -> Result<(), TemplateError> {
+        if !matches!(node, Node::Edge(..)) {
+            check_name(name, at)?;
+        }
+        if self.names.insert(name.to_owned(), node).is_some() {
+            return Err(invalid(
+                at,
+                format!("the name '{name}' is defined two times"),
+            ));
+        }
+        Ok(())
+    }
+
+    fn measurements(&mut self, list: &[Value]) -> Result<Vec<Measurement>, TemplateError> {
+        let mut out = Vec::new();
+        for (i, value) in list.iter().enumerate() {
+            let at = format!("measurements[{i}]");
+            let name = value
+                .as_str()
+                .ok_or_else(|| format_error(&at, "a measurement is a text"))?;
+            let measurement = Measurement::from_name(name).ok_or_else(|| {
+                let names: Vec<&str> = Measurement::ALL.iter().map(|m| m.name()).collect();
+                invalid(
+                    &at,
+                    format!(
+                        "'{name}' is not a measurement (the measurements are {})",
+                        names.join(", ")
+                    ),
+                )
+            })?;
+            self.define(name, Node::Measurement(out.len()), &at)?;
+            out.push(measurement);
+        }
+        Ok(out)
+    }
+
+    fn options(&mut self, list: &[Value]) -> Result<Vec<TemplateOption>, TemplateError> {
+        let mut out = Vec::new();
+        for (i, value) in list.iter().enumerate() {
+            let fields = Fields::object(value, &format!("options[{i}]"))?;
+            let name = fields.string("name")?.to_owned();
+            let at = format!("options.{name}");
+            let fields = fields.at(&at);
+            self.define(&name, Node::Option(out.len()), &at)?;
+            let kind = if let Some(choices) = fields.optional("choices") {
+                let choices: Vec<String> = choices
+                    .as_array()
+                    .ok_or_else(|| format_error(format!("{at}.choices"), "a list of texts"))?
+                    .iter()
+                    .map(|c| {
+                        let c = c.as_str().ok_or_else(|| {
+                            format_error(format!("{at}.choices"), "a list of texts")
+                        })?;
+                        check_name(c, &format!("{at}.choices"))?;
+                        Ok(c.to_owned())
+                    })
+                    .collect::<Result<_, TemplateError>>()?;
+                if choices.len() < 2 {
+                    return Err(invalid(
+                        format!("{at}.choices"),
+                        "an option has 2 or more choices",
+                    ));
+                }
+                let default = fields.string("default")?.to_owned();
+                if !choices.contains(&default) {
+                    return Err(invalid(
+                        format!("{at}.default"),
+                        format!("'{default}' is not one of the choices"),
+                    ));
+                }
+                fields.no_other(&["name", "choices", "default"])?;
+                self.choices.insert(name.clone(), choices.clone());
+                OptionKind::Choice { choices, default }
+            } else {
+                let quantity = |field: &str| {
+                    let value = fields.get(field)?;
+                    self.quantity(value, &format!("{at}.{field}"))
+                };
+                let (min, max, default) =
+                    (quantity("min")?, quantity("max")?, quantity("default")?);
+                let step = match fields.optional("step") {
+                    None => 0.5,
+                    Some(step) => step
+                        .as_f64()
+                        .filter(|s| *s > 0.0)
+                        .ok_or_else(|| format_error(format!("{at}.step"), "a number above 0"))?,
+                };
+                fields.no_other(&["name", "min", "max", "default", "step"])?;
+                OptionKind::Number {
+                    min,
+                    max,
+                    default,
+                    step,
+                }
+            };
+            out.push(TemplateOption { name, kind });
+        }
+        Ok(out)
+    }
+
+    fn values(&mut self, list: &[Value]) -> Result<Vec<ValueDef>, TemplateError> {
+        let mut out = Vec::new();
+        for (i, value) in list.iter().enumerate() {
+            let fields = Fields::object(value, &format!("values[{i}]"))?;
+            let name = fields.string("name")?.to_owned();
+            let at = format!("values.{name}");
+            let fields = fields.at(&at);
+            self.define(&name, Node::Value(out.len()), &at)?;
+            let value = self.quantity(fields.get("value")?, &format!("{at}.value"))?;
+            let source = self.source(fields.optional("source"), &format!("{at}.source"))?;
+            fields.no_other(&["name", "value", "source"])?;
+            out.push(ValueDef {
+                name,
+                value,
+                source,
+            });
+        }
+        Ok(out)
+    }
+
+    fn points(&mut self, list: &[Value]) -> Result<Vec<PointDef>, TemplateError> {
+        let mut out = Vec::new();
+        for (i, value) in list.iter().enumerate() {
+            let fields = Fields::object(value, &format!("points[{i}]"))?;
+            let name = fields.string("name")?.to_owned();
+            let at = format!("points.{name}");
+            let fields = fields.at(&at);
+            self.define(&name, Node::Point(out.len()), &at)?;
+            let x = self.quantity(fields.get("x")?, &format!("{at}.x"))?;
+            let y = self.quantity(fields.get("y")?, &format!("{at}.y"))?;
+            let source = self.source(fields.optional("source"), &format!("{at}.source"))?;
+            fields.no_other(&["name", "x", "y", "source"])?;
+            out.push(PointDef { name, x, y, source });
+        }
+        Ok(out)
+    }
+
+    fn pieces(
+        &mut self,
+        list: &[Value],
+        points: &[PointDef],
+    ) -> Result<Vec<PieceDef>, TemplateError> {
+        let mut out: Vec<PieceDef> = Vec::new();
+        let mut copy_keys: Vec<String> = Vec::new();
+        for (i, value) in list.iter().enumerate() {
+            let fields = Fields::object(value, &format!("pieces[{i}]"))?;
+            let key = fields.string("key")?.to_owned();
+            let at = format!("pieces.{key}");
+            let fields = fields.at(&at);
+            check_name(&key, &at)?;
+            if out.iter().any(|p| p.key == key) {
+                return Err(invalid(&at, format!("two pieces have the key '{key}'")));
+            }
+            let outline =
+                self.outline(fields.array("outline")?, points, &format!("{at}.outline"))?;
+            let index_of = |name: &str, at: &str| {
+                outline
+                    .iter()
+                    .position(|e| e.point == name)
+                    .ok_or_else(|| invalid(at, format!("'{name}' is not a point of the outline")))
+            };
+            let mut edges = Vec::new();
+            if let Some(map) = fields.optional("edges") {
+                let map = map
+                    .as_object()
+                    .ok_or_else(|| format_error(format!("{at}.edges"), "an object"))?;
+                for (name, span) in map {
+                    let at_edge = format!("{at}.edges.{name}");
+                    check_name(name, &at_edge)?;
+                    let [from, to] = point_pair(span, &at_edge)?;
+                    let (from, to) = (index_of(from, &at_edge)?, index_of(to, &at_edge)?);
+                    if from == to {
+                        return Err(invalid(&at_edge, "an edge goes from one point to another"));
+                    }
+                    edges.push(EdgeDef {
+                        name: name.clone(),
+                        from,
+                        to,
+                    });
+                    self.define(
+                        &format!("{key}.{name}"),
+                        Node::Edge(out.len(), edges.len() - 1),
+                        &at_edge,
+                    )?;
+                }
+            }
+            let fold = match fields.optional("fold") {
+                None => None,
+                Some(span) => {
+                    let at_fold = format!("{at}.fold");
+                    let [from, to] = point_pair(span, &at_fold)?;
+                    let (from, to) = (index_of(from, &at_fold)?, index_of(to, &at_fold)?);
+                    if to != (from + 1) % outline.len() {
+                        return Err(invalid(
+                            &at_fold,
+                            "the fold is one outline segment: from a point to the next",
+                        ));
+                    }
+                    if outline[from].curve.is_some() {
+                        return Err(invalid(&at_fold, "the fold segment is straight (no curve)"));
+                    }
+                    Some(from)
+                }
+            };
+            let allowance = match fields.optional("allowance") {
+                None => 1.0,
+                Some(v) => allowance_value(v, &format!("{at}.allowance"))?,
+            };
+            let mut edge_allowances = Vec::new();
+            if let Some(map) = fields.optional("edgeAllowances") {
+                let map = map
+                    .as_object()
+                    .ok_or_else(|| format_error(format!("{at}.edgeAllowances"), "an object"))?;
+                for (name, width) in map {
+                    let at_a = format!("{at}.edgeAllowances.{name}");
+                    let edge = edges.iter().position(|e| &e.name == name).ok_or_else(|| {
+                        invalid(&at_a, format!("'{name}' is not an edge of the piece"))
+                    })?;
+                    edge_allowances.push((edge, allowance_value(width, &at_a)?));
+                }
+            }
+            let mut notches = Vec::new();
+            for (n, notch) in fields.optional_array("notches")?.iter().enumerate() {
+                let at_n = format!("{at}.notches[{n}]");
+                let notch_fields = Fields::object(notch, &at_n)?;
+                let name = notch_fields.string("edge")?;
+                let edge = edges.iter().position(|e| e.name == name).ok_or_else(|| {
+                    invalid(&at_n, format!("'{name}' is not an edge of the piece"))
+                })?;
+                let at_value = self.quantity(notch_fields.get("at")?, &format!("{at_n}.at"))?;
+                notch_fields.no_other(&["edge", "at"])?;
+                notches.push(NotchDef { edge, at: at_value });
+            }
+            let grain = match fields.optional("grain") {
+                None => 0.0,
+                Some(g) => g
+                    .as_f64()
+                    .filter(|g| g.abs() <= 90.0)
+                    .ok_or_else(|| format_error(format!("{at}.grain"), "degrees from -90 to 90"))?,
+            };
+            let fabric = fields.optional_string("fabric")?.map(str::to_owned);
+            if let Some(key) = &fabric {
+                check_fabric(key, &format!("{at}.fabric"))?;
+            }
+            let piece_placement = match fields.optional("placement") {
+                None => None,
+                Some(p) => Some(placement(p, &format!("{at}.placement"))?),
+            };
+            let copies = match fields.optional("copies") {
+                None => vec![CopyDef {
+                    key: key.clone(),
+                    mirror: false,
+                    placement: piece_placement,
+                }],
+                Some(list) => {
+                    if piece_placement.is_some() {
+                        return Err(invalid(
+                            &at,
+                            "a piece with copies gives each copy its placement",
+                        ));
+                    }
+                    let list = list
+                        .as_array()
+                        .filter(|l| !l.is_empty())
+                        .ok_or_else(|| format_error(format!("{at}.copies"), "a list of copies"))?;
+                    let mut copies = Vec::new();
+                    for (c, copy) in list.iter().enumerate() {
+                        let at_c = format!("{at}.copies[{c}]");
+                        let copy_fields = Fields::object(copy, &at_c)?;
+                        let copy_key = copy_fields.string("key")?.to_owned();
+                        check_name(&copy_key, &at_c)?;
+                        let mirror = copy_fields.optional_bool("mirror")?.unwrap_or(false);
+                        let placement = match copy_fields.optional("placement") {
+                            None => None,
+                            Some(p) => Some(placement(p, &format!("{at_c}.placement"))?),
+                        };
+                        copy_fields.no_other(&["key", "mirror", "placement"])?;
+                        copies.push(CopyDef {
+                            key: copy_key,
+                            mirror,
+                            placement,
+                        });
+                    }
+                    copies
+                }
+            };
+            for copy in &copies {
+                if copy_keys.contains(&copy.key) {
+                    return Err(invalid(
+                        &at,
+                        format!("two cut pieces have the key '{}'", copy.key),
+                    ));
+                }
+                copy_keys.push(copy.key.clone());
+            }
+            let source = self.source(fields.optional("source"), &format!("{at}.source"))?;
+            fields.no_other(&[
+                "key",
+                "outline",
+                "edges",
+                "fold",
+                "allowance",
+                "edgeAllowances",
+                "notches",
+                "grain",
+                "fabric",
+                "placement",
+                "copies",
+                "source",
+            ])?;
+            out.push(PieceDef {
+                key,
+                outline,
+                edges,
+                fold,
+                allowance,
+                edge_allowances,
+                notches,
+                grain,
+                fabric,
+                copies,
+                source,
+            });
+        }
+        if out.is_empty() {
+            return Err(invalid("pieces", "a template has one piece or more"));
+        }
+        Ok(out)
+    }
+
+    fn outline(
+        &mut self,
+        list: &[Value],
+        points: &[PointDef],
+        at: &str,
+    ) -> Result<Vec<OutlineEntry>, TemplateError> {
+        let mut out: Vec<OutlineEntry> = Vec::new();
+        for (i, entry) in list.iter().enumerate() {
+            let at_entry = format!("{at}[{i}]");
+            let (name, curve) = match entry {
+                Value::String(name) => (name.as_str(), None),
+                Value::Object(_) => {
+                    let fields = Fields::object(entry, &at_entry)?;
+                    let name = fields.string("point")?;
+                    let curve = match fields.optional("curve") {
+                        None | Some(Value::Null) => None,
+                        Some(curve) => {
+                            let at_curve = format!("{at}.{name}.curve");
+                            let c = Fields::object(curve, &at_curve)?;
+                            let start =
+                                self.quantity(c.get("start")?, &format!("{at_curve}.start"))?;
+                            let end = self.quantity(c.get("end")?, &format!("{at_curve}.end"))?;
+                            let start_length = c
+                                .optional("startLength")
+                                .map(|v| self.quantity(v, &format!("{at_curve}.startLength")))
+                                .transpose()?;
+                            let end_length = c
+                                .optional("endLength")
+                                .map(|v| self.quantity(v, &format!("{at_curve}.endLength")))
+                                .transpose()?;
+                            let source =
+                                self.source(c.optional("source"), &format!("{at_curve}.source"))?;
+                            c.no_other(&["start", "end", "startLength", "endLength", "source"])?;
+                            Some(CurveDef {
+                                start,
+                                end,
+                                start_length,
+                                end_length,
+                                source,
+                            })
+                        }
+                    };
+                    fields.no_other(&["point", "curve"])?;
+                    (name, curve)
+                }
+                _ => {
+                    return Err(format_error(
+                        &at_entry,
+                        "a point name, or { \"point\": …, \"curve\": … }",
+                    ));
+                }
+            };
+            let index = points.iter().position(|p| p.name == name).ok_or_else(|| {
+                invalid(
+                    &at_entry,
+                    format!("'{name}' is not a point of the template"),
+                )
+            })?;
+            if out.iter().any(|e| e.point == name) {
+                return Err(invalid(
+                    &at_entry,
+                    format!("the point '{name}' is two times in the outline"),
+                ));
+            }
+            out.push(OutlineEntry {
+                point: name.to_owned(),
+                index,
+                curve,
+            });
+        }
+        if out.len() < 3 {
+            return Err(invalid(at, "an outline has 3 points or more"));
+        }
+        Ok(out)
+    }
+
+    fn seams(
+        &mut self,
+        list: &[Value],
+        pieces: &[PieceDef],
+    ) -> Result<Vec<SeamDef>, TemplateError> {
+        let mut out = Vec::new();
+        for (i, seam) in list.iter().enumerate() {
+            let at = format!("seams[{i}]");
+            let fields = Fields::object(seam, &at)?;
+            let side = |field: &str| side(fields.get(field)?, pieces, &format!("{at}.{field}"));
+            let (a, b) = (side("a")?, side("b")?);
+            fields.no_other(&["a", "b"])?;
+            for (s, name) in [(&a, "a"), (&b, "b")] {
+                if s.mirrored && pieces[s.piece].fold.is_none() {
+                    return Err(invalid(
+                        format!("{at}.{name}"),
+                        "a mirrored side needs a piece with a fold",
+                    ));
+                }
+            }
+            out.push(SeamDef { a, b });
+        }
+        Ok(out)
+    }
+
+    /// A number field: a number, a formula, or a table by a choice option.
+    fn quantity(&self, value: &Value, at: &str) -> Result<Quantity, TemplateError> {
+        match value {
+            Value::Number(n) => Ok(Quantity::Formula {
+                expr: Expr::Number(n.as_f64().unwrap_or(f64::NAN)),
+                text: n.to_string(),
+            }),
+            Value::String(text) => {
+                let expr =
+                    Expr::parse(text).map_err(|e| error(at, TemplateErrorKind::Syntax(e)))?;
+                self.check_names(&expr, at)?;
+                Ok(Quantity::Formula {
+                    expr,
+                    text: text.clone(),
+                })
+            }
+            Value::Object(map) => {
+                let by = map.get("by").and_then(Value::as_str).ok_or_else(|| {
+                    format_error(at, "a table has \"by\": the name of a choice option")
+                })?;
+                let choices = self.choices.get(by).ok_or_else(|| {
+                    invalid(
+                        at,
+                        format!("'{by}' is not a choice option (defined before the table)"),
+                    )
+                })?;
+                for key in map.keys() {
+                    if key != "by" && !choices.contains(key) {
+                        return Err(invalid(at, format!("'{key}' is not a choice of '{by}'")));
+                    }
+                }
+                let mut entries = Vec::new();
+                for choice in choices {
+                    let at_entry = format!("{at}.{choice}");
+                    let entry = map.get(choice).ok_or_else(|| {
+                        invalid(at, format!("the table has no value for '{choice}'"))
+                    })?;
+                    let (inner, source) = match entry {
+                        Value::Object(fields) => {
+                            let f = Fields::object(entry, &at_entry)?;
+                            f.no_other(&["value", "source"])?;
+                            let source =
+                                self.source(fields.get("source"), &format!("{at_entry}.source"))?;
+                            (f.get("value")?, Some(source))
+                        }
+                        other => (other, None),
+                    };
+                    let Quantity::Formula { expr, text } = self.quantity(inner, &at_entry)? else {
+                        return Err(invalid(&at_entry, "a table entry is a number or a formula"));
+                    };
+                    entries.push(TableEntry {
+                        choice: choice.clone(),
+                        expr,
+                        text,
+                        source,
+                    });
+                }
+                Ok(Quantity::Table {
+                    by: by.to_owned(),
+                    entries,
+                })
+            }
+            _ => Err(format_error(at, "a number, a formula (a text) or a table")),
+        }
+    }
+
+    /// Every name of `expr` is a measurement, an option, a value, a point coordinate or an edge
+    /// defined so far, or one defined later (checked in [`Builder::order`]). Here: the form.
+    fn check_names(&self, expr: &Expr, at: &str) -> Result<(), TemplateError> {
+        for name in expr.names() {
+            if name.split('.').count() > 2 {
+                return Err(error(at, TemplateErrorKind::UnknownName(name.to_owned())));
+            }
+        }
+        Ok(())
+    }
+
+    /// The node that a name of a formula refers to.
+    fn resolve(&self, name: &str, at: &str) -> Result<Node, TemplateError> {
+        if let Some((base, member)) = name.split_once('.')
+            && (member == "x" || member == "y")
+            && let Some(node @ Node::Point(_)) = self.names.get(base)
+        {
+            return Ok(*node);
+        }
+        match self.names.get(name) {
+            Some(Node::Point(_)) => Err(invalid(
+                at,
+                format!("'{name}' is a point: use {name}.x or {name}.y"),
+            )),
+            Some(node) => Ok(*node),
+            None => Err(error(at, TemplateErrorKind::UnknownName(name.to_owned()))),
+        }
+    }
+
+    fn source(&self, value: Option<&Value>, at: &str) -> Result<SourceRef, TemplateError> {
+        source_ref(self.sources, value, at)
+    }
+
+    /// The nodes of the template in dependency order. An unknown name, a choice used as a number
+    /// and a cycle are errors.
+    fn order(&self, template: &Template) -> Result<Vec<Node>, TemplateError> {
+        // The dependencies of each node, with where they are written.
+        let mut nodes: Vec<(Node, String, Vec<Node>)> = Vec::new();
+        let deps = |quantities: &[(&Quantity, String)]| -> Result<Vec<Node>, TemplateError> {
+            let mut out = Vec::new();
+            for (quantity, at) in quantities {
+                let by = match quantity {
+                    Quantity::Table { by, .. } => Some(by.as_str()),
+                    Quantity::Formula { .. } => None,
+                };
+                for name in quantity.names() {
+                    let node = self.resolve(name, at)?;
+                    if let Node::Option(i) = node
+                        && matches!(template.options[i].kind, OptionKind::Choice { .. })
+                        && Some(name) != by
+                    {
+                        return Err(error(
+                            at,
+                            TemplateErrorKind::ChoiceAsNumber(name.to_owned()),
+                        ));
+                    }
+                    out.push(node);
+                }
+            }
+            Ok(out)
+        };
+        for (i, _) in template.measurements.iter().enumerate() {
+            nodes.push((Node::Measurement(i), String::new(), Vec::new()));
+        }
+        for (i, option) in template.options.iter().enumerate() {
+            let at = format!("options.{}", option.name);
+            let list = match &option.kind {
+                OptionKind::Choice { .. } => Vec::new(),
+                OptionKind::Number {
+                    min, max, default, ..
+                } => deps(&[
+                    (min, format!("{at}.min")),
+                    (max, format!("{at}.max")),
+                    (default, format!("{at}.default")),
+                ])?,
+            };
+            nodes.push((Node::Option(i), at, list));
+        }
+        for (i, value) in template.values.iter().enumerate() {
+            let at = format!("values.{}", value.name);
+            let list = deps(&[(&value.value, format!("{at}.value"))])?;
+            nodes.push((Node::Value(i), at, list));
+        }
+        for (i, point) in template.points.iter().enumerate() {
+            let at = format!("points.{}", point.name);
+            let list = deps(&[(&point.x, format!("{at}.x")), (&point.y, format!("{at}.y"))])?;
+            nodes.push((Node::Point(i), at, list));
+        }
+        for (p, piece) in template.pieces.iter().enumerate() {
+            // The curves' formulas: every edge over the segment uses them, and so do the
+            // notches (checked here, with the piece's last node).
+            for (e, edge) in piece.edges.iter().enumerate() {
+                let at = format!("pieces.{}.edges.{}", piece.key, edge.name);
+                let mut list = Vec::new();
+                for index in span(edge.from, edge.to, piece.outline.len()) {
+                    let entry = &piece.outline[index];
+                    let next = &piece.outline[(index + 1) % piece.outline.len()];
+                    list.push(Node::Point(entry.index));
+                    list.push(Node::Point(next.index));
+                    if let Some(curve) = &entry.curve {
+                        let at_curve =
+                            format!("pieces.{}.outline.{}.curve", piece.key, entry.point);
+                        let mut quantities = vec![
+                            (&curve.start, format!("{at_curve}.start")),
+                            (&curve.end, format!("{at_curve}.end")),
+                        ];
+                        if let Some(l) = &curve.start_length {
+                            quantities.push((l, format!("{at_curve}.startLength")));
+                        }
+                        if let Some(l) = &curve.end_length {
+                            quantities.push((l, format!("{at_curve}.endLength")));
+                        }
+                        list.extend(deps(&quantities)?);
+                    }
+                }
+                nodes.push((Node::Edge(p, e), at, list));
+            }
+            // Curves outside every edge and notches: their names must exist (they are
+            // evaluated after every node).
+            for entry in &piece.outline {
+                if let Some(curve) = &entry.curve {
+                    let at_curve = format!("pieces.{}.outline.{}.curve", piece.key, entry.point);
+                    deps(&[
+                        (&curve.start, format!("{at_curve}.start")),
+                        (&curve.end, format!("{at_curve}.end")),
+                    ])?;
+                    for (l, f) in [
+                        (&curve.start_length, "startLength"),
+                        (&curve.end_length, "endLength"),
+                    ] {
+                        if let Some(l) = l {
+                            deps(&[(l, format!("{at_curve}.{f}"))])?;
+                        }
+                    }
+                }
+            }
+            for (n, notch) in piece.notches.iter().enumerate() {
+                deps(&[(&notch.at, format!("pieces.{}.notches[{n}].at", piece.key))])?;
+            }
+        }
+        // Depth-first: a node goes after its dependencies; a node met again while its
+        // dependencies are being placed closes a cycle.
+        let index: HashMap<Node, usize> = nodes.iter().enumerate().map(|(i, n)| (n.0, i)).collect();
+        let mut state = vec![0u8; nodes.len()]; // 0 new, 1 on the path, 2 placed
+        let mut order = Vec::with_capacity(nodes.len());
+        let mut path: Vec<usize> = Vec::new();
+        fn visit(
+            i: usize,
+            nodes: &[(Node, String, Vec<Node>)],
+            index: &HashMap<Node, usize>,
+            state: &mut [u8],
+            order: &mut Vec<Node>,
+            path: &mut Vec<usize>,
+            name: &dyn Fn(Node) -> String,
+        ) -> Result<(), TemplateError> {
+            match state[i] {
+                2 => return Ok(()),
+                1 => {
+                    let start = path.iter().position(|&p| p == i).unwrap_or(0);
+                    let mut names: Vec<String> =
+                        path[start..].iter().map(|&p| name(nodes[p].0)).collect();
+                    names.push(name(nodes[i].0));
+                    return Err(error(nodes[i].1.clone(), TemplateErrorKind::Cycle(names)));
+                }
+                _ => {}
+            }
+            state[i] = 1;
+            path.push(i);
+            for dep in &nodes[i].2 {
+                visit(index[dep], nodes, index, state, order, path, name)?;
+            }
+            path.pop();
+            state[i] = 2;
+            order.push(nodes[i].0);
+            Ok(())
+        }
+        let name = |node: Node| match node {
+            Node::Measurement(i) => template.measurements[i].name().to_owned(),
+            Node::Option(i) => template.options[i].name.clone(),
+            Node::Value(i) => template.values[i].name.clone(),
+            Node::Point(i) => template.points[i].name.clone(),
+            Node::Edge(p, e) => format!(
+                "{}.{}",
+                template.pieces[p].key, template.pieces[p].edges[e].name
+            ),
+        };
+        for i in 0..nodes.len() {
+            visit(i, &nodes, &index, &mut state, &mut order, &mut path, &name)?;
+        }
+        Ok(order)
+    }
+}
+
+/// The outline indices of the segments of a span from `from` to `to` (in outline order, over
+/// the end of the list).
+pub(crate) fn span(from: usize, to: usize, len: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut i = from;
+    while i != to {
+        out.push(i);
+        i = (i + 1) % len;
+    }
+    out
+}
+
+fn side(value: &Value, pieces: &[PieceDef], at: &str) -> Result<SideDef, TemplateError> {
+    let (path, mirrored, reverse) = match value {
+        Value::String(path) => (path.as_str(), false, false),
+        Value::Object(_) => {
+            let fields = Fields::object(value, at)?;
+            let path = fields.string("edge")?;
+            let mirrored = fields.optional_bool("mirrored")?.unwrap_or(false);
+            let reverse = fields.optional_bool("reverse")?.unwrap_or(false);
+            fields.no_other(&["edge", "mirrored", "reverse"])?;
+            (path, mirrored, reverse)
+        }
+        _ => {
+            return Err(format_error(
+                at,
+                "\"piece.edge\" or { \"edge\": …, \"mirrored\": …, \"reverse\": … }",
+            ));
+        }
+    };
+    let (copy_key, edge_name) = path
+        .split_once('.')
+        .ok_or_else(|| invalid(at, format!("'{path}' is not \"piece.edge\"")))?;
+    let (piece, copy) = pieces
+        .iter()
+        .enumerate()
+        .find_map(|(p, piece)| {
+            piece
+                .copies
+                .iter()
+                .position(|c| c.key == copy_key)
+                .map(|c| (p, c))
+        })
+        .ok_or_else(|| {
+            invalid(
+                at,
+                format!("'{copy_key}' is not a cut piece of the template"),
+            )
+        })?;
+    let edge = pieces[piece]
+        .edges
+        .iter()
+        .position(|e| e.name == edge_name)
+        .ok_or_else(|| {
+            invalid(
+                at,
+                format!("'{edge_name}' is not an edge of '{}'", pieces[piece].key),
+            )
+        })?;
+    Ok(SideDef {
+        piece,
+        copy,
+        edge,
+        mirrored,
+        reverse,
+    })
+}
+
+fn point_pair<'a>(value: &'a Value, at: &str) -> Result<[&'a str; 2], TemplateError> {
+    match value.as_array().map(Vec::as_slice) {
+        Some([Value::String(a), Value::String(b)]) => Ok([a, b]),
+        _ => Err(format_error(at, "two point names: [\"from\", \"to\"]")),
+    }
+}
+
+fn allowance_value(value: &Value, at: &str) -> Result<f64, TemplateError> {
+    value
+        .as_f64()
+        .filter(|v| (0.0..=10.0).contains(v))
+        .ok_or_else(|| format_error(at, "a seam allowance from 0 to 10 cm"))
+}
+
+fn placement(value: &Value, at: &str) -> Result<PlacementDef, TemplateError> {
+    let fields = Fields::object(value, at)?;
+    let point = fields.string("point")?.to_owned();
+    if !toile_avatar::arrange::is_key(&point) {
+        return Err(invalid(
+            format!("{at}.point"),
+            format!(
+                "'{point}' is not a placement point (they are {})",
+                toile_avatar::arrange::KEYS.join(", ")
+            ),
+        ));
+    }
+    let offset = match fields.optional("offset") {
+        None => None,
+        Some(v) => Some(
+            v.as_f64()
+                .filter(|o| (0.0..=50.0).contains(o))
+                .ok_or_else(|| format_error(format!("{at}.offset"), "cm from 0 to 50"))?,
+        ),
+    };
+    let shift = match fields.optional("shift") {
+        None => [0.0, 0.0],
+        Some(v) => match v.as_array().map(Vec::as_slice) {
+            Some([x, y]) => match (x.as_f64(), y.as_f64()) {
+                (Some(x), Some(y)) if x.abs() <= 100.0 && y.abs() <= 100.0 => [x, y],
+                _ => {
+                    return Err(format_error(
+                        format!("{at}.shift"),
+                        "[x, y], cm (up to 100)",
+                    ));
+                }
+            },
+            _ => return Err(format_error(format!("{at}.shift"), "[x, y], cm")),
+        },
+    };
+    fields.no_other(&["point", "offset", "shift"])?;
+    Ok(PlacementDef {
+        point,
+        offset,
+        shift,
+    })
+}
+
+/// A source: a key of `sources`, `"assumed"`, or `{ "ref": …, "note": … }`.
+pub(crate) fn source_ref(
+    sources: &BTreeMap<String, Source>,
+    value: Option<&Value>,
+    at: &str,
+) -> Result<SourceRef, TemplateError> {
+    let reference = |key: &str, note: Option<String>| {
+        if key == "assumed" {
+            Ok(SourceRef::Assumed { note })
+        } else if sources.contains_key(key) {
+            Ok(SourceRef::Source {
+                key: key.to_owned(),
+                note,
+            })
+        } else {
+            Err(invalid(
+                at,
+                format!("'{key}' is not a key of \"sources\" (or \"assumed\")"),
+            ))
+        }
+    };
+    match value {
+        None => Err(invalid(
+            at,
+            "no source: give a key of \"sources\", or \"assumed\" if no source could be read",
+        )),
+        Some(Value::String(key)) => reference(key, None),
+        Some(object @ Value::Object(_)) => {
+            let fields = Fields::object(object, at)?;
+            let key = fields.string("ref")?;
+            let note = fields.optional_string("note")?.map(str::to_owned);
+            fields.no_other(&["ref", "note"])?;
+            reference(key, note)
+        }
+        Some(_) => Err(format_error(
+            at,
+            "a source key, or { \"ref\": …, \"note\": … }",
+        )),
+    }
+}
+
+pub(crate) fn parse_sources(
+    value: Option<&Value>,
+    at: &str,
+) -> Result<BTreeMap<String, Source>, TemplateError> {
+    let mut out = BTreeMap::new();
+    let Some(value) = value else {
+        return Ok(out);
+    };
+    let map = value
+        .as_object()
+        .ok_or_else(|| format_error(at, "an object of sources by key"))?;
+    for (key, source) in map {
+        let at_source = format!("{at}.{key}");
+        check_name(key, &at_source)?;
+        if key == "assumed" {
+            return Err(invalid(&at_source, "\"assumed\" is not a source key"));
+        }
+        let fields = Fields::object(source, &at_source)?;
+        let text = |field: &str| fields.optional_string(field).map(|v| v.map(str::to_owned));
+        let parsed = Source {
+            title: fields.string("title")?.to_owned(),
+            by: text("by")?,
+            url: text("url")?,
+            reached: text("reached")?,
+        };
+        fields.no_other(&["title", "by", "url", "reached"])?;
+        out.insert(key.clone(), parsed);
+    }
+    Ok(out)
+}
+
+/// A name or key: letters, digits, `_` and `-`, starting with a letter.
+fn check_name(name: &str, at: &str) -> Result<(), TemplateError> {
+    let ok = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if ok {
+        Ok(())
+    } else {
+        Err(invalid(
+            at,
+            format!("'{name}' is not a name (letters, digits and '_', starting with a letter)"),
+        ))
+    }
+}
+
+/// An id (of a template or a size chart): lowercase letters, digits and `-`.
+fn check_key(key: &str, at: &str) -> Result<(), TemplateError> {
+    if !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    {
+        Ok(())
+    } else {
+        Err(invalid(
+            at,
+            format!("'{key}' is not an id (lowercase letters, digits and '-')"),
+        ))
+    }
+}
+
+fn check_fabric(key: &str, at: &str) -> Result<(), TemplateError> {
+    if crate::fabric::preset(key).is_some() {
+        Ok(())
+    } else {
+        Err(invalid(at, format!("'{key}' is not a library fabric")))
+    }
+}
+
+/// The fields of a JSON object, with errors that say where.
+pub(crate) struct Fields<'a> {
+    map: &'a Map<String, Value>,
+    at: String,
+}
+
+impl<'a> Fields<'a> {
+    fn object(value: &'a Value, at: &str) -> Result<Fields<'a>, TemplateError> {
+        let map = value
+            .as_object()
+            .ok_or_else(|| format_error(at, "an object { … }"))?;
+        Ok(Fields {
+            map,
+            at: at.to_owned(),
+        })
+    }
+
+    /// The same fields, named by `at` in errors.
+    fn at(self, at: &str) -> Fields<'a> {
+        Fields {
+            map: self.map,
+            at: at.to_owned(),
+        }
+    }
+
+    fn field(&self, name: &str) -> String {
+        if self.at == "template" {
+            name.to_owned()
+        } else {
+            format!("{}.{name}", self.at)
+        }
+    }
+
+    fn number(&self, name: &str) -> Result<f64, TemplateError> {
+        self.get(name)?
+            .as_f64()
+            .ok_or_else(|| format_error(self.field(name), "a number"))
+    }
+
+    fn optional(&self, name: &str) -> Option<&'a Value> {
+        self.map.get(name)
+    }
+
+    fn get(&self, name: &str) -> Result<&'a Value, TemplateError> {
+        self.map
+            .get(name)
+            .ok_or_else(|| format_error(self.field(name), "missing"))
+    }
+
+    fn string(&self, name: &str) -> Result<&'a str, TemplateError> {
+        self.get(name)?
+            .as_str()
+            .ok_or_else(|| format_error(self.field(name), "a text"))
+    }
+
+    fn optional_string(&self, name: &str) -> Result<Option<&'a str>, TemplateError> {
+        match self.map.get(name) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(text)) => Ok(Some(text)),
+            Some(_) => Err(format_error(self.field(name), "a text")),
+        }
+    }
+
+    fn optional_bool(&self, name: &str) -> Result<Option<bool>, TemplateError> {
+        match self.map.get(name) {
+            None => Ok(None),
+            Some(Value::Bool(b)) => Ok(Some(*b)),
+            Some(_) => Err(format_error(self.field(name), "true or false")),
+        }
+    }
+
+    fn uint(&self, name: &str) -> Result<u64, TemplateError> {
+        self.get(name)?
+            .as_u64()
+            .ok_or_else(|| format_error(self.field(name), "a whole number"))
+    }
+
+    fn array(&self, name: &str) -> Result<&'a [Value], TemplateError> {
+        self.get(name)?
+            .as_array()
+            .map(Vec::as_slice)
+            .ok_or_else(|| format_error(self.field(name), "a list [ … ]"))
+    }
+
+    fn optional_array(&self, name: &str) -> Result<&'a [Value], TemplateError> {
+        match self.map.get(name) {
+            None => Ok(&[]),
+            Some(_) => self.array(name),
+        }
+    }
+
+    /// An error for the first field that is not one of `known`.
+    fn no_other(&self, known: &[&str]) -> Result<(), TemplateError> {
+        match self.map.keys().find(|k| !known.contains(&k.as_str())) {
+            Some(key) => Err(format_error(
+                self.field(key),
+                format!("unknown field (the fields here are {})", known.join(", ")),
+            )),
+            None => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
