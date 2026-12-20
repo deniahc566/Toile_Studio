@@ -45,7 +45,8 @@ Branch of the agent worktree (2026-12-20). Continued from `wip/v2-01` (template 
 - No neckband or facing: the T-shirt is front, back and sleeves. The format can do it (a band with edges sewn to the necklines); not drafted.
 - The template has no notches (the format and the evaluator support them).
 - The seams list shows the sleeve caps as "Δ 3.9 mm" problems: the cap ease is by the method, but `SEAM_TOLERANCE` is 3 mm.
-- A remake drops what the user added to a design's pieces that a remake would undo only if the design stays live: such edits detach it first. Seams the user adds between a design's pieces go at the next remake (their points are new).
+- A seam that the user adds to a live design's pieces goes at the next remake (its points are new). Other edits that a remake would undo detach the design first.
+- The default mannequin's neck 34, shoulder 38, back length 41 and arm length 59 cm are assumed; so are the ranges of the four new measurements.
 - The sources were read in web search summaries, not opened (see `reached` in the files): a pattern maker should check them and the "assumed" values below.
 
 ### Sources and assumed values
