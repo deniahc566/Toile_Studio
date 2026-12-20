@@ -21,7 +21,7 @@
 
 ## CLO 3D research (2026-12-20)
 
-The user asked (2026-12-20) for a choice of the mannequin's gender and more measurements, and asked how CLO 3D does it. The brief (`docs/product-v2.md`) has the men's body out of the MVP; this would change that.
+The user asked (2026-12-20) for a choice of the mannequin's gender and more measurements, and asked how CLO 3D does it. The brief (`docs/product-v2.md`) had the men's body out of the MVP; ticket 16 now brings it in.
 
 **What CLO 3D does** (from CLO's support pages, seen through search summaries only: support.clo3d.com was not reachable from the session; points marked *unconfirmed* were not in an official source):
 - Bodies: the library has female, male and child avatars (about 3, 4 and 7: a community post, *unconfirmed*); the user drags one from the library. Children 7–20 years are sized by height (e.g. "Size 140").
