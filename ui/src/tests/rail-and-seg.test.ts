@@ -50,3 +50,28 @@ describe('SegmentedControl', () => {
     expect(onchange).toHaveBeenCalledWith('3d');
   });
 });
+
+describe('ToolRail as a library (v2, ticket 03)', () => {
+  const tabs = [
+    { id: 'templates', label: 'Templates', icon: SelectIcon },
+    { id: 'details', label: 'Details', icon: DartIcon },
+  ];
+
+  it('with toggle, a click on the active item clears the choice, and a click on another item chooses it', async () => {
+    const user = userEvent.setup();
+    const onchange = vi.fn();
+    render(Harness, { props: { component: ToolRail, props: { tools: tabs, value: 'templates', label: 'Library', toggle: true, onchange } } });
+    await user.click(screen.getByRole('radio', { name: 'Templates' }));
+    expect(onchange).toHaveBeenLastCalledWith('');
+    expect(screen.getByRole('radio', { name: 'Templates' }).getAttribute('aria-checked')).toBe('false');
+    await user.click(screen.getByRole('radio', { name: 'Details' }));
+    expect(onchange).toHaveBeenLastCalledWith('details');
+    expect(screen.getByRole('radio', { name: 'Details' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('with labels="always", the bar has the labelled class (labels at both densities)', () => {
+    render(Harness, { props: { component: ToolRail, props: { tools: tabs, value: '', label: 'Library', labels: 'always' } } });
+    expect(screen.getByRole('toolbar', { name: 'Library' }).classList.contains('tl-rail--labelled')).toBe(true);
+    expect(screen.getByRole('radio', { name: 'Templates' }).getAttribute('aria-checked')).toBe('false');
+  });
+});

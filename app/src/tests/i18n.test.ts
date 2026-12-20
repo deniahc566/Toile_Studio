@@ -58,6 +58,7 @@ const SAME = new Set([
   'project.fileFailed',
   'seam.side',
   'fabric.grams',
+  'viewMode.3d',
 ]);
 
 afterEach(() => setLocale('en', null));
@@ -131,17 +132,20 @@ describe('the catalogs (ticket 39)', () => {
 });
 
 describe('the language', () => {
-  it('starts in the saved language, else in the browser language, and keeps the choice', () => {
+  it('starts in the saved language, else in Vietnamese whatever the browser language is (v2), and keeps the choice', () => {
     const memory = new Map<string, string>();
     const store = { getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => void memory.set(key, value) };
-    expect(startLocale(store, ['vi-VN', 'en'])).toBe('vi');
-    expect(startLocale(store, ['de'])).toBe('en');
+    // The first start is in Vietnamese (v2, ticket 03), also in an English browser.
+    expect(startLocale(store)).toBe('vi');
+    setLocale('en', store);
+    expect(memory.get(LOCALE_KEY)).toBe('en');
+    expect(startLocale(store)).toBe('en');
     setLocale('vi', store);
     expect(memory.get(LOCALE_KEY)).toBe('vi');
-    expect(startLocale(store, ['en-US'])).toBe('vi');
+    expect(startLocale(store)).toBe('vi');
     memory.set(LOCALE_KEY, 'fr');
-    expect(startLocale(store, ['en-US'])).toBe('en');
-    // No localStorage: the browser's language, and a choice stays for the session.
+    expect(startLocale(store)).toBe('vi');
+    // No localStorage: Vietnamese, and a choice stays for the session.
     const broken = {
       getItem: () => {
         throw new Error('blocked');
@@ -150,7 +154,7 @@ describe('the language', () => {
         throw new Error('blocked');
       },
     };
-    expect(startLocale(broken, ['vi'])).toBe('vi');
+    expect(startLocale(broken)).toBe('vi');
     setLocale('en', broken);
     expect(locale()).toBe('en');
   });

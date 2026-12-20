@@ -92,11 +92,37 @@ pinLocale(browser);
 const { server, url } = await serve();
 const results = [];
 
-/** New contexts of `target` get the en-US locale and reduced motion unless the options give them. */
+/**
+ * New contexts of `target` get the en-US locale and reduced motion unless the options give them.
+ * The app starts in Vietnamese whatever the browser's language (v2, ticket 03), so an English
+ * context also gets English as the saved choice of language (if the page has no choice). With
+ * `firstStart: true` it does not: the app starts as on a new device.
+ */
 function pinLocale(target) {
   const newContext = target.newContext.bind(target);
-  target.newContext = (options = {}) => newContext({ locale: 'en-US', reducedMotion: 'reduce', ...options });
+  target.newContext = async ({ firstStart = false, ...options } = {}) => {
+    const settings = { locale: 'en-US', reducedMotion: 'reduce', ...options };
+    const context = await newContext(settings);
+    if (!firstStart && settings.locale.startsWith('en')) {
+      await context.addInitScript(() => {
+        try {
+          if (!localStorage.getItem('toile.locale')) localStorage.setItem('toile.locale', 'en');
+        } catch {
+          // No localStorage (a check without it): the app starts in its default language.
+        }
+      });
+    }
+    return context;
+  };
   return target;
+}
+
+/**
+ * The address of the advanced editor (the MVP's editor, behind Advanced since ticket 03) at `at`,
+ * if `at` has no screen: the MVP's checks open it, and the checks of the home screen open `at`.
+ */
+function advanced(at) {
+  return new URL(at).hash ? at : `${at}#/advanced`;
 }
 
 async function check(name, run) {
@@ -112,11 +138,11 @@ async function check(name, run) {
 }
 
 /**
- * Opens the app in a new context of `target` (default: the browser with WebGPU) and waits until the
- * engine is ready (the status bar says `status`). `init` runs in the page before the app; with
+ * Opens the app's advanced editor (`at` with no screen gets #/advanced) in a new context of `target`
+ * (default: the browser with WebGPU) and waits until the engine is ready (the status bar says `status`). `init` runs in the page before the app; with
  * `allowWarnings` console warnings are not problems (Chromium warns about WebGL).
  */
-async function openApp(contextOptions = {}, at = url, status = 'No project', { target = browser, init = null, allowWarnings = false } = {}) {
+async function openApp(contextOptions = {}, at = advanced(url), status = 'No project', { target = browser, init = null, allowWarnings = false } = {}) {
   const context = await target.newContext(contextOptions);
   const page = await context.newPage();
   const problems = [];
@@ -129,7 +155,7 @@ async function openApp(contextOptions = {}, at = url, status = 'No project', { t
   page.on('response', (response) => {
     if (new URL(response.url()).pathname.endsWith('.wasm')) wasmResponses.push(response);
   });
-  await page.goto(at);
+  await page.goto(advanced(at));
   await waitForStatus(page, status);
   return { context, page, problems, wasmResponses };
 }
@@ -507,7 +533,7 @@ try {
       await held;
       await route.continue();
     });
-    await page.goto(url);
+    await page.goto(advanced(url));
     await page.getByRole('status', { name: 'Toile starts' }).waitFor();
     return { context, page, problems, release };
   }
@@ -1621,6 +1647,9 @@ try {
 
   // ---- The UI/UX pass for iPad (ticket 62): header, inspector, split, touch targets ----
   await (await import('./browser-test-ipad.mjs')).ipadChecks({ check, openApp, waitForStatus, shot, axe });
+
+  // ---- v2: the home screen and the design editor (ticket 03) ----
+  await (await import('./browser-test-home.mjs')).homeChecks({ check, browser, url, axe, shot });
 
   // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
   await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });

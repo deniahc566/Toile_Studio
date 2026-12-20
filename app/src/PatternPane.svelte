@@ -13,6 +13,8 @@ hints name those buttons with their keys. In a narrow header, Show mesh and Zoom
 while a draft is open (they stay in the View menu, with M and Shift+1).
 Without a project, or with a project without pieces, the pane shows an empty state (a brand surface,
 ticket 24) in place of the canvas; the canvas itself, the cutting table, is never decorated.
+v2 (ticket 03): in the design editor the pane is `simple`: Zoom to fit only in its header (Snap and
+Show mesh are in the advanced editor).
 -->
 <script lang="ts">
   import { num, t } from './i18n/i18n.svelte.js';
@@ -52,8 +54,10 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
     onOpenProject?: () => void;
     /** The hint of the Zoom to fit shortcut. */
     fitShortcut: string;
+    /** The design editor's header (v2): Zoom to fit only. */
+    simple?: boolean;
   }
-  let { engine, gpu, view, editor, meshes, theme, onNewProject, onOpenProject, fitShortcut }: Props = $props();
+  let { engine, gpu, view, editor, meshes, theme, onNewProject, onOpenProject, fitShortcut, simple = false }: Props = $props();
 
   const tools = $derived(view.tools);
   const draftOpen = $derived(tools.activeDraft?.open ?? false);
@@ -131,24 +135,26 @@ ticket 24) in place of the canvas; the canvas itself, the cutting table, is neve
     {#if showCanvas}
       <!-- While a draft is open its buttons need the room: the view buttons have no captions. -->
       <div class="tl-pane-header__group" role="group" aria-label={t('menu.view')}>
-        <IconButton
-          icon={Magnet}
-          label={t('pattern.snapToGrid')}
-          caption={draftOpen ? undefined : t('pattern.snapCaption')}
-          pressed={tools.snap}
-          disabled={!view.view}
-          onclick={() => tools.setSnap(!tools.snap)}
-        />
-        <IconButton
-          class="aside-in-draft"
-          icon={Triangle}
-          label={t('view.showMesh')}
-          caption={draftOpen ? undefined : t('view.meshCaption')}
-          shortcut="M"
-          pressed={meshes.show}
-          disabled={!project}
-          onclick={() => meshes.setShow(!meshes.show)}
-        />
+        {#if !simple}
+          <IconButton
+            icon={Magnet}
+            label={t('pattern.snapToGrid')}
+            caption={draftOpen ? undefined : t('pattern.snapCaption')}
+            pressed={tools.snap}
+            disabled={!view.view}
+            onclick={() => tools.setSnap(!tools.snap)}
+          />
+          <IconButton
+            class="aside-in-draft"
+            icon={Triangle}
+            label={t('view.showMesh')}
+            caption={draftOpen ? undefined : t('view.meshCaption')}
+            shortcut="M"
+            pressed={meshes.show}
+            disabled={!project}
+            onclick={() => meshes.setShow(!meshes.show)}
+          />
+        {/if}
         <IconButton
           class="aside-in-draft"
           icon={Scan}

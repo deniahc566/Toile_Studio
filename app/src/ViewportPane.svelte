@@ -19,6 +19,9 @@ canvas has the measurements of the avatar it shows in data-mannequin ("175,88,70
 Ticket 62: the header has words. Simulate (Pause while it runs) is the pane's primary text button;
 the other buttons have a caption under the icon at touch density, and the view buttons are a group
 ("View"). A long press shows each tooltip.
+
+v2 (ticket 03): in the design editor the pane is `simple`: Simulate, Fit map and Reset camera only
+(Reset simulation and Show placement points are in the advanced editor).
 -->
 <script lang="ts">
   import { t } from './i18n/i18n.svelte.js';
@@ -56,8 +59,10 @@ the other buttons have a caption under the icon at touch density, and the view b
     canSimulate?: boolean;
     /** The view settings: the fit map (ticket 33). */
     settings?: ViewSettings;
+    /** The design editor's header (v2): no Reset simulation and no Show placement points. */
+    simple?: boolean;
   }
-  let { engine, gpu, view, editor, resetShortcut, simulation, canSimulate = false, settings }: Props = $props();
+  let { engine, gpu, view, editor, resetShortcut, simulation, canSimulate = false, settings, simple = false }: Props = $props();
 
   /** Show placement points (the pane header): UI state. */
   let showPoints = $state(false);
@@ -168,13 +173,15 @@ the other buttons have a caption under the icon at touch density, and the view b
       >
         <span class="tl-btn__label tl-steady" data-alt1={t(simulation.running ? 'simulation.simulate' : 'simulation.pause')}><span>{label}</span></span>
       </Button>
-      <IconButton
-        icon={RotateCcw}
-        label={t('simulation.reset')}
-        caption={t('simulation.resetCaption')}
-        disabled={!simulation.hasCloth}
-        onclick={() => simulation.reset()}
-      />
+      {#if !simple}
+        <IconButton
+          icon={RotateCcw}
+          label={t('simulation.reset')}
+          caption={t('simulation.resetCaption')}
+          disabled={!simulation.hasCloth}
+          onclick={() => simulation.reset()}
+        />
+      {/if}
     {/if}
     <span class="tl-pane-header__grow"></span>
     {#if showCanvas}
@@ -188,14 +195,16 @@ the other buttons have a caption under the icon at touch density, and the view b
             onclick={() => settings.setFitMap(!fitMap)}
           />
         {/if}
-        <IconButton
-          icon={MapPin}
-          label={t('viewport.showPoints')}
-          caption={t('viewport.pointsCaption')}
-          pressed={showPoints}
-          disabled={!editor.canEdit}
-          onclick={() => (showPoints = !showPoints)}
-        />
+        {#if !simple}
+          <IconButton
+            icon={MapPin}
+            label={t('viewport.showPoints')}
+            caption={t('viewport.pointsCaption')}
+            pressed={showPoints}
+            disabled={!editor.canEdit}
+            onclick={() => (showPoints = !showPoints)}
+          />
+        {/if}
         <IconButton
           icon={House}
           label={t('camera.reset')}

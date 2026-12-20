@@ -1,12 +1,13 @@
 // The language of the interface (ticket 39): English or Vietnamese. Every text for the user comes
 // from the catalogs `en.ts` and `vi.ts` by its key; the engine gives its messages as a key and
-// values (`EngineMessage`). The first start follows the browser's language; the choice is kept on
-// this device (localStorage), and `<html lang>` follows it (ToileProvider).
+// values (`EngineMessage`). The first start is in Vietnamese (v2, ticket 03: Vietnamese is the
+// default language, English stays in Settings); the choice is kept on this device (localStorage),
+// and `<html lang>` follows it (ToileProvider).
 //
 // `t()` reads the language, so a component that calls it in its template or in a `$derived` shows
 // the new language at once. A text that the app keeps (a toast, a default name) is made in the
 // language of the moment it is made.
-import { browserLocale, formatNumber, formatPlain, interpolate, isLocale, type Locale, type MessageValues } from '@toile/ui';
+import { formatNumber, formatPlain, interpolate, isLocale, type Locale, type MessageValues } from '@toile/ui';
 import { en, type MessageKey } from './en.js';
 import { vi } from './vi.js';
 import { localMemory, type Memory } from '../pwa/persistence.svelte.js';
@@ -27,18 +28,18 @@ export function locale(): Locale {
   return current;
 }
 
-/** The saved language, else the browser's (the first start). */
-export function startLocale(
-  memory: Memory | null = typeof window === 'undefined' ? null : localMemory(),
-  languages: readonly string[] | undefined = typeof navigator === 'undefined' ? undefined : navigator.languages,
-): Locale {
+/** The language of the first start, whatever the browser's language is (v2, ticket 03). */
+export const DEFAULT_LOCALE: Locale = 'vi';
+
+/** The saved language, else Vietnamese (the first start). */
+export function startLocale(memory: Memory | null = typeof window === 'undefined' ? null : localMemory()): Locale {
   let saved: string | null = null;
   try {
     saved = memory?.getItem(LOCALE_KEY) ?? null;
   } catch {
-    // No localStorage: the browser's language.
+    // No localStorage: the default language.
   }
-  current = isLocale(saved) ? saved : browserLocale(languages);
+  current = isLocale(saved) ? saved : DEFAULT_LOCALE;
   return current;
 }
 

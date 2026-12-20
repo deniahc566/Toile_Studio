@@ -72,3 +72,23 @@ function download(file: File, win: Window): void {
   // The browser reads the URL after the click; keep it a short time.
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
+
+/**
+ * Exports the draped garment as a glTF binary (the 3D view makes it), with or without the avatar
+ * (ticket 20): the File menu of the advanced editor and Export of the design editor (ticket 03).
+ * Call it from a click. On an error it shows a message.
+ */
+export async function exportGltf(
+  viewport: { exportGlb(avatar: boolean): Promise<Uint8Array> },
+  projectName: string,
+  avatar: boolean,
+  onerror: (error: unknown) => void,
+): Promise<void> {
+  try {
+    const bytes = await viewport.exportGlb(avatar);
+    await exportGlbFile(bytes, projectName);
+  } catch (error) {
+    console.error(error);
+    onerror(error);
+  }
+}

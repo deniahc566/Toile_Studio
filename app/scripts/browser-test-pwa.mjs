@@ -191,9 +191,13 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
       await waitForStatus(page, '1 piece');
       await page.waitForFunction(() => document.querySelector('canvas')?.dataset.zoom, null, { timeout: 10_000 });
       assert.deepEqual(fromWorker, [true], 'the .wasm comes from the service worker');
-      // A start from the Home Screen is a new page load: also without the network.
+      // A start from the Home Screen is a new page load: also without the network. It shows the
+      // home screen (v2, ticket 03) with the project in Recent projects; the advanced editor opens it.
       const again = await context.newPage();
       await again.goto(site.url);
+      await again.getByRole('heading', { name: 'Recent projects' }).waitFor();
+      await again.locator('[data-testid="recent-project"]').first().waitFor();
+      await again.goto(`${site.url}#/advanced`);
       await waitForStatus(again, '1 piece');
       await shot(again, 'offline-start');
       // The browser's own update check of the worker script (a soft update some time after a

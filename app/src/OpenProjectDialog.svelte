@@ -1,6 +1,7 @@
 <!--
 The Open project dialog: the projects on this device (name, last save), with Open, Rename and
 Delete, and "Open file" for a .toile file (the Files app and iCloud Drive on iPad).
+`onOpened` (the home screen, v2) shows the project after it opened.
 -->
 <script lang="ts">
   import { locale, t, type MessageKey } from './i18n/i18n.svelte.js';
@@ -16,8 +17,10 @@ Delete, and "Open file" for a .toile file (the Files app and iCloud Drive on iPa
     projects: ProjectSession;
     /** Opens the file picker. */
     onOpenFile: () => void;
+    /** Called after a project of the list opened. */
+    onOpened?: () => void;
   }
-  let { open = $bindable(false), projects, onOpenFile }: Props = $props();
+  let { open = $bindable(false), projects, onOpenFile, onOpened }: Props = $props();
 
   const time = $derived(new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'short' }));
 
@@ -34,7 +37,9 @@ Delete, and "Open file" for a .toile file (the Files app and iCloud Drive on iPa
   let deleteOpen = $state(false);
 
   async function openProject(info: ProjectInfo) {
-    if (await projects.open(info.id)) open = false;
+    if (!(await projects.open(info.id))) return;
+    open = false;
+    onOpened?.();
   }
 
   function startRename(info: ProjectInfo) {

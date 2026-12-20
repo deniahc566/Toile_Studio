@@ -274,6 +274,11 @@ body {
 [data-density="touch"] .tl-rail__label { display: block; }
 [data-density="touch"] .tl-rail__tool { padding: var(--space-1) 0; }
 .tl-rail__sep { width: 60%; height: 1px; margin: var(--space-1) 0; background: var(--line); }
+/* The library of the design editor (v2, ticket 03): labels at both densities, a wider bar (80 px)
+   and taller targets (60 px), as the side bar of a template app. */
+.tl-rail--labelled { --tl-rail: calc(var(--size-rail-touch) + var(--space-4)); }
+.tl-rail--labelled .tl-rail__tool { gap: var(--space-1); min-height: calc(var(--size-hit-min) + var(--space-4)); padding: var(--space-2) 0; }
+.tl-rail--labelled .tl-rail__label { display: block; font-size: 12px; line-height: 14px; }
 
 /* ---------- pane header ----------
    The toolbar row of a canvas pane (2D, 3D): a short title, the pane's commands, a spacer, a group
