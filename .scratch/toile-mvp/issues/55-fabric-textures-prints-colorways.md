@@ -4,7 +4,7 @@
 
 **Blocked by:** See the queue in HANDOFF.md.
 
-**Status:** ready-for-agent (queued)
+**Status:** replaced by v2 ticket 11 (`.scratch/toile-v2/issues/`, 2026-12-20). Read this ticket for its research; build the v2 ticket.
 
 - [ ] A fabric can have an image texture (repeat size in mm, offset, angle following the grainline; from a file the user picks) and an optional normal map; drawn in 3D with the UVs of the glTF export (ticket 20: 1 UV unit = 1 m of fabric) and on WebGL2 (40).
 - [ ] Prints and logos: an image placed on a piece (position, size, angle in 2D), drawn in 2D and on the cloth in 3D, exported in glTF.

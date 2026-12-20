@@ -4,7 +4,7 @@
 
 **Blocked by:** See the queue in HANDOFF.md.
 
-**Status:** ready-for-agent (queued)
+**Status:** parked (v2 pivot, 2026-12-20: `docs/product-v2.md`; an Advanced-layer or later feature).
 
 - [ ] Offset an outline or a line (a new piece or line at a distance), trace a new piece from parts of existing outlines and internal lines.
 - [ ] Cut a piece along an internal line into two pieces (seams and marks follow), and join two pieces along a seam into one.

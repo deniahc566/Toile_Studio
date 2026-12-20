@@ -4,7 +4,7 @@
 
 **Blocked by:** See the queue in HANDOFF.md.
 
-**Status:** ready-for-agent (queued)
+**Status:** parked (v2 pivot, 2026-12-20: `docs/product-v2.md`; an Advanced-layer or later feature).
 
 - [ ] Stress map: per slot the membrane stress (N/m) from the fabric law (the same as the solver), with its own scale and legend; GPU kernel = CPU reference (difference 0), and on the CPU path (41).
 - [ ] Pressure map: per contact the pressure of the cloth on the body (kPa), shown on the cloth (or the body: say which), with a legend; zero where the cloth does not touch.

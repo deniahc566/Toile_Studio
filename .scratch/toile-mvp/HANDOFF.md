@@ -1,5 +1,7 @@
 # Hand-off: Toile MVP (2026-12-17, updated after tickets 41, 39 and 42)
 
+**Pivot (2026-12-20):** Toile is now "Canva for clothing design": templates, details, a live 3D body, a sewable pattern and mockups. Read `docs/product-v2.md` and the v2 tickets in `.scratch/toile-v2/issues/` first. The MVP below is the engine under v2; its editor becomes the Advanced layer. The "Order of work" below is replaced by the v2 order.
+
 Read this first in a new session. Then read `README.md` (the long technical notes) and the open tickets in `.scratch/toile-mvp/issues/`.
 
 ## What Toile is
@@ -57,17 +59,14 @@ The new design-system artifact "Toile" is slug `501ce70c-32e1-4584-b617-75670886
 - The fit map's drag check needed its test hook to read positions and strains in one task (24be99c); a race like it can hide in other hooks that await two reads.
 - "without WebGPU (no adapter): WebGL2 draws …": in CI the first variant gave 0.31–0.55 of 255 against WebGPU (limit 0.5); here it gives 0.07. If it fails again, look at the uploaded pictures.
 
-## Order of work
+## Order of work (v2, 2026-12-20)
 
-1. Running (agents, 2026-12-17): 43 (draft buttons on touch), 44 (mannequin measurements), 45 (as many library fabrics as sources allow: the user widened it).
-2. Queue, as agents free up (at most 3 at a time), in this order: 62 (UI/UX pass for iPad: first, it changes the layout that every later ticket builds on) → 46 (self-collision and layers) → 47 (darts, pleats) → 48 (DXF-AAMA) → 49 (grading) → 50 (duplicate, rotate, mirror) → 51 (measure 2D and 3D) → 27 (nonlinear stretch) → 53 (buttons, zippers, topstitch) → 52 (tack, freeze, fold angle) → 55 (textures, prints, colorways) → 56 (advanced pattern tools) → 54 (elastic, shirring, fusing, shrinkage) → 57 (more mannequin measurements, bodies, poses) → 58 (stress and pressure maps) → 59 (render, snapshots, export formats) → 60 (tech pack, BOM, marker). 61 (cloud, sharing, API) is dropped: the user does not need it.
-   Rules for the queue:
-   - The solver tickets never run at the same time (they change `cpu.rs`/`energy.rs`/`solver.wgsl`): 46 → 27 → 52 → 54. Start the next one only after the one before is merged.
-   - 57 after 44; 60 after 48, 49, 51, 53 and 55 (it prints their data); 58 after 27.
-   - Skip a ticket whose blocker is not merged and take the next one.
-   The gap list (`.scratch/toile-mvp/gap-list.md`) says where each ticket comes from.
-3. 22 with the user (41 is live).
+1. Running: v2 01 (templates and the T-shirt), 03 (the new home and editor), 11 (fabric look, prints, logos, colorways).
+2. After 01: 02, 04, 05, 09; then 06, 07, 08, 10, 12, 13, 14, 15 as their blockers merge.
+3. MVP 22 with the user (iPad, iPadOS 17.5.1): 40 and 41 are live.
 4. Review with the user: the glossary rows added in ticket 39.
+
+The MVP gap tickets 27, 48–52, 54, 56, 58 are parked; 53, 55, 57, 59, 60 are replaced by v2 tickets.
 
 Run at most **3 agents at a time**. The machine has 4 CPUs; 4 agents crashed Chromium.
 

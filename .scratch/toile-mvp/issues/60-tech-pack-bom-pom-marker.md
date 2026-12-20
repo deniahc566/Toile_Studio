@@ -4,7 +4,7 @@
 
 **Blocked by:** See the queue in HANDOFF.md.
 
-**Status:** ready-for-agent (queued)
+**Status:** replaced by v2 ticket 13 (the marker is parked) (`.scratch/toile-v2/issues/`, 2026-12-20). Read this ticket for its research; build the v2 ticket.
 
 - [ ] Tech pack: a printable document (PDF or a print page) with the cover (design system: tech pack cover), the 3D views (front, back, side), the pieces with their measurements, the seams, the fabrics and colorways (55), the trims (53), the POM table (51) and the sizes (49).
 - [ ] BOM: the list of fabrics and trims with their amounts (fabric area per piece and size).

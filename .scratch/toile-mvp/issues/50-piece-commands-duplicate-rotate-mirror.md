@@ -4,7 +4,7 @@
 
 **Blocked by:** See the queue in HANDOFF.md.
 
-**Status:** ready-for-agent (queued)
+**Status:** parked (v2 pivot, 2026-12-20: `docs/product-v2.md`; an Advanced-layer or later feature).
 
 - [ ] Commands, one undo step each: duplicate pieces (with their marks, allowance, fabric; offset so the copy is visible), rotate by an angle (90° steps and any angle, about the piece's centre or a point), mirror (horizontal, vertical), move by dx, dy (mm). In the Edit menu, the pieces list context menu and the inspector, with shortcuts (say which).
 - [ ] Linked symmetric copy: a mirrored copy whose outline edits follow the original (and the other way), until the user unlinks it; seams can be sewn between the two (as a sleeve pair).

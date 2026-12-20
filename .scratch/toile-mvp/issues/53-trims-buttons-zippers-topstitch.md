@@ -4,7 +4,7 @@
 
 **Blocked by:** See the queue in HANDOFF.md.
 
-**Status:** ready-for-agent (queued)
+**Status:** replaced by v2 ticket 07 (`.scratch/toile-v2/issues/`, 2026-12-20). Read this ticket for its research; build the v2 ticket.
 
 - [ ] Buttons and buttonholes: place along an edge or an internal line (count, spacing, offset), with a size and a simple 3D shape; a button holds its buttonhole in 3D (the two points are joined), so a front closes. Saved with the project.
 - [ ] Zipper: between two edges, with a length; in 3D it joins the two edges along its length (closed or open) with a tape and a slider drawn; an invisible zipper option.

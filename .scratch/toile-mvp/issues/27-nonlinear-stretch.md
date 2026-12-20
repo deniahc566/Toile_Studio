@@ -4,7 +4,7 @@
 
 **Blocked by:** 18 Fabric library, 25 Fabric lab tests in the simulation, 32 Bending that holds at the garment mesh size (both change bending), 33 Fit map, 42 A fold that does not crush (it changes the same laws; done), 46 Self-collision (it changes the solver too: do 27 after it)
 
-**Status:** ready-for-agent (after 46; the user put it in the queue on 2026-12-17)
+**Status:** parked (v2 pivot, 2026-12-20: `docs/product-v2.md`; an Advanced-layer or later feature).
 
 - [ ] A fabric keeps a stretch curve per direction (warp, weft, bias) as measured points (for example FAST at 5, 20 and 100 gf/cm, or a KES tensile curve). The solver uses a smooth fit that stays stable for the solver.
 - [ ] Bending buckling: after a fold, the bending stiffness falls to `buckling_ratio` of its value (the field is already in `Fabric`).

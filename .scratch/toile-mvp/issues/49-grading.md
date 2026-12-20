@@ -4,7 +4,7 @@
 
 **Blocked by:** None. Works better after 44 (mannequin measurements: a size can set the mannequin) and 48 (DXF can export the graded sizes); keep them in mind.
 
-**Status:** ready-for-agent
+**Status:** parked (v2 pivot, 2026-12-20: `docs/product-v2.md`; an Advanced-layer or later feature).
 
 - [ ] Sizes: the project has a list of sizes (names such as S, M, L, XL; a base size). Saved in the project (file version change with migration and fixture tests). Add, rename, delete, reorder; one undo step each.
 - [ ] Grade rules: a point can have a grade step (dx, dy per size step, mm) from the base, entered in the inspector (NumberFields; "every drag has a number"), copied to other points, and the same step for several selected points. Points without a rule do not move. Curves follow their points (their handles keep their offsets or grade with them: say which).

@@ -4,7 +4,7 @@
 
 **Blocked by:** See the queue in HANDOFF.md.
 
-**Status:** ready-for-agent (queued)
+**Status:** replaced by v2 ticket 10 (`.scratch/toile-v2/issues/`, 2026-12-20). Read this ticket for its research; build the v2 ticket.
 
 - [ ] Render: soft shadows (shadow map or SSAO: say which), a nicer light setup and fabric shading (sheen for satin, roughness), on WebGPU and WebGL2; the working view keeps its neutral gray (design system: Studio).
 - [ ] Snapshot: save a PNG of the 3D view at a chosen size, without the UI; a 360° turntable as a video (WebM/MP4 where the browser can encode; Safari 17.5: say what works) or an image sequence.

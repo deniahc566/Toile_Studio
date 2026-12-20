@@ -4,7 +4,7 @@
 
 **Blocked by:** See the queue in HANDOFF.md.
 
-**Status:** ready-for-agent (queued)
+**Status:** replaced by v2 ticket 02 (bodies) and 10 (poses) (`.scratch/toile-v2/issues/`, 2026-12-20). Read this ticket for its research; build the v2 ticket.
 
 - [ ] More measurements: shoulder width, arm length, upper arm girth, neck girth, thigh girth, inseam, back length (say which and why), with a size table if a checked source exists (e.g. a national standard table).
 - [ ] Bodies: a male and a child mannequin (made the same way as the female one, from a distance function and a table), chosen per project.
