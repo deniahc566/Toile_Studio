@@ -1,13 +1,15 @@
 // The subject of the design editor's toolbar (toolbar.ts): the options of what is selected.
 //
-// Until ticket 01 merges, a design is the open project (its pieces), so the design's options are
-// the project's: the fabric of all its pieces. A piece tapped in the 3D view is the selected part:
-// its fabric. Ticket 01 adds the template's options (size, fit, lengths) from its design store; the
-// toolbar stays as it is.
+// Nothing selected: the design's options. A design made from a template (ticket 01) has its size
+// and its template's options (fit, lengths, sleeve), then the fabric of all its pieces; each
+// change is one command that makes its pieces again (one undo step). A project without such a
+// design (the sample bodice, an older file) has the fabric only. A piece tapped in the 3D view is
+// the selected part: its fabric.
+import { setOption, shownDesign, templateText } from '../design/design.js';
 import { commonFabric, fabricTypeHeading, presetName } from '../fabric/fabric.js';
-import type { Command, FabricPreset, PieceSnapshot, ProjectSnapshot } from '../generated/toile_web.js';
+import type { Command, DesignSnapshot, FabricPreset, PieceSnapshot, ProjectSnapshot, SizeChart } from '../generated/toile_web.js';
 import { t } from '../i18n/i18n.svelte.js';
-import type { SelectOption, ToolbarSubject } from './toolbar.js';
+import type { SelectOption, ToolbarOption, ToolbarSubject } from './toolbar.js';
 
 export interface OptionsHost {
   project: ProjectSnapshot;
@@ -16,7 +18,60 @@ export interface OptionsHost {
   /** The library's fabrics (fabricPresets()) and the default fabric's key (defaultFabricPreset()). */
   presets: readonly FabricPreset[];
   defaultPreset: string;
+  /** The size charts (sizeCharts(), ticket 01): the sizes of a design. */
+  sizeCharts?: readonly SizeChart[];
   dispatch: (command: Command) => unknown;
+}
+
+/** The size and the template's options of a design whose pieces follow its recipe (ticket 01). */
+export function designOptions(host: OptionsHost, design: DesignSnapshot): ToolbarOption[] {
+  const { dispatch } = host;
+  const options: ToolbarOption[] = [];
+  const size = design.size;
+  const chart = size?.type === 'chart' ? host.sizeCharts?.find((c) => c.id === size.chart) : undefined;
+  if (size?.type === 'chart' && chart) {
+    options.push({
+      kind: 'choice',
+      id: 'size',
+      label: t('design.size'),
+      value: size.size,
+      items: chart.sizes.map((s) => ({ value: s, label: s })),
+      onchange: (next) => {
+        if (next !== size.size) dispatch({ type: 'setDesignSize', design: design.id, size: { ...size, size: next } });
+      },
+    });
+  }
+  for (const option of design.options) {
+    const label = templateText(`designOption.${option.name}`);
+    if (option.kind === 'choice') {
+      options.push({
+        kind: 'choice',
+        id: `option:${option.name}`,
+        label,
+        value: option.value,
+        items: option.choices.map((c) => ({ value: c, label: templateText(`designChoice.${option.name}.${c}`) })),
+        onchange: (next) => {
+          if (next !== option.value) dispatch(setOption(design, option.name, next));
+        },
+      });
+    } else {
+      options.push({
+        kind: 'number',
+        id: `option:${option.name}`,
+        label,
+        value: option.value,
+        unit: 'cm',
+        min: option.min,
+        max: option.max,
+        step: option.step,
+        precision: 1,
+        onchange: (next) => {
+          if (next !== option.value) dispatch(setOption(design, option.name, next));
+        },
+      });
+    }
+  }
+  return options;
 }
 
 /** The value of a fabric of the project in the fabric list (a library key never has a colon). */
@@ -68,5 +123,7 @@ export function studioSubject(host: OptionsHost): ToolbarSubject {
       options: [fabricOption(host, selected)],
     };
   }
-  return { kind: 'design', title: t('toolbar.design'), options: [fabricOption(host, project.pieces)] };
+  const design = shownDesign(project.designs);
+  const recipe = design?.live ? designOptions(host, design) : [];
+  return { kind: 'design', title: t('toolbar.design'), options: [...recipe, fabricOption(host, project.pieces)] };
 }

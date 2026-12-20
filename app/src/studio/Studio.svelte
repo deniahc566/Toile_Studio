@@ -23,7 +23,7 @@ editor shows the same project.
   import ViewportPane from '../ViewportPane.svelte';
   import type { Editor } from '../editor.svelte.js';
   import type { EngineStore } from '../engine.svelte.js';
-  import { defaultFabricPreset, fabricPresets, type FabricPreset } from '../generated/toile_web.js';
+  import { defaultFabricPreset, fabricPresets, sizeCharts, type FabricPreset } from '../generated/toile_web.js';
   import type { GpuStore } from '../gpu.svelte.js';
   import type { TemplateCard } from '../home/templates.js';
   import { t } from '../i18n/i18n.svelte.js';
@@ -110,6 +110,7 @@ editor shows the same project.
           selected: editor.selectedPieces,
           presets: engine.status === 'ready' ? library() : [],
           defaultPreset: engine.status === 'ready' ? defaultFabricPreset() : '',
+          sizeCharts: engine.status === 'ready' ? sizeCharts() : [],
           dispatch: (command) => engine.dispatch(command),
         })
       : null,

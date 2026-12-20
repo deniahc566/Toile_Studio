@@ -42,6 +42,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import AppSplash, { isStarting } from './AppSplash.svelte';
   import Home from './home/Home.svelte';
   import { startTemplate, type TemplateCard } from './home/templates.js';
+  import { newTemplateProject } from './design/design.js';
   import { Route, type Screen } from './route.svelte.js';
   import Studio from './studio/Studio.svelte';
   import EditMenu from './EditMenu.svelte';
@@ -195,7 +196,12 @@ Everything on screen comes from the engine snapshot; every change goes through e
 
   /** A template card: a new design in a new project, in the design editor (the blank pattern: in the advanced editor). */
   function pickTemplate(card: TemplateCard) {
-    if (startTemplate(card, projects)) route.go(card.opens);
+    const host = {
+      newFromTemplate: (template: string) => newTemplateProject(projects, template),
+      openSample: (key: string) => projects.openSample(key),
+      newProject: () => projects.newProject(),
+    };
+    if (startTemplate(card, host)) route.go(card.opens);
   }
 
   // The engine has another project (new, open, open file): the old selection and draft go.

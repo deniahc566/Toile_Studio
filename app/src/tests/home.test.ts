@@ -54,7 +54,7 @@ describe('the home screen and the design editor (v2, ticket 03)', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Start a design' })).toBeTruthy();
     const cards = within(screen.getByRole('list', { name: 'Templates' })).getAllByRole('button');
     expect(cards.map((card) => [card.querySelector('.name')?.textContent?.replace(/\s+/g, ' ').trim(), (card as HTMLButtonElement).disabled])).toEqual([
-      ['T-shirt Soon', true],
+      ['T-shirt', false],
       ['Sample bodice', false],
       ['Blank pattern', false],
     ]);

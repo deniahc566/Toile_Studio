@@ -46,8 +46,8 @@ export async function homeChecks(h) {
   }
 
   /** Opens the Sample bodice from its card (a tap with `touch`) and waits for the design editor with the avatar. */
-  async function openDesign(page, touch = false) {
-    const card = page.locator('[data-template="sample-bodice"]');
+  async function openDesign(page, touch = false, template = 'sample-bodice') {
+    const card = page.locator(`[data-template="${template}"]`);
     if (touch) await card.tap();
     else await card.click();
     await page.getByTestId('studio').waitFor();
@@ -99,22 +99,26 @@ export async function homeChecks(h) {
       return list;
     }, scope);
 
-  await check('Home and design editor (ticket 03), Vietnamese, touch: the first start is the home screen in Vietnamese (also in an English browser); the Sample bodice card opens the design editor with the pieces on the avatar; Simulate drapes them; Export gives the project file and the 3D model; Home shows the project in Recent projects; no English text; axe', async () => {
+  await check('Home and design editor (ticket 03), Vietnamese, touch: the first start is the home screen in Vietnamese (also in an English browser); the T-shirt card (ticket 01) opens the design editor with its pieces on the avatar and its size and options in the toolbar; Simulate drapes them; Export gives the project file and the 3D model; Home shows the project in Recent projects; no English text; axe', async () => {
     const { context, page, problems } = await openHome({ viewport: SIZES.landscape, hasTouch: true, locale: 'en-US', firstStart: true });
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'vi');
     await page.getByRole('heading', { name: 'Bắt đầu một thiết kế' }).waitFor();
     await page.getByRole('heading', { name: 'Dự án gần đây' }).waitFor();
-    // The T-shirt comes with the templates (ticket 01): its card says "Sắp có" and cannot be used yet.
-    assert.equal(await page.locator('[data-template="tshirt"]').isDisabled(), true);
+    // The T-shirt is a garment template (ticket 01): its card can be used.
+    assert.equal(await page.locator('[data-template="tshirt"]').isDisabled(), false);
     await assertNoEnglish(page, fragments, 'the home screen');
     await axe(page, 'the home screen, Vietnamese');
     await shot(page, 'home-vi');
 
-    await openDesign(page, true);
-    await page.getByRole('heading', { name: 'Thân áo mẫu', level: 1 }).waitFor();
+    await openDesign(page, true, 'tshirt');
+    await page.getByRole('heading', { name: 'Áo thun', level: 1 }).waitFor();
     assert.equal(await toolbarTitle(page), 'Tuỳ chọn: Thiết kế');
-    assert.equal(await page.getByRole('combobox', { name: 'Vải' }).innerText(), 'Poplin cotton');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS_3D, { timeout: 20_000 });
+    // The design's size and options (ticket 01), then the fabric of its pieces (the template's).
+    assert.equal(await page.getByRole('radio', { name: 'M', exact: true }).getAttribute('aria-checked'), 'true');
+    assert.equal(await page.getByRole('radio', { name: 'Vừa', exact: true }).getAttribute('aria-checked'), 'true');
+    await page.getByRole('spinbutton', { name: 'Dài áo' }).waitFor();
+    assert.equal(await page.getByRole('combobox', { name: 'Vải' }).innerText(), 'Jersey cotton');
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 20_000 });
     await assertNoEnglish(page, fragments, 'the design editor');
     await axe(page, 'the design editor, Vietnamese');
     await shot(page, 'design-vi');
@@ -137,7 +141,8 @@ export async function homeChecks(h) {
     assert.match(project.name, /\.toile$/);
     const json = JSON.parse(project.bytes.toString('utf8'));
     assert.equal(json.format, 'toile');
-    assert.equal(json.project.pieces.length, 2);
+    assert.equal(json.project.pieces.length, 4);
+    assert.equal(json.project.designs[0].recipe.template, 't-shirt');
     const model = await exportFrom(page, 'Xuất', /^Xuất mô hình 3D/);
     assert.match(model.name, /\.glb$/);
     assert.equal(model.bytes.subarray(0, 4).toString('ascii'), 'glTF');
@@ -148,13 +153,13 @@ export async function homeChecks(h) {
     assert.equal(new URL(page.url()).hash, '');
     const recent = page.getByTestId('recent-project');
     await recent.first().waitFor();
-    assert.match(await recent.first().innerText(), /Thân áo mẫu/);
+    assert.match(await recent.first().innerText(), /Áo thun/);
     await assertNoEnglish(page, fragments, 'the home screen with a recent project');
     await axe(page, 'the home screen with a recent project, Vietnamese');
     await shot(page, 'home-vi-recent');
     await recent.first().tap();
     await page.getByTestId('studio').waitFor();
-    await page.getByRole('heading', { name: 'Thân áo mẫu', level: 1 }).waitFor();
+    await page.getByRole('heading', { name: 'Áo thun', level: 1 }).waitFor();
     // The browser's Back goes to the home screen again.
     await page.goBack();
     await page.getByTestId('home').waitFor();

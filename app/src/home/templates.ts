@@ -1,7 +1,8 @@
 // The template cards of the home screen and of the editor's Templates tab (v2, ticket 03). A card
-// starts a new design in a new project. Until ticket 01 (garment templates) merges, the sample
-// bodice stands in for a template, the T-shirt card is shown as coming soon, and "Blank pattern"
-// starts an empty project in the advanced editor (the MVP's way: draw the pieces).
+// starts a new design in a new project: the T-shirt is the garment template of ticket 01 (its
+// pieces are made from the template; the toolbar sets its size and options); the sample bodice
+// stays for now; "Blank pattern" starts an empty project in the advanced editor (the MVP's way:
+// draw the pieces).
 import type { MessageKey } from '../i18n/i18n.svelte.js';
 
 /** The flat drawing of a card (GarmentPicture.svelte). */
@@ -22,13 +23,14 @@ export interface TemplateCard {
 }
 
 export const TEMPLATE_CARDS: readonly TemplateCard[] = [
-  { id: 'tshirt', name: 'template.tshirt', description: 'template.tshirtText', picture: 'tshirt', soon: true, opens: 'design' },
+  { id: 'tshirt', name: 'template.tshirt', description: 'template.tshirtText', picture: 'tshirt', opens: 'design' },
   { id: 'sample-bodice', name: 'sample.bodice', description: 'template.bodiceText', picture: 'bodice', opens: 'design' },
   { id: 'blank', name: 'template.blank', description: 'template.blankText', picture: 'blank', opens: 'advanced' },
 ];
 
-/** What a card does to the projects: open the sample bodice, or start an empty project. */
+/** What a card does to the projects: a design of a garment template (its id, "t-shirt"), the sample bodice, or an empty project. */
 export interface TemplateHost {
+  newFromTemplate(template: string): boolean;
   openSample(key: string): boolean;
   newProject(): boolean;
 }
@@ -37,6 +39,8 @@ export interface TemplateHost {
 export function startTemplate(card: TemplateCard, host: TemplateHost): boolean {
   if (card.soon) return false;
   switch (card.id) {
+    case 'tshirt':
+      return host.newFromTemplate('t-shirt');
     case 'sample-bodice':
       return host.openSample('bodice');
     case 'blank':

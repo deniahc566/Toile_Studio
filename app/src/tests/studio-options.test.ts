@@ -3,7 +3,9 @@
 // fabric choice is one command; a library fabric goes on as the project's copy if it has one.
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EngineCore } from '../engine.svelte.js';
-import { defaultFabricPreset, fabricPresets, type Command, type ProjectSnapshot } from '../generated/toile_web.js';
+import { defaultFabricPreset, designTemplates, fabricPresets, sizeCharts, type Command, type ProjectSnapshot } from '../generated/toile_web.js';
+import { addDesign } from '../design/design.js';
+import type { ChoiceOption, NumberOption } from './../studio/toolbar.js';
 import { setLocale } from '../i18n/i18n.svelte.js';
 import { TEMPLATE_CARDS, startTemplate } from '../home/templates.js';
 import { studioSubject, type OptionsHost } from '../studio/options.js';
@@ -82,6 +84,42 @@ describe("the design editor's toolbar (v2, ticket 03)", () => {
     expect([fabric(host(['Front', 'Back'])).value, fabric(host(['Front', 'Back'])).placeholder]).toEqual(['', 'Different fabrics']);
   });
 
+  it("a T-shirt design (ticket 01): its size and its template's options, then the fabric; each change is one command that makes the pieces again", () => {
+    const core: EngineCore = openNodeEngine();
+    core.dispatch({ type: 'newProject', name: 'T-shirt' });
+    core.dispatch(addDesign(designTemplates().find((t) => t.id === 't-shirt')!, sizeCharts()[0], 'Cotton jersey'));
+    const sent: Command[] = [];
+    const host = (): OptionsHost => ({
+      project: core.snapshot().project as ProjectSnapshot,
+      selected: [],
+      presets: fabricPresets(),
+      defaultPreset: defaultFabricPreset(),
+      sizeCharts: sizeCharts(),
+      dispatch: (command) => (sent.push(command), core.dispatch(command)),
+    });
+    const subject = studioSubject(host());
+    expect(subject.options.map((o) => [o.id, o.label, o.kind])).toEqual([
+      ['size', 'Size', 'choice'],
+      ['option:fit', 'Fit', 'choice'],
+      ['option:length', 'Body length', 'number'],
+      ['option:sleeve', 'Sleeve', 'choice'],
+      ['option:sleeveLength', 'Sleeve length', 'number'],
+      ['fabric', 'Fabric', 'select'],
+    ]);
+    const size = subject.options[0] as ChoiceOption;
+    expect([size.value, size.items.map((i) => i.label)]).toEqual(['M', ['S', 'M', 'L', 'XL']]);
+    size.onchange('L');
+    expect(sent.at(-1)).toMatchObject({ type: 'setDesignSize', size: { type: 'chart', chart: 'vn-women', size: 'L' } });
+    (studioSubject(host()).options[1] as ChoiceOption).onchange('loose');
+    (studioSubject(host()).options[2] as NumberOption).onchange(70);
+    expect(sent.slice(-2)).toMatchObject([
+      { type: 'setDesignOption', option: 'fit', value: 'loose' },
+      { type: 'setDesignOption', option: 'length', value: 70 },
+    ]);
+    expect(core.snapshot().undo).toBe('undo.changeDesignOption');
+    expect((studioSubject(host()).options[2] as NumberOption).value).toBe(70);
+  });
+
   it('shows the subject in Vietnamese', () => {
     setLocale('vi', null);
     const { host } = bodice();
@@ -92,18 +130,19 @@ describe("the design editor's toolbar (v2, ticket 03)", () => {
 });
 
 describe('the template cards (v2, ticket 03)', () => {
-  it('the T-shirt is coming soon (ticket 01); the sample bodice opens in the design editor; the blank pattern in the advanced editor', () => {
+  it('the T-shirt (ticket 01) and the sample bodice open in the design editor; the blank pattern in the advanced editor', () => {
     expect(TEMPLATE_CARDS.map((card) => [card.id, card.soon ?? false, card.opens])).toEqual([
-      ['tshirt', true, 'design'],
+      ['tshirt', false, 'design'],
       ['sample-bodice', false, 'design'],
       ['blank', false, 'advanced'],
     ]);
     const calls: string[] = [];
     const host = {
+      newFromTemplate: (template: string) => (calls.push(`template:${template}`), true),
       openSample: (key: string) => (calls.push(`sample:${key}`), true),
       newProject: () => (calls.push('new'), true),
     };
-    expect(TEMPLATE_CARDS.map((card) => startTemplate(card, host))).toEqual([false, true, true]);
-    expect(calls).toEqual(['sample:bodice', 'new']);
+    expect(TEMPLATE_CARDS.map((card) => startTemplate(card, host))).toEqual([true, true, true]);
+    expect(calls).toEqual(['template:t-shirt', 'sample:bodice', 'new']);
   });
 });

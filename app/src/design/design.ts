@@ -1,7 +1,7 @@
 // Garment templates and designs (v2 ticket 01): the commands of File › New from template and of
 // the Design panel. The engine drafts the pieces (toile_engine::template); a design keeps its
 // recipe, and a change of the size or an option makes its pieces again (one undo step).
-import type { Command, DesignNames, DesignSize, DesignSnapshot, DesignTemplate, OptionValue, SizeChart } from '../generated/toile_web.js';
+import { designTemplates, sizeCharts, type Command, type DesignNames, type DesignSize, type DesignSnapshot, type DesignTemplate, type OptionValue, type SizeChart } from '../generated/toile_web.js';
 import { engineText } from '../i18n/i18n.svelte.js';
 
 /** The size chart of the templates (the Vietnamese women's sizes S–XL). */
@@ -51,4 +51,23 @@ export function chartSize(size: DesignSize | null): string | null {
 /** The command that sets an option of a design. */
 export function setOption(design: DesignSnapshot, option: string, value: OptionValue | null): Command {
   return { type: 'setDesignOption', design: design.id, option, value };
+}
+
+/** What starts a project with a design (ProjectSession.newFromTemplate). */
+export interface DesignProjects {
+  newFromTemplate(name: string, design: Command): boolean;
+}
+
+/**
+ * Starts a new project with a design of the built-in template `id` ("t-shirt") in the default size,
+ * named in the language of the user (File › New from template, the home screen's card). Needs the
+ * engine module. False if there is no such template.
+ */
+export function newTemplateProject(projects: DesignProjects, id: string): boolean {
+  const template = designTemplates().find((t) => t.id === id);
+  const chart = sizeCharts().find((c) => c.id === SIZE_CHART);
+  if (!template || !chart) return false;
+  const name = templateName(id);
+  const fabric = template.fabric ? templateText(`preset.${template.fabric}.name`) : name;
+  return projects.newFromTemplate(name, addDesign(template, chart, fabric));
 }

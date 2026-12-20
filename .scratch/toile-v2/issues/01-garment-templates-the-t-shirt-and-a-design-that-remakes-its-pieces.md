@@ -37,12 +37,15 @@ Branch of the agent worktree (2026-12-20). Continued from `wip/v2-01` (template 
 - Wasm: `designTemplates()`, `sizeCharts()`, the commands and `designs` in the TypeScript protocol. App: File › New from template › T-shirt (`ProjectSession.newFromTemplate`), the Design panel (`app/src/design/DesignPanel.svelte`, inspector, no piece selected). Texts in `en.ts` and `vi.ts`.
 - A fix found by the browser check: an avatar's bytes keep only the four body measurements, so `clothSync` compared the project's mannequin (8 values) with the avatar's and waited for the body forever. It now compares the four (`Measurements::same_body`).
 
+- After ticket 03 merged (`claude/sweet-knuth-dx4ipx`): the home screen's T-shirt card starts the design (`newTemplateProject`, `startTemplate` case `tshirt`), and the design editor's toolbar shows its size, fit, body length, sleeve and sleeve length before the fabric (`studio/options.ts`, `designOptions`). The home browser check (Vietnamese, touch) goes home → T-shirt → on the avatar → Simulate → export. File › New from template and the Design panel stay in the advanced editor.
+
 **Numbers**
 - Sleeve cap minus armhole (native, per sleeve): 6.5–9.0 mm over S–XL, all fits (limit 0–15 mm). Shoulder, side and underarm seams: equal within 1 mm (native, template and engine).
 - Browser (`ONLY="v2 ticket 01"`, SwiftShader): size M at rest after 193 frames, 2 127 vertices, seam gap max 0.50 mm (mean 0.23 mm), 586 vertices touch the body, nearest 1.86 mm (none inside); GPU vs CPU reference after 40 frames: 0 m. Size L (one undo step, undo, redo), Simulate again: at rest after 181 frames, 2 176 vertices, seam gap max 0.46 mm.
 
 **Not done / to know**
 - No neckband or facing: the T-shirt is front, back and sleeves. The format can do it (a band with edges sewn to the necklines); not drafted.
+- The design editor's toolbar has six options for the T-shirt: at 1366 px the number fields scroll out of view (ticket 03's toolbar layout should fold them).
 - The template has no notches (the format and the evaluator support them).
 - The seams list shows the sleeve caps as "Δ 3.9 mm" problems: the cap ease is by the method, but `SEAM_TOLERANCE` is 3 mm.
 - A seam that the user adds to a live design's pieces goes at the next remake (its points are new). Other edits that a remake would undo detach the design first.

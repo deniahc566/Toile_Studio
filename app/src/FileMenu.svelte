@@ -13,8 +13,8 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
   import Share from '@lucide/svelte/icons/share';
   import Shirt from '@lucide/svelte/icons/shirt';
   import { Menu, MenuItem, MenuSeparator, MenuSub, toast } from '@toile/ui';
-  import { addDesign, templateName, templateText, SIZE_CHART } from './design/design.js';
-  import { designTemplates, sizeCharts, type DesignTemplate } from './generated/toile_web.js';
+  import { newTemplateProject, templateName } from './design/design.js';
+  import { designTemplates, type DesignTemplate } from './generated/toile_web.js';
   import OpenProjectDialog from './OpenProjectDialog.svelte';
   import type { EngineStore } from './engine.svelte.js';
   import { exportFile, exportGltf as exportGltfFile } from './export.js';
@@ -56,11 +56,7 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
   const templates = $derived(ready ? designTemplates() : []);
 
   function newFromTemplate(template: DesignTemplate) {
-    const chart = sizeCharts().find((c) => c.id === SIZE_CHART);
-    if (!chart) return;
-    const name = templateName(template.id);
-    const fabric = template.fabric ? templateText(`preset.${template.fabric}.name`) : name;
-    projects.newFromTemplate(name, addDesign(template, chart, fabric));
+    newTemplateProject(projects, template.id);
   }
 
   function exportProject() {
