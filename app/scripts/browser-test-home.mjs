@@ -1,0 +1,324 @@
+// Browser checks of the v2 home screen and design editor (ticket 03), run by browser-test.mjs with
+// its helpers. The app opens on the home screen: the template cards and the recent projects. A card
+// opens the design editor: the library at the left, the 3D view in the centre with the 3D | Pattern
+// switch (both side by side in a wide window), the toolbar of the selected thing on top, the strip
+// of designs at the bottom, Export at the top right. Advanced opens the MVP's editor.
+// The flow in Vietnamese (the first start, touch) and in English (mouse and keyboard); the layout at
+// the iPad sizes (1024 × 1366, 1366 × 1024) and 1280 × 800 in Ecru and Nocturne: the page fits the
+// window, no clipped text, the 3D view has the most room, the touch targets, axe.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { assertNoEnglish, clipped, englishFragments } from './browser-test-i18n.mjs';
+import { resize, setTheme, settled, targetProblems } from './browser-test-window.mjs';
+
+const SIZES = {
+  portrait: { width: 1024, height: 1366 },
+  landscape: { width: 1366, height: 1024 },
+  laptop: { width: 1280, height: 800 },
+};
+const CANVAS_3D = '.view[data-view="3d"] canvas';
+const CANVAS_2D = '.view[data-view="pattern"] canvas';
+
+export async function homeChecks(h) {
+  const { check, browser, url, axe, shot } = h;
+  const fragments = await englishFragments();
+
+  /**
+   * Opens the app (the home screen) in a new context and waits until the engine is ready (the
+   * Sample bodice card can be used). `firstStart`: as on a new device (Vietnamese).
+   */
+  async function openHome(options = {}) {
+    const context = await browser.newContext({ deviceScaleFactor: 1, ...options });
+    const page = await context.newPage();
+    const problems = [];
+    page.on('pageerror', (error) => problems.push(`page error: ${error.message}`));
+    page.on('console', (message) => {
+      if (message.type() === 'error' || message.type() === 'warning') problems.push(`console ${message.type()}: ${message.text()}`);
+    });
+    await page.goto(url);
+    await page.getByTestId('home').waitFor();
+    await page.waitForFunction(
+      () => !document.querySelector('[data-testid="splash"]') && document.querySelector('[data-template="sample-bodice"]')?.disabled === false,
+      null,
+      { timeout: 30_000 },
+    );
+    return { context, page, problems };
+  }
+
+  /** Opens the Sample bodice from its card (a tap with `touch`) and waits for the design editor with the avatar. */
+  async function openDesign(page, touch = false) {
+    const card = page.locator('[data-template="sample-bodice"]');
+    if (touch) await card.tap();
+    else await card.click();
+    await page.getByTestId('studio').waitFor();
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS_3D, { timeout: 30_000 });
+    assert.equal(new URL(page.url()).hash, '#/design');
+  }
+
+  /** The text of the toolbar's heading (the selected thing). */
+  const toolbarTitle = async (page) => (await page.locator('.toolbar h2').innerText()).replace(/\s+/g, ' ').trim();
+
+  /** Export > `item` (a regular expression of its name): the downloaded file's name and bytes. */
+  async function exportFrom(page, menuName, item) {
+    await page.getByRole('button', { name: menuName, exact: true }).click();
+    const menu = page.getByRole('menu');
+    await menu.waitFor();
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), menu.getByRole('menuitem', { name: item }).first().click()]);
+    return { name: download.suggestedFilename(), bytes: await readFile(await download.path()) };
+  }
+
+  /** Fails if the page is wider or higher than the window (the screen scrolls), or a screen ends under it. */
+  async function assertFits(page, label) {
+    const layout = await page.evaluate(() => {
+      const screen = document.querySelector('[data-testid="studio"], [data-testid="home"]');
+      const box = screen.getBoundingClientRect();
+      return { width: innerWidth, height: innerHeight, scrollWidth: document.documentElement.scrollWidth, right: box.right, bottom: box.bottom, studio: screen.dataset.testid === 'studio' };
+    });
+    assert.ok(layout.scrollWidth <= layout.width, `${label}: the page is wider than the window: ${JSON.stringify(layout)}`);
+    assert.ok(layout.right <= layout.width + 0.5, `${label}: ${JSON.stringify(layout)}`);
+    // The editor fills the window and does not scroll; the home screen can scroll down.
+    if (layout.studio) assert.ok(Math.abs(layout.bottom - layout.height) <= 0.5, `${label}: the editor is the window's height: ${JSON.stringify(layout)}`);
+  }
+
+  /** Text cut with an ellipsis in `scope` (the selects, the strip, the names): none. */
+  const cut = (page, scope) =>
+    page.evaluate((scope) => {
+      const list = [];
+      for (const element of document.querySelectorAll(`${scope} *`)) {
+        if (element.getBoundingClientRect().width === 0 || element.closest('.tl-sr-only')) continue;
+        if (getComputedStyle(element).textOverflow === 'ellipsis' && element.scrollWidth > element.clientWidth + 1) {
+          list.push(`"${element.textContent?.trim().slice(0, 40)}" is cut with an ellipsis`);
+        }
+      }
+      return list;
+    }, scope);
+
+  await check('Home and design editor (ticket 03), Vietnamese, touch: the first start is the home screen in Vietnamese (also in an English browser); the Sample bodice card opens the design editor with the pieces on the avatar; Simulate drapes them; Export gives the project file and the 3D model; Home shows the project in Recent projects; no English text; axe', async () => {
+    const { context, page, problems } = await openHome({ viewport: SIZES.landscape, hasTouch: true, locale: 'en-US', firstStart: true });
+    assert.equal(await page.evaluate(() => document.documentElement.lang), 'vi');
+    await page.getByRole('heading', { name: 'Bắt đầu một thiết kế' }).waitFor();
+    await page.getByRole('heading', { name: 'Dự án gần đây' }).waitFor();
+    // The T-shirt comes with the templates (ticket 01): its card says "Sắp có" and cannot be used yet.
+    assert.equal(await page.locator('[data-template="tshirt"]').isDisabled(), true);
+    await assertNoEnglish(page, fragments, 'the home screen');
+    await axe(page, 'the home screen, Vietnamese');
+    await shot(page, 'home-vi');
+
+    await openDesign(page, true);
+    await page.getByRole('heading', { name: 'Thân áo mẫu', level: 1 }).waitFor();
+    assert.equal(await toolbarTitle(page), 'Tuỳ chọn: Thiết kế');
+    assert.equal(await page.getByRole('combobox', { name: 'Vải' }).innerText(), 'Poplin cotton');
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '2', CANVAS_3D, { timeout: 20_000 });
+    await assertNoEnglish(page, fragments, 'the design editor');
+    await axe(page, 'the design editor, Vietnamese');
+    await shot(page, 'design-vi');
+
+    // Simulate: the cloth drapes on the avatar.
+    await page.getByRole('button', { name: 'Chạy mô phỏng' }).tap();
+    await page.waitForFunction((sel) => ['running', 'rest'].includes(document.querySelector(sel)?.dataset.simulation), CANVAS_3D, { timeout: 30_000 });
+    await page.waitForTimeout(1500);
+    await shot(page, 'design-vi-simulated');
+    await page.getByRole('button', { name: 'Tạm dừng mô phỏng' }).tap();
+
+    // Export: the project file, then the 3D model.
+    await page.getByRole('button', { name: 'Xuất', exact: true }).tap();
+    await page.getByRole('menu').waitFor();
+    await assertNoEnglish(page, fragments, 'the Export menu');
+    await axe(page, 'the Export menu, Vietnamese');
+    await page.keyboard.press('Escape');
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    const project = await exportFrom(page, 'Xuất', /^Xuất tệp dự án/);
+    assert.match(project.name, /\.toile$/);
+    const json = JSON.parse(project.bytes.toString('utf8'));
+    assert.equal(json.format, 'toile');
+    assert.equal(json.project.pieces.length, 2);
+    const model = await exportFrom(page, 'Xuất', /^Xuất mô hình 3D/);
+    assert.match(model.name, /\.glb$/);
+    assert.equal(model.bytes.subarray(0, 4).toString('ascii'), 'glTF');
+
+    // Home: the project is in Recent projects; it opens in the design editor again.
+    await page.getByRole('button', { name: 'Trang chủ' }).tap();
+    await page.getByTestId('home').waitFor();
+    assert.equal(new URL(page.url()).hash, '');
+    const recent = page.getByTestId('recent-project');
+    await recent.first().waitFor();
+    assert.match(await recent.first().innerText(), /Thân áo mẫu/);
+    await assertNoEnglish(page, fragments, 'the home screen with a recent project');
+    await axe(page, 'the home screen with a recent project, Vietnamese');
+    await shot(page, 'home-vi-recent');
+    await recent.first().tap();
+    await page.getByTestId('studio').waitFor();
+    await page.getByRole('heading', { name: 'Thân áo mẫu', level: 1 }).waitFor();
+    // The browser's Back goes to the home screen again.
+    await page.goBack();
+    await page.getByTestId('home').waitFor();
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Home and design editor (ticket 03), English, mouse and keyboard: a card opens with Enter; the library tabs open and close their panels (the later ones say what comes); Avatar sets the measurements; the toolbar shows the options of the selection and sets the fabric (undo); 3D | Pattern | Both; Advanced opens the same project in the advanced editor, and Home goes back; axe', async () => {
+    const { context, page, problems } = await openHome({ viewport: SIZES.laptop });
+    assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
+    await page.getByRole('heading', { name: 'Start a design' }).waitFor();
+    await page.getByText('No projects are on this device. Select a template to start.').waitFor();
+    await axe(page, 'the home screen, English');
+    await shot(page, 'home-en');
+    // The keyboard: Enter on the card (it has the focus) opens it.
+    await page.locator('[data-template="sample-bodice"]').focus();
+    await page.keyboard.press('Enter');
+    await page.getByTestId('studio').waitFor();
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS_3D, { timeout: 30_000 });
+    await page.getByRole('heading', { name: 'Sample bodice', level: 1 }).waitFor();
+
+    // The library: Templates is open in a wide window; each tab opens its panel; a tap on the open tab closes it.
+    const rail = page.getByRole('toolbar', { name: 'Library' });
+    const panelTitle = () => page.locator('.library .panel h2').innerText();
+    assert.equal(await panelTitle(), 'Templates');
+    for (const [tab, text] of [
+      ['Details', /Collars, sleeves, pockets, ruffles and pleats come in a later version/],
+      ['Fabrics', /Fabric looks and colorways come in a later version/],
+      ['Prints', /Prints and logos come in a later version/],
+      ['Uploads', /Uploads come in a later version/],
+    ]) {
+      await rail.getByRole('radio', { name: tab }).click();
+      assert.equal(await panelTitle(), tab);
+      assert.match(await page.locator('.library .panel').innerText(), text);
+    }
+    await axe(page, 'the Uploads panel');
+    await rail.getByRole('radio', { name: 'Uploads' }).click();
+    await page.locator('.library .panel').waitFor({ state: 'detached' });
+    // Avatar: the height changes the avatar; Reset measurements sets it back.
+    await rail.getByRole('radio', { name: 'Avatar' }).click();
+    const avatarKey = () => page.locator(CANVAS_3D).getAttribute('data-mannequin');
+    const before = await avatarKey();
+    const height = page.getByRole('spinbutton', { name: 'Avatar height' });
+    await height.fill('180');
+    await height.press('Enter');
+    await page.waitForFunction(([sel, key]) => document.querySelector(sel)?.dataset.mannequin !== key, [CANVAS_3D, before], { timeout: 20_000 });
+    await axe(page, 'the Avatar panel');
+    await shot(page, 'design-en-avatar');
+    await page.getByRole('button', { name: 'Reset measurements' }).click();
+    await page.waitForFunction(([sel, key]) => document.querySelector(sel)?.dataset.mannequin === key, [CANVAS_3D, before], { timeout: 20_000 });
+    await page.getByRole('button', { name: 'Close the library' }).click();
+    await page.locator('.library .panel').waitFor({ state: 'detached' });
+
+    // The toolbar: the design's fabric; another one from the library, then Undo.
+    assert.equal(await toolbarTitle(page), 'Options: Design');
+    const fabric = page.getByRole('combobox', { name: 'Fabric' });
+    assert.equal(await fabric.innerText(), 'Cotton poplin');
+    await fabric.click();
+    const options = page.getByRole('option');
+    await options.first().waitFor();
+    const other = (await options.allInnerTexts()).map((text) => text.trim()).find((text) => text && text !== 'Cotton poplin');
+    assert.ok(other, 'another fabric in the list');
+    await page.getByRole('option', { name: other, exact: true }).click();
+    await page.waitForFunction((name) => document.querySelector('.toolbar [role="combobox"]')?.textContent?.trim() === name, other);
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.waitForFunction(() => document.querySelector('.toolbar [role="combobox"]')?.textContent?.trim() === 'Cotton poplin');
+
+    // The views: Both shows the 3D view and the pattern side by side; Pattern shows the pattern only.
+    const views = page.getByRole('group', { name: 'Show' });
+    await views.getByRole('radio', { name: 'Both' }).click();
+    const [view3d, view2d] = [await page.locator(CANVAS_3D).boundingBox(), await page.locator(CANVAS_2D).boundingBox()];
+    assert.ok(view3d.width > 300 && view2d.width > 300 && view3d.x + view3d.width <= view2d.x + 1, `side by side: ${JSON.stringify([view3d, view2d])}`);
+    await axe(page, 'both views');
+    await shot(page, 'design-en-both');
+    await views.getByRole('radio', { name: 'Pattern' }).click();
+    assert.equal(await page.locator(CANVAS_3D).isVisible(), false);
+    // A piece selected in the pattern: the toolbar shows its options; Esc clears the selection.
+    await page.getByRole('button', { name: 'Fit' }).click();
+    const box = await page.locator(CANVAS_2D).boundingBox();
+    await page.mouse.click(box.x + box.width * 0.26, box.y + box.height * 0.5);
+    await page.waitForFunction(() => !document.querySelector('.toolbar h2')?.textContent?.includes('Design'), null, { timeout: 5_000 });
+    assert.match(await toolbarTitle(page), /^Options: \S/);
+    await page.getByRole('button', { name: 'Clear the selection' }).waitFor();
+    await axe(page, 'a piece selected');
+    await shot(page, 'design-en-piece');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.querySelector('.toolbar h2')?.textContent?.includes('Design'));
+    await views.getByRole('radio', { name: '3D' }).click();
+
+    // Export lists the formats that exist now.
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    const items = (await page.getByRole('menu').getByRole('menuitem').allInnerTexts()).map((text) => text.split('\n')[0].trim());
+    assert.deepEqual(items, ['Export project file (.toile)', 'Export 3D model (.glb)', 'Export 3D model with avatar (.glb)']);
+    await axe(page, 'the Export menu');
+    await shot(page, 'design-en-export');
+    await page.keyboard.press('Escape');
+
+    // Advanced: the same project in the advanced editor (the MVP's editor); its Home goes back.
+    await page.getByRole('button', { name: 'Advanced' }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('footer .tl-statusbar > *')].some((item) => item.textContent?.trim() === '2 pieces'));
+    assert.equal(new URL(page.url()).hash, '#/advanced');
+    await page.getByRole('button', { name: 'Home', exact: true }).click();
+    await page.getByTestId('home').waitFor();
+    await page.getByTestId('recent-project').first().waitFor();
+    // The Blank pattern card starts an empty project in the advanced editor.
+    await page.locator('[data-template="blank"]').click();
+    await page.waitForFunction(() => [...document.querySelectorAll('footer .tl-statusbar > *')].some((item) => item.textContent?.trim() === '0 pieces'));
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  for (const [density, touch, sizes] of [
+    ['touch, Vietnamese', true, ['portrait', 'landscape']],
+    ['mouse, English', false, ['laptop']],
+  ]) {
+    await check(`Home and design editor layout (ticket 03), ${density}, ${sizes.map((s) => `${SIZES[s].width}x${SIZES[s].height}`).join(' and ')}: the page fits the window, no clipped text, the 3D view has the most room${touch ? ', touch targets 44 px and 8 px apart' : ''}; axe in Ecru and Nocturne`, async () => {
+      const options = touch ? { viewport: SIZES[sizes[0]], hasTouch: true, locale: 'vi-VN' } : { viewport: SIZES[sizes[0]] };
+      const { context, page, problems } = await openHome(options);
+      const themes = touch ? ['Sáng', 'Tối'] : ['Light', 'Dark'];
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.density), touch ? 'touch' : 'compact');
+
+      // The home screen.
+      for (const theme of themes) {
+        await setTheme(page, theme);
+        for (const size of sizes) {
+          const where = `home, ${size}, ${theme}`;
+          await resize(page, SIZES[size]);
+          await assertFits(page, where);
+          assert.deepEqual([...(await clipped(page)), ...(await cut(page, '.home'))], [], `clipped text (${where})`);
+          if (touch) assert.deepEqual(await targetProblems(page, '.home'), [], `touch targets (${where})`);
+          await axe(page, where);
+          await shot(page, `home-${size}-${theme === themes[0] ? 'light' : 'dark'}`);
+        }
+      }
+
+      // The design editor, with the Templates panel and the Avatar panel.
+      await openDesign(page, touch);
+      const rail = page.locator('.library-rail');
+      for (const theme of themes) {
+        await setTheme(page, theme);
+        for (const size of sizes) {
+          await resize(page, SIZES[size]);
+          for (const tab of [0, 4]) {
+            const item = rail.getByRole('radio').nth(tab);
+            if ((await item.getAttribute('aria-checked')) !== 'true') await item.click();
+            await page.locator('.library .panel').waitFor();
+            const where = `design editor, ${size}, ${theme}, ${await page.locator('.library .panel h2').innerText()}`;
+            await assertFits(page, where);
+            assert.deepEqual([...(await clipped(page)), ...(await cut(page, '.studio'))], [], `clipped text (${where})`);
+            if (touch) assert.deepEqual(await targetProblems(page, '.studio'), [], `touch targets (${where})`);
+            // The 3D view has the most room: half of the window or more, and 1.5 times the library's width.
+            const [views, library] = [await page.locator('.views').boundingBox(), await page.locator('.library').boundingBox()];
+            const area = SIZES[size].width * SIZES[size].height;
+            assert.ok(views.width * views.height >= 0.5 * area, `${where}: the views have ${Math.round((100 * views.width * views.height) / area)} % of the window`);
+            assert.ok(views.width > 1.5 * library.width, `${where}: the views are wider than the library: ${views.width} / ${library.width}`);
+            await axe(page, where);
+            await shot(page, `design-${size}-${theme === themes[0] ? 'light' : 'dark'}-${tab === 0 ? 'templates' : 'avatar'}`);
+          }
+          // The Export menu.
+          await page.locator('.export').click();
+          await page.getByRole('menu').waitFor();
+          await settled(page);
+          assert.deepEqual(await clipped(page), [], `clipped text (Export, ${size}, ${theme})`);
+          if (touch) assert.deepEqual(await targetProblems(page, '[role="menu"]'), [], `touch targets (Export, ${size}, ${theme})`);
+          await page.keyboard.press('Escape');
+          await page.getByRole('menu').waitFor({ state: 'detached' });
+        }
+      }
+      assert.deepEqual(problems, []);
+      await context.close();
+    });
+  }
+}

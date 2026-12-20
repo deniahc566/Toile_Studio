@@ -120,7 +120,7 @@ export async function webgl2Checks(h) {
   async function webGpuReference() {
     const context = await openWebGpu({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
     const page = await context.newPage();
-    await page.goto(url);
+    await page.goto(`${url}#/advanced`);
     await waitForStatus(page, 'No project');
     await page.waitForFunction(() => window.__toile?.graphics === 'webgpu', null, { timeout: 15_000 });
     await buildScene(page);

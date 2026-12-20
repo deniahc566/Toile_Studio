@@ -1,8 +1,13 @@
 <!--
-The Toile window: menu bar, tool rail, 2D and 3D panes, inspector and status bar.
+The Toile window. v2 (ticket 03): it opens on the home screen (home/Home.svelte: the templates and
+the recent projects); a template or a project opens in the design editor (studio/Studio.svelte, the
+"Canva" layout); Advanced opens the MVP's window below (menu bar, tool rail, 2D and 3D panes,
+inspector and status bar; ticket 15 finishes it). The screen is in the address (route.svelte.ts).
+The engine, the selection, the views and the simulation are shared by the two editors.
 Everything on screen comes from the engine snapshot; every change goes through engine.dispatch().
 -->
 <script lang="ts">
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import PanelRight from '@lucide/svelte/icons/panel-right';
   import Scan from '@lucide/svelte/icons/scan';
   import { untrack } from 'svelte';
@@ -35,6 +40,10 @@ Everything on screen comes from the engine snapshot; every change goes through e
   } from '@toile/ui';
   import { locale, t, type MessageKey } from './i18n/i18n.svelte.js';
   import AppSplash, { isStarting } from './AppSplash.svelte';
+  import Home from './home/Home.svelte';
+  import { startTemplate, type TemplateCard } from './home/templates.js';
+  import { Route, type Screen } from './route.svelte.js';
+  import Studio from './studio/Studio.svelte';
   import EditMenu from './EditMenu.svelte';
   import FileMenu from './FileMenu.svelte';
   import SaveStatus from './SaveStatus.svelte';
@@ -87,6 +96,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
     meshes?: MeshStore;
     /** The view settings (theme, density, layout, fit map), kept on this device. Without it, nothing is kept (tests). */
     settings?: ViewSettings;
+    /** The screen (home, design editor, advanced editor), kept in the address. Without it, the home screen and no address (tests). */
+    route?: Route;
   }
   let {
     engine,
@@ -95,6 +106,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     myFabrics = new MyFabrics(null),
     meshes = new MeshStore(() => engine, null),
     settings = new ViewSettings(null),
+    route = new Route(null),
   }: Props = $props();
 
   /** The selection and the edit commands. Undo and Redo act on the draft of the 2D tools first (ticket 43). */
@@ -173,6 +185,17 @@ Everything on screen comes from the engine snapshot; every change goes through e
 
   /** The Open project dialog (File > Open project, Mod+O). */
   let openDialog = $state(false);
+
+  /**
+   * The screen that shows (v2, ticket 03). The design editor needs a project: without one (a reload
+   * of #/design with no stored project, or after the engine stopped) the home screen shows.
+   */
+  const screen: Screen = $derived(route.screen === 'design' && !project && !starting ? 'home' : route.screen);
+
+  /** A template card: a new design in a new project, in the design editor (the blank pattern: in the advanced editor). */
+  function pickTemplate(card: TemplateCard) {
+    if (startTemplate(card, projects)) route.go(card.opens);
+  }
 
   // The engine has another project (new, open, open file): the old selection and draft go.
   // (The projects prop does not change.)
@@ -270,8 +293,41 @@ Everything on screen comes from the engine snapshot; every change goes through e
     else viewportView.resetCamera();
   }
 
+  /**
+   * The keys of the design editor (v2): undo, redo and Esc (Clear selection), Simulate, the camera,
+   * Mod+S. Not Delete: the pieces of a design come from its template (ticket 01).
+   */
+  function studioKeydown(event: KeyboardEvent) {
+    const deleting = event.key === 'Delete' || event.key === 'Backspace';
+    if (!deleting && editor.keydown(event)) {
+      event.preventDefault();
+      return;
+    }
+    if (isModShortcut(event, 's')) {
+      event.preventDefault();
+      void projects.autosave.flush();
+      return;
+    }
+    if (isSimulateShortcut(event)) {
+      event.preventDefault();
+      if (canDrape || simulation.running) simulation.toggle();
+      return;
+    }
+    const cameraCommand = canMoveCamera ? cameraCommandFor(event) : null;
+    if (cameraCommand) {
+      event.preventDefault();
+      if (cameraCommand.preset) viewportView.setView(cameraCommand.preset);
+      else viewportView.resetCamera();
+    }
+  }
+
   function onkeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target, event)) return;
+    if (screen === 'home') return;
+    if (screen === 'design') {
+      studioKeydown(event);
+      return;
+    }
     // The Draw tool's keys first (Esc, Enter, Backspace while drawing), then undo, redo, delete.
     if (patternView.tools.keydown(event) || seams.keydown(event, editor.selected.length > 0) || editor.keydown(event)) {
       event.preventDefault();
@@ -326,9 +382,34 @@ Everything on screen comes from the engine snapshot; every change goes through e
 
 <ToileProvider theme={settings.theme} density={settings.density} locale={locale()}>
   {#if starting}<AppSplash />{/if}
+  {#if screen === 'home'}
+    <Home {engine} {projects} {settings} onTemplate={pickTemplate} onOpened={() => route.go('design')} inert={starting} />
+  {:else if screen === 'design'}
+    <Studio
+      {engine}
+      {gpu}
+      {projects}
+      {settings}
+      {editor}
+      {meshes}
+      {patternView}
+      {viewportView}
+      {simulation}
+      {canDrape}
+      canExportModel={canSimulate}
+      resetShortcut={cameraCommands[0].shortcut}
+      fitShortcut={shiftShortcutLabel('1')}
+      onHome={() => route.go('home')}
+      onAdvanced={() => route.go('advanced')}
+      onTemplate={pickTemplate}
+      inert={starting}
+    />
+  {:else}
+  <!-- The advanced editor: the MVP's window (ticket 15 finishes it). -->
   <div class="app" inert={starting}>
     <!-- One row in every window size (ticket 62): the settings are in the Settings panel. -->
     <header class={['top', narrowHeader.current && 'narrow']}>
+      <IconButton icon={ChevronLeft} label={t('studio.home')} onclick={() => route.go('home')} />
       <!-- Under 600 px the brand is only for screen readers (it stays the page's heading). -->
       <h1 class={['brand', narrowHeader.current && 'tl-sr-only']}>Toile</h1>
       <div class="menus">
@@ -479,6 +560,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
       </StatusBar>
     </footer>
   </div>
+  {/if}
 </ToileProvider>
 
 <style>

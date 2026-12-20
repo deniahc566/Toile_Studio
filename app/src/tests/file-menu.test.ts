@@ -10,6 +10,14 @@ import { ProjectSession } from '../projects.svelte.js';
 import { openWasmGpu } from '../wasm-gpu.js';
 import { MemoryStorage } from './memory-storage.js';
 import { openNodeEngine } from './wasm-node.js';
+import { Route } from '../route.svelte.js';
+
+/** The advanced editor (the MVP's window, v2 ticket 03): these tests are about it. */
+function advanced(): Route {
+  const route = new Route(null);
+  route.go('advanced');
+  return route;
+}
 
 const square = (x: number) => [
   { x, y: 0 },
@@ -38,7 +46,7 @@ async function renderApp() {
   const gpu = new GpuStore();
   const projects = new ProjectSession(engine, storage, { scratch: openNodeEngine });
   sessions.push(projects);
-  render(App, { props: { engine, gpu, projects } });
+  render(App, { props: { engine, gpu, projects, route: advanced() } });
   const ready = engine.load(async () => openNodeEngine());
   await projects.restore(ready);
   // As main.ts: the GPU after the engine (jsdom has none). Then the splash goes.

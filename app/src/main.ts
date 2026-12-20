@@ -21,9 +21,10 @@ import { openProjectStorage } from './storage/worker-storage.js';
 import { newWasmEngine, openWasmEngine, wasmModule } from './wasm-engine.js';
 import { openWasmGpu } from './wasm-gpu.js';
 import { ViewSettings } from './viewport/view-settings.svelte.js';
+import { Route } from './route.svelte.js';
 
-// The language (ticket 39): the saved choice, else the browser's. The page's lang, title and
-// manifest follow it.
+// The language (ticket 39): the saved choice, else Vietnamese (v2, ticket 03). The page's lang,
+// title and manifest follow it.
 startLocale();
 followLocale(document);
 const engine = new EngineStore();
@@ -43,7 +44,9 @@ startPwa({ flush: () => projects.autosave.flush() });
 const meshes = new MeshStore(() => engine, () => new WorkerMeshRunner(wasmModule));
 // The view settings (theme, density, layout, fit map), kept on this device.
 const settings = new ViewSettings(localMemory());
-mount(App, { target: document.getElementById('app')!, props: { engine, gpu, projects, myFabrics, meshes, settings } });
+// The screen (v2, ticket 03): the home screen, the design editor or the advanced editor, in the address.
+const route = new Route(window);
+mount(App, { target: document.getElementById('app')!, props: { engine, gpu, projects, myFabrics, meshes, settings, route } });
 const engineReady = engine.load(openWasmEngine);
 // Storage reads the last project while the engine loads; it opens when the engine is ready.
 void projects.restore(engineReady);
