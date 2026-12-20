@@ -135,11 +135,11 @@ impl PrintValue {
     /// The range and the unit.
     pub fn range(self) -> ([f64; 2], &'static str) {
         match self {
-            Self::Repeat => ([REPEAT_RANGE.0, REPEAT_RANGE.1], "mm"),
+            Self::Repeat => ([REPEAT_RANGE.0, REPEAT_RANGE.1], " mm"),
             Self::Angle => ([-180.0, 180.0], "°"),
-            Self::Offset => ([OFFSET_RANGE.0, OFFSET_RANGE.1], "mm"),
-            Self::LogoWidth => ([LOGO_WIDTH_RANGE.0, LOGO_WIDTH_RANGE.1], "mm"),
-            Self::LogoPosition => ([LOGO_POSITION_RANGE.0, LOGO_POSITION_RANGE.1], "mm"),
+            Self::Offset => ([OFFSET_RANGE.0, OFFSET_RANGE.1], " mm"),
+            Self::LogoWidth => ([LOGO_WIDTH_RANGE.0, LOGO_WIDTH_RANGE.1], " mm"),
+            Self::LogoPosition => ([LOGO_POSITION_RANGE.0, LOGO_POSITION_RANGE.1], " mm"),
         }
     }
 }
