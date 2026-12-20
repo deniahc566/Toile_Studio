@@ -543,7 +543,7 @@ impl ViewportCanvas {
         let same_seams = seams_between(engine, &list) == self.sim.sewn;
         if meshing > 0 {
             "meshing"
-        } else if project != avatar
+        } else if !project.same_body(&avatar)
             || matches!(self.sim.body, BodyState::Waiting)
             || self.wants_cloth_worker()
         {

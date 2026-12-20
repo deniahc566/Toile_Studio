@@ -477,4 +477,77 @@ export async function simulationChecks(h) {
     assert.deepEqual(problems, []);
     await context.close();
   });
+
+  await check('New from template > T-shirt (v2 ticket 01): the Design panel; Simulate sews the T-shirt, it rests on the avatar with the seams closed; the GPU matches the CPU; a size change makes the pieces again (one undo step) and the cloth follows', async () => {
+    const opened = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const { context, page, problems } = opened;
+    await page.evaluate(countFrames);
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'New from template' }).click();
+    await page.getByRole('menuitem', { name: 'T-shirt' }).click();
+    await waitForStatus(page, '4 pieces');
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS, { timeout: 30_000 });
+    // The Design panel (no piece selected): the template, size M, the options.
+    await page.getByRole('heading', { name: 'Design' }).waitFor();
+    assert.equal(await page.getByTestId('design-template').innerText(), 'T-shirt');
+    assert.equal(await page.getByRole('radio', { name: 'M', exact: true }).getAttribute('aria-checked'), 'true');
+    assert.equal(await page.getByRole('radio', { name: 'Regular' }).getAttribute('aria-checked'), 'true');
+    assert.ok(await page.getByRole('spinbutton', { name: 'Body length' }).isVisible());
+    assert.equal(await page.getByTestId('seam-row').count(), 8);
+    await shot(page, 'design-t-shirt-placed');
+
+    /** Simulate to rest: the seams (and the mirrors of the shoulder and side seams) closed, on the body. */
+    async function toRest(label) {
+      if ((await state(page)) !== 'running') await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+      await waitForState(page, 'running', 60_000).catch(async (error) => {
+        throw new Error(`${label}: the simulation is ${await state(page)} (${await status(page)}): ${error.message}; ${problems.join('; ')}`);
+      });
+      const open = await seams(page);
+      await waitForState(page, 'rest', 600_000);
+      const info = await hook(page);
+      const rest = await seams(page);
+      const against = await contact(page);
+      console.log(
+        `      ${label}: ${open.springs} sewn pairs; at rest after ${info.frames} frames (${(info.frames / 60).toFixed(1)} s simulated), ${info.vertices} vertices; seam gap max ${mm(rest.maxGap)}, mean ${mm(rest.meanGap)}; nearest to the body ${mm(against.body)}, ${against.touching} vertices touch`,
+      );
+      assert.ok(open.maxGap > 0.05, `the pieces start apart (${mm(open.maxGap)})`);
+      assert.ok(rest.maxGap < 1e-3, `a seam is ${mm(rest.maxGap)} open`);
+      assert.ok(against.touching >= 10, `${against.touching} vertices touch the body`);
+      assert.ok(against.body > 0, `a vertex is ${mm(-against.body)} inside the body`);
+      return info;
+    }
+    const m = await toRest('size M');
+    await page.locator(CANVAS).focus();
+    await page.keyboard.press('1');
+    await afterFrames(page);
+    await shot(page, 'design-t-shirt-rest-front');
+    await page.keyboard.press('3');
+    await afterFrames(page);
+    await shot(page, 'design-t-shirt-rest-left');
+    const result = await page.evaluate(() => window.__toileSimulation.compare(40));
+    console.log(`      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference.toExponential(2)} m, max move ${(result.maxMove * 1000).toFixed(1)} mm`);
+    assert.ok(result.maxMove > 0.02, `the cloth moved ${result.maxMove} m`);
+    assert.ok(result.maxDifference < 1e-4, `max difference ${result.maxDifference} m`);
+
+    // Size L: the pieces are made again in one undo step; undo and redo.
+    await page.getByRole('radio', { name: 'L', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit' }).click();
+    const undo = (await page.getByRole('menuitem', { name: /^Undo/ }).innerText()).split('\n')[0].trim();
+    await page.keyboard.press('Escape');
+    assert.equal(undo, 'Undo change design size');
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.getByRole('radio', { name: 'M', exact: true }).and(page.locator('[aria-checked="true"]')).waitFor();
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await page.getByRole('radio', { name: 'L', exact: true }).and(page.locator('[aria-checked="true"]')).waitFor();
+    await waitForStatus(page, '4 pieces');
+    // The 3D view follows after Simulate: the larger T-shirt on the larger avatar.
+    await page.waitForFunction((n) => window.__toileSimulation.info().vertices > n, m.vertices, { timeout: 30_000 });
+    console.log(`      after the size change: the cloth is built again (${(await hook(page)).vertices} vertices), ${await state(page)}`);
+    const l = await toRest('size L');
+    assert.ok(l.vertices > m.vertices, `size L has more vertices (${l.vertices}) than M (${m.vertices})`);
+    await shot(page, 'design-t-shirt-l-rest');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
 }

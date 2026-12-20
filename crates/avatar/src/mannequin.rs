@@ -155,6 +155,15 @@ impl Measurements {
         *field = value;
     }
 
+    /// True if `other` makes the same body: the same height, bust, waist and hip (the others do
+    /// not shape the body yet, and an avatar's bytes do not keep them).
+    pub fn same_body(&self, other: &Measurements) -> bool {
+        Measurement::ALL
+            .into_iter()
+            .filter(|m| m.shapes_body())
+            .all(|m| self.get(m) == other.get(m))
+    }
+
     /// The default measurements with the height, bust, waist and hip of a body (the avatar's
     /// bytes keep only these four, the ones that shape the body).
     pub fn of_body(height: f64, bust: f64, waist: f64, hip: f64) -> Self {
