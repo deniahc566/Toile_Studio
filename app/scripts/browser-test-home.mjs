@@ -182,9 +182,10 @@ export async function homeChecks(h) {
     assert.equal(await panelTitle(), 'Templates');
     for (const [tab, text] of [
       ['Details', /Collars, sleeves, pockets, ruffles and pleats come in a later version/],
-      ['Fabrics', /Fabric looks and colorways come in a later version/],
-      ['Prints', /Prints and logos come in a later version/],
-      ['Uploads', /Uploads come in a later version/],
+      // v2 ticket 11: the colorways, the print and logos of the selected piece, the uploads.
+      ['Fabrics', /Colorways/],
+      ['Prints', /Select a piece in the 3D view or the pattern/],
+      ['Uploads', /No uploads/],
     ]) {
       await rail.getByRole('radio', { name: tab }).click();
       assert.equal(await panelTitle(), tab);

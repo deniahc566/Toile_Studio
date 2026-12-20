@@ -2,7 +2,7 @@
 The library of the design editor (v2, ticket 03), at the left: a labelled bar (Templates, Details,
 Fabrics, Prints, Avatar, Uploads; @toile/ui ToolRail with labels="always" and toggle) and the panel
 of the chosen tab beside it. A tap on the open tab, or Close, closes the panel, so the 3D view gets
-the room. Each tab is its own component in library/: ticket 05 fills Details, ticket 11 replaces
+the room. Each tab is its own component in library/: ticket 05 fills Details, ticket 11 fills
 Fabrics, Prints and Uploads. The panel pushes the views aside; in a narrow window it is a sheet over
 them.
 -->
@@ -19,6 +19,7 @@ them.
   import SwatchBook from '@lucide/svelte/icons/swatch-book';
   import X from '@lucide/svelte/icons/x';
   import { IconButton, ToolRail, type Tool } from '@toile/ui';
+  import type { Editor } from '../editor.svelte.js';
   import type { EngineStore } from '../engine.svelte.js';
   import type { TemplateCard } from '../home/templates.js';
   import { t, type MessageKey } from '../i18n/i18n.svelte.js';
@@ -33,10 +34,12 @@ them.
     /** The open tab, or '' (the panel is closed). */
     tab?: LibraryTab | '';
     engine: EngineStore;
+    /** The selection (the Prints tab: the print and logos of the selected parts; v2 ticket 11). */
+    editor: Editor;
     /** A template card was chosen (Templates tab). */
     onTemplate: (card: TemplateCard) => void;
   }
-  let { tab = $bindable(''), engine, onTemplate }: Props = $props();
+  let { tab = $bindable(''), engine, editor, onTemplate }: Props = $props();
   const uid = $props.id();
 
   const TABS: { id: LibraryTab; label: MessageKey; icon: Tool['icon'] }[] = [
@@ -73,13 +76,13 @@ them.
         {:else if tab === 'details'}
           <DetailsTab />
         {:else if tab === 'fabrics'}
-          <FabricsTab />
+          <FabricsTab {editor} {engine} />
         {:else if tab === 'prints'}
-          <PrintsTab />
+          <PrintsTab {editor} {engine} />
         {:else if tab === 'avatar'}
           <AvatarTab {engine} />
         {:else}
-          <UploadsTab />
+          <UploadsTab {engine} />
         {/if}
       </div>
     </section>

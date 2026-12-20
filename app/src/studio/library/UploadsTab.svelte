@@ -1,10 +1,13 @@
 <!--
-The Uploads tab of the library: the slot for ticket 11 (the person's own pictures for prints and
-logos, kept in the project). Ticket 11 replaces this file. Until then it says what comes.
+The Uploads tab of the library (v2 ticket 11): the person's own pictures, kept in the project
+(UploadsList: Upload image, the size of each and of all of them, Delete image). The Prints tab makes
+a print or a logo of an upload.
 -->
 <script lang="ts">
-  import { t } from '../../i18n/i18n.svelte.js';
-  import LaterTab from './LaterTab.svelte';
+  import type { EngineStore } from '../../engine.svelte.js';
+  import UploadsList from '../../look/UploadsList.svelte';
+
+  let { engine }: { engine: EngineStore } = $props();
 </script>
 
-<LaterTab motif="thimble" text={t('library.uploadsLater')} />
+<UploadsList {engine} upload />

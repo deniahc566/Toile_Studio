@@ -13,9 +13,9 @@ take its parts.
 - Logo: "Upload logo" or "Add logo from upload" puts a logo on each selected piece. With one piece
   selected, each of its logos has its position (mm from the top middle of the piece), width and
   angle, and Delete logo. A logo keeps its place from the top middle when the piece changes.
-- Uploads: the images of the project, with their size and the project's total of the limit;
-  Delete image takes its prints and logos too. An upload over a limit is refused with a message
-  (look/uploads.ts and the engine's messages).
+- Uploads (UploadsList): the images of the project, with their size and the project's total of
+  the limit; Delete image takes its prints and logos too. An upload over a limit is refused with a
+  message (look/uploads.ts and the engine's messages).
 Every change is a command and one undo step; the project file keeps the images (file version 15).
 -->
 <script lang="ts">
@@ -27,7 +27,8 @@ Every change is a command and one undo step; the project file keeps the images (
   import type { EngineStore } from '../engine.svelte.js';
   import { imageLimits, type ImageLimits, type LogoSnapshot, type PrintSnapshot } from '../generated/toile_web.js';
   import { errorText, num, t } from '../i18n/i18n.svelte.js';
-  import { megabytes, prepareUpload } from './uploads.js';
+  import { prepareUpload } from './uploads.js';
+  import UploadsList from './UploadsList.svelte';
 
   let { editor, engine }: { editor: Editor; engine: EngineStore } = $props();
 
@@ -266,24 +267,7 @@ Every change is a command and one undo step; the project file keeps the images (
       <p class="note">{t('logo.note')}</p>
     {/if}
 
-    {#if images.length > 0}
-      <details class="uploads" data-testid="uploads">
-        <summary>{t('uploads.title', { used: num(megabytes(project.imageBytes), 1), max: num(megabytes(limit().maxProjectBytes), 0) })}</summary>
-        <ul>
-          {#each images as image (image.id)}
-            <li>
-              <span class="uploads__name">{image.name}</span>
-              <span class="uploads__size">{t('uploads.size', { size: num(megabytes(image.bytes), 1), width: image.width, height: image.height })}</span>
-              <IconButton
-                icon={Trash}
-                label={t('uploads.delete', { name: image.name })}
-                onclick={() => engine.dispatch({ type: 'deleteImage', image: image.id })}
-              />
-            </li>
-          {/each}
-        </ul>
-      </details>
-    {/if}
+    <UploadsList {engine} collapsed />
   </InspectorSection>
 {/if}
 <input bind:this={printInput} type="file" accept="image/*" hidden onchange={() => upload(printInput, 'print')} data-testid="print-file-input" />
@@ -306,30 +290,5 @@ Every change is a command and one undo step; the project file keeps the images (
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-  }
-  .uploads {
-    padding-top: var(--space-2);
-    color: var(--ink-muted);
-  }
-  .uploads summary {
-    cursor: pointer;
-    color: var(--ink);
-  }
-  .uploads ul {
-    margin: var(--space-1) 0 0;
-    padding: 0;
-    list-style: none;
-  }
-  .uploads li {
-    display: grid;
-    grid-template-columns: 1fr auto auto;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  .uploads__name {
-    overflow: hidden;
-    color: var(--ink);
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 </style>
