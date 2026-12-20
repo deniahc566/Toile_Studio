@@ -787,6 +787,13 @@ impl ViewportRenderer {
         self.textures.contains_key(&id)
     }
 
+    /// The IDs of the images that have a texture, in increasing order.
+    pub fn texture_ids(&self) -> Vec<u64> {
+        let mut ids: Vec<u64> = self.textures.keys().copied().collect();
+        ids.sort_unstable();
+        ids
+    }
+
     /// Changes when a texture comes or goes: surfaces made before show their images after the
     /// next [`Self::set_pieces`] (the cloth's parts follow by themselves).
     pub fn texture_version(&self) -> u64 {

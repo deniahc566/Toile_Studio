@@ -204,7 +204,7 @@ describe('App', () => {
     expect(screen.queryByRole('region', { name: 'No project' })).toBeNull();
     expect(engine.snapshot).toEqual({
       revision: 1,
-      project: { name: 'Untitled', pieceCount: 0, pieces: [], seams: [], fabrics: [], mannequin: { height: 175, bust: 88, waist: 70, hip: 96 }, clothCollision: false },
+      project: { name: 'Untitled', pieceCount: 0, pieces: [], seams: [], fabrics: [], mannequin: { height: 175, bust: 88, waist: 70, hip: 96 }, clothCollision: false, images: [], imageBytes: 0, prints: [], logos: [], colorways: [] },
       undo: null,
       redo: null,
     });

@@ -44,6 +44,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import PenModeStatus from './PenModeStatus.svelte';
   import PiecesPanel from './PiecesPanel.svelte';
   import FabricPanel from './FabricPanel.svelte';
+  import PrintPanel from './look/PrintPanel.svelte';
+  import ColorwaysPanel from './look/ColorwaysPanel.svelte';
   import MeshPanel from './MeshPanel.svelte';
   import PlacementPanel from './PlacementPanel.svelte';
   import MannequinPanel from './MannequinPanel.svelte';
@@ -435,6 +437,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
         <DartsPanel {editor} />
         <SeamsPanel {seams} onselect={() => editor.clearSelection()} />
         <FabricPanel {editor} {engine} {myFabrics} />
+        <PrintPanel {editor} {engine} />
+        <ColorwaysPanel {editor} {engine} />
         <MeshPanel {editor} {engine} {meshes} />
         <PlacementPanel {editor} {engine} />
         <MannequinPanel {editor} {engine} />

@@ -178,6 +178,16 @@ impl ViewportCanvas {
     pub fn has_image(&self, id: f64) -> bool {
         self.renderer.has_texture(id as u64)
     }
+
+    /// The IDs of the images whose pixels the canvas has, in increasing order.
+    #[wasm_bindgen(js_name = imageIds)]
+    pub fn image_ids(&self) -> Vec<f64> {
+        self.renderer
+            .texture_ids()
+            .into_iter()
+            .map(|id| id as f64)
+            .collect()
+    }
 }
 
 #[cfg(test)]
