@@ -439,7 +439,7 @@ impl Piece {
 }
 
 impl crate::Engine {
-    /// The seams of the open project, in the order they were made.
+    /// The seams of the open project, in the order they were made (of every design).
     pub fn seams(&self) -> &[Seam] {
         self.project.as_ref().map_or(&[], |p| p.seams.as_slice())
     }
@@ -459,9 +459,13 @@ impl crate::Engine {
     /// seam itself (a drawn edge sewn to its own image) or another seam of the project. The 3D
     /// view sews them, and the 2D canvas draws them, as the seams of the mirrored halves.
     pub fn mirror_seams(&self) -> Vec<Seam> {
-        self.project
+        let mut seams = self
+            .project
             .as_ref()
-            .map_or_else(Vec::new, Project::mirror_seams)
+            .map_or_else(Vec::new, Project::mirror_seams);
+        // Of the design on screen (v2 ticket 12).
+        seams.retain(|s| self.is_shown(s.a.piece) && self.is_shown(s.b.piece));
+        seams
     }
 
     /// Every seam that the garment is sewn with, in this order: the seams of the project, the
@@ -469,9 +473,13 @@ impl crate::Engine {
     /// pleats (ticket 47, `Piece::dart_seams`, with their images on the mirrored half of a folded
     /// piece). The mesher matches their sides and the simulation sews them.
     pub fn sewn_seams(&self) -> Vec<SewnSeam> {
-        self.project
+        let mut seams = self
+            .project
             .as_ref()
-            .map_or_else(Vec::new, Project::sewn_seams)
+            .map_or_else(Vec::new, Project::sewn_seams);
+        // Of the design on screen (v2 ticket 12).
+        seams.retain(|s| self.is_shown(s.a.piece) && self.is_shown(s.b.piece));
+        seams
     }
 
     /// The number of the tag that the next seam gets.

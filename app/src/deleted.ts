@@ -47,6 +47,9 @@ function deleteText(command: Command, project: ProjectSnapshot | null | undefine
       return t('deleted.print', { name: project?.prints.find((print) => print.id === command.print)?.name ?? '' });
     case 'deleteLogos':
       return t('deleted.logos', { count: command.logos.length });
+    // v2 ticket 12.
+    case 'deleteDesign':
+      return t('deleted.design', { name: project?.designs.find((design) => design.id === command.design)?.name ?? '' });
     case 'deleteColorway':
       return t('deleted.colorway', { name: project?.colorways.find((colorway) => colorway.id === command.colorway)?.name ?? '' });
     default:

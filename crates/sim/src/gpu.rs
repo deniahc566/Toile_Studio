@@ -854,6 +854,36 @@ pub struct GpuCloth {
     drag: Option<Drag>,
 }
 
+/// The bytes of the positions, the slots and the springs of a cloth of `setup`.
+fn state_sizes(setup: &ClothSetup) -> [u64; 3] {
+    let count = setup.vertex_count() as u64;
+    [
+        count * 16,
+        count * std::mem::size_of::<SlotState>() as u64,
+        (setup.springs.len() * std::mem::size_of::<Spring>()) as u64,
+    ]
+}
+
+/// The state in the bytes of [`GpuCloth::read_state`] of a cloth of `setup` (a cloth that is gone
+/// meanwhile: v2 ticket 12); `None` if they are not its.
+pub fn parse_state(setup: &ClothSetup, bytes: &[u8]) -> Option<ClothState> {
+    let [positions, slots, springs] = state_sizes(setup).map(|n| n as usize);
+    if bytes.len() < positions + slots + springs {
+        return None;
+    }
+    let states: Vec<SlotState> = bytemuck::pod_collect_to_vec(&bytes[positions..positions + slots]);
+    let springs: Vec<Spring> =
+        bytemuck::pod_collect_to_vec(&bytes[positions + slots..positions + slots + springs]);
+    Some(ClothState {
+        positions: vec3_positions(&bytes[..positions]),
+        velocities: states
+            .iter()
+            .map(|s| glam::Vec3::new(s.velocity[0], s.velocity[1], s.velocity[2]))
+            .collect(),
+        springs,
+    })
+}
+
 impl GpuCloth {
     /// Uploads `setup` (it must not be empty), with the broad phase's data of its contacts with
     /// itself if it collides (ticket 46). The cloth starts at the setup's first positions.
@@ -1390,32 +1420,12 @@ impl GpuCloth {
 
     /// The state in the bytes of [`GpuCloth::read_state`]; `None` if they are not this cloth's.
     pub fn parse_state(&self, bytes: &[u8]) -> Option<ClothState> {
-        let [positions, slots, springs] = self.state_sizes().map(|n| n as usize);
-        if bytes.len() < positions + slots + springs {
-            return None;
-        }
-        let states: Vec<SlotState> =
-            bytemuck::pod_collect_to_vec(&bytes[positions..positions + slots]);
-        let springs: Vec<Spring> =
-            bytemuck::pod_collect_to_vec(&bytes[positions + slots..positions + slots + springs]);
-        Some(ClothState {
-            positions: vec3_positions(&bytes[..positions]),
-            velocities: states
-                .iter()
-                .map(|s| glam::Vec3::new(s.velocity[0], s.velocity[1], s.velocity[2]))
-                .collect(),
-            springs,
-        })
+        parse_state(&self.setup, bytes)
     }
 
     /// The bytes of the positions, the slots and the springs.
     fn state_sizes(&self) -> [u64; 3] {
-        let count = self.setup.vertex_count() as u64;
-        [
-            count * 16,
-            count * std::mem::size_of::<SlotState>() as u64,
-            (self.setup.springs.len() * std::mem::size_of::<Spring>()) as u64,
-        ]
+        state_sizes(&self.setup)
     }
 
     /// Reads the positions back (`vec4<f32>` per slot): for tests, and once when the pointer

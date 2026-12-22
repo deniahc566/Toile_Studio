@@ -14,12 +14,14 @@
 //! - A new piece goes into every colorway with its fabric and print; a deleted piece, fabric or
 //!   print goes out of every colorway (its pieces get the default fabric, or no print).
 //!
-//! The colorways are on the project until the design of v2 ticket 01 exists; then they move to
-//! the design, with this code (the commands do not change).
+//! **Each design has its colorways** (v2 ticket 12; [`Colorways`]): they are about its pieces and
+//! the pieces that are in no design, and the commands act on those of the design on screen. A
+//! project without designs has its own.
 //!
 //! File (version 15): `"colorways": [{ "id", "name", "pieces": [{ "piece", "fabric", "print" }] }]`
 //! and `"colorway"`: the ID of the active one (each written only when there are colorways; the
-//! `fabric` and `print` of a piece only when it has one).
+//! `fabric` and `print` of a piece only when it has one). Version 19: they are in each design
+//! (`document.rs`, `colorways_of_the_designs`).
 
 use std::sync::Arc;
 
@@ -54,6 +56,100 @@ pub struct Colorway {
     pub pieces: Vec<ColorwayPiece>,
 }
 
+/// The colorways of one garment: of a design, or of a project without designs.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Colorways {
+    #[serde(rename = "colorways", default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) list: Vec<Colorway>,
+    #[serde(rename = "colorway", default, skip_serializing_if = "Option::is_none")]
+    pub(crate) active: Option<ColorwayId>,
+}
+
+impl Colorways {
+    pub(crate) fn snapshots(&self) -> Vec<ColorwaySnapshot> {
+        self.list
+            .iter()
+            .map(|c| ColorwaySnapshot {
+                id: c.id,
+                name: c.name.clone(),
+                active: self.active == Some(c.id),
+                pieces: c.pieces.clone(),
+            })
+            .collect()
+    }
+
+    /// "{name} n" with the smallest n that no colorway has ("Colorway 1").
+    fn next_name(&self, name: &str) -> String {
+        (1..)
+            .map(|n| format!("{name} {n}"))
+            .find(|candidate| self.list.iter().all(|c| &c.name != candidate))
+            .expect("a free name")
+    }
+
+    fn has(&self, id: ColorwayId) -> bool {
+        self.list.iter().any(|c| c.id == id)
+    }
+
+    /// Cleans the names of colorways read from a file and checks the active one.
+    fn check(&mut self) -> Result<(), String> {
+        for colorway in &mut self.list {
+            colorway.name = clean_name(&colorway.name)
+                .map_err(|e| format!("colorway {}: name: {e}", colorway.id.0))?;
+        }
+        if let Some(id) = self.active
+            && !self.has(id)
+        {
+            return Err(format!(
+                "the active colorway {} is not in the project",
+                id.0
+            ));
+        }
+        if self.active.is_none() && !self.list.is_empty() {
+            return Err("the project has colorways and no active one".into());
+        }
+        Ok(())
+    }
+
+    /// Each colorway gets one entry for each piece of `look`, in its order, and no fabric or
+    /// print that is gone; the active one has `look`.
+    fn tidy(&mut self, look: &[ColorwayPiece], fabrics: &[FabricId], prints: &[PrintId]) {
+        if self.list.is_empty() {
+            self.active = None;
+            return;
+        }
+        if self.active.is_none_or(|id| !self.has(id)) {
+            self.active = Some(self.list[0].id);
+        }
+        let active = self.active;
+        for colorway in &mut self.list {
+            let pieces = if Some(colorway.id) == active {
+                look.to_vec()
+            } else {
+                look.iter()
+                    .map(|now| {
+                        let mut entry = colorway
+                            .pieces
+                            .iter()
+                            .find(|e| e.piece == now.piece)
+                            .copied()
+                            .unwrap_or(*now);
+                        if entry.fabric.is_some_and(|f| !fabrics.contains(&f)) {
+                            entry.fabric = None;
+                        }
+                        if entry.print.is_some_and(|p| !prints.contains(&p)) {
+                            entry.print = None;
+                        }
+                        entry
+                    })
+                    .collect()
+            };
+            if colorway.pieces != pieces {
+                colorway.pieces = pieces;
+            }
+        }
+    }
+}
+
 /// One colorway as the app shows it. Wire format (camelCase).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,10 +178,32 @@ impl Project {
         }
     }
 
-    /// The look of the pieces now.
-    fn current_look(&self) -> Vec<ColorwayPiece> {
+    /// The colorways of the design at `design`, or the project's.
+    fn colorways_of(&mut self, design: Option<usize>) -> &mut Colorways {
+        match design {
+            Some(index) => &mut self.designs[index].looks,
+            None => &mut self.looks,
+        }
+    }
+
+    /// The colorways of what is on screen: the design's, or the project's without designs.
+    pub(crate) fn shown_colorways(&self) -> &Colorways {
+        self.shown_index()
+            .map_or(&self.looks, |index| &self.designs[index].looks)
+    }
+
+    /// The look now of the pieces that the colorways of `design` are about: its pieces and those
+    /// in no design; without a design, every piece.
+    fn current_look(&self, design: Option<usize>) -> Vec<ColorwayPiece> {
+        let other = |piece: PieceId| {
+            design.is_some()
+                && self.designs.iter().enumerate().any(|(index, d)| {
+                    Some(index) != design && d.pieces.iter().any(|p| p.piece == piece)
+                })
+        };
         self.pieces
             .iter()
+            .filter(|p| !other(p.id()))
             .map(|p| ColorwayPiece {
                 piece: p.id(),
                 fabric: p.fabric(),
@@ -94,18 +212,16 @@ impl Project {
             .collect()
     }
 
-    /// "{name} n" with the smallest n that no colorway has ("Colorway 1").
-    fn next_colorway_name(&self, name: &str) -> String {
-        (1..)
-            .map(|n| format!("{name} {n}"))
-            .find(|candidate| self.colorways.iter().all(|c| &c.name != candidate))
-            .expect("a free name")
-    }
-
-    fn colorway_index(&self, id: ColorwayId) -> Result<usize, CommandError> {
-        self.colorways
+    /// The design (or the project: `None`) that has the colorway, and its index there.
+    fn colorway_place(&self, id: ColorwayId) -> Result<(Option<usize>, usize), CommandError> {
+        let at = |set: &Colorways| set.list.iter().position(|c| c.id == id);
+        if let Some(index) = at(&self.looks) {
+            return Ok((None, index));
+        }
+        self.designs
             .iter()
-            .position(|c| c.id == id)
+            .enumerate()
+            .find_map(|(design, d)| at(&d.looks).map(|index| (Some(design), index)))
             .ok_or(CommandError::ColorwayNotFound(id))
     }
 
@@ -115,22 +231,24 @@ impl Project {
         ids: &mut IdSource,
     ) -> Result<&'static str, CommandError> {
         let name = clean_name(name)?;
-        let look = self.current_look();
-        if self.colorways.is_empty() {
+        let design = self.shown_index();
+        let look = self.current_look(design);
+        let set = self.colorways_of(design);
+        if set.list.is_empty() {
             let first = Colorway {
                 id: ids.colorway(),
-                name: self.next_colorway_name(&name),
+                name: set.next_name(&name),
                 pieces: look.clone(),
             };
-            self.colorways.push(first);
+            set.list.push(first);
         }
         let colorway = Colorway {
             id: ids.colorway(),
-            name: self.next_colorway_name(&name),
+            name: set.next_name(&name),
             pieces: look,
         };
-        self.colorway = Some(colorway.id);
-        self.colorways.push(colorway);
+        set.active = Some(colorway.id);
+        set.list.push(colorway);
         Ok("undo.addColorway")
     }
 
@@ -139,28 +257,30 @@ impl Project {
         id: ColorwayId,
         name: &str,
     ) -> Result<Option<&'static str>, CommandError> {
-        let index = self.colorway_index(id)?;
+        let (design, index) = self.colorway_place(id)?;
         let name = clean_name(name)?;
-        if self.colorways[index].name == name {
+        let colorway = &mut self.colorways_of(design).list[index];
+        if colorway.name == name {
             return Ok(None);
         }
-        self.colorways[index].name = name;
+        colorway.name = name;
         Ok(Some("undo.renameColorway"))
     }
 
     fn set_colorway(&mut self, id: ColorwayId) -> Result<Option<&'static str>, CommandError> {
-        let index = self.colorway_index(id)?;
-        if self.colorway == Some(id) {
+        let (design, index) = self.colorway_place(id)?;
+        let set = self.colorways_of(design);
+        if set.active == Some(id) {
             return Ok(None);
         }
-        self.colorway = Some(id);
-        self.wear(index);
+        set.active = Some(id);
+        let look = set.list[index].pieces.clone();
+        self.wear(&look);
         Ok(Some("undo.switchColorway"))
     }
 
-    /// The pieces get the fabrics and prints of colorway `index`.
-    fn wear(&mut self, index: usize) {
-        let look = self.colorways[index].pieces.clone();
+    /// The pieces get the fabrics and prints of `look`.
+    fn wear(&mut self, look: &[ColorwayPiece]) {
         for piece in &mut self.pieces {
             let Some(entry) = look.iter().find(|e| e.piece == piece.id()) else {
                 continue;
@@ -174,93 +294,37 @@ impl Project {
     }
 
     fn delete_colorway(&mut self, id: ColorwayId) -> Result<&'static str, CommandError> {
-        let index = self.colorway_index(id)?;
-        self.colorways.remove(index);
-        if self.colorways.is_empty() {
-            self.colorway = None;
-        } else if self.colorway == Some(id) {
-            let next = index.min(self.colorways.len() - 1);
-            self.colorway = Some(self.colorways[next].id);
-            self.wear(next);
+        let (design, index) = self.colorway_place(id)?;
+        let set = self.colorways_of(design);
+        set.list.remove(index);
+        if set.list.is_empty() {
+            set.active = None;
+        } else if set.active == Some(id) {
+            let next = index.min(set.list.len() - 1);
+            set.active = Some(set.list[next].id);
+            let look = set.list[next].pieces.clone();
+            self.wear(&look);
         }
         Ok("undo.deleteColorway")
     }
 
-    /// After every change (`Project::tidy_decorations`): each colorway has one entry for each
-    /// piece, in the order of the pieces, and no fabric or print that is gone; the active one has
-    /// the look of the pieces now.
+    /// After every change (`Project::tidy_decorations`): the colorways of the project and of each
+    /// design follow their pieces ([`Colorways::tidy`]).
     pub(crate) fn tidy_colorways(&mut self) {
-        if self.colorways.is_empty() {
-            self.colorway = None;
-            return;
-        }
-        let look = self.current_look();
         let fabrics: Vec<FabricId> = self.fabrics.iter().map(|f| f.id).collect();
         let prints: Vec<PrintId> = self.prints.iter().map(|p| p.id).collect();
-        if self
-            .colorway
-            .is_none_or(|id| self.colorway_index(id).is_err())
-        {
-            self.colorway = Some(self.colorways[0].id);
+        for design in std::iter::once(None).chain((0..self.designs.len()).map(Some)) {
+            let look = self.current_look(design);
+            self.colorways_of(design).tidy(&look, &fabrics, &prints);
         }
-        let active = self.colorway;
-        for colorway in &mut self.colorways {
-            let pieces = if Some(colorway.id) == active {
-                look.clone()
-            } else {
-                look.iter()
-                    .map(|now| {
-                        let mut entry = colorway
-                            .pieces
-                            .iter()
-                            .find(|e| e.piece == now.piece)
-                            .copied()
-                            .unwrap_or(*now);
-                        if entry.fabric.is_some_and(|f| !fabrics.contains(&f)) {
-                            entry.fabric = None;
-                        }
-                        if entry.print.is_some_and(|p| !prints.contains(&p)) {
-                            entry.print = None;
-                        }
-                        entry
-                    })
-                    .collect()
-            };
-            if colorway.pieces != pieces {
-                colorway.pieces = pieces;
-            }
-        }
-    }
-
-    pub(crate) fn colorway_snapshots(&self) -> Vec<ColorwaySnapshot> {
-        self.colorways
-            .iter()
-            .map(|c| ColorwaySnapshot {
-                id: c.id,
-                name: c.name.clone(),
-                active: self.colorway == Some(c.id),
-                pieces: c.pieces.clone(),
-            })
-            .collect()
     }
 
     /// Checks the colorways of a project file and cleans their names. The tidy step after the
     /// load makes the entries follow the pieces.
     pub(crate) fn check_colorways(&mut self) -> Result<(), String> {
-        for colorway in &mut self.colorways {
-            colorway.name = clean_name(&colorway.name)
-                .map_err(|e| format!("colorway {}: name: {e}", colorway.id.0))?;
-        }
-        if let Some(id) = self.colorway
-            && self.colorways.iter().all(|c| c.id != id)
-        {
-            return Err(format!(
-                "the active colorway {} is not in the project",
-                id.0
-            ));
-        }
-        if self.colorway.is_none() && !self.colorways.is_empty() {
-            return Err("the project has colorways and no active one".into());
+        self.looks.check()?;
+        for design in &mut self.designs {
+            design.looks.check()?;
         }
         Ok(())
     }

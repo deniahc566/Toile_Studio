@@ -1,4 +1,4 @@
-//! The handles and the attach places of the live designs on their pieces (v2 ticket 08, direct
+//! The handles and the attach places of the design on screen on its pieces (v2 ticket 08, direct
 //! manipulation in the 3D view): points in the pieces' pattern coordinates, which the 3D view
 //! finds again on the cloth. Read only.
 
@@ -210,16 +210,18 @@ fn fold_line(piece: &DraftedPiece) -> Option<(Point, Point)> {
 }
 
 impl Engine {
+    /// The design on screen, if it is live (v2 ticket 12): only it is on the 3D garment.
     fn live_designs(&self) -> impl Iterator<Item = Again<'_>> {
         self.project.iter().flat_map(|project| {
             project
                 .designs
                 .iter()
+                .filter(|design| Some(design.id) == project.shown_id())
                 .filter_map(move |design| again(project, design))
         })
     }
 
-    /// The handles of the live designs' number options on their pieces.
+    /// The handles of the number options of the design on screen on its pieces.
     pub fn design_handles(&self) -> Vec<DesignHandle> {
         let mut out = Vec::new();
         for design in self.live_designs() {
@@ -228,7 +230,7 @@ impl Engine {
         out
     }
 
-    /// The attach edges of the live designs on their pieces.
+    /// The attach edges of the design on screen on its pieces.
     pub fn design_places(&self) -> Vec<DesignPlace> {
         let mut out = Vec::new();
         for design in self.live_designs() {

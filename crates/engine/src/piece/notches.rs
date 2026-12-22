@@ -35,6 +35,12 @@ pub struct Notch {
 }
 
 impl Notch {
+    /// A new ID for a copy of the piece (`copy.rs`), on its new segment.
+    pub(super) fn renumber(&mut self, id: NotchId, point: impl Fn(PointId) -> PointId) {
+        self.id = id;
+        self.segment = point(self.segment);
+    }
+
     /// A notch (the fold's unfold makes the images of notches, `fold.rs`).
     pub(super) fn new(id: NotchId, segment: PointId, fraction: f64) -> Self {
         Self {

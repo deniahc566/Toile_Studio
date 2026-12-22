@@ -548,7 +548,12 @@ fn all_seams(engine: &Engine) -> Vec<DrawnSeam<'_>> {
         let taken = taken.entry(side.piece).or_insert_with(|| piece.taken_in());
         Some((piece, piece.sewn_edge_in(side, taken)?))
     };
-    let seams = engine.seams().iter().map(|seam| (seam.clone(), false));
+    // Of the design on screen (v2 ticket 12).
+    let seams = engine
+        .seams()
+        .iter()
+        .filter(|seam| engine.is_shown(seam.a.piece) && engine.is_shown(seam.b.piece))
+        .map(|seam| (seam.clone(), false));
     seams
         .chain(engine.mirror_seams().into_iter().map(|seam| (seam, true)))
         .map(|(seam, mirror)| DrawnSeam {

@@ -54,6 +54,12 @@ export interface DesignSnapshot {
   fabric: FabricId | null;
   /** True if a change of the size or an option makes the pieces again; false: detached (its pieces were edited, or an older file). */
   live: boolean;
+  /** True for the one design on screen (v2 ticket 12). */
+  shown: boolean;
+  /** Its colorways (the snapshot's `colorways` are the shown design's). */
+  colorways: ColorwaySnapshot[];
+  /** The fabric and the print of each of its pieces now (the line sheet). */
+  look: ColorwaySnapshot['pieces'];
   pieces: PieceId[];
   seams: SeamId[];
 }

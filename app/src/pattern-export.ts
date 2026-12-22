@@ -24,9 +24,9 @@ export function gradingSizes(charts: readonly { id: string; sizes: string[] }[],
   return charts.find((c) => c.id === chart)?.sizes ?? charts[0]?.sizes ?? [];
 }
 
-/** True if the project has a design that the engine can make at the other sizes (a live design). */
-export function canGrade(designs: readonly { live: boolean }[] | undefined): boolean {
-  return (designs ?? []).some((design) => design.live);
+/** True if the design on screen is one that the engine can make at the other sizes (a live design; v2 ticket 12: the pattern is of it). */
+export function canGrade(designs: readonly { live: boolean; shown: boolean }[] | undefined): boolean {
+  return (designs ?? []).some((design) => design.live && design.shown);
 }
 
 /** The pattern of the open project as a PDF: the bytes. Throws the engine's `Error` (with a `key`) or `EmptyPattern`. */

@@ -59,6 +59,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use toile_avatar::Measurements;
 
+use crate::colorway::{ColorwayPiece, ColorwaySnapshot, Colorways};
 use crate::command::Command;
 use crate::error::CommandError;
 use crate::fabric::Fabric;
@@ -76,7 +77,7 @@ use crate::trim::Trim;
 use crate::{Engine, Snapshot};
 
 /// The room between the pieces already in the project and a new design's pieces, mm.
-const NEW_DESIGN_GAP: f64 = 100.0;
+pub(crate) const NEW_DESIGN_GAP: f64 = 100.0;
 
 /// A design of the project. File format: see the module documentation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -89,6 +90,12 @@ pub(crate) struct Design {
     pub(crate) recipe: Option<Recipe>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub(crate) detached: bool,
+    /// The mannequin it is shown on, if not the project's (v2 ticket 12, `collection.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) body: Option<Measurements>,
+    /// Its colorways (v2 ticket 12, `colorway.rs`).
+    #[serde(flatten)]
+    pub(crate) looks: Colorways,
     #[serde(default)]
     pub(crate) pieces: Vec<DesignPiece>,
     #[serde(default)]
@@ -200,6 +207,12 @@ pub struct DesignSnapshot {
     pub fabric: Option<FabricId>,
     /// True if a change of the recipe makes the pieces again; false: detached.
     pub live: bool,
+    /// True for the one design on screen (v2 ticket 12).
+    pub shown: bool,
+    /// Its colorways (v2 ticket 12).
+    pub colorways: Vec<ColorwaySnapshot>,
+    /// The fabric and the print of each of its pieces now (v2 ticket 12: the line sheet).
+    pub look: Vec<ColorwayPiece>,
     pub pieces: Vec<PieceId>,
     pub seams: Vec<SeamId>,
 }
@@ -235,6 +248,20 @@ pub struct DesignTrimSnapshot {
 }
 
 impl Design {
+    /// A design without a recipe and without pieces yet (`collection.rs` gives it its pieces).
+    pub(crate) fn detached(id: DesignId, name: String) -> Self {
+        Self {
+            id,
+            name,
+            recipe: None,
+            detached: false,
+            body: None,
+            looks: Colorways::default(),
+            pieces: Vec::new(),
+            seams: Vec::new(),
+        }
+    }
+
     /// True if its pieces follow its recipe.
     pub(crate) fn is_live(&self) -> bool {
         self.recipe.is_some() && !self.detached
@@ -272,7 +299,7 @@ impl Project {
                 let measurements = size.measurements()?;
                 let previous = recipe.clone();
                 recipe.size = size;
-                self.mannequin = measurements;
+                self.dress(index, measurements);
                 self.make_design(index, &previous, None, ids)?;
                 Ok(Some("undo.changeDesignSize"))
             }
@@ -405,6 +432,9 @@ impl Project {
             .ok_or_else(|| CommandError::TemplateNotFound(template_id.to_owned()))?;
         let measurements = size.measurements()?;
         let name = clean_name(&names.design)?;
+        // The pieces that are in no design yet get one: they show with it only (v2 ticket 12).
+        self.adopt_loose_pieces(ids);
+        let name = self.free_design_name(&name);
         // The template's library fabric: the project's fabric of that preset, or a new one.
         let fabric =
             match &template.fabric {
@@ -453,12 +483,17 @@ impl Project {
                 trims: BTreeMap::new(),
             }),
             detached: false,
+            body: None,
+            // The colorways of the drawn pieces of a project that had no design.
+            looks: std::mem::take(&mut self.looks),
             pieces: Vec::new(),
             seams: Vec::new(),
         };
+        let id = design.id;
         self.designs.push(design);
-        self.mannequin = measurements;
         let index = self.designs.len() - 1;
+        self.dress(index, measurements);
+        self.shown = Some(id);
         let recipe = self.designs[index].recipe.clone().expect("a live design");
         self.make_design_named(index, &recipe, None, &names.pieces, ids)?;
         Ok("undo.addDesign")
@@ -715,6 +750,7 @@ impl Project {
     }
 
     pub(crate) fn design_snapshots(&self) -> Vec<DesignSnapshot> {
+        let shown = self.shown_id();
         self.designs
             .iter()
             .map(|design| {
@@ -751,6 +787,18 @@ impl Project {
                     trims,
                     fabric: recipe.and_then(|r| r.fabric),
                     live: design.is_live(),
+                    shown: Some(design.id) == shown,
+                    colorways: design.looks.snapshots(),
+                    look: design
+                        .pieces
+                        .iter()
+                        .filter_map(|dp| self.piece(dp.piece))
+                        .map(|piece| ColorwayPiece {
+                            piece: piece.id(),
+                            fabric: piece.fabric(),
+                            print: piece.print(),
+                        })
+                        .collect(),
                     pieces: design.pieces.iter().map(|dp| dp.piece).collect(),
                     seams: design.seams.clone(),
                 }
@@ -783,6 +831,12 @@ impl Project {
                 if !seams.insert(*seam) {
                     return Err(format!("seam {} is in two designs", seam.0));
                 }
+            }
+            if design
+                .body
+                .is_some_and(|body| crate::mannequin::check_loaded(&body).is_err())
+            {
+                return Err(format!("design {id}: the body is not valid"));
             }
             if let Some(recipe) = &mut design.recipe {
                 if recipe
@@ -842,6 +896,9 @@ impl Engine {
         if matches!(
             command,
             Command::NewProject { .. }
+                | Command::ShowDesign { .. }
+                // Undo brings a deleted design back (v2 ticket 12): no question.
+                | Command::DeleteDesign { .. }
                 | Command::Undo
                 | Command::Redo
                 | Command::BeginGesture
@@ -858,15 +915,20 @@ impl Engine {
         if !matches!(after.apply(command.clone(), &mut ids), Ok(Some(_))) {
             return false;
         }
-        matches!(command, Command::AddPiece { .. })
+        // A new piece asks only beside a design that follows its template (else it goes into
+        // the design on screen).
+        let drawn_beside_live = project
+            .shown_index()
+            .is_some_and(|i| project.designs[i].is_live());
+        (matches!(command, Command::AddPiece { .. }) && drawn_beside_live)
             || (project.designs.iter())
                 .filter(|d| d.is_live())
                 .any(|d| !after.designs.iter().any(|a| a.id == d.id && a.is_live()))
     }
 
     /// Applies a command that the user confirmed after [`Engine::detaches_design`], in one undo
-    /// step. If the command takes no design off its template by itself (a new piece), the last
-    /// live design (the one the app shows) leaves it.
+    /// step. If the command takes no design off its template by itself (a new piece), the design
+    /// on screen leaves it.
     pub fn apply_off_template(&mut self, command: Command) -> Result<Snapshot, CommandError> {
         let live = |engine: &Engine| {
             let designs = engine.project.iter().flat_map(|p| &p.designs);
@@ -879,9 +941,13 @@ impl Engine {
         }
         // The undo step holds the project before the command: Undo brings the design back.
         if let Some(project) = &mut self.project
-            && let Some(shown) = project.designs.iter_mut().rfind(|d| d.is_live())
+            && let Some(shown) = project.shown_index()
         {
-            shown.detached = true;
+            project.designs[shown].detached = true;
+            // With other designs, the new piece is this design's.
+            if project.designs.len() > 1 {
+                project.adopt_loose_pieces(&mut self.ids);
+            }
         }
         Ok(self.snapshot())
     }
@@ -1236,7 +1302,7 @@ fn template_failed(detail: &str) -> CommandError {
 }
 
 /// The box around the full outlines of pieces, mm; `None` without pieces.
-fn bounds<'a>(pieces: impl Iterator<Item = &'a Piece>) -> Option<Rect> {
+pub(crate) fn bounds<'a>(pieces: impl Iterator<Item = &'a Piece>) -> Option<Rect> {
     pieces.map(|p| p.full_path().bounds()).reduce(|a, b| Rect {
         min: Point::new(a.min.x.min(b.min.x), a.min.y.min(b.min.y)),
         max: Point::new(a.max.x.max(b.max.x), a.max.y.max(b.max.y)),

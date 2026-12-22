@@ -15,7 +15,9 @@ export function templateText(key: string): string {
 
 /** The flat drawing of a design in the strip: its template's; a design without one (an older file) is a bodice. */
 export function designPicture(template: string | null): GarmentKind {
-  return template === 't-shirt' ? 'tshirt' : 'bodice';
+  if (template === 't-shirt') return 'tshirt';
+  if (template === 'a-line-skirt') return 'skirt';
+  return template === 'shift-dress' ? 'dress' : 'bodice';
 }
 
 /** The name of a template in the language of the user ("T-shirt"). */
@@ -77,11 +79,9 @@ export function addDesign(template: DesignTemplate, chart: SizeChart, fabricName
   };
 }
 
-/** The design that the Design panel shows: the last one whose pieces follow its recipe, else the last one made from a template (detached). */
+/** The design on screen (v2 ticket 12: the engine says which) if it was made from a template, for the panels and the toolbar of a template; else null. */
 export function shownDesign(designs: readonly DesignSnapshot[]): DesignSnapshot | null {
-  const fromTemplate = designs.filter((d) => d.template !== null);
-  const live = fromTemplate.filter((d) => d.live);
-  return live.at(-1) ?? fromTemplate.at(-1) ?? null;
+  return designs.find((d) => d.shown && d.template !== null) ?? null;
 }
 
 /** The chart size of a design, or null (a design for a person's measurements). */

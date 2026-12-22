@@ -137,6 +137,9 @@ impl Engine {
         let mut in_design = BTreeSet::new();
         let mut ids = IdSource::default();
         for design in &project.designs {
+            if !design.pieces.iter().any(|p| project.is_shown(p.piece)) {
+                continue;
+            }
             let Some(recipe) = design.recipe.as_ref().filter(|_| design.is_live()) else {
                 continue;
             };
@@ -210,7 +213,7 @@ impl Engine {
         for piece in project
             .pieces
             .iter()
-            .filter(|p| !in_design.contains(&p.id()))
+            .filter(|p| !in_design.contains(&p.id()) && project.is_shown(p.id()))
         {
             let variant = variant_of(piece, None).map_err(|error| PatternError::Cutting {
                 piece: piece.name().to_owned(),
