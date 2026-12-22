@@ -296,6 +296,12 @@ impl Project {
                     }
                     None => "undo.removeDesignDetail",
                 };
+                // In the order of the template's attach points, whatever order they came in.
+                recipe.details.sort_by_key(|d| {
+                    base.attach
+                        .iter()
+                        .position(|a| detail_def(&d.id).is_some_and(|def| def.attach == a.kind))
+                });
                 if recipe.details == before {
                     return Ok(None);
                 }

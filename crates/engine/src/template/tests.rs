@@ -312,14 +312,6 @@ fn piece<'a>(drafted: &'a Drafted, key: &str) -> &'a DraftedPiece {
     drafted.pieces.iter().find(|p| p.key == key).unwrap()
 }
 
-fn seam<'a>(drafted: &'a Drafted, a: &str, b: &str) -> Vec<&'a DraftedSeam> {
-    drafted
-        .seams
-        .iter()
-        .filter(|s| drafted.pieces[s.a.piece].key == a && drafted.pieces[s.b.piece].key == b)
-        .collect()
-}
-
 /// The T-shirt with these details (by id) and the options, drafted.
 fn shirt(
     ids: &[&str],

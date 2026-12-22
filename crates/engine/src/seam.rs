@@ -1332,7 +1332,8 @@ mod tests {
                 "id": 11, "number": 1, "tag": "S1", "color": 0,
                 "a": { "piece": 1, "from": 3, "to": 4, "mirrored": false, "segments": [3], "length": 50.0 },
                 "b": { "piece": 6, "from": 10, "to": 7, "mirrored": false, "segments": [10], "length": 50.0 },
-                "reversed": false, "difference": 0.0, "unequal": false, "mirrorSewn": false
+                "reversed": false, "difference": 0.0, "signedDifference": 0.0, "ease": null,
+                "unequal": false, "mirrorSewn": false
             }])
         );
     }

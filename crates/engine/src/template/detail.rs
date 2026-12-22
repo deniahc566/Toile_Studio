@@ -501,17 +501,19 @@ fn splice_edge(
     Ok(())
 }
 
+/// Attach kind → the ids of the details that fit it.
+pub type Offered = BTreeMap<String, Vec<&'static str>>;
+
 /// The details that a template can take, for each of its attach points: kind → detail ids, in
 /// the order of the built-in list. Made once for each built-in template.
-pub fn offered(template: &Template) -> BTreeMap<String, Vec<&'static str>> {
-    static CACHE: OnceLock<Mutex<HashMap<(String, u32), BTreeMap<String, Vec<&'static str>>>>> =
-        OnceLock::new();
+pub fn offered(template: &Template) -> Offered {
+    static CACHE: OnceLock<Mutex<HashMap<(String, u32), Offered>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     let key = (template.id.clone(), template.version);
     if let Some(found) = cache.lock().expect("the cache").get(&key) {
         return found.clone();
     }
-    let mut out: BTreeMap<String, Vec<&'static str>> = BTreeMap::new();
+    let mut out = Offered::new();
     for attach in &template.attach {
         out.entry(attach.kind.clone()).or_default();
     }

@@ -15,6 +15,10 @@ fn names() -> DesignNames {
         pieces: BTreeMap::from([
             ("back".into(), "Back".into()),
             ("front".into(), "Front".into()),
+            ("neckbandFront".into(), "Front neckband".into()),
+            ("neckbandBack".into(), "Back neckband".into()),
+            ("facingFront".into(), "Front facing".into()),
+            ("facingBack".into(), "Back facing".into()),
             ("sleeveLeft".into(), "Left sleeve".into()),
             ("sleeveRight".into(), "Right sleeve".into()),
         ]),
@@ -83,6 +87,24 @@ fn number(snapshot: &Snapshot, name: &str) -> f64 {
     }
 }
 
+fn id_of(engine: &Engine) -> DesignId {
+    design(&engine.snapshot()).id
+}
+
+/// The value of a number option of the detail on an attach point.
+fn detail_number(snapshot: &Snapshot, attach: &str, name: &str) -> f64 {
+    let attach = design(snapshot)
+        .attach
+        .iter()
+        .find(|a| a.kind == attach)
+        .unwrap();
+    let option = attach.options.iter().find(|o| o.name == name).unwrap();
+    match option.kind {
+        crate::template::ResolvedOptionKind::Number { value, .. } => value,
+        _ => panic!("{name} is a choice"),
+    }
+}
+
 /// A size of the full piece named `name`, mm.
 fn piece_size(snapshot: &Snapshot, name: &str) -> (f64, f64) {
     let project = snapshot.project.as_ref().unwrap();
@@ -116,12 +138,24 @@ fn a_t_shirt_design_is_its_pieces_seams_fabric_and_placements() {
     let snapshot = engine.snapshot();
     let project = snapshot.project.as_ref().unwrap();
     let names: Vec<&str> = project.pieces.iter().map(|p| p.name.as_str()).collect();
-    assert_eq!(names, ["Back", "Front", "Left sleeve", "Right sleeve"]);
+    assert_eq!(
+        names,
+        [
+            "Back",
+            "Front",
+            "Front neckband",
+            "Back neckband",
+            "Left sleeve",
+            "Right sleeve"
+        ]
+    );
     let design = design(&snapshot);
     assert!(design.live);
     assert_eq!(design.template.as_deref(), Some("t-shirt"));
-    assert_eq!(design.pieces.len(), 4);
-    assert_eq!(design.seams.len(), 8);
+    assert_eq!(design.pieces.len(), 6);
+    // Shoulder and side; the two neckbands to the necklines and to each other; four caps and two
+    // underarms.
+    assert_eq!(design.seams.len(), 11);
     assert_eq!(snapshot.undo.as_deref(), Some("undo.addDesign"));
     // The template's fabric, on every piece.
     assert_eq!(project.fabrics.len(), 1);
@@ -136,7 +170,14 @@ fn a_t_shirt_design_is_its_pieces_seams_fabric_and_placements() {
         .collect();
     assert_eq!(
         points,
-        ["torso-back", "torso-front", "arm-left", "arm-right"]
+        [
+            "torso-back",
+            "torso-front",
+            "torso-front",
+            "torso-back",
+            "arm-left",
+            "arm-right"
+        ]
     );
     assert!(project.pieces[0].fold.is_some() && project.pieces[1].fold.is_some());
     // The mannequin is size M.
@@ -144,8 +185,27 @@ fn a_t_shirt_design_is_its_pieces_seams_fabric_and_placements() {
     assert_eq!(project.mannequin, m);
     // Options: every option of the template with its default.
     let options: Vec<&str> = design.options.iter().map(|o| o.name.as_str()).collect();
-    assert_eq!(options, ["fit", "length", "sleeve", "sleeveLength"]);
+    assert_eq!(options, ["fit", "length"]);
     assert!(design.options.iter().all(|o| !o.set));
+    // The details: the start of each attach point, with its options and the details that fit.
+    let attach: Vec<(&str, Option<&str>, usize)> = design
+        .attach
+        .iter()
+        .map(|a| (a.kind.as_str(), a.detail.as_deref(), a.offered.len()))
+        .collect();
+    assert_eq!(
+        attach,
+        [
+            ("neckline", Some("neckline-round"), 4),
+            ("armhole", Some("sleeve-short"), 6)
+        ]
+    );
+    let neck_options: Vec<&str> = design.attach[0]
+        .options
+        .iter()
+        .map(|o| o.name.as_str())
+        .collect();
+    assert_eq!(neck_options, ["neckDepth", "bandWidth"]);
 }
 
 #[test]
@@ -156,23 +216,33 @@ fn the_seams_of_the_t_shirt_sew_sides_of_equal_length_end_to_end() {
             .apply(Command::NewProject { name: "T".into() })
             .unwrap();
         add_t_shirt(&mut engine, at);
-        assert_eq!(engine.seams().len(), 8);
-        // The mirrors of the shoulder and side seams sew the other side of the body.
-        assert_eq!(engine.mirror_seams().len(), 2);
+        assert_eq!(engine.seams().len(), 11);
+        // The mirrors of the shoulder, side, neckband and neckband shoulder seams sew the other
+        // side of the body.
+        assert_eq!(engine.mirror_seams().len(), 5);
         for seam in engine.seams() {
             let a = engine.span(&seam.a).unwrap().length;
             let b = engine.span(&seam.b).unwrap().length;
             let folded = |p: PieceId| engine.piece(p).unwrap().fold().is_some();
             let sleeve_cap = folded(seam.a.piece) != folded(seam.b.piece);
-            if sleeve_cap {
-                // The cap is longer than its half of the armhole: the ease.
+            match seam.ease {
+                // The cap is longer than its half of the armhole, the band is shorter than the
+                // neckline: the planned ease.
+                Some(ease) => {
+                    assert!(
+                        ease.contains(a - b),
+                        "{at} S{}: {a} {b} {ease:?}",
+                        seam.number
+                    );
+                }
+                None => assert!((a - b).abs() < 1.0, "{at} S{}: {a} {b}", seam.number),
+            }
+            if seam.ease.is_some() && sleeve_cap {
                 assert!(
                     (0.0..=10.0).contains(&(a - b)),
                     "{at} S{}: {a} {b}",
                     seam.number
                 );
-            } else {
-                assert!((a - b).abs() < 1.0, "{at} S{}: {a} {b}", seam.number);
             }
             // Each seam of the T-shirt sews two sides that run down the body (neck to shoulder,
             // armhole to hem, cap top to underarm) or both up: start to start.
@@ -183,7 +253,7 @@ fn the_seams_of_the_t_shirt_sew_sides_of_equal_length_end_to_end() {
                 seam.number
             );
             // The shoulder and side seams: their two ends at the same height of the pattern.
-            if !sleeve_cap && seam.a.piece != seam.b.piece {
+            if seam.ease.is_none() && seam.a.piece != seam.b.piece {
                 let [(a0, a1), (b0, b1)] = ends(&engine, seam);
                 assert!((a0.y - b0.y).abs() < 1e-6 && (a1.y - b1.y).abs() < 1e-6);
             }
@@ -258,12 +328,47 @@ fn options_change_the_pieces_and_a_value_the_template_does_not_take_is_refused()
         (grown - (700.0 - number(&loose, "length") * 10.0)).abs() < 1e-6,
         "{grown}"
     );
-    // A short sleeve 25 cm long, then long sleeves: the length goes back to the long sleeve's
-    // default (the arm length), as the template's range for long sleeves starts at 40 cm.
-    option(&mut engine, id, "sleeveLength", OptionValue::Number(25.0));
-    let long = option(&mut engine, id, "sleeve", choice("long"));
+    // A short sleeve 25 cm long (the option of the sleeve detail), then long sleeves: the length
+    // goes to the long sleeve's default (the arm length), as its range starts at 40 cm.
+    let sleeve = |engine: &mut Engine, id: &str, length: Option<f64>| {
+        if !id.is_empty() {
+            engine
+                .apply(Command::SetDesignDetail {
+                    design: id_of(engine),
+                    attach: "armhole".into(),
+                    detail: Some(id.into()),
+                    names: BTreeMap::new(),
+                })
+                .unwrap();
+        }
+        length.map(|value| {
+            engine
+                .apply(Command::SetDetailOption {
+                    design: id_of(engine),
+                    attach: "armhole".into(),
+                    option: "sleeveLength".into(),
+                    value: Some(OptionValue::Number(value)),
+                })
+                .unwrap()
+        })
+    };
+    let short = sleeve(&mut engine, "", Some(25.0)).unwrap();
     let arm = size_chart("vn-women").unwrap().measurements("M").unwrap();
-    assert_eq!(number(&long, "sleeveLength"), arm.arm_length);
+    assert_eq!(detail_number(&short, "armhole", "sleeveLength"), 25.0);
+    assert_eq!(short.undo.as_deref(), Some("undo.changeDetailOption"));
+    let long = engine
+        .apply(Command::SetDesignDetail {
+            design: id,
+            attach: "armhole".into(),
+            detail: Some("sleeve-long".into()),
+            names: BTreeMap::new(),
+        })
+        .unwrap();
+    assert_eq!(long.undo.as_deref(), Some("undo.setDesignDetail"));
+    assert_eq!(
+        detail_number(&long, "armhole", "sleeveLength"),
+        arm.arm_length
+    );
     let sleeve = piece_size(&long, "Left sleeve").1;
     assert!(sleeve > arm.arm_length * 10.0 - 1.0, "{sleeve}");
     // Out of range, an unknown option, a choice that is not one: refused, nothing changes.
@@ -416,15 +521,15 @@ fn an_edit_that_a_remake_would_undo_detaches_the_design_in_the_same_step() {
     let pieces: Vec<PieceId> = engine.pieces().map(Piece::id).collect();
     let one = engine
         .apply(Command::DeletePieces {
-            pieces: vec![pieces[3]],
+            pieces: vec![pieces[5]],
         })
         .unwrap();
     assert!(!design(&one).live);
-    assert_eq!(design(&one).pieces.len(), 3);
-    assert_eq!(design(&one).seams.len(), 5);
+    assert_eq!(design(&one).pieces.len(), 5);
+    assert_eq!(design(&one).seams.len(), 8);
     let all = engine
         .apply(Command::DeletePieces {
-            pieces: pieces[..3].to_vec(),
+            pieces: pieces[..5].to_vec(),
         })
         .unwrap();
     assert!(all.project.unwrap().designs.is_empty());
@@ -448,7 +553,7 @@ fn a_new_design_goes_to_the_right_of_the_pieces_and_takes_the_fabric_of_its_pres
     let project = second.project.as_ref().unwrap();
     assert_eq!(project.designs.len(), 2);
     assert_eq!(project.fabrics.len(), 1, "the jersey of the first design");
-    let left = bounds(engine.pieces().skip(4)).unwrap().min.x;
+    let left = bounds(engine.pieces().skip(6)).unwrap().min.x;
     assert!(
         (left - right - NEW_DESIGN_GAP).abs() < 1e-6,
         "{left} {right}"
@@ -493,13 +598,15 @@ fn a_design_saves_its_recipe_and_opens_again() {
         saved["recipe"],
         json!({
             "template": "t-shirt",
-            "templateVersion": 1,
+            "templateVersion": 2,
             "size": { "type": "chart", "chart": "vn-women", "size": "M" },
             "options": { "fit": "loose", "length": 62.0 },
+            "details": [{ "id": "neckline-round" }, { "id": "sleeve-short" }],
             "fabric": engine.fabrics()[0].id.0
         })
     );
     assert_eq!(saved["pieces"][1]["key"], json!("front"));
+    assert_eq!(saved["seams"].as_array().unwrap().len(), 11);
     assert!(saved.get("detached").is_none());
     let mut again = Engine::new();
     let opened = again.load(&bytes).unwrap();
@@ -627,4 +734,341 @@ fn a_version_13_file_opens_as_one_detached_design_with_its_pieces() {
     let empty = r#"{ "format": "toile", "version": 13, "nextId": 1, "project": { "name": "Empty", "pieces": [] } }"#;
     let snapshot = Engine::new().load(empty.as_bytes()).unwrap();
     assert!(snapshot.project.unwrap().designs.is_empty());
+}
+
+/// A version 16 file: a T-shirt design as ticket 01 made it (its sleeves were options of the
+/// template), on two pieces.
+const VERSION_16_T_SHIRT: &str = r#"{
+  "format": "toile",
+  "version": 16,
+  "nextId": 20,
+  "project": {
+    "name": "T-shirt",
+    "pieces": [
+      {
+        "id": 1, "name": "Back",
+        "points": { "2": { "x": 0.0, "y": 0.0 }, "3": { "x": 100.0, "y": 0.0 }, "4": { "x": 100.0, "y": 200.0 }, "5": { "x": 0.0, "y": 200.0 } },
+        "outline": [{ "start": 2, "curve": { "type": "line" } }, { "start": 3, "curve": { "type": "line" } }, { "start": 4, "curve": { "type": "line" } }, { "start": 5, "curve": { "type": "line" } }]
+      }
+    ],
+    "designs": [{
+      "id": 12, "name": "T-shirt",
+      "recipe": {
+        "template": "t-shirt", "templateVersion": 1,
+        "size": { "type": "chart", "chart": "vn-women", "size": "L" },
+        "options": { "fit": "loose", "sleeve": "long", "sleeveLength": 58.0 }
+      },
+      "pieces": [{ "piece": 1, "key": "back" }]
+    }],
+    "mannequin": { "height": 168.0, "bust": 92.0, "waist": 74.0, "hip": 100.0 }
+  }
+}"#;
+
+#[test]
+fn a_version_16_t_shirt_design_is_detached_and_records_its_sleeve_as_a_detail() {
+    let mut engine = Engine::new();
+    let snapshot = engine.load(VERSION_16_T_SHIRT.as_bytes()).unwrap();
+    let project = snapshot.project.as_ref().unwrap();
+    // It is detached: its pieces have no neckband.
+    assert_eq!(project.designs.len(), 1);
+    let design = &project.designs[0];
+    assert!(!design.live);
+    assert_eq!(design.template.as_deref(), Some("t-shirt"));
+    assert_eq!(design.pieces, [PieceId(1)]);
+    // Saved: version 17, the recipe with the sleeve as a detail and no sleeve option.
+    let file: Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+    assert_eq!(file["version"], json!(crate::FILE_VERSION));
+    let saved = &file["project"]["designs"][0];
+    assert_eq!(saved["detached"], json!(true));
+    assert_eq!(saved["recipe"]["options"], json!({ "fit": "loose" }));
+    assert_eq!(
+        saved["recipe"]["details"],
+        json!([
+            { "id": "neckline-round" },
+            { "id": "sleeve-long", "options": { "sleeveLength": 58.0 } }
+        ])
+    );
+    // It opens again the same, and its size cannot change: it is detached.
+    let mut again = Engine::new();
+    again.load(&engine.save().unwrap()).unwrap();
+    assert_eq!(again.snapshot().project, snapshot.project);
+    assert_eq!(
+        again
+            .apply(Command::SetDesignSize {
+                design: DesignId(12),
+                size: size("S"),
+            })
+            .unwrap_err(),
+        CommandError::DesignDetached
+    );
+}
+
+#[test]
+fn a_detail_is_applied_changed_and_removed_in_one_undo_step_each() {
+    let (mut engine, id) = t_shirt();
+    let ids = |s: &Snapshot| -> Vec<(String, PieceId)> {
+        s.project
+            .as_ref()
+            .unwrap()
+            .pieces
+            .iter()
+            .map(|p| (p.name.clone(), p.id))
+            .collect()
+    };
+    let before = engine.snapshot();
+    let set = |detail: Option<&str>, attach: &str| Command::SetDesignDetail {
+        design: id,
+        attach: attach.into(),
+        detail: detail.map(str::to_owned),
+        names: names().pieces,
+    };
+    // A neckline that has a facing instead of a band: the band pieces go, the facings come.
+    let boat = engine
+        .apply(set(Some("neckline-boat"), "neckline"))
+        .unwrap();
+    assert_eq!(boat.undo.as_deref(), Some("undo.setDesignDetail"));
+    let names_of = |s: &Snapshot| -> Vec<String> { ids(s).into_iter().map(|(n, _)| n).collect() };
+    assert_eq!(
+        names_of(&boat),
+        [
+            "Back",
+            "Front",
+            "Front facing",
+            "Back facing",
+            "Left sleeve",
+            "Right sleeve"
+        ]
+    );
+    // The pieces of the template and the sleeves keep their IDs.
+    let kept = |s: &Snapshot, name: &str| ids(s).into_iter().find(|(n, _)| n == name).unwrap().1;
+    for name in ["Back", "Front", "Left sleeve", "Right sleeve"] {
+        assert_eq!(kept(&boat, name), kept(&before, name), "{name}");
+    }
+    assert!(design(&boat).live);
+    assert_eq!(design(&boat).seams.len(), 11);
+    assert!(
+        boat.project
+            .as_ref()
+            .unwrap()
+            .seams
+            .iter()
+            .all(|s| !s.unequal)
+    );
+    // One undo step puts the band back, redo the facing.
+    let undone = engine.apply(Command::Undo).unwrap();
+    assert_eq!(undone.project, before.project);
+    assert_eq!(engine.apply(Command::Redo).unwrap().project, boat.project);
+    // A sleeve, then no sleeve (the template's armhole as it is), then back: each one step.
+    let puff = engine.apply(set(Some("sleeve-puff"), "armhole")).unwrap();
+    assert_eq!(
+        design(&puff).attach[1].detail.as_deref(),
+        Some("sleeve-puff")
+    );
+    assert!(
+        puff.project
+            .as_ref()
+            .unwrap()
+            .seams
+            .iter()
+            .all(|s| !s.unequal)
+    );
+    let none = engine.apply(set(None, "armhole")).unwrap();
+    assert_eq!(none.undo.as_deref(), Some("undo.removeDesignDetail"));
+    assert_eq!(
+        names_of(&none),
+        ["Back", "Front", "Front facing", "Back facing"]
+    );
+    assert_eq!(design(&none).attach[1].detail, None);
+    assert_eq!(design(&none).seams.len(), 5);
+    // Removing it again changes nothing; so does putting the same detail again.
+    assert_eq!(
+        engine.apply(set(None, "armhole")).unwrap().revision,
+        none.revision
+    );
+    engine.apply(set(Some("sleeve-cap"), "armhole")).unwrap();
+    let same = engine.apply(set(Some("sleeve-cap"), "armhole")).unwrap();
+    assert_eq!(same.undo.as_deref(), Some("undo.setDesignDetail"));
+    // Each step undoes alone: back to no sleeve, then to the puff sleeve.
+    engine.apply(Command::Undo).unwrap();
+    assert_eq!(engine.snapshot().project, none.project);
+    engine.apply(Command::Undo).unwrap();
+    assert_eq!(engine.snapshot().project, puff.project);
+
+    // A detail option, one undo step; a value out of its range, or a name that is not the
+    // detail's, is refused.
+    let wide = engine
+        .apply(Command::SetDetailOption {
+            design: id,
+            attach: "armhole".into(),
+            option: "puffEase".into(),
+            value: Some(OptionValue::Number(7.0)),
+        })
+        .unwrap();
+    assert_eq!(wide.undo.as_deref(), Some("undo.changeDetailOption"));
+    assert_eq!(detail_number(&wide, "armhole", "puffEase"), 7.0);
+    assert!(
+        wide.project
+            .as_ref()
+            .unwrap()
+            .seams
+            .iter()
+            .all(|s| !s.unequal)
+    );
+    assert!(area(&wide, "Left sleeve") > area(&puff, "Left sleeve"));
+    for (attach, option, value) in [
+        ("armhole", "puffEase", OptionValue::Number(20.0)),
+        ("armhole", "neckDepth", OptionValue::Number(5.0)),
+        ("neckline", "puffEase", OptionValue::Number(5.0)),
+    ] {
+        let error = engine
+            .apply(Command::SetDetailOption {
+                design: id,
+                attach: attach.into(),
+                option: option.into(),
+                value: Some(value),
+            })
+            .unwrap_err();
+        assert_eq!(
+            error,
+            CommandError::DesignOptionNotValid(option.into()),
+            "{attach} {option}"
+        );
+    }
+    // A detail that does not exist or goes to another attach point; an attach point that the
+    // template does not have.
+    for (attach, detail) in [
+        ("neckline", "neckline-hood"),
+        ("neckline", "sleeve-long"),
+        ("armhole", "neckline-v"),
+        ("waist", "sleeve-long"),
+    ] {
+        let error = engine.apply(set(Some(detail), attach)).unwrap_err();
+        assert!(
+            matches!(error, CommandError::DesignDetailNotValid(_)),
+            "{attach} {detail}"
+        );
+    }
+    assert_eq!(engine.snapshot().project, wide.project);
+    // A change of the size keeps the details and their options; the pieces are made again.
+    let big = engine
+        .apply(Command::SetDesignSize {
+            design: id,
+            size: size("XL"),
+        })
+        .unwrap();
+    assert_eq!(detail_number(&big, "armhole", "puffEase"), 7.0);
+    assert_eq!(
+        design(&big).attach[0].detail.as_deref(),
+        Some("neckline-boat")
+    );
+    assert!(
+        big.project
+            .as_ref()
+            .unwrap()
+            .seams
+            .iter()
+            .all(|s| !s.unequal)
+    );
+}
+
+#[test]
+fn the_details_of_a_design_are_saved_and_open_again() {
+    let (mut engine, id) = t_shirt();
+    engine
+        .apply(Command::SetDesignDetail {
+            design: id,
+            attach: "neckline".into(),
+            detail: Some("neckline-v".into()),
+            names: names().pieces,
+        })
+        .unwrap();
+    engine
+        .apply(Command::SetDetailOption {
+            design: id,
+            attach: "neckline".into(),
+            option: "neckDepth".into(),
+            value: Some(OptionValue::Number(16.0)),
+        })
+        .unwrap();
+    let bytes = engine.save().unwrap();
+    let file: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        file["project"]["designs"][0]["recipe"]["details"],
+        json!([
+            { "id": "neckline-v", "options": { "neckDepth": 16.0 } },
+            { "id": "sleeve-short" }
+        ])
+    );
+    // Seams with planned ease save it.
+    let eased: Vec<&Value> = file["project"]["seams"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s.get("ease").is_some())
+        .collect();
+    assert_eq!(eased.len(), 6, "two neckbands and four sleeve caps");
+    let mut again = Engine::new();
+    let opened = again.load(&bytes).unwrap();
+    assert_eq!(
+        opened.project.as_ref().unwrap().designs,
+        engine.snapshot().project.unwrap().designs
+    );
+    assert!(
+        opened
+            .project
+            .as_ref()
+            .unwrap()
+            .seams
+            .iter()
+            .all(|s| !s.unequal)
+    );
+    // A detail that this engine does not have: the design opens detached, its pieces stay.
+    let text = String::from_utf8(bytes)
+        .unwrap()
+        .replace("neckline-v", "neckline-hood");
+    let opened = Engine::new().load(text.as_bytes()).unwrap();
+    assert!(!opened.project.as_ref().unwrap().designs[0].live);
+    assert_eq!(opened.project.unwrap().pieces.len(), 6);
+}
+
+#[test]
+fn a_seam_with_planned_ease_is_flagged_only_outside_its_range() {
+    let (mut engine, _) = t_shirt();
+    let snapshot = engine.snapshot();
+    let seams = &snapshot.project.as_ref().unwrap().seams;
+    let caps: Vec<_> = seams
+        .iter()
+        .filter(|s| s.ease.is_some() && s.difference > 2.0 && s.difference < 8.0)
+        .collect();
+    assert_eq!(caps.len(), 4, "the four sleeve caps");
+    // The cap is a few mm longer than its armhole: more than the plain tolerance, but planned.
+    assert!(
+        caps.iter()
+            .all(|s| s.difference > 3.0 && !s.unequal && s.signed_difference > 0.0)
+    );
+    // The band is shorter than the neckline: planned too.
+    let band = seams
+        .iter()
+        .find(|s| s.ease.is_some_and(|e| e.max < 0.0))
+        .unwrap();
+    assert!(band.signed_difference < 0.0 && !band.unequal);
+    // Move a point of the sleeve: the design is detached, and the seam still has its range: a
+    // difference outside it is flagged.
+    let sleeve = engine.snapshot().project.unwrap().pieces[4].clone();
+    let point = sleeve.points[1].id;
+    let moved = engine
+        .apply(Command::MovePoints {
+            points: vec![point],
+            delta: Point::new(30.0, 0.0),
+        })
+        .unwrap();
+    assert!(
+        moved
+            .project
+            .as_ref()
+            .unwrap()
+            .seams
+            .iter()
+            .any(|s| s.ease.is_some() && s.unequal)
+    );
 }

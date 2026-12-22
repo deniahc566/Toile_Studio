@@ -96,6 +96,11 @@
 //! - Version 15 (v2 ticket 11) adds `images`, `prints`, `logos`, `colorways` and `colorway` to
 //!   the project and `print` to a piece (see `image.rs`, `print.rs`, `colorway.rs`; each written
 //!   only when there is one). An image's file is base64 in `data`. An older file has none.
+//! - Version 17 (v2 ticket 05) adds `ease` to a seam (`{ "min", "max" }` in mm, side A minus side B;
+//!   written only for a seam with planned ease, see `seam.rs`) and `details` to a recipe (the
+//!   details on the template's attach points, see `design.rs`; written only if there are any).
+//!   Version 16 is ticket 02's (the avatar's body). An older file has none of them; a T-shirt
+//!   design of an older file is detached (its template changed in version 17).
 //!
 //! Load: bytes → JSON → check `format` and `version` → migrate an older version one step at a time
 //! ([`MIGRATIONS`]) → the typed project → check it (references, positions, unique IDs). Damaged
@@ -126,7 +131,9 @@
 //! 46: the `layer` of a piece, default 0, and the project's `clothCollision`, default off; its
 //! fixture test is in `layer.rs`), 14 (v2 ticket 01: the project's `designs`; an older file is one
 //! detached design; its fixture tests are in `design/tests.rs`), 15 (v2 ticket 11: images,
-//! prints, logos and colorways, default none; its fixture test is in `print.rs`).
+//! prints, logos and colorways, default none; its fixture test is in `print.rs`), 17 (v2 ticket
+//! 05: `ease` of a seam and `details` of a recipe, default none; its fixture test is in
+//! `design/tests.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -146,7 +153,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 15;
+pub const FILE_VERSION: u32 = 17;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -178,6 +185,12 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 ///   and seams ([`one_detached_design`]).
 /// - 14 → 15 (v2 ticket 11): the project's `images`, `prints`, `logos`, `colorways` and
 ///   `colorway`, and a piece's `print` (default: none).
+/// - 15 → 16 (v2 ticket 02, the avatar's body): a placeholder, `no_change`. Ticket 02 takes
+///   version 16 and its merge replaces this step with its own.
+/// - 16 → 17 (v2 ticket 05): a seam's `ease` and a recipe's `details` (default: none). The
+///   T-shirt template (version 2) has no sleeves in itself: a T-shirt design of an older file
+///   becomes a detached design whose recipe records its sleeve as a detail
+///   ([`t_shirt_details`]).
 const MIGRATIONS: &[Migration] = &[
     no_change,
     no_change,
@@ -193,6 +206,8 @@ const MIGRATIONS: &[Migration] = &[
     no_change,
     one_detached_design,
     no_change,
+    no_change,
+    t_shirt_details,
 ];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
@@ -228,6 +243,49 @@ fn one_detached_design(document: &mut Map<String, Value>) -> Result<(), String> 
         "seams": seams,
     });
     project.insert("designs".into(), Value::Array(vec![design]));
+    Ok(())
+}
+
+/// Version 16 → 17: the T-shirt template had the sleeve and its length as options of its own;
+/// its version 2 takes them as details (`neckline-round` and a sleeve detail). The pieces of an
+/// older design have no neckband, so the design is detached (its pieces stay as they are) and its
+/// recipe records the details: `sleeve: long` is `sleeve-long`, and `sleeveLength` its option.
+fn t_shirt_details(document: &mut Map<String, Value>) -> Result<(), String> {
+    let Some(Value::Object(project)) = document.get_mut("project") else {
+        return Err("no \"project\" object".into());
+    };
+    let Some(Value::Array(designs)) = project.get_mut("designs") else {
+        return Ok(());
+    };
+    for design in designs {
+        let Some(Value::Object(design)) = Some(design) else {
+            continue;
+        };
+        let Some(Value::Object(recipe)) = design.get_mut("recipe") else {
+            continue;
+        };
+        if recipe.get("template").and_then(Value::as_str) != Some("t-shirt") {
+            continue;
+        }
+        let mut options = match recipe.remove("options") {
+            Some(Value::Object(options)) => options,
+            _ => Map::new(),
+        };
+        let long = options
+            .remove("sleeve")
+            .and_then(|v| v.as_str().map(|s| s == "long"));
+        let length = options.remove("sleeveLength");
+        let mut sleeve = serde_json::json!({ "id": if long == Some(true) { "sleeve-long" } else { "sleeve-short" } });
+        if let Some(length) = length {
+            sleeve["options"] = serde_json::json!({ "sleeveLength": length });
+        }
+        recipe.insert("options".into(), Value::Object(options));
+        recipe.insert(
+            "details".into(),
+            Value::Array(vec![serde_json::json!({ "id": "neckline-round" }), sleeve]),
+        );
+        design.insert("detached".into(), Value::Bool(true));
+    }
     Ok(())
 }
 
@@ -1119,7 +1177,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 15,
+                "version": 17,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1151,7 +1209,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 15,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 17,"),
             "readable: {text}"
         );
     }
