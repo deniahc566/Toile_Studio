@@ -4,12 +4,13 @@ design. It lists the formats that exist now, each with its file type: the projec
 the 3D model (.glb, with or without the avatar; it needs a piece on the avatar), the pattern PDF
 (ticket 09: its dialog asks for the paper and the sizes), and the mockup images and the 360° video
 (ticket 10; they need a piece on the avatar; their code loads when the item asks for it), and the
-line sheet of the collection (v2 ticket 12; a project with designs: Studio.svelte loads its dialog). The tech
-pack (ticket 13) is added here when it exists; until then it is not shown. On iPad a file goes to
-the share sheet, else to a download.
+line sheet of the collection (v2 ticket 12; a project with designs: Studio.svelte loads its dialog), and
+the tech pack of the design on screen (v2 ticket 13; a project with designs: its dialog and the PDF code
+load when the item asks for it). On iPad a file goes to the share sheet, else to a download.
 -->
 <script lang="ts">
   import Box from '@lucide/svelte/icons/box';
+  import ClipboardList from '@lucide/svelte/icons/clipboard-list';
   import FileDown from '@lucide/svelte/icons/file-down';
   import FileText from '@lucide/svelte/icons/file-text';
   import Images from '@lucide/svelte/icons/images';
@@ -25,6 +26,7 @@ the share sheet, else to a download.
   import type { Simulation } from '../viewport/simulation.svelte.js';
   import type { ViewportView } from '../viewport/viewport-view.svelte.js';
   import PatternExportDialog from './PatternExportDialog.svelte';
+  import type TechPackDialog from './TechPackDialog.svelte';
 
   interface Props {
     engine: EngineStore;
@@ -61,6 +63,22 @@ the share sheet, else to a download.
     mockupOpen = true;
   }
 
+  /** The tech pack's dialog, once the item asked for it. */
+  let TechPackSheet = $state.raw<typeof TechPackDialog | null>(null);
+  let techPackOpen = $state(false);
+  const hasDesigns = $derived((engine.snapshot?.project?.designs.length ?? 0) > 0);
+
+  async function openTechPack() {
+    try {
+      TechPackSheet ??= (await import('./TechPackDialog.svelte')).default;
+    } catch (error) {
+      console.error(error);
+      toast(errorText(error, 'techPack.notMade'), { tone: 'danger' });
+      return;
+    }
+    techPackOpen = true;
+  }
+
   function exportModel(avatar: boolean) {
     if (name === null) return;
     void exportGltf(viewport, name, avatar, (error) => toast(errorText(error, 'file.exportGltfFailed'), { tone: 'danger' }));
@@ -80,12 +98,18 @@ the share sheet, else to a download.
     <MenuItem label={t('export.lineSheet')} icon={LayoutGrid} onSelect={onlinesheet} />
   {/if}
   <MenuItem label={t('export.pattern')} icon={FileText} onSelect={() => (patternOpen = true)} />
+  {#if hasDesigns}
+    <MenuItem label={t('export.techPack')} icon={ClipboardList} onSelect={openTechPack} />
+  {/if}
   <MenuItem label={t('export.project')} icon={FileDown} onSelect={() => projects.exportProject()} />
   <MenuItem label={t('export.model')} icon={Box} disabled={!canExportModel} onSelect={() => exportModel(false)} />
   <MenuItem label={t('export.modelAvatar')} icon={Box} disabled={!canExportModel} onSelect={() => exportModel(true)} />
 </Menu>
 
 <PatternExportDialog bind:open={patternOpen} {engine} />
+{#if TechPackSheet}
+  <TechPackSheet bind:open={techPackOpen} {engine} />
+{/if}
 {#if Mockup && name !== null}
   <Mockup bind:open={mockupOpen} kind={mockupKind} {engine} {viewport} {simulation} {name} />
 {/if}
