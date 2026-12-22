@@ -307,6 +307,33 @@ No Vietnamese source was checked: the user should review them.
 | Male (the kind of avatar body) | Nam | plain word; pairs with "Nữ" (ticket 02) |
 | chest (a man's bust, the first girth of the male body) | vòng ngực | the same measurement as the women's "vòng ngực"; the English word follows the body |
 
+### Terms added for v2 ticket 06: the skirt (2026-12-22)
+
+The names of the Vietnamese method the skirt is drafted by (read in web search summaries; the pages themselves could not be opened). The others are plain words: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| A-line skirt | chân váy chữ A | thietkerap.com.vn ("thiết kế rập váy chữ A"), search summary |
+| waist of a skirt, waistband | lưng váy | plain words of pattern making; no source checked |
+| zip (the closure) | khoá kéo | the sewing sites of the search summaries write "dây kéo" (thietkerap.com.vn) and "khoá kéo"; "khoá kéo" is used |
+| elastic waist | lưng thun | common shop words; no source checked |
+| skirt length | dài váy | thietkerap.com.vn ("dài váy"), search summary |
+
+### Terms added for v2 ticket 06: the dress (2026-12-22)
+
+The tailor's words come from the notes of the template files; their sources were read in web search summaries only. The others are plain words: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| shift dress | đầm suông | common shop words; no source checked. "Đầm", as the sources write (thietkerap.com.vn), not "váy liền" |
+| bodice, skirt (the parts of a dress) | thân áo, thân váy | plain words of pattern making; no source checked |
+| bust dart, waist dart | pen ngực, pen eo | thietkerap.com.vn, search summary; "pen" is the app's word for a dart |
+| dart width | tô bản pen | thietkerap.com.vn ("tô bản pen ngực"), search summary |
+| bust point, bust point depth, distance between the bust points | đầu ngực, hạ ngực, dang ngực | tailors' words; no source checked |
+| waist depth, hip depth | hạ eo, hạ mông | thietkerap.com.vn, search summary |
+| hem width, hem flare | ngang gấu, phần xoè gấu | "gấu" is the app's word (the sources write "lai") |
+| waistband height | bản lưng | plain words of pattern making; no source checked |
+
 ### Terms added for v2 ticket 15: leaving the template (2026-12-22)
 
 No Vietnamese source was checked: the user should review them.

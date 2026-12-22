@@ -277,6 +277,7 @@ impl Project {
                 design,
                 option,
                 value,
+                names,
             } => {
                 let index = self.live_design(design)?;
                 let recipe = self.designs[index].recipe.as_mut().expect("a live design");
@@ -294,7 +295,7 @@ impl Project {
                     Some(value) => recipe.options.insert(option.clone(), value),
                     None => recipe.options.remove(&option),
                 };
-                self.make_design(index, &previous, Some(&option), ids)?;
+                self.make_design_named(index, &previous, Some(&option), &names, ids)?;
                 Ok(Some("undo.changeDesignOption"))
             }
             Command::SetDesignDetail {
@@ -570,6 +571,7 @@ impl Project {
                     piece.set_mesh_edge_length(old.mesh_edge_length());
                     piece.set_layer(old.layer());
                     piece.set_print(old.print());
+                    piece.keep_dart_ids(old);
                 }
                 None => piece.set_fabric(recipe.fabric),
             }

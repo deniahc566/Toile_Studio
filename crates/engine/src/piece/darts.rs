@@ -151,6 +151,16 @@ impl EdgeLine {
 }
 
 impl Piece {
+    /// A design's piece made again keeps the IDs of its darts, in order (as its seams keep
+    /// theirs): the cloth then sees the same seams and goes on from its drape (v2 ticket 06).
+    pub(crate) fn keep_dart_ids(&mut self, old: &Piece) {
+        if self.darts.len() == old.darts.len() {
+            for (dart, was) in self.darts.iter_mut().zip(&old.darts) {
+                dart.id = was.id;
+            }
+        }
+    }
+
     /// The darts, in the order they were added.
     pub fn darts(&self) -> &[Dart] {
         &self.darts

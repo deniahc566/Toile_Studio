@@ -2,6 +2,8 @@
 //! the pattern, the remake of a design and the list for the tech pack. Buttons and a zip come
 //! from a template that lives only here.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
 
 use super::*;
@@ -448,6 +450,7 @@ fn a_remake_keeps_the_trims_and_their_values_on_the_new_pieces() {
             design,
             option: "length".into(),
             value: Some(OptionValue::Number(70.0)),
+            names: BTreeMap::new(),
         },
     ] {
         engine.apply(command).unwrap();
@@ -691,4 +694,58 @@ fn a_zip_covers_both_sides_of_its_seam() {
         line.sample(50.0).2.x,
         -partner.as_ref().unwrap().sample(50.0).2.x
     );
+}
+
+/// v2 ticket 06 and 17: the skirt's zip is on its centre back seam, and goes with the zip waist.
+#[test]
+fn the_skirt_has_its_zip_only_with_the_zip_waist() {
+    let mut engine = Engine::new();
+    for command in [
+        Command::NewProject {
+            name: "Untitled".into(),
+        },
+        Command::AddDesign {
+            template: "a-line-skirt".into(),
+            size: DesignSize::Chart {
+                chart: "vn-women".into(),
+                size: "M".into(),
+            },
+            options: BTreeMap::new(),
+            names: DesignNames {
+                design: "Skirt".into(),
+                fabric: "Cotton".into(),
+                pieces: BTreeMap::new(),
+            },
+        },
+    ] {
+        engine.apply(command).unwrap();
+    }
+    let design = engine.snapshot().project.unwrap().designs[0].id;
+    let offered = |engine: &Engine| -> Vec<(String, bool)> {
+        let designs = engine.snapshot().project.unwrap().designs;
+        let trims = designs[0].trims.iter();
+        trims.map(|t| (t.key.clone(), t.on)).collect()
+    };
+    let zip = ("centreZip".to_owned(), true);
+    let hems = ("hemStitch".to_owned(), false);
+    assert_eq!(offered(&engine), [zip.clone(), hems.clone()]);
+    assert_eq!(engine.trims().len(), 1);
+    let lines = engine.trim_lines(&engine.trims()[0]);
+    assert!(lines[0].length() > 180.0, "the seam is longer than the zip");
+    let waist = |engine: &mut Engine, choice: &str| {
+        engine
+            .apply(Command::SetDesignOption {
+                design,
+                option: "waistFinish".into(),
+                value: Some(OptionValue::Choice(choice.into())),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+    };
+    waist(&mut engine, "elastic");
+    assert_eq!(offered(&engine), std::slice::from_ref(&hems));
+    assert!(engine.trims().is_empty());
+    waist(&mut engine, "zip");
+    assert_eq!(offered(&engine), [zip, hems]);
+    assert_eq!(engine.trims().len(), 1);
 }
