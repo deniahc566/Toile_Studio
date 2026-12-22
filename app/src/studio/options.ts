@@ -10,7 +10,7 @@
 // point) and its detail's options; then the fabric and the trims of the selected pieces. Other
 // selected pieces have their fabric and trims only.
 import { detailName, detailOptions, setDetail, setDetailOption, setOption, shownDesign, templateText } from '../design/design.js';
-import { partName, partOfSelection, type Part, type PartKind } from '../design/parts.js';
+import { partName, partOfSelection, partsOf, type Part, type PartKind } from '../design/parts.js';
 import { commonFabric, fabricTypeHeading, presetName } from '../fabric/fabric.js';
 import type { Command, DesignSnapshot, FabricPreset, OptionValue, PieceSnapshot, ProjectSnapshot, SizeChart } from '../generated/toile_web.js';
 import { t } from '../i18n/i18n.svelte.js';
@@ -172,7 +172,7 @@ export function studioSubject(host: OptionsHost): ToolbarSubject {
       const whole = selected.length === part.pieces.length;
       return {
         kind: 'part',
-        title: whole ? partName(part.kind) : selected.length === 1 ? selected[0].name : t('toolbar.selectedPieces', { count: selected.length }),
+        title: whole ? (partsOf(shown).length === 1 ? shown.name : partName(part.kind)) : selected.length === 1 ? selected[0].name : t('toolbar.selectedPieces', { count: selected.length }),
         // And its trims (v2 ticket 17).
         options: [...partOptions(host, shown, part), fabricOption(host, selected), ...partTrims(host, selected)],
       };
