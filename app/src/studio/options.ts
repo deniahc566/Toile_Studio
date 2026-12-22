@@ -34,6 +34,12 @@ export interface OptionsHost {
   selectPart?: (kind: PartKind) => void;
 }
 
+/**
+ * Options of a template that go in the More menu, with the details' options: the shirt's yoke is a
+ * choice of construction, and in the row it made a third line at 1180 px (v2 ticket 07).
+ */
+const IN_MORE = new Set(['yoke']);
+
 /** The size and the template's options of a design whose pieces follow its recipe (ticket 01). */
 export function designOptions(host: OptionsHost, design: DesignSnapshot): ToolbarOption[] {
   const { dispatch } = host;
@@ -60,7 +66,7 @@ export function designOptions(host: OptionsHost, design: DesignSnapshot): Toolba
     id: `detail:${attach}:${option.name}`,
     set: (value: OptionValue | null) => setDetailOption(design, attach, option.name, value),
   }));
-  for (const { option, id, set, more } of [...own.map((o) => ({ ...o, more: false })), ...detail]) {
+  for (const { option, id, set, more } of [...own.map((o) => ({ ...o, more: IN_MORE.has(o.option.name) })), ...detail]) {
     const label = templateText(`designOption.${option.name}`);
     if (option.kind === 'choice') {
       options.push({

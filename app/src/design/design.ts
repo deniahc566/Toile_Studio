@@ -17,6 +17,7 @@ export function templateText(key: string): string {
 export function designPicture(template: string | null): GarmentKind {
   if (template === 't-shirt') return 'tshirt';
   if (template === 'a-line-skirt') return 'skirt';
+  if (template === 'shirt') return 'shirt';
   return template === 'shift-dress' ? 'dress' : 'bodice';
 }
 

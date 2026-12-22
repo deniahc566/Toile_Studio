@@ -68,7 +68,7 @@ impl Piece {
             fabric: None,
             darts: Vec::new(),
             pleats: Vec::new(),
-            layer: 0,
+            layer: drafted.layer,
             print: None,
         };
         piece.darts = drafted

@@ -337,6 +337,21 @@ The tailor's words come from the notes of the template files; their sources were
 | hem width, hem flare | ngang gấu, phần xoè gấu | "gấu" is the app's word (the sources write "lai") |
 | waistband height | bản lưng | plain words of pattern making; no source checked |
 
+### Terms added for v2 ticket 07: the shirt and its collars (2026-12-22)
+
+Some words come from the notes of the template files; their sources were read in web search summaries only. The others are plain words: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| shirt | áo sơ mi | thietkerap.com.vn ("áo sơ mi"), search summary |
+| yoke | đô áo | dungpham1985.blogspot.com ("đô áo"), search summary |
+| placket, button overlap, front edge | nẹp, giao khuy, mép giao khuy | thietkerap.com.vn ("giao khuy", "nẹp"), search summary |
+| cuff | măng sét | badass.vn ("măng sét"), search summary |
+| collar stand, collar (leaf), shirt collar | chân cổ, lá cổ, cổ sơ mi | hocthietkefree.wordpress.com, vainghia.vn ("chân cổ", "lá cổ"), search summaries |
+| mandarin collar | cổ trụ | common shop word; no source checked |
+| Peter Pan collar | cổ lá sen | hoc247.net, vietjack.com ("bâu lá sen"), search summaries; "cổ" is the northern word for "bâu" |
+| topstitch (a seam that shows on the face) | diễu | ticket 17's term |
+
 ### Terms added for v2 ticket 15: leaving the template (2026-12-22)
 
 No Vietnamese source was checked: the user should review them.

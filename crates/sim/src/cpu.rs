@@ -217,7 +217,7 @@ impl CpuSolver {
     pub fn step(&mut self, h: f32) {
         let gravity = self.params.gravity * (h * h);
         let share = &self.setup.gravity_start;
-        let keep = (1.0 - self.params.air_damping * h).max(0.0);
+        let keep = (1.0 - self.params.damping(self.drag.is_some()) * h).max(0.0);
         // 1. Predict.
         for i in 0..self.x.len() {
             let x = self.x[i];

@@ -135,6 +135,11 @@ impl super::Template {
     ) -> Point {
         let def = &self.pieces[def];
         let edge = &def.edges[edge];
+        // A seam in parts can have put points into the drafted outline (named with a `+`,
+        // v2 ticket 07): the template's indices count the others.
+        let own: Vec<usize> = (0..piece.points.len())
+            .filter(|&i| !piece.points[i].0.ends_with('+'))
+            .collect();
         let n = def.outline.len();
         // A mirrored copy's outline runs the other way: from the image of `to` to that of `from`.
         let (from, to, at) = if piece.mirror {
@@ -143,6 +148,7 @@ impl super::Template {
         } else {
             (edge.from, edge.to, at)
         };
+        let (from, to, n) = (own[from], own[to], piece.points.len());
         let segments = span(from, to, n);
         let length = |i: usize| {
             let (a, b) = (piece.points[i].1, piece.points[(i + 1) % n].1);

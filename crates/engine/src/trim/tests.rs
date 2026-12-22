@@ -602,7 +602,8 @@ fn the_built_in_trims_draft_in_every_size_and_sleeve() {
             .draft(&toile_avatar::Measurements::DEFAULT, &Default::default())
             .unwrap();
         let hems = drafted.trims.iter().find(|t| t.key == "hemStitch").unwrap();
-        let sleeves = if detail.id == "sleeve-sleeveless" {
+        // A cuff has no stitched hem (v2 ticket 07).
+        let sleeves = if ["sleeve-sleeveless", "sleeve-cuff"].contains(&detail.id.as_str()) {
             0
         } else {
             2
