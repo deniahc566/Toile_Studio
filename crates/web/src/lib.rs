@@ -202,6 +202,10 @@ export type Command =
   /** Take pieces off the avatar ("Remove from avatar"). */
   | { type: "unplacePieces"; pieces: PieceId[] }
   | { type: "setMannequin"; mannequin: Mannequin }
+  /** Keep a named body in the project (v2 ticket 02); a body of the same name is replaced. One undo step. */
+  | { type: "saveBody"; name: string; measurements: Mannequin }
+  /** Delete a body the project keeps. One undo step. */
+  | { type: "deleteBody"; name: string }
   /** Put pieces on a layer (ticket 46; 0 to 9): where pieces of the cloth overlap, a piece of a higher layer stays outside one of a lower layer. One undo step. */
   | { type: "setPieceLayer"; pieces: PieceId[]; layer: number }
   | { type: "setClothCollision"; on: boolean }
@@ -282,6 +286,8 @@ export interface ProjectSnapshot {
   clothCollision: boolean;
   /** The designs (v2 ticket 01), in the order they were made. */
   designs: DesignSnapshot[];
+  /** The bodies the project keeps (v2 ticket 02), in the order saved. */
+  bodies: SavedBody[];
   /** The uploaded images (v2 ticket 11), in the order they were added, and their size together, bytes. */
   images: ImageSnapshot[];
   imageBytes: number;
@@ -357,20 +363,44 @@ export interface ImageLimits {
   logoPosition: [number, number];
 }
 
-/** The mannequin's measurements, cm (ticket 44; toile_avatar::Measurements). Ranges: mannequinRanges(). */
+/** The kind of body (v2 ticket 02: female; ticket 16 adds male). */
+export type BodyKind = "female";
+
+/** The name of a measurement of the body. */
+export type MeasurementName = "height" | "bust" | "waist" | "hip" | "neck" | "shoulder" | "backLength" | "armLength" | "underBust" | "upperArm" | "thigh" | "crotchHeight";
+
+/** The mannequin's measurements, cm (ticket 44, v2 tickets 01 and 02; toile_avatar::Measurements): the main ones (height, bust, waist, hip) and the details. The body follows all of them. Ranges: mannequinRanges(); for one body: bodyRanges(). */
 export interface Mannequin {
+  /** Missing in a command: female. */
+  kind?: BodyKind;
   height: number;
   bust: number;
   waist: number;
   hip: number;
-  /** Around the base of the neck (v2 ticket 01; the body does not follow it yet). */
+  /** Around the base of the neck. */
   neck: number;
-  /** Across the back from one shoulder point to the other. */
+  /** Straight across the back from one shoulder point to the other. */
   shoulder: number;
-  /** Down the back from the neck bone to the waist. */
+  /** Down the back from the base of the neck to the waist. */
   backLength: number;
-  /** From the shoulder point over the bent elbow to the wrist. */
+  /** From the shoulder point over the elbow to the wrist. */
   armLength: number;
+  /** Around the chest just under the bust (v2 ticket 02). */
+  underBust: number;
+  /** Around the upper arm, half way to the elbow. */
+  upperArm: number;
+  /** Around one thigh, just under the crotch. */
+  thigh: number;
+  /** From the crotch to the floor. */
+  crotchHeight: number;
+  /** The details that the user set: they stay when a main measurement changes (missing: none). */
+  set?: MeasurementName[];
+}
+
+/** A body that the project keeps ("Save as my body", v2 ticket 02). */
+export interface SavedBody {
+  name: string;
+  measurements: Mannequin;
 }
 
 /** A fabric of the project (ticket 18). */
