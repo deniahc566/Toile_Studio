@@ -17,7 +17,7 @@
     ],
     "points": [
       {"name": "Sa", "x": 0, "y": "-collarHeight", "source": {"ref": "assumed", "note": "the top edge at the center back"}},
-      {"name": "Sn", "x": "back.neckline", "y": 0, "source": {"ref": "assumed", "note": "the neck point: the back neckline long from the center back; the stand is as long as the neckline (the source adds 0,5 cm, not done)"}},
+      {"name": "Sn", "x": "back.neckline", "y": 0, "source": {"ref": "assumed", "note": "the neck point: the stand is as long as the neckline (source: 0,5 cm more)"}},
       {"name": "Sb", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the neck edge at the center back"}},
       {"name": "Sf", "x": "back.neckline + bandFront", "y": "-bandRise", "source": {"ref": "assumed", "note": "the center front: the front neckline long from the neck point"}},
       {"name": "Tf", "x": "back.neckline + bandFront", "y": "-bandRise - collarHeight", "source": {"ref": "assumed", "note": "the top edge at the center front"}},
@@ -47,7 +47,7 @@
     ],
     "points": [
       {"name": "Sa", "x": 0, "y": "-collarHeight", "source": {"ref": "assumed", "note": "the top edge at the center back"}},
-      {"name": "Sn", "x": "back.neckline", "y": 0, "source": {"ref": "assumed", "note": "the neck point: the back neckline long from the center back; the stand is as long as the neckline (the source adds 0,5 cm, not done)"}},
+      {"name": "Sn", "x": "back.neckline", "y": 0, "source": {"ref": "assumed", "note": "the neck point: the stand is as long as the neckline (source: 0,5 cm more)"}},
       {"name": "Sb", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the neck edge at the center back"}},
       {"name": "Sf", "x": "back.neckline + bandFront", "y": "-bandRise", "source": {"ref": "assumed", "note": "the center front: the front neckline long from the neck point"}},
       {"name": "Tf", "x": "back.neckline + bandFront - 1", "y": "-bandRise - collarHeight", "source": {"ref": "assumed", "note": "the round corner at the center front"}},

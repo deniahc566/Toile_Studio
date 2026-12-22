@@ -42,7 +42,7 @@
     {"name": "overlap", "value": 1.5, "source": {"ref": "toanTranShirtFront", "note": "giao khuy: the front edge is 1,5 cm past the center front"}},
     {"name": "placketWidth", "value": 3, "source": {"ref": "toanTranShirtFront", "note": "nẹp 3 cm"}},
     {"name": "yokeHeight", "value": "shoulder / 4 + 2.5", "source": {"ref": "dungShirt", "note": "cao đô = 1/4 vai + 2 đến 3 cm"}},
-    {"name": "yokeRatio", "value": "clamp((yokeHeight - shoulderDrop) / (armholeDepth - shoulderDrop), 0.3, 0.65)", "source": {"ref": "assumed", "note": "where the yoke meets the armhole: a fraction of the way from the shoulder point to the underarm point"}},
+    {"name": "yokeRatio", "value": "clamp((yokeHeight - shoulderDrop) / (armholeDepth - shoulderDrop), 0.3, 0.65)", "source": {"ref": "assumed", "note": "the yoke line on the armhole: a fraction from the shoulder point to the underarm"}},
     {"name": "shoulderAngle", "value": "angle(S.x - N.x, S.y - N.y)", "source": {"ref": "assumed", "note": "the shoulder line's direction"}},
     {"name": "armholeChord", "value": "angle(U.x - S.x, U.y - S.y)", "source": {"ref": "assumed", "note": "the direction from the shoulder point to the underarm point"}},
     {"name": "capHeight", "value": "bust / 10 + 2.5", "source": {"ref": "shirtBook", "note": "hạ nách tay = 1/10 vòng ngực + 2 đến 3 cm"}},

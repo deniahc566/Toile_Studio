@@ -473,6 +473,10 @@ export async function templateChecks(h) {
     const reader = await pdfReader(browser);
     const { context, page, problems } = await openHome();
     await openDesign(page, 'shirt', 10);
+    // The strip's "Add design" lists the shirt (v2 ticket 12).
+    await page.locator('.strip').getByRole('button', { name: 'Add design', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Shirt', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Export pattern (PDF)' }).click();
     const dialog = page.getByRole('dialog', { name: 'Export pattern' });

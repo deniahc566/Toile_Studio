@@ -35,6 +35,8 @@ Split on 2026-12-22 (it was too large for one agent): the trims (buttons, zips, 
 
 The Details tab has its own small picture for each collar and for the cuffed sleeve.
 
+**With the collection (ticket 12) and the faster settling (ticket 19).** The shirt has its flat drawing in the strip and the collection, and "Add design" lists it. After the merge the native shirt drapes pass (7 of 7), with 369 engine tests, 563 app tests and the 3 browser checks of this ticket.
+
 **Also changed.** The yoke option is in the toolbar's More menu: in the row it made a third line at 1180 px in Vietnamese. The neck of the shirt is 1/6 of the neck girth plus 1 cm, so that the stand is near the neck.
 
 **Sources** (every one read only in a web search summary; the pages could not be opened, the network does not allow their hosts):
@@ -48,6 +50,8 @@ The Details tab has its own small picture for each collar and for the cuffed sle
 - The T-shirt's sources (ticket 01) for shoulder width and the hem point.
 
 **Assumed** (marked in the files): the ease of fitted and loose, the extra armhole depth for them, the extra neck width (1 cm) and front neck depth (0.5 cm), back neck depth 1.5 cm, armhole curve 1 cm, hem rise 3 cm, the place of the yoke line on the armhole, the cap reduction 0.3 cm, cuff pleats 4 cm, cuff height 6 cm, the whole mandarin collar (height 3.5 cm, rise 0.8 cm), the stand's rise 1 cm and its curves, the collar point 7 cm, the Peter Pan width 6 cm, its sweep (180 degrees) and round corner, button sizes and spacing, all placements on the avatar.
+
+**Small things left for a later ticket.** A direction for each handle point (collar handles from the front and the left); a better shirt and Peter Pan collar (needs a fold line or cloth contact for thin collars); the men's button side; fold lines for the cuff and the placket in the PDF.
 
 **Not done or not met.**
 - Men's shirts button on the other side: the buttons stay on the wearer's left for both.
