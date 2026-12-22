@@ -30,7 +30,7 @@ use crate::id::IdSource;
 use crate::message::Message;
 use crate::offset::AllowanceError;
 use crate::piece::{Mirror, Piece};
-use crate::template::{size_charts, template};
+use crate::template::size_charts;
 
 /// How far a flattened outline may be from the true curve, mm. As the cutting line's.
 const OUTLINE_TOLERANCE: f64 = EXPORT_TOLERANCE;
@@ -251,12 +251,9 @@ fn draft(
     size: &DesignSize,
     ids: &mut IdSource,
 ) -> Result<Vec<Group>, PatternError> {
-    let template = template(&recipe.template).ok_or_else(|| {
-        PatternError::Command(CommandError::TemplateNotFound(recipe.template.clone()))
-    })?;
     let measurements = size.measurements().map_err(PatternError::Command)?;
-    let (drafted, _) = crate::design::draft(template, &measurements, recipe.options.clone(), None)
-        .map_err(PatternError::Command)?;
+    let drafted =
+        crate::design::draft_recipe(recipe, &measurements).map_err(PatternError::Command)?;
     let mut out: Vec<Group> = Vec::new();
     for dp in &drafted.pieces {
         match out.iter_mut().find(|g| g.template_piece == dp.piece) {

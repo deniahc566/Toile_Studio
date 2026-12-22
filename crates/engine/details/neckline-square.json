@@ -1,0 +1,42 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "neckline-square",
+  "version": 1,
+  "attach": "neckline",
+  "sources": {
+    "thuvientrithuc": {"title": "Học cắt may cơ bản: áo tay căn bản, nách cong, không ben, cổ tròn", "url": "https://thuvientrithuc.wordpress.com/2011/08/11/h%E1%BB%8Dc-c%E1%BA%AFt-may-c%C6%A1-b%E1%BA%A3n-ao-tay-can-b%E1%BA%A3n-nach-cong-khong-ben-c%E1%BB%95-tron/", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"}
+  },
+  "options": [
+    {"name": "neckHalfWidth", "min": "neck / 5 + 0.5", "max": "shoulder / 2 - 4", "default": "neck / 5 + 2.5"},
+    {"name": "neckDepth", "min": 4, "max": 18, "default": 9},
+    {"name": "facingWidth", "min": 3, "max": 7, "default": 4.5}
+  ],
+  "set": [
+    {"name": "neckWidth", "value": "neckHalfWidth", "source": {"ref": "assumed", "note": "a square neck is wider than the book's round neck (Vc/5 + 1.5)"}},
+    {"name": "frontNeckDepth", "value": "neckDepth", "source": {"ref": "assumed", "note": "an option"}},
+    {"name": "backNeckDepth", "value": "2", "source": {"ref": "assumed", "note": "the back neck is shallow"}}
+  ],
+  "values": [
+    {"name": "facingShoulder", "value": "min(facingWidth, 0.7 * hypot(S.x - N.x, S.y - N.y))", "source": {"ref": "assumed", "note": "the facing runs along the shoulder, never more than 70 % of it"}}
+  ],
+  "splice": [
+    {"piece": "front", "edge": "neckline", "curve": null, "through": ["Qf"]}
+  ],
+  "points": [
+    {"name": "Qf", "x": "neckWidth", "y": "frontNeckDepth", "source": {"ref": "assumed", "note": "the corner of the square neck"}},
+    {"name": "Fs", "x": "N.x + (S.x - N.x) * facingShoulder / hypot(S.x - N.x, S.y - N.y)", "y": "N.y + (S.y - N.y) * facingShoulder / hypot(S.x - N.x, S.y - N.y)", "source": {"ref": "assumed", "note": "the facing's end on the shoulder line"}},
+    {"name": "Fq", "x": "Fs.x", "y": "frontNeckDepth + facingWidth", "source": {"ref": "assumed", "note": "the facing's inner corner"}},
+    {"name": "Ffi", "x": 0, "y": "frontNeckDepth + facingWidth", "source": {"ref": "assumed", "note": "the front facing's inner edge at the centre front"}},
+    {"name": "Fbi", "x": 0, "y": "backNeckDepth + facingWidth", "source": {"ref": "assumed", "note": "the back facing's inner edge at the centre back"}}
+  ],
+  "pieces": [
+    {"key": "facingFront", "source": {"ref": "assumed", "note": "the facing follows the neckline and is cut on the fold"}, "outline": ["Cf", "Qf", "N", {"point": "Fs"}, "Fq", "Ffi"], "edges": {"neckline": ["Cf", "N"], "shoulder": ["N", "Fs"], "inner": ["Fs", "Ffi"]}, "fold": ["Ffi", "Cf"], "allowance": 1, "placement": {"point": "torso-front", "offset": 2.5, "shift": [0, "length / 2 - (frontNeckDepth + facingWidth) / 2"]}},
+    {"key": "facingBack", "source": {"ref": "assumed", "note": "the facing follows the neckline and is cut on the fold"}, "outline": [{"point": "Cb", "curve": {"start": 0, "end": "shoulderAngle - 90", "source": {"ref": "assumed", "note": "at right angles to the fold and to the shoulder"}}}, "N", {"point": "Fs", "curve": {"start": "shoulderAngle + 90", "end": 180, "source": {"ref": "assumed", "note": "the inner edge leaves the shoulder at a right angle and meets the fold at a right angle"}}}, "Fbi"], "edges": {"neckline": ["Cb", "N"], "shoulder": ["N", "Fs"], "inner": ["Fs", "Fbi"]}, "fold": ["Fbi", "Cb"], "allowance": 1, "placement": {"point": "torso-back", "offset": 2.5, "shift": [0, "length / 2 - (backNeckDepth + facingWidth) / 2"]}}
+  ],
+  "seams": [
+    {"a": "facingFront.neckline", "b": "front.neckline"},
+    {"a": "facingBack.neckline", "b": "back.neckline"},
+    {"a": "facingFront.shoulder", "b": {"edge": "facingBack.shoulder", "mirrored": true}}
+  ]
+}

@@ -54,9 +54,10 @@ use crate::geometry::{Point, Rect};
 use crate::id::{DesignId, FabricId, IdSource, PieceId, PointId, SeamId};
 use crate::piece::{Piece, clean_name};
 use crate::project::Project;
-use crate::seam::{EdgeSpan, Seam, is_false};
+use crate::seam::{EdgeSpan, Seam, SeamEase, is_false};
 use crate::template::{
-    Drafted, OptionValue, ResolvedOption, Template, TemplateErrorKind, size_chart, template,
+    Detail, Drafted, OptionValue, ResolvedOption, Template, TemplateErrorKind, detail, offered,
+    size_chart, template,
 };
 
 /// The room between the pieces already in the project and a new design's pieces, mm.
@@ -100,9 +101,23 @@ pub struct Recipe {
     /// The options that differ from the template's defaults.
     #[serde(default)]
     pub options: BTreeMap<String, OptionValue>,
+    /// The details on the template's attach points (v2 ticket 05, file version 17), at most one
+    /// for each kind.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub details: Vec<AppliedDetail>,
     /// The fabric of the project that the design's pieces get.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fabric: Option<FabricId>,
+}
+
+/// A detail on a design (v2 ticket 05): its id (`template::details`) and the options that differ
+/// from its defaults. The attach point is the detail's own `attach`. File format:
+/// `{ "id": "sleeve-long", "options": { "sleeveLength": 58.0 } }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppliedDetail {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub options: BTreeMap<String, OptionValue>,
 }
 
 /// The body a design is drafted for. Wire and file format:
@@ -155,13 +170,33 @@ pub struct DesignSnapshot {
     pub template_version: Option<u32>,
     pub size: Option<DesignSize>,
     /// Every option of the template with its value, range or choices (empty for a detached
-    /// design).
+    /// design). The options of the details are with their attach points.
     pub options: Vec<ResolvedOption>,
+    /// The template's attach points with the detail on each and the details that fit (v2
+    /// ticket 05; empty for a detached design).
+    pub attach: Vec<AttachSnapshot>,
     pub fabric: Option<FabricId>,
     /// True if a change of the recipe makes the pieces again; false: detached.
     pub live: bool,
     pub pieces: Vec<PieceId>,
     pub seams: Vec<SeamId>,
+}
+
+/// An attach point of a design as the Details list shows it. Wire format (camelCase):
+/// `{ "kind": "neckline", "detail": "neckline-round", "start": "neckline-round", "offered": [...],
+/// "options": [...] }`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachSnapshot {
+    pub kind: String,
+    /// The detail on it, or `None`: the template as it is (a raw edge).
+    pub detail: Option<String>,
+    /// The detail that a new design starts with.
+    pub start: Option<String>,
+    /// The ids of the details that fit the template here, in the order of the list.
+    pub offered: Vec<String>,
+    /// The options of the detail on it.
+    pub options: Vec<ResolvedOption>,
 }
 
 impl Design {
@@ -228,6 +263,73 @@ impl Project {
                 self.make_design(index, Some(&option), ids)?;
                 Ok(Some("undo.changeDesignOption"))
             }
+            Command::SetDesignDetail {
+                design,
+                attach,
+                detail,
+                names,
+            } => {
+                let index = self.live_design(design)?;
+                let recipe = self.designs[index].recipe.as_mut().expect("a live design");
+                let base = template(&recipe.template)
+                    .ok_or_else(|| CommandError::TemplateNotFound(recipe.template.clone()))?;
+                if base.attach_point(&attach).is_none() {
+                    return Err(CommandError::DesignDetailNotValid(attach));
+                }
+                let before = recipe.details.clone();
+                recipe
+                    .details
+                    .retain(|d| detail_def(&d.id).is_none_or(|def| def.attach != attach));
+                let label = match &detail {
+                    Some(id) => {
+                        let fits = detail_def(id)
+                            .is_some_and(|def| def.attach == attach && base.offers(def));
+                        if !fits {
+                            recipe.details = before;
+                            return Err(CommandError::DesignDetailNotValid(id.clone()));
+                        }
+                        recipe.details.push(AppliedDetail {
+                            id: id.clone(),
+                            options: BTreeMap::new(),
+                        });
+                        "undo.setDesignDetail"
+                    }
+                    None => "undo.removeDesignDetail",
+                };
+                if recipe.details == before {
+                    return Ok(None);
+                }
+                self.make_design_named(index, None, &names, ids)?;
+                Ok(Some(label))
+            }
+            Command::SetDetailOption {
+                design,
+                attach,
+                option,
+                value,
+            } => {
+                let index = self.live_design(design)?;
+                let recipe = self.designs[index].recipe.as_mut().expect("a live design");
+                let applied = recipe
+                    .details
+                    .iter_mut()
+                    .find(|d| detail_def(&d.id).is_some_and(|def| def.attach == attach))
+                    .ok_or_else(|| CommandError::DesignDetailNotValid(attach.clone()))?;
+                let def = detail_def(&applied.id).expect("a detail of the recipe");
+                if !def.option_names.contains(&option) {
+                    return Err(CommandError::DesignOptionNotValid(option));
+                }
+                let before = applied.options.get(&option).cloned();
+                if before == value {
+                    return Ok(None);
+                }
+                match value {
+                    Some(value) => applied.options.insert(option.clone(), value),
+                    None => applied.options.remove(&option),
+                };
+                self.make_design(index, Some(&option), ids)?;
+                Ok(Some("undo.changeDetailOption"))
+            }
             other => unreachable!("not a design command: {other:?}"),
         }
     }
@@ -288,6 +390,15 @@ impl Project {
                 template_version: template.version,
                 size,
                 options,
+                details: template
+                    .attach
+                    .iter()
+                    .filter_map(|a| a.start.clone())
+                    .map(|id| AppliedDetail {
+                        id,
+                        options: BTreeMap::new(),
+                    })
+                    .collect(),
                 fabric,
             }),
             detached: false,
@@ -322,10 +433,12 @@ impl Project {
         ids: &mut IdSource,
     ) -> Result<(), CommandError> {
         let recipe = self.designs[index].recipe.clone().expect("a live design");
-        let template = template(&recipe.template)
+        let base = template(&recipe.template)
             .ok_or_else(|| CommandError::TemplateNotFound(recipe.template.clone()))?;
+        let template = merged_template(base, &recipe)?;
         let measurements = recipe.size.measurements()?;
-        let (drafted, options) = draft(template, &measurements, recipe.options.clone(), changed)?;
+        let (drafted, options) =
+            draft(&template, &measurements, combined_options(&recipe), changed)?;
 
         // The old pieces and seams of the design, by key and by order.
         let design = &self.designs[index];
@@ -418,6 +531,7 @@ impl Project {
                 b: span(&seam.b),
                 // Side A runs from `from` to `to`; side B as the template says, turned with A.
                 reversed: seam.a.forward == seam.b.forward,
+                ease: seam.ease.map(|(min, max)| SeamEase { min, max }),
             };
             seam_ids.push(seam.id);
             self.seams.push(seam);
@@ -437,8 +551,20 @@ impl Project {
             .collect();
         design.seams = seam_ids;
         let recipe = design.recipe.as_mut().expect("a live design");
-        recipe.options = options;
-        recipe.template_version = template.version;
+        // Each option goes back to the recipe's template or to its detail.
+        for applied in &mut recipe.details {
+            let names = detail_def(&applied.id).map(|d| d.option_names.as_slice());
+            applied.options = options
+                .iter()
+                .filter(|(name, _)| names.is_some_and(|n| n.contains(name)))
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect();
+        }
+        recipe.options = options
+            .into_iter()
+            .filter(|(name, _)| base.option(name).is_some())
+            .collect();
+        recipe.template_version = base.version;
         Ok(())
     }
 
@@ -495,9 +621,9 @@ impl Project {
             .iter()
             .map(|design| {
                 let recipe = design.recipe.as_ref();
-                let options = match (design.is_live(), recipe) {
+                let (options, attach) = match (design.is_live(), recipe) {
                     (true, Some(recipe)) => resolved_options(recipe).unwrap_or_default(),
-                    _ => Vec::new(),
+                    _ => (Vec::new(), Vec::new()),
                 };
                 DesignSnapshot {
                     id: design.id,
@@ -506,6 +632,7 @@ impl Project {
                     template_version: recipe.map(|r| r.template_version),
                     size: recipe.map(|r| r.size.clone()),
                     options,
+                    attach,
                     fabric: recipe.and_then(|r| r.fabric),
                     live: design.is_live(),
                     pieces: design.pieces.iter().map(|dp| dp.piece).collect(),
@@ -554,8 +681,24 @@ impl Project {
                 if recipe.size.measurements().is_err() {
                     return Err(format!("design {id}: the size is not valid"));
                 }
-                if template(&recipe.template).is_none() {
-                    design.detached = true;
+                match template(&recipe.template) {
+                    None => design.detached = true,
+                    Some(base) => {
+                        // A detail that the engine does not have, or that does not fit, or two
+                        // on one attach point: the design follows its recipe no more.
+                        let mut kinds = Vec::new();
+                        for applied in &recipe.details {
+                            match detail_def(&applied.id) {
+                                Some(def)
+                                    if !kinds.contains(&def.attach.as_str())
+                                        && base.offers(def) =>
+                                {
+                                    kinds.push(def.attach.as_str());
+                                }
+                                _ => design.detached = true,
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -572,6 +715,46 @@ impl Project {
         }
         next
     }
+}
+
+fn detail_def(id: &str) -> Option<&'static Detail> {
+    detail(id)
+}
+
+/// The template of a recipe with its details merged in.
+pub(crate) fn merged_template(base: &Template, recipe: &Recipe) -> Result<Template, CommandError> {
+    let mut details: Vec<&Detail> = Vec::new();
+    for applied in &recipe.details {
+        details.push(
+            detail_def(&applied.id)
+                .ok_or_else(|| CommandError::DesignDetailNotValid(applied.id.clone()))?,
+        );
+    }
+    if details.is_empty() {
+        return Ok(base.clone());
+    }
+    base.with_details(&details)
+        .map_err(|error| template_failed(&error.to_string()))
+}
+
+/// The options of a recipe: the template's and its details'.
+fn combined_options(recipe: &Recipe) -> BTreeMap<String, OptionValue> {
+    let mut options = recipe.options.clone();
+    for applied in &recipe.details {
+        options.extend(applied.options.clone());
+    }
+    options
+}
+
+/// Drafts the garment of a recipe for these measurements.
+pub(crate) fn draft_recipe(
+    recipe: &Recipe,
+    measurements: &Measurements,
+) -> Result<Drafted, CommandError> {
+    let base = template(&recipe.template)
+        .ok_or_else(|| CommandError::TemplateNotFound(recipe.template.clone()))?;
+    let template = merged_template(base, recipe)?;
+    draft(&template, measurements, combined_options(recipe), None).map(|(drafted, _)| drafted)
 }
 
 /// Drafts the garment; an option other than `changed` whose value the recipe no longer takes
@@ -603,12 +786,46 @@ pub(crate) fn draft(
     }
 }
 
-/// The options of a recipe as the Design panel shows them.
-fn resolved_options(recipe: &Recipe) -> Option<Vec<ResolvedOption>> {
-    let template = template(&recipe.template)?;
+/// The options of a recipe as the Design panel shows them: the template's, and for each attach
+/// point its detail's options and the details that fit.
+fn resolved_options(recipe: &Recipe) -> Option<(Vec<ResolvedOption>, Vec<AttachSnapshot>)> {
+    let base = template(&recipe.template)?;
     let measurements = recipe.size.measurements().ok()?;
-    let (drafted, _) = draft(template, &measurements, recipe.options.clone(), None).ok()?;
-    Some(drafted.options)
+    let merged = merged_template(base, recipe).ok()?;
+    let (drafted, _) = draft(&merged, &measurements, combined_options(recipe), None).ok()?;
+    let offered = offered(base);
+    let (own, rest): (Vec<_>, Vec<_>) = drafted
+        .options
+        .into_iter()
+        .partition(|o| base.option(&o.name).is_some());
+    let attach = base
+        .attach
+        .iter()
+        .map(|point| {
+            let applied = recipe
+                .details
+                .iter()
+                .find(|d| detail_def(&d.id).is_some_and(|def| def.attach == point.kind));
+            let names = applied
+                .and_then(|d| detail_def(&d.id))
+                .map_or(&[][..], |def| def.option_names.as_slice());
+            AttachSnapshot {
+                kind: point.kind.clone(),
+                detail: applied.map(|d| d.id.clone()),
+                start: point.start.clone(),
+                offered: offered
+                    .get(&point.kind)
+                    .map(|ids| ids.iter().map(|id| (*id).to_owned()).collect())
+                    .unwrap_or_default(),
+                options: rest
+                    .iter()
+                    .filter(|o| names.contains(&o.name))
+                    .cloned()
+                    .collect(),
+            }
+        })
+        .collect();
+    Some((own, attach))
 }
 
 fn template_failed(detail: &str) -> CommandError {

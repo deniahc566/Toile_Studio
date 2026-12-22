@@ -117,6 +117,8 @@ pub enum CommandError {
     DesignDetached,
     /// The template has no such option, or does not take the value.
     DesignOptionNotValid(String),
+    /// No built-in detail has this id, or the template cannot take it (v2 ticket 05).
+    DesignDetailNotValid(String),
     /// The template cannot make the pieces for this recipe: where and why, for the console.
     TemplateFailed(String),
     // Images, prints, logos and colorways (v2 ticket 11, image.rs, print.rs, colorway.rs).
@@ -190,6 +192,7 @@ pub const KEYS: &[&str] = &[
     "error.templateNotFound",
     "error.sizeNotFound",
     "error.designDetached",
+    "error.designDetailNotValid",
     "error.designOptionNotValid",
     "error.templateFailed",
     "error.imageNotValid",
@@ -314,6 +317,9 @@ impl CommandError {
             Self::DesignDetached => Message::new("error.designDetached"),
             Self::DesignOptionNotValid(option) => {
                 Message::new("error.designOptionNotValid").text("option", option.clone())
+            }
+            Self::DesignDetailNotValid(detail) => {
+                Message::new("error.designDetailNotValid").text("detail", detail.clone())
             }
             Self::TemplateFailed(detail) => {
                 Message::new("error.templateFailed").text("detail", detail.clone())

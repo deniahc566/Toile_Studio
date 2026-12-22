@@ -99,6 +99,8 @@ impl Project {
             Command::AddDesign { .. }
                 | Command::SetDesignSize { .. }
                 | Command::SetDesignOption { .. }
+                | Command::SetDesignDetail { .. }
+                | Command::SetDetailOption { .. }
         );
         // The pieces and seams before the command (cheap: shared pieces), to see whether it
         // edits a design's pieces (`design.rs`).
@@ -124,7 +126,9 @@ impl Project {
             // Designs (v2 ticket 01): design.rs.
             design @ (Command::AddDesign { .. }
             | Command::SetDesignSize { .. }
-            | Command::SetDesignOption { .. }) => self.apply_design(design, ids),
+            | Command::SetDesignOption { .. }
+            | Command::SetDesignDetail { .. }
+            | Command::SetDetailOption { .. }) => self.apply_design(design, ids),
             // Seam allowance (ticket 07): allowance.rs.
             allowance @ (Command::SetAllowance { .. } | Command::SetSegmentAllowance { .. }) => {
                 self.apply_allowance(allowance)
