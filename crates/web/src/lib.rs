@@ -16,6 +16,7 @@ mod cpu_cloth;
 mod design;
 mod document;
 mod drafting;
+mod drape_stills;
 mod drapes;
 mod export;
 mod export_trims;

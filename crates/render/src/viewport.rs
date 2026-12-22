@@ -1423,7 +1423,8 @@ impl ViewportRenderer {
             draw_surface(&mut pass, &piece.draw, 0..mesh.index_count);
         }
         // The cloth.
-        if let Some(cloth) = self.cloth.as_ref().filter(|c| c.buffers.index_count > 0) {
+        let shown_cloth = self.cloth.as_ref().filter(|_| self.scene.cloth);
+        if let Some(cloth) = shown_cloth.filter(|c| c.buffers.index_count > 0) {
             let mesh = &cloth.buffers;
             pass.set_vertex_buffer(0, mesh.positions.slice(..));
             pass.set_vertex_buffer(1, mesh.normals.slice(..));
@@ -1449,7 +1450,7 @@ impl ViewportRenderer {
         }
         if fit.is_none() {
             self.trims.draw(&mut pass, |source| match source {
-                TrimSource::Cloth => self.cloth.is_some(),
+                TrimSource::Cloth => shown_cloth.is_some(),
                 TrimSource::Piece(i) => i < self.piece_count,
             });
         }

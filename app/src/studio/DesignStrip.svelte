@@ -2,7 +2,8 @@
 The strip of designs at the bottom of the design editor (v2 tickets 03 and 12): the designs of the
 project (the collection), with the one on screen marked. A click shows a design. The design on screen
 has a grip to move it (drag it, or the arrow keys) and a menu: duplicate, rename, move and delete.
-"Add design" adds a template to this project. Each change is one undo step.
+"Add design" adds a template to this project. Each change is one undo step. "All designs" shows the
+collection (collection/CollectionGrid.svelte).
 -->
 <script lang="ts">
   import { tick } from 'svelte';
@@ -10,6 +11,7 @@ has a grip to move it (drag it, or the arrow keys) and a menu: duplicate, rename
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Copy from '@lucide/svelte/icons/copy';
   import GripVertical from '@lucide/svelte/icons/grip-vertical';
+  import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Plus from '@lucide/svelte/icons/plus';
   import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -26,8 +28,14 @@ has a grip to move it (drag it, or the arrow keys) and a menu: duplicate, rename
     designs: readonly DesignSnapshot[];
     /** The project's name: what the strip shows for a project without designs (a blank pattern). */
     name: string;
+    /** The collection is open. */
+    collection?: boolean;
+    /** "All designs": open or close the collection. */
+    oncollection?: () => void;
+    /** A click on a design of the strip. */
+    onchoose?: () => void;
   }
-  let { engine, designs, name }: Props = $props();
+  let { engine, designs, name, collection = false, oncollection, onchoose }: Props = $props();
   const uid = $props.id();
 
   const templates = $derived(engine.status === 'ready' ? designTemplates() : []);
@@ -46,6 +54,7 @@ has a grip to move it (drag it, or the arrow keys) and a menu: duplicate, rename
   });
 
   function show(design: DesignSnapshot) {
+    onchoose?.();
     if (!design.shown) engine.dispatch({ type: 'showDesign', design: design.id });
   }
 
@@ -182,9 +191,12 @@ has a grip to move it (drag it, or the arrow keys) and a menu: duplicate, rename
       </li>
     {/each}
   </ul>
+  {#if oncollection && designs.length > 0}
+    <Button class="all" icon={LayoutGrid} pressed={collection} data-collection-toggle onclick={oncollection}><span class="label">{t('strip.all')}</span></Button>
+  {/if}
   <Menu side="top" align="start">
     {#snippet trigger(props)}
-      <Button {...props} class="add" icon={Plus}>{t('strip.add')}</Button>
+      <Button {...props} class="add" icon={Plus}><span class="label">{t('strip.add')}</span></Button>
     {/snippet}
     {#each templates as template (template.id)}
       <MenuItem label={templateName(template.id)} onSelect={() => add(template)} />
@@ -206,6 +218,7 @@ has a grip to move it (drag it, or the arrow keys) and a menu: duplicate, rename
 
 <style>
   .strip {
+    container-type: inline-size;
     display: flex;
     align-items: center;
     gap: var(--space-2);
@@ -238,7 +251,8 @@ has a grip to move it (drag it, or the arrow keys) and a menu: duplicate, rename
     background: var(--selection-wash);
     border-color: var(--selection-line);
   }
-  .dragged {
+  /* Solid, over the designs that it passes. */
+  .design.dragged {
     z-index: 1;
     background: var(--surface-panel);
     border-color: var(--selection-line);
@@ -295,7 +309,19 @@ has a grip to move it (drag it, or the arrow keys) and a menu: duplicate, rename
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .strip :global(.add) {
+  .strip :global(.add),
+  .strip :global(.all) {
     flex: none;
+  }
+  /* A narrow strip (an upright iPad with the library open): the designs get the room. */
+  @container (max-width: 719px) {
+    .label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
   }
 </style>

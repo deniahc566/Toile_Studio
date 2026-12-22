@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use js_sys::{Array, Promise};
+use js_sys::Promise;
 use toile_avatar::Measurements;
 use toile_engine::geometry::Point;
 use toile_engine::{DesignId, PieceId, PointId};
@@ -76,16 +76,6 @@ impl Engine {
     #[wasm_bindgen(getter, js_name = designCount)]
     pub fn design_count(&self) -> usize {
         self.core.borrow().design_count()
-    }
-
-    /// The designs that have a drape (v2 ticket 12).
-    #[wasm_bindgen(js_name = drapedDesigns, unchecked_return_type = "DesignId[]")]
-    pub fn draped_designs(&self) -> Array {
-        self.drapes
-            .borrow()
-            .keys()
-            .map(|id| JsValue::from_f64(id.0 as f64))
-            .collect()
     }
 
     /// The memory that the drapes keep, bytes.

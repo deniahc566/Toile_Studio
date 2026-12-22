@@ -261,6 +261,38 @@ impl Engine {
         self.project.as_ref()?.shown_id()
     }
 
+    /// True if the piece is one of the design, or in no design: its cloth can have it
+    /// (v2 ticket 12).
+    pub fn is_of_design(&self, piece: PieceId, design: DesignId) -> bool {
+        self.project.as_ref().is_some_and(|project| {
+            project.piece(piece).is_some()
+                && project
+                    .designs
+                    .iter()
+                    .all(|d| d.id == design || d.pieces.iter().all(|p| p.piece != piece))
+                && project.designs.iter().any(|d| d.id == design)
+        })
+    }
+
+    /// The pieces of a design that are on the avatar.
+    pub fn placed_pieces_of(&self, design: DesignId) -> Vec<PieceId> {
+        let Some(project) = &self.project else {
+            return Vec::new();
+        };
+        project
+            .designs
+            .iter()
+            .filter(|d| d.id == design)
+            .flat_map(|d| &d.pieces)
+            .filter(|p| {
+                project
+                    .piece(p.piece)
+                    .is_some_and(|piece| piece.placement().is_some())
+            })
+            .map(|p| p.piece)
+            .collect()
+    }
+
     /// How many designs the project has.
     pub fn design_count(&self) -> usize {
         self.project.as_ref().map_or(0, |p| p.designs.len())
