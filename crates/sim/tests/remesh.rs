@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use glam::{DVec2, Vec3};
-use toile_avatar::{Avatar, Shape};
+use toile_avatar::{Avatar, Measurements, Shape};
 use toile_engine::geometry::Point;
 use toile_engine::sample::{SampleNames, sample};
 use toile_engine::{Command, Engine, PieceId};
@@ -668,4 +668,45 @@ fn a_fabric_change_keeps_the_cloths_state_and_it_settles_to_a_new_shape() {
 #[test]
 fn a_grainline_change_keeps_the_cloths_state_and_it_settles_to_a_new_shape() {
     material_change(Fabric::default(), 0.5, 1800);
+}
+
+/// V2 ticket 04: a design's size sets the avatar's measurements, and the cloth goes on from its
+/// state on the new body. The pieces that kept their mesh keep their state, pushed out of the
+/// new body where it is larger: no vertex starts inside it.
+#[test]
+fn on_a_larger_body_the_kept_pieces_are_pushed_out_of_it() {
+    let (engine, mut kept, before, rested) = open_rested(Cloth::Test);
+    let meshes = remesh(&engine, &mut kept, &before);
+    let larger = Measurements {
+        bust: 96.0,
+        waist: 78.0,
+        hip: 104.0,
+        ..Measurements::DEFAULT
+    };
+    let shape = Shape::new(larger);
+    let body = Arc::new(Body::of_shape(&shape));
+    let new = build(&engine, &meshes, Cloth::Test).with_body(body);
+    let inside = |x: &[Vec3]| {
+        x.iter()
+            .map(|p| shape.distance(p.as_dvec3()))
+            .fold(f64::MAX, f64::min)
+    };
+    let at_rest = inside(&rested.state.positions);
+    assert!(
+        at_rest < 0.0,
+        "the rested bodice is in the larger body ({at_rest} m)"
+    );
+    let (state, carried) = carry_state(&rested.setup, &rested.state, &new, &[]);
+    assert_eq!(carried.kept, 2, "{carried:?}");
+    let nearest = inside(&state.positions);
+    println!("nearest to the larger body: at rest {at_rest} m, carried {nearest} m");
+    assert!(
+        nearest > 0.0,
+        "a vertex starts {} mm inside",
+        -nearest * 1000.0
+    );
+    // On the same body nothing moves.
+    let same = build(&engine, &meshes, Cloth::Test);
+    let (state, _) = carry_state(&rested.setup, &rested.state, &same, &[]);
+    assert_eq!(state.positions, rested.state.positions);
 }

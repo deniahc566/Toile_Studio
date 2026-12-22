@@ -20,7 +20,9 @@
 //!   throw it out again. A piece moved as a whole in 2D (`moved`) is found where it was.
 //! - **Body**: a mapped position nearer to the body than its contact distance (a triangle's
 //!   corners are outside a convex body, its middle can be in) is pushed out
-//!   ([`Body::push_out`](crate::Body::push_out)), as the first positions are.
+//!   ([`Body::push_out`](crate::Body::push_out)), as the first positions are. On another body
+//!   (v2 ticket 04: a design's size sets the avatar's measurements) the kept vertices are pushed
+//!   out of it too.
 //! - **Seams** ([`crate::ClothSetup::sewn`] builds the springs again from the new meshes): a new
 //!   spring whose gap did not open (at most [`SEAM_CLOSED`], or the gap of the old spring on the
 //!   same vertex of an unchanged piece) takes that old spring's stiffness (or the full stiffness if
@@ -103,6 +105,13 @@ pub fn carry_state(
         carried.fresh = new.pieces.len();
         return (out, carried);
     }
+    // Another body (v2 ticket 04: a design's size sets the avatar): the vertices of the pieces that
+    // kept their mesh are pushed out of it too.
+    let new_body = match (&old.body, &new.body) {
+        (Some(a), Some(b)) => !std::sync::Arc::ptr_eq(a, b),
+        (None, Some(_)) => true,
+        _ => false,
+    };
     // For the seams: which pieces kept their mesh, and where their vertices were.
     let mut kept_pieces: HashMap<PieceId, (usize, usize)> = HashMap::new();
     for (index, piece) in new.pieces.iter().enumerate() {
@@ -113,7 +122,11 @@ pub fn carry_state(
         let before = &old.pieces[old_index];
         if before.generation == piece.generation && before.slots.len() == piece.slots.len() {
             for (&to, &from) in piece.slots.iter().zip(&before.slots) {
-                out.positions[to as usize] = state.positions[from as usize];
+                let mut position = state.positions[from as usize];
+                if let (Some(body), true) = (&new.body, new_body) {
+                    position = body.push_out(position, new.contacts[to as usize].distance);
+                }
+                out.positions[to as usize] = position;
                 out.velocities[to as usize] = state.velocities[from as usize];
             }
             kept_pieces.insert(piece.piece, (old_index, index));
@@ -128,6 +141,8 @@ pub fn carry_state(
             carried.fresh += 1;
             continue;
         };
+        // The new piece's own triangles, for its vertices far outside the old outline.
+        let mut new_locator: Option<Option<Locator<'_>>> = None;
         carried.mapped += 1;
         for &slot in &piece.slots {
             let [x, y] = new.pattern[slot as usize];
@@ -138,20 +153,36 @@ pub fn carry_state(
             if found.outside {
                 carried.outside += 1;
             }
-            let mix = |values: &[Vec3], weights: [f64; 3]| -> Vec3 {
-                let mut sum = glam::DVec3::ZERO;
-                for (corner, w) in found.corners.iter().zip(weights) {
-                    sum += values[*corner as usize].as_dvec3() * w;
-                }
-                sum.as_vec3()
-            };
+            let mix_old = |values: &[Vec3], weights: [f64; 3]| mix(values, found.corners, weights);
             let slot = slot as usize;
-            let mut position = mix(&state.positions, found.extended);
+            let mut position = mix_old(&state.positions, found.extended);
+            if found.outside {
+                // Far outside the old outline the old triangle's plane goes astray (a sleeve made
+                // 40 cm longer would go on as a cone from its hem): the new cloth there follows
+                // the shape of its first position from the nearest old point instead.
+                let edge = locator.at(found);
+                let far = (q - edge).length();
+                if far > FOLLOW_FROM {
+                    let shape = new_locator
+                        .get_or_insert_with(|| Locator::new(new, piece))
+                        .as_ref()
+                        .and_then(|at| {
+                            let there = at.locate(edge + offset)?;
+                            let first = mix(&new.positions, there.corners, there.extended);
+                            Some(new.positions[slot] - first)
+                        });
+                    if let Some(shape) = shape {
+                        let follow = mix_old(&state.positions, found.nearest) + shape;
+                        let w = ((far - FOLLOW_FROM) / (FOLLOW_FULL - FOLLOW_FROM)).min(1.0) as f32;
+                        position = position.lerp(follow, w);
+                    }
+                }
+            }
             if let Some(body) = &new.body {
                 position = body.push_out(position, new.contacts[slot].distance);
             }
             out.positions[slot] = position;
-            out.velocities[slot] = mix(&state.velocities, found.nearest);
+            out.velocities[slot] = mix_old(&state.velocities, found.nearest);
         }
     }
     for (slot, &pinned) in new.pinned.iter().enumerate() {
@@ -161,6 +192,22 @@ pub fn carry_state(
     }
     out.springs = carry_springs(old, state, new, &out.positions, &kept_pieces);
     (out, carried)
+}
+
+/// Beyond this distance (mm in the pattern) from the old outline, a new vertex starts to follow the
+/// shape of its first position from the nearest old point instead of the plane of the nearest old
+/// triangle; from [`FOLLOW_FULL`] on it follows it alone (v2 ticket 04: a sleeve made longer).
+pub const FOLLOW_FROM: f64 = 20.0;
+/// See [`FOLLOW_FROM`].
+pub const FOLLOW_FULL: f64 = 60.0;
+
+/// The values of the slots `corners`, mixed by `weights`.
+fn mix(values: &[Vec3], corners: [u32; 3], weights: [f64; 3]) -> Vec3 {
+    let mut sum = glam::DVec3::ZERO;
+    for (corner, w) in corners.iter().zip(weights) {
+        sum += values[*corner as usize].as_dvec3() * w;
+    }
+    sum.as_vec3()
 }
 
 /// The new springs with the stiffness they start with (see the module docs).
@@ -314,6 +361,15 @@ impl<'a> Locator<'a> {
             starts,
             items,
         })
+    }
+
+    /// The pattern point nearest to the located point in its triangle (`found.nearest`).
+    fn at(&self, found: Found) -> DVec2 {
+        let mut sum = DVec2::ZERO;
+        for (corner, w) in found.corners.iter().zip(found.nearest) {
+            sum += self.point(*corner) * w;
+        }
+        sum
     }
 
     fn point(&self, slot: u32) -> DVec2 {

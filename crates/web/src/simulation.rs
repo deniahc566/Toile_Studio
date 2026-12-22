@@ -405,8 +405,15 @@ fn outlines(
         .collect()
 }
 
-/// How far each piece moved as a whole between two outlines (all its points by the same step):
-/// the pieces that did, and the step (mm).
+/// How far each piece moved as a whole between two outlines: the pieces that did, and the step
+/// (mm).
+/// - A piece that keeps its points (an edit, ticket 19) moved as a whole if all its points moved
+///   by the same step.
+/// - A piece that was made again (a design's remake, v2 ticket 04: the same piece, new points in
+///   the same order) moved by the step most of its points agree on (the median of the steps of
+///   its outline points, x and y apart): the points that the change did not move tell where the
+///   piece went. A longer sleeve keeps its cap where it was; at another size the layout moves the
+///   pieces right, and the pieces' shapes change about their middle.
 fn moved_pieces(
     before: &[(PieceId, Vec<(PointId, Point)>)],
     after: &[(PieceId, Vec<(PointId, Point)>)],
@@ -415,19 +422,71 @@ fn moved_pieces(
         .iter()
         .filter_map(|(piece, points)| {
             let (_, old) = before.iter().find(|(p, _)| p == piece)?;
-            let mut step: Option<DVec2> = None;
-            for (id, at) in points {
-                let (_, was) = old.iter().find(|(o, _)| o == id)?;
-                let d = DVec2::new(at.x - was.x, at.y - was.y);
-                match step {
-                    None => step = Some(d),
-                    Some(s) if s.distance(d) < 1.0e-6 => {}
-                    Some(_) => return None,
+            let kept = points
+                .iter()
+                .all(|(id, _)| old.iter().any(|(o, _)| o == id));
+            let step = if kept {
+                let mut step: Option<DVec2> = None;
+                for (id, at) in points {
+                    let (_, was) = old.iter().find(|(o, _)| o == id)?;
+                    let d = DVec2::new(at.x - was.x, at.y - was.y);
+                    match step {
+                        None => step = Some(d),
+                        Some(s) if s.distance(d) < 1.0e-6 => {}
+                        Some(_) => return None,
+                    }
                 }
-            }
-            step.filter(|s| s.length() > 1.0e-6).map(|s| (*piece, s))
+                step?
+            } else {
+                remade_step(old, points)?
+            };
+            (step.length() > 1.0e-6).then_some((*piece, step))
         })
         .collect()
+}
+
+/// The step that most outline points of a piece made again agree on (see [`moved_pieces`]): the
+/// median of the steps between its old and new points in outline order, x and y apart. `None`
+/// if the outlines do not have as many points.
+fn remade_step(old: &[(PointId, Point)], new: &[(PointId, Point)]) -> Option<DVec2> {
+    if old.len() != new.len() || old.is_empty() {
+        return None;
+    }
+    let median = |mut values: Vec<f64>| {
+        values.sort_by(f64::total_cmp);
+        let n = values.len();
+        if n % 2 == 1 {
+            values[n / 2]
+        } else {
+            (values[n / 2 - 1] + values[n / 2]) / 2.0
+        }
+    };
+    let dx = old
+        .iter()
+        .zip(new)
+        .map(|((_, a), (_, b))| b.x - a.x)
+        .collect();
+    let dy = old
+        .iter()
+        .zip(new)
+        .map(|((_, a), (_, b))| b.y - a.y)
+        .collect();
+    Some(DVec2::new(median(dx), median(dy)))
+}
+
+/// True if `new` are the seams `old` drafted again: the same seams (by origin) between the same
+/// pieces, in the same order; the points they run between may be others (a design's remake, v2
+/// ticket 04, makes new points; an edit can move a seam's end). The cloth then goes on from its
+/// state: each spring that the change opened starts soft and closes again (`carry_state`).
+fn same_seams_redrafted(old: &[SewnSeam], new: &[SewnSeam]) -> bool {
+    old.len() == new.len()
+        && old.iter().zip(new).all(|(a, b)| {
+            a.origin == b.origin
+                && a.a.piece == b.a.piece
+                && a.b.piece == b.b.piece
+                && a.a.mirrored == b.a.mirrored
+                && a.b.mirrored == b.b.mirrored
+        })
 }
 
 /// The sewn seams (`Engine::sewn_seams`) whose two sides are on pieces of `list`: the project's,
@@ -543,7 +602,17 @@ impl ViewportCanvas {
         let same_avatar = self.sim.cloth.is_none() || self.sim.built_avatar == Some(avatar);
         let same_collision = self.sim.cloth.is_none()
             || self.sim.built_collision == engine.core.borrow().cloth_collision();
-        let same_seams = seams_between(engine, &list) == self.sim.sewn;
+        let sewn = seams_between(engine, &list);
+        let same_seams = sewn == self.sim.sewn;
+        // The same seams, perhaps between other points (v2 ticket 04: a design made again).
+        let seams_follow = same_seams || same_seams_redrafted(&self.sim.sewn, &sewn);
+        let same_pieces = self.sim.cloth.is_some()
+            && seams_follow
+            && list.len() == self.sim.built_from.len()
+            && list
+                .iter()
+                .zip(&self.sim.built_from)
+                .all(|(a, b)| a.same_but_material(b));
         if meshing > 0 {
             "meshing"
         } else if !project.same_body(&avatar)
@@ -551,29 +620,25 @@ impl ViewportCanvas {
             || self.wants_cloth_worker()
         {
             "body"
-        } else if !same_avatar {
+        } else if !same_avatar && !same_pieces {
             "rebuild"
+        } else if !same_avatar {
+            // Another avatar under the same garment (v2 ticket 04: a design's size sets the
+            // avatar's measurements): the cloth goes on from its state, pushed out of the new body.
+            "refabric"
         } else if list == self.sim.built_from && same_seams && same_collision {
             "current"
-        } else if self.sim.cloth.is_some()
+        } else if same_pieces
             && same_collision
-            && same_seams
-            && list.len() == self.sim.built_from.len()
             && list
                 .iter()
                 .zip(&self.sim.built_from)
                 .all(|(a, b)| a.same_but_mesh(b))
         {
-            // The same pieces, placements, fabrics and seams: only meshes changed (ticket 19).
+            // The same pieces, placements, fabrics and seams: only meshes changed (ticket 19), or
+            // a design made its pieces again (v2 ticket 04; the seams between other points).
             "remesh"
-        } else if self.sim.cloth.is_some()
-            && same_seams
-            && list.len() == self.sim.built_from.len()
-            && list
-                .iter()
-                .zip(&self.sim.built_from)
-                .all(|(a, b)| a.same_but_material(b))
-        {
+        } else if same_pieces {
             // The same pieces, placements and seams: a fabric, a grainline, a layer or the cloth
             // collision changed, perhaps with a mesh too (tickets 30 and 46). The cloth goes on
             // from its state the same way.
@@ -990,5 +1055,89 @@ mod tests {
         assert_eq!(moved.len(), 1);
         assert_eq!(moved[0].0, PieceId(1));
         assert!(moved[0].1.distance(DVec2::new(20.0, -5.0)) < 1e-12);
+    }
+
+    #[test]
+    fn a_piece_made_again_moved_by_the_step_most_of_its_points_agree_on() {
+        let outline = |first: u64, points: &[(f64, f64)]| {
+            points
+                .iter()
+                .enumerate()
+                .map(|(i, &(x, y))| (PointId(first + i as u64), Point::new(x, y)))
+                .collect::<Vec<_>>()
+        };
+        // A sleeve (top, cap ends, hem ends) made longer: new points; the cap stays.
+        let short = outline(
+            1,
+            &[
+                (0.0, 0.0),
+                (180.0, 120.0),
+                (160.0, 180.0),
+                (-160.0, 180.0),
+                (-180.0, 120.0),
+            ],
+        );
+        let long = outline(
+            10,
+            &[
+                (0.0, 0.0),
+                (180.0, 120.0),
+                (120.0, 580.0),
+                (-120.0, 580.0),
+                (-180.0, 120.0),
+            ],
+        );
+        let before = [(PieceId(1), short.clone())];
+        assert!(moved_pieces(&before, &[(PieceId(1), long.clone())]).is_empty());
+        // At another size the layout moved it 40 mm right and it got wider about its middle.
+        let wider = outline(
+            20,
+            &[
+                (40.0, 0.0),
+                (230.0, 125.0),
+                (210.0, 185.0),
+                (-130.0, 185.0),
+                (-150.0, 125.0),
+            ],
+        );
+        let moved = moved_pieces(&before, &[(PieceId(1), wider)]);
+        assert_eq!(moved.len(), 1);
+        assert!(
+            moved[0].1.distance(DVec2::new(40.0, 5.0)) < 1e-12,
+            "{:?}",
+            moved[0].1
+        );
+        // Not as many points: no step.
+        assert_eq!(remade_step(&short, &long[..4]), None);
+    }
+
+    #[test]
+    fn the_same_seams_between_other_points_are_redrafted_seams() {
+        use toile_engine::{EdgeSpan, SeamId, SeamOrigin};
+        let span = |piece: u64, from: u64, to: u64| EdgeSpan {
+            piece: PieceId(piece),
+            from: PointId(from),
+            to: PointId(to),
+            mirrored: false,
+        };
+        let seam = |id: u64, a: EdgeSpan, b: EdgeSpan| SewnSeam {
+            a,
+            b,
+            reversed: true,
+            origin: SeamOrigin::Project(SeamId(id)),
+        };
+        let old = [seam(5, span(1, 1, 2), span(2, 3, 4))];
+        let remade = [seam(5, span(1, 11, 12), span(2, 13, 14))];
+        assert!(same_seams_redrafted(&old, &remade));
+        // Another seam, another piece, or one seam more: not the same seams.
+        assert!(!same_seams_redrafted(
+            &old,
+            &[seam(6, span(1, 11, 12), span(2, 13, 14))]
+        ));
+        assert!(!same_seams_redrafted(
+            &old,
+            &[seam(5, span(1, 11, 12), span(3, 13, 14))]
+        ));
+        assert!(!same_seams_redrafted(&old, &[remade[0], remade[0]]));
     }
 }
