@@ -8,7 +8,7 @@
     "xuongmaychipi": {"title": "Rập may áo thun nam nữ", "url": "https://xuongmaychipi.com/rap-may-ao-thun-nam-nu/", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"}
   },
   "options": [
-    {"name": "sleeveLength", "min": "bust / 10 + 6", "max": 30, "default": 18}
+    {"name": "sleeveLength", "min": "bust / 10 + 6", "max": 30, "default": 18, "handle": {"edge": "sleeve.hem"}}
   ],
   "values": [
     {"name": "sleeveHemHalf", "value": "sleeveHalfWidth - 1.5", "source": {"ref": "assumed", "note": "a short sleeve narrows 1.5 cm at the hem"}}

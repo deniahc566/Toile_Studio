@@ -9,7 +9,7 @@
   },
   "measurements": ["armLength"],
   "options": [
-    {"name": "sleeveLength", "min": "armLength * 0.55", "max": "armLength * 0.85", "default": "armLength * 0.7"}
+    {"name": "sleeveLength", "min": "armLength * 0.55", "max": "armLength * 0.85", "default": "armLength * 0.7", "handle": {"edge": "sleeve.hem"}}
   ],
   "values": [
     {"name": "sleeveHemHalf", "value": "bust / 10 + 2", "source": {"ref": "assumed", "note": "between a short and a long sleeve"}}

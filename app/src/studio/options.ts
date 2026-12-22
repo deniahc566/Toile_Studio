@@ -3,9 +3,14 @@
 // Nothing selected: the design's options. A design made from a template (ticket 01) has its size
 // and its template's options (fit, lengths, sleeve), then the fabric of all its pieces; each
 // change is one command that makes its pieces again (one undo step). A project without such a
-// design (the sample bodice, an older file) has the fabric only. A piece tapped in the 3D view is
-// the selected part: its fabric.
-import { detailOptions, setDetailOption, setOption, shownDesign, templateText } from '../design/design.js';
+// design (the sample bodice, an older file) has the fabric only.
+//
+// A part of the design selected (v2 ticket 08: tapped on the 3D garment, design/parts.ts): the
+// body has the template's options, a part of a detail its style (the other details of its attach
+// point) and its detail's options; then the fabric of the selected pieces. Other selected pieces
+// have their fabric only.
+import { detailName, detailOptions, setDetail, setDetailOption, setOption, shownDesign, templateText } from '../design/design.js';
+import { partName, partOfSelection, type Part, type PartKind } from '../design/parts.js';
 import { commonFabric, fabricTypeHeading, presetName } from '../fabric/fabric.js';
 import type { Command, DesignSnapshot, FabricPreset, OptionValue, PieceSnapshot, ProjectSnapshot, SizeChart } from '../generated/toile_web.js';
 import { t } from '../i18n/i18n.svelte.js';
@@ -24,6 +29,8 @@ export interface OptionsHost {
   dispatch: (command: Command) => unknown;
   /** The sliders of number options (v2 ticket 04): live edits with coarse meshes while they move. */
   slider?: LiveSlider;
+  /** Selects the pieces of a part of the shown design again (after its style made new ones). */
+  selectPart?: (kind: PartKind) => void;
 }
 
 /** The size and the template's options of a design whose pieces follow its recipe (ticket 01). */
@@ -130,10 +137,44 @@ export function fabricOption(host: OptionsHost, pieces: readonly PieceSnapshot[]
   };
 }
 
-/** The toolbar's subject: the selected pieces, else the design (the whole project). */
+/** The options of a part of a design in the toolbar; a detail's number options after the second go to More. */
+export function partOptions(host: OptionsHost, design: DesignSnapshot, part: Part): ToolbarOption[] {
+  const all = designOptions(host, design);
+  const attach = part.attach;
+  if (!attach) return all.filter((option) => option.id.startsWith('option:'));
+  const style: SelectOption = {
+    kind: 'select',
+    id: 'style',
+    label: t('part.style'),
+    value: attach.detail ?? '',
+    items: attach.offered.map((id) => ({ value: id, label: detailName(id) })),
+    onchange: (next) => {
+      if (next === attach.detail) return;
+      host.dispatch(setDetail(design, attach.kind, next));
+      host.selectPart?.(attach.kind);
+    },
+  };
+  const own = all.filter((option) => option.id.startsWith(`detail:${attach.kind}:`));
+  return [style, ...own.map((option, i) => ({ ...option, more: i >= 2 }))];
+}
+
+/** The toolbar's subject: the selected part or pieces, else the design (the whole project). */
 export function studioSubject(host: OptionsHost): ToolbarSubject {
   const { selected, project } = host;
   if (selected.length > 0) {
+    const shown = shownDesign(project.designs);
+    const part = partOfSelection(
+      shown,
+      selected.map((piece) => piece.id),
+    );
+    if (shown && part) {
+      const whole = selected.length === part.pieces.length;
+      return {
+        kind: 'part',
+        title: whole ? partName(part.kind) : selected.length === 1 ? selected[0].name : t('toolbar.selectedPieces', { count: selected.length }),
+        options: [...partOptions(host, shown, part), fabricOption(host, selected)],
+      };
+    }
     return {
       kind: 'part',
       title: selected.length === 1 ? selected[0].name : t('toolbar.selectedPieces', { count: selected.length }),

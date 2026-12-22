@@ -61,6 +61,7 @@ use wasm_bindgen::prelude::*;
 use crate::cloth::Cloth;
 use crate::cloth_drag::ClothHand;
 use crate::cpu_cloth::{CpuCloth, WorkerLink};
+use crate::garment::Spots;
 use crate::{Engine, ViewportCanvas, message_error, to_js};
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -141,6 +142,8 @@ pub(crate) struct Simulation {
     built_collision: bool,
     /// The pointer's pick and drag (ticket 17, `cloth_drag.rs`).
     pub(crate) hand: ClothHand,
+    /// The handles and attach places on the cloth (v2 ticket 08, `garment.rs`).
+    pub(crate) spots: Spots,
     /// The outline points of the cloth's pieces when it was built (ticket 19: a piece moved as a
     /// whole in 2D is found where it was).
     outlines: Vec<(PieceId, Vec<(PointId, Point)>)>,
@@ -587,7 +590,18 @@ impl ViewportCanvas {
         if !setup.is_empty() {
             let carried = carried.filter(|(state, _)| state.is_finite());
             let uvs = crate::look::cloth_uvs(&engine.core.borrow(), &setup);
+            let spots = {
+                let core = engine.core.borrow();
+                let positions = carried
+                    .as_ref()
+                    .map_or(&setup.positions, |(state, _)| &state.positions);
+                Spots::new(&core, &setup, positions, |piece| {
+                    let placement = core.piece(piece)?.placement()?;
+                    Some(placement.arrangement_point(&self.avatar)?.normal)
+                })
+            };
             let cloth = self.new_cloth(setup, carried.as_ref().map(|(state, _)| state))?;
+            self.sim.spots = spots;
             info.carried = carried.map(|(_, carried)| carried.into());
             self.renderer
                 .set_cloth(&self.gpu.device, Some(cloth.buffers()), self.palette.cloth);
@@ -752,6 +766,7 @@ impl ViewportCanvas {
         self.sim.epoch += 1;
         *self.sim.carry.borrow_mut() = Carry::None;
         self.sim.hand = ClothHand::default();
+        self.sim.spots = Spots::default();
         if !self.sim.built_from.is_empty() {
             self.sim.built_from.clear();
             self.placed.invalidate();
@@ -776,10 +791,14 @@ impl ViewportCanvas {
     /// did (true: draw it), and sends the next step unless two are out.
     pub fn step_cloth(&mut self) -> bool {
         let holds = self.sim.holds();
-        self.sim
-            .cloth
-            .as_mut()
-            .is_some_and(|cloth| cloth.advance(&self.gpu, holds))
+        let Some(cloth) = &mut self.sim.cloth else {
+            return false;
+        };
+        let stepped = cloth.advance(&self.gpu, holds);
+        if stepped {
+            self.sim.spots.follow(cloth, &self.gpu);
+        }
+        stepped
     }
 
     /// The cloth's frame count and the last motion reading (it picks up a reading that came

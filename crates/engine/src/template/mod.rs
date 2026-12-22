@@ -49,6 +49,7 @@
 mod detail;
 mod eval;
 pub mod expr;
+mod handle;
 mod sizes;
 
 use std::collections::{BTreeMap, HashMap};
@@ -59,11 +60,13 @@ use serde_json::{Map, Value};
 use toile_avatar::Measurement;
 
 pub use detail::{DETAIL_FORMAT, DETAIL_FORMAT_VERSION, Detail, detail, details, offered};
+pub(crate) use eval::reflect;
 pub use eval::{
     Drafted, DraftedPiece, DraftedSeam, DraftedSide, OptionValue, ResolvedOption,
     ResolvedOptionKind, Step, StepValue,
 };
 pub use expr::{Expr, MathError, SyntaxError};
+pub use handle::HandleDef;
 pub use sizes::{SIZE_CHART_FORMAT, SizeChart, SizeValue, size_chart, size_charts};
 
 /// The `format` of a template file.
@@ -435,6 +438,8 @@ pub struct Template {
     pub seams: Vec<SeamDef>,
     /// Where details attach (ticket 05).
     pub attach: Vec<AttachDef>,
+    /// The handles of the number options on the garment (v2 ticket 08).
+    pub handles: Vec<HandleDef>,
     /// The file's JSON, kept to add details to it ([`Template::with_details`]).
     pub(crate) json: Value,
     /// The dependency graph's nodes in an order where each comes after the ones it uses.
@@ -498,6 +503,7 @@ impl Template {
         let pieces = builder.pieces(root.array("pieces")?, &points)?;
         let seams = builder.seams(root.optional_array("seams")?, &pieces)?;
         let attach = attach_points(root.optional_array("attach")?, &values, &pieces)?;
+        let handles = handle::parse(root.optional_array("options")?, &pieces)?;
         root.no_other(&[
             "format",
             "formatVersion",
@@ -525,6 +531,7 @@ impl Template {
             pieces,
             seams,
             attach,
+            handles,
             json: value.clone(),
             order: Vec::new(),
             names: HashMap::new(),
@@ -689,7 +696,7 @@ impl Builder<'_> {
                         .filter(|s| *s > 0.0)
                         .ok_or_else(|| format_error(format!("{at}.step"), "a number above 0"))?,
                 };
-                fields.no_other(&["name", "min", "max", "default", "step"])?;
+                fields.no_other(&["name", "min", "max", "default", "step", "handle"])?;
                 OptionKind::Number {
                     min,
                     max,

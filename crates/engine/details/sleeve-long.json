@@ -9,7 +9,7 @@
   },
   "measurements": ["armLength"],
   "options": [
-    {"name": "sleeveLength", "min": 40, "max": 70, "default": "armLength"}
+    {"name": "sleeveLength", "min": 40, "max": 70, "default": "armLength", "handle": {"edge": "sleeve.hem"}}
   ],
   "values": [
     {"name": "sleeveHemHalf", "value": "bust / 10 + 1", "source": {"ref": "assumed", "note": "the cuff opening: Vn/10 + 1"}}

@@ -16,6 +16,13 @@
 // - Another pointer that goes down lets the cloth go: a second finger then pinches with the first
 //   one; the pen makes the finger a palm.
 //
+// Tap or drag (v2 ticket 08, where a tap selects a part of the garment: tapSelects, the design
+// editor). One rule for the mouse, a finger and the pen: a press that stays within the slop of
+// where it went down (5 CSS px; a finger 10), with no second pointer, is a tap; it selects the part
+// under it, or clears the selection where there is none. A press that moves farther is a drag:
+// from the cloth it pulls the cloth, from beside it it turns the camera. So a press on the cloth
+// waits for one or the other before it takes the cloth: a tap leaves the drape as it is.
+//
 // No DOM: tests give plain objects.
 import type { PointerRoute, PointerSink } from '../input/pointer-policy.svelte.js';
 import type { ArrangeCanvas, ArrangeInput, ArrangePointer } from './arrange-input.js';
@@ -27,6 +34,8 @@ export interface ClothDragCanvas {
   pickCloth(x: number, y: number, tolerance: number): Promise<void>;
   /** True if the cloth is under the last pickCloth point: the drag starts. */
   takeCloth(): boolean;
+  /** The piece of the cloth under the last pickCloth point, without taking it (v2 ticket 08). */
+  clothHit(): number | null | undefined;
   dragClothTo(x: number, y: number): boolean;
   releaseCloth(): void;
 }
@@ -49,6 +58,8 @@ export interface ViewportInputHost {
   guard(run: () => void): void;
   /** What a drag does changed (the cursor). */
   changed(): void;
+  /** True where a tap on the cloth selects (the design editor, v2 ticket 08). */
+  tapSelects?(): boolean;
 }
 
 /** How far (CSS px) the cloth can be from a press that is just beside it. */
@@ -72,6 +83,10 @@ interface Press {
   mode: Mode;
   /** It moved more than the tap slop, or another pointer went down: not a tap. */
   moved: boolean;
+  /** On the cloth of this piece, not taken yet: a tap selects it, a drag takes the cloth. */
+  hit?: number;
+  /** The up of a tap whose pick is not back yet. */
+  tapped?: ViewportPointer;
 }
 
 export class ViewportInput implements PointerSink<ViewportPointer> {
@@ -123,7 +138,12 @@ export class ViewportInput implements PointerSink<ViewportPointer> {
     const slop = p.pointerType === 'touch' ? TOUCH_TAP_SLOP : TAP_SLOP;
     if (!press.moved && Math.hypot(p.x - press.down.x, p.y - press.down.y) > slop) press.moved = true;
     const canvas = this.#host.canvas();
-    if (press.mode === 'camera') {
+    if (press.mode === 'pick' && press.hit !== undefined && press.moved && canvas) {
+      // Not a tap: the drag takes the cloth where the press went down.
+      press.hit = undefined;
+      this.#take(press, canvas);
+      this.#host.changed();
+    } else if (press.mode === 'camera') {
       this.#navigation.pointerMove(p);
     } else if (press.mode === 'cloth' && canvas) {
       this.#host.guard(() => void canvas.dragClothTo(p.x, p.y));
@@ -184,7 +204,12 @@ export class ViewportInput implements PointerSink<ViewportPointer> {
     }
     // A pick on its way decides when it comes back (see #picked). A press that did not move is a tap.
     if (!cancelled && !press.moved && canvas && (press.mode === 'camera' || press.mode === 'pick')) {
-      this.#host.guard(() => this.#host.arrange()?.tap(canvas, p));
+      if (press.mode === 'pick' && this.#selects()) {
+        if (press.hit !== undefined) this.#tapCloth(canvas, press.hit, p);
+        else press.tapped = p; // the piece is known when the pick is back
+      } else {
+        this.#host.guard(() => this.#host.arrange()?.tap(canvas, p));
+      }
     }
     if (cancelled && press.mode === 'pick') press.mode = 'none';
     this.#host.changed();
@@ -227,30 +252,61 @@ export class ViewportInput implements PointerSink<ViewportPointer> {
     read.then(done, done);
   }
 
+  /** The press on a pick that is back takes the cloth, or moves the camera. */
+  #take(press: Press, canvas: ArrangeCanvas & ClothDragCanvas) {
+    const moved = press.last.x !== press.down.x || press.last.y !== press.down.y;
+    let taken = false;
+    this.#host.guard(() => (taken = canvas.takeCloth()));
+    if (taken) {
+      press.mode = 'cloth';
+      if (moved) this.#host.guard(() => void canvas.dragClothTo(press.last.x, press.last.y));
+      this.#host.clothMoved();
+    } else if (this.#navigation.pointerDown(press.down)) {
+      press.mode = 'camera';
+      if (moved) this.#navigation.pointerMove(press.last);
+    } else {
+      press.mode = 'none';
+    }
+  }
+
+  #selects(): boolean {
+    return this.#host.tapSelects?.() ?? false;
+  }
+
+  /** The piece of the cloth under the pick, or null. */
+  #clothHit(canvas: ClothDragCanvas): number | null {
+    let hit: number | null | undefined;
+    this.#host.guard(() => (hit = canvas.clothHit()));
+    return typeof hit === 'number' ? hit : null;
+  }
+
+  /** A tap on the cloth of `piece`: the pick is over. */
+  #tapCloth(canvas: ArrangeCanvas & ClothDragCanvas, piece: number, p: ViewportPointer) {
+    this.#host.guard(() => canvas.releaseCloth());
+    this.#host.guard(() => this.#host.arrange()?.tapPiece(piece, p));
+  }
+
   /** The cloth came back from the GPU: the press takes it, or moves the camera. */
   #picked(press: Press, canvas: ArrangeCanvas & ClothDragCanvas) {
     // Let go meanwhile (another pointer, Esc), or the canvas changed.
     if (press.mode !== 'pick' || this.#host.canvas() !== canvas) return;
     const current = this.#presses.get(press.down.pointerId) === press;
-    const moved = press.last.x !== press.down.x || press.last.y !== press.down.y;
     if (current) {
-      let taken = false;
-      this.#host.guard(() => (taken = canvas.takeCloth()));
-      if (taken) {
-        press.mode = 'cloth';
-        if (moved) this.#host.guard(() => void canvas.dragClothTo(press.last.x, press.last.y));
-        this.#host.clothMoved();
-      } else if (this.#navigation.pointerDown(press.down)) {
-        press.mode = 'camera';
-        if (moved) this.#navigation.pointerMove(press.last);
-      } else {
-        press.mode = 'none';
-      }
+      const hit = this.#selects() && !press.moved ? this.#clothHit(canvas) : null;
+      if (hit !== null) press.hit = hit;
+      else this.#take(press, canvas);
     } else {
       // It ended before the answer came. A quick drag beside the cloth still orbits; on the cloth
       // it is over. (With another press now, the canvas's pick may be that press's: leave it.)
       press.mode = 'none';
       if (this.#presses.size === 0) {
+        if (press.tapped) {
+          const hit = this.#clothHit(canvas);
+          if (hit !== null) this.#tapCloth(canvas, hit, press.tapped);
+          else this.#host.guard(() => this.#host.arrange()?.tap(canvas, press.tapped!));
+          this.#host.changed();
+          return;
+        }
         let taken = false;
         this.#host.guard(() => (taken = canvas.takeCloth()));
         if (taken) {

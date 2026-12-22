@@ -211,6 +211,9 @@ pub struct AttachSnapshot {
     pub offered: Vec<String>,
     /// The options of the detail on it.
     pub options: Vec<ResolvedOption>,
+    /// The design's pieces that the detail adds: the part of the garment that it is (v2 ticket
+    /// 08; the design's other pieces are its body).
+    pub pieces: Vec<PieceId>,
 }
 
 impl Design {
@@ -681,6 +684,23 @@ impl Project {
                     (true, Some(recipe)) => resolved_options(recipe).unwrap_or_default(),
                     _ => (Vec::new(), Vec::new()),
                 };
+                let attach = attach
+                    .into_iter()
+                    .map(|mut point| {
+                        let keys = point
+                            .detail
+                            .as_deref()
+                            .and_then(detail_def)
+                            .map_or(&[][..], |def| def.piece_keys.as_slice());
+                        point.pieces = design
+                            .pieces
+                            .iter()
+                            .filter(|p| p.key.as_ref().is_some_and(|k| keys.contains(k)))
+                            .map(|p| p.piece)
+                            .collect();
+                        point
+                    })
+                    .collect();
                 DesignSnapshot {
                     id: design.id,
                     name: design.name.clone(),
@@ -949,6 +969,7 @@ fn resolved_options(recipe: &Recipe) -> Option<(Vec<ResolvedOption>, Vec<AttachS
                     .filter(|o| names.contains(&o.name))
                     .cloned()
                     .collect(),
+                pieces: Vec::new(),
             }
         })
         .collect();
@@ -966,6 +987,10 @@ fn bounds<'a>(pieces: impl Iterator<Item = &'a Piece>) -> Option<Rect> {
         max: Point::new(a.max.x.max(b.max.x), a.max.y.max(b.max.y)),
     })
 }
+
+mod handles;
+
+pub use handles::{DesignHandle, DesignPlace};
 
 #[cfg(test)]
 mod tests;

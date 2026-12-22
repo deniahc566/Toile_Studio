@@ -8,7 +8,7 @@
     "xuongmaychipi": {"title": "Rập may áo thun nam nữ", "url": "https://xuongmaychipi.com/rap-may-ao-thun-nam-nu/", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"}
   },
   "options": [
-    {"name": "sleeveLength", "min": "capHeight + 1", "max": "capHeight + 6", "default": "capHeight + 3"}
+    {"name": "sleeveLength", "min": "capHeight + 1", "max": "capHeight + 6", "default": "capHeight + 3", "handle": {"edge": "sleeve.hem"}}
   ],
   "values": [
     {"name": "sleeveHemHalf", "value": "sleeveHalfWidth - 1", "source": {"ref": "assumed", "note": "a cap sleeve hugs the upper arm"}}

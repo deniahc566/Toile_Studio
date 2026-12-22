@@ -52,6 +52,8 @@ function placeholders(text: string, plurals = true): string[] {
 
 /** Texts that are the same in both languages: names of products, formats and languages, numbers and units. */
 const SAME = new Set([
+  'handle.value',
+  'handle.label',
   'language.en',
   'language.vi',
   'preset.denim.name',

@@ -119,6 +119,9 @@ pub struct DraftedPiece {
     /// The library fabric (a preset key).
     pub fabric: Option<String>,
     pub placement: Option<Placement>,
+    /// Where the template's origin (x = 0, y = 0) is on this laid out piece, mm: a point minus
+    /// this is the point in the template's frame (v2 ticket 08: how a handle's edge moves).
+    pub origin: Point,
 }
 
 /// One side of a drafted seam: the span of a piece's outline from point index `from` to `to` in
@@ -604,6 +607,7 @@ impl Template {
             }
         }
         let mut drafted = DraftedPiece {
+            origin: Point::default(),
             key: key.to_owned(),
             piece: piece.key.clone(),
             mirror: false,
@@ -766,7 +770,7 @@ fn mirror_piece(piece: &mut DraftedPiece) {
 }
 
 /// The reflection of `p` across the line through `a` and `b`.
-fn reflect(p: Point, a: Point, b: Point) -> Point {
+pub(crate) fn reflect(p: Point, a: Point, b: Point) -> Point {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let length2 = dx * dx + dy * dy;
     let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2;
@@ -807,6 +811,7 @@ fn layout(pieces: &mut [DraftedPiece]) {
             shift(a);
             shift(b);
         }
+        piece.origin = delta;
         cursor += max.x - min.x + LAYOUT_GAP;
     }
 }
@@ -814,6 +819,7 @@ fn layout(pieces: &mut [DraftedPiece]) {
 /// cm → mm for the geometry (the allowances and placements are in mm already).
 fn scale(piece: &mut DraftedPiece, factor: f64) {
     let s = |p: &mut Point| *p = Point::new(p.x * factor, p.y * factor);
+    s(&mut piece.origin);
     for (_, p) in &mut piece.points {
         s(p);
     }

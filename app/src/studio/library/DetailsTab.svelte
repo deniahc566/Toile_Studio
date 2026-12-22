@@ -1,19 +1,76 @@
 <!--
-The Details tab of the library (v2 ticket 05): the necklines and the sleeves that fit the design
-(ticket 08 adds drag and drop onto the 3D garment; here a tap applies). Each group is an attach
+The Details tab of the library (v2 ticket 05): the necklines and the sleeves that fit the design.
+A tap applies one; a drag takes it onto the 3D garment (v2 ticket 08, DetailDrag). With a finger
+or the pen, a drag up or down scrolls the list, a drag to the side takes the detail. Each group is
+an attach
 point of the design's template: the details that fit it, the one that is on it, and Remove. A tap
 on a detail puts it on the design; the engine makes the pieces again (one undo step), the seams sew
 themselves. The detail's options are in the toolbar.
 -->
 <script lang="ts">
   import { Button } from '@toile/ui';
+  import { onDestroy } from 'svelte';
   import type { EngineStore } from '../../engine.svelte.js';
   import { attachName, detailName, setDetail, shownDesign } from '../../design/design.js';
   import { t } from '../../i18n/i18n.svelte.js';
+  import type { DetailDrag } from '../detail-drag.svelte.js';
   import DetailGlyph from './DetailGlyph.svelte';
   import LaterTab from './LaterTab.svelte';
 
-  let { engine }: { engine: EngineStore } = $props();
+  let { engine, drag }: { engine: EngineStore; drag?: DetailDrag } = $props();
+
+  /** The press on a detail, and whether it became a drag. */
+  let press: { detail: string; kind: string; pointerId: number; x: number; y: number; dragging: boolean } | null = null;
+  /** The click that follows a drag is not a tap. */
+  let dragged = false;
+
+  function down(event: PointerEvent, detail: string, kind: string) {
+    dragged = false;
+    if (!drag || press || event.button !== 0 || !event.isPrimary) return;
+    press = { detail, kind, pointerId: event.pointerId, x: event.clientX, y: event.clientY, dragging: false };
+    // On the window: a quick move leaves the button before the drag starts.
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+  }
+
+  const up = (event: PointerEvent) => end(event, true);
+  const cancel = (event: PointerEvent) => end(event, false);
+
+  function move(event: PointerEvent) {
+    if (!press || !drag || event.pointerId !== press.pointerId) return;
+    if (!press.dragging) {
+      const [dx, dy] = [event.clientX - press.x, event.clientY - press.y];
+      // A mouse drags in any direction; a finger or the pen to the side (up and down scrolls).
+      const starts = event.pointerType === 'mouse' ? Math.hypot(dx, dy) > 6 : Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy);
+      if (!starts) return;
+      press.dragging = dragged = true;
+      window.addEventListener('keydown', escape, true);
+    }
+    drag.move({ detail: press.detail, kind: press.kind, x: event.clientX, y: event.clientY });
+  }
+
+  function end(event: PointerEvent | null, drop: boolean) {
+    if (!press || (event && event.pointerId !== press.pointerId)) return;
+    const was = press;
+    press = null;
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', cancel);
+    window.removeEventListener('keydown', escape, true);
+    if (!was.dragging) return;
+    if (drop && event) drag?.drop(event.clientX, event.clientY);
+    else drag?.cancel();
+  }
+
+  function escape(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    end(null, false);
+  }
+
+  onDestroy(() => end(null, false));
 
   const design = $derived(shownDesign(engine.snapshot?.project?.designs ?? []));
   const groups = $derived(design?.live ? design.attach.filter((a) => a.offered.length > 0) : []);
@@ -48,8 +105,10 @@ themselves. The detail's options are in the toolbar.
               class="item tl-focusable"
               aria-pressed={group.detail === id}
               data-detail={id}
+              onpointerdown={(event) => down(event, id, group.kind)}
               onclick={() => {
-                if (group.detail !== id) engine.dispatch(setDetail(design, group.kind, id));
+                if (dragged) dragged = false;
+                else if (group.detail !== id) engine.dispatch(setDetail(design, group.kind, id));
               }}
             >
               <span class="glyph"><DetailGlyph {id} /></span>
@@ -104,6 +163,11 @@ themselves. The detail's options are in the toolbar.
     border: 1px solid var(--line);
     border-radius: var(--radius-md);
     cursor: pointer;
+    /* Up and down scrolls the list; to the side, the drag is ours. */
+    touch-action: pan-y;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
     transition:
       border-color var(--duration-fast) var(--easing-standard),
       transform var(--duration-fast) var(--easing-out);
