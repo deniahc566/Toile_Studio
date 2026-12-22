@@ -4,11 +4,12 @@
 // reference picture (scripts/references/) by its 64 × 64 averages, so another machine's rounding
 // passes; the ghost mannequin on a transparent background (the alpha, and no dark or light rim);
 // and the turn as a video that the browser plays. Then the same front, back and side with WebGL2
-// (the cloth on the CPU), against the same references.
+// (the cloth on the CPU), against the same references, at touch density with a share sheet.
 // UPDATE_REFERENCES=1 writes the references from the WebGPU pictures.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { targetProblems } from './browser-test-window.mjs';
 
 const CANVAS_3D = 'canvas[aria-label="3D view canvas"]';
 const REFERENCES = new URL('./references/', import.meta.url);
@@ -294,15 +295,27 @@ export async function mockupChecks(h) {
     await context.close();
   });
 
-  await check('Export mockup images (v2 ticket 10), WebGL2: front, back and side are as the WebGPU references', async () => {
-    const opened = await openPlain(undefined, { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  await check('Export mockup images (v2 ticket 10), WebGL2, touch: front, back and side are as the WebGPU references; the targets are 44 px and 8 px apart; Share gives every file to the share sheet at once', async () => {
+    // A share sheet that records the files (the test browser has none).
+    const sheet = () => {
+      Object.defineProperty(navigator, 'canShare', { value: () => true });
+      Object.defineProperty(navigator, 'share', { value: async ({ files }) => void (window.__shared = files.map((file) => file.name)) });
+    };
+    const opened = await openPlain(sheet, { viewport: { width: 1366, height: 1024 }, deviceScaleFactor: 1, hasTouch: true });
     const { context, page } = opened;
     await page.waitForFunction(() => window.__toile?.graphics === 'webgl2', null, { timeout: 15_000 });
     await openTShirt(opened);
     const dialog = await openExport(page, 'Export mockup images', 'Export mockup images');
+    assert.deepEqual(await targetProblems(page, '[role="dialog"]'), [], 'the options');
     await dialog.getByRole('radio', { name: '1024 px' }).click();
     await dialog.getByRole('button', { name: 'Make images' }).click();
     await dialog.getByText('3 images are ready.').waitFor({ timeout: 300_000 });
+    assert.deepEqual(await targetProblems(page, '[role="dialog"]'), [], 'the result');
+    await axe(page, 'the mockup images, touch');
+    await shot(page, 'mockup-images-touch');
+    await dialog.getByRole('button', { name: 'Share', exact: true }).click();
+    const shared = await page.waitForFunction(() => window.__shared);
+    assert.deepEqual((await shared.jsonValue()).map((name) => name.replace(/^.* - /, '')), ['Front.png', 'Back.png', 'Side.png']);
     const files = unzip(await downloaded(page, dialog, 'Download zip'));
     const views = {};
     for (const [i, file] of files.entries()) {

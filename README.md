@@ -1049,6 +1049,16 @@ Advanced › How it is drafted shows the steps of a template design beside its p
 - **A new template or detail** needs `designValue.*`, `designPiece.*` and `designEdge.*` texts in both catalogs, point names of 1 to 3 letters, and its notes in `app/src/drafting/notes.ts`. The tests fail otherwise.
 - **Tests:** `design/steps/tests.rs`, `Drafting.test.ts`, `browser-test-drafting.mjs` (`ONLY="ticket 14"`).
 
+## Mockup images and the 360° video (v2, ticket 10)
+
+Export › Export mockup images and Export › Export 360° video, in the design editor (`app/src/mockup/`, loaded when the menu item asks for it).
+
+- **A still** is drawn by `ViewportRenderer::render_still` (`crates/render/src/still.rs`) with the view's own draw code into targets of its own, so the view does not change and a new thing that the view draws is in the mockups too. Transparent stills have straight alpha. Inside faces are darker (the ghost mannequin). JavaScript: `ViewportCanvas.mockupFraming`, `renderMockup` (poll the returned `MockupRead`), `endMockups` (`crates/web/src/mockup.rs`).
+- **The export** (`render.ts`, `images.ts`, `video/turntable.ts`) waits for the cloth to be at rest, takes one camera distance for the set, and draws each image. Colorways are put on for the draw only.
+- **Files:** PNG; several go to the share sheet on a touch device, else into one zip (`zip.ts`). The video is encoded frame by frame with WebCodecs, MP4 (H.264) else WebM (`video/`; both writers are our own).
+- **The browser check** compares front, back and side with `app/scripts/references/` on WebGPU and WebGL2: `ONLY="v2 ticket 10"`; `UPDATE_REFERENCES=1` writes the references again after a change of the look, the avatar or the T-shirt.
+- Safari was not run; the avatar has no poses (see the ticket's Result).
+
 ## Input rules (Apple Pencil, touch, mouse)
 
 `app/src/input/pointer-policy.svelte.ts` decides for every canvas pointer before a tool or navigation sees it. One `InputSession` (made in `App.svelte`) is shared by all canvases.

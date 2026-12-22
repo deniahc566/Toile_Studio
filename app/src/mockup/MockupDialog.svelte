@@ -305,7 +305,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
 
 <style>
   :global(.tl-dialog.mockup-dialog) {
-    width: 520px;
+    width: 560px;
     max-height: calc(100dvh - 32px);
     overflow: auto;
   }
