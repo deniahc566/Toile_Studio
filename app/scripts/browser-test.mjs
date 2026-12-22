@@ -1655,6 +1655,7 @@ try {
 
   // ---- v2: the home screen and the design editor (ticket 03) ----
   await (await import('./browser-test-home.mjs')).homeChecks({ check, browser, url, axe, shot });
+  await (await import('./browser-test-templates.mjs')).templateChecks({ check, browser, url, axe, shot }); // v2 ticket 06
 
   // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
   await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });

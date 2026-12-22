@@ -109,6 +109,8 @@ pub struct DraftedPiece {
     pub curves: Vec<Option<(Point, Point)>>,
     /// The fold segment's index.
     pub fold: Option<usize>,
+    /// The darts: the indices of the start, apex and end points, in outline order.
+    pub darts: Vec<[usize; 3]>,
     /// The seam allowance of the piece, mm, and of single segments (by index).
     pub allowance: f64,
     pub segment_allowances: Vec<(usize, f64)>,
@@ -213,6 +215,23 @@ impl State<'_> {
                 EvalError::Name(name) => error(at, TemplateErrorKind::UnknownName(name)),
                 EvalError::Math(math) => error(at, TemplateErrorKind::Math(math)),
             })
+    }
+
+    /// True if the piece is cut for the chosen options.
+    fn cut(&self, piece: &PieceDef) -> bool {
+        piece.when.as_ref().is_none_or(|(option, choice)| {
+            let template = self.template;
+            let chosen = template
+                .names
+                .get(option.as_str())
+                .and_then(|n| self.values.get(&key(*n)));
+            match (template.option(option).map(|o| &o.kind), chosen) {
+                (Some(OptionKind::Choice { choices, .. }), Some(Val::Choice(c))) => {
+                    &choices[*c] == choice
+                }
+                _ => false,
+            }
+        })
     }
 
     fn point(&self, index: usize) -> Point {
@@ -361,8 +380,12 @@ impl Template {
                 Node::Edge(p, e) => {
                     let piece = &self.pieces[p];
                     let edge = &piece.edges[e];
+                    // The length that is sewn: a dart's two legs on the edge are not part of it.
                     let mut length = 0.0;
-                    for index in span(edge.from, edge.to, piece.outline.len()) {
+                    for index in span(edge.from, edge.to, piece.outline.len())
+                        .into_iter()
+                        .filter(|i| !on_dart_leg(piece, *i))
+                    {
                         length += state.segment_length(piece, index)?;
                     }
                     steps.push(Step {
@@ -382,7 +405,14 @@ impl Template {
 
         // The pieces in cm, each in its own frame; then laid out and in mm.
         let mut pieces = Vec::new();
+        // Where each template piece's copies are in `pieces`; `None`: not cut for these options.
+        let mut at = Vec::new();
         for piece in &self.pieces {
+            if !state.cut(piece) {
+                at.push(None);
+                continue;
+            }
+            at.push(Some(pieces.len()));
             for copy in &piece.copies {
                 pieces.push(self.build_piece(
                     &state,
@@ -394,7 +424,7 @@ impl Template {
             }
         }
         layout(&mut pieces);
-        let seams = self.build_seams(&state, &pieces)?;
+        let seams = self.build_seams(&state, &pieces, &at)?;
         for piece in &mut pieces {
             scale(piece, 10.0);
         }
@@ -557,6 +587,30 @@ impl Template {
                 }
             });
         }
+        // A dart is on a straight edge: its two ends on the line from the point before it to the
+        // point after it, in this order.
+        for [start, apex, end] in &piece.darts {
+            let (before, after) = (points[(start + n - 1) % n].1, points[(end + 1) % n].1);
+            let length = before.distance(after);
+            let (ux, uy) = ((after.x - before.x) / length, (after.y - before.y) / length);
+            let along = |p: Point| (p.x - before.x) * ux + (p.y - before.y) * uy;
+            let off = |p: Point| ((p.x - before.x) * uy - (p.y - before.y) * ux).abs();
+            let (a, b) = (points[*start].1, points[*end].1);
+            if off(a) > 1e-6
+                || off(b) > 1e-6
+                || along(a) <= 0.0
+                || along(b) <= along(a)
+                || along(b) >= length
+            {
+                return Err(error(
+                    format!("{at}.darts"),
+                    TemplateErrorKind::Invalid(format!(
+                        "the dart {} → {} → {} is not on a straight edge: its start and end are on the line from the point before it to the point after it",
+                        points[*start].0, points[*apex].0, points[*end].0
+                    )),
+                ));
+            }
+        }
         let mut segment_allowances = Vec::new();
         for (edge, width) in &piece.edge_allowances {
             let edge = &piece.edges[*edge];
@@ -579,7 +633,10 @@ impl Template {
             let at_notch = format!("{at}.notches[{k}].at");
             let distance = state.eval(&notch.at, &at_notch)?;
             let edge = &piece.edges[notch.edge];
-            let segments = span(edge.from, edge.to, n);
+            let segments: Vec<usize> = span(edge.from, edge.to, n)
+                .into_iter()
+                .filter(|i| !on_dart_leg(piece, *i))
+                .collect();
             let mut walked = 0.0;
             let mut placed = None;
             for &index in &segments {
@@ -610,6 +667,7 @@ impl Template {
             points,
             curves,
             fold: piece.fold,
+            darts: piece.darts.clone(),
             allowance: piece.allowance * 10.0,
             segment_allowances,
             notches,
@@ -652,18 +710,12 @@ impl Template {
         &self,
         state: &State,
         pieces: &[DraftedPiece],
+        at: &[Option<usize>],
     ) -> Result<Vec<DraftedSeam>, TemplateError> {
-        let index_of = |piece: usize, copy: usize| -> usize {
-            self.pieces[..piece]
-                .iter()
-                .map(|p| p.copies.len())
-                .sum::<usize>()
-                + copy
-        };
-        let side = |s: &super::SideDef| -> DraftedSide {
+        let side = |s: &super::SideDef, first: usize| -> DraftedSide {
             let def = &self.pieces[s.piece];
             let edge = &def.edges[s.edge];
-            let index = index_of(s.piece, s.copy);
+            let index = first + s.copy;
             let n = def.outline.len();
             let (from, to, forward) = if pieces[index].mirror {
                 // A mirrored copy's outline runs the other way: the edge's segments are the
@@ -683,6 +735,10 @@ impl Template {
         };
         let mut out = Vec::with_capacity(self.seams.len());
         for (i, seam) in self.seams.iter().enumerate() {
+            // A seam goes with its pieces.
+            let (Some(first_a), Some(first_b)) = (at[seam.a.piece], at[seam.b.piece]) else {
+                continue;
+            };
             let ease = match &seam.ease {
                 None => None,
                 Some(ease) => {
@@ -702,13 +758,21 @@ impl Template {
                 }
             };
             out.push(DraftedSeam {
-                a: side(&seam.a),
-                b: side(&seam.b),
+                a: side(&seam.a, first_a),
+                b: side(&seam.b, first_b),
                 ease,
             });
         }
         Ok(out)
     }
+}
+
+/// True if the segment that starts at outline index `index` is a leg of a dart.
+fn on_dart_leg(piece: &PieceDef, index: usize) -> bool {
+    piece
+        .darts
+        .iter()
+        .any(|[start, apex, _]| index == *start || index == *apex)
 }
 
 /// The source of the chosen entry of a table, if it has its own.
@@ -760,6 +824,11 @@ fn mirror_piece(piece: &mut DraftedPiece) {
     for (segment, fraction) in &mut piece.notches {
         *segment = n - 1 - *segment;
         *fraction = 1.0 - *fraction;
+    }
+    for dart in &mut piece.darts {
+        // The other way round: the image of the end starts it.
+        let [start, apex, end] = *dart;
+        *dart = [image(end), image(apex), image(start)];
     }
     piece.grain = -piece.grain + 0.0;
     piece.mirror = true;

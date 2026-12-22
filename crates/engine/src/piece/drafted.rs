@@ -1,6 +1,7 @@
 //! A piece made from a template (v2 ticket 01, `design.rs`), and the test that tells whether an
 //! edit changed what the template makes.
 
+use super::darts::Dart;
 use super::{
     Allowance, Curve, Grainline, Notch, OutlineSegment, Piece, check_polygon, polygon_area,
 };
@@ -14,7 +15,8 @@ const MOVE_TOLERANCE: f64 = 1e-6;
 
 impl Piece {
     /// The piece of a drafted template piece (mm, clockwise on the screen): its outline points
-    /// with new IDs, its curves, fold, seam allowances, notches, grain and placement. Returns the
+    /// with new IDs, its curves, fold, darts (v2 ticket 06), seam allowances, notches, grain and
+    /// placement. Returns the
     /// piece and the IDs of its outline points, in the order of the drafted points. The design
     /// gives the fabric.
     pub(crate) fn drafted(
@@ -69,6 +71,11 @@ impl Piece {
             layer: 0,
             print: None,
         };
+        piece.darts = drafted
+            .darts
+            .iter()
+            .map(|dart| Dart::new(ids.dart(), dart.map(|i| point_ids[i])))
+            .collect();
         piece.set_allowance_width(drafted.allowance);
         for &(segment, width) in &drafted.segment_allowances {
             piece.set_segment_allowance(point_ids[segment], Some(width));

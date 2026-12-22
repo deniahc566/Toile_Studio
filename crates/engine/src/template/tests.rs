@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
-use toile_avatar::Measurements;
+use toile_avatar::{Measurement, Measurements};
 
 use super::*;
 use crate::geometry::{Point, cubic_length};
@@ -748,4 +748,303 @@ fn a_seam_ease_and_a_piece_shift_can_be_formulas() {
         .draft(&Measurements::DEFAULT, &BTreeMap::new())
         .unwrap_err();
     assert!(e.to_string().contains("from 0 to 10 cm"), "{e}");
+}
+
+// ---- v2 ticket 06: the A-line skirt and the shift dress ----
+
+/// The sewn length of one side of a seam, mm: the legs of a dart on the edge are not part of it.
+fn sewn_length(drafted: &Drafted, side: &DraftedSide) -> f64 {
+    let piece = &drafted.pieces[side.piece];
+    let n = piece.points.len();
+    span(side.from, side.to, n)
+        .into_iter()
+        .filter(|i| !piece.darts.iter().any(|[s, a, _]| i == s || i == a))
+        .map(|i| {
+            let (a, b) = (piece.points[i].1, piece.points[(i + 1) % n].1);
+            match piece.curves[i] {
+                None => a.distance(b),
+                Some((c1, c2)) => cubic_length(a, c1, c2, b),
+            }
+        })
+        .sum()
+}
+
+/// The outline as a polygon (each curve in 24 steps).
+fn polygon(piece: &DraftedPiece) -> Vec<Point> {
+    let n = piece.points.len();
+    let mut out = Vec::new();
+    for i in 0..n {
+        let (a, b) = (piece.points[i].1, piece.points[(i + 1) % n].1);
+        match piece.curves[i] {
+            None => out.push(a),
+            Some((c1, c2)) => {
+                for k in 0..24 {
+                    let t = f64::from(k) / 24.0;
+                    let u = 1.0 - t;
+                    let at = |p: fn(Point) -> f64| {
+                        u * u * u * p(a)
+                            + 3.0 * u * u * t * p(c1)
+                            + 3.0 * u * t * t * p(c2)
+                            + t * t * t * p(b)
+                    };
+                    out.push(Point::new(at(|p| p.x), at(|p| p.y)));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// True if no two sides of the closed polygon cross or touch, except neighbours at their joint.
+fn is_simple(points: &[Point]) -> bool {
+    let n = points.len();
+    let cross =
+        |o: Point, a: Point, b: Point| (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    for i in 0..n {
+        let (a, b) = (points[i], points[(i + 1) % n]);
+        for j in i + 2..n {
+            if i == 0 && j == n - 1 {
+                continue;
+            }
+            let (c, d) = (points[j], points[(j + 1) % n]);
+            let (d1, d2) = (cross(a, b, c), cross(a, b, d));
+            let (d3, d4) = (cross(c, d, a), cross(c, d, b));
+            if d1 * d2 <= 0.0
+                && d3 * d4 <= 0.0
+                && a.x.min(b.x) <= c.x.max(d.x)
+                && c.x.min(d.x) <= a.x.max(b.x)
+                && a.y.min(b.y) <= c.y.max(d.y)
+                && c.y.min(d.y) <= a.y.max(b.y)
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// A drafted garment with darts: every outline closed, clockwise and simple (and on one side of
+/// its fold); every dart with legs of one length; every seam without planned ease with two sides
+/// of one sewn length (within 1 mm), and every planned ease in its range.
+fn check_dress(drafted: &Drafted, at: &str) {
+    for p in &drafted.pieces {
+        let outline = polygon(p);
+        let n = outline.len();
+        let area: f64 = (0..n)
+            .map(|i| {
+                let (a, b) = (outline[i], outline[(i + 1) % n]);
+                assert!(a.is_finite(), "{at} {}", p.key);
+                a.x * b.y - b.x * a.y
+            })
+            .sum();
+        assert!(area > 0.0, "{at} {}: not clockwise", p.key);
+        assert!(is_simple(&outline), "{at} {}: it crosses itself", p.key);
+        if let Some(f) = p.fold {
+            let x = p.points[f].1.x;
+            assert!(
+                outline.iter().all(|q| q.x >= x - 1e-6),
+                "{at} {}: it crosses its fold",
+                p.key
+            );
+        }
+        for &[s, a, e] in &p.darts {
+            let (s, a, e) = (p.points[s].1, p.points[a].1, p.points[e].1);
+            assert!(
+                (s.distance(a) - e.distance(a)).abs() < 0.1,
+                "{at} {}: the dart's legs are {:.2} and {:.2} mm",
+                p.key,
+                s.distance(a),
+                e.distance(a)
+            );
+            assert!(
+                s.distance(e) > 5.0 && s.distance(a) > 30.0,
+                "{at} {}",
+                p.key
+            );
+        }
+    }
+    for s in &drafted.seams {
+        let (a, b) = (sewn_length(drafted, &s.a), sewn_length(drafted, &s.b));
+        let names = format!(
+            "{at}: {} and {}",
+            drafted.pieces[s.a.piece].key, drafted.pieces[s.b.piece].key
+        );
+        match s.ease {
+            None => assert!((a - b).abs() < 1.0, "{names}: {a:.2} and {b:.2} mm"),
+            Some((min, max)) => assert!(
+                (min - 1e-6..=max + 1e-6).contains(&(a - b)),
+                "{names}: {:.2} mm is not in {min:.2} to {max:.2}",
+                a - b
+            ),
+        }
+    }
+}
+
+/// The measurements at every end of the plausible ranges of `names`: the main measurements at the
+/// ends of their ranges, the details at the ends of their bands for them.
+fn ends(names: &[Measurement]) -> Vec<Measurements> {
+    let mains: Vec<Measurement> = Measurement::MAIN.to_vec();
+    let details: Vec<Measurement> = names.iter().copied().filter(|m| !m.is_main()).collect();
+    let mut out = Vec::new();
+    for bits in 0..1u32 << (mains.len() + details.len()) {
+        let mut measurements = Measurements::DEFAULT;
+        for (i, m) in mains.iter().enumerate() {
+            measurements.set_value(*m, m.range()[(bits >> i & 1) as usize]);
+        }
+        for (i, m) in details.iter().enumerate() {
+            let band = m.band(measurements.kind);
+            let value = if bits >> (mains.len() + i) & 1 == 0 {
+                band.low(&measurements)
+            } else {
+                band.high(&measurements)
+            };
+            let [min, max] = m.range();
+            measurements.set_value(*m, value.clamp(min, max));
+        }
+        out.push(measurements);
+    }
+    out
+}
+
+/// The sizes of the women's chart and the ends of the plausible measurements, with a name each.
+fn bodies(template: &Template, extra: &[Measurement]) -> Vec<(String, Measurements)> {
+    let chart = size_chart("vn-women").unwrap();
+    let mut names = template.measurements.clone();
+    names.extend_from_slice(extra);
+    chart
+        .sizes
+        .iter()
+        .map(|size| (size.clone(), chart.measurements(size).unwrap()))
+        .chain(
+            ends(&names)
+                .into_iter()
+                .enumerate()
+                .map(|(i, m)| (format!("end {i}: {m:?}"), m)),
+        )
+        .collect()
+}
+
+fn choice(name: &str, value: &str) -> (String, OptionValue) {
+    (name.to_owned(), OptionValue::Choice(value.to_owned()))
+}
+
+/// The options at their defaults, and each number option at the two ends of its range.
+fn lengths(template: &Template, measurements: &Measurements) -> Vec<BTreeMap<String, OptionValue>> {
+    let drafted = template.draft(measurements, &BTreeMap::new()).unwrap();
+    let mut out = vec![BTreeMap::new()];
+    for option in drafted.options {
+        if let ResolvedOptionKind::Number { min, max, .. } = option.kind {
+            for value in [min, max] {
+                out.push(BTreeMap::from([(
+                    option.name.clone(),
+                    OptionValue::Number(value),
+                )]));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_skirt_at_s_to_xl_and_at_the_ends_of_the_measurements_has_sound_pieces() {
+    let skirt = template("a-line-skirt").unwrap();
+    for (name, measurements) in bodies(skirt, &[]) {
+        for finish in ["zip", "elastic"] {
+            for mut options in lengths(skirt, &measurements) {
+                options.extend([choice("waistFinish", finish)]);
+                let drafted = skirt
+                    .draft(&measurements, &options)
+                    .unwrap_or_else(|e| panic!("{name} {finish}: {e}"));
+                check_dress(&drafted, &format!("{name} {options:?}"));
+                let keys: Vec<&str> = drafted.pieces.iter().map(|p| p.key.as_str()).collect();
+                let darts: usize = drafted.pieces.iter().map(|p| p.darts.len()).sum();
+                if finish == "zip" {
+                    assert_eq!(
+                        keys,
+                        [
+                            "skirtFront",
+                            "skirtBackRight",
+                            "skirtBackLeft",
+                            "waistbandFront",
+                            "waistbandBackRight",
+                            "waistbandBackLeft"
+                        ]
+                    );
+                    assert_eq!((darts, drafted.seams.len()), (3, 10), "{name}");
+                } else {
+                    assert_eq!(
+                        keys,
+                        [
+                            "skirtFrontElastic",
+                            "skirtBackElastic",
+                            "elasticFront",
+                            "elasticBack"
+                        ]
+                    );
+                    assert_eq!((darts, drafted.seams.len()), (0, 8), "{name}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_dart_and_a_condition_of_a_template_are_checked() {
+    let with = |field: &str, value: Value| {
+        let mut file = small(json!([]));
+        file["pieces"][0][field] = value;
+        file
+    };
+    // The points follow each other: A, B, C are a dart's (start, apex, end), but D, B, C are not.
+    let error = load_error(with("darts", json!([["D", "B", "C"]])));
+    assert!(error.to_string().contains("follow each other"), "{error}");
+    let error = load_error(with("darts", json!([["A", "B"]])));
+    assert!(error.to_string().contains("three point names"), "{error}");
+    let error = load_error(with("when", json!({ "fit": "wide" })));
+    assert!(
+        error.to_string().contains("'wide' is not a choice"),
+        "{error}"
+    );
+    let error = load_error(with("when", json!({ "side": "close" })));
+    assert!(
+        error.to_string().contains("choice option 'side'"),
+        "{error}"
+    );
+    // A point off the straight line of its edge is an error when it drafts.
+    let mut file = small(json!([]));
+    file["points"] = json!([
+        { "name": "A", "x": 0, "y": 0, "source": "assumed" },
+        { "name": "S", "x": "side / 3", "y": 1, "source": "assumed" },
+        { "name": "P", "x": "side / 2", "y": "side / 2", "source": "assumed" },
+        { "name": "E", "x": "2 * side / 3", "y": 0, "source": "assumed" },
+        { "name": "B", "x": "side", "y": 0, "source": "assumed" },
+        { "name": "C", "x": "side", "y": "side", "source": "assumed" }
+    ]);
+    file["pieces"][0]["outline"] = json!(["A", "S", "P", "E", "B", "C"]);
+    file["pieces"][0]["edges"] = json!({ "top": ["A", "B"] });
+    file["pieces"][0]["darts"] = json!([["S", "P", "E"]]);
+    let loaded = load(file).unwrap();
+    let error = loaded
+        .draft(&Measurements::DEFAULT, &BTreeMap::new())
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("not on a straight edge"),
+        "{error}"
+    );
+}
+
+#[test]
+fn an_edge_length_is_without_the_legs_of_a_dart() {
+    let skirt = template("a-line-skirt").unwrap();
+    let drafted = skirt
+        .draft(&Measurements::DEFAULT, &BTreeMap::new())
+        .unwrap();
+    let step = |name: &str| match drafted.steps.iter().find(|s| s.name == name).unwrap().value {
+        StepValue::Number(n) => n,
+        _ => unreachable!(),
+    };
+    // The waist line is as long as a quarter of the waist with its dart closed (the centre is
+    // 0.7 cm lower, so the line is a little longer), and the waistband is as long.
+    let quarter = Measurements::DEFAULT.waist / 4.0;
+    assert!((step("skirtFront.waist") - quarter).abs() < 0.05);
 }

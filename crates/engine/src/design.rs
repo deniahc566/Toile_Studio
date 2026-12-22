@@ -248,6 +248,7 @@ impl Project {
                 design,
                 option,
                 value,
+                names,
             } => {
                 let index = self.live_design(design)?;
                 let recipe = self.designs[index].recipe.as_mut().expect("a live design");
@@ -265,7 +266,7 @@ impl Project {
                     Some(value) => recipe.options.insert(option.clone(), value),
                     None => recipe.options.remove(&option),
                 };
-                self.make_design(index, &previous, Some(&option), ids)?;
+                self.make_design_named(index, &previous, Some(&option), &names, ids)?;
                 Ok(Some("undo.changeDesignOption"))
             }
             Command::SetDesignDetail {

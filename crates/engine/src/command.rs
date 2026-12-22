@@ -279,6 +279,10 @@ pub enum Command {
         option: String,
         #[serde(default)]
         value: Option<crate::template::OptionValue>,
+        /// The names of the pieces that the option can bring (v2 ticket 06: an elastic waist has
+        /// its own pieces), by template key, in the language of the user.
+        #[serde(default)]
+        names: std::collections::BTreeMap<String, String>,
     },
 
     /// Put a detail on an attach point of a design (v2 ticket 05, `template/detail.rs`): the

@@ -24,6 +24,8 @@ themselves. The detail's options are in the toolbar.
   <LaterTab motif="shears" text={t('library.detailsNeedDesign')} />
 {:else if !design.live}
   <LaterTab motif="shears" text={t('library.detailsDetached')} />
+{:else if groups.length === 0}
+  <LaterTab motif="shears" text={t('library.detailsNone')} />
 {:else}
   <p class="hint">{t('library.detailsHint')}</p>
   {#each groups as group (group.kind)}

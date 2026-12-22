@@ -6,9 +6,9 @@
 import type { MessageKey } from '../i18n/i18n.svelte.js';
 
 /** The flat drawing of a card (GarmentPicture.svelte). */
-export type GarmentKind = 'tshirt' | 'bodice' | 'blank';
+export type GarmentKind = 'tshirt' | 'skirt' | 'bodice' | 'blank';
 
-export type TemplateId = 'tshirt' | 'sample-bodice' | 'blank';
+export type TemplateId = 'tshirt' | 'a-line-skirt' | 'sample-bodice' | 'blank';
 
 export interface TemplateCard {
   id: TemplateId;
@@ -24,6 +24,7 @@ export interface TemplateCard {
 
 export const TEMPLATE_CARDS: readonly TemplateCard[] = [
   { id: 'tshirt', name: 'template.tshirt', description: 'template.tshirtText', picture: 'tshirt', opens: 'design' },
+  { id: 'a-line-skirt', name: 'template.a-line-skirt', description: 'template.a-line-skirtText', picture: 'skirt', opens: 'design' },
   { id: 'sample-bodice', name: 'sample.bodice', description: 'template.bodiceText', picture: 'bodice', opens: 'design' },
   { id: 'blank', name: 'template.blank', description: 'template.blankText', picture: 'blank', opens: 'advanced' },
 ];
@@ -41,6 +42,8 @@ export function startTemplate(card: TemplateCard, host: TemplateHost): boolean {
   switch (card.id) {
     case 'tshirt':
       return host.newFromTemplate('t-shirt');
+    case 'a-line-skirt':
+      return host.newFromTemplate(card.id);
     case 'sample-bodice':
       return host.openSample('bodice');
     case 'blank':

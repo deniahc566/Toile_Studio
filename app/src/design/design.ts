@@ -83,9 +83,10 @@ export function chartSize(size: DesignSize | null): string | null {
   return size?.type === 'chart' ? size.size : null;
 }
 
-/** The command that sets an option of a design. */
+/** The command that sets an option of a design. It gives the names of the template's pieces too: a choice can bring other pieces (ticket 06: an elastic waist). */
 export function setOption(design: DesignSnapshot, option: string, value: OptionValue | null): Command {
-  return { type: 'setDesignOption', design: design.id, option, value };
+  const pieces = designTemplates().find((t) => t.id === design.template)?.pieces ?? [];
+  return { type: 'setDesignOption', design: design.id, option, value, names: Object.fromEntries(pieces.map((key) => [key, templateText(`designPiece.${key}`)])) };
 }
 
 /** What starts a project with a design (ProjectSession.newFromTemplate). */
