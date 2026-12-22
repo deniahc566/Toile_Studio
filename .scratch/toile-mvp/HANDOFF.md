@@ -110,6 +110,7 @@ Ways of working that save time and tokens:
   - `npm run check:all` runs Rust fmt, clippy and tests; the ui and app checks (svelte-check, vitest); a vite build; and `node app/scripts/browser-test.mjs` (headless Chromium with SwiftShader, about 110 checks).
   - Only the main session runs it, at the merge (see "Model and effort").
   - It takes 40–60 min. Run it in the background with a long timeout.
+  - Do not merge into the checkout while the browser test runs there: it loads its scripts one by one, so new checks then run on the old build and fail (seen on 2026-12-22).
   - `ONLY=<text>` runs only the browser checks whose name has that text.
   - Flaky under load: "Show mesh: the page stays responsive", "drag the cloth (mouse)", "Open project dialog…". Run them again alone before you call them failures.
 - **Solver rule:** the CPU solver (`crates/sim/src/cpu.rs`, `energy.rs`) and the GPU solver (`solver.wgsl`) match operation by operation. The browser test needs a maximum difference of 0 m between them.
