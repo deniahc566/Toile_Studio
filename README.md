@@ -469,6 +469,20 @@ The template format has three additions for details: a seam `"ease": { "min", "m
 
 **Sources.** Each formula has a source or is marked `assumed` in the detail file; the list is in the ticket's Result. The round neck's depth and width, and the sleeve's cap and diagonal, are the T-shirt's own sources (ticket 01). The V, boat and square necklines, the bands and facings, the cap, three-quarter and puff sleeves and the sleeveless armhole are **assumed**: the pages on them were not reached. A pattern maker should check them.
 
+## The skirt and the shift dress (v2 ticket 06)
+
+Two more templates, with their own cards on the home screen and in the Templates panel.
+
+- **A-line skirt** (`a-line-skirt.json`): a front on the fold, two back halves with a zip in the centre back seam, a straight waistband. The other waist (**elastic**) has no darts: a front, a back and a casing that the skirt is gathered onto. Options: the waist and the skirt length (35 to 90 cm). No pins hold it: the hips do.
+- **Shift dress** (`shift-dress.json`): a bodice with a bust dart and a waist dart, a skirt with darts that continue them, a waist seam. It has the attach points `neckline` and `armhole` with the names that the details use, so it takes each neckline and sleeve of ticket 05 without a copy. A new design starts with the round neck and no sleeves, in cotton interlock. Options: fit and skirt length. The dress has no zip or other opening.
+
+The template format has two additions:
+
+- `"darts": [["S", "A", "E"]]` on a piece: three points that are in the outline one after the other (start, apex, end), with the start and the end on one straight edge. The engine sews the two legs, as for a dart of the advanced editor (MVP ticket 47).
+- `"when": { "waistFinish": "elastic" }` on a piece: the piece is in the design only with that choice. `setDesignOption` takes `names` for the pieces that the choice brings.
+
+Each formula has a source or `assumed` in the file. All the sources were read in web search summaries only. Native tests: `template/tests.rs` (S to XL and the ends of the measurement ranges, every neckline with every sleeve on the dress) and `crates/sim/tests/skirts.rs` (they rest on the avatar with the seams closed). Browser: `ONLY="v2 ticket 06"`.
+
 ## Pattern PDF (v2 ticket 09)
 
 Export › Pattern (PDF) (the design editor's Export menu; File › Export pattern (PDF) in the advanced editor) opens a dialog: the paper (A4 or Letter pages, or one A0 sheet) and the sizes (this size, or S–XL of the size chart). Then it makes the file.

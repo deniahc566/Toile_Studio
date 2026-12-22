@@ -42,20 +42,45 @@ export async function templateChecks(h) {
     await waitForPlaced(page, pieces);
   }
 
+  /**
+   * The live cloth (v2 ticket 04) has `pieces` pieces: one place for how the cloth is started (it
+   * starts by itself in the design editor).
+   */
   const waitForPlaced = (page, pieces) =>
-    page.waitForFunction(([sel, n]) => document.querySelector(sel)?.dataset.placed === String(n), [CANVAS_3D, pieces], { timeout: 30_000 });
-
-  /** Waits until the cloth is built again, from the pieces of a change. */
-  const waitForNewCloth = (page, before) => page.waitForFunction((n) => window.__toileSimulation.info().vertices !== n, before, { timeout: 30_000 });
+    page.waitForFunction(
+      ([sel, n]) => {
+        const canvas = document.querySelector(sel);
+        return ['running', 'rest'].includes(canvas?.dataset.simulation) && canvas.dataset.placed === '0' && window.__toileSimulation.info().pieces === n;
+      },
+      [CANVAS_3D, pieces],
+      { timeout: 120_000 },
+    );
 
   const sim = (page, name) => page.evaluate((n) => window.__toileSimulation[n](), name);
-  const state = (page) => page.evaluate((sel) => document.querySelector(sel)?.dataset.simulation, CANVAS_3D);
   const waitForState = (page, value, timeout) => page.waitForFunction(([sel, v]) => document.querySelector(sel)?.dataset.simulation === v, [CANVAS_3D, value], { timeout });
   const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
 
-  /** The mean height (m) of the vertices of the cloth pieces whose index is in `pieces`. */
-  const height = (page, pieces) =>
-    page.evaluate(async (pieces) => {
+  /**
+   * A change (`make` does it): the cloth is built again. `carried`: true if it must go on from its
+   * drape, false if it must start from its placement, null for either (it says which).
+   */
+  async function change(page, label, make, carried) {
+    const builds = (await sim(page, 'info')).builds;
+    await make();
+    await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 120_000 });
+    const info = await sim(page, 'info');
+    console.log(`      ${label}: ${info.carried === null ? 'starts from its placement' : 'goes on from the drape'}`);
+    if (carried !== null) assert.equal(info.carried !== null, carried, `${label}: ${carried ? 'goes on from the drape' : 'starts from its placement'}`);
+  }
+
+  /**
+   * The mean height (m) of the vertices of the cloth pieces whose index is in `pieces`;
+   * `fromStart`: at the cloth's first position, from which it then runs again.
+   */
+  const height = (page, pieces, fromStart = false) =>
+    page.evaluate(async ([pieces, fromStart]) => {
+      // The reading is asked for in the task of the reset: before a frame steps the cloth.
+      if (fromStart) window.__toileSimulation.fromStart();
       const { positions, pattern } = await window.__toileSimulation.slots();
       let sum = 0;
       let count = 0;
@@ -65,30 +90,61 @@ export async function templateChecks(h) {
         count++;
       }
       return sum / count;
-    }, pieces);
+    }, [pieces, fromStart]);
 
   /**
-   * Starts the cloth and waits for rest, then checks it: every seam closed and no vertex inside the
-   * body. One place for how the cloth is started (ticket v2 04 makes it live: no button then).
+   * Puts the cloth back at its first position, where its pieces are apart, and runs it again.
+   * Returns the height of `pieces` there.
    */
-  async function toRest(page, problems, label) {
-    if ((await state(page)) !== 'running') await page.getByRole('button', { name: 'Simulate', exact: true }).click();
-    await waitForState(page, 'running', 60_000).catch(async (error) => {
-      throw new Error(`${label}: the simulation is ${await state(page)}: ${error.message}; ${problems.join('; ')}`);
+  async function fromPlacement(page, pieces = []) {
+    const open = await page.evaluate(() => {
+      window.__toileSimulation.fromStart();
+      return window.__toileSimulation.seams();
     });
-    const open = await sim(page, 'seams');
-    await waitForState(page, 'rest', 600_000);
+    assert.ok(open.maxGap > 0.05, `the pieces start apart (${mm(open.maxGap)})`);
+    return pieces.length ? height(page, pieces, true) : null;
+  }
+
+  /** Waits for rest, then checks the cloth: every seam closed and no vertex inside the body. */
+  async function toRest(page, problems, label) {
+    await waitForState(page, 'rest', 900_000).catch((error) => {
+      throw new Error(`${label}: not at rest: ${error.message}; ${problems.join('; ')}`);
+    });
     const info = await sim(page, 'info');
     const rest = await sim(page, 'seams');
     const against = await sim(page, 'contact');
     console.log(
-      `      ${label}: ${open.springs} sewn pairs; at rest after ${info.frames} frames, ${info.vertices} vertices; seam gap max ${mm(rest.maxGap)}, mean ${mm(rest.meanGap)}; nearest to the body ${mm(against.body)}, ${against.touching} vertices touch`,
+      `      ${label}: ${rest.springs} sewn pairs; at rest after ${info.frames} frames, ${info.vertices} vertices; seam gap max ${mm(rest.maxGap)}, mean ${mm(rest.meanGap)}; nearest to the body ${mm(against.body)}, ${against.touching} vertices touch`,
     );
-    assert.ok(open.maxGap > 0.05, `the pieces start apart (${mm(open.maxGap)})`);
-    assert.ok(rest.maxGap < 1e-3, `a seam is ${mm(rest.maxGap)} open`);
-    assert.ok(against.touching >= 10, `${against.touching} vertices touch the body`);
-    assert.ok(against.body > 0, `a vertex is ${mm(-against.body)} inside the body`);
+    assert.ok(rest.maxGap < 1e-3, `${label}: a seam is ${mm(rest.maxGap)} open`);
+    assert.ok(against.touching >= 10, `${label}: ${against.touching} vertices touch the body`);
+    assert.ok(against.body > 0, `${label}: a vertex is ${mm(-against.body)} inside the body`);
     return info;
+  }
+
+  /** The lines of the toolbar, with its title and buttons. */
+  const toolbarLines = (page) =>
+    page.evaluate(() => {
+      const middles = [...document.querySelector('.toolbar .options').children].map((el) => el.getBoundingClientRect()).map((r) => (r.top + r.bottom) / 2);
+      return new Set(middles.map((y) => Math.round(y / 16))).size;
+    });
+
+  /** Advanced › How it is drafted: its steps beside the pattern, then closed again. */
+  async function formulaSteps(page, name) {
+    await page.getByRole('button', { name: 'Nâng cao', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Cách dựng rập' }).click();
+    await page.getByRole('menu').waitFor({ state: 'detached' });
+    const panel = page.getByTestId('drafting');
+    await panel.waitFor();
+    await assertNoEnglish(page, fragments, `the steps of ${name}`);
+    const rows = await panel.locator('[data-step]').allInnerTexts();
+    assert.ok(rows.length > 40, `${name}: ${rows.length} steps`);
+    console.log(`      ${name}: ${rows.length} steps`);
+    await shot(page, `${name}-steps-vi`);
+    await panel.locator('[data-step^="value:"] > button').first().scrollIntoViewIfNeeded();
+    await shot(page, `${name}-values-vi`);
+    await page.getByRole('button', { name: 'Đóng các bước' }).click();
+    await panel.waitFor({ state: 'detached' });
   }
 
   async function gpuAgainstCpu(page) {
@@ -108,7 +164,7 @@ export async function templateChecks(h) {
     }
   }
 
-  await check('Skirt template (v2 ticket 06): the A-line skirt card makes the design with its waist and length in the toolbar; the skirt sews, rests at the waist without pins with its darts and seams closed, the GPU matches the CPU; an elastic waist is one undo step and rests too', async () => {
+  await check('Skirt template (v2 ticket 06): the A-line skirt card makes the design with its waist and length in the toolbar; the skirt sews, rests at the waist without pins with its darts and seams closed; it stays at the waist after the length slider and another size, from its drape, and with an elastic waist, from its placement; the GPU matches the CPU', async () => {
     const { context, page, problems } = await openHome();
     await shot(page, 'skirt-home');
     await openDesign(page, 'a-line-skirt', 6);
@@ -118,58 +174,83 @@ export async function templateChecks(h) {
     await toolbar.getByRole('spinbutton', { name: 'Skirt length' }).waitFor();
     await shot(page, 'skirt-placed');
     // The waistband is the fourth, fifth and sixth piece of the cloth.
-    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
-    await waitForState(page, 'running', 60_000);
-    const start = await height(page, [3, 4, 5]);
+    const start = await fromPlacement(page, [3, 4, 5]);
     await toRest(page, problems, 'A-line skirt M with a zip');
-    const end = await height(page, [3, 4, 5]);
-    console.log(`      the waistband: from ${(start * 1000).toFixed(0)} mm up to ${(end * 1000).toFixed(0)} mm up at rest (slid ${((start - end) * 1000).toFixed(1)} mm from its first frames)`);
-    // Held by the body: it does not slide down the hips (the waist line of body M is at 1063 mm).
-    assert.ok(end > 1.063 - 0.04 && end < 1.063 + 0.04, `the waistband rests at ${end} m`);
+    // Held by the body: it does not slide down the hips. The waist line of body M is 1063 mm up;
+    // that of another size is in proportion to its height.
+    const atWaist = async (pieces, label, line = 1.063) => {
+      const at = await height(page, pieces);
+      console.log(`      ${label}: the waistband rests ${(at * 1000).toFixed(0)} mm up (the waist line is ${(line * 1000).toFixed(0)} mm up)`);
+      assert.ok(at > line - 0.05 && at < line + 0.04, `${label}: the waistband rests at ${at} m`);
+      return at;
+    };
+    const end = await atWaist([3, 4, 5], 'from the placement');
+    console.log(`      it slid ${((start - end) * 1000).toFixed(1)} mm down from its start`);
     await views(page, 'skirt-zip');
-    await gpuAgainstCpu(page);
-    // The elastic waist: other pieces, one undo step, and the skirt rests again.
-    const zipVertices = (await sim(page, 'info')).vertices;
-    await toolbar.getByRole('radio', { name: 'Elastic', exact: true }).click();
-    await waitForNewCloth(page, zipVertices);
-    await toRest(page, problems, 'A-line skirt M with an elastic waist');
-    const elastic = await height(page, [2, 3]);
-    console.log(`      the elastic waistband rests at ${(elastic * 1000).toFixed(0)} mm up`);
-    assert.ok(elastic > 1.063 - 0.05 && elastic < 1.063 + 0.04, `the elastic rests at ${elastic} m`);
+    // The length's slider: a number option, so the cloth goes on from its drape; a change as large
+    // as to the end of the slider can open the seams of the drape, and then it starts again.
+    const slider = toolbar.getByRole('slider', { name: 'Skirt length' });
+    let fine = (await sim(page, 'info')).vertices;
+    await change(page, 'a skirt of 62 cm', () => slider.fill('62'), true);
+    await page.waitForFunction((n) => window.__toileSimulation.info().vertices > n, fine, { timeout: 120_000 });
+    await toRest(page, problems, 'A-line skirt M, 62 cm long');
+    await atWaist([3, 4, 5], 'after the length slider');
+    fine = (await sim(page, 'info')).vertices;
+    await change(
+      page,
+      'the longest skirt',
+      async () => {
+        await slider.focus();
+        await page.keyboard.press('End');
+      },
+      null,
+    );
+    await page.waitForFunction((n) => window.__toileSimulation.info().vertices > n, fine, { timeout: 120_000 });
+    await toRest(page, problems, 'A-line skirt M, 90 cm long');
+    await atWaist([3, 4, 5], 'at the end of the length slider');
+    await views(page, 'skirt-long');
+    // A larger size: from the drape too.
+    await change(page, 'size XL', () => toolbar.getByRole('radio', { name: 'XL', exact: true }).click(), true);
+    await toRest(page, problems, 'A-line skirt XL, 90 cm long');
+    await atWaist([3, 4, 5], 'size XL', (1.063 * 167) / 162.5);
+    // The elastic waist: other pieces, from their placement, one undo step.
+    await change(page, 'an elastic waist', () => toolbar.getByRole('radio', { name: 'Elastic', exact: true }).click(), false);
+    await waitForPlaced(page, 4);
+    await toRest(page, problems, 'A-line skirt XL with an elastic waist');
+    await atWaist([2, 3], 'the elastic', (1.063 * 167) / 162.5);
     await views(page, 'skirt-elastic');
-    const elasticVertices = (await sim(page, 'info')).vertices;
+    await gpuAgainstCpu(page);
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
-    await waitForNewCloth(page, elasticVertices);
     await toolbar.getByRole('radio', { name: 'Zip', exact: true }).and(page.locator('[aria-checked="true"]')).waitFor();
+    await waitForPlaced(page, 6);
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  await check('Dress template (v2 ticket 06): the shift dress card makes the design with a boat neck and no sleeves; it sews and rests on the avatar with its darts and seams closed, and the GPU matches the CPU; a round neck and long sleeves from the Details tab sew and rest too', async () => {
+  await check('Dress template (v2 ticket 06): the shift dress card makes the design with a round neck and no sleeves; it sews and rests on the avatar with its darts and seams closed, and the GPU matches the CPU; a boat neck and long sleeves from the Details tab sew and rest too', async () => {
     const { context, page, problems } = await openHome();
     await openDesign(page, 'shift-dress', 6);
     const toolbar = page.locator('.toolbar');
     await toolbar.getByRole('radio', { name: 'Regular', exact: true }).waitFor();
     await toolbar.getByRole('spinbutton', { name: 'Skirt length' }).waitFor();
     await shot(page, 'dress-placed');
-    await toRest(page, problems, 'shift dress M, boat neck, no sleeves');
-    await views(page, 'dress-boat');
+    await fromPlacement(page);
+    await toRest(page, problems, 'shift dress M, round neck, no sleeves');
+    await views(page, 'dress-round');
     await gpuAgainstCpu(page);
     const panel = page.locator('.library .panel');
     await page.getByRole('toolbar', { name: 'Library' }).getByRole('radio', { name: 'Details' }).click();
-    for (const [detail, name] of [['neckline-round', 'Round neck'], ['sleeve-long', 'Long sleeve']]) {
-      const before = (await sim(page, 'info')).vertices;
-      await panel.getByRole('button', { name, exact: true }).click();
-      await page.waitForFunction((d) => document.querySelector(`.library .panel [data-detail="${d}"]`)?.getAttribute('aria-pressed') === 'true', detail);
-      await waitForNewCloth(page, before);
+    for (const [name, pieces] of [['Boat neck', 6], ['Long sleeve', 8]]) {
+      await change(page, name, () => panel.getByRole('button', { name, exact: true }).click(), false);
+      await waitForPlaced(page, pieces);
     }
-    await toRest(page, problems, 'shift dress M, round neck, long sleeves');
+    await toRest(page, problems, 'shift dress M, boat neck, long sleeves');
     await views(page, 'dress-long');
     assert.deepEqual(problems, []);
     await context.close();
   });
 
-  await check('Skirt template (v2 ticket 06) in Vietnamese, and the dress: the cards and the Templates panel have their names and pictures; the toolbar has the options; no English text; Details says the skirt has none and lists those of the dress; axe', async () => {
+  await check('Skirt template (v2 ticket 06) in Vietnamese, and the dress: the cards and the Templates panel have their names and pictures; the toolbar has the options; no English text; Details says the skirt has none and lists those of the dress; the steps of How it is drafted; the toolbar keeps to two rows at 1180 px; axe', async () => {
     const { context, page, problems } = await openHome({ locale: 'vi-VN', firstStart: true });
     const card = page.locator('[data-template="a-line-skirt"]');
     assert.match(await card.innerText(), /Chân váy chữ A/);
@@ -188,6 +269,11 @@ export async function templateChecks(h) {
     assert.deepEqual(await clipped(page), []);
     await axe(page, 'the skirt design, Vietnamese');
     await shot(page, 'skirt-design-vi');
+    await page.setViewportSize({ width: 1180, height: 820 });
+    assert.ok((await toolbarLines(page)) <= 2, `the skirt's toolbar at 1180 px has ${await toolbarLines(page)} rows`);
+    await shot(page, 'skirt-1180-vi');
+    await page.setViewportSize(LAPTOP);
+    await formulaSteps(page, 'skirt');
     await page.locator('.library').getByRole('radio', { name: 'Bộ phận' }).click();
     await page.getByText('Trang phục này chưa có bộ phận.').waitFor();
     // The shift dress from the Templates panel: its texts, and its details.
@@ -202,6 +288,11 @@ export async function templateChecks(h) {
     assert.deepEqual(await clipped(page), []);
     await axe(page, 'the shift dress design, Vietnamese');
     await shot(page, 'dress-design-vi');
+    await page.setViewportSize({ width: 1180, height: 820 });
+    assert.ok((await toolbarLines(page)) <= 2, `the dress's toolbar at 1180 px has ${await toolbarLines(page)} rows`);
+    await shot(page, 'dress-1180-vi');
+    await page.setViewportSize(LAPTOP);
+    await formulaSteps(page, 'dress');
     assert.deepEqual(problems, []);
     await context.close();
   });

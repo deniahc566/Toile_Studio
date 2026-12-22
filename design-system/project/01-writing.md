@@ -319,6 +319,21 @@ The names of the Vietnamese method the skirt is drafted by (read in web search s
 | elastic waist | lưng thun | common shop words; no source checked |
 | skirt length | dài váy | thietkerap.com.vn ("dài váy"), search summary |
 
+### Terms added for v2 ticket 06: the dress (2026-12-22)
+
+The tailor's words come from the notes of the template files; their sources were read in web search summaries only. The others are plain words: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| shift dress | đầm suông | common shop words; no source checked. "Đầm", as the sources write (thietkerap.com.vn), not "váy liền" |
+| bodice, skirt (the parts of a dress) | thân áo, thân váy | plain words of pattern making; no source checked |
+| bust dart, waist dart | pen ngực, pen eo | thietkerap.com.vn, search summary; "pen" is the app's word for a dart |
+| dart width | tô bản pen | thietkerap.com.vn ("tô bản pen ngực"), search summary |
+| bust point, bust point depth, distance between the bust points | đầu ngực, hạ ngực, dang ngực | tailors' words; no source checked |
+| waist depth, hip depth | hạ eo, hạ mông | thietkerap.com.vn, search summary |
+| hem width, hem flare | ngang gấu, phần xoè gấu | "gấu" is the app's word (the sources write "lai") |
+| waistband height | bản lưng | plain words of pattern making; no source checked |
+
 ### Terms added for v2 ticket 15: leaving the template (2026-12-22)
 
 No Vietnamese source was checked: the user should review them.

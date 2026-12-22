@@ -1440,6 +1440,32 @@ fn a_skirt_design_has_darts_that_are_sewn_and_its_option_changes_the_waist_in_on
 }
 
 #[test]
+fn a_skirt_made_again_keeps_the_seams_of_its_darts() {
+    let mut engine = project_with("a-line-skirt", "M");
+    let origins = |engine: &Engine| -> Vec<crate::SeamOrigin> {
+        engine.sewn_seams().iter().map(|s| s.origin).collect()
+    };
+    let before = origins(&engine);
+    let id = id_of(&engine);
+    engine
+        .apply(Command::SetDesignOption {
+            design: id,
+            option: "skirtLength".into(),
+            value: Some(crate::template::OptionValue::Number(62.0)),
+            names: BTreeMap::new(),
+        })
+        .unwrap();
+    assert_eq!(origins(&engine), before);
+    engine
+        .apply(Command::SetDesignSize {
+            design: id,
+            size: size("XL"),
+        })
+        .unwrap();
+    assert_eq!(origins(&engine), before);
+}
+
+#[test]
 fn a_dart_edit_detaches_the_skirt_design() {
     let mut engine = project_with("a-line-skirt", "M");
     let project = engine.snapshot().project.unwrap();

@@ -66,7 +66,7 @@
     {"name": "capTrim", "value": 0.3, "source": {"ref": "assumed", "note": "keeps the cap's ease under 1 cm with the curves here"}},
     {"name": "capDiagonal", "value": "(front.armhole + back.armhole) / 2 - capTrim", "source": {"ref": "xuongmaychipi", "note": "AB = (vòng nách sau + vòng nách trước) / 2, − capTrim"}},
     {"name": "sleeveHalfWidth", "value": "sqrt(capDiagonal * capDiagonal - capHeight * capHeight)", "source": {"ref": "xuongmaychipi", "note": "B on the cap-height line, AB long"}},
-    {"name": "length", "value": "backLength + 23", "source": {"ref": "assumed", "note": "the height at which a hip-length top starts, as the T-shirt: necklines place their pieces by it in 3D"}}
+    {"name": "length", "value": "backLength + 23", "source": {"ref": "assumed", "note": "the length of a hip-length top, as for the T-shirt: the necklines use it"}}
   ],
   "points": [
     {"name": "N", "x": "neckWidth", "y": 0, "source": {"ref": "thuvientrithuc", "note": "the neck point on the top line"}},
