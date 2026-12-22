@@ -91,6 +91,7 @@ const BUILT_IN: &[(&str, &str)] = &[
         "shift-dress",
         include_str!("../../templates/shift-dress.json"),
     ),
+    ("shirt", include_str!("../../templates/shirt.json")),
 ];
 
 /// The built-in templates, parsed and checked once.
@@ -394,7 +395,24 @@ pub struct PieceDef {
     /// The piece is cut only if the choice option has this choice (v2 ticket 06: a zip or an
     /// elastic waist): the option and the choice. A seam goes with its pieces.
     pub when: Option<(String, String)>,
+    /// How many of each cut piece the garment needs (v2 ticket 07: a collar stand is cut two
+    /// times, the outer one and its facing). The solver and the 3D view have one.
+    pub cut: u32,
     pub source: SourceRef,
+}
+
+/// An edge that other pieces take over for one choice (v2 ticket 07: the yoke of a shirt cuts
+/// the back into two pieces). The seams on the edge go to `parts`, in their order along the edge.
+/// With two or more parts, the other side of such a seam is split at the same fractions of its
+/// length.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SplitDef {
+    /// The option and the choice for which the parts take the edge over.
+    pub when: (String, String),
+    /// Indices into [`Template::pieces`] and its `edges`.
+    pub piece: usize,
+    pub edge: usize,
+    pub parts: Vec<SideDef>,
 }
 
 /// One side of a seam: an edge of a cut piece, on its drawn or mirrored half, run forward (from
@@ -441,6 +459,9 @@ pub struct AttachDef {
     pub set: Vec<String>,
     /// The detail (its id) that a new design starts with, if any.
     pub start: Option<String>,
+    /// The garment is open at this place (v2 ticket 07: the neckline of a shirt with a button
+    /// front). Only the details that have parts for an open place (`"open"`) go there.
+    pub opening: bool,
 }
 
 /// A checked template.
@@ -461,6 +482,8 @@ pub struct Template {
     pub attach: Vec<AttachDef>,
     /// The trims it declares (v2 ticket 17, `trim.rs`).
     pub trims: Vec<TrimDef>,
+    /// Edges that other pieces take over for a choice (v2 ticket 07).
+    pub splits: Vec<SplitDef>,
     /// The file's JSON, kept to add details to it ([`Template::with_details`]).
     pub(crate) json: Value,
     /// The dependency graph's nodes in an order where each comes after the ones it uses.
@@ -525,6 +548,7 @@ impl Template {
         let seams = builder.seams(root.optional_array("seams")?, &pieces)?;
         let attach = attach_points(root.optional_array("attach")?, &values, &pieces)?;
         let trims = builder.trims(root.optional_array("trims")?, &pieces)?;
+        let splits = builder.splits(root.optional_array("splits")?, &pieces)?;
         root.no_other(&[
             "format",
             "formatVersion",
@@ -540,6 +564,7 @@ impl Template {
             "seams",
             "attach",
             "trims",
+            "splits",
         ])?;
         let mut template = Template {
             id,
@@ -554,6 +579,7 @@ impl Template {
             seams,
             attach,
             trims,
+            splits,
             json: value.clone(),
             order: Vec::new(),
             names: HashMap::new(),
@@ -972,6 +998,14 @@ impl Builder<'_> {
                 None => None,
                 Some(value) => Some(self.when(value, &format!("{at}.when"))?),
             };
+            let cut = match fields.optional("cut") {
+                None => 1,
+                Some(v) => v
+                    .as_u64()
+                    .filter(|n| (1..=8).contains(n))
+                    .ok_or_else(|| format_error(format!("{at}.cut"), "a number from 1 to 8"))?
+                    as u32,
+            };
             let source = self.source(fields.optional("source"), &format!("{at}.source"))?;
             fields.no_other(&[
                 "key",
@@ -987,6 +1021,7 @@ impl Builder<'_> {
                 "copies",
                 "darts",
                 "when",
+                "cut",
                 "source",
             ])?;
             out.push(PieceDef {
@@ -1002,6 +1037,7 @@ impl Builder<'_> {
                 copies,
                 darts,
                 when,
+                cut,
                 source,
             });
         }
@@ -1112,6 +1148,37 @@ impl Builder<'_> {
                 }
             }
             out.push(SeamDef { a, b, ease });
+        }
+        Ok(out)
+    }
+
+    /// `[{ "when": { "yoke": "yoke" }, "edge": "back.armhole", "parts": [ "…", "…" ] }]`.
+    fn splits(
+        &mut self,
+        list: &[Value],
+        pieces: &[PieceDef],
+    ) -> Result<Vec<SplitDef>, TemplateError> {
+        let mut out = Vec::new();
+        for (i, value) in list.iter().enumerate() {
+            let at = format!("splits[{i}]");
+            let fields = Fields::object(value, &at)?;
+            let when = self.when(fields.get("when")?, &format!("{at}.when"))?;
+            let edge = side(fields.get("edge")?, pieces, &format!("{at}.edge"))?;
+            let parts = fields
+                .array("parts")?
+                .iter()
+                .map(|p| side(p, pieces, &format!("{at}.parts")))
+                .collect::<Result<Vec<_>, _>>()?;
+            fields.no_other(&["when", "edge", "parts"])?;
+            if parts.is_empty() {
+                return Err(format_error(format!("{at}.parts"), "one edge or more"));
+            }
+            out.push(SplitDef {
+                when,
+                piece: edge.piece,
+                edge: edge.edge,
+                parts,
+            });
         }
         Ok(out)
     }
@@ -1527,7 +1594,7 @@ fn side(value: &Value, pieces: &[PieceDef], at: &str) -> Result<SideDef, Templat
     let (copy_key, edge_name) = path
         .split_once('.')
         .ok_or_else(|| invalid(at, format!("'{path}' is not \"piece.edge\"")))?;
-    let (piece, copy) = pieces
+    let (piece, mut copy) = pieces
         .iter()
         .enumerate()
         .find_map(|(p, piece)| {
@@ -1536,6 +1603,14 @@ fn side(value: &Value, pieces: &[PieceDef], at: &str) -> Result<SideDef, Templat
                 .iter()
                 .position(|c| c.key == copy_key)
                 .map(|c| (p, c))
+        })
+        // The key of a piece with copies names its drawn one (v2 ticket 07), so a detail for a
+        // piece on the fold ("front.neckline") fits a pair of fronts too.
+        .or_else(|| {
+            pieces.iter().enumerate().find_map(|(p, piece)| {
+                let c = piece.copies.iter().position(|c| !c.mirror)?;
+                (piece.key == copy_key).then_some((p, c))
+            })
         })
         .ok_or_else(|| {
             invalid(
@@ -1553,6 +1628,16 @@ fn side(value: &Value, pieces: &[PieceDef], at: &str) -> Result<SideDef, Templat
                 format!("'{edge_name}' is not an edge of '{}'", pieces[piece].key),
             )
         })?;
+    // On a pair without a fold, the mirrored half is the other piece of the pair.
+    let mut mirrored = mirrored;
+    let copies = &pieces[piece].copies;
+    if mirrored
+        && pieces[piece].fold.is_none()
+        && let Some(other) = copies.iter().position(|c| c.mirror != copies[copy].mirror)
+    {
+        copy = other;
+        mirrored = false;
+    }
     Ok(SideDef {
         piece,
         copy,
@@ -1625,12 +1710,14 @@ fn attach_points(
             }
         }
         let start = fields.optional_string("start")?.map(str::to_owned);
-        fields.no_other(&["kind", "edges", "set", "start"])?;
+        let opening = fields.optional_bool("opening")?.unwrap_or(false);
+        fields.no_other(&["kind", "edges", "set", "start", "opening"])?;
         out.push(AttachDef {
             kind,
             edges,
             set,
             start,
+            opening,
         });
     }
     Ok(out)

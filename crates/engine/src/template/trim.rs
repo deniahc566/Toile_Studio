@@ -15,7 +15,8 @@
 //! - Lengths are cm, numbers or formulas; `count` and `rows` are whole numbers. Buttons have
 //!   `count` or `spacing`, not both.
 //! - `on`: edges (`piece.edge`, the key of a cut piece). On a folded piece the edge is on both
-//!   halves (the fold line itself once).
+//!   halves (the fold line itself once); `{ "edge": "stand.end", "mirrored": false }` takes one
+//!   half only (v2 ticket 07: the one button of a collar stand).
 //! - `start`: a new design has the trim (default false: it is offered only).
 //! - Entries with the same `key` are one trim (a sleeve detail adds its hems to the template's):
 //!   the same kind; the values and `start` of the first entry.
@@ -66,8 +67,9 @@ impl TrimDefKind {
 pub struct TrimDef {
     pub key: String,
     pub kind: TrimDefKind,
-    /// The edges, each as a seam side (its cut piece and edge).
-    pub on: Vec<SideDef>,
+    /// The edges, each as a seam side (its cut piece and edge), and for a folded piece the one
+    /// half that the trim is on (`Some(true)`: the mirrored one); `None`: both.
+    pub on: Vec<(SideDef, Option<bool>)>,
     pub start: bool,
 }
 
@@ -153,10 +155,15 @@ pub(super) fn parse(
         let on = on
             .iter()
             .map(|edge| {
-                if !edge.is_string() {
-                    return Err(format_error(format!("{at}.on"), "\"piece.edge\""));
+                // `{ "edge": "stand.end", "mirrored": false }`: one half of a folded piece.
+                let half = edge.get("mirrored").and_then(Value::as_bool);
+                if !edge.is_string() && half.is_none() {
+                    return Err(format_error(
+                        format!("{at}.on"),
+                        "\"piece.edge\" or { \"edge\": …, \"mirrored\": … }",
+                    ));
                 }
-                super::side(edge, pieces, &format!("{at}.on"))
+                Ok((super::side(edge, pieces, &format!("{at}.on"))?, half))
             })
             .collect::<Result<Vec<_>, _>>()?;
         source(fields.optional("source"), &format!("{at}.source"))?;

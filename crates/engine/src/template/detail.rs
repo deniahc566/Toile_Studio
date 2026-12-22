@@ -31,6 +31,10 @@
 //!   curve as in an outline) and the points between A and B (`through`: outline entries, none
 //!   removes them). The edge keeps its name and its ends, so the seams of the template and of
 //!   the detail that name it follow the new shape.
+//! - `open`, `closed` (neckline only, v2 ticket 07): more `options`, `values`, `points`, `pieces`,
+//!   `seams` and `trims` for a garment that is open at the attach point (`"opening": true`: a
+//!   button front) or closed there. A detail for an open one has `open` (it can be empty); a
+//!   detail with only `open` is not offered for a closed one.
 //! - `measurements`, `options`, `values`, `points`, `pieces`, `seams`, `trims`, `sources`: added
 //!   to the template's, as the template file writes them. A name that the template has is an error (a
 //!   detail names its own things with its own words: `neckDepth`, not `depth`).
@@ -85,6 +89,10 @@ const BUILT_IN: &[(&str, &str)] = &[
         "sleeve-puff",
         include_str!("../../details/sleeve-puff.json"),
     ),
+    (
+        "sleeve-cuff",
+        include_str!("../../details/sleeve-cuff.json"),
+    ),
 ];
 
 /// The built-in details, in the order of the files above (the order the Details list shows).
@@ -138,7 +146,12 @@ const FIELDS: &[&str] = &[
     "pieces",
     "seams",
     "trims",
+    "open",
+    "closed",
 ];
+
+/// The lists that `open` and `closed` can add to.
+const VARIANT_FIELDS: &[&str] = &["options", "values", "points", "pieces", "seams", "trims"];
 
 impl Detail {
     /// Reads and checks a detail file.
@@ -192,8 +205,22 @@ impl Detail {
         ] {
             root.optional_array(field)?;
         }
+        // The lists with those of the open and the closed variant.
+        let mut all = value.as_object().cloned().unwrap_or_default();
+        for variant in ["open", "closed"] {
+            let Some(block) = root.optional(variant) else {
+                continue;
+            };
+            let block = Fields::object(block, variant)?;
+            block.no_other(VARIANT_FIELDS)?;
+            for field in VARIANT_FIELDS {
+                list_mut(&mut all, field).extend(block.optional_array(field)?.iter().cloned());
+            }
+        }
+        let all = Value::Object(all);
+        let all = Fields::object(&all, "detail")?;
         let names = |field: &str, key: &str| -> Result<Vec<String>, TemplateError> {
-            root.optional_array(field)?
+            all.optional_array(field)?
                 .iter()
                 .enumerate()
                 .map(|(i, v)| {
@@ -204,10 +231,10 @@ impl Detail {
                 })
                 .collect()
         };
-        let option_names = names("options", "name")?;
+        let mut option_names = names("options", "name")?;
         let piece_keys = {
             let mut keys = Vec::new();
-            for (i, piece) in root.optional_array("pieces")?.iter().enumerate() {
+            for (i, piece) in all.optional_array("pieces")?.iter().enumerate() {
                 let at = format!("pieces[{i}]");
                 match piece.get("copies").and_then(Value::as_array) {
                     Some(copies) => {
@@ -231,6 +258,11 @@ impl Detail {
             }
             keys
         };
+        let mut piece_keys: Vec<String> = piece_keys;
+        for list in [&mut option_names, &mut piece_keys] {
+            let mut seen = std::collections::BTreeSet::new();
+            list.retain(|name| seen.insert(name.clone()));
+        }
         Ok(Detail {
             id,
             version,
@@ -244,8 +276,20 @@ impl Detail {
     /// The catalog keys of the detail's texts: its name (`detail.<id>`), its options and
     /// choices, its pieces and the measurements it adds.
     pub fn text_keys(&self) -> Vec<String> {
-        let mut keys = vec![format!("detail.{}", self.id)];
-        for option in self.list("options") {
+        let mut keys = Vec::new();
+        for variant in [None, Some("open"), Some("closed")] {
+            keys.extend(self.variant_keys(variant));
+        }
+        keys.push(format!("detail.{}", self.id));
+        let mut seen = std::collections::BTreeSet::new();
+        keys.retain(|key| seen.insert(key.clone()));
+        keys
+    }
+
+    fn variant_keys(&self, variant: Option<&str>) -> Vec<String> {
+        let list = |field: &str| -> &[Value] { self.list_of(variant, field) };
+        let mut keys = Vec::new();
+        for option in list("options") {
             let Some(name) = option.get("name").and_then(Value::as_str) else {
                 continue;
             };
@@ -262,25 +306,25 @@ impl Detail {
         }
         keys.extend(self.piece_keys.iter().map(|k| format!("designPiece.{k}")));
         keys.extend(
-            self.list("measurements")
+            list("measurements")
                 .iter()
                 .filter_map(|m| m.as_str())
                 .map(|m| format!("measurement.{m}")),
         );
         // The names that "How it is drafted" shows (ticket 14): values, pieces and edges.
         keys.extend(
-            self.list("values")
+            list("values")
                 .iter()
                 .filter_map(|v| v.get("name").and_then(Value::as_str))
                 .map(|name| format!("designValue.{name}")),
         );
         keys.extend(
-            self.list("trims")
+            list("trims")
                 .iter()
                 .filter_map(|t| t.get("key").and_then(Value::as_str))
                 .map(|key| format!("designTrim.{key}")),
         );
-        for piece in self.list("pieces") {
+        for piece in list("pieces") {
             if let Some(key) = piece.get("key").and_then(Value::as_str) {
                 keys.push(format!("designPiece.{key}"));
             }
@@ -296,8 +340,17 @@ impl Detail {
     }
 
     fn list(&self, field: &str) -> &[Value] {
-        self.json
-            .get(field)
+        self.list_of(None, field)
+    }
+
+    /// A list of the file, or of its `open` or `closed` block.
+    fn list_of(&self, variant: Option<&str>, field: &str) -> &[Value] {
+        let block = match variant {
+            None => Some(&self.json),
+            Some(name) => self.json.get(name).and_then(Value::as_object),
+        };
+        block
+            .and_then(|block| block.get(field))
             .and_then(Value::as_array)
             .map_or(&[], Vec::as_slice)
     }
@@ -353,6 +406,25 @@ impl Template {
                 format!("the template has no attach point '{}'", detail.attach),
             )
         })?;
+        // The parts for a garment that is open there, or closed.
+        let variant = if attach.opening { "open" } else { "closed" };
+        let fits = match attach.opening {
+            true => detail.json.contains_key("open"),
+            false => detail.json.contains_key("closed") || !detail.json.contains_key("open"),
+        };
+        if !fits {
+            return Err(invalid(
+                &at,
+                match attach.opening {
+                    true => "the detail does not go on an open front",
+                    false => "the detail needs an open front",
+                },
+            ));
+        }
+        let listed = |field: &str| -> Vec<Value> {
+            let variant = detail.list_of(Some(variant), field);
+            detail.list(field).iter().chain(variant).cloned().collect()
+        };
         let root = json
             .as_object_mut()
             .ok_or_else(|| format_error("template", "an object"))?;
@@ -413,7 +485,7 @@ impl Template {
 
         // New things, in the template's own form.
         for field in ["options", "values", "points"] {
-            list_mut(root, field).extend(detail.list(field).iter().cloned());
+            list_mut(root, field).extend(listed(field));
         }
 
         for (i, splice) in detail.list("splice").iter().enumerate() {
@@ -421,7 +493,7 @@ impl Template {
         }
 
         for field in ["pieces", "seams", "trims"] {
-            list_mut(root, field).extend(detail.list(field).iter().cloned());
+            list_mut(root, field).extend(listed(field));
         }
         Ok(())
     }

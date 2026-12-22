@@ -8,6 +8,7 @@ use toile_avatar::{Measurement, Measurements};
 
 use super::*;
 use crate::geometry::{Point, cubic_length};
+use crate::trim::{ButtonRow, TrimSpec};
 
 /// A small template: one square piece of side `values.side` (cm), with these values added.
 fn small(values: Value) -> Value {
@@ -592,7 +593,7 @@ fn every_built_in_detail_fits_the_t_shirt_and_only_where_it_attaches() {
     let t = template("t-shirt").unwrap();
     let fitting = offered(t);
     assert_eq!(fitting["neckline"].len(), 4);
-    assert_eq!(fitting["armhole"].len(), 6);
+    assert_eq!(fitting["armhole"].len(), 7);
     for d in details() {
         assert!(t.offers(d), "{}", d.id);
         // Starts and defaults of every option are in their ranges (they draft).
@@ -883,11 +884,16 @@ fn check_dress(drafted: &Drafted, at: &str) {
 /// The measurements at every end of the plausible ranges of `names`: the main measurements at the
 /// ends of their ranges, the details at the ends of their bands for them.
 fn ends(names: &[Measurement]) -> Vec<Measurements> {
+    ends_of(Measurements::DEFAULT, names)
+}
+
+/// The same for a base body (its kind chooses the bands of the details).
+fn ends_of(base: Measurements, names: &[Measurement]) -> Vec<Measurements> {
     let mains: Vec<Measurement> = Measurement::MAIN.to_vec();
     let details: Vec<Measurement> = names.iter().copied().filter(|m| !m.is_main()).collect();
     let mut out = Vec::new();
     for bits in 0..1u32 << (mains.len() + details.len()) {
-        let mut measurements = Measurements::DEFAULT;
+        let mut measurements = base;
         for (i, m) in mains.iter().enumerate() {
             measurements.set_value(*m, m.range()[(bits >> i & 1) as usize]);
         }
@@ -1079,7 +1085,7 @@ fn the_shift_dress_takes_every_neckline_and_sleeve_at_s_to_xl_and_at_the_ends() 
         offered[kind].iter().map(|id| detail(id).unwrap()).collect()
     };
     let (necklines, sleeves) = (ids("neckline"), ids("armhole"));
-    assert_eq!((necklines.len(), sleeves.len()), (4, 6));
+    assert_eq!((necklines.len(), sleeves.len()), (4, 7));
     for neckline in &necklines {
         for sleeve in &sleeves {
             let merged = dress.with_details(&[neckline, sleeve]).unwrap();
@@ -1092,4 +1098,178 @@ fn the_shift_dress_takes_every_neckline_and_sleeve_at_s_to_xl_and_at_the_ends() 
             }
         }
     }
+}
+
+// ---- v2 ticket 07: the shirt ----
+
+/// S to XL of both charts, and the ends of the measurements for a woman and a man.
+fn both_bodies(template: &Template) -> Vec<(String, Measurements)> {
+    let mut out = Vec::new();
+    for id in ["vn-women", "vn-men"] {
+        let chart = size_chart(id).unwrap();
+        for size in &chart.sizes {
+            out.push((format!("{id} {size}"), chart.measurements(size).unwrap()));
+        }
+        let base = chart.measurements("M").unwrap();
+        for (i, m) in ends_of(base, &template.measurements)
+            .into_iter()
+            .enumerate()
+        {
+            out.push((format!("{id} end {i}: {m:?}"), m));
+        }
+    }
+    out
+}
+
+fn points_of<'a>(drafted: &'a Drafted, key: &str) -> &'a DraftedPiece {
+    drafted
+        .pieces
+        .iter()
+        .find(|p| p.key == key)
+        .unwrap_or_else(|| panic!("no piece {key}"))
+}
+
+#[test]
+fn the_shirt_drafts_with_every_sleeve_at_s_to_xl_and_at_the_ends() {
+    let shirt = template("shirt").unwrap();
+    let sleeves = offered(shirt)["armhole"].clone();
+    assert!(sleeves.contains(&"sleeve-cuff"), "{sleeves:?}");
+    // No neckline detail of a closed front goes on the open front.
+    for id in [
+        "neckline-round",
+        "neckline-v",
+        "neckline-boat",
+        "neckline-square",
+    ] {
+        assert!(!shirt.offers(detail(id).unwrap()), "{id}");
+    }
+    for sleeve in sleeves.iter().map(Some).chain([None]) {
+        let merged = match sleeve {
+            Some(id) => shirt.with_details(&[detail(id).unwrap()]).unwrap(),
+            None => shirt.clone(),
+        };
+        for (name, measurements) in both_bodies(&merged) {
+            for yoke in ["yoke", "none"] {
+                let at = format!("{sleeve:?} {yoke} {name}");
+                let drafted = merged
+                    .draft(&measurements, &BTreeMap::from([choice("yoke", yoke)]))
+                    .unwrap_or_else(|e| panic!("{at}: {e}"));
+                check_dress(&drafted, &at);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_shirt_takes_the_ends_of_its_options() {
+    let shirt = template("shirt").unwrap();
+    let merged = shirt
+        .with_details(&[detail("sleeve-cuff").unwrap()])
+        .unwrap();
+    for (name, measurements) in both_bodies(&merged) {
+        for mut options in lengths(&merged, &measurements) {
+            for fit in ["fitted", "regular", "loose"] {
+                let (k, v) = choice("fit", fit);
+                options.insert(k, v);
+                let at = format!("{fit} {options:?} {name}");
+                let drafted = merged
+                    .draft(&measurements, &options)
+                    .unwrap_or_else(|e| panic!("{at}: {e}"));
+                check_dress(&drafted, &at);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_shirt_fronts_have_a_placket_and_the_back_has_a_yoke() {
+    let shirt = template("shirt").unwrap();
+    let merged = shirt
+        .with_details(&[detail("sleeve-cuff").unwrap()])
+        .unwrap();
+    let chart = size_chart("vn-women").unwrap();
+    let m = chart.measurements("M").unwrap();
+    let draft = |yoke: &str| {
+        merged
+            .draft(&m, &BTreeMap::from([choice("yoke", yoke)]))
+            .unwrap()
+    };
+    let (yoked, plain) = (draft("yoke"), draft("none"));
+    // Two fronts, each 1.5 cm past the center front (x = 0), sewn to each other there.
+    let front = points_of(&yoked, "frontLeft");
+    let x = |p: &DraftedPiece, name: &str| {
+        let (_, point) = p.points.iter().find(|(n, _)| n == name).unwrap();
+        point.x
+    };
+    let fold_back = front
+        .segment_allowances
+        .iter()
+        .map(|&(_, width)| width)
+        .fold(0.0, f64::max);
+    assert!((fold_back - 40.0).abs() < 1e-6, "{fold_back}");
+    assert!((x(front, "Eo") - x(front, "Cf") + 15.0).abs() < 1e-6);
+    assert!(yoked.seams.iter().any(|s| {
+        yoked.pieces[s.a.piece].key == "frontLeft" && yoked.pieces[s.b.piece].key == "frontRight"
+    }));
+    // The buttons are on the left front only, at the center front.
+    let buttons = yoked
+        .trims
+        .iter()
+        .find(|t| t.key == "frontButtons")
+        .unwrap();
+    assert_eq!(buttons.places.len(), 1);
+    assert_eq!(yoked.pieces[buttons.places[0].piece].key, "frontLeft");
+    assert!(matches!(
+        buttons.spec,
+        TrimSpec::Buttons { row: ButtonRow::Count(6), offset, .. } if (offset - 15.0).abs() < 1e-6
+    ));
+    // A button on each cuff.
+    let cuffs = yoked.trims.iter().find(|t| t.key == "cuffButton").unwrap();
+    assert_eq!(cuffs.places.len(), 2);
+    // The yoke and the back under it take the back's edges: together they are as long.
+    let yoke = points_of(&yoked, "backYoke");
+    let lower = points_of(&yoked, "backLower");
+    let back = points_of(&plain, "back");
+    assert_eq!(yoke.cut, 2);
+    assert!(yoked.pieces.iter().all(|p| p.key != "back"));
+    assert!(plain.pieces.iter().all(|p| p.key != "backYoke"));
+    let span_of = |p: &DraftedPiece, from: &str, to: &str| -> f64 {
+        let index = |name: &str| p.points.iter().position(|(n, _)| n == name).unwrap();
+        let side = DraftedSide {
+            piece: 0,
+            from: index(from),
+            to: index(to),
+            forward: true,
+            mirrored: false,
+        };
+        let drafted = Drafted {
+            pieces: vec![p.clone()],
+            ..plain.clone()
+        };
+        sewn_length(&drafted, &side)
+    };
+    let armhole = span_of(yoke, "S", "G") + span_of(lower, "G", "U");
+    let whole = span_of(back, "S", "U");
+    // One curve through G against two: a few mm.
+    assert!((armhole - whole).abs() < 8.0, "{armhole} and {whole}");
+    // The sleeve cap has one more point where the yoke meets the armhole, and keeps its length.
+    let (cap_yoked, cap_plain) = (
+        points_of(&yoked, "sleeveLeft"),
+        points_of(&plain, "sleeveLeft"),
+    );
+    assert_eq!(cap_yoked.points.len(), cap_plain.points.len() + 1);
+    let cap = |p: &DraftedPiece, d: &Drafted| -> f64 {
+        let n = p.points.len();
+        let end = p.points.iter().position(|(n, _)| n == "Er").unwrap();
+        let side = DraftedSide {
+            piece: d.pieces.iter().position(|q| q.key == p.key).unwrap(),
+            from: 0,
+            to: end % n,
+            forward: true,
+            mirrored: false,
+        };
+        sewn_length(d, &side)
+    };
+    let (a, b) = (cap(cap_yoked, &yoked), cap(cap_plain, &plain));
+    assert!((a - b).abs() < 8.0, "{a} and {b}");
 }
