@@ -34,7 +34,7 @@ describe('the Details tab (v2 ticket 05)', () => {
   it('lists the necklines and the sleeves that fit the T-shirt and marks the ones on it', async () => {
     await setup();
     const necklines = screen.getByRole('region', { name: 'Necklines' });
-    expect([...necklines.querySelectorAll('[data-detail]')].map((b) => b.textContent!.trim())).toEqual(['Round neck', 'V neck', 'Boat neck', 'Square neck']);
+    expect([...necklines.querySelectorAll('[data-detail]')].map((b) => b.textContent!.trim())).toEqual(['Round neck', 'V neck', 'Boat neck', 'Square neck', 'Mandarin collar', 'Peter Pan collar']);
     const sleeves = screen.getByRole('region', { name: 'Sleeves' });
     expect([...sleeves.querySelectorAll('[data-detail]')].map((b) => b.textContent!.trim())).toEqual([
       'Sleeveless',
@@ -43,6 +43,7 @@ describe('the Details tab (v2 ticket 05)', () => {
       'Three-quarter sleeve',
       'Long sleeve',
       'Puff sleeve',
+      'Cuffed sleeve',
     ]);
     expect(screen.getByRole('button', { name: 'Round neck' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: 'Short sleeve' }).getAttribute('aria-pressed')).toBe('true');

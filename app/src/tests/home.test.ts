@@ -55,14 +55,15 @@ describe('the home screen and the design editor (v2, ticket 03)', () => {
     const cards = within(screen.getByRole('list', { name: 'Templates' })).getAllByRole('button');
     expect(cards.map((card) => [card.querySelector('.name')?.textContent?.replace(/\s+/g, ' ').trim(), (card as HTMLButtonElement).disabled])).toEqual([
       ['T-shirt', false],
+      ['Shirt', false],
       ['A-line skirt', false],
       ['Shift dress', false],
       ['Sample bodice', false],
       ['Blank pattern', false],
     ]);
     // Each card has its description.
-    expect(cards[3].getAttribute('aria-describedby')).toBeTruthy();
-    expect(document.getElementById(cards[3].getAttribute('aria-describedby')!)?.textContent).toBe('Front and back on the avatar. A sample project to try Toile.');
+    expect(cards[4].getAttribute('aria-describedby')).toBeTruthy();
+    expect(document.getElementById(cards[4].getAttribute('aria-describedby')!)?.textContent).toBe('Front and back on the avatar. A sample project to try Toile.');
     const recent = screen.getByRole('list', { name: 'Recent projects' });
     expect(within(recent).getByRole('button', { name: /Shirt/ })).toBeTruthy();
     // Not the MVP's window.
@@ -148,7 +149,8 @@ describe('the home screen and the design editor (v2, ticket 03)', () => {
         .map((button) => button.querySelector('.project-name')?.textContent);
       expect(names).toEqual(['Sample bodice', 'Shirt']);
     });
-    await user.click(screen.getByRole('button', { name: /Shirt/ }));
+    // The card "Shirt" has the same name as the project: take the project in its list.
+    await user.click(within(screen.getByRole('list', { name: 'Recent projects' })).getByRole('button', { name: /Shirt/ }));
     expect(route.screen).toBe('design');
     expect(engine.snapshot?.project?.name).toBe('Shirt');
     await user.click(screen.getByRole('button', { name: 'Advanced' }));

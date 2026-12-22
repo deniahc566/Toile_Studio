@@ -25,6 +25,8 @@ export interface PatternVariant {
   grain: [number, number, number, number];
   /** Lines inside the piece (internal lines, the fold lines of pleats). */
   lines: number[][];
+  /** Button (and buttonhole) places: [x, y, diameter], mm. */
+  buttons: [number, number, number][];
 }
 
 /** A piece to cut, with its drawing at each size. */

@@ -45,7 +45,7 @@ describe('The cloth collision in the Simulation menu (ticket 46)', () => {
     expect(item.getAttribute('aria-checked')).toBe('false');
     expect(item.getAttribute('aria-label')).toBe('Collide cloth with cloth');
     const hint = document.getElementById(item.getAttribute('aria-describedby') ?? '');
-    expect(hint?.textContent).toBe('The layers have an effect only when this is on.');
+    expect(hint?.textContent).toBe('The layers push on each other only when this is on.');
     await user.click(item);
     expect(engine.snapshot!.project!.clothCollision).toBe(true);
     expect(engine.snapshot!.undo).toBe('undo.changeClothCollision');

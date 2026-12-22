@@ -6,9 +6,9 @@
 import type { MessageKey } from '../i18n/i18n.svelte.js';
 
 /** The flat drawing of a card (GarmentPicture.svelte). */
-export type GarmentKind = 'tshirt' | 'skirt' | 'dress' | 'bodice' | 'blank';
+export type GarmentKind = 'tshirt' | 'shirt' | 'skirt' | 'dress' | 'bodice' | 'blank';
 
-export type TemplateId = 'tshirt' | 'a-line-skirt' | 'shift-dress' | 'sample-bodice' | 'blank';
+export type TemplateId = 'tshirt' | 'shirt' | 'a-line-skirt' | 'shift-dress' | 'sample-bodice' | 'blank';
 
 export interface TemplateCard {
   id: TemplateId;
@@ -24,6 +24,7 @@ export interface TemplateCard {
 
 export const TEMPLATE_CARDS: readonly TemplateCard[] = [
   { id: 'tshirt', name: 'template.tshirt', description: 'template.tshirtText', picture: 'tshirt', opens: 'design' },
+  { id: 'shirt', name: 'template.shirt', description: 'template.shirtText', picture: 'shirt', opens: 'design' },
   { id: 'a-line-skirt', name: 'template.a-line-skirt', description: 'template.a-line-skirtText', picture: 'skirt', opens: 'design' },
   { id: 'shift-dress', name: 'template.shift-dress', description: 'template.shift-dressText', picture: 'dress', opens: 'design' },
   { id: 'sample-bodice', name: 'sample.bodice', description: 'template.bodiceText', picture: 'bodice', opens: 'design' },
@@ -43,6 +44,7 @@ export function startTemplate(card: TemplateCard, host: TemplateHost): boolean {
   switch (card.id) {
     case 'tshirt':
       return host.newFromTemplate('t-shirt');
+    case 'shirt':
     case 'a-line-skirt':
     case 'shift-dress':
       return host.newFromTemplate(card.id);

@@ -279,3 +279,24 @@ describe('a pattern PDF of a T-shirt', () => {
     expect(content.toString()).toContain('cm');
   });
 });
+
+describe('the pattern of the shirt (v2 ticket 07)', () => {
+  it('says how many to cut, and has the places of the buttons', async () => {
+    const core = openNodeEngine();
+    core.dispatch({ type: 'newProject', name: 'Áo sơ mi' });
+    const template = designTemplates().find((x) => x.id === 'shirt')!;
+    core.dispatch(addDesign(template, sizeCharts()[0], 'Cotton poplin'));
+    const pattern = core.patternData(null);
+    const pieces = Object.fromEntries(pattern.pieces.map((p) => [p.key, p]));
+    // The yoke and the collar are cut two times on the fold, each with its facing.
+    expect([pieces.front.cut, pieces.backYoke.cut, pieces.backLower.cut, pieces.cuff.cut, pieces.standCollar.cut, pieces.collarLeaf.cut]).toEqual([2, 2, 1, 2, 2, 2]);
+    expect(pieces.front.variants[0].buttons).toHaveLength(6);
+    expect(pieces.cuff.variants[0].buttons).toHaveLength(1);
+    expect(pieces.standCollar.variants[0].buttons).toHaveLength(1);
+    expect(pieces.backLower.variants[0].buttons).toEqual([]);
+    const { document } = await open(await make(pattern, 'a0', 'Áo sơ mi'));
+    const first = await text(document, 1);
+    expect(first).toContain('Button or buttonhole');
+    expect(first).toContain('Cut 2 on the fold');
+  });
+});

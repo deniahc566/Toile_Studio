@@ -48,6 +48,7 @@ export function pieceTitle(piece: PatternPiece): string {
 export function cutLabel(job: Job, piece: PatternPiece): string {
   const values = { count: piece.cut };
   if (piece.onFold) return job.tr('pdf.cutFold', values);
+  if (piece.mirrored && piece.cut > 2) return job.tr('pdf.cutPairs', values);
   return piece.mirrored && piece.cut > 1 ? job.tr('pdf.cutMirrored', values) : job.tr('pdf.cut', values);
 }
 
@@ -132,13 +133,14 @@ function drawFold(c: Content, job: Job, variant: PatternVariant, dx: number, dy:
   if (!variant.fold) return;
   const [x0, y0, x1, y1] = [variant.fold[0] + dx, variant.fold[1] + dy, variant.fold[2] + dx, variant.fold[3] + dy];
   const length = Math.hypot(x1 - x0, y1 - y0);
+  c.style(0.25, 0.2, [10, 2, 1, 2]).line(x0, y0, x1, y1);
+  // A short fold (a collar) has its line only: the bracket and its words do not fit.
   if (length < 60) return;
   const [ux, uy] = [(x1 - x0) / length, (y1 - y0) / length];
   // The unit normal that points into the piece.
   let [nx, ny] = [-uy, ux];
   const [cx, cy] = centroid(variant.stitch);
   if ((cx + dx - x0) * nx + (cy + dy - y0) * ny < 0) [nx, ny] = [-nx, -ny];
-  c.style(0.25, 0.2, [10, 2, 1, 2]).line(x0, y0, x1, y1);
   const depth = 14;
   const [a, b] = [0.2, 0.8].map((f) => [x0 + ux * length * f, y0 + uy * length * f]);
   const text = job.tr('pdf.onFold');
@@ -158,6 +160,19 @@ function drawFold(c: Content, job: Job, variant: PatternVariant, dx: number, dy:
   // The text sits on the line, its middle on it.
   const [upx, upy] = [Math.sin((angle * Math.PI) / 180), -Math.cos((angle * Math.PI) / 180)];
   c.text(job.font, text, mx - upx * size * 0.35, my - upy * size * 0.35, size, { angle, align: 'center' });
+}
+
+/** The place of a button (and of its buttonhole on the other side): a circle of its size with a cross. */
+function drawButtons(c: Content, variant: Pick<PatternVariant, 'buttons'>, dx: number, dy: number): void {
+  c.style(0.2, 0, []);
+  for (const [x, y, size] of variant.buttons) {
+    const r = size / 2;
+    const ring = Array.from({ length: 24 }, (_, i) => (i / 24) * 2 * Math.PI).flatMap((a) => [x + r * Math.cos(a), y + r * Math.sin(a)]);
+    c.polyline(ring, true, dx, dy);
+    const k = r + 1.5;
+    c.line(x - k + dx, y + dy, x + k + dx, y + dy);
+    c.line(x + dx, y - k + dy, x + dx, y + k + dy);
+  }
 }
 
 /** One piece at every size, with its marks and labels, at (dx, dy). */
@@ -193,6 +208,7 @@ export function drawPiece(c: Content, job: Job, piece: PatternPiece, dx: number,
       arrow(c, g0 + dx, g1 + dy, g2 + dx, g3 + dy);
       drawFold(c, job, variant, dx, dy);
     }
+    drawButtons(c, variant, dx, dy);
     c.restore();
   });
   drawLabels(c, job, piece, dx, dy);
@@ -325,6 +341,7 @@ export function drawInfo(
   map: { arrangement: Arrangement; plan: TilePlan; bottom: number } | null,
 ): number {
   const { font, tr } = job;
+  const buttons = job.pattern.pieces.some((p) => p.variants.some((v) => v.buttons.length > 0));
   y = paragraph(c, job, job.name, x, y, width, 7, { bold: true });
   const sizes = job.sizes.length > 0 ? job.sizes.join(' · ') : '';
   const subtitle = [tr('pdf.title'), sizes ? tr('pdf.sizes', { sizes }) : '', tr('pdf.paper', { paper: job.paperName })].filter(Boolean).join('  ·  ');
@@ -336,7 +353,7 @@ export function drawInfo(
   paragraph(c, job, tr('pdf.testSquare'), x + TEST_SQUARE + 8, y - 1, width - TEST_SQUARE - 8, 3.4);
   y += TEST_SQUARE + 8;
   if (map) {
-    const rows = (job.sizes.length > 1 ? job.sizes.length + 1 : 2) + 4;
+    const rows = (job.sizes.length > 1 ? job.sizes.length + 1 : 2) + 4 + (buttons ? 1 : 0);
     const below = Math.max(rows + 1, job.pattern.pieces.length + 2) * 6 + 8;
     const maxHeight = map.bottom - y - 22 - below;
     y = paragraph(c, job, tr('pdf.pageMap'), x, y, width, 4.4, { bold: true });
@@ -365,6 +382,9 @@ export function drawInfo(
   row(() => arrow(c, x, y + 2.4, x + 20, y + 2.4), tr('pdf.grain'));
   row(sample([10, 2, 1, 2], 0.25, 0.2), tr('pdf.foldLine'));
   row(() => c.style(0.35, 0, []).line(x + 10, y, x + 10, y + 4.5), tr('pdf.notch'));
+  if (buttons) {
+    row(() => drawButtons(c, { buttons: [[x + 10, y + 2.4, 3]] }, 0, 0), tr('pdf.button'));
+  }
   row(sample([1, 1.2], STITCH_WIDTH, LINE_GRAY), tr('pdf.innerLine'));
   let right = paragraph(c, job, tr('pdf.pieces'), x + half + 8, top, half, 4.4, { bold: true }) + 2;
   for (const piece of job.pattern.pieces) {

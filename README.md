@@ -483,6 +483,23 @@ The template format has two additions:
 
 Each formula has a source or `assumed` in the file. All the sources were read in web search summaries only. Native tests: `template/tests.rs` (S to XL and the ends of the measurement ranges, every neckline with every sleeve on the dress) and `crates/sim/tests/skirts.rs` (they rest on the avatar with the seams closed). Browser: `ONLY="v2 ticket 06"`.
 
+## The shirt and its collars (v2 ticket 07)
+
+- **Shirt** (`shirt.json`, cotton poplin, its own card): two fronts with a 1.5 cm button overlap and a 3 cm grown-on placket, a yoke (cut twice) or a plain back, a curved hem, long sleeves with cuffs (`sleeve-cuff`), the shirt collar. Options: fit, body length, yoke. The solver has no openings: the two front edges are sewn together, so the drape is 3 cm wider at the front than a buttoned shirt.
+- **Collars** are details of the `neckline` attach point, drafted from the neckline length: `collar-shirt` (stand and collar; needs a button front, so the shirt only), `collar-mandarin` and `collar-peter-pan` (shirt, T-shirt, shift dress; on the knit T-shirt and dress the neckline goes over the head). The drape has no fold line: the shirt collar is drafted as it lies, folded down, and only its upper layer shows.
+
+The template format has these additions:
+
+- `"cut": 2` on a piece: how many to cut (the yoke, a collar); the pattern PDF says it.
+- `"layer": 1` on a piece: a new piece starts on that layer. **While cloth collision is off, each layer rests 2 mm farther from the body**, also for a layer that the user sets.
+- `"splits"`: with a choice (`"when"`), one edge of a piece is two edges, and the seams, notches, fold and trims follow (the yoke).
+- `"opening": true` on an attach point, and `"open"` / `"closed"` blocks in a detail: a collar has a button extension on an open front and none on a closed neckline.
+- A seam side can name a copy (`"frontLeft.opening"`), and a trim place can be one half of a folded piece (`{ "edge": …, "mirrored": true }`).
+
+The pattern PDF shows the places of the buttons (and of their buttonholes), for the buttons that the design has on.
+
+Each formula has a source or `assumed` in the file; all the sources were read in web search summaries only. Native tests: `template/tests.rs` and `crates/sim/tests/shirts.rs`. Browser: `ONLY="v2 ticket 07"`.
+
 ## Pattern PDF (v2 ticket 09)
 
 Export › Pattern (PDF) (the design editor's Export menu; File › Export pattern (PDF) in the advanced editor) opens a dialog: the paper (A4 or Letter pages, or one A0 sheet) and the sizes (this size, or S–XL of the size chart). Then it makes the file.

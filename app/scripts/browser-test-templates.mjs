@@ -1,5 +1,5 @@
-// Browser checks of the garment templates of v2 ticket 06 (the A-line skirt and the shift dress),
-// run by browser-test.mjs with its helpers: the template's card on the home screen makes the design
+// Browser checks of the garment templates of v2 tickets 06 (the A-line skirt and the shift dress)
+// and 07 (the shirt and its collars), run by browser-test.mjs with its helpers: the template's card on the home screen makes the design
 // in the design editor; its options are in the toolbar; the cloth sews on the avatar and comes to
 // rest with every seam closed (under 1 mm) and no vertex inside the body; the GPU against the CPU
 // reference.
@@ -317,6 +317,124 @@ export async function templateChecks(h) {
     console.log(`      ${info.pages} A0 sheets; ${[...new Set(words.filter((w) => /skirt|waistband|Cut /i.test(w)))].join(' | ')}`);
     for (const name of ['Skirt front', 'Front waistband', 'Cutting line, size XL']) assert.ok(text.includes(name), `"${name}" is on the sheet: ${text.slice(0, 600)}`);
     for (const size of ['S', 'M', 'L', 'XL']) assert.ok(words.includes(size), `the tag of size ${size}`);
+    await reader.close();
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  /** The wheel on the canvas at (`x`, `y`) (shares of its size) until the camera is nearer than `distance` m. */
+  async function closeUp(page, y, distance, name, x = 0.5) {
+    const box = await page.locator(CANVAS_3D).boundingBox();
+    const frame = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.mouse.move(box.x + box.width * x, box.y + box.height * y);
+    for (let i = 0; i < 40; i++) {
+      if (Number(await page.locator(CANVAS_3D).getAttribute('data-distance')) < distance) break;
+      await page.mouse.wheel(0, -60);
+      await frame();
+    }
+    await page.mouse.move(0, 0);
+    await frame();
+    await shot(page, name);
+  }
+
+  /** The front, side and back views (the keys 1, 3 and 2), then close-ups of the collar and a cuff. */
+  async function shirtViews(page, name) {
+    for (const [key, side] of [['1', 'front'], ['3', 'left'], ['2', 'back']]) {
+      await page.locator(CANVAS_3D).focus();
+      await page.keyboard.press(key);
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await shot(page, `${name}-${side}`);
+    }
+    for (const [key, side, y, x] of [['1', 'collar-front', 0.19, 0.5], ['3', 'collar-side', 0.19, 0.5], ['1', 'cuff', 0.41, 0.31]]) {
+      await page.locator(CANVAS_3D).focus();
+      await page.keyboard.press('0');
+      await page.keyboard.press(key);
+      await closeUp(page, y, 0.9, `${name}-${side}`, x);
+    }
+    // Back to the whole body: a close view makes each frame much slower for a software GPU.
+    await page.locator(CANVAS_3D).focus();
+    await page.keyboard.press('0');
+  }
+
+  /** The yoke is in the toolbar's More menu. */
+  async function yokeInMore(page, more, names) {
+    await page.locator('.toolbar').getByRole('button', { name: more, exact: true }).click();
+    for (const name of names) await page.getByRole('radio', { name, exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+  }
+
+  await check('Shirt template (v2 ticket 07): the shirt card makes the design with a shirt collar and cuffed sleeves; it sews and rests on the avatar with every seam closed, with its buttons and topstitch drawn, and the GPU matches the CPU; a mandarin collar from the Details tab sews and rests too', async () => {
+    const { context, page, problems } = await openHome();
+    await openDesign(page, 'shirt', 10);
+    const toolbar = page.locator('.toolbar');
+    await toolbar.getByRole('radio', { name: 'Regular', exact: true }).waitFor();
+    await yokeInMore(page, 'More', ['With yoke', 'Without yoke']);
+    await shot(page, 'shirt-placed');
+    await fromPlacement(page);
+    await toRest(page, problems, 'shirt M with its collar and cuffs');
+    const trims = await page.evaluate(() => window.__toileLook.trims());
+    console.log(`      ${trims} trims drawn`);
+    assert.ok(trims > 0, 'the buttons and topstitch are drawn');
+    await shirtViews(page, 'shirt');
+    await gpuAgainstCpu(page);
+    const panel = page.locator('.library .panel');
+    await page.getByRole('toolbar', { name: 'Library' }).getByRole('radio', { name: 'Details' }).click();
+    await panel.getByRole('button', { name: 'Shirt collar', exact: true }).and(page.locator('[aria-pressed="true"]')).waitFor();
+    await change(page, 'a mandarin collar', () => panel.getByRole('button', { name: 'Mandarin collar', exact: true }).click(), false);
+    await waitForPlaced(page, 9);
+    await toRest(page, problems, 'shirt M with a mandarin collar');
+    await shirtViews(page, 'shirt-mandarin');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Shirt template (v2 ticket 07) in Vietnamese: the card with its name and picture; the toolbar has the options; no English text; Details lists the collars and the sleeves; the steps of How it is drafted; the toolbar keeps to two rows at 1180 px; axe', async () => {
+    const { context, page, problems } = await openHome({ locale: 'vi-VN', firstStart: true });
+    const card = page.locator('[data-template="shirt"]');
+    assert.match(await card.innerText(), /Áo sơ mi/);
+    assert.equal(await card.locator('svg path.outline').count(), 1);
+    await assertNoEnglish(page, fragments, 'the home screen');
+    await shot(page, 'shirt-home-vi');
+    await openDesign(page, 'shirt', 10);
+    const toolbar = page.locator('.toolbar');
+    await toolbar.getByRole('radio', { name: 'Vừa', exact: true }).waitFor();
+    await yokeInMore(page, 'Thêm', ['Có đô', 'Không đô']);
+    await assertNoEnglish(page, fragments, 'the design editor with the shirt');
+    assert.deepEqual(await clipped(page), []);
+    await axe(page, 'the shirt design, Vietnamese');
+    await shot(page, 'shirt-design-vi');
+    await page.setViewportSize({ width: 1180, height: 820 });
+    assert.ok((await toolbarLines(page)) <= 2, `the shirt's toolbar at 1180 px has ${await toolbarLines(page)} rows`);
+    await shot(page, 'shirt-1180-vi');
+    await page.setViewportSize(LAPTOP);
+    await page.locator('.library').getByRole('radio', { name: 'Bộ phận' }).click();
+    for (const name of ['Cổ sơ mi', 'Cổ trụ', 'Cổ lá sen', 'Tay măng sét']) await page.locator('.library .panel').getByRole('button', { name, exact: true }).waitFor();
+    await assertNoEnglish(page, fragments, 'the details of the shirt');
+    await shot(page, 'shirt-details-vi');
+    await formulaSteps(page, 'shirt');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Shirt template (v2 ticket 07): the pattern PDF of the shirt has no error in pdf.js, with the names of the pieces, how many to cut and the button places', async () => {
+    const reader = await pdfReader(browser);
+    const { context, page, problems } = await openHome();
+    await openDesign(page, 'shirt', 10);
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Export pattern (PDF)' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Export pattern' });
+    await dialog.waitFor();
+    await dialog.getByRole('radio', { name: 'One A0 sheet' }).click();
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), dialog.getByRole('button', { name: 'Make PDF' }).click()]);
+    const info = await reader.open(await readFile(await download.path()));
+    assert.deepEqual(info.warnings, []);
+    const words = [];
+    for (let n = 1; n <= info.pages; n++) words.push(...(await reader.words(n)).map((w) => w.text));
+    const text = words.join(' ');
+    console.log(`      ${info.pages} A0 sheets`);
+    for (const name of ['Left front', 'Yoke', 'Collar stand', 'Left cuff', 'Button or buttonhole', 'Cut 2 on the fold']) {
+      assert.ok(text.includes(name), `"${name}" is on the sheet: ${text.slice(0, 900)}`);
+    }
     await reader.close();
     assert.deepEqual(problems, []);
     await context.close();
