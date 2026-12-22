@@ -261,6 +261,7 @@ export async function homeChecks(h) {
 
     // Advanced: the same project in the advanced editor (the MVP's editor); its Home goes back.
     await page.getByRole('button', { name: 'Advanced' }).click();
+    await page.getByRole('menuitem', { name: 'Edit pattern' }).click(); // v2 ticket 15
     await page.waitForFunction(() => [...document.querySelectorAll('footer .tl-statusbar > *')].some((item) => item.textContent?.trim() === '2 pieces'));
     assert.equal(new URL(page.url()).hash, '#/advanced');
     await page.getByRole('button', { name: 'Home', exact: true }).click();

@@ -73,7 +73,10 @@ describe('DesignPanel (v2 ticket 01)', () => {
   it('a design whose pieces were edited is detached: no fields', async () => {
     const { engine } = await setup();
     const front = engine.snapshot!.project!.pieces[1];
-    engine.dispatch({ type: 'movePoints', points: [front.points[1].id], delta: { x: 5, y: 0 } });
+    // v2 ticket 15: the edit waits for "leave the template?".
+    expect(engine.dispatch({ type: 'movePoints', points: [front.points[1].id], delta: { x: 5, y: 0 } })).toBe(false);
+    expect(design(engine).live).toBe(true);
+    engine.detach.confirm();
     flushSync();
     expect(design(engine).live).toBe(false);
     expect(screen.getByText('Its pieces were edited: they do not follow the template now.')).toBeTruthy();

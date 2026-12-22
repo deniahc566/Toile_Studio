@@ -4,10 +4,11 @@
 //! are in the protocol (`lib.rs`).
 
 use serde::Serialize;
+use toile_engine::Command;
 use toile_engine::template::{size_charts, templates};
 use wasm_bindgen::prelude::*;
 
-use crate::to_js;
+use crate::{Engine, message_error, to_js};
 
 #[wasm_bindgen(typescript_custom_section)]
 const DESIGN_TYPES: &'static str = r#"
@@ -133,4 +134,34 @@ pub fn size_charts_js() -> Result<JsValue, JsError> {
 pub fn chart_body(chart: &str, size: &str) -> Result<JsValue, JsError> {
     let body = toile_engine::template::size_chart(chart).and_then(|c| c.measurements(size));
     to_js(&body)
+}
+
+#[wasm_bindgen]
+impl Engine {
+    /// True if the app must ask before `command`: it takes a design off its template (v2 ticket
+    /// 15, `toile_engine::Engine::detaches_design`). Changes nothing.
+    pub fn detaches(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "Command")] command: JsValue,
+    ) -> bool {
+        serde_wasm_bindgen::from_value(command)
+            .is_ok_and(|command| self.core.borrow().detaches_design(&command))
+    }
+
+    /// `dispatch` for a command that the user confirmed: the design leaves its template in the
+    /// same undo step (`toile_engine::Engine::apply_off_template`).
+    #[wasm_bindgen(js_name = dispatchOffTemplate, unchecked_return_type = "Snapshot")]
+    pub fn dispatch_off_template(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "Command")] command: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let command: Command = serde_wasm_bindgen::from_value(command)
+            .map_err(|e| JsError::new(&format!("The engine cannot read the command: {e}")))?;
+        let snapshot = self
+            .core
+            .borrow_mut()
+            .apply_off_template(command)
+            .map_err(|e| message_error(&e.message()))?;
+        Ok(to_js(&snapshot)?)
+    }
 }

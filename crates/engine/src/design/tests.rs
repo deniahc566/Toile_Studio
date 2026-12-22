@@ -672,3 +672,169 @@ fn a_version_13_file_opens_as_one_detached_design_with_its_pieces() {
     let snapshot = Engine::new().load(empty.as_bytes()).unwrap();
     assert!(snapshot.project.unwrap().designs.is_empty());
 }
+
+/// v2 ticket 15: the app asks before the first change of a live design's pieces or seams, so the
+/// engine says which commands take the design off its template, and changes nothing.
+#[test]
+fn detaches_design_says_which_commands_leave_the_template() {
+    let (engine, id) = t_shirt();
+    let before = engine.snapshot();
+    let pieces = before.project.as_ref().unwrap().pieces.clone();
+    let (back, front) = (pieces[0].id, pieces[1].id);
+    let outline: Vec<PointId> = engine
+        .piece(front)
+        .unwrap()
+        .outline()
+        .iter()
+        .map(|s| s.start)
+        .collect();
+    let seam = engine.seams()[0].id;
+    for command in [
+        Command::MovePoints {
+            points: vec![outline[1]],
+            delta: Point::new(5.0, 0.0),
+        },
+        Command::InsertPoint {
+            segment: outline[1],
+            t: 0.5,
+        },
+        Command::AddNotch {
+            segment: outline[1],
+            fraction: 0.5,
+        },
+        Command::SetAllowance {
+            pieces: vec![front],
+            width: 25.0,
+        },
+        Command::FlipSeam { seam },
+        Command::DeleteSeams { seams: vec![seam] },
+        Command::DeletePieces { pieces: vec![back] },
+        Command::DeletePieces {
+            pieces: engine.pieces().map(Piece::id).collect(),
+        },
+        Command::AddPiece {
+            points: vec![
+                Point::new(0.0, 0.0),
+                Point::new(100.0, 0.0),
+                Point::new(0.0, 100.0),
+            ],
+            name: "Piece".into(),
+        },
+    ] {
+        assert!(engine.detaches_design(&command), "{command:?}");
+    }
+    // What a remake keeps, a refused command and a command that changes nothing: no question.
+    for command in [
+        Command::RenamePiece {
+            piece: front,
+            name: "Front panel".into(),
+        },
+        Command::MovePoints {
+            points: outline.clone(),
+            delta: Point::new(30.0, 0.0),
+        },
+        Command::SetPieceLayer {
+            pieces: vec![front],
+            layer: 1,
+        },
+        Command::SetDesignSize {
+            design: id,
+            size: size("L"),
+        },
+        Command::DeleteSeams { seams: Vec::new() },
+        Command::DeletePieces {
+            pieces: vec![PieceId(9999)],
+        },
+        Command::Undo,
+    ] {
+        assert!(!engine.detaches_design(&command), "{command:?}");
+    }
+    assert_eq!(engine.snapshot(), before, "a question changes nothing");
+}
+
+#[test]
+fn a_new_seam_takes_the_design_off_its_template_in_one_step() {
+    let (mut engine, _) = t_shirt();
+    let span = |piece: &Piece, segment: usize| {
+        let outline = piece.outline();
+        crate::EdgeSpan {
+            piece: piece.id(),
+            from: outline[segment].start,
+            to: outline[(segment + 1) % outline.len()].start,
+            mirrored: false,
+        }
+    };
+    // Two edges that the template does not sew: found by trying each pair of the back and front.
+    let pieces: Vec<&Piece> = engine.pieces().take(2).collect();
+    let (a, b) = (0..pieces[0].outline().len())
+        .flat_map(|i| (0..pieces[1].outline().len()).map(move |j| (i, j)))
+        .map(|(i, j)| (span(pieces[0], i), span(pieces[1], j)))
+        .find(|(a, b)| engine.detaches_design(&Command::AddSeam { a: *a, b: *b }))
+        .expect("two edges that are not sewn");
+    let sewn = engine.apply(Command::AddSeam { a, b }).unwrap();
+    assert!(!design(&sewn).live);
+    assert_eq!(sewn.undo.as_deref(), Some("undo.sewEdges"));
+    assert!(design(&engine.apply(Command::Undo).unwrap()).live);
+}
+
+#[test]
+fn a_new_piece_keeps_the_design_live_until_the_user_confirms() {
+    let (mut engine, _) = t_shirt();
+    let draw = Command::AddPiece {
+        points: vec![
+            Point::new(0.0, 0.0),
+            Point::new(100.0, 0.0),
+            Point::new(0.0, 100.0),
+        ],
+        name: "Piece".into(),
+    };
+    // A remake keeps a piece outside the design.
+    let drawn = engine.apply(draw.clone()).unwrap();
+    assert!(design(&drawn).live);
+    engine.apply(Command::Undo).unwrap();
+    // Confirmed in the app: the piece and the detach are one step.
+    let confirmed = engine.apply_off_template(draw).unwrap();
+    assert!(!design(&confirmed).live);
+    assert_eq!(design(&confirmed).pieces.len(), 4, "it joins no design");
+    assert_eq!(confirmed.undo.as_deref(), Some("undo.addPiece"));
+    let undone = engine.apply(Command::Undo).unwrap();
+    assert!(design(&undone).live);
+    assert_eq!(undone.project.unwrap().pieces.len(), 4);
+    assert!(!design(&engine.apply(Command::Redo).unwrap()).live);
+}
+
+#[test]
+fn a_confirmed_edit_takes_only_its_design_off() {
+    let (mut engine, first) = t_shirt();
+    let second = add_t_shirt(&mut engine, "S").project.unwrap().designs[1].id;
+    let point = engine.pieces().next().unwrap().outline()[1].start;
+    let moved = engine
+        .apply_off_template(Command::MovePoints {
+            points: vec![point],
+            delta: Point::new(5.0, 0.0),
+        })
+        .unwrap();
+    let live: Vec<(DesignId, bool)> = (moved.project.unwrap().designs.iter())
+        .map(|d| (d.id, d.live))
+        .collect();
+    assert_eq!(live, [(first, false), (second, true)]);
+}
+
+#[test]
+fn a_drag_back_to_the_start_keeps_the_design_on_its_template() {
+    let (mut engine, _) = t_shirt();
+    let front = engine.snapshot().project.unwrap().pieces[1].id;
+    let point = engine.piece(front).unwrap().outline()[1].start;
+    engine.apply(Command::BeginGesture).unwrap();
+    for dx in [16.0, -16.0] {
+        engine
+            .apply(Command::MovePoints {
+                points: vec![point],
+                delta: Point::new(dx, 0.0),
+            })
+            .unwrap();
+    }
+    let done = engine.apply(Command::CommitGesture).unwrap();
+    assert!(design(&done).live);
+    assert_eq!(done.undo.as_deref(), Some("undo.addDesign"), "no step");
+}

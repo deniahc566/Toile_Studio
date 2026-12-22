@@ -57,8 +57,11 @@ export interface ToolHost {
   readonly canEdit: boolean;
   readonly selected: PieceId[];
   select(pieces: PieceId[]): void;
-  /** Sends the addPiece command and selects the new piece. False if the engine refused it (it shows why). */
-  addPiece(command: Command): boolean;
+  /**
+   * Sends the addPiece command and selects the new piece. False if the engine refused it (it shows
+   * why) or if it waits for an answer (v2 ticket 15): `later` runs when it is added after a yes.
+   */
+  addPiece(command: Command, later?: () => void): boolean;
 }
 
 /** A pointer event; x and y are CSS px from the top-left corner of the canvas. Pen pressure and tilt are not used yet. */
@@ -257,7 +260,11 @@ export class Tools {
     const canvas = this.#canvas;
     const command = canvas?.draftCommand(t('piece.defaultName'));
     if (!canvas || !command) return false;
-    const added = this.#host.addPiece(command);
+    const clear = () => {
+      canvas.draftClear();
+      this.#update();
+    };
+    const added = this.#host.addPiece(command, clear);
     if (added) canvas.draftClear();
     this.#update();
     return added;

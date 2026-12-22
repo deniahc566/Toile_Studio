@@ -339,12 +339,25 @@ export class Editor implements EditHost, MarkHost, DartHost {
     return this.redoLabel !== null && this.#engine.dispatch({ type: 'redo' });
   }
 
-  /** Sends an addPiece command and selects the new piece. False if the engine refused it. */
-  addPiece(command: Command): boolean {
-    const before = new Set(this.pieces.map((piece) => piece.id));
-    if (!this.#engine.dispatch(command)) return false;
-    this.select(this.pieces.filter((piece) => !before.has(piece.id)).map((piece) => piece.id));
+  /**
+   * Sends `command` and does `after` when the engine has applied it: now, or after the yes to
+   * "leave the template?" (v2 ticket 15; then `later` too). False if it is not applied now.
+   */
+  #send(command: Command, after: () => void, later?: () => void): boolean {
+    const done = () => {
+      after();
+      later?.();
+    };
+    if (!this.#engine.dispatch(command, done)) return false;
+    after();
     return true;
+  }
+
+  /** Sends an addPiece command and selects the new piece. False if the engine refused it. */
+  addPiece(command: Command, later?: () => void): boolean {
+    const before = new Set(this.pieces.map((piece) => piece.id));
+    const select = () => this.select(this.pieces.filter((piece) => !before.has(piece.id)).map((piece) => piece.id));
+    return this.#send(command, select, later);
   }
 
   /** False if the engine refused the name (it shows why). */
@@ -394,10 +407,8 @@ export class Editor implements EditHost, MarkHost, DartHost {
   /** Adds a point on a segment at the parameter t (0 < t < 1) and selects it. */
   insertPoint(segment: PointId, t: number): boolean {
     const before = new Set(this.#index.points.keys());
-    if (!this.#engine.dispatch({ type: 'insertPoint', segment, t })) return false;
-    const added = [...this.#index.points.keys()].filter((id) => !before.has(id));
-    this.selectEdit(added, []);
-    return true;
+    const select = () => this.selectEdit([...this.#index.points.keys()].filter((id) => !before.has(id)), []);
+    return this.#send({ type: 'insertPoint', segment, t }, select);
   }
 
   /** Deletes the selected points (one undo step). Each piece keeps 3 or more points. */
@@ -411,12 +422,13 @@ export class Editor implements EditHost, MarkHost, DartHost {
   // ---- Internal lines, notches and grainline (ticket 08) ----
 
   /** Sends addInternalLine or addNotch (one undo step) and selects the piece. False if the engine refused it. */
-  addMark(command: Command): boolean {
-    if (!this.#engine.dispatch(command)) return false;
-    const piece =
-      command.type === 'addInternalLine' ? command.piece : command.type === 'addNotch' ? this.segment(command.segment)?.piece : undefined;
-    if (piece !== undefined) this.selectEdit([], [], [piece]);
-    return true;
+  addMark(command: Command, later?: () => void): boolean {
+    const select = () => {
+      const piece =
+        command.type === 'addInternalLine' ? command.piece : command.type === 'addNotch' ? this.segment(command.segment)?.piece : undefined;
+      if (piece !== undefined) this.selectEdit([], [], [piece]);
+    };
+    return this.#send(command, select, later);
   }
 
   /** Says why a click of a tool did nothing (a key of the catalogs). */
@@ -471,12 +483,12 @@ export class Editor implements EditHost, MarkHost, DartHost {
   addDart(command: Command): boolean {
     const darts = new Set(this.#index.darts.keys());
     const pleats = new Set(this.#index.pleats.keys());
-    if (!this.#engine.dispatch(command)) return false;
-    this.selectDarts(
-      [...this.#index.darts.keys()].filter((id) => !darts.has(id)),
-      [...this.#index.pleats.keys()].filter((id) => !pleats.has(id)),
+    return this.#send(command, () =>
+      this.selectDarts(
+        [...this.#index.darts.keys()].filter((id) => !darts.has(id)),
+        [...this.#index.pleats.keys()].filter((id) => !pleats.has(id)),
+      ),
     );
-    return true;
   }
 
   dart(id: DartId): DartSnapshot | undefined {

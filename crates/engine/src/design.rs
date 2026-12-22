@@ -18,6 +18,12 @@
 //! are plain pieces, as in the MVP, and the design keeps its recipe only as a record. A design
 //! whose pieces are all deleted goes. Moving a whole piece does not detach.
 //!
+//! A new seam on one of the design's pieces detaches it too (v2 ticket 15): a remake would drop it.
+//! A new piece does not: a remake keeps it. But the app asks before it too, as before every change
+//! of the pattern: [`Engine::detaches_design`] says which commands the app asks about, and after
+//! the user's answer [`Engine::apply_off_template`] makes the change and takes the design off its
+//! template in one undo step.
+//!
 //! The mannequin follows the size: making a design and changing its size set the project's
 //! mannequin to the size's measurements (the same undo step), so the garment drapes on the body
 //! it was drafted for.
@@ -58,6 +64,7 @@ use crate::seam::{EdgeSpan, Seam, is_false};
 use crate::template::{
     Drafted, OptionValue, ResolvedOption, Template, TemplateErrorKind, size_chart, template,
 };
+use crate::{Engine, Snapshot};
 
 /// The room between the pieces already in the project and a new design's pieces, mm.
 const NEW_DESIGN_GAP: f64 = 100.0;
@@ -465,7 +472,12 @@ impl Project {
                 let edited_seam = design.seams.iter().any(|id| {
                     old_seams.iter().find(|s| s.id == *id) != seams.iter().find(|s| s.id == *id)
                 });
-                if edited_piece || edited_seam {
+                let sewn = seams.iter().any(|s| {
+                    old_seams.iter().all(|old| old.id != s.id)
+                        && (design.pieces.iter())
+                            .any(|dp| dp.piece == s.a.piece || dp.piece == s.b.piece)
+                });
+                if edited_piece || edited_seam || sewn {
                     design.detached = true;
                 }
             }
@@ -571,6 +583,60 @@ impl Project {
             }
         }
         next
+    }
+}
+
+impl Engine {
+    /// True if the app must ask before `command` (v2 ticket 15): it would take a live design off
+    /// its template (or delete it), or it draws a new piece while a design follows its template.
+    /// Changes nothing: it tries the command on a copy (cheap: the pieces are shared). False for a
+    /// command that the engine refuses or that changes nothing.
+    pub fn detaches_design(&self, command: &Command) -> bool {
+        if matches!(
+            command,
+            Command::NewProject { .. }
+                | Command::Undo
+                | Command::Redo
+                | Command::BeginGesture
+                | Command::CommitGesture
+                | Command::CancelGesture
+        ) {
+            return false;
+        }
+        let Some(project) = self.project.as_ref().filter(|p| p.has_live_designs()) else {
+            return false;
+        };
+        let mut after = project.clone();
+        let mut ids = self.ids.clone();
+        if !matches!(after.apply(command.clone(), &mut ids), Ok(Some(_))) {
+            return false;
+        }
+        matches!(command, Command::AddPiece { .. })
+            || (project.designs.iter())
+                .filter(|d| d.is_live())
+                .any(|d| !after.designs.iter().any(|a| a.id == d.id && a.is_live()))
+    }
+
+    /// Applies a command that the user confirmed after [`Engine::detaches_design`], in one undo
+    /// step. If the command takes no design off its template by itself (a new piece), the last
+    /// live design (the one the app shows) leaves it.
+    pub fn apply_off_template(&mut self, command: Command) -> Result<Snapshot, CommandError> {
+        let live = |engine: &Engine| {
+            let designs = engine.project.iter().flat_map(|p| &p.designs);
+            designs.filter(|d| d.is_live()).count()
+        };
+        let (before, revision) = (live(self), self.revision);
+        let snapshot = self.apply(command)?;
+        if self.revision == revision || live(self) < before {
+            return Ok(snapshot);
+        }
+        // The undo step holds the project before the command: Undo brings the design back.
+        if let Some(project) = &mut self.project
+            && let Some(shown) = project.designs.iter_mut().rfind(|d| d.is_live())
+        {
+            shown.detached = true;
+        }
+        Ok(self.snapshot())
     }
 }
 
