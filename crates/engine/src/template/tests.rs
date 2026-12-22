@@ -1403,7 +1403,7 @@ const EXTRAS: [(&str, &[&str]); 14] = [
     ("ruffle-hem-skirt", &["a-line-skirt"]),
     ("ruffle-hem-dress", &["shift-dress"]),
     ("neckline-ruffle", &["t-shirt", "shift-dress"]),
-    ("sleeve-ruffle", &["t-shirt", "shirt", "shift-dress"]),
+    ("sleeve-ruffle", &["t-shirt", "shift-dress"]),
     ("pocket-chest-t-shirt", &["t-shirt"]),
     ("pocket-chest-shirt", &["shirt"]),
     ("pocket-inseam-skirt", &["a-line-skirt"]),
@@ -1503,6 +1503,31 @@ fn a_side_slit_leaves_the_bottom_of_the_side_seam_open() {
                 .iter()
                 .any(|t| t.key == "slitStitch" && t.start)
         );
+    }
+}
+
+#[test]
+fn a_hem_ruffle_stops_at_a_side_slit() {
+    let m = size_chart("vn-women").unwrap().measurements("M").unwrap();
+    for (id, ruffle, slit) in [
+        ("a-line-skirt", "ruffle-hem-skirt", "slit-side-skirt"),
+        ("shift-dress", "ruffle-hem-dress", "slit-side-dress"),
+    ] {
+        let base = template(id).unwrap();
+        // The seams that join the front strip to the back strip.
+        let ends = |details: &[&str]| -> usize {
+            let details: Vec<&Detail> = details.iter().map(|d| detail(d).unwrap()).collect();
+            let drafted = base.with_details(&details).unwrap();
+            let drafted = drafted.draft(&m, &BTreeMap::new()).unwrap();
+            drafted
+                .seams
+                .iter()
+                .filter(|s| drafted.pieces[s.a.piece].key == "ruffleFront")
+                .filter(|s| drafted.pieces[s.b.piece].key == "ruffleBack")
+                .count()
+        };
+        assert_eq!(ends(&[ruffle]), 1, "{id}: a ring without slits");
+        assert_eq!(ends(&[ruffle, slit]), 0, "{id}: open at the slits");
     }
 }
 

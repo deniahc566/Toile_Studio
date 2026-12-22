@@ -4,6 +4,7 @@
   "id": "sleeve-ruffle",
   "version": 1,
   "attach": "armhole",
+  "for": ["t-shirt", "shift-dress"],
   "sources": {
     "usu": {
       "title": "Dropped Waist Skirt with Ruffles",

@@ -492,6 +492,31 @@ fn the_skirt_with_box_pleats_rests() {
     with_details("a-line-skirt", &[("waist", "pleats-box-skirt")], 6);
 }
 
+#[test]
+fn the_t_shirt_with_a_ruffle_neck_and_ruffle_sleeves_rests() {
+    with_details(
+        "t-shirt",
+        &[
+            ("neckline", "neckline-ruffle"),
+            ("armhole", "sleeve-ruffle"),
+        ],
+        8,
+    );
+}
+
+#[test]
+fn the_skirt_with_side_slits_a_ruffle_and_patch_pockets_rests() {
+    with_details(
+        "a-line-skirt",
+        &[
+            ("side", "slit-side-skirt"),
+            ("hem", "ruffle-hem-skirt"),
+            ("pocket", "pocket-patch-skirt"),
+        ],
+        8,
+    );
+}
+
 /// Every combination of details that the Details tab offers together (one per place, or none) on
 /// each template, S and XL: the design takes them and each piece meshes. No drape.
 #[test]

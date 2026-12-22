@@ -1644,3 +1644,113 @@ fn a_dart_edit_detaches_the_skirt_design() {
         .unwrap();
     assert!(!design(&edited).live);
 }
+
+// ---- v2 ticket 18: pockets, ruffles, pleats and slits ----
+
+#[test]
+fn each_new_detail_is_applied_changed_and_removed_in_one_undo_step_each() {
+    let mut seen = 0;
+    for template in ["t-shirt", "a-line-skirt", "shift-dress", "shirt"] {
+        let mut engine = Engine::new();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
+        engine
+            .apply(Command::AddDesign {
+                template: template.into(),
+                size: size("M"),
+                options: BTreeMap::new(),
+                names: names(),
+            })
+            .unwrap();
+        let attach = design(&engine.snapshot()).attach.clone();
+        for place in attach {
+            for detail in place
+                .offered
+                .iter()
+                .filter(|d| d.contains("slit") || d.contains("ruffle") || d.starts_with("pocket-"))
+            {
+                let at = format!("{template} {detail}");
+                let set = |engine: &mut Engine, detail: Option<String>| {
+                    engine
+                        .apply(Command::SetDesignDetail {
+                            design: id_of(engine),
+                            attach: place.kind.clone(),
+                            detail,
+                            names: BTreeMap::new(),
+                        })
+                        .unwrap()
+                };
+                // One Undo takes the step back and one Redo does it again.
+                let step = |engine: &mut Engine, before: &Snapshot, after: &Snapshot| {
+                    let undone = engine.apply(Command::Undo).unwrap();
+                    assert_eq!(undone.project, before.project, "{at}: undo");
+                    let redone = engine.apply(Command::Redo).unwrap();
+                    assert_eq!(redone.project, after.project, "{at}: redo");
+                };
+                let before = engine.snapshot();
+                let applied = set(&mut engine, Some(detail.clone()));
+                assert_ne!(applied.project, before.project, "{at}");
+                step(&mut engine, &before, &applied);
+
+                let option = design(&applied)
+                    .attach
+                    .iter()
+                    .find(|a| a.kind == place.kind)
+                    .unwrap()
+                    .options[0]
+                    .clone();
+
+                // How it is drafted has the detail's option, and the pattern of the PDF has
+                // every piece of the design, the ones that are not on the avatar too.
+                let drafting = engine.drafting(id_of(&engine)).unwrap();
+                assert!(
+                    drafting
+                        .steps
+                        .iter()
+                        .any(|s| s.kind == "option" && s.name == option.name),
+                    "{at}: no step for {}",
+                    option.name
+                );
+                let sizes = ["S".to_owned(), "XL".to_owned()];
+                let pattern = engine.pattern(Some(&sizes)).unwrap();
+                let drawn: Vec<&str> = pattern
+                    .pieces
+                    .iter()
+                    .flat_map(|p| p.names.iter().map(String::as_str))
+                    .collect();
+                let project = applied.project.as_ref().unwrap();
+                for piece in &design(&applied).pieces {
+                    let piece = project.pieces.iter().find(|p| p.id == *piece).unwrap();
+                    assert!(drawn.contains(&piece.name.as_str()), "{at}: {}", piece.name);
+                }
+                let crate::template::ResolvedOptionKind::Number {
+                    min, max, value, ..
+                } = option.kind
+                else {
+                    panic!("{at}: {} is a choice", option.name);
+                };
+                let other = if value < max { max } else { min };
+                let changed = engine
+                    .apply(Command::SetDetailOption {
+                        design: id_of(&engine),
+                        attach: place.kind.clone(),
+                        option: option.name.clone(),
+                        value: Some(OptionValue::Number(other)),
+                    })
+                    .unwrap();
+                assert_ne!(changed.project, applied.project, "{at}: {}", option.name);
+                step(&mut engine, &applied, &changed);
+
+                let removed = set(&mut engine, None);
+                step(&mut engine, &changed, &removed);
+                seen += 1;
+            }
+        }
+    }
+    // Skirt and dress: slits, ruffle, two pockets. T-shirt and dress: ruffle neck and sleeve.
+    // T-shirt and shirt: the chest pocket.
+    assert_eq!(seen, 14);
+}

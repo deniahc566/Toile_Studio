@@ -272,6 +272,7 @@
     },
     {
       "a": "ruffleFront.end",
+      "unless": "side",
       "b": {
         "edge": "ruffleBack.end",
         "mirrored": true

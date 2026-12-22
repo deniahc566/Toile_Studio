@@ -39,7 +39,8 @@
 //!   line inside an edge and notches at its ends, cm along the edge). `"stitchMarks"`: the lines
 //!   show as topstitch in the 3D view, `"one"` side as drawn or `"both"` halves of a folded piece.
 //! - `splits` (v2 ticket 18): as the template's: the seams on an edge go to other edges. A side
-//!   slit leaves only the part of the side seam above it.
+//!   slit leaves only the part of the side seam above it. A seam with `"unless": "side"` is not
+//!   sewn when a detail is on that attach point: a hem ruffle stops at a side slit.
 //! - `open`, `closed` (neckline only, v2 ticket 07): more `options`, `values`, `points`, `pieces`,
 //!   `seams` and `trims` for a garment that is open at the attach point (`"opening": true`: a
 //!   button front) or closed there. A detail for an open one has `open` (it can be empty); a
@@ -489,9 +490,10 @@ impl Template {
                 ));
             }
         }
+        let taken: Vec<&str> = ordered.iter().map(|d| d.attach.as_str()).collect();
         let mut json = self.json.clone();
         for detail in ordered {
-            self.merge(&mut json, detail)?;
+            self.merge(&mut json, detail, &taken)?;
         }
         Template::from_json(&json)
     }
@@ -503,7 +505,13 @@ impl Template {
         self.with_details(&[detail]).is_ok()
     }
 
-    fn merge(&self, json: &mut Value, detail: &Detail) -> Result<(), TemplateError> {
+    /// `taken`: the attach points that have a detail in this merge.
+    fn merge(
+        &self,
+        json: &mut Value,
+        detail: &Detail,
+        taken: &[&str],
+    ) -> Result<(), TemplateError> {
         let at = format!("details.{}", detail.id);
         let attach = self.attach_point(&detail.attach).ok_or_else(|| {
             invalid(
@@ -606,8 +614,14 @@ impl Template {
             splice_edge(root, splice, &format!("{at}.splice[{i}]"))?;
         }
 
-        for field in ["pieces", "seams", "trims"] {
+        for field in ["pieces", "trims"] {
             list_mut(root, field).extend(listed(field));
+        }
+        for mut seam in listed("seams") {
+            let unless = seam.as_object_mut().and_then(|s| s.remove("unless"));
+            if !unless.is_some_and(|u| u.as_str().is_some_and(|u| taken.contains(&u))) {
+                list_mut(root, "seams").push(seam);
+            }
         }
         list_mut(root, "splits").extend(detail.list("splits").iter().cloned());
         list_mut(root, "marks").extend(detail.list("marks").iter().cloned());
