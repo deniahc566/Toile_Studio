@@ -22,6 +22,7 @@ mod fit_map;
 mod gpu;
 mod look;
 mod meshes;
+mod mockup;
 mod pattern_allowance;
 mod pattern_canvas;
 mod pattern_darts;
@@ -46,6 +47,7 @@ use wasm_bindgen::prelude::*;
 pub use cloth_worker::ClothWorker;
 pub use gpu::Gpu;
 pub use meshes::{Meshes, SharedMeshes};
+pub use mockup::MockupRead;
 pub use pattern_canvas::PatternCanvas;
 pub use viewport_canvas::ViewportCanvas;
 

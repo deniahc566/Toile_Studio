@@ -35,6 +35,7 @@ use crate::camera::{OrbitCamera, key_light};
 use crate::cpu_mesh::CpuMesh;
 use crate::fit_map::{FIT_SCALE, FitClothData, FitUniform, StrainCloth, StrainPipeline};
 use crate::look::{FabricLook, Surface, TextureMap};
+use crate::still::Scene;
 
 /// The WGSL source of the 3D viewport.
 pub const SHADER: &str = include_str!("viewport.wgsl");
@@ -314,7 +315,7 @@ pub enum ViewportTarget<'a> {
 /// The multisampled color and the depth texture for one canvas size, and the texture they
 /// resolve into before the copy ([`ViewportTarget::Copy`] only).
 #[derive(Debug)]
-struct Targets {
+pub(crate) struct Targets {
     size: [u32; 2],
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
@@ -324,7 +325,7 @@ struct Targets {
 /// The pipelines and buffers of one 3D viewport canvas.
 #[derive(Debug)]
 pub struct ViewportRenderer {
-    format: wgpu::TextureFormat,
+    pub(crate) format: wgpu::TextureFormat,
     ground_pipeline: wgpu::RenderPipeline,
     mesh_pipeline: wgpu::RenderPipeline,
     cloth_pipeline: wgpu::RenderPipeline,
@@ -340,7 +341,11 @@ pub struct ViewportRenderer {
     repeat_sampler: wgpu::Sampler,
     clamp_sampler: wgpu::Sampler,
     texture_version: u64,
-    targets: Option<Targets>,
+    pub(crate) targets: Option<Targets>,
+    /// The textures of the stills (v2 ticket 10, [`crate::still`]) while the view has its own,
+    /// and what a frame draws (the view: everything; a still: less).
+    pub(crate) still_targets: Option<Targets>,
+    pub(crate) scene: Scene,
     avatar: Option<GpuMesh>,
     /// The placed pieces (ticket 14), drawn after the avatar: `pieces[..piece_count]` (the
     /// others wait to be used again).
@@ -355,7 +360,7 @@ pub struct ViewportRenderer {
     cloth_part_list: (Vec<ClothPart>, u64),
     /// The fit map (ticket 33): on or off, its pipeline and uniform, the strain kernel, and the
     /// kernel's buffers for the cloth (made by [`Self::set_fit_cloth`], dropped with the cloth).
-    fit_map: bool,
+    pub(crate) fit_map: bool,
     fit_pipeline: wgpu::RenderPipeline,
     fit_uniform: wgpu::Buffer,
     fit_bind_group: wgpu::BindGroup,
@@ -697,6 +702,8 @@ impl ViewportRenderer {
             clamp_sampler: sampler("logo", wgpu::AddressMode::ClampToEdge),
             texture_version: 0,
             targets: None,
+            still_targets: None,
+            scene: Scene::VIEW,
             avatar: None,
             pieces: Vec::new(),
             piece_count: 0,
@@ -1131,11 +1138,10 @@ impl ViewportRenderer {
         }
         let copy = matches!(target, ViewportTarget::Copy(_));
         self.ensure_targets(device, camera.pixels(), copy);
-        queue.write_buffer(
-            &self.frame,
-            0,
-            bytemuck::bytes_of(&FrameUniform::new(camera, palette)),
-        );
+        let mut frame = FrameUniform::new(camera, palette);
+        // The inside of the fabric in a still (the shader reads the light's unused w).
+        frame.light[3] = self.scene.inside;
+        queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
         // The fit map: the strain at the positions of this frame, before they are drawn (the
         // kernel's, or the CPU's without the kernel).
         let fit = if self.fit_map && self.cloth.is_some() {
@@ -1170,8 +1176,8 @@ impl ViewportRenderer {
                 depth_slice: None,
                 resolve_target: Some(resolve_target),
                 ops: wgpu::Operations {
-                    // The ground paints every pixel.
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    // The ground paints every pixel (a still without it keeps this color).
+                    load: wgpu::LoadOp::Clear(self.scene.clear),
                     store: wgpu::StoreOp::Discard,
                 },
             })],
@@ -1188,10 +1194,13 @@ impl ViewportRenderer {
             multiview_mask: None,
         });
         pass.set_bind_group(0, &self.frame_bind_group, &[]);
-        pass.set_pipeline(&self.ground_pipeline);
-        pass.draw(0..3, 0..1);
+        if self.scene.ground {
+            pass.set_pipeline(&self.ground_pipeline);
+            pass.draw(0..3, 0..1);
+        }
         // The avatar.
-        if let Some(avatar) = self.avatar.as_ref().filter(|a| a.index_count > 0) {
+        let avatar = self.avatar.as_ref().filter(|_| self.scene.avatar);
+        if let Some(avatar) = avatar.filter(|a| a.index_count > 0) {
             pass.set_pipeline(&self.mesh_pipeline);
             pass.set_vertex_buffer(0, avatar.positions.slice(..));
             pass.set_vertex_buffer(1, avatar.normals.slice(..));

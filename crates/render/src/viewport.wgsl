@@ -10,7 +10,8 @@ struct Frame {
     inverse_view_proj: mat4x4<f32>,
     // The camera position (w unused).
     eye: vec4<f32>,
-    // Unit vector toward the key light (w unused).
+    // Unit vector toward the key light. w: how much darker the inside of the fabric is (a still,
+    // still.rs; 0 in the view).
     light: vec4<f32>,
     // Canvas width and height in device px, device px per CSS px, grid line width in device px.
     viewport: vec4<f32>,
@@ -436,10 +437,14 @@ fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
     // Slubs: streaks along the warp; mottle for a brushed fabric.
     let slub_length = max(cloth.fibre.y, 1.0e-4);
     let slub = noise(vec2<f32>(in.uv.x / (slub_length * 0.08), in.uv.y / slub_length)) - 0.5;
+    // In a still, the back of a triangle is the inside of the garment (pieces are counterclockwise
+    // seen from outside): darker, and its image faint.
+    let inside = select(frame.light.w, 0.0, front);
     // The fabric's color: lighter where the weft is on top, slubs.
     var fabric = cloth.albedo.rgb * max(1.0 + cloth.weave.w * pattern.y * 1.6 + cloth.fibre.x * slub, 0.0);
     fabric = mix(fabric, vec3<f32>(0.9), clamp(cloth.weave.w * (pattern.y + 0.5) * 0.35 * fade, 0.0, 1.0) * step(0.2, cloth.weave.w));
-    let albedo = mix(fabric, image_color.rgb * max(1.0 + cloth.fibre.x * slub * 0.5, 0.0), image_color.a);
+    let image_share = image_color.a * select(1.0, 0.3, inside > 0.0);
+    let albedo = mix(fabric, image_color.rgb * max(1.0 + cloth.fibre.x * slub * 0.5, 0.0), image_share);
     // Light: the hemisphere, the key light, the specular light and the sheen along the threads.
     let to_eye = normalize(frame.eye.xyz - in.world);
     let light = frame.light.xyz;
@@ -461,7 +466,7 @@ fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
     // Selection: the selection color at the silhouette, a light tint elsewhere.
     let edge = pow(1.0 - abs(dot(n0, to_eye)), 2.0);
     color = mix(color, cloth.highlight.rgb, cloth.highlight.a * (0.18 + 0.82 * edge));
-    return color;
+    return color * (1.0 - inside);
 }
 
 fn image_coordinates(uv: vec4<f32>) -> vec2<f32> {
@@ -481,7 +486,9 @@ fn logo_fs(in: ClothOut, @builtin(front_facing) front: bool) -> @location(0) vec
     let st = image_coordinates(in.uv);
     let logo = textureSample(image, image_sampler, st);
     let inside = all(st >= vec2<f32>(0.0)) && all(st <= vec2<f32>(1.0));
-    let alpha = select(0.0, logo.a * cloth.map_o.z, inside);
+    // A logo does not show through to the inside (a still).
+    let shown = inside && (front || frame.light.w <= 0.0);
+    let alpha = select(0.0, logo.a * cloth.map_o.z, shown);
     let color = cloth_light(in, front, vec4<f32>(logo.rgb, 1.0));
     // Premultiplied alpha.
     return vec4<f32>(color * alpha, alpha);

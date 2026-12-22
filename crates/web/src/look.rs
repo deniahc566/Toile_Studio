@@ -10,7 +10,7 @@
 
 use toile_avatar::scene::grain_uv;
 use toile_engine::geometry::Point;
-use toile_engine::{DEFAULT_PRESET, Engine, Mirror, Piece, PieceId};
+use toile_engine::{DEFAULT_PRESET, Engine, FabricId, Mirror, Piece, PieceId, PrintId};
 use toile_render::look::{
     FabricLook, Surface, TextureMap, fabric_type_look, logo_map, preset_look, print_map,
 };
@@ -70,9 +70,12 @@ pub(crate) fn cloth_uvs(engine: &Engine, setup: &ClothSetup) -> Vec<[f32; 4]> {
 /// The look of a piece's fabric: its preset's, its fabric type's (a measured fabric), or the
 /// default preset's.
 pub(crate) fn piece_look(engine: &Engine, piece: &Piece) -> FabricLook {
-    let fabric = piece
-        .fabric()
-        .and_then(|id| engine.fabrics().iter().find(|f| f.id == id));
+    fabric_look(engine, piece.fabric())
+}
+
+/// The look of a fabric of the project (`None`: the default preset's).
+fn fabric_look(engine: &Engine, id: Option<FabricId>) -> FabricLook {
+    let fabric = id.and_then(|id| engine.fabrics().iter().find(|f| f.id == id));
     let look = match fabric {
         Some(fabric) => fabric.preset.as_deref().and_then(preset_look).or_else(|| {
             let measurements = fabric.measurements.as_ref()?;
@@ -85,10 +88,12 @@ pub(crate) fn piece_look(engine: &Engine, piece: &Piece) -> FabricLook {
 
 /// The print of a piece, as a texture map.
 pub(crate) fn piece_print(engine: &Engine, piece: &Piece) -> Option<TextureMap> {
-    let print = engine
-        .prints()
-        .iter()
-        .find(|p| Some(p.id) == piece.print())?;
+    print_of(engine, piece.print())
+}
+
+/// A print of the project, as a texture map.
+fn print_of(engine: &Engine, id: Option<PrintId>) -> Option<TextureMap> {
+    let print = engine.prints().iter().find(|p| Some(p.id) == id)?;
     let image = engine.image(print.image)?;
     Some(print_map(
         print.image.0,
@@ -119,15 +124,30 @@ pub(crate) fn piece_logos(engine: &Engine, piece: &Piece) -> Vec<TextureMap> {
         .collect()
 }
 
+/// The fabric and the print that a piece wears in a colorway (v2 ticket 10: a mockup of each),
+/// as `ColorwayPiece` of the snapshot gives them.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Worn {
+    pub(crate) piece: PieceId,
+    pub(crate) fabric: Option<FabricId>,
+    pub(crate) print: Option<PrintId>,
+}
+
 /// What a piece shows in the 3D view.
 pub(crate) fn piece_surface(engine: &Engine, id: PieceId) -> Surface {
+    worn_surface(engine, id, None)
+}
+
+/// What a piece shows in the fabric and the print of `worn`, or in its own.
+pub(crate) fn worn_surface(engine: &Engine, id: PieceId, worn: Option<&Worn>) -> Surface {
     let Some(piece) = engine.piece(id) else {
         return Surface::default();
     };
+    let (fabric, print) = worn.map_or((piece.fabric(), piece.print()), |w| (w.fabric, w.print));
     Surface {
-        color: crate::fabric::piece_color(engine, id),
-        look: piece_look(engine, piece),
-        print: piece_print(engine, piece),
+        color: crate::fabric::color_of(engine, fabric),
+        look: fabric_look(engine, fabric),
+        print: print_of(engine, print),
         logos: piece_logos(engine, piece),
     }
 }
