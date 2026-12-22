@@ -184,6 +184,8 @@ export class Simulation {
   #builds = 0;
   #carried: ClothCarried | null = null;
   #pieces = 0;
+  /** The design editor's cloth: see `live`. */
+  #live = false;
   /** The fastest vertex in the motion readings since the last build, m/s (the test hook). */
   #fastest = 0;
 
@@ -240,9 +242,13 @@ export class Simulation {
   /**
    * The design editor (v2 ticket 04): the cloth is always on. Called after each change of the
    * project while the device can simulate a piece on the avatar: starts the cloth if it is off or
-   * paused (a change then goes on from its drape: `sync`). Not after an error of the device.
+   * paused (a change then goes on from its drape: `sync`). Not after an error of the device. Until
+   * `live(false)` (another screen), a cloth built again runs, also one that was at rest and starts
+   * from its placement (another detail).
    */
-  live(): void {
+  live(on = true): void {
+    this.#live = on;
+    if (!on) return;
     if (this.errorKey === 'simulation.cannotRun' || this.errorKey === 'simulation.stopped') return;
     if (this.state === 'off' || this.state === 'paused') this.play();
   }
@@ -354,7 +360,7 @@ export class Simulation {
       }
       return;
     }
-    if (this.state === 'waiting' || this.state === 'running' || (remesh && this.state === 'rest' && info.carried)) this.#run();
+    if (this.#live || this.state === 'waiting' || this.state === 'running' || (remesh && this.state === 'rest' && info.carried)) this.#run();
     else {
       this.state = 'paused';
       this.#host.requestFrame();

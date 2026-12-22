@@ -454,6 +454,23 @@ describe('the live cloth of the design editor (v2 ticket 04)', () => {
     expect(simulation.state).toBe('running');
   });
 
+  it('runs a cloth at rest that is built again from its placement (another detail); in the advanced editor it waits', () => {
+    const { host, canvas, simulation } = setup();
+    simulation.live();
+    host.frames();
+    expect(simulation.state).toBe('rest');
+    canvas.sync = 'rebuild';
+    simulation.sync();
+    expect(canvas.builds).toBe(2);
+    expect(simulation.state).toBe('running');
+    host.frames();
+    expect(simulation.state).toBe('rest');
+    simulation.live(false);
+    canvas.sync = 'rebuild';
+    simulation.sync();
+    expect(simulation.state).toBe('paused');
+  });
+
   it('does not start again after the device failed', () => {
     const { canvas, simulation } = setup();
     canvas.buildError = new Error('no solver');

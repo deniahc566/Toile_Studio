@@ -258,8 +258,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
   // The design editor (v2 ticket 04): the cloth is always on and follows each change.
   $effect(() => {
     void engine.snapshot;
-    if (screen !== 'design' || !canDrape) return;
-    untrack(() => simulation.live());
+    const live = screen === 'design' && canDrape;
+    untrack(() => simulation.live(live));
   });
   const webgl2 = $derived(gpu.status === 'ready' && gpu.api === 'webgl2');
   // Without WebGPU (ticket 41): if the CPU is slow for this cloth, propose a larger mesh edge

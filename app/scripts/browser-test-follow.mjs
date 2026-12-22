@@ -100,7 +100,9 @@ export async function followChecks(h) {
     console.log(
       `      ${label} (${built.vertices} vertices, carried ${JSON.stringify(built.carried)}): ${carried ? 'from the drape' : 'after the change (from the placement)'} ${said(drape)}, seam gap ${mm(seams.maxGap)}; from the placement ${said(placed)}`,
     );
-    return { drape, placed, gap: seams.maxGap };
+    assert.ok(drape.frames !== null && placed.frames !== null, `${label}: both rest`);
+    assert.ok(seams.maxGap < 0.001, `${label}: the seams are closed`);
+    return { drape, placed };
   }
 
   await check('The cloth follows each change (v2 ticket 04), WebGPU: no Simulate in the design editor; the T-shirt drapes by itself and rests, then nothing runs; a longer body and a shorter long sleeve go on from the drape, long sleeves start from the placement; the GPU matches the CPU; the slider drags on coarse meshes and the fine meshes follow', async () => {
@@ -240,8 +242,7 @@ export async function followChecks(h) {
     if (process.env.FOLLOW_CASE === 'sleeves') {
       await follow(page, 'short to long sleeves', () => setDetail(page, 'Long sleeve'), { carried: false });
     } else if (process.env.FOLLOW_CASE === 'size') {
-      const larger = await follow(page, 'size M to L', () => page.getByRole('radio', { name: 'L', exact: true }).click());
-      assert.ok(larger.drape.frames !== null && larger.gap < 0.001, 'at rest with its seams closed');
+      await follow(page, 'size M to L', () => page.getByRole('radio', { name: 'L', exact: true }).click());
     } else {
       // 4 cm longer (60 to 64 cm): the frames to rest from the drape and from the placement.
       const field = page.getByRole('spinbutton', { name: 'Body length' });
@@ -249,8 +250,6 @@ export async function followChecks(h) {
         await field.fill('64');
         await field.press('Enter');
       });
-      assert.ok(longer.drape.frames !== null && longer.placed.frames !== null, 'both rest');
-      assert.ok(longer.gap < 0.001, 'the seams are closed');
       assert.ok(longer.drape.frames < longer.placed.frames, `from the drape ${longer.drape.frames} frames, from the placement ${longer.placed.frames}`);
     }
     const worker = await info(page);
