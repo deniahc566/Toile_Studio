@@ -175,7 +175,7 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
       const name = `toile ${site.url} ${version}`;
       assert.deepEqual(Object.keys(caches), [name]);
       assert.deepEqual(caches[name].sort(), build.assets.map((asset) => new URL(asset, site.url).href).sort());
-      for (const pattern of [/index\.html$/, /\.wasm$/, /mannequin-.*\.glb$/, /\.woff2$/, /fraunces-latin-opsz-normal-.*\.woff2$/, /index-.*\.js$/, /index-.*\.css$/, /storage-worker-.*\.js$/, /manifest\.webmanifest$/]) {
+      for (const pattern of [/index\.html$/, /\.wasm$/, /mannequin-.*\.bin$/, /\.woff2$/, /fraunces-latin-opsz-normal-.*\.woff2$/, /index-.*\.js$/, /index-.*\.css$/, /storage-worker-.*\.js$/, /manifest\.webmanifest$/]) {
         assert.ok(caches[name].some((url) => pattern.test(url)), `the cache has ${pattern}`);
       }
       assert.ok(!caches[name].some((url) => url.endsWith('.woff') || url.endsWith('sw.js')), 'no .woff, no sw.js');

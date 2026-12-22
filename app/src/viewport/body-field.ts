@@ -46,7 +46,7 @@ function startJob(
   answer: (message: BodyResponse) => boolean,
   fail: (error: Error) => void,
 ) {
-  const worker = new Worker(new URL('./body-worker.ts', import.meta.url), { type: 'module' });
+  const worker = new Worker(new URL('../engine-worker.ts', import.meta.url), { type: 'module', name: 'body-worker' });
   const stop = (error: Error) => {
     worker.terminate();
     fail(error);

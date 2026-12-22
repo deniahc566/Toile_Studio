@@ -6,35 +6,37 @@
 //   points (avatarShape), sent at once, then its mesh as a .glb file (avatarMesh), each with its
 //   time.
 // Started by body-field.ts; it gets the compiled module from the page, so the .wasm file is not
-// downloaded again.
+// downloaded again. Its script is engine-worker.ts.
 import { avatarMesh, avatarShape, bodyField, initSync } from '../generated/toile_web.js';
 import type { BodyRequest, BodyResponse } from './body-field.js';
 
-// The app's TypeScript has the DOM types, not the worker types: only what this file uses.
-const scope = self as unknown as {
-  onmessage: ((event: MessageEvent<BodyRequest>) => void) | null;
-  postMessage(message: BodyResponse, transfer?: Transferable[]): void;
-};
+export function serveAvatar() {
+  // The app's TypeScript has the DOM types, not the worker types: only what this file uses.
+  const scope = self as unknown as {
+    onmessage: ((event: MessageEvent<BodyRequest>) => void) | null;
+    postMessage(message: BodyResponse, transfer?: Transferable[]): void;
+  };
 
-scope.onmessage = (event) => {
-  const request = event.data;
-  try {
-    initSync({ module: request.module });
-    if (request.type === 'field') {
+  scope.onmessage = (event) => {
+    const request = event.data;
+    try {
+      initSync({ module: request.module });
+      if (request.type === 'field') {
+        const start = performance.now();
+        const bytes = bodyField(request.shape);
+        scope.postMessage({ type: 'field', bytes, ms: performance.now() - start }, [bytes.buffer]);
+        return;
+      }
+      // The shape first (a copy: the mesh needs it here), so that the page can start the field on
+      // it while the mesh is made.
       const start = performance.now();
-      const bytes = bodyField(request.shape);
-      scope.postMessage({ type: 'field', bytes, ms: performance.now() - start }, [bytes.buffer]);
-      return;
+      const shape = avatarShape(request.mannequin);
+      const made = performance.now();
+      scope.postMessage({ type: 'shape', shape, ms: made - start });
+      const glb = avatarMesh(shape);
+      scope.postMessage({ type: 'mesh', glb, ms: performance.now() - made }, [glb.buffer]);
+    } catch (error) {
+      scope.postMessage({ type: 'error', error: error instanceof Error ? error.message : String(error) });
     }
-    // The shape first (a copy: the mesh needs it here), so that the page can start the field on
-    // it while the mesh is made.
-    const start = performance.now();
-    const shape = avatarShape(request.mannequin);
-    const made = performance.now();
-    scope.postMessage({ type: 'shape', shape, ms: made - start });
-    const glb = avatarMesh(shape);
-    scope.postMessage({ type: 'mesh', glb, ms: performance.now() - made }, [glb.buffer]);
-  } catch (error) {
-    scope.postMessage({ type: 'error', error: error instanceof Error ? error.message : String(error) });
-  }
-};
+  };
+}
