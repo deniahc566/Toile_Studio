@@ -12,7 +12,7 @@
 //! and arm length; version 16 the kind, the under-bust, upper arm, thigh and crotch height, and
 //! `set` (see `document.rs`, `body_details`). Loading checks the plausible ranges.
 
-use toile_avatar::{Measurement, Measurements};
+use toile_avatar::{BodyKind, Measurement, Measurements};
 
 use crate::command::Command;
 use crate::error::CommandError;
@@ -26,8 +26,9 @@ pub fn check_mannequin(mannequin: &Measurements) -> Result<(), CommandError> {
 }
 
 /// The key of the name of a measurement in a sentence (`error.mannequinNotValid`).
-pub(crate) fn value_key(measurement: Measurement) -> &'static str {
+pub(crate) fn value_key(kind: BodyKind, measurement: Measurement) -> &'static str {
     match measurement {
+        Measurement::Bust if kind == BodyKind::Male => "mannequinValue.chest",
         Measurement::Height => "mannequinValue.height",
         Measurement::Bust => "mannequinValue.bust",
         Measurement::Waist => "mannequinValue.waist",
@@ -47,6 +48,7 @@ pub(crate) fn value_key(measurement: Measurement) -> &'static str {
 pub(crate) const VALUE_KEYS: &[&str] = &[
     "mannequinValue.height",
     "mannequinValue.bust",
+    "mannequinValue.chest",
     "mannequinValue.waist",
     "mannequinValue.hip",
     "mannequinValue.neck",
@@ -210,6 +212,7 @@ mod tests {
             "a refused command changes nothing"
         );
         let message = CommandError::MannequinNotValid(toile_avatar::OutOfRange {
+            kind: BodyKind::Female,
             measurement: Measurement::Bust,
             range: [76.0, 124.0],
         })
@@ -220,6 +223,16 @@ mod tests {
                 "key": "error.mannequinNotValid",
                 "values": { "value": { "key": "mannequinValue.bust" }, "min": 76.0, "max": 124.0 }
             })
+        );
+        // A man's bust is his chest (v2 ticket 16).
+        let error = check_mannequin(&Measurements {
+            bust: 125.0,
+            ..Measurements::DEFAULT_MALE
+        })
+        .unwrap_err();
+        assert_eq!(
+            serde_json::to_value(error.message()).unwrap()["values"]["value"]["key"],
+            "mannequinValue.chest"
         );
         // The shoulder's message gives its range for this body.
         let error = check_mannequin(&Measurements {

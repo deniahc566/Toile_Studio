@@ -167,6 +167,8 @@ mod defaults {
 /// A measurement out of its plausible range ([`Measurements::check`]), and the range, cm.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OutOfRange {
+    /// The kind of the body (a man's bust is called his chest).
+    pub kind: BodyKind,
     pub measurement: Measurement,
     pub range: [f64; 2],
 }
@@ -330,6 +332,7 @@ impl Measurements {
             let [min, max] = measurement.range();
             if !(value.is_finite() && (min..=max).contains(&value)) {
                 return Err(OutOfRange {
+                    kind: self.kind,
                     measurement,
                     range: if measurement.is_main() {
                         [min, max]
@@ -342,7 +345,11 @@ impl Measurements {
         for measurement in self.kind.details() {
             let range = self.plausible(measurement);
             if !(range[0]..=range[1]).contains(&self.get(measurement)) {
-                return Err(OutOfRange { measurement, range });
+                return Err(OutOfRange {
+                    kind: self.kind,
+                    measurement,
+                    range,
+                });
             }
         }
         Ok(())

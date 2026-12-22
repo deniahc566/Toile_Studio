@@ -758,6 +758,7 @@ export const en = {
 
   'mannequinValue.height': 'avatar height',
   'mannequinValue.bust': 'avatar bust',
+  'mannequinValue.chest': 'avatar chest',
   'mannequinValue.waist': 'avatar waist',
   'mannequinValue.hip': 'avatar hip',
   'dartValue.width': 'dart width',

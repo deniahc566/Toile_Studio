@@ -759,6 +759,7 @@ export const vi: Record<MessageKey, string> = {
 
   'mannequinValue.height': 'chiều cao manơcanh',
   'mannequinValue.bust': 'vòng ngực manơcanh',
+  'mannequinValue.chest': 'vòng ngực manơcanh',
   'mannequinValue.waist': 'vòng eo manơcanh',
   'mannequinValue.hip': 'vòng mông manơcanh',
   'dartValue.width': 'độ rộng pen',
