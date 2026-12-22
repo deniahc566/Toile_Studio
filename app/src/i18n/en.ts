@@ -982,7 +982,7 @@ export const en = {
   'mannequinValue.upperArm': 'avatar upper arm',
   'mannequinValue.thigh': 'avatar thigh',
   'mannequinValue.crotchHeight': 'avatar crotch height',
-  'error.bodyNotFound': 'The project has no saved body with the name "{name}".',
+  'error.bodyNotFound': 'The project has no saved body with the name \"{name}\".',
   'undo.saveBody': 'Save body',
   'undo.deleteBody': 'Delete saved body',
   'body.kind': 'Body',

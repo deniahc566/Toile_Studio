@@ -983,7 +983,7 @@ export const vi: Record<MessageKey, string> = {
   'mannequinValue.upperArm': 'vòng bắp tay manơcanh',
   'mannequinValue.thigh': 'vòng đùi manơcanh',
   'mannequinValue.crotchHeight': 'chiều cao đáy manơcanh',
-  'error.bodyNotFound': 'Dự án không có bộ số đo đã lưu tên "{name}".',
+  'error.bodyNotFound': 'Dự án không có bộ số đo đã lưu tên \"{name}\".',
   'undo.saveBody': 'Lưu bộ số đo',
   'undo.deleteBody': 'Xoá bộ số đo đã lưu',
   'body.kind': 'Giới tính',
