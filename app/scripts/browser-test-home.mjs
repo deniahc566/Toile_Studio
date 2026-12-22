@@ -588,6 +588,8 @@ export async function homeChecks(h) {
     const scrolled = () => page.evaluate(() => [...document.querySelectorAll('.library, .library *')].reduce((sum, el) => sum + el.scrollTop, 0));
     await resize(page, { width: 1280, height: 560 });
     await settled(page);
+    // The list is longer than the window: the item that the finger takes must be on screen.
+    await item('sleeve-cap').scrollIntoViewIfNeeded();
     const start = await centreOf(item('sleeve-cap'));
     const before = await scrolled();
     await dragAs(page, 'touch', start, [start[0] + 4, start[1] - 150], 10);

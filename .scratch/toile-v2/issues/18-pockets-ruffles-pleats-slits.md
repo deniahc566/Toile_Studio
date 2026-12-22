@@ -81,4 +81,6 @@ Each value says `assumed` or its source in the detail file. A pattern maker shou
 
 ### Checks
 
+Run on the branch with the integration branch merged (ticket 19's air drag taken back, ticket 20): `cargo fmt`, clippy (engine, sim, web), Rust tests of engine, web and sim, vitest (566), svelte-check, `check:size`, and the browser checks "v2 ticket 06) in Vietnamese", "Details (v2 ticket 05): the Details tab", "Drag a detail" and "v2 ticket 18". "Drag a detail" failed first: the Details list is longer now, so the item that the finger drags was scrolled out of view; the check now brings it into view.
+
 Tests: `template/tests.rs`, `design/tests.rs` (apply, change, remove: one undo step each, the formula view and the PDF's pieces), `crates/sim/tests/skirts.rs`, browser `ONLY="v2 ticket 18"`.
