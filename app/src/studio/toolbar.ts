@@ -42,6 +42,11 @@ export interface NumberOption extends Base {
   step?: number;
   precision?: number;
   onchange: (value: number) => void;
+  /**
+   * A slider next to the field (v2 ticket 04): `input` with each move, `commit` when the value is
+   * set (the pointer lifts, or a key). Needs `min` and `max`.
+   */
+  slide?: { input: (value: number) => void; commit: (value: number) => void };
 }
 
 /** A command or an on/off setting of the subject: a Button. */

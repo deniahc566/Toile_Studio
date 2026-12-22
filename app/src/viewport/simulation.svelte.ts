@@ -21,6 +21,10 @@
 //   stepCloth() sends a step and takes the frame that came back, so the frame time is the CPU's.
 //   While both steps are out the loop asks for no animation frame: each frame that comes back wakes it.
 //   The worker measures its own time for a frame once per cloth (cpuFrameMs; cpu-speed.ts).
+// - The design editor (v2 ticket 04) has no Simulate button: `live()` starts the cloth after each
+//   change, and each change goes on from the drape (clothSync "remesh" or "refabric": a design made
+//   again keeps its pieces, its seams are drafted again). At rest the frames stop (no GPU or CPU
+//   work) until the next change or drag.
 // The cloth is not part of the project: nothing here is saved or undone.
 import type { ClothCarried, ClothDrag, ClothInfo, ClothMotion, ClothSync, Engine, LabCantilever } from '../generated/toile_web.js';
 import { isApple } from '../shortcuts.js';
@@ -230,6 +234,16 @@ export class Simulation {
     this.#host.prepareSimulation?.();
     this.#meshes.setNeeded(true);
     this.sync();
+  }
+
+  /**
+   * The design editor (v2 ticket 04): the cloth is always on. Called after each change of the
+   * project while the device can simulate a piece on the avatar: starts the cloth if it is off or
+   * paused (a change then goes on from its drape: `sync`). Not after an error of the device.
+   */
+  live(): void {
+    if (this.errorKey === 'simulation.cannotRun' || this.errorKey === 'simulation.stopped') return;
+    if (this.state === 'off' || this.state === 'paused') this.play();
   }
 
   pause(): void {

@@ -4,7 +4,9 @@ the 3D view large.
 - The top bar: Home, the design's name and its save state, Undo and Redo, Advanced (the MVP's
   editor, ticket 15), Settings, and Export at the right.
 - The library at the left (Library.svelte): Templates, Details, Fabrics, Prints, Avatar, Uploads.
-- The toolbar above the views (ContextToolbar.svelte): the options of the selected thing.
+- The toolbar above the views (ContextToolbar.svelte): the options of the selected thing. A number
+  option has a slider too (ticket 04): while it moves, the pieces mesh coarse and the cloth follows.
+- The cloth is always on (ticket 04, App.svelte: `simulation.live()` after each change): no Simulate.
 - The views: the 3D view, or the pattern, or both side by side in a wide window (the 3D | Pattern
   switch at the right of the toolbar). Both stay mounted, so their canvases keep their views.
 - The strip of designs at the bottom (DesignStrip.svelte).
@@ -37,6 +39,7 @@ editor shows the same project.
   import DesignStrip from './DesignStrip.svelte';
   import ExportMenu from './ExportMenu.svelte';
   import Library, { type LibraryTab } from './Library.svelte';
+  import { LiveSlider } from './live-slider.js';
   import { studioSubject } from './options.js';
 
   interface Props {
@@ -97,6 +100,13 @@ editor shows the same project.
 
   const project = $derived(engine.snapshot?.project ?? null);
 
+  /** The sliders of the design's number options (ticket 04): the cloth follows them on coarse meshes. */
+  const slider = new LiveSlider({
+    dispatch: (command) => engine.dispatch(command),
+    tryDispatch: (command) => engine.tryDispatch(command),
+    setCoarse: (coarse) => meshes.setCoarse(coarse),
+  });
+
   let presets: FabricPreset[] = [];
   /** The library's fabrics, read once from the engine. */
   function library(): FabricPreset[] {
@@ -112,6 +122,7 @@ editor shows the same project.
           defaultPreset: engine.status === 'ready' ? defaultFabricPreset() : '',
           sizeCharts: engine.status === 'ready' ? sizeCharts() : [],
           dispatch: (command) => engine.dispatch(command),
+          slider,
         })
       : null,
   );

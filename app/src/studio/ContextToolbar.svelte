@@ -8,7 +8,7 @@ scrolls sideways.
 -->
 <script lang="ts">
   import X from '@lucide/svelte/icons/x';
-  import { Button, IconButton, NumberField, SegmentedControl, Select } from '@toile/ui';
+  import { Button, IconButton, NumberField, SegmentedControl, Select, Slider } from '@toile/ui';
   import type { Snippet } from 'svelte';
   import { t } from '../i18n/i18n.svelte.js';
   import type { ToolbarSubject } from './toolbar.js';
@@ -62,6 +62,23 @@ scrolls sideways.
               bind:value={() => option.value, (value) => option.onchange(value)}
             />
           </span>
+          {#if option.slide && option.min !== undefined && option.max !== undefined}
+            {@const slide = option.slide}
+            <!-- v2 ticket 04: the cloth follows the slider (coarse meshes while it moves). -->
+            <span class="slider">
+              <Slider
+                aria-label={option.label}
+                value={option.value}
+                min={option.min}
+                max={option.max}
+                step={option.step ?? 1}
+                unit={option.unit}
+                disabled={option.disabled}
+                onchange={(value) => slide.input(value)}
+                oncommit={(value) => slide.commit(value)}
+              />
+            </span>
+          {/if}
         {:else}
           <Button icon={option.icon} pressed={option.pressed} disabled={option.disabled} onclick={option.onclick}>{option.label}</Button>
         {/if}
@@ -127,6 +144,10 @@ scrolls sideways.
   .number {
     display: block;
     width: 112px;
+  }
+  .slider {
+    display: block;
+    width: 140px;
   }
   .end {
     display: flex;
