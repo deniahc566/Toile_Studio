@@ -498,7 +498,7 @@ export async function simulationChecks(h) {
     await shot(page, 'design-t-shirt-placed');
 
     /** Simulate to rest: the seams (and the mirrors of the shoulder and side seams) closed, on the body. */
-    async function toRest(label) {
+    async function toRest(label, { apart = true } = {}) {
       if ((await state(page)) !== 'running') await page.getByRole('button', { name: 'Simulate', exact: true }).click();
       await waitForState(page, 'running', 60_000).catch(async (error) => {
         throw new Error(`${label}: the simulation is ${await state(page)} (${await status(page)}): ${error.message}; ${problems.join('; ')}`);
@@ -511,7 +511,7 @@ export async function simulationChecks(h) {
       console.log(
         `      ${label}: ${open.springs} sewn pairs; at rest after ${info.frames} frames (${(info.frames / 60).toFixed(1)} s simulated), ${info.vertices} vertices; seam gap max ${mm(rest.maxGap)}, mean ${mm(rest.meanGap)}; nearest to the body ${mm(against.body)}, ${against.touching} vertices touch`,
       );
-      assert.ok(open.maxGap > 0.05, `the pieces start apart (${mm(open.maxGap)})`);
+      if (apart) assert.ok(open.maxGap > 0.05, `the pieces start apart (${mm(open.maxGap)})`);
       assert.ok(rest.maxGap < 1e-3, `a seam is ${mm(rest.maxGap)} open`);
       assert.ok(against.touching >= 10, `${against.touching} vertices touch the body`);
       assert.ok(against.body > 0, `a vertex is ${mm(-against.body)} inside the body`);
@@ -541,10 +541,12 @@ export async function simulationChecks(h) {
     await page.keyboard.press('ControlOrMeta+Shift+z');
     await page.getByRole('radio', { name: 'L', exact: true }).and(page.locator('[aria-checked="true"]')).waitFor();
     await waitForStatus(page, '6 pieces');
-    // The 3D view follows after Simulate: the larger T-shirt on the larger avatar.
+    // The cloth follows (v2 ticket 04): the larger T-shirt on the larger avatar, from its drape.
     await page.waitForFunction((n) => window.__toileSimulation.info().vertices > n, m.vertices, { timeout: 30_000 });
-    console.log(`      after the size change: the cloth is built again (${(await hook(page)).vertices} vertices), ${await state(page)}`);
-    const l = await toRest('size L');
+    const followed = await hook(page);
+    console.log(`      after the size change: the cloth goes on from its drape (${followed.vertices} vertices, carried ${JSON.stringify(followed.carried)}), ${await state(page)}`);
+    assert.ok(followed.carried, 'the cloth went on from its drape');
+    const l = await toRest('size L', { apart: false });
     assert.ok(l.vertices > m.vertices, `size L has more vertices (${l.vertices}) than M (${m.vertices})`);
     await shot(page, 'design-t-shirt-l-rest');
     assert.deepEqual(problems, []);

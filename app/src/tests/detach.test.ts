@@ -13,6 +13,7 @@ import { EngineStore } from '../engine.svelte.js';
 import { designTemplates, sizeCharts, type Command, type PieceSnapshot } from '../generated/toile_web.js';
 import { setLocale } from '../i18n/i18n.svelte.js';
 import { Seams } from '../seams.svelte.js';
+import { LiveSlider } from '../studio/live-slider.js';
 import { studioSubject } from '../studio/options.js';
 import { openNodeEngine } from './wasm-node.js';
 
@@ -217,6 +218,26 @@ describe('leave the template? (v2 ticket 15)', () => {
     }
     expect(engine.detach.question).toBeNull();
     expect(live(engine)).toEqual([true]);
+  });
+
+  it("a slider of the design editor asks nothing: its drag is one undo step and the design stays on its template (v2 ticket 04)", async () => {
+    const { engine } = await setup();
+    const slider = new LiveSlider({ dispatch: (c) => engine.dispatch(c), tryDispatch: (c) => engine.tryDispatch(c), setCoarse: () => {} });
+    const before = JSON.stringify(project(engine).pieces);
+    const design = shownDesign(project(engine).designs)!.id;
+    const drags: ((value: number) => Command)[] = [
+      (value) => ({ type: 'setDesignOption', design, option: 'length', value }),
+      (value) => ({ type: 'setDetailOption', design, attach: 'armhole', option: 'sleeveLength', value: value - 40 }),
+    ];
+    for (const command of drags) {
+      for (const value of [61, 62, 63]) slider.input(command(value));
+      slider.commit(command(64));
+      expect(engine.detach.question).toBeNull();
+      expect(live(engine)).toEqual([true]);
+      expect(JSON.stringify(project(engine).pieces)).not.toBe(before);
+      engine.dispatch({ type: 'undo' });
+      expect(JSON.stringify(project(engine).pieces)).toBe(before);
+    }
   });
 
   it('after the yes the toolbar has no template options; Undo brings them back', async () => {

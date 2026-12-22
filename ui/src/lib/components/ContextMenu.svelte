@@ -61,7 +61,7 @@ One long press path: the `longPress` attachment (Bits UI's own 700 ms touch pres
     {/snippet}
   </ContextMenu.Trigger>
   <ContextMenu.Portal>
-    <ContextMenu.Content class="tl-menu" collisionPadding={8}>
+    <ContextMenu.Content class="tl-menu" strategy="fixed" collisionPadding={8}>
       {@render menu()}
     </ContextMenu.Content>
   </ContextMenu.Portal>

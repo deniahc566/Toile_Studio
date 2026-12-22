@@ -53,7 +53,7 @@ pub use cpu::CpuSolver;
 pub use drag::Drag;
 pub use fabric::Fabric;
 pub use params::{REST_MAX_SPEED, REST_RMS_SPEED, REST_TIME, SimParams, is_calm};
-pub use remesh::{Carried, ClothState, carry_state};
+pub use remesh::{Carried, ClothState, Moved, carry_state, opens_seams};
 pub use setup::{
     BEND_RATIO, ClothPiece, ClothSetup, Contact, Hinge, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE,
     MAX_ELEMENTS, PieceSlots, SeamSide, Spring, Triangle, entry, mirrored_grain, split_entry,

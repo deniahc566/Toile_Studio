@@ -48,13 +48,13 @@ use js_sys::{Float32Array, Promise};
 use serde::Serialize;
 use toile_avatar::Measurements;
 use toile_engine::geometry::Point;
-use toile_engine::{FabricProperties, Message, PieceId, Placement, PointId, SewnSeam};
+use toile_engine::{DesignId, FabricProperties, Message, PieceId, Placement, PointId, SewnSeam};
 use toile_mesher::MeshState;
 use toile_sim::body::HEADER;
 use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch, vec3_positions, vec4_positions};
 use toile_sim::{
-    Body, Carried, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, SimParams, carry_state,
-    cloth_seams, sew::seam_gaps, unpin_sewn,
+    Body, Carried, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, Moved, SimParams,
+    carry_state, cloth_seams, opens_seams, sew::seam_gaps, unpin_sewn,
 };
 use wasm_bindgen::prelude::*;
 
@@ -144,6 +144,8 @@ pub(crate) struct Simulation {
     /// The outline points of the cloth's pieces when it was built (ticket 19: a piece moved as a
     /// whole in 2D is found where it was).
     outlines: Vec<(PieceId, Vec<(PointId, Point)>)>,
+    /// What the designs were made of when it was built (v2 ticket 04).
+    made: Vec<Made>,
     /// Goes up when the cloth is built, reset or cleared: a state read before is not its state.
     epoch: u64,
     /// The cloth's state read back for a re-mesh (ticket 19).
@@ -201,6 +203,20 @@ impl Built {
             && self.fabric == other.fabric
             && self.warp == other.warp
             && self.layer == other.layer
+    }
+
+    /// True if the cloth goes on from its state with this piece in place of `before`: the piece and
+    /// its placement are the same, or its design was made again of the same template and details
+    /// (`same_made`: v2 ticket 04; the template then gives a new placement, e.g. of a neckband when
+    /// the body gets longer). A design made with another detail is another garment: it starts from
+    /// its placement. `remade`: the piece has new points.
+    fn follows(&self, before: &Self, remade: bool, same_made: bool) -> bool {
+        self.piece == before.piece
+            && if remade {
+                same_made
+            } else {
+                self.placement == before.placement
+            }
     }
 
     /// True if the piece and its placement are the same: its mesh, fabric, warp and layer may
@@ -405,29 +421,68 @@ fn outlines(
         .collect()
 }
 
-/// How far each piece moved as a whole between two outlines (all its points by the same step):
-/// the pieces that did, and the step (mm).
+/// What a design is made of: its template and its details, without their options (v2 ticket 04).
+type Made = (DesignId, String, Vec<String>);
+
+/// True if the piece was made again between two outlines (a design's remake): none of its points
+/// is an old one.
+fn was_remade(old: &[(PointId, Point)], new: &[(PointId, Point)]) -> bool {
+    !new.iter().any(|(id, _)| old.iter().any(|(o, _)| o == id))
+}
+
+/// Where the pattern of each piece went between two outlines: the pieces that did.
+/// - A piece that keeps its points (an edit, ticket 19) moved as a whole if all its points moved
+///   by the same step.
+/// - A piece that was made again (a design's remake, v2 ticket 04: the same piece, new points in
+///   the same order): [`Moved::remade`].
 fn moved_pieces(
     before: &[(PieceId, Vec<(PointId, Point)>)],
     after: &[(PieceId, Vec<(PointId, Point)>)],
-) -> Vec<(PieceId, DVec2)> {
+) -> Vec<(PieceId, Moved)> {
     after
         .iter()
         .filter_map(|(piece, points)| {
             let (_, old) = before.iter().find(|(p, _)| p == piece)?;
-            let mut step: Option<DVec2> = None;
-            for (id, at) in points {
-                let (_, was) = old.iter().find(|(o, _)| o == id)?;
-                let d = DVec2::new(at.x - was.x, at.y - was.y);
-                match step {
-                    None => step = Some(d),
-                    Some(s) if s.distance(d) < 1.0e-6 => {}
-                    Some(_) => return None,
+            let kept = points
+                .iter()
+                .all(|(id, _)| old.iter().any(|(o, _)| o == id));
+            let moved = if kept {
+                let mut step: Option<DVec2> = None;
+                for (id, at) in points {
+                    let (_, was) = old.iter().find(|(o, _)| o == id)?;
+                    let d = DVec2::new(at.x - was.x, at.y - was.y);
+                    match step {
+                        None => step = Some(d),
+                        Some(s) if s.distance(d) < 1.0e-6 => {}
+                        Some(_) => return None,
+                    }
                 }
-            }
-            step.filter(|s| s.length() > 1.0e-6).map(|s| (*piece, s))
+                Moved::Step(step?)
+            } else {
+                let places = |points: &[(PointId, Point)]| -> Vec<DVec2> {
+                    points.iter().map(|(_, p)| DVec2::new(p.x, p.y)).collect()
+                };
+                Moved::remade(&places(old), &places(points))?
+            };
+            let stayed = matches!(&moved, Moved::Step(step) if step.length() <= 1.0e-6);
+            (!stayed).then_some((*piece, moved))
         })
         .collect()
+}
+
+/// True if `new` are the seams `old` drafted again: the same seams (by origin) between the same
+/// pieces, in the same order; the points they run between may be others (a design's remake, v2
+/// ticket 04, makes new points; an edit can move a seam's end). The cloth then goes on from its
+/// state: each spring that the change opened starts soft and closes again (`carry_state`).
+fn same_seams_redrafted(old: &[SewnSeam], new: &[SewnSeam]) -> bool {
+    old.len() == new.len()
+        && old.iter().zip(new).all(|(a, b)| {
+            a.origin == b.origin
+                && a.a.piece == b.a.piece
+                && a.b.piece == b.b.piece
+                && a.a.mirrored == b.a.mirrored
+                && a.b.mirrored == b.b.mirrored
+        })
 }
 
 /// The sewn seams (`Engine::sewn_seams`) whose two sides are on pieces of `list`: the project's,
@@ -472,6 +527,10 @@ impl ViewportCanvas {
         };
         let new_outlines = outlines(&engine.core.borrow(), &built_from);
         let moved = moved_pieces(&self.sim.outlines, &new_outlines);
+        let remade = new_outlines.iter().any(|(piece, points)| {
+            let before = self.sim.outlines.iter().find(|(p, _)| p == piece);
+            before.is_some_and(|(_, old)| was_remade(old, points))
+        });
         let core = engine.core.borrow();
         let meshes = engine.meshes.borrow();
         let cache = &meshes.cache;
@@ -505,10 +564,16 @@ impl ViewportCanvas {
         self.sim.built_collision = collision;
         self.sim.sewn = sewn;
         self.sim.outlines = new_outlines;
+        self.sim.made = engine.core.borrow().designs_made_of();
         self.placed.invalidate();
         let carried = carry
             .filter(|_| !setup.is_empty())
-            .map(|(old, state)| carry_state(&old, &state, &setup, &moved));
+            .and_then(|(old, state)| {
+                let (carried, how) = carry_state(&old, &state, &setup, &moved);
+                // A design made again whose seams would open wide starts from its placement.
+                let from_start = remade && opens_seams(&old, &state, &setup, &carried);
+                (!from_start).then_some((carried, how))
+            });
         let mut info = ClothInfo {
             vertices: setup.vertex_count(),
             triangles: setup.triangle_count(),
@@ -543,7 +608,32 @@ impl ViewportCanvas {
         let same_avatar = self.sim.cloth.is_none() || self.sim.built_avatar == Some(avatar);
         let same_collision = self.sim.cloth.is_none()
             || self.sim.built_collision == engine.core.borrow().cloth_collision();
-        let same_seams = seams_between(engine, &list) == self.sim.sewn;
+        let core = engine.core.borrow();
+        let now = outlines(&core, &list);
+        let same_made = core.designs_made_of() == self.sim.made;
+        drop(core);
+        let remade = |piece: PieceId| {
+            let of = |list: &[(PieceId, Vec<(PointId, Point)>)]| {
+                list.iter().position(|(p, _)| *p == piece)
+            };
+            match (of(&self.sim.outlines), of(&now)) {
+                (Some(a), Some(b)) => was_remade(&self.sim.outlines[a].1, &now[b].1),
+                _ => false,
+            }
+        };
+        let sewn = seams_between(engine, &list);
+        let same_seams = sewn == self.sim.sewn;
+        // The same seams, perhaps between other points (v2 ticket 04: a design made again).
+        let seams_follow = same_seams || same_seams_redrafted(&self.sim.sewn, &sewn);
+        let same_pieces = self.sim.cloth.is_some()
+            && seams_follow
+            && list.len() == self.sim.built_from.len()
+            && list
+                .iter()
+                .zip(&self.sim.built_from)
+                .all(|(a, b)| a.follows(b, remade(a.piece), same_made));
+        // A woman's drape on a man's body never closed its seams.
+        let same_kind = self.sim.built_avatar.is_none_or(|b| b.kind == avatar.kind);
         if meshing > 0 {
             "meshing"
         } else if !project.same_body(&avatar)
@@ -551,29 +641,25 @@ impl ViewportCanvas {
             || self.wants_cloth_worker()
         {
             "body"
-        } else if !same_avatar {
+        } else if !same_avatar && !(same_pieces && same_kind) {
             "rebuild"
+        } else if !same_avatar {
+            // Another avatar under the same garment (v2 ticket 04: a design's size sets the
+            // avatar's measurements): the cloth goes on from its state, pushed out of the new body.
+            "refabric"
         } else if list == self.sim.built_from && same_seams && same_collision {
             "current"
-        } else if self.sim.cloth.is_some()
+        } else if same_pieces
             && same_collision
-            && same_seams
-            && list.len() == self.sim.built_from.len()
             && list
                 .iter()
                 .zip(&self.sim.built_from)
                 .all(|(a, b)| a.same_but_mesh(b))
         {
-            // The same pieces, placements, fabrics and seams: only meshes changed (ticket 19).
+            // The same pieces, placements, fabrics and seams: only meshes changed (ticket 19), or
+            // a design made its pieces again (v2 ticket 04; the seams between other points).
             "remesh"
-        } else if self.sim.cloth.is_some()
-            && same_seams
-            && list.len() == self.sim.built_from.len()
-            && list
-                .iter()
-                .zip(&self.sim.built_from)
-                .all(|(a, b)| a.same_but_material(b))
-        {
+        } else if same_pieces {
             // The same pieces, placements and seams: a fabric, a grainline, a layer or the cloth
             // collision changed, perhaps with a mesh too (tickets 30 and 46). The cloth goes on
             // from its state the same way.
@@ -662,6 +748,7 @@ impl ViewportCanvas {
         self.sim.built_avatar = None;
         self.sim.sewn.clear();
         self.sim.outlines.clear();
+        self.sim.made.clear();
         self.sim.epoch += 1;
         *self.sim.carry.borrow_mut() = Carry::None;
         self.sim.hand = ClothHand::default();
@@ -962,6 +1049,27 @@ mod tests {
     }
 
     #[test]
+    fn a_piece_made_again_with_the_same_details_follows_to_its_new_placement() {
+        let before = built();
+        let mut lower = before.clone();
+        lower.placement.rotation = 15.0;
+        // The user moved the piece: the cloth is built again.
+        assert!(before.follows(&before, false, false));
+        assert!(!lower.follows(&before, false, true));
+        // The template moved it (an option): it follows. With another detail it does not.
+        assert!(lower.follows(&before, true, true));
+        assert!(!before.follows(&before, true, false));
+        let points = |first: u64| {
+            (first..first + 3)
+                .map(|i| (PointId(i), Point::new(0.0, 0.0)))
+                .collect::<Vec<_>>()
+        };
+        assert!(was_remade(&points(1), &points(10)));
+        // An edit keeps the other points.
+        assert!(!was_remade(&points(1), &points(2)));
+    }
+
+    #[test]
     fn a_piece_whose_points_all_moved_by_one_step_moved_as_a_whole() {
         let outline = |piece: u64, points: &[(f64, f64)]| {
             (
@@ -989,6 +1097,84 @@ mod tests {
         let moved = moved_pieces(&before, &after);
         assert_eq!(moved.len(), 1);
         assert_eq!(moved[0].0, PieceId(1));
-        assert!(moved[0].1.distance(DVec2::new(20.0, -5.0)) < 1e-12);
+        assert_eq!(moved[0].1, Moved::Step(DVec2::new(20.0, -5.0)));
+    }
+
+    #[test]
+    fn a_piece_made_again_stays_at_its_unchanged_points_or_goes_with_its_outline() {
+        let outline = |first: u64, points: &[(f64, f64)]| {
+            points
+                .iter()
+                .enumerate()
+                .map(|(i, &(x, y))| (PointId(first + i as u64), Point::new(x, y)))
+                .collect::<Vec<_>>()
+        };
+        // A sleeve (top, cap ends, hem ends) made longer: new points; the cap stays.
+        let short = outline(
+            1,
+            &[
+                (0.0, 0.0),
+                (180.0, 120.0),
+                (160.0, 180.0),
+                (-160.0, 180.0),
+                (-180.0, 120.0),
+            ],
+        );
+        let long = outline(
+            10,
+            &[
+                (0.0, 0.0),
+                (180.0, 120.0),
+                (120.0, 580.0),
+                (-120.0, 580.0),
+                (-180.0, 120.0),
+            ],
+        );
+        let before = [(PieceId(1), short.clone())];
+        assert!(moved_pieces(&before, &[(PieceId(1), long.clone())]).is_empty());
+        // At another size the layout moved it 40 mm right and it got wider about its middle.
+        let wider = outline(
+            20,
+            &[
+                (40.0, 0.0),
+                (230.0, 125.0),
+                (211.0, 186.0),
+                (-131.0, 186.0),
+                (-150.0, 125.0),
+            ],
+        );
+        let moved = moved_pieces(&before, &[(PieceId(1), wider)]);
+        assert_eq!(moved.len(), 1);
+        assert!(matches!(moved[0].1, Moved::Outline { .. }));
+    }
+
+    #[test]
+    fn the_same_seams_between_other_points_are_redrafted_seams() {
+        use toile_engine::{EdgeSpan, SeamId, SeamOrigin};
+        let span = |piece: u64, from: u64, to: u64| EdgeSpan {
+            piece: PieceId(piece),
+            from: PointId(from),
+            to: PointId(to),
+            mirrored: false,
+        };
+        let seam = |id: u64, a: EdgeSpan, b: EdgeSpan| SewnSeam {
+            a,
+            b,
+            reversed: true,
+            origin: SeamOrigin::Project(SeamId(id)),
+        };
+        let old = [seam(5, span(1, 1, 2), span(2, 3, 4))];
+        let remade = [seam(5, span(1, 11, 12), span(2, 13, 14))];
+        assert!(same_seams_redrafted(&old, &remade));
+        // Another seam, another piece, or one seam more: not the same seams.
+        assert!(!same_seams_redrafted(
+            &old,
+            &[seam(6, span(1, 11, 12), span(2, 13, 14))]
+        ));
+        assert!(!same_seams_redrafted(
+            &old,
+            &[seam(5, span(1, 11, 12), span(3, 13, 14))]
+        ));
+        assert!(!same_seams_redrafted(&old, &[remade[0], remade[0]]));
     }
 }

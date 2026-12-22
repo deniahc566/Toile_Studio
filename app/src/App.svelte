@@ -269,6 +269,12 @@ which asks first before a change takes a design off its template (ticket 15, Det
   const canSimulate = $derived(canMoveCamera && anyPlaced);
   /** The simulation needs a device: the GPU solver with WebGPU, the CPU solver with WebGL2 (ticket 41). */
   const canDrape = $derived(canSimulate && gpu.canSimulate);
+  // The design editor (v2 ticket 04): the cloth is always on and follows each change.
+  $effect(() => {
+    void engine.snapshot;
+    const live = screen === 'design' && canDrape;
+    untrack(() => simulation.live(live));
+  });
   const webgl2 = $derived(gpu.status === 'ready' && gpu.api === 'webgl2');
   // Without WebGPU (ticket 41): if the CPU is slow for this cloth, propose a larger mesh edge
   // length for the pieces on the avatar (once a page load), at most what their fabrics allow.
@@ -317,8 +323,9 @@ which asks first before a change takes a design off its template (ticket 15, Det
   }
 
   /**
-   * The keys of the design editor (v2): undo, redo and Esc (Clear selection), Simulate, the camera,
-   * Mod+S. Not Delete: the pieces of a design come from its template (ticket 01).
+   * The keys of the design editor (v2): undo, redo and Esc (Clear selection), the camera, Mod+S.
+   * Not Delete: the pieces of a design come from its template (ticket 01). Not Simulate: the cloth
+   * follows each change by itself (ticket 04).
    */
   function studioKeydown(event: KeyboardEvent) {
     const deleting = event.key === 'Delete' || event.key === 'Backspace';
@@ -329,11 +336,6 @@ which asks first before a change takes a design off its template (ticket 15, Det
     if (isModShortcut(event, 's')) {
       event.preventDefault();
       void projects.autosave.flush();
-      return;
-    }
-    if (isSimulateShortcut(event)) {
-      event.preventDefault();
-      if (canDrape || simulation.running) simulation.toggle();
       return;
     }
     const cameraCommand = canMoveCamera ? cameraCommandFor(event) : null;

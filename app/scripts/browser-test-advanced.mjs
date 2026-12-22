@@ -34,7 +34,8 @@ export async function advancedChecks(h) {
     );
     await page.locator('[data-template="tshirt"]').click();
     await page.getByTestId('studio').waitFor();
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 30_000 });
+    // The live cloth (v2 ticket 04) has the pieces: they are not placed previews any more.
+    await page.waitForFunction((sel) => ['running', 'rest'].includes(document.querySelector(sel)?.dataset.simulation) && window.__toileSimulation.info().pieces === 6, CANVAS_3D, { timeout: 60_000 });
     return { context, page, problems };
   }
 
