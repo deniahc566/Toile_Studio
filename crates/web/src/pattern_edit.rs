@@ -480,7 +480,11 @@ impl PatternCanvas {
     #[wasm_bindgen(js_name = lengthLabels, unchecked_return_type = "LengthLabel[]")]
     pub fn length_labels(&self) -> Result<JsValue, JsError> {
         let engine = self.engine.borrow();
-        let touched = self.edit.touched_segments(&engine);
+        // A highlight (ticket 14) shows in place of the selection: no lengths of the selection.
+        let touched = match self.highlight {
+            Some(_) => Default::default(),
+            None => self.edit.touched_segments(&engine),
+        };
         let mut labels = Vec::new();
         for piece in engine.pieces() {
             // The outside is on the left of the direction of travel for a clockwise outline.

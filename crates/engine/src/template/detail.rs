@@ -265,6 +265,25 @@ impl Detail {
                 .filter_map(|m| m.as_str())
                 .map(|m| format!("measurement.{m}")),
         );
+        // The names that "How it is drafted" shows (ticket 14): values, pieces and edges.
+        keys.extend(
+            self.list("values")
+                .iter()
+                .filter_map(|v| v.get("name").and_then(Value::as_str))
+                .map(|name| format!("designValue.{name}")),
+        );
+        for piece in self.list("pieces") {
+            if let Some(key) = piece.get("key").and_then(Value::as_str) {
+                keys.push(format!("designPiece.{key}"));
+            }
+            let edges = piece.get("edges").and_then(Value::as_object);
+            keys.extend(
+                edges
+                    .into_iter()
+                    .flatten()
+                    .map(|(name, _)| format!("designEdge.{name}")),
+            );
+        }
         keys
     }
 

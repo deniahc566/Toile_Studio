@@ -1655,6 +1655,8 @@ try {
 
   // ---- v2: the home screen and the design editor (ticket 03) ----
   await (await import('./browser-test-home.mjs')).homeChecks({ check, browser, url, axe, shot });
+  // Advanced › How it is drafted (v2 ticket 14).
+  await (await import('./browser-test-drafting.mjs')).draftingChecks({ check, browser, url, axe, shot });
   // Advanced › Edit pattern and the question to leave the template (v2 ticket 15).
   await (await import('./browser-test-advanced.mjs')).advancedChecks({ check, browser, url, axe, shot, canvasInfo, pageXY, afterFrames });
 

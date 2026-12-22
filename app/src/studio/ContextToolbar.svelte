@@ -112,7 +112,7 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
     flex: 1;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-1) var(--space-3);
+    gap: var(--tl-gap-target) var(--space-3);
     min-width: 0;
     padding: var(--space-1) 2px;
   }

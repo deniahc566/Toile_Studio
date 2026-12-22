@@ -294,7 +294,7 @@ No Vietnamese source was checked (the pages on these terms were not reached): th
 | puff (how much the cap is gathered) | độ phồng | plain words |
 | eased (a seam whose sides differ by plan: the cap of a sleeve), stretched (a rib band shorter than its neckline) | nhún, kéo giãn | "nhún" is the sewing word for ease and gathers; no source checked |
 | planned ease | độ nhún theo kế hoạch | plain words |
-| hem, waist (the other kinds of attach point) | lai áo, eo | common words |
+| hem, waist (the other kinds of attach point) | gấu, eo | common words ("lai" is the southern word for the hem: one word in the app) |
 | Remove (a detail), None | Bỏ, Không có | common words |
 | More (the toolbar menu with the options of a detail) | Thêm | common word |
 
@@ -315,6 +315,21 @@ No Vietnamese source was checked: the user should review them.
 |---|---|---|
 | Edit pattern (opens the design's pieces in the advanced editor) | Sửa rập | plain words; "rập" is the trade word for a pattern |
 | leave the template (a design keeps its pieces, not its options) | tách khỏi mẫu | plain words; not "thoát" (to leave a screen) |
+
+### Terms added for v2 ticket 14: how it is drafted (2026-12-22)
+
+No Vietnamese source was checked: the user should review them. "Cử động", "ngang ngực", "ngang vai", "hạ nách", "hạ cổ", "vào cổ", "hạ xuôi vai", "hạ nách tay" are the words that the sources of the template files use (most were read only in a search summary). The notes of the template files have their texts in `app/src/drafting/notes.ts`.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| How it is drafted; step, formula, value | Cách dựng rập; bước, công thức, giá trị | "dựng rập" is the trade's word for drafting a pattern; no source checked |
+| source, note, assumed | nguồn, ghi chú, giả định | "giả định" is the ticket's word |
+| Not checked: read only in a search summary | Chưa kiểm chứng: chỉ đọc trong bản tóm tắt tìm kiếm | plain words |
+| chest ease, hip ease; armhole depth; front neck depth, neck width | cử động ngực, cử động mông; hạ nách; hạ cổ trước, vào cổ | the template's sources |
+| across, down (a point) | ngang, dọc | plain words |
+| curve, handle (of a curve), direction | đường cong, tay nắm, hướng | as in the advanced editor |
+| shoulder line, armhole, side seam, hem, neckline | vai con, vòng nách, sườn, gấu, vòng cổ | tailors' words; no source checked |
+| cap of the sleeve (back, front), underarm seam of the sleeve | đầu tay (sau, trước), sườn tay | tailors' words; no source checked |
 
 ## In the code
 

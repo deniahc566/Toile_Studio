@@ -49,6 +49,10 @@
 //! `"detached": true` only for a detached design. A design without a recipe is detached: an older
 //! file (version 13 or older) opens as one such design with all its pieces and seams.
 
+mod steps;
+
+pub use steps::{Chosen, Drafting, DraftingFormula, DraftingStep};
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 

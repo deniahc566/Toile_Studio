@@ -15,6 +15,7 @@ mod cloth_worker;
 mod cpu_cloth;
 mod design;
 mod document;
+mod drafting;
 mod export;
 mod fabric;
 mod fit_map;
