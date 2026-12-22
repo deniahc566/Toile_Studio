@@ -1,0 +1,6 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "neckline-boat",
+  "hidden": ["facingFront", "facingBack"]
+}

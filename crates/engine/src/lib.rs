@@ -28,6 +28,7 @@ pub mod draft;
 mod edit;
 mod error;
 pub mod fabric;
+mod flat;
 mod fold;
 pub mod geometry;
 mod gesture;

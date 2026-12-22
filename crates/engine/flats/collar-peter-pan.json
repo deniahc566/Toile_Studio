@@ -1,0 +1,15 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "collar-peter-pan",
+  "front": [
+    {"type": "band", "edge": "front.neckline", "width": "collarWidth", "toward": "in", "round": "collarWidth * 0.85"}
+  ],
+  "back": [
+    {"type": "band", "edge": ["back.neckline", "backYoke.neckline"], "width": "collarWidth", "toward": "in"}
+  ],
+  "shows": ["peterFront", "peterBack"],
+  "measures": [
+    {"name": "collarWidth", "view": "front", "kind": "edges", "edges": ["peterFront.shoulder"], "times": 1, "line": [["N.x", 0], ["N.x + collarWidth", "shoulderDrop * collarWidth / (S.x - N.x)"]]}
+  ]
+}

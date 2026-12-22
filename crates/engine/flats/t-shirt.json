@@ -1,0 +1,22 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "t-shirt",
+  "front": [
+    {"type": "inside", "from": "back.neckline", "to": "front.neckline"},
+    {"type": "piece", "piece": "front"}
+  ],
+  "back": [
+    {"type": "piece", "piece": "back"}
+  ],
+  "measures": [
+    {"name": "chestWidth", "view": "front", "kind": "width", "at": "front.armhole.end"},
+    {"name": "shoulderWidth", "view": "back", "kind": "width", "at": "back.shoulder.end"},
+    {"name": "neckWidth", "view": "back", "kind": "width", "at": "back.shoulder.start", "shift": [0, -6]},
+    {"name": "frontNeckDrop", "view": "front", "kind": "height", "from": "front.shoulder.start", "to": "front.neckline.start", "shift": ["-N.x", 0]},
+    {"name": "backNeckDrop", "view": "back", "kind": "height", "from": "back.shoulder.start", "to": "back.neckline.start", "shift": ["-N.x", 0]},
+    {"name": "armhole", "view": "front", "kind": "straight", "from": "front.armhole.start", "to": "front.armhole.end", "line": [["-S.x", "S.y"], ["-U.x", "U.y"]]},
+    {"name": "bodyLength", "view": "back", "kind": "height", "from": "back.shoulder.start", "to": "back.hem.end", "shift": ["-2 * N.x", 0]},
+    {"name": "hemWidth", "view": "front", "kind": "width", "at": "front.hem.start", "shift": [0, -4]}
+  ]
+}

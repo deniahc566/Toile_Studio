@@ -1,0 +1,25 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "collar-mandarin",
+  "back": [
+    {"type": "line", "fill": true, "mirror": true, "path": [[0, "backNeckDepth"], {"edge": ["back.neckline", "backYoke.neckline"]}, ["N.x - 0.4", "-collarHeight"], {"c": [["N.x * 0.6", "-collarHeight - 0.3"], ["N.x * 0.3", "backNeckDepth - collarHeight"], [0, "backNeckDepth - collarHeight"]]}]}
+  ],
+  "open": {
+    "front": [
+      {"type": "line", "fill": true, "mirror": true, "path": [[0, "backNeckDepth"], {"edge": ["back.neckline", "backYoke.neckline"]}, ["N.x - 0.4", "-collarHeight"], {"c": [["N.x * 0.6", "-collarHeight - 0.3"], ["N.x * 0.3", "backNeckDepth - collarHeight"], [0, "backNeckDepth - collarHeight"]]}], "behind": true},
+      {"type": "line", "path": [["-overlap", "frontNeckDepth"], [0, "frontNeckDepth"], {"edge": "front.neckline"}, ["N.x - 0.4", "-collarHeight"], {"c": [["N.x - 0.6", "frontNeckDepth * 0.45 - collarHeight"], ["N.x * 0.6", "frontNeckDepth - collarHeight"], ["collarHeight * 0.5 - overlap", "frontNeckDepth - collarHeight"]]}, {"c": [["-overlap", "frontNeckDepth - collarHeight"], ["-overlap", "frontNeckDepth - collarHeight"], ["-overlap", "frontNeckDepth - collarHeight * 0.5"]]}, ["-overlap", "frontNeckDepth"]], "fill": true, "mirror": true},
+      {"type": "button", "at": [0, "frontNeckDepth - collarHeight / 2"], "trim": "collarButton"}
+    ]
+  },
+  "closed": {
+    "front": [
+      {"type": "line", "fill": true, "mirror": true, "path": [[0, "backNeckDepth"], {"edge": ["back.neckline", "backYoke.neckline"]}, ["N.x - 0.4", "-collarHeight"], {"c": [["N.x * 0.6", "-collarHeight - 0.3"], ["N.x * 0.3", "backNeckDepth - collarHeight"], [0, "backNeckDepth - collarHeight"]]}], "behind": true},
+      {"type": "line", "path": [[0, "frontNeckDepth"], {"edge": "front.neckline"}, ["N.x - 0.4", "-collarHeight"], {"c": [["N.x - 0.6", "frontNeckDepth * 0.45 - collarHeight"], ["N.x * 0.6", "frontNeckDepth - collarHeight"], ["collarHeight * 0.5", "frontNeckDepth - collarHeight"]]}, {"c": [[0, "frontNeckDepth - collarHeight"], [0, "frontNeckDepth - collarHeight"], [0, "frontNeckDepth - collarHeight * 0.5"]]}, [0, "frontNeckDepth"]], "fill": true, "mirror": true}
+    ]
+  },
+  "shows": ["mandarin"],
+  "measures": [
+    {"name": "collarHeight", "view": "back", "kind": "straight", "from": "mandarin:Sb", "to": "mandarin:Sa", "line": [[0, "backNeckDepth"], [0, "backNeckDepth - collarHeight"]]}
+  ]
+}

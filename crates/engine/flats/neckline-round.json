@@ -1,0 +1,16 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "neckline-round",
+  "front": [
+    {"type": "band", "edge": ["back.neckline", "backYoke.neckline"], "width": "bandWidth"},
+    {"type": "band", "edge": "front.neckline", "width": "bandWidth"}
+  ],
+  "back": [
+    {"type": "band", "edge": ["back.neckline", "backYoke.neckline"], "width": "bandWidth"}
+  ],
+  "shows": ["neckbandFront", "neckbandBack"],
+  "measures": [
+    {"name": "bandWidth", "view": "front", "kind": "edges", "edges": ["neckbandFront.end"], "times": 1, "line": [[0, "frontNeckDepth"], [0, "frontNeckDepth - bandWidth"]], "shift": [2.5, 0]}
+  ]
+}
