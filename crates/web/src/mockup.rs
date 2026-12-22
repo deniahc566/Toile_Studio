@@ -37,8 +37,9 @@ impl MockupRead {
     /// The pixels (RGBA, sRGB, straight alpha, width × height × 4 bytes) once the GPU gave
     /// them, else undefined: call again after the browser had a turn. Only once.
     pub fn poll(&mut self) -> Result<Option<Vec<u8>>, JsError> {
-        // WebGL2 answers only when asked; WebGPU by itself (then this does nothing).
-        let _ = self.gpu.device.poll(wgpu::PollType::Poll);
+        // WebGL2 answers only when asked; WebGPU by itself. An empty submit asks (it looks
+        // at what is done), without `Device::poll`, which would add to the wasm.
+        self.gpu.queue.submit([]);
         match self.readback.take() {
             None => Ok(None),
             Some(Ok(bytes)) => Ok(Some(still_pixels(&bytes, self.size, self.format))),
