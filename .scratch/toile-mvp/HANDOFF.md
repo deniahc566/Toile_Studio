@@ -84,12 +84,11 @@ Opus 5.5 at xhigh for everything was too slow and used too many tokens. About 3/
 | Work | Model | Effort |
 |---|---|---|
 | Main session: tickets, reviews, merges | Opus 5.5 | medium (high for brainstorms and design) |
-| Hard tickets (architecture, solver, rendering): v2 01, 04, 11 | Opus 5.5 | high |
-| Clear tickets (UI, PDF, more templates and details, the rest of v2) | Sonnet 5.5 | high |
+| All agents that write code, hard tickets too (user, 2026-12-22; before, hard tickets went to Opus) | the newest Sonnet (see below) | high |
 | Mechanical work (search the code, read test logs) | Haiku 5.5 | low |
 | Fable 5.2 | not used (twice the price of Opus; this project does not need it) | |
 
-Set `model` and `effort` on every Agent call by this table. The user sets the main session's model and effort in the app.
+Set `model` and `effort` on every Agent call by this table. The Agent tool takes only the name `sonnet`, and Claude Code chooses the version behind it. To pin the version, set `env.ANTHROPIC_DEFAULT_SONNET_MODEL` in `.claude/settings.local.json`. Git ignores that file, so a new container needs it again. A running session reads it only after its process starts again: ask a small agent for its model ID before you hand out work. The user sets the main session's model and effort in the app.
 
 Ways of working that save time and tokens:
 - **Agents do not run `npm run check:all`.** They run `cargo fmt`, `cargo clippy` and the Rust tests of the crates they touch, the unit tests (vitest), svelte-check, and only their own browser checks (`ONLY=<text>`). The main session runs the full check once, at the merge; CI runs the browser test again after the push.
