@@ -96,6 +96,11 @@
 //! - Version 15 (v2 ticket 11) adds `images`, `prints`, `logos`, `colorways` and `colorway` to
 //!   the project and `print` to a piece (see `image.rs`, `print.rs`, `colorway.rs`; each written
 //!   only when there is one). An image's file is base64 in `data`. An older file has none.
+//! - Version 16 (v2 ticket 02) adds to the mannequin and to a design's body measurements the
+//!   `kind` ("female"), the details `underBust`, `upperArm`, `thigh` and `crotchHeight`, and
+//!   `set` (the details the user set; written only when there is one), and `bodies` to the
+//!   project (see `body.rs`; written only when there is one). The body now follows every
+//!   measurement, so an older file's details are made plausible ([`body_details`]).
 //! - Version 17 (v2 ticket 05) adds `ease` to a seam (`{ "min", "max" }` in mm, side A minus side B;
 //!   written only for a seam with planned ease, see `seam.rs`) and `details` to a recipe (the
 //!   details on the template's attach points, see `design.rs`; written only if there are any).
@@ -131,8 +136,9 @@
 //! 46: the `layer` of a piece, default 0, and the project's `clothCollision`, default off; its
 //! fixture test is in `layer.rs`), 14 (v2 ticket 01: the project's `designs`; an older file is one
 //! detached design; its fixture tests are in `design/tests.rs`), 15 (v2 ticket 11: images,
-//! prints, logos and colorways, default none; its fixture test is in `print.rs`), 17 (v2 ticket
-//! 05: `ease` of a seam and `details` of a recipe, default none; its fixture test is in
+//! prints, logos and colorways, default none; its fixture test is in `print.rs`), 16 (v2 ticket
+//! 02: the body's kind and details and the saved bodies; its fixture test is in `body.rs`), 17 (v2
+//! ticket 05: `ease` of a seam and `details` of a recipe, default none; its fixture test is in
 //! `design/tests.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
@@ -185,8 +191,8 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 ///   and seams ([`one_detached_design`]).
 /// - 14 → 15 (v2 ticket 11): the project's `images`, `prints`, `logos`, `colorways` and
 ///   `colorway`, and a piece's `print` (default: none).
-/// - 15 → 16 (v2 ticket 02, the avatar's body): a placeholder, `no_change`. Ticket 02 takes
-///   version 16 and its merge replaces this step with its own.
+/// - 15 → 16 (v2 ticket 02): the body's details ([`body_details`]); the kind (default female),
+///   `set` and the project's `bodies` (default none).
 /// - 16 → 17 (v2 ticket 05): a seam's `ease` and a recipe's `details` (default: none). The
 ///   T-shirt template (version 2) has no sleeves in itself: a T-shirt design of an older file
 ///   becomes a detached design whose recipe records its sleeve as a detail
@@ -206,7 +212,7 @@ const MIGRATIONS: &[Migration] = &[
     no_change,
     one_detached_design,
     no_change,
-    no_change,
+    body_details,
     t_shirt_details,
 ];
 const _: () = assert!(
@@ -244,6 +250,75 @@ fn one_detached_design(document: &mut Map<String, Value>) -> Result<(), String> 
     });
     project.insert("designs".into(), Value::Array(vec![design]));
     Ok(())
+}
+
+/// The four details a version 14 or 15 file wrote when nothing set them (v2 ticket 01's
+/// defaults): neck, shoulder, back length and arm length.
+const VERSION_14_DETAILS: [(&str, f64); 4] = [
+    ("neck", 34.0),
+    ("shoulder", 38.0),
+    ("backLength", 41.0),
+    ("armLength", 59.0),
+];
+
+/// Version 15 → 16: the body follows every measurement now (v2 ticket 02), so each body of the
+/// file (the mannequin, a design's body measurements) gets plausible details. One whose details
+/// are missing or the version 14 defaults (nothing set them: the older apps had no field for
+/// them) gets the default body's in proportion (`Measurements::proportional`: the default stays
+/// the default, the bundled avatar). Otherwise (a size of the chart) the missing details come in
+/// proportion and each detail is brought into its plausible range. A body without its four main
+/// measurements is left as it is (loading says it is damaged).
+fn body_details(document: &mut Map<String, Value>) -> Result<(), String> {
+    let Some(Value::Object(project)) = document.get_mut("project") else {
+        return Err("no \"project\" object".into());
+    };
+    if let Some(Value::Object(mannequin)) = project.get_mut("mannequin") {
+        plausible_details(mannequin);
+    }
+    if let Some(Value::Array(designs)) = project.get_mut("designs") {
+        for design in designs {
+            if let Some(Value::Object(size)) = design.pointer_mut("/recipe/size")
+                && size.get("type").and_then(Value::as_str) == Some("body")
+                && let Some(Value::Object(body)) = size.get_mut("measurements")
+            {
+                plausible_details(body);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// See [`body_details`].
+fn plausible_details(body: &mut Map<String, Value>) {
+    use toile_avatar::{Measurement, Measurements};
+    let number = |name: &str| body.get(name).and_then(Value::as_f64);
+    let [Some(height), Some(bust), Some(waist), Some(hip)] =
+        Measurement::MAIN.map(|m| number(m.name()))
+    else {
+        return;
+    };
+    let proportional = Measurements::proportional(height, bust, waist, hip);
+    if proportional.check_mains().is_err() {
+        return;
+    }
+    let defaults = VERSION_14_DETAILS
+        .iter()
+        .all(|&(name, value)| number(name).is_none_or(|v| v == value));
+    let mut values = proportional;
+    for detail in Measurement::DETAILS {
+        if let (false, Some(value)) = (defaults, number(detail.name())) {
+            values.set_value(detail, value);
+        }
+    }
+    if !defaults {
+        for detail in Measurement::DETAILS {
+            let [low, high] = values.plausible(detail);
+            values.set_value(detail, values.get(detail).clamp(low, high));
+        }
+    }
+    for detail in Measurement::DETAILS {
+        body.insert(detail.name().into(), Value::from(values.get(detail)));
+    }
 }
 
 /// Version 16 → 17: the T-shirt template had the sleeve and its length as options of its own;
@@ -477,6 +552,7 @@ fn check_project(project: &mut Project) -> Result<u64, String> {
     project.check_fabrics()?;
     project.check_decorations()?;
     crate::mannequin::check_loaded(&project.mannequin)?;
+    project.check_bodies()?;
     // A design of an older file has ID 0 until `read` numbers it.
     let designs: Vec<u64> = project
         .check_designs()?
@@ -1203,7 +1279,7 @@ mod tests {
                     }],
                     "seams": [],
                     "fabrics": [],
-                    "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 34.0, "shoulder": 38.0, "backLength": 41.0, "armLength": 59.0 }
+                    "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 }
                 }
             })
         );

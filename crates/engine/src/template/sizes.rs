@@ -3,7 +3,7 @@
 //!
 //! ```json
 //! {
-//!   "format": "toile-size-chart", "formatVersion": 1, "id": "vn-women",
+//!   "format": "toile-size-chart", "formatVersion": 1, "id": "vn-women", "kind": "female",
 //!   "sizes": ["S", "M", "L", "XL"], "default": "M",
 //!   "sources": { "shop": { "title": "…", "url": "…", "reached": "…" } },
 //!   "values": {
@@ -12,14 +12,16 @@
 //! }
 //! ```
 //!
-//! Every size has a value for every measurement (`Measurement::ALL`), in the measurement's range.
+//! Every size has a value for every measurement (`Measurement::ALL`), in the measurement's range
+//! and plausible for the size's body (`Measurements::check`). `kind`: the body kind of its sizes
+//! (v2 ticket 02; "female" if the chart does not say).
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use serde::Serialize;
 use serde_json::Value;
-use toile_avatar::{Measurement, Measurements};
+use toile_avatar::{BodyKind, Measurement, Measurements};
 
 use super::{
     Fields, Source, SourceRef, TemplateError, format_error, invalid, parse_sources, source_ref,
@@ -41,6 +43,8 @@ pub struct SizeValue {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SizeChart {
     pub id: String,
+    /// The kind of body of its sizes.
+    pub kind: BodyKind,
     pub sizes: Vec<String>,
     pub default: String,
     pub sources: BTreeMap<String, Source>,
@@ -85,6 +89,15 @@ impl SizeChart {
             ));
         }
         let id = root.string("id")?.to_owned();
+        let kind = match root.optional_string("kind")? {
+            None | Some("female") => BodyKind::Female,
+            Some(other) => {
+                return Err(invalid(
+                    "kind",
+                    format!("'{other}' is not a body kind (female)"),
+                ));
+            }
+        };
         let mut sizes = Vec::new();
         for (i, size) in root.array("sizes")?.iter().enumerate() {
             let size = size
@@ -144,27 +157,62 @@ impl SizeChart {
             "format",
             "formatVersion",
             "id",
+            "kind",
             "sizes",
             "default",
             "sources",
             "values",
         ])?;
-        Ok(SizeChart {
+        let chart = SizeChart {
             id,
+            kind,
             sizes,
             default,
             sources,
             values,
-        })
+        };
+        for size in &chart.sizes {
+            let body = chart.measurements(size).expect("a size of the chart");
+            if let Err(error) = body.check() {
+                return Err(invalid(
+                    format!("values.{}.{size}", error.measurement.name()),
+                    format!("not plausible for this size's body: {error}"),
+                ));
+            }
+        }
+        Ok(chart)
     }
 
     /// The body measurements of a size, or `None` if the chart has no such size.
     pub fn measurements(&self, size: &str) -> Option<Measurements> {
         let index = self.sizes.iter().position(|s| s == size)?;
-        let mut out = Measurements::DEFAULT;
+        let mut out = Measurements {
+            kind: self.kind,
+            ..Measurements::DEFAULT
+        };
         for measurement in Measurement::ALL {
-            out.set(measurement, self.values[index][measurement.name()].value);
+            out.set_value(measurement, self.values[index][measurement.name()].value);
         }
         Some(out)
+    }
+
+    /// How a detail follows its main measurement in this chart: the straight line through its
+    /// sizes (least squares) against the main measurement of its band
+    /// (`Measurement::band`): `(main, value at 0, change per cm)`.
+    pub fn link(&self, detail: Measurement) -> (Measurement, f64, f64) {
+        let main = detail.band().main;
+        let points: Vec<(f64, f64)> = self
+            .values
+            .iter()
+            .map(|v| (v[main.name()].value, v[detail.name()].value))
+            .collect();
+        let n = points.len() as f64;
+        let (mx, my) = points
+            .iter()
+            .fold((0.0, 0.0), |(a, b), (x, y)| (a + x / n, b + y / n));
+        let sxx: f64 = points.iter().map(|(x, _)| (x - mx) * (x - mx)).sum();
+        let sxy: f64 = points.iter().map(|(x, y)| (x - mx) * (y - my)).sum();
+        let slope = if sxx > 0.0 { sxy / sxx } else { 0.0 };
+        (main, my - slope * mx, slope)
     }
 }

@@ -709,9 +709,14 @@ fn a_version_13_file_opens_as_one_detached_design_with_its_pieces() {
     // It gets the next free ID; new IDs continue after it.
     assert_eq!(design.id, DesignId(12));
     assert_eq!(engine.ids.next(), 13);
-    // The mannequin: the file's four measurements, the default's others.
-    assert_eq!(project.mannequin.height, 168.0);
-    assert_eq!(project.mannequin.neck, Measurements::DEFAULT.neck);
+    // The mannequin: the file's four measurements, the default's details in proportion (v2
+    // ticket 02).
+    let m = project.mannequin;
+    assert_eq!(m.height, 168.0);
+    assert_eq!(
+        m,
+        Measurements::proportional(m.height, m.bust, m.waist, m.hip)
+    );
     // Saved as the current version with the design; it opens the same.
     let bytes = engine.save().unwrap();
     let file: Value = serde_json::from_slice(&bytes).unwrap();

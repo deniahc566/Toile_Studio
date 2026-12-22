@@ -86,8 +86,9 @@ pub enum CommandError {
     FabricValueNotValid(crate::fabric::FabricValue),
     /// A measurement of a fabric that is missing or not valid (ticket 26, `measure.rs`).
     MeasurementNotValid(crate::measure::MeasurementError),
-    /// A measurement of the mannequin out of its range (ticket 44, `mannequin.rs`).
-    MannequinNotValid(toile_avatar::Measurement),
+    /// A measurement of the mannequin out of its plausible range for the body (tickets 44 and v2
+    /// 02, `mannequin.rs`), and that range.
+    MannequinNotValid(toile_avatar::OutOfRange),
     /// A layer above the highest (ticket 46, `layer.rs`).
     LayerNotValid,
     // Darts and pleats (ticket 47, darts.rs).
@@ -109,6 +110,8 @@ pub enum CommandError {
     SeamOnDart,
     // Designs (v2 ticket 01, design.rs).
     DesignNotFound(crate::id::DesignId),
+    /// The project keeps no body of this name (v2 ticket 02, `body.rs`).
+    BodyNotFound(String),
     /// No built-in template has this id.
     TemplateNotFound(String),
     /// No built-in size chart has this size ("vn-women XXL").
@@ -189,6 +192,7 @@ pub const KEYS: &[&str] = &[
     "error.dartValueNotValid",
     "error.seamOnDart",
     "error.designNotFound",
+    "error.bodyNotFound",
     "error.templateNotFound",
     "error.sizeNotFound",
     "error.designDetached",
@@ -281,10 +285,10 @@ impl CommandError {
                     )
             }
             Self::MeasurementNotValid(error) => error.message(),
-            Self::MannequinNotValid(measurement) => {
-                let [min, max] = measurement.range();
+            Self::MannequinNotValid(error) => {
+                let [min, max] = error.range;
                 Message::new("error.mannequinNotValid")
-                    .key("value", crate::mannequin::value_key(*measurement))
+                    .key("value", crate::mannequin::value_key(error.measurement))
                     .number("min", min)
                     .number("max", max)
             }
@@ -308,6 +312,9 @@ impl CommandError {
             }
             Self::SeamOnDart => Message::new("error.seamOnDart"),
             Self::DesignNotFound(design) => id("error.designNotFound", "design", design.0),
+            Self::BodyNotFound(name) => {
+                Message::new("error.bodyNotFound").text("name", name.clone())
+            }
             Self::TemplateNotFound(template) => {
                 Message::new("error.templateNotFound").text("template", template.clone())
             }

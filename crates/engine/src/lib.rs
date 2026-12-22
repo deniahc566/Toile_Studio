@@ -16,6 +16,7 @@
 //! [`Engine::load`] opens them again (`document.rs`: format, version, migrations).
 
 mod allowance;
+pub mod body;
 mod colorway;
 mod command;
 mod curve;
@@ -809,7 +810,7 @@ mod tests {
                         ..Measurements::DEFAULT
                     },
                 },
-                json!({ "type": "setMannequin", "mannequin": { "height": 168.0, "bust": 92.0, "waist": 74.5, "hip": 100.0, "neck": 34.0, "shoulder": 38.0, "backLength": 41.0, "armLength": 59.0 } }),
+                json!({ "type": "setMannequin", "mannequin": { "kind": "female", "height": 168.0, "bust": 92.0, "waist": 74.5, "hip": 100.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 } }),
             ),
             (Command::BeginGesture, json!({ "type": "beginGesture" })),
             (Command::CommitGesture, json!({ "type": "commitGesture" })),
@@ -1101,7 +1102,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             serde_json::to_value(engine.snapshot()).unwrap(),
-            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 34.0, "shoulder": 38.0, "backLength": 41.0, "armLength": 59.0 }, "clothCollision": false, "designs": [], "images": [], "imageBytes": 0, "prints": [], "logos": [], "colorways": [] }, "undo": null, "redo": null })
+            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 }, "clothCollision": false, "designs": [], "bodies": [], "images": [], "imageBytes": 0, "prints": [], "logos": [], "colorways": [] }, "undo": null, "redo": null })
         );
         engine
             .apply(add(vec![p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]))
@@ -1142,9 +1143,10 @@ mod tests {
                     }],
                     "seams": [],
                     "fabrics": [],
-                    "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 34.0, "shoulder": 38.0, "backLength": 41.0, "armLength": 59.0 },
+                    "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 },
                     "clothCollision": false,
                     "designs": [],
+                    "bodies": [],
                     "images": [],
                     "imageBytes": 0,
                     "prints": [],
@@ -1279,7 +1281,10 @@ mod tests {
             CommandError::ColorNotValid,
             CommandError::FabricValueNotValid(fabric::FabricValue::Shear),
             CommandError::MeasurementNotValid(measurement),
-            CommandError::MannequinNotValid(toile_avatar::Measurement::Hip),
+            CommandError::MannequinNotValid(toile_avatar::OutOfRange {
+                measurement: toile_avatar::Measurement::Hip,
+                range: [82.0, 128.0],
+            }),
             CommandError::DartNotFound(DartId(1)),
             CommandError::PleatNotFound(PleatId(1)),
             CommandError::NotStraight,
@@ -1291,6 +1296,7 @@ mod tests {
             CommandError::SeamOnDart,
             CommandError::LayerNotValid,
             CommandError::DesignNotFound(DesignId(1)),
+            CommandError::BodyNotFound("Lan".into()),
             CommandError::TemplateNotFound("coat".into()),
             CommandError::SizeNotFound("vn-women XXL".into()),
             CommandError::DesignDetached,

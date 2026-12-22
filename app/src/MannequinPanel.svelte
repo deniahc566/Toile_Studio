@@ -16,13 +16,14 @@ has only icon buttons, and four number fields do not fit there on an iPad in por
   import { Button, InspectorSection, NumberField, Prop } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
-  import { mannequinRanges, type Mannequin, type MannequinRanges } from './generated/toile_web.js';
+  import { bodyCommand, measurementCommand, sameBody } from './body.js';
+  import { mannequinRanges, type MannequinRanges, type MeasurementName } from './generated/toile_web.js';
   import { sampleMannequin } from './viewport/avatar.js';
   import { t, type MessageKey } from './i18n/i18n.svelte.js';
 
   let { editor, engine }: { editor: Editor; engine: EngineStore } = $props();
 
-  type Measure = keyof Mannequin;
+  type Measure = MeasurementName;
   const MEASURES: { key: Measure; label: MessageKey; field: MessageKey }[] = [
     { key: 'height', label: 'mannequin.height', field: 'mannequin.heightLabel' },
     { key: 'bust', label: 'mannequin.bust', field: 'mannequin.bustLabel' },
@@ -40,19 +41,18 @@ has only icon buttons, and four number fields do not fit there on an iPad in por
     return ranges[key];
   }
 
-  const atDefault = $derived.by(() => {
-    if (!mannequin) return true;
-    const d = sampleMannequin();
-    return MEASURES.every(({ key }) => mannequin[key] === d[key]);
-  });
+  const atDefault = $derived(mannequin ? sameBody(mannequin, sampleMannequin()) && !mannequin.set?.length : true);
 
+  /** One measurement: the details follow it (v2 ticket 02, body.ts); the design's body if one is shown. */
   function set(key: Measure, value: number) {
-    if (!mannequin || mannequin[key] === value) return;
-    engine.dispatch({ type: 'setMannequin', mannequin: { ...mannequin, [key]: value } });
+    const project = engine.snapshot?.project;
+    const command = project ? measurementCommand(project, key, value) : null;
+    if (command) engine.dispatch(command);
   }
 
   function reset() {
-    if (!atDefault) engine.dispatch({ type: 'setMannequin', mannequin: { ...sampleMannequin() } });
+    const project = engine.snapshot?.project;
+    if (project && !atDefault) engine.dispatch(bodyCommand(project, { ...sampleMannequin() }));
   }
 </script>
 

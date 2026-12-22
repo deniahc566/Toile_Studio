@@ -19,6 +19,7 @@
 // the project's images (setImages: decoded once in look/textures.ts, given to each new canvas).
 import {
   ViewportCanvas,
+  avatarMeasured,
   defaultFabricPreset,
   type CameraSnapshot,
   type Engine,
@@ -53,9 +54,14 @@ export type AvatarStatus = 'idle' | 'loading' | 'ready' | 'failed';
 /** The avatar's collision field (ticket 15). "none": it could not be made; the cloth does not collide. */
 export type BodyStatus = 'idle' | 'loading' | 'ready' | 'none';
 
-/** The key of a set of measurements ("175,88,70,96"). */
+/** The short key of a body: its main measurements ("175,88,70,96"; the canvas's data-mannequin). */
 export function mannequinKey(m: Mannequin): string {
   return `${m.height},${m.bust},${m.waist},${m.hip}`;
+}
+
+/** The key of a body (v2 ticket 02: every measurement and the kind shape the avatar): its cache key. */
+export function bodyKey(m: Mannequin): string {
+  return [m.kind ?? 'female', m.height, m.bust, m.waist, m.hip, m.neck, m.shoulder, m.backLength, m.armLength, m.underBust, m.upperArm, m.thigh, m.crotchHeight].join(',');
 }
 
 /** How many avatars (besides the default) and collision fields the view keeps (undo and redo show them at once). */
@@ -98,6 +104,8 @@ export class ViewportView {
   placedCount = $state(0);
   /** The measurements of the avatar that the canvas shows (ticket 44), or null before it shows one. */
   mannequin: Mannequin | null = $state.raw(null);
+  /** What the shown avatar's body measures (v2 ticket 02: the Model tab shows it), or null. */
+  measured: Mannequin | null = $state.raw(null);
   /** Taps on placement points and pieces, and piece drags (ticket 14); set by the pane. */
   arrange: ArrangeInput | null = null;
   /** The cloth drag (ticket 17); set by the simulation. */
@@ -362,7 +370,7 @@ export class ViewportView {
 
   /** The project's mannequin (ticket 44): the canvas shows its avatar once it is made. */
   setMannequin(mannequin: Mannequin): void {
-    if (this.#wanted && mannequinKey(mannequin) === mannequinKey(this.#wanted)) return;
+    if (this.#wanted && bodyKey(mannequin) === bodyKey(this.#wanted)) return;
     this.#wanted = { ...mannequin };
     const canvas = this.#canvas;
     if (canvas) void this.#sync(canvas);
@@ -375,7 +383,7 @@ export class ViewportView {
 
   /** The key of the avatar that the canvas shows, or null. */
   get #shownKey(): string | null {
-    return this.mannequin ? mannequinKey(this.mannequin) : null;
+    return this.mannequin ? bodyKey(this.mannequin) : null;
   }
 
   /** The worker's times of the avatar that the canvas shows (ticket 44), or null. */
@@ -391,8 +399,8 @@ export class ViewportView {
    * one the worker's (the last KEEP_AVATARS stay). A failed job leaves the cache.
    */
   #entry(mannequin: Mannequin): Entry {
-    const defaultKey = mannequinKey(sampleMannequin());
-    let key = mannequinKey(mannequin);
+    const defaultKey = bodyKey(sampleMannequin());
+    let key = bodyKey(mannequin);
     // Without the worker, the default avatar.
     if (!this.#makeAvatar) key = defaultKey;
     let entry = this.#cache.get(key);
@@ -463,7 +471,7 @@ export class ViewportView {
 
   /** True if the canvas changed or the measurements are not `key` any more (a newer job comes). */
   #stale(canvas: ViewportCanvas, key: string): boolean {
-    return this.#canvas !== canvas || mannequinKey(this.#mannequin()) !== key;
+    return this.#canvas !== canvas || bodyKey(this.#mannequin()) !== key;
   }
 
   /**
@@ -476,7 +484,7 @@ export class ViewportView {
     this.#syncing = canvas;
     try {
       while (this.#canvas === canvas) {
-        const key = mannequinKey(this.#mannequin());
+        const key = bodyKey(this.#mannequin());
         if (this.#shownKey !== key) {
           if (!(await this.#showAvatar(canvas, key))) return;
         } else if (this.#bodyWanted && this.body === 'idle') {
@@ -509,6 +517,7 @@ export class ViewportView {
       canvas.setAvatar(model.glb, model.shape);
       this.#shownGlb = model.glb;
       this.mannequin = entry.mannequin;
+      this.measured = avatarMeasured(model.shape);
       this.avatar = 'ready';
       this.body = 'idle';
       if (withBody) this.#setBody(canvas, field);

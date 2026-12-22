@@ -9,8 +9,10 @@
 //!   ticket 20), and the UV mapping from the pattern.
 //! - [`arrange`]: the arrangement points (ticket 14): where pieces go on the avatar, and how a
 //!   piece is wrapped on a cylinder around a body part.
-//! - [`mannequin`]: the procedural mannequin, a [`Shape`] for the project's [`Measurements`]
-//!   (ticket 44). `cargo run -p toile-avatar --bin make-mannequin` writes the default one to
+//! - [`body`]: the body's [`Measurements`] (tickets 44, v2 01 and 02), how the details follow
+//!   the main measurements, and their plausible ranges.
+//! - [`mannequin`]: the procedural mannequin, a [`Shape`] for a set of [`Measurements`] (ticket
+//!   44, v2 ticket 02). `cargo run -p toile-avatar --bin make-mannequin` writes the default one to
 //!   `assets/mannequin.glb`, the file that the app loads.
 //! - [`Avatar`] (`model.rs`): a shape and its arrangement points, and their bytes (a worker of the
 //!   app makes an avatar of other measurements).
@@ -18,6 +20,7 @@
 //! No web or GPU code: the app gives the `.glb` bytes, the renderer gets a [`Mesh`].
 
 pub mod arrange;
+pub mod body;
 pub mod glb;
 pub mod grid;
 pub mod json;
@@ -25,7 +28,8 @@ pub mod mannequin;
 pub mod model;
 pub mod scene;
 
-pub use mannequin::{Measurement, Measurements, Shape};
+pub use body::{BodyKind, Measurement, MeasurementSet, Measurements, OutOfRange};
+pub use mannequin::Shape;
 pub use model::{Avatar, AvatarError};
 
 use glam::Vec3;

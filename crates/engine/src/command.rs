@@ -189,6 +189,14 @@ pub enum Command {
     SetMannequin {
         mannequin: toile_avatar::Measurements,
     },
+    /// Keep a named body in the project ("Save as my body", v2 ticket 02, `body.rs`); a body of
+    /// the same name is replaced. One undo step.
+    SaveBody {
+        name: String,
+        measurements: toile_avatar::Measurements,
+    },
+    /// Delete a body the project keeps. One undo step.
+    DeleteBody { name: String },
     /// Put pieces on a layer (ticket 46, `layer.rs`; 0 to 9): where pieces of the cloth overlap,
     /// a piece of a higher layer stays outside one of a lower layer. One undo step for all the
     /// pieces.
