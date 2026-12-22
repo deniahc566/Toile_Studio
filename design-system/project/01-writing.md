@@ -432,3 +432,30 @@ No Vietnamese source was checked: the user should review them.
 | Style (the detail on a part) | Kiểu | plain word |
 | {option} on the garment (the name of a handle) | {option} trên mẫu 3D | plain words; no source checked |
 
+
+### Terms added for v2 ticket 13: the tech pack (2026-12-22)
+
+No Vietnamese source was checked: the user should review them. "(?)" marks a term that is not sure.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| Tech pack | Tài liệu kỹ thuật | plain words; no source checked (?) |
+| Flats (the technical drawings) | Hình vẽ phẳng | plain words (?) |
+| Sample room | Phòng mẫu | trade word; no source checked |
+| Points of measure; Letter (of a point) | Vị trí đo; Ký hiệu | plain words |
+| Measurement chart | Bảng thông số | trade word; no source checked |
+| Chest, waist, hip, hem width | Ngang ngực, ngang eo, ngang mông, ngang gấu | trade words |
+| Shoulder width; Neck width; Neck drop | Rộng vai; Ngang cổ; Hạ cổ | trade words |
+| Armhole, straight | Vòng nách, đo thẳng | trade word and plain words |
+| Body length; Sleeve length; Skirt length | Dài áo; Dài tay; Dài váy | trade words |
+| Yoke height | Cao đô | "đô" for a yoke is a shop word (?) |
+| Upper sleeve width; Sleeve width at the hem | Rộng bắp tay; Rộng cửa tay | trade words (?) |
+| Cuff height and length; Waistband height | Bản măng sét, dài măng sét; Bản lưng | "bản" for the height of a band, trade word |
+| Collar stand; Collar leaf; Collar point | Chân cổ; Lá cổ; Đầu lá cổ | trade words (?) |
+| Elastic relaxed, elastic stretched | Thun để tự nhiên, thun kéo giãn | plain words |
+| Cutting line; Marker (the cutting layout) | Đường cắt; Sơ đồ cắt | trade words |
+| On the fold; Mirrored pair | Xếp đôi vải; Cặp đối xứng | trade words (?) |
+| Construction (notes) | Quy cách may | trade words; no source checked (?) |
+| Closed with buttons, not sewn | Cài cúc, không may | plain words |
+| Planned ease (of a seam) | Độ cầm định trước | "độ cầm" for ease in a seam (?) |
+| Stitch line (its length) | Đường diễu | the word of the trims (ticket 17) |

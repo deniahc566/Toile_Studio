@@ -59,6 +59,10 @@ const SAME = new Set([
   'preset.denim.name',
   'project.fileFailed',
   'seam.side',
+  'techPack.cmSize',
+  'techPack.cmValue',
+  'techPack.degrees',
+  'techPack.edgeAllowance',
   'fabric.grams',
   'viewMode.3d',
 ]);

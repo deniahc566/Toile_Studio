@@ -173,6 +173,8 @@ pub struct DraftedSeam {
     /// The planned ease, mm: side A minus side B, from the first to the second (v2 ticket 05).
     /// `None`: the sides are planned equal.
     pub ease: Option<(f64, f64)>,
+    /// Closed with buttons, not sewn (v2 ticket 13).
+    pub closure: bool,
 }
 
 /// The value of a node.
@@ -933,6 +935,7 @@ impl Template {
                 a: sides(a),
                 b: sides(b),
                 ease,
+                closure: seam.closure,
             });
         }
 
@@ -1023,7 +1026,12 @@ impl Template {
                 let ease = entry
                     .ease
                     .map(|(min, max)| (min * fraction, max * fraction));
-                out.push(DraftedSeam { a, b, ease });
+                out.push(DraftedSeam {
+                    a,
+                    b,
+                    ease,
+                    closure: entry.closure,
+                });
             }
         }
         Ok(out)
@@ -1035,6 +1043,7 @@ struct Planned {
     a: Vec<DraftedSide>,
     b: Vec<DraftedSide>,
     ease: Option<(f64, f64)>,
+    closure: bool,
 }
 
 /// The arc length of the segments from point `from` to point `to` (no darts).

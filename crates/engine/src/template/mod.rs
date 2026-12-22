@@ -35,6 +35,9 @@
 //! }
 //! ```
 //!
+//! A seam with `"closure": true` is closed with buttons, not sewn (a button front): the cloth joins
+//! its sides, the tech pack lists it apart from the seams.
+//!
 //! A dart (v2 ticket 06, `piece/darts.rs`) names three points that follow each other in the
 //! outline: its start and end on a straight edge and its apex inside the piece. The engine sews its
 //! two legs; an edge and a seam over it are without them. A piece with `when` is cut only for that
@@ -441,6 +444,9 @@ pub struct SeamDef {
     /// The length that side A has more than side B (cm; below 0: A is shorter, a band that is
     /// stretched on), as a range the method plans. `None`: the sides are as long as each other.
     pub ease: Option<EaseDef>,
+    /// The sides are buttoned together on the garment, not sewn (a button front). The cloth joins
+    /// them as it does a seam; the tech pack must not list them as one (v2 ticket 13).
+    pub closure: bool,
 }
 
 /// The planned ease of a seam: side A minus side B, from `min` to `max` (cm).
@@ -1158,7 +1164,8 @@ impl Builder<'_> {
                 None => None,
                 Some(value) => Some(self.ease(value, &format!("{at}.ease"))?),
             };
-            fields.no_other(&["a", "b", "ease"])?;
+            let closure = fields.optional_bool("closure")?.unwrap_or(false);
+            fields.no_other(&["a", "b", "ease", "closure"])?;
             for (s, name) in [(&a, "a"), (&b, "b")] {
                 if s.mirrored && pieces[s.piece].fold.is_none() {
                     return Err(invalid(
@@ -1167,7 +1174,12 @@ impl Builder<'_> {
                     ));
                 }
             }
-            out.push(SeamDef { a, b, ease });
+            out.push(SeamDef {
+                a,
+                b,
+                ease,
+                closure,
+            });
         }
         Ok(out)
     }

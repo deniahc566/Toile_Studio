@@ -37,9 +37,9 @@
     {"a": "sleeveLeft.underarmBack", "b": {"edge": "sleeveLeft.underarmFront", "reverse": true}},
     {"a": "sleeveRight.underarmBack", "b": {"edge": "sleeveRight.underarmFront", "reverse": true}},
     {"a": "sleeveLeft.hem", "b": {"edge": "cuffLeft.join", "reverse": true}, "ease": {"min": "cuffPleat - 0.3", "max": "cuffPleat + 0.3", "source": {"ref": "assumed", "note": "the sleeve is wider than the cuff by two small pleats"}}},
-    {"a": "cuffLeft.end", "b": {"edge": "cuffLeft.endInner", "reverse": true}},
+    {"a": "cuffLeft.end", "b": {"edge": "cuffLeft.endInner", "reverse": true}, "closure": true},
     {"a": "sleeveRight.hem", "b": {"edge": "cuffRight.join", "reverse": true}, "ease": {"min": "cuffPleat - 0.3", "max": "cuffPleat + 0.3", "source": {"ref": "assumed", "note": "the sleeve is wider than the cuff by two small pleats"}}},
-    {"a": "cuffRight.end", "b": {"edge": "cuffRight.endInner", "reverse": true}}
+    {"a": "cuffRight.end", "b": {"edge": "cuffRight.endInner", "reverse": true}, "closure": true}
   ],
   "trims": [
     {"key": "cuffButton", "kind": "buttons", "on": ["cuffLeft.endInner", "cuffRight.endInner"], "start": true, "size": 1.1, "count": 1, "first": "cuffHeight / 2", "offset": 1, "source": {"ref": "assumed", "note": "one button on the cuff"}}

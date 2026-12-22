@@ -1,0 +1,6 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "neckline-square",
+  "hidden": ["facingFront", "facingBack"]
+}

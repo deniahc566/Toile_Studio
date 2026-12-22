@@ -31,7 +31,7 @@
       {"a": {"edge": "mandarin.backNeck", "reverse": true}, "b": "back.neckline"},
       {"a": "mandarin.frontNeck", "b": {"edge": "front.neckline", "mirrored": true}},
       {"a": {"edge": "mandarin.frontNeck", "mirrored": true}, "b": "front.neckline"},
-      {"a": "mandarin.end", "b": {"edge": "mandarin.end", "mirrored": true}},
+      {"a": "mandarin.end", "b": {"edge": "mandarin.end", "mirrored": true}, "closure": true},
       {"a": "mandarin.extNeck", "b": {"edge": "front.placketNeck", "mirrored": true}},
       {"a": {"edge": "mandarin.extNeck", "mirrored": true}, "b": "front.placketNeck"}
     ],

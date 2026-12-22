@@ -77,7 +77,7 @@
     {"a": {"edge": "front.shoulder", "mirrored": true}, "b": "back.shoulder"},
     {"a": "front.side", "b": {"edge": "back.side", "mirrored": true}},
     {"a": {"edge": "front.side", "mirrored": true}, "b": "back.side"},
-    {"a": "front.opening", "b": {"edge": "front.opening", "mirrored": true}},
+    {"a": "front.opening", "b": {"edge": "front.opening", "mirrored": true}, "closure": true},
     {"a": "backYoke.join", "b": {"edge": "backLower.join", "reverse": true}}
   ],
   "splits": [

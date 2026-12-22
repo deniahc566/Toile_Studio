@@ -186,6 +186,8 @@ pub fn keys() -> Vec<&'static str> {
     keys.extend_from_slice(crate::document::LOAD_KEYS);
     keys.extend_from_slice(crate::offset::ALLOWANCE_KEYS);
     keys.extend_from_slice(crate::pattern::PATTERN_KEYS);
+    keys.extend_from_slice(crate::tech_pack::TECH_PACK_KEYS);
+    keys.extend_from_slice(crate::tech_pack::POINT_KEYS);
     keys.extend_from_slice(crate::fabric::VALUE_KEYS);
     keys.extend_from_slice(crate::measure::KEYS);
     keys.extend_from_slice(crate::mannequin::VALUE_KEYS);
