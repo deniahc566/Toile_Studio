@@ -107,6 +107,14 @@ const BUILT_IN: &[(&str, &str)] = &[
         include_str!("../../details/sleeve-cuff.json"),
     ),
     (
+        "pleats-knife-skirt",
+        include_str!("../../details/pleats-knife-skirt.json"),
+    ),
+    (
+        "pleats-box-skirt",
+        include_str!("../../details/pleats-box-skirt.json"),
+    ),
+    (
         "slit-side-skirt",
         include_str!("../../details/slit-side-skirt.json"),
     ),
@@ -651,6 +659,7 @@ fn splice_edge(
         "through",
         "edges",
         "edgeAllowances",
+        "pleats",
     ])?;
     let piece = list_mut(root, "pieces")
         .iter_mut()
@@ -694,12 +703,33 @@ fn splice_edge(
         outline.remove(index);
     }
     let from_index = position(outline, from).expect("the start stays");
+    // A dart on the changed edge goes with its points (v2 ticket 18: pleats take its place).
+    let kept: Vec<String> = outline
+        .iter()
+        .filter_map(|e| entry_point(e).map(str::to_owned))
+        .collect();
     let through: Vec<Value> = match fields.optional("through") {
         None => Vec::new(),
         Some(Value::Array(list)) => list.clone(),
         Some(_) => return Err(format_error(format!("{at}.through"), "a list")),
     };
     outline.splice(from_index + 1..from_index + 1, through);
+    if let Some(darts) = piece.get_mut("darts").and_then(Value::as_array_mut) {
+        darts.retain(|dart| {
+            dart.as_array().is_some_and(|names| {
+                names
+                    .iter()
+                    .all(|n| n.as_str().is_some_and(|n| kept.iter().any(|k| k == n)))
+            })
+        });
+    }
+    // The pleats that a detail puts on the edge.
+    if let Some(pleats) = fields.optional("pleats") {
+        let pleats = pleats
+            .as_array()
+            .ok_or_else(|| format_error(format!("{at}.pleats"), "a list"))?;
+        list_mut(piece, "pleats").extend(pleats.iter().cloned());
+    }
     // New named edges on the changed outline, and their seam allowances.
     for field in ["edges", "edgeAllowances"] {
         let Some(added) = fields.optional(field) else {

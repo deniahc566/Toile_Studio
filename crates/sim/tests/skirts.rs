@@ -481,3 +481,13 @@ fn the_t_shirt_with_a_patch_pocket_rests() {
 fn the_shirt_with_a_patch_pocket_rests() {
     with_details("shirt", &[("chestPocket", "pocket-chest-shirt")], 9);
 }
+
+#[test]
+fn the_skirt_with_knife_pleats_rests() {
+    with_details("a-line-skirt", &[("waist", "pleats-knife-skirt")], 6);
+}
+
+#[test]
+fn the_skirt_with_box_pleats_rests() {
+    with_details("a-line-skirt", &[("waist", "pleats-box-skirt")], 6);
+}

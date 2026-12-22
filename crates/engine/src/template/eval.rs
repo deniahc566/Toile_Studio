@@ -17,6 +17,7 @@ use super::{
     TemplateError, TemplateErrorKind, TrimDefKind, error, span,
 };
 use crate::geometry::{Point, cubic_length};
+use crate::piece::PleatKind;
 use crate::placement::Placement;
 use crate::trim::{ButtonRow, TrimSpec};
 
@@ -140,6 +141,8 @@ pub struct DraftedPiece {
     pub fold: Option<usize>,
     /// The darts: the indices of the start, apex and end points, in outline order.
     pub darts: Vec<[usize; 3]>,
+    /// The pleats (v2 ticket 18): their fold lines' length in mm, their points by index.
+    pub pleats: Vec<DraftedPleat>,
     /// The seam allowance of the piece, mm, and of single segments (by index).
     pub allowance: f64,
     pub segment_allowances: Vec<(usize, f64)>,
@@ -155,6 +158,15 @@ pub struct DraftedPiece {
     /// Where the template's origin (x = 0, y = 0) is on this laid out piece, mm: a point minus
     /// this is the point in the template's frame (v2 ticket 08: how a handle's edge moves).
     pub origin: Point,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DraftedPleat {
+    pub kind: PleatKind,
+    /// Indices into the outline points, in outline order.
+    pub points: Vec<usize>,
+    pub length: f64,
+    pub reverse: bool,
 }
 
 /// One side of a drafted seam: the span of a piece's outline from point index `from` to `to` in
@@ -417,7 +429,8 @@ impl Template {
                 Node::Edge(p, e) => {
                     let piece = &self.pieces[p];
                     let edge = &piece.edges[e];
-                    // The length that is sewn: a dart's two legs on the edge are not part of it.
+                    // The length that is sewn: a dart's two legs on the edge and the layers of a
+                    // pleat underneath (v2 ticket 18) are not part of it.
                     let mut length = 0.0;
                     for index in span(edge.from, edge.to, piece.outline.len())
                         .into_iter()
@@ -700,6 +713,28 @@ impl Template {
                 }
             }
         }
+        let mut pleats = Vec::with_capacity(piece.pleats.len());
+        for (i, pleat) in piece.pleats.iter().enumerate() {
+            let at_length = format!("{at}.pleats[{i}].length");
+            let length = state.eval(&pleat.length, &at_length)?;
+            let [low, high] = crate::piece::PLEAT_LENGTH;
+            if !(low..=high).contains(&(length * 10.0)) {
+                return Err(error(
+                    at_length,
+                    TemplateErrorKind::Invalid(format!(
+                        "a pleat is from {} to {} cm long (it is {length:.2})",
+                        low / 10.0,
+                        high / 10.0
+                    )),
+                ));
+            }
+            pleats.push(DraftedPleat {
+                kind: pleat.kind,
+                points: pleat.points.clone(),
+                length: length * 10.0,
+                reverse: pleat.reverse,
+            });
+        }
         let mut drafted = DraftedPiece {
             origin: Point::default(),
             key: key.to_owned(),
@@ -712,6 +747,7 @@ impl Template {
             curves,
             fold: piece.fold,
             darts: piece.darts.clone(),
+            pleats,
             allowance: piece.allowance * 10.0,
             segment_allowances,
             notches,
@@ -1277,6 +1313,9 @@ fn split_at(piece: &mut DraftedPiece, side: DraftedSide, distance: f64) -> (usiz
     for dart in &mut piece.darts {
         dart.iter_mut().for_each(shift);
     }
+    for pleat in &mut piece.pleats {
+        pleat.points.iter_mut().for_each(shift);
+    }
     for (s, _) in &mut piece.segment_allowances {
         shift(s);
     }
@@ -1303,6 +1342,7 @@ fn on_dart_leg(piece: &PieceDef, index: usize) -> bool {
         .darts
         .iter()
         .any(|[start, apex, _]| index == *start || index == *apex)
+        || piece.pleats.iter().any(|p| p.intake().contains(&index))
 }
 
 /// The source of the chosen entry of a table, if it has its own.
@@ -1362,6 +1402,12 @@ fn mirror_piece(piece: &mut DraftedPiece) {
         // The other way round: the image of the end starts it.
         let [start, apex, end] = *dart;
         *dart = [image(end), image(apex), image(start)];
+    }
+    for pleat in &mut piece.pleats {
+        // The other way round too. A knife pleat's `reverse` is about the outline's direction,
+        // so it flips; a box pleat reads the same both ways.
+        pleat.points = pleat.points.iter().rev().map(|&i| image(i)).collect();
+        pleat.reverse ^= pleat.kind == PleatKind::Knife;
     }
     piece.grain = -piece.grain + 0.0;
     piece.mirror = true;

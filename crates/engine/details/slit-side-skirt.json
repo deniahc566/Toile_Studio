@@ -26,7 +26,7 @@
   "points": [
     {
       "name": "SlS",
-      "x": "hipQuarter + (hemQuarter - hipQuarter) * (max(hipDepth + 1, hemLength - slitLength) - hipDepth) / (hemLength - hipDepth)",
+      "x": "hipQuarter + (hemQuarter - hipQuarter) * (max(hipDepth + 1, hemLength - slitLength) - hipDepth) / (hemLength - hipDepth) + pleatSpread",
       "y": "max(hipDepth + 1, hemLength - slitLength)",
       "source": {
         "ref": "assumed",

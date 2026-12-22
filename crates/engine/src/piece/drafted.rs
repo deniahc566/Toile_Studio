@@ -2,6 +2,7 @@
 //! edit changed what the template makes.
 
 use super::darts::Dart;
+use super::pleats::Pleat;
 use super::{
     Allowance, Curve, Grainline, Notch, OutlineSegment, Piece, check_polygon, polygon_area,
 };
@@ -82,6 +83,14 @@ impl Piece {
             let points: Vec<PointId> = line.iter().map(|_| ids.point()).collect();
             piece.add_internal_line(ids.line(), line, &points)?;
         }
+        piece.pleats = drafted
+            .pleats
+            .iter()
+            .map(|pleat| {
+                let points = pleat.points.iter().map(|&i| point_ids[i]).collect();
+                Pleat::new(ids.pleat(), pleat.kind, points, pleat.length, pleat.reverse)
+            })
+            .collect();
         piece.set_allowance_width(drafted.allowance);
         for &(segment, width) in &drafted.segment_allowances {
             piece.set_segment_allowance(point_ids[segment], Some(width));

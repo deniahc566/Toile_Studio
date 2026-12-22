@@ -1502,4 +1502,12 @@ export const vi: Record<MessageKey, string> = {
   'designEdge.bottom': 'Đáy',
   'designEdge.left': 'Cạnh trái',
   'designEdge.right': 'Cạnh phải',
+  'detail.pleats-knife-skirt': 'Xếp ly một chiều',
+  'detail.pleats-box-skirt': 'Ly hộp',
+  'designOption.pleatDepth': 'Sâu ly',
+  'designValue.pleatSpread': 'Phần rộng thêm cho ly',
+  'designValue.pleatShift': 'Thay đổi ngang eo',
+  'designValue.frontPleatLine': 'Eo thân trước, ly mở',
+  'designValue.backPleatLine': 'Eo thân sau, ly mở',
+  'designValue.pleatLine': 'Dài đường ly',
 };

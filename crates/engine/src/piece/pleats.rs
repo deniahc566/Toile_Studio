@@ -86,6 +86,23 @@ pub struct Pleat {
 }
 
 impl Pleat {
+    /// A pleat of a drafted template piece (v2 ticket 18).
+    pub(super) fn new(
+        id: PleatId,
+        kind: PleatKind,
+        points: Vec<PointId>,
+        length: f64,
+        reverse: bool,
+    ) -> Self {
+        Self {
+            id,
+            kind,
+            points,
+            length,
+            reverse,
+        }
+    }
+
     /// A new ID for a copy of the piece (`copy.rs`), with its new points.
     pub(super) fn renumber(&mut self, id: PleatId, point: impl Fn(PointId) -> PointId) {
         self.id = id;

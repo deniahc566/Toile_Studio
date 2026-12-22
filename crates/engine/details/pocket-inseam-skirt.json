@@ -14,9 +14,9 @@
     {"name": "bagDepth", "value": "max(hipDepth + 3, pocketStart + pocketOpening + 7)", "source": {"ref": "assumed", "note": "the bag goes 7 cm below the opening"}}
   ],
   "points": [
-    {"name": "Bg1", "x": "hipQuarter + (hemQuarter - hipQuarter) * (bagDepth - hipDepth) / (hemLength - hipDepth)", "y": "bagDepth", "source": {"ref": "assumed", "note": "the bag, on the side line"}},
-    {"name": "Bg2", "x": "hipQuarter - 7", "y": "bagDepth + 1", "source": {"ref": "assumed", "note": "the bottom of the bag"}},
-    {"name": "Bg3", "x": "min(hipQuarter - 15, Ws.x - 6)", "y": "bagDepth - 9", "source": {"ref": "assumed", "note": "the inner side of the bag, about 15 cm from the side"}},
+    {"name": "Bg1", "x": "hipQuarter + (hemQuarter - hipQuarter) * (bagDepth - hipDepth) / (hemLength - hipDepth) + pleatSpread", "y": "bagDepth", "source": {"ref": "assumed", "note": "the bag, on the side line"}},
+    {"name": "Bg2", "x": "hipQuarter + pleatSpread - 7", "y": "bagDepth + 1", "source": {"ref": "assumed", "note": "the bottom of the bag"}},
+    {"name": "Bg3", "x": "min(hipQuarter + pleatSpread - 15, Ws.x - 6)", "y": "bagDepth - 9", "source": {"ref": "assumed", "note": "the inner side of the bag, about 15 cm from the side"}},
     {"name": "Bg4", "x": "Ws.x - 6", "y": 1, "source": {"ref": "assumed", "note": "the top of the bag, near the waist"}},
     {"name": "Bg5", "x": "Gs.x - 6", "y": 1, "source": {"ref": "assumed", "note": "the top of the bag, near the waist"}}
   ],

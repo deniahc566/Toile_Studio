@@ -363,6 +363,38 @@ pub enum MarkLine {
     },
 }
 
+/// A pleat of a piece (v2 ticket 18): `{ "kind": "knife", "points": ["Q", "F", "M", "P"],
+/// "length": 10 }` (`piece/pleats.rs`: seven points for a box pleat, `reverse` the other way).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PleatDef {
+    pub kind: PleatKind,
+    /// Outline indices, in order.
+    pub points: Vec<usize>,
+    pub reverse: bool,
+    /// The length of the fold lines, cm.
+    pub length: Quantity,
+}
+
+impl PleatDef {
+    /// The outline segments (by start index) of the pleat's two layers underneath, which a seam
+    /// along the edge does not take: for a knife pleat two of its three segments, for a box
+    /// pleat four of its six.
+    pub fn intake(&self) -> Vec<usize> {
+        let knife = |p: &[usize], forward: bool| match forward {
+            true => [p[1], p[2]],
+            false => [p[0], p[1]],
+        };
+        match self.kind {
+            PleatKind::Knife => knife(&self.points, !self.reverse).to_vec(),
+            PleatKind::Box => [
+                knife(&self.points[..4], self.reverse),
+                knife(&self.points[3..], !self.reverse),
+            ]
+            .concat(),
+        }
+    }
+}
+
 /// A named span of an outline: from the point at `from` to the point at `to` (outline indices),
 /// in outline order.
 #[derive(Debug, Clone, PartialEq)]
@@ -420,6 +452,7 @@ pub struct PieceDef {
     /// Darts (v2 ticket 06): each the outline indices of its start, apex and end, which follow
     /// each other. The engine sews the two legs to each other (ticket 47).
     pub darts: Vec<[usize; 3]>,
+    pub pleats: Vec<PleatDef>,
     /// The piece is cut only if the choice option has this choice (v2 ticket 06: a zip or an
     /// elastic waist): the option and the choice. A seam goes with its pieces.
     pub when: Option<(String, String)>,
@@ -1046,6 +1079,56 @@ impl Builder<'_> {
                 }
                 darts.push([start, apex, end]);
             }
+            let mut pleats = Vec::new();
+            for (p, pleat) in fields.optional_array("pleats")?.iter().enumerate() {
+                let at_p = format!("{at}.pleats[{p}]");
+                let pleat_fields = Fields::object(pleat, &at_p)?;
+                let kind = match pleat_fields.string("kind")? {
+                    "knife" => PleatKind::Knife,
+                    "box" => PleatKind::Box,
+                    _ => return Err(format_error(format!("{at_p}.kind"), "\"knife\" or \"box\"")),
+                };
+                let points = pleat_fields
+                    .array("points")?
+                    .iter()
+                    .map(|v| {
+                        let name = v.as_str().ok_or_else(|| {
+                            format_error(format!("{at_p}.points"), "a point name")
+                        })?;
+                        index_of(name, &at_p)
+                    })
+                    .collect::<Result<Vec<usize>, _>>()?;
+                let n = outline.len();
+                if points.len() != kind.point_count()
+                    || points.windows(2).any(|w| w[1] != (w[0] + 1) % n)
+                {
+                    return Err(invalid(
+                        &at_p,
+                        "the points of a pleat follow each other in the outline: 4 for a knife pleat, 7 for a box pleat",
+                    ));
+                }
+                // The segment before the pleat, its own and the segment after it.
+                let before = (points[0] + n - 1) % n;
+                if std::iter::once(before)
+                    .chain(points.iter().copied())
+                    .any(|i| outline[i].curve.is_some() || fold == Some(i))
+                {
+                    return Err(invalid(
+                        &at_p,
+                        "a pleat is on a straight edge: no curve and no fold on it or beside it",
+                    ));
+                }
+                let length =
+                    self.quantity(pleat_fields.get("length")?, &format!("{at_p}.length"))?;
+                let reverse = pleat_fields.optional_bool("reverse")?.unwrap_or(false);
+                pleat_fields.no_other(&["kind", "points", "length", "reverse"])?;
+                pleats.push(PleatDef {
+                    kind,
+                    points,
+                    reverse,
+                    length,
+                });
+            }
             let when = match fields.optional("when") {
                 None => None,
                 Some(value) => Some(self.when(value, &format!("{at}.when"))?),
@@ -1086,6 +1169,7 @@ impl Builder<'_> {
                 "placement",
                 "copies",
                 "darts",
+                "pleats",
                 "when",
                 "cut",
                 "layer",
@@ -1104,6 +1188,7 @@ impl Builder<'_> {
                 fabric,
                 copies,
                 darts,
+                pleats,
                 when,
                 cut,
                 layer,
@@ -2100,3 +2185,4 @@ impl<'a> Fields<'a> {
 
 #[cfg(test)]
 mod tests;
+use crate::piece::PleatKind;

@@ -1501,6 +1501,14 @@ export const en = {
   'designEdge.bottom': 'Bottom edge',
   'designEdge.left': 'Left edge',
   'designEdge.right': 'Right edge',
+  'detail.pleats-knife-skirt': 'Knife pleats',
+  'detail.pleats-box-skirt': 'Box pleats',
+  'designOption.pleatDepth': 'Pleat depth',
+  'designValue.pleatSpread': 'Width that the pleats add',
+  'designValue.pleatShift': 'Change of the waist width',
+  'designValue.frontPleatLine': 'Open front waist',
+  'designValue.backPleatLine': 'Open back waist',
+  'designValue.pleatLine': 'Fold line length',
 } as const;
 
 export type MessageKey = keyof typeof en;

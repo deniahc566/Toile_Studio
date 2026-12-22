@@ -775,6 +775,26 @@ fn sewn_length(drafted: &Drafted, side: &DraftedSide) -> f64 {
     span(side.from, side.to, n)
         .into_iter()
         .filter(|i| !piece.darts.iter().any(|[s, a, _]| i == s || i == a))
+        // The two layers under each knife pleat (v2 ticket 18): `Q F M P` sews `F M P` under the
+        // rest, the reverse `P M F Q` sews `P M F`; a box pleat is two knife pleats.
+        .filter(|i| {
+            !piece.pleats.iter().any(|pleat| {
+                let under = |p: &[usize], forward: bool| {
+                    if forward {
+                        [p[1], p[2]].contains(i)
+                    } else {
+                        [p[0], p[1]].contains(i)
+                    }
+                };
+                match pleat.points.len() {
+                    4 => under(&pleat.points, !pleat.reverse),
+                    _ => {
+                        under(&pleat.points[..4], pleat.reverse)
+                            || under(&pleat.points[3..], !pleat.reverse)
+                    }
+                }
+            })
+        })
         .map(|i| {
             let (a, b) = (piece.points[i].1, piece.points[(i + 1) % n].1);
             match piece.curves[i] {
@@ -1377,7 +1397,7 @@ fn a_collar_is_as_long_as_the_neckline_and_is_cut_two_times() {
 }
 
 /// The details of v2 ticket 18 and the templates that offer each one. A new one is a line here.
-const EXTRAS: [(&str, &[&str]); 12] = [
+const EXTRAS: [(&str, &[&str]); 14] = [
     ("slit-side-skirt", &["a-line-skirt"]),
     ("slit-side-dress", &["shift-dress"]),
     ("ruffle-hem-skirt", &["a-line-skirt"]),
@@ -1390,6 +1410,8 @@ const EXTRAS: [(&str, &[&str]); 12] = [
     ("pocket-inseam-dress", &["shift-dress"]),
     ("pocket-patch-skirt", &["a-line-skirt"]),
     ("pocket-patch-dress", &["shift-dress"]),
+    ("pleats-knife-skirt", &["a-line-skirt"]),
+    ("pleats-box-skirt", &["a-line-skirt"]),
 ];
 
 /// The template with its start details, and `extra` instead of the start at its attach point.
@@ -1482,4 +1504,40 @@ fn a_side_slit_leaves_the_bottom_of_the_side_seam_open() {
                 .any(|t| t.key == "slitStitch" && t.start)
         );
     }
+}
+
+#[test]
+fn pleats_take_the_place_of_the_darts_and_the_sewn_waist_stays() {
+    for (id, pleats_on_a_panel) in [("pleats-knife-skirt", 2), ("pleats-box-skirt", 1)] {
+        let plain = with_extra("a-line-skirt", None);
+        let pleated = with_extra("a-line-skirt", Some(id));
+        for (name, measurements) in bodies(template("a-line-skirt").unwrap(), &[]) {
+            let options = [choice("waistFinish", "zip")].into_iter().collect();
+            let a = plain.draft(&measurements, &options).unwrap();
+            let b = pleated.draft(&measurements, &options).unwrap();
+            for key in ["waistbandFront", "waistbandBackRight"] {
+                let length = |d: &Drafted| {
+                    let piece = d.pieces.iter().find(|p| p.key == key).unwrap();
+                    bounds_width(piece)
+                };
+                assert!(
+                    (length(&a) - length(&b)).abs() < 0.5,
+                    "{name} {id} {key}: {:.2} and {:.2} mm",
+                    length(&a),
+                    length(&b)
+                );
+            }
+            for key in ["skirtFront", "skirtBackRight", "skirtBackLeft"] {
+                let piece = b.pieces.iter().find(|p| p.key == key).unwrap();
+                assert!(piece.darts.is_empty(), "{name} {id} {key}");
+                assert_eq!(piece.pleats.len(), pleats_on_a_panel, "{name} {id} {key}");
+            }
+        }
+    }
+}
+
+/// The width of a drafted piece's points, mm.
+fn bounds_width(piece: &DraftedPiece) -> f64 {
+    let xs = piece.points.iter().map(|(_, p)| p.x);
+    xs.clone().fold(f64::MIN, f64::max) - xs.fold(f64::MAX, f64::min)
 }

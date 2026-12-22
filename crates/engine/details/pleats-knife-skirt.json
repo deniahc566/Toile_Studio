@@ -1,0 +1,44 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "pleats-knife-skirt",
+  "version": 1,
+  "attach": "waist",
+  "for": ["a-line-skirt"],
+  "sources": {},
+  "offered": false,
+  "options": [
+    {"name": "pleatDepth", "min": 1, "max": "max(1, min(3, (waist / 4 - 1.5) / 5))", "default": "min(2, max(1, (waist / 4 - 1.5) / 5))", "step": 0.5}
+  ],
+  "set": [
+    {"name": "pleatSpread", "value": {"by": "waistFinish", "zip": "4 * pleatDepth", "elastic": 0}, "source": {"ref": "assumed", "note": "each panel is wider by the fabric that the pleats take, 4 times their depth (cut and spread)"}},
+    {"name": "pleatShift", "value": {"by": "waistFinish", "zip": "4 * pleatDepth - dartWidth", "elastic": 0}, "source": {"ref": "assumed", "note": "the pleats take the place of the dart, so the sewn waist stays as long as before"}}
+  ],
+  "values": [
+    {"name": "frontPleatLine", "value": "hypot(Ws.x, frontDip)", "source": {"ref": "assumed", "note": "the length of the front waist line, pleats open"}},
+    {"name": "backPleatLine", "value": "hypot(Ws.x, backDip)", "source": {"ref": "assumed", "note": "the length of the back waist line, pleats open"}},
+    {"name": "pleatLine", "value": 10, "source": {"ref": "assumed", "note": "the fold lines go 10 cm down; below, the pleats fall open (not pressed to the hem)"}}
+  ],
+  "points": [
+    {"name": "Xa", "x": "(frontPleatLine / 3 - 1.5 * pleatDepth) * Ws.x / frontPleatLine", "y": "frontDip * (1 - (frontPleatLine / 3 - 1.5 * pleatDepth) / frontPleatLine)", "source": {"ref": "assumed", "note": "the end of the layers underneath"}},
+    {"name": "Xb", "x": "(frontPleatLine / 3 - 0.5 * pleatDepth) * Ws.x / frontPleatLine", "y": "frontDip * (1 - (frontPleatLine / 3 - 0.5 * pleatDepth) / frontPleatLine)", "source": {"ref": "assumed", "note": "the fold line"}},
+    {"name": "Xc", "x": "(frontPleatLine / 3 + 0.5 * pleatDepth) * Ws.x / frontPleatLine", "y": "frontDip * (1 - (frontPleatLine / 3 + 0.5 * pleatDepth) / frontPleatLine)", "source": {"ref": "assumed", "note": "the inner fold"}},
+    {"name": "Xd", "x": "(frontPleatLine / 3 + 1.5 * pleatDepth) * Ws.x / frontPleatLine", "y": "frontDip * (1 - (frontPleatLine / 3 + 1.5 * pleatDepth) / frontPleatLine)", "source": {"ref": "assumed", "note": "the line that the fold goes to"}},
+    {"name": "Xe", "x": "(2 * frontPleatLine / 3 - 1.5 * pleatDepth) * Ws.x / frontPleatLine", "y": "frontDip * (1 - (2 * frontPleatLine / 3 - 1.5 * pleatDepth) / frontPleatLine)", "source": {"ref": "assumed", "note": "the end of the layers underneath"}},
+    {"name": "Xf", "x": "(2 * frontPleatLine / 3 - 0.5 * pleatDepth) * Ws.x / frontPleatLine", "y": "frontDip * (1 - (2 * frontPleatLine / 3 - 0.5 * pleatDepth) / frontPleatLine)", "source": {"ref": "assumed", "note": "the fold line"}},
+    {"name": "Xg", "x": "(2 * frontPleatLine / 3 + 0.5 * pleatDepth) * Ws.x / frontPleatLine", "y": "frontDip * (1 - (2 * frontPleatLine / 3 + 0.5 * pleatDepth) / frontPleatLine)", "source": {"ref": "assumed", "note": "the inner fold"}},
+    {"name": "Xh", "x": "(2 * frontPleatLine / 3 + 1.5 * pleatDepth) * Ws.x / frontPleatLine", "y": "frontDip * (1 - (2 * frontPleatLine / 3 + 1.5 * pleatDepth) / frontPleatLine)", "source": {"ref": "assumed", "note": "the line that the fold goes to"}},
+    {"name": "Ya", "x": "(backPleatLine / 3 - 1.5 * pleatDepth) * Ws.x / backPleatLine", "y": "backDip * (1 - (backPleatLine / 3 - 1.5 * pleatDepth) / backPleatLine)", "source": {"ref": "assumed", "note": "the end of the layers underneath"}},
+    {"name": "Yb", "x": "(backPleatLine / 3 - 0.5 * pleatDepth) * Ws.x / backPleatLine", "y": "backDip * (1 - (backPleatLine / 3 - 0.5 * pleatDepth) / backPleatLine)", "source": {"ref": "assumed", "note": "the fold line"}},
+    {"name": "Yc", "x": "(backPleatLine / 3 + 0.5 * pleatDepth) * Ws.x / backPleatLine", "y": "backDip * (1 - (backPleatLine / 3 + 0.5 * pleatDepth) / backPleatLine)", "source": {"ref": "assumed", "note": "the inner fold"}},
+    {"name": "Yd", "x": "(backPleatLine / 3 + 1.5 * pleatDepth) * Ws.x / backPleatLine", "y": "backDip * (1 - (backPleatLine / 3 + 1.5 * pleatDepth) / backPleatLine)", "source": {"ref": "assumed", "note": "the line that the fold goes to"}},
+    {"name": "Ye", "x": "(2 * backPleatLine / 3 - 1.5 * pleatDepth) * Ws.x / backPleatLine", "y": "backDip * (1 - (2 * backPleatLine / 3 - 1.5 * pleatDepth) / backPleatLine)", "source": {"ref": "assumed", "note": "the end of the layers underneath"}},
+    {"name": "Yf", "x": "(2 * backPleatLine / 3 - 0.5 * pleatDepth) * Ws.x / backPleatLine", "y": "backDip * (1 - (2 * backPleatLine / 3 - 0.5 * pleatDepth) / backPleatLine)", "source": {"ref": "assumed", "note": "the fold line"}},
+    {"name": "Yg", "x": "(2 * backPleatLine / 3 + 0.5 * pleatDepth) * Ws.x / backPleatLine", "y": "backDip * (1 - (2 * backPleatLine / 3 + 0.5 * pleatDepth) / backPleatLine)", "source": {"ref": "assumed", "note": "the inner fold"}},
+    {"name": "Yh", "x": "(2 * backPleatLine / 3 + 1.5 * pleatDepth) * Ws.x / backPleatLine", "y": "backDip * (1 - (2 * backPleatLine / 3 + 1.5 * pleatDepth) / backPleatLine)", "source": {"ref": "assumed", "note": "the line that the fold goes to"}}
+  ],
+  "splice": [
+    {"piece": "skirtFront", "edge": "waist", "through": ["Xa", "Xb", "Xc", "Xd", "Xe", "Xf", "Xg", "Xh"], "pleats": [{"kind": "knife", "points": ["Xa", "Xb", "Xc", "Xd"], "length": "pleatLine"}, {"kind": "knife", "points": ["Xe", "Xf", "Xg", "Xh"], "length": "pleatLine"}]},
+    {"piece": "skirtBack", "edge": "waist", "through": ["Ya", "Yb", "Yc", "Yd", "Ye", "Yf", "Yg", "Yh"], "pleats": [{"kind": "knife", "points": ["Ya", "Yb", "Yc", "Yd"], "length": "pleatLine"}, {"kind": "knife", "points": ["Ye", "Yf", "Yg", "Yh"], "length": "pleatLine"}]}
+  ]
+}
