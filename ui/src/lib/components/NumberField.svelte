@@ -116,14 +116,19 @@ Escape puts back the last one.
     }
   }
 
+  /** The text the field showed when it took the focus. */
+  let shown = '';
+
   function onfocus() {
     editing = true;
-    draft = format(value, decimals);
+    draft = shown = format(value, decimals);
     selectAll();
   }
 
   function onblur() {
-    if (parsed !== null) set(parsed);
+    // Only a text that was changed: a field that took the focus and lost it keeps its value (a
+    // value with more decimals than the field shows, like a drafted 11.16 cm, is not rounded).
+    if (parsed !== null && draft !== shown) set(parsed);
     editing = false;
   }
 

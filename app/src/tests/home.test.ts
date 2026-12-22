@@ -105,7 +105,7 @@ describe('the home screen and the design editor (v2, ticket 03)', () => {
     expect(within(strip).getByRole('listitem').textContent).toContain('Sample bodice');
   });
 
-  it('the library opens a tab in its panel, a second tap or Close closes it; Details says what comes later', async () => {
+  it('the library opens a tab in its panel, a second tap or Close closes it; Details asks for a design made from a template', async () => {
     const user = userEvent.setup();
     await renderApp();
     await user.click(screen.getByRole('button', { name: /Sample bodice/ }));
@@ -114,7 +114,7 @@ describe('the home screen and the design editor (v2, ticket 03)', () => {
     expect(screen.queryByRole('region', { name: 'Details' })).toBeNull();
     await user.click(within(library).getByRole('radio', { name: 'Details' }));
     const details = screen.getByRole('region', { name: 'Details' });
-    expect(details.textContent).toContain('Collars, sleeves, pockets, ruffles and pleats come in a later version.');
+    expect(details.textContent).toContain('Open a design made from a template.');
     await user.click(within(library).getByRole('radio', { name: 'Details' }));
     expect(screen.queryByRole('region', { name: 'Details' })).toBeNull();
     for (const [tab, text] of [

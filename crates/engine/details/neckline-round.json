@@ -1,0 +1,41 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "neckline-round",
+  "version": 1,
+  "attach": "neckline",
+  "sources": {
+    "thuvientrithuc": {"title": "Học cắt may cơ bản: áo tay căn bản, nách cong, không ben, cổ tròn", "url": "https://thuvientrithuc.wordpress.com/2011/08/11/h%E1%BB%8Dc-c%E1%BA%AFt-may-c%C6%A1-b%E1%BA%A3n-ao-tay-can-b%E1%BA%A3n-nach-cong-khong-ben-c%E1%BB%95-tron/", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"}
+  },
+  "options": [
+    {"name": "neckDepth", "min": 5, "max": 14, "default": "neck / 5 + 1.5"},
+    {"name": "bandWidth", "min": 1, "max": 4, "default": 2, "step": 0.5}
+  ],
+  "set": [
+    {"name": "frontNeckDepth", "value": "neckDepth", "source": {"ref": "thuvientrithuc", "note": "hạ cổ trước = 2/10 Vc + 0,5; here an option (assumed range)"}}
+  ],
+  "values": [
+    {"name": "bandRatio", "value": 0.85, "source": {"ref": "assumed", "note": "a rib band is cut 80 to 90 % of the neckline so that it lies flat"}},
+    {"name": "bandFrontLength", "value": "bandRatio * front.neckline", "source": {"ref": "assumed", "note": "the band's half length: the front neckline, cut shorter"}},
+    {"name": "bandBackLength", "value": "bandRatio * back.neckline", "source": {"ref": "assumed", "note": "the band's half length: the back neckline, cut shorter"}}
+  ],
+  "points": [
+    {"name": "BfA", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the free edge, at the centre front"}},
+    {"name": "BfB", "x": "bandFrontLength", "y": 0, "source": {"ref": "assumed", "note": "the free edge, at the shoulder"}},
+    {"name": "BfC", "x": "bandFrontLength", "y": "bandWidth", "source": {"ref": "assumed", "note": "the neck edge, at the shoulder"}},
+    {"name": "BfD", "x": 0, "y": "bandWidth", "source": {"ref": "assumed", "note": "the neck edge, at the centre front"}},
+    {"name": "BbA", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the free edge, at the centre back"}},
+    {"name": "BbB", "x": "bandBackLength", "y": 0, "source": {"ref": "assumed", "note": "the free edge, at the shoulder"}},
+    {"name": "BbC", "x": "bandBackLength", "y": "bandWidth", "source": {"ref": "assumed", "note": "the neck edge, at the shoulder"}},
+    {"name": "BbD", "x": 0, "y": "bandWidth", "source": {"ref": "assumed", "note": "the neck edge, at the centre back"}}
+  ],
+  "pieces": [
+    {"key": "neckbandFront", "source": {"ref": "assumed", "note": "a rib band cut on the fold at the centre, folded in half along its length: the piece is the finished band, its free edge folds back its width"}, "outline": ["BfA", "BfB", "BfC", "BfD"], "edges": {"free": ["BfA", "BfB"], "end": ["BfB", "BfC"], "neck": ["BfC", "BfD"]}, "fold": ["BfD", "BfA"], "allowance": 1, "edgeAllowances": {"free": "bandWidth + 1"}, "fabric": "cotton-jersey", "placement": {"point": "torso-front", "offset": 3, "shift": [0, "length / 2 + bandWidth / 2 + 0.5"]}},
+    {"key": "neckbandBack", "source": {"ref": "assumed", "note": "a rib band cut on the fold at the centre, folded in half along its length: the piece is the finished band, its free edge folds back its width"}, "outline": ["BbA", "BbB", "BbC", "BbD"], "edges": {"free": ["BbA", "BbB"], "end": ["BbB", "BbC"], "neck": ["BbC", "BbD"]}, "fold": ["BbD", "BbA"], "allowance": 1, "edgeAllowances": {"free": "bandWidth + 1"}, "fabric": "cotton-jersey", "placement": {"point": "torso-back", "offset": 3, "shift": [0, "length / 2 + bandWidth / 2 + 0.5"]}}
+  ],
+  "seams": [
+    {"a": {"edge": "neckbandFront.neck", "reverse": true}, "b": "front.neckline", "ease": {"min": "-0.25 * front.neckline", "max": "-0.05 * front.neckline", "source": {"ref": "assumed", "note": "the band is stretched on: 5 to 25 % shorter than the neckline"}}},
+    {"a": {"edge": "neckbandBack.neck", "reverse": true}, "b": "back.neckline", "ease": {"min": "-0.25 * back.neckline", "max": "-0.05 * back.neckline", "source": {"ref": "assumed", "note": "the band is stretched on: 5 to 25 % shorter than the neckline"}}},
+    {"a": "neckbandFront.end", "b": {"edge": "neckbandBack.end", "mirrored": true}}
+  ]
+}

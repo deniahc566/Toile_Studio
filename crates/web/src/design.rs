@@ -1,11 +1,12 @@
 //! Garment templates and designs for JavaScript (v2 ticket 01): `designTemplates()` (the built-in
 //! templates, for File › New from template) and `sizeCharts()` (the sizes of the Design panel).
-//! The commands `addDesign`, `setDesignSize` and `setDesignOption` and the snapshot's `designs`
+//! `designDetails()` (the necklines and sleeves, v2 ticket 05). The commands `addDesign`,
+//! `setDesignSize`, `setDesignOption`, `setDesignDetail` and `setDetailOption` and the snapshot's `designs`
 //! are in the protocol (`lib.rs`).
 
 use serde::Serialize;
 use toile_engine::Command;
-use toile_engine::template::{size_charts, templates};
+use toile_engine::template::{details, size_charts, templates};
 use wasm_bindgen::prelude::*;
 
 use crate::{Engine, message_error, to_js};
@@ -44,13 +45,40 @@ export interface DesignSnapshot {
   template: string | null;
   templateVersion: number | null;
   size: DesignSize | null;
-  /** Every option of the template with its value (empty for a detached design). */
+  /** Every option of the template with its value (empty for a detached design). The options of the details are with their attach points. */
   options: DesignOption[];
+  /** The template's attach points, each with the detail on it, the details that fit and the detail's options (v2 ticket 05; empty for a detached design). */
+  attach: DesignAttach[];
   fabric: FabricId | null;
   /** True if a change of the size or an option makes the pieces again; false: detached (its pieces were edited, or an older file). */
   live: boolean;
   pieces: PieceId[];
   seams: SeamId[];
+}
+
+/** An attach point of a design (v2 ticket 05): where details go. The kind is "neckline" or "armhole" for the T-shirt. */
+export interface DesignAttach {
+  kind: string;
+  /** The id of the detail on it, or null (the template as it is: a raw edge). */
+  detail: string | null;
+  /** The detail that a new design starts with, or null. */
+  start: string | null;
+  /** The ids of the details that fit the template here, in the order of the list. */
+  offered: string[];
+  /** The options of the detail on it. */
+  options: DesignOption[];
+}
+
+/** A built-in detail (v2 ticket 05): a neckline or a sleeve. Its name is `detail.<id>` in the catalogs; its options `designOption.<name>`; its pieces' names `designPiece.<key>`. */
+export interface DesignDetail {
+  id: string;
+  version: number;
+  /** The kind of attach point it goes to. */
+  attach: string;
+  /** The keys of the cut pieces it adds. */
+  pieces: string[];
+  /** Every catalog key of its texts. */
+  textKeys: string[];
 }
 
 /** A built-in garment template. Its name is `template.<id>` in the catalogs; its pieces' names `designPiece.<key>`. */
@@ -61,6 +89,8 @@ export interface DesignTemplate {
   pieces: string[];
   /** The library fabric of its pieces (a preset key), or null. */
   fabric: string | null;
+  /** The kinds of its attach points, in order (v2 ticket 05). */
+  attach: string[];
   /** Every catalog key of its texts. */
   textKeys: string[];
 }
@@ -82,6 +112,17 @@ struct TemplateInfo<'a> {
     version: u32,
     pieces: Vec<&'a str>,
     fabric: Option<&'a str>,
+    attach: Vec<&'a str>,
+    text_keys: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DetailInfo<'a> {
+    id: &'a str,
+    version: u32,
+    attach: &'a str,
+    pieces: &'a [String],
     text_keys: Vec<String>,
 }
 
@@ -107,7 +148,24 @@ pub fn design_templates() -> Result<JsValue, JsError> {
                 .flat_map(|p| p.copies.iter().map(|c| c.key.as_str()))
                 .collect(),
             fabric: t.fabric.as_deref(),
+            attach: t.attach.iter().map(|a| a.kind.as_str()).collect(),
             text_keys: t.text_keys(),
+        })
+        .collect();
+    to_js(&list)
+}
+
+/// The built-in details (`toile_engine::template::details`), in the order of the Details list.
+#[wasm_bindgen(js_name = designDetails, unchecked_return_type = "DesignDetail[]")]
+pub fn design_details() -> Result<JsValue, JsError> {
+    let list: Vec<DetailInfo> = details()
+        .iter()
+        .map(|d| DetailInfo {
+            id: &d.id,
+            version: d.version,
+            attach: &d.attach,
+            pieces: &d.piece_keys,
+            text_keys: d.text_keys(),
         })
         .collect();
     to_js(&list)

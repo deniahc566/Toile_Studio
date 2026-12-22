@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
 import { toasts } from '@toile/ui';
 import DesignPanel from '../design/DesignPanel.svelte';
-import { addDesign, shownDesign } from '../design/design.js';
+import { addDesign, setDetail, shownDesign } from '../design/design.js';
 import { Editor } from '../editor.svelte.js';
 import { EngineStore } from '../engine.svelte.js';
 import { designTemplates, sizeCharts } from '../generated/toile_web.js';
@@ -31,7 +31,7 @@ describe('DesignPanel (v2 ticket 01)', () => {
   it('New from template gives the T-shirt with its pieces in the language of the user', async () => {
     const { engine } = await setup();
     const project = engine.snapshot!.project!;
-    expect(project.pieces.map((p) => p.name)).toEqual(['Back', 'Front', 'Left sleeve', 'Right sleeve']);
+    expect(project.pieces.map((p) => p.name)).toEqual(['Back', 'Front', 'Front neckband', 'Back neckband', 'Left sleeve', 'Right sleeve']);
     expect(project.fabrics.map((f) => f.name)).toEqual(['Cotton jersey']);
     expect(design(engine)).toMatchObject({ template: 't-shirt', live: true, size: { type: 'chart', chart: 'vn-women', size: 'M' } });
     expect(engine.snapshot!.undo).toBe('undo.addDesign');
@@ -48,8 +48,13 @@ describe('DesignPanel (v2 ticket 01)', () => {
     expect(frontWidth(engine)).toBeGreaterThan(m);
     expect(engine.snapshot!.undo).toBe('undo.changeDesignSize');
 
-    await user.click(screen.getByRole('radio', { name: 'Long' }));
-    expect(design(engine).options.find((o) => o.name === 'sleeve')?.value).toBe('long');
+    // The sleeve is a detail (v2 ticket 05): a list on its attach point.
+    expect(screen.getByRole('combobox', { name: 'Sleeves' }).textContent).toContain('Short sleeve');
+    engine.dispatch(setDetail(design(engine), 'armhole', 'sleeve-long'));
+    flushSync();
+    expect(screen.getByRole('combobox', { name: 'Sleeves' }).textContent).toContain('Long sleeve');
+    expect(design(engine).attach.find((a) => a.kind === 'armhole')?.detail).toBe('sleeve-long');
+    expect(engine.snapshot!.undo).toBe('undo.setDesignDetail');
     const length = screen.getByRole('spinbutton', { name: 'Body length' }) as HTMLInputElement;
     await user.clear(length);
     await user.type(length, '70{Enter}');
@@ -60,7 +65,7 @@ describe('DesignPanel (v2 ticket 01)', () => {
     engine.dispatch({ type: 'undo' });
     expect(design(engine).options.find((o) => o.name === 'length')?.set).toBe(false);
     engine.dispatch({ type: 'undo' });
-    expect(design(engine).options.find((o) => o.name === 'sleeve')?.value).toBe('short');
+    expect(design(engine).attach.find((a) => a.kind === 'armhole')?.detail).toBe('sleeve-short');
     engine.dispatch({ type: 'undo' });
     expect(frontWidth(engine)).toBe(m);
 

@@ -8,12 +8,12 @@ It shows, as the Avatar section, when no piece is selected. A design whose piece
 detached: the panel says so and has no fields. Ticket v2 03 moves it into the new editor.
 -->
 <script lang="ts">
-  import { InspectorSection, NumberField, Prop, SegmentedControl } from '@toile/ui';
+  import { InspectorSection, NumberField, Prop, SegmentedControl, Select } from '@toile/ui';
   import type { Editor } from '../editor.svelte.js';
   import type { EngineStore } from '../engine.svelte.js';
   import { sizeCharts, type DesignOption, type DesignSnapshot } from '../generated/toile_web.js';
   import { t } from '../i18n/i18n.svelte.js';
-  import { chartSize, setOption, shownDesign, templateName, templateText } from './design.js';
+  import { attachName, chartSize, detailName, detailOptions, setDetail, setDetailOption, setOption, shownDesign, templateName, templateText } from './design.js';
 
   let { editor, engine }: { editor: Editor; engine: EngineStore } = $props();
 
@@ -39,6 +39,17 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
   function setNumber(target: DesignSnapshot, option: DesignOption, value: number) {
     if (option.value === value) return;
     engine.dispatch(setOption(target, option.name, value));
+  }
+
+  /** Puts the detail on its attach point; '' takes it off (v2 ticket 05). */
+  function chooseDetail(target: DesignSnapshot, kind: string, id: string) {
+    const current = target.attach.find((a) => a.kind === kind)?.detail ?? '';
+    if (id !== current) engine.dispatch(setDetail(target, kind, id === '' ? null : id));
+  }
+
+  function setDetailNumber(target: DesignSnapshot, kind: string, option: DesignOption, value: number) {
+    if (option.value === value) return;
+    engine.dispatch(setDetailOption(target, kind, option.name, value));
   }
 </script>
 
@@ -81,6 +92,33 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
             />
           {/if}
         </Prop>
+      {/each}
+      {#each design.attach.filter((a) => a.offered.length > 0) as group (group.kind)}
+        <Prop label={attachName(group.kind)}>
+          <Select
+            label={attachName(group.kind)}
+            items={[{ value: '', label: t('details.none') }, ...group.offered.map((id) => ({ value: id, label: detailName(id) }))]}
+            value={group.detail ?? ''}
+            onchange={(next) => chooseDetail(design, group.kind, next)}
+          />
+        </Prop>
+      {/each}
+      {#each detailOptions(design) as { attach, option } (`${attach}:${option.name}`)}
+        {@const label = templateText(`designOption.${option.name}`)}
+        {#if option.kind === 'number'}
+          <Prop {label}>
+            <NumberField
+              aria-label={label}
+              unit="cm"
+              min={option.min}
+              max={option.max}
+              step={option.step}
+              precision={1}
+              value={option.value}
+              onchange={(value) => setDetailNumber(design, attach, option, value)}
+            />
+          </Prop>
+        {/if}
       {/each}
       <p class="note">{t('design.note')}</p>
     {/if}
