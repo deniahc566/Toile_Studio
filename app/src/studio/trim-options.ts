@@ -21,7 +21,8 @@ export const TRIM_RANGES = {
 /** The spacing that a row of buttons starts with when it changes from a number of buttons. */
 const SPACING = 80;
 
-const kindName = (kind: TrimSpec['kind']) => t(`trim.kind.${kind}`);
+const KIND_NAMES = { buttons: 'trim.kind.buttons', zip: 'trim.kind.zip', topstitch: 'trim.kind.topstitch' } as const;
+const kindName = (kind: TrimSpec['kind']) => t(KIND_NAMES[kind]);
 
 /** A number setting of a trim, in `unit` (mm, or cm with `scale` 10). */
 function number(

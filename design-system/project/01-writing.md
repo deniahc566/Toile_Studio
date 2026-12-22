@@ -341,6 +341,7 @@ No Vietnamese source was checked: the user should review them. English: "zipper"
 | zipper; visible, invisible | khoá kéo; lộ răng, giọt lệ | "giọt lệ" is the shop word for an invisible zipper |
 | topstitch, topstitched hems | đường diễu, diễu gấu | "diễu" is the tailors' word |
 | rows (of stitches), from edge | số đường, cách mép | plain words |
+| distance (between buttons) | khoảng cách | plain words; not "spacing" in English (STE: no -ing form) |
 | cap of the sleeve (back, front), underarm seam of the sleeve | đầu tay (sau, trước), sườn tay | tailors' words; no source checked |
 
 ## In the code

@@ -654,7 +654,6 @@ fn stitch_fs(in: ClothOut, @builtin(front_facing) front: bool) -> @location(0) v
     let p = in.uv.zw;
     // Derivatives in uniform control flow: the size of a pixel on the pattern, mm.
     let pixel = max(0.7 * length(fwidth(p)), 1.0e-4);
-    let color = cloth_light(in, front, vec4<f32>(stitch.color.rgb, 1.0));
     let half = stitch.params.y;
     let width = max(half, 0.5 * pixel);
     let margin = width + pixel;
@@ -684,6 +683,9 @@ fn stitch_fs(in: ClothOut, @builtin(front_facing) front: bool) -> @location(0) v
     if alpha <= 0.0 {
         discard;
     }
+    // The cloth's light only where there is thread (`discard` keeps helper pixels, so its
+    // derivatives are still good): a pass over the whole piece would cost as much as the piece.
+    let color = cloth_light(in, front, vec4<f32>(stitch.color.rgb, 1.0));
     // Premultiplied alpha.
     return vec4<f32>(color * alpha, alpha);
 }

@@ -4,12 +4,14 @@
 // - Buttons and zippers show on the placed pieces and, after Simulate, on the cloth at rest, on
 //   WebGPU and on WebGL2: 12 separate buttons in one column, which move with the cloth, and from
 //   the side they touch it (no background between a button and the cloth behind it).
-// - The frame time with 12 buttons, a zipper and topstitched hems, against the same garment without.
+// - The frame time without trims, with 12 buttons, with topstitched hems, and with all of them and
+//   two zippers.
 // - The design editor: the toolbar's Trims panel puts on the front buttons and the topstitched
 //   hems of the T-shirt and changes them (mouse, English; touch, Vietnamese: 44 px targets, no
 //   clipped text, axe), and the 3D model export has their meshes.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { clipped } from './browser-test-i18n.mjs';
 import { openProjectFile, projectFile } from './node-engine.mjs';
 import { targetProblems } from './browser-test-window.mjs';
@@ -35,11 +37,19 @@ export function trimsFile(trims = true, coarse = true) {
     // A coarse mesh: the drape to rest takes less than a third of the time on a software GPU.
     if (coarse) snapshot = dispatch({ type: 'setMeshEdgeLength', pieces: snapshot.project.pieces.map((p) => p.id), length: 30 });
     if (!trims) return;
+    if (trims === 'stitch') {
+      dispatch({ type: 'setDesignTrim', design: snapshot.project.designs[0].id, key: 'hemStitch', on: true });
+      return;
+    }
     const design = snapshot.project.designs[0].id;
     dispatch({ type: 'setDesignTrim', design, key: 'frontButtons', on: true });
     snapshot = dispatch({ type: 'setDesignTrim', design, key: 'hemStitch', on: true });
     const row = snapshot.project.trims.find((t) => t.spec.kind === 'buttons');
-    dispatch({ type: 'setTrim', trim: row.id, spec: { ...row.spec, size: 16, row: { count: 12 } }, color: BUTTON_RED });
+    snapshot = dispatch({ type: 'setTrim', trim: row.id, spec: { ...row.spec, size: 16, row: { count: 12 } }, color: BUTTON_RED });
+    if (trims === 'buttons') {
+      dispatch({ type: 'deleteTrims', trims: snapshot.project.trims.filter((t) => t.spec.kind !== 'buttons').map((t) => t.id) });
+      return;
+    }
     // The side seams: from the underarm (armhole end) of the front to its hem.
     const [back, front] = snapshot.project.pieces.map((p) => p.id);
     const sides = snapshot.project.seams
@@ -66,6 +76,9 @@ const near = (hex) => {
     return Math.max(pixel[0], pixel[1], pixel[2]) > 40 && Math.hypot(x - r, y - g) < 0.1;
   };
 };
+
+/** The blue thread of the topstitch, also blended with the gray cloth (a thread thinner than a pixel). */
+const thread = (pixel) => pixel[2] - pixel[0] > 45;
 
 /** The connected groups of pixels of a picture that `match`, of at least `min` pixels. */
 export function blobs(picture, match, min = 4) {
@@ -101,6 +114,7 @@ export function blobs(picture, match, min = 4) {
 
 export async function trimChecks(h) {
   const { check, openApp, openPlain, waitForStatus, waitForCanvasData, afterFrames, decodePng, shot, axe, browser, url } = h;
+  const validator = createRequire(import.meta.url)('gltf-validator');
 
   async function canvasPicture(page) {
     await page.mouse.move(0, 0);
@@ -193,7 +207,7 @@ export async function trimChecks(h) {
     const rest = buttonsOf(await canvasPicture(page), `${api} at rest`);
     await shot(page, `trims-rest-front-${api}`);
     // Topstitch shows from far (the whole garment) and near (the hem, below).
-    const far = blobs(await canvasPicture(page), near(STITCH_BLUE), 1).reduce((n, b) => n + b.n, 0);
+    const far = blobs(await canvasPicture(page), thread, 1).reduce((n, b) => n + b.n, 0);
     assert.ok(far > 100, `${api}: topstitch from far (${far} px)`);
     const moved = Math.max(...rest.map((b, i) => Math.hypot(b.x - placed[i].x, b.y - placed[i].y)));
     console.log(`      ${api}: ${await trimCount(page)} shapes; the buttons moved up to ${moved.toFixed(0)} px with the cloth`);
@@ -213,7 +227,7 @@ export async function trimChecks(h) {
     await shot(page, `trims-close-${api}`);
     const close = await canvasPicture(page);
     // Near, the two rows of the hem are stitches: many short runs, not one line.
-    const dashes = blobs(close, near(STITCH_BLUE), 3);
+    const dashes = blobs(close, thread, 3);
     assert.ok(dashes.length > 20, `${api}: ${dashes.length} stitches near`);
     assert.ok(blobs(close, near(ZIP_GREEN), 20).length > 0 || blobs(side, near(ZIP_GREEN), 4).length > 0, `${api}: the green zipper shows`);
     assert.ok(blobs(side, near(ZIP_GREEN), 4).length > 0, `${api}: the zipper on the side seam`);
@@ -319,7 +333,10 @@ export async function trimChecks(h) {
       const menu = page.getByRole('menu');
       await menu.waitFor();
       const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), press(menu.getByRole('menuitem', { name: text.model }).first())]);
-      const names = meshNames(await readFile(await download.path()));
+      const model = await readFile(await download.path());
+      const { issues } = await validator.validateBytes(model);
+      assert.deepEqual([issues.numErrors, issues.numWarnings], [0, 0], JSON.stringify(issues.messages.slice(0, 5)));
+      const names = meshNames(model);
       // The front's buttons, and the thread on the front, the back and both sleeves.
       assert.equal(names.filter((n) => / (buttons|topstitch)$/.test(n)).length, 5, names.join(', '));
       assert.deepEqual(problems, []);
@@ -327,24 +344,27 @@ export async function trimChecks(h) {
     });
   }
 
-  await check('v2 ticket 17: the frame time with 12 buttons, a zipper and topstitch', async () => {
+  await check('v2 ticket 17: the frame time with 12 buttons, zippers and topstitch', async () => {
     const times = {};
     for (const api of ['webgpu', 'webgl2']) {
-      for (const trims of [false, true]) {
+      for (const trims of [false, 'buttons', 'stitch', true]) {
         const { context, page } = await (api === 'webgpu'
           ? openApp({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 })
           : openPlain(null, { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 }));
         // The default mesh of the T-shirt.
         await open(page, await trimsFile(trims, false));
         await closer(page, 3.2);
-        // Each frame: draw, then read the canvas, which waits for the GPU. The median of 40.
-        times[`${api} ${trims ? 'with' : 'without'}`] = await page.evaluate(async (sel) => {
+        // Each frame: draw, then read one pixel of the canvas, which waits for the GPU. The median
+        // of 40.
+        times[`${api} ${trims === true ? 'all' : trims || 'none'}`] = await page.evaluate(async (sel) => {
           const canvas = document.querySelector(sel);
+          const probe = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
           const all = [];
           for (let i = 0; i < 45; i++) {
             const start = performance.now();
             window.__toileLook.draw();
-            (await createImageBitmap(canvas, 0, 0, 1, 1)).close();
+            probe.drawImage(canvas, 0, 0, 1, 1, 0, 0, 1, 1);
+            probe.getImageData(0, 0, 1, 1);
             all.push(performance.now() - start);
             await new Promise(requestAnimationFrame);
           }

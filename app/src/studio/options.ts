@@ -144,6 +144,10 @@ export function studioSubject(host: OptionsHost): ToolbarSubject {
   }
   const design = shownDesign(project.designs);
   const recipe = design?.live ? designOptions(host, design) : [];
-  const trims = design ? designTrims(host, design) : [];
-  return { kind: 'design', title: t('toolbar.design'), options: [...recipe, fabricOption(host, project.pieces), ...trims] };
+  const options = [...recipe, fabricOption(host, project.pieces)];
+  // The trims (v2 ticket 17) go before the first measurement, at the end of the first line of the
+  // toolbar: at the end of the second they would push More to a third line at 1180 px.
+  const at = options.findIndex((option) => (option.kind === 'number' && !option.more) || option.id === 'fabric');
+  options.splice(at, 0, ...(design ? designTrims(host, design) : []));
+  return { kind: 'design', title: t('toolbar.design'), options };
 }

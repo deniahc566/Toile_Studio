@@ -91,9 +91,9 @@
       "source": { "ref": "binhthuy", "note": "the armhole 0,5 cm in from the straight line at its middle" }
     },
     { "name": "Hs", "x": "hemWidth", "y": "length", "source": { "ref": "thietkerap", "note": "ngang mông at the hem" } },
-    { "name": "Hc", "x": 0, "y": "length", "source": { "ref": "thuvientrithuc", "note": "dài áo on the center line" } },
+    { "name": "Hc", "x": 0, "y": "length", "source": { "ref": "thuvientrithuc", "note": "dài áo on the centre line" } },
     { "name": "Cb", "x": 0, "y": "backNeckDepth", "source": "assumed" },
-    { "name": "Cf", "x": 0, "y": "frontNeckDepth", "source": { "ref": "thuvientrithuc", "note": "hạ cổ trước on the center line" } },
+    { "name": "Cf", "x": 0, "y": "frontNeckDepth", "source": { "ref": "thuvientrithuc", "note": "hạ cổ trước on the centre line" } },
     { "name": "T", "x": 0, "y": 0, "source": { "ref": "xuongmaychipi", "note": "A, the top of the sleeve" } },
     { "name": "Er", "x": "sleeveHalfWidth", "y": "capHeight", "source": { "ref": "xuongmaychipi", "note": "B, the underarm point" } },
     { "name": "El", "x": "-sleeveHalfWidth", "y": "capHeight", "source": { "ref": "xuongmaychipi", "note": "B on the other side" } }
