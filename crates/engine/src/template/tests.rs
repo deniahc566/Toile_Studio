@@ -1048,3 +1048,48 @@ fn an_edge_length_is_without_the_legs_of_a_dart() {
     let quarter = Measurements::DEFAULT.waist / 4.0;
     assert!((step("skirtFront.waist") - quarter).abs() < 0.05);
 }
+
+#[test]
+fn the_shift_dress_at_s_to_xl_and_at_the_ends_of_the_measurements_has_sound_pieces() {
+    let dress = template("shift-dress").unwrap();
+    for (name, measurements) in bodies(dress, &[]) {
+        for fit in ["fitted", "regular", "loose"] {
+            for mut options in lengths(dress, &measurements) {
+                options.extend([choice("fit", fit)]);
+                let drafted = dress
+                    .draft(&measurements, &options)
+                    .unwrap_or_else(|e| panic!("{name} {fit}: {e}"));
+                check_dress(&drafted, &format!("{name} {options:?}"));
+                let keys: Vec<&str> = drafted.pieces.iter().map(|p| p.key.as_str()).collect();
+                assert_eq!(keys, ["back", "front", "skirtBack", "skirtFront"]);
+                let darts: Vec<usize> = drafted.pieces.iter().map(|p| p.darts.len()).collect();
+                // The front has a bust dart and a waist dart; the back and the skirt a waist dart.
+                assert_eq!(darts, [1, 2, 1, 1]);
+                assert_eq!(drafted.seams.len(), 5);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_shift_dress_takes_every_neckline_and_sleeve_at_s_to_xl_and_at_the_ends() {
+    let dress = template("shift-dress").unwrap();
+    let offered = offered(dress);
+    let ids = |kind: &str| -> Vec<&Detail> {
+        offered[kind].iter().map(|id| detail(id).unwrap()).collect()
+    };
+    let (necklines, sleeves) = (ids("neckline"), ids("armhole"));
+    assert_eq!((necklines.len(), sleeves.len()), (4, 6));
+    for neckline in &necklines {
+        for sleeve in &sleeves {
+            let merged = dress.with_details(&[neckline, sleeve]).unwrap();
+            let names = [Measurement::ArmLength];
+            for (name, measurements) in bodies(&merged, &names) {
+                let drafted = merged
+                    .draft(&measurements, &BTreeMap::new())
+                    .unwrap_or_else(|e| panic!("{} {} {name}: {e}", neckline.id, sleeve.id));
+                check_dress(&drafted, &format!("{} {} {name}", neckline.id, sleeve.id));
+            }
+        }
+    }
+}

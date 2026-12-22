@@ -2,7 +2,7 @@
 // each can start a design that the toolbar's commands change.
 import { describe, expect, it } from 'vitest';
 
-import { addDesign, setOption, shownDesign } from '../design/design.js';
+import { addDesign, setDetail, setOption, shownDesign } from '../design/design.js';
 import { EngineStore } from '../engine.svelte.js';
 import { designTemplates, sizeCharts } from '../generated/toile_web.js';
 import { en } from '../i18n/en.js';
@@ -32,5 +32,26 @@ describe('the garment templates', () => {
     expect(project().pieces.map((p) => p.name)).toContain('Front waistband');
     expect(engine.dispatch(setOption(shownDesign(project().designs)!, 'waistFinish', 'elastic'))).toBe(true);
     expect(project().pieces.map((p) => p.name)).toEqual(['Skirt front', 'Skirt back', 'Front elastic waistband', 'Back elastic waistband']);
+  });
+
+  it('the shift dress starts with a round neck and no sleeves, and takes each neckline and sleeve', async () => {
+    const engine = new EngineStore();
+    await engine.load(async () => openNodeEngine());
+    const template = designTemplates().find((t) => t.id === 'shift-dress')!;
+    engine.dispatch({ type: 'newProject', name: 'Dress' });
+    expect(engine.dispatch(addDesign(template, sizeCharts()[0], 'Cotton interlock'))).toBe(true);
+    const design = () => shownDesign(engine.snapshot!.project!.designs)!;
+    expect(design().attach.map((a) => [a.kind, a.detail, a.offered.length])).toEqual([
+      ['neckline', 'neckline-round', 4],
+      ['armhole', 'sleeve-sleeveless', 6],
+    ]);
+    for (const attach of design().attach) {
+      for (const detail of attach.offered) {
+        if (detail !== design().attach.find((a) => a.kind === attach.kind)!.detail) {
+          expect(engine.dispatch(setDetail(design(), attach.kind, detail)), detail).toBe(true);
+        }
+        expect(engine.snapshot!.project!.seams.filter((s) => s.unequal), detail).toEqual([]);
+      }
+    }
   });
 });

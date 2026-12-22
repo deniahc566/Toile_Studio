@@ -155,6 +155,7 @@ describe('the template cards (v2, ticket 03)', () => {
     expect(TEMPLATE_CARDS.map((card) => [card.id, card.soon ?? false, card.opens])).toEqual([
       ['tshirt', false, 'design'],
       ['a-line-skirt', false, 'design'],
+      ['shift-dress', false, 'design'],
       ['sample-bodice', false, 'design'],
       ['blank', false, 'advanced'],
     ]);
@@ -164,7 +165,7 @@ describe('the template cards (v2, ticket 03)', () => {
       openSample: (key: string) => (calls.push(`sample:${key}`), true),
       newProject: () => (calls.push('new'), true),
     };
-    expect(TEMPLATE_CARDS.map((card) => startTemplate(card, host))).toEqual([true, true, true, true]);
-    expect(calls).toEqual(['template:t-shirt', 'template:a-line-skirt', 'sample:bodice', 'new']);
+    expect(TEMPLATE_CARDS.map((card) => startTemplate(card, host))).toEqual([true, true, true, true, true]);
+    expect(calls).toEqual(['template:t-shirt', 'template:a-line-skirt', 'template:shift-dress', 'sample:bodice', 'new']);
   });
 });

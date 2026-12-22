@@ -145,11 +145,37 @@ export async function templateChecks(h) {
     await context.close();
   });
 
-  await check('Skirt template (v2 ticket 06) in Vietnamese: the card and the Templates panel have its name and picture; the toolbar has its waist and length; no English text; Details says the skirt has none; axe', async () => {
+  await check('Dress template (v2 ticket 06): the shift dress card makes the design with a boat neck and no sleeves; it sews and rests on the avatar with its darts and seams closed, and the GPU matches the CPU; a round neck and long sleeves from the Details tab sew and rest too', async () => {
+    const { context, page, problems } = await openHome();
+    await openDesign(page, 'shift-dress', 6);
+    const toolbar = page.locator('.toolbar');
+    await toolbar.getByRole('radio', { name: 'Regular', exact: true }).waitFor();
+    await toolbar.getByRole('spinbutton', { name: 'Skirt length' }).waitFor();
+    await shot(page, 'dress-placed');
+    await toRest(page, problems, 'shift dress M, boat neck, no sleeves');
+    await views(page, 'dress-boat');
+    await gpuAgainstCpu(page);
+    const panel = page.locator('.library .panel');
+    await page.getByRole('toolbar', { name: 'Library' }).getByRole('radio', { name: 'Details' }).click();
+    for (const [detail, name] of [['neckline-round', 'Round neck'], ['sleeve-long', 'Long sleeve']]) {
+      const before = (await sim(page, 'info')).vertices;
+      await panel.getByRole('button', { name, exact: true }).click();
+      await page.waitForFunction((d) => document.querySelector(`.library .panel [data-detail="${d}"]`)?.getAttribute('aria-pressed') === 'true', detail);
+      await waitForNewCloth(page, before);
+    }
+    await toRest(page, problems, 'shift dress M, round neck, long sleeves');
+    await views(page, 'dress-long');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Skirt template (v2 ticket 06) in Vietnamese, and the dress: the cards and the Templates panel have their names and pictures; the toolbar has the options; no English text; Details says the skirt has none and lists those of the dress; axe', async () => {
     const { context, page, problems } = await openHome({ locale: 'vi-VN', firstStart: true });
     const card = page.locator('[data-template="a-line-skirt"]');
     assert.match(await card.innerText(), /Chân váy chữ A/);
     assert.equal(await card.locator('svg path.outline').count(), 1);
+    assert.match(await page.locator('[data-template="shift-dress"]').innerText(), /Đầm suông/);
+    assert.equal(await page.locator('[data-template="shift-dress"] svg path.outline').count(), 1);
     await assertNoEnglish(page, fragments, 'the home screen');
     await shot(page, 'skirt-home-vi');
     await openDesign(page, 'a-line-skirt', 6);
@@ -164,6 +190,18 @@ export async function templateChecks(h) {
     await shot(page, 'skirt-design-vi');
     await page.locator('.library').getByRole('radio', { name: 'Bộ phận' }).click();
     await page.getByText('Trang phục này chưa có bộ phận.').waitFor();
+    // The shift dress from the Templates panel: its texts, and its details.
+    await page.locator('.library').getByRole('radio', { name: 'Mẫu thiết kế' }).click();
+    await page.locator('.library .panel [data-template="shift-dress"]').click();
+    await page.getByRole('heading', { name: 'Đầm suông', level: 1 }).waitFor();
+    await waitForPlaced(page, 6);
+    await page.locator('.toolbar').getByRole('radio', { name: 'Vừa', exact: true }).waitFor();
+    await page.locator('.library').getByRole('radio', { name: 'Bộ phận' }).click();
+    await page.locator('.library .panel [data-detail="neckline-boat"]').waitFor();
+    await assertNoEnglish(page, fragments, 'the design editor with the shift dress');
+    assert.deepEqual(await clipped(page), []);
+    await axe(page, 'the shift dress design, Vietnamese');
+    await shot(page, 'dress-design-vi');
     assert.deepEqual(problems, []);
     await context.close();
   });

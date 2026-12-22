@@ -227,3 +227,84 @@ fn the_skirt_with_an_elastic_waist_s_stays_at_the_waist() {
 fn the_skirt_with_an_elastic_waist_xl_stays_at_the_waist() {
     skirt("XL", "elastic");
 }
+
+/// The shift dress at a size, with other details than the ones it starts with. It hangs from the
+/// shoulders: at rest, every seam and dart closed and no vertex inside the body.
+fn dress(size: &str, details: &[(&str, &str)], pieces: usize) {
+    let mut engine = design("shift-dress", chart(size), &[]);
+    let id = engine.snapshot().project.unwrap().designs[0].id;
+    for (attach, detail) in details {
+        engine
+            .apply(Command::SetDesignDetail {
+                design: id,
+                attach: (*attach).into(),
+                detail: Some((*detail).into()),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+    }
+    let names: Vec<&str> = details.iter().map(|d| d.1).collect();
+    rests(
+        &engine,
+        engine.mannequin(),
+        pieces,
+        &format!("dress {size} {names:?}"),
+        &[],
+    );
+}
+
+// The dress starts with a round neck (two rib bands) and no sleeves: six pieces.
+
+#[test]
+fn the_shift_dress_s_rests_with_its_darts_closed() {
+    dress("S", &[], 6);
+}
+
+#[test]
+fn the_shift_dress_m_rests_with_its_darts_closed() {
+    dress("M", &[], 6);
+}
+
+#[test]
+fn the_shift_dress_xl_rests_with_its_darts_closed() {
+    dress("XL", &[], 6);
+}
+
+#[test]
+fn the_shift_dress_with_a_boat_neck_and_long_sleeves_rests() {
+    dress(
+        "M",
+        &[("neckline", "neckline-boat"), ("armhole", "sleeve-long")],
+        8,
+    );
+}
+
+#[test]
+fn the_shift_dress_with_a_v_neck_and_puff_sleeves_rests() {
+    dress(
+        "M",
+        &[("neckline", "neckline-v"), ("armhole", "sleeve-puff")],
+        8,
+    );
+}
+
+#[test]
+fn the_shift_dress_with_a_square_neck_and_cap_sleeves_rests() {
+    dress(
+        "L",
+        &[("neckline", "neckline-square"), ("armhole", "sleeve-cap")],
+        8,
+    );
+}
+
+#[test]
+fn the_shift_dress_with_long_sleeves_rests_at_s_and_xl() {
+    dress("S", &[("armhole", "sleeve-long")], 8);
+    dress("XL", &[("armhole", "sleeve-long")], 8);
+}
+
+#[test]
+fn the_shift_dress_with_three_quarter_and_short_sleeves_rests() {
+    dress("M", &[("armhole", "sleeve-three-quarter")], 8);
+    dress("M", &[("armhole", "sleeve-short")], 8);
+}
