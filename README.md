@@ -988,42 +988,47 @@ The app opens on the home screen; a template or a project opens in the design ed
 
 ## The cloth follows each change (v2, ticket 04)
 
-In the design editor the cloth is always on: there is no Simulate button (the advanced editor keeps its own). A change of the size, an option, the fabric or a detail goes on from the drape that the cloth has, and the cloth comes to rest again; then nothing runs until the next change.
+In the design editor the cloth is always on: there is no Simulate button (the advanced editor keeps its own). A change of the size, an option (the template's or a detail's) or the fabric goes on from the drape that the cloth has. Another detail (a neckline, a sleeve) or the other kind of body starts from the pieces' placement. The cloth comes to rest again; then nothing runs until the next change.
 
 ```
-App.svelte: after each project change, on the design screen with a piece on the avatar ─▶ simulation.live() (starts the cloth if it is off or paused; not after a device error)
-a design made again (setDesignOption, setDesignSize: the same piece IDs, new points) ─▶ the mesh worker meshes the changed pieces
-   ─▶ clothSync (simulation.rs): the same pieces and placements, the seams the same by origin (`same_seams_redrafted`: their points may be others) ─▶ "remesh" / "refabric"
+App.svelte: after each project change, on the design screen with a piece on the avatar ─▶ simulation.live(true) (starts the cloth if it is off or paused; not after a device error; a cloth built again runs, until live(false) on another screen)
+a design made again (setDesignOption, setDetailOption, setDesignSize: the same piece IDs, new points) ─▶ the mesh worker meshes the changed pieces
+   ─▶ clothSync (simulation.rs): the same pieces, made of the same template and details (`Engine::designs_made_of`; the template may give a new placement: `Built::follows`), the seams the same by origin (`same_seams_redrafted`) ─▶ "remesh" / "refabric"
+   ─▶ else (another detail, a man for a woman, a piece that the user moved) ─▶ "rebuild": from the placement
    ─▶ readClothState ─▶ buildCloth ─▶ carry_state(old setup, state, new setup, moved): the cloth goes on from its drape
+      (a remake that opens a seam 30 mm more than before starts from its placement: `opens_seams`)
 another avatar under the same garment (a size sets the avatar's measurements) ─▶ "refabric" too: the kept pieces are pushed out of the new body
 a slider of a number option (ContextToolbar.svelte, LiveSlider) ─ first move ─▶ beginGesture + MeshStore.setCoarse(true) ─▶ engine.setCoarseMeshes: every piece at 2 × its mesh edge length
-   ─ each move ─▶ setDesignOption (live) ─▶ the cloth follows on coarse meshes ─ release (or a key) ─▶ commitGesture (one undo step) + coarse off ─▶ the fine meshes ─▶ the cloth goes on with them
+   ─ each move ─▶ setDesignOption or setDetailOption (live) ─▶ the cloth follows on coarse meshes ─ release (or a key) ─▶ commitGesture (one undo step) + coarse off ─▶ the fine meshes ─▶ the cloth goes on with them
 at rest (RestWatch) ─▶ no animation frame is asked: no GPU step, no cloth worker message, until the next change or a drag
 ```
 
 - **Where a new vertex starts** (`carry_state`, `crates/sim/src/remesh.rs`): in the old pattern it is found in the old mesh by its position, as for an edit (ticket 19). A piece made again by its template has new points in the same order (`Moved::remade`):
   - an option that changes one side (at least half of the points made the same step: a longer sleeve keeps its cap) moves the piece by that step. A vertex outside the old outline goes on in the plane of the nearest old triangle up to `FOLLOW_FROM` (20 mm); from there to `FOLLOW_FULL` (60 mm) it changes over to the nearest old point plus the shape of its first position from that point (the wrap on the avatar).
   - another size (each point made its own step) goes with the outline: mean value coordinates find each new edge on the same edge before, so the drape grows as a whole. With one step per piece, size M to L from a rested drape kept a seam 39.6 mm open.
-- **Coarse meshes** (`Meshes::set_coarse`, `toile_mesher::mesh_inputs_scaled`, `COARSE_SCALE` 2): the seams' edge counts follow (a count 2 × off is out of `KEEP_RATIO`). Not saved, not undone. The T-shirt (long sleeves) has 2 708 vertices at 20 mm, 830–864 coarse.
+- **Coarse meshes** (`Meshes::set_coarse`, `toile_mesher::mesh_inputs_scaled`, `COARSE_SCALE` 2): the seams' edge counts follow (a count 2 × off is out of `KEEP_RATIO`). Not saved, not undone. The T-shirt with long sleeves has 2 800 vertices at 20 mm, 859–920 coarse.
+- **The sliders** are next to every number option, also in the More menu. The toolbar's controls are narrow so that the row, with More, is two rows at 1180 px. A slider's drag never asks to leave the template (ticket 15).
 - **No Simulate in the design editor**: the 3D pane (`simple`) has no Simulate, Pause or Reset, and Shift+Space does nothing there. The test hook has `fromStart()` (back to the first position, running) to measure the rest from the placement.
-- **Numbers.** Frames to rest of the T-shirt, size M, at rest before the change. Chromium: the CPU worker (`ONLY="v2 ticket 04), without WebGPU"`, with `FOLLOW_CASE=sleeves` or `size` for the other two), on the 4-CPU test machine shared with other agents (load average 9–22, 50–200 ms a frame: the seconds vary by 2 × and more between runs, the frames say more).
+- **Numbers.** Frames to rest of the T-shirt of size M (six pieces, 2 198 vertices), at rest before the change; the seams are closed (at most 0.50 mm) at each rest except where the table says. "App": the CPU worker in Chromium (`ONLY="v2 ticket 04), without WebGPU"`, with `FOLLOW_CASE=sleeves` or `size` for two of them), on the 4-CPU test machine shared with other agents (load average 6–9, 49–79 ms a frame: the seconds change between runs, the frames say more). "Native": `tests/follow.rs`.
 
-  | Change | Vertices | From the drape | From the placement |
-  |---|---|---|---|
-  | Body length 60 → 64 cm, Chromium | 2 203 | 145 frames (18.4 s), seam gap 0.49 mm | 221 frames (29.2 s) |
-  | The same, native (`tests/follow.rs`) | 2 203 | 138 frames, 0.49 mm | 216 frames, 0.49 mm |
-  | Size M → L with its avatar, Chromium | 2 176 | 182 frames (33.4 s), 0.49 mm | 192 frames (30.2 s) |
-  | The same, native | 2 176 | 270 frames, 0.48 mm | 180 frames, 0.46 mm |
-  | Short → long sleeves, Chromium | 2 708 | **884 frames (68.6 s), 3.95 mm** | 731 frames (60.3 s) |
-  | The same, native (`--ignored`) | 2 708 | 282 frames, 6.9 mm | 726 frames, 16.0 mm |
+  | Change | From the drape | From the placement |
+  |---|---|---|
+  | Body length 60 → 64 cm, app | 88 frames (7.4 s) | 182 frames (13.7 s) |
+  | Size M → L with its avatar, app | 191 frames (15.0 s) | 213 frames (13.9 s) |
+  | Long sleeves 54 → 64 cm, native | 102 frames | 228 frames |
+  | Neck depth to 10 cm, native | 132 frames | 252 frames |
+  | Neckband 2 → 3 cm, native | 126 frames | 174 frames |
+  | Short sleeves 18 → 24 cm, native | 174 frames | 186 frames |
+  | Short → long sleeves, app | not used | 222 frames (13.7 s) |
+  | Short → long sleeves, native | 444 frames, a seam 1.4 mm open | 216 frames |
 
-  - **Long sleeves do not settle well.** They hang between the arms and the trunk, and their underarm seams stay 4–16 mm open. The frames to rest from the drape change much from run to run: 884 in the table, 2 127 in an earlier run of the same change in Chromium, 288 after a length change first; with WebGPU one run was not at rest in 900 s. So the ticket's times (2 s with WebGPU, 6 s on the CPU path) are **not met**: 884 frames are 14.7 s even at 60 frames a second. The browser checks do not assert this case, because it fails.
-  - From the drape is sooner than from the placement for the body length only. For a size it is about the same or later, and for the sleeves it is later in the app.
-  - No time of a real GPU is measured: SwiftShader runs the GPU solver on the CPU, about 1 s a frame here.
-- **The slider** (WebGPU check, SwiftShader): 2 708 vertices at 20 mm, 830–864 while the sleeve length moves; the fine cloth (2 541 vertices, carried) is back 420–766 ms after the release (three runs; at rest later). The 30 frames a second of a drag are **not measured**: SwiftShader made at least 5 frames in 8.7 s of drag. The main thread had 1 long task (53 ms) in one run and 12 (at most 136 ms) in another, on the busier machine.
+  - **Short → long sleeves is slower than the ticket asks.** 222 frames are 3.7 s at 60 frames a second (2 s asked), and 13.7 s here on the CPU path (6 s asked). From the drape of the short sleeves it is worse, so the cloth starts from its placement.
+  - A woman's drape on the man's body did not come to rest in 2 400 frames, with a seam 79 mm open (native). From the placement he rests after 199 frames.
+  - No time of a real GPU is measured: SwiftShader runs the GPU solver on the CPU, 0.4–1 s a frame here. The seconds "at 60 frames a second" assume a GPU that does a frame in 16.7 ms.
+- **A slider's drag** (WebGPU check, SwiftShader): the fine cloth is back 904 and 1 081 ms after the release in two runs (at rest later). The 30 frames a second of a drag are **not measured**: SwiftShader made at least 7 frames in 4.6 s.
 - **At rest**: for 3 s no animation frame is asked and the cloth does not step (WebGPU), and the cloth worker sends no message (CPU path).
-- **GPU = CPU**: difference 0 after 40 frames of the long-sleeved T-shirt (2 708 vertices). The comparison starts from the first position; from a carried state it is not compared. The solver's code did not change.
-- **Tests.** Native: `crates/sim/tests/follow.rs` (the length change rests sooner from the drape, seams closed; a size goes on with its seams closed; the sleeve change, `--ignored`, about 70 s), `remesh.rs` (`Moved`: the step or the outline), `tests/remesh.rs` (on a larger body the kept pieces are pushed out of it), `simulation.rs` (`moved_pieces` of a piece made again, `same_seams_redrafted`), `meshes.rs` (coarse meshes). App: `live-slider.test.ts`, `simulation.test.ts` (live). Browser (`browser-test-follow.mjs`, `ONLY="v2 ticket 04"`): the WebGPU check and the CPU check above; the v2 01 check now expects the size change to go on from the drape, and the home check expects no Simulate button.
+- **GPU = CPU**: difference 0 after 40 frames of the long-sleeved T-shirt. The comparison starts from the first position; from a carried state it is not compared. The solver's code did not change.
+- **Tests.** Native: `crates/sim/tests/follow.rs` (a longer body rests sooner from the drape; a size and a shorter long sleeve go on with their seams closed; more changes for the table, `--ignored`, about 3 minutes), `remesh.rs` (`Moved`: the step or the outline), `tests/remesh.rs` (on a larger body the kept pieces are pushed out of it), `simulation.rs` (`moved_pieces` of a piece made again, `same_seams_redrafted`, `follows`), `meshes.rs` (coarse meshes). App: `live-slider.test.ts`, `simulation.test.ts` (live), `studio-options.test.ts` (a slider for each number option), `detach.test.ts` (a slider asks nothing). Browser (`browser-test-follow.mjs`, `ONLY="v2 ticket 04"`): the WebGPU check and the CPU check above; the v2 01 check now expects the size change to go on from the drape, and the home check expects no Simulate button.
 
 ## The advanced editor and the template (v2, ticket 15)
 
