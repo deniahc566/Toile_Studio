@@ -131,7 +131,7 @@ body {
 /* ---------- segmented control ---------- */
 .tl-seg { display: inline-flex; align-self: flex-start; padding: 2px; gap: 2px; background: var(--surface-control); border-radius: var(--radius-sm); }
 .tl-seg__item {
-  height: max(calc(var(--tl-h) - 4px), var(--tl-hit)); padding: 0 var(--tl-pad-x); display: inline-flex; align-items: center; gap: var(--space-1);
+  height: max(calc(var(--tl-h) - 4px), var(--tl-hit)); min-width: var(--tl-hit); padding: 0 var(--tl-pad-x); display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
   font: inherit; font-size: var(--tl-label); font-weight: 500; color: var(--ink-muted);
   background: transparent; border: 1px solid transparent; border-radius: calc(var(--radius-sm) - 1px); cursor: pointer;
 }

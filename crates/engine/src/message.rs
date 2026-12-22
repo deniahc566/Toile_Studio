@@ -123,6 +123,7 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.deleteDart",
     "undo.deleteDarts",
     "undo.deleteDartsAndPleats",
+    "undo.deleteBody",
     "undo.deleteFabric",
     "undo.deleteImage",
     "undo.deleteInternalLine",
@@ -157,6 +158,7 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.renamePiece",
     "undo.renamePrint",
     "undo.renameProject",
+    "undo.saveBody",
     "undo.resetSegmentAllowance",
     "undo.setFabric",
     "undo.setFoldLine",
@@ -173,6 +175,7 @@ pub fn keys() -> Vec<&'static str> {
     keys.extend_from_slice(UNDO_LABELS);
     keys.extend_from_slice(crate::document::LOAD_KEYS);
     keys.extend_from_slice(crate::offset::ALLOWANCE_KEYS);
+    keys.extend_from_slice(crate::pattern::PATTERN_KEYS);
     keys.extend_from_slice(crate::fabric::VALUE_KEYS);
     keys.extend_from_slice(crate::measure::KEYS);
     keys.extend_from_slice(crate::mannequin::VALUE_KEYS);

@@ -1,13 +1,14 @@
 <!--
 The File menu: New project, New from template (a design from a garment template, v2 ticket 01), Open project (the dialog of the projects on this device), Open file
 (a .toile file from the file picker), Open sample (a copy of the sample bodice, ticket 16), Export
-project and Export glTF (.glb) of the draped garment, with or without the avatar (ticket 20); both
+project, Export pattern (PDF, v2 ticket 09: a dialog) and Export glTF (.glb) of the draped garment, with or without the avatar (ticket 20); the files
 go to the share sheet on iPad, else to a download.
 App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
 -->
 <script lang="ts">
   import Box from '@lucide/svelte/icons/box';
   import FilePlus from '@lucide/svelte/icons/file-plus';
+  import FileText from '@lucide/svelte/icons/file-text';
   import FileUp from '@lucide/svelte/icons/file-up';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Share from '@lucide/svelte/icons/share';
@@ -21,6 +22,7 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
   import type { ProjectSession } from './projects.svelte.js';
   import { modShortcutLabel } from './shortcuts.js';
   import { errorText, t } from './i18n/i18n.svelte.js';
+  import PatternExportDialog from './studio/PatternExportDialog.svelte';
   import type { ViewportView } from './viewport/viewport-view.svelte.js';
 
   interface Props {
@@ -38,6 +40,7 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
   const project = $derived(engine.snapshot?.project ?? null);
 
   let input: HTMLInputElement | undefined = $state();
+  let patternOpen = $state(false);
 
   /** Opens the file picker. Call it from a click or a key (the browser needs that). */
   function openFile() {
@@ -91,6 +94,7 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
   <MenuItem label={t('file.openSample')} icon={Shirt} disabled={!ready} onSelect={() => projects.openSample('bodice')} />
   <MenuSeparator />
   <MenuItem label={t('file.exportProject')} icon={Share} disabled={!ready || !project} onSelect={exportProject} />
+  <MenuItem label={t('file.exportPattern')} icon={FileText} disabled={!ready || !project} onSelect={() => (patternOpen = true)} />
   <MenuItem label={t('file.exportGltf')} icon={Box} disabled={!ready || !canExportGltf} onSelect={() => void exportGltf(false)} />
   <MenuItem label={t('file.exportGltfAvatar')} icon={Box} disabled={!ready || !canExportGltf} onSelect={() => void exportGltf(true)} />
 </Menu>
@@ -99,3 +103,4 @@ App.svelte has the keys (Mod+N, Mod+O); `dialogOpen` is bindable for Mod+O.
 <input bind:this={input} type="file" accept=".toile" hidden onchange={onFileChange} data-testid="open-file-input" />
 
 <OpenProjectDialog bind:open={dialogOpen} {projects} onOpenFile={openFile} />
+<PatternExportDialog bind:open={patternOpen} {engine} />

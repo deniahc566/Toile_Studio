@@ -1,7 +1,7 @@
 // The engine as the UI sees it. The UI reads `snapshot` and changes the project only with
 // `dispatch(command)`. The engine runs on the main thread, so dispatch is synchronous.
 import { toast } from '@toile/ui';
-import type { Command, SampleNames, Snapshot } from './generated/toile_web.js';
+import type { Command, Pattern, SampleNames, Snapshot } from './generated/toile_web.js';
 import { errorText, t } from './i18n/i18n.svelte.js';
 import { removedFoldsMessage } from './fold/fold.js';
 import { removedSeamsMessage } from './seams.svelte.js';
@@ -19,6 +19,8 @@ export interface EngineCore {
   load(bytes: Uint8Array): Snapshot;
   /** The .toile file of a sample project (`toile_engine::sample`) with these names, or undefined if there is no sample with this key. */
   sample(key: string, names: SampleNames): Uint8Array | undefined;
+  /** The pieces to print (v2 ticket 09): each live design at the given sizes of its size chart, or at its own size (null). Changes nothing. Throws an Error (`key`, `values`). */
+  patternData(sizes?: string[] | null): Pattern;
 }
 
 export type EngineStatus = 'loading' | 'ready' | 'failed';

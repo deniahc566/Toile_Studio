@@ -2,6 +2,7 @@
   "format": "toile-size-chart",
   "formatVersion": 1,
   "id": "vn-women",
+  "kind": "female",
   "sizes": ["S", "M", "L", "XL"],
   "default": "M",
   "sources": {
@@ -57,6 +58,30 @@
       "M": {"value": 54, "source": {"ref": "assumed", "note": "1 cm a size"}},
       "L": {"value": 55, "source": {"ref": "assumed", "note": "1 cm a size"}},
       "XL": {"value": 56, "source": {"ref": "assumed", "note": "1 cm a size"}}
+    },
+    "underBust": {
+      "S": {"value": 70, "source": {"ref": "assumed", "note": "a bra band size a step (70, 75, 80, 85: the band sizes that VN shops commonly give S–XL); no source reached"}},
+      "M": {"value": 75, "source": {"ref": "assumed", "note": "a bra band size a step (70, 75, 80, 85: the band sizes that VN shops commonly give S–XL); no source reached"}},
+      "L": {"value": 80, "source": {"ref": "assumed", "note": "a bra band size a step (70, 75, 80, 85: the band sizes that VN shops commonly give S–XL); no source reached"}},
+      "XL": {"value": 85, "source": {"ref": "assumed", "note": "a bra band size a step (70, 75, 80, 85: the band sizes that VN shops commonly give S–XL); no source reached"}}
+    },
+    "upperArm": {
+      "S": {"value": 25, "source": {"ref": "assumed", "note": "about 30 % of the bust; no source reached"}},
+      "M": {"value": 26, "source": {"ref": "assumed", "note": "about 30 % of the bust; no source reached"}},
+      "L": {"value": 27.5, "source": {"ref": "assumed", "note": "about 30 % of the bust; no source reached"}},
+      "XL": {"value": 29, "source": {"ref": "assumed", "note": "about 30 % of the bust; no source reached"}}
+    },
+    "thigh": {
+      "S": {"value": 50, "source": {"ref": "assumed", "note": "about 56 % of the hip; no source reached"}},
+      "M": {"value": 52, "source": {"ref": "assumed", "note": "about 56 % of the hip; no source reached"}},
+      "L": {"value": 54.5, "source": {"ref": "assumed", "note": "about 56 % of the hip; no source reached"}},
+      "XL": {"value": 57, "source": {"ref": "assumed", "note": "about 56 % of the hip; no source reached"}}
+    },
+    "crotchHeight": {
+      "S": {"value": 70.5, "source": {"ref": "assumed", "note": "about 45 % of the height; no source reached"}},
+      "M": {"value": 73, "source": {"ref": "assumed", "note": "about 45 % of the height; no source reached"}},
+      "L": {"value": 74, "source": {"ref": "assumed", "note": "about 45 % of the height; no source reached"}},
+      "XL": {"value": 75, "source": {"ref": "assumed", "note": "about 45 % of the height; no source reached"}}
     }
   }
 }

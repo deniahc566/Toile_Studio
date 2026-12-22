@@ -67,6 +67,8 @@ export interface DesignTemplate {
 /** A size chart: its sizes, from small to large, and the default size. */
 export interface SizeChart {
   id: string;
+  /** The kind of body of its sizes (v2 ticket 02). */
+  kind: BodyKind;
   sizes: string[];
   default: string;
 }
@@ -85,6 +87,7 @@ struct TemplateInfo<'a> {
 #[derive(Serialize)]
 struct ChartInfo<'a> {
     id: &'a str,
+    kind: toile_avatar::BodyKind,
     sizes: &'a [String],
     default: &'a str,
 }
@@ -116,9 +119,18 @@ pub fn size_charts_js() -> Result<JsValue, JsError> {
         .iter()
         .map(|c| ChartInfo {
             id: &c.id,
+            kind: c.kind,
             sizes: &c.sizes,
             default: &c.default,
         })
         .collect();
     to_js(&list)
+}
+
+/// The body of a size of a built-in size chart, cm (v2 ticket 02: the Model tab's presets), or
+/// `null` if there is no such size.
+#[wasm_bindgen(js_name = chartBody, unchecked_return_type = "Mannequin | null")]
+pub fn chart_body(chart: &str, size: &str) -> Result<JsValue, JsError> {
+    let body = toile_engine::template::size_chart(chart).and_then(|c| c.measurements(size));
+    to_js(&body)
 }

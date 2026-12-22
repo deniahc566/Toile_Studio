@@ -3,7 +3,7 @@
 //!
 //! ```json
 //! {
-//!   "format": "toile-size-chart", "formatVersion": 1, "id": "vn-women",
+//!   "format": "toile-size-chart", "formatVersion": 1, "id": "vn-women", "kind": "female",
 //!   "sizes": ["S", "M", "L", "XL"], "default": "M",
 //!   "sources": { "shop": { "title": "…", "url": "…", "reached": "…" } },
 //!   "values": {
@@ -12,14 +12,17 @@
 //! }
 //! ```
 //!
-//! Every size has a value for every measurement (`Measurement::ALL`), in the measurement's range.
+//! Every size has a value for every measurement of its kind (`BodyKind::measurements`: the men's
+//! chart has no under-bust), in the measurement's range
+//! and plausible for the size's body (`Measurements::check`). `kind`: the body kind of its sizes
+//! (v2 ticket 02; "female" if the chart does not say).
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use serde::Serialize;
 use serde_json::Value;
-use toile_avatar::{Measurement, Measurements};
+use toile_avatar::{BodyKind, Measurement, Measurements};
 
 use super::{
     Fields, Source, SourceRef, TemplateError, format_error, invalid, parse_sources, source_ref,
@@ -28,7 +31,10 @@ use super::{
 /// The `format` of a size chart file.
 pub const SIZE_CHART_FORMAT: &str = "toile-size-chart";
 
-const BUILT_IN: &[&str] = &[include_str!("../../templates/size-chart-vn-women.json")];
+const BUILT_IN: &[&str] = &[
+    include_str!("../../templates/size-chart-vn-women.json"),
+    include_str!("../../templates/size-chart-vn-men.json"),
+];
 
 /// One value of a size chart: cm, with its source.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -41,6 +47,8 @@ pub struct SizeValue {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SizeChart {
     pub id: String,
+    /// The kind of body of its sizes.
+    pub kind: BodyKind,
     pub sizes: Vec<String>,
     pub default: String,
     pub sources: BTreeMap<String, Source>,
@@ -85,6 +93,15 @@ impl SizeChart {
             ));
         }
         let id = root.string("id")?.to_owned();
+        let kind = match root.optional_string("kind")? {
+            None => BodyKind::Female,
+            Some(name) => BodyKind::from_name(name).ok_or_else(|| {
+                invalid(
+                    "kind",
+                    format!("'{name}' is not a body kind (female, male)"),
+                )
+            })?,
+        };
         let mut sizes = Vec::new();
         for (i, size) in root.array("sizes")?.iter().enumerate() {
             let size = size
@@ -112,7 +129,7 @@ impl SizeChart {
         let sources = parse_sources(root.optional("sources"), "sources")?;
         let table = Fields::object(root.get("values")?, "values")?;
         let mut values: Vec<BTreeMap<&'static str, SizeValue>> = vec![BTreeMap::new(); sizes.len()];
-        for measurement in Measurement::ALL {
+        for measurement in kind.measurements() {
             let name = measurement.name();
             let at = format!("values.{name}");
             let row = Fields::object(table.get(name)?, &at)?;
@@ -138,33 +155,68 @@ impl SizeChart {
             let names: Vec<&str> = sizes.iter().map(String::as_str).collect();
             row.no_other(&names)?;
         }
-        let names: Vec<&str> = Measurement::ALL.iter().map(|m| m.name()).collect();
+        let names: Vec<&str> = kind.measurements().map(|m| m.name()).collect();
         table.no_other(&names)?;
         root.no_other(&[
             "format",
             "formatVersion",
             "id",
+            "kind",
             "sizes",
             "default",
             "sources",
             "values",
         ])?;
-        Ok(SizeChart {
+        let chart = SizeChart {
             id,
+            kind,
             sizes,
             default,
             sources,
             values,
-        })
+        };
+        for size in &chart.sizes {
+            let body = chart.measurements(size).expect("a size of the chart");
+            if let Err(error) = body.check() {
+                return Err(invalid(
+                    format!("values.{}.{size}", error.measurement.name()),
+                    format!("not plausible for this size's body: {error}"),
+                ));
+            }
+        }
+        Ok(chart)
     }
 
     /// The body measurements of a size, or `None` if the chart has no such size.
     pub fn measurements(&self, size: &str) -> Option<Measurements> {
         let index = self.sizes.iter().position(|s| s == size)?;
-        let mut out = Measurements::DEFAULT;
-        for measurement in Measurement::ALL {
-            out.set(measurement, self.values[index][measurement.name()].value);
+        let mut out = Measurements {
+            kind: self.kind,
+            ..self.kind.default_body()
+        };
+        for measurement in self.kind.measurements() {
+            out.set_value(measurement, self.values[index][measurement.name()].value);
         }
         Some(out)
+    }
+
+    /// How a detail follows its main measurement in this chart: the straight line through its
+    /// sizes (least squares) against the main measurement of its band
+    /// (`Measurement::band`): `(main, value at 0, change per cm)`.
+    pub fn link(&self, detail: Measurement) -> (Measurement, f64, f64) {
+        let main = detail.band(self.kind).main;
+        let points: Vec<(f64, f64)> = self
+            .values
+            .iter()
+            .map(|v| (v[main.name()].value, v[detail.name()].value))
+            .collect();
+        let n = points.len() as f64;
+        let (mx, my) = points
+            .iter()
+            .fold((0.0, 0.0), |(a, b), (x, y)| (a + x / n, b + y / n));
+        let sxx: f64 = points.iter().map(|(x, _)| (x - mx) * (x - mx)).sum();
+        let sxy: f64 = points.iter().map(|(x, y)| (x - mx) * (y - my)).sum();
+        let slope = if sxx > 0.0 { sxy / sxx } else { 0.0 };
+        (main, my - slope * mx, slope)
     }
 }

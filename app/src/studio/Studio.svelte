@@ -164,11 +164,11 @@ editor shows the same project.
       <span class="label">{t('studio.advanced')}</span>
     </Button>
     <SettingsMenu {settings} persistence={projects.persistence} onExport={project ? () => projects.exportProject() : null} />
-    <ExportMenu {projects} name={project?.name ?? null} viewport={viewportView} {canExportModel} disabled={engine.status !== 'ready'} />
+    <ExportMenu {engine} {projects} name={project?.name ?? null} viewport={viewportView} {canExportModel} disabled={engine.status !== 'ready'} />
   </header>
 
   <div class="body">
-    <Library bind:tab={libraryTab} {engine} {editor} {onTemplate} />
+    <Library bind:tab={libraryTab} {engine} {editor} {onTemplate} shownBody={viewportView.mannequin} measuredBody={viewportView.measured} />
     <main class="work">
       {#if subject}
         <ContextToolbar {subject} ondeselect={() => editor.clearSelection()}>

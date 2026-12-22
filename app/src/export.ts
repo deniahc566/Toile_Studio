@@ -20,6 +20,9 @@ export function projectFileName(name: string, extension = 'toile'): string {
 /** The MIME type of a glTF binary file. */
 export const GLB_TYPE = 'model/gltf-binary';
 
+/** The MIME type of a PDF file. */
+export const PDF_TYPE = 'application/pdf';
+
 export type ExportResult = 'shared' | 'downloaded' | 'cancelled';
 
 /**
@@ -42,6 +45,16 @@ export async function exportGlbFile(
   win: Window = window,
 ): Promise<ExportResult> {
   const file = new File([bytes as Uint8Array<ArrayBuffer>], projectFileName(projectName, 'glb'), { type: GLB_TYPE });
+  return giveFile(file, win);
+}
+
+/** The pattern PDF ("Front bodice.pdf"), shared or downloaded like the project. */
+export async function exportPdfFile(
+  bytes: Uint8Array,
+  projectName: string,
+  win: Window = window,
+): Promise<ExportResult> {
+  const file = new File([bytes as Uint8Array<ArrayBuffer>], projectFileName(projectName, 'pdf'), { type: PDF_TYPE });
   return giveFile(file, win);
 }
 

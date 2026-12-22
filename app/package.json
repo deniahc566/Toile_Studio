@@ -30,6 +30,7 @@
     "axe-core": "4.14.1",
     "gltf-validator": "2.0.0-dev.3.10",
     "jsdom": "31.0.1",
+    "pdfjs-dist": "6.5.438",
     "svelte": "5.59.2",
     "svelte-check": "4.7.9",
     "typescript": "6.0.3",

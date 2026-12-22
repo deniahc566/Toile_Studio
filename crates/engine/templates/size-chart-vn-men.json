@@ -1,0 +1,84 @@
+{
+  "format": "toile-size-chart",
+  "formatVersion": 1,
+  "id": "vn-men",
+  "kind": "male",
+  "sizes": ["S", "M", "L", "XL"],
+  "default": "M",
+  "sources": {
+    "shopeeMen": {"title": "Bảng size quần áo nam (Shopee)", "url": "https://shopee.vn/blog/bang-size-quan-ao-nam/", "reached": "2026-12-22: read in a web search summary; the page itself was not opened (shopee.vn was not reachable from the session)"},
+    "shopeeShirt": {"title": "Bảng size áo sơ mi nam (Shopee)", "url": "https://shopee.vn/blog/bang-size-ao-so-mi-nam/", "reached": "2026-12-22: read in a web search summary; the page itself was not opened (shopee.vn was not reachable from the session)"},
+    "shopeeTee": {"title": "Size áo nam (Shopee)", "url": "https://shopee.vn/blog/size-ao-nam/", "reached": "2026-12-22: read in a web search summary; the page itself was not opened (shopee.vn was not reachable from the session)"},
+    "shopeeCoat": {"title": "Size áo khoác nam (Shopee)", "url": "https://shopee.vn/blog/size-ao-khoac-nam/", "reached": "2026-12-22: read in a web search summary; the page itself was not opened (shopee.vn was not reachable from the session)"},
+    "shopeeSuit": {"title": "Size áo vest nam (Shopee)", "url": "https://shopee.vn/blog/size-ao-vest-nam", "reached": "2026-12-22: read in a web search summary; the page itself was not opened (shopee.vn was not reachable from the session)"},
+    "muji": {"title": "Bảng kích cỡ trang phục nam (MUJI Việt Nam)", "url": "https://www.muji.com/vn/sizeguide_men.html", "reached": "2026-12-22: read in a web search summary; the page itself was not opened"}
+  },
+  "values": {
+    "height": {
+      "S": {"value": 162.5, "source": {"ref": "shopeeMen", "note": "S: 160–165 cm, the middle"}},
+      "M": {"value": 167.5, "source": {"ref": "shopeeMen", "note": "M: 165–170 cm, the middle"}},
+      "L": {"value": 172.5, "source": {"ref": "shopeeTee", "note": "L: 170–175 cm, the middle"}},
+      "XL": {"value": 177.5, "source": {"ref": "shopeeCoat", "note": "XL: 175–180 cm, the middle (a coat table)"}}
+    },
+    "bust": {
+      "S": {"value": 90, "source": {"ref": "shopeeMen", "note": "S: 88–92 cm, the middle"}},
+      "M": {"value": 94, "source": {"ref": "shopeeMen", "note": "M: 92–96 cm, the middle"}},
+      "L": {"value": 98, "source": {"ref": "shopeeShirt", "note": "L: 96–100 cm, the middle"}},
+      "XL": {"value": 103, "source": {"ref": "shopeeShirt", "note": "XL: 100–106 cm, the middle"}}
+    },
+    "waist": {
+      "S": {"value": 73, "source": {"ref": "shopeeMen", "note": "S: 70–76 cm, the middle"}},
+      "M": {"value": 79, "source": {"ref": "shopeeMen", "note": "M: 76–82 cm, the middle"}},
+      "L": {"value": 85, "source": {"ref": "shopeeSuit", "note": "L: 82–88 cm, the middle (a suit table)"}},
+      "XL": {"value": 91, "source": {"ref": "shopeeSuit", "note": "XL: 88–94 cm, the middle (a suit table)"}}
+    },
+    "hip": {
+      "S": {"value": 92, "source": {"ref": "assumed", "note": "about the chest + 2 cm; no men's hip table reached"}},
+      "M": {"value": 96, "source": {"ref": "assumed", "note": "about the chest + 2 cm; no men's hip table reached"}},
+      "L": {"value": 100, "source": {"ref": "assumed", "note": "about the chest + 2 cm; no men's hip table reached"}},
+      "XL": {"value": 105, "source": {"ref": "assumed", "note": "about the chest + 2 cm; no men's hip table reached"}}
+    },
+    "neck": {
+      "S": {"value": 34.5, "source": {"ref": "shopeeShirt", "note": "collar S: 36–37 cm, the middle, less the 2 cm that MUJI adds to the neck (assumed)"}},
+      "M": {"value": 36.5, "source": {"ref": "shopeeShirt", "note": "collar M: 38–39 cm, the middle, less 2 cm (MUJI; assumed)"}},
+      "L": {"value": 38.5, "source": {"ref": "shopeeShirt", "note": "collar L: 40–41 cm, the middle, less 2 cm (MUJI; assumed)"}},
+      "XL": {"value": 40.5, "source": {"ref": "shopeeShirt", "note": "collar XL: 42–43 cm, the middle, less 2 cm (MUJI; assumed)"}}
+    },
+    "shoulder": {
+      "S": {"value": 41.5, "source": {"ref": "assumed", "note": "1.5 cm a size; no source reached"}},
+      "M": {"value": 43, "source": {"ref": "assumed", "note": "1.5 cm a size; no source reached"}},
+      "L": {"value": 44.5, "source": {"ref": "assumed", "note": "1.5 cm a size; no source reached"}},
+      "XL": {"value": 46, "source": {"ref": "assumed", "note": "1.5 cm a size; no source reached"}}
+    },
+    "backLength": {
+      "S": {"value": 44, "source": {"ref": "assumed", "note": "1 cm a size; no source reached"}},
+      "M": {"value": 45, "source": {"ref": "assumed", "note": "1 cm a size; no source reached"}},
+      "L": {"value": 46, "source": {"ref": "assumed", "note": "1 cm a size; no source reached"}},
+      "XL": {"value": 47, "source": {"ref": "assumed", "note": "1 cm a size; no source reached"}}
+    },
+    "armLength": {
+      "S": {"value": 58.5, "source": {"ref": "assumed", "note": "about 36 % of the height; no source reached"}},
+      "M": {"value": 60.5, "source": {"ref": "assumed", "note": "about 36 % of the height; no source reached"}},
+      "L": {"value": 62, "source": {"ref": "assumed", "note": "about 36 % of the height; no source reached"}},
+      "XL": {"value": 64, "source": {"ref": "assumed", "note": "about 36 % of the height; no source reached"}}
+    },
+    "upperArm": {
+      "S": {"value": 28, "source": {"ref": "assumed", "note": "about 31 % of the chest; no source reached"}},
+      "M": {"value": 29.5, "source": {"ref": "assumed", "note": "about 31 % of the chest; no source reached"}},
+      "L": {"value": 31, "source": {"ref": "assumed", "note": "about 31 % of the chest; no source reached"}},
+      "XL": {"value": 33, "source": {"ref": "assumed", "note": "about 31 % of the chest; no source reached"}}
+    },
+    "thigh": {
+      "S": {"value": 52, "source": {"ref": "assumed", "note": "about 56 % of the hip; no source reached"}},
+      "M": {"value": 55, "source": {"ref": "assumed", "note": "about 56 % of the hip; no source reached"}},
+      "L": {"value": 57, "source": {"ref": "assumed", "note": "about 56 % of the hip; no source reached"}},
+      "XL": {"value": 60, "source": {"ref": "assumed", "note": "about 56 % of the hip; no source reached"}}
+    },
+    "crotchHeight": {
+      "S": {"value": 74, "source": {"ref": "assumed", "note": "about 45.5 % of the height; no source reached"}},
+      "M": {"value": 76, "source": {"ref": "assumed", "note": "about 45.5 % of the height; no source reached"}},
+      "L": {"value": 78.5, "source": {"ref": "assumed", "note": "about 45.5 % of the height; no source reached"}},
+      "XL": {"value": 81, "source": {"ref": "assumed", "note": "about 45.5 % of the height; no source reached"}}
+    }
+  }
+}

@@ -18,6 +18,7 @@ const SIZES = {
 };
 const CANVAS_3D = '.view[data-view="3d"] canvas';
 const CANVAS_2D = '.view[data-view="pattern"] canvas';
+const point = (state, key) => state.points.find((p) => p.key === key);
 
 export async function homeChecks(h) {
   const { check, browser, url, axe, shot } = h;
@@ -254,7 +255,7 @@ export async function homeChecks(h) {
     // Export lists the formats that exist now.
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     const items = (await page.getByRole('menu').getByRole('menuitem').allInnerTexts()).map((text) => text.split('\n')[0].trim());
-    assert.deepEqual(items, ['Export project file (.toile)', 'Export 3D model (.glb)', 'Export 3D model with avatar (.glb)']);
+    assert.deepEqual(items, ['Export pattern (PDF)', 'Export project file (.toile)', 'Export 3D model (.glb)', 'Export 3D model with avatar (.glb)']);
     await axe(page, 'the Export menu');
     await shot(page, 'design-en-export');
     await page.keyboard.press('Escape');
@@ -269,6 +270,159 @@ export async function homeChecks(h) {
     // The Blank pattern card starts an empty project in the advanced editor.
     await page.locator('[data-template="blank"]').click();
     await page.waitForFunction(() => [...document.querySelectorAll('footer .tl-statusbar > *')].some((item) => item.textContent?.trim() === '0 pieces'));
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Model tab (v2 ticket 02): the T-shirt design keeps its body; a size of the chart and each measurement make the avatar again (its body measures them) and draft the pieces in one undo step; the details follow the main measurements, a set detail stays with a mark and a reset; Save as my body; a reload keeps them; axe', async () => {
+    const { context, page, problems } = await openHome({ viewport: SIZES.laptop });
+    await openDesign(page, false, 'tshirt');
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 20_000 });
+    const avatarKey = () => page.locator(CANVAS_3D).getAttribute('data-mannequin');
+    const waitForKey = (key) => page.waitForFunction(([sel, k]) => document.querySelector(sel)?.dataset.mannequin === k, [CANVAS_3D, key], { timeout: 60_000 });
+    const state = () => page.evaluate(() => window.__toileAvatar.state());
+    const times = () => page.evaluate(() => window.__toileAvatar.times());
+    const undo = () => page.getByRole('button', { name: 'Undo', exact: true }).click();
+    const redo = () => page.getByRole('button', { name: 'Redo', exact: true }).click();
+    // The design's size M is the avatar's body.
+    await waitForKey('162.5,88,70,94');
+    await page.getByRole('toolbar', { name: 'Library' }).getByRole('radio', { name: 'Avatar' }).click();
+    const panel = page.locator('.library .panel');
+    const field = (name) => panel.getByRole('spinbutton', { name, exact: true });
+    const setField = async (name, value) => {
+      await field(name).fill(String(value));
+      await field(name).press('Enter');
+    };
+    assert.equal(await panel.getByRole('radio', { name: 'M', exact: true }).getAttribute('aria-checked'), 'true');
+    assert.equal(await panel.getByRole('radio', { name: 'Female' }).getAttribute('aria-checked'), 'true');
+    await axe(page, 'the Model tab');
+
+    // Size S: the avatar of S (made in the worker), its body measures the chart, as one undo step.
+    await panel.getByRole('radio', { name: 'S', exact: true }).click();
+    await waitForKey('157,83,65,89');
+    // One undo step: the design's size and its body go back together.
+    await undo();
+    await waitForKey('162.5,88,70,94');
+    assert.equal(await panel.getByRole('radio', { name: 'M', exact: true }).getAttribute('aria-checked'), 'true');
+    await redo();
+    await waitForKey('157,83,65,89');
+    const small = await state();
+    for (const [name, value] of Object.entries({ bust: 83, waist: 65, hip: 89, neck: 32, shoulder: 35, backLength: 36, armLength: 53, underBust: 70, upperArm: 25, thigh: 50, crotchHeight: 70.5 })) {
+      assert.ok(Math.abs(small.measured[name] - value) < 0.25, `size S: the body's ${name} is ${small.measured[name]} cm, not ${value}`);
+    }
+    const timing = await times();
+    console.log(`      avatar worker (size S): shape, points and measurements ${timing.shape.toFixed(0)} ms, mesh ${timing.mesh.toFixed(0)} ms`);
+
+    // The bust: the neck and the shoulders follow it (linked), the arm length does not.
+    await setField('Avatar bust', 90);
+    await waitForKey('157,90,65,89');
+    const larger = await state();
+    assert.ok(larger.mannequin.neck > small.mannequin.neck && larger.mannequin.shoulder > small.mannequin.shoulder, 'the neck and the shoulders follow the bust');
+    assert.equal(larger.mannequin.armLength, small.mannequin.armLength);
+    assert.ok(Math.abs(larger.measured.bust - 90) < 0.25, `the body's bust is ${larger.measured.bust} cm`);
+    assert.equal(await panel.getByRole('radio', { name: 'S', exact: true }).getAttribute('aria-checked'), 'false', 'a body of its own, not size S');
+    await undo();
+    await waitForKey('157,83,65,89');
+    await redo();
+    await waitForKey('157,90,65,89');
+
+    // A detail: set, it stays when the bust changes again, with its mark; the reset links it again.
+    await panel.getByText('More measurements').click();
+    await setField('Avatar arm length', 57);
+    await page.waitForFunction(() => window.__toileAvatar.state()?.mannequin.armLength === 57, null, { timeout: 60_000 });
+    await panel.getByText('Set by you').waitFor();
+    const longer = await state();
+    assert.ok(Math.abs(longer.measured.armLength - 57) < 0.25, `the body's arm length is ${longer.measured.armLength} cm`);
+    assert.ok(point(longer, 'arm-left').y < point(larger, 'arm-left').y, 'the arm point goes down with a longer arm');
+    await setField('Avatar bust', 92);
+    await waitForKey('157,92,65,89');
+    assert.equal((await state()).mannequin.armLength, 57, 'a set detail stays');
+    await axe(page, 'the Model tab with the details');
+    await shot(page, 'design-en-model-tab');
+    await panel.getByRole('button', { name: 'Link Arm length to the main measurements again' }).click();
+    await page.waitForFunction(() => window.__toileAvatar.state()?.mannequin.armLength !== 57, null, { timeout: 60_000 });
+    assert.equal(await panel.getByText('Set by you').count(), 0);
+
+    // Save as my body: kept in the project; size L, then the saved body again.
+    await panel.getByRole('textbox', { name: 'Name of the body' }).fill('Lan');
+    await panel.getByRole('button', { name: 'Save as my body' }).click();
+    await panel.getByRole('button', { name: 'Lan', exact: true }).waitFor();
+    await undo();
+    await panel.getByRole('button', { name: 'Lan', exact: true }).waitFor({ state: 'detached' });
+    await redo();
+    await panel.getByRole('button', { name: 'Lan', exact: true }).waitFor();
+    const lan = (await state()).mannequin;
+    await panel.getByRole('radio', { name: 'L', exact: true }).click();
+    await waitForKey('165,92.5,74.5,98');
+    await panel.getByRole('button', { name: 'Lan', exact: true }).click();
+    await waitForKey(`${lan.height},${lan.bust},${lan.waist},${lan.hip}`);
+    assert.equal(await panel.getByRole('button', { name: 'Lan', exact: true }).getAttribute('aria-pressed'), 'true');
+
+    // A reload keeps the design's body and the saved body.
+    // The autosave (if the editor shows its state, until it says Saved).
+    await page.waitForFunction(() => (document.querySelector('[data-testid="save-state"]')?.textContent ?? 'Saved') === 'Saved', null, { timeout: 10_000 });
+    await page.waitForTimeout(1000);
+    await page.reload();
+    await page.getByTestId('studio').waitFor();
+    await waitForKey(`${lan.height},${lan.bust},${lan.waist},${lan.hip}`);
+    await page.getByRole('toolbar', { name: 'Library' }).getByRole('radio', { name: 'Avatar' }).click();
+    await panel.getByRole('button', { name: 'Lan', exact: true }).waitFor();
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Male body (v2 ticket 16): the Model tab chooses Male (men\'s M, a chest, no under-bust), one undo step; the avatar is made in the worker and measures the chart; Simulate drapes the T-shirt on it: at rest, seams closed, no vertex inside the body, the GPU matches the CPU', async () => {
+    const { context, page, problems } = await openHome({ viewport: SIZES.laptop });
+    await openDesign(page, false, 'tshirt');
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 20_000 });
+    const waitForKey = (key) => page.waitForFunction(([sel, k]) => document.querySelector(sel)?.dataset.mannequin === k, [CANVAS_3D, key], { timeout: 60_000 });
+    const state = () => page.evaluate(() => window.__toileAvatar.state());
+    const simulation = (name) => page.evaluate((n) => window.__toileSimulation[n](), name);
+    const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
+    await waitForKey('162.5,88,70,94');
+    await page.getByRole('toolbar', { name: 'Library' }).getByRole('radio', { name: 'Avatar' }).click();
+    const panel = page.locator('.library .panel');
+    assert.equal(await panel.getByRole('radio', { name: 'Male', exact: true }).getAttribute('aria-checked'), 'false');
+    // Male: the men's chart, size M (the same size), the avatar of the male body.
+    await panel.getByRole('radio', { name: 'Male', exact: true }).click();
+    await waitForKey('167.5,94,79,96');
+    assert.equal(await panel.getByRole('radio', { name: 'M', exact: true }).getAttribute('aria-checked'), 'true');
+    assert.equal(await panel.getByRole('radio', { name: 'Male', exact: true }).getAttribute('aria-checked'), 'true');
+    await page.waitForFunction(() => window.__toileAvatar.state()?.mannequin.kind === 'male', null, { timeout: 60_000 });
+    const man = await state();
+    for (const [name, value] of Object.entries({ height: 167.5, bust: 94, waist: 79, hip: 96, neck: 36.5, shoulder: 43, backLength: 45, armLength: 60.5, upperArm: 29.5, thigh: 55, crotchHeight: 76 })) {
+      assert.ok(Math.abs(man.measured[name] - value) < 0.25 || (name === 'shoulder' && man.measured[name] > value), `the male body's ${name} is ${man.measured[name]} cm, not ${value}`);
+    }
+    const timing = await page.evaluate(() => window.__toileAvatar.times());
+    console.log(`      avatar worker (male M): shape, points and measurements ${timing.shape.toFixed(0)} ms, mesh ${timing.mesh.toFixed(0)} ms`);
+    // The chest, and no under-bust.
+    assert.ok(await panel.getByRole('spinbutton', { name: 'Avatar chest', exact: true }).isVisible());
+    assert.equal(await panel.getByRole('spinbutton', { name: 'Avatar bust', exact: true }).count(), 0);
+    await panel.getByText('More measurements').click();
+    assert.equal(await panel.getByRole('spinbutton', { name: 'Avatar under-bust', exact: true }).count(), 0);
+    await shot(page, 'design-en-male-model-tab');
+    await axe(page, 'the Model tab, male');
+    // One undo step: the woman's M back; redo: the man's.
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await waitForKey('162.5,88,70,94');
+    assert.equal(await panel.getByRole('radio', { name: 'Female', exact: true }).getAttribute('aria-checked'), 'true');
+    await page.getByRole('button', { name: 'Redo', exact: true }).click();
+    await waitForKey('167.5,94,79,96');
+
+    // The T-shirt at men's M on the male body M rests with the seams closed and no vertex inside.
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.simulation === 'rest', CANVAS_3D, { timeout: 600_000 });
+    const [info, seams, contact] = [await simulation('info'), await simulation('seams'), await simulation('contact')];
+    console.log(`      men's M on the male body M: at rest after ${info.frames} frames, ${info.vertices} vertices; seam gap max ${mm(seams.maxGap)}; nearest to the body ${mm(contact.body)}, ${contact.touching} vertices touch`);
+    assert.ok(seams.maxGap < 1e-3, `a seam is ${mm(seams.maxGap)} open`);
+    assert.ok(contact.touching >= 10, `${contact.touching} vertices touch the body`);
+    assert.ok(contact.body > 0, `a vertex is ${mm(-contact.body)} inside the body`);
+    await page.locator(CANVAS_3D).focus();
+    await page.keyboard.press('1');
+    await shot(page, 'design-en-male-rest');
+    const result = await page.evaluate(() => window.__toileSimulation.compare(40));
+    console.log(`      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference.toExponential(2)} m, max move ${(result.maxMove * 1000).toFixed(1)} mm`);
+    assert.ok(result.maxDifference < 1e-4, `max difference ${result.maxDifference} m`);
     assert.deepEqual(problems, []);
     await context.close();
   });
