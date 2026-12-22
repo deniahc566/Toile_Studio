@@ -51,12 +51,10 @@ pub(crate) struct Project {
     pub(crate) prints: Vec<crate::print::Print>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) logos: Vec<crate::print::Logo>,
-    /// The colorways and the active one (v2 ticket 11, `colorway.rs`). They move to the design of
-    /// v2 ticket 01 when it exists.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) colorways: Vec<crate::colorway::Colorway>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) colorway: Option<crate::id::ColorwayId>,
+    /// The colorways and the active one of a project without designs (v2 ticket 11,
+    /// `colorway.rs`; v2 ticket 12: each design has its own).
+    #[serde(flatten)]
+    pub(crate) looks: crate::colorway::Colorways,
     /// The trims (v2 ticket 17, `trim.rs`), in the order they were made.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) trims: Vec<crate::trim::Trim>,
@@ -81,8 +79,7 @@ impl Project {
             images: Vec::new(),
             prints: Vec::new(),
             logos: Vec::new(),
-            colorways: Vec::new(),
-            colorway: None,
+            looks: Default::default(),
             trims: Vec::new(),
             shown: None,
         }
@@ -115,6 +112,10 @@ impl Project {
                 | Command::SetDesignDetail { .. }
                 | Command::SetDetailOption { .. }
                 | Command::SetDesignTrim { .. }
+                | Command::DuplicateDesign { .. }
+                | Command::RenameDesign { .. }
+                | Command::MoveDesign { .. }
+                | Command::DeleteDesign { .. }
         );
         // The pieces and seams before the command (cheap: shared pieces), to see whether it
         // edits a design's pieces (`design.rs`).
@@ -146,6 +147,11 @@ impl Project {
             | Command::SetDesignDetail { .. }
             | Command::SetDetailOption { .. }
             | Command::SetDesignTrim { .. }) => self.apply_design(design, ids),
+            // The collection (v2 ticket 12): collection.rs.
+            collection @ (Command::DuplicateDesign { .. }
+            | Command::RenameDesign { .. }
+            | Command::MoveDesign { .. }
+            | Command::DeleteDesign { .. }) => self.apply_collection(collection, ids),
             // Trims (v2 ticket 17): trim.rs.
             trim @ (Command::AddTrim { .. }
             | Command::SetTrim { .. }
@@ -321,7 +327,7 @@ impl Project {
             image_bytes: self.image_bytes(),
             prints: self.print_snapshots(),
             logos,
-            colorways: self.colorway_snapshots(),
+            colorways: self.shown_colorways().snapshots(),
             trims,
         }
     }

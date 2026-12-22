@@ -59,6 +59,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use toile_avatar::Measurements;
 
+use crate::colorway::{ColorwaySnapshot, Colorways};
 use crate::command::Command;
 use crate::error::CommandError;
 use crate::fabric::Fabric;
@@ -76,7 +77,7 @@ use crate::trim::Trim;
 use crate::{Engine, Snapshot};
 
 /// The room between the pieces already in the project and a new design's pieces, mm.
-const NEW_DESIGN_GAP: f64 = 100.0;
+pub(crate) const NEW_DESIGN_GAP: f64 = 100.0;
 
 /// A design of the project. File format: see the module documentation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -92,6 +93,9 @@ pub(crate) struct Design {
     /// The mannequin it is shown on, if not the project's (v2 ticket 12, `collection.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) body: Option<Measurements>,
+    /// Its colorways (v2 ticket 12, `colorway.rs`).
+    #[serde(flatten)]
+    pub(crate) looks: Colorways,
     #[serde(default)]
     pub(crate) pieces: Vec<DesignPiece>,
     #[serde(default)]
@@ -205,6 +209,8 @@ pub struct DesignSnapshot {
     pub live: bool,
     /// True for the one design on screen (v2 ticket 12).
     pub shown: bool,
+    /// Its colorways (v2 ticket 12).
+    pub colorways: Vec<ColorwaySnapshot>,
     pub pieces: Vec<PieceId>,
     pub seams: Vec<SeamId>,
 }
@@ -245,6 +251,7 @@ impl Design {
             recipe: None,
             detached: false,
             body: None,
+            looks: Colorways::default(),
             pieces: Vec::new(),
             seams: Vec::new(),
         }
@@ -472,6 +479,8 @@ impl Project {
             }),
             detached: false,
             body: None,
+            // The colorways of the drawn pieces of a project that had no design.
+            looks: std::mem::take(&mut self.looks),
             pieces: Vec::new(),
             seams: Vec::new(),
         };
@@ -757,6 +766,7 @@ impl Project {
                     fabric: recipe.and_then(|r| r.fabric),
                     live: design.is_live(),
                     shown: Some(design.id) == shown,
+                    colorways: design.looks.snapshots(),
                     pieces: design.pieces.iter().map(|dp| dp.piece).collect(),
                     seams: design.seams.clone(),
                 }
@@ -855,6 +865,8 @@ impl Engine {
             command,
             Command::NewProject { .. }
                 | Command::ShowDesign { .. }
+                // Undo brings a deleted design back (v2 ticket 12): no question.
+                | Command::DeleteDesign { .. }
                 | Command::Undo
                 | Command::Redo
                 | Command::BeginGesture
@@ -1257,7 +1269,7 @@ fn template_failed(detail: &str) -> CommandError {
 }
 
 /// The box around the full outlines of pieces, mm; `None` without pieces.
-fn bounds<'a>(pieces: impl Iterator<Item = &'a Piece>) -> Option<Rect> {
+pub(crate) fn bounds<'a>(pieces: impl Iterator<Item = &'a Piece>) -> Option<Rect> {
     pieces.map(|p| p.full_path().bounds()).reduce(|a, b| Rect {
         min: Point::new(a.min.x.min(b.min.x), a.min.y.min(b.min.y)),
         max: Point::new(a.max.x.max(b.max.x), a.max.y.max(b.max.y)),

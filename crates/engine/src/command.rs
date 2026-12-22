@@ -409,6 +409,15 @@ pub enum Command {
     /// Put a design on screen. Not an undo step: the 3D view, the pattern view, the toolbar and
     /// the exports have this design.
     ShowDesign { design: DesignId },
+    /// Make a copy of a design after it, with its pieces, seams, trims, logos and colorways, and
+    /// put it on screen: a variant of the garment.
+    DuplicateDesign { design: DesignId },
+    /// Give a design a new name.
+    RenameDesign { design: DesignId, name: String },
+    /// Move a design to the place `to` (0: the first) in the order of the designs.
+    MoveDesign { design: DesignId, to: usize },
+    /// Delete a design with its pieces, seams, trims, logos and colorways.
+    DeleteDesign { design: DesignId },
 
     /// Start a gesture (a drag): the next edits change the project live, and
     /// `CommitGesture` makes them one undo step. An open gesture is committed first.

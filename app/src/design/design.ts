@@ -15,7 +15,9 @@ export function templateText(key: string): string {
 
 /** The flat drawing of a design in the strip: its template's; a design without one (an older file) is a bodice. */
 export function designPicture(template: string | null): GarmentKind {
-  return template === 't-shirt' ? 'tshirt' : 'bodice';
+  if (template === 't-shirt') return 'tshirt';
+  if (template === 'a-line-skirt') return 'skirt';
+  return template === 'shift-dress' ? 'dress' : 'bodice';
 }
 
 /** The name of a template in the language of the user ("T-shirt"). */

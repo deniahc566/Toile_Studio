@@ -56,6 +56,8 @@ export interface DesignSnapshot {
   live: boolean;
   /** True for the one design on screen (v2 ticket 12). */
   shown: boolean;
+  /** Its colorways (the snapshot's `colorways` are the shown design's). */
+  colorways: ColorwaySnapshot[];
   pieces: PieceId[];
   seams: SeamId[];
 }

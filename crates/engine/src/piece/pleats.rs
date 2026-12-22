@@ -86,6 +86,12 @@ pub struct Pleat {
 }
 
 impl Pleat {
+    /// A new ID for a copy of the piece (`copy.rs`), with its new points.
+    pub(super) fn renumber(&mut self, id: PleatId, point: impl Fn(PointId) -> PointId) {
+        self.id = id;
+        self.points.iter_mut().for_each(|p| *p = point(*p));
+    }
+
     /// The image of a pleat on the mirrored half of an unfolded piece (`Piece::mirror_runs`).
     pub(super) fn image(&self, id: PleatId, points: Vec<PointId>, reverse: bool) -> Pleat {
         Pleat {

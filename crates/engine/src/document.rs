@@ -111,6 +111,11 @@
 //!   there is one) and `trims` to a recipe (which declared trims are on; written only when set).
 //!   An older file has none; its designs stay as they are (a T-shirt's trims are off).
 //!
+//! - Version 19 (v2 ticket 12) puts `colorways` and `colorway` in each design (they were on the
+//!   project, which keeps them only without designs) and adds `body` to a design (its mannequin,
+//!   if not the project's) and `shown` beside `project` (the design on screen; written when there
+//!   are several). See `collection.rs`.
+//!
 //! Load: bytes → JSON → check `format` and `version` → migrate an older version one step at a time
 //! ([`MIGRATIONS`]) → the typed project → check it (references, positions, unique IDs). Damaged
 //! data gives a [`LoadError`], never a panic, and the engine state does not change.
@@ -144,7 +149,8 @@
 //! 02: the body's kind and details and the saved bodies; its fixture test is in `body.rs`), 17 (v2
 //! ticket 05: `ease` of a seam and `details` of a recipe, default none; its fixture test is in
 //! `design/tests.rs`), 18 (v2 ticket 17: `trims` of the project and of a recipe, default none;
-//! its fixture test is in `trim/tests.rs`).
+//! its fixture test is in `trim/tests.rs`), 19 (v2 ticket 12: the colorways in the designs,
+//! a design's `body` and the document's `shown`; its fixture tests are in `collection/tests.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -164,7 +170,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 18;
+pub const FILE_VERSION: u32 = 19;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -203,6 +209,9 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 ///   becomes a detached design whose recipe records its sleeve as a detail
 ///   ([`t_shirt_details`]).
 /// - 17 → 18 (v2 ticket 17): the project's `trims` and a recipe's `trims` (default: none).
+/// - 18 → 19 (v2 ticket 12): the colorways are on each design
+///   ([`colorways_of_the_designs`]); a design's `body` and the document's `shown` (default:
+///   none).
 const MIGRATIONS: &[Migration] = &[
     no_change,
     no_change,
@@ -221,6 +230,7 @@ const MIGRATIONS: &[Migration] = &[
     body_details,
     t_shirt_details,
     no_change,
+    colorways_of_the_designs,
 ];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
@@ -256,6 +266,71 @@ fn one_detached_design(document: &mut Map<String, Value>) -> Result<(), String> 
         "seams": seams,
     });
     project.insert("designs".into(), Value::Array(vec![design]));
+    Ok(())
+}
+
+/// Version 18 → 19: the project's colorways become those of each design, about its pieces and
+/// the pieces in no design. The first design keeps the colorways' IDs; the others get new ones.
+/// A project without designs keeps them.
+fn colorways_of_the_designs(document: &mut Map<String, Value>) -> Result<(), String> {
+    let mut next = document.get("nextId").and_then(Value::as_u64).unwrap_or(0);
+    let Some(Value::Object(project)) = document.get_mut("project") else {
+        return Err("no \"project\" object".into());
+    };
+    let empty = |key: &str| {
+        project
+            .get(key)
+            .and_then(Value::as_array)
+            .is_none_or(Vec::is_empty)
+    };
+    if empty("designs") || empty("colorways") {
+        return Ok(());
+    }
+    let (Some(Value::Array(colorways)), active) =
+        (project.remove("colorways"), project.remove("colorway"))
+    else {
+        return Ok(());
+    };
+    let in_design: HashSet<u64> = (project["designs"].as_array().into_iter().flatten())
+        .flat_map(|d| d["pieces"].as_array().into_iter().flatten())
+        .filter_map(|p| p["piece"].as_u64())
+        .collect();
+    let Some(Value::Array(designs)) = project.get_mut("designs") else {
+        return Ok(());
+    };
+    for (index, design) in designs.iter_mut().enumerate() {
+        let Value::Object(design) = design else {
+            return Err("a design that is not an object".into());
+        };
+        let own: HashSet<u64> = (design.get("pieces").and_then(Value::as_array))
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p["piece"].as_u64())
+            .collect();
+        let mut list = colorways.clone();
+        let mut worn = active.clone();
+        for colorway in &mut list {
+            if let Some(Value::Array(pieces)) = colorway.get_mut("pieces") {
+                pieces.retain(|e| {
+                    e["piece"]
+                        .as_u64()
+                        .is_none_or(|id| own.contains(&id) || !in_design.contains(&id))
+                });
+            }
+            if index > 0 && colorway.is_object() {
+                if active.as_ref() == colorway.get("id") {
+                    worn = Some(Value::from(next));
+                }
+                colorway["id"] = Value::from(next);
+                next = next.saturating_add(1);
+            }
+        }
+        design.insert("colorways".into(), Value::Array(list));
+        if let Some(worn) = worn {
+            design.insert("colorway".into(), worn);
+        }
+    }
+    document.insert("nextId".into(), Value::from(next));
     Ok(())
 }
 
@@ -1273,7 +1348,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 18,
+                "version": 19,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1305,7 +1380,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 18,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 19,"),
             "readable: {text}"
         );
     }

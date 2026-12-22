@@ -227,3 +227,285 @@ fn the_file_keeps_the_design_on_screen() {
     assert_eq!(shown(&opened), ["T-shirt"]);
     holds_only(&copy, shirt);
 }
+
+/// The designs of the snapshot as (name, shown, live, pieces).
+fn list(snapshot: &Snapshot) -> Vec<(String, bool, bool, usize)> {
+    designs(snapshot)
+        .iter()
+        .map(|d| (d.name.clone(), d.shown, d.live, d.pieces.len()))
+        .collect()
+}
+
+fn item(name: &str, shown: bool, live: bool, pieces: usize) -> (String, bool, bool, usize) {
+    (name.into(), shown, live, pieces)
+}
+
+#[test]
+fn a_duplicated_design_is_a_variant_with_its_own_pieces_seams_and_colorways() {
+    let mut engine = new_project();
+    let added = add(&mut engine, "t-shirt", "T-shirt", "M");
+    let shirt = designs(&added)[0].id;
+    engine
+        .apply(Command::AddColorway {
+            name: "Colorway".into(),
+        })
+        .unwrap();
+    let before = engine.snapshot();
+    let original = before.project.as_ref().unwrap();
+
+    let copied = engine
+        .apply(Command::DuplicateDesign { design: shirt })
+        .unwrap();
+    assert_eq!(copied.undo.as_deref(), Some("undo.duplicateDesign"));
+    assert_eq!(
+        list(&copied),
+        [
+            item("T-shirt", false, true, 6),
+            item("T-shirt 2", true, true, 6)
+        ]
+    );
+    let project = copied.project.as_ref().unwrap();
+    let copy = &designs(&copied)[1];
+    holds_only(&engine, copy.id);
+    assert_eq!(project.seams.len(), original.seams.len());
+    for (a, b) in original.seams.iter().zip(&project.seams) {
+        assert!(a.id != b.id && a.number != b.number);
+        assert!((a.difference - b.difference).abs() < 1.0e-9);
+    }
+    for (a, b) in original.pieces.iter().zip(&project.pieces) {
+        assert_eq!(
+            (&a.name, &a.fabric, &a.placement),
+            (&b.name, &b.fabric, &b.placement)
+        );
+        assert_ne!(a.id, b.id);
+    }
+    let names = |d: &DesignSnapshot| -> Vec<(String, bool)> {
+        d.colorways
+            .iter()
+            .map(|c| (c.name.clone(), c.active))
+            .collect()
+    };
+    assert_eq!(names(copy), names(&designs(&copied)[0]));
+    assert_ne!(copy.colorways[0].id, designs(&copied)[0].colorways[0].id);
+    assert!(
+        copy.colorways[1]
+            .pieces
+            .iter()
+            .all(|e| copy.pieces.contains(&e.piece))
+    );
+    // The copy follows its template, apart from the original.
+    engine
+        .apply(Command::SetDesignSize {
+            design: copy.id,
+            size: size("L"),
+        })
+        .unwrap();
+    assert!(designs(&engine.snapshot()).iter().all(|d| d.live));
+    // The next one takes the next number.
+    let third = engine
+        .apply(Command::DuplicateDesign { design: copy.id })
+        .unwrap();
+    assert_eq!(designs(&third)[2].name, "T-shirt 3");
+    // The file has it all.
+    let saved = engine.save().unwrap();
+    let mut reopened = Engine::new();
+    reopened.load(&saved).unwrap();
+    assert_eq!(list(&reopened.snapshot()), list(&engine.snapshot()));
+
+    // One step each.
+    for _ in 0..3 {
+        engine.apply(Command::Undo).unwrap();
+    }
+    assert_eq!(engine.snapshot().project, before.project);
+}
+
+#[test]
+fn rename_move_and_delete_are_one_step_each_and_undo_brings_a_design_back() {
+    let (mut engine, shirt, skirt) = two();
+    let before = engine.snapshot();
+    let renamed = engine
+        .apply(Command::RenameDesign {
+            design: shirt,
+            name: " Tee ".into(),
+        })
+        .unwrap();
+    assert_eq!(renamed.undo.as_deref(), Some("undo.renameDesign"));
+    assert_eq!(designs(&renamed)[0].name, "Tee");
+    assert_eq!(shown(&renamed), ["Skirt"]);
+    let same = engine
+        .apply(Command::RenameDesign {
+            design: shirt,
+            name: "Tee".into(),
+        })
+        .unwrap();
+    assert_eq!(same.revision, renamed.revision);
+
+    let moved = engine
+        .apply(Command::MoveDesign {
+            design: skirt,
+            to: 0,
+        })
+        .unwrap();
+    assert_eq!(moved.undo.as_deref(), Some("undo.moveDesign"));
+    let order: Vec<_> = designs(&moved).iter().map(|d| d.id).collect();
+    assert_eq!(order, [skirt, shirt]);
+    assert_eq!(shown(&moved), ["Skirt"]);
+
+    // Deleting a design asks no question, and keeps the other live.
+    let delete = Command::DeleteDesign { design: skirt };
+    assert!(!engine.detaches_design(&delete));
+    engine
+        .apply(Command::AddColorway {
+            name: "Colorway".into(),
+        })
+        .unwrap();
+    let with = engine.snapshot();
+    let deleted = engine.apply(delete).unwrap();
+    assert_eq!(deleted.undo.as_deref(), Some("undo.deleteDesign"));
+    assert_eq!(list(&deleted), [item("Tee", true, true, 6)]);
+    assert_eq!(engine.all_pieces().count(), 6);
+    holds_only(&engine, shirt);
+
+    // Undo shows the design that came back, as it was.
+    let back = engine.apply(Command::Undo).unwrap();
+    assert_eq!(back.project, with.project);
+    assert_eq!(shown(&engine.apply(Command::Redo).unwrap()), ["Tee"]);
+    for _ in 0..4 {
+        engine.apply(Command::Undo).unwrap();
+    }
+    assert_eq!(engine.snapshot().project, before.project);
+}
+
+#[test]
+fn each_design_has_its_colorways() {
+    let (mut engine, shirt, skirt) = two();
+    let add = || Command::AddColorway {
+        name: "Colorway".into(),
+    };
+    let skirt_two = engine.apply(add()).unwrap();
+    assert_eq!(designs(&skirt_two)[1].colorways.len(), 2);
+    assert!(designs(&skirt_two)[0].colorways.is_empty());
+    assert_eq!(skirt_two.project.as_ref().unwrap().colorways.len(), 2);
+    let shown_shirt = show(&mut engine, shirt);
+    assert!(shown_shirt.project.unwrap().colorways.is_empty());
+    let shirt_two = engine.apply(add()).unwrap();
+    // Each design counts its own colorways.
+    assert_eq!(
+        designs(&shirt_two)[0].colorways[0].name,
+        designs(&shirt_two)[1].colorways[0].name
+    );
+    let skirt_first = designs(&shirt_two)[1].colorways[0].id;
+    let fabric = engine
+        .apply(Command::AddFabric {
+            preset: "denim".into(),
+            name: "Denim".into(),
+            pieces: engine.pieces().map(crate::Piece::id).collect(),
+        })
+        .unwrap()
+        .project
+        .unwrap()
+        .fabrics
+        .last()
+        .unwrap()
+        .id;
+    // A switch in the hidden design changes its pieces only.
+    show(&mut engine, skirt);
+    engine
+        .apply(Command::SetColorway {
+            colorway: skirt_first,
+        })
+        .unwrap();
+    show(&mut engine, shirt);
+    assert!(engine.pieces().all(|p| p.fabric() == Some(fabric)));
+    let snapshot = engine.snapshot();
+    let shirt_colorways = &designs(&snapshot)[0].colorways;
+    assert!(
+        shirt_colorways[1]
+            .pieces
+            .iter()
+            .all(|e| e.fabric == Some(fabric))
+    );
+    assert!(
+        shirt_colorways[0]
+            .pieces
+            .iter()
+            .all(|e| e.fabric != Some(fabric))
+    );
+}
+
+/// A version 18 file: two detached designs of one piece each and a loose piece, with the
+/// project's colorways.
+const VERSION_18_TWO_DESIGNS: &str = r#"{
+  "format": "toile",
+  "version": 18,
+  "nextId": 40,
+  "project": {
+    "name": "Summer",
+    "pieces": [
+      { "id": 1, "name": "Front", "points": { "2": { "x": 0.0, "y": 0.0 }, "3": { "x": 100.0, "y": 0.0 }, "4": { "x": 100.0, "y": 100.0 } }, "outline": [{ "start": 2, "curve": { "type": "line" } }, { "start": 3, "curve": { "type": "line" } }, { "start": 4, "curve": { "type": "line" } }] },
+      { "id": 5, "name": "Skirt", "points": { "6": { "x": 200.0, "y": 0.0 }, "7": { "x": 300.0, "y": 0.0 }, "8": { "x": 300.0, "y": 100.0 } }, "outline": [{ "start": 6, "curve": { "type": "line" } }, { "start": 7, "curve": { "type": "line" } }, { "start": 8, "curve": { "type": "line" } }] },
+      { "id": 9, "name": "Loose", "points": { "10": { "x": 400.0, "y": 0.0 }, "11": { "x": 500.0, "y": 0.0 }, "12": { "x": 500.0, "y": 100.0 } }, "outline": [{ "start": 10, "curve": { "type": "line" } }, { "start": 11, "curve": { "type": "line" } }, { "start": 12, "curve": { "type": "line" } }] }
+    ],
+    "seams": [],
+    "designs": [
+      { "id": 13, "name": "Top", "pieces": [{ "piece": 1 }], "seams": [] },
+      { "id": 14, "name": "Skirt", "pieces": [{ "piece": 5 }], "seams": [] }
+    ],
+    "colorways": [
+      { "id": 15, "name": "Navy", "pieces": [{ "piece": 1 }, { "piece": 5 }, { "piece": 9 }] },
+      { "id": 16, "name": "Sand", "pieces": [{ "piece": 1 }, { "piece": 5 }, { "piece": 9 }] }
+    ],
+    "colorway": 16
+  }
+}"#;
+
+#[test]
+fn a_version_18_file_opens_with_its_colorways_on_each_design() {
+    let mut engine = Engine::new();
+    let opened = engine.load(VERSION_18_TWO_DESIGNS.as_bytes()).unwrap();
+    let designs = designs(&opened);
+    let of = |i: usize| -> Vec<(u64, &str, bool, Vec<u64>)> {
+        designs[i]
+            .colorways
+            .iter()
+            .map(|c| {
+                let pieces = c.pieces.iter().map(|e| e.piece.0).collect();
+                (c.id.0, c.name.as_str(), c.active, pieces)
+            })
+            .collect()
+    };
+    assert_eq!(
+        of(0),
+        [
+            (15, "Navy", false, vec![1, 9]),
+            (16, "Sand", true, vec![1, 9])
+        ]
+    );
+    assert_eq!(
+        of(1),
+        [
+            (40, "Navy", false, vec![5, 9]),
+            (41, "Sand", true, vec![5, 9])
+        ]
+    );
+    // The newest design is on screen; no `shown` in the old file.
+    assert_eq!(shown(&opened), ["Skirt"]);
+    let saved: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+    assert_eq!(saved["version"], 19);
+    assert_eq!(saved["nextId"], 42);
+    assert_eq!(saved["shown"], 14);
+    assert!(saved["project"].get("colorways").is_none());
+    assert_eq!(saved["project"]["designs"][0]["colorway"], 16);
+}
+
+#[test]
+fn a_version_18_project_without_designs_keeps_its_colorways() {
+    let file = r#"{ "format": "toile", "version": 18, "nextId": 20, "project": { "name": "Blank",
+        "pieces": [], "colorways": [{ "id": 3, "name": "Navy", "pieces": [] }], "colorway": 3 } }"#;
+    let mut engine = Engine::new();
+    let opened = engine.load(file.as_bytes()).unwrap();
+    assert_eq!(opened.project.unwrap().colorways.len(), 1);
+    let saved: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+    assert_eq!(saved["project"]["colorway"], 3);
+    assert!(saved.get("shown").is_none());
+}

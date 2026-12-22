@@ -23,7 +23,7 @@ export function segmentFold(editor: Editor, segment: PointId): SegmentFold | nul
 
 /** The message when an edit removed fold lines: a curve, a point added on the fold line, or one of its points deleted. Null if none was removed (or the command was about folds, undo, redo). */
 export function removedFoldsMessage(command: Command, before: Snapshot | null, after: Snapshot | null): string | null {
-  if (['undo', 'redo', 'newProject', 'showDesign', 'setFold', 'clearFold', 'unfold'].includes(command.type)) return null;
+  if (['undo', 'redo', 'newProject', 'showDesign', 'deleteDesign', 'setFold', 'clearFold', 'unfold'].includes(command.type)) return null;
   const now = new Map((after?.project?.pieces ?? []).map((piece) => [piece.id, piece.fold]));
   const removed = (before?.project?.pieces ?? []).filter((piece) => piece.fold != null && now.get(piece.id) === null).length;
   if (removed === 0) return null;

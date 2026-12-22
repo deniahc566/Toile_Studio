@@ -222,6 +222,13 @@ export type Command =
   | { type: "addDesign"; template: string; size: DesignSize; options?: Record<string, OptionValue>; names: DesignNames }
   /** Put a design on screen (v2 ticket 12): the 3D view, the cloth, the pattern view, the toolbar, the panels and the exports have this design. Not an undo step. */
   | { type: "showDesign"; design: DesignId }
+  /** Copy a design after it (its pieces, seams, trims, logos, colorways and recipe) and show the copy. One undo step. */
+  | { type: "duplicateDesign"; design: DesignId }
+  | { type: "renameDesign"; design: DesignId; name: string }
+  /** Move a design to the place `to` (0: the first). One undo step. */
+  | { type: "moveDesign"; design: DesignId; to: number }
+  /** Delete a design with all that is its own. One undo step. */
+  | { type: "deleteDesign"; design: DesignId }
   /** Draft a design for another size: its pieces and seams are made again; the mannequin gets the size. One undo step. */
   | { type: "setDesignSize"; design: DesignId; size: DesignSize }
   /** Set one option of a design (value null: the default): its pieces and seams are made again. One undo step. */

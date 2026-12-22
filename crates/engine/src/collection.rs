@@ -19,12 +19,19 @@
 //!
 //! **Undo and Redo** go to the design that the step changed (`history.rs`).
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use toile_avatar::Measurements;
 
-use crate::design::{Design, DesignPiece};
+use crate::command::Command;
+use crate::design::{Design, DesignPiece, NEW_DESIGN_GAP, bounds};
 use crate::error::CommandError;
+use crate::geometry::Point;
 use crate::id::{DesignId, IdSource, PieceId};
+use crate::piece::{Piece, clean_name};
 use crate::project::Project;
+use crate::seam::EdgeSpan;
 
 impl Project {
     /// The index of the design on screen, if the project has a design.
@@ -115,6 +122,10 @@ impl Project {
                 self.designs.len() - 1
             }
         };
+        // With the colorways of a project that had no design.
+        if !self.looks.list.is_empty() {
+            self.designs[into].looks = std::mem::take(&mut self.looks);
+        }
         // The seams between two loose pieces go with them.
         let seams: Vec<_> = self
             .seams
@@ -130,6 +141,167 @@ impl Project {
                 .into_iter()
                 .map(|piece| DesignPiece { piece, key: None }),
         );
+    }
+
+    /// [`Command::DuplicateDesign`], [`Command::RenameDesign`], [`Command::MoveDesign`] and
+    /// [`Command::DeleteDesign`]. Returns the label of the undo step, or `None` if nothing
+    /// changed.
+    pub(crate) fn apply_collection(
+        &mut self,
+        command: Command,
+        ids: &mut IdSource,
+    ) -> Result<Option<&'static str>, CommandError> {
+        match command {
+            Command::DuplicateDesign { design } => {
+                let index = self.design_index(design)?;
+                self.duplicate_design(index, ids);
+                Ok(Some("undo.duplicateDesign"))
+            }
+            Command::RenameDesign { design, name } => {
+                let index = self.design_index(design)?;
+                let name = clean_name(&name)?;
+                if self.designs[index].name == name {
+                    return Ok(None);
+                }
+                self.designs[index].name = name;
+                Ok(Some("undo.renameDesign"))
+            }
+            Command::MoveDesign { design, to } => {
+                let index = self.design_index(design)?;
+                let to = to.min(self.designs.len() - 1);
+                if to == index {
+                    return Ok(None);
+                }
+                // The same design stays on screen.
+                self.shown = self.shown_id();
+                let design = self.designs.remove(index);
+                self.designs.insert(to, design);
+                Ok(Some("undo.moveDesign"))
+            }
+            Command::DeleteDesign { design } => {
+                let index = self.design_index(design)?;
+                // Its neighbor comes on screen if it was there.
+                let shown = self.shown_index();
+                let gone = self.designs.remove(index);
+                self.shown = match shown {
+                    Some(shown) if shown != index => {
+                        Some(self.designs[shown - usize::from(shown > index)].id)
+                    }
+                    _ => self
+                        .designs
+                        .get(index.min(self.designs.len().saturating_sub(1)))
+                        .map(|d| d.id),
+                };
+                // Its seams, trims and logos go with its pieces (`Project::apply`).
+                self.pieces
+                    .retain(|p| gone.pieces.iter().all(|dp| dp.piece != p.id()));
+                Ok(Some("undo.deleteDesign"))
+            }
+            other => unreachable!("not a collection command: {other:?}"),
+        }
+    }
+
+    /// A copy of the design at `index` after it: its pieces (to the right of every piece), seams,
+    /// trims, logos, colorways and recipe, all with new IDs. It comes on screen.
+    fn duplicate_design(&mut self, index: usize, ids: &mut IdSource) {
+        let source = self.designs[index].clone();
+        let own = |id: PieceId| source.pieces.iter().any(|p| p.piece == id);
+        let originals: Vec<&Piece> = self
+            .pieces
+            .iter()
+            .map(AsRef::as_ref)
+            .filter(|p| own(p.id()))
+            .collect();
+        let delta = match (
+            bounds(self.pieces.iter().map(AsRef::as_ref)),
+            bounds(originals.iter().copied()),
+        ) {
+            (Some(all), Some(these)) => Point::new(all.max.x + NEW_DESIGN_GAP - these.min.x, 0.0),
+            _ => Point::new(0.0, 0.0),
+        };
+        let mut pieces = BTreeMap::new();
+        let mut points = BTreeMap::new();
+        let copies: Vec<Piece> = originals
+            .iter()
+            .map(|piece| {
+                let (mut copy, map) = piece.copy_with_new_ids(ids);
+                copy.translate(delta);
+                pieces.insert(piece.id(), copy.id());
+                points.extend(map);
+                copy
+            })
+            .collect();
+        self.pieces.extend(copies.into_iter().map(Arc::new));
+
+        let piece = |id: PieceId| pieces.get(&id).copied().unwrap_or(id);
+        let span = |span: EdgeSpan| EdgeSpan {
+            piece: piece(span.piece),
+            from: points.get(&span.from).copied().unwrap_or(span.from),
+            to: points.get(&span.to).copied().unwrap_or(span.to),
+            mirrored: span.mirrored,
+        };
+        let mut seams = Vec::new();
+        for id in &source.seams {
+            let Some(seam) = self.seams.iter().find(|s| s.id == *id) else {
+                continue;
+            };
+            let mut copy = seam.clone();
+            copy.id = ids.seam();
+            copy.number = self.next_seam_number();
+            copy.a = span(copy.a);
+            copy.b = span(copy.b);
+            seams.push(copy.id);
+            self.seams.push(copy);
+        }
+        let trims: Vec<_> = self
+            .trims
+            .iter()
+            .filter(|t| !t.places.is_empty() && t.places.iter().all(|p| own(p.piece)))
+            .cloned()
+            .collect();
+        for mut trim in trims {
+            trim.id = ids.trim();
+            trim.places.iter_mut().for_each(|p| *p = span(*p));
+            self.trims.push(trim);
+        }
+        let logos: Vec<_> = self
+            .logos
+            .iter()
+            .filter(|l| own(l.piece))
+            .cloned()
+            .collect();
+        for mut logo in logos {
+            logo.id = ids.logo();
+            logo.piece = piece(logo.piece);
+            self.logos.push(logo);
+        }
+
+        let mut copy = source.clone();
+        copy.id = ids.design();
+        let base = source
+            .name
+            .rsplit_once(' ')
+            .filter(|(_, number)| number.parse::<u32>().is_ok())
+            .map_or(source.name.as_str(), |(base, _)| base);
+        copy.name = self.free_design_name(base);
+        copy.seams = seams;
+        copy.pieces
+            .iter_mut()
+            .for_each(|p| p.piece = piece(p.piece));
+        copy.looks.active = None;
+        for colorway in &mut copy.looks.list {
+            let id = ids.colorway();
+            if source.looks.active == Some(colorway.id) {
+                copy.looks.active = Some(id);
+            }
+            colorway.id = id;
+            colorway
+                .pieces
+                .iter_mut()
+                .for_each(|e| e.piece = piece(e.piece));
+        }
+        self.shown = Some(copy.id);
+        self.designs.insert(index + 1, copy);
     }
 
     /// `name`, or if a design has it, `name` with the smallest number from 2 that no design has

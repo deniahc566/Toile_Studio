@@ -28,7 +28,6 @@ editor shows the same project.
   import SaveStatus from '../SaveStatus.svelte';
   import SettingsMenu from '../SettingsMenu.svelte';
   import ViewportPane from '../ViewportPane.svelte';
-  import { designPicture } from '../design/design.js';
   import DraftingPanel from '../drafting/DraftingPanel.svelte';
   import type { Editor } from '../editor.svelte.js';
   import type { EngineStore } from '../engine.svelte.js';
@@ -142,14 +141,8 @@ editor shows the same project.
     setCoarse: (coarse) => meshes.setCoarse(coarse),
   });
 
-  /** The strip: the project's designs, live or detached; a project without one (a blank pattern) shows itself. */
+  /** The strip: the project's designs, live or detached. */
   const designs = $derived(project?.designs ?? []);
-  const strip = $derived(
-    designs.length > 0
-      ? designs.map((design) => ({ id: String(design.id), name: design.name, picture: designPicture(design.template) }))
-      : [{ id: 'design', name: project?.name ?? '', picture: designPicture(null) }],
-  );
-  const current = $derived(String(designs.find((design) => design.shown)?.id ?? 'design'));
 
   let presets: FabricPreset[] = [];
   /** The library's fabrics, read once from the engine. */
@@ -250,7 +243,7 @@ editor shows the same project.
         {/if}
       </div>
       {#if project}
-        <DesignStrip designs={strip} {current} />
+        <DesignStrip {engine} {designs} name={project?.name ?? ''} />
       {/if}
     </main>
   </div>
