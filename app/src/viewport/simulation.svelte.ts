@@ -506,6 +506,8 @@ export class Simulation {
         carried: this.#carried,
         fastest: this.#fastest,
         cpuFrameMs: this.cpuFrameMs,
+        /** The memory of the drapes that are kept of the designs (v2 ticket 12). */
+        drapeBytes: this.#engine()?.drapeBytes ?? 0,
       }),
       /** The GPU positions of the cloth and where each vertex is in the pattern (ticket 19). */
       slots: async (): Promise<ClothSlots> => {

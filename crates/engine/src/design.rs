@@ -59,7 +59,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use toile_avatar::Measurements;
 
-use crate::colorway::{ColorwaySnapshot, Colorways};
+use crate::colorway::{ColorwayPiece, ColorwaySnapshot, Colorways};
 use crate::command::Command;
 use crate::error::CommandError;
 use crate::fabric::Fabric;
@@ -211,6 +211,8 @@ pub struct DesignSnapshot {
     pub shown: bool,
     /// Its colorways (v2 ticket 12).
     pub colorways: Vec<ColorwaySnapshot>,
+    /// The fabric and the print of each of its pieces now (v2 ticket 12: the line sheet).
+    pub look: Vec<ColorwayPiece>,
     pub pieces: Vec<PieceId>,
     pub seams: Vec<SeamId>,
 }
@@ -767,6 +769,16 @@ impl Project {
                     live: design.is_live(),
                     shown: Some(design.id) == shown,
                     colorways: design.looks.snapshots(),
+                    look: design
+                        .pieces
+                        .iter()
+                        .filter_map(|dp| self.piece(dp.piece))
+                        .map(|piece| ColorwayPiece {
+                            piece: piece.id(),
+                            fabric: piece.fabric(),
+                            print: piece.print(),
+                        })
+                        .collect(),
                     pieces: design.pieces.iter().map(|dp| dp.piece).collect(),
                     seams: design.seams.clone(),
                 }

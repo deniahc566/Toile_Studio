@@ -36,6 +36,7 @@ editor shows the same project.
   import type { GpuStore } from '../gpu.svelte.js';
   import type { TemplateCard } from '../home/templates.js';
   import type CollectionGrid from '../collection/CollectionGrid.svelte';
+  import type LineSheetDialog from '../linesheet/LineSheetDialog.svelte';
   import { errorText, t } from '../i18n/i18n.svelte.js';
   import type { MeshStore } from '../mesh/meshes.svelte.js';
   import type { PatternView } from '../pattern/pattern-view.svelte.js';
@@ -183,6 +184,21 @@ editor shows the same project.
     collection = true;
   }
 
+  /** The line sheet's dialog, once asked for. */
+  let LineSheet = $state.raw<typeof LineSheetDialog | null>(null);
+  let lineSheetOpen = $state(false);
+
+  async function openLineSheet() {
+    try {
+      LineSheet ??= (await import('../linesheet/LineSheetDialog.svelte')).default;
+    } catch (error) {
+      console.error(error);
+      toast(errorText(error, 'mockup.failed'), { tone: 'danger' });
+      return;
+    }
+    lineSheetOpen = true;
+  }
+
   async function closeCollection() {
     collection = false;
     await tick();
@@ -238,7 +254,7 @@ editor shows the same project.
       <MenuItem label={t('studio.editPattern')} icon={PencilRuler} onSelect={onAdvanced} />
     </Menu>
     <SettingsMenu {settings} persistence={projects.persistence} onExport={project ? () => projects.exportProject() : null} />
-    <ExportMenu {engine} {projects} name={project?.name ?? null} viewport={viewportView} {simulation} {canExportModel} disabled={engine.status !== 'ready'} />
+    <ExportMenu {engine} {projects} name={project?.name ?? null} viewport={viewportView} {simulation} {canExportModel} onlinesheet={designs.length > 0 ? openLineSheet : null} disabled={engine.status !== 'ready'} />
   </header>
 
   <div class="body">
@@ -274,7 +290,7 @@ editor shows the same project.
       </div>
       {#if collection && Collection}
         <div class="collection">
-          <Collection {engine} viewport={viewportView} {simulation} canSimulate={gpu.canSimulate} {designs} onchoose={chooseDesign} onclose={closeCollection} />
+          <Collection {engine} viewport={viewportView} {simulation} canSimulate={gpu.canSimulate} {designs} onchoose={chooseDesign} onclose={closeCollection} onlinesheet={openLineSheet} paused={lineSheetOpen} />
         </div>
       {/if}
       {#if project}
@@ -283,6 +299,10 @@ editor shows the same project.
     </main>
   </div>
 </div>
+
+{#if LineSheet}
+  <LineSheet bind:open={lineSheetOpen} {engine} viewport={viewportView} {simulation} canSimulate={gpu.canSimulate} name={project?.name ?? ''} />
+{/if}
 
 <style>
   .studio {

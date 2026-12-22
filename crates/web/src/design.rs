@@ -58,6 +58,8 @@ export interface DesignSnapshot {
   shown: boolean;
   /** Its colorways (the snapshot's `colorways` are the shown design's). */
   colorways: ColorwaySnapshot[];
+  /** The fabric and the print of each of its pieces now (the line sheet). */
+  look: ColorwaySnapshot['pieces'];
   pieces: PieceId[];
   seams: SeamId[];
 }

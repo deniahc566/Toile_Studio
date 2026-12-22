@@ -3,7 +3,8 @@ Export, at the top right of the design editor (v2, ticket 03): one button for al
 design. It lists the formats that exist now, each with its file type: the project file (.toile) and
 the 3D model (.glb, with or without the avatar; it needs a piece on the avatar), the pattern PDF
 (ticket 09: its dialog asks for the paper and the sizes), and the mockup images and the 360° video
-(ticket 10; they need a piece on the avatar; their code loads when the item asks for it). The tech
+(ticket 10; they need a piece on the avatar; their code loads when the item asks for it), and the
+line sheet of the collection (v2 ticket 12; a project with designs: Studio.svelte loads its dialog). The tech
 pack (ticket 13) is added here when it exists; until then it is not shown. On iPad a file goes to
 the share sheet, else to a download.
 -->
@@ -12,6 +13,7 @@ the share sheet, else to a download.
   import FileDown from '@lucide/svelte/icons/file-down';
   import FileText from '@lucide/svelte/icons/file-text';
   import Images from '@lucide/svelte/icons/images';
+  import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import Share from '@lucide/svelte/icons/share';
   import Video from '@lucide/svelte/icons/video';
   import { Menu, MenuItem, toast } from '@toile/ui';
@@ -34,9 +36,11 @@ the share sheet, else to a download.
     /** The cloth: the images wait until it is at rest (ticket 10). */
     simulation: Simulation;
     canExportModel: boolean;
+    /** Opens the line sheet's dialog; null: the project has no designs. */
+    onlinesheet?: (() => void) | null;
     disabled?: boolean;
   }
-  let { engine, projects, name, viewport, simulation, canExportModel, disabled = false }: Props = $props();
+  let { engine, projects, name, viewport, simulation, canExportModel, onlinesheet = null, disabled = false }: Props = $props();
 
   let patternOpen = $state(false);
 
@@ -72,6 +76,9 @@ the share sheet, else to a download.
   {/snippet}
   <MenuItem label={t('export.mockup')} icon={Images} disabled={!canExportModel} onSelect={() => openMockup('images')} />
   <MenuItem label={t('export.video')} icon={Video} disabled={!canExportModel} onSelect={() => openMockup('video')} />
+  {#if onlinesheet}
+    <MenuItem label={t('export.lineSheet')} icon={LayoutGrid} onSelect={onlinesheet} />
+  {/if}
   <MenuItem label={t('export.pattern')} icon={FileText} onSelect={() => (patternOpen = true)} />
   <MenuItem label={t('export.project')} icon={FileDown} onSelect={() => projects.exportProject()} />
   <MenuItem label={t('export.model')} icon={Box} disabled={!canExportModel} onSelect={() => exportModel(false)} />
