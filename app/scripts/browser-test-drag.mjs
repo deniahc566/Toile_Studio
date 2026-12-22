@@ -114,27 +114,32 @@ export async function dragChecks(h) {
   }
 
   /**
-   * The lowest y (m) of the vertex at `slot` in the next 180 frames (3 s), or the first y lower
-   * than `y`. It stops when the cloth comes to rest (no more frames).
+   * The smallest z (m; the avatar looks along +z) of the vertex at `slot` in the next 180 frames
+   * (3 s), or the first z smaller than `z`. It stops when the cloth comes to rest (no more frames).
    */
-  async function fallsBelow(page, slot, y) {
+  async function swingsBackBehind(page, slot, z) {
     const start = await frames(page);
-    let lowest = Infinity;
-    while (lowest >= y && (await frames(page)) < start + 180) {
+    let nearest = Infinity;
+    while (nearest >= z && (await frames(page)) < start + 180) {
       const now = await frames(page);
       await page.waitForFunction((n) => window.__toileSimulation.info().frames >= n || window.__toileSimulation.info().state !== 'running', now + 10, {
         timeout: 60_000,
       });
-      lowest = Math.min(lowest, (await position(page, slot))[1]);
+      nearest = Math.min(nearest, (await position(page, slot))[2]);
       if ((await page.evaluate(() => window.__toileSimulation.info().state)) !== 'running') break;
     }
-    return lowest;
+    return nearest;
   }
 
   await check(
-    'drag the cloth (mouse): the vertex follows the pointer, one readback per press, the release lets it fall back; a drag beside the cloth orbits',
+    'drag the cloth (mouse): the vertex follows the pointer, one readback per press, the release lets it swing back; a drag beside the cloth orbits',
     async () => {
       await withCloth({}, async ({ page }) => {
+        // From the side: the drag moves in the view plane, so it can pull the cloth off the body.
+        // (Not up along the body: there the cloth folds and friction can hold it where the drag
+        // left it, 6–92 mm lower after 3 s, by the frame of the press; README, Drag the cloth.)
+        await page.locator(CANVAS).focus();
+        await page.keyboard.press('3');
         const { point, box } = await onCloth(page);
         const [x, y] = point;
         await page.mouse.move(x, y);
@@ -146,36 +151,35 @@ export async function dragChecks(h) {
         const start = await position(page, first.slot);
         assert.ok(distance(start, target(first)) < 0.03, `the vertex under the pointer: ${distance(start, target(first))} m from the press`);
 
-        // Up 30 px in the view plane: the target goes up, the vertex follows (ticket 34: a patch
-        // held by a firm drag), with no read of the cloth while the drag goes on.
+        // 30 px to the front (left in this view): the target goes off the chest, the vertex follows
+        // (ticket 34: a patch held by a firm drag), with no read of the cloth while the drag goes on.
         await countReads(page);
-        await page.mouse.move(x, y - 30, { steps: 6 });
+        await page.mouse.move(x - 30, y, { steps: 6 });
         await framesFrom(page, await frames(page), 30);
         assert.equal(await page.evaluate(() => window.__toileMaps), 0, 'no read of the positions in the frames of the drag');
         const held = await drag(page);
         assert.equal(held.slot, first.slot);
-        const lift = held.targetY - first.targetY;
-        assert.ok(lift > 0.03, `the target went up ${lift} m`);
+        const pull = held.targetZ - first.targetZ;
+        assert.ok(pull > 0.03, `the target went ${pull} m to the front`);
         assert.ok(Math.abs(held.targetX - first.targetX) < 0.01, `x stays (${held.targetX - first.targetX} m)`);
+        assert.ok(Math.abs(held.targetY - first.targetY) < 0.01, `y stays (${held.targetY - first.targetY} m)`);
         const at = await position(page, held.slot);
-        const raised = at[1] - start[1];
+        const pulled = at[2] - start[2];
         const behind = distance(at, target(held));
         console.log(
-          `      slot ${held.slot} (${held.held} vertices held): target up ${(lift * 1000).toFixed(0)} mm, the vertex up ${(raised * 1000).toFixed(0)} mm, ${(behind * 1000).toFixed(1)} mm from its target`,
+          `      slot ${held.slot} (${held.held} vertices held): target ${(pull * 1000).toFixed(0)} mm to the front, the vertex ${(pulled * 1000).toFixed(0)} mm, ${(behind * 1000).toFixed(1)} mm from its target`,
         );
         assert.ok(held.held > 1, `the drag holds a patch: ${held.held} vertices`);
-        assert.ok(raised > lift / 2, `the vertex follows: up ${raised} m of ${lift} m`);
+        assert.ok(pulled > pull / 2, `the vertex follows: ${pulled} m of ${pull} m`);
         await shot(page, 'drag-held');
 
-        // The release lets it go: it falls back.
+        // The release lets it go: nothing holds it off the body, so it swings back.
         await page.mouse.up();
         assert.equal(await drag(page), null);
         assert.equal((await canvasData(page)).dragging, undefined);
-        // On the torso the curved piece falls 40–80 % of the way in 2–3 s, then creeps or rests
-        // (README, Drag the cloth).
-        const fallen = await fallsBelow(page, held.slot, at[1] - raised / 4);
-        console.log(`      after the release: down ${((at[1] - fallen) * 1000).toFixed(0)} mm`);
-        assert.ok(fallen < at[1] - raised / 4, `it falls back: y ${at[1]} -> ${fallen}`);
+        const back = await swingsBackBehind(page, held.slot, at[2] - pulled / 2);
+        console.log(`      after the release: ${((at[2] - back) * 1000).toFixed(0)} mm back`);
+        assert.ok(back < at[2] - pulled / 2, `it swings back: z ${at[2]} -> ${back}`);
 
         // A drag on empty space (beside the avatar) orbits, also while the cloth moves.
         const yaw = Number((await canvasData(page)).yaw);

@@ -61,8 +61,8 @@ The new design-system artifact "Toile" is slug `501ce70c-32e1-4584-b617-75670886
 
 ## Order of work (v2, 2026-12-20)
 
-1. Done on 2026-12-20 (third session), on branch `claude/sweet-knuth-dx4ipx`, PR #11 (not merged to `main` yet): v2 **01** (templates, T-shirt, designs; file version 14), **03** (home and design editor; the MVP window is `#/advanced`) and **11** (fabric looks, prints, logos, colorways; file version **15**). The `wip/v2-*` branches are merged and can be deleted. Started on the same day: **02** (body; file version 16 if it changes the file), **04** (live cloth), **09** (pattern PDF). Next: **05** (details; file version 17), then 16 after 02.
-2. After 01: 02, 04, 05, 09; then 16 (the male body, after 02; decided 2026-12-20), 06, 07, 08, 10, 12, 13, 14, 15 as their blockers merge.
+1. Done, on branch `claude/sweet-knuth-dx4ipx`, PR #11 (not merged to `main` yet): v2 **01** (templates, T-shirt, designs; file version 14), **03** (home and design editor; the MVP window is `#/advanced`), **11** (fabric looks, prints, logos, colorways; file version 15), **09** (pattern PDF), **02** (the body's measurements, linking and sizes; file version **16**) and **16** (the male body and the men's size chart; no new file version). The `wip/v2-*` branches are merged and can be deleted. In work on 2026-12-22: **04** (live cloth) and **05** (necklines and sleeves; file version 17).
+2. Next: 06, 07, 08, 10, 12, 13, 14, 15 as their blockers merge.
 3. MVP 22 with the user (iPad, iPadOS 17.5.1): 40 and 41 are live.
 4. Review with the user: the glossary rows added in ticket 39.
 
@@ -75,6 +75,10 @@ Run at most **3 agents at a time**. The machine has 4 CPUs; 4 agents crashed Chr
 - 01: the T-shirt has no neckband or facing and no notches (05 can add them); the seams list flags the sleeve cap ease as "Δ 3.9 mm" (`SEAM_TOLERANCE` is 3 mm: a seam with planned ease should not be flagged); the design toolbar scrolls its six T-shirt options out of view at 1366 px (fold them: 08 or a small fix); 21 of 32 size values and the default mannequin's neck, shoulder, back length and arm length are assumed, and the sources were read only in search summaries: a pattern maker should check them (ticket 01's Result has the list).
 - 03: the new glossary rows ("Terms added for v2 ticket 03") have no checked source: review with the user.
 - 11: prints and logos are not drawn in the 2D pattern; a logo is placed with number fields (drag: 08); a print's transparent parts are opaque in glTF; images live in the project file, so 15.6 MB of images make each autosave 105–220 ms; colorways are on the project (move to the design: 12); the first load grew by 66 KB gzip; on a flat piece seen from the front, poplin and satin differ mostly in brightness.
+- 09: the first load grew by 10.8 KB gzip (its box said it does not grow); Safari not tested; "all sizes" in the dialog shows the women's chart's names (the men's are the same names, and a man's design is graded by the men's chart); pieces are laid out in rows, not nested.
+- 02: a narrow shoulder with a large bust comes out wider than set (the tab shows what the body measures); the crotch height is a fixed landmark; the new chart rows (under-bust, upper arm, thigh, crotch height) are assumed; the first load grew by 29.5 KB gzip.
+- 16: the men's hip, shoulder, back length, arm length, upper arm, thigh and crotch height are assumed, and the other values were read only in search summaries: a pattern maker should check them; an error message of a man's chest says "avatar bust"; the advanced editor cannot choose the kind; the fit map was not checked on its own on the male body.
+- Drag: cloth pulled up along the torso can stay up after the release (17–92 mm lower after 3 s, of a pull of 93 mm, by the frame of the press; the same before and after 02 and 09). It folds and friction holds it. The browser check now pulls the cloth off the body, where nothing holds it. A user may see cloth stay lifted: look at it with 04 (live cloth).
 - Merge of 01 and 11: a design's remake now keeps a piece's print (test `a_remake_keeps_the_print_and_the_logo_of_a_piece`).
 
 ## Model and effort (decided with the user, 2026-12-20)
