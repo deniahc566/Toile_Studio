@@ -95,10 +95,10 @@ export async function openSample(page) {
 }
 
 /** File > Open file, and the file picker gets `file`. */
-export async function openFile(page, file) {
+export async function openFile(page, file, names = { file: 'File', open: /Open file/ }) {
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'File' }).click();
-  await page.getByRole('menuitem', { name: /Open file/ }).click();
+  await page.getByRole('button', { name: names.file }).click();
+  await page.getByRole('menuitem', { name: names.open }).click();
   await (await chooser).setFiles(file);
 }
 

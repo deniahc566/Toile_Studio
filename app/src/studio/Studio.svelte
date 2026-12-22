@@ -1,8 +1,8 @@
 <!--
 The design editor (v2, ticket 03): "Canva for clothing design". Few things on screen, large targets,
 the 3D view large.
-- The top bar: Home, the design's name and its save state, Undo and Redo, Advanced (the MVP's
-  editor, ticket 15), Settings, and Export at the right.
+- The top bar: Home, the design's name and its save state, Undo and Redo, Advanced (its menu:
+  Edit pattern, the MVP's editor, ticket 15), Settings, and Export at the right.
 - The library at the left (Library.svelte): Templates, Details, Fabrics, Prints, Avatar, Uploads.
 - The toolbar above the views (ContextToolbar.svelte): the options of the selected thing.
 - The views: the 3D view, or the pattern, or both side by side in a wide window (the 3D | Pattern
@@ -13,14 +13,16 @@ editor shows the same project.
 -->
 <script lang="ts">
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import PencilRuler from '@lucide/svelte/icons/pencil-ruler';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
-  import { Button, SegmentedControl } from '@toile/ui';
+  import { Button, Menu, MenuItem, SegmentedControl } from '@toile/ui';
   import { MediaQuery } from 'svelte/reactivity';
   import HistoryButtons from '../HistoryButtons.svelte';
   import PatternPane from '../PatternPane.svelte';
   import SaveStatus from '../SaveStatus.svelte';
   import SettingsMenu from '../SettingsMenu.svelte';
   import ViewportPane from '../ViewportPane.svelte';
+  import { designPicture, shownDesign } from '../design/design.js';
   import type { Editor } from '../editor.svelte.js';
   import type { EngineStore } from '../engine.svelte.js';
   import { defaultFabricPreset, fabricPresets, sizeCharts, type FabricPreset } from '../generated/toile_web.js';
@@ -57,6 +59,7 @@ editor shows the same project.
     resetShortcut: string;
     fitShortcut: string;
     onHome: () => void;
+    /** Advanced › Edit pattern: the design's pieces in the MVP's editor (ticket 15). */
     onAdvanced: () => void;
     onTemplate: (card: TemplateCard) => void;
     inert?: boolean;
@@ -96,6 +99,15 @@ editor shows the same project.
   ]);
 
   const project = $derived(engine.snapshot?.project ?? null);
+
+  /** The strip: the project's designs, live or detached; a project without one (a blank pattern) shows itself. */
+  const designs = $derived(project?.designs ?? []);
+  const strip = $derived(
+    designs.length > 0
+      ? designs.map((design) => ({ id: String(design.id), name: design.name, picture: designPicture(design.template) }))
+      : [{ id: 'design', name: project?.name ?? '', picture: designPicture(null) }],
+  );
+  const current = $derived(designs.length > 0 ? String((shownDesign(designs) ?? designs[designs.length - 1]).id) : 'design');
 
   let presets: FabricPreset[] = [];
   /** The library's fabrics, read once from the engine. */
@@ -149,9 +161,15 @@ editor shows the same project.
       <span class="save"><SaveStatus {projects} /></span>
     </div>
     <HistoryButtons {editor} />
-    <Button variant="ghost" icon={SlidersHorizontal} tooltip={t('studio.advancedHint')} onclick={onAdvanced}>
-      <span class="label">{t('studio.advanced')}</span>
-    </Button>
+    <Menu label={t('studio.advanced')} align="end">
+      {#snippet trigger(props)}
+        <button {...props} type="button" class="tl-btn tl-btn--ghost">
+          <SlidersHorizontal class="tl-icon" aria-hidden="true" />
+          <span class="label">{t('studio.advanced')}</span>
+        </button>
+      {/snippet}
+      <MenuItem label={t('studio.editPattern')} icon={PencilRuler} onSelect={onAdvanced} />
+    </Menu>
     <SettingsMenu {settings} persistence={projects.persistence} onExport={project ? () => projects.exportProject() : null} />
     <ExportMenu {engine} {projects} name={project?.name ?? null} viewport={viewportView} {canExportModel} disabled={engine.status !== 'ready'} />
   </header>
@@ -185,7 +203,7 @@ editor shows the same project.
         </div>
       </div>
       {#if project}
-        <DesignStrip designs={[{ id: 'design', name: project.name, picture: 'bodice' }]} current="design" />
+        <DesignStrip designs={strip} {current} />
       {/if}
     </main>
   </div>
