@@ -7,7 +7,7 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 
 /**
  * The largest first load, bytes after gzip: the one place where it is written. Raise it only for a
- * change that is worth its bytes, and say in the ticket why. It was 2 769 221 bytes when it was set
+ * change that is worth its bytes, and say in the ticket why. It was 2 787 238 bytes when it was set
  * (v2 ticket 20).
  */
 const LIMIT = 2_860_000;
