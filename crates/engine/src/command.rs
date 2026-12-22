@@ -281,6 +281,30 @@ pub enum Command {
         value: Option<crate::template::OptionValue>,
     },
 
+    /// Put a detail on an attach point of a design (v2 ticket 05, `template/detail.rs`): the
+    /// detail with the id `detail` goes to the attach point `attach` (a kind: "neckline",
+    /// "armhole"), instead of the one that was there; `detail: None` takes the detail off. The
+    /// new detail has its options' defaults. The design's pieces and seams are made again; the
+    /// pieces that are new are named by `names` (a piece key to a name, in the language of the
+    /// user; a piece without a name gets its key). One undo step.
+    SetDesignDetail {
+        design: crate::id::DesignId,
+        attach: String,
+        #[serde(default)]
+        detail: Option<String>,
+        #[serde(default)]
+        names: std::collections::BTreeMap<String, String>,
+    },
+    /// Set one option of the detail at an attach point of a design (`value: None`: its default).
+    /// One undo step.
+    SetDetailOption {
+        design: crate::id::DesignId,
+        attach: String,
+        option: String,
+        #[serde(default)]
+        value: Option<crate::template::OptionValue>,
+    },
+
     // Images, prints and logos (v2 ticket 11). See `image.rs` and `print.rs`.
     /// Add an image to the project: a PNG or a JPEG file (at most 4 MiB and 4096 px on each side;
     /// all the images of a project at most 16 MiB), named `name`. `usage`: only add it (`none`),

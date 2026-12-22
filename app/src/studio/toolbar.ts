@@ -12,6 +12,12 @@ interface Base {
   /** The option's name: a noun ("Fabric", "Size"), the label in front of its control. */
   label: string;
   disabled?: boolean;
+  /**
+   * The option goes to the More menu, not into the row (v2 ticket 05): the options of a detail (the
+   * neck depth, the sleeve length) come after the design's main ones (size, fit, length, fabric),
+   * and a row of eight does not fit at 1366 px with the library open.
+   */
+  more?: boolean;
 }
 
 /** A choice from a list (a fabric, a size): a Select. */

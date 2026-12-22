@@ -262,7 +262,13 @@ describe('a pattern PDF of a T-shirt', () => {
   it('cut labels: a single piece, a pair, a piece on the fold', () => {
     const pattern = tShirt();
     const job = { tr: (key: PdfKey, values?: MessageValues) => t(key, values) } as unknown as Job;
-    expect(pattern.pieces.map((p) => cutLabel(job, p))).toEqual(['Cut 1 on the fold', 'Cut 1 on the fold', 'Cut 2, one turned over']);
+    expect(pattern.pieces.map((p) => cutLabel(job, p))).toEqual([
+      'Cut 1 on the fold',
+      'Cut 1 on the fold',
+      'Cut 1 on the fold',
+      'Cut 1 on the fold',
+      'Cut 2, one turned over',
+    ]);
   });
 
   it('a pattern with no piece gives no page to draw (the app says there is no piece before this)', () => {

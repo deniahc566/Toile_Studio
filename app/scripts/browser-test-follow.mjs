@@ -2,11 +2,12 @@
 // helpers. The T-shirt (File > New from template, v2 ticket 01) opens in the design editor
 // (#/design), where the cloth is always on: no Simulate button. It drapes from its placement and
 // rests; then the frames stop (no animation frame, no step, no cloth worker message). A change of
-// the sleeve (short to long) makes the pieces again and the cloth goes on from its drape; the same
-// long-sleeved T-shirt from its placement (the test hook's fromStart) for comparison, measured on
+// a number option or the size makes the pieces again and the cloth goes on from its drape; another
+// detail starts from its placement. The same T-shirt from its placement (the test hook's
+// fromStart) for comparison, measured on
 // the CPU path (the cloth worker, ticket 41: the same solver, so the same frames; SwiftShader takes
 // about a second a frame here). With WebGPU the change goes on from the drape and the GPU matches
-// the CPU reference, and the sleeve length's slider drags the cloth on coarse meshes; the fine
+// the CPU reference, and the body length's slider drags the cloth on coarse meshes; the fine
 // meshes come back after the release.
 // SwiftShader runs the GPU solver on the CPU here, so the times are this machine's, not a GPU's:
 // the frame counts are the solver's (a desktop GPU at 60 frames a second takes frames / 60 s).
@@ -43,7 +44,7 @@ export async function followChecks(h) {
     await page.getByRole('button', { name: 'File' }).click();
     await page.getByRole('menuitem', { name: 'New from template' }).click();
     await page.getByRole('menuitem', { name: 'T-shirt' }).click();
-    await waitForStatus(page, '4 pieces');
+    await waitForStatus(page, '6 pieces');
     await page.evaluate(() => (location.hash = '#/design'));
     await page.getByTestId('studio').waitFor();
     await page.getByRole('button', { name: 'Close message' }).first().click({ timeout: 2000 }).catch(() => {});
@@ -51,6 +52,13 @@ export async function followChecks(h) {
     // No Simulate button in the design editor.
     assert.equal(await page.getByRole('button', { name: 'Simulate', exact: true }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Pause', exact: true }).count(), 0);
+  }
+
+  /** Puts a detail on the T-shirt (the Details tab of the library, v2 ticket 05). */
+  async function setDetail(page, name) {
+    const tab = page.getByRole('toolbar', { name: 'Library' }).getByRole('radio', { name: 'Details' });
+    if ((await tab.getAttribute('aria-checked')) !== 'true') await tab.click();
+    await page.locator('.library .panel').getByRole('button', { name, exact: true }).click();
   }
 
   /** Waits until the cloth is at rest; its frames since it was built and the wall time from `start` (ms). */
@@ -72,13 +80,13 @@ export async function followChecks(h) {
    * A change (`change` makes it): the cloth goes on from its drape and rests; then the same garment
    * from its placement. `limit`: the longest wait for each rest, ms (null: not at rest by then).
    */
-  async function follow(page, label, change, limit = 900_000) {
+  async function follow(page, label, change, { limit = 900_000, carried = true } = {}) {
     const builds = (await info(page)).builds;
     const start = Date.now();
     await change();
     await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 120_000 });
     const built = await info(page);
-    assert.ok(built.carried, 'the cloth went on from its drape');
+    assert.equal(built.carried !== null, carried, carried ? 'the cloth went on from its drape' : 'the cloth started from its placement');
     const rest = async (from) => {
       const at = await toRest(page, from, limit).catch(() => null);
       return at ?? { frames: null, ms: Date.now() - from, notAtRest: (await info(page)).frames };
@@ -90,12 +98,12 @@ export async function followChecks(h) {
     const placed = await rest(Date.now());
     const said = (r) => (r.frames === null ? `not at rest after ${r.notAtRest} frames` : `at rest after ${r.frames} frames`) + ` (${(r.ms / 1000).toFixed(1)} s here)`;
     console.log(
-      `      ${label} (${built.vertices} vertices, carried ${JSON.stringify(built.carried)}): from the drape ${said(drape)}, seam gap ${mm(seams.maxGap)}; from the placement ${said(placed)}`,
+      `      ${label} (${built.vertices} vertices, carried ${JSON.stringify(built.carried)}): ${carried ? 'from the drape' : 'after the change (from the placement)'} ${said(drape)}, seam gap ${mm(seams.maxGap)}; from the placement ${said(placed)}`,
     );
     return { drape, placed, gap: seams.maxGap };
   }
 
-  await check('The cloth follows each change (v2 ticket 04), WebGPU: no Simulate in the design editor; the T-shirt drapes by itself and rests, then nothing runs; long sleeves go on from the drape; the GPU matches the CPU; the slider drags on coarse meshes and the fine meshes follow', async () => {
+  await check('The cloth follows each change (v2 ticket 04), WebGPU: no Simulate in the design editor; the T-shirt drapes by itself and rests, then nothing runs; a longer body and a shorter long sleeve go on from the drape, long sleeves start from the placement; the GPU matches the CPU; the slider drags on coarse meshes and the fine meshes follow', async () => {
     const opened = await openApp({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }, undefined, 'No project', { init: countWork });
     const { context, page, problems } = opened;
     const start = Date.now();
@@ -107,25 +115,53 @@ export async function followChecks(h) {
     assert.deepEqual([still.frames, still.steps], [0, 0], 'nothing runs at rest');
     await shot(page, 'follow-short');
 
-    // Long sleeves: the cloth goes on from its drape (the frames to rest are the CPU check's: the
-    // solvers are the same, and SwiftShader takes about a second a frame here).
-    const builds = (await info(page)).builds;
-    await page.getByRole('radio', { name: 'Long', exact: true }).click();
-    await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 120_000 });
-    const long = await info(page);
-    assert.ok(long.carried, 'the cloth went on from its drape');
-    assert.equal(long.state, 'running');
+    // A longer body: the pieces are made again, the neckband at a new placement, and the cloth goes
+    // on from its drape (the frames to rest are the CPU check's: the solvers are the same, and
+    // SwiftShader takes about a second a frame here).
+    const change = async (what, make) => {
+      const builds = (await info(page)).builds;
+      await make();
+      await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 120_000 });
+      const at = await info(page);
+      assert.equal(at.state, 'running', what);
+      return at;
+    };
+    const length = page.getByRole('spinbutton', { name: 'Body length' });
+    const longer = await change('a longer body', async () => {
+      await length.fill('64');
+      await length.press('Enter');
+    });
+    assert.ok(longer.carried, 'the longer body goes on from the drape');
+    // Long sleeves are another detail: the cloth starts from its placement.
+    const long = await change('long sleeves', () => setDetail(page, 'Long sleeve'));
+    assert.equal(long.carried, null, 'another detail starts from the placement');
     await page.waitForFunction(() => window.__toileSimulation.info().frames >= 20, null, { timeout: 300_000 });
     await shot(page, 'follow-long');
+    // An option of a detail (the More menu) follows the drape.
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    const more = page.getByRole('dialog', { name: 'More' });
+    await more.waitFor();
+    assert.equal(await more.getByRole('slider').count(), await more.getByRole('spinbutton').count(), 'a slider next to each number option');
+    await shot(page, 'follow-more');
+    const sleeve = await change('shorter long sleeves', async () => {
+      await more.getByRole('spinbutton', { name: 'Sleeve length' }).fill('50');
+      await more.getByRole('spinbutton', { name: 'Sleeve length' }).press('Enter');
+    });
+    assert.ok(sleeve.carried, 'the sleeve length goes on from the drape');
+    for (let k = 0; k < 3 && (await more.count()) > 0; k++) {
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+    }
+    await more.waitFor({ state: 'detached' });
     const ms = await page.evaluate(() => window.__toileSimulation.benchmark(10));
-    console.log(`      long sleeves: ${long.vertices} vertices, carried ${JSON.stringify(long.carried)}; SwiftShader ${ms.toFixed(0)} ms a frame`);
+    console.log(`      length 64 cm carried ${JSON.stringify(longer.carried)}; long sleeves ${long.vertices} vertices, from the placement; 50 cm carried ${JSON.stringify(sleeve.carried)}; SwiftShader ${ms.toFixed(0)} ms a frame`);
     const compared = await page.evaluate(() => window.__toileSimulation.compare(40));
     assert.equal(compared.maxDifference, 0, 'the GPU solver against the CPU reference');
 
-    // The sleeve length's slider: coarse meshes while it moves, the fine ones after the release.
+    // The body length's slider: coarse meshes while it moves, the fine ones after the release.
     // (compare() left the cloth paused at its first position: the slider's first change runs it.)
     const fine = (await info(page)).vertices;
-    const slider = page.getByRole('slider', { name: 'Sleeve length' });
+    const slider = page.getByRole('slider', { name: 'Body length' });
     await slider.scrollIntoViewIfNeeded();
     const box = await slider.boundingBox();
     const y = box.y + box.height / 2;
@@ -181,7 +217,7 @@ export async function followChecks(h) {
     assert.ok(after.carried, 'the fine cloth goes on from the coarse drape');
     // One undo step for the drag.
     await page.getByRole('button', { name: /^Undo/ }).first().click();
-    assert.equal(Number(await slider.inputValue()), value, 'one undo step puts the sleeve length back');
+    assert.equal(Number(await slider.inputValue()), value, 'one undo step puts the body length back');
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -198,13 +234,13 @@ export async function followChecks(h) {
     const still = await idle(page);
     console.log(`      at rest for 3 s: ${still.frames} animation frames asked, ${still.steps} steps, ${still.messages} cloth worker messages`);
     assert.deepEqual([still.frames, still.steps, still.messages], [0, 0, 0], 'nothing runs at rest');
-    // FOLLOW_CASE measures another change of the default T-shirt instead of the asserted one. Short
-    // to long sleeves (the ticket's own case) is not asserted because it fails: from the drape the
-    // long sleeves rest later than from the placement (README, "The cloth follows each change").
+    // FOLLOW_CASE measures another change of the default T-shirt instead of the longer body. Another
+    // detail (short to long sleeves, the ticket's own case) is another garment: it starts from its
+    // placement (README, "The cloth follows each change").
     if (process.env.FOLLOW_CASE === 'sleeves') {
-      await follow(page, 'short to long sleeves', () => page.getByRole('radio', { name: 'Long', exact: true }).click(), 600_000);
+      await follow(page, 'short to long sleeves', () => setDetail(page, 'Long sleeve'), { carried: false });
     } else if (process.env.FOLLOW_CASE === 'size') {
-      const larger = await follow(page, 'size M to L', () => page.getByRole('radio', { name: 'L', exact: true }).click(), 600_000);
+      const larger = await follow(page, 'size M to L', () => page.getByRole('radio', { name: 'L', exact: true }).click());
       assert.ok(larger.drape.frames !== null && larger.gap < 0.001, 'at rest with its seams closed');
     } else {
       // 4 cm longer (60 to 64 cm): the frames to rest from the drape and from the placement.

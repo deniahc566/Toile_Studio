@@ -1,0 +1,14 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "sleeve-sleeveless",
+  "version": 1,
+  "attach": "armhole",
+  "sources": {
+    "thuvientrithuc": {"title": "Học cắt may cơ bản: áo tay căn bản, nách cong, không ben, cổ tròn", "url": "https://thuvientrithuc.wordpress.com/2011/08/11/h%E1%BB%8Dc-c%E1%BA%AFt-may-c%C6%A1-b%E1%BA%A3n-ao-tay-can-b%E1%BA%A3n-nach-cong-khong-ben-c%E1%BB%95-tron/", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"}
+  },
+  "set": [
+    {"name": "shoulderHalf", "value": "shoulder / 2 - 2", "source": {"ref": "assumed", "note": "the shoulder is 2 cm narrower, so the armhole sits on the shoulder"}},
+    {"name": "armholeScoop", "value": 1.5, "source": {"ref": "assumed", "note": "the armhole curves 1.5 cm in (a sleeve's armhole: 0.5 cm)"}}
+  ]
+}

@@ -48,13 +48,13 @@ use js_sys::{Float32Array, Promise};
 use serde::Serialize;
 use toile_avatar::Measurements;
 use toile_engine::geometry::Point;
-use toile_engine::{FabricProperties, Message, PieceId, Placement, PointId, SewnSeam};
+use toile_engine::{DesignId, FabricProperties, Message, PieceId, Placement, PointId, SewnSeam};
 use toile_mesher::MeshState;
 use toile_sim::body::HEADER;
 use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch, vec3_positions, vec4_positions};
 use toile_sim::{
     Body, Carried, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, Moved, SimParams,
-    carry_state, cloth_seams, sew::seam_gaps, unpin_sewn,
+    carry_state, cloth_seams, opens_seams, sew::seam_gaps, unpin_sewn,
 };
 use wasm_bindgen::prelude::*;
 
@@ -144,6 +144,8 @@ pub(crate) struct Simulation {
     /// The outline points of the cloth's pieces when it was built (ticket 19: a piece moved as a
     /// whole in 2D is found where it was).
     outlines: Vec<(PieceId, Vec<(PointId, Point)>)>,
+    /// What the designs were made of when it was built (v2 ticket 04).
+    made: Vec<Made>,
     /// Goes up when the cloth is built, reset or cleared: a state read before is not its state.
     epoch: u64,
     /// The cloth's state read back for a re-mesh (ticket 19).
@@ -201,6 +203,20 @@ impl Built {
             && self.fabric == other.fabric
             && self.warp == other.warp
             && self.layer == other.layer
+    }
+
+    /// True if the cloth goes on from its state with this piece in place of `before`: the piece and
+    /// its placement are the same, or its design was made again of the same template and details
+    /// (`same_made`: v2 ticket 04; the template then gives a new placement, e.g. of a neckband when
+    /// the body gets longer). A design made with another detail is another garment: it starts from
+    /// its placement. `remade`: the piece has new points.
+    fn follows(&self, before: &Self, remade: bool, same_made: bool) -> bool {
+        self.piece == before.piece
+            && if remade {
+                same_made
+            } else {
+                self.placement == before.placement
+            }
     }
 
     /// True if the piece and its placement are the same: its mesh, fabric, warp and layer may
@@ -405,6 +421,15 @@ fn outlines(
         .collect()
 }
 
+/// What a design is made of: its template and its details, without their options (v2 ticket 04).
+type Made = (DesignId, String, Vec<String>);
+
+/// True if the piece was made again between two outlines (a design's remake): none of its points
+/// is an old one.
+fn was_remade(old: &[(PointId, Point)], new: &[(PointId, Point)]) -> bool {
+    !new.iter().any(|(id, _)| old.iter().any(|(o, _)| o == id))
+}
+
 /// Where the pattern of each piece went between two outlines: the pieces that did.
 /// - A piece that keeps its points (an edit, ticket 19) moved as a whole if all its points moved
 ///   by the same step.
@@ -502,6 +527,10 @@ impl ViewportCanvas {
         };
         let new_outlines = outlines(&engine.core.borrow(), &built_from);
         let moved = moved_pieces(&self.sim.outlines, &new_outlines);
+        let remade = new_outlines.iter().any(|(piece, points)| {
+            let before = self.sim.outlines.iter().find(|(p, _)| p == piece);
+            before.is_some_and(|(_, old)| was_remade(old, points))
+        });
         let core = engine.core.borrow();
         let meshes = engine.meshes.borrow();
         let cache = &meshes.cache;
@@ -535,10 +564,16 @@ impl ViewportCanvas {
         self.sim.built_collision = collision;
         self.sim.sewn = sewn;
         self.sim.outlines = new_outlines;
+        self.sim.made = engine.core.borrow().designs_made_of();
         self.placed.invalidate();
         let carried = carry
             .filter(|_| !setup.is_empty())
-            .map(|(old, state)| carry_state(&old, &state, &setup, &moved));
+            .and_then(|(old, state)| {
+                let (carried, how) = carry_state(&old, &state, &setup, &moved);
+                // A design made again whose seams would open wide starts from its placement.
+                let from_start = remade && opens_seams(&old, &state, &setup, &carried);
+                (!from_start).then_some((carried, how))
+            });
         let mut info = ClothInfo {
             vertices: setup.vertex_count(),
             triangles: setup.triangle_count(),
@@ -573,6 +608,19 @@ impl ViewportCanvas {
         let same_avatar = self.sim.cloth.is_none() || self.sim.built_avatar == Some(avatar);
         let same_collision = self.sim.cloth.is_none()
             || self.sim.built_collision == engine.core.borrow().cloth_collision();
+        let core = engine.core.borrow();
+        let now = outlines(&core, &list);
+        let same_made = core.designs_made_of() == self.sim.made;
+        drop(core);
+        let remade = |piece: PieceId| {
+            let of = |list: &[(PieceId, Vec<(PointId, Point)>)]| {
+                list.iter().position(|(p, _)| *p == piece)
+            };
+            match (of(&self.sim.outlines), of(&now)) {
+                (Some(a), Some(b)) => was_remade(&self.sim.outlines[a].1, &now[b].1),
+                _ => false,
+            }
+        };
         let sewn = seams_between(engine, &list);
         let same_seams = sewn == self.sim.sewn;
         // The same seams, perhaps between other points (v2 ticket 04: a design made again).
@@ -583,7 +631,9 @@ impl ViewportCanvas {
             && list
                 .iter()
                 .zip(&self.sim.built_from)
-                .all(|(a, b)| a.same_but_material(b));
+                .all(|(a, b)| a.follows(b, remade(a.piece), same_made));
+        // A woman's drape on a man's body never closed its seams.
+        let same_kind = self.sim.built_avatar.is_none_or(|b| b.kind == avatar.kind);
         if meshing > 0 {
             "meshing"
         } else if !project.same_body(&avatar)
@@ -591,7 +641,7 @@ impl ViewportCanvas {
             || self.wants_cloth_worker()
         {
             "body"
-        } else if !same_avatar && !same_pieces {
+        } else if !same_avatar && !(same_pieces && same_kind) {
             "rebuild"
         } else if !same_avatar {
             // Another avatar under the same garment (v2 ticket 04: a design's size sets the
@@ -698,6 +748,7 @@ impl ViewportCanvas {
         self.sim.built_avatar = None;
         self.sim.sewn.clear();
         self.sim.outlines.clear();
+        self.sim.made.clear();
         self.sim.epoch += 1;
         *self.sim.carry.borrow_mut() = Carry::None;
         self.sim.hand = ClothHand::default();
@@ -995,6 +1046,27 @@ mod tests {
         moved.placement.rotation = 15.0;
         assert_ne!(before.placement, moved.placement);
         assert!(!before.same_but_material(&moved));
+    }
+
+    #[test]
+    fn a_piece_made_again_with_the_same_details_follows_to_its_new_placement() {
+        let before = built();
+        let mut lower = before.clone();
+        lower.placement.rotation = 15.0;
+        // The user moved the piece: the cloth is built again.
+        assert!(before.follows(&before, false, false));
+        assert!(!lower.follows(&before, false, true));
+        // The template moved it (an option): it follows. With another detail it does not.
+        assert!(lower.follows(&before, true, true));
+        assert!(!before.follows(&before, true, false));
+        let points = |first: u64| {
+            (first..first + 3)
+                .map(|i| (PointId(i), Point::new(0.0, 0.0)))
+                .collect::<Vec<_>>()
+        };
+        assert!(was_remade(&points(1), &points(10)));
+        // An edit keeps the other points.
+        assert!(!was_remade(&points(1), &points(2)));
     }
 
     #[test]

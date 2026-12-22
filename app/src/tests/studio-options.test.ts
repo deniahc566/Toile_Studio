@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EngineCore } from '../engine.svelte.js';
 import { defaultFabricPreset, designTemplates, fabricPresets, sizeCharts, type Command, type ProjectSnapshot } from '../generated/toile_web.js';
-import { addDesign } from '../design/design.js';
+import { addDesign, setDetail, shownDesign } from '../design/design.js';
 import type { ChoiceOption, NumberOption } from './../studio/toolbar.js';
 import { setLocale } from '../i18n/i18n.svelte.js';
 import { TEMPLATE_CARDS, startTemplate } from '../home/templates.js';
@@ -102,8 +102,9 @@ describe("the design editor's toolbar (v2, ticket 03)", () => {
       ['size', 'Size', 'choice'],
       ['option:fit', 'Fit', 'choice'],
       ['option:length', 'Body length', 'number'],
-      ['option:sleeve', 'Sleeve', 'choice'],
-      ['option:sleeveLength', 'Sleeve length', 'number'],
+      ['detail:neckline:neckDepth', 'Neck depth', 'number'],
+      ['detail:neckline:bandWidth', 'Neckband width', 'number'],
+      ['detail:armhole:sleeveLength', 'Sleeve length', 'number'],
       ['fabric', 'Fabric', 'select'],
     ]);
     const size = subject.options[0] as ChoiceOption;
@@ -118,6 +119,26 @@ describe("the design editor's toolbar (v2, ticket 03)", () => {
     ]);
     expect(core.snapshot().undo).toBe('undo.changeDesignOption');
     expect((studioSubject(host()).options[2] as NumberOption).value).toBe(70);
+    // The options of the details (v2 ticket 05): one command each, with the attach point.
+    (studioSubject(host()).options[3] as NumberOption).onchange(12);
+    (studioSubject(host()).options[5] as NumberOption).onchange(25);
+    expect(sent.slice(-2)).toMatchObject([
+      { type: 'setDetailOption', attach: 'neckline', option: 'neckDepth', value: 12 },
+      { type: 'setDetailOption', attach: 'armhole', option: 'sleeveLength', value: 25 },
+    ]);
+    expect(core.snapshot().undo).toBe('undo.changeDetailOption');
+    // A detail with other options changes the toolbar: a boat neck has a width and a facing.
+    core.dispatch(setDetail(shownDesign(core.snapshot().project!.designs)!, 'neckline', 'neckline-boat'));
+    expect(studioSubject(host()).options.map((o) => o.id)).toEqual([
+      'size',
+      'option:fit',
+      'option:length',
+      'detail:neckline:neckHalfWidth',
+      'detail:neckline:neckDepth',
+      'detail:neckline:facingWidth',
+      'detail:armhole:sleeveLength',
+      'fabric',
+    ]);
   });
 
   it('shows the subject in Vietnamese', () => {
@@ -144,5 +165,29 @@ describe('the template cards (v2, ticket 03)', () => {
     };
     expect(TEMPLATE_CARDS.map((card) => startTemplate(card, host))).toEqual([true, true, true]);
     expect(calls).toEqual(['template:t-shirt', 'sample:bodice', 'new']);
+  });
+
+  it("each number option has a slider that sets it, a detail's option with its attach point (v2 ticket 04)", () => {
+    const core: EngineCore = openNodeEngine();
+    core.dispatch({ type: 'newProject', name: 'T' });
+    core.dispatch(addDesign(designTemplates().find((t) => t.id === 't-shirt')!, sizeCharts()[0], 'Cotton jersey'));
+    const project = core.snapshot().project as ProjectSnapshot;
+    const moves: (Command | null)[] = [];
+    const slider = { input: (c: Command | null) => moves.push(c), commit: (c: Command | null) => moves.push(c) };
+    const options = studioSubject({
+      project,
+      selected: [],
+      presets: fabricPresets(),
+      defaultPreset: defaultFabricPreset(),
+      sizeCharts: sizeCharts(),
+      dispatch: () => true,
+      slider: slider as never,
+    }).options.filter((option) => option.kind === 'number') as NumberOption[];
+    expect(options.length).toBeGreaterThan(3);
+    expect(options.every((option) => option.slide)).toBe(true);
+    const sleeve = options.find((option) => option.id === 'detail:armhole:sleeveLength')!;
+    sleeve.slide!.input(20);
+    sleeve.slide!.commit(sleeve.value);
+    expect(moves).toEqual([{ type: 'setDetailOption', design: shownDesign(project.designs)!.id, attach: 'armhole', option: 'sleeveLength', value: 20 }, null]);
   });
 });

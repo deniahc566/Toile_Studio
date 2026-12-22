@@ -29,6 +29,13 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
   );
   const rows = new Map<SeamId, HTMLElement>();
 
+  /** "Eased 3.9 mm" (side A is longer) or "Stretched 14.0 mm" (it is shorter, as a rib band): the planned difference, not a problem. */
+  function easeLabel(row: SeamSnapshot): string {
+    return row.signedDifference >= 0
+      ? t('seam.eased', { difference: formatLength(row.signedDifference) })
+      : t('seam.stretched', { difference: formatLength(-row.signedDifference) });
+  }
+
   function register(id: SeamId) {
     return (element: HTMLElement) => {
       rows.set(id, element);
@@ -121,7 +128,11 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
             <span class="line">
               <span class="tag tl-text-data-strong" style:--tag-color="var(--seam-{row.color + 1})">{row.tag}</span>
               <span class="pieces">{pieces(row)}</span>
-              {#if row.unequal}<Badge tone="danger">Δ {formatLength(row.difference)}</Badge>{/if}
+              {#if row.unequal}
+                <Badge tone="danger">Δ {formatLength(row.difference)}</Badge>
+              {:else if row.ease}
+                <Badge>{easeLabel(row)}</Badge>
+              {/if}
             </span>
             <span class="lengths tl-mono" data-testid="seam-lengths">
               {formatLength(row.a.length)} · {formatLength(row.b.length)}
@@ -146,12 +157,32 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
       <Prop label={t('seam.difference')}>
         <span class="value tl-mono" data-testid="seam-difference">{formatLength(seam.difference)}</span>
       </Prop>
+      {#if seam.ease}
+        <Prop label={t('seam.ease')}>
+          <span class="value tl-mono" data-testid="seam-ease">
+            {t('seam.easeRange', {
+              difference: formatLength(seam.signedDifference),
+              min: formatLength(seam.ease.min),
+              max: formatLength(seam.ease.max),
+            })}
+          </span>
+        </Prop>
+      {/if}
       {#if seam.mirrorSewn}
         <p class="note" data-testid="seam-mirror">{t('seam.mirrorSewn')}</p>
       {/if}
       {#if seam.unequal}
         <p class="problem" data-testid="seam-problem">
-          {t('seam.unequal', { tag: seam.tag, difference: formatLength(seam.difference) })}
+          {#if seam.ease}
+            {t('seam.unequalEase', {
+              tag: seam.tag,
+              difference: formatLength(seam.signedDifference),
+              min: formatLength(seam.ease.min),
+              max: formatLength(seam.ease.max),
+            })}
+          {:else}
+            {t('seam.unequal', { tag: seam.tag, difference: formatLength(seam.difference) })}
+          {/if}
         </p>
       {/if}
       <div class="tl-section__actions">

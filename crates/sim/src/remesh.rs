@@ -306,6 +306,26 @@ pub fn carry_state(
     (out, carried)
 }
 
+/// A design made again goes on from its drape only if no seam opens by more than this (m) where the
+/// drape goes on ([`opens_seams`]).
+pub const MOST_OPEN: f32 = 0.03;
+
+/// True if the state that [`carry_state`] made for `new` has a seam open by [`MOST_OPEN`] more than
+/// the widest seam of the old cloth: the garment changed too much, and it settles sooner and
+/// better from its first position (long sleeves carried from the drape of short ones never closed
+/// their underarms). For a design made again; an edit of the pattern always goes on.
+pub fn opens_seams(
+    old: &ClothSetup,
+    state: &ClothState,
+    new: &ClothSetup,
+    carried: &ClothState,
+) -> bool {
+    let widest = |setup: &ClothSetup, state: &ClothState| {
+        crate::sew::seam_gaps(setup, &state.positions).fold(0.0, f32::max)
+    };
+    widest(new, carried) > widest(old, state) + MOST_OPEN
+}
+
 /// Beyond this distance (mm in the pattern) from the old outline, a new vertex starts to follow the
 /// shape of its first position from the nearest old point instead of the plane of the nearest old
 /// triangle; from [`FOLLOW_FULL`] on it follows it alone (v2 ticket 04: a sleeve made longer).

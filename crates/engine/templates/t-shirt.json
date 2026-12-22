@@ -2,7 +2,7 @@
   "format": "toile-template",
   "formatVersion": 1,
   "id": "t-shirt",
-  "version": 1,
+  "version": 2,
   "fabric": "cotton-jersey",
   "sources": {
     "thuvientrithuc": {
@@ -31,17 +31,10 @@
       "reached": "2026-12-20: read in a web search summary; the page itself was not opened"
     }
   },
-  "measurements": ["bust", "hip", "neck", "shoulder", "backLength", "armLength"],
+  "measurements": ["bust", "hip", "neck", "shoulder", "backLength"],
   "options": [
     { "name": "fit", "choices": ["fitted", "regular", "loose"], "default": "regular" },
-    { "name": "length", "min": 40, "max": 80, "default": "backLength + 23" },
-    { "name": "sleeve", "choices": ["short", "long"], "default": "short" },
-    {
-      "name": "sleeveLength",
-      "min": { "by": "sleeve", "short": "bust / 10 + 6", "long": 40 },
-      "max": { "by": "sleeve", "short": 30, "long": 70 },
-      "default": { "by": "sleeve", "short": 18, "long": "armLength" }
-    }
+    { "name": "length", "min": 40, "max": 80, "default": "backLength + 23" }
   ],
   "values": [
     {
@@ -85,12 +78,7 @@
     { "name": "capHeight", "value": "bust / 10 + 3", "source": { "ref": "binhthuy", "note": "hạ nách tay = Vn/10 + 3" } },
     { "name": "capTrim", "value": 0.3, "source": { "ref": "assumed", "note": "keeps the cap's ease under 1 cm with the curves here" } },
     { "name": "capDiagonal", "value": "(front.armhole + back.armhole) / 2 - capTrim", "source": { "ref": "xuongmaychipi", "note": "AB = (vòng nách sau + vòng nách trước) / 2, − capTrim" } },
-    { "name": "sleeveHalfWidth", "value": "sqrt(capDiagonal * capDiagonal - capHeight * capHeight)", "source": { "ref": "xuongmaychipi", "note": "B on the cap-height line, AB long" } },
-    {
-      "name": "sleeveHemHalf",
-      "value": { "by": "sleeve", "short": "sleeveHalfWidth - 1.5", "long": "bust / 10 + 1" },
-      "source": "assumed"
-    }
+    { "name": "sleeveHalfWidth", "value": "sqrt(capDiagonal * capDiagonal - capHeight * capHeight)", "source": { "ref": "xuongmaychipi", "note": "B on the cap-height line, AB long" } }
   ],
   "points": [
     { "name": "N", "x": "neckWidth", "y": 0, "source": { "ref": "thuvientrithuc", "note": "the neck point on the top line" } },
@@ -108,8 +96,6 @@
     { "name": "Cf", "x": 0, "y": "frontNeckDepth", "source": { "ref": "thuvientrithuc", "note": "hạ cổ trước on the centre line" } },
     { "name": "T", "x": 0, "y": 0, "source": { "ref": "xuongmaychipi", "note": "A, the top of the sleeve" } },
     { "name": "Er", "x": "sleeveHalfWidth", "y": "capHeight", "source": { "ref": "xuongmaychipi", "note": "B, the underarm point" } },
-    { "name": "Wr", "x": "sleeveHemHalf", "y": "sleeveLength", "source": "assumed" },
-    { "name": "Wl", "x": "-sleeveHemHalf", "y": "sleeveLength", "source": "assumed" },
     { "name": "El", "x": "-sleeveHalfWidth", "y": "capHeight", "source": { "ref": "xuongmaychipi", "note": "B on the other side" } }
   ],
   "pieces": [
@@ -148,34 +134,24 @@
       "allowance": 1,
       "edgeAllowances": { "hem": 2 },
       "placement": { "point": "torso-front" }
-    },
-    {
-      "key": "sleeve",
-      "source": { "ref": "xuongmaychipi", "note": "the sleeve, its cap from the armhole" },
-      "outline": [
-        { "point": "T", "curve": { "start": 0, "end": 0, "source": { "ref": "assumed", "note": "flat at the top and at the underarm" } } },
-        "Er",
-        "Wr",
-        "Wl",
-        { "point": "El", "curve": { "start": 0, "end": 0, "source": { "ref": "assumed", "note": "flat at the underarm and at the top" } } }
-      ],
-      "edges": { "capBack": ["T", "Er"], "underarmBack": ["Er", "Wr"], "hem": ["Wr", "Wl"], "underarmFront": ["Wl", "El"], "capFront": ["El", "T"] },
-      "allowance": 1,
-      "edgeAllowances": { "hem": 2 },
-      "copies": [
-        { "key": "sleeveLeft", "placement": { "point": "arm-left" } },
-        { "key": "sleeveRight", "mirror": true, "placement": { "point": "arm-right" } }
-      ]
     }
   ],
   "seams": [
     { "a": "front.shoulder", "b": { "edge": "back.shoulder", "mirrored": true } },
-    { "a": "front.side", "b": { "edge": "back.side", "mirrored": true } },
-    { "a": "sleeveLeft.capBack", "b": { "edge": "back.armhole", "mirrored": true } },
-    { "a": { "edge": "sleeveLeft.capFront", "reverse": true }, "b": "front.armhole" },
-    { "a": "sleeveRight.capBack", "b": "back.armhole" },
-    { "a": { "edge": "sleeveRight.capFront", "reverse": true }, "b": { "edge": "front.armhole", "mirrored": true } },
-    { "a": "sleeveLeft.underarmBack", "b": { "edge": "sleeveLeft.underarmFront", "reverse": true } },
-    { "a": "sleeveRight.underarmBack", "b": { "edge": "sleeveRight.underarmFront", "reverse": true } }
+    { "a": "front.side", "b": { "edge": "back.side", "mirrored": true } }
+  ],
+  "attach": [
+    {
+      "kind": "neckline",
+      "edges": ["front.neckline", "back.neckline"],
+      "set": ["neckWidth", "frontNeckDepth", "backNeckDepth"],
+      "start": "neckline-round"
+    },
+    {
+      "kind": "armhole",
+      "edges": ["front.armhole", "back.armhole"],
+      "set": ["shoulderHalf", "armholeScoop"],
+      "start": "sleeve-short"
+    }
   ]
 }

@@ -106,8 +106,8 @@ pub use print::{
     OFFSET_RANGE, Print, PrintSnapshot, PrintValue, REPEAT_RANGE, turn_angle,
 };
 pub use seam::{
-    EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamOrigin, SeamSideSnapshot, SeamSnapshot,
-    SewnEdge, SewnSeam, SpanGeometry, TakenIn,
+    EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamEase, SeamOrigin, SeamSideSnapshot,
+    SeamSnapshot, SewnEdge, SewnSeam, SpanGeometry, TakenIn,
 };
 pub use snapshot::{
     GrainlineSnapshot, InternalLineSnapshot, NotchSnapshot, PieceSnapshot, PointSnapshot,
@@ -248,6 +248,21 @@ impl Engine {
         self.project
             .as_ref()
             .map_or(Measurements::DEFAULT, |project| project.mannequin)
+    }
+
+    /// What the designs that have a recipe are made of: the template and the details, without
+    /// their options (v2 ticket 04: a change of an option goes on from the cloth's drape, another
+    /// detail is another garment).
+    pub fn designs_made_of(&self) -> Vec<(DesignId, String, Vec<String>)> {
+        let designs = self.project.as_ref().map_or(&[][..], |p| &p.designs);
+        designs
+            .iter()
+            .filter_map(|design| {
+                let recipe = design.recipe.as_ref()?;
+                let details = recipe.details.iter().map(|d| d.id.clone()).collect();
+                Some((design.id, recipe.template.clone(), details))
+            })
+            .collect()
     }
 
     /// Whether the open project's cloth collides with itself (ticket 46); off without a project.
@@ -1301,6 +1316,7 @@ mod tests {
             CommandError::SizeNotFound("vn-women XXL".into()),
             CommandError::DesignDetached,
             CommandError::DesignOptionNotValid("collar".into()),
+            CommandError::DesignDetailNotValid("neckline-v".into()),
             CommandError::TemplateFailed("values.ease: …".into()),
             CommandError::ImageNotValid(ImageError::NotValid),
             CommandError::ImageNotValid(ImageError::TooLarge(1)),

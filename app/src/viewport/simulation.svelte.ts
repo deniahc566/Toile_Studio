@@ -183,6 +183,7 @@ export class Simulation {
   /** Cloths built, and how the last one went on from the cloth before (ticket 19; the test hook). */
   #builds = 0;
   #carried: ClothCarried | null = null;
+  #pieces = 0;
   /** The fastest vertex in the motion readings since the last build, m/s (the test hook). */
   #fastest = 0;
 
@@ -341,6 +342,7 @@ export class Simulation {
     this.#frames = 0;
     this.#builds += 1;
     this.#carried = info.carried ?? null;
+    this.#pieces = info.pieces;
     this.#fastest = 0;
     this.cpuFrameMs = null;
     if (info.vertices === 0) {
@@ -447,6 +449,7 @@ export class Simulation {
         state: this.state,
         frames: this.#frames,
         vertices: this.vertices,
+        pieces: this.#pieces,
         frameMs: this.frameMs,
         builds: this.#builds,
         carried: this.#carried,
