@@ -119,7 +119,7 @@ export async function homeChecks(h) {
     assert.equal(await page.getByRole('radio', { name: 'Vừa', exact: true }).getAttribute('aria-checked'), 'true');
     await page.getByRole('spinbutton', { name: 'Dài áo' }).waitFor();
     assert.equal(await page.getByRole('combobox', { name: 'Vải' }).innerText(), 'Jersey cotton');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 20_000 });
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
     await assertNoEnglish(page, fragments, 'the design editor');
     await axe(page, 'the design editor, Vietnamese');
     await shot(page, 'design-vi');
@@ -187,7 +187,7 @@ export async function homeChecks(h) {
     const panelTitle = () => page.locator('.library .panel h2').innerText();
     assert.equal(await panelTitle(), 'Templates');
     for (const [tab, text] of [
-      ['Details', /Collars, sleeves, pockets, ruffles and pleats come in a later version/],
+      ['Details', /Open a design made from a template/],
       // v2 ticket 11: the colorways, the print and logos of the selected piece, the uploads.
       ['Fabrics', /Colorways/],
       ['Prints', /Select a piece in the 3D view or the pattern/],
@@ -276,7 +276,7 @@ export async function homeChecks(h) {
   await check('Model tab (v2 ticket 02): the T-shirt design keeps its body; a size of the chart and each measurement make the avatar again (its body measures them) and draft the pieces in one undo step; the details follow the main measurements, a set detail stays with a mark and a reset; Save as my body; a reload keeps them; axe', async () => {
     const { context, page, problems } = await openHome({ viewport: SIZES.laptop });
     await openDesign(page, false, 'tshirt');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 20_000 });
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
     const avatarKey = () => page.locator(CANVAS_3D).getAttribute('data-mannequin');
     const waitForKey = (key) => page.waitForFunction(([sel, k]) => document.querySelector(sel)?.dataset.mannequin === k, [CANVAS_3D, key], { timeout: 60_000 });
     const state = () => page.evaluate(() => window.__toileAvatar.state());

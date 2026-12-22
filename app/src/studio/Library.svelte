@@ -78,7 +78,7 @@ them.
         {#if tab === 'templates'}
           <TemplatesTab disabled={engine.status !== 'ready'} onpick={onTemplate} />
         {:else if tab === 'details'}
-          <DetailsTab />
+          <DetailsTab {engine} />
         {:else if tab === 'fabrics'}
           <FabricsTab {editor} {engine} />
         {:else if tab === 'prints'}

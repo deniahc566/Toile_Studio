@@ -5,9 +5,9 @@
 // change is one command that makes its pieces again (one undo step). A project without such a
 // design (the sample bodice, an older file) has the fabric only. A piece tapped in the 3D view is
 // the selected part: its fabric.
-import { setOption, shownDesign, templateText } from '../design/design.js';
+import { detailOptions, setDetailOption, setOption, shownDesign, templateText } from '../design/design.js';
 import { commonFabric, fabricTypeHeading, presetName } from '../fabric/fabric.js';
-import type { Command, DesignSnapshot, FabricPreset, PieceSnapshot, ProjectSnapshot, SizeChart } from '../generated/toile_web.js';
+import type { Command, DesignSnapshot, FabricPreset, OptionValue, PieceSnapshot, ProjectSnapshot, SizeChart } from '../generated/toile_web.js';
 import { t } from '../i18n/i18n.svelte.js';
 import type { SelectOption, ToolbarOption, ToolbarSubject } from './toolbar.js';
 
@@ -41,23 +41,30 @@ export function designOptions(host: OptionsHost, design: DesignSnapshot): Toolba
       },
     });
   }
-  for (const option of design.options) {
+  const own = design.options.map((option) => ({ option, id: `option:${option.name}`, set: (value: OptionValue | null) => setOption(design, option.name, value) }));
+  // The options of the details come after the template's (v2 ticket 05).
+  const detail = detailOptions(design).map(({ attach, option }) => ({
+    option,
+    id: `detail:${attach}:${option.name}`,
+    set: (value: OptionValue | null) => setDetailOption(design, attach, option.name, value),
+  }));
+  for (const { option, id, set } of [...own, ...detail]) {
     const label = templateText(`designOption.${option.name}`);
     if (option.kind === 'choice') {
       options.push({
         kind: 'choice',
-        id: `option:${option.name}`,
+        id,
         label,
         value: option.value,
         items: option.choices.map((c) => ({ value: c, label: templateText(`designChoice.${option.name}.${c}`) })),
         onchange: (next) => {
-          if (next !== option.value) dispatch(setOption(design, option.name, next));
+          if (next !== option.value) dispatch(set(next));
         },
       });
     } else {
       options.push({
         kind: 'number',
-        id: `option:${option.name}`,
+        id,
         label,
         value: option.value,
         unit: 'cm',
@@ -66,7 +73,7 @@ export function designOptions(host: OptionsHost, design: DesignSnapshot): Toolba
         step: option.step,
         precision: 1,
         onchange: (next) => {
-          if (next !== option.value) dispatch(setOption(design, option.name, next));
+          if (next !== option.value) dispatch(set(next));
         },
       });
     }

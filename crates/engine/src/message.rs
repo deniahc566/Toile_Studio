@@ -210,6 +210,18 @@ pub fn data_keys() -> Vec<String> {
             }
         }
     }
+    // The texts of the built-in details (v2 ticket 05): names, options, pieces and the attach
+    // points' group names ("Necklines", "Sleeves").
+    for detail in crate::template::details() {
+        for key in detail.text_keys() {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
+    for kind in crate::template::ATTACH_KINDS {
+        keys.push(format!("details.{kind}"));
+    }
     keys
 }
 

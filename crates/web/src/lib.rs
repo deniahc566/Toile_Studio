@@ -216,6 +216,10 @@ export type Command =
   | { type: "setDesignSize"; design: DesignId; size: DesignSize }
   /** Set one option of a design (value null: the default): its pieces and seams are made again. One undo step. */
   | { type: "setDesignOption"; design: DesignId; option: string; value?: OptionValue | null }
+  /** Put a detail on an attach point of a design (v2 ticket 05; designDetails()): `detail` (an id) goes to `attach` (a kind: "neckline", "armhole") instead of the one there; null takes the detail off. The new detail has its options' defaults. The design's pieces and seams are made again; new pieces are named by `names` (a template key to a name in the language of the user). One undo step. */
+  | { type: "setDesignDetail"; design: DesignId; attach: string; detail?: string | null; names?: Record<string, string> }
+  /** Set one option of the detail on an attach point of a design (value null: its default). One undo step. */
+  | { type: "setDetailOption"; design: DesignId; attach: string; option: string; value?: OptionValue | null }
   /** The seam allowance of pieces, mm (ticket 07; 0 to 100, 0: none). One undo step. */
   | { type: "setAllowance"; pieces: PieceId[]; width: number }
   /** Give outline segments (by their start points) a seam allowance of their own, mm, or (width null) their piece's again. One undo step. */

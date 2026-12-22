@@ -113,7 +113,7 @@ export async function patternChecks(h) {
     await page.getByRole('button', { name: 'File' }).click();
     await page.getByRole('menuitem', { name: 'New from template' }).click();
     await page.getByRole('menuitem', { name: 'T-shirt' }).click();
-    await waitForStatus(page, '4 pieces');
+    await waitForStatus(page, '6 pieces');
   }
 
   /** Chooses the paper and sizes in the dialog, makes the PDF and gives its name and bytes. */

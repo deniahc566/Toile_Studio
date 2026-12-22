@@ -1,10 +1,11 @@
 <!--
-The design editor's top toolbar (v2, ticket 03): the options of the selected thing (toolbar.ts), in
-one row above the views. Nothing selected: the design's options. A part selected (a piece tapped in
+The design editor's top toolbar (v2, ticket 03): the options of the selected thing (toolbar.ts), above
+the views. Nothing selected: the design's options. A part selected (a piece tapped in
 the 3D view): its name, its options and Clear selection (Esc does the same). It knows only the kinds
 of option (a list, a choice, a measurement, a command), so new options need no change here. `end`
-holds what is not an option of the subject (the 3D | Pattern switch). In a narrow window the row
-scrolls sideways.
+holds what is not an option of the subject (the 3D | Pattern switch). The options that do not fit
+go to a second row (v2 ticket 05: a T-shirt has six options and its details more; a row that
+scrolled sideways hid them).
 -->
 <script lang="ts">
   import X from '@lucide/svelte/icons/x';
@@ -76,7 +77,7 @@ scrolls sideways.
 <style>
   .toolbar {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--space-3);
     min-width: 0;
     min-height: calc(var(--tl-h) + var(--space-2));
@@ -87,16 +88,11 @@ scrolls sideways.
   .options {
     display: flex;
     flex: 1;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-1) var(--space-3);
     min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-    /* The focus ring of a control at the edge stays inside the scroll box. */
     padding: var(--space-1) 2px;
-  }
-  .options::-webkit-scrollbar {
-    display: none;
   }
   .subject {
     flex: none;
@@ -132,6 +128,7 @@ scrolls sideways.
     display: flex;
     flex: none;
     align-items: center;
+    min-height: calc(var(--tl-h) + var(--space-2));
     gap: var(--tl-gap-target);
   }
 </style>
