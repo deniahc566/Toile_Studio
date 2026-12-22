@@ -60,6 +60,10 @@ pub(crate) struct Project {
     /// The trims (v2 ticket 17, `trim.rs`), in the order they were made.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) trims: Vec<crate::trim::Trim>,
+    /// The design on screen (v2 ticket 12, `collection.rs`): view state, which the file keeps
+    /// outside `project`.
+    #[serde(skip)]
+    pub(crate) shown: Option<crate::id::DesignId>,
 }
 
 impl Project {
@@ -80,6 +84,7 @@ impl Project {
             colorways: Vec::new(),
             colorway: None,
             trims: Vec::new(),
+            shown: None,
         }
     }
 
@@ -171,6 +176,7 @@ impl Project {
             | Command::SetColorway { .. }
             | Command::DeleteColorway { .. }) => self.apply_colorway(colorway, ids),
             Command::NewProject { .. }
+            | Command::ShowDesign { .. }
             | Command::Undo
             | Command::Redo
             | Command::BeginGesture
@@ -235,7 +241,19 @@ impl Project {
     ) -> Result<&'static str, CommandError> {
         let name = self.next_piece_name(&clean_name(name)?);
         let piece = Piece::polygon(ids.piece(), name, points, ids)?;
+        let id = piece.id();
         self.pieces.push(Arc::new(piece));
+        // With other designs, a piece drawn on a design that follows no template is its piece.
+        if self.designs.len() > 1
+            && let Some(shown) = self.shown_index()
+            && !self.designs[shown].is_live()
+        {
+            let design = &mut self.designs[shown];
+            design.pieces.push(crate::design::DesignPiece {
+                piece: id,
+                key: None,
+            });
+        }
         Ok("undo.addPiece")
     }
 
@@ -274,27 +292,37 @@ impl Project {
         })
     }
 
+    /// What the frontend shows: the pieces, seams, trims and logos of the design on screen
+    /// (`collection.rs`), and every design.
     pub(crate) fn snapshot(&self) -> ProjectSnapshot {
+        let pieces: Vec<PieceSnapshot> = self
+            .pieces
+            .iter()
+            .filter(|piece| self.is_shown(piece.id()))
+            .map(|piece| piece_snapshot(piece, &self.fabrics))
+            .collect();
+        let mut seams = self.seam_snapshots();
+        seams.retain(|s| self.is_shown(s.a.piece) && self.is_shown(s.b.piece));
+        let mut logos = self.logo_snapshots();
+        logos.retain(|l| self.is_shown(l.piece));
+        let mut trims = self.trim_snapshots();
+        trims.retain(|t| t.pieces.iter().any(|&p| self.is_shown(p)));
         ProjectSnapshot {
             name: self.name.clone(),
-            piece_count: self.pieces.len(),
-            pieces: self
-                .pieces
-                .iter()
-                .map(|piece| piece_snapshot(piece, &self.fabrics))
-                .collect(),
-            seams: self.seam_snapshots(),
+            piece_count: pieces.len(),
+            pieces,
+            seams,
             fabrics: self.fabric_snapshots(),
-            mannequin: self.mannequin,
+            mannequin: self.body(),
             cloth_collision: self.cloth_collision,
             designs: self.design_snapshots(),
             bodies: self.bodies.clone(),
             images: self.image_snapshots(),
             image_bytes: self.image_bytes(),
             prints: self.print_snapshots(),
-            logos: self.logo_snapshots(),
+            logos,
             colorways: self.colorway_snapshots(),
-            trims: self.trim_snapshots(),
+            trims,
         }
     }
 }

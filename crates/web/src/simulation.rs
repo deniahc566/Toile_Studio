@@ -60,7 +60,9 @@ use wasm_bindgen::prelude::*;
 
 use crate::cloth::Cloth;
 use crate::cloth_drag::ClothHand;
+use crate::cloth_wire::decode_state;
 use crate::cpu_cloth::{CpuCloth, WorkerLink};
+use crate::drapes::{Drape, Made, nothing_kept, trimmed};
 use crate::{Engine, ViewportCanvas, message_error, to_js};
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -95,8 +97,8 @@ export interface ClothCarried {
   fresh: number;
 }
 
-/** "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "remesh" (ticket 19): only meshes changed; read the cloth's state (readClothState()), then call buildCloth() to go on from it. "refabric" (ticket 30): the same for a change of a piece's fabric or grainline (the mesh may change with it), of its layer or of the project's cloth collision (ticket 46). "meshing": wait, a mesh is being made. "body": wait, the canvas does not have the field of the avatar it shows yet (ViewportCanvas.setBody; ticket 44: the project's avatar), or, without WebGPU, a cloth worker that works (setClothWorker, ticket 41). */
-export type ClothSync = "current" | "rebuild" | "remesh" | "refabric" | "meshing" | "body";
+/** "switch" (v2 ticket 12): the cloth is another design's than the one on screen; keep its drape (keepDrape()), remove it and ask again. "current": the cloth is built from the current meshes and placements. "rebuild": call buildCloth(). "remesh" (ticket 19): only meshes changed; read the cloth's state (readClothState()), then call buildCloth() to go on from it. "refabric" (ticket 30): the same for a change of a piece's fabric or grainline (the mesh may change with it), of its layer or of the project's cloth collision (ticket 46). "meshing": wait, a mesh is being made. "body": wait, the canvas does not have the field of the avatar it shows yet (ViewportCanvas.setBody; ticket 44: the project's avatar), or, without WebGPU, a cloth worker that works (setClothWorker, ticket 41). */
+export type ClothSync = "switch" | "current" | "rebuild" | "remesh" | "refabric" | "meshing" | "body";
 
 /** Returned by ViewportCanvas.clothMotion(). */
 export interface ClothMotion {
@@ -146,6 +148,8 @@ pub(crate) struct Simulation {
     outlines: Vec<(PieceId, Vec<(PointId, Point)>)>,
     /// What the designs were made of when it was built (v2 ticket 04).
     made: Vec<Made>,
+    /// The design of the cloth (v2 ticket 12).
+    design: Option<DesignId>,
     /// Goes up when the cloth is built, reset or cleared: a state read before is not its state.
     epoch: u64,
     /// The cloth's state read back for a re-mesh (ticket 19).
@@ -426,9 +430,6 @@ fn outlines(
         .collect()
 }
 
-/// What a design is made of: its template and its details, without their options (v2 ticket 04).
-type Made = (DesignId, String, Vec<String>);
-
 /// True if the piece was made again between two outlines (a design's remake): none of its points
 /// is an old one.
 fn was_remade(old: &[(PointId, Point)], new: &[(PointId, Point)]) -> bool {
@@ -490,6 +491,15 @@ fn same_seams_redrafted(old: &[SewnSeam], new: &[SewnSeam]) -> bool {
         })
 }
 
+/// The state in the bytes of a cloth read, on the GPU or (`cpu`) from the cloth worker.
+fn parse_drape(setup: &ClothSetup, cpu: bool, bytes: &[u8]) -> Option<ClothState> {
+    if cpu {
+        decode_state(bytes).ok().filter(|s| s.fits(setup))
+    } else {
+        toile_sim::gpu::parse_state(setup, bytes)
+    }
+}
+
 /// The sewn seams (`Engine::sewn_seams`) whose two sides are on pieces of `list`: the project's,
 /// the mirrors (ticket 36: a fold set or cleared sews or unpicks them), the darts and pleats
 /// (ticket 47: one added or deleted builds the cloth again; one moved or resized only meshes its
@@ -522,7 +532,7 @@ impl ViewportCanvas {
         let (built_from, meshing, failed) = current_pieces(engine);
         let sewn = seams_between(engine, &built_from);
         // The old cloth's state, if it was read for this build (ticket 19).
-        let carry = match std::mem::take(&mut *self.sim.carry.borrow_mut()) {
+        let mut carry = match std::mem::take(&mut *self.sim.carry.borrow_mut()) {
             Carry::Ready(epoch, bytes) if epoch == self.sim.epoch => self
                 .sim
                 .cloth
@@ -530,10 +540,24 @@ impl ViewportCanvas {
                 .and_then(|cloth| Some((cloth.setup().clone(), cloth.parse_state(&bytes)?))),
             _ => None,
         };
+        let shown = engine.core.borrow().shown_design();
+        let mut old_outlines = std::mem::take(&mut self.sim.outlines);
+        // Without a cloth, in a project of several designs: the cloth goes on from the design's
+        // last drape (v2 ticket 12), if it is the same garment on a body of the same kind.
+        if self.sim.cloth.is_none()
+            && engine.design_count() > 1
+            && let Some(id) = shown
+            && let Some(drape) = engine.drapes.borrow().get(&id)
+            && drape.made == engine.core.borrow().designs_made_of()
+            && drape.body.kind == self.avatar.measurements().kind
+        {
+            carry = Some((drape.setup.clone(), drape.state.clone()));
+            old_outlines.clone_from(&drape.outlines);
+        }
         let new_outlines = outlines(&engine.core.borrow(), &built_from);
-        let moved = moved_pieces(&self.sim.outlines, &new_outlines);
+        let moved = moved_pieces(&old_outlines, &new_outlines);
         let remade = new_outlines.iter().any(|(piece, points)| {
-            let before = self.sim.outlines.iter().find(|(p, _)| p == piece);
+            let before = old_outlines.iter().find(|(p, _)| p == piece);
             before.is_some_and(|(_, old)| was_remade(old, points))
         });
         let core = engine.core.borrow();
@@ -570,6 +594,7 @@ impl ViewportCanvas {
         self.sim.sewn = sewn;
         self.sim.outlines = new_outlines;
         self.sim.made = engine.core.borrow().designs_made_of();
+        self.sim.design = shown;
         self.placed.invalidate();
         let carried = carry
             .filter(|_| !setup.is_empty())
@@ -606,6 +631,10 @@ impl ViewportCanvas {
     /// Whether the cloth matches the pieces' meshes (see `ClothSync`).
     #[wasm_bindgen(js_name = clothSync, unchecked_return_type = "ClothSync")]
     pub fn cloth_sync(&self, engine: &Engine) -> String {
+        // The cloth of another design than the one on screen (v2 ticket 12).
+        if self.sim.cloth.is_some() && self.sim.design != engine.core.borrow().shown_design() {
+            return "switch".to_owned();
+        }
         let (list, meshing, _) = current_pieces(engine);
         let avatar = self.avatar.measurements();
         // The canvas shows the avatar of the project's measurements, and has its field.
@@ -673,6 +702,48 @@ impl ViewportCanvas {
             "rebuild"
         }
         .to_owned()
+    }
+
+    /// Keeps the cloth as the drape of its design (v2 ticket 12, `drapes.rs`): one read of its
+    /// state, without waiting. The cloth may be removed or built again as soon as this returns.
+    /// Resolves to true when the drape is kept, false if there is no cloth of a design.
+    #[wasm_bindgen(js_name = keepDrape, unchecked_return_type = "Promise<boolean>")]
+    pub fn keep_drape(&mut self, engine: &Engine) -> Promise {
+        let (Some(cloth), Some(design), Some(body)) =
+            (&self.sim.cloth, self.sim.design, self.sim.built_avatar)
+        else {
+            return nothing_kept();
+        };
+        let setup = trimmed(cloth.setup());
+        let cpu = matches!(cloth, Cloth::Cpu(_));
+        let read = cloth.read_state(&self.gpu);
+        let outlines = self.sim.outlines.clone();
+        let made = self.sim.made.clone();
+        let drapes = engine.drapes.clone();
+        // A project opened meanwhile has other designs.
+        let core = engine.core.clone();
+        let project = core.borrow().generation();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let bytes = read
+                .await
+                .map_err(|e| JsError::new(&format!("Cannot read the cloth: {e}")))?;
+            let state = parse_drape(&setup, cpu, &bytes);
+            let Some(state) = state.filter(|s| s.is_finite()) else {
+                return Ok(JsValue::FALSE);
+            };
+            if core.borrow().generation() != project {
+                return Ok(JsValue::FALSE);
+            }
+            let drape = Drape {
+                setup,
+                state,
+                outlines,
+                made,
+                body,
+            };
+            drapes.borrow_mut().insert(design, drape);
+            Ok(JsValue::TRUE)
+        })
     }
 
     /// Reads the cloth's state back from the GPU for a re-mesh (ticket 19): one copy, mapped
@@ -754,6 +825,7 @@ impl ViewportCanvas {
         self.sim.sewn.clear();
         self.sim.outlines.clear();
         self.sim.made.clear();
+        self.sim.design = None;
         self.sim.epoch += 1;
         *self.sim.carry.borrow_mut() = Carry::None;
         self.sim.hand = ClothHand::default();

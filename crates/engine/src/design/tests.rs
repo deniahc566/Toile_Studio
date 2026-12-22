@@ -639,11 +639,12 @@ fn an_edit_that_a_remake_would_undo_detaches_the_design_in_the_same_step() {
 fn a_new_design_goes_to_the_right_of_the_pieces_and_takes_the_fabric_of_its_preset() {
     let (mut engine, _) = t_shirt();
     let right = bounds(engine.pieces()).unwrap().max.x;
+    // The new design is the one on screen (v2 ticket 12).
     let second = add_t_shirt(&mut engine, "S");
     let project = second.project.as_ref().unwrap();
     assert_eq!(project.designs.len(), 2);
     assert_eq!(project.fabrics.len(), 1, "the jersey of the first design");
-    let left = bounds(engine.pieces().skip(6)).unwrap().min.x;
+    let left = bounds(engine.all_pieces().skip(6)).unwrap().min.x;
     assert!(
         (left - right - NEW_DESIGN_GAP).abs() < 1e-6,
         "{left} {right}"
@@ -971,7 +972,7 @@ fn a_new_piece_keeps_the_design_live_until_the_user_confirms() {
 fn a_confirmed_edit_takes_only_its_design_off() {
     let (mut engine, first) = t_shirt();
     let second = add_t_shirt(&mut engine, "S").project.unwrap().designs[1].id;
-    let point = engine.pieces().next().unwrap().outline()[1].start;
+    let point = engine.all_pieces().next().unwrap().outline()[1].start;
     let moved = engine
         .apply_off_template(Command::MovePoints {
             points: vec![point],

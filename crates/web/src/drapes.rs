@@ -1,0 +1,101 @@
+//! The drape of each design (v2 ticket 12): the cloth of a design as it was when the user went to
+//! another design, or when it came to rest. The cloth of a design starts from it when the design
+//! is on screen again, and the pictures of the collection are made from it, so no solver runs for
+//! a design that is not on screen.
+//!
+//! Kept in memory only, with the engine (the canvases are made again with each screen): not in the
+//! project file, not an undo step. A new or opened project has none.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use js_sys::{Array, Promise};
+use toile_avatar::Measurements;
+use toile_engine::geometry::Point;
+use toile_engine::{DesignId, PieceId, PointId};
+use toile_sim::{ClothSetup, ClothState};
+use wasm_bindgen::prelude::*;
+
+use crate::Engine;
+
+/// The outline points of the pieces of a cloth.
+pub(crate) type Outlines = Vec<(PieceId, Vec<(PointId, Point)>)>;
+
+/// What a design is made of: its template and its details, without their options.
+pub(crate) type Made = (DesignId, String, Vec<String>);
+
+/// One kept drape.
+#[derive(Debug)]
+pub(crate) struct Drape {
+    /// The cloth's setup with what the next cloth and the pictures read of it ([`trimmed`]).
+    pub(crate) setup: ClothSetup,
+    pub(crate) state: ClothState,
+    pub(crate) outlines: Outlines,
+    pub(crate) made: Vec<Made>,
+    /// The mannequin it is draped on.
+    pub(crate) body: Measurements,
+}
+
+impl Drape {
+    /// The memory it keeps, bytes.
+    pub(crate) fn bytes(&self) -> usize {
+        let setup = &self.setup;
+        let pieces: usize = setup.pieces.iter().map(|p| size_of_val(&*p.slots)).sum();
+        size_of_val(&*setup.positions)
+            + size_of_val(&*setup.pattern)
+            + size_of_val(&*setup.triangles)
+            + size_of_val(&*setup.springs)
+            + pieces
+            + size_of_val(&*self.state.positions)
+            + size_of_val(&*self.state.velocities)
+            + size_of_val(&*self.state.springs)
+    }
+}
+
+/// The parts of `setup` that a kept drape needs: what `carry_state` and `opens_seams` read of an
+/// old cloth, and the triangles and pattern that a picture draws. No body: it is large, and
+/// without it the next cloth is pushed out of its own body.
+pub(crate) fn trimmed(setup: &ClothSetup) -> ClothSetup {
+    ClothSetup {
+        positions: setup.positions.clone(),
+        pattern: setup.pattern.clone(),
+        triangles: setup.triangles.clone(),
+        springs: setup.springs.clone(),
+        pieces: setup.pieces.clone(),
+        ..ClothSetup::default()
+    }
+}
+
+/// The drapes of one engine, by design. Shared with the canvases (main thread only).
+pub(crate) type SharedDrapes = Rc<RefCell<BTreeMap<DesignId, Drape>>>;
+
+#[wasm_bindgen]
+impl Engine {
+    /// How many designs the project has (v2 ticket 12).
+    #[wasm_bindgen(getter, js_name = designCount)]
+    pub fn design_count(&self) -> usize {
+        self.core.borrow().design_count()
+    }
+
+    /// The designs that have a drape (v2 ticket 12).
+    #[wasm_bindgen(js_name = drapedDesigns, unchecked_return_type = "DesignId[]")]
+    pub fn draped_designs(&self) -> Array {
+        self.drapes
+            .borrow()
+            .keys()
+            .map(|id| JsValue::from_f64(id.0 as f64))
+            .collect()
+    }
+
+    /// The memory that the drapes keep, bytes.
+    #[wasm_bindgen(getter, js_name = drapeBytes)]
+    pub fn drape_bytes(&self) -> usize {
+        self.drapes.borrow().values().map(Drape::bytes).sum()
+    }
+}
+
+/// A resolved promise of `false`.
+pub(crate) fn nothing_kept() -> Promise {
+    Promise::resolve(&JsValue::FALSE)
+}

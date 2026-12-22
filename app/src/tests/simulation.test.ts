@@ -50,8 +50,16 @@ class FakeCanvas implements ClothCanvas {
   clothSync(): ClothSync {
     return this.sync;
   }
+  /** The drapes kept (v2 ticket 12): call `kept` to let the read come back. */
+  keeps = 0;
+  kept: (() => void) | null = null;
+  keepDrape(): Promise<boolean> {
+    this.keeps += 1;
+    return new Promise((resolve) => (this.kept = () => resolve(true)));
+  }
   clearCloth(): void {
     this.hasCloth = false;
+    if (this.sync === 'switch') this.sync = 'rebuild';
   }
   stepCloth(): boolean {
     if (this.busy || this.#state === 'reading') return false;
@@ -406,6 +414,23 @@ describe('Simulation', () => {
     canvas.sync = 'rebuild';
     simulation.sync();
     expect(simulation.cpuFrameMs).toBeNull();
+  });
+
+  it('keeps the drape of the design left behind, then builds the cloth of the design on screen (v2 ticket 12)', async () => {
+    const { host, canvas, simulation } = setup();
+    canvas.restAfter = 100;
+    simulation.play();
+    expect(canvas.builds).toBe(1);
+    canvas.sync = 'switch';
+    simulation.sync();
+    expect([canvas.keeps, canvas.builds, canvas.hasCloth, simulation.state]).toEqual([1, 1, false, 'waiting']);
+    // The next cloth waits for the drape: it may be of the same design.
+    simulation.sync();
+    expect(canvas.builds).toBe(1);
+    canvas.kept!();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect([canvas.builds, simulation.state]).toEqual([2, 'running']);
+    expect(host.frames(1)).toBe(1);
   });
 
   it('builds the cloth on a new canvas (the 3D pane shown again)', () => {

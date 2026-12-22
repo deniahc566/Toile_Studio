@@ -17,6 +17,7 @@
 
 mod allowance;
 pub mod body;
+mod collection;
 mod colorway;
 mod command;
 mod curve;
@@ -139,6 +140,8 @@ pub struct Engine {
     /// Outside the project and the history: an ID is never given twice in a session.
     ids: IdSource,
     revision: u64,
+    /// See [`Engine::generation`].
+    generation: u64,
     /// The open gesture (a drag): its edits become one undo step. See `gesture.rs`.
     gesture: Option<gesture::Gesture>,
 }
@@ -157,6 +160,7 @@ impl Engine {
                 self.project = Some(Project::new(piece::clean_name(&name)?));
                 self.history.clear();
                 self.gesture = None;
+                self.generation += 1;
                 true
             }
             Command::Undo => {
@@ -175,6 +179,12 @@ impl Engine {
                         None => false,
                     }
             }
+            // The design on screen (v2 ticket 12): not an undo step.
+            Command::ShowDesign { design } => {
+                let committed = self.commit_gesture();
+                let project = self.project.as_mut().ok_or(CommandError::NoProject)?;
+                project.show(design)? | committed
+            }
             Command::BeginGesture => self.begin_gesture()?,
             Command::CommitGesture => self.commit_gesture(),
             Command::CancelGesture => self.cancel_gesture(),
@@ -183,6 +193,8 @@ impl Engine {
                 let before = project.clone();
                 match project.apply(edit, &mut self.ids) {
                     Ok(Some(label)) => {
+                        // A design that is gone is not on screen any more.
+                        project.shown = project.shown_id();
                         self.record(label, before);
                         true
                     }
@@ -216,8 +228,14 @@ impl Engine {
         self.revision
     }
 
-    /// The pieces of the open project, in drawing order (the last on top).
+    /// The pieces on screen, in drawing order (the last on top): those of the design on screen
+    /// (v2 ticket 12, `collection.rs`). The views and the outputs work on these.
     pub fn pieces(&self) -> impl Iterator<Item = &Piece> {
+        self.all_pieces().filter(|piece| self.is_shown(piece.id()))
+    }
+
+    /// The pieces of every design of the open project, in drawing order.
+    pub fn all_pieces(&self) -> impl Iterator<Item = &Piece> {
         self.project
             .iter()
             .flat_map(|project| project.pieces.iter().map(Arc::as_ref))
@@ -225,6 +243,27 @@ impl Engine {
 
     pub fn piece(&self, id: PieceId) -> Option<&Piece> {
         self.project.as_ref()?.piece(id)
+    }
+
+    /// True if the piece is on screen: it is not a piece of a design that is not shown.
+    pub fn is_shown(&self, id: PieceId) -> bool {
+        self.project.as_ref().is_none_or(|p| p.is_shown(id))
+    }
+
+    /// Changes when another project is open (a new one or a file): what the frontend keeps for
+    /// the designs of a project is for one generation.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// The design on screen, if the project has designs.
+    pub fn shown_design(&self) -> Option<DesignId> {
+        self.project.as_ref()?.shown_id()
+    }
+
+    /// How many designs the project has.
+    pub fn design_count(&self) -> usize {
+        self.project.as_ref().map_or(0, |p| p.designs.len())
     }
 
     /// The fabrics of the open project (ticket 18).
@@ -253,20 +292,23 @@ impl Engine {
         self.project.as_ref().map_or(&[], |project| &project.logos)
     }
 
-    /// The mannequin's measurements of the open project (ticket 44), or the default without one.
+    /// The mannequin's measurements of the design on screen (ticket 44, v2 ticket 12), or the
+    /// default without a project.
     pub fn mannequin(&self) -> Measurements {
         self.project
             .as_ref()
-            .map_or(Measurements::DEFAULT, |project| project.mannequin)
+            .map_or(Measurements::DEFAULT, Project::body)
     }
 
-    /// What the designs that have a recipe are made of: the template and the details, without
-    /// their options (v2 ticket 04: a change of an option goes on from the cloth's drape, another
-    /// detail is another garment).
+    /// What the design on screen is made of, if it has a recipe: the template and the details,
+    /// without their options (v2 ticket 04: a change of an option goes on from the cloth's drape,
+    /// another detail is another garment).
     pub fn designs_made_of(&self) -> Vec<(DesignId, String, Vec<String>)> {
+        let shown = self.shown_design();
         let designs = self.project.as_ref().map_or(&[][..], |p| &p.designs);
         designs
             .iter()
+            .filter(|design| Some(design.id) == shown)
             .filter_map(|design| {
                 let recipe = design.recipe.as_ref()?;
                 let details = recipe.details.iter().map(|d| d.id.clone()).collect();

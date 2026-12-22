@@ -72,10 +72,14 @@ impl Project {
             unreachable!("not a mannequin command: {command:?}")
         };
         check_mannequin(&mannequin)?;
-        if self.mannequin == mannequin {
+        if self.mannequin == mannequin && self.designs.iter().all(|d| d.body.is_none()) {
             return Ok(None);
         }
+        // Every design is on the same mannequin again (v2 ticket 12).
         self.mannequin = mannequin;
+        for design in &mut self.designs {
+            design.body = None;
+        }
         Ok(Some("undo.changeMannequin"))
     }
 }

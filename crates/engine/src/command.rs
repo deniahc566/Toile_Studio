@@ -4,8 +4,8 @@ use crate::edit::{HandleEnd, SegmentKind};
 use crate::fabric::FabricProperties;
 use crate::geometry::Point;
 use crate::id::{
-    ColorwayId, DartId, FabricId, ImageId, InternalLineId, LogoId, NotchId, PieceId, PleatId,
-    PointId, PrintId, SeamId, TrimId,
+    ColorwayId, DartId, DesignId, FabricId, ImageId, InternalLineId, LogoId, NotchId, PieceId,
+    PleatId, PointId, PrintId, SeamId, TrimId,
 };
 use crate::image::ImageBytes;
 use crate::measure::FabricMeasurements;
@@ -404,6 +404,11 @@ pub enum Command {
     SetColorway { colorway: ColorwayId },
     /// Delete a colorway. If it is active, its neighbor becomes active.
     DeleteColorway { colorway: ColorwayId },
+
+    // The collection (v2 ticket 12). See `collection.rs`.
+    /// Put a design on screen. Not an undo step: the 3D view, the pattern view, the toolbar and
+    /// the exports have this design.
+    ShowDesign { design: DesignId },
 
     /// Start a gesture (a drag): the next edits change the project live, and
     /// `CommitGesture` makes them one undo step. An open gesture is committed first.

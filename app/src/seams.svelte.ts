@@ -99,7 +99,7 @@ export class Seams implements SewHost {
  * and for undo, redo and the seam commands (the person sees what they did).
  */
 export function removedSeamsMessage(command: Command, before: Snapshot | null, after: Snapshot | null): string | null {
-  if (['undo', 'redo', 'newProject', 'deleteSeams', 'addSeam', 'flipSeam'].includes(command.type)) return null;
+  if (['undo', 'redo', 'newProject', 'showDesign', 'deleteSeams', 'addSeam', 'flipSeam'].includes(command.type)) return null;
   const now = new Set((after?.project?.seams ?? []).map((seam) => seam.id));
   const removed = (before?.project?.seams ?? []).filter((seam) => !now.has(seam.id)).length;
   if (removed === 0) return null;

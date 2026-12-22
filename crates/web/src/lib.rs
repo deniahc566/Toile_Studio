@@ -16,6 +16,7 @@ mod cpu_cloth;
 mod design;
 mod document;
 mod drafting;
+mod drapes;
 mod export;
 mod export_trims;
 mod fabric;
@@ -219,6 +220,8 @@ export type Command =
   | { type: "setClothCollision"; on: boolean }
   /** Add a design from a built-in template (v2 ticket 01; designTemplates()): its pieces and seams, placed on the avatar, with the template's fabric, drafted for `size` with `options` (the others: their defaults). The mannequin gets the size's measurements. One undo step. */
   | { type: "addDesign"; template: string; size: DesignSize; options?: Record<string, OptionValue>; names: DesignNames }
+  /** Put a design on screen (v2 ticket 12): the 3D view, the cloth, the pattern view, the toolbar, the panels and the exports have this design. Not an undo step. */
+  | { type: "showDesign"; design: DesignId }
   /** Draft a design for another size: its pieces and seams are made again; the mannequin gets the size. One undo step. */
   | { type: "setDesignSize"; design: DesignId; size: DesignSize }
   /** Set one option of a design (value null: the default): its pieces and seams are made again. One undo step. */
@@ -633,6 +636,8 @@ pub struct Engine {
     pub(crate) core: Rc<RefCell<toile_engine::Engine>>,
     /// The meshes of the pieces (derived data, see `meshes.rs`), shared with the canvases.
     pub(crate) meshes: SharedMeshes,
+    /// The drape of each design (v2 ticket 12, `drapes.rs`), shared with the canvases.
+    pub(crate) drapes: drapes::SharedDrapes,
 }
 
 #[wasm_bindgen]
@@ -658,11 +663,16 @@ impl Engine {
     ) -> Result<JsValue, JsValue> {
         let command: Command = serde_wasm_bindgen::from_value(command)
             .map_err(|e| JsError::new(&format!("The engine cannot read the command: {e}")))?;
+        // Another project: its designs have no drape yet (v2 ticket 12).
+        let replaces = matches!(command, Command::NewProject { .. });
         let snapshot = self
             .core
             .borrow_mut()
             .apply(command)
             .map_err(|e| message_error(&e.message()))?;
+        if replaces {
+            self.drapes.borrow_mut().clear();
+        }
         Ok(to_js(&snapshot)?)
     }
 }

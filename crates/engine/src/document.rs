@@ -155,7 +155,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::id::IdSource;
+use crate::id::{DesignId, IdSource};
 use crate::message::Message;
 use crate::piece::clean_name;
 use crate::project::Project;
@@ -378,6 +378,9 @@ struct DocumentOut<'a> {
     format: &'static str,
     version: u32,
     next_id: u64,
+    /// The design on screen (v2 ticket 12): written when there is a choice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shown: Option<DesignId>,
     project: &'a Project,
 }
 
@@ -386,6 +389,8 @@ struct DocumentOut<'a> {
 #[serde(rename_all = "camelCase")]
 struct DocumentIn {
     next_id: u64,
+    #[serde(default)]
+    shown: Option<DesignId>,
     project: Project,
 }
 
@@ -458,6 +463,7 @@ impl Engine {
             format: FILE_FORMAT,
             version: FILE_VERSION,
             next_id: self.ids.next(),
+            shown: project.shown_id().filter(|_| project.designs.len() > 1),
             project,
         };
         // Into a Vec, a project cannot fail: map keys are IDs and all numbers are finite.
@@ -475,6 +481,7 @@ impl Engine {
         self.history.clear();
         self.ids = IdSource::starting_at(next_id);
         self.revision += 1;
+        self.generation += 1;
         Ok(self.snapshot())
     }
 }
@@ -509,6 +516,7 @@ fn read(bytes: &[u8]) -> Result<(Project, u64), LoadError> {
     migrate(&mut document, version, MIGRATIONS).map_err(LoadError::Damaged)?;
     let DocumentIn {
         next_id,
+        shown,
         mut project,
     } = serde_json::from_value(Value::Object(document))
         .map_err(|error| LoadError::Damaged(error.to_string()))?;
@@ -518,6 +526,8 @@ fn read(bytes: &[u8]) -> Result<(Project, u64), LoadError> {
     }
     // The design of an older file gets the next free ID.
     let next_id = project.number_designs(next_id.max(largest + 1));
+    project.shown = shown;
+    project.shown = project.shown_id();
     Ok((project, next_id))
 }
 

@@ -28,7 +28,7 @@ editor shows the same project.
   import SaveStatus from '../SaveStatus.svelte';
   import SettingsMenu from '../SettingsMenu.svelte';
   import ViewportPane from '../ViewportPane.svelte';
-  import { designPicture, shownDesign } from '../design/design.js';
+  import { designPicture } from '../design/design.js';
   import DraftingPanel from '../drafting/DraftingPanel.svelte';
   import type { Editor } from '../editor.svelte.js';
   import type { EngineStore } from '../engine.svelte.js';
@@ -149,7 +149,7 @@ editor shows the same project.
       ? designs.map((design) => ({ id: String(design.id), name: design.name, picture: designPicture(design.template) }))
       : [{ id: 'design', name: project?.name ?? '', picture: designPicture(null) }],
   );
-  const current = $derived(designs.length > 0 ? String((shownDesign(designs) ?? designs[designs.length - 1]).id) : 'design');
+  const current = $derived(String(designs.find((design) => design.shown)?.id ?? 'design'));
 
   let presets: FabricPreset[] = [];
   /** The library's fabrics, read once from the engine. */

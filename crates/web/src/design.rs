@@ -54,6 +54,8 @@ export interface DesignSnapshot {
   fabric: FabricId | null;
   /** True if a change of the size or an option makes the pieces again; false: detached (its pieces were edited, or an older file). */
   live: boolean;
+  /** True for the one design on screen (v2 ticket 12). */
+  shown: boolean;
   pieces: PieceId[];
   seams: SeamId[];
 }

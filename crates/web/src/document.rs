@@ -34,7 +34,11 @@ impl Engine {
     pub fn load(&mut self, bytes: &[u8]) -> Result<JsValue, JsValue> {
         let result = self.core.borrow_mut().load(bytes);
         match result {
-            Ok(snapshot) => to_js(&snapshot).map_err(JsValue::from),
+            Ok(snapshot) => {
+                // Another project: its designs have no drape yet (v2 ticket 12).
+                self.drapes.borrow_mut().clear();
+                to_js(&snapshot).map_err(JsValue::from)
+            }
             Err(error) => {
                 let js = message_error(&error.message());
                 js_sys::Reflect::set(&js, &"detail".into(), &error.detail().into())?;
