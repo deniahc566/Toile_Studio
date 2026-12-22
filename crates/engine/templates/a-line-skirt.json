@@ -99,6 +99,7 @@
   ],
   "attach": [
     {"kind": "side", "edges": ["skirtFront.side"], "set": []},
-    {"kind": "hem", "edges": ["skirtFront.hem", "skirtBackRight.hem", "skirtBackLeft.hem", "skirtFrontElastic.hem", "skirtBackElastic.hem"], "set": ["hemLength"]}
+    {"kind": "hem", "edges": ["skirtFront.hem", "skirtBackRight.hem", "skirtBackLeft.hem", "skirtFrontElastic.hem", "skirtBackElastic.hem"], "set": ["hemLength"]},
+    {"kind": "pocket", "edges": [], "set": []}
   ]
 }

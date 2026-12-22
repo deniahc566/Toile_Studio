@@ -613,8 +613,11 @@ fn every_built_in_detail_fits_the_t_shirt_and_only_where_it_attaches() {
     }
     // The template's starts are details that exist and fit.
     for attach in &t.attach {
-        let start = attach.start.as_deref().unwrap();
-        assert_eq!(detail(start).unwrap().attach, attach.kind);
+        match attach.start.as_deref() {
+            Some(start) => assert_eq!(detail(start).unwrap().attach, attach.kind),
+            // A pocket is optional: a new design has none (v2 ticket 18).
+            None => assert_eq!(attach.kind, "chestPocket"),
+        }
     }
     // A template without the attach point, or without the edges a sleeve needs, is not offered.
     let bare = load(small(json!([]))).unwrap();
@@ -1374,13 +1377,19 @@ fn a_collar_is_as_long_as_the_neckline_and_is_cut_two_times() {
 }
 
 /// The details of v2 ticket 18 and the templates that offer each one. A new one is a line here.
-const EXTRAS: [(&str, &[&str]); 6] = [
+const EXTRAS: [(&str, &[&str]); 12] = [
     ("slit-side-skirt", &["a-line-skirt"]),
     ("slit-side-dress", &["shift-dress"]),
     ("ruffle-hem-skirt", &["a-line-skirt"]),
     ("ruffle-hem-dress", &["shift-dress"]),
     ("neckline-ruffle", &["t-shirt", "shift-dress"]),
     ("sleeve-ruffle", &["t-shirt", "shirt", "shift-dress"]),
+    ("pocket-chest-t-shirt", &["t-shirt"]),
+    ("pocket-chest-shirt", &["shirt"]),
+    ("pocket-inseam-skirt", &["a-line-skirt"]),
+    ("pocket-inseam-dress", &["shift-dress"]),
+    ("pocket-patch-skirt", &["a-line-skirt"]),
+    ("pocket-patch-dress", &["shift-dress"]),
 ];
 
 /// The template with its start details, and `extra` instead of the start at its attach point.

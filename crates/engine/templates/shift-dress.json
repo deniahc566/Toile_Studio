@@ -124,6 +124,7 @@
     {"kind": "neckline", "edges": ["front.neckline", "back.neckline"], "set": ["neckWidth", "frontNeckDepth", "backNeckDepth"], "start": "neckline-round"},
     {"kind": "armhole", "edges": ["front.armhole", "back.armhole"], "set": ["shoulderHalf", "armholeScoop"], "start": "sleeve-sleeveless"},
     {"kind": "side", "edges": ["skirtFront.side"], "set": []},
-    {"kind": "hem", "edges": ["skirtFront.hem", "skirtBack.hem"], "set": ["hemLength"]}
+    {"kind": "hem", "edges": ["skirtFront.hem", "skirtBack.hem"], "set": ["hemLength"]},
+    {"kind": "pocket", "edges": [], "set": []}
   ]
 }

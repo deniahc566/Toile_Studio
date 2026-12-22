@@ -338,6 +338,31 @@ pub struct OutlineEntry {
     pub curve: Option<CurveDef>,
 }
 
+/// A mark inside a piece (v2 ticket 18), for where a pocket goes: an internal line of the piece,
+/// or notches, or both.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarkDef {
+    /// Indices into [`Template::pieces`] and the piece's `copies`.
+    pub piece: usize,
+    pub copy: usize,
+    pub line: MarkLine,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum MarkLine {
+    /// A line through these points (indices into [`Template::points`]).
+    Through(Vec<usize>),
+    /// Along an edge, from `from` to `to` cm from the edge's start: a line `inset` cm inside
+    /// the piece, and notches on the edge at the two ends.
+    Edge {
+        edge: usize,
+        from: Quantity,
+        to: Quantity,
+        inset: Option<Quantity>,
+        notches: bool,
+    },
+}
+
 /// A named span of an outline: from the point at `from` to the point at `to` (outline indices),
 /// in outline order.
 #[derive(Debug, Clone, PartialEq)]
@@ -504,6 +529,8 @@ pub struct Template {
     pub trims: Vec<TrimDef>,
     /// Edges that other pieces take over for a choice (v2 ticket 07).
     pub splits: Vec<SplitDef>,
+    /// Marks inside pieces (v2 ticket 18).
+    pub marks: Vec<MarkDef>,
     /// The file's JSON, kept to add details to it ([`Template::with_details`]).
     pub(crate) json: Value,
     /// The dependency graph's nodes in an order where each comes after the ones it uses.
@@ -570,6 +597,7 @@ impl Template {
         let handles = handle::parse(root.optional_array("options")?, &pieces)?;
         let trims = builder.trims(root.optional_array("trims")?, &pieces)?;
         let splits = builder.splits(root.optional_array("splits")?, &pieces)?;
+        let marks = builder.marks(root.optional_array("marks")?, &pieces, &points)?;
         root.no_other(&[
             "format",
             "formatVersion",
@@ -586,6 +614,7 @@ impl Template {
             "attach",
             "trims",
             "splits",
+            "marks",
         ])?;
         let mut template = Template {
             id,
@@ -602,6 +631,7 @@ impl Template {
             handles,
             trims,
             splits,
+            marks,
             json: value.clone(),
             order: Vec::new(),
             names: HashMap::new(),
@@ -1237,6 +1267,81 @@ impl Builder<'_> {
             |value, at| self.quantity(value, at),
             |value, at| self.source(value, at).map(drop),
         )
+    }
+
+    /// `{ "on": "front", "through": ["PkA", "PkB"] }` or `{ "on": "skirtFront", "edge": "side",
+    /// "from": 4, "to": 19, "inset": 1, "notches": true }`. `on` names a cut piece.
+    fn marks(
+        &mut self,
+        list: &[Value],
+        pieces: &[PieceDef],
+        points: &[PointDef],
+    ) -> Result<Vec<MarkDef>, TemplateError> {
+        let mut out = Vec::new();
+        for (i, value) in list.iter().enumerate() {
+            let at = format!("marks[{i}]");
+            let fields = Fields::object(value, &at)?;
+            let on = fields.string("on")?;
+            let cut = |p: &PieceDef| p.copies.iter().position(|c| c.key == on);
+            let drawn = |p: &PieceDef| {
+                let c = p.copies.iter().position(|c| !c.mirror)?;
+                (p.key == on).then_some(c)
+            };
+            let (piece, copy) = pieces
+                .iter()
+                .enumerate()
+                .find_map(|(p, piece)| cut(piece).map(|c| (p, c)))
+                .or_else(|| {
+                    pieces
+                        .iter()
+                        .enumerate()
+                        .find_map(|(p, piece)| drawn(piece).map(|c| (p, c)))
+                })
+                .ok_or_else(|| invalid(&at, format!("'{on}' is not a cut piece")))?;
+            let line = if let Some(through) = fields.optional("through") {
+                let through = through
+                    .as_array()
+                    .ok_or_else(|| format_error(format!("{at}.through"), "a list of points"))?
+                    .iter()
+                    .map(|v| {
+                        v.as_str()
+                            .and_then(|name| points.iter().position(|p| p.name == name))
+                            .ok_or_else(|| {
+                                invalid(format!("{at}.through"), format!("{v} is not a point"))
+                            })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                if through.len() < 2 {
+                    return Err(format_error(format!("{at}.through"), "two points or more"));
+                }
+                fields.no_other(&["on", "through"])?;
+                MarkLine::Through(through)
+            } else {
+                let name = fields.string("edge")?;
+                let edge = pieces[piece]
+                    .edges
+                    .iter()
+                    .position(|e| e.name == name)
+                    .ok_or_else(|| invalid(&at, format!("'{name}' is not an edge of '{on}'")))?;
+                let from = self.quantity(fields.get("from")?, &format!("{at}.from"))?;
+                let to = self.quantity(fields.get("to")?, &format!("{at}.to"))?;
+                let inset = fields
+                    .optional("inset")
+                    .map(|v| self.quantity(v, &format!("{at}.inset")))
+                    .transpose()?;
+                let notches = fields.optional_bool("notches")?.unwrap_or(false);
+                fields.no_other(&["on", "edge", "from", "to", "inset", "notches"])?;
+                MarkLine::Edge {
+                    edge,
+                    from,
+                    to,
+                    inset,
+                    notches,
+                }
+            };
+            out.push(MarkDef { piece, copy, line });
+        }
+        Ok(out)
     }
 
     /// `{ "waist": "zip" }`: one choice option and one of its choices.

@@ -152,6 +152,14 @@ pub(crate) struct Worn {
 /// The topstitch of a piece (v2 ticket 17): the thread lines of its trims, one [`Stitching`] per
 /// trim, in the trim's color.
 pub(crate) fn piece_stitches(engine: &Engine, piece: PieceId) -> Vec<Stitching> {
+    // The pocket marks (v2 ticket 18): a patch pocket and a pocket opening.
+    let marks = engine.mark_stitches(piece).map(|(lines, color)| Stitching {
+        color: toile_render::fabric_color(color),
+        lines: lines
+            .iter()
+            .map(|line| line.iter().map(|p| [p.x as f32, p.y as f32]).collect())
+            .collect(),
+    });
     engine
         .trims()
         .iter()
@@ -181,6 +189,7 @@ pub(crate) fn piece_stitches(engine: &Engine, piece: PieceId) -> Vec<Stitching> 
                 lines,
             })
         })
+        .chain(marks)
         .collect()
 }
 

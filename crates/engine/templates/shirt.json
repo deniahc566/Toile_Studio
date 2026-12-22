@@ -95,6 +95,7 @@
   ],
   "attach": [
     {"kind": "neckline", "edges": ["front.neckline", "back.neckline"], "set": ["neckWidth", "frontNeckDepth", "backNeckDepth"], "start": "collar-mandarin", "opening": true},
-    {"kind": "armhole", "edges": ["front.armhole", "back.armhole"], "set": ["shoulderHalf", "armholeScoop"], "start": "sleeve-cuff"}
+    {"kind": "armhole", "edges": ["front.armhole", "back.armhole"], "set": ["shoulderHalf", "armholeScoop"], "start": "sleeve-cuff"},
+    {"kind": "chestPocket", "edges": [], "set": []}
   ]
 }

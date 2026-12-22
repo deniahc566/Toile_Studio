@@ -78,6 +78,10 @@ impl Piece {
             .iter()
             .map(|dart| Dart::new(ids.dart(), dart.map(|i| point_ids[i])))
             .collect();
+        for line in &drafted.lines {
+            let points: Vec<PointId> = line.iter().map(|_| ids.point()).collect();
+            piece.add_internal_line(ids.line(), line, &points)?;
+        }
         piece.set_allowance_width(drafted.allowance);
         for &(segment, width) in &drafted.segment_allowances {
             piece.set_segment_allowance(point_ids[segment], Some(width));

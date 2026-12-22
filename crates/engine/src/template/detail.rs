@@ -34,6 +34,10 @@
 //!   name new spans of the changed outline and set their seam allowances.
 //! - `for` (v2 ticket 18): the ids of the templates that the detail is drafted for. Without it,
 //!   any template that has the attach point and the names.
+//! - `marks` (v2 ticket 18): where a pocket goes on a piece, `{ "on": a cut piece, "through":
+//!   [points] }` (an internal line), or `{ "on", "edge", "from", "to", "inset", "notches" }` (a
+//!   line inside an edge and notches at its ends, cm along the edge). `"stitchMarks"`: the lines
+//!   show as topstitch in the 3D view, `"one"` side as drawn or `"both"` halves of a folded piece.
 //! - `splits` (v2 ticket 18): as the template's: the seams on an edge go to other edges. A side
 //!   slit leaves only the part of the side seam above it.
 //! - `open`, `closed` (neckline only, v2 ticket 07): more `options`, `values`, `points`, `pieces`,
@@ -123,6 +127,30 @@ const BUILT_IN: &[(&str, &str)] = &[
         include_str!("../../details/sleeve-ruffle.json"),
     ),
     (
+        "pocket-chest-t-shirt",
+        include_str!("../../details/pocket-chest-t-shirt.json"),
+    ),
+    (
+        "pocket-chest-shirt",
+        include_str!("../../details/pocket-chest-shirt.json"),
+    ),
+    (
+        "pocket-inseam-skirt",
+        include_str!("../../details/pocket-inseam-skirt.json"),
+    ),
+    (
+        "pocket-inseam-dress",
+        include_str!("../../details/pocket-inseam-dress.json"),
+    ),
+    (
+        "pocket-patch-skirt",
+        include_str!("../../details/pocket-patch-skirt.json"),
+    ),
+    (
+        "pocket-patch-dress",
+        include_str!("../../details/pocket-patch-dress.json"),
+    ),
+    (
         "collar-shirt",
         include_str!("../../details/collar-shirt.json"),
     ),
@@ -174,6 +202,13 @@ pub struct Detail {
     json: Map<String, Value>,
 }
 
+impl Detail {
+    /// `"stitchMarks"` (v2 ticket 18): `"one"`, `"both"`, or none.
+    pub(crate) fn stitched_marks(&self) -> Option<&str> {
+        self.json.get("stitchMarks").and_then(Value::as_str)
+    }
+}
+
 const FIELDS: &[&str] = &[
     "format",
     "formatVersion",
@@ -195,6 +230,8 @@ const FIELDS: &[&str] = &[
     "closed",
     "offered",
     "for",
+    "marks",
+    "stitchMarks",
 ];
 
 /// The lists that `open` and `closed` can add to.
@@ -250,6 +287,7 @@ impl Detail {
             "seams",
             "trims",
             "splits",
+            "marks",
         ] {
             root.optional_array(field)?;
         }
@@ -564,6 +602,7 @@ impl Template {
             list_mut(root, field).extend(listed(field));
         }
         list_mut(root, "splits").extend(detail.list("splits").iter().cloned());
+        list_mut(root, "marks").extend(detail.list("marks").iter().cloned());
         Ok(())
     }
 }

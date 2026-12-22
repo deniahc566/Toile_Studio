@@ -198,7 +198,8 @@ fn a_t_shirt_design_is_its_pieces_seams_fabric_and_placements() {
         attach,
         [
             ("neckline", Some("neckline-round"), 6),
-            ("armhole", Some("sleeve-short"), 8)
+            ("armhole", Some("sleeve-short"), 8),
+            ("chestPocket", None, 1)
         ]
     );
     let neck_options: Vec<&str> = design.attach[0]

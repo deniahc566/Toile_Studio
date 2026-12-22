@@ -97,17 +97,61 @@ fn dump(engine: &Engine, solver: &CpuSolver, label: &str) {
         .iter()
         .map(|t| format!("[{},{},{}]", t.v[0], t.v[1], t.v[2]))
         .collect();
+    let lines = stitched_marks(engine, solver);
     let file: String = label
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { '-' })
         .collect();
     let json = format!(
-        "{{\"names\":[{}],\"vertices\":[{}],\"triangles\":[{}]}}",
+        "{{\"names\":[{}],\"vertices\":[{}],\"triangles\":[{}],\"lines\":[{}]}}",
         names.join(","),
         vertices.join(","),
-        triangles.join(",")
+        triangles.join(","),
+        lines.join(",")
     );
     std::fs::write(format!("{folder}/{file}.json"), json).unwrap();
+}
+
+/// The stitched pocket marks (v2 ticket 18) on the settled cloth, as the app draws them: each
+/// line's points, found in the pattern's triangles.
+fn stitched_marks(engine: &Engine, solver: &CpuSolver) -> Vec<String> {
+    let setup = solver.setup();
+    let mut lines = Vec::new();
+    for slots in &setup.pieces {
+        let Some((marks, _)) = engine.mark_stitches(slots.piece) else {
+            continue;
+        };
+        let range = slots.triangles.start as usize..slots.triangles.end as usize;
+        let place = |x: f64, y: f64| {
+            setup.triangles[range.clone()].iter().find_map(|t| {
+                let [a, b, c] = [0, 1, 2].map(|k| setup.pattern[t.v[k] as usize].map(f64::from));
+                let den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+                let l0 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / den;
+                let l1 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / den;
+                let l2 = 1.0 - l0 - l1;
+                (l0 >= -1e-6 && l1 >= -1e-6 && l2 >= -1e-6).then(|| {
+                    let p = |i: usize| solver.x[t.v[i] as usize];
+                    p(0) * l0 as f32 + p(1) * l1 as f32 + p(2) * l2 as f32
+                })
+            })
+        };
+        for line in marks {
+            let mut points = Vec::new();
+            for pair in line.windows(2) {
+                let steps = (pair[0].distance(pair[1]) / 4.0).ceil().max(1.0) as usize;
+                for k in 0..=steps {
+                    let t = k as f64 / steps as f64;
+                    let x = pair[0].x + (pair[1].x - pair[0].x) * t;
+                    let y = pair[0].y + (pair[1].y - pair[0].y) * t;
+                    if let Some(p) = place(x, y) {
+                        points.push(format!("[{},{},{}]", p.x, p.y, p.z));
+                    }
+                }
+            }
+            lines.push(format!("[{}]", points.join(",")));
+        }
+    }
+    lines
 }
 
 /// The height of a group of pieces (by name): mean, lowest and highest vertex, metres.
@@ -409,4 +453,31 @@ fn the_shift_dress_with_ruffle_sleeves_and_a_ruffle_neck_rests() {
         ],
         10,
     );
+}
+
+#[test]
+fn the_skirt_with_patch_pockets_rests() {
+    with_details("a-line-skirt", &[("pocket", "pocket-patch-skirt")], 6);
+}
+
+#[test]
+fn the_skirt_with_in_seam_pockets_and_side_slits_rests() {
+    with_details(
+        "a-line-skirt",
+        &[
+            ("side", "slit-side-skirt"),
+            ("pocket", "pocket-inseam-skirt"),
+        ],
+        6,
+    );
+}
+
+#[test]
+fn the_t_shirt_with_a_patch_pocket_rests() {
+    with_details("t-shirt", &[("chestPocket", "pocket-chest-t-shirt")], 6);
+}
+
+#[test]
+fn the_shirt_with_a_patch_pocket_rests() {
+    with_details("shirt", &[("chestPocket", "pocket-chest-shirt")], 9);
 }

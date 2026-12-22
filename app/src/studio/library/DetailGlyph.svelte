@@ -43,6 +43,8 @@ A small drawing of a detail (v2 ticket 05): the front of a T-shirt with the neck
   const ON_SKIRT: Record<string, string> = {
     slit: 'M14.3 24 L11 34 M33.7 24 L37 34 M15.8 25 L13 34 M32.2 25 L35 34 M14.3 24 L16.2 23.4 M33.7 24 L31.8 23.4',
     ruffle: 'M11 34 L9.5 38.5 q2.4 -1.8 4.8 0 q2.4 -1.8 4.8 0 q2.4 -1.8 4.8 0 q2.4 -1.8 4.8 0 q2.4 -1.8 4.8 0 q2.4 -1.8 5 0 L37 34 M15 34 L14.3 36 M21 34 L20.7 36 M27 34 L27.3 36 M33 34 L33.7 36',
+    'pocket-patch': 'M17 15 L22 15 L22 21 L17 21 Z M26 15 L31 15 L31 21 L26 21 Z M17 16.8 L22 16.8 M26 16.8 L31 16.8',
+    'pocket-inseam': 'M17.3 13 Q21.5 16 14.5 23 M30.7 13 Q26.5 16 33.5 23',
   };
   const skirt = $derived(Object.entries(ON_SKIRT).find(([key]) => id.startsWith(`${key}-`))?.[1]);
 </script>
@@ -59,5 +61,6 @@ A small drawing of a detail (v2 ticket 05): the front of a T-shirt with the neck
     {#if collar}<path d={collar} />{/if}
     <path d={arm} />
     <path d={arm} transform="translate(48 0) scale(-1 1)" />
+    {#if id.startsWith('pocket-chest-')}<path d="M26 19 L31 19 L31 24 L28.5 25.5 L26 24 Z M26 20.5 L31 20.5" />{/if}
   {/if}
 </svg>
