@@ -880,7 +880,46 @@ The app opens on the home screen; a template or a project opens in the design ed
 - **Library tabs:** Templates (the cards), Avatar (the measurements of ticket 44; ticket 02 adds the body from a size), Details, which says what comes later (ticket 05), and Fabrics (the colorways), Prints (the selected piece's print and logos) and Uploads (ticket 11). The fabric is changed in the toolbar.
 - **Export** (`ExportMenu.svelte`) lists the formats that exist: the project file (.toile) and the 3D model (.glb, with or without the avatar; it needs a piece on the avatar). The pattern PDF, mockup images and tech pack come with tickets 09, 10 and 13 and are not shown until then.
 - **Language:** the first start is Vietnamese whatever the browser's language (`startLocale()`); a saved choice wins. The browser test gives English contexts the saved choice `en`, unless the check passes `firstStart: true`.
-- **Tests:** unit: `home.test.ts`, `route.test.ts`, `studio-options.test.ts`, the ToolRail tests of `@toile/ui`. Browser (`browser-test-home.mjs`): the flow from the home screen to a design on the avatar, Simulate and Export in Vietnamese (touch) and in English (mouse and keyboard), the layout at 1024 × 1366, 1366 × 1024 and 1280 × 800 in Ecru and Nocturne (fits the window, no clipped text, the 3D view has the most room, touch targets, axe).
+- **Tests:** unit: `home.test.ts`, `route.test.ts`, `studio-options.test.ts`, the ToolRail tests of `@toile/ui`. Browser (`browser-test-home.mjs`): the flow from the home screen to a design on the avatar, its drape (ticket 04: no Simulate) and Export in Vietnamese (touch) and in English (mouse and keyboard), the layout at 1024 × 1366, 1366 × 1024 and 1280 × 800 in Ecru and Nocturne (fits the window, no clipped text, the 3D view has the most room, touch targets, axe).
+
+## The cloth follows each change (v2, ticket 04)
+
+In the design editor the cloth is always on: there is no Simulate button (the advanced editor keeps its own). A change of the size, an option, the fabric or a detail goes on from the drape that the cloth has, and the cloth comes to rest again; then nothing runs until the next change.
+
+```
+App.svelte: after each project change, on the design screen with a piece on the avatar ─▶ simulation.live() (starts the cloth if it is off or paused; not after a device error)
+a design made again (setDesignOption, setDesignSize: the same piece IDs, new points) ─▶ the mesh worker meshes the changed pieces
+   ─▶ clothSync (simulation.rs): the same pieces and placements, the seams the same by origin (`same_seams_redrafted`: their points may be others) ─▶ "remesh" / "refabric"
+   ─▶ readClothState ─▶ buildCloth ─▶ carry_state(old setup, state, new setup, moved): the cloth goes on from its drape
+another avatar under the same garment (a size sets the avatar's measurements) ─▶ "refabric" too: the kept pieces are pushed out of the new body
+a slider of a number option (ContextToolbar.svelte, LiveSlider) ─ first move ─▶ beginGesture + MeshStore.setCoarse(true) ─▶ engine.setCoarseMeshes: every piece at 2 × its mesh edge length
+   ─ each move ─▶ setDesignOption (live) ─▶ the cloth follows on coarse meshes ─ release (or a key) ─▶ commitGesture (one undo step) + coarse off ─▶ the fine meshes ─▶ the cloth goes on with them
+at rest (RestWatch) ─▶ no animation frame is asked: no GPU step, no cloth worker message, until the next change or a drag
+```
+
+- **Where a new vertex starts** (`carry_state`, `crates/sim/src/remesh.rs`): in the old pattern it is found in the old mesh by its position, as for an edit (ticket 19). A piece made again by its template has new points in the same order (`Moved::remade`):
+  - an option that changes one side (at least half of the points made the same step: a longer sleeve keeps its cap) moves the piece by that step. A vertex outside the old outline goes on in the plane of the nearest old triangle up to `FOLLOW_FROM` (20 mm); from there to `FOLLOW_FULL` (60 mm) it changes over to the nearest old point plus the shape of its first position from that point (the wrap on the avatar).
+  - another size (each point made its own step) goes with the outline: mean value coordinates find each new edge on the same edge before, so the drape grows as a whole. With one step per piece, size M to L from a rested drape kept a seam 39.6 mm open.
+- **Coarse meshes** (`Meshes::set_coarse`, `toile_mesher::mesh_inputs_scaled`, `COARSE_SCALE` 2): the seams' edge counts follow (a count 2 × off is out of `KEEP_RATIO`). Not saved, not undone. The T-shirt (long sleeves) has 2 708 vertices at 20 mm, 830–864 coarse.
+- **No Simulate in the design editor**: the 3D pane (`simple`) has no Simulate, Pause or Reset, and Shift+Space does nothing there. The test hook has `fromStart()` (back to the first position, running) to measure the rest from the placement.
+- **Numbers.** Frames to rest of the T-shirt, size M, at rest before the change. Chromium: the CPU worker (`ONLY="v2 ticket 04), without WebGPU"`, with `FOLLOW_CASE=sleeves` or `size` for the other two), on the 4-CPU test machine shared with other agents (load average 9–22, 50–200 ms a frame: the seconds vary by 2 × and more between runs, the frames say more).
+
+  | Change | Vertices | From the drape | From the placement |
+  |---|---|---|---|
+  | Body length 60 → 64 cm, Chromium | 2 203 | 145 frames (18.4 s), seam gap 0.49 mm | 221 frames (29.2 s) |
+  | The same, native (`tests/follow.rs`) | 2 203 | 138 frames, 0.49 mm | 216 frames, 0.49 mm |
+  | Size M → L with its avatar, Chromium | 2 176 | 182 frames (33.4 s), 0.49 mm | 192 frames (30.2 s) |
+  | The same, native | 2 176 | 270 frames, 0.48 mm | 180 frames, 0.46 mm |
+  | Short → long sleeves, Chromium | 2 708 | **884 frames (68.6 s), 3.95 mm** | 731 frames (60.3 s) |
+  | The same, native (`--ignored`) | 2 708 | 282 frames, 6.9 mm | 726 frames, 16.0 mm |
+
+  - **Long sleeves do not settle well.** They hang between the arms and the trunk, and their underarm seams stay 4–16 mm open. The frames to rest from the drape change much from run to run: 884 in the table, 2 127 in an earlier run of the same change in Chromium, 288 after a length change first; with WebGPU one run was not at rest in 900 s. So the ticket's times (2 s with WebGPU, 6 s on the CPU path) are **not met**: 884 frames are 14.7 s even at 60 frames a second. The browser checks do not assert this case, because it fails.
+  - From the drape is sooner than from the placement for the body length only. For a size it is about the same or later, and for the sleeves it is later in the app.
+  - No time of a real GPU is measured: SwiftShader runs the GPU solver on the CPU, about 1 s a frame here.
+- **The slider** (WebGPU check, SwiftShader): 2 708 vertices at 20 mm, 830–864 while the sleeve length moves; the fine cloth (2 541 vertices, carried) is back 420–766 ms after the release (three runs; at rest later). The 30 frames a second of a drag are **not measured**: SwiftShader made at least 5 frames in 8.7 s of drag. The main thread had 1 long task (53 ms) in one run and 12 (at most 136 ms) in another, on the busier machine.
+- **At rest**: for 3 s no animation frame is asked and the cloth does not step (WebGPU), and the cloth worker sends no message (CPU path).
+- **GPU = CPU**: difference 0 after 40 frames of the long-sleeved T-shirt (2 708 vertices). The comparison starts from the first position; from a carried state it is not compared. The solver's code did not change.
+- **Tests.** Native: `crates/sim/tests/follow.rs` (the length change rests sooner from the drape, seams closed; a size goes on with its seams closed; the sleeve change, `--ignored`, about 70 s), `remesh.rs` (`Moved`: the step or the outline), `tests/remesh.rs` (on a larger body the kept pieces are pushed out of it), `simulation.rs` (`moved_pieces` of a piece made again, `same_seams_redrafted`), `meshes.rs` (coarse meshes). App: `live-slider.test.ts`, `simulation.test.ts` (live). Browser (`browser-test-follow.mjs`, `ONLY="v2 ticket 04"`): the WebGPU check and the CPU check above; the v2 01 check now expects the size change to go on from the drape, and the home check expects no Simulate button.
 
 ## Input rules (Apple Pencil, touch, mouse)
 
