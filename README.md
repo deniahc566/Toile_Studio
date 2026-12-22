@@ -988,12 +988,12 @@ The app opens on the home screen; a template or a project opens in the design ed
 
 ## The advanced editor and the template (v2, ticket 15)
 
-Advanced › Edit pattern opens the design's pieces in the MVP's editor. Before the first change that takes a live design off its template, the app asks "Leave the template?". Cancel changes nothing. After the yes, the design is plain pieces (its recipe stays in the file as a record, with `detached: true`; no change of the file format): the toolbar shows no template options and Undo gives the template design back, in one step with the change.
+Advanced › Edit pattern opens the design's pieces in the MVP's editor. Before the first change that takes a live design off its template, the app asks "Leave the template?". Cancel changes nothing. After the yes, the design is plain pieces (its recipe stays in the file as a record, with `detached: true`; no change of the file format): the toolbar shows no template options, the Details tab says that the details cannot change, and Undo gives the template design back, in one step with the change.
 
 - **One gate** (`app/src/design/detach.svelte.ts`, `DetachGate`), in `EngineStore.dispatch` and `tryDispatch`: every command goes through it, from both editors (tools, drags, keys, menus, the inspector). A new way to edit needs no code for the question. A caller that selects or clears something after its command passes it as `later`, which runs after the yes.
 - **The engine says which command** (`Engine::detaches_design`, a dry run on a copy of the project; wasm `detaches`), by the same rule as the detach itself (`follow_design_edits`). Draw asks as well, although a new piece joins no design and a remake keeps it: the yes (`Engine::apply_off_template`) takes the shown design off its template.
 - **A drag** (a point, a handle, a mark) shows its change while the pointer is down. At the release the pieces go back and the question comes; the yes does the drag again as one step. A drag that ends where it started asks nothing.
-- **No question** for the fabric, a colorway, a print or a logo, the placement, the layer, the mesh edge length, a piece's name, a move of a whole piece, the camera, the size or the body; nor for a detached design or an MVP project (one detached design).
+- **No question** for the fabric, a colorway, a print or a logo, the placement, the layer, the mesh edge length, a piece's name, a move of a whole piece, the camera, the size, the body or a detail; nor for a detached design or an MVP project (one detached design).
 - **Tests:** `design/tests.rs`, `detach.test.ts`; browser (`browser-test-advanced.mjs`, `ONLY="v2 ticket 15"`): the T-shirt from the home screen, each way to change it on the canvas, in the inspector and in the Edit menu, Cancel, the yes, the toolbar, Undo; Vietnamese with touch; a version 13 file.
 
 ## Input rules (Apple Pencil, touch, mouse)

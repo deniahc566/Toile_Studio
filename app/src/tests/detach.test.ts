@@ -195,7 +195,7 @@ describe('leave the template? (v2 ticket 15)', () => {
     }
   });
 
-  it('what a remake keeps does not ask: names, fabric, placement, layer, mesh, a whole piece, size, body', async () => {
+  it('what a remake keeps does not ask: names, fabric, placement, layer, mesh, a whole piece, size, body, a detail', async () => {
     const { engine, editor } = await setup();
     const piece = front(engine);
     const id = piece.id;
@@ -210,6 +210,8 @@ describe('leave the template? (v2 ticket 15)', () => {
       { type: 'movePoints', points: piece.points.map((p) => p.id), delta: { x: 40, y: 0 } },
       { type: 'setDesignSize', design: design.id, size: { type: 'chart', chart: 'vn-women', size: 'L' } },
       { type: 'setMannequin', mannequin: { ...project(engine).mannequin, bust: 95 } },
+      // A detail changes the recipe (v2 ticket 05): the pieces are made again, the design stays live.
+      { type: 'setDesignDetail', design: design.id, attach: 'armhole', detail: 'sleeve-long', names: {} },
     ] as Command[]) {
       expect(engine.dispatch(command), command.type).toBe(true);
     }
@@ -266,7 +268,7 @@ describe('leave the template? (v2 ticket 15)', () => {
     editor.deleteSelected();
     await tick();
     await user.click(await screen.findByRole('button', { name: 'Leave template' }));
-    expect(project(engine).pieces).toHaveLength(3);
+    expect(project(engine).pieces).toHaveLength(5);
     expect(live(engine)).toEqual([false]);
 
     editor.undo();

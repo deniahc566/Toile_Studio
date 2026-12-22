@@ -84,7 +84,7 @@ describe('DesignPanel (v2 ticket 01)', () => {
     engine.detach.confirm();
     flushSync();
     expect(design(engine).live).toBe(false);
-    expect(screen.getByText('Its pieces were edited: they do not follow the template now.')).toBeTruthy();
+    expect(screen.getByText('Its pattern was edited: it does not follow the template now.')).toBeTruthy();
     expect(screen.queryByRole('radio', { name: 'XL' })).toBeNull();
   });
 });

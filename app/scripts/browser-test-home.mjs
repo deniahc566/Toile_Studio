@@ -393,6 +393,7 @@ export async function homeChecks(h) {
     assert.ok(await pressed('Puff sleeve'));
     // The seams list (the advanced editor): the eased seams are marked, none is a problem.
     await page.getByRole('button', { name: 'Advanced' }).click();
+    await page.getByRole('menuitem', { name: 'Edit pattern' }).click(); // v2 ticket 15
     await page.getByTestId('seam-row').first().waitFor();
     assert.equal(await page.getByTestId('seam-row').count(), 11);
     assert.equal(await page.locator('[data-testid="seam-row"] .tl-badge, [data-testid="seam-row"] [class*="badge"]').filter({ hasText: 'Δ' }).count(), 0, 'a planned ease is not a problem');

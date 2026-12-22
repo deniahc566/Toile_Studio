@@ -1,6 +1,6 @@
 // The one gate of v2 ticket 15. A design made from a template follows its recipe until its pieces
-// or seams change: then it is plain pieces, and its size and options are gone (Undo brings them
-// back). The app asks before that change. Every command of every tool, panel and key goes through
+// or seams change: then it is plain pieces, and its size, options and details are gone (Undo
+// brings them back). The app asks before that change. Every command of every tool, panel and key goes through
 // EngineStore, and EngineStore sends it through this gate; the engine says which commands need the
 // question (`toile_engine::Engine::detaches_design`).
 //

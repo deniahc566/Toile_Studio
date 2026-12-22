@@ -896,6 +896,12 @@ fn detaches_design_says_which_commands_leave_the_template() {
             design: id,
             size: size("L"),
         },
+        Command::SetDesignDetail {
+            design: id,
+            attach: "armhole".into(),
+            detail: Some("sleeve-long".into()),
+            names: Default::default(),
+        },
         Command::DeleteSeams { seams: Vec::new() },
         Command::DeletePieces {
             pieces: vec![PieceId(9999)],
@@ -950,11 +956,11 @@ fn a_new_piece_keeps_the_design_live_until_the_user_confirms() {
     // Confirmed in the app: the piece and the detach are one step.
     let confirmed = engine.apply_off_template(draw).unwrap();
     assert!(!design(&confirmed).live);
-    assert_eq!(design(&confirmed).pieces.len(), 4, "it joins no design");
+    assert_eq!(design(&confirmed).pieces.len(), 6, "it joins no design");
     assert_eq!(confirmed.undo.as_deref(), Some("undo.addPiece"));
     let undone = engine.apply(Command::Undo).unwrap();
     assert!(design(&undone).live);
-    assert_eq!(undone.project.unwrap().pieces.len(), 4);
+    assert_eq!(undone.project.unwrap().pieces.len(), 6);
     assert!(!design(&engine.apply(Command::Redo).unwrap()).live);
 }
 

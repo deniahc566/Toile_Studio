@@ -34,15 +34,15 @@ export async function advancedChecks(h) {
     );
     await page.locator('[data-template="tshirt"]').click();
     await page.getByTestId('studio').waitFor();
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 30_000 });
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 30_000 });
     return { context, page, problems };
   }
 
   const statusItem = (page, text) =>
     page.waitForFunction((t) => [...document.querySelectorAll('footer .tl-statusbar > *')].some((item) => item.textContent?.trim() === t), text);
 
-  /** Advanced › Edit pattern: the MVP's editor with the design's four pieces in the pattern pane. */
-  async function editPattern(page, { advanced = 'Advanced', edit = 'Edit pattern', pieces = '4 pieces', canvas = CANVAS_2D } = {}) {
+  /** Advanced › Edit pattern: the MVP's editor with the design's six pieces in the pattern pane. */
+  async function editPattern(page, { advanced = 'Advanced', edit = 'Edit pattern', pieces = '6 pieces', canvas = CANVAS_2D } = {}) {
     await page.getByRole('button', { name: advanced, exact: true }).click();
     await page.getByRole('menuitem', { name: edit }).click();
     await statusItem(page, pieces);
@@ -111,7 +111,7 @@ export async function advancedChecks(h) {
 
     const front = outline(original.project.pieces[1]);
     const info = await canvasInfo(page);
-    // All four pieces are in view.
+    // All the pieces are in view.
     for (const piece of original.project.pieces) {
       for (const point of Object.values(piece.points)) {
         const [x, y] = pageXY(info, [point.x, point.y]);
@@ -224,11 +224,11 @@ export async function advancedChecks(h) {
     await answer(page, 'Leave template');
     const detached = await projectFile(page);
     assert.equal(detached.project.designs[0].detached, true);
-    assert.equal(detached.project.pieces.length, 4);
+    assert.equal(detached.project.pieces.length, 6);
     assert.notEqual(content(detached), content(original));
     await inspector.getByTestId('design-template').waitFor({ state: 'detached' }); // a point is selected: no Design section
     await page.keyboard.press('Escape');
-    await inspector.getByText('Its pieces were edited: they do not follow the template now.').waitFor();
+    await inspector.getByText('Its pattern was edited: it does not follow the template now.').waitFor();
     // A second change does not ask.
     await page.mouse.click(...pageXY(info, [front.points[0].x, front.points[0].y]));
     await page.locator(CANVAS_2D).focus();
@@ -265,7 +265,7 @@ export async function advancedChecks(h) {
     await settled(page); // the menu opens with a scale: measure it at rest
     assert.deepEqual(await targetProblems(page, '[role="menu"]'), []);
     await page.getByRole('menuitem', { name: 'Sửa rập' }).tap();
-    await statusItem(page, '4 chi tiết');
+    await statusItem(page, '6 chi tiết');
     const canvas = 'canvas[aria-label="Vùng vẽ rập 2D"]';
     await page.waitForFunction((sel) => Number(document.querySelector(sel)?.dataset.scale) > 0, canvas);
     await settled(page);
@@ -283,7 +283,7 @@ export async function advancedChecks(h) {
     await shot(page, 'advanced-leave-template-vi');
     await dialog(page).getByRole('button', { name: 'Huỷ', exact: true }).tap();
     await dialog(page).waitFor({ state: 'detached' });
-    await statusItem(page, '4 chi tiết');
+    await statusItem(page, '6 chi tiết');
     // The seam allowance of the piece.
     const allowance = inspector.getByRole('spinbutton', { name: /Đường chừa may/ }).first();
     await allowance.fill('25');
@@ -307,7 +307,7 @@ export async function advancedChecks(h) {
     } finally {
       await rm(folder, { recursive: true, force: true });
     }
-    await statusItem(page, '4 chi tiết');
+    await statusItem(page, '6 chi tiết');
     await page.goBack();
     await page.getByTestId('studio').waitFor();
     const strip = page.getByRole('region', { name: 'Các thiết kế trong dự án này' }).getByRole('listitem');
@@ -315,11 +315,11 @@ export async function advancedChecks(h) {
     assert.equal((await strip.innerText()).trim(), 'Old project');
     assert.equal(await page.locator('.toolbar [role="radio"][aria-checked="true"]', { hasText: /^M$/ }).count(), 0, 'no sizes');
     assert.equal(await page.locator('.toolbar [data-option]').count(), 1, 'the fabric only');
-    await editPattern(page, { advanced: 'Nâng cao', edit: 'Sửa rập', pieces: '4 chi tiết', canvas });
+    await editPattern(page, { advanced: 'Nâng cao', edit: 'Sửa rập', pieces: '6 chi tiết', canvas });
     await page.getByRole('button', { name: 'Hiện thuộc tính' }).tap();
     await inspector.getByRole('treeitem').first().tap();
     await inspector.getByRole('button', { name: 'Xoá chi tiết' }).tap();
-    await statusItem(page, '3 chi tiết');
+    await statusItem(page, '5 chi tiết');
     assert.equal(await dialog(page).count(), 0);
     assert.deepEqual(problems, []);
     await context.close();
