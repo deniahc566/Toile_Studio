@@ -173,6 +173,7 @@ choice runs `onchange` and the button stays as it is, so it never looks like a s
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          strategy="fixed"
           class="tl-menu tl-select__menu"
           {...naming}
           sideOffset={4}
@@ -213,6 +214,7 @@ choice runs `onchange` and the button stays as it is, so it never looks like a s
       <Select.Trigger class="tl-field tl-select" aria-labelledby={labelledBy}>{@render trigger()}</Select.Trigger>
       <Select.Portal>
         <Select.Content
+          strategy="fixed"
           class="tl-menu"
           sideOffset={4}
           collisionPadding={8}

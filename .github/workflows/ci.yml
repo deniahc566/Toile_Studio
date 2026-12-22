@@ -101,9 +101,16 @@ jobs:
       - run: cargo test -p toile-sim --test ${{ matrix.test }}
 
   browser:
-    name: Browser test (Chromium, software WebGPU)
+    name: Browser test (Chromium, software WebGPU, part ${{ matrix.part }} of 3)
     needs: check
     runs-on: ubuntu-24.04
+    # The checks run one after the other and drape cloth in software: about an hour on one machine.
+    # Each part runs every third check (SHARD in browser-test.mjs); together they run all of them.
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -131,12 +138,14 @@ jobs:
           # that comes with Chromium, so the page and WebGPU draw on the same device.
           sudo apt-get install -y --no-install-recommends libvulkan1
       - name: Browser test
+        env:
+          SHARD: ${{ matrix.part }}/3
         run: NODE_PATH="$(npm root -g)" node app/scripts/browser-test.mjs
       # Pictures that a failed pixel comparison saved (browser-test-webgl2.mjs).
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: browser-test-failures
+          name: browser-test-failures-${{ matrix.part }}
           path: app/test-failures
           if-no-files-found: ignore
           retention-days: 7

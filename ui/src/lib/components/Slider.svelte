@@ -1,7 +1,9 @@
 <!--
 @component
 A value in a range where the exact number matters less than the feel: opacity, light, playback speed.
-For measurements use NumberField.
+For measurements use NumberField (a slider can go next to it to try values fast).
+`onchange` comes with each move; `oncommit` when the value is set (the pointer lifts, or each key
+press).
 -->
 <script lang="ts">
   import { decimalsOf } from '../numeric.js';
@@ -16,6 +18,10 @@ For measurements use NumberField.
     unit?: string;
     disabled?: boolean;
     onchange?: (value: number) => void;
+    /** The value is set: the drag ends (the pointer lifts), or a key changed it. */
+    oncommit?: (value: number) => void;
+    /** The name of a slider without a visible label (it stands next to a field with the same name). */
+    'aria-label'?: string;
     class?: string;
   }
   let {
@@ -27,6 +33,8 @@ For measurements use NumberField.
     unit,
     disabled = false,
     onchange,
+    oncommit,
+    'aria-label': ariaLabel,
     class: cls,
   }: Props = $props();
 
@@ -57,9 +65,11 @@ For measurements use NumberField.
       {disabled}
       bind:value
       oninput={() => onchange?.(value)}
+      onchange={() => oncommit?.(value)}
       style:--tl-fill="{fill}%"
       aria-valuetext={shown}
-      aria-labelledby={!label && prop ? prop.labelId : undefined}
+      aria-label={!label ? ariaLabel : undefined}
+      aria-labelledby={!label && !ariaLabel && prop ? prop.labelId : undefined}
     />
   </div>
 </div>

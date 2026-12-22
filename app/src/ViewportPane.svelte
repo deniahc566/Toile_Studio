@@ -23,8 +23,9 @@ Ticket 62: the header has words. Simulate (Pause while it runs) is the pane's pr
 the other buttons have a caption under the icon at touch density, and the view buttons are a group
 ("View"). A long press shows each tooltip.
 
-v2 (ticket 03): in the design editor the pane is `simple`: Simulate, Fit map and Reset camera only
-(Reset simulation and Show placement points are in the advanced editor).
+v2 (ticket 03): in the design editor the pane is `simple`: Fit map and Reset camera only (Reset
+simulation and Show placement points are in the advanced editor). V2 ticket 04: there the cloth
+follows each change by itself, so the simple pane has no Simulate button either.
 -->
 <script lang="ts">
   import { t } from './i18n/i18n.svelte.js';
@@ -181,7 +182,7 @@ v2 (ticket 03): in the design editor the pane is `simple`: Simulate, Fit map and
     <h2 class="tl-pane-header__title" id="pane-3d-title">
       <span class="tl-sr-only">{t('pane.viewport')}</span><span class="tl-pane-header__short" aria-hidden="true">3D</span>
     </h2>
-    {#if showCanvas && simulation}
+    {#if showCanvas && simulation && !simple}
       <!-- The one primary action of the pane, with words (ticket 62). Both labels keep one width, so
            the header does not move when it changes; in a narrow header only the icon shows. -->
       {@const label = t(simulation.running ? 'simulation.pause' : 'simulation.simulate')}
@@ -196,15 +197,13 @@ v2 (ticket 03): in the design editor the pane is `simple`: Simulate, Fit map and
       >
         <span class="tl-btn__label tl-steady" data-alt1={t(simulation.running ? 'simulation.simulate' : 'simulation.pause')}><span>{label}</span></span>
       </Button>
-      {#if !simple}
-        <IconButton
-          icon={RotateCcw}
-          label={t('simulation.reset')}
-          caption={t('simulation.resetCaption')}
-          disabled={!simulation.hasCloth}
-          onclick={() => simulation.reset()}
-        />
-      {/if}
+      <IconButton
+        icon={RotateCcw}
+        label={t('simulation.reset')}
+        caption={t('simulation.resetCaption')}
+        disabled={!simulation.hasCloth}
+        onclick={() => simulation.reset()}
+      />
     {/if}
     <span class="tl-pane-header__grow"></span>
     {#if showCanvas}

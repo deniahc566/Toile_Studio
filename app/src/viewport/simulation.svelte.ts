@@ -21,6 +21,10 @@
 //   stepCloth() sends a step and takes the frame that came back, so the frame time is the CPU's.
 //   While both steps are out the loop asks for no animation frame: each frame that comes back wakes it.
 //   The worker measures its own time for a frame once per cloth (cpuFrameMs; cpu-speed.ts).
+// - The design editor (v2 ticket 04) has no Simulate button: `live()` starts the cloth after each
+//   change, and each change goes on from the drape (clothSync "remesh" or "refabric": a design made
+//   again keeps its pieces, its seams are drafted again). At rest the frames stop (no GPU or CPU
+//   work) until the next change or drag.
 // The cloth is not part of the project: nothing here is saved or undone.
 import type { ClothCarried, ClothDrag, ClothInfo, ClothMotion, ClothSync, Engine, LabCantilever } from '../generated/toile_web.js';
 import { isApple } from '../shortcuts.js';
@@ -179,6 +183,9 @@ export class Simulation {
   /** Cloths built, and how the last one went on from the cloth before (ticket 19; the test hook). */
   #builds = 0;
   #carried: ClothCarried | null = null;
+  #pieces = 0;
+  /** The design editor's cloth: see `live`. */
+  #live = false;
   /** The fastest vertex in the motion readings since the last build, m/s (the test hook). */
   #fastest = 0;
 
@@ -230,6 +237,20 @@ export class Simulation {
     this.#host.prepareSimulation?.();
     this.#meshes.setNeeded(true);
     this.sync();
+  }
+
+  /**
+   * The design editor (v2 ticket 04): the cloth is always on. Called after each change of the
+   * project while the device can simulate a piece on the avatar: starts the cloth if it is off or
+   * paused (a change then goes on from its drape: `sync`). Not after an error of the device. Until
+   * `live(false)` (another screen), a cloth built again runs, also one that was at rest and starts
+   * from its placement (another detail).
+   */
+  live(on = true): void {
+    this.#live = on;
+    if (!on) return;
+    if (this.errorKey === 'simulation.cannotRun' || this.errorKey === 'simulation.stopped') return;
+    if (this.state === 'off' || this.state === 'paused') this.play();
   }
 
   pause(): void {
@@ -327,6 +348,7 @@ export class Simulation {
     this.#frames = 0;
     this.#builds += 1;
     this.#carried = info.carried ?? null;
+    this.#pieces = info.pieces;
     this.#fastest = 0;
     this.cpuFrameMs = null;
     if (info.vertices === 0) {
@@ -338,7 +360,7 @@ export class Simulation {
       }
       return;
     }
-    if (this.state === 'waiting' || this.state === 'running' || (remesh && this.state === 'rest' && info.carried)) this.#run();
+    if (this.#live || this.state === 'waiting' || this.state === 'running' || (remesh && this.state === 'rest' && info.carried)) this.#run();
     else {
       this.state = 'paused';
       this.#host.requestFrame();
@@ -433,6 +455,7 @@ export class Simulation {
         state: this.state,
         frames: this.#frames,
         vertices: this.vertices,
+        pieces: this.#pieces,
         frameMs: this.frameMs,
         builds: this.#builds,
         carried: this.#carried,
@@ -471,6 +494,11 @@ export class Simulation {
         const drag = held ? { before: lag(start, held.slot * 4), after: lag(cpu, held.slot * 4), held: held.held } : null;
         this.reset();
         return { frames, vertices: cpu.length / 4, maxDifference, maxMove, drag, contacts };
+      },
+      /** Puts the cloth back at its first position and runs it (v2 ticket 04: the time to rest from the placement). */
+      fromStart: () => {
+        this.reset();
+        this.play();
       },
       /** The drag now (tickets 17 and 34), or null. */
       drag: (): ClothDrag | null => canvas().clothDrag?.() ?? null,

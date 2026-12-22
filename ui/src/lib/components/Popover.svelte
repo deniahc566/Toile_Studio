@@ -35,7 +35,7 @@ panel for screen readers. The trigger snippet gets the props to spread on its bu
     {/snippet}
   </Popover.Trigger>
   <Popover.Portal>
-    <Popover.Content class={['tl-popover', cls]} aria-label={label} {align} {side} sideOffset={4} collisionPadding={8}>
+    <Popover.Content class={['tl-popover', cls]} strategy="fixed" aria-label={label} {align} {side} sideOffset={4} collisionPadding={8}>
       {@render children()}
     </Popover.Content>
   </Popover.Portal>

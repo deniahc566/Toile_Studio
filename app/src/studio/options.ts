@@ -9,6 +9,7 @@ import { detailOptions, setDetailOption, setOption, shownDesign, templateText } 
 import { commonFabric, fabricTypeHeading, presetName } from '../fabric/fabric.js';
 import type { Command, DesignSnapshot, FabricPreset, OptionValue, PieceSnapshot, ProjectSnapshot, SizeChart } from '../generated/toile_web.js';
 import { t } from '../i18n/i18n.svelte.js';
+import type { LiveSlider } from './live-slider.js';
 import type { SelectOption, ToolbarOption, ToolbarSubject } from './toolbar.js';
 
 export interface OptionsHost {
@@ -21,6 +22,8 @@ export interface OptionsHost {
   /** The size charts (sizeCharts(), ticket 01): the sizes of a design. */
   sizeCharts?: readonly SizeChart[];
   dispatch: (command: Command) => unknown;
+  /** The sliders of number options (v2 ticket 04): live edits with coarse meshes while they move. */
+  slider?: LiveSlider;
 }
 
 /** The size and the template's options of a design whose pieces follow its recipe (ticket 01). */
@@ -77,6 +80,10 @@ export function designOptions(host: OptionsHost, design: DesignSnapshot): Toolba
         precision: 1,
         onchange: (next) => {
           if (next !== option.value) dispatch(set(next));
+        },
+        slide: host.slider && {
+          input: (next) => host.slider?.input(next !== option.value ? set(next) : null),
+          commit: (next) => host.slider?.commit(next !== option.value ? set(next) : null),
         },
       });
     }

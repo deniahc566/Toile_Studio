@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { assertNoEnglish, clipped, englishFragments } from './browser-test-i18n.mjs';
-import { resize, setTheme, settled, targetProblems } from './browser-test-window.mjs';
+import { openSettings, resize, setTheme, settled, targetProblems } from './browser-test-window.mjs';
 
 const SIZES = {
   portrait: { width: 1024, height: 1366 },
@@ -56,6 +56,17 @@ export async function homeChecks(h) {
     assert.equal(new URL(page.url()).hash, '#/design');
   }
 
+  /** The live cloth (v2 ticket 04) has `pieces` pieces: they are not placed previews any more. */
+  const clothOf = (page, pieces) =>
+    page.waitForFunction(
+      ([sel, n]) => {
+        const canvas = document.querySelector(sel);
+        return ['running', 'rest'].includes(canvas?.dataset.simulation) && canvas.dataset.placed === '0' && window.__toileSimulation.info().pieces === n;
+      },
+      [CANVAS_3D, pieces],
+      { timeout: 60_000 },
+    );
+
   /** The text of the toolbar's heading (the selected thing). */
   const toolbarTitle = async (page) => (await page.locator('.toolbar h2').innerText()).replace(/\s+/g, ' ').trim();
 
@@ -100,7 +111,7 @@ export async function homeChecks(h) {
       return list;
     }, scope);
 
-  await check('Home and design editor (ticket 03), Vietnamese, touch: the first start is the home screen in Vietnamese (also in an English browser); the T-shirt card (ticket 01) opens the design editor with its pieces on the avatar and its size and options in the toolbar; Simulate drapes them; Export gives the project file and the 3D model; Home shows the project in Recent projects; no English text; axe', async () => {
+  await check('Home and design editor (ticket 03), Vietnamese, touch: the first start is the home screen in Vietnamese (also in an English browser); the T-shirt card (ticket 01) opens the design editor with its pieces on the avatar and its size and options in the toolbar; the cloth drapes them by itself; Export gives the project file and the 3D model; Home shows the project in Recent projects; no English text; axe', async () => {
     const { context, page, problems } = await openHome({ viewport: SIZES.landscape, hasTouch: true, locale: 'en-US', firstStart: true });
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'vi');
     await page.getByRole('heading', { name: 'Bắt đầu một thiết kế' }).waitFor();
@@ -119,17 +130,18 @@ export async function homeChecks(h) {
     assert.equal(await page.getByRole('radio', { name: 'Vừa', exact: true }).getAttribute('aria-checked'), 'true');
     await page.getByRole('spinbutton', { name: 'Dài áo' }).waitFor();
     assert.equal(await page.getByRole('combobox', { name: 'Vải' }).innerText(), 'Jersey cotton');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
+    // The cloth drapes on the avatar by itself (v2 ticket 04): all six pieces leave the placed
+    // preview (data-placed counts only the pieces that the cloth does not have).
+    await page.waitForFunction((sel) => ['running', 'rest'].includes(document.querySelector(sel)?.dataset.simulation), CANVAS_3D, { timeout: 60_000 });
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '0', CANVAS_3D, { timeout: 20_000 });
     await assertNoEnglish(page, fragments, 'the design editor');
     await axe(page, 'the design editor, Vietnamese');
     await shot(page, 'design-vi');
 
-    // Simulate: the cloth drapes on the avatar.
-    await page.getByRole('button', { name: 'Chạy mô phỏng' }).tap();
-    await page.waitForFunction((sel) => ['running', 'rest'].includes(document.querySelector(sel)?.dataset.simulation), CANVAS_3D, { timeout: 30_000 });
+    // No Simulate button (v2 ticket 04).
+    assert.equal(await page.getByRole('button', { name: 'Chạy mô phỏng' }).count(), 0);
     await page.waitForTimeout(1500);
     await shot(page, 'design-vi-simulated');
-    await page.getByRole('button', { name: 'Tạm dừng mô phỏng' }).tap();
 
     // Export: the project file, then the 3D model.
     await page.getByRole('button', { name: 'Xuất', exact: true }).tap();
@@ -303,13 +315,19 @@ export async function homeChecks(h) {
     }
     const rows = new Set(layout.options.map((o) => Math.round(o.top / 8))).size;
     assert.ok(rows <= 2, `${label}: ${rows} rows of options: ${layout.options.map((o) => `${o.id} ${Math.round(o.left)}-${Math.round(o.right)} y${Math.round(o.top)}`).join(", ")}`);
+    // All that the bar holds, with its title and the More button (they are not options).
+    const lines = await page.evaluate(() => {
+      const middles = [...document.querySelector('.toolbar .options').children].map((el) => el.getBoundingClientRect()).map((r) => (r.top + r.bottom) / 2);
+      return new Set(middles.map((y) => Math.round(y / 16))).size;
+    });
+    assert.ok(lines <= 2, `${label}: the toolbar has ${lines} rows`);
     return { rows, height: layout.bar.bottom - layout.bar.top, count: layout.options.length };
   }
 
   await check('Details (v2 ticket 05): the Details tab lists the necklines and sleeves that fit the T-shirt; a tap applies one, Remove takes it off, each one undo step; the detail options are in the toolbar; the toolbar shows every option in two rows at 1366 × 1024, 1180 × 820 and 1280 × 800', async () => {
     const { context, page, problems } = await openHome({ viewport: SIZES.landscape });
     await openDesign(page, false, 'tshirt');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
+    await clothOf(page, 6);
     const rail = page.getByRole('toolbar', { name: 'Library' });
     await rail.getByRole('radio', { name: 'Details' }).click();
     const panel = page.locator('.library .panel');
@@ -389,14 +407,14 @@ export async function homeChecks(h) {
     assert.ok(await pressed('Boat neck'), 'one undo step: only the depth went back');
     // Sleeves: the pair of sleeves goes and comes back; Remove takes the detail off.
     await panel.getByRole('button', { name: 'Sleeveless', exact: true }).click();
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 20_000 });
+    await clothOf(page, 4);
     await panel.getByRole('button', { name: 'Puff sleeve', exact: true }).click();
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
+    await clothOf(page, 6);
     more = await inMore();
     assert.ok(await more.getByRole('spinbutton', { name: 'Puff' }).isVisible());
     await closeMore();
     await panel.getByRole('button', { name: 'Remove the detail from: Sleeves' }).click();
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 20_000 });
+    await clothOf(page, 4);
     assert.equal(await panel.getByRole('button', { name: 'Remove the detail from: Sleeves' }).count(), 0);
     await page.keyboard.press('ControlOrMeta+z');
     assert.ok(await pressed('Puff sleeve'));
@@ -412,19 +430,21 @@ export async function homeChecks(h) {
     await context.close();
   });
 
-  await check('Details (v2 ticket 05): a boat neck (facings) and then long sleeves on the T-shirt: Simulate sews the pieces, the T-shirt rests on the avatar with the seams closed, and the GPU matches the CPU', async () => {
+  await check('Details (v2 ticket 05): a boat neck (facings) and then long sleeves on the T-shirt: the live cloth (v2 ticket 04) sews the pieces, the T-shirt rests on the avatar with the seams closed, and the GPU matches the CPU', async () => {
     const { context, page, problems } = await openHome({ viewport: SIZES.laptop });
     await openDesign(page, false, 'tshirt');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
+    await clothOf(page, 6);
     const panel = page.locator('.library .panel');
     await page.getByRole('toolbar', { name: 'Library' }).getByRole('radio', { name: 'Details' }).click();
     const sim = (name) => page.evaluate((n) => window.__toileSimulation[n](), name);
-    const state = () => page.evaluate((sel) => document.querySelector(sel)?.dataset.simulation, CANVAS_3D);
     const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
-    async function toRest(label) {
-      if ((await state()) !== 'running') await page.getByRole('button', { name: 'Simulate', exact: true }).click();
-      await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.simulation === 'running', CANVAS_3D, { timeout: 60_000 });
+    /** Applies the detail `name`: another garment, so the cloth starts from its placement; then it rests. */
+    async function toRest(label, name) {
+      const { builds } = await sim('info');
+      await panel.getByRole('button', { name, exact: true }).click();
+      await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 60_000 });
       const open = await sim('seams');
+      assert.equal((await sim('info')).carried, null, 'another detail does not go on from the drape');
       await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.simulation === 'rest', CANVAS_3D, { timeout: 600_000 });
       const info = await sim('info');
       const rest = await sim('seams');
@@ -437,25 +457,17 @@ export async function homeChecks(h) {
       return info;
     }
     // A neckline: the boat neck with its two facings.
-    await panel.getByRole('button', { name: 'Boat neck', exact: true }).click();
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
-    await page.waitForFunction(() => document.querySelector('.library .panel [data-detail="neckline-boat"]')?.getAttribute('aria-pressed') === 'true');
-    await toRest('boat neck, short sleeves');
+    await toRest('boat neck, short sleeves', 'Boat neck');
     await shot(page, 'details-boat-rest');
     const result = await page.evaluate(() => window.__toileSimulation.compare(40));
     console.log(`      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference.toExponential(2)} m, max move ${(result.maxMove * 1000).toFixed(1)} mm`);
     assert.ok(result.maxMove > 0.02, `the cloth moved ${result.maxMove} m`);
     assert.ok(result.maxDifference < 1e-4, `max difference ${result.maxDifference} m`);
     // A sleeve: long sleeves; the cloth is built again, then it rests with the seams closed.
-    const before = (await sim('info')).vertices;
-    await panel.getByRole('button', { name: 'Long sleeve', exact: true }).click();
-    await page.waitForFunction((n) => window.__toileSimulation.info().vertices > n, before, { timeout: 30_000 });
-    await toRest('boat neck, long sleeves');
+    await toRest('boat neck, long sleeves', 'Long sleeve');
     await shot(page, 'details-long-rest');
     // The round neck's rib bands (stretched on 15 %) sew too.
-    await panel.getByRole('button', { name: 'V neck', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('.library .panel [data-detail="neckline-v"]')?.getAttribute('aria-pressed') === 'true');
-    await toRest('V neck with a rib band, long sleeves');
+    await toRest('V neck with a rib band, long sleeves', 'V neck');
     await shot(page, 'details-v-rest');
     assert.deepEqual(problems, []);
     await context.close();
@@ -464,7 +476,7 @@ export async function homeChecks(h) {
   await check('Model tab (v2 ticket 02): the T-shirt design keeps its body; a size of the chart and each measurement make the avatar again (its body measures them) and draft the pieces in one undo step; the details follow the main measurements, a set detail stays with a mark and a reset; Save as my body; a reload keeps them; axe', async () => {
     const { context, page, problems } = await openHome({ viewport: SIZES.laptop });
     await openDesign(page, false, 'tshirt');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
+    await clothOf(page, 6);
     const avatarKey = () => page.locator(CANVAS_3D).getAttribute('data-mannequin');
     const waitForKey = (key) => page.waitForFunction(([sel, k]) => document.querySelector(sel)?.dataset.mannequin === k, [CANVAS_3D, key], { timeout: 60_000 });
     const state = () => page.evaluate(() => window.__toileAvatar.state());
@@ -558,10 +570,11 @@ export async function homeChecks(h) {
     await context.close();
   });
 
-  await check('Male body (v2 ticket 16): the Model tab chooses Male (men\'s M, a chest, no under-bust), one undo step; the avatar is made in the worker and measures the chart; Simulate drapes the T-shirt on it: at rest, seams closed, no vertex inside the body, the GPU matches the CPU', async () => {
+  await check('Male body (v2 ticket 16): the Model tab chooses Male (men\'s M, a chest, no under-bust), one undo step; the avatar is made in the worker and measures the chart; the live cloth (v2 ticket 04) starts from the placement on it: at rest, seams closed, no vertex inside the body, the GPU matches the CPU', async () => {
     const { context, page, problems } = await openHome({ viewport: SIZES.laptop });
     await openDesign(page, false, 'tshirt');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
+    // The cloth drapes by itself (v2 ticket 04): the pieces are the cloth's, not placed previews.
+    await page.waitForFunction((sel) => ['running', 'rest'].includes(document.querySelector(sel)?.dataset.simulation), CANVAS_3D, { timeout: 60_000 });
     const waitForKey = (key) => page.waitForFunction(([sel, k]) => document.querySelector(sel)?.dataset.mannequin === k, [CANVAS_3D, key], { timeout: 60_000 });
     const state = () => page.evaluate(() => window.__toileAvatar.state());
     const simulation = (name) => page.evaluate((n) => window.__toileSimulation[n](), name);
@@ -597,10 +610,18 @@ export async function homeChecks(h) {
     await waitForKey('167.5,94,79,96');
 
     // The T-shirt at men's M on the male body M rests with the seams closed and no vertex inside.
-    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.simulation === 'rest', CANVAS_3D, { timeout: 600_000 });
+    assert.equal(await page.getByRole('button', { name: 'Simulate', exact: true }).count(), 0);
+    // A rest that holds with no new build (his collision field can come after the redo): not the
+    // rest of a cloth before it.
+    for (let builds = -1; ; ) {
+      await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.simulation === 'rest', CANVAS_3D, { timeout: 900_000 });
+      const now = (await simulation('info')).builds;
+      if (now === builds) break;
+      builds = now;
+      await page.waitForTimeout(3000);
+    }
     const [info, seams, contact] = [await simulation('info'), await simulation('seams'), await simulation('contact')];
-    console.log(`      men's M on the male body M: at rest after ${info.frames} frames, ${info.vertices} vertices; seam gap max ${mm(seams.maxGap)}; nearest to the body ${mm(contact.body)}, ${contact.touching} vertices touch`);
+    console.log(`      men's M on the male body M: at rest after ${info.frames} frames (carried ${JSON.stringify(info.carried)}), ${info.vertices} vertices; seam gap max ${mm(seams.maxGap)}; nearest to the body ${mm(contact.body)}, ${contact.touching} vertices touch`);
     assert.ok(seams.maxGap < 1e-3, `a seam is ${mm(seams.maxGap)} open`);
     assert.ok(contact.touching >= 10, `${contact.touching} vertices touch the body`);
     assert.ok(contact.body > 0, `a vertex is ${mm(-contact.body)} inside the body`);
@@ -640,6 +661,25 @@ export async function homeChecks(h) {
 
       // The design editor, with the Templates panel and the Avatar panel.
       await openDesign(page, touch);
+      if (sizes.length > 1) {
+        // A rotation with a tooltip or the Settings panel open: what floats at its old place does not make the page wider.
+        await resize(page, SIZES.landscape);
+        for (const open of ['tooltip', 'Settings']) {
+          if (open === 'Settings') await openSettings(page);
+          else {
+            await page.locator('.export').focus();
+            await page.keyboard.press('Shift+Tab');
+            await page.locator('.tl-tooltip').waitFor();
+          }
+          for (const size of ['portrait', 'landscape']) {
+            // Read at once: the box moves with the next frames.
+            await page.setViewportSize(SIZES[size]);
+            await assertFits(page, `a rotation to ${size} with the ${open} open`);
+          }
+          await page.keyboard.press('Escape');
+        }
+        await page.getByRole('dialog').waitFor({ state: 'detached' });
+      }
       const rail = page.locator('.library-rail');
       for (const theme of themes) {
         await setTheme(page, theme);

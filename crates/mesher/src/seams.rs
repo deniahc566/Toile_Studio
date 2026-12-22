@@ -61,11 +61,23 @@ pub fn mesh_inputs(engine: &Engine) -> Vec<(PieceId, MeshInput)> {
 /// while the count of a fresh mesh is within [`KEEP_RATIO`] of it (ticket 19). The app keeps
 /// `kept` next to its mesh cache.
 pub fn mesh_inputs_keeping(engine: &Engine, kept: &mut SeamCounts) -> Vec<(PieceId, MeshInput)> {
-    let mut counts = seam_edge_counts_keeping(engine, kept);
+    mesh_inputs_scaled(engine, kept, 1.0)
+}
+
+/// [`mesh_inputs_keeping`] with every piece's mesh edge length times `scale` (v2 ticket 04: a
+/// coarse mesh while a slider moves, `scale` 2: about a quarter of the vertices). The seams'
+/// counts follow (a count 2 × off is out of [`KEEP_RATIO`], so it is made again).
+pub fn mesh_inputs_scaled(
+    engine: &Engine,
+    kept: &mut SeamCounts,
+    scale: f64,
+) -> Vec<(PieceId, MeshInput)> {
+    let mut counts = seam_edge_counts_scaled(engine, kept, scale);
     engine
         .pieces()
         .map(|piece| {
             let mut input = MeshInput::from_piece(piece);
+            input.edge_length *= scale;
             if let Some(edges) = counts.remove(&piece.id()) {
                 input.segment_edges = edges;
             }
@@ -186,6 +198,16 @@ pub fn seam_edge_counts_keeping(
     engine: &Engine,
     kept: &mut SeamCounts,
 ) -> BTreeMap<PieceId, Vec<Option<u32>>> {
+    seam_edge_counts_scaled(engine, kept, 1.0)
+}
+
+/// [`seam_edge_counts_keeping`] at the pieces' mesh edge lengths times `scale` (see
+/// [`mesh_inputs_scaled`]).
+fn seam_edge_counts_scaled(
+    engine: &Engine,
+    kept: &mut SeamCounts,
+    scale: f64,
+) -> BTreeMap<PieceId, Vec<Option<u32>>> {
     let previous = std::mem::take(kept);
     // The geometry and the taken-in segments of each piece, once.
     let mut pieces: BTreeMap<PieceId, (PieceGeometry, TakenIn)> = BTreeMap::new();
@@ -198,7 +220,7 @@ pub fn seam_edge_counts_keeping(
         let edge = seam.edge(piece, span, taken)?;
         let full: Vec<usize> = edge_segments(geometry, span, &edge)?.concat();
         let all: Vec<_> = geometry.outline.segments_from().collect();
-        let h = piece.mesh_edge_length();
+        let h = piece.mesh_edge_length() * scale;
         let (lengths, automatic) = full
             .iter()
             .map(|&k| {
