@@ -284,6 +284,40 @@ export async function trimChecks(h) {
   /** The names of the meshes of a .glb file. */
   const meshNames = (bytes) => JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString('utf8')).meshes.map((m) => m.name);
 
+  /** The front selected in the pattern: its Trims panel, with the keyboard only. */
+  async function partTrims(page) {
+    const views = page.getByRole('group', { name: 'Show' });
+    await views.getByRole('radio', { name: 'Pattern' }).click();
+    await page.getByRole('button', { name: 'Fit' }).click();
+    const box = await page.locator('.view[data-view="pattern"] canvas').boundingBox();
+    const title = () => page.evaluate(() => document.querySelector('.toolbar h2').textContent);
+    // A click on each piece of the row in the middle of the pattern, until it is the front.
+    for (let x = 0.05; x < 1 && !(await title()).includes('Front'); x += 0.05) {
+      await page.mouse.click(box.x + box.width * x, box.y + box.height * 0.5);
+      await afterFrames(page);
+    }
+    assert.match(await title(), /Front/);
+    // The selection stays in the 3D view.
+    await views.getByRole('radio', { name: '3D' }).click();
+    const open = page.locator('.toolbar').getByRole('button', { name: 'Trims', exact: true });
+    await open.focus();
+    await page.keyboard.press('Enter');
+    const panel = page.getByRole('dialog', { name: 'Trims' });
+    await panel.waitFor();
+    await panel.getByRole('spinbutton', { name: 'Buttons' }).focus();
+    await page.keyboard.press('ArrowUp');
+    await page.waitForFunction(() => window.__toileLook.trims() === 9);
+    // A second press goes on from the new number.
+    await page.keyboard.press('ArrowUp');
+    await page.waitForFunction(() => window.__toileLook.trims() === 10, null, { timeout: 5000 });
+    await axe(page, 'the trims of a selected piece');
+    await shot(page, 'trims-part-en');
+    // Remove trim on the buttons: the hems stay, so the panel does too.
+    await panel.locator('[data-section]').first().getByRole('button', { name: 'Remove trim' }).focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.__toileLook.trims() === 0);
+  }
+
   const EN = { trims: 'Trims', buttons: 'Front buttons', hems: 'Topstitched hems', count: 'Buttons', navy: /^Navy/, export: 'Export', model: /^Export 3D model \(\.glb\)/ };
   const VI = { trims: 'Phụ liệu', buttons: 'Hàng cúc trước', hems: 'Diễu gấu', count: 'Số cúc', navy: /#1f2a44/, export: 'Xuất', model: /^Xuất mô hình 3D \(\.glb\)/ };
   for (const [label, options, touch, text] of [
@@ -339,6 +373,7 @@ export async function trimChecks(h) {
       const names = meshNames(model);
       // The front's buttons, and the thread on the front, the back and both sleeves.
       assert.equal(names.filter((n) => / (buttons|topstitch)$/.test(n)).length, 5, names.join(', '));
+      if (!touch) await partTrims(page);
       assert.deepEqual(problems, []);
       await context.close();
     });
