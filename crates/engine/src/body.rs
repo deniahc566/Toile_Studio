@@ -28,6 +28,7 @@ use crate::template::{SizeChart, size_chart};
 pub fn chart_of(kind: BodyKind) -> &'static SizeChart {
     match kind {
         BodyKind::Female => size_chart("vn-women").expect("the built-in women's chart"),
+        BodyKind::Male => size_chart("vn-men").expect("the built-in men's chart"),
     }
 }
 
@@ -54,7 +55,7 @@ pub fn change_body(body: &Measurements, measurement: Measurement, value: f64) ->
     let chart = chart_of(body.kind);
     let change = value - body.get(measurement);
     let mains_valid = next.check_mains().is_ok();
-    for detail in Measurement::DETAILS {
+    for detail in body.kind.details() {
         if body.set.contains(detail) {
             continue;
         }

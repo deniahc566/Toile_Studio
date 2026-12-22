@@ -83,7 +83,7 @@ const ARM_ROOM: [f64; 3] = [0.04, 0.04, 0.015];
 /// measures 96 cm. (Ticket 44 tuned the rows from the crotch to the bust and the tops of the
 /// thighs to these girths: the mannequin before measured bust 87.1, waist 69.6 and hip 110.4 cm
 /// on its mesh. The shoulders and the rows above the bust are as before.)
-const TORSO: [[f64; 4]; 11] = [
+const FEMALE_TORSO: [[f64; 4]; 11] = [
     [0.810, 0.050458, 0.042049, -0.028],
     [0.860, 0.126146, 0.082415, -0.036],
     [0.910, 0.147170, 0.107644, -0.040], // hip
@@ -100,7 +100,7 @@ const TORSO: [[f64; 4]; 11] = [
 /// How much of each girth's change each torso row takes (in the order of [`GIRTH_ROWS`]): a
 /// row's factor is `1 + Σ weight × (factor − 1)`. The rows of a line take all of it, the row
 /// between the hip and the waist half of each, the shoulders and the neck less.
-const ROW_WEIGHTS: [[f64; 4]; 11] = [
+const FEMALE_ROW_WEIGHTS: [[f64; 4]; 11] = [
     [0.0, 0.0, 1.0, 0.0],
     [0.0, 0.0, 1.0, 0.0],
     [0.0, 0.0, 1.0, 0.0],
@@ -113,6 +113,99 @@ const ROW_WEIGHTS: [[f64; 4]; 11] = [
     [0.15, 0.0, 0.0, 0.0],
     [0.0, 0.0, 0.0, 0.0],
 ];
+
+/// The parts of the base body that differ between the kinds of body (v2 ticket 16): the table of
+/// cross-sections and how the girths change its rows, the shoulder joint, the radii of the neck,
+/// the trapezius, the arm and the legs, and the size of the hand. Everything else (the head, the
+/// feet, the proportions of the legs) is shared: the parameters of [`Factors`] work from either
+/// base body.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Base {
+    /// The kind's default body: its measurements are what the base body measures.
+    default: Measurements,
+    torso: [[f64; 4]; 11],
+    row_weights: [[f64; 4]; 11],
+    shoulder: DVec3,
+    /// The neck's radii at its base and at its top.
+    neck: [f64; 2],
+    /// The trapezius' radii at the neck and at the shoulder.
+    trapezius: [f64; 2],
+    /// The upper arm's radii at the shoulder and at the elbow, the forearm's at the elbow and at
+    /// the wrist.
+    arm: [f64; 2],
+    forearm: [f64; 2],
+    /// The hand's size, and the lower legs' (thigh to the knee, calf, shin), over the female's.
+    hand: f64,
+    leg: f64,
+}
+
+const FEMALE: Base = Base {
+    default: Measurements::DEFAULT,
+    torso: FEMALE_TORSO,
+    row_weights: FEMALE_ROW_WEIGHTS,
+    shoulder: SHOULDER,
+    neck: [0.058, 0.050],
+    trapezius: [0.045, 0.050],
+    arm: [0.047, 0.036],
+    forearm: [0.038, 0.026],
+    hand: 1.0,
+    leg: 1.0,
+};
+
+/// The male base body (v2 ticket 16): wider shoulders, a deeper chest and no bust, a straighter
+/// waist, a flatter seat, a thicker neck, arms and legs. Its table is tuned (as the female one
+/// was, ticket 44) so that its bust (chest), waist and hip lines measure
+/// [`Measurements::DEFAULT_MALE`]: 100, 86 and 100 cm.
+const MALE_TORSO: [[f64; 4]; 11] = [
+    [0.810, 0.052, 0.045, -0.026],
+    [0.860, 0.1396, 0.0926, -0.032],
+    [0.910, 0.15965, 0.11375, -0.034], // hip
+    [0.990, 0.1632, 0.1135, -0.014],
+    [1.080, 0.1584, 0.1135, 0.0], // waist
+    [1.170, 0.172, 0.119, 0.006],
+    [1.260, 0.18698, 0.12865, 0.008], // chest
+    [1.340, 0.192, 0.116, 0.0],
+    [1.410, 0.168, 0.092, -0.012],
+    [1.465, 0.098, 0.070, -0.016],
+    [1.500, 0.060, 0.055, -0.014], // base of the neck
+];
+
+/// The male body has no under-bust: its row takes half of the chest's change and half of the
+/// waist's.
+const MALE_ROW_WEIGHTS: [[f64; 4]; 11] = [
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.5, 0.5, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.5, 0.5, 0.0, 0.0],
+    [1.0, 0.0, 0.0, 0.0],
+    [0.7, 0.0, 0.0, 0.0],
+    [0.4, 0.0, 0.0, 0.0],
+    [0.15, 0.0, 0.0, 0.0],
+    [0.0, 0.0, 0.0, 0.0],
+];
+
+const MALE: Base = Base {
+    default: Measurements::DEFAULT_MALE,
+    torso: MALE_TORSO,
+    row_weights: MALE_ROW_WEIGHTS,
+    shoulder: DVec3::new(0.2225, 1.405, -0.012),
+    neck: [0.060, 0.052],
+    trapezius: [0.048, 0.052],
+    arm: [0.054, 0.041],
+    forearm: [0.043, 0.030],
+    hand: 1.08,
+    leg: 1.06,
+};
+
+/// The base body of a kind.
+pub(crate) fn base_of(kind: BodyKind) -> &'static Base {
+    match kind {
+        BodyKind::Female => &FEMALE,
+        BodyKind::Male => &MALE,
+    }
+}
 
 /// How much of the neck's factor each torso row takes (the two rows at the base of the neck).
 const NECK_WEIGHTS: [f64; 11] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 1.0];
@@ -237,6 +330,8 @@ const MAX_BACK_SHRINK: f64 = 0.2;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shape {
     measurements: Measurements,
+    /// The base body of the measurements' kind.
+    base: &'static Base,
     /// The height over the unit body's: the body is the unit body scaled by this.
     scale: f64,
     factors: Factors,
@@ -267,7 +362,7 @@ struct Arm {
 }
 
 impl Arm {
-    fn new(shoulder: DVec3, length: f64, girth: f64) -> Arm {
+    fn new(base: &Base, shoulder: DVec3, length: f64, girth: f64) -> Arm {
         let down = arm_direction();
         let elbow = shoulder + down * (UPPER_ARM * length);
         // The forearm turns a little forward.
@@ -283,8 +378,8 @@ impl Arm {
             along,
             across,
             normal,
-            hand: wrist + along * 0.082,
-            radii: [0.047 * girth, 0.036 * girth],
+            hand: wrist + along * (0.082 * base.hand),
+            radii: [base.arm[0] * girth, base.arm[1] * girth],
         }
     }
 }
@@ -299,8 +394,9 @@ impl Shape {
     /// The shape for `measurements` with these factors (the result of [`Shape::new`]; no
     /// measurement of the field).
     pub fn with_factors(measurements: Measurements, factors: Factors) -> Shape {
-        let mut torso = TORSO;
-        for ((row, weights), neck) in torso.iter_mut().zip(ROW_WEIGHTS).zip(NECK_WEIGHTS) {
+        let base = base_of(measurements.kind);
+        let mut torso = base.torso;
+        for ((row, weights), neck) in torso.iter_mut().zip(base.row_weights).zip(NECK_WEIGHTS) {
             let change: f64 = weights
                 .iter()
                 .zip(factors.girths)
@@ -310,7 +406,7 @@ impl Shape {
             row[1] *= factor;
             row[2] *= factor;
         }
-        let shoulder_base = SHOULDER + DVec3::new(factors.shoulder, 0.0, 0.0);
+        let shoulder_base = base.shoulder + DVec3::new(factors.shoulder, 0.0, 0.0);
         let [l0, l1] = LEG_BAND;
         let [b0, b1] = BACK_BAND;
         // The smallest slope of the stretch (the smoothstep's largest slope is 1.5 / length).
@@ -319,11 +415,12 @@ impl Shape {
             .min(1.0 + 1.5 * factors.back / (b1 - b0));
         let mut shape = Shape {
             measurements,
+            base,
             scale: measurements.height / 100.0 / (BASE_HEIGHT + factors.legs + factors.back),
             factors,
             torso,
             shoulder_base,
-            arm: Arm::new(shoulder_base, factors.arm, factors.upper_arm),
+            arm: Arm::new(base, shoulder_base, factors.arm, factors.upper_arm),
             lipschitz,
         };
         let joint_y = shape.unit_y(shoulder_base.y);
@@ -350,7 +447,7 @@ impl Shape {
             shape.shoulder_base.x = room;
         }
         let joint = DVec3::new(shape.shoulder_base.x, joint_y, shoulder_base.z);
-        shape.arm = Arm::new(joint, factors.arm, factors.upper_arm);
+        shape.arm = Arm::new(base, joint, factors.arm, factors.upper_arm);
         shape
     }
 
@@ -412,7 +509,7 @@ impl Shape {
             Measurement::Neck => NECK_LINE,
             Measurement::Thigh => THIGH_LINE,
             m => match GIRTH_ROWS.iter().find(|(g, _)| *g == m) {
-                Some(&(_, row)) => TORSO[row][0],
+                Some(&(_, row)) => self.base.torso[row][0],
                 None => BASE_HEIGHT,
             },
         };
@@ -465,7 +562,7 @@ impl Shape {
     /// - crotch height: from the floor up to the crotch, between the legs.
     pub fn measure(&self) -> Measurements {
         let mut measured = self.measurements;
-        for measurement in Measurement::ALL {
+        for measurement in self.measurements.kind.measurements() {
             measured.set_value(
                 measurement,
                 self.unit_measure(measurement) * self.scale * 100.0,
@@ -511,8 +608,18 @@ impl Shape {
     /// move, the arms' length and girth (the hands), in depth by the torso's sections and the
     /// thighs, up by the bands.
     fn unit_box(&self, min: DVec3, max: DVec3) -> (DVec3, DVec3) {
-        let base_front = TORSO.iter().map(|r| r[3] + r[2]).fold(f64::MIN, f64::max);
-        let base_back = TORSO.iter().map(|r| r[3] - r[2]).fold(f64::MAX, f64::min);
+        let base_front = self
+            .base
+            .torso
+            .iter()
+            .map(|r| r[3] + r[2])
+            .fold(f64::MIN, f64::max);
+        let base_back = self
+            .base
+            .torso
+            .iter()
+            .map(|r| r[3] - r[2])
+            .fold(f64::MAX, f64::min);
         let front = self
             .torso
             .iter()
@@ -529,7 +636,10 @@ impl Shape {
         let limbs = (f.arm - 1.0).max(0.0) * (UPPER_ARM + FOREARM + 0.1)
             + (f.upper_arm - 1.0).max(0.0) * 0.05
             + (f.thigh * f.girths[HIP] - 1.0).max(0.0) * 0.09;
-        let out = f.shoulder.max(0.0) + limbs;
+        // The base body's box is the female one's: the male base reaches further out (the
+        // shoulders, the thicker arm) and forward.
+        let kind_out = (self.base.shoulder.x - SHOULDER.x).max(0.0) + (self.base.hand - 1.0) * 0.1;
+        let out = f.shoulder.max(0.0) + limbs + kind_out;
         let forward = (front - base_front).max(0.0) + limbs;
         let backward = (base_back - back).max(0.0) + limbs;
         let up = (f.legs + f.back).max(0.0);
@@ -678,8 +788,8 @@ impl Shape {
             p,
             DVec3::new(0.0, 1.45, -0.018),
             DVec3::new(0.0, 1.60, -0.004),
-            0.058 * n,
-            0.050 * n,
+            self.base.neck[0] * n,
+            self.base.neck[1] * n,
         );
         let skull = ellipsoid(
             p - DVec3::new(0.0, 1.648, 0.0),
@@ -698,8 +808,8 @@ impl Shape {
             p,
             DVec3::new(0.05, 1.455, -0.02),
             self.shoulder_base + DVec3::new(-0.01, 0.015, 0.0),
-            0.045,
-            0.05,
+            self.base.trapezius[0],
+            self.base.trapezius[1],
         );
         let deltoid = ellipsoid(
             p - (self.shoulder_base + DVec3::new(0.008, -0.01, 0.0)),
@@ -711,7 +821,13 @@ impl Shape {
     fn arm(&self, p: DVec3) -> f64 {
         let arm = &self.arm;
         let upper = round_cone(p, arm.shoulder, arm.elbow, arm.radii[0], arm.radii[1]);
-        let forearm = round_cone(p, arm.elbow, arm.wrist, 0.038, 0.026);
+        let forearm = round_cone(
+            p,
+            arm.elbow,
+            arm.wrist,
+            self.base.forearm[0],
+            self.base.forearm[1],
+        );
         let local = p - arm.hand;
         let hand = ellipsoid(
             DVec3::new(
@@ -719,7 +835,7 @@ impl Shape {
                 local.dot(arm.across),
                 local.dot(arm.normal),
             ),
-            DVec3::new(0.092, 0.044, 0.022),
+            DVec3::new(0.092, 0.044, 0.022) * self.base.hand,
         );
         smooth_min(smooth_min(upper, forearm, 0.03), hand, 0.025)
     }
@@ -737,6 +853,7 @@ impl Shape {
     fn leg(&self, p: DVec3) -> f64 {
         let hip_factor = self.factors.girths[HIP];
         let thigh_factor = self.factors.thigh;
+        let leg = self.base.leg;
         let (hip, knee) = (self.hip_joint_unit(), KNEE);
         let ankle = DVec3::new(0.102, 0.085, -0.018);
         // The thigh's top sphere grows less than the hip: it reaches up toward the waist.
@@ -744,8 +861,8 @@ impl Shape {
             p,
             hip,
             knee,
-            0.074005 * (0.5 + 0.5 * hip_factor) * thigh_factor,
-            0.050,
+            0.074005 * (0.5 + 0.5 * hip_factor) * thigh_factor * leg,
+            0.050 * leg,
         );
         // The top of the thigh is deeper than wide, and flush with the belly and the seat.
         let upper = ellipsoid(
@@ -759,12 +876,12 @@ impl Shape {
         let thigh = smooth_min(thigh, upper, 0.05);
         let calf = ellipsoid(
             p - DVec3::new(0.099, 0.34, -0.016),
-            DVec3::new(0.048, 0.12, 0.05),
+            DVec3::new(0.048 * leg, 0.12, 0.05 * leg),
         );
-        let shin = round_cone(p, knee, ankle, 0.048, 0.032);
+        let shin = round_cone(p, knee, ankle, 0.048 * leg, 0.032 * leg);
         let foot = ellipsoid(
             p - DVec3::new(0.106, 0.035, 0.045),
-            DVec3::new(0.043, 0.045, 0.118),
+            DVec3::new(0.043 * leg, 0.045, 0.118 * leg),
         );
         let heel = DVec3::new(0.102, 0.045, -0.032);
         let heel = (p - heel).length() - 0.040;
@@ -858,7 +975,7 @@ impl Shape {
     fn unit_back_length(&self) -> f64 {
         const STEPS: usize = 40;
         let top = self.unit_y(NECK_LINE);
-        let bottom = self.unit_y(TORSO[GIRTH_ROWS[1].1][0]);
+        let bottom = self.unit_y(self.base.torso[GIRTH_ROWS[1].1][0]);
         let back = |y: f64| {
             let center = DVec3::new(0.0, y, self.torso_section(self.base_y(y))[2]);
             let reach = outer_surface(
@@ -887,8 +1004,8 @@ impl Shape {
     /// From the floor up to where the trunk meets the floor's ray between the legs (a test
     /// measures the base body's [`CROTCH`] with it).
     pub fn crotch_on_surface(&self) -> f64 {
-        let y = self.unit_y(TORSO[1][0]);
-        let from = DVec3::new(0.0, y, self.torso_section(TORSO[1][0])[2]);
+        let y = self.unit_y(self.base.torso[1][0]);
+        let from = DVec3::new(0.0, y, self.torso_section(self.base.torso[1][0])[2]);
         let reach = outer_surface(
             |p| self.unit_trunk_distance(p),
             from,
@@ -1080,9 +1197,13 @@ fn calibrate(measurements: Measurements) -> Factors {
         }
     }
     let scale = Shape::with_factors(measurements, factors).scale;
+    let kind = measurements.kind;
     for (i, &(m, _)) in GIRTH_ROWS.iter().enumerate() {
+        if !m.applies_to(kind) {
+            continue;
+        }
         let target = measurements.get(m) / 100.0 / scale;
-        let base = Measurements::DEFAULT.get(m) / 100.0;
+        let base = base_of(kind).default.get(m) / 100.0;
         if (target - base).abs() > tolerance(m) {
             factors.girths[i] = target / base;
         }
@@ -1118,12 +1239,15 @@ fn step(measurements: Measurements, factors: &mut Factors, which: &[usize]) -> b
     let shape = Shape::with_factors(measurements, *factors);
     let scale = shape.scale;
     let mut next = *factors;
-    let shoulder = measurements.shoulder / 200.0 / scale - SHOULDER.x;
+    let shoulder = measurements.shoulder / 200.0 / scale - shape.base.shoulder.x;
     if (shoulder - factors.shoulder).abs() > DETAIL_TOLERANCE / 4.0 {
         next.shoulder = shoulder.clamp(-MAX_MOVE, MAX_MOVE);
     }
     for &i in which {
         let m = CALIBRATED[i];
+        if !m.applies_to(measurements.kind) {
+            continue;
+        }
         let target = measurements.get(m) / 100.0 / scale;
         let value = shape.unit_measure(m);
         if (target - value).abs() <= tolerance(m) {
