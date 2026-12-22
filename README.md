@@ -1176,6 +1176,16 @@ A project is a collection. **One design is on screen**: the 3D view, the cloth, 
 - **Numbers and limits:** see the Result in `.scratch/toile-v2/issues/12-collection.md`.
 - **Tests:** `collection/tests.rs`, `DesignStrip.test.ts`, `linesheet.test.ts`, `browser-test-collection.mjs` (`ONLY="v2 ticket 12"`).
 
+## Tech pack (v2, ticket 13)
+
+**Export tech pack (PDF)** in the design editor's Export menu makes a PDF for a sample room, on A4 or Letter, in the app's language, for the design on screen: the flats (front and back), the points of measure for every size of the chart, the fabrics with their area, prints, logos, colorways, trims with quantities, the pieces with their cut count and seam allowances, and the seams of the template. Only a design on its template has one; for a detached design the dialog says so.
+
+- **A flat** is drawn by `toile-engine` (`src/flat/`) from the drafted pieces and a small description for each template and detail (`crates/engine/flats/<id>.json`): the pattern gives the shapes and lengths, the file says how the sewn garment shows them (a band, a sleeve laid flat, a collar, an elastic). **A new detail needs its flat file and one line in `BUILT_IN`** (`src/flat/mod.rs`, which describes the elements); a test fails for an offered detail without one. To see all flats as SVG: `TOILE_FLATS=<folder> cargo test -p toile-engine --lib write_the_flats -- --ignored`.
+- **A measure** is in the same file: its two places on the pattern, and its line on the flat. Its value is measured on the drafted pattern of each size, with no formula of its own. A new name `pom.<name>` needs its text in both catalogs and in `POINT_KEYS` (`src/tech_pack.rs`).
+- **The data** is `Engine::tech_pack` (wasm `techPack`); **the PDF** is laid out in `app/src/tech-pack/` with the writer and the font of the pattern PDF, and loads on demand.
+- **Not there:** tolerances (no source), a sewing order or method (Toile has no data for it), a marker length (the marker is parked), prints and sleeve logos on the flat.
+- **Tests:** `flat/tests.rs`, `tech_pack/tests.rs`, `tech-pack.test.ts` (the PDF read by pdf.js; `TECH_PACK_PDF_DIR=<folder>` keeps the files), `tech-pack-dialog.test.ts`, `browser-test-tech-pack.mjs`.
+
 ## Input rules (Apple Pencil, touch, mouse)
 
 `app/src/input/pointer-policy.svelte.ts` decides for every canvas pointer before a tool or navigation sees it. One `InputSession` (made in `App.svelte`) is shared by all canvases.
