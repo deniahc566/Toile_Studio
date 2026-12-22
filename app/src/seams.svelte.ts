@@ -55,8 +55,10 @@ export class Seams implements SewHost {
   /** Sends the addSeam command of the Sew tool and selects the new seam. False if the engine refused it (it shows why). */
   sew(command: Command): boolean {
     const before = new Set(this.list.map((seam) => seam.id));
-    if (!this.#engine.dispatch(command)) return false;
-    this.select(this.list.filter((seam) => !before.has(seam.id)).map((seam) => seam.id));
+    const select = () => this.select(this.list.filter((seam) => !before.has(seam.id)).map((seam) => seam.id));
+    // After the yes to "leave the template?" (v2 ticket 15) too.
+    if (!this.#engine.dispatch(command, select)) return false;
+    select();
     return true;
   }
 

@@ -2,6 +2,7 @@
 // the Design panel. The engine drafts the pieces (toile_engine::template); a design keeps its
 // recipe, and a change of the size or an option makes its pieces again (one undo step).
 import { designDetails, designTemplates, sizeCharts, type Command, type DesignDetail, type DesignNames, type DesignOption, type DesignSize, type DesignSnapshot, type DesignTemplate, type OptionValue, type SizeChart } from '../generated/toile_web.js';
+import type { GarmentKind } from '../home/templates.js';
 import { engineText } from '../i18n/i18n.svelte.js';
 
 /** The size chart of the templates (the Vietnamese women's sizes S–XL). */
@@ -10,6 +11,11 @@ export const SIZE_CHART = 'vn-women';
 /** The text of a catalog key that the engine gives (a template's name, option, choice or piece). */
 export function templateText(key: string): string {
   return engineText({ key });
+}
+
+/** The flat drawing of a design in the strip: its template's; a design without one (an older file) is a bodice. */
+export function designPicture(template: string | null): GarmentKind {
+  return template === 't-shirt' ? 'tshirt' : 'bodice';
 }
 
 /** The name of a template in the language of the user ("T-shirt"). */

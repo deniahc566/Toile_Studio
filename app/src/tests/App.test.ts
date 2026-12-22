@@ -111,6 +111,8 @@ describe('App', () => {
     const menu = await openMenu();
     expect(menu.getByText('Hoàn tác: thêm chi tiết')).toBeTruthy();
     await user.keyboard('{Escape}');
+    // The open menu takes the pointer from the page until it is gone.
+    await waitFor(() => expect(screen.queryByRole('menu', { hidden: true })).toBeNull());
     // A new piece gets its default name in the language in use; the first piece keeps its name.
     engine.dispatch({ type: 'addPiece', name: 'Chi tiết', points: [{ x: 200, y: 0 }, { x: 300, y: 0 }, { x: 200, y: 100 }] });
     expect(engine.snapshot?.project?.pieces.map((piece) => piece.name)).toEqual(['Piece 1', 'Chi tiết 1']);

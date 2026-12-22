@@ -1,7 +1,7 @@
 <!--
 The strip of designs at the bottom of the design editor (v2, ticket 03): the designs of the project
-(the collection). Until ticket 12 a project has one design, so the strip shows it, marked as the
-current one, and says that more designs come later.
+(the collection), those that follow a template and the detached ones alike (ticket 15). The current
+one is marked. Until ticket 12 the strip says that more designs come later.
 -->
 <script lang="ts">
   import GarmentPicture from '../home/GarmentPicture.svelte';
@@ -9,7 +9,7 @@ current one, and says that more designs come later.
   import { t } from '../i18n/i18n.svelte.js';
 
   interface Props {
-    /** The designs, in order (one until ticket 12). */
+    /** The designs, in order. */
     designs: { id: string; name: string; picture: GarmentKind }[];
     current: string;
   }

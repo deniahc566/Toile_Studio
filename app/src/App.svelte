@@ -4,7 +4,8 @@ the recent projects); a template or a project opens in the design editor (studio
 "Canva" layout); Advanced opens the MVP's window below (menu bar, tool rail, 2D and 3D panes,
 inspector and status bar; ticket 15 finishes it). The screen is in the address (route.svelte.ts).
 The engine, the selection, the views and the simulation are shared by the two editors.
-Everything on screen comes from the engine snapshot; every change goes through engine.dispatch().
+Everything on screen comes from the engine snapshot; every change goes through engine.dispatch(),
+which asks first before a change takes a design off its template (ticket 15, DetachDialog).
 -->
 <script lang="ts">
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
@@ -43,6 +44,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import Home from './home/Home.svelte';
   import { startTemplate, type TemplateCard } from './home/templates.js';
   import { newTemplateProject } from './design/design.js';
+  import DetachDialog from './design/DetachDialog.svelte';
   import { Route, type Screen } from './route.svelte.js';
   import Studio from './studio/Studio.svelte';
   import EditMenu from './EditMenu.svelte';
@@ -195,6 +197,18 @@ Everything on screen comes from the engine snapshot; every change goes through e
    * of #/design with no stored project, or after the engine stopped) the home screen shows.
    */
   const screen: Screen = $derived(route.screen === 'design' && !project && !starting ? 'home' : route.screen);
+
+  /** Advanced › Edit pattern (ticket 15): the design's pieces in the pattern pane, all in view. */
+  function editPattern() {
+    paneTab = '2d';
+    route.go('advanced');
+  }
+
+  // A question about a change does not stay over another screen (the browser's Back).
+  $effect(() => {
+    void screen;
+    untrack(() => engine.detach.cancel());
+  });
 
   /** A template card: a new design in a new project, in the design editor (the blank pattern: in the advanced editor). */
   function pickTemplate(card: TemplateCard) {
@@ -409,12 +423,12 @@ Everything on screen comes from the engine snapshot; every change goes through e
       resetShortcut={cameraCommands[0].shortcut}
       fitShortcut={shiftShortcutLabel('1')}
       onHome={() => route.go('home')}
-      onAdvanced={() => route.go('advanced')}
+      onAdvanced={editPattern}
       onTemplate={pickTemplate}
       inert={starting}
     />
   {:else}
-  <!-- The advanced editor: the MVP's window (ticket 15 finishes it). -->
+  <!-- The advanced editor: the MVP's window (v2 ticket 15). -->
   <div class="app" inert={starting}>
     <!-- One row in every window size (ticket 62): the settings are in the Settings panel. -->
     <header class={['top', narrowHeader.current && 'narrow']}>
@@ -573,6 +587,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     </footer>
   </div>
   {/if}
+  <DetachDialog {engine} />
 </ToileProvider>
 
 <style>

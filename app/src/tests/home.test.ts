@@ -151,6 +151,8 @@ describe('the home screen and the design editor (v2, ticket 03)', () => {
     expect(route.screen).toBe('design');
     expect(engine.snapshot?.project?.name).toBe('Shirt');
     await user.click(screen.getByRole('button', { name: 'Advanced' }));
+    // Its menu: Edit pattern (ticket 15). jsdom cannot place it, so it counts as hidden.
+    await user.click(within(await screen.findByRole('menu', { hidden: true })).getByText('Edit pattern'));
     expect(route.screen).toBe('advanced');
     expect(screen.getByRole('button', { name: 'File' })).toBeTruthy();
     expect(screen.getByRole('contentinfo').textContent).toContain('1 piece');

@@ -44,8 +44,11 @@ export interface MarkCanvas {
 export interface MarkHost {
   /** True if a project is open. */
   readonly canEdit: boolean;
-  /** Sends addInternalLine or addNotch (one undo step). False if the engine refused it (it shows why). */
-  addMark(command: Command): boolean;
+  /**
+   * Sends addInternalLine or addNotch (one undo step). False if the engine refused it (it shows
+   * why) or if it waits for an answer (v2 ticket 15): `later` runs when it is added after a yes.
+   */
+  addMark(command: Command, later?: () => void): boolean;
   /** Sends one command of a drag: the engine changes now, and a refused command shows no message. */
   liveEdit(command: Command): boolean;
   /** Says why a click did nothing (a key of the catalogs). */
@@ -103,7 +106,11 @@ export class MarkTools {
     const canvas = this.#canvas;
     const command = canvas?.lineCommand();
     if (!canvas || !command) return false;
-    const added = this.#host.addMark(command);
+    const clear = () => {
+      canvas.lineClear();
+      this.#update();
+    };
+    const added = this.#host.addMark(command, clear);
     if (added) canvas.lineClear();
     this.#update();
     return added;

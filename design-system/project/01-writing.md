@@ -315,9 +315,18 @@ The names of the Vietnamese method the skirt is drafted by (read in web search s
 |---|---|---|
 | A-line skirt | chân váy chữ A | thietkerap.com.vn ("thiết kế rập váy chữ A"), search summary |
 | waist of a skirt, waistband | lưng váy | plain words of pattern making; no source checked |
-| zip (the closure) | khoá kéo | thietkerap.com.vn ("dây kéo"/"khoá kéo"), search summary |
+| zip (the closure) | khoá kéo | the sewing sites of the search summaries write "dây kéo" (thietkerap.com.vn) and "khoá kéo"; "khoá kéo" is used |
 | elastic waist | lưng thun | common shop words; no source checked |
 | skirt length | dài váy | thietkerap.com.vn ("dài váy"), search summary |
+
+### Terms added for v2 ticket 15: leaving the template (2026-12-22)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| Edit pattern (opens the design's pieces in the advanced editor) | Sửa rập | plain words; "rập" is the trade word for a pattern |
+| leave the template (a design keeps its pieces, not its options) | tách khỏi mẫu | plain words; not "thoát" (to leave a screen) |
 
 ## In the code
 
