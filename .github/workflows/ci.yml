@@ -59,6 +59,8 @@ jobs:
           npm run check -w @toile/app
           npm test -w @toile/app
           npm run build -w @toile/app
+      # Fails when the first load passes the limit written in app/scripts/check-size.mjs.
+      - run: npm run check:size -w @toile/app
       - uses: actions/upload-artifact@v4
         with:
           name: dist

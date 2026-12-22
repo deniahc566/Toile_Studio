@@ -41,7 +41,7 @@ use crate::trim::{STITCH_SEGMENTS, stitch_chunks};
 use crate::trim_draw::{TrimBatch, TrimDraw, TrimSource};
 
 /// The WGSL source of the 3D viewport.
-pub const SHADER: &str = include_str!("viewport.wgsl");
+pub const SHADER: &str = include_str!(concat!(env!("OUT_DIR"), "/viewport.wgsl"));
 /// Samples per pixel.
 pub const SAMPLE_COUNT: u32 = 4;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;

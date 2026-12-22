@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use glam::{DVec2, Vec3};
 use toile_avatar::{Avatar, Shape};
+use toile_engine::sample::{SampleNames, sample};
 use toile_engine::template::OptionValue;
 use toile_engine::{Command, DesignId, DesignNames, DesignSize, Engine, PieceId};
 use toile_mesher::{Mesh, MeshInput, SeamCounts, mesh, mesh_inputs_keeping};
@@ -51,13 +52,25 @@ fn meshes(engine: &Engine, kept: &mut SeamCounts, before: &[PieceMesh]) -> Vec<P
 }
 
 fn build(engine: &Engine, meshes: &[PieceMesh], body: &Arc<Body>) -> ClothSetup {
+    build_in(engine, meshes, body, None)
+}
+
+fn build_in(
+    engine: &Engine,
+    meshes: &[PieceMesh],
+    body: &Arc<Body>,
+    fabric: Option<&str>,
+) -> ClothSetup {
     let avatar = Avatar::new(engine.mannequin());
     let mut pieces: Vec<ClothPiece<'_>> = meshes
         .iter()
         .filter_map(|m| {
             let mut piece =
                 ClothPiece::placed(engine.piece(m.piece)?, &m.mesh, m.generation, &avatar)?;
-            piece.fabric = Fabric::from(&engine.piece_fabric(m.piece)?.0);
+            piece.fabric = match fabric {
+                Some(key) => Fabric::preset(key).unwrap(),
+                None => Fabric::from(&engine.piece_fabric(m.piece)?.0),
+            };
             Some(piece)
         })
         .collect();
@@ -117,9 +130,9 @@ fn body_of(engine: &Engine) -> Arc<Body> {
     Arc::new(Body::of_shape(&Shape::new(engine.mannequin())))
 }
 
-/// The app's step settings; `SETTLE_DAMPING` sets another air drag (2: before v2 ticket 19).
+/// The app's step settings; `SETTLE_DAMPING` sets another air drag.
 fn params() -> SimParams {
-    let mut params = SimParams::LIVE;
+    let mut params = SimParams::INTERACTIVE;
     if let Ok(damping) = std::env::var("SETTLE_DAMPING") {
         params.air_damping = damping.parse().unwrap();
     }
@@ -229,7 +242,29 @@ const CASES: &[&str] = &[
     "skirt-zip-size-L",
     "dress",
     "dress-size-L",
+    "shirt",
+    // The MVP's sample in the advanced editor: a loose bodice, open at the hem.
+    "sample",
+    "sample-folded",
+    "sample-silk-satin",
+    "sample-denim",
+    "sample-jersey",
 ];
+
+/// A sample of the advanced editor on the default avatar, in a library fabric or its own.
+fn sample_in(key: &str, fabric: Option<&str>) -> Start {
+    let names = SampleNames::new("Sample bodice", "Front", "Back");
+    let mut engine = Engine::new();
+    engine.load(&sample(key, &names).unwrap()).unwrap();
+    let body = body_of(&engine);
+    let mut kept = SeamCounts::new();
+    let setup = build_in(&engine, &meshes(&engine, &mut kept, &[]), &body, fabric);
+    Start {
+        state: ClothState::first(&setup),
+        setup,
+        shape: Shape::new(engine.mannequin()),
+    }
+}
 
 fn case(name: &str) -> Start {
     let t_shirt = || design("t-shirt", "M", &[]);
@@ -268,6 +303,12 @@ fn case(name: &str) -> Start {
             let (engine, id) = design("shift-dress", "M", &[]);
             changed(engine, set_size(id, "L"))
         }
+        "shirt" => placed(&design("shirt", "M", &[]).0),
+        "sample" => sample_in("bodice", None),
+        "sample-folded" => sample_in("folded-bodice", None),
+        "sample-silk-satin" => sample_in("bodice", Some("silk-satin")),
+        "sample-denim" => sample_in("bodice", Some("denim")),
+        "sample-jersey" => sample_in("bodice", Some("cotton-jersey")),
         _ => panic!("no case {name}"),
     }
 }

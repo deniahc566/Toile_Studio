@@ -55,15 +55,16 @@ opt-level = 3
 
 # The wasm profile builds the wasm of the app (app/scripts/build-wasm.mjs). It is its own profile
 # so that native `cargo test --release` (the lab tests) stays fast to build.
-# Size (ticket 40): the GL backend (wgpu-core, wgpu-hal, naga, glow) made the wasm 1.14 MB larger
-# after gzip. Whole-program LTO and size optimisation take most of that back; the crates whose
-# speed matters (the solver, the mesher, their math, the 2D and 3D drawing) stay at level 3.
-# wasm-bindgen also removes the function names (build-wasm.mjs).
+# Size (ticket 40, v2 ticket 20): the whole program is optimised for size ("z": the engine's model
+# and commands, serde, and naga, wgpu-core, wgpu-hal and glow, which only WebGL2 uses) with LTO;
+# the crates whose speed matters (the solver, the mesher, their math, the 2D and 3D drawing) stay
+# at level 3, and the mannequin at "s". wasm-bindgen also removes the function names
+# (build-wasm.mjs).
 [profile.wasm]
 inherits = "release"
 lto = "fat"
 codegen-units = 1
-opt-level = "s"
+opt-level = "z"
 
 [profile.wasm.package.toile-sim]
 opt-level = 3
@@ -83,15 +84,6 @@ opt-level = 3
 [profile.wasm.package.robust]
 opt-level = 3
 
-# Only the WebGL2 path runs these, and it draws few things per frame.
-[profile.wasm.package.naga]
-opt-level = "z"
-
-[profile.wasm.package.wgpu-core]
-opt-level = "z"
-
-[profile.wasm.package.wgpu-hal]
-opt-level = "z"
-
-[profile.wasm.package.glow]
-opt-level = "z"
+# The mannequin's shape, mesh and collision field (about a second of work in the avatar worker).
+[profile.wasm.package.toile-avatar]
+opt-level = "s"

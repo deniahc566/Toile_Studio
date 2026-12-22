@@ -1,0 +1,53 @@
+// The size of the first load (v2 ticket 20): every file of dist/ that the service worker keeps (a
+// first visit downloads all of them), each with gzip -9 and brotli 11. Fails when the gzip total
+// passes LIMIT. Run `npm run build` first. CI runs it after the production build.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+
+/**
+ * The largest first load, bytes after gzip: the one place where it is written. Raise it only for a
+ * change that is worth its bytes, and say in the ticket why. It was 2 787 238 bytes when it was set
+ * (v2 ticket 20).
+ */
+const LIMIT = 2_860_000;
+
+const dist = fileURLToPath(new URL('../dist/', import.meta.url));
+const worker = readFileSync(`${dist}sw.js`, 'utf8');
+const { assets } = JSON.parse(/^self\.__TOILE_BUILD__ = (.*);$/m.exec(worker)[1]);
+
+const files = assets.map((name) => {
+  const bytes = readFileSync(dist + name);
+  const gzip = gzipSync(bytes, { level: 9 }).length;
+  const brotli = brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length;
+  return { name, raw: bytes.length, gzip, brotli };
+});
+const total = (list, key) => list.reduce((sum, file) => sum + file[key], 0);
+const KINDS = [
+  ['engine (.wasm)', /\.wasm$/],
+  ['JavaScript', /\.js$/],
+  ['CSS', /\.css$/],
+  ['fonts', /\.(woff2?|ttf)$/],
+  ['avatar, icons, other', /./],
+];
+const left = [...files];
+const count = (bytes) => bytes.toLocaleString('en-US').replaceAll(',', ' ').padStart(10);
+console.log(`${'First load'.padEnd(22)}${'raw'.padStart(10)}${'gzip'.padStart(10)}${'brotli'.padStart(10)}`);
+for (const [kind, pattern] of KINDS) {
+  const of = left.filter((file) => pattern.test(file.name));
+  for (const file of of) left.splice(left.indexOf(file), 1);
+  console.log(`${kind.padEnd(22)}${count(total(of, 'raw'))}${count(total(of, 'gzip'))}${count(total(of, 'brotli'))}`);
+}
+const gzip = total(files, 'gzip');
+console.log(`${'total'.padEnd(22)}${count(total(files, 'raw'))}${count(gzip)}${count(total(files, 'brotli'))}`);
+
+if (gzip > LIMIT) {
+  console.error(
+    `\nThe first load is too large: ${count(gzip).trim()} bytes after gzip, the limit is ${count(LIMIT).trim()} ` +
+      `(${count(gzip - LIMIT).trim()} over). The largest files after gzip:\n` +
+      [...files].sort((a, b) => b.gzip - a.gzip).slice(0, 8).map((file) => `  ${count(file.gzip)}  ${file.name}`).join('\n') +
+      '\nMake it smaller, or raise LIMIT in app/scripts/check-size.mjs and say why.',
+  );
+  process.exit(1);
+}
+console.log(`Within the limit of ${count(LIMIT).trim()} bytes after gzip (${count(LIMIT - gzip).trim()} left).`);

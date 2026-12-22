@@ -377,8 +377,7 @@ fn write_params(w: &mut Writer, p: &SimParams) {
         .f32(p.gravity.x)
         .f32(p.gravity.y)
         .f32(p.gravity.z)
-        .f32(p.air_damping)
-        .f32(p.drag_damping);
+        .f32(p.air_damping);
 }
 
 fn read_params(r: &mut Reader<'_>) -> Result<SimParams, WireError> {
@@ -388,7 +387,6 @@ fn read_params(r: &mut Reader<'_>) -> Result<SimParams, WireError> {
         iterations: r.u32()?,
         gravity: Vec3::new(r.f32()?, r.f32()?, r.f32()?),
         air_damping: r.f32()?,
-        drag_damping: r.f32()?,
     })
 }
 

@@ -30,7 +30,7 @@ export class WorkerMeshRunner implements MeshRunner {
   }
 
   #start(): Worker {
-    const worker = new Worker(new URL('./mesh-worker.ts', import.meta.url), { type: 'module' });
+    const worker = new Worker(new URL('../engine-worker.ts', import.meta.url), { type: 'module', name: 'mesh-worker' });
     worker.onmessage = (event: MessageEvent<MeshResponse>) => {
       if (worker !== this.#worker) return;
       const answer = event.data;

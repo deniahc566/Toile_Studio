@@ -12,7 +12,7 @@ The user watches the garment move for that time after each tap. The goal is a cl
 
 **Blocked by:** 04
 
-**Status:** partly done: a safe step (see Result); the 120-frame goal is not reached
+**Status:** open: the first try was taken back (see Review)
 
 - [ ] Short → long sleeves on the T-shirt: at rest in 120 frames or fewer (2 s at 60 frames a second), seams under 1 mm, no vertex inside the body; the size and the body length sooner than now. The numbers for the skirt and the dress too.
 - [ ] The final drape is the same as today within the difference between two runs of today (say how it was measured), and the fabric lab (`lab`), the sewn bodice (`sew`), the sized bodies and the skirts pass with no limit changed.
@@ -21,11 +21,13 @@ The user watches the garment move for that time after each tap. The goal is a cl
 - [x] The time of a frame does not grow by more than 5 %.
 - [ ] The rest watch does not stop a cloth that still moves in a way that a person sees.
 
-## Review (2026-12-22, at the merge)
+## Review (2026-12-22): merged, then taken back
 
-Merged as a step: a garment looks settled about a fifth sooner. The fabric lab was also run at the app's 4/s (`SimParams::INTERACTIVE` changed to `LIVE` in `lab.rs`, not kept): 17 of 17 passed with no limit changed. The shirt's drapes now run with `LIVE` too. The open boxes stay open; the next idea to try first is a better first place for the pieces, because most of the time after a new template or detail is the fall and swing from the placement.
+The air drag of 4/s was merged and taken back the same day. CI showed what the nine cases of the Result do not have: the sample bodice in the advanced editor rested after 685 frames (368 before). Measured again with three starts (README, "How long the cloth takes to settle"): the shirt and the sample bodice in four fabrics are not sooner (280 → 290 frames on average, one start 570), and after "at rest" the shirt's farthest vertex still moves 20 mm (6 mm before), which is box 6.
 
-## Result
+What stays: the measuring tool `crates/sim/tests/settle.rs`, now with the shirt and the sample bodice, and the list of what was tried. All boxes are open again except the ones that hold because nothing changed. The next idea to try first: a better first place for the pieces, because most of the time after a new template or detail is the fall and swing from the placement; then a rest rule on displacement over a window.
+
+## Result (of the change that was taken back)
 
 **The change.** The app's cloth has an air drag of 4/s instead of 2/s (`SimParams::LIVE`), and 2/s while a drag holds it. No shader change, no file format change. README: "The cloth settles faster (v2, ticket 19)".
 

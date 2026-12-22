@@ -34,7 +34,7 @@ const LONGEST_TASK = 250;
 
 /** Run in the page before the app: times animation frame callbacks and the cloth worker's messages. */
 function timeClothWork() {
-  window.__work = { frame: 0, message: 0, messages: 0 };
+  window.__work = { frame: 0, message: 0, messages: 0, clothWorkers: 0 };
   const request = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (callback) =>
     request((time) => {
@@ -51,7 +51,8 @@ function timeClothWork() {
   window.Worker = class extends Base {
     constructor(url, options) {
       super(url, options);
-      this.__cloth = /cloth-worker/.test(String(url));
+      this.__cloth = options?.name === 'cloth-worker';
+      if (this.__cloth) window.__work.clothWorkers += 1;
     }
   };
   const onmessage = Object.getOwnPropertyDescriptor(Base.prototype, 'onmessage');
@@ -104,7 +105,7 @@ export async function cpuClothChecks(h) {
    */
   async function watchTasks(page) {
     await page.evaluate(() => {
-      window.__work = { frame: 0, message: 0, messages: 0 };
+      Object.assign(window.__work, { frame: 0, message: 0, messages: 0 });
       window.__tasks = { longest: 0, count: 0 };
       window.__taskObserver = new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
@@ -144,8 +145,7 @@ export async function cpuClothChecks(h) {
     // From the first frames on (building the cloth is the main thread's work, as with WebGPU).
     await framesFrom(page, 2);
     const tasks = await watchTasks(page);
-    const workers = await page.evaluate(() => performance.getEntriesByType('resource').filter((e) => /cloth-worker/.test(e.name)).length);
-    assert.equal(workers, 1, 'the cloth worker script loaded once');
+    assert.equal(await page.evaluate(() => window.__work.clothWorkers), 1, 'one cloth worker');
     const opening = await seamGaps(page);
     await framesFrom(page, 60);
     const running = await simulationInfo(page);
