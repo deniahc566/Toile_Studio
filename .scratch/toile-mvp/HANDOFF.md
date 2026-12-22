@@ -61,7 +61,7 @@ The new design-system artifact "Toile" is slug `501ce70c-32e1-4584-b617-75670886
 
 ## Order of work (v2, 2026-12-20)
 
-1. Done, on branch `claude/sweet-knuth-dx4ipx`, PR #11 (not merged to `main` yet): v2 **01** (templates, T-shirt, designs; file version 14), **03** (home and design editor; the MVP window is `#/advanced`), **11** (fabric looks, prints, logos, colorways; file version 15), **09** (pattern PDF), **02** (the body's measurements, linking and sizes; file version **16**), **16** (the male body and the men's size chart; no new file version) and **05** (necklines and sleeves as details; file version **17**). The `wip/v2-*` branches are merged and can be deleted. In work on 2026-12-22: **04** (live cloth) and **15** (Advanced; no new file version expected).
+1. Done, on branch `claude/sweet-knuth-dx4ipx`, PR #11 (not merged to `main` yet): v2 **01** (templates, T-shirt, designs; file version 14), **03** (home and design editor; the MVP window is `#/advanced`), **11** (fabric looks, prints, logos, colorways; file version 15), **09** (pattern PDF), **02** (the body's measurements, linking and sizes; file version **16**), **16** (the male body and the men's size chart; no new file version) and **05** (necklines and sleeves as details; file version **17**). The `wip/v2-*` branches are merged and can be deleted. In work on 2026-12-22: **04** (live cloth), **15** (Advanced) and **06** (skirt and dress); no new file version expected in any of them (the next is 18).
 2. Next: 06, 07, 08, 10, 12, 13, 14, 15 as their blockers merge.
 3. MVP 22 with the user (iPad, iPadOS 17.5.1): 40 and 41 are live.
 4. Review with the user: the glossary rows added in ticket 39.
