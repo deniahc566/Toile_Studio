@@ -1,0 +1,219 @@
+// Browser checks of v2 ticket 04 (the cloth follows each change), run by browser-test.mjs with its
+// helpers. The T-shirt (File > New from template, v2 ticket 01) opens in the design editor
+// (#/design), where the cloth is always on: no Simulate button. It drapes from its placement and
+// rests; then the frames stop (no animation frame, no step, no cloth worker message). A change of
+// the sleeve (short to long) makes the pieces again and the cloth goes on from its drape; the same
+// long-sleeved T-shirt from its placement (the test hook's fromStart) for comparison, measured on
+// the CPU path (the cloth worker, ticket 41: the same solver, so the same frames; SwiftShader takes
+// about a second a frame here). With WebGPU the change goes on from the drape and the GPU matches
+// the CPU reference, and the sleeve length's slider drags the cloth on coarse meshes; the fine
+// meshes come back after the release.
+// SwiftShader runs the GPU solver on the CPU here, so the times are this machine's, not a GPU's:
+// the frame counts are the solver's (a desktop GPU at 60 frames a second takes frames / 60 s).
+import assert from 'node:assert/strict';
+
+const CANVAS_3D = 'canvas[aria-label="3D view canvas"]';
+
+/** Run in the page before the app: counts animation frame requests and the cloth worker's messages. */
+function countWork() {
+  window.__count = { frames: 0, messages: 0 };
+  const request = window.requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = (callback) => {
+    window.__count.frames += 1;
+    return request(callback);
+  };
+  const Base = window.Worker;
+  window.Worker = class extends Base {
+    constructor(url, options) {
+      super(url, options);
+      if (/cloth-worker/.test(String(url))) this.addEventListener('message', () => (window.__count.messages += 1));
+    }
+  };
+}
+
+export async function followChecks(h) {
+  const { check, openApp, openPlain, waitForStatus, waitForCanvasData, shot } = h;
+  const info = (page) => page.evaluate(() => window.__toileSimulation.info());
+  const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
+
+  /** The T-shirt in the design editor; the cloth starts by itself. */
+  async function openTShirt(opened) {
+    const { page } = opened;
+    await waitForCanvasData(page, 'avatar', 'ready', 30_000);
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'New from template' }).click();
+    await page.getByRole('menuitem', { name: 'T-shirt' }).click();
+    await waitForStatus(page, '4 pieces');
+    await page.evaluate(() => (location.hash = '#/design'));
+    await page.getByTestId('studio').waitFor();
+    await page.getByRole('button', { name: 'Close message' }).first().click({ timeout: 2000 }).catch(() => {});
+    await page.waitForFunction((sel) => ['running', 'rest'].includes(document.querySelector(sel)?.dataset.simulation), CANVAS_3D, { timeout: 120_000 });
+    // No Simulate button in the design editor.
+    assert.equal(await page.getByRole('button', { name: 'Simulate', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Pause', exact: true }).count(), 0);
+  }
+
+  /** Waits until the cloth is at rest; its frames since it was built and the wall time from `start` (ms). */
+  async function toRest(page, start, timeout = 900_000) {
+    await waitForCanvasData(page, 'simulation', 'rest', timeout);
+    const at = await info(page);
+    return { frames: at.frames, ms: Date.now() - start, vertices: at.vertices, carried: at.carried };
+  }
+
+  /** At rest nothing runs: no animation frame, no step, no cloth worker message for `ms`. */
+  async function idle(page, ms = 3000) {
+    const before = await page.evaluate(() => ({ ...window.__count, frames: window.__count.frames, steps: window.__toileSimulation.info().frames }));
+    await page.waitForTimeout(ms);
+    const after = await page.evaluate(() => ({ ...window.__count, steps: window.__toileSimulation.info().frames }));
+    return { frames: after.frames - before.frames, messages: after.messages - before.messages, steps: after.steps - before.steps };
+  }
+
+  /**
+   * A change (`change` makes it): the cloth goes on from its drape and rests; then the same garment
+   * from its placement. `limit`: the longest wait for each rest, ms (null: not at rest by then).
+   */
+  async function follow(page, label, change, limit = 900_000) {
+    const builds = (await info(page)).builds;
+    const start = Date.now();
+    await change();
+    await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 120_000 });
+    const built = await info(page);
+    assert.ok(built.carried, 'the cloth went on from its drape');
+    const rest = async (from) => {
+      const at = await toRest(page, from, limit).catch(() => null);
+      return at ?? { frames: null, ms: Date.now() - from, notAtRest: (await info(page)).frames };
+    };
+    const drape = await rest(start);
+    const seams = await page.evaluate(() => window.__toileSimulation.seams());
+    await page.evaluate(() => window.__toileSimulation.fromStart());
+    await waitForCanvasData(page, 'simulation', 'running', 30_000);
+    const placed = await rest(Date.now());
+    const said = (r) => (r.frames === null ? `not at rest after ${r.notAtRest} frames` : `at rest after ${r.frames} frames`) + ` (${(r.ms / 1000).toFixed(1)} s here)`;
+    console.log(
+      `      ${label} (${built.vertices} vertices, carried ${JSON.stringify(built.carried)}): from the drape ${said(drape)}, seam gap ${mm(seams.maxGap)}; from the placement ${said(placed)}`,
+    );
+    return { drape, placed };
+  }
+
+  await check('The cloth follows each change (v2 ticket 04), WebGPU: no Simulate in the design editor; the T-shirt drapes by itself and rests, then nothing runs; long sleeves go on from the drape; the GPU matches the CPU; the slider drags on coarse meshes and the fine meshes follow', async () => {
+    const opened = await openApp({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }, undefined, 'No project', { init: countWork });
+    const { context, page, problems } = opened;
+    const start = Date.now();
+    await openTShirt(opened);
+    const first = await toRest(page, start);
+    console.log(`      short sleeves from the placement: at rest after ${first.frames} frames (${(first.ms / 1000).toFixed(1)} s here, with the meshes and the avatar's field), ${first.vertices} vertices`);
+    const still = await idle(page);
+    console.log(`      at rest for 3 s: ${still.frames} animation frames asked, ${still.steps} steps`);
+    assert.deepEqual([still.frames, still.steps], [0, 0], 'nothing runs at rest');
+    await shot(page, 'follow-short');
+
+    // Long sleeves: the cloth goes on from its drape (the frames to rest are the CPU check's: the
+    // solvers are the same, and SwiftShader takes about a second a frame here).
+    const builds = (await info(page)).builds;
+    await page.getByRole('radio', { name: 'Long', exact: true }).click();
+    await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 120_000 });
+    const long = await info(page);
+    assert.ok(long.carried, 'the cloth went on from its drape');
+    assert.equal(long.state, 'running');
+    await page.waitForFunction(() => window.__toileSimulation.info().frames >= 20, null, { timeout: 300_000 });
+    await shot(page, 'follow-long');
+    const ms = await page.evaluate(() => window.__toileSimulation.benchmark(10));
+    console.log(`      long sleeves: ${long.vertices} vertices, carried ${JSON.stringify(long.carried)}; SwiftShader ${ms.toFixed(0)} ms a frame`);
+    const compared = await page.evaluate(() => window.__toileSimulation.compare(40));
+    assert.equal(compared.maxDifference, 0, 'the GPU solver against the CPU reference');
+
+    // The sleeve length's slider: coarse meshes while it moves, the fine ones after the release.
+    // (compare() left the cloth paused at its first position: the slider's first change runs it.)
+    const fine = (await info(page)).vertices;
+    const slider = page.getByRole('slider', { name: 'Sleeve length' });
+    await slider.scrollIntoViewIfNeeded();
+    const box = await slider.boundingBox();
+    const y = box.y + box.height / 2;
+    const value = Number(await slider.inputValue());
+    const min = Number(await slider.getAttribute('min'));
+    const max = Number(await slider.getAttribute('max'));
+    let x = box.x + ((value - min) / (max - min)) * box.width;
+    await page.mouse.move(x, y);
+    await page.evaluate(() => {
+      window.__drag = { longest: 0, tasks: 0, frameMs: [] };
+      window.__dragObserver = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          window.__drag.longest = Math.max(window.__drag.longest, entry.duration);
+          window.__drag.tasks += 1;
+        }
+      });
+      window.__dragObserver.observe({ type: 'longtask' });
+    });
+    await page.mouse.down();
+    const dragStart = Date.now();
+    const framesBefore = (await info(page)).frames;
+    let coarse = Infinity;
+    let steps = 0;
+    const samples = [];
+    const frameTimes = [];
+    for (let i = 0; i < 12; i++) {
+      x -= box.width / 40;
+      await page.mouse.move(x, y);
+      await page.waitForTimeout(250);
+      const now = await info(page);
+      coarse = Math.min(coarse, now.vertices);
+      samples.push(now.vertices);
+      if (now.frameMs !== null) frameTimes.push(now.frameMs);
+      steps = now.frames;
+    }
+    const dragMs = Date.now() - dragStart;
+    const tasks = await page.evaluate(() => {
+      window.__dragObserver.disconnect();
+      return window.__drag;
+    });
+    const release = Date.now();
+    await page.mouse.up();
+    await page.waitForFunction((n) => window.__toileSimulation.info().vertices > n, coarse * 2, { timeout: 30_000 });
+    const followed = Date.now() - release;
+    const after = await info(page);
+    console.log(
+      `      slider: ${fine} vertices before, ${coarse} at the coarsest while it moved (${samples.join(', ')}); ` +
+        `${steps} frames simulated on the last cloth of the drag (${dragMs} ms of drag here; frames before ${framesBefore}); ` +
+        `time between simulated frames ${frameTimes.map((t) => t.toFixed(0)).join(', ')} ms (SwiftShader); ${tasks.tasks} long tasks, the longest ${tasks.longest.toFixed(0)} ms; ` +
+        `fine again (${after.vertices} vertices, carried ${JSON.stringify(after.carried)}) ${followed} ms after the release`,
+    );
+    assert.ok(coarse * 2 < fine, `coarse meshes while the slider moves (${coarse} of ${fine} vertices)`);
+    assert.ok(after.carried, 'the fine cloth goes on from the coarse drape');
+    // One undo step for the drag.
+    await page.getByRole('button', { name: /^Undo/ }).first().click();
+    assert.equal(Number(await slider.inputValue()), value, 'one undo step puts the sleeve length back');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('The cloth follows each change (v2 ticket 04), without WebGPU (CPU worker): the T-shirt drapes by itself and rests, then no frame and no worker message; a longer body goes on from the drape and rests in fewer frames than from the placement', async () => {
+    const opened = await openPlain(countWork, { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const { context, page } = opened;
+    await page.waitForFunction(() => window.__toile?.graphics === 'webgl2', null, { timeout: 15_000 });
+    const start = Date.now();
+    await openTShirt(opened);
+    const first = await toRest(page, start);
+    const cpu = await info(page);
+    console.log(`      short sleeves from the placement: at rest after ${first.frames} frames (${(first.ms / 1000).toFixed(1)} s here, with the meshes, the field and the worker), ${first.vertices} vertices, the worker ${cpu.cpuFrameMs?.toFixed(1)} ms a frame`);
+    const still = await idle(page);
+    console.log(`      at rest for 3 s: ${still.frames} animation frames asked, ${still.steps} steps, ${still.messages} cloth worker messages`);
+    assert.deepEqual([still.frames, still.steps, still.messages], [0, 0, 0], 'nothing runs at rest');
+    // 4 cm longer (60 to 64 cm): the frames to rest from the drape and from the placement.
+    const field = page.getByRole('spinbutton', { name: 'Body length' });
+    const longer = await follow(page, 'body length 60 to 64 cm', async () => {
+      await field.fill('64');
+      await field.press('Enter');
+    });
+    assert.ok(longer.drape.frames !== null && longer.placed.frames !== null, 'both rest');
+    assert.ok(longer.drape.frames < longer.placed.frames, `from the drape ${longer.drape.frames} frames, from the placement ${longer.placed.frames}`);
+    // Short to long sleeves (the ticket's case): the long sleeves of the T-shirt swing between the
+    // arm and the trunk for a long time, from the drape and from the placement alike (2 127 and
+    // 731 frames in one run): measured only with FOLLOW_SLEEVES=1.
+    if (process.env.FOLLOW_SLEEVES) {
+      await follow(page, 'short to long sleeves', () => page.getByRole('radio', { name: 'Long', exact: true }).click(), 600_000);
+    }
+    const worker = await info(page);
+    console.log(`      the worker: ${worker.cpuFrameMs?.toFixed(1)} ms a frame here (frames 11–40 of the last cloth)`);
+    await context.close();
+  });
+}

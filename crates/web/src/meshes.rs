@@ -309,7 +309,7 @@ mod tests {
             })
             .unwrap();
         let mut meshes = Meshes::default();
-        let mut mesh_all = |meshes: &mut Meshes| {
+        let mesh_all = |meshes: &mut Meshes| {
             meshes.sync(&engine);
             let jobs = meshes.cache.jobs(4);
             assert_eq!(jobs.len(), 1);

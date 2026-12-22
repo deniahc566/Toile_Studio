@@ -99,7 +99,7 @@ export async function homeChecks(h) {
       return list;
     }, scope);
 
-  await check('Home and design editor (ticket 03), Vietnamese, touch: the first start is the home screen in Vietnamese (also in an English browser); the T-shirt card (ticket 01) opens the design editor with its pieces on the avatar and its size and options in the toolbar; Simulate drapes them; Export gives the project file and the 3D model; Home shows the project in Recent projects; no English text; axe', async () => {
+  await check('Home and design editor (ticket 03), Vietnamese, touch: the first start is the home screen in Vietnamese (also in an English browser); the T-shirt card (ticket 01) opens the design editor with its pieces on the avatar and its size and options in the toolbar; the cloth drapes them by itself; Export gives the project file and the 3D model; Home shows the project in Recent projects; no English text; axe', async () => {
     const { context, page, problems } = await openHome({ viewport: SIZES.landscape, hasTouch: true, locale: 'en-US', firstStart: true });
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'vi');
     await page.getByRole('heading', { name: 'Bắt đầu một thiết kế' }).waitFor();
@@ -123,12 +123,11 @@ export async function homeChecks(h) {
     await axe(page, 'the design editor, Vietnamese');
     await shot(page, 'design-vi');
 
-    // Simulate: the cloth drapes on the avatar.
-    await page.getByRole('button', { name: 'Chạy mô phỏng' }).tap();
+    // The cloth drapes on the avatar by itself (v2 ticket 04): no Simulate button.
     await page.waitForFunction((sel) => ['running', 'rest'].includes(document.querySelector(sel)?.dataset.simulation), CANVAS_3D, { timeout: 30_000 });
+    assert.equal(await page.getByRole('button', { name: 'Chạy mô phỏng' }).count(), 0);
     await page.waitForTimeout(1500);
     await shot(page, 'design-vi-simulated');
-    await page.getByRole('button', { name: 'Tạm dừng mô phỏng' }).tap();
 
     // Export: the project file, then the 3D model.
     await page.getByRole('button', { name: 'Xuất', exact: true }).tap();

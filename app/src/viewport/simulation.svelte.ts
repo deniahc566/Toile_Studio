@@ -486,6 +486,11 @@ export class Simulation {
         this.reset();
         return { frames, vertices: cpu.length / 4, maxDifference, maxMove, drag, contacts };
       },
+      /** Puts the cloth back at its first position and runs it (v2 ticket 04: the time to rest from the placement). */
+      fromStart: () => {
+        this.reset();
+        this.play();
+      },
       /** The drag now (tickets 17 and 34), or null. */
       drag: (): ClothDrag | null => canvas().clothDrag?.() ?? null,
       /** The GPU position of one vertex (a slot), m. */
