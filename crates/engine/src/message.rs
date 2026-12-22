@@ -266,10 +266,21 @@ mod tests {
             .iter()
             .flat_map(|t| t.text_keys())
             .collect();
+        // The details' texts that no template has, and a group name for each attach kind.
+        let details: std::collections::BTreeSet<String> = crate::template::details()
+            .iter()
+            .flat_map(|d| d.text_keys())
+            .filter(|key| !templates.contains(key))
+            .collect();
         assert_eq!(
             data.len(),
-            3 * crate::presets::PRESETS.len() + 2 * 5 + templates.len()
+            3 * crate::presets::PRESETS.len()
+                + 2 * 5
+                + templates.len()
+                + details.len()
+                + crate::template::ATTACH_KINDS.len()
         );
+        assert!(data.contains(&"detail.neckline-v".to_owned()));
         assert!(data.contains(&"template.t-shirt".to_owned()));
         assert!(data.contains(&"fabricTypeHeading.knit".to_owned()));
         assert!(data.contains(&"preset.denim.name".to_owned()));

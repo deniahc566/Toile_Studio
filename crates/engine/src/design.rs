@@ -6,7 +6,9 @@
 //! evaluator (`template/`). A change of the recipe (`SetDesignSize`, `SetDesignOption`) makes them
 //! again, in one command: one undo step.
 //!
-//! What a remake keeps of each piece (by its template key): its ID, name, placement on the avatar,
+//! What a remake keeps of each piece (by its template key): its ID, name, placement on the avatar
+//! if the user moved it (else it takes the template's placement again: a neckband follows the
+//! neck, a long sleeve goes further down the arm than a short one),
 //! fabric, print (v2 ticket 11; its logos keep their place by the piece's ID), mesh edge length and
 //! layer, and the place of the design's pieces on the pattern (the
 //! pieces are laid out again from the top-left corner of the old ones). The design's seams keep
@@ -53,6 +55,7 @@ use crate::fabric::Fabric;
 use crate::geometry::{Point, Rect};
 use crate::id::{DesignId, FabricId, IdSource, PieceId, PointId, SeamId};
 use crate::piece::{Piece, clean_name};
+use crate::placement::Placement;
 use crate::project::Project;
 use crate::seam::{EdgeSpan, Seam, SeamEase, is_false};
 use crate::template::{
@@ -235,9 +238,10 @@ impl Project {
                     return Ok(None);
                 }
                 let measurements = size.measurements()?;
+                let previous = recipe.clone();
                 recipe.size = size;
                 self.mannequin = measurements;
-                self.make_design(index, None, ids)?;
+                self.make_design(index, &previous, None, ids)?;
                 Ok(Some("undo.changeDesignSize"))
             }
             Command::SetDesignOption {
@@ -256,11 +260,12 @@ impl Project {
                 if before == value {
                     return Ok(None);
                 }
+                let previous = recipe.clone();
                 match value {
                     Some(value) => recipe.options.insert(option.clone(), value),
                     None => recipe.options.remove(&option),
                 };
-                self.make_design(index, Some(&option), ids)?;
+                self.make_design(index, &previous, Some(&option), ids)?;
                 Ok(Some("undo.changeDesignOption"))
             }
             Command::SetDesignDetail {
@@ -276,6 +281,7 @@ impl Project {
                 if base.attach_point(&attach).is_none() {
                     return Err(CommandError::DesignDetailNotValid(attach));
                 }
+                let previous = recipe.clone();
                 let before = recipe.details.clone();
                 recipe
                     .details
@@ -305,7 +311,7 @@ impl Project {
                 if recipe.details == before {
                     return Ok(None);
                 }
-                self.make_design_named(index, None, &names, ids)?;
+                self.make_design_named(index, &previous, None, &names, ids)?;
                 Ok(Some(label))
             }
             Command::SetDetailOption {
@@ -316,6 +322,7 @@ impl Project {
             } => {
                 let index = self.live_design(design)?;
                 let recipe = self.designs[index].recipe.as_mut().expect("a live design");
+                let previous = recipe.clone();
                 let applied = recipe
                     .details
                     .iter_mut()
@@ -333,7 +340,7 @@ impl Project {
                     Some(value) => applied.options.insert(option.clone(), value),
                     None => applied.options.remove(&option),
                 };
-                self.make_design(index, Some(&option), ids)?;
+                self.make_design(index, &previous, Some(&option), ids)?;
                 Ok(Some("undo.changeDetailOption"))
             }
             other => unreachable!("not a design command: {other:?}"),
@@ -414,7 +421,8 @@ impl Project {
         self.designs.push(design);
         self.mannequin = measurements;
         let index = self.designs.len() - 1;
-        self.make_design_named(index, None, &names.pieces, ids)?;
+        let recipe = self.designs[index].recipe.clone().expect("a live design");
+        self.make_design_named(index, &recipe, None, &names.pieces, ids)?;
         Ok("undo.addDesign")
     }
 
@@ -425,15 +433,17 @@ impl Project {
     fn make_design(
         &mut self,
         index: usize,
+        previous: &Recipe,
         changed: Option<&str>,
         ids: &mut IdSource,
     ) -> Result<(), CommandError> {
-        self.make_design_named(index, changed, &BTreeMap::new(), ids)
+        self.make_design_named(index, previous, changed, &BTreeMap::new(), ids)
     }
 
     fn make_design_named(
         &mut self,
         index: usize,
+        previous: &Recipe,
         changed: Option<&str>,
         names: &BTreeMap<String, String>,
         ids: &mut IdSource,
@@ -478,6 +488,25 @@ impl Project {
             .position(|p| old_ids.contains(&p.id()))
             .unwrap_or(self.pieces.len());
 
+        // Where the recipe before this change put each piece: a piece still there was not moved
+        // by the user, so it takes the template's new placement.
+        let defaults: BTreeMap<String, Option<Placement>> = if old_pieces.is_empty() {
+            BTreeMap::new()
+        } else {
+            previous
+                .size
+                .measurements()
+                .and_then(|measurements| draft_recipe(previous, &measurements))
+                .map(|drafted| {
+                    drafted
+                        .pieces
+                        .into_iter()
+                        .map(|p| (p.key, p.placement))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+
         let mut pieces = Vec::with_capacity(drafted.pieces.len());
         let mut point_ids: Vec<Vec<PointId>> = Vec::with_capacity(drafted.pieces.len());
         for drafted_piece in &drafted.pieces {
@@ -495,7 +524,12 @@ impl Project {
                 .map_err(|_| template_failed(&format!("pieces.{}", drafted_piece.piece)))?;
             match old {
                 Some(old) => {
-                    piece.set_placement(old.placement().cloned());
+                    let untouched = defaults
+                        .get(&drafted_piece.key)
+                        .is_some_and(|d| same_placement(d.as_ref(), old.placement()));
+                    if !untouched {
+                        piece.set_placement(old.placement().cloned());
+                    }
                     piece.set_fabric(old.fabric());
                     piece.set_mesh_edge_length(old.mesh_edge_length());
                     piece.set_layer(old.layer());
@@ -750,6 +784,23 @@ fn combined_options(recipe: &Recipe) -> BTreeMap<String, OptionValue> {
         options.extend(applied.options.clone());
     }
     options
+}
+
+/// True if two placements are the same, within the rounding of a file.
+fn same_placement(a: Option<&Placement>, b: Option<&Placement>) -> bool {
+    const TOLERANCE: f64 = 1.0e-6;
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            a.point == b.point
+                && a.flip == b.flip
+                && (a.offset - b.offset).abs() < TOLERANCE
+                && (a.rotation - b.rotation).abs() < TOLERANCE
+                && (a.shift.x - b.shift.x).abs() < TOLERANCE
+                && (a.shift.y - b.shift.y).abs() < TOLERANCE
+        }
+        _ => false,
+    }
 }
 
 /// Drafts the garment of a recipe for these measurements.

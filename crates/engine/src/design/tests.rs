@@ -457,6 +457,54 @@ fn a_remake_keeps_what_the_user_set_on_a_piece() {
 }
 
 #[test]
+fn a_piece_the_user_did_not_move_takes_the_new_placement_of_the_template() {
+    let (mut engine, id) = t_shirt();
+    let placement = |engine: &Engine, name: &str| {
+        let piece = engine.pieces().find(|p| p.name() == name).unwrap();
+        (piece.id(), piece.placement().unwrap().clone())
+    };
+    let (_, short) = placement(&engine, "Left sleeve");
+    assert_eq!(short.shift, Point::default());
+    let set_sleeve = |engine: &mut Engine, detail: &str| {
+        engine
+            .apply(Command::SetDesignDetail {
+                design: id,
+                attach: "armhole".into(),
+                detail: Some(detail.into()),
+                names: names().pieces,
+            })
+            .unwrap();
+    };
+    // A long sleeve goes further down the arm than the short one that it replaces.
+    set_sleeve(&mut engine, "sleeve-long");
+    let (_, long) = placement(&engine, "Left sleeve");
+    assert_eq!(long.offset, 20.0);
+    assert!(long.shift.y < -150.0, "{:?}", long.shift);
+    // A change of its length moves it again.
+    engine
+        .apply(Command::SetDetailOption {
+            design: id,
+            attach: "armhole".into(),
+            option: "sleeveLength".into(),
+            value: Some(OptionValue::Number(40.0)),
+        })
+        .unwrap();
+    assert_eq!(placement(&engine, "Left sleeve").1.shift.y, -110.0);
+    // A piece that the user moved stays where the user put it.
+    let (left, mut moved) = placement(&engine, "Left sleeve");
+    moved.offset = 45.0;
+    engine
+        .apply(Command::SetPlacement {
+            piece: left,
+            placement: moved.clone(),
+        })
+        .unwrap();
+    set_sleeve(&mut engine, "sleeve-short");
+    assert_eq!(placement(&engine, "Left sleeve").1, moved);
+    assert_eq!(placement(&engine, "Right sleeve").1.shift, Point::default());
+}
+
+#[test]
 fn a_remake_keeps_the_print_and_the_logo_of_a_piece() {
     // v2 ticket 11 on a design of v2 ticket 01: a change of the size makes the pieces again; the
     // print stays on its piece and the logo on its piece, at its place from the top middle.
