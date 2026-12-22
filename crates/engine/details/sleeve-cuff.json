@@ -1,0 +1,47 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "sleeve-cuff",
+  "version": 1,
+  "attach": "armhole",
+  "sources": {
+    "chipiShirt": {"title": "Cách thiết kế rập may áo sơ mi nam căn bản", "url": "https://xuongmaychipi.com/rap-may-ao-so-mi-nam/", "reached": "2026-12-22: read in a web search summary; the page itself was not opened"}
+  },
+  "measurements": ["armLength"],
+  "options": [
+    {"name": "sleeveLength", "min": 40, "max": 70, "default": "armLength", "handle": {"edge": "sleeve.hem"}},
+    {"name": "cuffHeight", "min": 4, "max": 8, "default": 6, "step": 0.5}
+  ],
+  "values": [
+    {"name": "cuffLength", "value": "bust / 10 + 14", "source": {"ref": "chipiShirt", "note": "cửa tay 22 đến 24 cm for a man; with the bust here (assumed)"}},
+    {"name": "cuffPleat", "value": 4, "source": {"ref": "assumed", "note": "the two pleats at the cuff"}},
+    {"name": "sleeveHemHalf", "value": "(cuffLength + cuffPleat) / 2", "source": {"ref": "assumed", "note": "the sleeve is as wide as the cuff and its pleats"}}
+  ],
+  "points": [
+    {"name": "Wr", "x": "sleeveHemHalf", "y": "sleeveLength - cuffHeight", "source": {"ref": "chipiShirt", "note": "dài tay trừ dài măng sét"}},
+    {"name": "Wl", "x": "-sleeveHemHalf", "y": "sleeveLength - cuffHeight", "source": {"ref": "chipiShirt", "note": "dài tay trừ dài măng sét"}},
+    {"name": "CfA", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the cuff's edge on the sleeve"}},
+    {"name": "CfB", "x": "cuffLength", "y": 0, "source": {"ref": "assumed", "note": "the cuff's edge on the sleeve"}},
+    {"name": "CfC", "x": "cuffLength", "y": "cuffHeight", "source": {"ref": "assumed", "note": "the cuff's free edge"}},
+    {"name": "CfD", "x": 0, "y": "cuffHeight", "source": {"ref": "assumed", "note": "the cuff's free edge"}}
+  ],
+  "pieces": [
+    {"key": "sleeve", "source": {"ref": "chipiShirt", "note": "the shirt sleeve: the length without the cuff"}, "outline": [{"point": "T", "curve": {"start": 0, "end": 0, "source": {"ref": "assumed", "note": "flat at the top and at the underarm"}}}, "Er", "Wr", "Wl", {"point": "El", "curve": {"start": 0, "end": 0, "source": {"ref": "assumed", "note": "flat at the underarm and at the top"}}}], "edges": {"capBack": ["T", "Er"], "underarmBack": ["Er", "Wr"], "hem": ["Wr", "Wl"], "underarmFront": ["Wl", "El"], "capFront": ["El", "T"]}, "allowance": 1, "copies": [{"key": "sleeveLeft", "placement": {"point": "arm-left", "offset": 2, "shift": [0, "0.3 * armLength - (sleeveLength - cuffHeight) / 2"]}}, {"key": "sleeveRight", "mirror": true, "placement": {"point": "arm-right", "offset": 1.5, "shift": [0, "0.3 * armLength - (sleeveLength - cuffHeight) / 2"]}}]},
+    {"key": "cuff", "source": {"ref": "chipiShirt", "note": "măng sét: cut two times as long as it is high and folded along its free edge"}, "outline": ["CfA", "CfB", "CfC", "CfD"], "edges": {"join": ["CfA", "CfB"], "end": ["CfB", "CfC"], "free": ["CfC", "CfD"], "endInner": ["CfD", "CfA"]}, "allowance": 1, "edgeAllowances": {"free": "cuffHeight + 1"}, "copies": [{"key": "cuffLeft", "placement": {"point": "arm-left", "offset": 2, "shift": [0, "max(0.3 * armLength - (sleeveLength - cuffHeight) - cuffHeight / 2 - 0.5, cuffHeight / 2 - 0.71 * armLength)"]}}, {"key": "cuffRight", "placement": {"point": "arm-right", "offset": 1.5, "shift": [0, "max(0.3 * armLength - (sleeveLength - cuffHeight) - cuffHeight / 2 - 0.5, cuffHeight / 2 - 0.71 * armLength)"]}, "mirror": true}]}
+  ],
+  "seams": [
+    {"a": "sleeveLeft.capBack", "b": {"edge": "back.armhole", "mirrored": true}, "ease": {"min": 0, "max": 0.75, "source": {"ref": "assumed", "note": "the cap is eased into the armhole: 0 to 7.5 mm a seam (0 to 15 mm a sleeve), as the ticket-01 method says"}}},
+    {"a": {"edge": "sleeveLeft.capFront", "reverse": true}, "b": "front.armhole", "ease": {"min": 0, "max": 0.75, "source": {"ref": "assumed", "note": "the cap is eased into the armhole: 0 to 7.5 mm a seam (0 to 15 mm a sleeve), as the ticket-01 method says"}}},
+    {"a": "sleeveRight.capBack", "b": "back.armhole", "ease": {"min": 0, "max": 0.75, "source": {"ref": "assumed", "note": "the cap is eased into the armhole: 0 to 7.5 mm a seam (0 to 15 mm a sleeve), as the ticket-01 method says"}}},
+    {"a": {"edge": "sleeveRight.capFront", "reverse": true}, "b": {"edge": "front.armhole", "mirrored": true}, "ease": {"min": 0, "max": 0.75, "source": {"ref": "assumed", "note": "the cap is eased into the armhole: 0 to 7.5 mm a seam (0 to 15 mm a sleeve), as the ticket-01 method says"}}},
+    {"a": "sleeveLeft.underarmBack", "b": {"edge": "sleeveLeft.underarmFront", "reverse": true}},
+    {"a": "sleeveRight.underarmBack", "b": {"edge": "sleeveRight.underarmFront", "reverse": true}},
+    {"a": "sleeveLeft.hem", "b": {"edge": "cuffLeft.join", "reverse": true}, "ease": {"min": "cuffPleat - 0.3", "max": "cuffPleat + 0.3", "source": {"ref": "assumed", "note": "the sleeve is wider than the cuff by two small pleats"}}},
+    {"a": "cuffLeft.end", "b": {"edge": "cuffLeft.endInner", "reverse": true}},
+    {"a": "sleeveRight.hem", "b": {"edge": "cuffRight.join", "reverse": true}, "ease": {"min": "cuffPleat - 0.3", "max": "cuffPleat + 0.3", "source": {"ref": "assumed", "note": "the sleeve is wider than the cuff by two small pleats"}}},
+    {"a": "cuffRight.end", "b": {"edge": "cuffRight.endInner", "reverse": true}}
+  ],
+  "trims": [
+    {"key": "cuffButton", "kind": "buttons", "on": ["cuffLeft.endInner", "cuffRight.endInner"], "start": true, "size": 1.1, "count": 1, "first": "cuffHeight / 2", "offset": 1, "source": {"ref": "assumed", "note": "one button on the cuff"}}
+  ]
+}

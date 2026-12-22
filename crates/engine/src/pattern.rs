@@ -30,6 +30,9 @@ use crate::id::IdSource;
 use crate::message::Message;
 use crate::offset::AllowanceError;
 use crate::piece::{Mirror, Piece};
+use crate::seam::EdgeSpan;
+use crate::template::Drafted;
+use crate::trim::{TrimSpec, edge_line};
 
 /// How far a flattened outline may be from the true curve, mm. As the cutting line's.
 const OUTLINE_TOLERANCE: f64 = EXPORT_TOLERANCE;
@@ -90,6 +93,9 @@ pub struct PatternVariant {
     pub grain: [f64; 4],
     /// The lines inside the piece (internal lines, the fold lines of pleats).
     pub lines: Vec<Vec<f64>>,
+    /// The places of the buttons (and of their buttonholes on the other side of the opening):
+    /// `[x, y, diameter]`, of the buttons that the design has on (v2 ticket 07).
+    pub buttons: Vec<[f64; 3]>,
 }
 
 /// Why there is no pattern.
@@ -257,10 +263,10 @@ fn draft(
     let drafted =
         crate::design::draft_recipe(recipe, &measurements).map_err(PatternError::Command)?;
     let mut out: Vec<Group> = Vec::new();
-    for dp in &drafted.pieces {
+    for (index, dp) in drafted.pieces.iter().enumerate() {
         match out.iter_mut().find(|g| g.template_piece == dp.piece) {
             Some(group) => {
-                group.cut += 1;
+                group.cut += dp.cut;
                 group.mirrored |= dp.mirror;
                 group.copies.push(dp.key.clone());
             }
@@ -272,11 +278,12 @@ fn draft(
                         piece: dp.key.clone(),
                         error,
                     })?;
+                variant.buttons = buttons_of(recipe, &drafted, index, &piece);
                 variant.anchor_at_origin();
                 out.push(Group {
                     template_piece: dp.piece.clone(),
                     copies: vec![dp.key.clone()],
-                    cut: 1,
+                    cut: dp.cut,
                     mirrored: false,
                     on_fold: piece.fold().is_some(),
                     variant,
@@ -285,6 +292,50 @@ fn draft(
         }
     }
     Ok(out)
+}
+
+/// The button places on the drafted piece `index`, for the buttons that the design has on. The
+/// half of a piece on a fold that is drawn has them, also for a button on the other half.
+fn buttons_of(recipe: &Recipe, drafted: &Drafted, index: usize, piece: &Piece) -> Vec<[f64; 3]> {
+    let mut out: Vec<[f64; 3]> = Vec::new();
+    for trim in &drafted.trims {
+        let TrimSpec::Buttons {
+            size,
+            row,
+            first,
+            last,
+            offset,
+        } = trim.spec
+        else {
+            continue;
+        };
+        if !recipe.trims.get(&trim.key).copied().unwrap_or(trim.start) {
+            continue;
+        }
+        for place in trim.places.iter().filter(|p| p.piece == index) {
+            let outline = piece.outline();
+            let (Some(from), Some(to)) = (outline.get(place.from), outline.get(place.to)) else {
+                continue;
+            };
+            let span = EdgeSpan {
+                piece: piece.id(),
+                from: from.start,
+                to: to.start,
+                mirrored: false,
+            };
+            let Some(line) = edge_line(piece, &span) else {
+                continue;
+            };
+            let at = line.offset(offset);
+            // The distances are along the edge: the same fraction of the offset line.
+            let scale = at.length() / line.length().max(f64::EPSILON);
+            for s in line.buttons(row, first, last) {
+                let (p, ..) = at.sample(s * scale);
+                out.push([p.x, p.y, size]);
+            }
+        }
+    }
+    out
 }
 
 /// The drawing of one piece.
@@ -358,6 +409,7 @@ fn variant_of(piece: &Piece, size: Option<String>) -> Result<PatternVariant, All
         notches,
         grain,
         lines,
+        buttons: Vec::new(),
     })
 }
 
@@ -398,6 +450,10 @@ impl PatternVariant {
         for notch in &mut self.notches {
             notch[0] += dx;
             notch[1] += dy;
+        }
+        for button in &mut self.buttons {
+            button[0] += dx;
+            button[1] += dy;
         }
         for line in &mut self.lines {
             shift(line);

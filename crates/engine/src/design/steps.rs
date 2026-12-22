@@ -218,18 +218,31 @@ impl Placed<'_> {
             .position(|(name, _)| name == point)
     }
 
-    /// The start point of the segment of this piece that joins the template's points `from` and
-    /// `to` (a mirrored copy's outline runs the other way).
-    fn segment(&self, from: &str, to: &str) -> Option<PointId> {
+    /// The start points of the segments of this piece that join the template's points `from` and
+    /// `to` (a mirrored copy's outline runs the other way): one segment, or two where a seam in
+    /// parts put a point between them ([`is_split`]).
+    fn segment(&self, from: &str, to: &str) -> Option<Vec<PointId>> {
         let (a, b) = if self.drafted.mirror {
             (to, from)
         } else {
             (from, to)
         };
         let i = self.position(a)?;
-        let next = &self.drafted.points[(i + 1) % self.ids.len()].0;
-        (next == b).then(|| self.ids[i])
+        let at = |k: usize| k % self.ids.len();
+        let mut ids = vec![self.ids[i]];
+        let mut next = at(i + 1);
+        while is_split(&self.drafted.points[next].0) {
+            ids.push(self.ids[next]);
+            next = at(next + 1);
+        }
+        (self.drafted.points[next].0 == b).then_some(ids)
     }
+}
+
+/// True for a point that splits a segment for a seam in parts (`template/eval.rs`): its name is
+/// the segment's start point and a `+`.
+fn is_split(name: &str) -> bool {
+    name.ends_with('+')
 }
 
 /// The points and segments to highlight.
@@ -246,11 +259,14 @@ fn add(list: &mut Vec<PointId>, id: PointId) {
 }
 
 impl Highlight {
-    /// The point in each piece that has it, and the two segments that end at it.
+    /// The point in each piece that has it, and the two segments that end at it. A point that
+    /// splits a segment goes with the segment's start point.
     fn point(&mut self, pieces: &[Placed], name: &str) {
         for piece in pieces {
-            if let Some(i) = piece.position(name) {
-                let n = piece.ids.len();
+            let n = piece.ids.len();
+            let found = (piece.drafted.points.iter().enumerate())
+                .filter(|(_, (point, _))| point.trim_end_matches('+') == name);
+            for (i, _) in found {
                 add(&mut self.points, piece.ids[i]);
                 add(&mut self.segments, piece.ids[i]);
                 add(&mut self.segments, piece.ids[(i + n - 1) % n]);
@@ -261,10 +277,12 @@ impl Highlight {
     /// One segment of a template piece, in each of its copies.
     fn segment(&mut self, pieces: &[Placed], piece: &str, from: &str, to: &str, ends: bool) {
         for placed in pieces.iter().filter(|p| p.drafted.piece == piece) {
-            let Some(id) = placed.segment(from, to) else {
+            let Some(ids) = placed.segment(from, to) else {
                 continue;
             };
-            add(&mut self.segments, id);
+            for id in ids {
+                add(&mut self.segments, id);
+            }
             if ends {
                 for name in [from, to] {
                     if let Some(i) = placed.position(name) {

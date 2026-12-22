@@ -42,8 +42,8 @@ describe('the garment templates', () => {
     expect(engine.dispatch(addDesign(template, sizeCharts()[0], 'Cotton interlock'))).toBe(true);
     const design = () => shownDesign(engine.snapshot!.project!.designs)!;
     expect(design().attach.map((a) => [a.kind, a.detail, a.offered.length])).toEqual([
-      ['neckline', 'neckline-round', 4],
-      ['armhole', 'sleeve-sleeveless', 6],
+      ['neckline', 'neckline-round', 5],
+      ['armhole', 'sleeve-sleeveless', 7],
     ]);
     for (const attach of design().attach) {
       for (const detail of attach.offered) {

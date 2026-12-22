@@ -125,6 +125,10 @@ pub struct DraftedPiece {
     pub piece: String,
     /// True for the mirror image of the template piece (the other one of a pair).
     pub mirror: bool,
+    /// How many of this cut piece the garment needs ([`super::PieceDef::cut`]).
+    pub cut: u32,
+    /// The layer of a new piece ([`super::PieceDef::layer`]).
+    pub layer: u32,
     /// The outline points with their template names, in outline order.
     pub points: Vec<(String, Point)>,
     /// For each segment (from point i to point i + 1, the last to the first): the two handles of
@@ -245,19 +249,22 @@ impl State<'_> {
 
     /// True if the piece is cut for the chosen options.
     fn cut(&self, piece: &PieceDef) -> bool {
-        piece.when.as_ref().is_none_or(|(option, choice)| {
-            let template = self.template;
-            let chosen = template
-                .names
-                .get(option.as_str())
-                .and_then(|n| self.values.get(&key(*n)));
-            match (template.option(option).map(|o| &o.kind), chosen) {
-                (Some(OptionKind::Choice { choices, .. }), Some(Val::Choice(c))) => {
-                    &choices[*c] == choice
-                }
-                _ => false,
+        piece.when.as_ref().is_none_or(|when| self.holds(when))
+    }
+
+    /// True if the choice option has this choice.
+    fn holds(&self, (option, choice): &(String, String)) -> bool {
+        let template = self.template;
+        let chosen = template
+            .names
+            .get(option.as_str())
+            .and_then(|n| self.values.get(&key(*n)));
+        match (template.option(option).map(|o| &o.kind), chosen) {
+            (Some(OptionKind::Choice { choices, .. }), Some(Val::Choice(c))) => {
+                &choices[*c] == choice
             }
-        })
+            _ => false,
+        }
     }
 
     fn point(&self, index: usize) -> Point {
@@ -450,8 +457,8 @@ impl Template {
             }
         }
         layout(&mut pieces);
-        let seams = self.build_seams(&state, &pieces, &at)?;
-        let trims = self.build_trims(&state, &pieces, &at)?;
+        let mut trims = self.build_trims(&state, &pieces, &at)?;
+        let seams = self.build_seams(&state, &mut pieces, &at, &mut trims)?;
         for piece in &mut pieces {
             scale(piece, 10.0);
         }
@@ -693,6 +700,8 @@ impl Template {
             key: key.to_owned(),
             piece: piece.key.clone(),
             mirror: false,
+            cut: piece.cut,
+            layer: piece.layer,
             points,
             curves,
             fold: piece.fold,
@@ -774,7 +783,7 @@ impl Template {
         let mut out: Vec<DraftedTrim> = Vec::new();
         for def in &self.trims {
             let mut places = Vec::new();
-            for side in &def.on {
+            for (side, half) in &def.on {
                 let Some(first) = at[side.piece] else {
                     continue;
                 };
@@ -787,11 +796,14 @@ impl Template {
                     to: drafted.to,
                     mirrored,
                 };
-                places.push(place(false));
                 // The fold line is one line in the middle of the piece.
                 let on_fold = piece.fold == Some(edge.from)
                     && edge.to == (edge.from + 1) % piece.outline.len();
-                if piece.fold.is_some() && !on_fold {
+                let folded = piece.fold.is_some() && !on_fold;
+                if !folded || *half != Some(true) {
+                    places.push(place(false));
+                }
+                if folded && *half != Some(false) {
                     places.push(place(true));
                 }
             }
@@ -849,20 +861,45 @@ impl Template {
     }
 
     /// The seams as spans of the drafted pieces (in the order of `pieces`: each template piece's
-    /// copies in order).
+    /// copies in order). A seam on an edge that other pieces take over ([`super::SplitDef`]) goes
+    /// to them; where they are two or more, the other side gets a point at each place between
+    /// them (`pieces` and the places of `trims` follow).
     fn build_seams(
         &self,
         state: &State,
-        pieces: &[DraftedPiece],
+        pieces: &mut [DraftedPiece],
         at: &[Option<usize>],
+        trims: &mut [DraftedTrim],
     ) -> Result<Vec<DraftedSeam>, TemplateError> {
-        let side = |s: &super::SideDef, first: usize| self.drafted_side(pieces, s, first);
-        let mut out = Vec::with_capacity(self.seams.len());
+        let mut planned = Vec::with_capacity(self.seams.len());
         for (i, seam) in self.seams.iter().enumerate() {
-            // A seam goes with its pieces.
-            let (Some(first_a), Some(first_b)) = (at[seam.a.piece], at[seam.b.piece]) else {
-                continue;
+            let parts = |s: &super::SideDef| -> Vec<super::SideDef> {
+                let split = self.splits.iter().find(|split| {
+                    split.piece == s.piece && split.edge == s.edge && state.holds(&split.when)
+                });
+                let Some(split) = split else {
+                    return vec![s.clone()];
+                };
+                let mut parts: Vec<super::SideDef> = split
+                    .parts
+                    .iter()
+                    .map(|p| super::SideDef {
+                        mirrored: s.mirrored,
+                        reverse: s.reverse,
+                        ..p.clone()
+                    })
+                    .collect();
+                // In the order in which the side is sewn.
+                if s.reverse {
+                    parts.reverse();
+                }
+                parts
             };
+            let (a, b) = (parts(&seam.a), parts(&seam.b));
+            // A seam goes with its pieces.
+            if a.iter().chain(&b).any(|s| at[s.piece].is_none()) {
+                continue;
+            }
             let ease = match &seam.ease {
                 None => None,
                 Some(ease) => {
@@ -881,14 +918,227 @@ impl Template {
                     Some((min, max))
                 }
             };
-            out.push(DraftedSeam {
-                a: side(&seam.a, first_a),
-                b: side(&seam.b, first_b),
+            if a.len() > 1 && b.len() > 1 {
+                return Err(error(
+                    format!("seams[{i}]"),
+                    TemplateErrorKind::Invalid("both sides are split into parts".into()),
+                ));
+            }
+            let sides = |list: Vec<super::SideDef>| -> Vec<DraftedSide> {
+                list.iter()
+                    .map(|s| self.drafted_side(pieces, s, at[s.piece].expect("cut")))
+                    .collect()
+            };
+            planned.push(Planned {
+                a: sides(a),
+                b: sides(b),
                 ease,
             });
         }
+
+        // The points between the parts, on the side that is whole.
+        let mut fractions = vec![Vec::new(); planned.len()];
+        for i in 0..planned.len() {
+            let (parts_are_a, count) = match (planned[i].a.len(), planned[i].b.len()) {
+                (1, 1) => continue,
+                (a, 1) => (true, a),
+                (_, b) => (false, b),
+            };
+            let entry = &planned[i];
+            let (split, whole) = match parts_are_a {
+                true => (&entry.a, entry.b[0]),
+                false => (&entry.b, entry.a[0]),
+            };
+            let lengths: Vec<f64> = split
+                .iter()
+                .map(|s| span_length(&pieces[s.piece], s.from, s.to))
+                .collect();
+            let total: f64 = lengths.iter().sum();
+            fractions[i] = lengths.iter().map(|l| l / total).collect();
+            // In the order of the sewing, from the side's start.
+            let mut points: Vec<usize> = Vec::new();
+            let mut sewn = 0.0;
+            for fraction in fractions[i].iter().take(count - 1) {
+                sewn += fraction;
+                let now = match parts_are_a {
+                    true => planned[i].b[0],
+                    false => planned[i].a[0],
+                };
+                let length = span_length(&pieces[now.piece], now.from, now.to);
+                let along = if whole.forward { sewn } else { 1.0 - sewn };
+                let (point, inserted) = split_at(&mut pieces[now.piece], now, along * length);
+                if let Some(q) = inserted {
+                    let shift = |index: &mut usize| *index += usize::from(*index >= q);
+                    points.iter_mut().for_each(shift);
+                    for side in planned
+                        .iter_mut()
+                        .flat_map(|p| p.a.iter_mut().chain(&mut p.b))
+                    {
+                        if side.piece == now.piece {
+                            shift(&mut side.from);
+                            shift(&mut side.to);
+                        }
+                    }
+                    for place in trims.iter_mut().flat_map(|t| &mut t.places) {
+                        if place.piece == now.piece {
+                            shift(&mut place.from);
+                            shift(&mut place.to);
+                        }
+                    }
+                }
+                points.push(point);
+            }
+            let whole = match parts_are_a {
+                true => planned[i].b[0],
+                false => planned[i].a[0],
+            };
+            let ends = match whole.forward {
+                true => (whole.from, whole.to),
+                false => (whole.to, whole.from),
+            };
+            let along: Vec<usize> = std::iter::once(ends.0)
+                .chain(points)
+                .chain(std::iter::once(ends.1))
+                .collect();
+            let sub: Vec<DraftedSide> = along
+                .windows(2)
+                .map(|w| {
+                    let (from, to) = match whole.forward {
+                        true => (w[0], w[1]),
+                        false => (w[1], w[0]),
+                    };
+                    DraftedSide { from, to, ..whole }
+                })
+                .collect();
+            match parts_are_a {
+                true => planned[i].b = sub,
+                false => planned[i].a = sub,
+            }
+        }
+
+        let mut out = Vec::with_capacity(planned.len());
+        for (entry, fractions) in planned.into_iter().zip(fractions) {
+            for (k, (a, b)) in entry.a.into_iter().zip(entry.b).enumerate() {
+                let fraction = fractions.get(k).copied().unwrap_or(1.0);
+                let ease = entry
+                    .ease
+                    .map(|(min, max)| (min * fraction, max * fraction));
+                out.push(DraftedSeam { a, b, ease });
+            }
+        }
         Ok(out)
     }
+}
+
+/// A seam before its sides in parts are matched.
+struct Planned {
+    a: Vec<DraftedSide>,
+    b: Vec<DraftedSide>,
+    ease: Option<(f64, f64)>,
+}
+
+/// The arc length of the segments from point `from` to point `to` (no darts).
+fn span_length(piece: &DraftedPiece, from: usize, to: usize) -> f64 {
+    span(from, to, piece.points.len())
+        .into_iter()
+        .map(|i| segment_length(piece, i))
+        .sum()
+}
+
+fn segment_length(piece: &DraftedPiece, index: usize) -> f64 {
+    let (a, b) = (
+        piece.points[index].1,
+        piece.points[(index + 1) % piece.points.len()].1,
+    );
+    match piece.curves[index] {
+        None => a.distance(b),
+        Some((c1, c2)) => cubic_length(a, c1, c2, b),
+    }
+}
+
+fn between(a: Point, b: Point, t: f64) -> Point {
+    Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
+}
+
+/// The point `distance` along the side's span from its `from`: the point of the outline there, or
+/// a new one that splits the segment in two (the outline stays the same line). Returns its index,
+/// and the index it was inserted at if it is new: the indices of the piece from there on go up by
+/// one.
+fn split_at(piece: &mut DraftedPiece, side: DraftedSide, distance: f64) -> (usize, Option<usize>) {
+    const SNAP: f64 = 1e-4;
+    let n = piece.points.len();
+    let mut walked = 0.0;
+    let segments = span(side.from, side.to, n);
+    let (mut segment, mut length) = (segments[0], segment_length(piece, segments[0]));
+    for &i in &segments {
+        (segment, length) = (i, segment_length(piece, i));
+        if distance <= walked + length {
+            break;
+        }
+        walked += length;
+    }
+    let along = (distance - walked).clamp(0.0, length);
+    if along < SNAP {
+        return (segment, None);
+    }
+    if length - along < SNAP {
+        return ((segment + 1) % n, None);
+    }
+    let (a, b) = (piece.points[segment].1, piece.points[(segment + 1) % n].1);
+    let (point, first, second, fraction) = match piece.curves[segment] {
+        None => (between(a, b, along / length), None, None, along / length),
+        Some((c1, c2)) => {
+            // The parameter at which the first part has this length (the length grows with it).
+            let halves = |t: f64| {
+                let (p, q, r) = (between(a, c1, t), between(c1, c2, t), between(c2, b, t));
+                let (s, u) = (between(p, q, t), between(q, r, t));
+                let at = between(s, u, t);
+                (at, (p, s), (u, r))
+            };
+            let (mut low, mut high) = (0.0, 1.0);
+            for _ in 0..50 {
+                let t = (low + high) / 2.0;
+                let (at, (p, s), _) = halves(t);
+                if cubic_length(a, p, s, at) < along {
+                    low = t;
+                } else {
+                    high = t;
+                }
+            }
+            let (at, first, second) = halves((low + high) / 2.0);
+            (at, Some(first), Some(second), along / length)
+        }
+    };
+    let q = segment + 1;
+    let name = format!("{}+", piece.points[segment].0);
+    piece.points.insert(q, (name, point));
+    piece.curves[segment] = first;
+    piece.curves.insert(q, second);
+    let shift = |index: &mut usize| *index += usize::from(*index >= q);
+    if let Some(fold) = &mut piece.fold {
+        shift(fold);
+    }
+    for dart in &mut piece.darts {
+        dart.iter_mut().for_each(shift);
+    }
+    for (s, _) in &mut piece.segment_allowances {
+        shift(s);
+    }
+    if let Some(&(_, width)) = piece.segment_allowances.iter().find(|(s, _)| *s == segment) {
+        piece.segment_allowances.push((q, width));
+    }
+    for (s, f) in &mut piece.notches {
+        if *s > segment {
+            *s += 1;
+        } else if *s == segment {
+            if *f <= fraction {
+                *f /= fraction;
+            } else {
+                (*s, *f) = (q, (*f - fraction) / (1.0 - fraction));
+            }
+        }
+    }
+    (q, Some(q))
 }
 
 /// True if the segment that starts at outline index `index` is a leg of a dart.

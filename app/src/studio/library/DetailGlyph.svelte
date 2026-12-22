@@ -1,6 +1,6 @@
 <!--
-A small drawing of a detail (v2 ticket 05): the front of a T-shirt with the neckline or the sleeve
-of the detail. It is decoration: the name of the detail is the text next to it.
+A small drawing of a detail (v2 ticket 05): the front of a T-shirt with the neckline, the collar
+(v2 ticket 07) or the sleeve of the detail. It is decoration: the name of the detail is the text next to it.
 -->
 <script lang="ts">
   let { id }: { id: string } = $props();
@@ -12,6 +12,12 @@ of the detail. It is decoration: the name of the detail is the text next to it.
     boat: { left: 'M14 9 L15.5 9', neck: 'M15.5 9 Q24 13 32.5 9', right: 'M32.5 9 L34 9' },
     square: { left: 'M14 9 L19 8', neck: 'M19 8 L19 15 L29 15 L29 8', right: 'M29 8 L34 9' },
   };
+  /** The collars (v2 ticket 07): the neck as the round one, with the collar on it. */
+  const COLLARS: Record<string, string> = {
+    shirt: 'M19.5 8 L17 14 L22.5 12.5 L24 10.5 L25.5 12.5 L31 14 L28.5 8 M24 12.5 L24 36',
+    mandarin: 'M19.5 8 L20 4.5 Q24 7 28 4.5 L28.5 8',
+    'peter-pan': 'M19.5 8 C14.5 10 16 16.5 20.5 15.5 Q24 14.5 24 11 Q24 14.5 27.5 15.5 C32 16.5 33.5 10 28.5 8',
+  };
   /** The left sleeve, from the shoulder to the underarm; the right one is its mirror image. */
   const SLEEVES: Record<string, string> = {
     sleeveless: 'M14 9 Q18 14 14 19',
@@ -20,11 +26,13 @@ of the detail. It is decoration: the name of the detail is the text next to it.
     'three-quarter': 'M14 9 L6 14 L5 27 L8.5 27.5 L11 18 L14 17.5',
     long: 'M14 9 L6 14 L4 33 L8 34 L11 19 L14 18',
     puff: 'M14 9 C8 6 4 12 6.5 16 L10 18 L14 17',
+    cuff: 'M14 9 L6 14 L4 33 L8 34 L11 19 L14 18 M4.6 29.5 L8.8 30.5',
   };
 
   const neckline = $derived(id.startsWith('neckline-') ? id.slice('neckline-'.length) : 'round');
   const sleeve = $derived(id.startsWith('sleeve-') ? id.slice('sleeve-'.length) : 'short');
   const neck = $derived(NECKS[neckline] ?? NECKS.round);
+  const collar = $derived(id.startsWith('collar-') ? COLLARS[id.slice('collar-'.length)] : undefined);
   const arm = $derived(SLEEVES[sleeve] ?? SLEEVES.short);
 </script>
 
@@ -33,6 +41,7 @@ of the detail. It is decoration: the name of the detail is the text next to it.
   <path d={neck.left} />
   <path d={neck.neck} />
   <path d={neck.right} />
+  {#if collar}<path d={collar} />{/if}
   <path d={arm} />
   <path d={arm} transform="translate(48 0) scale(-1 1)" />
 </svg>
