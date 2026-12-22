@@ -686,30 +686,35 @@ impl View<'_> {
             let Some((key, edge)) = name.split_once('.') else {
                 continue;
             };
-            let Some(index) = self.drafted_index(key) else {
+            // The piece of the key, and its mirror twin.
+            let Some(first) = self.drafted_index(key) else {
                 continue;
             };
-            let piece = &pieces[index];
-            let Some(def) = self.piece_def(piece) else {
-                continue;
-            };
-            let Some(edge) = def.edges.iter().find(|e| e.name == edge) else {
-                continue;
-            };
-            let (mut a, mut b) = (
-                def.outline[edge.from].point.clone(),
-                def.outline[edge.to].point.clone(),
-            );
-            if piece.mirror {
-                std::mem::swap(&mut a, &mut b);
-            }
-            let n = piece.points.len();
-            let index_of = |name: &str| piece.points.iter().position(|p| p.0 == name);
-            if let (Some(from), Some(to)) = (index_of(&a), index_of(&b)) {
-                let mut i = from;
-                while i != to {
-                    out.insert((index, piece.points[i].0.clone()));
-                    i = (i + 1) % n;
+            for (index, piece) in pieces.iter().enumerate() {
+                if index != first && piece.piece != key {
+                    continue;
+                }
+                let Some(def) = self.piece_def(piece) else {
+                    continue;
+                };
+                let Some(edge) = def.edges.iter().find(|e| e.name == edge) else {
+                    continue;
+                };
+                let (mut a, mut b) = (
+                    def.outline[edge.from].point.clone(),
+                    def.outline[edge.to].point.clone(),
+                );
+                if piece.mirror {
+                    std::mem::swap(&mut a, &mut b);
+                }
+                let n = piece.points.len();
+                let index_of = |name: &str| piece.points.iter().position(|p| p.0 == name);
+                if let (Some(from), Some(to)) = (index_of(&a), index_of(&b)) {
+                    let mut i = from;
+                    while i != to {
+                        out.insert((index, piece.points[i].0.clone()));
+                        i = (i + 1) % n;
+                    }
                 }
             }
         }

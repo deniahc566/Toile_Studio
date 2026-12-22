@@ -217,3 +217,21 @@ fn a_detached_design_has_no_tech_pack() {
     assert!(matches!(error, TechPackError::Detached { .. }), "{error:?}");
     assert_eq!(error.message().key, "techPack.detached");
 }
+
+#[test]
+fn every_point_of_measure_of_a_flat_has_its_key() {
+    let mut used = std::collections::BTreeSet::new();
+    for (id, _) in crate::flat::BUILT_IN {
+        let flat = crate::flat::flat(id).unwrap();
+        let variants = flat.open.iter().chain(flat.closed.iter());
+        for measure in flat
+            .measures
+            .iter()
+            .chain(variants.flat_map(|v| &v.measures))
+        {
+            used.insert(format!("pom.{}", measure.name));
+        }
+    }
+    let keys: std::collections::BTreeSet<_> = POINT_KEYS.iter().map(|k| (*k).to_owned()).collect();
+    assert_eq!(used, keys);
+}

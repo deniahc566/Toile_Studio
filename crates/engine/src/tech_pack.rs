@@ -38,6 +38,37 @@ use crate::trim::TrimSpec;
 /// The keys of the messages of the tech pack ([`TechPackError::message`]).
 pub(crate) const TECH_PACK_KEYS: &[&str] = &["techPack.detached", "techPack.failed"];
 
+/// The names of the points of measure that the flat files can use: the app has the text of each
+/// (`pom.<name>`). A new flat file with a new point adds its key here.
+pub(crate) const POINT_KEYS: &[&str] = &[
+    "pom.chestWidth",
+    "pom.shoulderWidth",
+    "pom.neckWidth",
+    "pom.frontNeckDrop",
+    "pom.backNeckDrop",
+    "pom.armhole",
+    "pom.bodyLength",
+    "pom.hemWidth",
+    "pom.yokeHeight",
+    "pom.waistWidth",
+    "pom.waistRelaxed",
+    "pom.waistStretched",
+    "pom.waistbandHeight",
+    "pom.hipWidth",
+    "pom.hipDrop",
+    "pom.skirtLength",
+    "pom.sleeveLength",
+    "pom.upperSleeve",
+    "pom.sleeveOpening",
+    "pom.cuffHeight",
+    "pom.cuffLength",
+    "pom.bandWidth",
+    "pom.collarHeight",
+    "pom.standHeight",
+    "pom.collarWidth",
+    "pom.collarPoint",
+];
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TechPack {
@@ -105,6 +136,7 @@ pub struct TechPackPiece {
     pub on_fold: bool,
     /// An index into [`TechPack::fabrics`].
     pub fabric: usize,
+    /// The darts of one cut piece.
     pub darts: usize,
     /// The seam allowance of each edge, mm, in the order of the outline. The fold has none.
     pub edges: Vec<TechPackEdge>,
@@ -589,7 +621,8 @@ fn piece_list(
                 mirrored: false,
                 on_fold: dp.fold.is_some(),
                 fabric,
-                darts: dp.darts.len(),
+                // A piece on the fold has the darts of its half twice.
+                darts: dp.darts.len() * if dp.fold.is_some() { 2 } else { 1 },
                 edges: edges_of(merged, dp),
             }),
         }
