@@ -13,10 +13,11 @@ use toile_avatar::Measurements;
 
 use super::expr::{EvalError, Expr};
 use super::{
-    CurveDef, Node, OptionKind, PieceDef, PlacementDef, Quantity, SourceRef, Template,
+    CurveDef, MarkLine, Node, OptionKind, PieceDef, PlacementDef, Quantity, SourceRef, Template,
     TemplateError, TemplateErrorKind, TrimDefKind, error, span,
 };
 use crate::geometry::{Point, cubic_length};
+use crate::piece::PleatKind;
 use crate::placement::Placement;
 use crate::trim::{ButtonRow, TrimSpec};
 
@@ -129,6 +130,8 @@ pub struct DraftedPiece {
     pub cut: u32,
     /// The layer of a new piece ([`super::PieceDef::layer`]).
     pub layer: u32,
+    /// The mesh edge length of a new piece, mm ([`super::PieceDef::mesh_edge`]).
+    pub mesh_edge: Option<f64>,
     /// The outline points with their template names, in outline order.
     pub points: Vec<(String, Point)>,
     /// For each segment (from point i to point i + 1, the last to the first): the two handles of
@@ -138,6 +141,8 @@ pub struct DraftedPiece {
     pub fold: Option<usize>,
     /// The darts: the indices of the start, apex and end points, in outline order.
     pub darts: Vec<[usize; 3]>,
+    /// The pleats (v2 ticket 18): their fold lines' length in mm, their points by index.
+    pub pleats: Vec<DraftedPleat>,
     /// The seam allowance of the piece, mm, and of single segments (by index).
     pub allowance: f64,
     pub segment_allowances: Vec<(usize, f64)>,
@@ -148,9 +153,20 @@ pub struct DraftedPiece {
     /// The library fabric (a preset key).
     pub fabric: Option<String>,
     pub placement: Option<Placement>,
+    /// Internal lines, as points (v2 ticket 18: where a pocket goes).
+    pub lines: Vec<Vec<Point>>,
     /// Where the template's origin (x = 0, y = 0) is on this laid out piece, mm: a point minus
     /// this is the point in the template's frame (v2 ticket 08: how a handle's edge moves).
     pub origin: Point,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DraftedPleat {
+    pub kind: PleatKind,
+    /// Indices into the outline points, in outline order.
+    pub points: Vec<usize>,
+    pub length: f64,
+    pub reverse: bool,
 }
 
 /// One side of a drafted seam: the span of a piece's outline from point index `from` to `to` in
@@ -415,7 +431,8 @@ impl Template {
                 Node::Edge(p, e) => {
                     let piece = &self.pieces[p];
                     let edge = &piece.edges[e];
-                    // The length that is sewn: a dart's two legs on the edge are not part of it.
+                    // The length that is sewn: a dart's two legs on the edge and the layers of a
+                    // pleat underneath (v2 ticket 18) are not part of it.
                     let mut length = 0.0;
                     for index in span(edge.from, edge.to, piece.outline.len())
                         .into_iter()
@@ -458,6 +475,7 @@ impl Template {
                 )?);
             }
         }
+        self.build_marks(&state, &mut pieces, &at)?;
         layout(&mut pieces);
         let mut trims = self.build_trims(&state, &pieces, &at)?;
         let seams = self.build_seams(&state, &mut pieces, &at, &mut trims)?;
@@ -697,6 +715,28 @@ impl Template {
                 }
             }
         }
+        let mut pleats = Vec::with_capacity(piece.pleats.len());
+        for (i, pleat) in piece.pleats.iter().enumerate() {
+            let at_length = format!("{at}.pleats[{i}].length");
+            let length = state.eval(&pleat.length, &at_length)?;
+            let [low, high] = crate::piece::PLEAT_LENGTH;
+            if !(low..=high).contains(&(length * 10.0)) {
+                return Err(error(
+                    at_length,
+                    TemplateErrorKind::Invalid(format!(
+                        "a pleat is from {} to {} cm long (it is {length:.2})",
+                        low / 10.0,
+                        high / 10.0
+                    )),
+                ));
+            }
+            pleats.push(DraftedPleat {
+                kind: pleat.kind,
+                points: pleat.points.clone(),
+                length: length * 10.0,
+                reverse: pleat.reverse,
+            });
+        }
         let mut drafted = DraftedPiece {
             origin: Point::default(),
             key: key.to_owned(),
@@ -704,13 +744,16 @@ impl Template {
             mirror: false,
             cut: piece.cut,
             layer: piece.layer,
+            mesh_edge: piece.mesh_edge.map(|h| h * 10.0),
             points,
             curves,
             fold: piece.fold,
             darts: piece.darts.clone(),
+            pleats,
             allowance: piece.allowance * 10.0,
             segment_allowances,
             notches,
+            lines: Vec::new(),
             grain: piece.grain,
             fabric: piece.fabric.clone().or_else(|| self.fabric.clone()),
             placement: match placement {
@@ -742,6 +785,87 @@ impl Template {
             mirror_piece(&mut drafted);
         }
         Ok(drafted)
+    }
+
+    /// The marks inside the pieces (v2 ticket 18). The pieces are in their own frames, in cm,
+    /// the mirrored copies mirrored already.
+    fn build_marks(
+        &self,
+        state: &State,
+        pieces: &mut [DraftedPiece],
+        at: &[Option<usize>],
+    ) -> Result<(), TemplateError> {
+        for (i, mark) in self.marks.iter().enumerate() {
+            let Some(first) = at[mark.piece] else {
+                continue;
+            };
+            let piece = &mut pieces[first + mark.copy];
+            let mirror = piece.mirror;
+            let flip = |p: Point| Point::new(if mirror { -p.x } else { p.x }, p.y);
+            match &mark.line {
+                MarkLine::Through(points) => {
+                    let line = points.iter().map(|&p| flip(state.point(p))).collect();
+                    piece.lines.push(line);
+                }
+                MarkLine::Edge {
+                    edge,
+                    from,
+                    to,
+                    inset,
+                    notches,
+                } => {
+                    let def = &self.pieces[mark.piece];
+                    let edge = &def.edges[*edge];
+                    let here = format!("marks[{i}]");
+                    let from = state.eval(from, &format!("{here}.from"))?;
+                    let to = state.eval(to, &format!("{here}.to"))?;
+                    let inset = inset
+                        .as_ref()
+                        .map(|q| state.eval(q, &format!("{here}.inset")))
+                        .transpose()?;
+                    let n = def.outline.len();
+                    let (start, end) = if mirror {
+                        let image = |i: usize| if i == 0 { 0 } else { n - i };
+                        (image(edge.to), image(edge.from))
+                    } else {
+                        (edge.from, edge.to)
+                    };
+                    let path = sampled(piece, start, end, mirror);
+                    let length = path.last().map_or(0.0, |&(_, at)| at);
+                    if !(from >= 0.0 && to > from + 0.5 && to <= length) {
+                        return Err(error(
+                            here,
+                            TemplateErrorKind::Invalid(format!(
+                                "{from:.2} to {to:.2} cm is not on the edge '{}' ({length:.2} cm)",
+                                edge.name
+                            )),
+                        ));
+                    }
+                    if *notches {
+                        for distance in [from, to] {
+                            // A mirrored outline runs the other way.
+                            let along = if mirror { length - distance } else { distance };
+                            piece.notches.push(notch_at(piece, start, end, along));
+                        }
+                    }
+                    if let Some(inset) = inset {
+                        // The outline is clockwise: inside is to the right of its direction, so
+                        // to the left where the path runs backward.
+                        let side = if mirror { -inset } else { inset };
+                        let steps = ((to - from) / 1.5).ceil().max(1.0) as usize;
+                        let line = (0..=steps)
+                            .map(|k| {
+                                let s = from + (to - from) * k as f64 / steps as f64;
+                                let (p, along) = sample(&path, s);
+                                Point::new(p.x - along.y * side, p.y + along.x * side)
+                            })
+                            .collect();
+                        piece.lines.push(line);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// An edge of a cut piece as a span of its drafted piece. `first`: where the copies of its
@@ -877,7 +1001,9 @@ impl Template {
         for (i, seam) in self.seams.iter().enumerate() {
             let parts = |s: &super::SideDef| -> Vec<super::SideDef> {
                 let split = self.splits.iter().find(|split| {
-                    split.piece == s.piece && split.edge == s.edge && state.holds(&split.when)
+                    split.piece == s.piece
+                        && split.edge == s.edge
+                        && split.when.as_ref().is_none_or(|when| state.holds(when))
                 });
                 let Some(split) = split else {
                     return vec![s.clone()];
@@ -886,6 +1012,8 @@ impl Template {
                     .parts
                     .iter()
                     .map(|p| super::SideDef {
+                        // A part of the same piece is on the copy that the seam names.
+                        copy: if p.piece == s.piece { s.copy } else { p.copy },
                         mirrored: s.mirrored,
                         reverse: s.reverse,
                         ..p.clone()
@@ -1065,6 +1193,70 @@ fn segment_length(piece: &DraftedPiece, index: usize) -> f64 {
     }
 }
 
+/// The span of a piece's outline from point `from` to point `to` as points with their distance
+/// along it; `backward`: from `to` to `from`.
+fn sampled(piece: &DraftedPiece, from: usize, to: usize, backward: bool) -> Vec<(Point, f64)> {
+    const PARTS: usize = 32;
+    let n = piece.points.len();
+    let mut points = Vec::new();
+    for i in span(from, to, n) {
+        let (a, b) = (piece.points[i].1, piece.points[(i + 1) % n].1);
+        for k in 0..=PARTS {
+            let t = k as f64 / PARTS as f64;
+            points.push(match piece.curves[i] {
+                None => between(a, b, t),
+                Some((c1, c2)) => {
+                    let (p, q, r) = (between(a, c1, t), between(c1, c2, t), between(c2, b, t));
+                    between(between(p, q, t), between(q, r, t), t)
+                }
+            });
+        }
+    }
+    points.dedup_by(|a, b| a.distance(*b) < 1e-9);
+    if backward {
+        points.reverse();
+    }
+    let mut walked = 0.0;
+    let mut last = points.first().copied().unwrap_or_default();
+    points
+        .into_iter()
+        .map(|p| {
+            walked += last.distance(p);
+            last = p;
+            (p, walked)
+        })
+        .collect()
+}
+
+/// The point at `s` along a sampled path, and the unit direction there.
+fn sample(path: &[(Point, f64)], s: f64) -> (Point, Point) {
+    let i = path
+        .partition_point(|&(_, at)| at < s)
+        .clamp(1, path.len() - 1);
+    let ((a, at_a), (b, at_b)) = (path[i - 1], path[i]);
+    let length = a.distance(b);
+    let along = Point::new((b.x - a.x) / length, (b.y - a.y) / length);
+    (
+        between(a, b, ((s - at_a) / (at_b - at_a)).clamp(0.0, 1.0)),
+        along,
+    )
+}
+
+/// The notch `distance` along the span from point `from` to point `to`: its segment and the
+/// fraction of the segment's length.
+fn notch_at(piece: &DraftedPiece, from: usize, to: usize, distance: f64) -> (usize, f64) {
+    let segments = span(from, to, piece.points.len());
+    let mut walked = 0.0;
+    for &i in &segments {
+        let length = segment_length(piece, i);
+        if distance <= walked + length {
+            return (i, ((distance - walked) / length).clamp(0.0, 1.0));
+        }
+        walked += length;
+    }
+    (*segments.last().expect("a span has a segment"), 1.0)
+}
+
 fn between(a: Point, b: Point, t: f64) -> Point {
     Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
 }
@@ -1130,6 +1322,9 @@ fn split_at(piece: &mut DraftedPiece, side: DraftedSide, distance: f64) -> (usiz
     for dart in &mut piece.darts {
         dart.iter_mut().for_each(shift);
     }
+    for pleat in &mut piece.pleats {
+        pleat.points.iter_mut().for_each(shift);
+    }
     for (s, _) in &mut piece.segment_allowances {
         shift(s);
     }
@@ -1156,6 +1351,7 @@ fn on_dart_leg(piece: &PieceDef, index: usize) -> bool {
         .darts
         .iter()
         .any(|[start, apex, _]| index == *start || index == *apex)
+        || piece.pleats.iter().any(|p| p.intake().contains(&index))
 }
 
 /// The source of the chosen entry of a table, if it has its own.
@@ -1208,10 +1404,19 @@ fn mirror_piece(piece: &mut DraftedPiece) {
         *segment = n - 1 - *segment;
         *fraction = 1.0 - *fraction;
     }
+    for p in piece.lines.iter_mut().flatten() {
+        *p = flip(*p);
+    }
     for dart in &mut piece.darts {
         // The other way round: the image of the end starts it.
         let [start, apex, end] = *dart;
         *dart = [image(end), image(apex), image(start)];
+    }
+    for pleat in &mut piece.pleats {
+        // The other way round too. A knife pleat's `reverse` is about the outline's direction,
+        // so it flips; a box pleat reads the same both ways.
+        pleat.points = pleat.points.iter().rev().map(|&i| image(i)).collect();
+        pleat.reverse ^= pleat.kind == PleatKind::Knife;
     }
     piece.grain = -piece.grain + 0.0;
     piece.mirror = true;
@@ -1259,6 +1464,9 @@ fn layout(pieces: &mut [DraftedPiece]) {
             shift(a);
             shift(b);
         }
+        for p in piece.lines.iter_mut().flatten() {
+            shift(p);
+        }
         piece.origin = delta;
         cursor += max.x - min.x + LAYOUT_GAP;
     }
@@ -1268,6 +1476,9 @@ fn layout(pieces: &mut [DraftedPiece]) {
 fn scale(piece: &mut DraftedPiece, factor: f64) {
     let s = |p: &mut Point| *p = Point::new(p.x * factor, p.y * factor);
     s(&mut piece.origin);
+    for p in piece.lines.iter_mut().flatten() {
+        s(p);
+    }
     for (_, p) in &mut piece.points {
         s(p);
     }

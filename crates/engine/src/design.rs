@@ -888,6 +888,41 @@ impl Project {
 }
 
 impl Engine {
+    /// The stitched pocket marks of a piece (v2 ticket 18): the internal lines of a piece of a
+    /// design with a detail that stitches its marks, as points, with the thread's color. The 3D
+    /// view draws a patch pocket and the opening of an in-seam pocket so: nothing is sewn to the
+    /// inside of a piece, so no trim can hold these lines. Also for a detached design (its pattern
+    /// was edited): then every internal line of its pieces shows.
+    pub fn mark_stitches(&self, piece: PieceId) -> Option<(Vec<Vec<Point>>, [u8; 3])> {
+        let project = self.project.as_ref()?;
+        let design = project
+            .designs
+            .iter()
+            .find(|d| d.pieces.iter().any(|dp| dp.piece == piece))?;
+        let both =
+            design.recipe.as_ref()?.details.iter().find_map(|applied| {
+                match detail_def(&applied.id)?.stitched_marks()? {
+                    "both" => Some(true),
+                    _ => Some(false),
+                }
+            })?;
+        let piece = project.piece(piece)?;
+        let mut lines = piece.internal_polylines(0.2);
+        if lines.is_empty() {
+            return None;
+        }
+        if let Some(mirror) = piece.mirror().filter(|_| both) {
+            let images: Vec<Vec<Point>> = lines
+                .iter()
+                .map(|line| line.iter().map(|&p| mirror.point(p)).collect())
+                .collect();
+            lines.extend(images);
+        }
+        Some((lines, project.thread_color(piece)))
+    }
+}
+
+impl Engine {
     /// True if the app must ask before `command` (v2 ticket 15): it would take a live design off
     /// its template (or delete it), or it draws a new piece while a design follows its template.
     /// Changes nothing: it tries the command on a copy (cheap: the pieces are shared). False for a

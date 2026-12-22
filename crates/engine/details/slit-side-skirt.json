@@ -1,0 +1,169 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "slit-side-skirt",
+  "version": 1,
+  "attach": "side",
+  "for": [
+    "a-line-skirt"
+  ],
+  "options": [
+    {
+      "name": "slitLength",
+      "min": 8,
+      "max": "max(8, hemLength - max(hipDepth + 2, 26))",
+      "default": "min(15, max(8, hemLength - max(hipDepth + 2, 26)))",
+      "step": 0.5,
+      "handle": {
+        "edge": [
+          "skirtFront.slit",
+          "skirtFrontElastic.slit"
+        ],
+        "at": 0
+      }
+    }
+  ],
+  "points": [
+    {
+      "name": "SlS",
+      "x": "hipQuarter + (hemQuarter - hipQuarter) * (max(hipDepth + 1, hemLength - slitLength) - hipDepth) / (hemLength - hipDepth) + pleatSpread",
+      "y": "max(hipDepth + 1, hemLength - slitLength)",
+      "source": {
+        "ref": "assumed",
+        "note": "the top of the slit on the side line, below the hip; the default 15 cm is assumed"
+      }
+    }
+  ],
+  "splice": [
+    {
+      "piece": "skirtFront",
+      "edge": "side",
+      "through": [
+        "Hp",
+        "SlS"
+      ],
+      "edges": {
+        "sideSewn": [
+          "Ws",
+          "SlS"
+        ],
+        "slit": [
+          "SlS",
+          "Hm"
+        ]
+      },
+      "edgeAllowances": {
+        "slit": 2.5
+      }
+    },
+    {
+      "piece": "skirtBack",
+      "edge": "side",
+      "through": [
+        "Hp",
+        "SlS"
+      ],
+      "edges": {
+        "sideSewn": [
+          "Ws",
+          "SlS"
+        ],
+        "slit": [
+          "SlS",
+          "Hm"
+        ]
+      },
+      "edgeAllowances": {
+        "slit": 2.5
+      }
+    },
+    {
+      "piece": "skirtFrontElastic",
+      "edge": "side",
+      "through": [
+        "Hp",
+        "SlS"
+      ],
+      "edges": {
+        "sideSewn": [
+          "Gs",
+          "SlS"
+        ],
+        "slit": [
+          "SlS",
+          "Hm"
+        ]
+      },
+      "edgeAllowances": {
+        "slit": 2.5
+      }
+    },
+    {
+      "piece": "skirtBackElastic",
+      "edge": "side",
+      "through": [
+        "Hp",
+        "SlS"
+      ],
+      "edges": {
+        "sideSewn": [
+          "Gs",
+          "SlS"
+        ],
+        "slit": [
+          "SlS",
+          "Hm"
+        ]
+      },
+      "edgeAllowances": {
+        "slit": 2.5
+      }
+    }
+  ],
+  "splits": [
+    {
+      "edge": "skirtFront.side",
+      "parts": [
+        "skirtFront.sideSewn"
+      ]
+    },
+    {
+      "edge": "skirtBackRight.side",
+      "parts": [
+        "skirtBackRight.sideSewn"
+      ]
+    },
+    {
+      "edge": "skirtFrontElastic.side",
+      "parts": [
+        "skirtFrontElastic.sideSewn"
+      ]
+    },
+    {
+      "edge": "skirtBackElastic.side",
+      "parts": [
+        "skirtBackElastic.sideSewn"
+      ]
+    }
+  ],
+  "trims": [
+    {
+      "key": "slitStitch",
+      "kind": "topstitch",
+      "on": [
+        "skirtFront.slit",
+        "skirtBackRight.slit",
+        "skirtBackLeft.slit",
+        "skirtFrontElastic.slit",
+        "skirtBackElastic.slit"
+      ],
+      "start": true,
+      "offset": 1.7,
+      "rows": 1,
+      "source": {
+        "ref": "assumed",
+        "note": "one row along the folded allowance of the slit"
+      }
+    }
+  ]
+}

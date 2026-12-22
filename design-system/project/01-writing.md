@@ -459,3 +459,16 @@ No Vietnamese source was checked: the user should review them. "(?)" marks a ter
 | Closed with buttons, not sewn | Cài cúc, không may | plain words |
 | Planned ease (of a seam) | Độ cầm định trước | "độ cầm" for ease in a seam (?) |
 | Stitch line (its length) | Đường diễu | the word of the trims (ticket 17) |
+
+### Terms added for v2 ticket 18: pockets, ruffles, pleats and slits (2026-12-22)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| side slit; slit length | xẻ tà hai bên; dài xẻ tà | the trade word; no source checked |
+| ruffle; ruffle neck; ruffle sleeve | bèo nhún; cổ bèo; tay bèo | the trade words; no source checked |
+| ruffle height; ruffle fullness | cao bèo; độ nhún | plain words |
+| patch pocket; in-seam pocket; chest pocket | túi đắp; túi sườn; túi ngực | the trade words; no source checked |
+| pocket mouth; pocket bag | miệng túi; lót túi | the trade words; no source checked |
+| knife pleat; box pleat; pleat depth; fold line | xếp ly một chiều; ly hộp; sâu ly; đường ly | the trade words; no source checked |

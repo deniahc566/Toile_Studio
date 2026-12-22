@@ -2,6 +2,7 @@
 //! edit changed what the template makes.
 
 use super::darts::Dart;
+use super::pleats::Pleat;
 use super::{
     Allowance, Curve, Grainline, Notch, OutlineSegment, Piece, check_polygon, polygon_area,
 };
@@ -61,7 +62,9 @@ impl Piece {
             internal_lines: Vec::new(),
             notches,
             grainline: Grainline::default(),
-            mesh_edge_length: crate::mesh_edge::DEFAULT_MESH_EDGE_LENGTH,
+            mesh_edge_length: drafted
+                .mesh_edge
+                .unwrap_or(crate::mesh_edge::DEFAULT_MESH_EDGE_LENGTH),
             placement: drafted.placement.clone(),
             fold: drafted.fold.map(|i| point_ids[i]),
             allowance: Allowance::default(),
@@ -75,6 +78,18 @@ impl Piece {
             .darts
             .iter()
             .map(|dart| Dart::new(ids.dart(), dart.map(|i| point_ids[i])))
+            .collect();
+        for line in &drafted.lines {
+            let points: Vec<PointId> = line.iter().map(|_| ids.point()).collect();
+            piece.add_internal_line(ids.line(), line, &points)?;
+        }
+        piece.pleats = drafted
+            .pleats
+            .iter()
+            .map(|pleat| {
+                let points = pleat.points.iter().map(|&i| point_ids[i]).collect();
+                Pleat::new(ids.pleat(), pleat.kind, points, pleat.length, pleat.reverse)
+            })
             .collect();
         piece.set_allowance_width(drafted.allowance);
         for &(segment, width) in &drafted.segment_allowances {

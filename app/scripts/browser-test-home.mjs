@@ -588,6 +588,8 @@ export async function homeChecks(h) {
     const scrolled = () => page.evaluate(() => [...document.querySelectorAll('.library, .library *')].reduce((sum, el) => sum + el.scrollTop, 0));
     await resize(page, { width: 1280, height: 560 });
     await settled(page);
+    // The list is longer than the window: the item that the finger takes must be on screen.
+    await item('sleeve-cap').scrollIntoViewIfNeeded();
     const start = await centreOf(item('sleeve-cap'));
     const before = await scrolled();
     await dragAs(page, 'touch', start, [start[0] + 4, start[1] - 150], 10);
@@ -607,8 +609,9 @@ export async function homeChecks(h) {
     await rail.getByRole('radio', { name: 'Details' }).click();
     const panel = page.locator('.library .panel');
     const names = async (group) => (await panel.getByRole('region', { name: group }).locator('[data-detail]').allInnerTexts()).map((x) => x.trim());
-    assert.deepEqual(await names('Necklines'), ['Round neck', 'V neck', 'Boat neck', 'Square neck', 'Mandarin collar']);
-    assert.deepEqual(await names('Sleeves'), ['Sleeveless', 'Cap sleeve', 'Short sleeve', 'Three-quarter sleeve', 'Long sleeve', 'Puff sleeve', 'Cuffed sleeve']);
+    assert.deepEqual(await names('Necklines'), ['Round neck', 'V neck', 'Boat neck', 'Square neck', 'Ruffle neck', 'Mandarin collar']); // v2 ticket 18: the ruffle
+    assert.deepEqual(await names('Sleeves'), ['Sleeveless', 'Cap sleeve', 'Short sleeve', 'Three-quarter sleeve', 'Long sleeve', 'Puff sleeve', 'Cuffed sleeve', 'Ruffle sleeve']);
+    assert.deepEqual(await names('Chest pocket'), ['Chest pocket']); // v2 ticket 18
     const pressed = async (name) => (await panel.getByRole('button', { name, exact: true }).getAttribute('aria-pressed')) === 'true';
     assert.ok((await pressed('Round neck')) && (await pressed('Short sleeve')));
     // The design's main options are in the row; the options of its details are in the More menu.

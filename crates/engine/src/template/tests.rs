@@ -593,19 +593,31 @@ fn every_built_in_detail_fits_the_t_shirt_and_only_where_it_attaches() {
     let t = template("t-shirt").unwrap();
     let fitting = offered(t);
     // Without the Peter Pan collar, which is not in the list yet (v2 ticket 21).
-    assert_eq!(fitting["neckline"].len(), 5);
-    assert_eq!(fitting["armhole"].len(), 7);
+    assert_eq!(fitting["neckline"].len(), 6);
+    assert_eq!(fitting["armhole"].len(), 8);
     // All but the shirt collar, which needs a button front (v2 ticket 07).
     assert!(!t.offers(detail("collar-shirt").unwrap()));
-    for d in details().iter().filter(|d| d.id != "collar-shirt") {
+    // And without the details of v2 ticket 18 that are for other templates (`EXTRAS`).
+    let elsewhere = |id: &str| {
+        EXTRAS
+            .iter()
+            .any(|(extra, fitting)| *extra == id && !fitting.contains(&"t-shirt"))
+    };
+    for d in details()
+        .iter()
+        .filter(|d| d.id != "collar-shirt" && !elsewhere(&d.id))
+    {
         assert!(t.offers(d), "{}", d.id);
         // Starts and defaults of every option are in their ranges (they draft).
         shirt(&[d.id.as_str()], &Measurements::DEFAULT, &BTreeMap::new());
     }
     // The template's starts are details that exist and fit.
     for attach in &t.attach {
-        let start = attach.start.as_deref().unwrap();
-        assert_eq!(detail(start).unwrap().attach, attach.kind);
+        match attach.start.as_deref() {
+            Some(start) => assert_eq!(detail(start).unwrap().attach, attach.kind),
+            // A pocket is optional: a new design has none (v2 ticket 18).
+            None => assert_eq!(attach.kind, "chestPocket"),
+        }
     }
     // A template without the attach point, or without the edges a sleeve needs, is not offered.
     let bare = load(small(json!([]))).unwrap();
@@ -763,6 +775,26 @@ fn sewn_length(drafted: &Drafted, side: &DraftedSide) -> f64 {
     span(side.from, side.to, n)
         .into_iter()
         .filter(|i| !piece.darts.iter().any(|[s, a, _]| i == s || i == a))
+        // The two layers under each knife pleat (v2 ticket 18): `Q F M P` sews `F M P` under the
+        // rest, the reverse `P M F Q` sews `P M F`; a box pleat is two knife pleats.
+        .filter(|i| {
+            !piece.pleats.iter().any(|pleat| {
+                let under = |p: &[usize], forward: bool| {
+                    if forward {
+                        [p[1], p[2]].contains(i)
+                    } else {
+                        [p[0], p[1]].contains(i)
+                    }
+                };
+                match pleat.points.len() {
+                    4 => under(&pleat.points, !pleat.reverse),
+                    _ => {
+                        under(&pleat.points[..4], pleat.reverse)
+                            || under(&pleat.points[3..], !pleat.reverse)
+                    }
+                }
+            })
+        })
         .map(|i| {
             let (a, b) = (piece.points[i].1, piece.points[(i + 1) % n].1);
             match piece.curves[i] {
@@ -1089,7 +1121,7 @@ fn the_shift_dress_takes_every_neckline_and_sleeve_at_s_to_xl_and_at_the_ends() 
         details().iter().filter(fits).collect()
     };
     let (necklines, sleeves) = (ids("neckline"), ids("armhole"));
-    assert_eq!((necklines.len(), sleeves.len()), (6, 7));
+    assert_eq!((necklines.len(), sleeves.len()), (7, 8));
     for neckline in &necklines {
         for sleeve in &sleeves {
             let merged = dress.with_details(&[neckline, sleeve]).unwrap();
@@ -1362,4 +1394,175 @@ fn a_collar_is_as_long_as_the_neckline_and_is_cut_two_times() {
         .find(|t| t.key == "collarButton")
         .unwrap();
     assert_eq!(button.places.len(), 1);
+}
+
+/// The details of v2 ticket 18 and the templates that offer each one. A new one is a line here.
+const EXTRAS: [(&str, &[&str]); 14] = [
+    ("slit-side-skirt", &["a-line-skirt"]),
+    ("slit-side-dress", &["shift-dress"]),
+    ("ruffle-hem-skirt", &["a-line-skirt"]),
+    ("ruffle-hem-dress", &["shift-dress"]),
+    ("neckline-ruffle", &["t-shirt", "shift-dress"]),
+    ("sleeve-ruffle", &["t-shirt", "shift-dress"]),
+    ("pocket-chest-t-shirt", &["t-shirt"]),
+    ("pocket-chest-shirt", &["shirt"]),
+    ("pocket-inseam-skirt", &["a-line-skirt"]),
+    ("pocket-inseam-dress", &["shift-dress"]),
+    ("pocket-patch-skirt", &["a-line-skirt"]),
+    ("pocket-patch-dress", &["shift-dress"]),
+    ("pleats-knife-skirt", &["a-line-skirt"]),
+    ("pleats-box-skirt", &["a-line-skirt"]),
+];
+
+/// The template with its start details, and `extra` instead of the start at its attach point.
+fn with_extra(id: &str, extra: Option<&str>) -> Template {
+    let t = template(id).unwrap();
+    let extra = extra.map(|extra| detail(extra).unwrap());
+    let mut all: Vec<&Detail> = t
+        .attach
+        .iter()
+        .filter(|a| extra.is_none_or(|extra| a.kind != extra.attach))
+        .filter_map(|a| a.start.as_deref())
+        .map(|start| detail(start).unwrap())
+        .collect();
+    all.extend(extra);
+    t.with_details(&all).unwrap()
+}
+
+#[test]
+fn each_extra_detail_is_offered_only_where_it_fits() {
+    for (extra, fitting) in EXTRAS {
+        for t in templates() {
+            let offers = t.offers(detail(extra).unwrap());
+            assert_eq!(offers, fitting.contains(&t.id.as_str()), "{} {extra}", t.id);
+        }
+    }
+}
+
+#[test]
+fn each_extra_detail_drafts_at_s_to_xl_and_at_the_ends() {
+    for (extra, fitting) in EXTRAS {
+        for &id in fitting {
+            let merged = with_extra(id, Some(extra));
+            let choices: &[&[(&str, &str)]] = match id {
+                "a-line-skirt" => &[&[("waistFinish", "zip")], &[("waistFinish", "elastic")]],
+                _ => &[&[]],
+            };
+            for (name, measurements) in both_bodies(&merged) {
+                for chosen in choices {
+                    for mut options in lengths(&merged, &measurements) {
+                        options.extend(chosen.iter().map(|(o, c)| choice(o, c)));
+                        let at = format!("{id} {extra} {options:?} {name}");
+                        let drafted = merged
+                            .draft(&measurements, &options)
+                            .unwrap_or_else(|e| panic!("{at}: {e}"));
+                        check_dress(&drafted, &at);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_side_slit_leaves_the_bottom_of_the_side_seam_open() {
+    let m = size_chart("vn-women").unwrap().measurements("M").unwrap();
+    for (id, extra, finish) in [
+        ("a-line-skirt", "slit-side-skirt", Some("zip")),
+        ("a-line-skirt", "slit-side-skirt", Some("elastic")),
+        ("shift-dress", "slit-side-dress", None),
+    ] {
+        let merged = with_extra(id, Some(extra));
+        let mut options = BTreeMap::new();
+        if let Some(finish) = finish {
+            options.extend([choice("waistFinish", finish)]);
+        }
+        let whole = with_extra(id, None).draft(&m, &options).unwrap();
+        options.insert("slitLength".into(), OptionValue::Number(20.0));
+        let drafted = merged.draft(&m, &options).unwrap();
+        assert_eq!(drafted.pieces.len(), whole.pieces.len(), "{id}");
+        assert_eq!(drafted.seams.len(), whole.seams.len(), "{id}");
+        // Each side seam of the skirt is shorter by the slit: the two sides by the same.
+        let sewn = |d: &Drafted| -> Vec<f64> {
+            d.seams
+                .iter()
+                .filter(|s| d.pieces[s.a.piece].key.starts_with("skirtFront"))
+                .filter(|s| d.pieces[s.b.piece].key.starts_with("skirtBack"))
+                .flat_map(|s| [sewn_length(d, &s.a), sewn_length(d, &s.b)])
+                .collect()
+        };
+        let (long, short) = (sewn(&whole), sewn(&drafted));
+        assert!(!long.is_empty(), "{id}");
+        for (long, short) in long.iter().zip(&short) {
+            let slit = long - short;
+            assert!((198.0..212.0).contains(&slit), "{id}: {slit:.1} mm open");
+        }
+        assert!(
+            drafted
+                .trims
+                .iter()
+                .any(|t| t.key == "slitStitch" && t.start)
+        );
+    }
+}
+
+#[test]
+fn a_hem_ruffle_stops_at_a_side_slit() {
+    let m = size_chart("vn-women").unwrap().measurements("M").unwrap();
+    for (id, ruffle, slit) in [
+        ("a-line-skirt", "ruffle-hem-skirt", "slit-side-skirt"),
+        ("shift-dress", "ruffle-hem-dress", "slit-side-dress"),
+    ] {
+        let base = template(id).unwrap();
+        // The seams that join the front strip to the back strip.
+        let ends = |details: &[&str]| -> usize {
+            let details: Vec<&Detail> = details.iter().map(|d| detail(d).unwrap()).collect();
+            let drafted = base.with_details(&details).unwrap();
+            let drafted = drafted.draft(&m, &BTreeMap::new()).unwrap();
+            drafted
+                .seams
+                .iter()
+                .filter(|s| drafted.pieces[s.a.piece].key == "ruffleFront")
+                .filter(|s| drafted.pieces[s.b.piece].key == "ruffleBack")
+                .count()
+        };
+        assert_eq!(ends(&[ruffle]), 1, "{id}: a ring without slits");
+        assert_eq!(ends(&[ruffle, slit]), 0, "{id}: open at the slits");
+    }
+}
+
+#[test]
+fn pleats_take_the_place_of_the_darts_and_the_sewn_waist_stays() {
+    for (id, pleats_on_a_panel) in [("pleats-knife-skirt", 2), ("pleats-box-skirt", 1)] {
+        let plain = with_extra("a-line-skirt", None);
+        let pleated = with_extra("a-line-skirt", Some(id));
+        for (name, measurements) in bodies(template("a-line-skirt").unwrap(), &[]) {
+            let options = [choice("waistFinish", "zip")].into_iter().collect();
+            let a = plain.draft(&measurements, &options).unwrap();
+            let b = pleated.draft(&measurements, &options).unwrap();
+            for key in ["waistbandFront", "waistbandBackRight"] {
+                let length = |d: &Drafted| {
+                    let piece = d.pieces.iter().find(|p| p.key == key).unwrap();
+                    bounds_width(piece)
+                };
+                assert!(
+                    (length(&a) - length(&b)).abs() < 0.5,
+                    "{name} {id} {key}: {:.2} and {:.2} mm",
+                    length(&a),
+                    length(&b)
+                );
+            }
+            for key in ["skirtFront", "skirtBackRight", "skirtBackLeft"] {
+                let piece = b.pieces.iter().find(|p| p.key == key).unwrap();
+                assert!(piece.darts.is_empty(), "{name} {id} {key}");
+                assert_eq!(piece.pleats.len(), pleats_on_a_panel, "{name} {id} {key}");
+            }
+        }
+    }
+}
+
+/// The width of a drafted piece's points, mm.
+fn bounds_width(piece: &DraftedPiece) -> f64 {
+    let xs = piece.points.iter().map(|(_, p)| p.x);
+    xs.clone().fold(f64::MIN, f64::max) - xs.fold(f64::MAX, f64::min)
 }

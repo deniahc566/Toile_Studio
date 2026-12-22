@@ -42,8 +42,12 @@ describe('the garment templates', () => {
     expect(engine.dispatch(addDesign(template, sizeCharts()[0], 'Cotton interlock'))).toBe(true);
     const design = () => shownDesign(engine.snapshot!.project!.designs)!;
     expect(design().attach.map((a) => [a.kind, a.detail, a.offered.length])).toEqual([
-      ['neckline', 'neckline-round', 5],
-      ['armhole', 'sleeve-sleeveless', 7],
+      ['neckline', 'neckline-round', 6],
+      ['armhole', 'sleeve-sleeveless', 8],
+      // v2 ticket 18: the side slits, the ruffle on the hem and the two pockets.
+      ['side', null, 1],
+      ['hem', null, 1],
+      ['pocket', null, 2],
     ]);
     for (const attach of design().attach) {
       for (const detail of attach.offered) {

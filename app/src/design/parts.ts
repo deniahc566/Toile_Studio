@@ -56,6 +56,9 @@ const PART_NAMES: Record<string, MessageKey> = {
   armhole: 'part.armhole',
   hem: 'part.hem',
   waist: 'part.waist',
+  side: 'part.side',
+  chestPocket: 'part.chestPocket',
+  pocket: 'part.pocket',
 };
 
 /** The name of a part in the language of the user ("Body", "Sleeves"). */

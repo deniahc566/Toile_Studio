@@ -341,6 +341,63 @@ pub struct OutlineEntry {
     pub curve: Option<CurveDef>,
 }
 
+/// A mark inside a piece (v2 ticket 18), for where a pocket goes: an internal line of the piece,
+/// or notches, or both.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarkDef {
+    /// Indices into [`Template::pieces`] and the piece's `copies`.
+    pub piece: usize,
+    pub copy: usize,
+    pub line: MarkLine,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum MarkLine {
+    /// A line through these points (indices into [`Template::points`]).
+    Through(Vec<usize>),
+    /// Along an edge, from `from` to `to` cm from the edge's start: a line `inset` cm inside
+    /// the piece, and notches on the edge at the two ends.
+    Edge {
+        edge: usize,
+        from: Quantity,
+        to: Quantity,
+        inset: Option<Quantity>,
+        notches: bool,
+    },
+}
+
+/// A pleat of a piece (v2 ticket 18): `{ "kind": "knife", "points": ["Q", "F", "M", "P"],
+/// "length": 10 }` (`piece/pleats.rs`: seven points for a box pleat, `reverse` the other way).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PleatDef {
+    pub kind: PleatKind,
+    /// Outline indices, in order.
+    pub points: Vec<usize>,
+    pub reverse: bool,
+    /// The length of the fold lines, cm.
+    pub length: Quantity,
+}
+
+impl PleatDef {
+    /// The outline segments (by start index) of the pleat's two layers underneath, which a seam
+    /// along the edge does not take: for a knife pleat two of its three segments, for a box
+    /// pleat four of its six.
+    pub fn intake(&self) -> Vec<usize> {
+        let knife = |p: &[usize], forward: bool| match forward {
+            true => [p[1], p[2]],
+            false => [p[0], p[1]],
+        };
+        match self.kind {
+            PleatKind::Knife => knife(&self.points, !self.reverse).to_vec(),
+            PleatKind::Box => [
+                knife(&self.points[..4], self.reverse),
+                knife(&self.points[3..], !self.reverse),
+            ]
+            .concat(),
+        }
+    }
+}
+
 /// A named span of an outline: from the point at `from` to the point at `to` (outline indices),
 /// in outline order.
 #[derive(Debug, Clone, PartialEq)]
@@ -398,6 +455,7 @@ pub struct PieceDef {
     /// Darts (v2 ticket 06): each the outline indices of its start, apex and end, which follow
     /// each other. The engine sews the two legs to each other (ticket 47).
     pub darts: Vec<[usize; 3]>,
+    pub pleats: Vec<PleatDef>,
     /// The piece is cut only if the choice option has this choice (v2 ticket 06: a zip or an
     /// elastic waist): the option and the choice. A seam goes with its pieces.
     pub when: Option<(String, String)>,
@@ -407,17 +465,21 @@ pub struct PieceDef {
     /// The layer a new piece starts with (v2 ticket 07: a collar lies on the garment), 0 to
     /// [`crate::layer::MAX_LAYER`].
     pub layer: u32,
+    /// The mesh edge length a new piece starts with, cm (v2 ticket 18: a finer mesh for a ruffle,
+    /// so that it has vertices to fold with); `None`: the engine's default.
+    pub mesh_edge: Option<f64>,
     pub source: SourceRef,
 }
 
 /// An edge that other pieces take over for one choice (v2 ticket 07: the yoke of a shirt cuts
-/// the back into two pieces). The seams on the edge go to `parts`, in their order along the edge.
+/// the back into two pieces), or always (no `when`; v2 ticket 18: a side slit leaves only the
+/// part of the side seam above it). The seams on the edge go to `parts`, in their order along the edge.
 /// With two or more parts, the other side of such a seam is split at the same fractions of its
 /// length.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SplitDef {
-    /// The option and the choice for which the parts take the edge over.
-    pub when: (String, String),
+    /// The option and the choice for which the parts take the edge over; `None`: always.
+    pub when: Option<(String, String)>,
     /// Indices into [`Template::pieces`] and its `edges`.
     pub piece: usize,
     pub edge: usize,
@@ -458,7 +520,15 @@ pub struct EaseDef {
 }
 
 /// The kinds of place where a detail attaches to a template (ticket 05).
-pub const ATTACH_KINDS: [&str; 4] = ["neckline", "armhole", "hem", "waist"];
+pub const ATTACH_KINDS: [&str; 7] = [
+    "neckline",
+    "armhole",
+    "waist",
+    "side",
+    "hem",
+    "chestPocket",
+    "pocket",
+];
 
 /// An attach point of a template: where details of one kind go (ticket 05).
 #[derive(Debug, Clone, PartialEq)]
@@ -498,6 +568,8 @@ pub struct Template {
     pub trims: Vec<TrimDef>,
     /// Edges that other pieces take over for a choice (v2 ticket 07).
     pub splits: Vec<SplitDef>,
+    /// Marks inside pieces (v2 ticket 18).
+    pub marks: Vec<MarkDef>,
     /// The file's JSON, kept to add details to it ([`Template::with_details`]).
     pub(crate) json: Value,
     /// The dependency graph's nodes in an order where each comes after the ones it uses.
@@ -564,6 +636,7 @@ impl Template {
         let handles = handle::parse(root.optional_array("options")?, &pieces)?;
         let trims = builder.trims(root.optional_array("trims")?, &pieces)?;
         let splits = builder.splits(root.optional_array("splits")?, &pieces)?;
+        let marks = builder.marks(root.optional_array("marks")?, &pieces, &points)?;
         root.no_other(&[
             "format",
             "formatVersion",
@@ -580,6 +653,7 @@ impl Template {
             "attach",
             "trims",
             "splits",
+            "marks",
         ])?;
         let mut template = Template {
             id,
@@ -596,6 +670,7 @@ impl Template {
             handles,
             trims,
             splits,
+            marks,
             json: value.clone(),
             order: Vec::new(),
             names: HashMap::new(),
@@ -1010,6 +1085,56 @@ impl Builder<'_> {
                 }
                 darts.push([start, apex, end]);
             }
+            let mut pleats = Vec::new();
+            for (p, pleat) in fields.optional_array("pleats")?.iter().enumerate() {
+                let at_p = format!("{at}.pleats[{p}]");
+                let pleat_fields = Fields::object(pleat, &at_p)?;
+                let kind = match pleat_fields.string("kind")? {
+                    "knife" => PleatKind::Knife,
+                    "box" => PleatKind::Box,
+                    _ => return Err(format_error(format!("{at_p}.kind"), "\"knife\" or \"box\"")),
+                };
+                let points = pleat_fields
+                    .array("points")?
+                    .iter()
+                    .map(|v| {
+                        let name = v.as_str().ok_or_else(|| {
+                            format_error(format!("{at_p}.points"), "a point name")
+                        })?;
+                        index_of(name, &at_p)
+                    })
+                    .collect::<Result<Vec<usize>, _>>()?;
+                let n = outline.len();
+                if points.len() != kind.point_count()
+                    || points.windows(2).any(|w| w[1] != (w[0] + 1) % n)
+                {
+                    return Err(invalid(
+                        &at_p,
+                        "the points of a pleat follow each other in the outline: 4 for a knife pleat, 7 for a box pleat",
+                    ));
+                }
+                // The segment before the pleat, its own and the segment after it.
+                let before = (points[0] + n - 1) % n;
+                if std::iter::once(before)
+                    .chain(points.iter().copied())
+                    .any(|i| outline[i].curve.is_some() || fold == Some(i))
+                {
+                    return Err(invalid(
+                        &at_p,
+                        "a pleat is on a straight edge: no curve and no fold on it or beside it",
+                    ));
+                }
+                let length =
+                    self.quantity(pleat_fields.get("length")?, &format!("{at_p}.length"))?;
+                let reverse = pleat_fields.optional_bool("reverse")?.unwrap_or(false);
+                pleat_fields.no_other(&["kind", "points", "length", "reverse"])?;
+                pleats.push(PleatDef {
+                    kind,
+                    points,
+                    reverse,
+                    length,
+                });
+            }
             let when = match fields.optional("when") {
                 None => None,
                 Some(value) => Some(self.when(value, &format!("{at}.when"))?),
@@ -1030,6 +1155,12 @@ impl Builder<'_> {
                     .ok_or_else(|| format_error(format!("{at}.layer"), "a number from 0 to 9"))?
                     as u32,
             };
+            let mesh_edge = match fields.optional("meshEdge") {
+                None => None,
+                Some(v) => Some(v.as_f64().filter(|h| (0.5..=5.0).contains(h)).ok_or_else(
+                    || format_error(format!("{at}.meshEdge"), "a number from 0.5 to 5 (cm)"),
+                )?),
+            };
             let source = self.source(fields.optional("source"), &format!("{at}.source"))?;
             fields.no_other(&[
                 "key",
@@ -1044,9 +1175,11 @@ impl Builder<'_> {
                 "placement",
                 "copies",
                 "darts",
+                "pleats",
                 "when",
                 "cut",
                 "layer",
+                "meshEdge",
                 "source",
             ])?;
             out.push(PieceDef {
@@ -1061,9 +1194,11 @@ impl Builder<'_> {
                 fabric,
                 copies,
                 darts,
+                pleats,
                 when,
                 cut,
                 layer,
+                mesh_edge,
                 source,
             });
         }
@@ -1194,7 +1329,10 @@ impl Builder<'_> {
         for (i, value) in list.iter().enumerate() {
             let at = format!("splits[{i}]");
             let fields = Fields::object(value, &at)?;
-            let when = self.when(fields.get("when")?, &format!("{at}.when"))?;
+            let when = fields
+                .optional("when")
+                .map(|v| self.when(v, &format!("{at}.when")))
+                .transpose()?;
             let edge = side(fields.get("edge")?, pieces, &format!("{at}.edge"))?;
             let parts = fields
                 .array("parts")?
@@ -1226,6 +1364,81 @@ impl Builder<'_> {
             |value, at| self.quantity(value, at),
             |value, at| self.source(value, at).map(drop),
         )
+    }
+
+    /// `{ "on": "front", "through": ["PkA", "PkB"] }` or `{ "on": "skirtFront", "edge": "side",
+    /// "from": 4, "to": 19, "inset": 1, "notches": true }`. `on` names a cut piece.
+    fn marks(
+        &mut self,
+        list: &[Value],
+        pieces: &[PieceDef],
+        points: &[PointDef],
+    ) -> Result<Vec<MarkDef>, TemplateError> {
+        let mut out = Vec::new();
+        for (i, value) in list.iter().enumerate() {
+            let at = format!("marks[{i}]");
+            let fields = Fields::object(value, &at)?;
+            let on = fields.string("on")?;
+            let cut = |p: &PieceDef| p.copies.iter().position(|c| c.key == on);
+            let drawn = |p: &PieceDef| {
+                let c = p.copies.iter().position(|c| !c.mirror)?;
+                (p.key == on).then_some(c)
+            };
+            let (piece, copy) = pieces
+                .iter()
+                .enumerate()
+                .find_map(|(p, piece)| cut(piece).map(|c| (p, c)))
+                .or_else(|| {
+                    pieces
+                        .iter()
+                        .enumerate()
+                        .find_map(|(p, piece)| drawn(piece).map(|c| (p, c)))
+                })
+                .ok_or_else(|| invalid(&at, format!("'{on}' is not a cut piece")))?;
+            let line = if let Some(through) = fields.optional("through") {
+                let through = through
+                    .as_array()
+                    .ok_or_else(|| format_error(format!("{at}.through"), "a list of points"))?
+                    .iter()
+                    .map(|v| {
+                        v.as_str()
+                            .and_then(|name| points.iter().position(|p| p.name == name))
+                            .ok_or_else(|| {
+                                invalid(format!("{at}.through"), format!("{v} is not a point"))
+                            })
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                if through.len() < 2 {
+                    return Err(format_error(format!("{at}.through"), "two points or more"));
+                }
+                fields.no_other(&["on", "through"])?;
+                MarkLine::Through(through)
+            } else {
+                let name = fields.string("edge")?;
+                let edge = pieces[piece]
+                    .edges
+                    .iter()
+                    .position(|e| e.name == name)
+                    .ok_or_else(|| invalid(&at, format!("'{name}' is not an edge of '{on}'")))?;
+                let from = self.quantity(fields.get("from")?, &format!("{at}.from"))?;
+                let to = self.quantity(fields.get("to")?, &format!("{at}.to"))?;
+                let inset = fields
+                    .optional("inset")
+                    .map(|v| self.quantity(v, &format!("{at}.inset")))
+                    .transpose()?;
+                let notches = fields.optional_bool("notches")?.unwrap_or(false);
+                fields.no_other(&["on", "edge", "from", "to", "inset", "notches"])?;
+                MarkLine::Edge {
+                    edge,
+                    from,
+                    to,
+                    inset,
+                    notches,
+                }
+            };
+            out.push(MarkDef { piece, copy, line });
+        }
+        Ok(out)
     }
 
     /// `{ "waist": "zip" }`: one choice option and one of its choices.
@@ -1984,3 +2197,4 @@ impl<'a> Fields<'a> {
 
 #[cfg(test)]
 mod tests;
+use crate::piece::PleatKind;

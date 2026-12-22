@@ -250,7 +250,7 @@ export async function templateChecks(h) {
     await context.close();
   });
 
-  await check('Skirt template (v2 ticket 06) in Vietnamese, and the dress: the cards and the Templates panel have their names and pictures; the toolbar has the options; no English text; Details says the skirt has none and lists those of the dress; the steps of How it is drafted; the toolbar keeps to two rows at 1180 px; axe', async () => {
+  await check('Skirt template (v2 ticket 06) in Vietnamese, and the dress: the cards and the Templates panel have their names and pictures; the toolbar has the options; no English text; Details lists those of the skirt and of the dress; the steps of How it is drafted; the toolbar keeps to two rows at 1180 px; axe', async () => {
     const { context, page, problems } = await openHome({ locale: 'vi-VN', firstStart: true });
     const card = page.locator('[data-template="a-line-skirt"]');
     assert.match(await card.innerText(), /Chân váy chữ A/);
@@ -275,7 +275,11 @@ export async function templateChecks(h) {
     await page.setViewportSize(LAPTOP);
     await formulaSteps(page, 'skirt');
     await page.locator('.library').getByRole('radio', { name: 'Bộ phận' }).click();
-    await page.getByText('Trang phục này chưa có bộ phận.').waitFor();
+    // v2 ticket 18: the skirt has side slits, a ruffle and pockets (its pleats are not offered).
+    await page.locator('.library .panel [data-detail="slit-side-skirt"]').waitFor();
+    assert.deepEqual(await page.locator('.library .panel section h3').allInnerTexts(), ['Sườn', 'Gấu', 'Túi']);
+    assert.deepEqual(await clipped(page), []);
+    await shot(page, 'skirt-details-vi');
     // The shift dress from the Templates panel: its texts, and its details.
     await page.locator('.library').getByRole('radio', { name: 'Mẫu thiết kế' }).click();
     await page.locator('.library .panel [data-template="shift-dress"]').click();
@@ -295,6 +299,81 @@ export async function templateChecks(h) {
     await formulaSteps(page, 'dress');
     assert.deepEqual(problems, []);
     await context.close();
+  });
+
+  await check('Details (v2 ticket 18): a chest pocket on the T-shirt, then a ruffle, patch pockets and side slits on the skirt, then side slits on the dress: each is one undo step, and each garment rests on the avatar with its seams closed', async () => {
+    const panelOf = async (page) => {
+      await page.getByRole('toolbar', { name: 'Library' }).getByRole('radio', { name: 'Details' }).click();
+      const panel = page.locator('.library .panel');
+      await panel.waitFor();
+      return panel;
+    };
+    const pressed = (page, id, on) => page.waitForFunction(([d, v]) => document.querySelector(`.library .panel [data-detail="${d}"]`)?.getAttribute('aria-pressed') === v, [id, String(on)], { timeout: 20_000 });
+    /** A tap on the detail: the cloth is built again. One Undo takes it off and Redo puts it back. */
+    async function apply(page, panel, id, undoToo = true) {
+      await change(page, id, () => panel.locator(`[data-detail="${id}"]`).click(), null);
+      await pressed(page, id, true);
+      if (!undoToo) return;
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await pressed(page, id, false);
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await pressed(page, id, true);
+    }
+    /** The front, side and back, then close views at the height `y` of the view. */
+    async function looks(page, name, y, x = 0.5) {
+      for (const [key, side] of [['1', 'front'], ['3', 'left'], ['2', 'back']]) {
+        await page.locator(CANVAS_3D).focus();
+        await page.keyboard.press(key);
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await shot(page, `${name}-${side}`);
+      }
+      for (const [key, side] of [['1', 'near'], ['3', 'near-side']]) {
+        await page.locator(CANVAS_3D).focus();
+        await page.keyboard.press('0');
+        await page.keyboard.press(key);
+        await closeUp(page, y, 1.2, `${name}-${side}`, x);
+      }
+      await page.locator(CANVAS_3D).focus();
+      await page.keyboard.press('0');
+    }
+
+    const tshirt = await openHome();
+    await openDesign(tshirt.page, 'tshirt', 6);
+    let panel = await panelOf(tshirt.page);
+    await apply(tshirt.page, panel, 'pocket-chest-t-shirt');
+    // The pocket piece is in the pattern, not on the avatar.
+    await waitForPlaced(tshirt.page, 6);
+    await toRest(tshirt.page, tshirt.problems, 'T-shirt M with a chest pocket');
+    await looks(tshirt.page, 'v2t18-pocket-tshirt', 0.33, 0.55);
+    assert.deepEqual(tshirt.problems, []);
+    await tshirt.context.close();
+
+    const skirt = await openHome();
+    await openDesign(skirt.page, 'a-line-skirt', 6);
+    panel = await panelOf(skirt.page);
+    await apply(skirt.page, panel, 'slit-side-skirt', false);
+    await apply(skirt.page, panel, 'pocket-patch-skirt', false);
+    await apply(skirt.page, panel, 'ruffle-hem-skirt');
+    await waitForPlaced(skirt.page, 8);
+    await toRest(skirt.page, skirt.problems, 'A-line skirt M with side slits, patch pockets and a ruffle');
+    await looks(skirt.page, 'v2t18-skirt', 0.5);
+    // Remove takes a detail off: one undo step.
+    await panel.getByRole('button', { name: 'Remove the detail from: Hems' }).click();
+    await pressed(skirt.page, 'ruffle-hem-skirt', false);
+    await skirt.page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await pressed(skirt.page, 'ruffle-hem-skirt', true);
+    assert.deepEqual(skirt.problems, []);
+    await skirt.context.close();
+
+    const dress = await openHome();
+    await openDesign(dress.page, 'shift-dress', 6);
+    panel = await panelOf(dress.page);
+    await apply(dress.page, panel, 'slit-side-dress');
+    await waitForPlaced(dress.page, 6);
+    await toRest(dress.page, dress.problems, 'shift dress M with side slits');
+    await looks(dress.page, 'v2t18-slit-dress', 0.68);
+    assert.deepEqual(dress.problems, []);
+    await dress.context.close();
   });
 
   await check('Skirt template (v2 ticket 06): the pattern PDF of the skirt (ticket 09) has no error in pdf.js, with S–XL on A0 sheets and the names of the pieces', async () => {

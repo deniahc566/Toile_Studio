@@ -601,17 +601,26 @@ impl Project {
             return BUTTON_COLOR;
         }
         let piece = trim.places.first().and_then(|p| self.piece(p.piece));
+        let fabric = self.fabric_bytes(piece);
+        match trim.spec {
+            TrimSpec::Zip { .. } => shade(fabric, 0.18),
+            _ => shade(fabric, 0.4),
+        }
+    }
+
+    /// The color of a thread on a piece that no trim gives (v2 ticket 18): as a topstitch's.
+    pub(crate) fn thread_color(&self, piece: &Piece) -> [u8; 3] {
+        shade(self.fabric_bytes(Some(piece)), 0.4)
+    }
+
+    fn fabric_bytes(&self, piece: Option<&Piece>) -> [u8; 3] {
         let fabric = piece.and_then(|piece| {
             let (_, color) = crate::fabric::piece_fabric(&self.fabrics, piece.fabric());
             color.and_then(color_bytes).or_else(|| {
                 crate::fabric::preset(crate::DEFAULT_PRESET).and_then(|p| color_bytes(p.color))
             })
         });
-        let fabric = fabric.unwrap_or(BUTTON_COLOR);
-        match trim.spec {
-            TrimSpec::Zip { .. } => shade(fabric, 0.18),
-            _ => shade(fabric, 0.4),
-        }
+        fabric.unwrap_or(BUTTON_COLOR)
     }
 
     /// (size, count, length) of a trim: see [`TrimItem`].
