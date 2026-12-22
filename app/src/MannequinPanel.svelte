@@ -41,7 +41,7 @@ has only icon buttons, and four number fields do not fit there on an iPad in por
     return ranges[key];
   }
 
-  const atDefault = $derived(mannequin ? sameBody(mannequin, sampleMannequin()) && !mannequin.set?.length : true);
+  const atDefault = $derived(mannequin ? sameBody(mannequin, sampleMannequin(mannequin.kind)) && !mannequin.set?.length : true);
 
   /** One measurement: the details follow it (v2 ticket 02, body.ts); the design's body if one is shown. */
   function set(key: Measure, value: number) {
@@ -52,7 +52,7 @@ has only icon buttons, and four number fields do not fit there on an iPad in por
 
   function reset() {
     const project = engine.snapshot?.project;
-    if (project && !atDefault) engine.dispatch(bodyCommand(project, { ...sampleMannequin() }));
+    if (project && !atDefault) engine.dispatch(bodyCommand(project, { ...sampleMannequin(project.mannequin.kind) }));
   }
 </script>
 
@@ -60,9 +60,10 @@ has only icon buttons, and four number fields do not fit there on an iPad in por
   <InspectorSection title={t('mannequin.title')}>
     {#each MEASURES as measure (measure.key)}
       {@const [min, max] = range(measure.key)}
-      <Prop label={t(measure.label)}>
+      {@const chest = measure.key === 'bust' && mannequin.kind === 'male'}
+      <Prop label={t(chest ? 'mannequin.chest' : measure.label)}>
         <NumberField
-          aria-label={t(measure.field)}
+          aria-label={t(chest ? 'mannequin.chestLabel' : measure.field)}
           unit="cm"
           {min}
           {max}

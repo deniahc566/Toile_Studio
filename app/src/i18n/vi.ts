@@ -477,6 +477,8 @@ export const vi: Record<MessageKey, string> = {
   'mannequin.bustLabel': 'Vòng ngực manơcanh',
   'mannequin.waistLabel': 'Vòng eo manơcanh',
   'mannequin.hipLabel': 'Vòng mông manơcanh',
+  'mannequin.chest': 'Vòng ngực',
+  'mannequin.chestLabel': 'Vòng ngực manơcanh',
   'mannequin.note': 'Điểm đặt, chi tiết đã đặt và vải đổi theo manơcanh.',
   'mannequin.reset': 'Đặt lại số đo',
 
@@ -1031,6 +1033,9 @@ export const vi: Record<MessageKey, string> = {
   'undo.deleteBody': 'Xoá bộ số đo đã lưu',
   'body.kind': 'Giới tính',
   'body.female': 'Nữ',
+  'body.male': 'Nam',
+  'body.chest': 'Vòng ngực',
+  'body.chestLabel': 'Vòng ngực manơcanh',
   'body.sizes': 'Cỡ',
   'body.height': 'Chiều cao',
   'body.bust': 'Vòng ngực',

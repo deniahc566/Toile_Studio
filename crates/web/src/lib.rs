@@ -364,8 +364,8 @@ export interface ImageLimits {
   logoPosition: [number, number];
 }
 
-/** The kind of body (v2 ticket 02: female; ticket 16 adds male). */
-export type BodyKind = "female";
+/** The kind of body (v2 tickets 02 and 16). The male body has no under-bust (its value is not a measurement). */
+export type BodyKind = "female" | "male";
 
 /** The name of a measurement of the body. */
 export type MeasurementName = "height" | "bust" | "waist" | "hip" | "neck" | "shoulder" | "backLength" | "armLength" | "underBust" | "upperArm" | "thigh" | "crotchHeight";

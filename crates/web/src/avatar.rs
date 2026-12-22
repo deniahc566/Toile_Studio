@@ -14,7 +14,7 @@
 //! the bundled `mannequin.glb` and its shape `defaultAvatarShape()` (the bundled bytes).
 
 use serde::Serialize;
-use toile_avatar::{Avatar, Measurement, Measurements, glb, mannequin};
+use toile_avatar::{Avatar, BodyKind, Measurement, Measurements, glb, mannequin};
 use toile_engine::body::{change_body, reset_detail};
 use toile_sim::Body;
 use wasm_bindgen::prelude::*;
@@ -144,10 +144,18 @@ pub fn mannequin_ranges() -> Result<JsValue, JsError> {
     to_js(&ranges)
 }
 
-/// The default measurements, cm (the mannequin of project files of version 10 or older).
+/// The default measurements of a kind of body (`"female"`, the default, or `"male"`), cm: the
+/// female one is the mannequin of project files of version 10 or older.
 #[wasm_bindgen(js_name = defaultMannequin, unchecked_return_type = "Mannequin")]
-pub fn default_mannequin() -> Result<JsValue, JsError> {
-    to_js(&Measurements::DEFAULT)
+pub fn default_mannequin(
+    #[wasm_bindgen(unchecked_param_type = "BodyKind | undefined")] kind: Option<String>,
+) -> Result<JsValue, JsError> {
+    let kind = match kind.as_deref() {
+        None => BodyKind::Female,
+        Some(name) => BodyKind::from_name(name)
+            .ok_or_else(|| JsError::new(&format!("No body kind '{name}'")))?,
+    };
+    to_js(&kind.default_body())
 }
 
 #[derive(Serialize)]

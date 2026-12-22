@@ -476,6 +476,8 @@ export const en = {
   'mannequin.bustLabel': 'Avatar bust',
   'mannequin.waistLabel': 'Avatar waist',
   'mannequin.hipLabel': 'Avatar hip',
+  'mannequin.chest': 'Chest',
+  'mannequin.chestLabel': 'Avatar chest',
   'mannequin.note': 'The placement points, the placed pieces and the cloth follow the avatar.',
   'mannequin.reset': 'Reset measurements',
 
@@ -1030,6 +1032,9 @@ export const en = {
   'undo.deleteBody': 'Delete saved body',
   'body.kind': 'Body',
   'body.female': 'Female',
+  'body.male': 'Male',
+  'body.chest': 'Chest',
+  'body.chestLabel': 'Avatar chest',
   'body.sizes': 'Size',
   'body.height': 'Height',
   'body.bust': 'Bust',
