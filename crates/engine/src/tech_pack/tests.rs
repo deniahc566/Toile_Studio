@@ -201,8 +201,14 @@ fn a_pocket_that_is_only_marked_is_stitched_on_and_in_no_seam() {
         .flat_map(|s| s.a.edges.iter().chain(&s.b.edges))
         .map(String::as_str)
         .collect();
-    assert!(edges.contains(&"sideSewn"), "{edges:?}");
     assert!(!edges.contains(&"slit"), "{edges:?}");
+    let side = pack
+        .seams
+        .iter()
+        .find(|s| s.a.piece == "skirtFront" && s.b.piece == "skirtBack")
+        .unwrap();
+    assert_eq!(side.a.edges, ["sideSewn"]);
+    assert_eq!(side.b.edges, ["sideSewn"]);
     assert!(
         !pack
             .seams

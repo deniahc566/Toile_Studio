@@ -763,11 +763,18 @@ fn side(
     }
     let edges = piece_def(merged, piece)
         .map(|def| {
-            edge_segments(def, piece)
-                .into_iter()
-                .filter(|(_, of)| of.iter().any(|s| segments.contains(s)))
-                .map(|(name, _)| name.to_owned())
-                .collect()
+            let mut found = edge_segments(def, piece);
+            found.retain(|(_, of)| of.iter().any(|s| segments.contains(s)));
+            // With a slit, the whole side is also an edge: if the edges that lie in the seam
+            // make it up, one that only partly lies in it is not named.
+            let inside = |of: &[usize]| of.iter().all(|s| segments.contains(s));
+            let made_up = segments
+                .iter()
+                .all(|s| found.iter().any(|(_, of)| inside(of) && of.contains(s)));
+            if made_up {
+                found.retain(|(_, of)| inside(of));
+            }
+            found.into_iter().map(|(name, _)| name.to_owned()).collect()
         })
         .unwrap_or_default();
     let length = segments

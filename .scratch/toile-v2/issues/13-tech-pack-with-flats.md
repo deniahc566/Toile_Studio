@@ -26,7 +26,7 @@ This replaces MVP ticket 60 (the marker, the cutting layout, is parked): read it
 
 **How a flat is made, and why.** From the drafted pieces, with a description file for each template and detail (`crates/engine/flats/`). The pieces alone are not enough: a sewn garment does not look like its pieces (the cap of a sleeve, a folded band, a collar that turns over, a dart). A description with its own shapes would state each shape a second time and drift from the pattern. So the files name pieces and edges and say how they show; every number in them is a formula over the template's values. A flat then changes with the size, the fit, the options and the details.
 
-**How to add the flat of a new detail.** Write `crates/engine/flats/<detail id>.json`, add one line to `BUILT_IN` in `crates/engine/src/flat/mod.rs`, and run `cargo test -p toile-engine --lib flat`. The module's top comment describes the elements (`piece`, `inside`, `band`, `sleeve`, `gather`, `line`, `button`). Two tests guard it: `every_template_and_every_offered_detail_has_a_flat`, and `every_garment_draws_with_every_piece_and_no_letters_on_each_other` (every cut piece of the detail is drawn, or listed in `shows` or `hidden`). New points of measure need a `pom.*` text in both catalogs and in `POINT_KEYS`. Expected, not tried: a slit or pleats are a few `line` elements and a patch pocket is a `piece` with `at`, or lines; a ruffle may need a new element (`flat/mod.rs`, `flat/parse.rs`, `flat/draw.rs`).
+**How to add the flat of a new detail.** Write `crates/engine/flats/<detail id>.json`, add one line to `BUILT_IN` in `crates/engine/src/flat/mod.rs`, and run `cargo test -p toile-engine --lib flat`. The module's top comment describes the elements (`piece`, `inside`, `band`, `sleeve`, `gather`, `line`, `button`, and since ticket 18 `ruffle`, `slit`, `pocket`, `mouth`). Two tests guard it: `every_template_and_every_offered_detail_has_a_flat`, and `every_garment_draws_with_every_piece_and_no_letters_on_each_other` (every cut piece of the detail is drawn, or listed in `shows` or `hidden`). New points of measure need a `pom.*` text in both catalogs and in `POINT_KEYS`.
 
 **How the flats look** (looked at as pictures: all templates with all their details at the regular fit, and the PDF pages):
 
@@ -51,6 +51,19 @@ This replaces MVP ticket 60 (the marker, the cutting layout, is parked): read it
 - Not run: Safari, an iPad, a paper print.
 
 **Size.** The first load grows by 65.6 KB after gzip (2 787 052 to 2 852 643 bytes, the limit is 2 860 000): mostly the engine's wasm. 7 357 bytes are left, so tickets 18 and 21 together with this one may pass the limit at the merge. Reading the flat files by hand in place of derived code saved 17 KB.
+
+### Follow-up: ticket 18's details
+
+(2026-12-22, model claude-sonnet-5-6.) The 12 offered details have flats; the two pleat details (not offered) have none, so a tech pack of a design that has pleats fails.
+
+- **Ruffles** (neck, sleeve, hem): gather ticks at the seam, a wavy free edge with its stitching. A hem ruffle stops open at a side slit.
+- **Slit:** the side stands 1.5 cm open from the bar tack to the hem (drawn open so that it reads), with its stitching.
+- **Pockets:** patch and chest pockets from their marks (chest: the wearer's left only). An in-seam pocket is its mouth along the drawn side, on the front only.
+- **Points of measure:** ruffle heights, slit length, pocket width, height and place, pocket mouth. With a ruffle, body, skirt and sleeve length say "ruffle included", and the hem width is replaced by the width at the ruffle seam. The plain skirt's length and hip lines moved from 5 to 3 cm off the center, clear of the patch pockets.
+- **PDF:** a pocket has no seam in the list, so one line under it says so: patch and chest pockets are stitched on along the marked lines; in-seam bags go into the side seam between the notches. A side with a slit is named "Side seam" only, not also "Side".
+- **Looked at:** each detail at S and XL, the three combinations of the follow-up at S and XL, and the PDFs of a dress (English) and a skirt (Vietnamese) with all their details.
+- **Weak:** the open slit shows as a gray strip, also through the ruffle; the neck ruffle hides most of the neck line under it; measure lines cross pockets and ruffles.
+- **Size:** the first load is 2 877 935 bytes after gzip, over the limit of 2 860 000 (not changed here).
 
 ## Review (2026-12-22, main session)
 
