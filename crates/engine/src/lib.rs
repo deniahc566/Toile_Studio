@@ -106,8 +106,8 @@ pub use print::{
     OFFSET_RANGE, Print, PrintSnapshot, PrintValue, REPEAT_RANGE, turn_angle,
 };
 pub use seam::{
-    EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamOrigin, SeamSideSnapshot, SeamSnapshot,
-    SewnEdge, SewnSeam, SpanGeometry, TakenIn,
+    EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamEase, SeamOrigin, SeamSideSnapshot,
+    SeamSnapshot, SewnEdge, SewnSeam, SpanGeometry, TakenIn,
 };
 pub use snapshot::{
     GrainlineSnapshot, InternalLineSnapshot, NotchSnapshot, PieceSnapshot, PointSnapshot,
@@ -1301,6 +1301,7 @@ mod tests {
             CommandError::SizeNotFound("vn-women XXL".into()),
             CommandError::DesignDetached,
             CommandError::DesignOptionNotValid("collar".into()),
+            CommandError::DesignDetailNotValid("neckline-v".into()),
             CommandError::TemplateFailed("values.ease: …".into()),
             CommandError::ImageNotValid(ImageError::NotValid),
             CommandError::ImageNotValid(ImageError::TooLarge(1)),

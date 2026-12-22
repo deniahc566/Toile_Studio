@@ -281,6 +281,23 @@ No Vietnamese source was checked (the measurement names of tailors' guides were 
 | On the avatar: 36.2 cm (what the generated body measures) | Trên manơcanh: 36,2 cm | plain words |
 | saved body, Save as my body | bộ số đo đã lưu, Lưu thành số đo của tôi | plain words |
 
+### Terms added for v2 ticket 05: details, necklines and sleeves (2026-12-22)
+
+No Vietnamese source was checked (the pages on these terms were not reached): the user should review them. A *detail* of a design stays "bộ phận" (not "chi tiết", the pattern piece).
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| neckline (the kind of attach point); round neck, V neck, boat neck, square neck | cổ áo; cổ tròn, cổ chữ V, cổ thuyền, cổ vuông | tailors' words ("cổ tim" is the V neck's other name); no source checked |
+| neckband (a rib band), facing | bo cổ, nẹp cổ | tailors' words; no source checked |
+| neck depth, neck width (half), neckband width, facing width | hạ cổ, rộng cổ (nửa), bản bo cổ, bản nẹp cổ | "hạ cổ" and "vào cổ" are the books' words (ticket 01's sources); the rest are plain words |
+| sleeve (the kind of attach point); sleeveless, cap sleeve, short sleeve, three-quarter sleeve, long sleeve, puff sleeve | tay áo; không tay, tay con, tay ngắn, tay lỡ, tay dài, tay phồng | tailors' and shops' words ("tay lỡ" is the three-quarter sleeve, "tay con" the cap sleeve); no source checked |
+| puff (how much the cap is gathered) | độ phồng | plain words |
+| eased (a seam whose sides differ by plan: the cap of a sleeve), stretched (a rib band shorter than its neckline) | nhún, kéo giãn | "nhún" is the sewing word for ease and gathers; no source checked |
+| planned ease | độ nhún theo kế hoạch | plain words |
+| hem, waist (the other kinds of attach point) | lai áo, eo | common words |
+| Remove (a detail), None | Bỏ, Không có | common words |
+| More (the toolbar menu with the options of a detail) | Thêm | common word |
+
 ### Terms added for v2 ticket 16: the male body (2026-12-22)
 
 No Vietnamese source was checked: the user should review them.

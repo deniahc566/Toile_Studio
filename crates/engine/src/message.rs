@@ -101,6 +101,7 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.centerGrainline",
     "undo.changeDart",
     "undo.changeDesignOption",
+    "undo.changeDetailOption",
     "undo.changeDesignSize",
     "undo.changeFabric",
     "undo.changeFabricColor",
@@ -152,6 +153,7 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.movePoints",
     "undo.placePiece",
     "undo.placePieces",
+    "undo.removeDesignDetail",
     "undo.removeFromAvatar",
     "undo.renameColorway",
     "undo.renameFabric",
@@ -160,6 +162,7 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.renameProject",
     "undo.saveBody",
     "undo.resetSegmentAllowance",
+    "undo.setDesignDetail",
     "undo.setFabric",
     "undo.setFoldLine",
     "undo.setPrint",
@@ -207,6 +210,18 @@ pub fn data_keys() -> Vec<String> {
             }
         }
     }
+    // The texts of the built-in details (v2 ticket 05): names, options, pieces and the attach
+    // points' group names ("Necklines", "Sleeves").
+    for detail in crate::template::details() {
+        for key in detail.text_keys() {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
+    for kind in crate::template::ATTACH_KINDS {
+        keys.push(format!("details.{kind}"));
+    }
     keys
 }
 
@@ -251,10 +266,21 @@ mod tests {
             .iter()
             .flat_map(|t| t.text_keys())
             .collect();
+        // The details' texts that no template has, and a group name for each attach kind.
+        let details: std::collections::BTreeSet<String> = crate::template::details()
+            .iter()
+            .flat_map(|d| d.text_keys())
+            .filter(|key| !templates.contains(key))
+            .collect();
         assert_eq!(
             data.len(),
-            3 * crate::presets::PRESETS.len() + 2 * 5 + templates.len()
+            3 * crate::presets::PRESETS.len()
+                + 2 * 5
+                + templates.len()
+                + details.len()
+                + crate::template::ATTACH_KINDS.len()
         );
+        assert!(data.contains(&"detail.neckline-v".to_owned()));
         assert!(data.contains(&"template.t-shirt".to_owned()));
         assert!(data.contains(&"fabricTypeHeading.knit".to_owned()));
         assert!(data.contains(&"preset.denim.name".to_owned()));

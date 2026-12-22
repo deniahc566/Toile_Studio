@@ -46,6 +46,7 @@
 //! `template.<id>`, an option `designOption.<name>`, a choice `designChoice.<option>.<choice>`, a
 //! piece `designPiece.<key>`, a measurement `measurement.<name>` ([`Template::text_keys`]).
 
+mod detail;
 mod eval;
 pub mod expr;
 mod sizes;
@@ -57,6 +58,7 @@ use std::sync::OnceLock;
 use serde_json::{Map, Value};
 use toile_avatar::Measurement;
 
+pub use detail::{DETAIL_FORMAT, DETAIL_FORMAT_VERSION, Detail, detail, details, offered};
 pub use eval::{
     Drafted, DraftedPiece, DraftedSeam, DraftedSide, OptionValue, ResolvedOption,
     ResolvedOptionKind, Step, StepValue,
@@ -329,7 +331,9 @@ pub struct EdgeDef {
 pub struct PlacementDef {
     pub point: String,
     pub offset: Option<f64>,
-    pub shift: [f64; 2],
+    /// x around the cylinder and y up, cm: numbers or formulas (a detail piece goes where the
+    /// template's points are: a neckband at the neck).
+    pub shift: [Quantity; 2],
 }
 
 /// A notch on an edge, `at` cm from the edge's start along it.
@@ -357,8 +361,9 @@ pub struct PieceDef {
     /// The fold segment: the index of its start point in the outline.
     pub fold: Option<usize>,
     pub allowance: f64,
-    /// Edge index and seam allowance, cm.
-    pub edge_allowances: Vec<(usize, f64)>,
+    /// Edge index and seam allowance, cm (a number or a formula: a band's free edge folds back
+    /// its width).
+    pub edge_allowances: Vec<(usize, Quantity)>,
     pub notches: Vec<NotchDef>,
     pub grain: f64,
     /// A library fabric (its key) for this piece; else the template's.
@@ -385,6 +390,33 @@ pub struct SideDef {
 pub struct SeamDef {
     pub a: SideDef,
     pub b: SideDef,
+    /// The length that side A has more than side B (cm; below 0: A is shorter, a band that is
+    /// stretched on), as a range the method plans. `None`: the sides are as long as each other.
+    pub ease: Option<EaseDef>,
+}
+
+/// The planned ease of a seam: side A minus side B, from `min` to `max` (cm).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EaseDef {
+    pub min: Quantity,
+    pub max: Quantity,
+    pub source: SourceRef,
+}
+
+/// The kinds of place where a detail attaches to a template (ticket 05).
+pub const ATTACH_KINDS: [&str; 4] = ["neckline", "armhole", "hem", "waist"];
+
+/// An attach point of a template: where details of one kind go (ticket 05).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AttachDef {
+    /// One of [`ATTACH_KINDS`]; a template has one attach point of each kind at most.
+    pub kind: String,
+    /// The edges (`front.neckline`) that the detail's outlines and seams are made at.
+    pub edges: Vec<String>,
+    /// The values (names of the template's `values`) that a detail of this kind may set.
+    pub set: Vec<String>,
+    /// The detail (its id) that a new design starts with, if any.
+    pub start: Option<String>,
 }
 
 /// A checked template.
@@ -401,6 +433,10 @@ pub struct Template {
     pub points: Vec<PointDef>,
     pub pieces: Vec<PieceDef>,
     pub seams: Vec<SeamDef>,
+    /// Where details attach (ticket 05).
+    pub attach: Vec<AttachDef>,
+    /// The file's JSON, kept to add details to it ([`Template::with_details`]).
+    pub(crate) json: Value,
     /// The dependency graph's nodes in an order where each comes after the ones it uses.
     pub(crate) order: Vec<Node>,
     /// What each name refers to (`front.armhole` for an edge).
@@ -461,6 +497,7 @@ impl Template {
         let points = builder.points(root.optional_array("points")?)?;
         let pieces = builder.pieces(root.array("pieces")?, &points)?;
         let seams = builder.seams(root.optional_array("seams")?, &pieces)?;
+        let attach = attach_points(root.optional_array("attach")?, &values, &pieces)?;
         root.no_other(&[
             "format",
             "formatVersion",
@@ -474,6 +511,7 @@ impl Template {
             "points",
             "pieces",
             "seams",
+            "attach",
         ])?;
         let mut template = Template {
             id,
@@ -486,6 +524,8 @@ impl Template {
             points,
             pieces,
             seams,
+            attach,
+            json: value.clone(),
             order: Vec::new(),
             names: HashMap::new(),
         };
@@ -770,7 +810,7 @@ impl Builder<'_> {
                     let edge = edges.iter().position(|e| &e.name == name).ok_or_else(|| {
                         invalid(&at_a, format!("'{name}' is not an edge of the piece"))
                     })?;
-                    edge_allowances.push((edge, allowance_value(width, &at_a)?));
+                    edge_allowances.push((edge, self.quantity(width, &at_a)?));
                 }
             }
             let mut notches = Vec::new();
@@ -798,7 +838,7 @@ impl Builder<'_> {
             }
             let piece_placement = match fields.optional("placement") {
                 None => None,
-                Some(p) => Some(placement(p, &format!("{at}.placement"))?),
+                Some(p) => Some(self.placement(p, &format!("{at}.placement"))?),
             };
             let copies = match fields.optional("copies") {
                 None => vec![CopyDef {
@@ -826,7 +866,7 @@ impl Builder<'_> {
                         let mirror = copy_fields.optional_bool("mirror")?.unwrap_or(false);
                         let placement = match copy_fields.optional("placement") {
                             None => None,
-                            Some(p) => Some(placement(p, &format!("{at_c}.placement"))?),
+                            Some(p) => Some(self.placement(p, &format!("{at_c}.placement"))?),
                         };
                         copy_fields.no_other(&["key", "mirror", "placement"])?;
                         copies.push(CopyDef {
@@ -969,7 +1009,11 @@ impl Builder<'_> {
             let fields = Fields::object(seam, &at)?;
             let side = |field: &str| side(fields.get(field)?, pieces, &format!("{at}.{field}"));
             let (a, b) = (side("a")?, side("b")?);
-            fields.no_other(&["a", "b"])?;
+            let ease = match fields.optional("ease") {
+                None => None,
+                Some(value) => Some(self.ease(value, &format!("{at}.ease"))?),
+            };
+            fields.no_other(&["a", "b", "ease"])?;
             for (s, name) in [(&a, "a"), (&b, "b")] {
                 if s.mirrored && pieces[s.piece].fold.is_none() {
                     return Err(invalid(
@@ -978,9 +1022,61 @@ impl Builder<'_> {
                     ));
                 }
             }
-            out.push(SeamDef { a, b });
+            out.push(SeamDef { a, b, ease });
         }
         Ok(out)
+    }
+
+    fn placement(&self, value: &Value, at: &str) -> Result<PlacementDef, TemplateError> {
+        let fields = Fields::object(value, at)?;
+        let point = fields.string("point")?.to_owned();
+        if !toile_avatar::arrange::is_key(&point) {
+            return Err(invalid(
+                format!("{at}.point"),
+                format!(
+                    "'{point}' is not a placement point (they are {})",
+                    toile_avatar::arrange::KEYS.join(", ")
+                ),
+            ));
+        }
+        let offset = match fields.optional("offset") {
+            None => None,
+            Some(v) => Some(
+                v.as_f64()
+                    .filter(|o| (0.0..=50.0).contains(o))
+                    .ok_or_else(|| format_error(format!("{at}.offset"), "cm from 0 to 50"))?,
+            ),
+        };
+        let zero = || Quantity::Formula {
+            expr: Expr::Number(0.0),
+            text: "0".to_owned(),
+        };
+        let shift = match fields.optional("shift") {
+            None => [zero(), zero()],
+            Some(v) => match v.as_array().map(Vec::as_slice) {
+                Some([x, y]) => [
+                    self.quantity(x, &format!("{at}.shift[0]"))?,
+                    self.quantity(y, &format!("{at}.shift[1]"))?,
+                ],
+                _ => return Err(format_error(format!("{at}.shift"), "[x, y], cm")),
+            },
+        };
+        fields.no_other(&["point", "offset", "shift"])?;
+        Ok(PlacementDef {
+            point,
+            offset,
+            shift,
+        })
+    }
+
+    /// `{ "min": …, "max": …, "source": … }`: the planned ease of a seam, cm (side A minus B).
+    fn ease(&self, value: &Value, at: &str) -> Result<EaseDef, TemplateError> {
+        let fields = Fields::object(value, at)?;
+        let min = self.quantity(fields.get("min")?, &format!("{at}.min"))?;
+        let max = self.quantity(fields.get("max")?, &format!("{at}.max"))?;
+        let source = self.source(fields.optional("source"), &format!("{at}.source"))?;
+        fields.no_other(&["min", "max", "source"])?;
+        Ok(EaseDef { min, max, source })
     }
 
     /// A number field: a number, a formula, or a table by a choice option.
@@ -1188,6 +1284,37 @@ impl Builder<'_> {
             for (n, notch) in piece.notches.iter().enumerate() {
                 deps(&[(&notch.at, format!("pieces.{}.notches[{n}].at", piece.key))])?;
             }
+            for (edge, width) in &piece.edge_allowances {
+                deps(&[(
+                    width,
+                    format!(
+                        "pieces.{}.edgeAllowances.{}",
+                        piece.key, piece.edges[*edge].name
+                    ),
+                )])?;
+            }
+            for copy in &piece.copies {
+                if let Some(placement) = &copy.placement {
+                    deps(&[
+                        (
+                            &placement.shift[0],
+                            format!("pieces.{}.placement.shift[0]", copy.key),
+                        ),
+                        (
+                            &placement.shift[1],
+                            format!("pieces.{}.placement.shift[1]", copy.key),
+                        ),
+                    ])?;
+                }
+            }
+        }
+        for (i, seam) in template.seams.iter().enumerate() {
+            if let Some(ease) = &seam.ease {
+                deps(&[
+                    (&ease.min, format!("seams[{i}].ease.min")),
+                    (&ease.max, format!("seams[{i}].ease.max")),
+                ])?;
+            }
         }
         // Depth-first: a node goes after its dependencies; a node met again while its
         // dependencies are being placed closes a cycle.
@@ -1310,6 +1437,80 @@ fn side(value: &Value, pieces: &[PieceDef], at: &str) -> Result<SideDef, Templat
     })
 }
 
+/// The attach points of a template (ticket 05): `{ "kind": "neckline", "edges": ["front.neckline",
+/// "back.neckline"], "set": ["neckWidth"], "start": "neckline-round" }`.
+fn attach_points(
+    list: &[Value],
+    values: &[ValueDef],
+    pieces: &[PieceDef],
+) -> Result<Vec<AttachDef>, TemplateError> {
+    let mut out: Vec<AttachDef> = Vec::new();
+    for (i, value) in list.iter().enumerate() {
+        let at = format!("attach[{i}]");
+        let fields = Fields::object(value, &at)?;
+        let kind = fields.string("kind")?.to_owned();
+        if !ATTACH_KINDS.contains(&kind.as_str()) {
+            return Err(invalid(
+                format!("{at}.kind"),
+                format!(
+                    "'{kind}' is not an attach kind (they are {})",
+                    ATTACH_KINDS.join(", ")
+                ),
+            ));
+        }
+        if out.iter().any(|a| a.kind == kind) {
+            return Err(invalid(
+                &at,
+                format!("two attach points of the kind '{kind}'"),
+            ));
+        }
+        let texts = |field: &str| -> Result<Vec<String>, TemplateError> {
+            fields
+                .optional_array(field)?
+                .iter()
+                .map(|v| {
+                    v.as_str()
+                        .map(str::to_owned)
+                        .ok_or_else(|| format_error(format!("{at}.{field}"), "a list of texts"))
+                })
+                .collect()
+        };
+        let edges = texts("edges")?;
+        for edge in &edges {
+            let known = edge.split_once('.').is_some_and(|(piece, name)| {
+                pieces.iter().any(|p| {
+                    (p.key == piece || p.copies.iter().any(|c| c.key == piece))
+                        && p.edges.iter().any(|e| e.name == name)
+                })
+            });
+            if !known {
+                return Err(invalid(
+                    format!("{at}.edges"),
+                    format!("'{edge}' is not an edge of a piece (\"piece.edge\")"),
+                ));
+            }
+        }
+        let set = texts("set")?;
+        for name in &set {
+            if !values.iter().any(|v| &v.name == name) {
+                return Err(invalid(
+                    format!("{at}.set"),
+                    format!("'{name}' is not a value of the template"),
+                ));
+            }
+        }
+        let start = fields.optional_string("start")?.map(str::to_owned);
+        fields.no_other(&["kind", "edges", "set", "start"])?;
+        out.push(AttachDef {
+            kind,
+            edges,
+            set,
+            start,
+        });
+    }
+    Ok(out)
+}
+
 fn point_pair<'a>(value: &'a Value, at: &str) -> Result<[&'a str; 2], TemplateError> {
     match value.as_array().map(Vec::as_slice) {
         Some([Value::String(a), Value::String(b)]) => Ok([a, b]),
@@ -1322,49 +1523,6 @@ fn allowance_value(value: &Value, at: &str) -> Result<f64, TemplateError> {
         .as_f64()
         .filter(|v| (0.0..=10.0).contains(v))
         .ok_or_else(|| format_error(at, "a seam allowance from 0 to 10 cm"))
-}
-
-fn placement(value: &Value, at: &str) -> Result<PlacementDef, TemplateError> {
-    let fields = Fields::object(value, at)?;
-    let point = fields.string("point")?.to_owned();
-    if !toile_avatar::arrange::is_key(&point) {
-        return Err(invalid(
-            format!("{at}.point"),
-            format!(
-                "'{point}' is not a placement point (they are {})",
-                toile_avatar::arrange::KEYS.join(", ")
-            ),
-        ));
-    }
-    let offset = match fields.optional("offset") {
-        None => None,
-        Some(v) => Some(
-            v.as_f64()
-                .filter(|o| (0.0..=50.0).contains(o))
-                .ok_or_else(|| format_error(format!("{at}.offset"), "cm from 0 to 50"))?,
-        ),
-    };
-    let shift = match fields.optional("shift") {
-        None => [0.0, 0.0],
-        Some(v) => match v.as_array().map(Vec::as_slice) {
-            Some([x, y]) => match (x.as_f64(), y.as_f64()) {
-                (Some(x), Some(y)) if x.abs() <= 100.0 && y.abs() <= 100.0 => [x, y],
-                _ => {
-                    return Err(format_error(
-                        format!("{at}.shift"),
-                        "[x, y], cm (up to 100)",
-                    ));
-                }
-            },
-            _ => return Err(format_error(format!("{at}.shift"), "[x, y], cm")),
-        },
-    };
-    fields.no_other(&["point", "offset", "shift"])?;
-    Ok(PlacementDef {
-        point,
-        offset,
-        shift,
-    })
 }
 
 /// A source: a key of `sources`, `"assumed"`, or `{ "ref": …, "note": … }`.

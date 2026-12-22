@@ -1,7 +1,7 @@
 // Garment templates and designs (v2 ticket 01): the commands of File › New from template and of
 // the Design panel. The engine drafts the pieces (toile_engine::template); a design keeps its
 // recipe, and a change of the size or an option makes its pieces again (one undo step).
-import { designTemplates, sizeCharts, type Command, type DesignNames, type DesignSize, type DesignSnapshot, type DesignTemplate, type OptionValue, type SizeChart } from '../generated/toile_web.js';
+import { designDetails, designTemplates, sizeCharts, type Command, type DesignDetail, type DesignNames, type DesignOption, type DesignSize, type DesignSnapshot, type DesignTemplate, type OptionValue, type SizeChart } from '../generated/toile_web.js';
 import { engineText } from '../i18n/i18n.svelte.js';
 
 /** The size chart of the templates (the Vietnamese women's sizes S–XL). */
@@ -17,13 +17,48 @@ export function templateName(id: string): string {
   return templateText(`template.${id}`);
 }
 
+/** The names of the pieces that the details add, by template key, in the language of the user (a detail can come on a design at any time: the engine names the new pieces from these). */
+export function detailPieceNames(): Record<string, string> {
+  return Object.fromEntries(designDetails().flatMap((d) => d.pieces.map((key) => [key, templateText(`designPiece.${key}`)])));
+}
+
 /** The names of a new design's parts in the language of the user. */
 export function designNames(template: DesignTemplate, fabricName: string): DesignNames {
   return {
     design: templateName(template.id),
     fabric: fabricName,
-    pieces: Object.fromEntries(template.pieces.map((key) => [key, templateText(`designPiece.${key}`)])),
+    pieces: { ...detailPieceNames(), ...Object.fromEntries(template.pieces.map((key) => [key, templateText(`designPiece.${key}`)])) },
   };
+}
+
+/** The name of a detail in the language of the user ("V neck"). */
+export function detailName(id: string): string {
+  return templateText(`detail.${id}`);
+}
+
+/** The name of a kind of attach point in the language of the user ("Necklines", "Sleeves"). */
+export function attachName(kind: string): string {
+  return engineText({ key: `details.${kind}` });
+}
+
+/** The built-in details of one kind of attach point, in the order of the Details list. */
+export function detailsOf(kind: string): DesignDetail[] {
+  return designDetails().filter((d) => d.attach === kind);
+}
+
+/** The command that puts a detail on an attach point of a design (`null`: takes it off). One undo step. */
+export function setDetail(design: DesignSnapshot, attach: string, detail: string | null): Command {
+  return { type: 'setDesignDetail', design: design.id, attach, detail, names: detailPieceNames() };
+}
+
+/** The command that sets an option of the detail on an attach point (`null`: its default). One undo step. */
+export function setDetailOption(design: DesignSnapshot, attach: string, option: string, value: OptionValue | null): Command {
+  return { type: 'setDetailOption', design: design.id, attach, option, value };
+}
+
+/** The options of the details on a design, each with its attach point (the detail's options come after the template's). */
+export function detailOptions(design: DesignSnapshot): { attach: string; option: DesignOption }[] {
+  return design.attach.flatMap((a) => a.options.map((option) => ({ attach: a.kind, option })));
 }
 
 /** The command that adds a design of `template` in the chart's default size. */

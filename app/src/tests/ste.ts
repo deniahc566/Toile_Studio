@@ -4,7 +4,7 @@
 // instruction, 25 for a description. A problem is "key: what: text".
 
 /** Technical names that end in -ing (STE: technical names), and words that only look like -ing forms. */
-const TECHNICAL = new Set(['bending', 'shirting', 'suiting', 'cutting', 'stitching', 'string', 'nothing', 'thing']);
+const TECHNICAL = new Set(['bending', 'shirting', 'suiting', 'cutting', 'stitching', 'facing', 'string', 'nothing', 'thing']);
 /** The verbs that start an instruction (a procedural sentence). */
 const INSTRUCTION =
   /^(Add|Change|Click|Cut|Delete|Do|Draw|Drag|Export|Glue|Hang|Hold|Make|Mark|Measure|Move|Open|Press|Print|Put|Reload|Select|Show|Slowly|Start|Stop|Tap|Then|Try|Type|Update|Use|Weigh)\b/;

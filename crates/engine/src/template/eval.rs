@@ -138,6 +138,9 @@ pub struct DraftedSide {
 pub struct DraftedSeam {
     pub a: DraftedSide,
     pub b: DraftedSide,
+    /// The planned ease, mm: side A minus side B, from the first to the second (v2 ticket 05).
+    /// `None`: the sides are planned equal.
+    pub ease: Option<(f64, f64)>,
 }
 
 /// The value of a node.
@@ -391,7 +394,7 @@ impl Template {
             }
         }
         layout(&mut pieces);
-        let seams = self.build_seams(&pieces);
+        let seams = self.build_seams(&state, &pieces)?;
         for piece in &mut pieces {
             scale(piece, 10.0);
         }
@@ -555,8 +558,18 @@ impl Template {
             });
         }
         let mut segment_allowances = Vec::new();
-        for &(edge, width) in &piece.edge_allowances {
-            let edge = &piece.edges[edge];
+        for (edge, width) in &piece.edge_allowances {
+            let edge = &piece.edges[*edge];
+            let at_width = format!("{at}.edgeAllowances.{}", edge.name);
+            let width = state.eval(width, &at_width)?;
+            if !(0.0..=10.0).contains(&width) {
+                return Err(error(
+                    at_width,
+                    TemplateErrorKind::Invalid(format!(
+                        "a seam allowance is from 0 to 10 cm (it is {width:.2})"
+                    )),
+                ));
+            }
             for index in span(edge.from, edge.to, n) {
                 segment_allowances.push((index, width * 10.0));
             }
@@ -602,14 +615,30 @@ impl Template {
             notches,
             grain: piece.grain,
             fabric: piece.fabric.clone().or_else(|| self.fabric.clone()),
-            placement: placement.map(|p| {
-                let mut placement = Placement::at(&p.point);
-                if let Some(offset) = p.offset {
-                    placement.offset = offset * 10.0;
+            placement: match placement {
+                None => None,
+                Some(p) => {
+                    let mut placement = Placement::at(&p.point);
+                    if let Some(offset) = p.offset {
+                        placement.offset = offset * 10.0;
+                    }
+                    let at_shift = format!("pieces.{key}.placement.shift");
+                    let x = state.eval(&p.shift[0], &format!("{at_shift}[0]"))?;
+                    let y = state.eval(&p.shift[1], &format!("{at_shift}[1]"))?;
+                    let limit = crate::placement::MAX_SHIFT_MM;
+                    if x.abs() * 10.0 > limit || y.abs() * 10.0 > limit {
+                        return Err(error(
+                            at_shift,
+                            TemplateErrorKind::Invalid(format!(
+                                "the shift ({x:.1}, {y:.1}) cm is more than {} cm",
+                                limit / 10.0
+                            )),
+                        ));
+                    }
+                    placement.shift = Point::new(x * 10.0, y * 10.0);
+                    Some(placement)
                 }
-                placement.shift = Point::new(p.shift[0] * 10.0, p.shift[1] * 10.0);
-                placement
-            }),
+            },
         };
         if mirror {
             mirror_piece(&mut drafted);
@@ -619,7 +648,11 @@ impl Template {
 
     /// The seams as spans of the drafted pieces (in the order of `pieces`: each template piece's
     /// copies in order).
-    fn build_seams(&self, pieces: &[DraftedPiece]) -> Vec<DraftedSeam> {
+    fn build_seams(
+        &self,
+        state: &State,
+        pieces: &[DraftedPiece],
+    ) -> Result<Vec<DraftedSeam>, TemplateError> {
         let index_of = |piece: usize, copy: usize| -> usize {
             self.pieces[..piece]
                 .iter()
@@ -648,13 +681,33 @@ impl Template {
                 forward: forward != s.reverse,
             }
         };
-        self.seams
-            .iter()
-            .map(|seam| DraftedSeam {
+        let mut out = Vec::with_capacity(self.seams.len());
+        for (i, seam) in self.seams.iter().enumerate() {
+            let ease = match &seam.ease {
+                None => None,
+                Some(ease) => {
+                    let at = format!("seams[{i}].ease");
+                    let min = state.eval(&ease.min, &format!("{at}.min"))? * 10.0;
+                    let max = state.eval(&ease.max, &format!("{at}.max"))? * 10.0;
+                    if min > max {
+                        return Err(error(
+                            at,
+                            TemplateErrorKind::Invalid(format!(
+                                "the ease range is empty: from {:.1} to {:.1} mm",
+                                min, max
+                            )),
+                        ));
+                    }
+                    Some((min, max))
+                }
+            };
+            out.push(DraftedSeam {
                 a: side(&seam.a),
                 b: side(&seam.b),
-            })
-            .collect()
+                ease,
+            });
+        }
+        Ok(out)
     }
 }
 

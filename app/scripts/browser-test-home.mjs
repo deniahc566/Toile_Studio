@@ -119,7 +119,7 @@ export async function homeChecks(h) {
     assert.equal(await page.getByRole('radio', { name: 'Vừa', exact: true }).getAttribute('aria-checked'), 'true');
     await page.getByRole('spinbutton', { name: 'Dài áo' }).waitFor();
     assert.equal(await page.getByRole('combobox', { name: 'Vải' }).innerText(), 'Jersey cotton');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 20_000 });
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
     await assertNoEnglish(page, fragments, 'the design editor');
     await axe(page, 'the design editor, Vietnamese');
     await shot(page, 'design-vi');
@@ -142,7 +142,7 @@ export async function homeChecks(h) {
     assert.match(project.name, /\.toile$/);
     const json = JSON.parse(project.bytes.toString('utf8'));
     assert.equal(json.format, 'toile');
-    assert.equal(json.project.pieces.length, 4);
+    assert.equal(json.project.pieces.length, 6);
     assert.equal(json.project.designs[0].recipe.template, 't-shirt');
     const model = await exportFrom(page, 'Xuất', /^Xuất mô hình 3D/);
     assert.match(model.name, /\.glb$/);
@@ -187,7 +187,7 @@ export async function homeChecks(h) {
     const panelTitle = () => page.locator('.library .panel h2').innerText();
     assert.equal(await panelTitle(), 'Templates');
     for (const [tab, text] of [
-      ['Details', /Collars, sleeves, pockets, ruffles and pleats come in a later version/],
+      ['Details', /Open a design made from a template/],
       // v2 ticket 11: the colorways, the print and logos of the selected piece, the uploads.
       ['Fabrics', /Colorways/],
       ['Prints', /Select a piece in the 3D view or the pattern/],
@@ -273,10 +273,187 @@ export async function homeChecks(h) {
     await context.close();
   });
 
+  /** The toolbar of the design editor: every option inside the bar and the window, not scrolled out of view, in at most two rows. */
+  async function toolbarLayout(page, label) {
+    const layout = await page.evaluate(() => {
+      const bar = document.querySelector('.toolbar').getBoundingClientRect();
+      const options = [...document.querySelectorAll('.toolbar .option')].map((option) => {
+        const box = option.getBoundingClientRect();
+        return { id: option.dataset.option, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+      });
+      const end = document.querySelector('.toolbar .end')?.getBoundingClientRect();
+      const scroller = document.querySelector('.toolbar .options');
+      return { bar: { left: bar.left, right: bar.right, top: bar.top, bottom: bar.bottom }, options, end: end && { left: end.left, right: end.right }, scrolls: scroller.scrollWidth > scroller.clientWidth + 1, detail: `${scroller.scrollWidth} > ${scroller.clientWidth}: ${[...scroller.children].map((c) => `${c.tagName}.${c.className.toString().slice(0, 20)} ${Math.round(c.getBoundingClientRect().left)}-${Math.round(c.getBoundingClientRect().right)}`).join(', ')}`, width: innerWidth };
+    });
+    assert.ok(layout.options.length >= 4, `${label}: ${layout.options.length} options`);
+    for (const option of layout.options) {
+      assert.ok(option.left >= layout.bar.left - 0.5 && option.right <= layout.bar.right + 0.5 && option.right <= layout.width, `${label}: "${option.id}" is outside the toolbar: ${JSON.stringify(option)}`);
+      assert.ok(option.top >= layout.bar.top - 0.5 && option.bottom <= layout.bar.bottom + 0.5, `${label}: "${option.id}" is outside the toolbar's height: ${JSON.stringify(option)}`);
+    }
+    assert.ok(layout.end && layout.end.right <= layout.width, `${label}: the 3D | Pattern switch is in the window`);
+    const rows = new Set(layout.options.map((o) => Math.round(o.top / 8))).size;
+    assert.ok(rows <= 2, `${label}: ${rows} rows of options: ${layout.options.map((o) => `${o.id} ${Math.round(o.left)}-${Math.round(o.right)} y${Math.round(o.top)}`).join(", ")}`);
+    return { rows, height: layout.bar.bottom - layout.bar.top, count: layout.options.length };
+  }
+
+  await check('Details (v2 ticket 05): the Details tab lists the necklines and sleeves that fit the T-shirt; a tap applies one, Remove takes it off, each one undo step; the detail options are in the toolbar; the toolbar shows every option in two rows at 1366 × 1024, 1180 × 820 and 1280 × 800', async () => {
+    const { context, page, problems } = await openHome({ viewport: SIZES.landscape });
+    await openDesign(page, false, 'tshirt');
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
+    const rail = page.getByRole('toolbar', { name: 'Library' });
+    await rail.getByRole('radio', { name: 'Details' }).click();
+    const panel = page.locator('.library .panel');
+    const names = async (group) => (await panel.getByRole('region', { name: group }).locator('[data-detail]').allInnerTexts()).map((x) => x.trim());
+    assert.deepEqual(await names('Necklines'), ['Round neck', 'V neck', 'Boat neck', 'Square neck']);
+    assert.deepEqual(await names('Sleeves'), ['Sleeveless', 'Cap sleeve', 'Short sleeve', 'Three-quarter sleeve', 'Long sleeve', 'Puff sleeve']);
+    const pressed = async (name) => (await panel.getByRole('button', { name, exact: true }).getAttribute('aria-pressed')) === 'true';
+    assert.ok((await pressed('Round neck')) && (await pressed('Short sleeve')));
+    // The design's main options are in the row; the options of its details are in the More menu.
+    const options = () => page.evaluate(() => [...document.querySelectorAll('.toolbar .option')].map((o) => o.dataset.option));
+    const inMore = async () => {
+      await page.getByRole('button', { name: 'More', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'More' });
+      await dialog.waitFor();
+      return dialog;
+    };
+    const closeMore = async () => {
+      // Escape in a field that is being edited ends the edit first.
+      for (let k = 0; k < 3 && (await page.getByRole('dialog', { name: 'More' }).count()) > 0; k++) {
+        await page.keyboard.press('Escape');
+        await page.waitForTimeout(150);
+      }
+      await page.getByRole('dialog', { name: 'More' }).waitFor({ state: 'detached' });
+    };
+    assert.deepEqual(await options(), ['size', 'option:fit', 'option:length', 'fabric']);
+    let more = await inMore();
+    assert.deepEqual(await more.locator('.option').evaluateAll((list) => list.map((o) => o.dataset.option)), ['detail:neckline:neckDepth', 'detail:neckline:bandWidth', 'detail:armhole:sleeveLength']);
+    await closeMore();
+    await axe(page, 'the Details tab');
+    await shot(page, 'details-tab');
+
+    // The toolbar at the three sizes, with the most options (a boat neck: width, depth, facing width).
+    await panel.getByRole('button', { name: 'Boat neck', exact: true }).click();
+    more = await inMore();
+    await more.getByRole('spinbutton', { name: 'Facing width' }).waitFor();
+    assert.deepEqual(await more.locator('.option').evaluateAll((list) => list.map((o) => o.dataset.option)), ['detail:neckline:neckHalfWidth', 'detail:neckline:neckDepth', 'detail:neckline:facingWidth', 'detail:armhole:sleeveLength']);
+    await shot(page, 'details-more');
+    await closeMore();
+    for (const size of [{ width: 1366, height: 1024 }, { width: 1180, height: 820 }, { width: 1280, height: 800 }]) {
+      await resize(page, size);
+      await settled(page);
+      const found = await toolbarLayout(page, `${size.width} × ${size.height}`);
+      const views = await page.locator('.views').boundingBox();
+      console.log(`      ${size.width} × ${size.height}: ${found.count} options in ${found.rows} row(s), the toolbar is ${found.height.toFixed(0)} px high, the views ${views.width.toFixed(0)} × ${views.height.toFixed(0)} px`);
+      assert.ok(views.height >= 0.4 * size.height, `the views have ${views.height} px of ${size.height}`);
+      await shot(page, `details-toolbar-${size.width}`);
+    }
+    await resize(page, SIZES.landscape);
+    // A narrow window closes the library; open the Details tab again.
+    if ((await panel.count()) === 0 || !(await panel.isVisible())) await rail.getByRole('radio', { name: 'Details' }).click();
+    await panel.waitFor();
+
+    // One undo step each: boat → undo → round neck again → redo.
+    const front = () => page.evaluate(() => document.querySelector('[data-testid="studio"]') !== null);
+    assert.ok(await front());
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.waitForFunction(() => document.querySelector('.library .panel [data-detail="neckline-round"]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 10_000 }).catch(async () =>
+      assert.fail(`undo did not bring the round neck back: ${JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.library .panel [data-detail]')].map((b) => `${b.dataset.detail}:${b.getAttribute('aria-pressed')}`)))}; the panel: ${await page.locator('.library .panel h2').innerText()}`),
+    );
+    more = await inMore();
+    assert.equal(await more.getByRole('spinbutton', { name: 'Facing width' }).count(), 0);
+    await closeMore();
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await page.waitForFunction(() => document.querySelector('.library .panel [data-detail="neckline-boat"]')?.getAttribute('aria-pressed') === 'true');
+    // An option of the detail, one step: the neck depth of the boat neck.
+    more = await inMore();
+    const depth = more.getByRole('spinbutton', { name: 'Neck depth' });
+    const before = await depth.getAttribute('aria-valuenow');
+    await depth.fill('5');
+    await depth.press('Enter');
+    await page.waitForFunction(() => [...document.querySelectorAll('[role="dialog"] input')].some((i) => i.getAttribute('aria-label') === 'Neck depth' && Number(i.getAttribute('aria-valuenow')) === 5), null, { timeout: 5000 });
+    await closeMore();
+    await page.keyboard.press('ControlOrMeta+z');
+    more = await inMore();
+    assert.equal(await more.getByRole('spinbutton', { name: 'Neck depth' }).getAttribute('aria-valuenow'), before);
+    await closeMore();
+    assert.ok(await pressed('Boat neck'), 'one undo step: only the depth went back');
+    // Sleeves: the pair of sleeves goes and comes back; Remove takes the detail off.
+    await panel.getByRole('button', { name: 'Sleeveless', exact: true }).click();
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 20_000 });
+    await panel.getByRole('button', { name: 'Puff sleeve', exact: true }).click();
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
+    more = await inMore();
+    assert.ok(await more.getByRole('spinbutton', { name: 'Puff' }).isVisible());
+    await closeMore();
+    await panel.getByRole('button', { name: 'Remove the detail from: Sleeves' }).click();
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 20_000 });
+    assert.equal(await panel.getByRole('button', { name: 'Remove the detail from: Sleeves' }).count(), 0);
+    await page.keyboard.press('ControlOrMeta+z');
+    assert.ok(await pressed('Puff sleeve'));
+    // The seams list (the advanced editor): the eased seams are marked, none is a problem.
+    await page.getByRole('button', { name: 'Advanced' }).click();
+    await page.getByTestId('seam-row').first().waitFor();
+    assert.equal(await page.getByTestId('seam-row').count(), 11);
+    assert.equal(await page.locator('[data-testid="seam-row"] .tl-badge, [data-testid="seam-row"] [class*="badge"]').filter({ hasText: 'Δ' }).count(), 0, 'a planned ease is not a problem');
+    assert.equal(await page.locator('[data-testid="seam-row"]').filter({ hasText: /Eased|Stretched/ }).count(), 4, "the four sleeve caps (a boat neck has facings: no ease)");
+    await shot(page, 'details-seams');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Details (v2 ticket 05): a boat neck (facings) and then long sleeves on the T-shirt: Simulate sews the pieces, the T-shirt rests on the avatar with the seams closed, and the GPU matches the CPU', async () => {
+    const { context, page, problems } = await openHome({ viewport: SIZES.laptop });
+    await openDesign(page, false, 'tshirt');
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
+    const panel = page.locator('.library .panel');
+    await page.getByRole('toolbar', { name: 'Library' }).getByRole('radio', { name: 'Details' }).click();
+    const sim = (name) => page.evaluate((n) => window.__toileSimulation[n](), name);
+    const state = () => page.evaluate((sel) => document.querySelector(sel)?.dataset.simulation, CANVAS_3D);
+    const mm = (m) => `${(m * 1000).toFixed(2)} mm`;
+    async function toRest(label) {
+      if ((await state()) !== 'running') await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+      await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.simulation === 'running', CANVAS_3D, { timeout: 60_000 });
+      const open = await sim('seams');
+      await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.simulation === 'rest', CANVAS_3D, { timeout: 600_000 });
+      const info = await sim('info');
+      const rest = await sim('seams');
+      const against = await sim('contact');
+      console.log(`      ${label}: ${open.springs} sewn pairs; at rest after ${info.frames} frames, ${info.vertices} vertices; seam gap max ${mm(rest.maxGap)}, mean ${mm(rest.meanGap)}; nearest to the body ${mm(against.body)}, ${against.touching} vertices touch`);
+      assert.ok(open.maxGap > 0.05, `the pieces start apart (${mm(open.maxGap)})`);
+      assert.ok(rest.maxGap < 1e-3, `a seam is ${mm(rest.maxGap)} open`);
+      assert.ok(against.touching >= 10, `${against.touching} vertices touch the body`);
+      assert.ok(against.body > 0, `a vertex is ${mm(-against.body)} inside the body`);
+      return info;
+    }
+    // A neckline: the boat neck with its two facings.
+    await panel.getByRole('button', { name: 'Boat neck', exact: true }).click();
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
+    await page.waitForFunction(() => document.querySelector('.library .panel [data-detail="neckline-boat"]')?.getAttribute('aria-pressed') === 'true');
+    await toRest('boat neck, short sleeves');
+    await shot(page, 'details-boat-rest');
+    const result = await page.evaluate(() => window.__toileSimulation.compare(40));
+    console.log(`      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference.toExponential(2)} m, max move ${(result.maxMove * 1000).toFixed(1)} mm`);
+    assert.ok(result.maxMove > 0.02, `the cloth moved ${result.maxMove} m`);
+    assert.ok(result.maxDifference < 1e-4, `max difference ${result.maxDifference} m`);
+    // A sleeve: long sleeves; the cloth is built again, then it rests with the seams closed.
+    const before = (await sim('info')).vertices;
+    await panel.getByRole('button', { name: 'Long sleeve', exact: true }).click();
+    await page.waitForFunction((n) => window.__toileSimulation.info().vertices > n, before, { timeout: 30_000 });
+    await toRest('boat neck, long sleeves');
+    await shot(page, 'details-long-rest');
+    // The round neck's rib bands (stretched on 15 %) sew too.
+    await panel.getByRole('button', { name: 'V neck', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.library .panel [data-detail="neckline-v"]')?.getAttribute('aria-pressed') === 'true');
+    await toRest('V neck with a rib band, long sleeves');
+    await shot(page, 'details-v-rest');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   await check('Model tab (v2 ticket 02): the T-shirt design keeps its body; a size of the chart and each measurement make the avatar again (its body measures them) and draft the pieces in one undo step; the details follow the main measurements, a set detail stays with a mark and a reset; Save as my body; a reload keeps them; axe', async () => {
     const { context, page, problems } = await openHome({ viewport: SIZES.laptop });
     await openDesign(page, false, 'tshirt');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 20_000 });
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
     const avatarKey = () => page.locator(CANVAS_3D).getAttribute('data-mannequin');
     const waitForKey = (key) => page.waitForFunction(([sel, k]) => document.querySelector(sel)?.dataset.mannequin === k, [CANVAS_3D, key], { timeout: 60_000 });
     const state = () => page.evaluate(() => window.__toileAvatar.state());
@@ -373,7 +550,7 @@ export async function homeChecks(h) {
   await check('Male body (v2 ticket 16): the Model tab chooses Male (men\'s M, a chest, no under-bust), one undo step; the avatar is made in the worker and measures the chart; Simulate drapes the T-shirt on it: at rest, seams closed, no vertex inside the body, the GPU matches the CPU', async () => {
     const { context, page, problems } = await openHome({ viewport: SIZES.laptop });
     await openDesign(page, false, 'tshirt');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 20_000 });
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
     const waitForKey = (key) => page.waitForFunction(([sel, k]) => document.querySelector(sel)?.dataset.mannequin === k, [CANVAS_3D, key], { timeout: 60_000 });
     const state = () => page.evaluate(() => window.__toileAvatar.state());
     const simulation = (name) => page.evaluate((n) => window.__toileSimulation[n](), name);

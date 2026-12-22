@@ -82,7 +82,11 @@ export interface SeamSnapshot {
   reversed: boolean;
   /** The length difference of the two sides, mm (not negative). */
   difference: number;
-  /** True if the difference is more than the tolerance (3 mm). */
+  /** Side A minus side B, mm (v2 ticket 05). */
+  signedDifference: number;
+  /** The ease the template plans for the seam, mm (side A minus side B from min to max; a band stretched on has less than 0), or null (v2 ticket 05). */
+  ease: { min: number; max: number } | null;
+  /** True if the difference is a problem: more than the tolerance (3 mm), or, for a seam with planned ease, outside its range. */
   unequal: boolean;
   /** True if the seam's two sides are on folded pieces, so the mirror of the seam is sewn too (ticket 36): the same edges on the other side of the fold lines. */
   mirrorSewn: boolean;

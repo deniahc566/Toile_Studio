@@ -1,17 +1,19 @@
 <!--
-The design editor's top toolbar (v2, ticket 03): the options of the selected thing (toolbar.ts), in
-one row above the views. Nothing selected: the design's options. A part selected (a piece tapped in
-the 3D view): its name, its options and Clear selection (Esc does the same). It knows only the kinds
-of option (a list, a choice, a measurement, a command), so new options need no change here. `end`
-holds what is not an option of the subject (the 3D | Pattern switch). In a narrow window the row
-scrolls sideways.
+The design editor's top toolbar (v2, ticket 03): the options of the selected thing (toolbar.ts), above
+the views. Nothing selected: the design's options. A part selected (a piece tapped in the 3D view):
+its name, its options and Clear selection (Esc does the same). It knows only the kinds of option (a
+list, a choice, a measurement, a command), so new options need no change here. An option marked
+`more` (a detail's, v2 ticket 05) is in the More menu, so the row keeps the design's main options in
+at most two rows; the options of the row that do not fit go to the second row (a row that scrolled
+sideways hid them). `end` holds what is not an option of the subject (the 3D | Pattern switch).
 -->
 <script lang="ts">
+  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import X from '@lucide/svelte/icons/x';
-  import { Button, IconButton, NumberField, SegmentedControl, Select } from '@toile/ui';
+  import { Button, IconButton, NumberField, Popover, SegmentedControl, Select } from '@toile/ui';
   import type { Snippet } from 'svelte';
   import { t } from '../i18n/i18n.svelte.js';
-  import type { ToolbarSubject } from './toolbar.js';
+  import type { ToolbarOption, ToolbarSubject } from './toolbar.js';
 
   interface Props {
     subject: ToolbarSubject;
@@ -23,7 +25,42 @@ scrolls sideways.
   }
   let { subject, ondeselect, end, ref = $bindable(null) }: Props = $props();
   const uid = $props.id();
+  /** The options in the row, and the ones in the More menu. */
+  const inline = $derived(subject.options.filter((option) => !option.more));
+  const more = $derived(subject.options.filter((option) => option.more));
 </script>
+
+{#snippet control(option: ToolbarOption)}
+  {#if option.kind === 'select'}
+    <Select
+      label={option.label}
+      items={option.items}
+      value={option.value}
+      placeholder={option.placeholder}
+      disabled={option.disabled}
+      onchange={option.onchange}
+    />
+  {:else if option.kind === 'choice'}
+    <span class="tl-label" aria-hidden="true">{option.label}</span>
+    <SegmentedControl label={option.label} items={option.items} value={option.value} disabled={option.disabled} onchange={option.onchange} />
+  {:else if option.kind === 'number'}
+    <span class="tl-label" aria-hidden="true">{option.label}</span>
+    <span class="number">
+      <NumberField
+        aria-label={option.label}
+        unit={option.unit}
+        min={option.min}
+        max={option.max}
+        step={option.step}
+        precision={option.precision}
+        disabled={option.disabled}
+        bind:value={() => option.value, (value) => option.onchange(value)}
+      />
+    </span>
+  {:else}
+    <Button icon={option.icon} pressed={option.pressed} disabled={option.disabled} onclick={option.onclick}>{option.label}</Button>
+  {/if}
+{/snippet}
 
 <section class="toolbar" aria-labelledby="{uid}-title" bind:this={ref} data-subject={subject.kind}>
   <div class="options">
@@ -34,39 +71,25 @@ scrolls sideways.
     {#if subject.kind === 'part' && ondeselect}
       <IconButton icon={X} label={t('toolbar.deselect')} shortcut="Esc" onclick={ondeselect} />
     {/if}
-    {#each subject.options as option (option.id)}
+    {#each inline as option (option.id)}
       <div class="option" data-option={option.id}>
-        {#if option.kind === 'select'}
-          <Select
-            label={option.label}
-            items={option.items}
-            value={option.value}
-            placeholder={option.placeholder}
-            disabled={option.disabled}
-            onchange={option.onchange}
-          />
-        {:else if option.kind === 'choice'}
-          <span class="tl-label" aria-hidden="true">{option.label}</span>
-          <SegmentedControl label={option.label} items={option.items} value={option.value} disabled={option.disabled} onchange={option.onchange} />
-        {:else if option.kind === 'number'}
-          <span class="tl-label" aria-hidden="true">{option.label}</span>
-          <span class="number">
-            <NumberField
-              aria-label={option.label}
-              unit={option.unit}
-              min={option.min}
-              max={option.max}
-              step={option.step}
-              precision={option.precision}
-              disabled={option.disabled}
-              bind:value={() => option.value, (value) => option.onchange(value)}
-            />
-          </span>
-        {:else}
-          <Button icon={option.icon} pressed={option.pressed} disabled={option.disabled} onclick={option.onclick}>{option.label}</Button>
-        {/if}
+        {@render control(option)}
       </div>
     {/each}
+    {#if more.length > 0}
+      <Popover label={t('toolbar.more')} align="end">
+        {#snippet trigger(props)}
+          <Button {...props} icon={SlidersHorizontal} data-more>{t('toolbar.more')}</Button>
+        {/snippet}
+        <div class="more">
+          {#each more as option (option.id)}
+            <div class="option" data-option={option.id}>
+              {@render control(option)}
+            </div>
+          {/each}
+        </div>
+      </Popover>
+    {/if}
   </div>
   {#if end}
     <div class="end">{@render end()}</div>
@@ -76,7 +99,7 @@ scrolls sideways.
 <style>
   .toolbar {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--space-3);
     min-width: 0;
     min-height: calc(var(--tl-h) + var(--space-2));
@@ -87,16 +110,11 @@ scrolls sideways.
   .options {
     display: flex;
     flex: 1;
+    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-1) var(--space-3);
     min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-    /* The focus ring of a control at the edge stays inside the scroll box. */
     padding: var(--space-1) 2px;
-  }
-  .options::-webkit-scrollbar {
-    display: none;
   }
   .subject {
     flex: none;
@@ -128,10 +146,19 @@ scrolls sideways.
     display: block;
     width: 112px;
   }
+  /* The More menu: one option on each row, the label in front of its control. */
+  .more {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .more .option {
+    justify-content: space-between;
+  }
   .end {
     display: flex;
     flex: none;
     align-items: center;
+    min-height: calc(var(--tl-h) + var(--space-2));
     gap: var(--tl-gap-target);
   }
 </style>

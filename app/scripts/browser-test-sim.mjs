@@ -486,15 +486,15 @@ export async function simulationChecks(h) {
     await page.getByRole('button', { name: 'File' }).click();
     await page.getByRole('menuitem', { name: 'New from template' }).click();
     await page.getByRole('menuitem', { name: 'T-shirt' }).click();
-    await waitForStatus(page, '4 pieces');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS, { timeout: 30_000 });
+    await waitForStatus(page, '6 pieces');
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS, { timeout: 30_000 });
     // The Design panel (no piece selected): the template, size M, the options.
     await page.getByRole('heading', { name: 'Design' }).waitFor();
     assert.equal(await page.getByTestId('design-template').innerText(), 'T-shirt');
     assert.equal(await page.getByRole('radio', { name: 'M', exact: true }).getAttribute('aria-checked'), 'true');
     assert.equal(await page.getByRole('radio', { name: 'Regular' }).getAttribute('aria-checked'), 'true');
     assert.ok(await page.getByRole('spinbutton', { name: 'Body length' }).isVisible());
-    assert.equal(await page.getByTestId('seam-row').count(), 8);
+    assert.equal(await page.getByTestId('seam-row').count(), 11);
     await shot(page, 'design-t-shirt-placed');
 
     /** Simulate to rest: the seams (and the mirrors of the shoulder and side seams) closed, on the body. */
@@ -540,7 +540,7 @@ export async function simulationChecks(h) {
     await page.getByRole('radio', { name: 'M', exact: true }).and(page.locator('[aria-checked="true"]')).waitFor();
     await page.keyboard.press('ControlOrMeta+Shift+z');
     await page.getByRole('radio', { name: 'L', exact: true }).and(page.locator('[aria-checked="true"]')).waitFor();
-    await waitForStatus(page, '4 pieces');
+    await waitForStatus(page, '6 pieces');
     // The 3D view follows after Simulate: the larger T-shirt on the larger avatar.
     await page.waitForFunction((n) => window.__toileSimulation.info().vertices > n, m.vertices, { timeout: 30_000 });
     console.log(`      after the size change: the cloth is built again (${(await hook(page)).vertices} vertices), ${await state(page)}`);

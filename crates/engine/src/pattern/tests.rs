@@ -14,6 +14,8 @@ fn names() -> DesignNames {
         pieces: BTreeMap::from([
             ("back".into(), "Back".into()),
             ("front".into(), "Front".into()),
+            ("neckbandFront".into(), "Front neckband".into()),
+            ("neckbandBack".into(), "Back neckband".into()),
             ("sleeveLeft".into(), "Left sleeve".into()),
             ("sleeveRight".into(), "Right sleeve".into()),
         ]),
@@ -98,12 +100,14 @@ fn a_t_shirt_is_three_pieces_with_a_pair_of_sleeves_and_two_on_a_fold() {
             )
         })
         .collect();
-    assert_eq!(pattern.pieces[2].names, ["Left sleeve", "Right sleeve"]);
+    assert_eq!(pattern.pieces[4].names, ["Left sleeve", "Right sleeve"]);
     assert_eq!(
         summary,
         [
             ("back", "Back", 1, false, true),
             ("front", "Front", 1, false, true),
+            ("neckbandFront", "Front neckband", 1, false, true),
+            ("neckbandBack", "Back neckband", 1, false, true),
             ("sleeve", "Left sleeve", 2, true, false),
         ]
     );
@@ -147,7 +151,7 @@ fn the_sizes_grade_outward_and_nest() {
     let engine = t_shirt("M");
     let pattern = engine.pattern(Some(&sizes())).unwrap();
     assert_eq!(pattern.sizes, sizes());
-    assert_eq!(pattern.pieces.len(), 3);
+    assert_eq!(pattern.pieces.len(), 5);
     for piece in &pattern.pieces {
         let labels: Vec<_> = piece
             .variants
@@ -239,7 +243,7 @@ fn a_piece_that_is_not_in_a_design_comes_once_as_it_is() {
         .unwrap();
     for asked in [None, Some(sizes())] {
         let pattern = engine.pattern(asked.as_deref()).unwrap();
-        assert_eq!(pattern.pieces.len(), 4);
+        assert_eq!(pattern.pieces.len(), 6);
         let pocket = pattern.pieces.last().unwrap();
         assert_eq!(
             (pocket.name.as_str(), pocket.cut, pocket.key.clone()),
@@ -271,7 +275,7 @@ fn an_edited_design_is_taken_as_it_is_and_not_graded() {
     let pattern = engine.pattern(Some(&sizes())).unwrap();
     assert_eq!(
         pattern.pieces.len(),
-        4,
+        6,
         "all the project's pieces, as they are"
     );
     assert!(

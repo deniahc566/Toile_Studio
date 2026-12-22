@@ -61,7 +61,7 @@ The new design-system artifact "Toile" is slug `501ce70c-32e1-4584-b617-75670886
 
 ## Order of work (v2, 2026-12-20)
 
-1. Done, on branch `claude/sweet-knuth-dx4ipx`, PR #11 (not merged to `main` yet): v2 **01** (templates, T-shirt, designs; file version 14), **03** (home and design editor; the MVP window is `#/advanced`), **11** (fabric looks, prints, logos, colorways; file version 15), **09** (pattern PDF), **02** (the body's measurements, linking and sizes; file version **16**) and **16** (the male body and the men's size chart; no new file version). The `wip/v2-*` branches are merged and can be deleted. In work on 2026-12-22: **04** (live cloth), **05** (necklines and sleeves; file version 17) and **15** (Advanced; no new file version expected).
+1. Done, on branch `claude/sweet-knuth-dx4ipx`, PR #11 (not merged to `main` yet): v2 **01** (templates, T-shirt, designs; file version 14), **03** (home and design editor; the MVP window is `#/advanced`), **11** (fabric looks, prints, logos, colorways; file version 15), **09** (pattern PDF), **02** (the body's measurements, linking and sizes; file version **16**) **16** (the male body and the men's size chart; no new file version) and **05** (necklines and sleeves as details; file version **17**). The `wip/v2-*` branches are merged and can be deleted. In work on 2026-12-22: **04** (live cloth) and **15** (Advanced; no new file version expected).
 2. Next: 06, 07, 08, 10, 12, 13, 14, 15 as their blockers merge.
 3. MVP 22 with the user (iPad, iPadOS 17.5.1): 40 and 41 are live.
 4. Review with the user: the glossary rows added in ticket 39.
@@ -72,7 +72,8 @@ Run at most **3 agents at a time**. The machine has 4 CPUs; 4 agents crashed Chr
 
 ## v2 follow-ups (from the agents' Results, 2026-12-20)
 
-- 01: the T-shirt has no neckband or facing and no notches (05 can add them); the seams list flags the sleeve cap ease as "Δ 3.9 mm" (`SEAM_TOLERANCE` is 3 mm: a seam with planned ease should not be flagged); the design toolbar scrolls its six T-shirt options out of view at 1366 px (fold them: 08 or a small fix); 21 of 32 size values and the default mannequin's neck, shoulder, back length and arm length are assumed, and the sources were read only in search summaries: a pattern maker should check them (ticket 01's Result has the list).
+- 01: no notches; 21 of 32 size values and the default mannequin's neck, shoulder, back length and arm length are assumed, and the sources were read only in search summaries: a pattern maker should check them (ticket 01's Result has the list).
+- 05: 23 of the 24 values of the details, their ranges and the ease ranges are assumed (list in the ticket's Result); a T-shirt design saved by a build of this branch before 05 (file versions 14–16) opens detached (`main` writes version 13, so no released file has such a design); a 70 cm sleeve on women's M rests with a seam 4 mm open; the sleeveless armhole has no binding; the terms need the user's review.
 - 03: the new glossary rows ("Terms added for v2 ticket 03") have no checked source: review with the user.
 - 11: prints and logos are not drawn in the 2D pattern; a logo is placed with number fields (drag: 08); a print's transparent parts are opaque in glTF; images live in the project file, so 15.6 MB of images make each autosave 105–220 ms; colorways are on the project (move to the design: 12); the first load grew by 66 KB gzip; on a flat piece seen from the front, poplin and satin differ mostly in brightness.
 - 09: the first load grew by 10.8 KB gzip (its box said it does not grow); Safari not tested; "all sizes" in the dialog shows the women's chart's names (the men's are the same names, and a man's design is graded by the men's chart); pieces are laid out in rows, not nested.
