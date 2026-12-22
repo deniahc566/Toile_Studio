@@ -278,12 +278,14 @@ export async function homeChecks(h) {
     const layout = await page.evaluate(() => {
       const bar = document.querySelector('.toolbar').getBoundingClientRect();
       const options = [...document.querySelectorAll('.toolbar .option')].map((option) => {
-        const box = option.getBoundingClientRect();
-        return { id: option.dataset.option, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+        // With what its controls draw outside its box (a field wider than its place covered the switch).
+        const boxes = [option, ...option.querySelectorAll('*')].filter((el) => el.checkVisibility() && !el.closest('.tl-sr-only')).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 1 && r.height > 1);
+        const of = (side, pick) => pick(...boxes.map((r) => r[side]));
+        return { id: option.dataset.option, left: of('left', Math.min), right: of('right', Math.max), top: of('top', Math.min), bottom: of('bottom', Math.max) };
       });
       const end = document.querySelector('.toolbar .end')?.getBoundingClientRect();
       const scroller = document.querySelector('.toolbar .options');
-      return { bar: { left: bar.left, right: bar.right, top: bar.top, bottom: bar.bottom }, options, end: end && { left: end.left, right: end.right }, scrolls: scroller.scrollWidth > scroller.clientWidth + 1, detail: `${scroller.scrollWidth} > ${scroller.clientWidth}: ${[...scroller.children].map((c) => `${c.tagName}.${c.className.toString().slice(0, 20)} ${Math.round(c.getBoundingClientRect().left)}-${Math.round(c.getBoundingClientRect().right)}`).join(', ')}`, width: innerWidth };
+      return { bar: { left: bar.left, right: bar.right, top: bar.top, bottom: bar.bottom }, options, end: end && { left: end.left, right: end.right, top: end.top, bottom: end.bottom }, scrolls: scroller.scrollWidth > scroller.clientWidth + 1, detail: `${scroller.scrollWidth} > ${scroller.clientWidth}: ${[...scroller.children].map((c) => `${c.tagName}.${c.className.toString().slice(0, 20)} ${Math.round(c.getBoundingClientRect().left)}-${Math.round(c.getBoundingClientRect().right)}`).join(', ')}`, width: innerWidth };
     });
     assert.ok(layout.options.length >= 4, `${label}: ${layout.options.length} options`);
     for (const option of layout.options) {
@@ -291,6 +293,13 @@ export async function homeChecks(h) {
       assert.ok(option.top >= layout.bar.top - 0.5 && option.bottom <= layout.bar.bottom + 0.5, `${label}: "${option.id}" is outside the toolbar's height: ${JSON.stringify(option)}`);
     }
     assert.ok(layout.end && layout.end.right <= layout.width, `${label}: the 3D | Pattern switch is in the window`);
+    const boxes = [...layout.options, { id: 'the 3D | Pattern switch', ...layout.end }];
+    for (const [i, a] of boxes.entries()) {
+      for (const b of boxes.slice(i + 1)) {
+        const over = Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+        assert.ok(!over, `${label}: "${a.id}" and "${b.id}" are on top of each other: ${JSON.stringify([a, b])}`);
+      }
+    }
     const rows = new Set(layout.options.map((o) => Math.round(o.top / 8))).size;
     assert.ok(rows <= 2, `${label}: ${rows} rows of options: ${layout.options.map((o) => `${o.id} ${Math.round(o.left)}-${Math.round(o.right)} y${Math.round(o.top)}`).join(", ")}`);
     return { rows, height: layout.bar.bottom - layout.bar.top, count: layout.options.length };

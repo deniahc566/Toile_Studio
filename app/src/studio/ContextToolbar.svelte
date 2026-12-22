@@ -146,6 +146,17 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
     display: block;
     width: 112px;
   }
+  /* The field keeps to its box: its input's own width would go under the slider next to it. */
+  .number :global(.tl-field) {
+    display: flex;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .number :global(input) {
+    flex: 1;
+    width: 0;
+    min-width: 0;
+  }
   /* The More menu: one option on each row, the label in front of its control. */
   .more {
     display: grid;
