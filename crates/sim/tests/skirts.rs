@@ -133,7 +133,7 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
     let setup = ClothSetup::sewn(&pieces, &seams).with_body(field);
-    let mut solver = CpuSolver::new(setup, SimParams::LIVE);
+    let mut solver = CpuSolver::new(setup, SimParams::default());
     let shape = avatar.shape();
     let waist = shape.line_y(Measurement::Waist) as f32;
     let start: Vec<[f32; 3]> = band

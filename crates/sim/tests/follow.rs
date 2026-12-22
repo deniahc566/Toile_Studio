@@ -157,7 +157,7 @@ fn follow(
     let mut kept = SeamCounts::new();
     let first = meshes(&engine, &mut kept, &[]);
     let setup = build(&engine, &first, &body);
-    let mut solver = CpuSolver::new(setup.clone(), SimParams::LIVE);
+    let mut solver = CpuSolver::new(setup.clone(), SimParams::INTERACTIVE);
     settle(&mut solver, limit).expect("the T-shirt rests");
     let rested = solver.state();
 
@@ -190,11 +190,11 @@ fn follow(
     // The pieces whose shape the option does not change keep their mesh and their state.
     assert_eq!(carried.kept + carried.mapped, 6, "{carried:?}");
     assert!(state.is_finite());
-    let mut follows = CpuSolver::new(new.clone(), SimParams::LIVE);
+    let mut follows = CpuSolver::new(new.clone(), SimParams::INTERACTIVE);
     follows.set_state(&state);
     let carried_rest = settle(&mut follows, limit);
     let carried_gap = max_gap(&new, &follows.state());
-    let mut placed = CpuSolver::new(new.clone(), SimParams::LIVE);
+    let mut placed = CpuSolver::new(new.clone(), SimParams::INTERACTIVE);
     let placed_rest = settle(&mut placed, limit);
     let placed_gap = max_gap(&new, &placed.state());
     let result = Follow {

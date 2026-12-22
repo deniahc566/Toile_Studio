@@ -108,7 +108,7 @@ fn rests(engine: &Engine, chart: &str, size: &str) {
     unpin_sewn(&mut pieces, &seams);
     let setup = ClothSetup::sewn(&pieces, &seams).with_body(field);
     let start = std::time::Instant::now();
-    let mut solver = CpuSolver::new(setup, SimParams::LIVE);
+    let mut solver = CpuSolver::new(setup, SimParams::default());
     let open = seam_gaps(solver.setup(), &solver.x).fold(0.0, f32::max);
     let rest = settle(&mut solver, 3000);
     let gap = seam_gaps(solver.setup(), &solver.x).fold(0.0, f32::max);
