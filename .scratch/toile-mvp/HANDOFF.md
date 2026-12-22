@@ -61,7 +61,7 @@ The new design-system artifact "Toile" is slug `501ce70c-32e1-4584-b617-75670886
 
 ## Order of work (v2, 2026-12-20)
 
-1. Done, on branch `claude/sweet-knuth-dx4ipx`, PR #11 (not merged to `main` yet): v2 **01** (templates, T-shirt, designs; file version 14), **03** (home and design editor; the MVP window is `#/advanced`), **11** (fabric looks, prints, logos, colorways; file version 15), **09** (pattern PDF), **02** (the body's measurements, linking and sizes; file version **16**) and **16** (the male body and the men's size chart; no new file version). The `wip/v2-*` branches are merged and can be deleted. In work on 2026-12-22: **04** (live cloth) and **05** (necklines and sleeves; file version 17).
+1. Done, on branch `claude/sweet-knuth-dx4ipx`, PR #11 (not merged to `main` yet): v2 **01** (templates, T-shirt, designs; file version 14), **03** (home and design editor; the MVP window is `#/advanced`), **11** (fabric looks, prints, logos, colorways; file version 15), **09** (pattern PDF), **02** (the body's measurements, linking and sizes; file version **16**) and **16** (the male body and the men's size chart; no new file version). The `wip/v2-*` branches are merged and can be deleted. In work on 2026-12-22: **04** (live cloth), **05** (necklines and sleeves; file version 17) and **15** (Advanced; no new file version expected).
 2. Next: 06, 07, 08, 10, 12, 13, 14, 15 as their blockers merge.
 3. MVP 22 with the user (iPad, iPadOS 17.5.1): 40 and 41 are live.
 4. Review with the user: the glossary rows added in ticket 39.
@@ -116,7 +116,8 @@ Ways of working that save time and tokens:
   - It takes 40–60 min. Run it in the background with a long timeout.
   - Do not merge into the checkout while the browser test runs there: it loads its scripts one by one, so new checks then run on the old build and fail (seen on 2026-12-22).
   - `ONLY=<text>` runs only the browser checks whose name has that text.
-  - Flaky under load: "Show mesh: the page stays responsive", "drag the cloth (mouse)", "Open project dialog…". Run them again alone before you call them failures.
+  - Flaky under load: "Show mesh: the page stays responsive" (it passes in CI), "Open project dialog…". Run them again alone before you call them failures. ("drag the cloth (mouse)" was not load: its pull up along the torso ended by chance; fixed on 2026-12-22.)
+  - After a merge that changes `package-lock.json`, run `npm ci` in the main checkout before the browser test.
 - **Solver rule:** the CPU solver (`crates/sim/src/cpu.rs`, `energy.rs`) and the GPU solver (`solver.wgsl`) match operation by operation. The browser test needs a maximum difference of 0 m between them.
 - **Builds:**
   - The wasm uses the cargo profile `wasm` (fat LTO, `opt-level = "s"`, the solver crates at 3; see `Cargo.toml` and `app/scripts/build-wasm.mjs`).
