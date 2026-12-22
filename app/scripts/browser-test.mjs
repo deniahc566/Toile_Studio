@@ -410,6 +410,8 @@ async function openCanvas(contextOptions = { viewport: { width: 1280, height: 80
 
 /** Clicks the points (mm) with the Draw tool, then closes the outline on the first point (or with Enter). */
 async function drawPiece(page, points, { close = 'first' } = {}) {
+  // A menu that closes (File > New project) fades out over the canvas: a click then goes to it.
+  await page.waitForFunction(() => !document.querySelector('[role="menu"]') && getComputedStyle(document.body).pointerEvents !== 'none');
   await page.keyboard.press('p');
   const info = await canvasInfo(page);
   for (const point of points) await page.mouse.click(...pageXY(info, point));
