@@ -156,12 +156,13 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
     align-items: center;
     gap: var(--space-2);
   }
+  /* These widths keep the design's options and More in two rows in a window 1180 px wide. */
   .option :global(.tl-select) {
-    width: 220px;
+    width: 200px;
   }
   .number {
     display: block;
-    width: 112px;
+    width: 84px;
   }
   /* The field keeps to its box: its input's own width would go under the slider next to it. */
   .number :global(.tl-field) {
@@ -176,7 +177,12 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
   }
   .slider {
     display: block;
-    width: 140px;
+    width: 100px;
+  }
+  /* The slider keeps to its place too (a range input has a width of its own). */
+  .slider :global(.tl-slider) {
+    flex: 1;
+    min-width: 0;
   }
   /* The More menu: one option on each row, the label in front of its control. */
   .more {
@@ -185,6 +191,9 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
   }
   .more .option {
     justify-content: space-between;
+  }
+  .more .option > :global(.tl-label) {
+    flex: 1;
   }
   .end {
     display: flex;

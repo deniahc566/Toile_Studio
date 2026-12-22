@@ -68,7 +68,7 @@ themselves. The detail's options are in the toolbar.
     color: var(--ink-muted);
   }
   .group + .group {
-    margin-top: var(--space-5);
+    margin-top: var(--space-6);
   }
   header {
     display: flex;
