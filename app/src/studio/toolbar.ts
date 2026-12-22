@@ -63,7 +63,30 @@ export interface ButtonOption extends Base {
   onclick: () => void;
 }
 
-export type ToolbarOption = SelectOption | ChoiceOption | NumberOption | ButtonOption;
+/** A color (v2 ticket 17): swatches, and `auto` for the default color (null). */
+export interface ColorOption extends Base {
+  kind: 'color';
+  value: string | null;
+  auto: string;
+  swatches: { color: string; name: string }[];
+  onchange: (value: string | null) => void;
+}
+
+/** A part of a group's panel: a title (with a switch if it can be on or off) and its options. */
+export interface ToolbarSection {
+  id: string;
+  title: string;
+  toggle?: { checked: boolean; onchange: (checked: boolean) => void };
+  options: ToolbarOption[];
+}
+
+/** A button that opens a panel of more options, in parts (v2 ticket 17: the trims). */
+export interface GroupOption extends Base {
+  kind: 'group';
+  sections: ToolbarSection[];
+}
+
+export type ToolbarOption = SelectOption | ChoiceOption | NumberOption | ButtonOption | ColorOption | GroupOption;
 
 export interface ToolbarSubject {
   /** What the options are of: "Design", or the name of the selected part. */

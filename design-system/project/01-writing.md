@@ -329,6 +329,18 @@ No Vietnamese source was checked: the user should review them. "Cử động", "
 | across, down (a point) | ngang, dọc | plain words |
 | curve, handle (of a curve), direction | đường cong, tay nắm, hướng | as in the advanced editor |
 | shoulder line, armhole, side seam, hem, neckline | vai con, vòng nách, sườn, gấu, vòng cổ | tailors' words; no source checked |
+
+### Terms added for v2 ticket 17: trims (2026-12-22)
+
+No Vietnamese source was checked: the user should review them. English: "zipper" (the American word, as the rest of the catalog), "topstitch" for the thread that shows.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| trim (button, zipper, topstitch) | phụ liệu | the trade's word for what goes on a garment besides the fabric |
+| button, front buttons | cúc, hàng cúc trước | "cúc" (North), not "nút" |
+| zipper; visible, invisible | khoá kéo; lộ răng, giọt lệ | "giọt lệ" is the shop word for an invisible zipper |
+| topstitch, topstitched hems | đường diễu, diễu gấu | "diễu" is the tailors' word |
+| rows (of stitches), from edge | số đường, cách mép | plain words |
 | cap of the sleeve (back, front), underarm seam of the sleeve | đầu tay (sau, trước), sườn tay | tailors' words; no source checked |
 
 ## In the code

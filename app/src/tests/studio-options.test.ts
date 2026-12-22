@@ -106,6 +106,8 @@ describe("the design editor's toolbar (v2, ticket 03)", () => {
       ['detail:neckline:bandWidth', 'Neckband width', 'number'],
       ['detail:armhole:sleeveLength', 'Sleeve length', 'number'],
       ['fabric', 'Fabric', 'select'],
+      // The trims that its template offers (v2 ticket 17): trim-options.test.ts.
+      ['trims', 'Trims', 'group'],
     ]);
     const size = subject.options[0] as ChoiceOption;
     expect([size.value, size.items.map((i) => i.label)]).toEqual(['M', ['S', 'M', 'L', 'XL']]);
@@ -138,6 +140,7 @@ describe("the design editor's toolbar (v2, ticket 03)", () => {
       'detail:neckline:facingWidth',
       'detail:armhole:sleeveLength',
       'fabric',
+      'trims',
     ]);
   });
 

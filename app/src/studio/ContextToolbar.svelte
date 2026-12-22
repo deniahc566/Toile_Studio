@@ -8,9 +8,10 @@ at most two rows; the options of the row that do not fit go to the second row (a
 sideways hid them). `end` holds what is not an option of the subject (the 3D | Pattern switch).
 -->
 <script lang="ts">
+  import CircleDot from '@lucide/svelte/icons/circle-dot';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import X from '@lucide/svelte/icons/x';
-  import { Button, IconButton, NumberField, Popover, SegmentedControl, Select, Slider } from '@toile/ui';
+  import { Button, ColorSwatch, IconButton, NumberField, Popover, SegmentedControl, Select, Slider, Toggle } from '@toile/ui';
   import type { Snippet } from 'svelte';
   import { t } from '../i18n/i18n.svelte.js';
   import type { ToolbarOption, ToolbarSubject } from './toolbar.js';
@@ -74,6 +75,38 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
         />
       </span>
     {/if}
+  {:else if option.kind === 'color'}
+    <span class="tl-label" aria-hidden="true">{option.label}</span>
+    <div class="colors" role="group" aria-label={option.label}>
+      {#each option.swatches as swatch (swatch.color)}
+        <ColorSwatch color={swatch.color} name={swatch.name} pressed={option.value === swatch.color} onclick={() => option.onchange(swatch.color)} />
+      {/each}
+      <Button size="dense" pressed={option.value === null} onclick={() => option.onchange(null)}>{option.auto}</Button>
+    </div>
+  {:else if option.kind === 'group'}
+    <!-- v2 ticket 17: the trims, in a panel. -->
+    <Popover label={option.label} align="start">
+      {#snippet trigger(props)}
+        <Button {...props} icon={CircleDot} disabled={option.disabled}>{option.label}</Button>
+      {/snippet}
+      <div class="group">
+        {#each option.sections as section (section.id)}
+          <fieldset class="section" data-section={section.id}>
+            <legend class="tl-sr-only">{section.title}</legend>
+            {#if section.toggle}
+              <Toggle label={section.title} checked={section.toggle.checked} onchange={section.toggle.onchange} />
+            {:else}
+              <span class="title" aria-hidden="true">{section.title}</span>
+            {/if}
+            {#each section.options as inner (inner.id)}
+              <div class="option" data-option={inner.id}>
+                {@render control(inner)}
+              </div>
+            {/each}
+          </fieldset>
+        {/each}
+      </div>
+    </Popover>
   {:else}
     <Button icon={option.icon} pressed={option.pressed} disabled={option.disabled} onclick={option.onclick}>{option.label}</Button>
   {/if}
@@ -194,6 +227,46 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
   }
   .more .option > :global(.tl-label) {
     flex: 1;
+  }
+  /* The panel of a group (v2 ticket 17): its parts under each other; it scrolls when it is tall. */
+  .group {
+    display: grid;
+    gap: var(--space-3);
+    min-width: 0;
+    max-height: min(70vh, 640px);
+    overflow-y: auto;
+    padding: 2px;
+  }
+  .section {
+    display: grid;
+    gap: var(--tl-gap-target);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .section + .section {
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line);
+  }
+  .section .title {
+    font-weight: 600;
+  }
+  .section .option {
+    justify-content: space-between;
+  }
+  .section .option > :global(.tl-label) {
+    flex: 1;
+  }
+  /* A color's swatches take the panel's width, under their label. */
+  .section .option:has(> .colors) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .colors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--tl-gap-target);
   }
   .end {
     display: flex;

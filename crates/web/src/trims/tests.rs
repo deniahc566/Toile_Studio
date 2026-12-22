@@ -175,3 +175,82 @@ fn buttons_and_tape_sit_on_the_outer_side_of_the_placed_pieces() {
         .collect();
     assert!(heights.windows(2).all(|w| w[0] > w[1]), "{heights:?}");
 }
+
+#[test]
+fn the_export_has_a_mesh_for_the_buttons_and_the_topstitch_of_each_piece() {
+    let engine = t_shirt();
+    let (geometry, positions) = placed(&engine);
+    let batches = batches(&engine, &geometry);
+    let mut names = Vec::new();
+    for piece in engine.pieces() {
+        let mesh = &geometry[&piece.id()];
+        let runs: Vec<TrimRun> = batches
+            .iter()
+            .filter(|b| b.source == mesh.source)
+            .flat_map(|b| b.runs.clone())
+            .collect();
+        let at: Vec<[f32; 3]> = positions[&piece.id()]
+            .iter()
+            .map(|v| v.to_array())
+            .collect();
+        let indices: Vec<u32> = mesh.triangles.iter().flatten().copied().collect();
+        let (mut meshes, mut materials) = (Vec::new(), Vec::new());
+        crate::export_trims::add_trims(
+            &mut meshes,
+            &mut materials,
+            piece.name(),
+            &runs,
+            &crate::look::piece_stitches(&engine, piece.id()),
+            &at,
+            &mesh.pattern,
+            &indices,
+            mesh.flip,
+        );
+        assert_eq!(meshes.len(), materials.len());
+        for scene in meshes {
+            assert_eq!(scene.positions.len(), scene.normals.len());
+            assert!(scene.indices.len() >= 6);
+            // Wound to the side of the normals.
+            for t in scene.indices.chunks_exact(3) {
+                let [a, b, c] = [0, 1, 2].map(|i| Vec3::from_array(scene.positions[t[i] as usize]));
+                let n: Vec3 = t
+                    .iter()
+                    .map(|&i| Vec3::from_array(scene.normals[i as usize]))
+                    .sum();
+                assert!((b - a).cross(c - a).dot(n) >= -1e-12);
+            }
+            names.push(scene.name);
+        }
+    }
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "back topstitch",
+            "front buttons",
+            "front topstitch",
+            "sleeveLeft topstitch",
+            "sleeveRight topstitch"
+        ]
+    );
+    // One stitch each 4 mm, on both rows of each hem.
+    let back = engine.pieces().next().unwrap().id();
+    let mesh = &geometry[&back];
+    let thread = crate::look::piece_stitches(&engine, back);
+    assert_eq!(thread.len(), 1);
+    // Two rows on each half of the folded hem.
+    assert_eq!(thread[0].lines.len(), 4);
+    let length: f32 = thread[0]
+        .lines
+        .iter()
+        .flat_map(|line| line.windows(2))
+        .map(|p| (p[1][0] - p[0][0]).hypot(p[1][1] - p[0][1]))
+        .sum();
+    let found =
+        crate::export_trims::stitches(&thread[0].lines, &mesh.pattern, &mesh.triangles, mesh.flip);
+    assert!(
+        (found.len() as f32 - length / 4.0).abs() <= 4.0,
+        "{} {length}",
+        found.len()
+    );
+}

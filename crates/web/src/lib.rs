@@ -17,6 +17,7 @@ mod design;
 mod document;
 mod drafting;
 mod export;
+mod export_trims;
 mod fabric;
 mod fit_map;
 mod gpu;
