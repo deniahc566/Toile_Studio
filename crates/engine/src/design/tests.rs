@@ -245,6 +245,45 @@ fn a_change_of_the_recipe_makes_the_pieces_again_in_one_undo_step() {
 }
 
 #[test]
+fn the_body_kind_of_a_design_is_one_undo_step_and_drafts_the_pieces_for_the_man() {
+    let (mut engine, id) = t_shirt();
+    let woman = engine.snapshot();
+    let man = engine
+        .apply(Command::SetDesignSize {
+            design: id,
+            size: DesignSize::Chart {
+                chart: "vn-men".into(),
+                size: "M".into(),
+            },
+        })
+        .unwrap();
+    assert_eq!(man.undo.as_deref(), Some("undo.changeDesignSize"));
+    let body = size_chart("vn-men").unwrap().measurements("M").unwrap();
+    assert_eq!(man.project.as_ref().unwrap().mannequin, body);
+    // The men's M has a larger chest than the women's M: a wider front.
+    assert!(width(&man, "Front") > width(&woman, "Front") + 5.0);
+    // Undo: the woman's body and pieces; redo: the man's.
+    assert_eq!(engine.apply(Command::Undo).unwrap().project, woman.project);
+    assert_eq!(engine.apply(Command::Redo).unwrap().project, man.project);
+    // A man's own measurements (kind male) keep the kind in the design.
+    let own = engine
+        .apply(Command::SetDesignSize {
+            design: id,
+            size: DesignSize::Body {
+                measurements: toile_avatar::Measurements {
+                    height: 180.0,
+                    ..body
+                },
+            },
+        })
+        .unwrap();
+    let DesignSize::Body { measurements } = design(&own).size.clone().unwrap() else {
+        panic!("a body")
+    };
+    assert_eq!(measurements.kind, toile_avatar::BodyKind::Male);
+}
+
+#[test]
 fn options_change_the_pieces_and_a_value_the_template_does_not_take_is_refused() {
     let (mut engine, id) = t_shirt();
     let regular = engine.snapshot();
