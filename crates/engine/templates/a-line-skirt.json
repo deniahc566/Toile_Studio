@@ -13,7 +13,7 @@
   "measurements": ["height", "waist", "hip"],
   "options": [
     {"name": "waistFinish", "choices": ["zip", "elastic"], "default": "zip"},
-    {"name": "skirtLength", "min": 35, "max": 90, "default": "height * 0.35"}
+    {"name": "skirtLength", "min": 35, "max": 90, "default": "height * 0.35", "handle": {"edge": ["skirtFront.hem", "skirtFrontElastic.hem"], "at": 1}}
   ],
   "values": [
     {"name": "hipDepth", "value": "hip / 5 + 1", "source": {"ref": "toanTranSkirt", "note": "hạ mông = 2/10 mông + 1 cm"}},

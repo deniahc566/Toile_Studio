@@ -324,6 +324,281 @@ export async function homeChecks(h) {
     return { rows, height: layout.bar.bottom - layout.bar.top, count: layout.options.length };
   }
 
+  // v2 ticket 08: direct manipulation on the 3D garment.
+
+  /** The T-shirt in the design editor, draped. */
+  async function openShirt(options) {
+    const opened = await openHome(options);
+    await openDesign(opened.page, options.hasTouch, 'tshirt');
+    await clothOf(opened.page, 6);
+    await clothSettles(opened.page);
+    return opened;
+  }
+
+  /** The cloth has all but come to rest: in 6 frames its handles move less than 2 px. */
+  async function clothSettles(page) {
+    await page.evaluate(() => delete window.__settle);
+    await page.waitForFunction(
+      (sel) => {
+        if (document.querySelector(sel)?.dataset.simulation === 'rest') return true;
+        const frames = window.__toileSimulation.info().frames;
+        const at = [...document.querySelectorAll('[data-handle]')].flatMap((h) => [h.getBoundingClientRect().x, h.getBoundingClientRect().y]);
+        const last = window.__settle;
+        if (last && frames >= last.frames && frames - last.frames < 6) return false;
+        window.__settle = { frames, at };
+        return !!last && frames > 30 && at.length > 0 && at.length === last.at.length && at.every((v, i) => Math.abs(v - last.at[i]) < 2);
+      },
+      CANVAS_3D,
+      { timeout: 120_000, polling: 250 },
+    );
+  }
+
+  const handleOf = (page, option) => page.locator(`[data-handle="${option}"]`);
+  const centreOf = async (locator) => {
+    const box = await locator.boundingBox();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  };
+  const valueOf = async (page, option) => Number(await handleOf(page, option).getAttribute('aria-valuenow'));
+  const shownHandles = (page) => page.locator('.handle:not(.idle)').evaluateAll((list) => list.map((h) => h.dataset.handle).sort());
+
+  /** Where a tap finds each part, from where the (also hidden) handles are on the garment. */
+  async function partPoints(page) {
+    const canvas = await page.locator(CANVAS_3D).boundingBox();
+    const [neck, hem, sleeve] = [await centreOf(handleOf(page, 'neckDepth')), await centreOf(handleOf(page, 'length')), await centreOf(handleOf(page, 'sleeveLength'))];
+    return {
+      body: [neck[0], (neck[1] + hem[1]) / 2],
+      sleeve: [sleeve[0] + 0.25 * (neck[0] - sleeve[0]), sleeve[1] + 0.25 * (neck[1] - sleeve[1])],
+      // The band lies above the edge of the neck that the handle is on.
+      neckline: [neck[0], neck[1] - 5],
+      empty: [canvas.x + 30, canvas.y + 30],
+    };
+  }
+
+  /** A drag with the pointer of `kind`: a finger through the touch events, the pen as a pen. */
+  async function dragAs(page, kind, from, to, steps = 6) {
+    const at = (k) => [from[0] + ((to[0] - from[0]) * k) / steps, from[1] + ((to[1] - from[1]) * k) / steps];
+    const cdp = await page.context().newCDPSession(page);
+    if (kind === 'touch') {
+      const send = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p[0], y: p[1], id: 0 }] : [] });
+      await send('touchStart', from);
+      for (let k = 1; k <= steps; k++) await send('touchMove', at(k));
+      await send('touchEnd');
+    } else {
+      const send = (type, [x, y], buttons) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1, pointerType: kind });
+      await send('mousePressed', from, 1);
+      for (let k = 1; k <= steps; k++) await send('mouseMoved', at(k), 1);
+      await send('mouseReleased', to, 0);
+    }
+    await cdp.detach();
+  }
+
+  await check('Selection on the garment (v2 ticket 08): a tap (mouse, finger, pen) selects the part under it with its options in the toolbar, a second tap the piece; Esc or a tap on empty space clears it; a tap leaves a cloth at rest as it is; a drag pulls the cloth and selects nothing; axe', async () => {
+    const { context, page, problems } = await openShirt({ viewport: SIZES.landscape, hasTouch: true });
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.simulation === 'rest', CANVAS_3D, { timeout: 240_000 });
+    const atRest = await page.evaluate(() => window.__toileSimulation.info().frames);
+    const points = await partPoints(page);
+    const title = async (expected) => {
+      await page.waitForFunction((t) => document.querySelector('.toolbar h2')?.innerText.replace(/\s+/g, ' ').trim().endsWith(t), expected, { timeout: 10_000 }).catch(async () => assert.fail(`the toolbar says "${await toolbarTitle(page)}", not "${expected}"`));
+    };
+    const options = () => page.evaluate(() => [...document.querySelectorAll('.toolbar .option')].map((o) => o.dataset.option));
+    await title('Design');
+
+    await page.mouse.click(...points.body);
+    await title('Body');
+    assert.deepEqual(await options(), ['option:fit', 'option:length', 'fabric']);
+    assert.deepEqual(await shownHandles(page), ['length', 'neckDepth']);
+    assert.equal(await page.locator(CANVAS_3D).getAttribute('data-simulation'), 'rest', 'a tap leaves the cloth at rest');
+    assert.equal(await page.evaluate(() => window.__toileSimulation.info().frames), atRest, 'and runs no step');
+    await axe(page, 'a part selected');
+    await shot(page, 'select-body');
+    await page.keyboard.press('Escape');
+    await title('Design');
+    assert.deepEqual(await shownHandles(page), []);
+
+    await page.touchscreen.tap(...points.sleeve);
+    await title('Sleeves');
+    assert.deepEqual(await options(), ['style', 'detail:armhole:sleeveLength', 'fabric']);
+    assert.deepEqual(await shownHandles(page), ['sleeveLength']);
+    await shot(page, 'select-sleeves');
+    await page.touchscreen.tap(...points.sleeve);
+    await page.waitForFunction(() => !document.querySelector('.toolbar h2')?.innerText.includes('Sleeves'));
+    assert.notEqual(await toolbarTitle(page), 'Design', 'the second tap selects one sleeve');
+    await page.touchscreen.tap(...points.empty);
+    await title('Design');
+
+    await dragAs(page, 'pen', points.neckline, points.neckline, 1);
+    await title('Neckline');
+    assert.deepEqual(await options(), ['style', 'detail:neckline:neckDepth', 'detail:neckline:bandWidth', 'fabric']);
+    await page.mouse.click(...points.empty);
+    await title('Design');
+
+    // A drag from the cloth pulls it: it wakes, and nothing is selected.
+    await dragAs(page, 'mouse', points.body, [points.body[0] + 120, points.body[1]]);
+    await title('Design');
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.simulation !== 'rest', CANVAS_3D, { timeout: 5000 });
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Handles on the garment (v2 ticket 08): the hem, neckline and sleeve-length handles change their value in its range with the mouse, a finger, the pen and the keys, one undo step a drag, Esc gives it up; 44 px, apart and inside the view; axe', async () => {
+    const { context, page, problems } = await openShirt({ viewport: SIZES.laptop, hasTouch: true });
+    const points = await partPoints(page);
+    const undo = () => page.keyboard.press('ControlOrMeta+z');
+    const valueIs = (option, value) =>
+      page.waitForFunction(([o, v]) => Number(document.querySelector(`[data-handle="${o}"]`)?.getAttribute('aria-valuenow')) === v, [option, value], { timeout: 10_000 }).catch(async () => assert.fail(`${option} is ${await valueOf(page, option)}, not ${value}`));
+    /** The handles that show: 44 px, inside the 3D view, 8 px apart. */
+    const layout = async () => {
+      const view = await page.locator(CANVAS_3D).boundingBox();
+      const boxes = [];
+      for (const handle of await page.locator('.handle:not(.idle)').all()) boxes.push(await handle.boundingBox());
+      for (const [i, a] of boxes.entries()) {
+        assert.ok(a.width >= 44 && a.height >= 44, JSON.stringify(a));
+        assert.ok(a.x >= view.x && a.y >= view.y && a.x + a.width <= view.x + view.width && a.y + a.height <= view.y + view.height, `inside the view: ${JSON.stringify([a, view])}`);
+        for (const b of boxes.slice(i + 1)) assert.ok(Math.max(b.x - a.x - a.width, a.x - b.x - b.width, b.y - a.y - a.height, a.y - b.y - b.height) >= 7.5, `8 px apart: ${JSON.stringify([a, b])}`);
+      }
+    };
+    /** Drags the handle of `option` by (0, dy) and checks the value's direction and its range; returns the value. */
+    async function drag(option, kind, dy) {
+      await clothSettles(page);
+      const before = await valueOf(page, option);
+      const from = await centreOf(handleOf(page, option));
+      await dragAs(page, kind, from, [from[0], from[1] + dy]);
+      const after = await valueOf(page, option);
+      assert.ok(after !== before, `${option} with ${kind}: ${before} stays`);
+      const range = await handleOf(page, option).evaluate((h) => [Number(h.getAttribute('aria-valuemin')), Number(h.getAttribute('aria-valuemax'))]);
+      assert.ok(after >= range[0] && after <= range[1], `${option}: ${after} in ${range}`);
+      console.log(`      ${option}, ${kind}, ${dy} px: ${before} → ${after} cm`);
+      return [before, after];
+    }
+
+    await page.mouse.click(...points.body);
+    await page.locator('.handle:not(.idle)[data-handle="length"]').waitFor();
+    await layout();
+    await shot(page, 'handles-body');
+    let [before, after] = await drag('length', 'mouse', 40);
+    assert.ok(after > before, 'down is longer');
+    await undo();
+    await valueIs('length', before);
+    [before, after] = await drag('length', 'touch', -40);
+    assert.ok(after < before);
+    await undo();
+    await valueIs('length', before);
+    [before, after] = await drag('neckDepth', 'pen', 30);
+    assert.ok(after > before, 'down is deeper');
+    await undo();
+    await valueIs('neckDepth', before);
+
+    // Far past the range: the value stops at its end.
+    await drag('length', 'mouse', 300);
+    assert.equal(await valueOf(page, 'length'), 80);
+    await undo();
+
+    // Esc during a drag: the value from before it.
+    await clothSettles(page);
+    before = await valueOf(page, 'length');
+    const from = await centreOf(handleOf(page, 'length'));
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(from[0], from[1] + 40, { steps: 4 });
+    assert.notEqual(await valueOf(page, 'length'), before);
+    await page.keyboard.press('Escape');
+    await valueIs('length', before);
+    await page.mouse.up();
+    assert.ok((await toolbarTitle(page)).endsWith('Body'), 'Esc ended the drag only');
+
+    // The keys: the handle is a slider.
+    const length = page.getByRole('slider', { name: 'Body length on the garment' });
+    await length.focus();
+    await page.keyboard.press('ArrowDown');
+    await valueIs('length', before - 0.5); // one step of the option
+    await page.keyboard.press('ArrowUp');
+    await valueIs('length', before);
+    await page.keyboard.press('End');
+    await valueIs('length', 80);
+    await undo();
+    await valueIs('length', before);
+
+    await page.keyboard.press('Escape');
+    await page.getByRole('slider', { name: 'Sleeve length on the garment' }).focus();
+    await page.waitForFunction(() => document.querySelector('.toolbar h2')?.innerText.includes('Sleeves'));
+    await layout();
+    await axe(page, 'the handles');
+    await shot(page, 'handles-sleeves');
+    await page.getByRole('slider', { name: 'Sleeve length on the garment' }).blur();
+    [before, after] = await drag('sleeveLength', 'mouse', 25);
+    assert.ok(after > before, 'down is longer');
+    await undo();
+    await valueIs('sleeveLength', before);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Drag a detail onto the garment (v2 ticket 08): a neckline or a sleeve dragged from the library lights the places where it fits and a drop there applies it, one undo step; a drop elsewhere or Esc changes nothing; a finger scrolls the list up and down and takes a detail to the side', async () => {
+    const { context, page, problems } = await openShirt({ viewport: SIZES.laptop, hasTouch: true });
+    const points = await partPoints(page);
+    await page.getByRole('toolbar', { name: 'Library' }).getByRole('radio', { name: 'Details' }).click();
+    const panel = page.locator('.library .panel');
+    await panel.waitFor();
+    await settled(page);
+    await clothSettles(page);
+    const item = (id) => panel.locator(`[data-detail="${id}"]`);
+    const applied = (id) => page.waitForFunction((d) => document.querySelector(`[data-detail="${d}"]`)?.getAttribute('aria-pressed') === 'true', id, { timeout: 10_000 });
+    const pressed = async (id) => (await item(id).getAttribute('aria-pressed')) === 'true';
+    const places = page.locator('[data-testid="detail-places"]');
+    const moved = await partPoints(page);
+
+    // Held over the neck: its places light up.
+    await page.mouse.move(...(await centreOf(item('neckline-v'))));
+    await page.mouse.down();
+    await page.mouse.move(...moved.neckline, { steps: 5 });
+    await places.locator('polyline[data-place="neckline"]').first().waitFor({ state: 'attached' });
+    assert.equal(await places.locator('polyline[data-place="armhole"]').count(), 0);
+    assert.equal(await places.getAttribute('data-near'), '');
+    await shot(page, 'drag-neckline');
+    await page.keyboard.press('Escape');
+    await places.waitFor({ state: 'detached' });
+    await page.mouse.up();
+    assert.ok(await pressed('neckline-round'), 'Esc changes nothing');
+
+    // Dropped far from the garment: nothing.
+    const from = await centreOf(item('neckline-v'));
+    await dragAs(page, 'mouse', from, moved.empty);
+    assert.ok(await pressed('neckline-round'), 'a drop elsewhere changes nothing');
+    await dragAs(page, 'mouse', from, moved.neckline);
+    await applied('neckline-v');
+    await page.keyboard.press('ControlOrMeta+z');
+    await applied('neckline-round');
+
+    // A finger: to the side it takes the detail.
+    await clothSettles(page);
+    await item('sleeve-long').scrollIntoViewIfNeeded();
+    const sleeve = (await partPoints(page)).sleeve;
+    const long = await centreOf(item('sleeve-long'));
+    const cdp = await context.newCDPSession(page);
+    const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p[0], y: p[1], id: 0 }] : [] });
+    await touch('touchStart', long);
+    for (const dx of [8, 16, 30]) await touch('touchMove', [long[0] + dx, long[1]]);
+    for (let k = 1; k <= 5; k++) await touch('touchMove', [long[0] + 30 + ((sleeve[0] - long[0] - 30) * k) / 5, long[1] + ((sleeve[1] - long[1]) * k) / 5]);
+    await places.locator('polyline[data-place="armhole"]').first().waitFor({ state: 'attached' });
+    await shot(page, 'drag-sleeve');
+    await touch('touchEnd');
+    await applied('sleeve-long');
+
+    // Up and down, it scrolls the list and takes nothing.
+    const scrolled = () => page.evaluate(() => [...document.querySelectorAll('.library, .library *')].reduce((sum, el) => sum + el.scrollTop, 0));
+    await resize(page, { width: 1280, height: 560 });
+    await settled(page);
+    const start = await centreOf(item('sleeve-cap'));
+    const before = await scrolled();
+    await dragAs(page, 'touch', start, [start[0] + 4, start[1] - 150], 10);
+    await page.waitForTimeout(500);
+    assert.ok((await scrolled()) > before, 'the list scrolls');
+    assert.equal(await places.count(), 0);
+    assert.ok(await pressed('sleeve-long'));
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
   await check('Details (v2 ticket 05): the Details tab lists the necklines and sleeves that fit the T-shirt; a tap applies one, Remove takes it off, each one undo step; the detail options are in the toolbar; the toolbar shows every option in two rows at 1366 × 1024, 1180 × 820 and 1280 × 800', async () => {
     const { context, page, problems } = await openHome({ viewport: SIZES.landscape });
     await openDesign(page, false, 'tshirt');

@@ -249,12 +249,12 @@ impl ViewportCanvas {
     /// Gives each piece of the cloth its fabric's color, look, print and logos (v2 ticket 11).
     /// Call it before each draw.
     pub(crate) fn update_cloth_colors(&mut self) {
-        self.dress_cloth(&[]);
+        self.dress_cloth(&[], self.placed.marks_cloth);
     }
 
     /// The same, with the fabric and the print that `worn` gives a piece (a colorway of a mockup,
-    /// v2 ticket 10) in place of its own.
-    pub(crate) fn dress_cloth(&mut self, worn: &[Worn]) {
+    /// v2 ticket 10) in place of its own. `mark`: the selected pieces are marked (v2 ticket 08).
+    pub(crate) fn dress_cloth(&mut self, worn: &[Worn], mark: bool) {
         let Some(setup) = self.sim.cloth_setup() else {
             return;
         };
@@ -269,6 +269,7 @@ impl ViewportCanvas {
                     piece.piece,
                     worn.iter().find(|w| w.piece == piece.piece),
                 ),
+                selected: mark && self.placed.is_selected(piece.piece),
             })
             .collect();
         drop(engine);

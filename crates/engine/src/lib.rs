@@ -66,6 +66,7 @@ pub use design::{
     Chosen, DesignNames, DesignSize, DesignSnapshot, Drafting, DraftingFormula, DraftingStep,
     Recipe,
 };
+pub use design::{DesignHandle, DesignPlace};
 pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
 pub use edit::{HandleEnd, SegmentKind};
 pub use error::{CommandError, MAX_NAME_LENGTH};

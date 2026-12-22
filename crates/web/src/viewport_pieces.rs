@@ -113,10 +113,16 @@ pub(crate) struct PlacedPieces {
     pieces: Vec<Placed>,
     selection: Vec<PieceId>,
     selection_version: u64,
+    /// The selected pieces are marked on the cloth too (v2 ticket 08: the design editor).
+    pub(crate) marks_cloth: bool,
     drag: Option<Drag>,
 }
 
 impl PlacedPieces {
+    pub(crate) fn is_selected(&self, piece: PieceId) -> bool {
+        self.selection.binary_search(&piece).is_ok()
+    }
+
     /// Makes the placed pieces again at the next frame (the cloth was built or removed).
     pub(crate) fn invalidate(&mut self) {
         self.key = None;
@@ -242,6 +248,12 @@ impl ViewportCanvas {
             self.placed.selection_version += 1;
         }
         Ok(())
+    }
+
+    /// Marks the selected pieces on the cloth too (v2 ticket 08), or not (the advanced editor).
+    #[wasm_bindgen(js_name = setClothMarks)]
+    pub fn set_cloth_marks(&mut self, on: bool) {
+        self.placed.marks_cloth = on;
     }
 
     /// The number of placed pieces that the last frame drew (a piece shows once it has a mesh;

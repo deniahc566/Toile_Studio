@@ -23,6 +23,9 @@ Ticket 62: the header has words. Simulate (Pause while it runs) is the pane's pr
 the other buttons have a caption under the icon at touch density, and the view buttons are a group
 ("View"). A long press shows each tooltip.
 
+v2 ticket 08: in the simple pane a tap selects a part of the garment (design/parts.ts), the cloth
+marks it, and `overlay` holds the handles and the places of a dragged detail over the canvas.
+
 v2 (ticket 03): in the design editor the pane is `simple`: Fit map and Reset camera only (Reset
 simulation and Show placement points are in the advanced editor). V2 ticket 04: there the cloth
 follows each change by itself, so the simple pane has no Simulate button either.
@@ -37,7 +40,9 @@ follows each change by itself, so the simple pane has no Simulate button either.
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import { Button, IconButton } from '@toile/ui';
-  import { untrack } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
+  import { shownDesign } from './design/design.js';
+  import { tapSelection } from './design/parts.js';
   import type { Editor } from './editor.svelte.js';
   import type { EngineStore } from './engine.svelte.js';
   import { Engine } from './generated/toile_web.js';
@@ -65,8 +70,10 @@ follows each change by itself, so the simple pane has no Simulate button either.
     settings?: ViewSettings;
     /** The design editor's header (v2): no Reset simulation and no Show placement points. */
     simple?: boolean;
+    /** Controls over the canvas (v2 ticket 08). */
+    overlay?: Snippet;
   }
-  let { engine, gpu, view, editor, resetShortcut, simulation, canSimulate = false, settings, simple = false }: Props = $props();
+  let { engine, gpu, view, editor, resetShortcut, simulation, canSimulate = false, settings, simple = false, overlay }: Props = $props();
 
   /** Show placement points (the pane header): UI state. */
   let showPoints = $state(false);
@@ -92,7 +99,10 @@ follows each change by itself, so the simple pane has no Simulate button either.
     const core = engine.status === 'ready' ? engine.core : null;
     if (!canvas || !device || !(core instanceof Engine)) return;
     const element = canvas;
-    return untrack(() => view.attach(element, device, core));
+    return untrack(() => {
+      view.design = simple;
+      return view.attach(element, device, core);
+    });
   });
 
   // The selected pieces that are not on the avatar: the points show, so a tap can put them there.
@@ -158,6 +168,9 @@ follows each change by itself, so the simple pane has no Simulate button either.
       pointsShown: () => pointsShown,
       dispatch: (command) => engine.dispatch(command),
       tryDispatch: (command) => engine.tryDispatch(command),
+      tapSelection: simple
+        ? (piece, add) => tapSelection(shownDesign(engine.snapshot?.project?.designs ?? []), editor.selected, piece, add)
+        : undefined,
       hint: (text) => {
         message = text;
         clearTimeout(messageTimer);
@@ -261,6 +274,7 @@ follows each change by itself, so the simple pane has no Simulate button either.
         aria-label={t('viewport.canvas')}
       ></canvas>
       <PlacementMarkers markers={view.markers} selected={selectedPoint} />
+      {@render overlay?.()}
       {#if fitMap}
         <FitMapLegend hasCloth={simulation?.hasCloth ?? false} />
       {/if}

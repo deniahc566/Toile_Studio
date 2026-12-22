@@ -34,7 +34,7 @@
   "measurements": ["bust", "hip", "neck", "shoulder", "backLength"],
   "options": [
     { "name": "fit", "choices": ["fitted", "regular", "loose"], "default": "regular" },
-    { "name": "length", "min": 40, "max": 80, "default": "backLength + 23" }
+    { "name": "length", "min": 40, "max": 80, "default": "backLength + 23", "handle": { "edge": "front.hem", "at": 1 } }
   ],
   "values": [
     {

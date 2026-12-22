@@ -163,7 +163,7 @@ export async function followChecks(h) {
     // The body length's slider: coarse meshes while it moves, the fine ones after the release.
     // (compare() left the cloth paused at its first position: the slider's first change runs it.)
     const fine = (await info(page)).vertices;
-    const slider = page.getByRole('slider', { name: 'Body length' });
+    const slider = page.getByRole('slider', { name: 'Body length', exact: true }); // not the handle on the garment
     await slider.scrollIntoViewIfNeeded();
     const box = await slider.boundingBox();
     const y = box.y + box.height / 2;
