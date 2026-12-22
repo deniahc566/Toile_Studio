@@ -1541,7 +1541,9 @@ try {
     const content = await readFile(await file.path());
     const json = JSON.parse(content.toString('utf8'));
     assert.equal(json.format, 'toile');
-    assert.equal(json.version, 13);
+    // The engine's file version (crates/engine/src/document.rs), so a new version needs no change here.
+    const engineSource = await readFile(new URL('../../crates/engine/src/document.rs', import.meta.url), 'utf8');
+    assert.equal(json.version, Number(/pub const FILE_VERSION: u32 = (\d+);/.exec(engineSource)[1]));
     assert.deepEqual(json.project.pieces.map((p) => p.name), ['Front']);
 
     await page.keyboard.press('ControlOrMeta+n');

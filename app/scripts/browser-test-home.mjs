@@ -167,7 +167,7 @@ export async function homeChecks(h) {
     await context.close();
   });
 
-  await check('Home and design editor (ticket 03), English, mouse and keyboard: a card opens with Enter; the library tabs open and close their panels (Details says what comes; Fabrics, Prints and Uploads are ticket 11); Avatar sets the measurements; the toolbar shows the options of the selection and sets the fabric (undo); 3D | Pattern | Both; Advanced opens the same project in the advanced editor, and Home goes back; axe', async () => {
+  await check('Home and design editor (ticket 03), English, mouse and keyboard: a card opens with Enter; the library tabs open and close their panels (Details says what comes; Fabrics, Prints and Uploads have the panels of ticket 11); Avatar sets the measurements; the toolbar shows the options of the selection and sets the fabric (undo); 3D | Pattern | Both; Advanced opens the same project in the advanced editor, and Home goes back; axe', async () => {
     const { context, page, problems } = await openHome({ viewport: SIZES.laptop });
     assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
     await page.getByRole('heading', { name: 'Start a design' }).waitFor();
