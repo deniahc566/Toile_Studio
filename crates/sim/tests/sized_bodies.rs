@@ -64,7 +64,11 @@ fn rests_on_its_body(size: &str) {
     let engine = t_shirt(size);
     let body = engine.mannequin();
     let chart = toile_engine::template::size_chart("vn-women").unwrap();
-    assert_eq!(body, chart.measurements(size).unwrap(), "the design sets the body");
+    assert_eq!(
+        body,
+        chart.measurements(size).unwrap(),
+        "the design sets the body"
+    );
     let avatar = Avatar::new(body);
     let field = Arc::new(Body::of_shape(avatar.shape()));
     let meshes: Vec<_> = mesh_inputs(&engine)
