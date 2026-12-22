@@ -278,6 +278,8 @@ pub struct PieceMesh<'a> {
 pub struct ClothPart {
     pub indices: std::ops::Range<u32>,
     pub surface: Surface,
+    /// Marked as selected (v2 ticket 08).
+    pub selected: bool,
 }
 
 /// A fabric color, sRGB bytes (`#rrggbb`: product data, not a token), as the linear color that
@@ -1092,7 +1094,9 @@ impl ViewportRenderer {
         self.cloth_parts = parts
             .iter()
             .map(|part| {
-                let draw = self.surface_draw(device, &part.surface, None, palette, "cloth part");
+                let selection = part.selected.then_some(palette.selection);
+                let draw =
+                    self.surface_draw(device, &part.surface, selection, palette, "cloth part");
                 (part.indices.clone(), draw)
             })
             .collect();

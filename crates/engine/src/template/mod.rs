@@ -55,6 +55,7 @@
 mod detail;
 mod eval;
 pub mod expr;
+mod handle;
 mod sizes;
 mod trim;
 
@@ -66,11 +67,13 @@ use serde_json::{Map, Value};
 use toile_avatar::Measurement;
 
 pub use detail::{DETAIL_FORMAT, DETAIL_FORMAT_VERSION, Detail, detail, details, offered};
+pub(crate) use eval::reflect;
 pub use eval::{
     Drafted, DraftedPiece, DraftedPlace, DraftedSeam, DraftedSide, DraftedTrim, OptionValue,
     ResolvedOption, ResolvedOptionKind, Step, StepValue,
 };
 pub use expr::{Expr, MathError, SyntaxError};
+pub use handle::HandleDef;
 pub use sizes::{SIZE_CHART_FORMAT, SizeChart, SizeValue, size_chart, size_charts};
 pub use trim::{TrimDef, TrimDefKind};
 
@@ -483,6 +486,8 @@ pub struct Template {
     pub seams: Vec<SeamDef>,
     /// Where details attach (ticket 05).
     pub attach: Vec<AttachDef>,
+    /// The handles of the number options on the garment (v2 ticket 08).
+    pub handles: Vec<HandleDef>,
     /// The trims it declares (v2 ticket 17, `trim.rs`).
     pub trims: Vec<TrimDef>,
     /// Edges that other pieces take over for a choice (v2 ticket 07).
@@ -550,6 +555,7 @@ impl Template {
         let pieces = builder.pieces(root.array("pieces")?, &points)?;
         let seams = builder.seams(root.optional_array("seams")?, &pieces)?;
         let attach = attach_points(root.optional_array("attach")?, &values, &pieces)?;
+        let handles = handle::parse(root.optional_array("options")?, &pieces)?;
         let trims = builder.trims(root.optional_array("trims")?, &pieces)?;
         let splits = builder.splits(root.optional_array("splits")?, &pieces)?;
         root.no_other(&[
@@ -581,6 +587,7 @@ impl Template {
             pieces,
             seams,
             attach,
+            handles,
             trims,
             splits,
             json: value.clone(),
@@ -748,7 +755,7 @@ impl Builder<'_> {
                         .filter(|s| *s > 0.0)
                         .ok_or_else(|| format_error(format!("{at}.step"), "a number above 0"))?,
                 };
-                fields.no_other(&["name", "min", "max", "default", "step"])?;
+                fields.no_other(&["name", "min", "max", "default", "step", "handle"])?;
                 OptionKind::Number {
                     min,
                     max,

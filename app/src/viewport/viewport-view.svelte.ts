@@ -23,6 +23,8 @@ import {
   defaultFabricPreset,
   type CameraSnapshot,
   type Engine,
+  type GarmentHandle,
+  type GarmentPlace,
   type Gpu,
   type Mannequin,
   type PieceId,
@@ -102,6 +104,10 @@ export class ViewportView {
   markers: PointMarker[] = $state.raw([]);
   /** The placed pieces that the last frame drew. */
   placedCount = $state(0);
+  /** The handles of the design's options on the cloth (v2 ticket 08), where the last frame drew them. */
+  handles: GarmentHandle[] = $state.raw([]);
+  /** A tap selects parts and the cloth marks the selection (v2 ticket 08: the design editor). */
+  design = false;
   /** The measurements of the avatar that the canvas shows (ticket 44), or null before it shows one. */
   mannequin: Mannequin | null = $state.raw(null);
   /** What the shown avatar's body measures (v2 ticket 02: the Model tab shows it), or null. */
@@ -172,6 +178,7 @@ export class ViewportView {
     let canvas: ViewportCanvas;
     try {
       canvas = new ViewportCanvas(gpu, engine, element);
+      canvas.setClothMarks(this.design);
       canvas.setSelection(this.#selection);
       canvas.setFitMap(this.#fitMap);
     } catch (error) {
@@ -207,6 +214,7 @@ export class ViewportView {
         this.#canvas = null;
         this.camera = null;
         this.markers = [];
+        this.handles = [];
         if (this.status === 'ready') this.status = 'idle';
       }
       canvas.free();
@@ -232,6 +240,13 @@ export class ViewportView {
     if (!canvas) throw new Error('The 3D view is not open.');
     const avatar = includeAvatar ? (this.#shownGlb ?? (await this.#entry(this.#mannequin()).model).glb) : undefined;
     return canvas.exportGlb(avatar, presetName(defaultFabricPreset()));
+  }
+
+  /** The attach edges of the design on the cloth, as the camera sees them now (v2 ticket 08). */
+  places(): GarmentPlace[] {
+    let places: GarmentPlace[] = [];
+    this.#call((canvas) => (places = canvas.garmentPlaces()));
+    return places;
   }
 
   /** Draws again in the next frame. */
@@ -644,6 +659,10 @@ export class ViewportView {
         this.#dirty = false;
         // false: the surface was not ready (it is configured again); try in the next frame.
         if (draw && !canvas.render()) this.#dirty = true;
+        if (draw && this.design) {
+          const handles = canvas.garmentHandles();
+          if (handles.length > 0 || this.handles.length > 0) this.handles = handles;
+        }
         const placed = canvas.placedPieceCount();
         if (placed !== this.placedCount) this.placedCount = placed;
         if (this.#dirty || frame.more) this.#schedule();
@@ -681,6 +700,7 @@ export class ViewportView {
       canvas: () => this.#canvas,
       arrange: () => this.arrange,
       clothDraggable: () => this.cloth?.draggable() ?? false,
+      tapSelects: () => this.design,
       clothMoved: () => {
         this.cloth?.moved();
         this.#request();

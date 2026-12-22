@@ -1102,6 +1102,17 @@ A **trim** (`crates/engine/src/trim.rs`) is a row of buttons, a zipper or topsti
 - **Numbers:** see the Result in `.scratch/toile-v2/issues/17-trims-buttons-zips-topstitch.md`.
 - **Tests:** `trim/tests.rs` (with a template that only the tests have: buttons, a zipper and topstitch), `toile-render` and `toile-web` `trim` tests, `trim-options.test.ts`, `browser-test-trims.mjs` (`ONLY="v2 ticket 17"`).
 
+## Edit on the 3D garment (v2, ticket 08)
+
+In the design editor the garment in the 3D view is edited directly.
+
+- **Selection.** A tap selects the part under it: the body, or the pieces that a detail adds (the neckline, the sleeves). The cloth marks it and the toolbar shows its options. A second tap selects the single piece. Esc, or a tap on empty space, clears it. A neckband or a cuff is narrow, so a tap within 10 px of it (a finger 16) takes it.
+- **Tap or drag**, the same for mouse, finger and pen: a press that stays within 5 px of where it went down (a finger 10), with no second pointer, is a tap. A press that moves farther is a drag: from the cloth it pulls the cloth, from beside it it turns the camera. So a tap never moves the cloth.
+- **Handles.** A number option can have a handle on the garment: `"handle": {"edge": "front.hem", "at": 1}` on the option in a template or a detail file (`edge` can be a list, for pieces that depend on a choice). The app has no names of options: it drags the value along the direction in which the edge moves. One drag is one undo step, Esc gives it up, and the handle is a slider for the keyboard and a screen reader.
+- **Drag a detail** from the Details tab onto the garment: the places where it fits light up, and a drop within 96 px of one applies it. With a finger, up and down scrolls the list and a drag to the side takes the detail.
+
+The handles and the places need the positions of a few vertices only (two for a handle, nine for each half of an attach edge: about 80 on a T-shirt, 1.3 KB), so only those are read back from the GPU after a step of the solver, one read at a time; at rest nothing runs.
+
 ## Input rules (Apple Pencil, touch, mouse)
 
 `app/src/input/pointer-policy.svelte.ts` decides for every canvas pointer before a tool or navigation sees it. One `InputSession` (made in `App.svelte`) is shared by all canvases.

@@ -50,4 +50,12 @@ export class LiveSlider {
     this.#host.dispatch({ type: 'commitGesture' });
     this.#host.setCoarse(false);
   }
+
+  /** Gives the values of the open gesture up: the value from before it comes back (Esc). */
+  cancel(): void {
+    if (!this.#open) return;
+    this.#open = false;
+    this.#host.dispatch({ type: 'cancelGesture' });
+    this.#host.setCoarse(false);
+  }
 }

@@ -406,3 +406,15 @@ No Vietnamese source was checked: the user should review them. "Mockup" stays "m
 - **The engine gives a key and values** (`toile_engine::message`): errors, undo labels and the names of values in a sentence. The app shows them with `engineText()`. A new key goes into the engine's list and into both catalogs (the tests fail otherwise).
 - **Plurals:** `{count|piece|pieces}` takes the first word when `count` is 1. Vietnamese has no plural forms and writes the word once.
 - **Numbers:** `num()`, `plain()`, `formatLength()` write a decimal comma in Vietnamese; the number fields take a comma and a point. Never use these for files.
+
+### Terms added for v2 ticket 08: edit on the 3D garment (2026-12-22)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| Body (the part of a garment without its details) | Thân | the trade word for the front and back pieces; no source checked |
+| Neckline; Sleeves; Hem; Waist | Cổ áo; Tay áo; Lai; Eo | the words of the Details tab (ticket 05); "Eo" plain word |
+| Style (the detail on a part) | Kiểu | plain word |
+| {option} on the garment (the name of a handle) | {option} trên mẫu 3D | plain words; no source checked |
+

@@ -119,9 +119,8 @@ impl ViewportCanvas {
                 .collect()
         });
         self.update_scene();
-        if let Some(worn) = &worn {
-            self.dress_cloth(worn);
-        }
+        // The image shows no selection (v2 ticket 08).
+        self.dress_cloth(worn.as_deref().unwrap_or_default(), false);
         let mut encoder = self
             .gpu
             .device
@@ -147,9 +146,7 @@ impl ViewportCanvas {
             &[(&buffer, buffer.size())],
         );
         // The view's own look again, before it draws.
-        if worn.is_some() {
-            self.update_cloth_colors();
-        }
+        self.update_cloth_colors();
         Ok(MockupRead {
             gpu: self.gpu.clone(),
             readback,

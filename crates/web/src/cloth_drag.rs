@@ -27,6 +27,7 @@ use std::rc::Rc;
 use glam::{DVec3, Vec3};
 use js_sys::Promise;
 use serde::Serialize;
+use toile_sim::ClothSetup;
 use toile_sim::drag::{Grip, pick};
 use wasm_bindgen::prelude::*;
 
@@ -57,6 +58,11 @@ pub(crate) struct ClothHand {
 }
 
 impl ClothHand {
+    /// The pick that `takeCloth` or `clothHit` reads.
+    pub(crate) fn pending(&self) -> Option<&PendingPick> {
+        self.pick.as_ref()
+    }
+
     /// Forgets a pick that is on its way (its positions are from before a reset or a rebuild).
     pub(crate) fn drop_pick(&mut self) {
         self.pick = None;
@@ -65,7 +71,7 @@ impl ClothHand {
 
 /// A pick whose positions are on their way back from the GPU.
 #[derive(Debug)]
-struct PendingPick {
+pub(crate) struct PendingPick {
     /// The camera ray through the pointer.
     origin: DVec3,
     direction: DVec3,
@@ -74,6 +80,62 @@ struct PendingPick {
     tolerance: f64,
     /// `None` until the read is done; then the positions, or `None` if the read failed.
     positions: Rc<RefCell<Option<Option<Vec<Vec3>>>>>,
+}
+
+impl PendingPick {
+    pub(crate) fn positions(&self) -> &RefCell<Option<Option<Vec<Vec3>>>> {
+        &self.positions
+    }
+
+    /// The pointer, CSS px.
+    pub(crate) fn at(&self) -> [f64; 2] {
+        self.at
+    }
+
+    /// How far from the pointer a vertex can be on the screen, CSS px.
+    pub(crate) fn tolerance(&self) -> f64 {
+        self.tolerance
+    }
+}
+
+/// The cloth under a pick's ray in `positions` (or the nearest vertex within its tolerance),
+/// unless the avatar hides it: the corners of the triangle and the barycentric weights.
+pub(crate) fn grabbed(
+    canvas: &ViewportCanvas,
+    setup: &ClothSetup,
+    pending: &PendingPick,
+    positions: &[Vec3],
+) -> Option<([u32; 3], [f32; 3])> {
+    let (origin, direction) = (pending.origin, pending.direction);
+    let shape = canvas.avatar.shape();
+    match pick(setup, positions, origin, direction) {
+        Some(hit) => match body_hit(shape, origin, direction, hit.distance) {
+            Some(body) if body < hit.distance - 0.002 => None,
+            _ => Some((hit.corners, hit.weights)),
+        },
+        None => {
+            // Not on the cloth: the nearest vertex on the screen, if it is close enough.
+            let eye = canvas.camera.eye();
+            let [x, y] = pending.at;
+            positions
+                .iter()
+                .enumerate()
+                .filter(|&(slot, _)| !setup.pinned[slot])
+                .filter_map(|(slot, p)| {
+                    let ([px, py], _) = canvas.camera.project(p.as_dvec3())?;
+                    let off = (px - x).hypot(py - y);
+                    (off <= pending.tolerance).then_some((slot as u32, off))
+                })
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .filter(|&(slot, _)| {
+                    let to = positions[slot as usize].as_dvec3() - eye;
+                    let distance = to.length();
+                    body_hit(shape, eye, to / distance, distance)
+                        .is_none_or(|body| body > distance - 0.002)
+                })
+                .map(|(slot, _)| ([slot; 3], [1.0, 0.0, 0.0]))
+        }
+    }
 }
 
 /// The cloth that the pointer holds.
@@ -151,49 +213,23 @@ impl ViewportCanvas {
             self.sim.hand.pick = Some(pending);
             return false;
         };
-        let Some(cloth) = &mut self.sim.cloth else {
+        let Some(positions) = read else {
             return false;
         };
-        let Some(positions) = read else {
+        let (origin, direction) = (pending.origin, pending.direction);
+        let Some(cloth) = &self.sim.cloth else {
             return false;
         };
         let setup = cloth.setup();
         if positions.len() != setup.vertex_count() {
             return false;
         }
-        let (origin, direction) = (pending.origin, pending.direction);
-        let shape = self.avatar.shape();
-        let grabbed = match pick(setup, &positions, origin, direction) {
-            Some(hit) => match body_hit(shape, origin, direction, hit.distance) {
-                Some(body) if body < hit.distance - 0.002 => None,
-                _ => Some((hit.corners, hit.weights)),
-            },
-            None => {
-                // Not on the cloth: the nearest vertex on the screen, if it is close enough.
-                let eye = self.camera.eye();
-                let [x, y] = pending.at;
-                positions
-                    .iter()
-                    .enumerate()
-                    .filter(|&(slot, _)| !setup.pinned[slot])
-                    .filter_map(|(slot, p)| {
-                        let ([px, py], _) = self.camera.project(p.as_dvec3())?;
-                        let off = (px - x).hypot(py - y);
-                        (off <= pending.tolerance).then_some((slot as u32, off))
-                    })
-                    .min_by(|a, b| a.1.total_cmp(&b.1))
-                    .filter(|&(slot, _)| {
-                        let to = positions[slot as usize].as_dvec3() - eye;
-                        let distance = to.length();
-                        body_hit(shape, eye, to / distance, distance)
-                            .is_none_or(|body| body > distance - 0.002)
-                    })
-                    .map(|(slot, _)| ([slot; 3], [1.0, 0.0, 0.0]))
-            }
-        };
-        let Some(grip) =
-            grabbed.and_then(|(corners, weights)| Grip::new(setup, &positions, corners, weights))
+        let Some(grip) = grabbed(self, setup, &pending, &positions)
+            .and_then(|(corners, weights)| Grip::new(setup, &positions, corners, weights))
         else {
+            return false;
+        };
+        let Some(cloth) = &mut self.sim.cloth else {
             return false;
         };
         let point = grip.point.as_dvec3();
