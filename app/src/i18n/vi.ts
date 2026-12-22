@@ -151,7 +151,7 @@ export const vi: Record<MessageKey, string> = {
   'part.body': 'Thân',
   'part.neckline': 'Cổ áo',
   'part.armhole': 'Tay áo',
-  'part.hem': 'Lai',
+  'part.hem': 'Gấu',
   'part.waist': 'Eo',
   'part.style': 'Kiểu',
   'handle.name': '{option} trên mẫu 3D',
