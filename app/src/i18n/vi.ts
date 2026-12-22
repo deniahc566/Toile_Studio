@@ -1065,7 +1065,7 @@ export const vi: Record<MessageKey, string> = {
   'body.measured': 'Trên manơcanh: {value} cm',
   'body.setMark': 'Đặt riêng',
   'body.reset': 'Cho {name} đổi theo số đo chính lại',
-  'body.note': 'Các số đo khác đổi theo chiều cao, vòng ngực, vòng eo và vòng mông, trừ số đo đặt riêng. Điểm đặt, chi tiết đã đặt và vải đổi theo manơcanh.',
+  'body.note': 'Các số đo khác đổi theo số đo chính, trừ số đo đặt riêng. Điểm đặt, chi tiết đã đặt và vải đổi theo manơcanh.',
   'body.myBodies': 'Bộ số đo đã lưu',
   'body.name': 'Tên bộ số đo',
   'body.defaultName': 'Số đo của tôi',

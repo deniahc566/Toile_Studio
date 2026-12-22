@@ -1064,7 +1064,7 @@ export const en = {
   'body.measured': 'On the avatar: {value} cm',
   'body.setMark': 'Set by you',
   'body.reset': 'Link {name} to the main measurements again',
-  'body.note': 'The other measurements follow the height, bust, waist and hip until you set them. The placement points, the placed pieces and the cloth follow the avatar.',
+  'body.note': 'The other measurements follow the main measurements until you set them. The placement points, the placed pieces and the cloth follow the avatar.',
   'body.myBodies': 'Saved bodies',
   'body.name': 'Name of the body',
   'body.defaultName': 'My body',
