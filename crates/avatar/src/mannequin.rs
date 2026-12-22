@@ -1,20 +1,30 @@
 //! The mannequin: a smooth, stylised body in an A-pose (arms 40° from the body, legs a little
-//! apart), so that sleeves and trouser legs have room. Its measurements are the project's
-//! (ticket 44): height, bust, waist and hip ([`Measurements`]); the default is 175 cm, bust
-//! 88 cm, waist 70 cm, hip 96 cm.
+//! apart), so that sleeves and trouser legs have room. Its measurements are the project's or the
+//! design's ([`Measurements`], `body.rs`): height, bust, waist and hip (ticket 44) and the details
+//! (v2 ticket 02): neck, shoulder width, back length, arm length, under-bust, upper arm, thigh and
+//! crotch height. The default is 175 cm, bust 88 cm, waist 70 cm, hip 96 cm (the base body).
 //!
 //! The body is a signed distance function (SDF): a lofted torso (elliptic cross-sections from a
 //! table of rows, [`TORSO`]) joined by smooth unions to round cones and ellipsoids for the neck,
-//! head, arms, hands, legs and feet. [`Shape`] is that body for one set of measurements:
+//! head, arms, hands, legs and feet. [`Shape`] is that body for one set of measurements; each
+//! measurement has its own parameter of the base body ([`Factors`]):
 //!
-//! - **Height.** The body of [`BASE_HEIGHT`] is scaled as a whole (an SDF scaled by `s` is
-//!   `s · d(p / s)`): every length, the head and the limbs too, follows the height.
-//! - **Girths.** In the scaled body, the cross-sections of the torso at the bust, waist and hip
-//!   lines get the factor that gives the girth set (a tape around the section, under the arms:
-//!   the perimeter of its convex hull). The rows between and around follow smoothly (the
-//!   Catmull-Rom curve through the rows stays smooth: no kink); the shoulders move out with the
-//!   bust, so the arms keep their room; the tops of the thighs and the hip joints follow the hip.
-//!   The factors are found by a few measurements of the field ([`Shape::girth`]).
+//! - **Height.** The body is scaled as a whole (an SDF scaled by `s` is `s · d(p / s)`): every
+//!   length, the head and the limbs too, follows the height.
+//! - **Girths** (bust, waist, hip, under-bust). The cross-sections of the torso at their lines get
+//!   the factor that gives the girth set (a tape around the section, under the arms: the perimeter
+//!   of its convex hull). The rows between and around follow smoothly (the Catmull-Rom curve
+//!   through the rows stays smooth: no kink); the tops of the thighs and the hip joints follow the
+//!   hip.
+//! - **Neck**: the neck and the top rows of the torso. **Upper arm**: the upper arm's radii.
+//!   **Thigh**: the thigh's top. **Shoulder width**: the shoulder joints move out or in (the arms
+//!   and the deltoids with them). **Arm length**: the upper arm and the forearm.
+//! - **Crotch height** and **back length**: the body is stretched up or down in two bands, the
+//!   legs (from the ankles to the crotch) and the back (from the waist to the base of the neck);
+//!   the parts above move up, the arms with their joints. The scale then keeps the height.
+//!
+//! The parameters are found by measuring the field ([`Shape::measure`]) and correcting each one
+//! (secant steps) until every measurement is met ([`calibrate`]).
 //!
 //! [`Shape::generate`] turns a shape into a closed triangle mesh with surface nets on a [`CELL`]
 //! grid (scaled with the height); each vertex is moved onto the surface and gets the SDF gradient
@@ -26,6 +36,8 @@
 use std::collections::HashMap;
 
 use glam::{DVec2, DVec3};
+
+pub use crate::body::{BodyKind, Measurement, MeasurementSet, Measurements, OutOfRange};
 
 use crate::Mesh;
 use crate::glb::AssetInfo;
@@ -43,241 +55,27 @@ pub const ASSET_INFO: AssetInfo<'static> = AssetInfo {
 /// for the app (the `.glb` is under 300 KB) and fine enough for a smooth silhouette.
 pub const CELL: f64 = 0.018;
 
-/// The height of the base body (the default measurements), metres. A shape of another height is
-/// this body scaled.
+/// The height of the base body (the default measurements), metres.
 pub const BASE_HEIGHT: f64 = 1.75;
 
 /// The arm angle from the vertical, degrees.
 pub const ARM_ANGLE: f64 = 40.0;
 
-/// The body measurements of the mannequin, cm: what a tape measure gives. With the feature
-/// `serde` (the engine), the project file's and the wire's `{ "height", "bust", "waist", "hip",
-/// "neck", "shoulder", "backLength", "armLength" }`.
-///
-/// The body ([`Shape`]) follows the height, bust, waist and hip (ticket 44). The garment templates
-/// (v2 ticket 01) also need the neck, shoulder width, back length and arm length; the body does not
-/// follow those yet (v2 ticket 02 makes it).
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
-pub struct Measurements {
-    /// From the floor to the top of the head.
-    pub height: f64,
-    /// Around the chest at the bust line, under the arms.
-    pub bust: f64,
-    /// Around the trunk at the waist line, its narrowest place.
-    pub waist: f64,
-    /// Around the hips and the seat at the hip line, their fullest place.
-    pub hip: f64,
-    /// Around the base of the neck (vòng cổ).
-    #[cfg_attr(feature = "serde", serde(default = "defaults::neck"))]
-    pub neck: f64,
-    /// Across the back from one shoulder point to the other (rộng vai).
-    #[cfg_attr(feature = "serde", serde(default = "defaults::shoulder"))]
-    pub shoulder: f64,
-    /// Down the back from the prominent neck bone to the waist line (dài eo sau).
-    #[cfg_attr(feature = "serde", serde(default = "defaults::back_length"))]
-    pub back_length: f64,
-    /// From the shoulder point over the bent elbow to the wrist (dài tay).
-    #[cfg_attr(feature = "serde", serde(default = "defaults::arm_length"))]
-    pub arm_length: f64,
-}
-
-/// The defaults of the measurements that a project file of version 11 to 13 does not have (v2
-/// ticket 01 added them): a file or a command without one gets the default's.
-#[cfg(feature = "serde")]
-mod defaults {
-    use super::Measurements;
-
-    pub(super) fn neck() -> f64 {
-        Measurements::DEFAULT.neck
-    }
-
-    pub(super) fn shoulder() -> f64 {
-        Measurements::DEFAULT.shoulder
-    }
-
-    pub(super) fn back_length() -> f64 {
-        Measurements::DEFAULT.back_length
-    }
-
-    pub(super) fn arm_length() -> f64 {
-        Measurements::DEFAULT.arm_length
-    }
-}
-
-impl Measurements {
-    /// The default mannequin (the one of a project file of version 10 or older). The base
-    /// body's table is tuned to the four girths and the height. The neck, shoulder, back length
-    /// and arm length are estimates for this body (assumed; v2 ticket 02 measures the body).
-    pub const DEFAULT: Self = Self {
-        height: 175.0,
-        bust: 88.0,
-        waist: 70.0,
-        hip: 96.0,
-        neck: 34.0,
-        shoulder: 38.0,
-        back_length: 41.0,
-        arm_length: 59.0,
-    };
-
-    /// The height over [`BASE_HEIGHT`]: the body is the base body scaled by this.
-    pub fn scale(&self) -> f64 {
-        self.height / 100.0 / BASE_HEIGHT
-    }
-
-    /// The value of one measurement, cm.
-    pub fn get(&self, measurement: Measurement) -> f64 {
-        match measurement {
-            Measurement::Height => self.height,
-            Measurement::Bust => self.bust,
-            Measurement::Waist => self.waist,
-            Measurement::Hip => self.hip,
-            Measurement::Neck => self.neck,
-            Measurement::Shoulder => self.shoulder,
-            Measurement::BackLength => self.back_length,
-            Measurement::ArmLength => self.arm_length,
-        }
-    }
-
-    /// Sets one measurement, cm.
-    pub fn set(&mut self, measurement: Measurement, value: f64) {
-        let field = match measurement {
-            Measurement::Height => &mut self.height,
-            Measurement::Bust => &mut self.bust,
-            Measurement::Waist => &mut self.waist,
-            Measurement::Hip => &mut self.hip,
-            Measurement::Neck => &mut self.neck,
-            Measurement::Shoulder => &mut self.shoulder,
-            Measurement::BackLength => &mut self.back_length,
-            Measurement::ArmLength => &mut self.arm_length,
-        };
-        *field = value;
-    }
-
-    /// True if `other` makes the same body: the same height, bust, waist and hip (the others do
-    /// not shape the body yet, and an avatar's bytes do not keep them).
-    pub fn same_body(&self, other: &Measurements) -> bool {
-        Measurement::ALL
-            .into_iter()
-            .filter(|m| m.shapes_body())
-            .all(|m| self.get(m) == other.get(m))
-    }
-
-    /// The default measurements with the height, bust, waist and hip of a body (the avatar's
-    /// bytes keep only these four, the ones that shape the body).
-    pub fn of_body(height: f64, bust: f64, waist: f64, hip: f64) -> Self {
-        Self {
-            height,
-            bust,
-            waist,
-            hip,
-            ..Self::DEFAULT
-        }
-    }
-
-    /// The first measurement that is not a number in its range ([`Measurement::range`]).
-    pub fn check(&self) -> Result<(), Measurement> {
-        for measurement in Measurement::ALL {
-            let value = self.get(measurement);
-            let [min, max] = measurement.range();
-            if !(value.is_finite() && (min..=max).contains(&value)) {
-                return Err(measurement);
-            }
-        }
-        Ok(())
-    }
-}
-
-impl Default for Measurements {
-    fn default() -> Self {
-        Self::DEFAULT
-    }
-}
-
-/// One of the measurements.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Measurement {
-    Height,
-    Bust,
-    Waist,
-    Hip,
-    Neck,
-    Shoulder,
-    BackLength,
-    ArmLength,
-}
-
-impl Measurement {
-    pub const ALL: [Measurement; 8] = [
-        Measurement::Height,
-        Measurement::Bust,
-        Measurement::Waist,
-        Measurement::Hip,
-        Measurement::Neck,
-        Measurement::Shoulder,
-        Measurement::BackLength,
-        Measurement::ArmLength,
-    ];
-
-    /// The smallest and largest value, cm. Every combination of height, bust, waist and hip in
-    /// these ranges makes a body that keeps its arms free of the trunk and measures what was set
-    /// (`tests/measurements.rs` checks the corners of the ranges). The ranges of the neck,
-    /// shoulder, back length and arm length hold adult women's and men's bodies (assumed; v2
-    /// ticket 02 checks them on the body).
-    pub fn range(self) -> [f64; 2] {
-        match self {
-            Measurement::Height => [150.0, 195.0],
-            Measurement::Bust => [76.0, 124.0],
-            Measurement::Waist => [56.0, 112.0],
-            Measurement::Hip => [82.0, 128.0],
-            Measurement::Neck => [28.0, 46.0],
-            Measurement::Shoulder => [30.0, 50.0],
-            Measurement::BackLength => [30.0, 50.0],
-            Measurement::ArmLength => [45.0, 70.0],
-        }
-    }
-
-    /// The name of the measurement in the file, the wire and the messages: "height", "bust",
-    /// "waist", "hip", "neck", "shoulder", "backLength", "armLength".
-    pub fn name(self) -> &'static str {
-        match self {
-            Measurement::Height => "height",
-            Measurement::Bust => "bust",
-            Measurement::Waist => "waist",
-            Measurement::Hip => "hip",
-            Measurement::Neck => "neck",
-            Measurement::Shoulder => "shoulder",
-            Measurement::BackLength => "backLength",
-            Measurement::ArmLength => "armLength",
-        }
-    }
-
-    /// The measurement with this name ([`Self::name`]).
-    pub fn from_name(name: &str) -> Option<Measurement> {
-        Self::ALL.into_iter().find(|m| m.name() == name)
-    }
-
-    /// True for a measurement that shapes the body ([`Shape`]): the height, bust, waist and hip.
-    pub fn shapes_body(self) -> bool {
-        matches!(
-            self,
-            Measurement::Height | Measurement::Bust | Measurement::Waist | Measurement::Hip
-        )
-    }
-}
-
 /// The girths and their rows of [`TORSO`] (the line where the tape goes is the row's height).
-/// [`Factors`] are in this order.
-const GIRTH_ROWS: [(Measurement, usize); 3] = [
+/// [`Factors::girths`] are in this order.
+const GIRTH_ROWS: [(Measurement, usize); 4] = [
     (Measurement::Bust, 6),
     (Measurement::Waist, 4),
     (Measurement::Hip, 2),
+    (Measurement::UnderBust, 5),
 ];
 /// The index of the hip in [`GIRTH_ROWS`] (the legs follow its factor).
 const HIP: usize = 2;
-/// The row of the bust line (the shoulders follow its width).
-const BUST_ROW: usize = 6;
+/// The least room between the upper arm and the torso's rows under the armpit (the under-bust,
+/// bust and armpit rows), metres of the unit body (see `Shape::with_factors`): at the lines
+/// where a tape goes, more than the arm's fillet (3.5 cm), so the arm adds nothing to the girth;
+/// at the armpit 1.5 cm (the base body has 1.8 cm).
+const ARM_ROOM: [f64; 3] = [0.04, 0.04, 0.015];
 
 /// The torso cross-sections of the base body from the crotch to the base of the neck: height y,
 /// half width rx, half depth rz, and the forward offset cz of the section center (metres). The
@@ -291,38 +89,55 @@ const TORSO: [[f64; 4]; 11] = [
     [0.910, 0.147170, 0.107644, -0.040], // hip
     [0.990, 0.146078, 0.103549, -0.020],
     [1.080, 0.126014, 0.095771, -0.002], // waist
-    [1.170, 0.139145, 0.100830, 0.006],
-    [1.260, 0.161357, 0.116984, 0.014], // bust
+    [1.170, 0.139145, 0.100830, 0.006],  // under-bust
+    [1.260, 0.161357, 0.116984, 0.014],  // bust
     [1.340, 0.158, 0.106, 0.002],
     [1.410, 0.140, 0.084, -0.012],
     [1.465, 0.090, 0.066, -0.016],
     [1.500, 0.060, 0.054, -0.014], // base of the neck
 ];
 
-/// How much of the bust's, the waist's and the hip's change each torso row takes (in the order
-/// of [`GIRTH_ROWS`]): a row's factor is `1 + Σ weight × (factor − 1)`. The rows of a line take
-/// all of it, the rows between two lines half of each, the shoulders and the neck less.
-const ROW_WEIGHTS: [[f64; 3]; 11] = [
-    [0.0, 0.0, 1.0],
-    [0.0, 0.0, 1.0],
-    [0.0, 0.0, 1.0],
-    [0.0, 0.5, 0.5],
-    [0.0, 1.0, 0.0],
-    [0.5, 0.5, 0.0],
-    [1.0, 0.0, 0.0],
-    [0.7, 0.0, 0.0],
-    [0.4, 0.0, 0.0],
-    [0.15, 0.0, 0.0],
-    [0.0, 0.0, 0.0],
+/// How much of each girth's change each torso row takes (in the order of [`GIRTH_ROWS`]): a
+/// row's factor is `1 + Σ weight × (factor − 1)`. The rows of a line take all of it, the row
+/// between the hip and the waist half of each, the shoulders and the neck less.
+const ROW_WEIGHTS: [[f64; 4]; 11] = [
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.0, 1.0, 0.0],
+    [0.0, 0.5, 0.5, 0.0],
+    [0.0, 1.0, 0.0, 0.0],
+    [0.0, 0.0, 0.0, 1.0],
+    [1.0, 0.0, 0.0, 0.0],
+    [0.7, 0.0, 0.0, 0.0],
+    [0.4, 0.0, 0.0, 0.0],
+    [0.15, 0.0, 0.0, 0.0],
+    [0.0, 0.0, 0.0, 0.0],
 ];
 
-/// The shoulders move out by this share of the bust line's change of half width.
-const SHOULDER_SHARE: f64 = 0.5;
+/// How much of the neck's factor each torso row takes (the two rows at the base of the neck).
+const NECK_WEIGHTS: [f64; 11] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 1.0];
+
+/// The line of the neck girth (the base of the neck, above the trapezius), base body, metres.
+const NECK_LINE: f64 = 1.52;
+/// The line of the thigh girth (just under the crotch), base body, metres.
+const THIGH_LINE: f64 = 0.74;
+
+/// The crotch point of the base body, metres above the floor (where the legs part on the
+/// center line: `Shape::crotch_on_surface` of the base body).
+const CROTCH: f64 = 0.70623;
+
+/// The bands that stretch (base body, metres): the legs from above the ankles to the crotch, the
+/// back from the waist line to the base of the neck. Below the legs' band the feet stay; above a
+/// band the body moves up by its stretch.
+const LEG_BAND: [f64; 2] = [0.10, 0.81];
+const BACK_BAND: [f64; 2] = [1.08, 1.50];
 
 /// The shoulder joint of the base body (left side).
 const SHOULDER: DVec3 = DVec3::new(0.178, 1.405, -0.012);
-/// The length of the upper arm of the base body, from the shoulder joint to the elbow, metres.
+/// The length of the upper arm of the base body, from the shoulder joint to the elbow, and of
+/// the forearm, from the elbow to the wrist, metres.
 const UPPER_ARM: f64 = 0.29;
+const FOREARM: f64 = 0.245;
 /// The hip joint and the knee of the base body (left leg).
 const HIP_JOINT: DVec3 = DVec3::new(0.075687, 0.90, -0.014);
 const KNEE: DVec3 = DVec3::new(0.098, 0.485, 0.004);
@@ -330,32 +145,110 @@ const KNEE: DVec3 = DVec3::new(0.098, 0.485, 0.004);
 const LEG_BLEND: f64 = 0.10;
 
 /// A girth set by a measurement is met within this, metres (of the base body): a shape whose
-/// target is this near the table keeps the table as it is.
+/// target is this near the table keeps the table as it is. The bust, waist and hip.
 const GIRTH_TOLERANCE: f64 = 2.0e-4;
+/// The same for the details (the default's are given to 0.1 cm).
+const DETAIL_TOLERANCE: f64 = 1.0e-3;
 
-/// The cross-section factors of a shape at the bust, waist and hip lines (the order of
-/// [`GIRTH_ROWS`]; see [`Shape`]): 1 is the base body's section.
+/// The parameters of a shape (see [`Shape`]): 1 (or 0 for a move) is the base body.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Factors(pub [f64; 3]);
+pub struct Factors {
+    /// The cross-section factors at the bust, waist, hip and under-bust lines (the order of
+    /// [`GIRTH_ROWS`]).
+    pub girths: [f64; 4],
+    /// The neck's radii.
+    pub neck: f64,
+    /// The upper arm's radii.
+    pub upper_arm: f64,
+    /// The thigh's top.
+    pub thigh: f64,
+    /// The arm's length (upper arm and forearm).
+    pub arm: f64,
+    /// How far the shoulder joint moves out, metres of the unit body.
+    pub shoulder: f64,
+    /// How much longer the legs' band is, metres of the unit body.
+    pub legs: f64,
+    /// How much longer the back's band is, metres of the unit body.
+    pub back: f64,
+}
 
 impl Factors {
-    pub const ONE: Factors = Factors([1.0; 3]);
+    pub const ONE: Factors = Factors {
+        girths: [1.0; 4],
+        neck: 1.0,
+        upper_arm: 1.0,
+        thigh: 1.0,
+        arm: 1.0,
+        shoulder: 0.0,
+        legs: 0.0,
+        back: 0.0,
+    };
+
+    /// The numbers in a fixed order (the avatar's bytes).
+    pub fn to_array(&self) -> [f64; 11] {
+        let g = self.girths;
+        [
+            g[0],
+            g[1],
+            g[2],
+            g[3],
+            self.neck,
+            self.upper_arm,
+            self.thigh,
+            self.arm,
+            self.shoulder,
+            self.legs,
+            self.back,
+        ]
+    }
+
+    /// Reads [`Self::to_array`]; `None` if a number is out of what a shape can take.
+    pub fn from_array(a: [f64; 11]) -> Option<Factors> {
+        let factors = Factors {
+            girths: [a[0], a[1], a[2], a[3]],
+            neck: a[4],
+            upper_arm: a[5],
+            thigh: a[6],
+            arm: a[7],
+            shoulder: a[8],
+            legs: a[9],
+            back: a[10],
+        };
+        let ratios = a[..8]
+            .iter()
+            .all(|f| f.is_finite() && (0.2..=5.0).contains(f));
+        let moves = a[8..].iter().all(|d| d.is_finite() && d.abs() <= MAX_MOVE);
+        (ratios && moves).then_some(factors)
+    }
 }
+
+/// The largest move of a joint or a band, metres of the unit body.
+const MAX_MOVE: f64 = 0.35;
+/// The back's band may shrink by at most this, metres (its stretch must keep growing).
+const MAX_BACK_SHRINK: f64 = 0.2;
 
 /// The mannequin for one set of measurements: its signed distance, its mesh and its
 /// proportions (for the arrangement points, `arrange.rs`). Metres, y up, facing +z; the body
 /// stands on the floor (y = 0) and is symmetric about x = 0 (its left side is +x).
+///
+/// The "unit" body is the base body with the factors, before the scale; the trunk's parts (the
+/// torso, neck, head, shoulders and legs) are the base body's at heights moved by the bands
+/// ([`Self::base_y`]), the arms hang from the shoulder joints where the bands put them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shape {
     measurements: Measurements,
-    /// The height over [`BASE_HEIGHT`]: the body is the "unit" body (the base body with the
-    /// factors) scaled by this.
+    /// The height over the unit body's: the body is the unit body scaled by this.
     scale: f64,
     factors: Factors,
-    /// The torso table of the unit body.
+    /// The torso table of the unit body (at the base body's heights).
     torso: [[f64; 4]; 11],
-    /// The left arm of the unit body, from the shoulder joint.
+    /// The shoulder joint at the base body's heights (the trapezius and the deltoid follow it).
+    shoulder_base: DVec3,
+    /// The left arm of the unit body (at its own heights).
     arm: Arm,
+    /// The trunk's distance is the base body's at moved heights times this (≤ 1): a stretch
+    /// makes distances up to that much longer, so the field stays a bound.
+    lipschitz: f64,
 }
 
 /// The joints and axes of the left arm of the unit body (made once per shape).
@@ -369,15 +262,17 @@ struct Arm {
     across: DVec3,
     normal: DVec3,
     hand: DVec3,
+    /// The radii of the upper arm at the shoulder and at the elbow.
+    radii: [f64; 2],
 }
 
 impl Arm {
-    fn new(shoulder: DVec3) -> Arm {
+    fn new(shoulder: DVec3, length: f64, girth: f64) -> Arm {
         let down = arm_direction();
-        let elbow = shoulder + down * UPPER_ARM;
+        let elbow = shoulder + down * (UPPER_ARM * length);
         // The forearm turns a little forward.
         let along = (down + DVec3::new(0.0, 0.0, 0.12)).normalize();
-        let wrist = elbow + along * 0.245;
+        let wrist = elbow + along * (FOREARM * length);
         // A mitten hand: flat, palm to the body.
         let across = DVec3::Z.reject_from(along).normalize();
         let normal = along.cross(across);
@@ -389,12 +284,13 @@ impl Arm {
             across,
             normal,
             hand: wrist + along * 0.082,
+            radii: [0.047 * girth, 0.036 * girth],
         }
     }
 }
 
 impl Shape {
-    /// The shape for `measurements` (in their ranges): the factors that give its girths.
+    /// The shape for `measurements` (in their ranges): the factors that give them.
     pub fn new(measurements: Measurements) -> Shape {
         let factors = calibrate(measurements);
         Shape::with_factors(measurements, factors)
@@ -404,23 +300,58 @@ impl Shape {
     /// measurement of the field).
     pub fn with_factors(measurements: Measurements, factors: Factors) -> Shape {
         let mut torso = TORSO;
-        for (row, weights) in torso.iter_mut().zip(ROW_WEIGHTS) {
+        for ((row, weights), neck) in torso.iter_mut().zip(ROW_WEIGHTS).zip(NECK_WEIGHTS) {
             let change: f64 = weights
                 .iter()
-                .zip(factors.0)
+                .zip(factors.girths)
                 .map(|(weight, factor)| weight * (factor - 1.0))
                 .sum();
-            row[1] *= 1.0 + change;
-            row[2] *= 1.0 + change;
+            let factor = (1.0 + change) * (1.0 + neck * (factors.neck - 1.0));
+            row[1] *= factor;
+            row[2] *= factor;
         }
-        let shift = SHOULDER_SHARE * (torso[BUST_ROW][1] - TORSO[BUST_ROW][1]);
-        Shape {
+        let shoulder_base = SHOULDER + DVec3::new(factors.shoulder, 0.0, 0.0);
+        let [l0, l1] = LEG_BAND;
+        let [b0, b1] = BACK_BAND;
+        // The smallest slope of the stretch (the smoothstep's largest slope is 1.5 / length).
+        let lipschitz = 1.0f64
+            .min(1.0 + 1.5 * factors.legs / (l1 - l0))
+            .min(1.0 + 1.5 * factors.back / (b1 - b0));
+        let mut shape = Shape {
             measurements,
-            scale: measurements.scale(),
+            scale: measurements.height / 100.0 / (BASE_HEIGHT + factors.legs + factors.back),
             factors,
             torso,
-            arm: Arm::new(SHOULDER + DVec3::new(shift, 0.0, 0.0)),
+            shoulder_base,
+            arm: Arm::new(shoulder_base, factors.arm, factors.upper_arm),
+            lipschitz,
+        };
+        let joint_y = shape.unit_y(shoulder_base.y);
+        // The shoulder joint goes where the shoulder width puts it, but not so far in that the
+        // upper arm comes nearer than [`ARM_ROOM`] to the torso's rows under the armpit. The body then measures a wider shoulder than set
+        // (the Model tab shows it).
+        let (sin, cos) = ARM_ANGLE.to_radians().sin_cos();
+        let upper = UPPER_ARM * factors.arm;
+        let room = shape.torso[5..8]
+            .iter()
+            .zip(ARM_ROOM)
+            .filter_map(|(row, gap)| {
+                let below = joint_y - shape.unit_y(row[0]);
+                (below > 0.0).then(|| {
+                    let along = below / cos;
+                    let t = (along / upper).min(1.0);
+                    let radius = shape.arm.radii[0] + (shape.arm.radii[1] - shape.arm.radii[0]) * t;
+                    // The arm leans: its horizontal half width is radius / cos.
+                    row[1] + radius / cos + gap - along * sin
+                })
+            })
+            .fold(f64::MIN, f64::max);
+        if room > shape.shoulder_base.x {
+            shape.shoulder_base.x = room;
         }
+        let joint = DVec3::new(shape.shoulder_base.x, joint_y, shoulder_base.z);
+        shape.arm = Arm::new(joint, factors.arm, factors.upper_arm);
+        shape
     }
 
     /// The default mannequin ([`Measurements::DEFAULT`]): the shape of [`crate::Avatar::sample`]
@@ -437,7 +368,7 @@ impl Shape {
         self.factors
     }
 
-    /// The height over [`BASE_HEIGHT`].
+    /// The height over the unit body's.
     pub fn scale(&self) -> f64 {
         self.scale
     }
@@ -470,22 +401,27 @@ impl Shape {
 
     /// The left leg alone (the right one is its mirror image).
     pub fn leg_distance(&self, p: DVec3) -> f64 {
-        self.leg(p / self.scale) * self.scale
+        let q = p / self.scale;
+        self.leg(self.base_point(q)) * self.lipschitz * self.scale
     }
 
-    /// The height of the line where the tape takes `measurement`, metres: the bust, waist or
-    /// hip line; for the height, the top of the head.
+    /// The height of the line where the tape takes `measurement`, metres: the bust, waist, hip,
+    /// under-bust, neck or thigh line; for the others, the top of the head.
     pub fn line_y(&self, measurement: Measurement) -> f64 {
-        GIRTH_ROWS
-            .iter()
-            .find(|(m, _)| *m == measurement)
-            .map_or(BASE_HEIGHT, |&(_, row)| TORSO[row][0])
-            * self.scale
+        let base = match measurement {
+            Measurement::Neck => NECK_LINE,
+            Measurement::Thigh => THIGH_LINE,
+            m => match GIRTH_ROWS.iter().find(|(g, _)| *g == m) {
+                Some(&(_, row)) => TORSO[row][0],
+                None => BASE_HEIGHT,
+            },
+        };
+        self.unit_y(base) * self.scale
     }
 
     /// The forward offset of the torso's section center at height `y`, metres.
     pub fn torso_center_z(&self, y: f64) -> f64 {
-        self.torso_section(y / self.scale)[2] * self.scale
+        self.torso_section(self.base_y(y / self.scale))[2] * self.scale
     }
 
     /// The shoulder joint (left side), metres.
@@ -495,23 +431,68 @@ impl Shape {
 
     /// The length of the upper arm, metres.
     pub fn upper_arm(&self) -> f64 {
-        UPPER_ARM * self.scale
+        UPPER_ARM * self.factors.arm * self.scale
     }
 
     /// The hip joint (left leg), metres.
     pub fn hip_joint(&self) -> DVec3 {
-        self.hip_joint_unit() * self.scale
+        self.unit_point(self.hip_joint_unit()) * self.scale
     }
 
     /// The knee (left leg), metres.
     pub fn knee(&self) -> DVec3 {
-        KNEE * self.scale
+        self.unit_point(KNEE) * self.scale
     }
 
     /// The girth of the trunk at height `y` (metres; the arms are not in it): the perimeter of
     /// the convex hull of its horizontal section, as a tape goes round it.
     pub fn girth(&self, y: f64) -> f64 {
         self.unit_girth(y / self.scale) * self.scale
+    }
+
+    /// What a tape measure gives on this body, cm (the kind and the set details are the
+    /// measurements'):
+    ///
+    /// - height: the top of the head;
+    /// - bust, waist, hip, under-bust and neck: the girth of the trunk at their lines
+    ///   ([`Self::girth`]);
+    /// - shoulder width: straight between the two shoulder joints' tops (the shoulder points);
+    /// - back length: down the back's center line, on its surface, from the neck line to the
+    ///   waist line;
+    /// - arm length: from the shoulder point to the elbow, and on to the wrist;
+    /// - upper arm: around the upper arm half way down, square to it;
+    /// - thigh: around one thigh at the thigh line;
+    /// - crotch height: from the floor up to the crotch, between the legs.
+    pub fn measure(&self) -> Measurements {
+        let mut measured = self.measurements;
+        for measurement in Measurement::ALL {
+            measured.set_value(
+                measurement,
+                self.unit_measure(measurement) * self.scale * 100.0,
+            );
+        }
+        measured
+    }
+
+    /// One measurement of [`Self::measure`], metres of the unit body.
+    fn unit_measure(&self, measurement: Measurement) -> f64 {
+        match measurement {
+            Measurement::Height => BASE_HEIGHT + self.factors.legs + self.factors.back,
+            Measurement::Bust
+            | Measurement::Waist
+            | Measurement::Hip
+            | Measurement::UnderBust
+            | Measurement::Neck => self.unit_girth(self.line_y(measurement) / self.scale),
+            Measurement::Shoulder => 2.0 * self.arm.shoulder.x,
+            Measurement::BackLength => self.unit_back_length(),
+            Measurement::ArmLength => {
+                let point = self.unit_shoulder_point();
+                point.distance(self.arm.elbow) + self.arm.elbow.distance(self.arm.wrist)
+            }
+            Measurement::UpperArm => self.unit_upper_arm_girth(),
+            Measurement::Thigh => self.unit_thigh_girth(),
+            Measurement::CrotchHeight => self.unit_crotch_height(),
+        }
     }
 
     /// A box that holds the body, metres: from the floor (y = 0) up, the base body's box (out
@@ -527,7 +508,8 @@ impl Shape {
     }
 
     /// A box of the base body made larger where this unit body is larger: out by the shoulders'
-    /// move (the hands), and in depth by the torso's sections.
+    /// move, the arms' length and girth (the hands), in depth by the torso's sections and the
+    /// thighs, up by the bands.
     fn unit_box(&self, min: DVec3, max: DVec3) -> (DVec3, DVec3) {
         let base_front = TORSO.iter().map(|r| r[3] + r[2]).fold(f64::MIN, f64::max);
         let base_back = TORSO.iter().map(|r| r[3] - r[2]).fold(f64::MAX, f64::min);
@@ -541,12 +523,19 @@ impl Shape {
             .iter()
             .map(|r| r[3] - r[2])
             .fold(f64::MAX, f64::min);
-        let out = (self.arm.shoulder.x - SHOULDER.x).max(0.0);
-        let forward = (front - base_front).max(0.0);
-        let backward = (base_back - back).max(0.0);
+        let f = &self.factors;
+        // The limbs: a longer arm reaches out and forward, a thicker one or a thicker thigh
+        // further.
+        let limbs = (f.arm - 1.0).max(0.0) * (UPPER_ARM + FOREARM + 0.1)
+            + (f.upper_arm - 1.0).max(0.0) * 0.05
+            + (f.thigh * f.girths[HIP] - 1.0).max(0.0) * 0.09;
+        let out = f.shoulder.max(0.0) + limbs;
+        let forward = (front - base_front).max(0.0) + limbs;
+        let backward = (base_back - back).max(0.0) + limbs;
+        let up = (f.legs + f.back).max(0.0);
         (
             DVec3::new(min.x - out, min.y, min.z - backward),
-            DVec3::new(max.x + out, max.y, max.z + forward),
+            DVec3::new(max.x + out, max.y + up, max.z + forward),
         )
     }
 
@@ -557,26 +546,83 @@ impl Shape {
         self.surface_nets(CELL * self.scale)
     }
 
-    // ---- The unit body (the base height) ----
+    // ---- The unit body ----
+
+    /// The base body's height of a height of the unit body (the bands' stretch undone): the
+    /// inverse of [`Self::unit_y`], by Newton steps (it is smooth and grows).
+    fn base_y(&self, y: f64) -> f64 {
+        let (dl, db) = (self.factors.legs, self.factors.back);
+        if dl == 0.0 && db == 0.0 {
+            return y;
+        }
+        // Start where a straight stretch of each band would put it.
+        let mut x = if y <= LEG_BAND[1] + dl {
+            LEG_BAND[0] + (y - LEG_BAND[0]) * band_length(LEG_BAND) / (band_length(LEG_BAND) + dl)
+        } else if y <= BACK_BAND[0] + dl {
+            y - dl
+        } else if y <= BACK_BAND[1] + dl + db {
+            BACK_BAND[0]
+                + (y - BACK_BAND[0] - dl) * band_length(BACK_BAND) / (band_length(BACK_BAND) + db)
+        } else {
+            y - dl - db
+        };
+        for _ in 0..8 {
+            let (value, slope) = self.unit_of_base_slope(x);
+            let step = (value - y) / slope;
+            x -= step;
+            if step.abs() < 1e-12 {
+                break;
+            }
+        }
+        x
+    }
+
+    /// The unit body's height of a height of the base body: each band grows by its stretch, more
+    /// in its middle than at its ends (a smoothstep), so the surface has no crease there.
+    fn unit_y(&self, y: f64) -> f64 {
+        let (dl, db) = (self.factors.legs, self.factors.back);
+        if dl == 0.0 && db == 0.0 {
+            return y;
+        }
+        self.unit_of_base_slope(y).0
+    }
+
+    /// [`Self::unit_y`] and its derivative.
+    fn unit_of_base_slope(&self, y: f64) -> (f64, f64) {
+        let (dl, db) = (self.factors.legs, self.factors.back);
+        let (sl, dsl) = smoothstep(LEG_BAND, y);
+        let (sb, dsb) = smoothstep(BACK_BAND, y);
+        (y + dl * sl + db * sb, 1.0 + dl * dsl + db * dsb)
+    }
+
+    fn base_point(&self, p: DVec3) -> DVec3 {
+        DVec3::new(p.x, self.base_y(p.y), p.z)
+    }
+
+    fn unit_point(&self, p: DVec3) -> DVec3 {
+        DVec3::new(p.x, self.unit_y(p.y), p.z)
+    }
 
     fn unit_distance(&self, p: DVec3) -> f64 {
         // The body is symmetric: model the left side (+x) only.
         let q = DVec3::new(p.x.abs(), p.y, p.z);
-        let mut d = self.torso(q);
-        d = smooth_min(d, neck_and_head(q), 0.04);
-        d = smooth_min(d, self.shoulder(q), 0.05);
+        let b = self.base_point(q);
+        let mut d = self.torso(b);
+        d = smooth_min(d, self.neck_and_head(b), 0.04);
+        d = smooth_min(d, self.shoulder(b), 0.05) * self.lipschitz;
         d = smooth_min(d, self.arm(q), 0.035);
-        d = smooth_min(d, self.legs(q), LEG_BLEND);
+        d = smooth_min(d, self.legs(b) * self.lipschitz, LEG_BLEND);
         // Flat soles on the floor.
         d.max(-p.y)
     }
 
     fn unit_trunk_distance(&self, p: DVec3) -> f64 {
         let q = DVec3::new(p.x.abs(), p.y, p.z);
-        let mut d = self.torso(q);
-        d = smooth_min(d, neck_and_head(q), 0.04);
-        d = smooth_min(d, self.shoulder(q), 0.05);
-        d = smooth_min(d, self.legs(q), LEG_BLEND);
+        let b = self.base_point(q);
+        let mut d = self.torso(b);
+        d = smooth_min(d, self.neck_and_head(b), 0.04);
+        d = smooth_min(d, self.shoulder(b), 0.05) * self.lipschitz;
+        d = smooth_min(d, self.legs(b) * self.lipschitz, LEG_BLEND);
         d.max(-p.y)
     }
 
@@ -603,7 +649,8 @@ impl Shape {
         }
     }
 
-    /// rx, rz and cz at height `y` (within the table): Catmull-Rom through the table rows.
+    /// rx, rz and cz at height `y` (base body; within the table): Catmull-Rom through the table
+    /// rows.
     fn torso_section(&self, y: f64) -> [f64; 3] {
         let torso = &self.torso;
         let i = torso
@@ -625,17 +672,37 @@ impl Shape {
         out
     }
 
+    fn neck_and_head(&self, p: DVec3) -> f64 {
+        let n = self.factors.neck;
+        let neck = round_cone(
+            p,
+            DVec3::new(0.0, 1.45, -0.018),
+            DVec3::new(0.0, 1.60, -0.004),
+            0.058 * n,
+            0.050 * n,
+        );
+        let skull = ellipsoid(
+            p - DVec3::new(0.0, 1.648, 0.0),
+            DVec3::new(0.077, 0.102, 0.096),
+        );
+        let jaw = ellipsoid(
+            p - DVec3::new(0.0, 1.592, 0.030),
+            DVec3::new(0.056, 0.058, 0.062),
+        );
+        smooth_min(neck, smooth_min(skull, jaw, 0.04), 0.035)
+    }
+
     fn shoulder(&self, p: DVec3) -> f64 {
         // Trapezius slope from the neck to the shoulder, then the deltoid.
         let slope = round_cone(
             p,
             DVec3::new(0.05, 1.455, -0.02),
-            self.arm.shoulder + DVec3::new(-0.01, 0.015, 0.0),
+            self.shoulder_base + DVec3::new(-0.01, 0.015, 0.0),
             0.045,
             0.05,
         );
         let deltoid = ellipsoid(
-            p - (self.arm.shoulder + DVec3::new(0.008, -0.01, 0.0)),
+            p - (self.shoulder_base + DVec3::new(0.008, -0.01, 0.0)),
             DVec3::new(0.055, 0.065, 0.058),
         );
         smooth_min(slope, deltoid, 0.03)
@@ -643,7 +710,7 @@ impl Shape {
 
     fn arm(&self, p: DVec3) -> f64 {
         let arm = &self.arm;
-        let upper = round_cone(p, arm.shoulder, arm.elbow, 0.047, 0.036);
+        let upper = round_cone(p, arm.shoulder, arm.elbow, arm.radii[0], arm.radii[1]);
         let forearm = round_cone(p, arm.elbow, arm.wrist, 0.038, 0.026);
         let local = p - arm.hand;
         let hand = ellipsoid(
@@ -657,21 +724,37 @@ impl Shape {
         smooth_min(smooth_min(upper, forearm, 0.03), hand, 0.025)
     }
 
-    /// The hip joint of the unit body: out with the hip's factor.
+    /// The hip joint of the unit body (base heights): out with the hip's factor.
     fn hip_joint_unit(&self) -> DVec3 {
-        DVec3::new(HIP_JOINT.x * self.factors.0[HIP], HIP_JOINT.y, HIP_JOINT.z)
+        DVec3::new(
+            HIP_JOINT.x * self.factors.girths[HIP],
+            HIP_JOINT.y,
+            HIP_JOINT.z,
+        )
     }
 
+    /// The left leg at the base body's heights.
     fn leg(&self, p: DVec3) -> f64 {
-        let hip_factor = self.factors.0[HIP];
+        let hip_factor = self.factors.girths[HIP];
+        let thigh_factor = self.factors.thigh;
         let (hip, knee) = (self.hip_joint_unit(), KNEE);
         let ankle = DVec3::new(0.102, 0.085, -0.018);
         // The thigh's top sphere grows less than the hip: it reaches up toward the waist.
-        let thigh = round_cone(p, hip, knee, 0.074005 * (0.5 + 0.5 * hip_factor), 0.050);
+        let thigh = round_cone(
+            p,
+            hip,
+            knee,
+            0.074005 * (0.5 + 0.5 * hip_factor) * thigh_factor,
+            0.050,
+        );
         // The top of the thigh is deeper than wide, and flush with the belly and the seat.
         let upper = ellipsoid(
             p - DVec3::new(0.072323 * hip_factor, 0.80, -0.012),
-            DVec3::new(0.071482 * hip_factor, 0.15, 0.082415 * hip_factor),
+            DVec3::new(
+                0.071482 * hip_factor * thigh_factor,
+                0.15,
+                0.082415 * hip_factor * thigh_factor,
+            ),
         );
         let thigh = smooth_min(thigh, upper, 0.05);
         let calf = ellipsoid(
@@ -696,7 +779,7 @@ impl Shape {
     /// The girth of the unit body's trunk at height `y` (see [`Self::girth`]).
     fn unit_girth(&self, y: f64) -> f64 {
         const RAYS: usize = 180;
-        let [rx, rz, cz] = self.torso_section(y);
+        let [rx, rz, cz] = self.torso_section(self.base_y(y));
         let center = DVec3::new(0.0, y, cz);
         let distance = |p: DVec3| self.unit_trunk_distance(p);
         // The rays start outside the torso's section and the thighs' tops (twice the section's
@@ -714,6 +797,107 @@ impl Shape {
             })
             .collect();
         hull_perimeter(hull)
+    }
+
+    /// The perimeter of the convex hull of a part's section: rays in the plane of `u` and `v`
+    /// from `center` (inside the part), from `reach` away.
+    fn section_girth(
+        distance: impl Fn(DVec3) -> f64,
+        center: DVec3,
+        [u, v]: [DVec3; 2],
+        reach: f64,
+    ) -> f64 {
+        const RAYS: usize = 120;
+        let hull: Vec<DVec2> = (0..RAYS)
+            .filter_map(|j| {
+                let angle = std::f64::consts::TAU * j as f64 / RAYS as f64;
+                let (sin, cos) = angle.sin_cos();
+                let direction = u * cos + v * sin;
+                let r = outer_surface(&distance, center, direction, reach, 10)?;
+                Some(DVec2::new(r * cos, r * sin))
+            })
+            .collect();
+        hull_perimeter(hull)
+    }
+
+    /// The upper arm's girth half way down, square to it.
+    fn unit_upper_arm_girth(&self) -> f64 {
+        let down = arm_direction();
+        let center = self.arm.shoulder + down * (0.5 * UPPER_ARM * self.factors.arm);
+        Self::section_girth(
+            |p| self.arm(p),
+            center,
+            [DVec3::Z, down.cross(DVec3::Z)],
+            0.2,
+        )
+    }
+
+    /// One thigh's girth at the thigh line (the leg alone).
+    fn unit_thigh_girth(&self) -> f64 {
+        let (hip, knee) = (self.hip_joint_unit(), KNEE);
+        let t = (hip.y - THIGH_LINE) / (hip.y - knee.y);
+        let axis = hip.lerp(knee, t);
+        let center = DVec3::new(axis.x, self.unit_y(THIGH_LINE), axis.z);
+        Self::section_girth(
+            |p| self.leg(self.base_point(p)) * self.lipschitz,
+            center,
+            [DVec3::X, DVec3::Z],
+            0.3,
+        )
+    }
+
+    /// The shoulder point: the top of the shoulder above the shoulder joint.
+    fn unit_shoulder_point(&self) -> DVec3 {
+        let joint = self.arm.shoulder;
+        let reach = outer_surface(|p| self.unit_distance(p), joint, DVec3::Y, 0.3, 16)
+            .expect("the shoulder joint is inside the body");
+        joint + DVec3::Y * reach
+    }
+
+    /// Down the back's center line from the neck line to the waist line, on the surface.
+    fn unit_back_length(&self) -> f64 {
+        const STEPS: usize = 40;
+        let top = self.unit_y(NECK_LINE);
+        let bottom = self.unit_y(TORSO[GIRTH_ROWS[1].1][0]);
+        let back = |y: f64| {
+            let center = DVec3::new(0.0, y, self.torso_section(self.base_y(y))[2]);
+            let reach = outer_surface(
+                |p| self.unit_trunk_distance(p),
+                center,
+                DVec3::NEG_Z,
+                0.4,
+                16,
+            )
+            .expect("the back's center line is inside the trunk");
+            DVec2::new(y, center.z - reach)
+        };
+        let points: Vec<DVec2> = (0..=STEPS)
+            .map(|i| back(bottom + (top - bottom) * i as f64 / STEPS as f64))
+            .collect();
+        points.windows(2).map(|w| w[0].distance(w[1])).sum()
+    }
+
+    /// From the floor up to the crotch: the base body's crotch point ([`CROTCH`]) where the
+    /// legs' band puts it. (With thighs that touch, the place where they part is lower: the
+    /// landmark keeps the measurement a length of the body, not of the thighs' fullness.)
+    fn unit_crotch_height(&self) -> f64 {
+        self.unit_y(CROTCH)
+    }
+
+    /// From the floor up to where the trunk meets the floor's ray between the legs (a test
+    /// measures the base body's [`CROTCH`] with it).
+    pub fn crotch_on_surface(&self) -> f64 {
+        let y = self.unit_y(TORSO[1][0]);
+        let from = DVec3::new(0.0, y, self.torso_section(TORSO[1][0])[2]);
+        let reach = outer_surface(
+            |p| self.unit_trunk_distance(p),
+            from,
+            DVec3::NEG_Y,
+            y - 0.01,
+            16,
+        )
+        .expect("the hips are inside the trunk");
+        (y - reach) * self.scale
     }
 
     // ---- Surface nets ----
@@ -864,48 +1048,141 @@ impl Shape {
     }
 }
 
-/// The factors that give the girths of `measurements` (see [`Shape`]). The base body measures
-/// the default girths, so a girth over the default's is the first factor (exact for the bust and
-/// waist, which are ellipses; at the hip line the thighs add to the torso). Then each line's
-/// girth is measured on the field and its factor corrected (secant steps) until every line is
-/// within [`GIRTH_TOLERANCE`]; a line already within it keeps its factor.
+/// The parameters of a shape that its measurements set by calibration (see [`calibrate`]), in
+/// the order of [`Factors::to_array`]'s first eight, then the two bands.
+const CALIBRATED: [Measurement; 10] = [
+    Measurement::Bust,
+    Measurement::Waist,
+    Measurement::Hip,
+    Measurement::UnderBust,
+    Measurement::Neck,
+    Measurement::UpperArm,
+    Measurement::Thigh,
+    Measurement::ArmLength,
+    Measurement::CrotchHeight,
+    Measurement::BackLength,
+];
+
+/// The factors that give `measurements` (see [`Shape`]). First guesses: a girth over the
+/// default's is the first factor of the bust, waist, hip and under-bust (exact for an ellipse);
+/// the others start at the base body's. Then each measurement is taken on the field and its
+/// parameter corrected (secant steps) until every one is within its tolerance; one already
+/// within it keeps its parameter. The shoulder joint goes straight to half the shoulder width.
+/// The parameters are nearly independent (each one moves its own measurement), so a few rounds
+/// are enough.
 fn calibrate(measurements: Measurements) -> Factors {
-    // The girths of the unit body and of the base body, metres.
-    let scale = measurements.scale();
-    let target = GIRTH_ROWS.map(|(m, _)| measurements.get(m) / 100.0 / scale);
-    let base = GIRTH_ROWS.map(|(m, _)| Measurements::DEFAULT.get(m) / 100.0);
-    let mut factors = Factors([0, 1, 2].map(|i| {
-        if (target[i] - base[i]).abs() <= GIRTH_TOLERANCE {
-            1.0
-        } else {
-            target[i] / base[i]
-        }
-    }));
-    // The last factor and girth of each line (for the secant).
-    let mut last: [Option<(f64, f64)>; 3] = [None; 3];
+    let mut factors = Factors::ONE;
+    // The bands first (the crotch height and the back length set the scale, so every other
+    // measurement's place on the unit body), then the girths' first guesses, then all.
     for _ in 0..12 {
-        let shape = Shape::with_factors(measurements, factors);
-        let mut next = factors;
-        for (i, &(_, row)) in GIRTH_ROWS.iter().enumerate() {
-            let girth = shape.unit_girth(TORSO[row][0]);
-            let error = target[i] - girth;
-            if error.abs() <= GIRTH_TOLERANCE {
-                continue;
-            }
-            let f = factors.0[i];
-            next.0[i] = match last[i] {
-                Some((f0, g0)) if (girth - g0).abs() > 1e-9 => f + error * (f - f0) / (girth - g0),
-                _ => f * target[i] / girth,
-            }
-            .clamp(0.3, 3.0);
-            last[i] = Some((f, girth));
-        }
-        if next == factors {
+        if !step(measurements, &mut factors, &[8, 9]) {
             break;
         }
-        factors = next;
+    }
+    let scale = Shape::with_factors(measurements, factors).scale;
+    for (i, &(m, _)) in GIRTH_ROWS.iter().enumerate() {
+        let target = measurements.get(m) / 100.0 / scale;
+        let base = Measurements::DEFAULT.get(m) / 100.0;
+        if (target - base).abs() > tolerance(m) {
+            factors.girths[i] = target / base;
+        }
+    }
+    let all: Vec<usize> = (0..CALIBRATED.len()).collect();
+    for _ in 0..40 {
+        if !step(measurements, &mut factors, &all) {
+            break;
+        }
     }
     factors
+}
+
+/// The length of a band, metres.
+fn band_length([low, high]: [f64; 2]) -> f64 {
+    high - low
+}
+
+/// How far through `band` the height `y` is (0 below, 1 above, a smoothstep between), and its
+/// derivative.
+fn smoothstep([low, high]: [f64; 2], y: f64) -> (f64, f64) {
+    let length = high - low;
+    let t = ((y - low) / length).clamp(0.0, 1.0);
+    (t * t * (3.0 - 2.0 * t), 6.0 * t * (1.0 - t) / length)
+}
+
+/// One round of [`calibrate`] for the parameters `which`: measures the shape of `factors` and
+/// moves each parameter whose measurement is not within its tolerance toward it (a ratio for a
+/// factor, the measurement's change over the band's slope for a band; on the unit body of this
+/// round's scale). The parameters hardly move each other's measurements, except through the
+/// scale, so the rounds converge. False if none changed.
+fn step(measurements: Measurements, factors: &mut Factors, which: &[usize]) -> bool {
+    let shape = Shape::with_factors(measurements, *factors);
+    let scale = shape.scale;
+    let mut next = *factors;
+    let shoulder = measurements.shoulder / 200.0 / scale - SHOULDER.x;
+    if (shoulder - factors.shoulder).abs() > DETAIL_TOLERANCE / 4.0 {
+        next.shoulder = shoulder.clamp(-MAX_MOVE, MAX_MOVE);
+    }
+    for &i in which {
+        let m = CALIBRATED[i];
+        let target = measurements.get(m) / 100.0 / scale;
+        let value = shape.unit_measure(m);
+        if (target - value).abs() <= tolerance(m) {
+            continue;
+        }
+        let p = get_parameter(factors, i);
+        let guess = if i >= 8 {
+            {
+                // How much the measurement changes for a change of the band: the crotch's place in
+                // the legs' smoothstep; the back runs along its whole band (a little more for its
+                // curve, which the next round corrects).
+                let slope = if i == 8 {
+                    smoothstep(LEG_BAND, CROTCH).0
+                } else {
+                    1.0
+                };
+                let low = if i == 8 { -MAX_MOVE } else { -MAX_BACK_SHRINK };
+                (p + (target - value) / slope).clamp(low, MAX_MOVE)
+            }
+        } else {
+            (p * target / value).clamp(0.3, 3.0)
+        };
+        set_parameter(&mut next, i, guess);
+    }
+    let changed = next != *factors;
+    *factors = next;
+    changed
+}
+
+/// How near a calibrated measurement must be, metres of the unit body.
+fn tolerance(measurement: Measurement) -> f64 {
+    match measurement {
+        Measurement::Bust | Measurement::Waist | Measurement::Hip => GIRTH_TOLERANCE,
+        _ => DETAIL_TOLERANCE,
+    }
+}
+
+fn get_parameter(f: &Factors, i: usize) -> f64 {
+    match i {
+        0..4 => f.girths[i],
+        4 => f.neck,
+        5 => f.upper_arm,
+        6 => f.thigh,
+        7 => f.arm,
+        8 => f.legs,
+        _ => f.back,
+    }
+}
+
+fn set_parameter(f: &mut Factors, i: usize, value: f64) {
+    match i {
+        0..4 => f.girths[i] = value,
+        4 => f.neck = value,
+        5 => f.upper_arm = value,
+        6 => f.thigh = value,
+        7 => f.arm = value,
+        8 => f.legs = value,
+        _ => f.back = value,
+    }
 }
 
 /// The arm direction (left arm), down and out.
@@ -988,25 +1265,6 @@ pub fn hull_perimeter(mut points: Vec<DVec2>) -> f64 {
 }
 
 // ---- SDF primitives (after Inigo Quilez) ----
-
-fn neck_and_head(p: DVec3) -> f64 {
-    let neck = round_cone(
-        p,
-        DVec3::new(0.0, 1.45, -0.018),
-        DVec3::new(0.0, 1.60, -0.004),
-        0.058,
-        0.050,
-    );
-    let skull = ellipsoid(
-        p - DVec3::new(0.0, 1.648, 0.0),
-        DVec3::new(0.077, 0.102, 0.096),
-    );
-    let jaw = ellipsoid(
-        p - DVec3::new(0.0, 1.592, 0.030),
-        DVec3::new(0.056, 0.058, 0.062),
-    );
-    smooth_min(neck, smooth_min(skull, jaw, 0.04), 0.035)
-}
 
 /// Polynomial smooth minimum: a fillet of about `k` metres where two parts meet.
 #[inline(always)]
@@ -1103,23 +1361,28 @@ mod tests {
 
     #[test]
     fn a_taller_shape_is_the_body_scaled() {
-        let tall = Shape::new(Measurements {
-            height: 192.5,
-            bust: 88.0 * 1.1,
-            waist: 70.0 * 1.1,
-            hip: 96.0 * 1.1,
-            ..Measurements::DEFAULT
-        });
-        // The same girths for the height: the same unit body, scaled by 1.1.
-        assert!((tall.scale() - 1.1).abs() < 1e-12);
+        // Every length 1.1 times the default's: the same unit body, scaled by 1.1.
+        let mut measurements = Measurements::DEFAULT;
+        for m in Measurement::ALL {
+            measurements.set_value(m, Measurements::DEFAULT.get(m) * 1.1);
+        }
+        let tall = Shape::new(measurements);
+        assert!((tall.scale() - 1.1).abs() < 2e-3, "{}", tall.scale());
         let f = tall.factors();
-        for factor in f.0 {
-            assert!((factor - 1.0).abs() < 1e-3, "{f:?}");
+        for factor in f
+            .girths
+            .into_iter()
+            .chain([f.neck, f.upper_arm, f.thigh, f.arm])
+        {
+            assert!((factor - 1.0).abs() < 2e-2, "{f:?}");
+        }
+        for moved in [f.shoulder, f.legs, f.back] {
+            assert!(moved.abs() < 2e-3, "{f:?}");
         }
         let p = DVec3::new(0.12, 1.2, 0.05);
         let d = tall.distance(p * 1.1);
-        assert!((d - Shape::sample().distance(p) * 1.1).abs() < 2e-4, "{d}");
-        assert!((tall.line_y(Measurement::Bust) - 1.26 * 1.1).abs() < 1e-12);
+        assert!((d - Shape::sample().distance(p) * 1.1).abs() < 3e-3, "{d}");
+        assert!((tall.line_y(Measurement::Bust) - 1.26 * 1.1).abs() < 5e-3);
     }
 
     #[test]

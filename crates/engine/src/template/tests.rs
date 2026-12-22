@@ -225,7 +225,7 @@ fn options_take_only_their_values() {
     else {
         panic!()
     };
-    assert_eq!((value, min, max), (59.0, 40.0, 70.0));
+    assert_eq!((value, min, max), (59.1, 40.0, 70.0));
     assert!(!sleeve_length.set);
 }
 
@@ -443,7 +443,9 @@ fn a_mirrored_copy_is_clockwise_and_keeps_its_point_names() {
     assert_eq!(start, "T");
     // The defaults: regular fit, short sleeve, length = back length + 23.
     let length = drafted.options.iter().find(|o| o.name == "length").unwrap();
-    assert!(matches!(length.kind, ResolvedOptionKind::Number { value, .. } if value == 64.0));
+    assert!(
+        matches!(length.kind, ResolvedOptionKind::Number { value, .. } if value == 44.5 + 23.0)
+    );
     // The steps for the formula view: each value with its formula and source.
     let step = drafted
         .steps

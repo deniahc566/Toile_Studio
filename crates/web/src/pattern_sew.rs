@@ -164,7 +164,10 @@ enum SewClick {
     SideA,
     Extended,
     Point,
-    Sew { command: Command },
+    /// Boxed: a command is large (a body's measurements).
+    Sew {
+        command: Box<Command>,
+    },
     Ignored,
 }
 
@@ -379,7 +382,7 @@ impl SewState {
                 SewClick::SideA
             }
             Some(a) => SewClick::Sew {
-                command: Command::AddSeam { a, b: span },
+                command: Box::new(Command::AddSeam { a, b: span }),
             },
         }
     }
@@ -867,9 +870,10 @@ mod tests {
 
     fn sewn(result: SewClick) -> (EdgeSpan, EdgeSpan) {
         match result {
-            SewClick::Sew {
-                command: Command::AddSeam { a, b },
-            } => (a, b),
+            SewClick::Sew { command } => match *command {
+                Command::AddSeam { a, b } => (a, b),
+                other => panic!("not a seam: {other:?}"),
+            },
             other => panic!("not a seam: {other:?}"),
         }
     }

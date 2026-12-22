@@ -40,6 +40,9 @@ pub(crate) struct Project {
     /// has them; an older file opens as one detached design with all its pieces.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) designs: Vec<crate::design::Design>,
+    /// The bodies the project keeps (v2 ticket 02, `body.rs`), in the order saved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) bodies: Vec<crate::body::SavedBody>,
     /// The uploaded images (v2 ticket 11, `image.rs`), in the order they were added.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) images: Vec<crate::image::Image>,
@@ -67,6 +70,7 @@ impl Project {
             mannequin: toile_avatar::Measurements::DEFAULT,
             cloth_collision: false,
             designs: Vec::new(),
+            bodies: Vec::new(),
             images: Vec::new(),
             prints: Vec::new(),
             logos: Vec::new(),
@@ -118,6 +122,8 @@ impl Project {
             | Command::UnplacePieces { .. }) => self.apply_placement(placement),
             // The mannequin's measurements (ticket 44): mannequin.rs.
             mannequin @ Command::SetMannequin { .. } => self.apply_mannequin(mannequin),
+            // Saved bodies (v2 ticket 02): body.rs.
+            body @ (Command::SaveBody { .. } | Command::DeleteBody { .. }) => self.apply_body(body),
             // The layer of a piece and the cloth collision (ticket 46): layer.rs.
             Command::SetPieceLayer { pieces, layer } => self.apply_layer(&pieces, layer),
             Command::SetClothCollision { on } => Ok(self.apply_cloth_collision(on)),
@@ -267,6 +273,7 @@ impl Project {
             mannequin: self.mannequin,
             cloth_collision: self.cloth_collision,
             designs: self.design_snapshots(),
+            bodies: self.bodies.clone(),
             images: self.image_snapshots(),
             image_bytes: self.image_bytes(),
             prints: self.print_snapshots(),

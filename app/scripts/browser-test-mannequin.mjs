@@ -83,7 +83,7 @@ export async function mannequinChecks(h) {
     await axe(page, 'avatar measurements');
     await shot(page, 'mannequin-default');
     const first = await state(page);
-    assert.deepEqual(first.mannequin, { height: 175, bust: 88, waist: 70, hip: 96, neck: 34, shoulder: 38, backLength: 41, armLength: 59 });
+    assert.deepEqual(first.mannequin, { kind: 'female', height: 175, bust: 88, waist: 70, hip: 96, neck: 39.4, shoulder: 35.6, backLength: 44.5, armLength: 59.1, underBust: 75.9, upperArm: 26.1, thigh: 50.8, crotchHeight: 70.6 });
     // Turn the camera a little: then it stays where it is when the avatar changes (until Reset
     // camera, it frames each new avatar, so a taller one looks the same on the screen).
     await page.locator(CANVAS_3D).focus();

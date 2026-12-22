@@ -36,6 +36,8 @@ pub struct ProjectSnapshot {
     pub cloth_collision: bool,
     /// The designs, in the order they were made (v2 ticket 01).
     pub designs: Vec<crate::design::DesignSnapshot>,
+    /// The bodies the project keeps ("Save as my body", v2 ticket 02), in the order saved.
+    pub bodies: Vec<crate::body::SavedBody>,
     /// The uploaded images, in the order they were added (v2 ticket 11), and their size
     /// together, bytes (at most [`MAX_PROJECT_IMAGE_BYTES`](crate::MAX_PROJECT_IMAGE_BYTES)).
     pub images: Vec<crate::print::ImageSnapshot>,
