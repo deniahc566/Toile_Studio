@@ -10,16 +10,23 @@ import {
   changeBody,
   chartBody,
   resetBodyDetail,
+  type BodyKind,
   type Command,
   type DesignSnapshot,
   type Mannequin,
   type MeasurementName,
   type ProjectSnapshot,
+  type SizeChart,
 } from './generated/toile_web.js';
 
 /** The main measurements (the first level of the Model tab), then the details ("More measurements"). */
 export const MAIN: readonly MeasurementName[] = ['height', 'bust', 'waist', 'hip'];
 export const DETAILS: readonly MeasurementName[] = ['neck', 'shoulder', 'backLength', 'armLength', 'upperArm', 'underBust', 'thigh', 'crotchHeight'];
+
+/** The details of a kind of body: the male body has no under-bust (v2 ticket 16). */
+export function detailsOf(kind: BodyKind | undefined): readonly MeasurementName[] {
+  return kind === 'male' ? DETAILS.filter((name) => name !== 'underBust') : DETAILS;
+}
 
 /** The live design whose body the Model tab changes, or null (the project's mannequin). */
 export function bodyDesign(project: ProjectSnapshot): DesignSnapshot | null {
@@ -57,9 +64,25 @@ export function resetCommand(project: ProjectSnapshot, name: MeasurementName): C
   return bodyCommand(project, resetBodyDetail(body, name));
 }
 
-/** The values of two bodies are the same (the kind and every measurement). */
+/** The values of two bodies are the same (the kind and every measurement of the kind). */
 export function sameBody(a: Mannequin, b: Mannequin): boolean {
-  return (a.kind ?? 'female') === (b.kind ?? 'female') && [...MAIN, ...DETAILS].every((name) => a[name] === b[name]);
+  return (a.kind ?? 'female') === (b.kind ?? 'female') && [...MAIN, ...detailsOf(a.kind)].every((name) => a[name] === b[name]);
+}
+
+/**
+ * The command that gives the body another kind (v2 ticket 16): the same size of the new kind's
+ * chart if the body is a chart size and the chart has it, else the chart's default size. One
+ * command: one undo step.
+ */
+export function kindCommand(project: ProjectSnapshot, kind: BodyKind, charts: readonly SizeChart[]): Command | null {
+  const body = project.mannequin;
+  if ((body.kind ?? 'female') === kind) return null;
+  const current = charts.find((c) => c.kind === (body.kind ?? 'female'));
+  const target = charts.find((c) => c.kind === kind);
+  if (!target) return null;
+  const design = bodyDesign(project);
+  const size = design?.size?.type === 'chart' && current && design.size.chart === current.id ? design.size.size : current ? sizeOfBody(body, current.id, current.sizes) : null;
+  return sizeCommand(project, target.id, size && target.sizes.includes(size) ? size : target.default);
 }
 
 /** The size of `chart` whose body this is, or null. */

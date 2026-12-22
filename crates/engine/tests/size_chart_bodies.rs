@@ -45,7 +45,10 @@ fn each_size_gives_a_body_that_measures_the_chart() {
                 Measurement::Waist,
                 Measurement::Hip,
                 Measurement::UnderBust,
-            ] {
+            ]
+            .into_iter()
+            .filter(|m| m.applies_to(body.kind))
+            {
                 let on_mesh = mesh_girth(&shape, &mesh, shape.line_y(m) as f32) * 100.0;
                 assert!(
                     (on_mesh - body.get(m)).abs() < 1.0,
@@ -55,7 +58,7 @@ fn each_size_gives_a_body_that_measures_the_chart() {
                 );
             }
             let measured = shape.measure();
-            for m in Measurement::ALL {
+            for m in body.kind.measurements() {
                 let (set, got) = (body.get(m), measured.get(m));
                 let wider = m == Measurement::Shoulder && got > set;
                 assert!(

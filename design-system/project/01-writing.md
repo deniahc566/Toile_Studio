@@ -281,6 +281,15 @@ No Vietnamese source was checked (the measurement names of tailors' guides were 
 | On the avatar: 36.2 cm (what the generated body measures) | Trên manơcanh: 36,2 cm | plain words |
 | saved body, Save as my body | bộ số đo đã lưu, Lưu thành số đo của tôi | plain words |
 
+### Terms added for v2 ticket 16: the male body (2026-12-22)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| Male (the kind of avatar body) | Nam | plain word; pairs with "Nữ" (ticket 02) |
+| chest (a man's bust, the first girth of the male body) | vòng ngực | the same measurement as the women's "vòng ngực"; the English word follows the body |
+
 ## In the code
 
 - **A text for the person is never in a component or in Rust.** A component calls `t('key', values)` (`app/src/i18n/i18n.svelte.ts`); `@toile/ui` has its own few built-in texts (`ui/src/lib/i18n.ts`, "Close message") in the language of `ToileProvider`.
