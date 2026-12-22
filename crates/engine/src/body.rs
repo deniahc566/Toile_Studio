@@ -28,6 +28,7 @@ use crate::template::{SizeChart, size_chart};
 pub fn chart_of(kind: BodyKind) -> &'static SizeChart {
     match kind {
         BodyKind::Female => size_chart("vn-women").expect("the built-in women's chart"),
+        BodyKind::Male => size_chart("vn-men").expect("the built-in men's chart"),
     }
 }
 
@@ -54,7 +55,7 @@ pub fn change_body(body: &Measurements, measurement: Measurement, value: f64) ->
     let chart = chart_of(body.kind);
     let change = value - body.get(measurement);
     let mains_valid = next.check_mains().is_ok();
-    for detail in Measurement::DETAILS {
+    for detail in body.kind.details() {
         if body.set.contains(detail) {
             continue;
         }
@@ -223,6 +224,71 @@ mod tests {
             body = change_body(&body, measurement, value);
             assert_eq!(body.check(), Ok(()), "{body:?}");
         }
+    }
+
+    #[test]
+    fn the_men_follow_the_men_s_chart_and_have_no_under_bust() {
+        let chart = chart_of(BodyKind::Male);
+        assert_eq!(chart.id, "vn-men");
+        assert_eq!(chart.sizes, ["S", "M", "L", "XL"]);
+        let size_m = chart.measurements("M").unwrap();
+        assert_eq!(size_m.kind, BodyKind::Male);
+        assert_eq!(size_m.bust, 94.0);
+        // Every detail of a man links to one main measurement, with a growing line.
+        for detail in BodyKind::Male.details() {
+            let (main, _, slope) = chart.link(detail);
+            assert!(main.is_main() && slope > 0.0, "{detail:?}");
+        }
+        assert!(
+            BodyKind::Male
+                .details()
+                .all(|d| d != Measurement::UnderBust)
+        );
+        // The chest 4 cm more: the neck and the shoulder follow, the arm length does not; the
+        // under-bust is not part of the body and stays.
+        let larger = change_body(&size_m, Measurement::Bust, 98.0);
+        assert!(larger.neck > size_m.neck && larger.shoulder > size_m.shoulder);
+        assert_eq!(larger.arm_length, size_m.arm_length);
+        assert_eq!(larger.under_bust, size_m.under_bust);
+        assert_eq!(larger.check(), Ok(()));
+        // A change of the under-bust alone is not a different body.
+        let mut other = larger;
+        other.under_bust += 5.0;
+        assert!(larger.same_body(&other));
+        // The ends of the main ranges stay plausible, as for the women.
+        let mut body = Measurements::DEFAULT_MALE;
+        for (measurement, value) in [
+            (Measurement::Height, 150.0),
+            (Measurement::Bust, 124.0),
+            (Measurement::Waist, 56.0),
+            (Measurement::Hip, 128.0),
+            (Measurement::Height, 195.0),
+            (Measurement::Bust, 76.0),
+            (Measurement::Waist, 112.0),
+            (Measurement::Hip, 82.0),
+        ] {
+            body = change_body(&body, measurement, value);
+            assert_eq!(body.check(), Ok(()), "{body:?}");
+        }
+    }
+
+    #[test]
+    fn a_male_mannequin_is_kept_in_the_file() {
+        let mut engine = Engine::new();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
+        let man = chart_of(BodyKind::Male).measurements("L").unwrap();
+        engine
+            .apply(Command::SetMannequin { mannequin: man })
+            .unwrap();
+        let bytes = engine.save().unwrap();
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert!(text.contains(r#""kind":"male""#) || text.contains(r#""kind": "male""#));
+        let project = Engine::new().load(&bytes).unwrap().project.unwrap();
+        assert_eq!(project.mannequin, man);
     }
 
     #[test]

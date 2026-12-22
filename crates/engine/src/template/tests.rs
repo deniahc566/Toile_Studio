@@ -329,7 +329,7 @@ fn shirt(
 
 #[test]
 fn the_t_shirt_at_s_m_l_xl_has_closed_outlines_and_seams_of_equal_lengths() {
-    let chart = size_chart("vn-women").unwrap();
+    let charts = ["vn-women", "vn-men"].map(|id| size_chart(id).unwrap());
     let necklines = [
         "neckline-round",
         "neckline-v",
@@ -344,7 +344,10 @@ fn the_t_shirt_at_s_m_l_xl_has_closed_outlines_and_seams_of_equal_lengths() {
         "sleeve-puff",
     ];
     println!("size fit     detail                ease of the sleeve cap seams (mm)");
-    for size in &chart.sizes {
+    let sizes = charts
+        .iter()
+        .flat_map(|chart| chart.sizes.iter().map(move |size| (chart, size)));
+    for (chart, size) in sizes {
         let measurements = chart.measurements(size).unwrap();
         for fit in ["fitted", "regular", "loose"] {
             for sleeve in sleeves {
@@ -353,7 +356,7 @@ fn the_t_shirt_at_s_m_l_xl_has_closed_outlines_and_seams_of_equal_lengths() {
                     let options =
                         BTreeMap::from([("fit".to_owned(), OptionValue::Choice(fit.into()))]);
                     let drafted = shirt(&[neckline, sleeve], &measurements, &options);
-                    let at = format!("{size} {fit} {neckline} {sleeve}");
+                    let at = format!("{} {size} {fit} {neckline} {sleeve}", chart.id);
                     check_garment(&drafted, &at);
                     if neckline == "neckline-round" {
                         let caps: Vec<f64> = drafted

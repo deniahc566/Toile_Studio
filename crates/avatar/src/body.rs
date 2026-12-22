@@ -23,28 +23,62 @@ use std::fmt;
 pub enum BodyKind {
     #[default]
     Female,
+    Male,
 }
 
 impl BodyKind {
+    pub const ALL: [BodyKind; 2] = [BodyKind::Female, BodyKind::Male];
+
     /// Its name in the file and the wire.
     pub fn name(self) -> &'static str {
         match self {
             BodyKind::Female => "female",
+            BodyKind::Male => "male",
         }
+    }
+
+    /// The kind with this name ([`Self::name`]).
+    pub fn from_name(name: &str) -> Option<BodyKind> {
+        Self::ALL.into_iter().find(|k| k.name() == name)
     }
 
     /// Its number in the avatar's bytes.
     pub fn code(self) -> u32 {
         match self {
             BodyKind::Female => 0,
+            BodyKind::Male => 1,
         }
     }
 
     pub fn from_code(code: u32) -> Option<BodyKind> {
         match code {
             0 => Some(BodyKind::Female),
+            1 => Some(BodyKind::Male),
             _ => None,
         }
+    }
+
+    /// The default body of the kind ([`Measurements::DEFAULT`], [`Measurements::DEFAULT_MALE`]).
+    pub fn default_body(self) -> Measurements {
+        match self {
+            BodyKind::Female => Measurements::DEFAULT,
+            BodyKind::Male => Measurements::DEFAULT_MALE,
+        }
+    }
+
+    /// The measurements that a body of this kind has: the male body has no under-bust (its
+    /// value is the default's, not part of the body: `Measurements::check`, `same_body`).
+    pub fn measurements(self) -> impl Iterator<Item = Measurement> {
+        Measurement::ALL
+            .into_iter()
+            .filter(move |m| m.applies_to(self))
+    }
+
+    /// The details of the kind, in the order of the Model tab.
+    pub fn details(self) -> impl Iterator<Item = Measurement> {
+        Measurement::DETAILS
+            .into_iter()
+            .filter(move |m| m.applies_to(self))
     }
 }
 
@@ -171,6 +205,27 @@ impl Measurements {
         set: MeasurementSet::EMPTY,
     };
 
+    /// The default male body (v2 ticket 16): the male base body of `mannequin.rs`, unchanged. Like
+    /// the female default, its main measurements are what the table is tuned to and its details
+    /// what that body measures (to 0.1 cm: a stylised body). It has no under-bust: the value
+    /// here is not a measurement of the male body.
+    pub const DEFAULT_MALE: Self = Self {
+        kind: BodyKind::Male,
+        height: 175.0,
+        bust: 100.0,
+        waist: 86.0,
+        hip: 100.0,
+        neck: 41.0,
+        shoulder: 44.5,
+        back_length: 44.7,
+        arm_length: 59.3,
+        under_bust: 90.0,
+        upper_arm: 29.9,
+        thigh: 52.0,
+        crotch_height: 70.6,
+        set: MeasurementSet::EMPTY,
+    };
+
     /// The height over the base body's: the body is the base body scaled by about this (its
     /// vertical proportions change it a little: `Shape::scale`).
     pub fn scale(&self) -> f64 {
@@ -218,8 +273,9 @@ impl Measurements {
     /// does not change the body).
     pub fn same_body(&self, other: &Measurements) -> bool {
         self.kind == other.kind
-            && Measurement::ALL
-                .into_iter()
+            && self
+                .kind
+                .measurements()
                 .all(|m| self.get(m) == other.get(m))
     }
 
@@ -228,16 +284,22 @@ impl Measurements {
     /// plausible ranges: the bodies of the tests. The Model tab links the details by the size chart
     /// (`toile_engine::body`).
     pub fn proportional(height: f64, bust: f64, waist: f64, hip: f64) -> Self {
+        Self::proportional_of(BodyKind::Female, height, bust, waist, hip)
+    }
+
+    /// [`Self::proportional`] for a kind of body (the details in proportion to its default's).
+    pub fn proportional_of(kind: BodyKind, height: f64, bust: f64, waist: f64, hip: f64) -> Self {
+        let default = kind.default_body();
         let mut m = Self {
             height,
             bust,
             waist,
             hip,
-            ..Self::DEFAULT
+            ..default
         };
-        for detail in Measurement::DETAILS {
-            let main = detail.band().main;
-            let value = Self::DEFAULT.get(detail) * m.get(main) / Self::DEFAULT.get(main);
+        for detail in kind.details() {
+            let main = detail.band(kind).main;
+            let value = default.get(detail) * m.get(main) / default.get(main);
             let [low, high] = m.plausible(detail);
             // To 0.01 cm (what a file keeps exactly).
             m.set_value(detail, (value.clamp(low, high) * 100.0).round() / 100.0);
@@ -252,7 +314,7 @@ impl Measurements {
         if measurement.is_main() {
             return [min, max];
         }
-        let band = measurement.band();
+        let band = measurement.band(self.kind);
         let low = min.max(band.low(self));
         let high = max.min(band.high(self));
         let low = (low * 10.0 - 1e-9).ceil() / 10.0;
@@ -263,7 +325,7 @@ impl Measurements {
     /// The first measurement that is not a number in its plausible range: the main measurements
     /// first, then the details.
     pub fn check(&self) -> Result<(), OutOfRange> {
-        for measurement in Measurement::ALL {
+        for measurement in self.kind.measurements() {
             let value = self.get(measurement);
             let [min, max] = measurement.range();
             if !(value.is_finite() && (min..=max).contains(&value)) {
@@ -277,7 +339,7 @@ impl Measurements {
                 });
             }
         }
-        for measurement in Measurement::ALL.into_iter().filter(|m| !m.is_main()) {
+        for measurement in self.kind.details() {
             let range = self.plausible(measurement);
             if !(range[0]..=range[1]).contains(&self.get(measurement)) {
                 return Err(OutOfRange { measurement, range });
@@ -370,6 +432,11 @@ impl Measurement {
         Measurement::CrotchHeight,
     ];
 
+    /// True if a body of this kind has the measurement (the male body has no under-bust).
+    pub fn applies_to(self, kind: BodyKind) -> bool {
+        !(self == Measurement::UnderBust && kind == BodyKind::Male)
+    }
+
     /// True for height, bust, waist and hip.
     pub fn is_main(self) -> bool {
         Self::MAIN.contains(&self)
@@ -401,7 +468,7 @@ impl Measurement {
     /// about the proportions of adult women (the size chart's and the base body's are inside),
     /// and what the body can take (the shoulder's lower line keeps the arms free of a large
     /// bust; `tests/measurements.rs`).
-    pub fn band(self) -> Band {
+    pub fn band(self, kind: BodyKind) -> Band {
         // Coefficients of the height, bust, waist and hip, and a constant, cm.
         let ratio = |main: Measurement, low: f64, high: f64| {
             let mut band = Band {
@@ -414,6 +481,26 @@ impl Measurement {
             band.high[i] = high;
             band
         };
+        if kind == BodyKind::Male {
+            // Assumed: about the proportions of adult men (the size chart's and the base body's
+            // are inside); the shoulder's lower line keeps the arms free of the chest.
+            match self {
+                Measurement::Neck => return ratio(Measurement::Bust, 0.34, 0.46),
+                Measurement::Shoulder => {
+                    return Band {
+                        main: Measurement::Bust,
+                        low: [0.0, 0.20, 0.0, 0.0, 20.0],
+                        high: [0.0, 0.23, 0.0, 0.0, 26.0],
+                    };
+                }
+                Measurement::BackLength => return ratio(Measurement::Height, 0.23, 0.30),
+                Measurement::ArmLength => return ratio(Measurement::Height, 0.31, 0.40),
+                Measurement::UpperArm => return ratio(Measurement::Bust, 0.26, 0.40),
+                Measurement::Thigh => return ratio(Measurement::Hip, 0.46, 0.68),
+                Measurement::CrotchHeight => return ratio(Measurement::Height, 0.40, 0.465),
+                _ => {}
+            }
+        }
         match self {
             Measurement::Height | Measurement::Bust | Measurement::Waist | Measurement::Hip => {
                 let [min, max] = self.range();

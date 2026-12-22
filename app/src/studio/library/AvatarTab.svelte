@@ -1,7 +1,7 @@
 <!--
 The Model tab of the library (ticket 44, v2 ticket 02): the avatar's body.
 
-- The kind of body (female; ticket 16 adds the male body).
+- The kind of body (female or male: v2 ticket 16; a change is one undo step that gives the new kind's body of the same size; the male body has no under-bust).
 - Presets: the sizes of the kind's size chart and the bodies the project keeps ("Save as my body").
 - The main measurements (height, bust, waist, hip) and, in the "More measurements" fold, the
   details (neck, shoulder width, back length, arm length, upper arm, under-bust, thigh, crotch
@@ -20,9 +20,9 @@ its pieces are drafted again) or, without a design, the project's mannequin (set
   import Save from '@lucide/svelte/icons/save';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Badge, Button, IconButton, NumberField, Prop, SegmentedControl, TextField } from '@toile/ui';
-  import { DETAILS, MAIN, bodyCommand, bodyDesign, measurementCommand, resetCommand, sameBody, sizeCommand, sizeOfBody } from '../../body.js';
+  import { MAIN, bodyCommand, bodyDesign, detailsOf, kindCommand, measurementCommand, resetCommand, sameBody, sizeCommand, sizeOfBody } from '../../body.js';
   import type { EngineStore } from '../../engine.svelte.js';
-  import { bodyRanges, sizeCharts, type Mannequin, type MeasurementName } from '../../generated/toile_web.js';
+  import { bodyRanges, sizeCharts, type BodyKind, type Mannequin, type MeasurementName } from '../../generated/toile_web.js';
   import { num, t, type MessageKey } from '../../i18n/i18n.svelte.js';
   import { sampleMannequin } from '../../viewport/avatar.js';
 
@@ -48,7 +48,7 @@ its pieces are drafted again) or, without a design, the project's mannequin (set
     const saved = project?.bodies.find((b) => sameBody(b.measurements, body));
     return saved ? `body:${saved.name}` : '';
   });
-  const atDefault = $derived(body ? sameBody(body, sampleMannequin()) && !body.set?.length : true);
+  const atDefault = $derived(body ? sameBody(body, sampleMannequin(body.kind)) && !body.set?.length : true);
 
   let more = $state(false);
   let name = $state('');
@@ -68,8 +68,10 @@ its pieces are drafted again) or, without a design, the project's mannequin (set
     thigh: ['body.thigh', 'body.thighLabel'],
     crotchHeight: ['body.crotchHeight', 'body.crotchHeightLabel'],
   };
-  const label = (m: MeasurementName) => t(NAMES[m][0]);
-  const fieldLabel = (m: MeasurementName) => t(NAMES[m][1]);
+  /** A man's bust is his chest. */
+  const male = $derived(body?.kind === 'male');
+  const label = (m: MeasurementName) => t(male && m === 'bust' ? 'body.chest' : NAMES[m][0]);
+  const fieldLabel = (m: MeasurementName) => t(male && m === 'bust' ? 'body.chestLabel' : NAMES[m][1]);
   /** What the shown avatar's body measures, if it is this body's avatar and differs by 0.1 cm or more. */
   function onBody(m: MeasurementName): string | null {
     if (!body || !measured || !shown || !sameBody(shown, body)) return null;
@@ -90,13 +92,16 @@ its pieces are drafted again) or, without a design, the project's mannequin (set
       if (saved) dispatch(bodyCommand(project, saved.measurements));
     }
   }
+  function chooseKind(value: string) {
+    if (project) dispatch(kindCommand(project, value as BodyKind, sizeCharts()));
+  }
   function save() {
     if (!body) return;
     engine.dispatch({ type: 'saveBody', name: name.trim() || t('body.defaultName'), measurements: body });
     name = '';
   }
   function reset() {
-    if (project && !atDefault) dispatch(bodyCommand(project, { ...sampleMannequin() }));
+    if (project && !atDefault) dispatch(bodyCommand(project, { ...sampleMannequin(body?.kind) }));
   }
 </script>
 
@@ -133,7 +138,15 @@ its pieces are drafted again) or, without a design, the project's mannequin (set
 {#if body && project}
   <div class="fields">
     <Prop label={t('body.kind')}>
-      <SegmentedControl label={t('body.kind')} items={[{ value: 'female', label: t('body.female') }]} value={body.kind ?? 'female'} />
+      <SegmentedControl
+        label={t('body.kind')}
+        items={[
+          { value: 'female', label: t('body.female') },
+          { value: 'male', label: t('body.male') },
+        ]}
+        value={body.kind ?? 'female'}
+        onchange={chooseKind}
+      />
     </Prop>
     {#if chart}
       <Prop label={t('body.sizes')}>
@@ -152,7 +165,7 @@ its pieces are drafted again) or, without a design, the project's mannequin (set
   <details class="more" bind:open={more}>
     <summary>{t('body.more')}</summary>
     <div class="fields">
-      {#each DETAILS as m (m)}
+      {#each detailsOf(body.kind) as m (m)}
         {@render field(m)}
       {/each}
     </div>

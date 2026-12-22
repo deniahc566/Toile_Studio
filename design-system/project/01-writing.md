@@ -298,6 +298,15 @@ No Vietnamese source was checked (the pages on these terms were not reached): th
 | Remove (a detail), None | Bỏ, Không có | common words |
 | More (the toolbar menu with the options of a detail) | Thêm | common word |
 
+### Terms added for v2 ticket 16: the male body (2026-12-22)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| Male (the kind of avatar body) | Nam | plain word; pairs with "Nữ" (ticket 02) |
+| chest (a man's bust, the first girth of the male body) | vòng ngực | the same measurement as the women's "vòng ngực"; the English word follows the body |
+
 ## In the code
 
 - **A text for the person is never in a component or in Rust.** A component calls `t('key', values)` (`app/src/i18n/i18n.svelte.ts`); `@toile/ui` has its own few built-in texts (`ui/src/lib/i18n.ts`, "Close message") in the language of `ToileProvider`.

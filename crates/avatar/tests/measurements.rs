@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use glam::{DVec2, DVec3, Vec3};
 use toile_avatar::arrange::{self, Wrap};
 use toile_avatar::mannequin::hull_perimeter;
-use toile_avatar::{Avatar, Measurement, Measurements, Mesh, Shape};
+use toile_avatar::{Avatar, BodyKind, Measurement, Measurements, Mesh, Shape};
 
 /// The default, two bodies of the standard range, the corners of the ranges (each girth at its
 /// smallest or largest, at the smallest and the largest height; details in proportion), and the
@@ -40,15 +40,22 @@ fn shapes() -> &'static [(Measurements, Shape, Mesh)] {
     })
 }
 
-/// The corners of the main measurements' ranges, details in proportion.
+/// The corners of the main measurements' ranges, details in proportion (both kinds).
 fn corners() -> Vec<Measurements> {
+    let mut list = corners_of(BodyKind::Female);
+    list.extend(corners_of(BodyKind::Male));
+    list
+}
+
+fn corners_of(kind: BodyKind) -> Vec<Measurements> {
     let [bust, waist, hip] =
         [Measurement::Bust, Measurement::Waist, Measurement::Hip].map(|m| m.range());
     let mut list = Vec::new();
     for height in Measurement::Height.range() {
         for corner in 0..8 {
             let pick = |range: [f64; 2], bit: usize| range[(corner >> bit) & 1];
-            list.push(Measurements::proportional(
+            list.push(Measurements::proportional_of(
+                kind,
                 height,
                 pick(bust, 0),
                 pick(waist, 1),
@@ -62,7 +69,7 @@ fn corners() -> Vec<Measurements> {
 /// `body` with each detail at each end of its plausible range, one at a time.
 fn detail_ends(body: Measurements) -> Vec<Measurements> {
     let mut list = Vec::new();
-    for detail in Measurement::DETAILS {
+    for detail in body.kind.details() {
         for end in body.plausible(detail) {
             let mut m = body;
             m.set_value(detail, end);
@@ -85,6 +92,28 @@ fn measurements() -> Vec<Measurements> {
     )));
     list.extend(detail_ends(Measurements::proportional(
         195.0, 76.0, 112.0, 82.0,
+    )));
+    // The male body: the default, two bodies, the details at the ends on the default and on two
+    // corners.
+    list.extend([
+        Measurements::DEFAULT_MALE,
+        Measurements::proportional_of(BodyKind::Male, 168.0, 94.0, 79.0, 96.0),
+        Measurements::proportional_of(BodyKind::Male, 178.0, 104.0, 92.0, 106.0),
+    ]);
+    list.extend(detail_ends(Measurements::DEFAULT_MALE));
+    list.extend(detail_ends(Measurements::proportional_of(
+        BodyKind::Male,
+        150.0,
+        124.0,
+        56.0,
+        128.0,
+    )));
+    list.extend(detail_ends(Measurements::proportional_of(
+        BodyKind::Male,
+        195.0,
+        76.0,
+        112.0,
+        82.0,
     )));
     // The tightest arms: the narrowest shoulders and the thickest upper arms, at the largest
     // bust.
@@ -137,6 +166,26 @@ fn the_default_is_the_base_body_and_measures_its_measurements() {
 }
 
 #[test]
+fn the_male_default_is_the_base_body_and_measures_its_measurements() {
+    let default = Measurements::DEFAULT_MALE;
+    let shape = Shape::new(default);
+    assert_eq!(shape.factors(), toile_avatar::mannequin::Factors::ONE);
+    let measured = shape.measure();
+    for m in default.kind.measurements() {
+        let (set, got) = (default.get(m), measured.get(m));
+        let limit = if m.is_main() { 0.05 } else { 0.06 };
+        assert!((got - set).abs() < limit, "{m:?}: {got} cm, not {set}");
+    }
+    // A male body has no under-bust: what it measures is the value it has.
+    assert_eq!(measured.under_bust, default.under_bust);
+    assert!(!Measurement::UnderBust.applies_to(BodyKind::Male));
+    assert_eq!(default.check(), Ok(()));
+    // The male body is not the female one: wider shoulders and no bust (the chest rows are the
+    // same width in front and behind).
+    assert!(measured.shoulder > Measurements::DEFAULT.shoulder + 5.0);
+}
+
+#[test]
 fn the_mesh_has_the_measurements() {
     for (measurements, shape, mesh) in shapes() {
         assert_eq!(measurements.check(), Ok(()), "{measurements:?}");
@@ -151,7 +200,7 @@ fn the_mesh_has_the_measurements() {
         // Every measurement on the field within 2 mm of what was set (the shoulders may be
         // wider: the arms keep their room).
         let measured = shape.measure();
-        for m in Measurement::ALL {
+        for m in measurements.kind.measurements() {
             let (set, got) = (measurements.get(m), measured.get(m));
             let wider = m == Measurement::Shoulder && got > set;
             assert!(
@@ -165,7 +214,10 @@ fn the_mesh_has_the_measurements() {
             Measurement::Waist,
             Measurement::Hip,
             Measurement::UnderBust,
-        ] {
+        ]
+        .into_iter()
+        .filter(|m| m.applies_to(measurements.kind))
+        {
             let on_mesh = mesh_girth(shape, mesh, shape.line_y(m) as f32) * 100.0;
             let set = measurements.get(m);
             assert!(
@@ -205,7 +257,7 @@ fn the_surface_has_no_kink() {
         // The default: 21°. A corner of the ranges, or a detail at an end on the default: up to
         // 50° (a fold under a large seat). A detail at an end on a corner (the most extreme
         // bodies): up to 65°.
-        let default = Measurements::DEFAULT;
+        let default = measurements.kind.default_body();
         let limit = if *measurements == default {
             25.0
         } else if corners.contains(measurements)
@@ -322,7 +374,7 @@ fn measurements_out_of_range_are_found() {
     // plausible.
     for body in corners() {
         assert_eq!(body.check(), Ok(()), "{body:?}");
-        for detail in Measurement::DETAILS {
+        for detail in body.kind.details() {
             let [low, high] = body.plausible(detail);
             assert!(high - low >= 2.0, "{body:?}: {detail:?} {low}–{high}");
         }

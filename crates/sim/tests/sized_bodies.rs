@@ -1,9 +1,10 @@
-//! v2 ticket 02: the T-shirt drafted at a size rests on the body of that size. Size S on body S
+//! v2 ticket 02 (and 16: the men's chart `size-chart-vn-men.json`, the male body): the T-shirt drafted at a size rests on the body of that size. Size S on body S
 //! and size XL on body XL (`size-chart-vn-women.json`): the design sets the project's mannequin,
 //! the avatar of those measurements gives the placement points and the collision field, the
 //! cloth (cotton jersey, the template's fabric) is sewn on it and settles with the seams closed
 //! and no vertex inside the body. The CPU solver is the GPU solver's reference (the browser test
-//! compares them).
+//! compares them). v2 ticket 05: also with other details put on the design that has the first ones
+//! (a boat neck, then long sleeves, which go further down the arm than the short ones).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -17,7 +18,7 @@ use toile_sim::{
     unpin_sewn,
 };
 
-fn t_shirt(size: &str) -> Engine {
+fn t_shirt(chart: &str, size: &str) -> Engine {
     let mut engine = Engine::new();
     engine
         .apply(Command::NewProject {
@@ -28,7 +29,7 @@ fn t_shirt(size: &str) -> Engine {
         .apply(Command::AddDesign {
             template: "t-shirt".into(),
             size: DesignSize::Chart {
-                chart: "vn-women".into(),
+                chart: chart.into(),
                 size: size.into(),
             },
             options: BTreeMap::new(),
@@ -60,18 +61,36 @@ fn settle(solver: &mut CpuSolver, limit: usize) -> Option<usize> {
     None
 }
 
-fn rests_on_its_body(size: &str) {
-    let engine = t_shirt(size);
+/// Puts `detail` on an attach point of the design, in place of the one there.
+fn set_detail(engine: &mut Engine, attach: &str, detail: &str) {
+    let design = engine.snapshot().project.unwrap().designs[0].id;
+    engine
+        .apply(Command::SetDesignDetail {
+            design,
+            attach: attach.into(),
+            detail: Some(detail.into()),
+            names: BTreeMap::new(),
+        })
+        .unwrap();
+}
+
+fn rests_on_its_body(chart: &str, size: &str) {
+    rests(&t_shirt(chart, size), chart, size);
+}
+
+/// The T-shirt of `engine` (six pieces: the body, two neckline pieces and two sleeves) sews and
+/// comes to rest on its body.
+fn rests(engine: &Engine, chart: &str, size: &str) {
     let body = engine.mannequin();
-    let chart = toile_engine::template::size_chart("vn-women").unwrap();
+    let sizes = toile_engine::template::size_chart(chart).unwrap();
     assert_eq!(
         body,
-        chart.measurements(size).unwrap(),
+        sizes.measurements(size).unwrap(),
         "the design sets the body"
     );
     let avatar = Avatar::new(body);
     let field = Arc::new(Body::of_shape(avatar.shape()));
-    let meshes: Vec<_> = mesh_inputs(&engine)
+    let meshes: Vec<_> = mesh_inputs(engine)
         .into_iter()
         .map(|(id, input)| (id, mesh(&input).unwrap()))
         .collect();
@@ -84,8 +103,8 @@ fn rests_on_its_body(size: &str) {
             ..piece
         })
         .collect();
-    assert_eq!(pieces.len(), 4, "{size}: the four pieces are placed");
-    let seams = cloth_seams(&engine, &pieces);
+    assert_eq!(pieces.len(), 6, "{size}: the six pieces are placed");
+    let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
     let setup = ClothSetup::sewn(&pieces, &seams).with_body(field);
     let start = std::time::Instant::now();
@@ -100,7 +119,7 @@ fn rests_on_its_body(size: &str) {
         .map(|p| shape.distance(p.as_dvec3()))
         .fold(f64::MAX, f64::min);
     println!(
-        "T-shirt {size} on body {size}: {} vertices, seams {:.1} mm open at the start; at rest at frame {rest:?} ({:.1} s); seam gap {:.2} mm; nearest to the body {:.2} mm",
+        "T-shirt {chart} {size} on body {size}: {} vertices, seams {:.1} mm open at the start; at rest at frame {rest:?} ({:.1} s); seam gap {:.2} mm; nearest to the body {:.2} mm",
         solver.x.len(),
         open * 1e3,
         start.elapsed().as_secs_f64(),
@@ -115,10 +134,36 @@ fn rests_on_its_body(size: &str) {
 
 #[test]
 fn the_t_shirt_s_rests_on_body_s() {
-    rests_on_its_body("S");
+    rests_on_its_body("vn-women", "S");
 }
 
 #[test]
 fn the_t_shirt_xl_rests_on_body_xl() {
-    rests_on_its_body("XL");
+    rests_on_its_body("vn-women", "XL");
+}
+
+#[test]
+fn the_men_s_t_shirt_m_rests_on_the_male_body_m() {
+    rests_on_its_body("vn-men", "M");
+}
+
+#[test]
+fn the_men_s_t_shirt_xl_rests_on_the_male_body_xl() {
+    rests_on_its_body("vn-men", "XL");
+}
+
+#[test]
+fn the_t_shirt_with_a_boat_neck_and_long_sleeves_rests_on_body_m() {
+    let mut engine = t_shirt("vn-women", "M");
+    set_detail(&mut engine, "neckline", "neckline-boat");
+    set_detail(&mut engine, "armhole", "sleeve-long");
+    rests(&engine, "vn-women", "M");
+}
+
+#[test]
+fn the_men_s_t_shirt_with_a_v_neck_and_long_sleeves_rests_on_the_male_body_m() {
+    let mut engine = t_shirt("vn-men", "M");
+    set_detail(&mut engine, "neckline", "neckline-v");
+    set_detail(&mut engine, "armhole", "sleeve-long");
+    rests(&engine, "vn-men", "M");
 }

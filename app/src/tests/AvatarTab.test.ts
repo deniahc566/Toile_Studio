@@ -123,4 +123,38 @@ describe('AvatarTab (v2 ticket 02)', () => {
     expect(screen.getByText('On the avatar: 37.2 cm')).toBeTruthy();
     expect(screen.getAllByText(/On the avatar/)).toHaveLength(1);
   });
+
+  it('chooses the male body: the same size of the men\'s chart, a chest, no under-bust; one undo step (v2 ticket 16)', async () => {
+    const { engine, user } = await setup({ withDesign: true });
+    await user.click(screen.getByRole('radio', { name: 'L' }));
+    await user.click(screen.getByRole('radio', { name: 'Male' }));
+    expect(shownDesign(engine.snapshot!.project!.designs)!.size).toEqual({ type: 'chart', chart: 'vn-men', size: 'L' });
+    expect(body(engine)).toEqual(chartBody('vn-men', 'L'));
+    expect(body(engine).kind).toBe('male');
+    expect(engine.snapshot!.undo).toBe('undo.changeDesignSize');
+    expect(field('Avatar chest')).toBeTruthy();
+    expect(screen.queryByRole('spinbutton', { name: 'Avatar bust' })).toBeNull();
+    const fold = screen.getByText('More measurements').closest('details')!;
+    const details = within(fold).getAllByRole('spinbutton', { hidden: true }).map((input) => input.getAttribute('aria-label'));
+    expect(details).not.toContain('Avatar under-bust');
+    expect(details).toHaveLength(7);
+    // A man's chest moves his details by the men's chart.
+    await type(user, 'Avatar chest', '102');
+    expect(body(engine).neck).toBeGreaterThan(chartBody('vn-men', 'L')!.neck);
+    // One undo step back to the women's body of the same size.
+    await user.click(screen.getByRole('radio', { name: 'M' }));
+    await user.click(screen.getByRole('radio', { name: 'Female' }));
+    expect(body(engine)).toEqual(chartBody('vn-women', 'M'));
+    engine.dispatch({ type: 'undo' });
+    expect(body(engine)).toEqual(chartBody('vn-men', 'M'));
+  });
+
+  it('without a design, the kind is the project\'s mannequin and Reset gives the kind\'s default', async () => {
+    const { engine, user } = await setup();
+    await user.click(screen.getByRole('radio', { name: 'Male' }));
+    expect(body(engine)).toEqual(chartBody('vn-men', 'M'));
+    await user.click(screen.getByRole('button', { name: 'Reset measurements' }));
+    expect(body(engine).kind).toBe('male');
+    expect(body(engine).height).toBe(175);
+  });
 });
