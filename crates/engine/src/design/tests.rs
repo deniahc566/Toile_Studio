@@ -1341,6 +1341,68 @@ fn a_seam_with_planned_ease_is_flagged_only_outside_its_range() {
     );
 }
 
+#[test]
+fn the_handles_are_where_their_options_move_the_edges() {
+    use crate::geometry::Point;
+    let (engine, _) = t_shirt();
+    let snapshot = engine.snapshot();
+    let design = design(&snapshot);
+    let pieces = |kind: &str| {
+        design
+            .attach
+            .iter()
+            .find(|a| a.kind == kind)
+            .expect("the attach point")
+            .pieces
+            .clone()
+    };
+    // The parts: the sleeves are the armhole's pieces, the neckband the neckline's.
+    assert_eq!(pieces("armhole").len(), 2);
+    assert_eq!(pieces("neckline").len(), 2);
+
+    let handles = engine.design_handles();
+    let of = |name: &str| {
+        handles
+            .iter()
+            .filter(|h| h.option == name)
+            .collect::<Vec<_>>()
+    };
+    // The hem at the centre front, the neck at the centre front, the hem of each sleeve.
+    let length = of("length");
+    assert_eq!((length.len(), &length[0].attach), (1, &None));
+    assert_eq!(of("neckDepth").len(), 1);
+    assert_eq!(of("neckDepth")[0].attach.as_deref(), Some("neckline"));
+    let sleeves = of("sleeveLength");
+    assert_eq!(sleeves.len(), 2);
+    assert_eq!(sleeves[0].attach.as_deref(), Some("armhole"));
+    for handle in &handles {
+        let down = Point::new(0.0, 10.0);
+        assert!(
+            handle.per_cm.distance(down) < 1e-6,
+            "{}: {:?}",
+            handle.option,
+            handle.per_cm
+        );
+        // It is on the outline of its piece: the value one step on moves it by that much.
+        let piece = engine.piece(handle.piece).expect("the piece");
+        let mut outline = Vec::new();
+        piece.path().flatten(0.1, |p| outline.push(p));
+        let near = (0..outline.len())
+            .map(|i| {
+                let (a, b) = (outline[i], outline[(i + 1) % outline.len()]);
+                let (dx, dy) = (b.x - a.x, b.y - a.y);
+                let t = ((handle.at.x - a.x) * dx + (handle.at.y - a.y) * dy) / (dx * dx + dy * dy);
+                a.lerp(b, t.clamp(0.0, 1.0)).distance(handle.at)
+            })
+            .fold(f64::INFINITY, f64::min);
+        assert!(near < 1.0, "{}: {near} mm from the outline", handle.option);
+    }
+    // The places: the neckline on the front and the back, both halves; the armholes too.
+    let places = engine.design_places();
+    let of = |kind: &str| places.iter().filter(|p| p.kind == kind).count();
+    assert_eq!((of("neckline"), of("armhole")), (4, 4));
+}
+
 // ---- v2 ticket 06: the A-line skirt and the shift dress ----
 
 fn project_with(template: &str, at: &str) -> Engine {
@@ -1384,6 +1446,34 @@ fn seams_are_sound(snapshot: &Snapshot, at: &str) {
             );
         }
     }
+}
+
+#[test]
+fn every_template_has_handles_for_the_hem_and_the_neck_it_has() {
+    let handles = |engine: &Engine| -> Vec<String> {
+        let mut names: Vec<String> = engine
+            .design_handles()
+            .into_iter()
+            .map(|h| h.option)
+            .collect();
+        names.sort();
+        names
+    };
+    let mut skirt = project_with("a-line-skirt", "M");
+    assert_eq!(handles(&skirt), ["skirtLength"]);
+    // The elastic waist has other pieces; the handle goes with them.
+    let id = id_of(&skirt);
+    skirt
+        .apply(Command::SetDesignOption {
+            design: id,
+            option: "waistFinish".into(),
+            value: Some(choice("elastic")),
+            names: BTreeMap::new(),
+        })
+        .unwrap();
+    assert_eq!(handles(&skirt), ["skirtLength"]);
+    let dress = project_with("shift-dress", "M");
+    assert_eq!(handles(&dress), ["neckDepth", "skirtLength"]);
 }
 
 #[test]

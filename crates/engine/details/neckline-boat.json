@@ -9,7 +9,7 @@
   },
   "options": [
     {"name": "neckHalfWidth", "min": 9, "max": "shoulder / 2 - 4", "default": "shoulder / 2 * 0.62"},
-    {"name": "neckDepth", "min": 1.5, "max": 7, "default": 3.5},
+    {"name": "neckDepth", "min": 1.5, "max": 7, "default": 3.5, "handle": {"edge": "front.neckline", "at": 0}},
     {"name": "facingWidth", "min": 3, "max": 7, "default": 4.5}
   ],
   "set": [

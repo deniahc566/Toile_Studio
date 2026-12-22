@@ -102,9 +102,8 @@ impl ViewportCanvas {
         let (size, camera) = self.still_camera(size, view)?;
         let worn = colorway.map(worn_of);
         self.update_scene();
-        if let Some(worn) = &worn {
-            self.dress_cloth(worn);
-        }
+        // The image shows no selection (v2 ticket 08).
+        self.dress_cloth(worn.as_deref().unwrap_or_default(), false);
         let read = self.record_still(
             &camera,
             &Still {
@@ -115,9 +114,7 @@ impl ViewportCanvas {
             },
         );
         // The view's own look again, before it draws.
-        if worn.is_some() {
-            self.update_cloth_colors();
-        }
+        self.update_cloth_colors();
         Ok(read)
     }
 

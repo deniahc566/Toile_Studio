@@ -1438,6 +1438,38 @@ impl GpuCloth {
             (self.setup.vertex_count().max(1) * 16) as u64,
         )
     }
+
+    /// Reads a few positions back, those of `slots` in their order (`vec4<f32>` each): 16 bytes
+    /// a slot, so it can go with a frame (the handles on the garment, v2 ticket 08).
+    pub fn read_slots(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        slots: &[u32],
+    ) -> Readback {
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("cloth slots readback"),
+        });
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("cloth slots readback"),
+            size: (slots.len().max(1) * 16) as u64,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        for (i, &slot) in slots.iter().enumerate() {
+            if (slot as usize) < self.setup.vertex_count() {
+                encoder.copy_buffer_to_buffer(
+                    &self.positions,
+                    u64::from(slot) * 16,
+                    &buffer,
+                    i as u64 * 16,
+                    16,
+                );
+            }
+        }
+        queue.submit([encoder.finish()]);
+        Readback::map(buffer)
+    }
 }
 
 /// The bytes of the `collisions` buffer of `setup` with its broad phase's data (ticket 46,

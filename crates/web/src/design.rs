@@ -75,6 +75,8 @@ export interface DesignAttach {
   offered: string[];
   /** The options of the detail on it. */
   options: DesignOption[];
+  /** The pieces of the design that the detail adds (v2 ticket 08: its part of the garment). */
+  pieces: PieceId[];
 }
 
 /** A built-in detail (v2 ticket 05): a neckline or a sleeve. Its name is `detail.<id>` in the catalogs; its options `designOption.<name>`; its pieces' names `designPiece.<key>`. */

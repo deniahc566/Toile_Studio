@@ -34,6 +34,8 @@ export interface ArrangeHost {
   tryDispatch(command: Command): boolean;
   /** A short message for the person: why a tap did nothing. */
   hint(message: string): void;
+  /** The selection after a tap on a piece, if a tap selects parts (v2 ticket 08, design/parts.ts). */
+  tapSelection?(piece: PieceId, add: boolean): PieceId[];
 }
 
 export interface ArrangePointer {
@@ -123,7 +125,15 @@ export class ArrangeInput {
       if (!this.#host.pointsShown() && !p.shiftKey && !p.modKey && selected.length > 0) this.#host.select([]);
       return;
     }
-    if (p.shiftKey || p.modKey) {
+    this.tapPiece(piece, p);
+  }
+
+  /** A tap on a piece (also on the cloth of one, v2 ticket 08): selects it, or its part. */
+  tapPiece(piece: PieceId, p: Pick<ArrangePointer, 'shiftKey' | 'modKey'>): void {
+    const selected = this.#host.selected();
+    if (this.#host.tapSelection) {
+      this.#host.select(this.#host.tapSelection(piece, p.shiftKey || p.modKey));
+    } else if (p.shiftKey || p.modKey) {
       this.#host.select(selected.includes(piece) ? selected.filter((id) => id !== piece) : [...selected, piece]);
     } else {
       this.#host.select([piece]);

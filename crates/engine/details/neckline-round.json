@@ -8,7 +8,7 @@
     "thuvientrithuc": {"title": "Học cắt may cơ bản: áo tay căn bản, nách cong, không ben, cổ tròn", "url": "https://thuvientrithuc.wordpress.com/2011/08/11/h%E1%BB%8Dc-c%E1%BA%AFt-may-c%C6%A1-b%E1%BA%A3n-ao-tay-can-b%E1%BA%A3n-nach-cong-khong-ben-c%E1%BB%95-tron/", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"}
   },
   "options": [
-    {"name": "neckDepth", "min": 5, "max": 14, "default": "neck / 5 + 1.5"},
+    {"name": "neckDepth", "min": 5, "max": 14, "default": "neck / 5 + 1.5", "handle": {"edge": "front.neckline", "at": 0}},
     {"name": "bandWidth", "min": 1, "max": 4, "default": 2, "step": 0.5}
   ],
   "set": [

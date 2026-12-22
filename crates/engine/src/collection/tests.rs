@@ -509,3 +509,21 @@ fn a_version_18_project_without_designs_keeps_its_colorways() {
     assert_eq!(saved["project"]["colorway"], 3);
     assert!(saved.get("shown").is_none());
 }
+
+#[test]
+fn the_handles_and_the_places_on_the_garment_are_those_of_the_design_on_screen() {
+    let (mut engine, tee, skirt) = two();
+    let of = |engine: &Engine| -> Vec<DesignId> {
+        let mut ids: Vec<DesignId> = engine
+            .design_handles()
+            .iter()
+            .map(|h| h.design)
+            .chain(engine.design_places().iter().map(|p| p.design))
+            .collect();
+        ids.dedup();
+        ids
+    };
+    assert_eq!(of(&engine), vec![skirt]);
+    show(&mut engine, tee);
+    assert_eq!(of(&engine), vec![tee]);
+}

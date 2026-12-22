@@ -17,7 +17,7 @@
   "measurements": ["height", "bust", "waist", "hip", "neck", "shoulder", "backLength"],
   "options": [
     {"name": "fit", "choices": ["fitted", "regular", "loose"], "default": "regular"},
-    {"name": "skirtLength", "min": 35, "max": 90, "default": "height * 0.33"}
+    {"name": "skirtLength", "min": 35, "max": 90, "default": "height * 0.33", "handle": {"edge": "skirtFront.hem", "at": 1}}
   ],
   "values": [
     {"name": "chestEase", "value": {"by": "fit", "fitted": {"value": 1, "source": {"ref": "assumed", "note": "less than the source's 1.5 cm"}}, "regular": {"value": 1.5, "source": {"ref": "toanTranWaist", "note": "ngang ngực thân trước = 1/4 ngực + 1,5 cm; the back takes the same here (assumed)"}}, "loose": {"value": 3, "source": {"ref": "assumed", "note": "more than the source's 1.5 cm"}}}, "source": "toanTranWaist"},

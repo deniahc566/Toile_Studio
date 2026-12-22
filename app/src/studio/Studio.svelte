@@ -7,6 +7,9 @@ the 3D view large.
 - The toolbar above the views (ContextToolbar.svelte): the options of the selected thing. A number
   option has a slider too (ticket 04): while it moves, the pieces mesh coarse and the cloth follows.
 - The cloth is always on (ticket 04, App.svelte: `simulation.live()` after each change): no Simulate.
+- On the 3D garment (v2 ticket 08): a tap selects a part (the toolbar shows its options), handles
+  drag its values (GarmentHandles.svelte), and a detail dragged from the library lights the places
+  where it fits (DetailPlaces.svelte).
 - The views: the 3D view, or the pattern, or both side by side in a wide window (the 3D | Pattern
   switch at the right of the toolbar). Both stay mounted, so their canvases keep their views.
 - The strip of designs at the bottom (DesignStrip.svelte). "All designs" shows the collection in place of
@@ -29,6 +32,8 @@ editor shows the same project.
   import SaveStatus from '../SaveStatus.svelte';
   import SettingsMenu from '../SettingsMenu.svelte';
   import ViewportPane from '../ViewportPane.svelte';
+  import { shownDesign } from '../design/design.js';
+  import { partsOf, type PartKind } from '../design/parts.js';
   import DraftingPanel from '../drafting/DraftingPanel.svelte';
   import type { Editor } from '../editor.svelte.js';
   import type { EngineStore } from '../engine.svelte.js';
@@ -41,11 +46,14 @@ editor shows the same project.
   import type { MeshStore } from '../mesh/meshes.svelte.js';
   import type { PatternView } from '../pattern/pattern-view.svelte.js';
   import type { ProjectSession } from '../projects.svelte.js';
+  import DetailPlaces from '../viewport/DetailPlaces.svelte';
+  import GarmentHandles from '../viewport/GarmentHandles.svelte';
   import type { Simulation } from '../viewport/simulation.svelte.js';
   import type { ViewSettings } from '../viewport/view-settings.svelte.js';
   import type { ViewportView } from '../viewport/viewport-view.svelte.js';
   import ContextToolbar from './ContextToolbar.svelte';
   import DesignStrip from './DesignStrip.svelte';
+  import { DetailDrag } from './detail-drag.svelte.js';
   import ExportMenu from './ExportMenu.svelte';
   import Library, { type LibraryTab } from './Library.svelte';
   import { LiveSlider } from './live-slider.js';
@@ -147,6 +155,16 @@ editor shows the same project.
   /** The strip: the project's designs, live or detached. */
   const designs = $derived(project?.designs ?? []);
 
+  /** The design whose parts, handles and places the 3D view shows (v2 ticket 08). */
+  const liveDesign = $derived(shownDesign(designs));
+  const detailDrag = new DetailDrag();
+
+  function selectPart(kind: PartKind) {
+    const design = shownDesign(engine.snapshot?.project?.designs ?? []);
+    const part = design?.live ? partsOf(design).find((p) => p.kind === kind) : undefined;
+    editor.select(part?.pieces ?? []);
+  }
+
   let presets: FabricPreset[] = [];
   /** The library's fabrics, read once from the engine. */
   function library(): FabricPreset[] {
@@ -163,6 +181,7 @@ editor shows the same project.
           sizeCharts: engine.status === 'ready' ? sizeCharts() : [],
           dispatch: (command) => engine.dispatch(command),
           slider,
+          selectPart,
         })
       : null,
   );
@@ -258,7 +277,7 @@ editor shows the same project.
   </header>
 
   <div class="body">
-    <Library bind:tab={libraryTab} {engine} {editor} {onTemplate} shownBody={viewportView.mannequin} measuredBody={viewportView.measured} />
+    <Library bind:tab={libraryTab} {engine} {editor} {onTemplate} {detailDrag} shownBody={viewportView.mannequin} measuredBody={viewportView.measured} />
     <main class="work">
       {#if subject && !collection}
         <ContextToolbar {subject} ondeselect={() => editor.clearSelection()}>
@@ -269,7 +288,12 @@ editor shows the same project.
       {/if}
       <div class="views" bind:this={views} hidden={collection} data-mode={shown} data-layout={shown === 'both' ? 'split' : 'tabs'} data-drafting={drafting || null}>
         <div class="view" data-view="3d" hidden={shown === 'pattern'}>
-          <ViewportPane {engine} {gpu} {editor} view={viewportView} {resetShortcut} {simulation} canSimulate={canDrape} {settings} simple />
+          <ViewportPane {engine} {gpu} {editor} view={viewportView} {resetShortcut} {simulation} canSimulate={canDrape} {settings} simple>
+            {#snippet overlay()}
+              <GarmentHandles handles={viewportView.handles} design={liveDesign} selected={editor.selected} onselect={(pieces) => editor.select(pieces)} {slider} />
+              <DetailPlaces drag={detailDrag} view={viewportView} design={liveDesign} dispatch={(command) => engine.dispatch(command)} />
+            {/snippet}
+          </ViewportPane>
         </div>
         <div class="view" data-view="pattern" hidden={shown === '3d'}>
           <PatternPane

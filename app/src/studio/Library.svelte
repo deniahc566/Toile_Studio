@@ -25,6 +25,7 @@ them.
   import type { TemplateCard } from '../home/templates.js';
   import { t, type MessageKey } from '../i18n/i18n.svelte.js';
   import AvatarTab from './library/AvatarTab.svelte';
+  import type { DetailDrag } from './detail-drag.svelte.js';
   import DetailsTab from './library/DetailsTab.svelte';
   import FabricsTab from './library/FabricsTab.svelte';
   import PrintsTab from './library/PrintsTab.svelte';
@@ -39,11 +40,13 @@ them.
     editor: Editor;
     /** A template card was chosen (Templates tab). */
     onTemplate: (card: TemplateCard) => void;
+    /** The drag of a detail onto the 3D garment (v2 ticket 08). */
+    detailDrag?: DetailDrag;
     /** The body of the avatar that the 3D view shows and what it measures (the Model tab; v2 ticket 02). */
     shownBody?: Mannequin | null;
     measuredBody?: Mannequin | null;
   }
-  let { tab = $bindable(''), engine, editor, onTemplate, shownBody = null, measuredBody = null }: Props = $props();
+  let { tab = $bindable(''), engine, editor, onTemplate, detailDrag, shownBody = null, measuredBody = null }: Props = $props();
   const uid = $props.id();
 
   const TABS: { id: LibraryTab; label: MessageKey; icon: Tool['icon'] }[] = [
@@ -78,7 +81,7 @@ them.
         {#if tab === 'templates'}
           <TemplatesTab disabled={engine.status !== 'ready'} onpick={onTemplate} />
         {:else if tab === 'details'}
-          <DetailsTab {engine} />
+          <DetailsTab {engine} drag={detailDrag} />
         {:else if tab === 'fabrics'}
           <FabricsTab {editor} {engine} />
         {:else if tab === 'prints'}

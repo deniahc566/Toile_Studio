@@ -22,6 +22,7 @@ mod export;
 mod export_trims;
 mod fabric;
 mod fit_map;
+mod garment;
 mod gpu;
 mod look;
 mod meshes;
