@@ -34,14 +34,26 @@ A small drawing of a detail (v2 ticket 05): the front of a T-shirt with the neck
   const neck = $derived(NECKS[neckline] ?? NECKS.round);
   const collar = $derived(id.startsWith('collar-') ? COLLARS[id.slice('collar-'.length)] : undefined);
   const arm = $derived(SLEEVES[sleeve] ?? SLEEVES.short);
+
+  /** The details of a skirt or of a side seam (v2 ticket 18): drawn on a skirt, not on a T-shirt. */
+  const SKIRT = 'M17 7 L31 7 L37 34 L11 34 Z M16.4 10 L31.6 10';
+  const ON_SKIRT: Record<string, string> = {
+    slit: 'M14.3 24 L11 34 M33.7 24 L37 34 M15.8 25 L13 34 M32.2 25 L35 34 M14.3 24 L16.2 23.4 M33.7 24 L31.8 23.4',
+  };
+  const skirt = $derived(Object.entries(ON_SKIRT).find(([key]) => id.startsWith(`${key}-`))?.[1]);
 </script>
 
 <svg viewBox="0 0 48 40" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-  <path d="M14 18 L14 36 L34 36 L34 18" />
-  <path d={neck.left} />
-  <path d={neck.neck} />
-  <path d={neck.right} />
-  {#if collar}<path d={collar} />{/if}
-  <path d={arm} />
-  <path d={arm} transform="translate(48 0) scale(-1 1)" />
+  {#if skirt}
+    <path d={SKIRT} />
+    <path d={skirt} />
+  {:else}
+    <path d="M14 18 L14 36 L34 36 L34 18" />
+    <path d={neck.left} />
+    <path d={neck.neck} />
+    <path d={neck.right} />
+    {#if collar}<path d={collar} />{/if}
+    <path d={arm} />
+    <path d={arm} transform="translate(48 0) scale(-1 1)" />
+  {/if}
 </svg>

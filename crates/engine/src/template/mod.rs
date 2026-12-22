@@ -408,13 +408,14 @@ pub struct PieceDef {
 }
 
 /// An edge that other pieces take over for one choice (v2 ticket 07: the yoke of a shirt cuts
-/// the back into two pieces). The seams on the edge go to `parts`, in their order along the edge.
+/// the back into two pieces), or always (no `when`; v2 ticket 18: a side slit leaves only the
+/// part of the side seam above it). The seams on the edge go to `parts`, in their order along the edge.
 /// With two or more parts, the other side of such a seam is split at the same fractions of its
 /// length.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SplitDef {
-    /// The option and the choice for which the parts take the edge over.
-    pub when: (String, String),
+    /// The option and the choice for which the parts take the edge over; `None`: always.
+    pub when: Option<(String, String)>,
     /// Indices into [`Template::pieces`] and its `edges`.
     pub piece: usize,
     pub edge: usize,
@@ -452,7 +453,15 @@ pub struct EaseDef {
 }
 
 /// The kinds of place where a detail attaches to a template (ticket 05).
-pub const ATTACH_KINDS: [&str; 4] = ["neckline", "armhole", "hem", "waist"];
+pub const ATTACH_KINDS: [&str; 7] = [
+    "neckline",
+    "armhole",
+    "waist",
+    "side",
+    "hem",
+    "chestPocket",
+    "pocket",
+];
 
 /// An attach point of a template: where details of one kind go (ticket 05).
 #[derive(Debug, Clone, PartialEq)]
@@ -1182,7 +1191,10 @@ impl Builder<'_> {
         for (i, value) in list.iter().enumerate() {
             let at = format!("splits[{i}]");
             let fields = Fields::object(value, &at)?;
-            let when = self.when(fields.get("when")?, &format!("{at}.when"))?;
+            let when = fields
+                .optional("when")
+                .map(|v| self.when(v, &format!("{at}.when")))
+                .transpose()?;
             let edge = side(fields.get("edge")?, pieces, &format!("{at}.edge"))?;
             let parts = fields
                 .array("parts")?

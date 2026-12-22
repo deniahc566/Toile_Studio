@@ -1443,6 +1443,20 @@ export const en = {
   'designValue.peterBack': 'Back part angle',
   'designValue.peterRound': 'Round corner angle',
   'detail.collar-peter-pan': 'Peter Pan collar',
+  // v2 ticket 18: pockets, ruffles, pleats and slits.
+  'details.side': 'Sides',
+  'part.side': 'Sides',
+  'detail.slit-side-skirt': 'Side slits',
+  'detail.slit-side-dress': 'Side slits',
+  'designOption.slitLength': 'Slit length',
+  'designValue.hemLength': 'Length of the skirt piece',
+  'designEdge.sideSewn': 'Side seam',
+  'designEdge.slit': 'Slit',
+  'designTrim.slitStitch': 'Topstitched slits',
+  'details.chestPocket': 'Chest pocket',
+  'details.pocket': 'Pocket',
+  'part.chestPocket': 'Chest pocket',
+  'part.pocket': 'Pocket',
 } as const;
 
 export type MessageKey = keyof typeof en;

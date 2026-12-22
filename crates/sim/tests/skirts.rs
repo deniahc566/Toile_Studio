@@ -71,6 +71,45 @@ fn settle(solver: &mut CpuSolver, limit: usize) -> Option<usize> {
     None
 }
 
+/// With `TOILE_DUMP=<folder>`, writes the settled cloth there (the pieces' names, vertices and
+/// triangles), to draw it and look at it.
+fn dump(engine: &Engine, solver: &CpuSolver, label: &str) {
+    let Ok(folder) = std::env::var("TOILE_DUMP") else {
+        return;
+    };
+    let setup = solver.setup();
+    let mut of_slot = vec![0; solver.x.len()];
+    let mut names = Vec::new();
+    for (i, piece) in setup.pieces.iter().enumerate() {
+        for &slot in &piece.slots {
+            of_slot[slot as usize] = i;
+        }
+        names.push(format!("{:?}", engine.piece(piece.piece).unwrap().name()));
+    }
+    let vertices: Vec<String> = solver
+        .x
+        .iter()
+        .zip(&of_slot)
+        .map(|(p, i)| format!("[{},{},{},{i}]", p.x, p.y, p.z))
+        .collect();
+    let triangles: Vec<String> = setup
+        .triangles
+        .iter()
+        .map(|t| format!("[{},{},{}]", t.v[0], t.v[1], t.v[2]))
+        .collect();
+    let file: String = label
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect();
+    let json = format!(
+        "{{\"names\":[{}],\"vertices\":[{}],\"triangles\":[{}]}}",
+        names.join(","),
+        vertices.join(","),
+        triangles.join(",")
+    );
+    std::fs::write(format!("{folder}/{file}.json"), json).unwrap();
+}
+
 /// The height of a group of pieces (by name): mean, lowest and highest vertex, metres.
 fn heights(engine: &Engine, solver: &CpuSolver, prefix: &str) -> Option<[f32; 3]> {
     let ys: Vec<f32> = solver
@@ -150,6 +189,7 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
         .map(|p| shape.distance(p.as_dvec3()))
         .fold(f64::MAX, f64::min);
     let lowest = solver.x.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+    dump(engine, &solver, label);
     let mut slides = String::new();
     for (b, start) in band.iter().zip(start) {
         let end = heights(engine, &solver, b).unwrap();
@@ -307,4 +347,44 @@ fn the_shift_dress_with_long_sleeves_rests_at_s_and_xl() {
 fn the_shift_dress_with_three_quarter_and_short_sleeves_rests() {
     dress("M", &[("armhole", "sleeve-three-quarter")], 8);
     dress("M", &[("armhole", "sleeve-short")], 8);
+}
+
+/// A garment with details of v2 ticket 18 on it, M: at rest, every seam closed and no vertex
+/// inside the body.
+fn with_details(template: &str, details: &[(&str, &str)], pieces: usize) -> Engine {
+    let mut engine = design(template, chart("M"), &[]);
+    let id = engine.snapshot().project.unwrap().designs[0].id;
+    for (attach, detail) in details {
+        engine
+            .apply(Command::SetDesignDetail {
+                design: id,
+                attach: (*attach).into(),
+                detail: Some((*detail).into()),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+    }
+    let names: Vec<&str> = details.iter().map(|d| d.1).collect();
+    let band: &[&str] = match template {
+        "a-line-skirt" => &["waistband"],
+        _ => &[],
+    };
+    rests(
+        &engine,
+        engine.mannequin(),
+        pieces,
+        &format!("{template} M {names:?}"),
+        band,
+    );
+    engine
+}
+
+#[test]
+fn the_skirt_with_side_slits_rests() {
+    with_details("a-line-skirt", &[("side", "slit-side-skirt")], 6);
+}
+
+#[test]
+fn the_shift_dress_with_side_slits_rests() {
+    with_details("shift-dress", &[("side", "slit-side-dress")], 6);
 }

@@ -1444,4 +1444,18 @@ export const vi: Record<MessageKey, string> = {
   'designValue.peterBack': 'Góc phần sau',
   'designValue.peterRound': 'Góc đầu cổ tròn',
   'detail.collar-peter-pan': 'Cổ lá sen',
+  // v2 ticket 18: pockets, ruffles, pleats and slits.
+  'details.side': 'Sườn',
+  'part.side': 'Sườn',
+  'detail.slit-side-skirt': 'Xẻ tà hai bên',
+  'detail.slit-side-dress': 'Xẻ tà hai bên',
+  'designOption.slitLength': 'Dài xẻ tà',
+  'designValue.hemLength': 'Dài thân váy',
+  'designEdge.sideSewn': 'Đường sườn may',
+  'designEdge.slit': 'Xẻ tà',
+  'designTrim.slitStitch': 'Diễu xẻ tà',
+  'details.chestPocket': 'Túi ngực',
+  'details.pocket': 'Túi',
+  'part.chestPocket': 'Túi ngực',
+  'part.pocket': 'Túi',
 };

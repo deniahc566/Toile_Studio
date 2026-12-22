@@ -336,4 +336,7 @@ export const NOTES_VI: Readonly<Record<string, string>> = {
   'an arc: the outer edge': 'cung tròn: mép ngoài',
   'an arc: the neck edge': 'cung tròn: mép cổ',
   'the back part of the flat collar, cut on the fold at the center back, two times': 'phần sau của cổ lá sen, cắt vải gấp đôi ở giữa sau, hai lớp',
+  'the length of the skirt piece: a ruffle on the hem takes its height from it': 'dài thân váy: khi có bèo ở gấu thì trừ đi chiều cao bèo',
+  'the top of the slit on the side line, below the hip; the default 15 cm is assumed': 'đỉnh xẻ tà trên đường sườn, dưới hạ mông; mức mặc định 15 cm là tự chọn',
+  'one row along the folded allowance of the slit': 'một đường diễu dọc mép gấp của xẻ tà',
 };

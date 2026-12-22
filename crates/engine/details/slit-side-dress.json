@@ -1,0 +1,108 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "slit-side-dress",
+  "version": 1,
+  "attach": "side",
+  "options": [
+    {
+      "name": "slitLength",
+      "min": 8,
+      "max": "max(8, hemLength - hipDepth - 2)",
+      "default": 15,
+      "step": 0.5,
+      "handle": {
+        "edge": [
+          "skirtFront.slit"
+        ],
+        "at": 0
+      }
+    }
+  ],
+  "points": [
+    {
+      "name": "SlS",
+      "x": "hipQuarter + (hemQuarter - hipQuarter) * (max(hipDepth + 1, hemLength - slitLength) - hipDepth) / (hemLength - hipDepth)",
+      "y": "max(hipDepth + 1, hemLength - slitLength)",
+      "source": {
+        "ref": "assumed",
+        "note": "the top of the slit on the side line, below the hip; the default 15 cm is assumed"
+      }
+    }
+  ],
+  "splice": [
+    {
+      "piece": "skirtFront",
+      "edge": "side",
+      "through": [
+        "Hp",
+        "SlS"
+      ],
+      "edges": {
+        "sideSewn": [
+          "Kw",
+          "SlS"
+        ],
+        "slit": [
+          "SlS",
+          "Hm"
+        ]
+      },
+      "edgeAllowances": {
+        "slit": 2.5
+      }
+    },
+    {
+      "piece": "skirtBack",
+      "edge": "side",
+      "through": [
+        "Hp",
+        "SlS"
+      ],
+      "edges": {
+        "sideSewn": [
+          "Kw",
+          "SlS"
+        ],
+        "slit": [
+          "SlS",
+          "Hm"
+        ]
+      },
+      "edgeAllowances": {
+        "slit": 2.5
+      }
+    }
+  ],
+  "splits": [
+    {
+      "edge": "skirtFront.side",
+      "parts": [
+        "skirtFront.sideSewn"
+      ]
+    },
+    {
+      "edge": "skirtBack.side",
+      "parts": [
+        "skirtBack.sideSewn"
+      ]
+    }
+  ],
+  "trims": [
+    {
+      "key": "slitStitch",
+      "kind": "topstitch",
+      "on": [
+        "skirtFront.slit",
+        "skirtBack.slit"
+      ],
+      "start": true,
+      "offset": 1.7,
+      "rows": 1,
+      "source": {
+        "ref": "assumed",
+        "note": "one row along the folded allowance of the slit"
+      }
+    }
+  ]
+}

@@ -875,7 +875,9 @@ impl Template {
         for (i, seam) in self.seams.iter().enumerate() {
             let parts = |s: &super::SideDef| -> Vec<super::SideDef> {
                 let split = self.splits.iter().find(|split| {
-                    split.piece == s.piece && split.edge == s.edge && state.holds(&split.when)
+                    split.piece == s.piece
+                        && split.edge == s.edge
+                        && split.when.as_ref().is_none_or(|when| state.holds(when))
                 });
                 let Some(split) = split else {
                     return vec![s.clone()];
@@ -884,6 +886,8 @@ impl Template {
                     .parts
                     .iter()
                     .map(|p| super::SideDef {
+                        // A part of the same piece is on the copy that the seam names.
+                        copy: if p.piece == s.piece { s.copy } else { p.copy },
                         mirrored: s.mirrored,
                         reverse: s.reverse,
                         ..p.clone()

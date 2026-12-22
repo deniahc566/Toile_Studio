@@ -30,7 +30,10 @@
 //!   replaced: its curve (`curve`: absent keeps the template's, `null` is a line, an object is a
 //!   curve as in an outline) and the points between A and B (`through`: outline entries, none
 //!   removes them). The edge keeps its name and its ends, so the seams of the template and of
-//!   the detail that name it follow the new shape.
+//!   the detail that name it follow the new shape. `edges` and `edgeAllowances` (v2 ticket 18)
+//!   name new spans of the changed outline and set their seam allowances.
+//! - `splits` (v2 ticket 18): as the template's: the seams on an edge go to other edges. A side
+//!   slit leaves only the part of the side seam above it.
 //! - `open`, `closed` (neckline only, v2 ticket 07): more `options`, `values`, `points`, `pieces`,
 //!   `seams` and `trims` for a garment that is open at the attach point (`"opening": true`: a
 //!   button front) or closed there. A detail for an open one has `open` (it can be empty); a
@@ -92,6 +95,14 @@ const BUILT_IN: &[(&str, &str)] = &[
     (
         "sleeve-cuff",
         include_str!("../../details/sleeve-cuff.json"),
+    ),
+    (
+        "slit-side-skirt",
+        include_str!("../../details/slit-side-skirt.json"),
+    ),
+    (
+        "slit-side-dress",
+        include_str!("../../details/slit-side-dress.json"),
     ),
     (
         "collar-shirt",
@@ -161,6 +172,7 @@ const FIELDS: &[&str] = &[
     "pieces",
     "seams",
     "trims",
+    "splits",
     "open",
     "closed",
     "offered",
@@ -218,6 +230,7 @@ impl Detail {
             "pieces",
             "seams",
             "trims",
+            "splits",
         ] {
             root.optional_array(field)?;
         }
@@ -341,6 +354,16 @@ impl Detail {
                 .filter_map(|t| t.get("key").and_then(Value::as_str))
                 .map(|key| format!("designTrim.{key}")),
         );
+        // The edges that a splice adds to a piece of the template (v2 ticket 18).
+        for splice in list("splice") {
+            let edges = splice.get("edges").and_then(Value::as_object);
+            keys.extend(
+                edges
+                    .into_iter()
+                    .flatten()
+                    .map(|(name, _)| format!("designEdge.{name}")),
+            );
+        }
         for piece in list("pieces") {
             if let Some(key) = piece.get("key").and_then(Value::as_str) {
                 keys.push(format!("designPiece.{key}"));
@@ -512,6 +535,7 @@ impl Template {
         for field in ["pieces", "seams", "trims"] {
             list_mut(root, field).extend(listed(field));
         }
+        list_mut(root, "splits").extend(detail.list("splits").iter().cloned());
         Ok(())
     }
 }
@@ -553,7 +577,14 @@ fn splice_edge(
     let fields = Fields::object(splice, at)?;
     let piece_key = fields.string("piece")?;
     let edge = fields.string("edge")?;
-    fields.no_other(&["piece", "edge", "curve", "through"])?;
+    fields.no_other(&[
+        "piece",
+        "edge",
+        "curve",
+        "through",
+        "edges",
+        "edgeAllowances",
+    ])?;
     let piece = list_mut(root, "pieces")
         .iter_mut()
         .find(|p| p.get("key").and_then(Value::as_str) == Some(piece_key))
@@ -602,6 +633,26 @@ fn splice_edge(
         Some(_) => return Err(format_error(format!("{at}.through"), "a list")),
     };
     outline.splice(from_index + 1..from_index + 1, through);
+    // New named edges on the changed outline, and their seam allowances.
+    for field in ["edges", "edgeAllowances"] {
+        let Some(added) = fields.optional(field) else {
+            continue;
+        };
+        let added = added
+            .as_object()
+            .ok_or_else(|| format_error(format!("{at}.{field}"), "an object"))?;
+        let map = object_mut(piece, field);
+        for (name, value) in added {
+            if field == "edges" && map.contains_key(name) {
+                return Err(invalid(at, format!("the piece has an edge '{name}'")));
+            }
+            map.insert(name.clone(), value.clone());
+        }
+    }
+    let outline = piece
+        .get_mut("outline")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| format_error(at, "the piece has no outline"))?;
     if let Some(curve) = fields.optional("curve") {
         let name = from.clone();
         outline[from_index] = match curve {
