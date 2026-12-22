@@ -72,6 +72,19 @@ struct Cloth {
 @group(1) @binding(2) var<uniform> cloth: Cloth;
 @group(1) @binding(3) var image: texture_2d<f32>;
 @group(1) @binding(4) var image_sampler: sampler;
+// The stitch pipeline's group 1: the cloth above and these.
+struct Stitch {
+    color: vec4<f32>,
+    // min x, min y, max x, max y of the segments, mm.
+    bounds: vec4<f32>,
+    // x: how many segments, y: half the thread's width (mm), z: a stitch, w: the gap (mm).
+    params: vec4<f32>,
+    // x0, y0, x1, y1 on the pattern, mm.
+    segments: array<vec4<f32>, 64>,
+    // The length along its line at each segment's start, mm, four to a vector.
+    arcs: array<vec4<f32>, 16>,
+}
+@group(1) @binding(5) var<uniform> stitch: Stitch;
 
 fn srgb_encode(c: vec3<f32>) -> vec3<f32> {
     let low = c * 12.92;
@@ -558,11 +571,11 @@ fn trim_vs(v: TrimIn) -> TrimOut {
     var normal: vec3<f32>;
     if tape {
         // TAPE_LIFT
-        world = point + n * 0.0006 + x * (v.local.x * size);
+        world = point + n * 0.0012 + x * (v.local.x * size);
         normal = n;
     } else {
         // BUTTON_LIFT, SLIDER_LIFT
-        let lift = select(0.0014, 0.0008, kind < 0.5);
+        let lift = select(0.002, 0.0008, kind < 0.5);
         world = point + n * lift + (x * v.local.x + y * v.local.y + n * v.local.z) * size;
         normal = x * v.normal.x + y * v.normal.y + n * v.normal.z;
     }
@@ -631,4 +644,46 @@ fn trim_fs(in: TrimOut, @builtin(front_facing) front: bool) -> @location(0) vec4
         params = vec4<f32>(0.14, 0.08, 16.0, 0.0);
     }
     return vec4<f32>(lit(albedo, params, toward, in.world), 1.0);
+}
+
+// Topstitch (v2 ticket 17): the pixel's distance to the thread lines, measured on the pattern, so
+// the lines are sharp at any scale. A thread thinner than a pixel is drawn one pixel wide and
+// fainter; dashes smaller than a few pixels turn into their average.
+@fragment
+fn stitch_fs(in: ClothOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let p = in.uv.zw;
+    // Derivatives in uniform control flow: the size of a pixel on the pattern, mm.
+    let pixel = max(0.7 * length(fwidth(p)), 1.0e-4);
+    let color = cloth_light(in, front, vec4<f32>(stitch.color.rgb, 1.0));
+    let half = stitch.params.y;
+    let width = max(half, 0.5 * pixel);
+    let margin = width + pixel;
+    if any(p < stitch.bounds.xy - vec2<f32>(margin)) || any(p > stitch.bounds.zw + vec2<f32>(margin)) {
+        discard;
+    }
+    var nearest = 1.0e9;
+    var arc = 0.0;
+    let count = u32(stitch.params.x);
+    for (var i = 0u; i < count; i++) {
+        let s = stitch.segments[i];
+        let d = s.zw - s.xy;
+        let t = clamp(dot(p - s.xy, d) / max(dot(d, d), 1.0e-9), 0.0, 1.0);
+        let distance = length(p - s.xy - d * t);
+        if distance < nearest {
+            nearest = distance;
+            arc = stitch.arcs[i / 4u][i % 4u] + t * length(d);
+        }
+    }
+    let line = clamp((width - nearest) / pixel + 0.5, 0.0, 1.0) * clamp(half / width, 0.45, 1.0);
+    let period = stitch.params.z + stitch.params.w;
+    let at = fract(arc / period) * period;
+    let dash = clamp(min(at, stitch.params.z - at) / pixel + 0.5, 0.0, 1.0);
+    let average = stitch.params.z / period;
+    let dashes = mix(dash, average, smoothstep(0.25, 0.8, pixel / period));
+    let alpha = line * dashes * stitch.color.a;
+    if alpha <= 0.0 {
+        discard;
+    }
+    // Premultiplied alpha.
+    return vec4<f32>(color * alpha, alpha);
 }

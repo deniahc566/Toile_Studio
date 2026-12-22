@@ -414,6 +414,19 @@ pub struct Surface {
     pub look: FabricLook,
     pub print: Option<TextureMap>,
     pub logos: Vec<TextureMap>,
+    /// Topstitch on it (v2 ticket 17), over the logos.
+    pub stitches: Vec<Stitching>,
+}
+
+/// Topstitch of one color on a surface (v2 ticket 17): thread lines on the pattern (mm, the `z, w`
+/// of the UVs), dashed as stitches. The shader measures each pixel's distance to them in the
+/// pattern, so they are sharp at any distance near; a line thinner than a pixel is drawn one pixel
+/// wide and fainter, and its dashes turn into their average.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stitching {
+    /// Linear color.
+    pub color: [f32; 4],
+    pub lines: Vec<Vec<[f32; 2]>>,
 }
 
 impl Default for Surface {
@@ -423,6 +436,7 @@ impl Default for Surface {
             look: FabricLook::DEFAULT,
             print: None,
             logos: Vec::new(),
+            stitches: Vec::new(),
         }
     }
 }

@@ -17,9 +17,9 @@
 use glam::Vec3;
 
 /// How far above the cloth a trim sits, metres: the tape of a zipper, a button, a slider.
-pub const TAPE_LIFT: f32 = 0.0006;
+pub const TAPE_LIFT: f32 = 0.0012;
 pub const BUTTON_LIFT: f32 = 0.0008;
-pub const SLIDER_LIFT: f32 = 0.0014;
+pub const SLIDER_LIFT: f32 = 0.002;
 /// The number of sides of a button.
 const SIDES: u32 = 20;
 
@@ -331,6 +331,71 @@ impl TrimRun {
     }
 }
 
+/// The segments that one draw of the stitch shader takes.
+pub const STITCH_SEGMENTS: usize = 64;
+
+/// A segment of a thread line (x0, y0, x1, y1, pattern mm) and the length along its line at its
+/// start, mm (the dashes).
+pub type Segment = ([f32; 4], f32);
+
+/// `points` without those that are within `tolerance` of the line of their neighbors.
+pub fn simplify(points: &[[f32; 2]], tolerance: f32) -> Vec<[f32; 2]> {
+    let n = points.len();
+    if n < 3 {
+        return points.to_vec();
+    }
+    // The distance of `p` from the line through `a` and `b`.
+    let off = |a: [f32; 2], b: [f32; 2], p: [f32; 2]| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let length = dx.hypot(dy);
+        if length < 1e-6 {
+            return (p[0] - a[0]).hypot(p[1] - a[1]);
+        }
+        ((p[0] - a[0]) * dy - (p[1] - a[1]) * dx).abs() / length
+    };
+    let mut out = vec![points[0]];
+    let mut from = 0;
+    for i in 2..n {
+        // The line from the last kept point to point `i` misses a point between: keep the one
+        // before `i`.
+        if (from + 1..i).any(|k| off(points[from], points[i], points[k]) > tolerance) {
+            from = i - 1;
+            out.push(points[from]);
+        }
+    }
+    out.push(points[n - 1]);
+    out
+}
+
+/// The segments of thread lines, in chunks of at most [`STITCH_SEGMENTS`], each with its
+/// bounding box (min x, min y, max x, max y).
+pub fn stitch_chunks(lines: &[Vec<[f32; 2]>]) -> Vec<(Vec<Segment>, [f32; 4])> {
+    let mut segments = Vec::new();
+    for line in lines {
+        let mut at = 0.0;
+        for pair in simplify(line, 0.15).windows(2) {
+            let ([x0, y0], [x1, y1]) = (pair[0], pair[1]);
+            segments.push(([x0, y0, x1, y1], at));
+            at += (x1 - x0).hypot(y1 - y0);
+        }
+    }
+    segments
+        .chunks(STITCH_SEGMENTS)
+        .map(|chunk| {
+            let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+            for ([x0, y0, x1, y1], _) in chunk {
+                bounds = [
+                    bounds[0].min(*x0).min(*x1),
+                    bounds[1].min(*y0).min(*y1),
+                    bounds[2].max(*x0).max(*x1),
+                    bounds[3].max(*y0).max(*y1),
+                ];
+            }
+            (chunk.to_vec(), bounds)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -435,6 +500,33 @@ mod tests {
             .collect();
         assert!(at[0].abs_diff_eq(a.point + Vec3::Z * TAPE_LIFT, 1e-6));
         assert!(at[2].abs_diff_eq(b.point + Vec3::Z * TAPE_LIFT + Vec3::X * 0.007, 1e-6));
+    }
+
+    #[test]
+    fn stitch_lines_are_simplified_and_cut_into_chunks() {
+        // A straight line of many points is one segment; a corner stays.
+        let line: Vec<[f32; 2]> = (0..=50)
+            .map(|i| [i as f32 * 4.0, 0.0])
+            .chain((1..=50).map(|i| [200.0, i as f32 * 4.0]))
+            .collect();
+        assert_eq!(
+            simplify(&line, 0.15),
+            [[0.0, 0.0], [200.0, 0.0], [200.0, 200.0]]
+        );
+        let chunks = stitch_chunks(&[line.clone(), line]);
+        assert_eq!(chunks.len(), 1);
+        let (segments, bounds) = &chunks[0];
+        assert_eq!(segments.len(), 4);
+        assert_eq!(segments[1], ([200.0, 0.0, 200.0, 200.0], 200.0));
+        assert_eq!(segments[2].1, 0.0, "each line from its own start");
+        assert_eq!(*bounds, [0.0, 0.0, 200.0, 200.0]);
+        // A wavy line of 201 points: more than one chunk.
+        let wavy: Vec<[f32; 2]> = (0..=200)
+            .map(|i| [i as f32 * 4.0, if i % 2 == 0 { 0.0 } else { 3.0 }])
+            .collect();
+        let chunks = stitch_chunks(&[wavy]);
+        assert_eq!(chunks.len(), 4);
+        assert!(chunks.iter().all(|(s, _)| s.len() <= STITCH_SEGMENTS));
     }
 
     #[test]
