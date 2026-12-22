@@ -1,0 +1,14 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "pocket-inseam-skirt",
+  "front": [
+    {"type": "mouth", "edge": ["skirtFront.side", "skirtFront.sideSewn", "skirtFrontElastic.side", "skirtFrontElastic.sideSewn"], "from": "pocketStart", "to": "pocketStart + pocketOpening"}
+  ],
+  "back": [],
+  "shows": ["pocketBag", "pocketBagElastic"],
+  "measures": [
+    {"name": "pocketOpening", "view": "front", "kind": "mouth"},
+    {"name": "pocketBelowWaist", "view": "front", "kind": "mouth", "below": true}
+  ]
+}

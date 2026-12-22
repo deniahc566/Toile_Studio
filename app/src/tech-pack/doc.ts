@@ -250,6 +250,10 @@ export function techPackDoc(input: DocInput): TechPackDoc {
     ]),
   });
 
+  for (const [text, pieces] of [['techPack.stitchedOn', pack.stitchedOn], ['techPack.inSeam', pack.inSeam]] as const) {
+    if (pieces.length > 0) blocks.push({ kind: 'text', text: t(text, { pieces: pieces.join(', ') }) });
+  }
+
   // A button front is not a seam: a sample room that sewed it would close the garment.
   const closures = pack.seams.filter((seam) => seam.closure);
   if (closures.length > 0) {

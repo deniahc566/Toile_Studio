@@ -31,7 +31,7 @@ use crate::piece::Piece;
 use crate::project::Project;
 use crate::template::{
     Drafted, DraftedPiece, DraftedPlace, DraftedSide, PieceDef, ResolvedOptionKind, Template,
-    size_chart, template,
+    detail, size_chart, template,
 };
 use crate::trim::TrimSpec;
 
@@ -67,6 +67,22 @@ pub(crate) const POINT_KEYS: &[&str] = &[
     "pom.standHeight",
     "pom.collarWidth",
     "pom.collarPoint",
+    "pom.neckRuffleHeight",
+    "pom.sleeveLengthRuffle",
+    "pom.sleeveRuffleSeam",
+    "pom.sleeveRuffleHeight",
+    "pom.skirtLengthRuffle",
+    "pom.ruffleSeamWidth",
+    "pom.hemRuffleHeight",
+    "pom.bodyLengthRuffle",
+    "pom.slitLength",
+    "pom.pocketWidth",
+    "pom.pocketHeight",
+    "pom.pocketFromWaist",
+    "pom.pocketFromShoulder",
+    "pom.pocketFromCenter",
+    "pom.pocketOpening",
+    "pom.pocketBelowWaist",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -94,6 +110,10 @@ pub struct TechPack {
     pub colorways: Vec<TechPackColorway>,
     pub trims: Vec<TechPackTrim>,
     pub seams: Vec<TechPackSeam>,
+    /// The pockets that are in no seam: stitched on along the outline marked for them.
+    pub stitched_on: Vec<String>,
+    /// The bags of in-seam pockets: in no seam of the list, sewn into the side seam.
+    pub in_seam: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -414,6 +434,24 @@ impl Engine {
                 .map(|p| p.name().to_owned())
                 .collect()
         };
+        // The pockets that are in no seam of the list: stitched on along the marked outline, or
+        // (an in-seam pocket) sewn into the side between the notches.
+        let (mut stitched_on, mut in_seam) = (Vec::new(), Vec::new());
+        for of in recipe.details.iter().filter_map(|d| detail(&d.id)) {
+            if of.stitched_marks().is_none() {
+                continue;
+            }
+            for (i, p) in own.pieces.iter().enumerate() {
+                let sewn = own.seams.iter().any(|s| s.a.piece == i || s.b.piece == i);
+                if of.piece_keys.contains(&p.piece) && !sewn {
+                    match of.marks_outline() {
+                        true => stitched_on.push(pieces.name(&p.key)),
+                        false => in_seam.push(pieces.name(&p.key)),
+                    }
+                }
+            }
+        }
+
         Ok(TechPack {
             name: design.name.clone(),
             template: recipe.template.clone(),
@@ -446,6 +484,8 @@ impl Engine {
                 })
                 .collect(),
             seams: seams(&pieces, &merged, own),
+            stitched_on,
+            in_seam,
         })
     }
 }

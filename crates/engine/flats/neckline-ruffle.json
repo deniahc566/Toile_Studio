@@ -1,0 +1,15 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "neckline-ruffle",
+  "front": [
+    {"type": "ruffle", "edge": "front.neckline", "piece": "frillFront", "toward": "in"}
+  ],
+  "back": [
+    {"type": "ruffle", "edge": ["back.neckline", "backYoke.neckline"], "piece": "frillBack", "toward": "in"}
+  ],
+  "shows": ["frillFront", "frillBack"],
+  "measures": [
+    {"name": "neckRuffleHeight", "view": "front", "kind": "height", "from": "front.neckline.start", "to": "front.neckline.start", "plus": "frillHeight", "shift": [-1.6, 0]}
+  ]
+}

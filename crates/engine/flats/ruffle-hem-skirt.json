@@ -1,0 +1,18 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "ruffle-hem-skirt",
+  "front": [
+    {"type": "ruffle", "edge": ["skirtFront.hem", "skirtFrontElastic.hem"], "piece": "ruffleFront", "flare": "0.35 * ruffleHeight"}
+  ],
+  "back": [
+    {"type": "ruffle", "edge": ["skirtBack.hem", "skirtBackRight.hem", "skirtBackLeft.hem", "skirtBackElastic.hem"], "piece": "ruffleBack", "flare": "0.35 * ruffleHeight"}
+  ],
+  "shows": ["ruffleFront", "ruffleBack"],
+  "replaces": ["skirtLength", "hemWidth"],
+  "measures": [
+    {"name": "skirtLengthRuffle", "view": "back", "kind": "height", "from": ["skirtBack.waist.start", "skirtBackRight.waist.start", "skirtBackElastic.waist.start"], "to": ["skirtBack.hem.end", "skirtBackRight.hem.end", "skirtBackElastic.hem.end"], "plus": "ruffleHeight", "shift": [5, 0]},
+    {"name": "ruffleSeamWidth", "view": "front", "kind": "width", "at": ["skirtFront.hem.start", "skirtFrontElastic.hem.start"], "shift": [0, -2]},
+    {"name": "hemRuffleHeight", "view": "front", "kind": "height", "from": ["skirtFront.hem.start", "skirtFrontElastic.hem.start"], "to": ["skirtFront.hem.start", "skirtFrontElastic.hem.start"], "plus": "ruffleHeight", "shift": [3, 0]}
+  ]
+}

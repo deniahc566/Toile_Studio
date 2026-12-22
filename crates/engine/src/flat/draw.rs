@@ -24,6 +24,10 @@ const ON_CENTER: f64 = 0.02;
 pub(crate) const LABEL_GAP: f64 = 3.5;
 /// How far a hem's stitching is from the edge of its hem allowance, cm.
 const HEM_STITCH_IN: f64 = 0.3;
+/// The waves of a ruffle's free edge: their length and their largest height, cm.
+const WAVE: (f64, f64) = (3.2, 0.45);
+/// How far the two sides of a slit stand apart at the bottom, cm.
+const SLIT_GAP: f64 = 1.5;
 /// The angle of a sleeve from the vertical that a flat draws, degrees.
 const SLEEVE_ANGLES: (f64, f64) = (22.0, 62.0);
 
@@ -136,6 +140,14 @@ struct Edge {
     ordered: bool,
 }
 
+struct MouthGeometry {
+    waist: Point,
+    top: Point,
+    bottom: Point,
+    length: f64,
+    below: f64,
+}
+
 struct SleeveGeometry {
     s: Point,
     a: Point,
@@ -146,6 +158,8 @@ struct SleeveGeometry {
     upper: f64,
     opening: f64,
     cuff: Option<(f64, f64, f64)>,
+    /// The height of its ruffle.
+    ruffle: Option<f64>,
 }
 
 struct View<'a> {
@@ -157,6 +171,7 @@ struct View<'a> {
     shapes: Vec<FlatShape>,
     points: Vec<Point>,
     sleeve: Option<SleeveGeometry>,
+    mouth: Option<MouthGeometry>,
 }
 
 pub(crate) fn build(input: &FlatInput) -> Result<(Vec<FlatView>, Vec<FlatMeasure>), String> {
@@ -173,6 +188,7 @@ pub(crate) fn build(input: &FlatInput) -> Result<(Vec<FlatView>, Vec<FlatMeasure
             shapes: Vec::new(),
             points: Vec::new(),
             sleeve: None,
+            mouth: None,
         };
         view.draw()?;
         built.push(view);
@@ -342,6 +358,13 @@ impl View<'_> {
             };
             out.extend(variant.iter().flat_map(|v| v.measures.iter()));
         }
+        out.retain(|m| {
+            !self
+                .input
+                .flats
+                .iter()
+                .any(|f| f.replaces.contains(&m.name))
+        });
         out
     }
 
@@ -553,7 +576,7 @@ impl View<'_> {
                 }
                 Element::Inside { from, to } => {
                     let sewn = elements.iter().any(|e| match e {
-                        Element::Band { edge, .. } => {
+                        Element::Band { edge, .. } | Element::Ruffle { edge, .. } => {
                             edge.all().iter().any(|n| from.all().contains(n))
                         }
                         Element::Line { path, .. } => path.iter().any(|item| {
@@ -587,9 +610,25 @@ impl View<'_> {
                     armhole,
                     cuff,
                     puff,
+                    ruffle,
                 } => {
                     let puff = puff.as_ref().map(|p| self.number(p)).transpose()?;
-                    self.sleeve(piece, armhole, cuff.as_deref(), puff);
+                    self.sleeve(piece, armhole, cuff.as_deref(), puff, ruffle.as_deref());
+                }
+                Element::Ruffle {
+                    edge,
+                    piece,
+                    toward,
+                    flare,
+                } => {
+                    let flare = flare.as_ref().map(|f| self.number(f)).transpose()?;
+                    self.ruffle(edge, piece, *toward, flare.unwrap_or(0.0));
+                }
+                Element::Slit { edge } => self.slit(edge),
+                Element::Pocket { piece, mirror } => self.pocket(piece, *mirror),
+                Element::Mouth { edge, from, to } => {
+                    let (from, to) = (self.number(from)?, self.number(to)?);
+                    self.mouth(edge, from, to);
                 }
                 Element::Gather {
                     edge,
@@ -670,7 +709,9 @@ impl View<'_> {
         let mut edges: Vec<&String> = Vec::new();
         for element in elements {
             match element {
-                Element::Band { edge, .. } => edges.extend(edge.all()),
+                Element::Band { edge, .. } | Element::Ruffle { edge, .. } => {
+                    edges.extend(edge.all());
+                }
                 Element::Sleeve { armhole, .. } => edges.extend(armhole.iter().flatten()),
                 Element::Line { path, .. } => {
                     for item in path {
@@ -1127,6 +1168,7 @@ impl View<'_> {
         armhole: &[Vec<String>],
         cuff: Option<&str>,
         puff: Option<f64>,
+        ruffle: Option<&str>,
     ) {
         let Some(chain) = armhole.iter().find_map(|chain| {
             chain
@@ -1175,6 +1217,15 @@ impl View<'_> {
                 .sum();
             Some((index, height, join / 2.0, join))
         });
+        let ruffle = ruffle.and_then(|key| {
+            let index = self.drafted_index(key)?;
+            let height: f64 = self
+                .pattern_edge(index, "end")?
+                .iter()
+                .map(Seg::length)
+                .sum();
+            Some((index, height))
+        });
         // The angle from the vertical at which the underarm seam has its length.
         let place = |degrees: f64| {
             let (sin, cos) = degrees.to_radians().sin_cos();
@@ -1215,7 +1266,20 @@ impl View<'_> {
             let mut area = outer.to_vec();
             area.extend(reverse(&hole));
             self.fill(&side(&area), "paper");
-            self.path(&side(&outer), "outline", false);
+            match ruffle {
+                // The end of the sleeve is a seam: the ruffle is under it.
+                Some(_) => {
+                    self.path(&side(&outer[..1]), "outline", false);
+                    self.path(&side(&outer[2..]), "outline", false);
+                }
+                None => self.path(&side(&outer), "outline", false),
+            }
+            if let Some((index, height)) = ruffle {
+                let flare = scale(normal, height * 0.3);
+                let down = scale(dir, height);
+                let far = [sub(add(a, down), flare), add(add(end, down), flare)];
+                self.frill(&[a, end], &far, index, flipped, true);
+            }
             if let Some((_, height, width, _)) = cuff {
                 let c = add(a, scale(dir, height));
                 let d = add(c, scale(normal, width));
@@ -1255,6 +1319,7 @@ impl View<'_> {
         if let Some(allowance) = hem_width
             && allowance > base + 1e-6
             && cuff.is_none()
+            && ruffle.is_none()
         {
             let rows: Vec<f64> = self
                 .input
@@ -1316,10 +1381,11 @@ impl View<'_> {
             u,
             dir,
             normal,
-            length: length + cuff.map_or(0.0, |c| c.1),
+            length: length + cuff.map_or(0.0, |c| c.1) + ruffle.map_or(0.0, |r| r.1),
             upper: underarm.x.abs(),
             opening,
             cuff: cuff.map(|c| (c.1, c.2, c.3)),
+            ruffle: ruffle.map(|r| r.1),
         });
     }
 
@@ -1412,6 +1478,242 @@ impl View<'_> {
         self.polyline(&zigzag, "detail", false);
         let other: Vec<Point> = zigzag.iter().map(|&p| flip(p)).collect();
         self.polyline(&other, "detail", false);
+    }
+
+    /// A ruffle from the seam `join` to its free edge `far` (two lines that run the same way):
+    /// the cloth, gather ticks at the seam, a wavy free edge with the stitching of its hem, and
+    /// its ends (not one on the center line).
+    fn frill(&mut self, join: &[Point], far: &[Point], index: usize, flipped: bool, ends: bool) {
+        let side = |p: Point| if flipped { flip(p) } else { p };
+        let length = |line: &[Point]| -> f64 { line.windows(2).map(|w| w[0].distance(w[1])).sum() };
+        let waves = (length(far) / WAVE.0).round().max(1.0);
+        let steps = (waves * 12.0) as u32;
+        let height = along(join, 0.5).distance(along(far, 0.5));
+        let amplitude = WAVE.1.min(height * 0.12);
+        // The free edge, and the way from it to the seam at each of its points.
+        let mut edge = Vec::new();
+        let mut up = Vec::new();
+        for k in 0..=steps {
+            let t = f64::from(k) / f64::from(steps);
+            let p = along(far, t);
+            let back = unit(sub(along(join, t), p));
+            let wave = (t * waves * std::f64::consts::TAU).sin() * amplitude;
+            edge.push(side(sub(p, scale(back, wave))));
+            up.push(if flipped { flip(back) } else { back });
+        }
+        let join: Vec<Point> = join.iter().map(|&p| side(p)).collect();
+        let mut area = join.clone();
+        area.extend(edge.iter().rev().copied());
+        self.points.extend_from_slice(&area);
+        self.shape(svg_line(&area, true), Some("paper"), None, false);
+        self.polyline(&join, "detail", false);
+        self.polyline(&edge, "outline", false);
+        let (first, last) = (join[0], join[join.len() - 1]);
+        if ends {
+            for (a, b) in [(first, edge[0]), (last, edge[edge.len() - 1])] {
+                if a.x.abs() >= ON_CENTER || b.x.abs() >= ON_CENTER {
+                    self.polyline(&[a, b], "outline", false);
+                }
+            }
+        }
+        // Gathers: long and short lines from the seam.
+        let count = (length(&join) / 1.3).floor().max(1.0) as u32;
+        let reach = (height * 0.45).min(1.8);
+        for k in 0..count {
+            let t = (f64::from(k) + 0.5) / f64::from(count);
+            let from = along(&join, t);
+            let at = (t * f64::from(steps)) as usize;
+            let towards = unit(sub(edge[at.min(edge.len() - 1)], from));
+            let reach = if k % 2 == 0 { reach } else { reach * 0.55 };
+            self.polyline(&[from, add(from, scale(towards, reach))], "detail", false);
+        }
+        let stitch = self.input.trims.iter().find_map(|t| match t.spec {
+            TrimSpec::Topstitch { offset, .. } if t.places.iter().any(|p| p.piece == index) => {
+                Some(offset / 10.0)
+            }
+            _ => None,
+        });
+        if let Some(by) = stitch {
+            let line: Vec<Point> = edge
+                .iter()
+                .zip(&up)
+                .map(|(&p, &back)| add(p, scale(back, by)))
+                .collect();
+            self.polyline(&line, "detail", true);
+        }
+    }
+
+    /// A ruffle on an edge of the body, on both sides of the center line.
+    fn ruffle(&mut self, edge: &Names, key: &str, toward: Toward, flare: f64) {
+        let (Some(found), Some(index)) = (self.first_edge(edge), self.drafted_index(key)) else {
+            return;
+        };
+        let Some(end) = self.pattern_edge(index, "end") else {
+            return;
+        };
+        let height: f64 = end.iter().map(Seg::length).sum();
+        let mut line = flatten(&found.segs);
+        if line.len() < 2 || height <= 0.0 {
+            return;
+        }
+        // From the center out.
+        let mut into = if found.ordered { 1.0 } else { -1.0 };
+        if line[0].x.abs() > line[line.len() - 1].x.abs() {
+            line.reverse();
+            into = -into;
+        }
+        let distance = into
+            * if toward == Toward::In {
+                height
+            } else {
+                -height
+            };
+        let mut far = offset(&line, distance);
+        start_at_x(&mut line, 0.0);
+        start_at_x(&mut far, 0.0);
+        let side_of = |line: &[Point]| line[line.len() - 1];
+        let (end, corner) = (side_of(&line), side_of(&far));
+        // At a slit the two ruffles are not sewn together: this one stops at the slit's edge.
+        let slit = toward == Toward::Out && self.has_slit(edge);
+        let narrow = |line: &mut Vec<Point>, by: f64| {
+            let widest = side_of(line).x.abs().max(1e-6);
+            for p in line {
+                p.x *= (widest + by) / widest;
+            }
+        };
+        narrow(&mut line, if slit { -SLIT_GAP } else { 0.0 });
+        narrow(&mut far, if slit { -SLIT_GAP - 0.5 } else { flare });
+        for flipped in [true, false] {
+            if slit {
+                let side = |p: Point| if flipped { flip(p) } else { p };
+                let gap = [end, corner, side_of(&far), side_of(&line)].map(side);
+                self.points.extend_from_slice(&gap);
+                self.shape(svg_line(&gap, true), Some("inside"), None, false);
+                self.polyline(&gap[..3], "outline", false);
+            }
+            self.frill(&line, &far, index, flipped, true);
+        }
+    }
+
+    /// True if the piece of one of these edges has a slit edge.
+    fn has_slit(&self, edges: &Names) -> bool {
+        edges.all().iter().any(|name| {
+            name.split_once('.').is_some_and(|(key, _)| {
+                self.drafted_index(key).is_some_and(|index| {
+                    self.piece_def(&self.input.drafted.pieces[index])
+                        .is_some_and(|def| def.edges.iter().any(|e| e.name == "slit"))
+                })
+            })
+        })
+    }
+
+    /// An open slit: the side stands apart at the bottom, with a bar tack at its top.
+    fn slit(&mut self, edge: &Names) {
+        let Some(edge) = self.first_edge(edge) else {
+            return;
+        };
+        let line = flatten(&edge.segs);
+        let (Some(&a), Some(&b)) = (line.first(), line.last()) else {
+            return;
+        };
+        let (top, bottom) = if a.y < b.y { (a, b) } else { (b, a) };
+        let inner = pt(bottom.x - SLIT_GAP * bottom.x.signum(), bottom.y);
+        let tack = 0.8 * top.x.signum();
+        for flipped in [false, true] {
+            let side = |p: Point| if flipped { flip(p) } else { p };
+            let gap = [top, bottom, inner].map(side);
+            self.shape(svg_line(&gap, true), Some("inside"), None, false);
+            self.polyline(&[gap[0], gap[1]], "outline", false);
+            self.polyline(&[gap[0], gap[2]], "outline", false);
+            let bar = [pt(top.x - tack, top.y), pt(top.x + tack * 0.25, top.y)].map(side);
+            self.polyline(&bar, "outline", false);
+        }
+    }
+
+    /// The internal lines of a drafted piece where this view has it (cm).
+    fn marked(&self, index: usize) -> Vec<Vec<Point>> {
+        let piece = &self.input.drafted.pieces[index];
+        // How far the view moved the piece from where the pattern has it.
+        let shift = self
+            .placed
+            .get(&index)
+            .and_then(|outline| {
+                let (name, at) = piece.points.iter().next_back()?;
+                let here = outline.point(name)?;
+                Some(sub(here, scale(sub(*at, piece.origin), 0.1)))
+            })
+            .unwrap_or(pt(0.0, 0.0));
+        piece
+            .lines
+            .iter()
+            .map(|line| {
+                line.iter()
+                    .map(|&p| add(scale(sub(p, piece.origin), 0.1), shift))
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// A pocket where the piece's internal lines mark it: the first line is its outline, the
+    /// others its stitching.
+    fn pocket(&mut self, piece: &Names, mirror: bool) {
+        let Some(index) = piece.all().iter().find_map(|k| self.drafted_index(k)) else {
+            return;
+        };
+        let lines = self.marked(index);
+        for flipped in [false, true] {
+            if flipped && !mirror {
+                break;
+            }
+            for (i, line) in lines.iter().enumerate() {
+                let side = |&p: &Point| if flipped { flip(p) } else { p };
+                let mut points: Vec<Point> = line.iter().map(side).collect();
+                if i == 0 {
+                    points.extend(points.first().copied());
+                    self.shape(svg_line(&points, true), Some("paper"), None, false);
+                    self.polyline(&points, "outline", false);
+                } else {
+                    self.polyline(&points, "detail", true);
+                }
+            }
+        }
+    }
+
+    /// The mouth of an in-seam pocket on the side `edge` as this view draws it, from and to
+    /// these lengths below its top: stitched 1 cm in, with a bar tack at each end.
+    fn mouth(&mut self, edge: &Names, from: f64, to: f64) {
+        let Some(found) = self.first_edge(edge) else {
+            return;
+        };
+        let mut line = flatten(&found.segs);
+        let total: f64 = line.windows(2).map(|w| w[0].distance(w[1])).sum();
+        if total <= 0.0 {
+            return;
+        }
+        if line[0].y > line[line.len() - 1].y {
+            line.reverse();
+        }
+        let part: Vec<Point> = (0..=16)
+            .map(|k| along(&line, (from + (to - from) * f64::from(k) / 16.0) / total))
+            .collect();
+        let inward = |p: Point| pt(p.x - p.x.signum(), p.y);
+        let stitch: Vec<Point> = part.iter().copied().map(inward).collect();
+        let (top, bottom) = (part[0], part[part.len() - 1]);
+        for flipped in [false, true] {
+            let side = |p: Point| if flipped { flip(p) } else { p };
+            let points: Vec<Point> = stitch.iter().copied().map(side).collect();
+            self.polyline(&points, "detail", true);
+            for end in [top, bottom] {
+                self.polyline(&[side(end), side(inward(end))], "outline", false);
+            }
+        }
+        self.mouth = Some(MouthGeometry {
+            waist: line[0],
+            top,
+            bottom,
+            length: to - from,
+            below: from,
+        });
     }
 
     fn free(
@@ -1524,13 +1826,38 @@ impl View<'_> {
                 };
                 (2.0 * p.x, flip(p), p)
             }
-            MeasureKind::Height { from, to } => {
+            MeasureKind::Mouth { below } => {
+                let Some(mouth) = &self.mouth else {
+                    return Ok(None);
+                };
+                let right = |p: Point| pt(p.x.abs() + 2.5, p.y);
+                let (top, bottom) = (right(mouth.top), right(mouth.bottom));
+                if *below {
+                    let beside = pt(top.x + 2.0, mouth.waist.y);
+                    (mouth.below, beside, pt(beside.x, top.y))
+                } else {
+                    (mouth.length, top, bottom)
+                }
+            }
+            MeasureKind::Value { value } => {
+                if measure.line.is_none() {
+                    return Err(format!("the measure {} has no line", measure.name));
+                }
+                (self.number(value)?, pt(0.0, 0.0), pt(0.0, 0.0))
+            }
+            MeasureKind::Height { from, to, plus } => {
                 let (Some(p), Some(q)) =
                     (self.first_anchor(from, views), self.first_anchor(to, views))
                 else {
                     return Ok(None);
                 };
-                ((q.y - p.y).abs(), right(p), pt(p.x.abs(), q.y))
+                let plus = plus.as_ref().map(|v| self.number(v)).transpose()?;
+                let plus = plus.unwrap_or(0.0);
+                (
+                    (q.y - p.y).abs() + plus,
+                    right(p),
+                    pt(p.x.abs(), q.y + plus),
+                )
             }
             MeasureKind::Straight { from, to } => {
                 let (Some(p), Some(q)) =
@@ -1583,10 +1910,8 @@ impl View<'_> {
                 let out = scale(sleeve.normal, -1.5);
                 match part {
                     SleevePart::Length => {
-                        let end = add(
-                            sleeve.a,
-                            scale(sleeve.dir, sleeve.cuff.map_or(0.0, |c| c.0)),
-                        );
+                        let below = sleeve.cuff.map_or(0.0, |c| c.0) + sleeve.ruffle.unwrap_or(0.0);
+                        let end = add(sleeve.a, scale(sleeve.dir, below));
                         (sleeve.length, add(sleeve.s, out), add(end, out))
                     }
                     SleevePart::Upper => {
@@ -1599,12 +1924,25 @@ impl View<'_> {
                         if sleeve.cuff.is_some() {
                             return Ok(None);
                         }
-                        let below = scale(sleeve.dir, 1.5);
+                        // Above the seam of a ruffle, not on its gathers.
+                        let by = if sleeve.ruffle.is_some() { -1.5 } else { 1.5 };
+                        let below = scale(sleeve.dir, by);
                         let inner = add(sleeve.a, scale(sleeve.normal, sleeve.opening));
                         (sleeve.opening, add(sleeve.a, below), add(inner, below))
                     }
                     SleevePart::CuffHeight => {
                         let Some((height, ..)) = sleeve.cuff else {
+                            return Ok(None);
+                        };
+                        let end = add(sleeve.a, scale(sleeve.dir, height));
+                        (
+                            height,
+                            add(sleeve.a, scale(out, 2.2)),
+                            add(end, scale(out, 2.2)),
+                        )
+                    }
+                    SleevePart::RuffleHeight => {
+                        let Some(height) = sleeve.ruffle else {
                             return Ok(None);
                         };
                         let end = add(sleeve.a, scale(sleeve.dir, height));
