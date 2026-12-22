@@ -142,7 +142,7 @@ export async function homeChecks(h) {
     assert.match(project.name, /\.toile$/);
     const json = JSON.parse(project.bytes.toString('utf8'));
     assert.equal(json.format, 'toile');
-    assert.equal(json.project.pieces.length, 4);
+    assert.equal(json.project.pieces.length, 6);
     assert.equal(json.project.designs[0].recipe.template, 't-shirt');
     const model = await exportFrom(page, 'Xuất', /^Xuất mô hình 3D/);
     assert.match(model.name, /\.glb$/);
@@ -550,7 +550,7 @@ export async function homeChecks(h) {
   await check('Male body (v2 ticket 16): the Model tab chooses Male (men\'s M, a chest, no under-bust), one undo step; the avatar is made in the worker and measures the chart; Simulate drapes the T-shirt on it: at rest, seams closed, no vertex inside the body, the GPU matches the CPU', async () => {
     const { context, page, problems } = await openHome({ viewport: SIZES.laptop });
     await openDesign(page, false, 'tshirt');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 20_000 });
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS_3D, { timeout: 20_000 });
     const waitForKey = (key) => page.waitForFunction(([sel, k]) => document.querySelector(sel)?.dataset.mannequin === k, [CANVAS_3D, key], { timeout: 60_000 });
     const state = () => page.evaluate(() => window.__toileAvatar.state());
     const simulation = (name) => page.evaluate((n) => window.__toileSimulation[n](), name);
