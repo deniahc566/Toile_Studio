@@ -602,8 +602,14 @@ fn the_built_in_trims_draft_in_every_size_and_sleeve() {
             .draft(&toile_avatar::Measurements::DEFAULT, &Default::default())
             .unwrap();
         let hems = drafted.trims.iter().find(|t| t.key == "hemStitch").unwrap();
-        // A cuff has no stitched hem (v2 ticket 07).
-        let sleeves = if ["sleeve-sleeveless", "sleeve-cuff"].contains(&detail.id.as_str()) {
+        // A cuff has no stitched hem (v2 ticket 07), and the hem of a ruffle sleeve is the seam
+        // of its ruffle, which has its own stitch (v2 ticket 18).
+        let plain = ["sleeve-sleeveless", "sleeve-cuff", "sleeve-ruffle"];
+        if detail.id == "sleeve-ruffle" {
+            let ruffle = drafted.trims.iter().find(|t| t.key == "flounceStitch");
+            assert_eq!(ruffle.unwrap().places.len(), 2);
+        }
+        let sleeves = if plain.contains(&detail.id.as_str()) {
             0
         } else {
             2
