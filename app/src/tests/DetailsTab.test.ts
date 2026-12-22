@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { toasts } from '@toile/ui';
-import { addDesign, shownDesign } from '../design/design.js';
+import { addDesign, setDetail, setDetailOption, shownDesign } from '../design/design.js';
 import { EngineStore } from '../engine.svelte.js';
 import { designDetails, designTemplates, sizeCharts } from '../generated/toile_web.js';
 import { setLocale } from '../i18n/i18n.svelte.js';
@@ -76,6 +76,16 @@ describe('the Details tab (v2 ticket 05)', () => {
   it('a project without a design says what to do; a design that was edited cannot change its details', async () => {
     await setup(false);
     expect(screen.getByText('Open a design made from a template. Then you can add details to it.')).toBeTruthy();
+  });
+
+  it("an option of a detail is set and kept: the boat neck's depth", async () => {
+    const { engine } = await setup();
+    const design = () => shownDesign(engine.snapshot!.project!.designs)!;
+    engine.dispatch(setDetail(design(), 'neckline', 'neckline-boat'));
+    expect(attach(engine, 'neckline').options.find((o) => o.name === 'neckDepth')).toMatchObject({ kind: 'number', value: 3.5, min: 1.5, max: 7, set: false });
+    expect(engine.dispatch(setDetailOption(design(), 'neckline', 'neckDepth', 5))).toBe(true);
+    expect(attach(engine, 'neckline').options.find((o) => o.name === 'neckDepth')).toMatchObject({ value: 5, set: true });
+    expect(engine.snapshot!.undo).toBe('undo.changeDetailOption');
   });
 
   it('every detail has its text in both languages', () => {

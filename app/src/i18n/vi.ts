@@ -121,6 +121,7 @@ export const vi: Record<MessageKey, string> = {
   'toolbar.design': 'Thiết kế',
   'toolbar.selectedPieces': '{count} chi tiết',
   'toolbar.deselect': 'Bỏ chọn',
+  'toolbar.more': 'Thêm',
   'toolbar.mixedFabrics': 'Nhiều loại vải',
   'viewMode.label': 'Hiển thị',
   'viewMode.3d': '3D',

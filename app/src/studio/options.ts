@@ -45,15 +45,17 @@ export function designOptions(host: OptionsHost, design: DesignSnapshot): Toolba
   // The options of the details come after the template's (v2 ticket 05).
   const detail = detailOptions(design).map(({ attach, option }) => ({
     option,
+    more: true,
     id: `detail:${attach}:${option.name}`,
     set: (value: OptionValue | null) => setDetailOption(design, attach, option.name, value),
   }));
-  for (const { option, id, set } of [...own, ...detail]) {
+  for (const { option, id, set, more } of [...own.map((o) => ({ ...o, more: false })), ...detail]) {
     const label = templateText(`designOption.${option.name}`);
     if (option.kind === 'choice') {
       options.push({
         kind: 'choice',
         id,
+        more,
         label,
         value: option.value,
         items: option.choices.map((c) => ({ value: c, label: templateText(`designChoice.${option.name}.${c}`) })),
@@ -65,6 +67,7 @@ export function designOptions(host: OptionsHost, design: DesignSnapshot): Toolba
       options.push({
         kind: 'number',
         id,
+        more,
         label,
         value: option.value,
         unit: 'cm',

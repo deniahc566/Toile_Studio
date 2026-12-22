@@ -120,6 +120,7 @@ export const en = {
   'toolbar.design': 'Design',
   'toolbar.selectedPieces': '{count} pieces',
   'toolbar.deselect': 'Clear the selection',
+  'toolbar.more': 'More',
   'toolbar.mixedFabrics': 'Different fabrics',
   'viewMode.label': 'Show',
   'viewMode.3d': '3D',
