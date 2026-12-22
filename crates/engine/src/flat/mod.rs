@@ -41,9 +41,6 @@
 //! - `line`: a free path, which can take edges of the pattern.
 //! - `button`: one button, if the design has the trim `trim`.
 
-// Until the tech pack reads it (the next step).
-#![allow(dead_code, unused_imports)]
-
 mod draw;
 mod geom;
 
@@ -58,8 +55,9 @@ use serde::{Deserialize, Deserializer};
 
 use crate::template::Expr;
 
-pub(crate) use draw::{FlatInput, FlatLogo, FlatTrim, build};
-pub use draw::{FlatMeasure, FlatShape, FlatView};
+pub(crate) use draw::{FlatInput, FlatLogo, FlatMeasure, FlatTrim, build};
+pub use draw::{FlatShape, FlatView};
+pub(crate) use geom::Seg;
 
 /// The `format` of a flat file.
 pub const FLAT_FORMAT: &str = "toile-flat";
@@ -201,9 +199,12 @@ pub(crate) struct Flat {
     /// Template pieces that an element of this file stands for without naming them (a
     /// neckband that a `band` draws), and pieces that do not show from outside (a facing):
     /// together with the pieces of the elements, every cut piece is listed.
+    // Only the test that every piece is in the flat reads these two.
     #[serde(default)]
+    #[cfg_attr(not(test), allow(dead_code))]
     pub shows: Vec<String>,
     #[serde(default)]
+    #[cfg_attr(not(test), allow(dead_code))]
     pub hidden: Vec<String>,
 }
 

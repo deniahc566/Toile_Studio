@@ -54,6 +54,7 @@ pub mod redo;
 pub mod sample;
 mod seam;
 mod snapshot;
+mod tech_pack;
 pub mod template;
 mod trim;
 
@@ -76,6 +77,7 @@ pub use fabric::{
     BendingFrom, DEFAULT_PRESET, Fabric, FabricPreset, FabricProperties, FabricSnapshot, PRESETS,
     preset,
 };
+pub use flat::{FlatShape, FlatView};
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
 pub use id::{
@@ -119,6 +121,11 @@ pub use seam::{
 pub use snapshot::{
     GrainlineSnapshot, InternalLineSnapshot, NotchSnapshot, PieceSnapshot, PointSnapshot,
     ProjectSnapshot, SegmentSnapshot, Snapshot,
+};
+pub use tech_pack::{
+    TechPack, TechPackColorway, TechPackEdge, TechPackError, TechPackFabric, TechPackLogo,
+    TechPackLook, TechPackMeasure, TechPackOption, TechPackPiece, TechPackPrint, TechPackSeam,
+    TechPackSide, TechPackTrim,
 };
 pub use toile_avatar::Measurements;
 pub use trim::{
