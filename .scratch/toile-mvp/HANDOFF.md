@@ -1,4 +1,4 @@
-# Hand-off: Toile MVP (2026-12-17, updated after tickets 41, 39 and 42)
+# Hand-off: Toile MVP (2026-12-17, updated after tickets 41, 39 and 42; v2 state 2026-12-20)
 
 **Pivot (2026-12-20):** Toile is now "Canva for clothing design": templates, details, a live 3D body, a sewable pattern and mockups. Read `docs/product-v2.md` and the v2 tickets in `.scratch/toile-v2/issues/` first. The MVP below is the engine under v2; its editor becomes the Advanced layer. The "Order of work" below is replaced by the v2 order.
 
@@ -61,7 +61,7 @@ The new design-system artifact "Toile" is slug `501ce70c-32e1-4584-b617-75670886
 
 ## Order of work (v2, 2026-12-20)
 
-1. Stopped mid-work on 2026-12-20 (to change model and effort); unfinished, unchecked work is on `wip/v2-01` (template format, evaluator, T-shirt, size chart: about 3 900 lines), `wip/v2-03` (new home and editor: about 2 700 lines) and `wip/v2-11` (fabric looks, prints, logos, glTF textures: about 4 600 lines). Each is based on 7a807f8. Continue each from its branch: read its ticket and `git diff 7a807f8..wip/v2-NN`.
+1. Done on 2026-12-20 (third session), on branch `claude/sweet-knuth-dx4ipx`, PR #11 (not merged to `main` yet): v2 **01** (templates, T-shirt, designs; file version 14), **03** (home and design editor; the MVP window is `#/advanced`) and **11** (fabric looks, prints, logos, colorways; file version **15**). The `wip/v2-*` branches are merged and can be deleted. Started on the same day: **02** (body; file version 16 if it changes the file), **04** (live cloth), **09** (pattern PDF). Next: **05** (details; file version 17), then 16 after 02.
 2. After 01: 02, 04, 05, 09; then 16 (the male body, after 02; decided 2026-12-20), 06, 07, 08, 10, 12, 13, 14, 15 as their blockers merge.
 3. MVP 22 with the user (iPad, iPadOS 17.5.1): 40 and 41 are live.
 4. Review with the user: the glossary rows added in ticket 39.
@@ -69,6 +69,13 @@ The new design-system artifact "Toile" is slug `501ce70c-32e1-4584-b617-75670886
 The MVP gap tickets 27, 48–52, 54, 56, 58 are parked; 53, 55, 57, 59, 60 are replaced by v2 tickets.
 
 Run at most **3 agents at a time**. The machine has 4 CPUs; 4 agents crashed Chromium.
+
+## v2 follow-ups (from the agents' Results, 2026-12-20)
+
+- 01: the T-shirt has no neckband or facing and no notches (05 can add them); the seams list flags the sleeve cap ease as "Δ 3.9 mm" (`SEAM_TOLERANCE` is 3 mm: a seam with planned ease should not be flagged); the design toolbar scrolls its six T-shirt options out of view at 1366 px (fold them: 08 or a small fix); 21 of 32 size values and the default mannequin's neck, shoulder, back length and arm length are assumed, and the sources were read only in search summaries: a pattern maker should check them (ticket 01's Result has the list).
+- 03: the new glossary rows ("Terms added for v2 ticket 03") have no checked source: review with the user.
+- 11: prints and logos are not drawn in the 2D pattern; a logo is placed with number fields (drag: 08); a print's transparent parts are opaque in glTF; images live in the project file, so 15.6 MB of images make each autosave 105–220 ms; colorways are on the project (move to the design: 12); the first load grew by 66 KB gzip; on a flat piece seen from the front, poplin and satin differ mostly in brightness.
+- Merge of 01 and 11: a design's remake now keeps a piece's print (test `a_remake_keeps_the_print_and_the_logo_of_a_piece`).
 
 ## Model and effort (decided with the user, 2026-12-20)
 
@@ -95,7 +102,7 @@ Ways of working that save time and tokens:
 
 - **Tickets** are files in `.scratch/toile-mvp/issues/NN-*.md`. Each has acceptance boxes, a Status and a Result section with numbers. Agents tick boxes and say plainly what is not met.
 - **Agents** work in git worktrees (`.claude/worktrees/agent-*`) and commit on their branch, without pushing. Before a merge, review the diff (treat agent reports as unchecked). Then:
-  1. Merge into `main`.
+  1. Merge into `main` (a cloud session pushes only to its own `claude/…` branch: merge there, push, and keep one PR to `main` open; the user merges it).
   2. Run the full check.
   3. Push.
   4. Remove the worktree: `git worktree unlock`, `git worktree remove --force`, `git branch -d`.
