@@ -685,7 +685,7 @@ fn a_design_saves_its_recipe_and_opens_again() {
         saved["recipe"],
         json!({
             "template": "t-shirt",
-            "templateVersion": 2,
+            "templateVersion": 3,
             "size": { "type": "chart", "chart": "vn-women", "size": "M" },
             "options": { "fit": "loose", "length": 62.0 },
             "details": [{ "id": "neckline-round" }, { "id": "sleeve-short" }],

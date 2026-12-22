@@ -2,7 +2,7 @@
   "format": "toile-template",
   "formatVersion": 1,
   "id": "t-shirt",
-  "version": 2,
+  "version": 3,
   "fabric": "cotton-jersey",
   "sources": {
     "thuvientrithuc": {
@@ -91,9 +91,9 @@
       "source": { "ref": "binhthuy", "note": "the armhole 0,5 cm in from the straight line at its middle" }
     },
     { "name": "Hs", "x": "hemWidth", "y": "length", "source": { "ref": "thietkerap", "note": "ngang mông at the hem" } },
-    { "name": "Hc", "x": 0, "y": "length", "source": { "ref": "thuvientrithuc", "note": "dài áo on the centre line" } },
+    { "name": "Hc", "x": 0, "y": "length", "source": { "ref": "thuvientrithuc", "note": "dài áo on the center line" } },
     { "name": "Cb", "x": 0, "y": "backNeckDepth", "source": "assumed" },
-    { "name": "Cf", "x": 0, "y": "frontNeckDepth", "source": { "ref": "thuvientrithuc", "note": "hạ cổ trước on the centre line" } },
+    { "name": "Cf", "x": 0, "y": "frontNeckDepth", "source": { "ref": "thuvientrithuc", "note": "hạ cổ trước on the center line" } },
     { "name": "T", "x": 0, "y": 0, "source": { "ref": "xuongmaychipi", "note": "A, the top of the sleeve" } },
     { "name": "Er", "x": "sleeveHalfWidth", "y": "capHeight", "source": { "ref": "xuongmaychipi", "note": "B, the underarm point" } },
     { "name": "El", "x": "-sleeveHalfWidth", "y": "capHeight", "source": { "ref": "xuongmaychipi", "note": "B on the other side" } }
@@ -129,7 +129,7 @@
         "Hc",
         { "point": "Cf", "curve": { "start": 0, "end": "shoulderAngle - 90", "source": { "ref": "assumed", "note": "at right angles to the fold and to the shoulder" } } }
       ],
-      "edges": { "shoulder": ["N", "S"], "armhole": ["S", "U"], "side": ["U", "Hs"], "hem": ["Hs", "Hc"], "neckline": ["Cf", "N"] },
+      "edges": { "shoulder": ["N", "S"], "armhole": ["S", "U"], "side": ["U", "Hs"], "hem": ["Hs", "Hc"], "neckline": ["Cf", "N"], "center": ["Hc", "Cf"] },
       "fold": ["Hc", "Cf"],
       "allowance": 1,
       "edgeAllowances": { "hem": 2 },
@@ -139,6 +139,18 @@
   "seams": [
     { "a": "front.shoulder", "b": { "edge": "back.shoulder", "mirrored": true } },
     { "a": "front.side", "b": { "edge": "back.side", "mirrored": true } }
+  ],
+  "trims": [
+    {
+      "key": "frontButtons", "kind": "buttons", "on": ["front.center"], "start": false,
+      "size": 1.4, "count": 5, "first": 2.5, "last": 12,
+      "source": { "ref": "assumed", "note": "a button row on the center front, as a Henley shirt has" }
+    },
+    {
+      "key": "hemStitch", "kind": "topstitch", "on": ["front.hem", "back.hem"], "start": false,
+      "offset": 1.7, "rows": 2,
+      "source": { "ref": "assumed", "note": "a twin needle near the fold of the 2 cm hem" }
+    }
   ],
   "attach": [
     {

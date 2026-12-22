@@ -75,6 +75,8 @@ export type ImageId = number;
 export type PrintId = number;
 export type LogoId = number;
 export type ColorwayId = number;
+/** The ID of a trim (v2 ticket 17). */
+export type TrimId = number;
 
 /** A stable pleat ID (ticket 47), from the same counter. */
 export type PleatId = number;
@@ -258,6 +260,14 @@ export type Command =
   | { type: "setColorway"; colorway: ColorwayId }
   /** Delete a colorway; if it is active, its neighbor becomes active. */
   | { type: "deleteColorway"; colorway: ColorwayId }
+  /** Add a trim on edges of pieces (v2 ticket 17): buttons, a zipper or topstitch. color null: the color that goes with the fabric. A trim does not detach a design. One undo step. */
+  | { type: "addTrim"; places: EdgeSpan[]; spec: TrimSpec; color?: string | null }
+  /** New values and a color for a trim (its kind stays). One undo step. */
+  | { type: "setTrim"; trim: TrimId; spec: TrimSpec; color?: string | null }
+  /** Delete trims; one that the design's template declares stays off. */
+  | { type: "deleteTrims"; trims: TrimId[] }
+  /** Turn a trim that the design's template or details declare (`key`) on or off. */
+  | { type: "setDesignTrim"; design: DesignId; key: string; on: boolean }
   /** A drag: the next edits are live, and commitGesture makes them one undo step. cancelGesture puts the project back. */
   | { type: "beginGesture" }
   | { type: "commitGesture" }
@@ -302,6 +312,32 @@ export interface ProjectSnapshot {
   logos: LogoSnapshot[];
   /** The colorways (v2 ticket 11): none, or one is active. */
   colorways: ColorwaySnapshot[];
+  /** The trims (v2 ticket 17), in the order they were made. */
+  trims: TrimSnapshot[];
+}
+
+/** The values of a trim (v2 ticket 17), mm. */
+export type TrimSpec =
+  /** A row of round buttons: `size` across, from `first` to `last` mm from the ends of each edge, `offset` mm into the piece. */
+  | { kind: "buttons"; size: number; row: { count: number } | { spacing: number }; first: number; last: number; offset: number }
+  /** A zipper from the top of each edge, `length` mm down (or the whole edge if it is shorter). */
+  | { kind: "zip"; length: number; invisible: boolean }
+  /** One or two rows of stitches, the first `offset` mm into the piece. */
+  | { kind: "topstitch"; offset: number; rows: number };
+
+/** A trim of the project (v2 ticket 17). */
+export interface TrimSnapshot {
+  id: TrimId;
+  spec: TrimSpec;
+  /** The color the user set, or null. */
+  color: string | null;
+  /** The color it shows. */
+  shownColor: string;
+  /** The key that the design's template gives it, or null for a trim the user added. */
+  key: string | null;
+  pieces: PieceId[];
+  /** Buttons: how many; zipper: how many; topstitch: rows. */
+  count: number;
 }
 
 /** An uploaded image (v2 ticket 11). Its file: Engine.imageBytes(id). */

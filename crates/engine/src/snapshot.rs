@@ -47,6 +47,8 @@ pub struct ProjectSnapshot {
     pub logos: Vec<crate::print::LogoSnapshot>,
     /// The colorways, in the order they were added (v2 ticket 11); none, or one is active.
     pub colorways: Vec<crate::colorway::ColorwaySnapshot>,
+    /// The trims, in the order they were made (v2 ticket 17).
+    pub trims: Vec<crate::trim::TrimSnapshot>,
 }
 
 /// One piece as the pieces list and the inspector show it. Lengths in mm, area in mm².

@@ -3,7 +3,7 @@ use std::fmt;
 use crate::allowance::MAX_ALLOWANCE;
 use crate::id::{
     ColorwayId, DartId, FabricId, ImageId, InternalLineId, LogoId, NotchId, PieceId, PleatId,
-    PointId, PrintId, SeamId,
+    PointId, PrintId, SeamId, TrimId,
 };
 use crate::mesh_edge::{MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 use crate::message::Message;
@@ -134,6 +134,12 @@ pub enum CommandError {
     ColorwayNotFound(ColorwayId),
     /// A number of a print or a logo out of its range.
     PrintValueNotValid(crate::print::PrintValue),
+    // Trims (v2 ticket 17, trim.rs).
+    TrimNotFound(TrimId),
+    /// The design's template and details declare no trim with this key.
+    DesignTrimNotValid(String),
+    /// A value of a trim out of its range.
+    TrimValueNotValid(crate::trim::TrimValue),
 }
 
 /// The longest piece name, in characters.
@@ -208,6 +214,9 @@ pub const KEYS: &[&str] = &[
     "error.logoNotFound",
     "error.colorwayNotFound",
     "error.printValueNotValid",
+    "error.trimNotFound",
+    "error.designTrimNotValid",
+    "error.trimValueNotValid",
 ];
 
 impl CommandError {
@@ -344,6 +353,18 @@ impl CommandError {
             Self::PrintValueNotValid(value) => {
                 let ([min, max], unit) = value.range();
                 Message::new("error.printValueNotValid")
+                    .key("value", value.key())
+                    .number("min", min)
+                    .number("max", max)
+                    .text("unit", unit.to_owned())
+            }
+            Self::TrimNotFound(trim) => id("error.trimNotFound", "trim", trim.0),
+            Self::DesignTrimNotValid(key) => {
+                Message::new("error.designTrimNotValid").text("trim", key.clone())
+            }
+            Self::TrimValueNotValid(value) => {
+                let ([min, max], unit) = value.range();
+                Message::new("error.trimValueNotValid")
                     .key("value", value.key())
                     .number("min", min)
                     .number("max", max)

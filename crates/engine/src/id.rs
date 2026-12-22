@@ -69,6 +69,11 @@ pub struct LogoId(pub u64);
 #[serde(transparent)]
 pub struct ColorwayId(pub u64);
 
+/// The ID of a trim of the project (v2 ticket 17). Wire format: a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct TrimId(pub u64);
+
 /// Gives new IDs: one counter for all kinds, so an ID is unique in the session. The engine keeps
 /// it outside the project and the undo history, so undo does not make an ID free again.
 #[derive(Debug, Clone)]
@@ -139,6 +144,10 @@ impl IdSource {
 
     pub(crate) fn colorway(&mut self) -> ColorwayId {
         ColorwayId(self.take())
+    }
+
+    pub(crate) fn trim(&mut self) -> TrimId {
+        TrimId(self.take())
     }
 
     /// The ID that the next `piece()`, `point()`, `seam()`, `line()`, `notch()`, `fabric()`,

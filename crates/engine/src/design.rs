@@ -63,15 +63,16 @@ use crate::command::Command;
 use crate::error::CommandError;
 use crate::fabric::Fabric;
 use crate::geometry::{Point, Rect};
-use crate::id::{DesignId, FabricId, IdSource, PieceId, PointId, SeamId};
+use crate::id::{DesignId, FabricId, IdSource, PieceId, PointId, SeamId, TrimId};
 use crate::piece::{Piece, clean_name};
 use crate::placement::Placement;
 use crate::project::Project;
 use crate::seam::{EdgeSpan, Seam, SeamEase, is_false};
 use crate::template::{
-    Detail, Drafted, OptionValue, ResolvedOption, Template, TemplateErrorKind, detail, offered,
-    size_chart, template,
+    Detail, Drafted, DraftedPlace, OptionValue, ResolvedOption, Template, TemplateErrorKind,
+    detail, offered, size_chart, template,
 };
+use crate::trim::Trim;
 use crate::{Engine, Snapshot};
 
 /// The room between the pieces already in the project and a new design's pieces, mm.
@@ -122,6 +123,10 @@ pub struct Recipe {
     /// The fabric of the project that the design's pieces get.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fabric: Option<FabricId>,
+    /// Which declared trims are on or off (v2 ticket 17, file version 18): a key not here takes
+    /// the template's `start`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub trims: BTreeMap<String, bool>,
 }
 
 /// A detail on a design (v2 ticket 05): its id (`template::details`) and the options that differ
@@ -189,6 +194,9 @@ pub struct DesignSnapshot {
     /// The template's attach points with the detail on each and the details that fit (v2
     /// ticket 05; empty for a detached design).
     pub attach: Vec<AttachSnapshot>,
+    /// The trims that the template and the details declare (v2 ticket 17; empty for a detached
+    /// design).
+    pub trims: Vec<DesignTrimSnapshot>,
     pub fabric: Option<FabricId>,
     /// True if a change of the recipe makes the pieces again; false: detached.
     pub live: bool,
@@ -211,6 +219,16 @@ pub struct AttachSnapshot {
     pub offered: Vec<String>,
     /// The options of the detail on it.
     pub options: Vec<ResolvedOption>,
+}
+
+/// A declared trim of a design (v2 ticket 17). Wire format: `{ "key": "frontButtons", "kind":
+/// "buttons", "on": false }`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesignTrimSnapshot {
+    pub key: String,
+    pub kind: String,
+    pub on: bool,
 }
 
 impl Design {
@@ -354,6 +372,10 @@ impl Project {
                 self.make_design(index, &previous, Some(&option), ids)?;
                 Ok(Some("undo.changeDetailOption"))
             }
+            Command::SetDesignTrim { design, key, on } => {
+                let index = self.live_design(design)?;
+                self.set_design_trim(index, &key, on, ids)
+            }
             other => unreachable!("not a design command: {other:?}"),
         }
     }
@@ -424,6 +446,7 @@ impl Project {
                     })
                     .collect(),
                 fabric,
+                trims: BTreeMap::new(),
             }),
             detached: false,
             pieces: Vec::new(),
@@ -499,24 +522,26 @@ impl Project {
             .position(|p| old_ids.contains(&p.id()))
             .unwrap_or(self.pieces.len());
 
-        // Where the recipe before this change put each piece: a piece still there was not moved
-        // by the user, so it takes the template's new placement.
-        let defaults: BTreeMap<String, Option<Placement>> = if old_pieces.is_empty() {
-            BTreeMap::new()
-        } else {
-            previous
-                .size
-                .measurements()
-                .and_then(|measurements| draft_recipe(previous, &measurements))
-                .map(|drafted| {
-                    drafted
-                        .pieces
-                        .into_iter()
-                        .map(|p| (p.key, p.placement))
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
+        // The garment of the recipe before this change (none for a new design).
+        let before = (!old_pieces.is_empty())
+            .then(|| {
+                previous
+                    .size
+                    .measurements()
+                    .and_then(|measurements| draft_recipe(previous, &measurements))
+                    .ok()
+            })
+            .flatten();
+        // Where it put each piece: a piece still there was not moved by the user, so it takes
+        // the template's new placement.
+        let defaults: BTreeMap<String, Option<Placement>> = before
+            .iter()
+            .flat_map(|drafted| &drafted.pieces)
+            .map(|p| (p.key.clone(), p.placement.clone()))
+            .collect();
+        // The user's trims on the old pieces, by the template names of their points (the new
+        // pieces have new point IDs).
+        let named = self.named_places(&old_pieces, before.as_ref());
 
         let mut pieces = Vec::with_capacity(drafted.pieces.len());
         let mut point_ids: Vec<Vec<PointId>> = Vec::with_capacity(drafted.pieces.len());
@@ -589,6 +614,18 @@ impl Project {
         }
         self.check_seams()
             .map_err(|error| template_failed(&format!("seams: {error}")))?;
+        let remade = Remade {
+            drafted: &drafted,
+            pieces: &new_ids,
+            points: &point_ids,
+        };
+        let on = self.designs[index]
+            .recipe
+            .as_ref()
+            .expect("a live design")
+            .trims
+            .clone();
+        self.follow_trims(&old_ids, &named, &remade, &on, ids);
 
         let design = &mut self.designs[index];
         design.pieces = drafted
@@ -677,9 +714,9 @@ impl Project {
             .iter()
             .map(|design| {
                 let recipe = design.recipe.as_ref();
-                let (options, attach) = match (design.is_live(), recipe) {
+                let (options, attach, trims) = match (design.is_live(), recipe) {
                     (true, Some(recipe)) => resolved_options(recipe).unwrap_or_default(),
-                    _ => (Vec::new(), Vec::new()),
+                    _ => (Vec::new(), Vec::new(), Vec::new()),
                 };
                 DesignSnapshot {
                     id: design.id,
@@ -689,6 +726,7 @@ impl Project {
                     size: recipe.map(|r| r.size.clone()),
                     options,
                     attach,
+                    trims,
                     fabric: recipe.and_then(|r| r.fabric),
                     live: design.is_live(),
                     pieces: design.pieces.iter().map(|dp| dp.piece).collect(),
@@ -827,6 +865,206 @@ impl Engine {
     }
 }
 
+/// A place of a trim on a design's piece by the template names of its two points.
+struct NamedPlace {
+    piece: String,
+    from: String,
+    to: String,
+    mirrored: bool,
+}
+
+/// The pieces a remake made, in the order of the drafted pieces.
+struct Remade<'a> {
+    drafted: &'a Drafted,
+    pieces: &'a [PieceId],
+    points: &'a [Vec<PointId>],
+}
+
+impl Remade<'_> {
+    /// The span of a drafted place on the new pieces.
+    fn span(&self, place: &DraftedPlace) -> EdgeSpan {
+        EdgeSpan {
+            piece: self.pieces[place.piece],
+            from: self.points[place.piece][place.from],
+            to: self.points[place.piece][place.to],
+            mirrored: place.mirrored,
+        }
+    }
+
+    fn named(&self, place: &NamedPlace) -> Option<EdgeSpan> {
+        let i = self
+            .drafted
+            .pieces
+            .iter()
+            .position(|p| p.key == place.piece)?;
+        let points = &self.drafted.pieces[i].points;
+        let point = |name: &str| points.iter().position(|(n, _)| n == name);
+        Some(self.span(&DraftedPlace {
+            piece: i,
+            from: point(&place.from)?,
+            to: point(&place.to)?,
+            mirrored: place.mirrored,
+        }))
+    }
+}
+
+impl Project {
+    /// The places of the trims on the old pieces of a design, by trim.
+    fn named_places(
+        &self,
+        old_pieces: &BTreeMap<String, Arc<Piece>>,
+        before: Option<&Drafted>,
+    ) -> BTreeMap<TrimId, Vec<NamedPlace>> {
+        let Some(before) = before else {
+            return BTreeMap::new();
+        };
+        let name = |key: &str, piece: &Piece, point: PointId| -> Option<String> {
+            let drafted = before.pieces.iter().find(|p| p.key == key)?;
+            let index = piece.outline().iter().position(|s| s.start == point)?;
+            drafted.points.get(index).map(|(name, _)| name.clone())
+        };
+        self.trims
+            .iter()
+            .map(|trim| {
+                let places = trim
+                    .places
+                    .iter()
+                    .filter_map(|place| {
+                        let (key, piece) =
+                            old_pieces.iter().find(|(_, p)| p.id() == place.piece)?;
+                        Some(NamedPlace {
+                            piece: key.clone(),
+                            from: name(key, piece, place.from)?,
+                            to: name(key, piece, place.to)?,
+                            mirrored: place.mirrored,
+                        })
+                    })
+                    .collect();
+                (trim.id, places)
+            })
+            .collect()
+    }
+
+    /// After a design made its pieces again (or for a new design): its declared trims that are
+    /// on go on the new pieces (with the values the trim had), those that are off or declared no
+    /// more go, and the user's own trims follow their edges by the point names.
+    fn follow_trims(
+        &mut self,
+        old_ids: &BTreeSet<PieceId>,
+        named: &BTreeMap<TrimId, Vec<NamedPlace>>,
+        remade: &Remade<'_>,
+        on: &BTreeMap<String, bool>,
+        ids: &mut IdSource,
+    ) {
+        let mut wanted: Vec<(&str, Vec<EdgeSpan>)> = remade
+            .drafted
+            .trims
+            .iter()
+            .filter(|t| on.get(&t.key).copied().unwrap_or(t.start))
+            .map(|t| {
+                (
+                    t.key.as_str(),
+                    t.places.iter().map(|p| remade.span(p)).collect(),
+                )
+            })
+            .collect();
+        self.trims.retain_mut(|trim| {
+            // A trim of this design: it was on its old pieces.
+            if !trim.places.iter().any(|p| old_ids.contains(&p.piece)) {
+                return true;
+            }
+            match &trim.key {
+                Some(key) => match wanted.iter().position(|(k, _)| *k == key.as_str()) {
+                    Some(i) => {
+                        trim.places = wanted.remove(i).1;
+                        true
+                    }
+                    None => false,
+                },
+                None => {
+                    trim.places = named
+                        .get(&trim.id)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|p| remade.named(p))
+                        .collect();
+                    !trim.places.is_empty()
+                }
+            }
+        });
+        for (key, places) in wanted {
+            let declared = remade.drafted.trims.iter().find(|t| t.key == key);
+            let Some(declared) = declared.filter(|_| !places.is_empty()) else {
+                continue;
+            };
+            self.trims.push(Trim {
+                id: ids.trim(),
+                spec: declared.spec,
+                places,
+                color: None,
+                key: Some(declared.key.clone()),
+            });
+        }
+    }
+
+    /// `SetDesignTrim`: the trim goes on or off; the design's pieces stay.
+    fn set_design_trim(
+        &mut self,
+        index: usize,
+        key: &str,
+        on: bool,
+        ids: &mut IdSource,
+    ) -> Result<Option<&'static str>, CommandError> {
+        let recipe = self.designs[index].recipe.as_ref().expect("a live design");
+        let measurements = recipe.size.measurements()?;
+        let drafted = draft_recipe(recipe, &measurements)?;
+        let declared = drafted
+            .trims
+            .iter()
+            .find(|t| t.key == key)
+            .ok_or_else(|| CommandError::DesignTrimNotValid(key.to_owned()))?;
+        if recipe.trims.get(key).copied().unwrap_or(declared.start) == on {
+            return Ok(None);
+        }
+        // The design's pieces by the drafted pieces' keys: a live design's outlines are the
+        // drafted ones, point for point.
+        let pieces = &self.designs[index].pieces;
+        let span = |place: &DraftedPlace| -> Option<EdgeSpan> {
+            let key = &drafted.pieces[place.piece].key;
+            let id = pieces.iter().find(|p| p.key.as_ref() == Some(key))?.piece;
+            let outline = self.pieces.iter().find(|p| p.id() == id)?.outline();
+            Some(EdgeSpan {
+                piece: id,
+                from: outline.get(place.from)?.start,
+                to: outline.get(place.to)?.start,
+                mirrored: place.mirrored,
+            })
+        };
+        let places: Vec<EdgeSpan> = declared.places.iter().filter_map(span).collect();
+        let spec = declared.spec;
+        let ours: BTreeSet<PieceId> = pieces.iter().map(|p| p.piece).collect();
+        self.trims.retain(|t| {
+            t.key.as_deref() != Some(key) || !t.places.iter().any(|p| ours.contains(&p.piece))
+        });
+        if on && !places.is_empty() {
+            self.trims.push(Trim {
+                id: ids.trim(),
+                spec,
+                places,
+                color: None,
+                key: Some(key.to_owned()),
+            });
+        }
+        let recipe = self.designs[index].recipe.as_mut().expect("a live design");
+        recipe.trims.insert(key.to_owned(), on);
+        Ok(Some(if on {
+            "undo.addTrim"
+        } else {
+            "undo.removeTrim"
+        }))
+    }
+}
+
 fn detail_def(id: &str) -> Option<&'static Detail> {
     detail(id)
 }
@@ -915,7 +1153,13 @@ pub(crate) fn draft(
 
 /// The options of a recipe as the Design panel shows them: the template's, and for each attach
 /// point its detail's options and the details that fit.
-fn resolved_options(recipe: &Recipe) -> Option<(Vec<ResolvedOption>, Vec<AttachSnapshot>)> {
+fn resolved_options(
+    recipe: &Recipe,
+) -> Option<(
+    Vec<ResolvedOption>,
+    Vec<AttachSnapshot>,
+    Vec<DesignTrimSnapshot>,
+)> {
     let base = template(&recipe.template)?;
     let measurements = recipe.size.measurements().ok()?;
     let merged = merged_template(base, recipe).ok()?;
@@ -952,7 +1196,16 @@ fn resolved_options(recipe: &Recipe) -> Option<(Vec<ResolvedOption>, Vec<AttachS
             }
         })
         .collect();
-    Some((own, attach))
+    let trims = drafted
+        .trims
+        .iter()
+        .map(|t| DesignTrimSnapshot {
+            key: t.key.clone(),
+            kind: t.spec.kind().to_owned(),
+            on: recipe.trims.get(&t.key).copied().unwrap_or(t.start),
+        })
+        .collect();
+    Some((own, attach, trims))
 }
 
 fn template_failed(detail: &str) -> CommandError {

@@ -5,7 +5,7 @@ use crate::fabric::FabricProperties;
 use crate::geometry::Point;
 use crate::id::{
     ColorwayId, DartId, FabricId, ImageId, InternalLineId, LogoId, NotchId, PieceId, PleatId,
-    PointId, PrintId, SeamId,
+    PointId, PrintId, SeamId, TrimId,
 };
 use crate::image::ImageBytes;
 use crate::measure::FabricMeasurements;
@@ -13,6 +13,7 @@ use crate::piece::{GrainPlacement, PleatKind};
 use crate::placement::Placement;
 use crate::print::ImageUsage;
 use crate::seam::EdgeSpan;
+use crate::trim::TrimSpec;
 
 /// A request from the frontend to change the engine state.
 ///
@@ -303,6 +304,32 @@ pub enum Command {
         option: String,
         #[serde(default)]
         value: Option<crate::template::OptionValue>,
+    },
+
+    // Trims (v2 ticket 17). See `trim.rs`. A trim does not take a design off its template.
+    /// Add a trim (buttons, a zip, topstitch) on edges of pieces (`color: None`: the color that
+    /// goes with the fabric). One undo step.
+    AddTrim {
+        places: Vec<EdgeSpan>,
+        spec: TrimSpec,
+        #[serde(default)]
+        color: Option<String>,
+    },
+    /// Give a trim other values and a color (its kind stays). One undo step.
+    SetTrim {
+        trim: TrimId,
+        spec: TrimSpec,
+        #[serde(default)]
+        color: Option<String>,
+    },
+    /// Delete trims (one undo step for all of them). A trim that a template declares stays off.
+    DeleteTrims { trims: Vec<TrimId> },
+    /// Turn a trim that the design's template or details declare (its key) on or off. The pieces
+    /// stay. One undo step.
+    SetDesignTrim {
+        design: crate::id::DesignId,
+        key: String,
+        on: bool,
     },
 
     // Images, prints and logos (v2 ticket 11). See `image.rs` and `print.rs`.
