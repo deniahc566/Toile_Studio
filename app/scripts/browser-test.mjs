@@ -7,6 +7,7 @@
 // The 2D canvas checks read pixels from screenshots and compare them with the canvas tokens (CSS variables).
 // Playwright is not a dependency: the test uses the copy on the machine (require('playwright')).
 // SCREENSHOTS=<folder> saves a screenshot of each view. ONLY=<text> runs only the checks whose name has <text>.
+// SHARD=<k>/<n> runs every n-th check, from the k-th (CI runs the parts on n machines at once).
 // CHROMIUM=<file> runs another Chromium build (for example the one a CI runner gets).
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -31,6 +32,14 @@ const axeSource = await readFile(require.resolve('axe-core/axe.min.js'), 'utf8')
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const screenshots = process.env.SCREENSHOTS;
 const only = process.env.ONLY;
+/** The part of the checks to run: every `of`-th one, from number `part` (from 0). */
+const shard = (() => {
+  if (!process.env.SHARD) return { part: 0, of: 1 };
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(process.env.SHARD);
+  if (!match || Number(match[1]) > Number(match[2])) throw new Error(`SHARD is "${process.env.SHARD}": write <k>/<n>, for example 1/3`);
+  return { part: Number(match[1]) - 1, of: Number(match[2]) };
+})();
+let checksSeen = 0;
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -128,13 +137,16 @@ function advanced(at) {
 
 async function check(name, run) {
   if (only && !name.includes(only)) return;
+  if (checksSeen++ % shard.of !== shard.part) return;
+  const start = performance.now();
+  const took = () => `${((performance.now() - start) / 1000).toFixed(0)} s`;
   try {
     await run();
     results.push(true);
-    console.log(`ok    ${name}`);
+    console.log(`ok    ${name} (${took()})`);
   } catch (error) {
     results.push(false);
-    console.log(`FAIL  ${name}\n      ${String(error?.stack ?? error).replaceAll('\n', '\n      ')}`);
+    console.log(`FAIL  ${name} (${took()})\n      ${String(error?.stack ?? error).replaceAll('\n', '\n      ')}`);
   }
 }
 
@@ -1711,5 +1723,5 @@ try {
 }
 
 const failed = results.filter((ok) => !ok).length;
-console.log(`\nbrowser test: ${results.length - failed} passed, ${failed} failed`);
+console.log(`\nbrowser test: ${results.length - failed} passed, ${failed} failed${shard.of > 1 ? ` (part ${shard.part + 1} of ${shard.of}: ${results.length} of ${checksSeen} checks)` : ''}`);
 process.exitCode = failed ? 1 : 0;
