@@ -127,6 +127,8 @@ pub struct DraftedPiece {
     pub mirror: bool,
     /// How many of this cut piece the garment needs ([`super::PieceDef::cut`]).
     pub cut: u32,
+    /// The layer of a new piece ([`super::PieceDef::layer`]).
+    pub layer: u32,
     /// The outline points with their template names, in outline order.
     pub points: Vec<(String, Point)>,
     /// For each segment (from point i to point i + 1, the last to the first): the two handles of
@@ -695,6 +697,7 @@ impl Template {
             piece: piece.key.clone(),
             mirror: false,
             cut: piece.cut,
+            layer: piece.layer,
             points,
             curves,
             fold: piece.fold,

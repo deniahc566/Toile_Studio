@@ -398,6 +398,9 @@ pub struct PieceDef {
     /// How many of each cut piece the garment needs (v2 ticket 07: a collar stand is cut two
     /// times, the outer one and its facing). The solver and the 3D view have one.
     pub cut: u32,
+    /// The layer a new piece starts with (v2 ticket 07: a collar lies on the garment), 0 to
+    /// [`crate::layer::MAX_LAYER`].
+    pub layer: u32,
     pub source: SourceRef,
 }
 
@@ -1006,6 +1009,14 @@ impl Builder<'_> {
                     .ok_or_else(|| format_error(format!("{at}.cut"), "a number from 1 to 8"))?
                     as u32,
             };
+            let layer = match fields.optional("layer") {
+                None => 0,
+                Some(v) => v
+                    .as_u64()
+                    .filter(|&n| n <= u64::from(crate::layer::MAX_LAYER))
+                    .ok_or_else(|| format_error(format!("{at}.layer"), "a number from 0 to 9"))?
+                    as u32,
+            };
             let source = self.source(fields.optional("source"), &format!("{at}.source"))?;
             fields.no_other(&[
                 "key",
@@ -1022,6 +1033,7 @@ impl Builder<'_> {
                 "darts",
                 "when",
                 "cut",
+                "layer",
                 "source",
             ])?;
             out.push(PieceDef {
@@ -1038,6 +1050,7 @@ impl Builder<'_> {
                 darts,
                 when,
                 cut,
+                layer,
                 source,
             });
         }

@@ -592,9 +592,11 @@ fn a_neckline_changes_the_front_and_the_back_pieces() {
 fn every_built_in_detail_fits_the_t_shirt_and_only_where_it_attaches() {
     let t = template("t-shirt").unwrap();
     let fitting = offered(t);
-    assert_eq!(fitting["neckline"].len(), 4);
+    assert_eq!(fitting["neckline"].len(), 6);
     assert_eq!(fitting["armhole"].len(), 7);
-    for d in details() {
+    // All but the shirt collar, which needs a button front (v2 ticket 07).
+    assert!(!t.offers(detail("collar-shirt").unwrap()));
+    for d in details().iter().filter(|d| d.id != "collar-shirt") {
         assert!(t.offers(d), "{}", d.id);
         // Starts and defaults of every option are in their ranges (they draft).
         shirt(&[d.id.as_str()], &Measurements::DEFAULT, &BTreeMap::new());
@@ -1085,7 +1087,7 @@ fn the_shift_dress_takes_every_neckline_and_sleeve_at_s_to_xl_and_at_the_ends() 
         offered[kind].iter().map(|id| detail(id).unwrap()).collect()
     };
     let (necklines, sleeves) = (ids("neckline"), ids("armhole"));
-    assert_eq!((necklines.len(), sleeves.len()), (4, 7));
+    assert_eq!((necklines.len(), sleeves.len()), (6, 7));
     for neckline in &necklines {
         for sleeve in &sleeves {
             let merged = dress.with_details(&[neckline, sleeve]).unwrap();
@@ -1272,4 +1274,84 @@ fn the_shirt_fronts_have_a_placket_and_the_back_has_a_yoke() {
     };
     let (a, b) = (cap(cap_yoked, &yoked), cap(cap_plain, &plain));
     assert!((a - b).abs() < 8.0, "{a} and {b}");
+}
+
+/// The collars that go on each template with a neckline (v2 ticket 07). The shirt collar with its
+/// stand buttons on a button front, so it is for the shirt only.
+const COLLARS: [(&str, &[&str]); 3] = [
+    (
+        "shirt",
+        &["collar-shirt", "collar-mandarin", "collar-peter-pan"],
+    ),
+    ("t-shirt", &["collar-mandarin", "collar-peter-pan"]),
+    ("shift-dress", &["collar-mandarin", "collar-peter-pan"]),
+];
+
+#[test]
+fn each_collar_is_offered_where_it_fits() {
+    let all = ["collar-shirt", "collar-mandarin", "collar-peter-pan"];
+    for (id, fitting) in COLLARS {
+        let t = template(id).unwrap();
+        for collar in all {
+            let offered = t.offers(detail(collar).unwrap());
+            assert_eq!(offered, fitting.contains(&collar), "{id} {collar}");
+        }
+    }
+    let skirt = template("a-line-skirt").unwrap();
+    assert!(all.iter().all(|c| !skirt.offers(detail(c).unwrap())));
+}
+
+#[test]
+fn each_collar_drafts_on_each_template_at_s_to_xl_and_at_the_ends() {
+    for (id, collars) in COLLARS {
+        for collar in collars {
+            let t = template(id).unwrap();
+            let merged = t.with_details(&[detail(collar).unwrap()]).unwrap();
+            for (name, measurements) in both_bodies(&merged) {
+                for options in lengths(&merged, &measurements) {
+                    let at = format!("{id} {collar} {options:?} {name}");
+                    let drafted = merged
+                        .draft(&measurements, &options)
+                        .unwrap_or_else(|e| panic!("{at}: {e}"));
+                    check_dress(&drafted, &at);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_collar_is_as_long_as_the_neckline_and_is_cut_two_times() {
+    let merged = template("shirt")
+        .unwrap()
+        .with_details(&[detail("collar-shirt").unwrap()])
+        .unwrap();
+    let chart = size_chart("vn-women").unwrap();
+    let drafted = merged
+        .draft(&chart.measurements("M").unwrap(), &BTreeMap::new())
+        .unwrap();
+    let sewn = |a: &str| -> f64 {
+        drafted
+            .seams
+            .iter()
+            .filter(|s| drafted.pieces[s.a.piece].key == a)
+            .map(|s| sewn_length(&drafted, &s.a))
+            .sum()
+    };
+    // Both halves of the front neckline, the back half once (the engine sews its mirror image),
+    // and the two button extensions of 1.5 cm; the leaf to the stand's top.
+    let front = points_of(&drafted, "frontLeft");
+    let stand = sewn("standCollar");
+    assert!(stand > 300.0 && front.points.len() > 6, "{stand}");
+    assert!(sewn("collarLeaf") > 150.0);
+    for key in ["standCollar", "collarLeaf"] {
+        assert_eq!(points_of(&drafted, key).cut, 2, "{key}");
+    }
+    assert_eq!(points_of(&drafted, "collarLeaf").layer, 1);
+    let button = drafted
+        .trims
+        .iter()
+        .find(|t| t.key == "collarButton")
+        .unwrap();
+    assert_eq!(button.places.len(), 1);
 }

@@ -28,10 +28,10 @@
     {"name": "chestWidth", "value": "bust / 4 + chestEase", "source": {"ref": "toanTranShirt", "note": "ngang ngực = 1/4 vòng ngực + cử động"}},
     {"name": "armholeEase", "value": {"by": "fit", "fitted": 0, "regular": 1, "loose": 2}, "source": {"ref": "assumed", "note": "hạ nách: a little lower for a looser fit (chipiShirt adds 0 to 3 cm)"}},
     {"name": "armholeDepth", "value": "bust / 4 + armholeEase", "source": {"ref": "chipiShirt", "note": "hạ nách = Vn/4 + 0 đến 3 cm"}},
-    {"name": "neckOpening", "value": 0.5, "source": {"ref": "assumed", "note": "a little room under the collar"}},
-    {"name": "neckWidth", "value": "neck / 5 + neckOpening", "source": {"ref": "vestNguyen", "note": "vào cổ = 1/5 vòng cổ, + neckOpening"}},
-    {"name": "neckDrop", "value": 1, "source": {"ref": "assumed", "note": "the front neck a little lower than the book's"}},
-    {"name": "frontNeckDepth", "value": "neck / 5 + 0.5 + neckDrop", "source": {"ref": "vestNguyen", "note": "hạ cổ = vào cổ + 0,5, + neckDrop"}},
+    {"name": "neckOpening", "value": 1, "source": {"ref": "assumed", "note": "a little room under the collar"}},
+    {"name": "neckWidth", "value": "neck / 6 + neckOpening", "source": {"ref": "toanTranShirt", "note": "vào cổ = 1/6 vòng cổ, + neckOpening"}},
+    {"name": "neckDrop", "value": 0.5, "source": {"ref": "assumed", "note": "the front neck a little lower than the book's"}},
+    {"name": "frontNeckDepth", "value": "neckWidth + 0.5 + neckDrop", "source": {"ref": "vestNguyen", "note": "hạ cổ = vào cổ + 0,5, + neckDrop"}},
     {"name": "backNeckDepth", "value": 1.5, "source": {"ref": "assumed", "note": "hạ cổ sau of a shirt"}},
     {"name": "shoulderHalf", "value": "shoulder / 2", "source": {"ref": "maioanh", "note": "ngang vai = Rv/2"}},
     {"name": "shoulderDrop", "value": "shoulder / 10 + 0.5", "source": {"ref": "toanTranShirt", "note": "hạ xuôi vai = 1/10 vai + 0,5 cm"}},
@@ -51,7 +51,7 @@
     {"name": "sleeveHalfWidth", "value": "sqrt(capDiagonal * capDiagonal - capHeight * capHeight)", "source": {"ref": "xuongmaychipi", "note": "B on the cap-height line, AB long"}}
   ],
   "points": [
-    {"name": "N", "x": "neckWidth", "y": 0, "source": {"ref": "vestNguyen", "note": "the neck point on the top line"}},
+    {"name": "N", "x": "neckWidth", "y": 0, "source": {"ref": "toanTranShirt", "note": "the neck point on the top line"}},
     {"name": "S", "x": "shoulderHalf", "y": "shoulderDrop", "source": {"ref": "toanTranShirt", "note": "ngang vai, hạ xuôi vai"}},
     {"name": "U", "x": "chestWidth", "y": "armholeDepth", "source": {"ref": "toanTranShirt", "note": "ngang ngực on the line of hạ nách"}},
     {"name": "G", "x": "S.x + yokeRatio * (U.x - S.x) - armholeScoop * (U.y - S.y) / hypot(U.x - S.x, U.y - S.y)", "y": "S.y + yokeRatio * (U.y - S.y) + armholeScoop * (U.x - S.x) / hypot(U.x - S.x, U.y - S.y)", "source": {"ref": "assumed", "note": "the armhole in from the straight line; the yoke line meets the armhole here"}},
@@ -94,7 +94,7 @@
     {"key": "yokeStitch", "kind": "topstitch", "on": ["backYoke.join"], "start": true, "offset": 0.3, "rows": 1, "source": {"ref": "assumed", "note": "the yoke seam, stitched near the edge"}}
   ],
   "attach": [
-    {"kind": "neckline", "edges": ["front.neckline", "back.neckline"], "set": ["neckWidth", "frontNeckDepth", "backNeckDepth"], "opening": true},
+    {"kind": "neckline", "edges": ["front.neckline", "back.neckline"], "set": ["neckWidth", "frontNeckDepth", "backNeckDepth"], "start": "collar-shirt", "opening": true},
     {"kind": "armhole", "edges": ["front.armhole", "back.armhole"], "set": ["shoulderHalf", "armholeScoop"], "start": "sleeve-cuff"}
   ]
 }

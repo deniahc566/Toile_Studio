@@ -93,6 +93,18 @@ const BUILT_IN: &[(&str, &str)] = &[
         "sleeve-cuff",
         include_str!("../../details/sleeve-cuff.json"),
     ),
+    (
+        "collar-shirt",
+        include_str!("../../details/collar-shirt.json"),
+    ),
+    (
+        "collar-mandarin",
+        include_str!("../../details/collar-mandarin.json"),
+    ),
+    (
+        "collar-peter-pan",
+        include_str!("../../details/collar-peter-pan.json"),
+    ),
 ];
 
 /// The built-in details, in the order of the files above (the order the Details list shows).

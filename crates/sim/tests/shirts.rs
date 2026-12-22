@@ -190,26 +190,47 @@ fn shirt(
 
 // Two fronts, the yoke, the back under it, two sleeves and two cuffs: eight pieces.
 
+// The shirt starts with its collar (a stand and a leaf) and cuffed sleeves: two fronts, the
+// yoke, the back under it, two sleeves, two cuffs, the stand and the leaf: ten pieces.
+
 #[test]
-fn the_shirt_m_with_a_raw_neck_rests() {
-    shirt("vn-women", "M", &[], &[], 8);
+fn the_shirt_m_with_its_collar_rests() {
+    shirt("vn-women", "M", &[], &[], 10);
 }
 
 #[test]
 fn the_shirt_s_and_xl_rest() {
-    shirt("vn-women", "S", &[], &[], 8);
-    shirt("vn-women", "XL", &[], &[], 8);
+    shirt("vn-women", "S", &[], &[], 10);
+    shirt("vn-women", "XL", &[], &[], 10);
 }
 
 #[test]
 fn the_shirt_of_a_man_rests_at_s_and_xl() {
-    shirt("vn-men", "S", &[], &[], 8);
-    shirt("vn-men", "XL", &[], &[], 8);
+    shirt("vn-men", "S", &[], &[], 10);
+    shirt("vn-men", "XL", &[], &[], 10);
 }
 
 #[test]
-fn the_shirt_without_a_yoke_rests() {
-    shirt("vn-men", "M", &[("yoke", "none")], &[], 7);
+fn the_shirt_with_a_raw_neck_and_no_yoke_rests() {
+    shirt("vn-men", "M", &[("yoke", "none")], &[("neckline", None)], 7);
+}
+
+#[test]
+fn the_shirt_with_the_other_collars_rests() {
+    shirt(
+        "vn-women",
+        "M",
+        &[],
+        &[("neckline", Some("collar-mandarin"))],
+        9,
+    );
+    shirt(
+        "vn-women",
+        "M",
+        &[],
+        &[("neckline", Some("collar-peter-pan"))],
+        11,
+    );
 }
 
 #[test]
@@ -219,13 +240,39 @@ fn the_shirt_without_sleeves_or_with_short_ones_rests() {
         "M",
         &[],
         &[("armhole", Some("sleeve-short"))],
-        6,
+        8,
     );
     shirt(
         "vn-women",
         "M",
         &[],
         &[("armhole", Some("sleeve-sleeveless"))],
-        4,
+        6,
     );
+}
+
+/// A collar on a closed neckline of a knit top: the T-shirt and the shift dress.
+#[test]
+fn a_collar_rests_on_the_t_shirt_and_on_the_shift_dress() {
+    for (template, collar, pieces) in [
+        ("t-shirt", "collar-mandarin", 5),
+        ("shift-dress", "collar-peter-pan", 7),
+    ] {
+        let mut engine = design(template, chart("vn-women", "M"), &[]);
+        let id = engine.snapshot().project.unwrap().designs[0].id;
+        engine
+            .apply(Command::SetDesignDetail {
+                design: id,
+                attach: "neckline".into(),
+                detail: Some(collar.into()),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+        rests(
+            &engine,
+            engine.mannequin(),
+            pieces,
+            &format!("{template} {collar}"),
+        );
+    }
 }

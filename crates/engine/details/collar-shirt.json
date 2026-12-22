@@ -1,0 +1,53 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "collar-shirt",
+  "version": 1,
+  "attach": "neckline",
+  "sources": {
+    "vainghia": {"title": "Cách may áo sơ mi", "url": "https://vainghia.vn/cach-may-ao-so-mi/", "reached": "2026-12-22: read in a web search summary; the page itself was not opened"},
+    "bocotruongoanh": {"title": "Hướng dẫn cách vẽ cổ áo sơ mi nữ", "url": "http://bocotruongoanh.com/sanpham/132662/huong-dan-cach-ve-co-ao-so-mi-nu-chuan-va-dep.html", "reached": "2026-12-22: read in a web search summary; the page itself was not opened"},
+    "boys": {"title": "Hướng dẫn thiết kế áo sơ mi bé trai", "url": "https://hocthietkefree.wordpress.com/2017/05/07/huong-dan-thiet-ke-ao-so-mi-be-trai/", "reached": "2026-12-22: read in a web search summary; the page itself was not opened"}
+  },
+  "options": [
+    {"name": "standHeight", "min": 2, "max": 4, "default": 3, "step": 0.5},
+    {"name": "collarWidth", "min": 3.5, "max": 6, "default": 5, "step": 0.5},
+    {"name": "collarPoint", "min": 4, "max": 9, "default": 7, "step": 0.5}
+  ],
+  "open": {
+    "values": [
+      {"name": "standRise", "value": 1, "source": {"ref": "assumed", "note": "the stand curves up 1 cm to the center front"}},
+      {"name": "standFront", "value": "front.neckline - 0.6 * standRise * standRise / front.neckline", "source": {"ref": "assumed", "note": "the level length of a curved edge as long as the front neckline"}},
+      {"name": "standSlope", "value": "angle(standFront, 2 * standRise)", "source": {"ref": "assumed", "note": "the direction of the neck edge at the center front"}},
+      {"name": "leafNeck", "value": "standCollar.top", "source": {"ref": "vainghia", "note": "the collar is as long as the top of the stand"}}
+    ],
+    "points": [
+      {"name": "Sa", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the top edge at the center back"}},
+      {"name": "Sn", "x": "back.neckline", "y": "standHeight", "source": {"ref": "vainghia", "note": "the neck point: the back neckline long from the center back; the stand is as long as the neckline (the source adds 0,5 cm, not done)"}},
+      {"name": "Sb", "x": 0, "y": "standHeight", "source": {"ref": "vainghia", "note": "the neck edge at the center back"}},
+      {"name": "Sf", "x": "back.neckline + standFront", "y": "standHeight - standRise", "source": {"ref": "vainghia", "note": "the center front: the front neckline long from the neck point"}},
+      {"name": "Tf", "x": "back.neckline + standFront", "y": "-standRise", "source": {"ref": "vainghia", "note": "the top edge at the center front"}},
+      {"name": "Se", "x": "back.neckline + standFront + overlap", "y": "1.2 - standRise", "source": {"ref": "assumed", "note": "the round end of the button extension"}},
+      {"name": "Sx", "x": "back.neckline + standFront + overlap", "y": "standHeight - standRise", "source": {"ref": "vainghia", "note": "the button extension, as wide as the front's"}},
+      {"name": "La", "x": 0, "y": 0, "source": {"ref": "boys", "note": "the collar's neck edge at the center back"}},
+      {"name": "Lf", "x": "leafNeck", "y": 0, "source": {"ref": "boys", "note": "the center front"}},
+      {"name": "Lp", "x": "leafNeck + 1.5", "y": "collarPoint", "source": {"ref": "assumed", "note": "the point of the collar, 1.5 cm past the stand"}},
+      {"name": "Lb", "x": 0, "y": "collarWidth", "source": {"ref": "assumed", "note": "the width at the center back; the sources give 4 cm (a child) and 6 cm"}}
+    ],
+    "pieces": [
+      {"key": "standCollar", "cut": 2, "source": {"ref": "vainghia", "note": "chân cổ: cut on the fold at the center back, two times (the stand and its facing), sewn to the neckline"}, "outline": [{"point": "Sa", "curve": {"start": 0, "end": "-standSlope", "source": {"ref": "assumed", "note": "parallel to the neck edge"}}}, {"point": "Tf", "curve": {"start": "-standSlope", "end": 90, "source": {"ref": "assumed", "note": "a round end"}}}, "Se", "Sx", {"point": "Sf", "curve": {"start": "180 - standSlope", "end": 180, "source": {"ref": "assumed", "note": "the neck edge rises to the center front"}}}, "Sn", "Sb"], "edges": {"top": ["Sa", "Tf"], "end": ["Tf", "Sx"], "extNeck": ["Sx", "Sf"], "frontNeck": ["Sf", "Sn"], "backNeck": ["Sn", "Sb"]}, "fold": ["Sb", "Sa"], "allowance": 1, "placement": {"point": "torso-back", "offset": 2, "shift": [0, "(backLength + 23) / 2 + standHeight / 2 + 0.3"]}},
+      {"key": "collarLeaf", "cut": 2, "layer": 1, "source": {"ref": "boys", "note": "lá cổ: drafted folded down, as it lies; two times (the upper and the under collar), sewn to the top of the stand"}, "outline": ["La", "Lf", {"point": "Lp", "curve": {"start": 180, "end": 180, "source": {"ref": "assumed", "note": "the outer edge, from the point to the center back"}}}, "Lb"], "edges": {"neck": ["La", "Lf"], "front": ["Lf", "Lp"], "outer": ["Lp", "Lb"]}, "fold": ["Lb", "La"], "allowance": 1, "placement": {"point": "torso-back", "offset": 4, "shift": [0, "(backLength + 23) / 2 + standHeight + 0.3 - collarPoint / 2"]}}
+    ],
+    "seams": [
+      {"a": {"edge": "standCollar.backNeck", "reverse": true}, "b": "back.neckline"},
+      {"a": "standCollar.frontNeck", "b": {"edge": "front.neckline", "mirrored": true}},
+      {"a": {"edge": "standCollar.frontNeck", "mirrored": true}, "b": "front.neckline"},
+      {"a": "standCollar.extNeck", "b": {"edge": "front.placketNeck", "mirrored": true}},
+      {"a": {"edge": "standCollar.extNeck", "mirrored": true}, "b": "front.placketNeck"},
+      {"a": "collarLeaf.neck", "b": "standCollar.top"}
+    ],
+    "trims": [
+      {"key": "collarButton", "kind": "buttons", "on": [{"edge": "standCollar.extNeck", "mirrored": true}], "start": true, "size": 1.1, "count": 1, "first": 0, "offset": "standHeight / 2", "source": {"ref": "assumed", "note": "one button on the center front"}}
+    ]
+  }
+}
