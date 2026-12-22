@@ -20,7 +20,7 @@
   "measurements": ["bust", "hip", "neck", "shoulder", "backLength"],
   "options": [
     {"name": "fit", "choices": ["fitted", "regular", "loose"], "default": "regular"},
-    {"name": "length", "min": 50, "max": 85, "default": "backLength + 26"},
+    {"name": "length", "min": 50, "max": 85, "default": "backLength + 26", "handle": {"edge": "front.hem"}},
     {"name": "yoke", "choices": ["yoke", "none"], "default": "yoke"}
   ],
   "values": [

@@ -1475,6 +1475,73 @@ fn every_template_has_handles_for_the_hem_and_the_neck_it_has() {
     assert_eq!(handles(&dress), ["neckDepth", "skirtLength"]);
 }
 
+/// v2 ticket 07: the shirt's length and its sleeves' length, and the width or height of each collar.
+/// A pair of pieces has a handle on each.
+#[test]
+fn the_shirt_and_its_collars_have_handles() {
+    let mut shirt = project_with("shirt", "M");
+    let id = id_of(&shirt);
+    let handles = |engine: &Engine| -> Vec<(String, Option<String>, Point)> {
+        let mut out: Vec<_> = engine
+            .design_handles()
+            .into_iter()
+            .map(|h| (h.option, h.attach, h.per_cm))
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    };
+    let names =
+        |engine: &Engine| -> Vec<String> { handles(engine).into_iter().map(|h| h.0).collect() };
+    assert_eq!(
+        names(&shirt),
+        [
+            "collarPoint",
+            "collarWidth",
+            "length",
+            "length",
+            "sleeveLength",
+            "sleeveLength",
+            "standHeight"
+        ]
+    );
+    for (option, attach, per_cm) in handles(&shirt) {
+        let want = match option.as_str() {
+            "length" => None,
+            "sleeveLength" => Some("armhole"),
+            _ => Some("neckline"),
+        };
+        assert_eq!(attach.as_deref(), want, "{option}");
+        // The hems and the collar's edges go down; the top of the stand goes up.
+        assert_eq!(
+            per_cm.y < 0.0,
+            option == "standHeight",
+            "{option}: {per_cm:?}"
+        );
+        assert!(per_cm.y.abs() > 1.0, "{option}: {per_cm:?}");
+        // On the hem, not on another edge: it goes down as far as the value goes up. (The seams
+        // in parts put points into the sleeves' outlines: the handle stays on its edge.)
+        if matches!(option.as_str(), "length" | "sleeveLength") {
+            let down = Point::new(0.0, 10.0);
+            assert!(per_cm.distance(down) < 1e-6, "{option}: {per_cm:?}");
+        }
+    }
+    for (collar, option, count) in [
+        ("collar-mandarin", "collarHeight", 1),
+        ("collar-peter-pan", "collarWidth", 2),
+    ] {
+        shirt
+            .apply(Command::SetDesignDetail {
+                design: id,
+                attach: "neckline".into(),
+                detail: Some(collar.into()),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+        let found = names(&shirt).into_iter().filter(|n| n == option).count();
+        assert_eq!(found, count, "{collar}");
+    }
+}
+
 #[test]
 fn a_skirt_design_has_darts_that_are_sewn_and_its_option_changes_the_waist_in_one_undo_step() {
     for at in ["S", "M", "L", "XL"] {

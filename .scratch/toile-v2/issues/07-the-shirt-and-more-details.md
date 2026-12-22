@@ -8,10 +8,10 @@ Split on 2026-12-22 (it was too large for one agent): the trims (buttons, zips, 
 
 **Status:** ready-for-agent
 
-- [ ] The shirt at S–XL (women and men) and each collar on the templates it fits: closed outlines, matching seams (native tests).
-- [ ] The shirt with its collar and cuffs rests on the avatar with the seams closed (browser check).
-- [ ] The placket and the cuffs have their buttons (ticket 17).
-- [ ] Sources listed; assumed values marked.
+- [x] The shirt at S–XL (women and men) and each collar on the templates it fits: closed outlines, matching seams (native tests).
+- [x] The shirt with its collar and cuffs rests on the avatar with the seams closed (browser check).
+- [x] The placket and the cuffs have their buttons (ticket 17).
+- [x] Sources listed; assumed values marked.
 
 ## Result (2026-12-22)
 
@@ -24,12 +24,16 @@ Split on 2026-12-22 (it was too large for one agent): the trims (buttons, zips, 
 - Mandarin and Peter Pan: shirt (with a button extension), T-shirt and shift dress (closed). On the T-shirt and the dress the neckline goes over the head only because they are knits; in a woven fabric they would need an opening.
 
 **What the drape simplifies.** There is no fold line in the engine.
-- The shirt collar is drafted as it lies, folded down. The two ends of the stand are not sewn to each other. The collar rides high at the back and its two ends are not quite even.
+- The shirt collar is drafted as it lies, folded down. The two ends of the stand are not sewn to each other. In the app it stands out as a band near the jaw, its two ends are not quite even, and its points hardly show from the front. It reads as a collar, but not yet as a good one.
 - The mandarin collar looks right.
 - The Peter Pan collar passes the measured tests (at rest, seams under 1 mm, outside the body) but **does not look right on one side**: the shirt covers part of one half, and the other ends stand up a little. It needs cloth contact that works for a thin flat collar, or a fold line.
 - Cloth collision stays off. To show a collar over the garment, a piece now rests 2 mm farther from the body for each layer while collision is off (`LAYER_LIFT` in `crates/sim/src/setup.rs`). **This also changes the drape of projects where the user set layers.** The two UI texts about layers say so.
 
 **Numbers** (CPU solver, native, at rest with seams under 1 mm and no vertex inside the body): the shirt at S, M, XL (women) and S, XL (men), without a yoke, with short sleeves, without sleeves, with each collar; the mandarin collar on the T-shirt and the Peter Pan collar on the dress. Shirt M in the browser: 3 202 vertices, at rest after 199 frames, seams 0.50 mm at most, nearest 1.45 mm from the body, GPU against CPU 0 m after 40 frames.
+
+**Edit on the 3D garment (ticket 08).** Handles: the shirt's length, the sleeve's length (cuffed sleeve), the stand height, collar width and collar point of the shirt collar, the mandarin collar's height, the Peter Pan width. A tap on the collar selects the neckline (collar, stand height, width, fabric, trims; the point is in More), a tap on a cuff the sleeves (sleeve, sleeve length, cuff height, fabric, trims), a tap on the placket the body (fit, length, fabric, trims). This showed a fault: a seam in parts (the yoke) puts points into the sleeve's outline, and the handle of the left sleeve was then on the underarm. `edge_point` (`template/handle.rs`) now counts only the template's points; the drop places of ticket 08 use it too.
+
+The Details tab has its own small picture for each collar and for the cuffed sleeve.
 
 **Also changed.** The yoke option is in the toolbar's More menu: in the row it made a third line at 1180 px in Vietnamese. The neck of the shirt is 1/6 of the neck girth plus 1 cm, so that the stand is near the neck.
 
@@ -49,5 +53,5 @@ Split on 2026-12-22 (it was too large for one agent): the trims (buttons, zips, 
 - Men's shirts button on the other side: the buttons stay on the wearer's left for both.
 - The pattern draws the fold of the cuff and of the placket as the stitching line, not as a fold line. The buttonhole of the cuff is not marked.
 - The stand is as long as the neckline (the source adds 0.5 cm).
-- Ticket 08's handles: its data field was not on the integration branch, so the shirt has no handle lines.
+- The collar handles do not show in the front view or the left view. They show from the back and from the right view. The 3D view (ticket 08) takes one outward direction for each piece, and the collar pieces are placed at the back of the neck; a handle is on the drawn half of its piece. A fix belongs in `crates/web/src/garment.rs`: a direction for each point.
 - Safari and an iPad were not run.

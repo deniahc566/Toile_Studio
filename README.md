@@ -498,6 +498,8 @@ The template format has these additions:
 
 The pattern PDF shows the places of the buttons (and of their buttonholes), for the buttons that the design has on.
 
+On the 3D garment (ticket 08) the shirt's length, the cuffed sleeve's length and each collar's sizes have handles; a collar's handles show from the back and the right view, not from the front.
+
 Each formula has a source or `assumed` in the file; all the sources were read in web search summaries only. Native tests: `template/tests.rs` and `crates/sim/tests/shirts.rs`. Browser: `ONLY="v2 ticket 07"`.
 
 ## Pattern PDF (v2 ticket 09)

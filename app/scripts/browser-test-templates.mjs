@@ -363,7 +363,59 @@ export async function templateChecks(h) {
     await page.keyboard.press('Escape');
   }
 
-  await check('Shirt template (v2 ticket 07): the shirt card makes the design with a shirt collar and cuffed sleeves; it sews and rests on the avatar with every seam closed, with its buttons and topstitch drawn, and the GPU matches the CPU; a mandarin collar from the Details tab sews and rests too', async () => {
+  /** A tap on the collar, a cuff and the placket selects its part (v2 ticket 08), with the options a user expects. */
+  async function shirtParts(page) {
+    const at = async (option) => {
+      const box = await page.locator(`[data-handle="${option}"]`).boundingBox();
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    };
+    const collar = await at('collarWidth');
+    const hem = await at('length');
+    const sleeve = await at('sleeveLength');
+    const canvas = await page.locator(CANVAS_3D).boundingBox();
+    // The camera is at the front: the placket is on the middle of the view.
+    const centre = canvas.x + canvas.width / 2;
+    const points = {
+      // The leaf lies above its outer edge.
+      collar: [collar[0], collar[1] - 6],
+      // The cuff is past the hem of the sleeve, away from the body.
+      cuff: [sleeve[0] + (sleeve[0] < centre ? -4 : 4), sleeve[1] + 10],
+      placket: [centre, (collar[1] + hem[1]) / 2],
+    };
+    const wrong = [];
+    for (const [part, title, options] of [
+      // Each has buttons on it: the trims are in the toolbar.
+      ['cuff', 'Sleeves', ['style', 'detail:armhole:sleeveLength', 'detail:armhole:cuffHeight', 'fabric', 'trims']],
+      ['placket', 'Body', ['option:fit', 'option:length', 'fabric', 'trims']],
+      ['collar', 'Neckline', ['style', 'detail:neckline:standHeight', 'detail:neckline:collarWidth', 'fabric', 'trims']],
+    ]) {
+      await page.mouse.click(...points[part]);
+      // The pick reads the cloth back from the GPU: the selection comes a little later.
+      await page.waitForFunction(() => !document.querySelector('.toolbar h2')?.innerText.trim().endsWith('Design'), null, { timeout: 30_000 }).catch(() => {});
+      const found = await page.evaluate(() => ({
+        title: document.querySelector('.toolbar h2')?.innerText.replace(/\s+/g, ' ').trim(),
+        options: [...document.querySelectorAll('.toolbar .option')].map((o) => o.dataset.option),
+        handles: [...document.querySelectorAll('.handle:not(.idle)')].map((h) => h.dataset.handle),
+      }));
+      console.log(`      tap on the ${part}: ${found.title}: ${found.options.join(', ')}; handles: ${found.handles.join(', ')}`);
+      await shot(page, `shirt-tap-${part}`);
+      if (!found.title.endsWith(title) || String(found.options) !== String(options)) wrong.push({ part, ...found });
+      if (part === 'collar') {
+        // The collar's pieces are placed at the back and a handle is on one half of them: from the
+        // front they do not show, from the right side they do.
+        await page.locator(CANVAS_3D).focus();
+        await page.keyboard.press('4');
+        await page.locator('.handle:not(.idle)[data-handle="collarWidth"]').waitFor({ timeout: 30_000 }).catch(() => wrong.push({ part, noHandleFromTheSide: true }));
+        await shot(page, 'shirt-tap-collar-side');
+        await page.keyboard.press('1');
+      }
+      await page.mouse.click(canvas.x + 30, canvas.y + 30);
+      await page.waitForFunction(() => document.querySelector('.toolbar h2')?.innerText.trim().endsWith('Design'));
+    }
+    assert.deepEqual(wrong, []);
+  }
+
+  await check('Shirt template (v2 ticket 07): the shirt card makes the design with a shirt collar and cuffed sleeves; it sews and rests on the avatar with every seam closed, with its buttons and topstitch drawn, and the GPU matches the CPU; a mandarin collar from the Details tab sews and rests too; a tap on the collar, a cuff and the placket selects its part', async () => {
     const { context, page, problems } = await openHome();
     await openDesign(page, 'shirt', 10);
     const toolbar = page.locator('.toolbar');
@@ -375,6 +427,7 @@ export async function templateChecks(h) {
     const trims = await page.evaluate(() => window.__toileLook.trims());
     console.log(`      ${trims} trims drawn`);
     assert.ok(trims > 0, 'the buttons and topstitch are drawn');
+    await shirtParts(page);
     await shirtViews(page, 'shirt');
     await gpuAgainstCpu(page);
     const panel = page.locator('.library .panel');

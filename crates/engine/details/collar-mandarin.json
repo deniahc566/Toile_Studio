@@ -7,7 +7,7 @@
   "sources": {
   },
   "options": [
-    {"name": "collarHeight", "min": 2, "max": 5, "default": 3.5, "step": 0.5}
+    {"name": "collarHeight", "min": 2, "max": 5, "default": 3.5, "step": 0.5, "handle": {"edge": "mandarin.top", "at": 0.8}}
   ],
   "open": {
     "values": [
@@ -16,13 +16,13 @@
       {"name": "bandSlope", "value": "angle(bandFront, 2 * bandRise)", "source": {"ref": "assumed", "note": "the direction of the neck edge at the center front"}}
     ],
     "points": [
-      {"name": "Sa", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the top edge at the center back"}},
-      {"name": "Sn", "x": "back.neckline", "y": "collarHeight", "source": {"ref": "assumed", "note": "the neck point: the back neckline long from the center back; the stand is as long as the neckline (the source adds 0,5 cm, not done)"}},
-      {"name": "Sb", "x": 0, "y": "collarHeight", "source": {"ref": "assumed", "note": "the neck edge at the center back"}},
-      {"name": "Sf", "x": "back.neckline + bandFront", "y": "collarHeight - bandRise", "source": {"ref": "assumed", "note": "the center front: the front neckline long from the neck point"}},
-      {"name": "Tf", "x": "back.neckline + bandFront", "y": "-bandRise", "source": {"ref": "assumed", "note": "the top edge at the center front"}},
-      {"name": "Se", "x": "back.neckline + bandFront + overlap", "y": "1.2 - bandRise", "source": {"ref": "assumed", "note": "the round end of the button extension"}},
-      {"name": "Sx", "x": "back.neckline + bandFront + overlap", "y": "collarHeight - bandRise", "source": {"ref": "assumed", "note": "the button extension, as wide as the front's"}}
+      {"name": "Sa", "x": 0, "y": "-collarHeight", "source": {"ref": "assumed", "note": "the top edge at the center back"}},
+      {"name": "Sn", "x": "back.neckline", "y": 0, "source": {"ref": "assumed", "note": "the neck point: the back neckline long from the center back; the stand is as long as the neckline (the source adds 0,5 cm, not done)"}},
+      {"name": "Sb", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the neck edge at the center back"}},
+      {"name": "Sf", "x": "back.neckline + bandFront", "y": "-bandRise", "source": {"ref": "assumed", "note": "the center front: the front neckline long from the neck point"}},
+      {"name": "Tf", "x": "back.neckline + bandFront", "y": "-bandRise - collarHeight", "source": {"ref": "assumed", "note": "the top edge at the center front"}},
+      {"name": "Se", "x": "back.neckline + bandFront + overlap", "y": "1.2 - bandRise - collarHeight", "source": {"ref": "assumed", "note": "the round end of the button extension"}},
+      {"name": "Sx", "x": "back.neckline + bandFront + overlap", "y": "-bandRise", "source": {"ref": "assumed", "note": "the button extension, as wide as the front's"}}
     ],
     "pieces": [
       {"key": "mandarin", "cut": 2, "source": {"ref": "assumed", "note": "a stand-up band cut on the fold at the center back, two times (the collar and its facing)"}, "outline": [{"point": "Sa", "curve": {"start": 0, "end": "-bandSlope", "source": {"ref": "assumed", "note": "parallel to the neck edge"}}}, {"point": "Tf", "curve": {"start": "-bandSlope", "end": 90, "source": {"ref": "assumed", "note": "a round end"}}}, "Se", "Sx", {"point": "Sf", "curve": {"start": "180 - bandSlope", "end": 180, "source": {"ref": "assumed", "note": "the neck edge rises to the center front"}}}, "Sn", "Sb"], "edges": {"top": ["Sa", "Tf"], "end": ["Tf", "Sx"], "extNeck": ["Sx", "Sf"], "frontNeck": ["Sf", "Sn"], "backNeck": ["Sn", "Sb"]}, "fold": ["Sb", "Sa"], "allowance": 1, "placement": {"point": "torso-back", "offset": 2, "shift": [0, "(backLength + 23) / 2 + collarHeight / 2 + 0.3"]}}
@@ -46,12 +46,12 @@
       {"name": "bandSlope", "value": "angle(bandFront, 2 * bandRise)", "source": {"ref": "assumed", "note": "the direction of the neck edge at the center front"}}
     ],
     "points": [
-      {"name": "Sa", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the top edge at the center back"}},
-      {"name": "Sn", "x": "back.neckline", "y": "collarHeight", "source": {"ref": "assumed", "note": "the neck point: the back neckline long from the center back; the stand is as long as the neckline (the source adds 0,5 cm, not done)"}},
-      {"name": "Sb", "x": 0, "y": "collarHeight", "source": {"ref": "assumed", "note": "the neck edge at the center back"}},
-      {"name": "Sf", "x": "back.neckline + bandFront", "y": "collarHeight - bandRise", "source": {"ref": "assumed", "note": "the center front: the front neckline long from the neck point"}},
-      {"name": "Tf", "x": "back.neckline + bandFront - 1", "y": "-bandRise", "source": {"ref": "assumed", "note": "the round corner at the center front"}},
-      {"name": "Se", "x": "back.neckline + bandFront", "y": "1 - bandRise", "source": {"ref": "assumed", "note": "the round corner at the center front"}}
+      {"name": "Sa", "x": 0, "y": "-collarHeight", "source": {"ref": "assumed", "note": "the top edge at the center back"}},
+      {"name": "Sn", "x": "back.neckline", "y": 0, "source": {"ref": "assumed", "note": "the neck point: the back neckline long from the center back; the stand is as long as the neckline (the source adds 0,5 cm, not done)"}},
+      {"name": "Sb", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the neck edge at the center back"}},
+      {"name": "Sf", "x": "back.neckline + bandFront", "y": "-bandRise", "source": {"ref": "assumed", "note": "the center front: the front neckline long from the neck point"}},
+      {"name": "Tf", "x": "back.neckline + bandFront - 1", "y": "-bandRise - collarHeight", "source": {"ref": "assumed", "note": "the round corner at the center front"}},
+      {"name": "Se", "x": "back.neckline + bandFront", "y": "1 - bandRise - collarHeight", "source": {"ref": "assumed", "note": "the round corner at the center front"}}
     ],
     "pieces": [
       {"key": "mandarin", "cut": 2, "source": {"ref": "assumed", "note": "a stand-up band cut on the fold at the center back, two times (the collar and its facing)"}, "outline": [{"point": "Sa", "curve": {"start": 0, "end": "-bandSlope", "source": {"ref": "assumed", "note": "parallel to the neck edge"}}}, {"point": "Tf", "curve": {"start": "-bandSlope", "end": 90, "source": {"ref": "assumed", "note": "a round corner"}}}, "Se", {"point": "Sf", "curve": {"start": "180 - bandSlope", "end": 180, "source": {"ref": "assumed", "note": "the neck edge rises to the center front"}}}, "Sn", "Sb"], "edges": {"top": ["Sa", "Tf"], "corner": ["Tf", "Se"], "end": ["Se", "Sf"], "frontNeck": ["Sf", "Sn"], "backNeck": ["Sn", "Sb"]}, "fold": ["Sb", "Sa"], "allowance": 1, "placement": {"point": "torso-back", "offset": 2, "shift": [0, "length / 2 + collarHeight / 2 + 0.3"]}}

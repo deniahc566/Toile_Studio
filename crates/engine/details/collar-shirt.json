@@ -10,9 +10,9 @@
     "boys": {"title": "Hướng dẫn thiết kế áo sơ mi bé trai", "url": "https://hocthietkefree.wordpress.com/2017/05/07/huong-dan-thiet-ke-ao-so-mi-be-trai/", "reached": "2026-12-22: read in a web search summary; the page itself was not opened"}
   },
   "options": [
-    {"name": "standHeight", "min": 2, "max": 4, "default": 3, "step": 0.5},
-    {"name": "collarWidth", "min": 3.5, "max": 6, "default": 5, "step": 0.5},
-    {"name": "collarPoint", "min": 4, "max": 9, "default": 7, "step": 0.5}
+    {"name": "standHeight", "min": 2, "max": 4, "default": 3, "step": 0.5, "handle": {"edge": "standCollar.top", "at": 0.8}},
+    {"name": "collarWidth", "min": 3.5, "max": 6, "default": 5, "step": 0.5, "handle": {"edge": "collarLeaf.outer", "at": 0.35}},
+    {"name": "collarPoint", "min": 4, "max": 9, "default": 7, "step": 0.5, "handle": {"edge": "collarLeaf.front", "at": 1}}
   ],
   "open": {
     "values": [
@@ -22,13 +22,13 @@
       {"name": "leafNeck", "value": "standCollar.top", "source": {"ref": "vainghia", "note": "the collar is as long as the top of the stand"}}
     ],
     "points": [
-      {"name": "Sa", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the top edge at the center back"}},
-      {"name": "Sn", "x": "back.neckline", "y": "standHeight", "source": {"ref": "vainghia", "note": "the neck point: the back neckline long from the center back; the stand is as long as the neckline (the source adds 0,5 cm, not done)"}},
-      {"name": "Sb", "x": 0, "y": "standHeight", "source": {"ref": "vainghia", "note": "the neck edge at the center back"}},
-      {"name": "Sf", "x": "back.neckline + standFront", "y": "standHeight - standRise", "source": {"ref": "vainghia", "note": "the center front: the front neckline long from the neck point"}},
-      {"name": "Tf", "x": "back.neckline + standFront", "y": "-standRise", "source": {"ref": "vainghia", "note": "the top edge at the center front"}},
-      {"name": "Se", "x": "back.neckline + standFront + overlap", "y": "1.2 - standRise", "source": {"ref": "assumed", "note": "the round end of the button extension"}},
-      {"name": "Sx", "x": "back.neckline + standFront + overlap", "y": "standHeight - standRise", "source": {"ref": "vainghia", "note": "the button extension, as wide as the front's"}},
+      {"name": "Sa", "x": 0, "y": "-standHeight", "source": {"ref": "assumed", "note": "the top edge at the center back"}},
+      {"name": "Sn", "x": "back.neckline", "y": 0, "source": {"ref": "vainghia", "note": "the neck point: the back neckline long from the center back; the stand is as long as the neckline (the source adds 0,5 cm, not done)"}},
+      {"name": "Sb", "x": 0, "y": 0, "source": {"ref": "vainghia", "note": "the neck edge at the center back"}},
+      {"name": "Sf", "x": "back.neckline + standFront", "y": "-standRise", "source": {"ref": "vainghia", "note": "the center front: the front neckline long from the neck point"}},
+      {"name": "Tf", "x": "back.neckline + standFront", "y": "-standRise - standHeight", "source": {"ref": "vainghia", "note": "the top edge at the center front"}},
+      {"name": "Se", "x": "back.neckline + standFront + overlap", "y": "1.2 - standRise - standHeight", "source": {"ref": "assumed", "note": "the round end of the button extension"}},
+      {"name": "Sx", "x": "back.neckline + standFront + overlap", "y": "-standRise", "source": {"ref": "vainghia", "note": "the button extension, as wide as the front's"}},
       {"name": "La", "x": 0, "y": 0, "source": {"ref": "boys", "note": "the collar's neck edge at the center back"}},
       {"name": "Lf", "x": "leafNeck", "y": 0, "source": {"ref": "boys", "note": "the center front"}},
       {"name": "Lp", "x": "leafNeck + 1.5", "y": "collarPoint", "source": {"ref": "assumed", "note": "the point of the collar, 1.5 cm past the stand"}},
