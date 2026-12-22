@@ -371,10 +371,11 @@ export async function homeChecks(h) {
     await context.close();
   });
 
-  await check('Male body (v2 ticket 16): the Model tab chooses Male (men\'s M, a chest, no under-bust), one undo step; the avatar is made in the worker and measures the chart; Simulate drapes the T-shirt on it: at rest, seams closed, no vertex inside the body, the GPU matches the CPU', async () => {
+  await check('Male body (v2 ticket 16): the Model tab chooses Male (men\'s M, a chest, no under-bust), one undo step; the avatar is made in the worker and measures the chart; the live cloth (v2 ticket 04) goes on from the woman\'s drape on it: at rest, seams closed, no vertex inside the body, the GPU matches the CPU', async () => {
     const { context, page, problems } = await openHome({ viewport: SIZES.laptop });
     await openDesign(page, false, 'tshirt');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 20_000 });
+    // The cloth drapes by itself (v2 ticket 04): the pieces are the cloth's, not placed previews.
+    await page.waitForFunction((sel) => ['running', 'rest'].includes(document.querySelector(sel)?.dataset.simulation), CANVAS_3D, { timeout: 60_000 });
     const waitForKey = (key) => page.waitForFunction(([sel, k]) => document.querySelector(sel)?.dataset.mannequin === k, [CANVAS_3D, key], { timeout: 60_000 });
     const state = () => page.evaluate(() => window.__toileAvatar.state());
     const simulation = (name) => page.evaluate((n) => window.__toileSimulation[n](), name);
@@ -410,10 +411,18 @@ export async function homeChecks(h) {
     await waitForKey('167.5,94,79,96');
 
     // The T-shirt at men's M on the male body M rests with the seams closed and no vertex inside.
-    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.simulation === 'rest', CANVAS_3D, { timeout: 600_000 });
+    assert.equal(await page.getByRole('button', { name: 'Simulate', exact: true }).count(), 0);
+    // A rest that holds with no new build (his collision field can come after the redo): not the
+    // rest of a cloth before it.
+    for (let builds = -1; ; ) {
+      await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.simulation === 'rest', CANVAS_3D, { timeout: 900_000 });
+      const now = (await simulation('info')).builds;
+      if (now === builds) break;
+      builds = now;
+      await page.waitForTimeout(3000);
+    }
     const [info, seams, contact] = [await simulation('info'), await simulation('seams'), await simulation('contact')];
-    console.log(`      men's M on the male body M: at rest after ${info.frames} frames, ${info.vertices} vertices; seam gap max ${mm(seams.maxGap)}; nearest to the body ${mm(contact.body)}, ${contact.touching} vertices touch`);
+    console.log(`      men's M on the male body M: at rest after ${info.frames} frames (carried ${JSON.stringify(info.carried)}), ${info.vertices} vertices; seam gap max ${mm(seams.maxGap)}; nearest to the body ${mm(contact.body)}, ${contact.touching} vertices touch`);
     assert.ok(seams.maxGap < 1e-3, `a seam is ${mm(seams.maxGap)} open`);
     assert.ok(contact.touching >= 10, `${contact.touching} vertices touch the body`);
     assert.ok(contact.body > 0, `a vertex is ${mm(-contact.body)} inside the body`);
