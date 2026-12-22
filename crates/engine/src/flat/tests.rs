@@ -326,3 +326,18 @@ fn svg_of(views: &[FlatView], measures: &[FlatMeasure]) -> String {
         height * 12.0
     )
 }
+
+#[test]
+fn a_misspelled_key_of_a_flat_file_is_an_error() {
+    let file = |element: &str| {
+        format!(r#"{{"format":"toile-flat","formatVersion":1,"id":"x","front":[{element}]}}"#)
+    };
+    assert!(super::parse::flat(&file(r#"{"type":"inside","from":"a","to":"b"}"#)).is_ok());
+    for wrong in [
+        r#"{"type":"inside","from":"a","too":"b"}"#,
+        r#"{"type":"gather","edge":"a","depth":1,"tick":true}"#,
+        r#"{"type":"nothing"}"#,
+    ] {
+        assert!(super::parse::flat(&file(wrong)).is_err(), "{wrong}");
+    }
+}
