@@ -9,7 +9,9 @@
 //! The handle is the point `at` of the way along the edge `edge` of a piece (0 to 1; without
 //! `at`, the middle). It must be a point that the option moves: how the point moves when the value
 //! goes up is the direction that the handle is dragged in. A piece with copies (a pair of sleeves)
-//! has the handle on each copy.
+//! has the handle on each copy. `edge` can be a list, for pieces that depend on a choice (`when`):
+//! a handle goes with its piece, so only the pieces that are cut have it. At least one of the list
+//! must be an edge of the template.
 
 use serde_json::Value;
 
@@ -55,7 +57,17 @@ pub(super) fn parse(
             return Err(invalid(at, "a handle is for a number option"));
         }
         let fields = Fields::object(handle, &at)?;
-        let path = fields.string("edge")?;
+        let paths: Vec<&str> = match fields.optional("edge") {
+            Some(Value::String(path)) => vec![path],
+            Some(Value::Array(list)) => list.iter().filter_map(Value::as_str).collect(),
+            _ => Vec::new(),
+        };
+        if paths.is_empty() {
+            return Err(format_error(
+                format!("{at}.edge"),
+                "\"piece.edge\" or a list of them",
+            ));
+        }
         let along = match fields.optional("at") {
             None => 0.5,
             Some(value) => value
@@ -64,23 +76,31 @@ pub(super) fn parse(
                 .ok_or_else(|| format_error(format!("{at}.at"), "a number from 0 to 1"))?,
         };
         fields.no_other(&["edge", "at"])?;
-        let found = path.split_once('.').and_then(|(piece, edge)| {
-            let piece_index = pieces.iter().position(|p| p.key == piece)?;
-            let edges = &pieces[piece_index].edges;
-            Some((piece_index, edges.iter().position(|e| e.name == edge)?))
-        });
-        let Some((piece, edge)) = found else {
+        let before = out.len();
+        for path in &paths {
+            let found = path.split_once('.').and_then(|(piece, edge)| {
+                let piece_index = pieces.iter().position(|p| p.key == piece)?;
+                let edges = &pieces[piece_index].edges;
+                Some((piece_index, edges.iter().position(|e| e.name == edge)?))
+            });
+            if let Some((piece, edge)) = found {
+                out.push(HandleDef {
+                    option: name.to_owned(),
+                    piece,
+                    edge,
+                    at: along,
+                });
+            }
+        }
+        if out.len() == before {
             return Err(invalid(
                 format!("{at}.edge"),
-                format!("'{path}' is not an edge of a piece (\"piece.edge\")"),
+                format!(
+                    "'{}' is not an edge of a piece (\"piece.edge\")",
+                    paths.join("', '")
+                ),
             ));
-        };
-        out.push(HandleDef {
-            option: name.to_owned(),
-            piece,
-            edge,
-            at: along,
-        });
+        }
     }
     Ok(out)
 }

@@ -49,6 +49,8 @@ export interface DesignSnapshot {
   options: DesignOption[];
   /** The template's attach points, each with the detail on it, the details that fit and the detail's options (v2 ticket 05; empty for a detached design). */
   attach: DesignAttach[];
+  /** The trims that the template and the details declare (v2 ticket 17), with whether each is on. */
+  trims: { key: string; kind: TrimSpec["kind"]; on: boolean }[];
   fabric: FabricId | null;
   /** True if a change of the size or an option makes the pieces again; false: detached (its pieces were edited, or an older file). */
   live: boolean;

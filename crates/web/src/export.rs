@@ -22,6 +22,8 @@
 //!   (texCoord 0, clamped, `alphaMode` `BLEND`). The images are the project's files as they are
 //!   (PNG or JPEG) in the binary chunk. A print's transparent parts are not transparent in the
 //!   file (the material is opaque): only the 3D view shows the fabric under them.
+//! - v2 ticket 17: buttons, zippers and topstitch are meshes of their own, per piece
+//!   (`export_trims.rs`).
 //!
 //! A folded piece is its full shape (`Piece::geometry()`: the mesh is the full outline), so the
 //! export has both halves, with the mirrored UVs on the mirrored half. The writer is in Rust
@@ -37,13 +39,17 @@ use toile_avatar::scene::{
 };
 use toile_engine::fabric::color_bytes;
 use toile_engine::{DEFAULT_PRESET, Mirror, PieceId, preset};
-use toile_render::look::{FabricLook, TextureMap};
+use toile_render::TrimSource;
+use toile_render::look::{FabricLook, Stitching, TextureMap};
+use toile_render::trim::TrimRun;
 use wasm_bindgen::prelude::*;
 
 use crate::ViewportCanvas;
+use crate::trims::{PieceGeometry, batches as trim_batches};
 
 /// One piece to write: its first data, before the positions are known.
 struct Part {
+    id: PieceId,
     name: String,
     /// The fabric's name and sRGB color.
     fabric: String,
@@ -61,6 +67,11 @@ struct Part {
     look: FabricLook,
     print: Option<TextureMap>,
     logos: Vec<TextureMap>,
+    /// Its trims (v2 ticket 17): buttons and zippers on its mesh, its topstitch, and whether its
+    /// placement turns its other side out.
+    runs: Vec<TrimRun>,
+    stitching: Vec<Stitching>,
+    flip: bool,
 }
 
 enum Source {
@@ -164,6 +175,7 @@ impl ViewportCanvas {
             let logos = crate::look::piece_logos(&engine, piece);
             let grain = piece.grainline();
             parts.push(Part {
+                id,
                 name: piece.name().to_string(),
                 fabric,
                 color,
@@ -176,7 +188,35 @@ impl ViewportCanvas {
                 look,
                 print,
                 logos,
+                runs: Vec::new(),
+                stitching: crate::look::piece_stitches(&engine, id),
+                flip: piece.placement().is_some_and(|p| p.flip),
             });
+        }
+        // The buttons and zippers on the meshes of the parts.
+        let geometry = parts
+            .iter()
+            .enumerate()
+            .map(|(index, part)| {
+                (
+                    part.id,
+                    PieceGeometry {
+                        source: TrimSource::Piece(index),
+                        pattern: part.pattern.clone(),
+                        triangles: part
+                            .indices
+                            .chunks_exact(3)
+                            .map(|t| [t[0], t[1], t[2]])
+                            .collect(),
+                        flip: part.flip,
+                    },
+                )
+            })
+            .collect();
+        for batch in trim_batches(&engine, &geometry) {
+            if let TrimSource::Piece(index) = batch.source {
+                parts[index].runs = batch.runs;
+            }
         }
         parts
     }
@@ -433,7 +473,19 @@ fn build_glb(
                 material: materials.len() - 1,
             });
         }
-        // The piece, then its logos over it.
+        // The piece, then its logos over it, then its trims (v2 ticket 17).
+        let mut trims = Vec::new();
+        crate::export_trims::add_trims(
+            &mut trims,
+            &mut materials,
+            &part.name,
+            &part.runs,
+            &part.stitching,
+            &positions,
+            &part.pattern,
+            &part.indices,
+            part.flip,
+        );
         meshes.push(SceneMesh {
             name: part.name,
             uvs1: print.map(|(map, _)| uvs4.iter().map(|&uv| map.apply(uv)).collect()),
@@ -444,6 +496,7 @@ fn build_glb(
             material: piece_material,
         });
         meshes.append(&mut logos);
+        meshes.append(&mut trims);
     }
     if let Some(avatar) = avatar {
         materials.push(Material {

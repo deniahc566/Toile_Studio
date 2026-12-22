@@ -1657,6 +1657,7 @@ try {
   await (await import('./browser-test-export.mjs')).exportChecks({ check, openDrawing, drawPiece, waitForStatus, shot }); // ticket 20
   await (await import('./browser-test-pattern.mjs')).patternChecks({ check, openApp, url, waitForStatus, browser, shot }); // v2 ticket 09
   await (await import('./browser-test-look.mjs')).lookChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, afterFrames, decodePng, shot, axe, waitForSaved, setField, undoLabel, canvasInfo, pageXY }); // v2 ticket 11
+  await (await import('./browser-test-trims.mjs')).trimChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, afterFrames, decodePng, shot, axe, waitForSaved, canvasInfo, pageXY, browser, url }); // v2 ticket 17
   await (await import('./browser-test-fit.mjs')).fitMapChecks({ check, openDrawing, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 33
 
   // ---- Vietnamese (ticket 39) ----
@@ -1673,6 +1674,7 @@ try {
   await (await import('./browser-test-follow.mjs')).followChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, shot });
   // Export › mockup images and 360° video (v2 ticket 10).
   await (await import('./browser-test-mockup.mjs')).mockupChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, shot, axe });
+  await (await import('./browser-test-templates.mjs')).templateChecks({ check, browser, url, axe, shot }); // v2 ticket 06
   // Advanced › Edit pattern and the question to leave the template (v2 ticket 15).
   await (await import('./browser-test-advanced.mjs')).advancedChecks({ check, browser, url, axe, shot, canvasInfo, pageXY, afterFrames });
 

@@ -227,6 +227,7 @@ fn option(name: &str, value: OptionValue) -> impl FnOnce(DesignId) -> Command {
         design,
         option,
         value: Some(value),
+        names: BTreeMap::new(),
     }
 }
 

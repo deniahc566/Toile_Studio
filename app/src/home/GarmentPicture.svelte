@@ -15,6 +15,14 @@ name says what it is. A rendered 3D picture of each template comes with the mock
     <path class="outline" d="M46 16 Q60 31 74 16 L96 24 L114 48 L100 58 L92 47 L93 128 L27 128 L28 47 L20 58 L6 48 L24 24 Z" />
     <path class="seam" d="M42.5 17.3 Q60 36.5 77.5 17.3 M24 24 Q30.5 36 28 47 M96 24 Q89.5 36 92 47" />
     <path class="stitch" d="M27.2 122.5 L92.8 122.5 M8.6 51.6 L19 55.8 M111.4 51.6 L101 55.8" />
+  {:else if kind === 'skirt'}
+    <path class="outline" d="M42 22 L78 22 L79 31 Q86 44 88 56 L98 122 L22 122 L32 56 Q34 44 41 31 Z" />
+    <path class="seam" d="M41 31 L79 31 M51 31 L52 48 M69 31 L68 48" />
+    <path class="stitch" d="M23 116.5 L97 116.5" />
+  {:else if kind === 'dress'}
+    <path class="outline" d="M46 14 Q60 26 74 14 L84 18 Q79 30 83 42 L77 60 L81 68 Q86 80 88 92 L94 128 L26 128 L32 92 Q34 80 39 68 L43 60 L37 42 Q41 30 36 18 Z" />
+    <path class="seam" d="M43 60 L77 60 M83 44 L70 49 M50 47 L52 60 L50 75 M70 47 L68 60 L70 75" />
+    <path class="stitch" d="M27 123 L93 123" />
   {:else if kind === 'bodice'}
     <path class="outline" d="M44 14 Q60 32 76 14 L94 20 Q88 38 97 54 L91 126 L29 126 L23 54 Q32 38 26 20 Z" />
     <path class="seam" d="M44 126 L47.5 90 L51 126 M69 126 L72.5 90 L76 126" />

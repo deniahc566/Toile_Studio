@@ -1,0 +1,310 @@
+//! v2 ticket 06: the A-line skirt and the shift dress of the templates on the body of their size.
+//! The pieces are placed, sewn (seams and darts) and settle with the CPU solver (the GPU solver's
+//! reference; the browser test compares them): at rest, every seam closed and no vertex inside the
+//! body. The skirt has no pins: the body holds it at the waist, and the test measures how far the
+//! waistband slides from where it starts until rest, and where it rests against the waist line.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use toile_avatar::{Avatar, Measurement, Measurements};
+use toile_engine::template::OptionValue;
+use toile_engine::{Command, DesignNames, DesignSize, Engine};
+use toile_mesher::{mesh, mesh_inputs};
+use toile_sim::sew::seam_gaps;
+use toile_sim::{
+    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, REST_TIME, SimParams, cloth_seams, is_calm,
+    unpin_sewn,
+};
+
+fn design(template: &str, size: DesignSize, options: &[(&str, OptionValue)]) -> Engine {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
+    engine
+        .apply(Command::AddDesign {
+            template: template.into(),
+            size,
+            options: options
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), value.clone()))
+                .collect(),
+            names: DesignNames {
+                design: "Design".into(),
+                fabric: "Fabric".into(),
+                pieces: BTreeMap::new(),
+            },
+        })
+        .unwrap();
+    engine
+}
+
+fn chart(size: &str) -> DesignSize {
+    DesignSize::Chart {
+        chart: "vn-women".into(),
+        size: size.into(),
+    }
+}
+
+fn choice(value: &str) -> OptionValue {
+    OptionValue::Choice(value.into())
+}
+
+/// Simulates until the app's rest rule holds (calm for `REST_TIME`), at most `limit` frames.
+fn settle(solver: &mut CpuSolver, limit: usize) -> Option<usize> {
+    let rest_frames = (REST_TIME / solver.params().frame_time).round() as usize;
+    let mut calm_from = None;
+    for frame in 1..=limit {
+        solver.frame();
+        if is_calm(solver.rms_speed(), solver.max_speed()) {
+            let from = *calm_from.get_or_insert(frame);
+            if frame + 1 - from >= rest_frames {
+                return Some(frame);
+            }
+        } else {
+            calm_from = None;
+        }
+    }
+    None
+}
+
+/// The height of a group of pieces (by name): mean, lowest and highest vertex, metres.
+fn heights(engine: &Engine, solver: &CpuSolver, prefix: &str) -> Option<[f32; 3]> {
+    let ys: Vec<f32> = solver
+        .setup()
+        .pieces
+        .iter()
+        .filter(|p| {
+            engine
+                .piece(p.piece)
+                .is_some_and(|p| p.name().starts_with(prefix))
+        })
+        .flat_map(|p| p.slots.iter().map(|&s| solver.x[s as usize].y))
+        .collect();
+    if ys.is_empty() {
+        return None;
+    }
+    Some([
+        ys.iter().sum::<f32>() / ys.len() as f32,
+        ys.iter().copied().fold(f32::MAX, f32::min),
+        ys.iter().copied().fold(f32::MIN, f32::max),
+    ])
+}
+
+/// Sews the design on the body of `body` and settles it: at rest with every seam closed (under
+/// 1 mm), no vertex inside the body, and the pieces named `band` at the waist line. It prints how
+/// far they slid from the start. (The pieces are named by their template keys.)
+fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str, band: &[&str]) {
+    let avatar = Avatar::new(body);
+    let field = Arc::new(Body::of_shape(avatar.shape()));
+    let meshes: Vec<_> = mesh_inputs(engine)
+        .into_iter()
+        .map(|(id, input)| (id, mesh(&input).unwrap()))
+        .collect();
+    let preset = |id| {
+        let fabric = engine.piece(id).unwrap().fabric();
+        let project = engine.snapshot().project.unwrap();
+        let key = project
+            .fabrics
+            .iter()
+            .find(|f| Some(f.id) == fabric)
+            .and_then(|f| f.preset.clone())
+            .unwrap_or_else(|| "cotton-poplin".into());
+        Fabric::preset(&key).unwrap()
+    };
+    let mut pieces: Vec<ClothPiece<'_>> = meshes
+        .iter()
+        .filter_map(|(id, mesh)| {
+            let piece = ClothPiece::placed(engine.piece(*id)?, mesh, 1, &avatar)?;
+            Some(ClothPiece {
+                fabric: preset(*id),
+                ..piece
+            })
+        })
+        .collect();
+    assert_eq!(
+        pieces.len(),
+        pieces_wanted,
+        "{label}: the pieces are placed"
+    );
+    let seams = cloth_seams(engine, &pieces);
+    unpin_sewn(&mut pieces, &seams);
+    let setup = ClothSetup::sewn(&pieces, &seams).with_body(field);
+    let mut solver = CpuSolver::new(setup, SimParams::default());
+    let shape = avatar.shape();
+    let waist = shape.line_y(Measurement::Waist) as f32;
+    let start: Vec<[f32; 3]> = band
+        .iter()
+        .map(|b| heights(engine, &solver, b).unwrap_or_else(|| panic!("{label}: no piece {b}")))
+        .collect();
+    let open = seam_gaps(solver.setup(), &solver.x).fold(0.0, f32::max);
+    let begun = std::time::Instant::now();
+    let rest = settle(&mut solver, 3000);
+    let gap = seam_gaps(solver.setup(), &solver.x).fold(0.0, f32::max);
+    let nearest = solver
+        .x
+        .iter()
+        .map(|p| shape.distance(p.as_dvec3()))
+        .fold(f64::MAX, f64::min);
+    let lowest = solver.x.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+    let mut slides = String::new();
+    for (b, start) in band.iter().zip(start) {
+        let end = heights(engine, &solver, b).unwrap();
+        slides.push_str(&format!(
+            "; {b}: slid {:.1} mm down from the start, rests {:+.1} mm from the waist line (lowest {:+.1}, highest {:+.1})",
+            (start[0] - end[0]) * 1e3,
+            (end[0] - waist) * 1e3,
+            (end[1] - waist) * 1e3,
+            (end[2] - waist) * 1e3,
+        ));
+    }
+    println!(
+        "{label}: {} vertices, seams {:.0} mm open at the start; at rest at frame {rest:?} ({:.0} s here); seam gap {:.2} mm; nearest to the body {:.2} mm; lowest vertex {:.0} mm up{slides}",
+        solver.x.len(),
+        open * 1e3,
+        begun.elapsed().as_secs_f64(),
+        gap * 1e3,
+        nearest * 1e3,
+        lowest * 1e3,
+    );
+    assert!(rest.is_some(), "{label}: not at rest");
+    assert!(gap < 1e-3, "{label}: a seam is {gap} m open");
+    assert!(nearest > 0.0, "{label}: a vertex is inside the body");
+    // The waistband stays at the waist: its mean height within 4 cm of the waist line.
+    for b in band {
+        let [mean, ..] = heights(engine, &solver, b).unwrap();
+        assert!(
+            (mean - waist).abs() < 0.04,
+            "{label}: {b} rests {:.0} mm from the waist line",
+            (mean - waist) * 1e3
+        );
+    }
+}
+
+fn skirt(size: &str, finish: &str) {
+    let engine = design(
+        "a-line-skirt",
+        chart(size),
+        &[("waistFinish", choice(finish))],
+    );
+    let (count, band): (usize, &[&str]) = match finish {
+        "zip" => (6, &["waistband"]),
+        _ => (4, &["elastic"]),
+    };
+    rests(
+        &engine,
+        engine.mannequin(),
+        count,
+        &format!("skirt {size} {finish}"),
+        band,
+    );
+}
+
+#[test]
+fn the_skirt_with_a_zip_s_stays_at_the_waist() {
+    skirt("S", "zip");
+}
+
+#[test]
+fn the_skirt_with_a_zip_m_stays_at_the_waist() {
+    skirt("M", "zip");
+}
+
+#[test]
+fn the_skirt_with_a_zip_xl_stays_at_the_waist() {
+    skirt("XL", "zip");
+}
+
+#[test]
+fn the_skirt_with_an_elastic_waist_s_stays_at_the_waist() {
+    skirt("S", "elastic");
+}
+
+#[test]
+fn the_skirt_with_an_elastic_waist_xl_stays_at_the_waist() {
+    skirt("XL", "elastic");
+}
+
+/// The shift dress at a size, with other details than the ones it starts with. It hangs from the
+/// shoulders: at rest, every seam and dart closed and no vertex inside the body.
+fn dress(size: &str, details: &[(&str, &str)], pieces: usize) {
+    let mut engine = design("shift-dress", chart(size), &[]);
+    let id = engine.snapshot().project.unwrap().designs[0].id;
+    for (attach, detail) in details {
+        engine
+            .apply(Command::SetDesignDetail {
+                design: id,
+                attach: (*attach).into(),
+                detail: Some((*detail).into()),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+    }
+    let names: Vec<&str> = details.iter().map(|d| d.1).collect();
+    rests(
+        &engine,
+        engine.mannequin(),
+        pieces,
+        &format!("dress {size} {names:?}"),
+        &[],
+    );
+}
+
+// The dress starts with a round neck (two rib bands) and no sleeves: six pieces.
+
+#[test]
+fn the_shift_dress_s_rests_with_its_darts_closed() {
+    dress("S", &[], 6);
+}
+
+#[test]
+fn the_shift_dress_m_rests_with_its_darts_closed() {
+    dress("M", &[], 6);
+}
+
+#[test]
+fn the_shift_dress_xl_rests_with_its_darts_closed() {
+    dress("XL", &[], 6);
+}
+
+#[test]
+fn the_shift_dress_with_a_boat_neck_and_long_sleeves_rests() {
+    dress(
+        "M",
+        &[("neckline", "neckline-boat"), ("armhole", "sleeve-long")],
+        8,
+    );
+}
+
+#[test]
+fn the_shift_dress_with_a_v_neck_and_puff_sleeves_rests() {
+    dress(
+        "M",
+        &[("neckline", "neckline-v"), ("armhole", "sleeve-puff")],
+        8,
+    );
+}
+
+#[test]
+fn the_shift_dress_with_a_square_neck_and_cap_sleeves_rests() {
+    dress(
+        "L",
+        &[("neckline", "neckline-square"), ("armhole", "sleeve-cap")],
+        8,
+    );
+}
+
+#[test]
+fn the_shift_dress_with_long_sleeves_rests_at_s_and_xl() {
+    dress("S", &[("armhole", "sleeve-long")], 8);
+    dress("XL", &[("armhole", "sleeve-long")], 8);
+}
+
+#[test]
+fn the_shift_dress_with_three_quarter_and_short_sleeves_rests() {
+    dress("M", &[("armhole", "sleeve-three-quarter")], 8);
+    dress("M", &[("armhole", "sleeve-short")], 8);
+}

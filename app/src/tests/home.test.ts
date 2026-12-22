@@ -55,12 +55,14 @@ describe('the home screen and the design editor (v2, ticket 03)', () => {
     const cards = within(screen.getByRole('list', { name: 'Templates' })).getAllByRole('button');
     expect(cards.map((card) => [card.querySelector('.name')?.textContent?.replace(/\s+/g, ' ').trim(), (card as HTMLButtonElement).disabled])).toEqual([
       ['T-shirt', false],
+      ['A-line skirt', false],
+      ['Shift dress', false],
       ['Sample bodice', false],
       ['Blank pattern', false],
     ]);
     // Each card has its description.
-    expect(cards[1].getAttribute('aria-describedby')).toBeTruthy();
-    expect(document.getElementById(cards[1].getAttribute('aria-describedby')!)?.textContent).toBe('Front and back on the avatar. A sample project to try Toile.');
+    expect(cards[3].getAttribute('aria-describedby')).toBeTruthy();
+    expect(document.getElementById(cards[3].getAttribute('aria-describedby')!)?.textContent).toBe('Front and back on the avatar. A sample project to try Toile.');
     const recent = screen.getByRole('list', { name: 'Recent projects' });
     expect(within(recent).getByRole('button', { name: /Shirt/ })).toBeTruthy();
     // Not the MVP's window.

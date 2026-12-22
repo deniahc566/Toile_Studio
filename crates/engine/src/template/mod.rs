@@ -28,11 +28,17 @@
 //!     "outline": ["N", { "point": "S", "curve": { "start": 90, "end": 0, "source": "assumed" } }, "U", "Hs", "Hc", "Cb"],
 //!     "edges": { "shoulder": ["N", "S"], "armhole": ["S", "U"] },
 //!     "placement": { "point": "torso-back" }, "allowance": 1, "edgeAllowances": { "hem": 2 },
-//!     "notches": [{ "edge": "armhole", "at": "8" }], "grain": 0, "copies": [{ "key": "…", "mirror": true }]
+//!     "notches": [{ "edge": "armhole", "at": "8" }], "grain": 0, "copies": [{ "key": "…", "mirror": true }],
+//!     "darts": [["DS", "DA", "DE"]], "when": { "waistFinish": "zip" }
 //!   }],
 //!   "seams": [{ "a": "front.shoulder", "b": { "edge": "back.shoulder", "mirrored": true, "reverse": false } }]
 //! }
 //! ```
+//!
+//! A dart (v2 ticket 06, `piece/darts.rs`) names three points that follow each other in the
+//! outline: its start and end on a straight edge and its apex inside the piece. The engine sews its
+//! two legs; an edge and a seam over it are without them. A piece with `when` is cut only for that
+//! choice of an option, and a seam goes with its pieces.
 //!
 //! A number field takes a number, a formula (a text, see `expr.rs`) or a table by a choice option
 //! (`{ "by": "fit", "fitted": 1, "regular": "bust / 20" }`; an entry can be `{ "value": …,
@@ -51,6 +57,7 @@ mod eval;
 pub mod expr;
 mod handle;
 mod sizes;
+mod trim;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -62,12 +69,13 @@ use toile_avatar::Measurement;
 pub use detail::{DETAIL_FORMAT, DETAIL_FORMAT_VERSION, Detail, detail, details, offered};
 pub(crate) use eval::reflect;
 pub use eval::{
-    Drafted, DraftedPiece, DraftedSeam, DraftedSide, OptionValue, ResolvedOption,
-    ResolvedOptionKind, Step, StepValue,
+    Drafted, DraftedPiece, DraftedPlace, DraftedSeam, DraftedSide, DraftedTrim, OptionValue,
+    ResolvedOption, ResolvedOptionKind, Step, StepValue,
 };
 pub use expr::{Expr, MathError, SyntaxError};
 pub use handle::HandleDef;
 pub use sizes::{SIZE_CHART_FORMAT, SizeChart, SizeValue, size_chart, size_charts};
+pub use trim::{TrimDef, TrimDefKind};
 
 /// The `format` of a template file.
 pub const TEMPLATE_FORMAT: &str = "toile-template";
@@ -76,7 +84,17 @@ pub const TEMPLATE_FORMAT_VERSION: u64 = 1;
 
 /// The templates that come with Toile: their files (`crates/engine/templates/`). A new template
 /// is a new file and one line here.
-const BUILT_IN: &[(&str, &str)] = &[("t-shirt", include_str!("../../templates/t-shirt.json"))];
+const BUILT_IN: &[(&str, &str)] = &[
+    ("t-shirt", include_str!("../../templates/t-shirt.json")),
+    (
+        "a-line-skirt",
+        include_str!("../../templates/a-line-skirt.json"),
+    ),
+    (
+        "shift-dress",
+        include_str!("../../templates/shift-dress.json"),
+    ),
+];
 
 /// The built-in templates, parsed and checked once.
 pub fn templates() -> &'static [Template] {
@@ -373,6 +391,12 @@ pub struct PieceDef {
     pub fabric: Option<String>,
     /// The pieces that are cut: one (the piece itself, with its key) or more (a pair of sleeves).
     pub copies: Vec<CopyDef>,
+    /// Darts (v2 ticket 06): each the outline indices of its start, apex and end, which follow
+    /// each other. The engine sews the two legs to each other (ticket 47).
+    pub darts: Vec<[usize; 3]>,
+    /// The piece is cut only if the choice option has this choice (v2 ticket 06: a zip or an
+    /// elastic waist): the option and the choice. A seam goes with its pieces.
+    pub when: Option<(String, String)>,
     pub source: SourceRef,
 }
 
@@ -440,6 +464,8 @@ pub struct Template {
     pub attach: Vec<AttachDef>,
     /// The handles of the number options on the garment (v2 ticket 08).
     pub handles: Vec<HandleDef>,
+    /// The trims it declares (v2 ticket 17, `trim.rs`).
+    pub trims: Vec<TrimDef>,
     /// The file's JSON, kept to add details to it ([`Template::with_details`]).
     pub(crate) json: Value,
     /// The dependency graph's nodes in an order where each comes after the ones it uses.
@@ -504,6 +530,7 @@ impl Template {
         let seams = builder.seams(root.optional_array("seams")?, &pieces)?;
         let attach = attach_points(root.optional_array("attach")?, &values, &pieces)?;
         let handles = handle::parse(root.optional_array("options")?, &pieces)?;
+        let trims = builder.trims(root.optional_array("trims")?, &pieces)?;
         root.no_other(&[
             "format",
             "formatVersion",
@@ -518,6 +545,7 @@ impl Template {
             "pieces",
             "seams",
             "attach",
+            "trims",
         ])?;
         let mut template = Template {
             id,
@@ -532,6 +560,7 @@ impl Template {
             seams,
             attach,
             handles,
+            trims,
             json: value.clone(),
             order: Vec::new(),
             names: HashMap::new(),
@@ -578,6 +607,7 @@ impl Template {
             keys.push(format!("designPiece.{}", piece.key));
             keys.extend(piece.edges.iter().map(|e| format!("designEdge.{}", e.name)));
         }
+        keys.extend(self.trims.iter().map(|t| format!("designTrim.{}", t.key)));
         keys
     }
 
@@ -904,6 +934,51 @@ impl Builder<'_> {
                 }
                 copy_keys.push(copy.key.clone());
             }
+            let mut darts: Vec<[usize; 3]> = Vec::new();
+            for (d, dart) in fields.optional_array("darts")?.iter().enumerate() {
+                let at_d = format!("{at}.darts[{d}]");
+                let names = match dart.as_array().map(Vec::as_slice) {
+                    Some([Value::String(a), Value::String(b), Value::String(c)]) => [a, b, c],
+                    _ => {
+                        return Err(format_error(
+                            &at_d,
+                            "three point names: [\"start\", \"apex\", \"end\"]",
+                        ));
+                    }
+                };
+                let n = outline.len();
+                let [start, apex, end] = [
+                    index_of(names[0], &at_d)?,
+                    index_of(names[1], &at_d)?,
+                    index_of(names[2], &at_d)?,
+                ];
+                if apex != (start + 1) % n || end != (apex + 1) % n {
+                    return Err(invalid(
+                        &at_d,
+                        "the points of a dart follow each other in the outline: start, apex, end",
+                    ));
+                }
+                // The segment before the dart, its two legs and the segment after it.
+                for segment in [(start + n - 1) % n, start, apex, end] {
+                    if outline[segment].curve.is_some() || fold == Some(segment) {
+                        return Err(invalid(
+                            &at_d,
+                            "a dart is on a straight edge: no curve and no fold on its legs or beside them",
+                        ));
+                    }
+                }
+                if darts
+                    .iter()
+                    .any(|other| other.iter().any(|i| [start, apex, end].contains(i)))
+                {
+                    return Err(invalid(&at_d, "a point is in one dart only"));
+                }
+                darts.push([start, apex, end]);
+            }
+            let when = match fields.optional("when") {
+                None => None,
+                Some(value) => Some(self.when(value, &format!("{at}.when"))?),
+            };
             let source = self.source(fields.optional("source"), &format!("{at}.source"))?;
             fields.no_other(&[
                 "key",
@@ -917,6 +992,8 @@ impl Builder<'_> {
                 "fabric",
                 "placement",
                 "copies",
+                "darts",
+                "when",
                 "source",
             ])?;
             out.push(PieceDef {
@@ -930,6 +1007,8 @@ impl Builder<'_> {
                 grain,
                 fabric,
                 copies,
+                darts,
+                when,
                 source,
             });
         }
@@ -1042,6 +1121,42 @@ impl Builder<'_> {
             out.push(SeamDef { a, b, ease });
         }
         Ok(out)
+    }
+
+    fn trims(
+        &mut self,
+        list: &[Value],
+        pieces: &[PieceDef],
+    ) -> Result<Vec<TrimDef>, TemplateError> {
+        trim::parse(
+            list,
+            pieces,
+            |value, at| self.quantity(value, at),
+            |value, at| self.source(value, at).map(drop),
+        )
+    }
+
+    /// `{ "waist": "zip" }`: one choice option and one of its choices.
+    fn when(&self, value: &Value, at: &str) -> Result<(String, String), TemplateError> {
+        let entry = value
+            .as_object()
+            .filter(|map| map.len() == 1)
+            .and_then(|map| map.iter().next())
+            .and_then(|(option, choice)| Some((option.as_str(), choice.as_str()?)));
+        let Some((option, choice)) = entry else {
+            return Err(format_error(at, "{ \"option\": \"choice\" }"));
+        };
+        if !self
+            .choices
+            .get(option)
+            .is_some_and(|choices| choices.iter().any(|c| c == choice))
+        {
+            return Err(invalid(
+                at,
+                format!("'{choice}' is not a choice of a choice option '{option}'"),
+            ));
+        }
+        Ok((option.to_owned(), choice.to_owned()))
     }
 
     fn placement(&self, value: &Value, at: &str) -> Result<PlacementDef, TemplateError> {

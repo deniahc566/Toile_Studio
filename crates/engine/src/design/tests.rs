@@ -66,6 +66,7 @@ fn option(engine: &mut Engine, design: DesignId, name: &str, value: OptionValue)
             design,
             option: name.into(),
             value: Some(value),
+            names: BTreeMap::new(),
         })
         .unwrap()
 }
@@ -421,6 +422,7 @@ fn options_change_the_pieces_and_a_value_the_template_does_not_take_is_refused()
                 design: id,
                 option: name.into(),
                 value: Some(value),
+                names: BTreeMap::new(),
             })
             .unwrap_err();
         assert_eq!(error, CommandError::DesignOptionNotValid(name.into()));
@@ -432,6 +434,7 @@ fn options_change_the_pieces_and_a_value_the_template_does_not_take_is_refused()
             design: id,
             option: "fit".into(),
             value: None,
+            names: BTreeMap::new(),
         })
         .unwrap();
     assert!(area(&back, "Front") < area(&long, "Front") - 5000.0);
@@ -685,7 +688,7 @@ fn a_design_saves_its_recipe_and_opens_again() {
         saved["recipe"],
         json!({
             "template": "t-shirt",
-            "templateVersion": 2,
+            "templateVersion": 3,
             "size": { "type": "chart", "chart": "vn-women", "size": "M" },
             "options": { "fit": "loose", "length": 62.0 },
             "details": [{ "id": "neckline-round" }, { "id": "sleeve-short" }],
@@ -1397,4 +1400,174 @@ fn the_handles_are_where_their_options_move_the_edges() {
     let places = engine.design_places();
     let of = |kind: &str| places.iter().filter(|p| p.kind == kind).count();
     assert_eq!((of("neckline"), of("armhole")), (4, 4));
+}
+
+// ---- v2 ticket 06: the A-line skirt and the shift dress ----
+
+fn project_with(template: &str, at: &str) -> Engine {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
+    engine
+        .apply(Command::AddDesign {
+            template: template.into(),
+            size: size(at),
+            options: BTreeMap::new(),
+            names: DesignNames {
+                design: "Design".into(),
+                fabric: "Fabric".into(),
+                pieces: BTreeMap::from([
+                    ("skirtFront".into(), "Skirt front".into()),
+                    ("skirtBackRight".into(), "Skirt back, right".into()),
+                ]),
+            },
+        })
+        .unwrap();
+    engine
+}
+
+/// Every seam of the project is as long on both sides as it is planned, as the seams list
+/// measures it (without the legs of the darts).
+fn seams_are_sound(snapshot: &Snapshot, at: &str) {
+    let seams = &snapshot.project.as_ref().unwrap().seams;
+    assert!(!seams.is_empty(), "{at}");
+    for seam in seams {
+        assert!(!seam.unequal, "{at} {}: {}", seam.tag, seam.difference);
+        if seam.ease.is_none() {
+            assert!(
+                seam.difference < 1.0,
+                "{at} {}: {}",
+                seam.tag,
+                seam.difference
+            );
+        }
+    }
+}
+
+#[test]
+fn every_template_has_handles_for_the_hem_and_the_neck_it_has() {
+    let handles = |engine: &Engine| -> Vec<String> {
+        let mut names: Vec<String> = engine
+            .design_handles()
+            .into_iter()
+            .map(|h| h.option)
+            .collect();
+        names.sort();
+        names
+    };
+    let mut skirt = project_with("a-line-skirt", "M");
+    assert_eq!(handles(&skirt), ["skirtLength"]);
+    // The elastic waist has other pieces; the handle goes with them.
+    let id = id_of(&skirt);
+    skirt
+        .apply(Command::SetDesignOption {
+            design: id,
+            option: "waistFinish".into(),
+            value: Some(choice("elastic")),
+            names: BTreeMap::new(),
+        })
+        .unwrap();
+    assert_eq!(handles(&skirt), ["skirtLength"]);
+    let dress = project_with("shift-dress", "M");
+    assert_eq!(handles(&dress), ["neckDepth", "skirtLength"]);
+}
+
+#[test]
+fn a_skirt_design_has_darts_that_are_sewn_and_its_option_changes_the_waist_in_one_undo_step() {
+    for at in ["S", "M", "L", "XL"] {
+        let engine = project_with("a-line-skirt", at);
+        seams_are_sound(&engine.snapshot(), at);
+    }
+    let mut engine = project_with("a-line-skirt", "M");
+    let project = engine.snapshot().project.unwrap();
+    assert_eq!(project.pieces.len(), 6);
+    assert_eq!(
+        project.pieces.iter().map(|p| p.darts.len()).sum::<usize>(),
+        3
+    );
+    // The darts are sewn (ticket 47): the front's on both halves, one on each back piece.
+    let dart_seams = engine
+        .sewn_seams()
+        .into_iter()
+        .filter(|s| matches!(s.origin, crate::SeamOrigin::Dart(_)))
+        .count();
+    assert_eq!(dart_seams, 4);
+    for piece in &project.pieces {
+        for dart in &piece.darts {
+            assert!((dart.width - 20.0).abs() < 0.01, "{}", dart.width);
+        }
+    }
+    // Elastic waist: other pieces, named as the user's language gives them.
+    let id = id_of(&engine);
+    let elastic = engine
+        .apply(Command::SetDesignOption {
+            design: id,
+            option: "waistFinish".into(),
+            value: Some(choice("elastic")),
+            names: BTreeMap::from([("skirtFrontElastic".into(), "Skirt front".into())]),
+        })
+        .unwrap();
+    let after = elastic.project.as_ref().unwrap();
+    assert_eq!(after.pieces.len(), 4);
+    assert_eq!(after.pieces[0].name, "Skirt front");
+    assert_eq!(after.pieces.iter().map(|p| p.darts.len()).sum::<usize>(), 0);
+    assert!(design(&elastic).live);
+    seams_are_sound(&elastic, "elastic");
+    let undone = engine.apply(Command::Undo).unwrap();
+    assert_eq!(undone.project.unwrap().pieces.len(), 6);
+    // The file keeps the recipe and the darts.
+    let bytes = engine.save().unwrap();
+    let opened = Engine::new().load(&bytes).unwrap();
+    let opened = opened.project.unwrap();
+    assert!(opened.designs[0].live);
+    assert_eq!(
+        opened.pieces.iter().map(|p| p.darts.len()).sum::<usize>(),
+        3
+    );
+}
+
+#[test]
+fn a_skirt_made_again_keeps_the_seams_of_its_darts() {
+    let mut engine = project_with("a-line-skirt", "M");
+    let origins = |engine: &Engine| -> Vec<crate::SeamOrigin> {
+        engine.sewn_seams().iter().map(|s| s.origin).collect()
+    };
+    let before = origins(&engine);
+    let id = id_of(&engine);
+    engine
+        .apply(Command::SetDesignOption {
+            design: id,
+            option: "skirtLength".into(),
+            value: Some(crate::template::OptionValue::Number(62.0)),
+            names: BTreeMap::new(),
+        })
+        .unwrap();
+    assert_eq!(origins(&engine), before);
+    engine
+        .apply(Command::SetDesignSize {
+            design: id,
+            size: size("XL"),
+        })
+        .unwrap();
+    assert_eq!(origins(&engine), before);
+}
+
+#[test]
+fn a_dart_edit_detaches_the_skirt_design() {
+    let mut engine = project_with("a-line-skirt", "M");
+    let project = engine.snapshot().project.unwrap();
+    let dart = project.pieces.iter().find_map(|p| p.darts.first()).unwrap();
+    let edited = engine
+        .apply(Command::SetDart {
+            dart: dart.id,
+            position: dart.position,
+            width: 30.0,
+            length: dart.length,
+            angle: dart.angle,
+        })
+        .unwrap();
+    assert!(!design(&edited).live);
 }

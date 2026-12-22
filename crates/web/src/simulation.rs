@@ -258,6 +258,11 @@ impl Simulation {
 
     /// The system of the cloth, if there is one (ticket 18: its pieces' triangles get their
     /// fabric's color).
+    /// Changes with each new, reset or cleared cloth.
+    pub(crate) fn epoch(&self) -> u64 {
+        self.epoch
+    }
+
     pub(crate) fn cloth_setup(&self) -> Option<&ClothSetup> {
         self.cloth.as_ref().map(Cloth::setup)
     }

@@ -7,14 +7,15 @@
 //
 // A part of the design selected (v2 ticket 08: tapped on the 3D garment, design/parts.ts): the
 // body has the template's options, a part of a detail its style (the other details of its attach
-// point) and its detail's options; then the fabric of the selected pieces. Other selected pieces
-// have their fabric only.
+// point) and its detail's options; then the fabric and the trims of the selected pieces. Other
+// selected pieces have their fabric and trims only.
 import { detailName, detailOptions, setDetail, setDetailOption, setOption, shownDesign, templateText } from '../design/design.js';
 import { partName, partOfSelection, type Part, type PartKind } from '../design/parts.js';
 import { commonFabric, fabricTypeHeading, presetName } from '../fabric/fabric.js';
 import type { Command, DesignSnapshot, FabricPreset, OptionValue, PieceSnapshot, ProjectSnapshot, SizeChart } from '../generated/toile_web.js';
 import { t } from '../i18n/i18n.svelte.js';
 import type { LiveSlider } from './live-slider.js';
+import { designTrims, partTrims } from './trim-options.js';
 import type { SelectOption, ToolbarOption, ToolbarSubject } from './toolbar.js';
 
 export interface OptionsHost {
@@ -172,16 +173,23 @@ export function studioSubject(host: OptionsHost): ToolbarSubject {
       return {
         kind: 'part',
         title: whole ? partName(part.kind) : selected.length === 1 ? selected[0].name : t('toolbar.selectedPieces', { count: selected.length }),
-        options: [...partOptions(host, shown, part), fabricOption(host, selected)],
+        // And its trims (v2 ticket 17).
+        options: [...partOptions(host, shown, part), fabricOption(host, selected), ...partTrims(host, selected)],
       };
     }
     return {
       kind: 'part',
       title: selected.length === 1 ? selected[0].name : t('toolbar.selectedPieces', { count: selected.length }),
-      options: [fabricOption(host, selected)],
+      // Its trims (v2 ticket 17).
+      options: [fabricOption(host, selected), ...partTrims(host, selected)],
     };
   }
   const design = shownDesign(project.designs);
   const recipe = design?.live ? designOptions(host, design) : [];
-  return { kind: 'design', title: t('toolbar.design'), options: [...recipe, fabricOption(host, project.pieces)] };
+  const options = [...recipe, fabricOption(host, project.pieces)];
+  // The trims (v2 ticket 17) go before the first measurement, at the end of the first line of the
+  // toolbar: at the end of the second they would push More to a third line at 1180 px.
+  const at = options.findIndex((option) => (option.kind === 'number' && !option.more) || option.id === 'fabric');
+  options.splice(at, 0, ...(design ? designTrims(host, design) : []));
+  return { kind: 'design', title: t('toolbar.design'), options };
 }

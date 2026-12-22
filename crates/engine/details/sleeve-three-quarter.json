@@ -21,6 +21,9 @@
   "pieces": [
     {"key": "sleeve", "source": {"ref": "xuongmaychipi", "note": "the sleeve, its cap from the armhole"}, "outline": [{"point": "T", "curve": {"start": 0, "end": 0, "source": {"ref": "assumed", "note": "flat at the top and at the underarm"}}}, "Er", "Wr", "Wl", {"point": "El", "curve": {"start": 0, "end": 0, "source": {"ref": "assumed", "note": "flat at the underarm and at the top"}}}], "edges": {"capBack": ["T", "Er"], "underarmBack": ["Er", "Wr"], "hem": ["Wr", "Wl"], "underarmFront": ["Wl", "El"], "capFront": ["El", "T"]}, "allowance": 1, "edgeAllowances": {"hem": 2}, "copies": [{"key": "sleeveLeft", "placement": {"point": "arm-left"}}, {"key": "sleeveRight", "mirror": true, "placement": {"point": "arm-right"}}]}
   ],
+  "trims": [
+    {"key": "hemStitch", "kind": "topstitch", "on": ["sleeveLeft.hem", "sleeveRight.hem"], "offset": 1.7, "rows": 2, "source": {"ref": "assumed", "note": "as the hem of the body"}}
+  ],
   "seams": [
     {"a": "sleeveLeft.capBack", "b": {"edge": "back.armhole", "mirrored": true}, "ease": {"min": 0, "max": 0.75, "source": {"ref": "assumed", "note": "the cap is eased into the armhole: 0 to 7.5 mm a seam (0 to 15 mm a sleeve), as the ticket-01 method says"}}},
     {"a": {"edge": "sleeveLeft.capFront", "reverse": true}, "b": "front.armhole", "ease": {"min": 0, "max": 0.75, "source": {"ref": "assumed", "note": "the cap is eased into the armhole: 0 to 7.5 mm a seam (0 to 15 mm a sleeve), as the ticket-01 method says"}}},

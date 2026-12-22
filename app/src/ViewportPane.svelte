@@ -144,7 +144,7 @@ follows each change by itself, so the simple pane has no Simulate button either.
   // The browser test's hook for the images of the 3D view (v2 ticket 11; not used by the UI).
   $effect(() => {
     const hook = globalThis as { __toileLook?: unknown };
-    hook.__toileLook = { imagesReady: () => view.imagesReady };
+    hook.__toileLook = { imagesReady: () => view.imagesReady, trims: () => view.wasm?.trimCount() ?? 0, draw: () => view.wasm?.render() };
     return () => {
       delete hook.__toileLook;
     };

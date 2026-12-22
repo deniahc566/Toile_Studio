@@ -57,6 +57,9 @@ pub(crate) struct Project {
     pub(crate) colorways: Vec<crate::colorway::Colorway>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) colorway: Option<crate::id::ColorwayId>,
+    /// The trims (v2 ticket 17, `trim.rs`), in the order they were made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) trims: Vec<crate::trim::Trim>,
 }
 
 impl Project {
@@ -76,6 +79,7 @@ impl Project {
             logos: Vec::new(),
             colorways: Vec::new(),
             colorway: None,
+            trims: Vec::new(),
         }
     }
 
@@ -105,6 +109,7 @@ impl Project {
                 | Command::SetDesignOption { .. }
                 | Command::SetDesignDetail { .. }
                 | Command::SetDetailOption { .. }
+                | Command::SetDesignTrim { .. }
         );
         // The pieces and seams before the command (cheap: shared pieces), to see whether it
         // edits a design's pieces (`design.rs`).
@@ -134,7 +139,12 @@ impl Project {
             | Command::SetDesignSize { .. }
             | Command::SetDesignOption { .. }
             | Command::SetDesignDetail { .. }
-            | Command::SetDetailOption { .. }) => self.apply_design(design, ids),
+            | Command::SetDetailOption { .. }
+            | Command::SetDesignTrim { .. }) => self.apply_design(design, ids),
+            // Trims (v2 ticket 17): trim.rs.
+            trim @ (Command::AddTrim { .. }
+            | Command::SetTrim { .. }
+            | Command::DeleteTrims { .. }) => self.apply_trim(trim, ids),
             // Seam allowance (ticket 07): allowance.rs.
             allowance @ (Command::SetAllowance { .. } | Command::SetSegmentAllowance { .. }) => {
                 self.apply_allowance(allowance)
@@ -203,6 +213,7 @@ impl Project {
                     .map(|(pieces, seams)| (pieces.as_slice(), seams.as_slice())),
             );
             self.tidy_decorations();
+            self.tidy_trims();
         }
         Ok(label)
     }
@@ -283,6 +294,7 @@ impl Project {
             prints: self.print_snapshots(),
             logos: self.logo_snapshots(),
             colorways: self.colorway_snapshots(),
+            trims: self.trim_snapshots(),
         }
     }
 }

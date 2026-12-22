@@ -172,6 +172,7 @@ fn a_change_of_the_size_or_an_option_changes_the_values_and_the_formula() {
             design: id,
             option: "fit".into(),
             value: Some(OptionValue::Choice("loose".into())),
+            names: BTreeMap::new(),
         })
         .unwrap();
     let loose = engine.drafting(id).unwrap();
@@ -207,6 +208,7 @@ fn a_change_of_the_size_or_an_option_changes_the_values_and_the_formula() {
             design: id,
             option: "length".into(),
             value: Some(OptionValue::Number(50.0)),
+            names: BTreeMap::new(),
         })
         .unwrap();
     let short = engine.drafting(id).unwrap();
