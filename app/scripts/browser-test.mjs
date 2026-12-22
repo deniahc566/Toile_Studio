@@ -1657,6 +1657,8 @@ try {
   await (await import('./browser-test-home.mjs')).homeChecks({ check, browser, url, axe, shot });
   // v2 ticket 04: the cloth follows each change in the design editor.
   await (await import('./browser-test-follow.mjs')).followChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, shot });
+  // Advanced › Edit pattern and the question to leave the template (v2 ticket 15).
+  await (await import('./browser-test-advanced.mjs')).advancedChecks({ check, browser, url, axe, shot, canvasInfo, pageXY, afterFrames });
 
   // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
   await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });

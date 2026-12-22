@@ -288,7 +288,10 @@ impl CommandError {
             Self::MannequinNotValid(error) => {
                 let [min, max] = error.range;
                 Message::new("error.mannequinNotValid")
-                    .key("value", crate::mannequin::value_key(error.measurement))
+                    .key(
+                        "value",
+                        crate::mannequin::value_key(error.kind, error.measurement),
+                    )
                     .number("min", min)
                     .number("max", max)
             }

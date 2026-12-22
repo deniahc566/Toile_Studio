@@ -1297,6 +1297,7 @@ mod tests {
             CommandError::FabricValueNotValid(fabric::FabricValue::Shear),
             CommandError::MeasurementNotValid(measurement),
             CommandError::MannequinNotValid(toile_avatar::OutOfRange {
+                kind: toile_avatar::BodyKind::Female,
                 measurement: toile_avatar::Measurement::Hip,
                 range: [82.0, 128.0],
             }),

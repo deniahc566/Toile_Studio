@@ -217,6 +217,8 @@ export async function followChecks(h) {
     );
     assert.ok(coarse * 2 < fine, `coarse meshes while the slider moves (${coarse} of ${fine} vertices)`);
     assert.ok(after.carried, 'the fine cloth goes on from the coarse drape');
+    // The design stays on its template: nothing asks to leave it (v2 ticket 15).
+    assert.equal(await page.getByRole('alertdialog').count(), 0, 'the slider asks nothing');
     // One undo step for the drag.
     await page.getByRole('button', { name: /^Undo/ }).first().click();
     assert.equal(Number(await slider.inputValue()), value, 'one undo step puts the body length back');
