@@ -32,6 +32,8 @@
 //!   removes them). The edge keeps its name and its ends, so the seams of the template and of
 //!   the detail that name it follow the new shape. `edges` and `edgeAllowances` (v2 ticket 18)
 //!   name new spans of the changed outline and set their seam allowances.
+//! - `for` (v2 ticket 18): the ids of the templates that the detail is drafted for. Without it,
+//!   any template that has the attach point and the names.
 //! - `splits` (v2 ticket 18): as the template's: the seams on an edge go to other edges. A side
 //!   slit leaves only the part of the side seam above it.
 //! - `open`, `closed` (neckline only, v2 ticket 07): more `options`, `values`, `points`, `pieces`,
@@ -72,6 +74,10 @@ const BUILT_IN: &[(&str, &str)] = &[
         include_str!("../../details/neckline-square.json"),
     ),
     (
+        "neckline-ruffle",
+        include_str!("../../details/neckline-ruffle.json"),
+    ),
+    (
         "sleeve-sleeveless",
         include_str!("../../details/sleeve-sleeveless.json"),
     ),
@@ -103,6 +109,18 @@ const BUILT_IN: &[(&str, &str)] = &[
     (
         "slit-side-dress",
         include_str!("../../details/slit-side-dress.json"),
+    ),
+    (
+        "ruffle-hem-skirt",
+        include_str!("../../details/ruffle-hem-skirt.json"),
+    ),
+    (
+        "ruffle-hem-dress",
+        include_str!("../../details/ruffle-hem-dress.json"),
+    ),
+    (
+        "sleeve-ruffle",
+        include_str!("../../details/sleeve-ruffle.json"),
     ),
     (
         "collar-shirt",
@@ -176,6 +194,7 @@ const FIELDS: &[&str] = &[
     "open",
     "closed",
     "offered",
+    "for",
 ];
 
 /// The lists that `open` and `closed` can add to.
@@ -446,6 +465,15 @@ impl Template {
                 format!("the template has no attach point '{}'", detail.attach),
             )
         })?;
+        // A detail drafted for some templates only (v2 ticket 18).
+        if let Some(list) = detail.json.get("for") {
+            let named = list
+                .as_array()
+                .is_some_and(|l| l.iter().any(|t| t.as_str() == Some(self.id.as_str())));
+            if !named {
+                return Err(invalid(&at, "the detail is not drafted for this template"));
+            }
+        }
         // The parts for a garment that is open there, or closed.
         let variant = if attach.opening { "open" } else { "closed" };
         let fits = match attach.opening {

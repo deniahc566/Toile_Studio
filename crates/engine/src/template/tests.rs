@@ -593,8 +593,8 @@ fn every_built_in_detail_fits_the_t_shirt_and_only_where_it_attaches() {
     let t = template("t-shirt").unwrap();
     let fitting = offered(t);
     // Without the Peter Pan collar, which is not in the list yet (v2 ticket 21).
-    assert_eq!(fitting["neckline"].len(), 5);
-    assert_eq!(fitting["armhole"].len(), 7);
+    assert_eq!(fitting["neckline"].len(), 6);
+    assert_eq!(fitting["armhole"].len(), 8);
     // All but the shirt collar, which needs a button front (v2 ticket 07).
     assert!(!t.offers(detail("collar-shirt").unwrap()));
     // And without the details of v2 ticket 18 that are for other templates (`EXTRAS`).
@@ -1098,7 +1098,7 @@ fn the_shift_dress_takes_every_neckline_and_sleeve_at_s_to_xl_and_at_the_ends() 
         details().iter().filter(fits).collect()
     };
     let (necklines, sleeves) = (ids("neckline"), ids("armhole"));
-    assert_eq!((necklines.len(), sleeves.len()), (6, 7));
+    assert_eq!((necklines.len(), sleeves.len()), (7, 8));
     for neckline in &necklines {
         for sleeve in &sleeves {
             let merged = dress.with_details(&[neckline, sleeve]).unwrap();
@@ -1374,9 +1374,13 @@ fn a_collar_is_as_long_as_the_neckline_and_is_cut_two_times() {
 }
 
 /// The details of v2 ticket 18 and the templates that offer each one. A new one is a line here.
-const EXTRAS: [(&str, &[&str]); 2] = [
+const EXTRAS: [(&str, &[&str]); 6] = [
     ("slit-side-skirt", &["a-line-skirt"]),
     ("slit-side-dress", &["shift-dress"]),
+    ("ruffle-hem-skirt", &["a-line-skirt"]),
+    ("ruffle-hem-dress", &["shift-dress"]),
+    ("neckline-ruffle", &["t-shirt", "shift-dress"]),
+    ("sleeve-ruffle", &["t-shirt", "shirt", "shift-dress"]),
 ];
 
 /// The template with its start details, and `extra` instead of the start at its attach point.

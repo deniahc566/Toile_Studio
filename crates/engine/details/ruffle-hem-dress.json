@@ -1,0 +1,298 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "ruffle-hem-dress",
+  "version": 1,
+  "attach": "hem",
+  "for": [
+    "shift-dress"
+  ],
+  "sources": {
+    "usu": {
+      "title": "Dropped Waist Skirt with Ruffles",
+      "by": "Utah State University Extension",
+      "url": "https://extension.usu.edu/sewing/research/dropped-waist-skirt-with-ruffles.php",
+      "reached": "2026-12-22: read in a web search summary; the page itself was not opened"
+    }
+  },
+  "options": [
+    {
+      "name": "ruffleHeight",
+      "min": 5,
+      "max": "max(5, min(20, skirtLength - hipDepth - 4))",
+      "default": "min(10, max(5, skirtLength - hipDepth - 4))",
+      "step": 0.5,
+      "handle": {
+        "edge": [
+          "skirtFront.hem"
+        ],
+        "at": 0.5
+      }
+    },
+    {
+      "name": "ruffleFullness",
+      "min": 1.2,
+      "max": 2.2,
+      "default": 1.5,
+      "step": 0.1
+    }
+  ],
+  "set": [
+    {
+      "name": "hemLength",
+      "value": "max(hipDepth + 2, skirtLength - ruffleHeight)",
+      "source": {
+        "ref": "assumed",
+        "note": "the skirt length stays: the ruffle is the last part of it"
+      }
+    }
+  ],
+  "values": [
+    {
+      "name": "ruffleFrontWidth",
+      "value": "ruffleFullness * skirtFront.hem",
+      "source": {
+        "ref": "usu",
+        "note": "fullness 1.5 to 2 times the edge; 1.5 by default (assumed)"
+      }
+    },
+    {
+      "name": "ruffleBackWidth",
+      "value": "ruffleFullness * skirtBack.hem",
+      "source": {
+        "ref": "usu",
+        "note": "fullness 1.5 to 2 times the edge; 1.5 by default (assumed)"
+      }
+    }
+  ],
+  "points": [
+    {
+      "name": "RfA",
+      "x": 0,
+      "y": 0,
+      "source": {
+        "ref": "assumed",
+        "note": "the gathered edge, on the center line"
+      }
+    },
+    {
+      "name": "RfB",
+      "x": "ruffleFrontWidth",
+      "y": 0,
+      "source": {
+        "ref": "usu",
+        "note": "the strip is 1.5 to 2 times as long as the edge it goes on"
+      }
+    },
+    {
+      "name": "RfC",
+      "x": "ruffleFrontWidth",
+      "y": "ruffleHeight",
+      "source": {
+        "ref": "assumed",
+        "note": "the free edge of the ruffle"
+      }
+    },
+    {
+      "name": "RfD",
+      "x": 0,
+      "y": "ruffleHeight",
+      "source": {
+        "ref": "assumed",
+        "note": "the free edge of the ruffle"
+      }
+    },
+    {
+      "name": "RbA",
+      "x": 0,
+      "y": 0,
+      "source": {
+        "ref": "assumed",
+        "note": "the gathered edge, on the center line"
+      }
+    },
+    {
+      "name": "RbB",
+      "x": "ruffleBackWidth",
+      "y": 0,
+      "source": {
+        "ref": "usu",
+        "note": "the strip is 1.5 to 2 times as long as the edge it goes on"
+      }
+    },
+    {
+      "name": "RbC",
+      "x": "ruffleBackWidth",
+      "y": "ruffleHeight",
+      "source": {
+        "ref": "assumed",
+        "note": "the free edge of the ruffle"
+      }
+    },
+    {
+      "name": "RbD",
+      "x": 0,
+      "y": "ruffleHeight",
+      "source": {
+        "ref": "assumed",
+        "note": "the free edge of the ruffle"
+      }
+    }
+  ],
+  "splice": [
+    {
+      "piece": "skirtFront",
+      "edge": "hem",
+      "edgeAllowances": {
+        "hem": 1
+      }
+    },
+    {
+      "piece": "skirtBack",
+      "edge": "hem",
+      "edgeAllowances": {
+        "hem": 1
+      }
+    }
+  ],
+  "pieces": [
+    {
+      "key": "ruffleFront",
+      "source": {
+        "ref": "assumed",
+        "note": "a straight strip, gathered along one edge"
+      },
+      "outline": [
+        "RfA",
+        "RfB",
+        "RfC",
+        "RfD"
+      ],
+      "edges": {
+        "join": [
+          "RfA",
+          "RfB"
+        ],
+        "end": [
+          "RfB",
+          "RfC"
+        ],
+        "hem": [
+          "RfC",
+          "RfD"
+        ]
+      },
+      "allowance": 1,
+      "meshEdge": 1.6,
+      "fold": [
+        "RfD",
+        "RfA"
+      ],
+      "placement": {
+        "point": "hips-front",
+        "offset": 6,
+        "shift": [
+          0,
+          "height * 0.09 - 0.3 - hemLength - ruffleHeight / 2 - 0.3"
+        ]
+      }
+    },
+    {
+      "key": "ruffleBack",
+      "source": {
+        "ref": "assumed",
+        "note": "a straight strip, gathered along one edge"
+      },
+      "outline": [
+        "RbA",
+        "RbB",
+        "RbC",
+        "RbD"
+      ],
+      "edges": {
+        "join": [
+          "RbA",
+          "RbB"
+        ],
+        "end": [
+          "RbB",
+          "RbC"
+        ],
+        "hem": [
+          "RbC",
+          "RbD"
+        ]
+      },
+      "allowance": 1,
+      "meshEdge": 1.6,
+      "fold": [
+        "RbD",
+        "RbA"
+      ],
+      "placement": {
+        "point": "hips-back",
+        "offset": 6,
+        "shift": [
+          0,
+          "height * 0.09 - 0.3 - hemLength - ruffleHeight / 2 - 0.3"
+        ]
+      }
+    }
+  ],
+  "seams": [
+    {
+      "a": "skirtFront.hem",
+      "b": {
+        "edge": "ruffleFront.join",
+        "reverse": true
+      },
+      "ease": {
+        "min": "skirtFront.hem - ruffleFrontWidth - 0.5",
+        "max": "skirtFront.hem - ruffleFrontWidth + 0.5",
+        "source": {
+          "ref": "assumed",
+          "note": "the strip is gathered onto the edge: longer by the fullness"
+        }
+      }
+    },
+    {
+      "a": "skirtBack.hem",
+      "b": {
+        "edge": "ruffleBack.join",
+        "reverse": true
+      },
+      "ease": {
+        "min": "skirtBack.hem - ruffleBackWidth - 0.5",
+        "max": "skirtBack.hem - ruffleBackWidth + 0.5",
+        "source": {
+          "ref": "assumed",
+          "note": "the strip is gathered onto the edge: longer by the fullness"
+        }
+      }
+    },
+    {
+      "a": "ruffleFront.end",
+      "b": {
+        "edge": "ruffleBack.end",
+        "mirrored": true
+      }
+    }
+  ],
+  "trims": [
+    {
+      "key": "ruffleStitch",
+      "kind": "topstitch",
+      "on": [
+        "ruffleFront.hem",
+        "ruffleBack.hem"
+      ],
+      "start": true,
+      "offset": 0.6,
+      "rows": 1,
+      "source": {
+        "ref": "assumed",
+        "note": "one row on the narrow hem of the ruffle"
+      }
+    }
+  ]
+}

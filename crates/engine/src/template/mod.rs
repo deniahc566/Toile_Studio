@@ -404,6 +404,9 @@ pub struct PieceDef {
     /// The layer a new piece starts with (v2 ticket 07: a collar lies on the garment), 0 to
     /// [`crate::layer::MAX_LAYER`].
     pub layer: u32,
+    /// The mesh edge length a new piece starts with, cm (v2 ticket 18: a finer mesh for a ruffle,
+    /// so that it has vertices to fold with); `None`: the engine's default.
+    pub mesh_edge: Option<f64>,
     pub source: SourceRef,
 }
 
@@ -1033,6 +1036,12 @@ impl Builder<'_> {
                     .ok_or_else(|| format_error(format!("{at}.layer"), "a number from 0 to 9"))?
                     as u32,
             };
+            let mesh_edge = match fields.optional("meshEdge") {
+                None => None,
+                Some(v) => Some(v.as_f64().filter(|h| (0.5..=5.0).contains(h)).ok_or_else(
+                    || format_error(format!("{at}.meshEdge"), "a number from 0.5 to 5 (cm)"),
+                )?),
+            };
             let source = self.source(fields.optional("source"), &format!("{at}.source"))?;
             fields.no_other(&[
                 "key",
@@ -1050,6 +1059,7 @@ impl Builder<'_> {
                 "when",
                 "cut",
                 "layer",
+                "meshEdge",
                 "source",
             ])?;
             out.push(PieceDef {
@@ -1067,6 +1077,7 @@ impl Builder<'_> {
                 when,
                 cut,
                 layer,
+                mesh_edge,
                 source,
             });
         }

@@ -61,7 +61,9 @@ impl Piece {
             internal_lines: Vec::new(),
             notches,
             grainline: Grainline::default(),
-            mesh_edge_length: crate::mesh_edge::DEFAULT_MESH_EDGE_LENGTH,
+            mesh_edge_length: drafted
+                .mesh_edge
+                .unwrap_or(crate::mesh_edge::DEFAULT_MESH_EDGE_LENGTH),
             placement: drafted.placement.clone(),
             fold: drafted.fold.map(|i| point_ids[i]),
             allowance: Allowance::default(),

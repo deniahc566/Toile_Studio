@@ -1,0 +1,284 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "neckline-ruffle",
+  "version": 1,
+  "attach": "neckline",
+  "sources": {
+    "usu": {
+      "title": "Dropped Waist Skirt with Ruffles",
+      "by": "Utah State University Extension",
+      "url": "https://extension.usu.edu/sewing/research/dropped-waist-skirt-with-ruffles.php",
+      "reached": "2026-12-22: read in a web search summary; the page itself was not opened"
+    },
+    "thuvientrithuc": {
+      "title": "Học cắt may cơ bản: áo tay căn bản, nách cong, không ben, cổ tròn",
+      "url": "https://thuvientrithuc.wordpress.com/2011/08/11/h%E1%BB%8Dc-c%E1%BA%AFt-may-c%C6%A1-b%E1%BA%A3n-ao-tay-can-b%E1%BA%A3n-nach-cong-khong-ben-c%E1%BB%95-tron/",
+      "reached": "2026-12-20: read in a web search summary; the page itself was not opened"
+    }
+  },
+  "options": [
+    {
+      "name": "neckDepth",
+      "min": 5,
+      "max": 14,
+      "default": "neck / 5 + 1.5",
+      "handle": {
+        "edge": "front.neckline",
+        "at": 0
+      }
+    },
+    {
+      "name": "frillHeight",
+      "min": 2,
+      "max": 8,
+      "default": 3,
+      "step": 0.5
+    },
+    {
+      "name": "frillFullness",
+      "min": 1.2,
+      "max": 2.2,
+      "default": 1.5,
+      "step": 0.1
+    }
+  ],
+  "set": [
+    {
+      "name": "frontNeckDepth",
+      "value": "neckDepth",
+      "source": {
+        "ref": "thuvientrithuc",
+        "note": "hạ cổ trước = 2/10 Vc + 0,5; here an option (assumed range)"
+      }
+    }
+  ],
+  "values": [
+    {
+      "name": "frillFrontWidth",
+      "value": "frillFullness * front.neckline",
+      "source": {
+        "ref": "usu",
+        "note": "fullness 1.5 to 2 times the edge; 1.5 by default (assumed)"
+      }
+    },
+    {
+      "name": "frillBackWidth",
+      "value": "frillFullness * back.neckline",
+      "source": {
+        "ref": "usu",
+        "note": "fullness 1.5 to 2 times the edge; 1.5 by default (assumed)"
+      }
+    }
+  ],
+  "points": [
+    {
+      "name": "NfA",
+      "x": 0,
+      "y": 0,
+      "source": {
+        "ref": "assumed",
+        "note": "the gathered edge, on the center line"
+      }
+    },
+    {
+      "name": "NfB",
+      "x": "frillFrontWidth",
+      "y": 0,
+      "source": {
+        "ref": "usu",
+        "note": "the strip is 1.5 to 2 times as long as the edge it goes on"
+      }
+    },
+    {
+      "name": "NfC",
+      "x": "frillFrontWidth",
+      "y": "frillHeight",
+      "source": {
+        "ref": "assumed",
+        "note": "the free edge of the ruffle"
+      }
+    },
+    {
+      "name": "NfD",
+      "x": 0,
+      "y": "frillHeight",
+      "source": {
+        "ref": "assumed",
+        "note": "the free edge of the ruffle"
+      }
+    },
+    {
+      "name": "NkA",
+      "x": 0,
+      "y": 0,
+      "source": {
+        "ref": "assumed",
+        "note": "the gathered edge, on the center line"
+      }
+    },
+    {
+      "name": "NkB",
+      "x": "frillBackWidth",
+      "y": 0,
+      "source": {
+        "ref": "usu",
+        "note": "the strip is 1.5 to 2 times as long as the edge it goes on"
+      }
+    },
+    {
+      "name": "NkC",
+      "x": "frillBackWidth",
+      "y": "frillHeight",
+      "source": {
+        "ref": "assumed",
+        "note": "the free edge of the ruffle"
+      }
+    },
+    {
+      "name": "NkD",
+      "x": 0,
+      "y": "frillHeight",
+      "source": {
+        "ref": "assumed",
+        "note": "the free edge of the ruffle"
+      }
+    }
+  ],
+  "pieces": [
+    {
+      "key": "frillFront",
+      "source": {
+        "ref": "assumed",
+        "note": "a straight strip, gathered along one edge"
+      },
+      "outline": [
+        "NfA",
+        "NfB",
+        "NfC",
+        "NfD"
+      ],
+      "edges": {
+        "join": [
+          "NfA",
+          "NfB"
+        ],
+        "end": [
+          "NfB",
+          "NfC"
+        ],
+        "hem": [
+          "NfC",
+          "NfD"
+        ]
+      },
+      "allowance": 1,
+      "meshEdge": 1.0,
+      "fold": [
+        "NfD",
+        "NfA"
+      ],
+      "layer": 1,
+      "placement": {
+        "point": "torso-front",
+        "offset": 3,
+        "shift": [
+          0,
+          "length / 2 + frillHeight / 2 - 0.5"
+        ]
+      }
+    },
+    {
+      "key": "frillBack",
+      "source": {
+        "ref": "assumed",
+        "note": "a straight strip, gathered along one edge"
+      },
+      "outline": [
+        "NkA",
+        "NkB",
+        "NkC",
+        "NkD"
+      ],
+      "edges": {
+        "join": [
+          "NkA",
+          "NkB"
+        ],
+        "end": [
+          "NkB",
+          "NkC"
+        ],
+        "hem": [
+          "NkC",
+          "NkD"
+        ]
+      },
+      "allowance": 1,
+      "meshEdge": 1.0,
+      "fold": [
+        "NkD",
+        "NkA"
+      ],
+      "layer": 1,
+      "placement": {
+        "point": "torso-back",
+        "offset": 3,
+        "shift": [
+          0,
+          "length / 2 + frillHeight / 2 - 0.5"
+        ]
+      }
+    }
+  ],
+  "seams": [
+    {
+      "a": "front.neckline",
+      "b": "frillFront.join",
+      "ease": {
+        "min": "front.neckline - frillFrontWidth - 0.5",
+        "max": "front.neckline - frillFrontWidth + 0.5",
+        "source": {
+          "ref": "assumed",
+          "note": "the strip is gathered onto the edge: longer by the fullness"
+        }
+      }
+    },
+    {
+      "a": "back.neckline",
+      "b": "frillBack.join",
+      "ease": {
+        "min": "back.neckline - frillBackWidth - 0.5",
+        "max": "back.neckline - frillBackWidth + 0.5",
+        "source": {
+          "ref": "assumed",
+          "note": "the strip is gathered onto the edge: longer by the fullness"
+        }
+      }
+    },
+    {
+      "a": "frillFront.end",
+      "b": {
+        "edge": "frillBack.end",
+        "mirrored": true
+      }
+    }
+  ],
+  "trims": [
+    {
+      "key": "frillStitch",
+      "kind": "topstitch",
+      "on": [
+        "frillFront.hem",
+        "frillBack.hem"
+      ],
+      "start": true,
+      "offset": 0.6,
+      "rows": 1,
+      "source": {
+        "ref": "assumed",
+        "note": "one row on the narrow hem of the ruffle"
+      }
+    }
+  ]
+}

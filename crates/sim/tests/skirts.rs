@@ -388,3 +388,25 @@ fn the_skirt_with_side_slits_rests() {
 fn the_shift_dress_with_side_slits_rests() {
     with_details("shift-dress", &[("side", "slit-side-dress")], 6);
 }
+
+#[test]
+fn the_skirt_with_a_ruffle_rests() {
+    with_details("a-line-skirt", &[("hem", "ruffle-hem-skirt")], 8);
+}
+
+#[test]
+fn the_shift_dress_with_a_ruffle_rests() {
+    with_details("shift-dress", &[("hem", "ruffle-hem-dress")], 8);
+}
+
+#[test]
+fn the_shift_dress_with_ruffle_sleeves_and_a_ruffle_neck_rests() {
+    with_details(
+        "shift-dress",
+        &[
+            ("neckline", "neckline-ruffle"),
+            ("armhole", "sleeve-ruffle"),
+        ],
+        10,
+    );
+}

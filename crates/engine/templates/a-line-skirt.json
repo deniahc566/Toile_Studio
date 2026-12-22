@@ -98,6 +98,7 @@
     {"key": "hemStitch", "kind": "topstitch", "on": ["skirtFrontElastic.hem", "skirtBackElastic.hem"], "offset": 2.2, "rows": 1, "source": {"ref": "assumed", "note": "one row near the edge of the 2.5 cm hem"}}
   ],
   "attach": [
-    {"kind": "side", "edges": ["skirtFront.side"], "set": []}
+    {"kind": "side", "edges": ["skirtFront.side"], "set": []},
+    {"kind": "hem", "edges": ["skirtFront.hem", "skirtBackRight.hem", "skirtBackLeft.hem", "skirtFrontElastic.hem", "skirtBackElastic.hem"], "set": ["hemLength"]}
   ]
 }

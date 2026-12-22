@@ -129,6 +129,8 @@ pub struct DraftedPiece {
     pub cut: u32,
     /// The layer of a new piece ([`super::PieceDef::layer`]).
     pub layer: u32,
+    /// The mesh edge length of a new piece, mm ([`super::PieceDef::mesh_edge`]).
+    pub mesh_edge: Option<f64>,
     /// The outline points with their template names, in outline order.
     pub points: Vec<(String, Point)>,
     /// For each segment (from point i to point i + 1, the last to the first): the two handles of
@@ -702,6 +704,7 @@ impl Template {
             mirror: false,
             cut: piece.cut,
             layer: piece.layer,
+            mesh_edge: piece.mesh_edge.map(|h| h * 10.0),
             points,
             curves,
             fold: piece.fold,
