@@ -30,7 +30,7 @@ use crate::id::IdSource;
 use crate::message::Message;
 use crate::offset::AllowanceError;
 use crate::piece::{Mirror, Piece};
-use crate::template::{size_charts, template};
+use crate::template::template;
 
 /// How far a flattened outline may be from the true curve, mm. As the cutting line's.
 const OUTLINE_TOLERANCE: f64 = EXPORT_TOLERANCE;
@@ -155,10 +155,10 @@ impl Engine {
                 Some(sizes) => {
                     let chart = match &recipe.size {
                         DesignSize::Chart { chart, .. } => chart.clone(),
-                        DesignSize::Body { .. } => size_charts()
-                            .first()
-                            .map(|c| c.id.clone())
-                            .unwrap_or_default(),
+                        // A person's own measurements: the chart of the body's kind.
+                        DesignSize::Body { measurements } => {
+                            crate::body::chart_of(measurements.kind).id.clone()
+                        }
                     };
                     for size in sizes {
                         at_sizes.push((
