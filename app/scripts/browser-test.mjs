@@ -1642,7 +1642,7 @@ try {
   }); // ticket 43
   await marksChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 08: browser-test-marks.mjs
   await (await import('./browser-test-darts.mjs')).dartChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, near, shot, axe, waitForSaved, setField, undoLabel, afterFrames, sendPointer, tapWith, pressAndMove }); // ticket 47
-  await meshChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe }); // ticket 11: browser-test-mesh.mjs
+  await meshChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, afterFrames }); // ticket 11: browser-test-mesh.mjs
   await (await import('./browser-test-arrange.mjs')).arrangeChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, setField, undoLabel }); // ticket 14
   await (await import('./browser-test-sim.mjs')).simulationChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 13
   await (await import('./browser-test-collide.mjs')).collideChecks({ check, openDrawing, waitForStatus, shot, axe, undoLabel, waitForCanvasData }); // ticket 46
@@ -1675,6 +1675,7 @@ try {
   // Export › mockup images and 360° video (v2 ticket 10).
   await (await import('./browser-test-mockup.mjs')).mockupChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, shot, axe });
   await (await import('./browser-test-templates.mjs')).templateChecks({ check, browser, url, axe, shot }); // v2 ticket 06
+  await (await import('./browser-test-collection.mjs')).collectionChecks({ check, browser, url, axe, shot }); // v2 ticket 12
   // Advanced › Edit pattern and the question to leave the template (v2 ticket 15).
   await (await import('./browser-test-advanced.mjs')).advancedChecks({ check, browser, url, axe, shot, canvasInfo, pageXY, afterFrames });
 

@@ -96,10 +96,12 @@ export class Seams implements SewHost {
 /**
  * The message after a command that removed seams together with their points or pieces (a seam
  * goes when a point at an end of a side is deleted): "Toile removed 1 seam." Null for other changes,
- * and for undo, redo and the seam commands (the person sees what they did).
+ * and for undo, redo and the seam commands (the person sees what they did). Null for the commands of
+ * designs too: another design on screen has other seams, and a template makes its own seams again
+ * (a T-shirt without sleeves).
  */
 export function removedSeamsMessage(command: Command, before: Snapshot | null, after: Snapshot | null): string | null {
-  if (['undo', 'redo', 'newProject', 'deleteSeams', 'addSeam', 'flipSeam'].includes(command.type)) return null;
+  if (['undo', 'redo', 'newProject', 'deleteSeams', 'addSeam', 'flipSeam', 'setDetailOption'].includes(command.type) || command.type.includes('Design')) return null;
   const now = new Set((after?.project?.seams ?? []).map((seam) => seam.id));
   const removed = (before?.project?.seams ?? []).filter((seam) => !now.has(seam.id)).length;
   if (removed === 0) return null;

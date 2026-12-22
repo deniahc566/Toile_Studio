@@ -21,7 +21,7 @@ use crate::gpu::GpuShared;
 use crate::look::Worn;
 
 /// The space around the garment (and the avatar) on each side of an image, a share of it.
-const MARGIN: f64 = 0.06;
+pub(crate) const MARGIN: f64 = 0.06;
 
 /// The pixels of an image on their way back from the GPU.
 #[wasm_bindgen]
@@ -99,6 +99,54 @@ impl ViewportCanvas {
         background: Option<Vec<u8>>,
         colorway: Option<Vec<f64>>,
     ) -> Result<MockupRead, JsError> {
+        let (size, camera) = self.still_camera(size, view)?;
+        let worn = colorway.map(worn_of);
+        self.update_scene();
+        // The image shows no selection (v2 ticket 08).
+        self.dress_cloth(worn.as_deref().unwrap_or_default(), false);
+        let read = self.record_still(
+            &camera,
+            &Still {
+                size,
+                avatar,
+                cloth: true,
+                background: background.and_then(|c| c.try_into().ok()),
+            },
+        );
+        // The view's own look again, before it draws.
+        self.update_cloth_colors();
+        Ok(read)
+    }
+
+    /// Frees what the images used on the GPU (after the last one of an export).
+    #[wasm_bindgen(js_name = endMockups)]
+    pub fn end_mockups(&mut self) {
+        self.renderer.end_stills();
+    }
+}
+
+/// The fabric and the print of each piece, from `[piece, fabric, print]` triples (-1: the default
+/// fabric, no print).
+pub(crate) fn worn_of(entries: Vec<f64>) -> Vec<Worn> {
+    let id = |v: f64| (v >= 0.0).then_some(v as u64);
+    entries
+        .chunks_exact(3)
+        .map(|e| Worn {
+            piece: PieceId(e[0] as u64),
+            fabric: id(e[1]).map(FabricId),
+            print: id(e[2]).map(PrintId),
+        })
+        .collect()
+}
+
+impl ViewportCanvas {
+    /// The camera of a square image of `size` px from `view` (`[x, y, z, distance, yaw]`), and
+    /// the size the GPU can make.
+    pub(crate) fn still_camera(
+        &self,
+        size: u32,
+        view: &[f64],
+    ) -> Result<([u32; 2], OrbitCamera), JsError> {
         let &[x, y, z, distance, yaw] = view else {
             return Err(JsError::new("The view is [x, y, z, distance, yaw]."));
         };
@@ -107,20 +155,11 @@ impl ViewportCanvas {
         let mut camera = OrbitCamera::new();
         camera.set_size(size.map(f64::from), size);
         camera.look_from(DVec3::new(x, y, z), yaw.to_radians(), 0.0, distance);
-        let id = |v: f64| (v >= 0.0).then_some(v as u64);
-        let worn: Option<Vec<Worn>> = colorway.map(|entries| {
-            entries
-                .chunks_exact(3)
-                .map(|e| Worn {
-                    piece: PieceId(e[0] as u64),
-                    fabric: id(e[1]).map(FabricId),
-                    print: id(e[2]).map(PrintId),
-                })
-                .collect()
-        });
-        self.update_scene();
-        // The image shows no selection (v2 ticket 08).
-        self.dress_cloth(worn.as_deref().unwrap_or_default(), false);
+        Ok((size, camera))
+    }
+
+    /// Draws `still` with what the renderer has now, and sends the pixels on their way back.
+    pub(crate) fn record_still(&mut self, camera: &OrbitCamera, still: &Still) -> MockupRead {
         let mut encoder = self
             .gpu
             .device
@@ -131,13 +170,9 @@ impl ViewportCanvas {
             &self.gpu.device,
             &self.gpu.queue,
             &mut encoder,
-            &camera,
+            camera,
             &self.palette,
-            &Still {
-                size,
-                avatar,
-                background: background.and_then(|c| c.try_into().ok()),
-            },
+            still,
         );
         let readback = Readback::after(
             &self.gpu.device,
@@ -145,19 +180,11 @@ impl ViewportCanvas {
             encoder,
             &[(&buffer, buffer.size())],
         );
-        // The view's own look again, before it draws.
-        self.update_cloth_colors();
-        Ok(MockupRead {
+        MockupRead {
             gpu: self.gpu.clone(),
             readback,
-            size,
+            size: still.size,
             format: self.renderer.format(),
-        })
-    }
-
-    /// Frees what the images used on the GPU (after the last one of an export).
-    #[wasm_bindgen(js_name = endMockups)]
-    pub fn end_mockups(&mut self) {
-        self.renderer.end_stills();
+        }
     }
 }

@@ -660,7 +660,11 @@ impl Project {
             .map(|i| i.id.0)
             .chain(self.prints.iter().map(|p| p.id.0))
             .chain(self.logos.iter().map(|l| l.id.0))
-            .chain(self.colorways.iter().map(|c| c.id.0))
+            .chain(
+                std::iter::once(&self.looks)
+                    .chain(self.designs.iter().map(|d| &d.looks))
+                    .flat_map(|set| set.list.iter().map(|c| c.id.0)),
+            )
     }
 
     /// True if two projects have the same images, prints, logos and colorways (a gesture).
@@ -668,8 +672,8 @@ impl Project {
         self.images == other.images
             && self.prints == other.prints
             && self.logos == other.logos
-            && self.colorways == other.colorways
-            && self.colorway == other.colorway
+            && self.looks == other.looks
+            && (self.designs.iter().map(|d| &d.looks)).eq(other.designs.iter().map(|d| &d.looks))
     }
 }
 

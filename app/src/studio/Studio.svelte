@@ -12,7 +12,8 @@ the 3D view large.
   where it fits (DetailPlaces.svelte).
 - The views: the 3D view, or the pattern, or both side by side in a wide window (the 3D | Pattern
   switch at the right of the toolbar). Both stay mounted, so their canvases keep their views.
-- The strip of designs at the bottom (DesignStrip.svelte).
+- The strip of designs at the bottom (DesignStrip.svelte). "All designs" shows the collection in place of
+  the toolbar and the views (collection/CollectionGrid.svelte, v2 ticket 12); its code loads then.
 - "How it is drafted" (Advanced menu, v2 ticket 14): its panel beside the pattern, which shows
   alone; choosing a view closes it.
 The engine, the selection, the views and the simulation are the app's (App.svelte): the advanced
@@ -23,7 +24,7 @@ editor shows the same project.
   import ListOrdered from '@lucide/svelte/icons/list-ordered';
   import PencilRuler from '@lucide/svelte/icons/pencil-ruler';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
-  import { Button, Menu, MenuItem, SegmentedControl } from '@toile/ui';
+  import { Button, Menu, MenuItem, SegmentedControl, toast } from '@toile/ui';
   import { tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import HistoryButtons from '../HistoryButtons.svelte';
@@ -31,7 +32,7 @@ editor shows the same project.
   import SaveStatus from '../SaveStatus.svelte';
   import SettingsMenu from '../SettingsMenu.svelte';
   import ViewportPane from '../ViewportPane.svelte';
-  import { designPicture, shownDesign } from '../design/design.js';
+  import { shownDesign } from '../design/design.js';
   import { partsOf, type PartKind } from '../design/parts.js';
   import DraftingPanel from '../drafting/DraftingPanel.svelte';
   import type { Editor } from '../editor.svelte.js';
@@ -39,7 +40,9 @@ editor shows the same project.
   import { defaultFabricPreset, fabricPresets, sizeCharts, type FabricPreset } from '../generated/toile_web.js';
   import type { GpuStore } from '../gpu.svelte.js';
   import type { TemplateCard } from '../home/templates.js';
-  import { t } from '../i18n/i18n.svelte.js';
+  import type CollectionGrid from '../collection/CollectionGrid.svelte';
+  import type LineSheetDialog from '../linesheet/LineSheetDialog.svelte';
+  import { errorText, t } from '../i18n/i18n.svelte.js';
   import type { MeshStore } from '../mesh/meshes.svelte.js';
   import type { PatternView } from '../pattern/pattern-view.svelte.js';
   import type { ProjectSession } from '../projects.svelte.js';
@@ -149,14 +152,8 @@ editor shows the same project.
     setCoarse: (coarse) => meshes.setCoarse(coarse),
   });
 
-  /** The strip: the project's designs, live or detached; a project without one (a blank pattern) shows itself. */
+  /** The strip: the project's designs, live or detached. */
   const designs = $derived(project?.designs ?? []);
-  const strip = $derived(
-    designs.length > 0
-      ? designs.map((design) => ({ id: String(design.id), name: design.name, picture: designPicture(design.template) }))
-      : [{ id: 'design', name: project?.name ?? '', picture: designPicture(null) }],
-  );
-  const current = $derived(designs.length > 0 ? String((shownDesign(designs) ?? designs[designs.length - 1]).id) : 'design');
 
   /** The design whose parts, handles and places the 3D view shows (v2 ticket 08). */
   const liveDesign = $derived(shownDesign(designs));
@@ -188,6 +185,49 @@ editor shows the same project.
         })
       : null,
   );
+
+  /** The collection covers the toolbar and the views; its code, once asked for. */
+  let collection = $state(false);
+  let Collection = $state.raw<typeof CollectionGrid | null>(null);
+
+  async function toggleCollection() {
+    if (collection) return closeCollection();
+    try {
+      Collection ??= (await import('../collection/CollectionGrid.svelte')).default;
+    } catch (error) {
+      console.error(error);
+      toast(errorText(error, 'mockup.failed'), { tone: 'danger' });
+      return;
+    }
+    editor.clearSelection();
+    collection = true;
+  }
+
+  /** The line sheet's dialog, once asked for. */
+  let LineSheet = $state.raw<typeof LineSheetDialog | null>(null);
+  let lineSheetOpen = $state(false);
+
+  async function openLineSheet() {
+    try {
+      LineSheet ??= (await import('../linesheet/LineSheetDialog.svelte')).default;
+    } catch (error) {
+      console.error(error);
+      toast(errorText(error, 'mockup.failed'), { tone: 'danger' });
+      return;
+    }
+    lineSheetOpen = true;
+  }
+
+  async function closeCollection() {
+    collection = false;
+    await tick();
+    document.querySelector<HTMLElement>('[data-collection-toggle]')?.focus();
+  }
+
+  function chooseDesign(design: number) {
+    collection = false;
+    if (!designs.find((d) => d.id === design)?.shown) engine.dispatch({ type: 'showDesign', design });
+  }
 
   /** The design editor has no 2D tools: the pattern view selects (the advanced editor draws). */
   $effect(() => {
@@ -233,20 +273,20 @@ editor shows the same project.
       <MenuItem label={t('studio.editPattern')} icon={PencilRuler} onSelect={onAdvanced} />
     </Menu>
     <SettingsMenu {settings} persistence={projects.persistence} onExport={project ? () => projects.exportProject() : null} />
-    <ExportMenu {engine} {projects} name={project?.name ?? null} viewport={viewportView} {simulation} {canExportModel} disabled={engine.status !== 'ready'} />
+    <ExportMenu {engine} {projects} name={project?.name ?? null} viewport={viewportView} {simulation} {canExportModel} onlinesheet={designs.length > 0 ? openLineSheet : null} disabled={engine.status !== 'ready'} />
   </header>
 
   <div class="body">
     <Library bind:tab={libraryTab} {engine} {editor} {onTemplate} {detailDrag} shownBody={viewportView.mannequin} measuredBody={viewportView.measured} />
     <main class="work">
-      {#if subject}
+      {#if subject && !collection}
         <ContextToolbar {subject} ondeselect={() => editor.clearSelection()}>
           {#snippet end()}
             <SegmentedControl label={t('viewMode.label')} items={modes} value={shown} onchange={(value) => chooseView(value as ViewMode)} />
           {/snippet}
         </ContextToolbar>
       {/if}
-      <div class="views" bind:this={views} data-mode={shown} data-layout={shown === 'both' ? 'split' : 'tabs'} data-drafting={drafting || null}>
+      <div class="views" bind:this={views} hidden={collection} data-mode={shown} data-layout={shown === 'both' ? 'split' : 'tabs'} data-drafting={drafting || null}>
         <div class="view" data-view="3d" hidden={shown === 'pattern'}>
           <ViewportPane {engine} {gpu} {editor} view={viewportView} {resetShortcut} {simulation} canSimulate={canDrape} {settings} simple>
             {#snippet overlay()}
@@ -272,12 +312,21 @@ editor shows the same project.
           <DraftingPanel {engine} {patternView} onclose={closeDrafting} />
         {/if}
       </div>
+      {#if collection && Collection}
+        <div class="collection">
+          <Collection {engine} viewport={viewportView} {simulation} canSimulate={gpu.canSimulate} {designs} onchoose={chooseDesign} onclose={closeCollection} onlinesheet={openLineSheet} paused={lineSheetOpen} />
+        </div>
+      {/if}
       {#if project}
-        <DesignStrip designs={strip} {current} />
+        <DesignStrip {engine} {designs} name={project?.name ?? ''} {collection} oncollection={toggleCollection} onchoose={() => (collection = false)} />
       {/if}
     </main>
   </div>
 </div>
+
+{#if LineSheet}
+  <LineSheet bind:open={lineSheetOpen} {engine} viewport={viewportView} {simulation} canSimulate={gpu.canSimulate} name={project?.name ?? ''} />
+{/if}
 
 <style>
   .studio {
@@ -337,11 +386,24 @@ editor shows the same project.
     min-width: 0;
     min-height: 0;
   }
+  .work > :global(.strip) {
+    grid-row: 3;
+  }
+  .collection {
+    display: grid;
+    grid-row: 1 / 3;
+    min-width: 0;
+    min-height: 0;
+  }
   .views {
     display: grid;
+    grid-row: 2;
     grid-template-columns: minmax(0, 1fr);
     min-height: 0;
     background: var(--line);
+  }
+  .views[hidden] {
+    display: none;
   }
   .views[data-mode='both'] {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

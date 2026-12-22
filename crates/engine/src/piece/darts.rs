@@ -60,6 +60,14 @@ pub struct Dart {
 }
 
 impl Dart {
+    /// A new ID for a copy of the piece (`copy.rs`), with its new points.
+    pub(super) fn renumber(&mut self, id: DartId, point: impl Fn(PointId) -> PointId) {
+        self.id = id;
+        self.start = point(self.start);
+        self.apex = point(self.apex);
+        self.end = point(self.end);
+    }
+
     /// A dart of three outline points in outline order: start, apex, end.
     pub(super) fn new(id: DartId, [start, apex, end]: [PointId; 3]) -> Self {
         Self {

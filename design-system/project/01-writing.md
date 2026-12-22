@@ -53,6 +53,9 @@ Industry terms are technical nouns in STE. Use these spellings and meanings only
 | avatar | The 3D body |
 | drape | The simulation that makes the fabric hang on the avatar |
 | colorway | One set of colors for a garment |
+| design | One garment in a project |
+| collection | The designs of one project |
+| line sheet | A page for buyers with each design and its colorways |
 | grading | Making the pattern in other sizes |
 | POM | Point of measure |
 | mesh edge length | The target length of the mesh edges on a piece, in mm |
@@ -399,6 +402,17 @@ No Vietnamese source was checked: the user should review them. "Mockup" stays "m
 | 360° video, one turn | video xoay 360°, một vòng | common words |
 | frame (of a video) | khung hình | the common word for video |
 | Share, Download, Download zip | Chia sẻ, Tải xuống, Tải tệp zip | the words of iOS and of browsers |
+
+### Terms added for v2 ticket 12: the collection (2026-12-22)
+
+No Vietnamese source was checked: the user should review them. "Line sheet" stays "line sheet" (the word that brands and buyers use), as "mockup" does.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| design (one garment of a project) | thiết kế | the app's word since ticket 03 |
+| collection (the designs of a project) | bộ sưu tập | the common word of fashion |
+| line sheet | line sheet | the English word as it is used in Vietnamese; no source checked |
+| move left, move right (a design in the strip) | chuyển sang trái, chuyển sang phải | plain words |
 
 ## In the code
 

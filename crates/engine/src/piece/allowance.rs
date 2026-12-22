@@ -44,6 +44,14 @@ impl Default for Allowance {
 }
 
 impl Allowance {
+    /// The overrides of the new segments of a copy of the piece (`copy.rs`).
+    pub(super) fn renumber(&mut self, point: impl Fn(PointId) -> PointId) {
+        self.segments = std::mem::take(&mut self.segments)
+            .into_iter()
+            .map(|(id, width)| (point(id), width))
+            .collect();
+    }
+
     /// The width of the piece, mm.
     pub fn width(&self) -> f64 {
         self.width

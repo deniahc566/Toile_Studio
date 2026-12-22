@@ -2,6 +2,7 @@
 //! those points.
 
 mod allowance;
+mod copy;
 mod darts;
 mod drafted;
 mod edit;

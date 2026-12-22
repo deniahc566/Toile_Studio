@@ -1115,6 +1115,18 @@ In the design editor the garment in the 3D view is edited directly.
 
 The handles and the places need the positions of a few vertices only (two for a handle, nine for each half of an attach edge: about 80 on a T-shirt, 1.3 KB), so only those are read back from the GPU after a step of the solver, one read at a time; at rest nothing runs.
 
+## Collection: several designs in one project (v2, ticket 12)
+
+A project is a collection. **One design is on screen**: the 3D view, the cloth, the toolbar, the pattern and the exports show only its pieces (pieces in no design show with every design). Which one is not an undo step (`Command::ShowDesign`, `Project::shown`; the file keeps it). Undo and redo show the design that they change.
+
+- **Strip:** Add design (a template, in the size of the design on screen), Duplicate, Rename, Move (drag the grip, or the arrow keys) and Delete. One undo step each (`collection.rs`). Delete asks no question: Undo brings the design back.
+- **Colorways are per design** (file version 19 moves the project's colorways into each design).
+- **Drapes:** the app keeps the last drape of each design in memory (not in the file). A design you go back to starts from it. After a project opens, only the design on screen has one.
+- **All designs** (`collection/CollectionGrid.svelte`, code on demand): each design with a ghost-mannequin still of its drape (`drape_stills.rs`; no solver runs). "Drape the other designs" shows the designs without a drape at rest one after the other, waits for rest, then goes back.
+- **Line sheet** (Export menu or the grid; `linesheet/`, code on demand): each design in each colorway with its name, size and fabric, 3 × 3 on A4, as a PDF (selectable text) or PNG images (150 dpi). It drapes the designs that have no drape at rest first.
+- **Numbers and limits:** see the Result in `.scratch/toile-v2/issues/12-collection.md`.
+- **Tests:** `collection/tests.rs`, `DesignStrip.test.ts`, `linesheet.test.ts`, `browser-test-collection.mjs` (`ONLY="v2 ticket 12"`).
+
 ## Input rules (Apple Pencil, touch, mouse)
 
 `app/src/input/pointer-policy.svelte.ts` decides for every canvas pointer before a tool or navigation sees it. One `InputSession` (made in `App.svelte`) is shared by all canvases.

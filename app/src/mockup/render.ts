@@ -86,6 +86,11 @@ export async function waitForRest(host: MockupHost, signal: AbortSignal, every =
   }
 }
 
+/** The look of a colorway as the canvas takes it: `[piece, fabric, print]` for each piece. */
+export function wornList(colorway: ColorwaySnapshot | null): Float64Array | null {
+  return colorway && Float64Array.from(colorway.pieces.flatMap(({ piece, fabric, print }) => [piece, fabric ?? -1, print ?? -1]));
+}
+
 /** Draws one image: width × height × 4 bytes, RGBA with straight alpha. */
 export async function renderShot(host: MockupHost, shot: MockupShot, signal: AbortSignal): Promise<Uint8Array> {
   const { size, framing, yaw, avatar, background, colorway } = shot;
@@ -94,8 +99,13 @@ export async function renderShot(host: MockupHost, shot: MockupShot, signal: Abo
     Float64Array.of(...framing, yaw),
     avatar,
     background && Uint8Array.from(background),
-    colorway && Float64Array.from(colorway.pieces.flatMap(({ piece, fabric, print }) => [piece, fabric ?? -1, print ?? -1])),
+    wornList(colorway),
   );
+  return readPixels(read, signal);
+}
+
+/** The pixels of an image that the canvas draws, once the GPU gave them. */
+export async function readPixels(read: { poll(): Uint8Array | undefined; free(): void }, signal: AbortSignal): Promise<Uint8Array> {
   try {
     for (;;) {
       await pause(4, signal);

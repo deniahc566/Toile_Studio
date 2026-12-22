@@ -28,6 +28,9 @@ pub struct Still {
     pub size: [u32; 2],
     /// With the avatar, or without it (a ghost mannequin).
     pub avatar: bool,
+    /// With the cloth that the view simulates; false: the pieces only (v2 ticket 12: the
+    /// picture of a design that is not on screen, made from its kept drape).
+    pub cloth: bool,
     /// The color behind the garment (sRGB bytes), or `None`: transparent.
     pub background: Option<[u8; 3]>,
 }
@@ -38,6 +41,7 @@ pub(crate) struct Scene {
     /// The background gradient and the floor grid.
     pub(crate) ground: bool,
     pub(crate) avatar: bool,
+    pub(crate) cloth: bool,
     /// The color where nothing is drawn.
     pub(crate) clear: wgpu::Color,
     /// How much darker the inside of the fabric is (0: as the outside).
@@ -49,6 +53,7 @@ impl Scene {
     pub(crate) const VIEW: Self = Self {
         ground: true,
         avatar: true,
+        cloth: true,
         clear: wgpu::Color::BLACK,
         inside: 0.0,
     };
@@ -72,6 +77,7 @@ impl Still {
         let scene = Scene {
             ground: self.background.is_some() && self.avatar,
             avatar: self.avatar,
+            cloth: self.cloth,
             clear,
             inside: INSIDE_SHADE,
         };

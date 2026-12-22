@@ -3,7 +3,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { toasts } from '@toile/ui';
 import { EngineStore } from '../engine.svelte.js';
-import type { Command, SewClick, SewSnapshot } from '../generated/toile_web.js';
+import { designTemplates, sizeCharts, type Command, type SewClick, type SewSnapshot } from '../generated/toile_web.js';
+import { addDesign } from '../design/design.js';
 import { Seams, removedSeamsMessage } from '../seams.svelte.js';
 import { NO_SEW, SewTool, type SewCanvas } from '../pattern/sew-tool.svelte.js';
 import { sewHint } from '../pattern/hints.js';
@@ -184,6 +185,30 @@ describe('Seams', () => {
     expect(removedSeamsMessage({ type: 'deletePieces', pieces: [first.id] }, two, after)).toBe('Toile removed 2 seams.');
     expect(removedSeamsMessage({ type: 'undo' }, two, after)).toBeNull();
     expect(removedSeamsMessage({ type: 'deleteSeams', seams: [] }, two, after)).toBeNull();
+  });
+
+  it('says nothing about seams after a command of a design: another one is on screen, or its template made them again (v2 ticket 12)', async () => {
+    const engine = new EngineStore();
+    await engine.load(async () => openNodeEngine());
+    engine.dispatch({ type: 'newProject', name: 'Untitled' });
+    const messages: (string | null)[] = [];
+    const send = (command: Command) => {
+      const before = engine.snapshot;
+      expect(engine.dispatch(command)).toBe(true);
+      messages.push(removedSeamsMessage(command, before, engine.snapshot));
+      return engine.snapshot!.project!;
+    };
+    const [tshirt, skirt] = ['t-shirt', 'a-line-skirt'].map((id) => designTemplates().find((t) => t.id === id)!);
+    const chart = sizeCharts()[0];
+    const [shirt] = send(addDesign(tshirt, chart, 'Cotton')).designs;
+    // Without sleeves the T-shirt has fewer seams.
+    const count = engine.snapshot!.project!.seams.length;
+    expect(send({ type: 'setDesignDetail', design: shirt.id, attach: 'armhole', detail: null }).seams.length).toBeLessThan(count);
+    send(addDesign(skirt, chart, 'Khaki'));
+    send({ type: 'showDesign', design: shirt.id });
+    send({ type: 'duplicateDesign', design: shirt.id });
+    send({ type: 'deleteDesign', design: shirt.id });
+    expect(messages).toEqual(messages.map(() => null));
   });
 });
 

@@ -230,6 +230,23 @@ which asks first before a change takes a design off its template (ticket 15, Det
     if (reason === 'open') patternView.zoomToFit();
   };
 
+  // Another design on screen (v2 ticket 12): what was selected is not on screen any more, and the
+  // pattern view goes to the design.
+  const shownDesignId = $derived(engine.snapshot?.project?.designs.find((design) => design.shown)?.id ?? null);
+  let lastShownDesign: number | null = null;
+  $effect(() => {
+    const id = shownDesignId;
+    untrack(() => {
+      if (id !== null && lastShownDesign !== null && id !== lastShownDesign) {
+        patternView.tools.cancel();
+        editor.clearSelection();
+        seams.clearSelection();
+        patternView.zoomToFit();
+      }
+      lastShownDesign = id;
+    });
+  });
+
   function newProject() {
     projects.newProject();
   }
