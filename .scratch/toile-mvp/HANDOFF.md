@@ -122,6 +122,7 @@ Ways of working that save time and tokens:
   - Do not merge into the checkout while the browser test runs there: it loads its scripts one by one, so new checks then run on the old build and fail (seen on 2026-12-22).
   - `ONLY=<text>` runs only the browser checks whose name has that text. `SHARD=<k>/<n>` runs one part of them; CI runs three parts on three machines. Each line ends with the seconds the check took.
   - Flaky under load: "Show mesh: the page stays responsive" (it passes in CI), "Open project dialog…". Run them again alone before you call them failures. ("drag the cloth (mouse)" was not load: its pull up along the torso ended by chance; fixed on 2026-12-22.)
+  - With three agents at work a drape check takes 5–15 minutes here (4 CPUs, load 18). Run only short checks in the main checkout and leave the drapes to CI (32 minutes for the whole run). "Target page, context or browser has been closed" after a round number of seconds is your own `timeout`, not a crash.
   - After a merge that changes `package-lock.json`, run `npm ci` in the main checkout before the browser test.
 - **Solver rule:** the CPU solver (`crates/sim/src/cpu.rs`, `energy.rs`) and the GPU solver (`solver.wgsl`) match operation by operation. The browser test needs a maximum difference of 0 m between them.
 - **Builds:**
