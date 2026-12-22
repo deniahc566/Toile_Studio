@@ -17,7 +17,8 @@
 //!   triangle: its velocity is the nearest point's, its position the nearest triangle's map
 //!   extended in the plane of that triangle (barycentric weights outside 0–1). Taking the nearest
 //!   point alone would fold the new strip of cloth flat onto the old edge, and the membrane would
-//!   throw it out again. A piece moved as a whole in 2D (`moved`) is found where it was.
+//!   throw it out again. A piece moved as a whole in 2D is found where it was, and a piece made at
+//!   another size is found through its outline ([`Moved`]).
 //! - **Body**: a mapped position nearer to the body than its contact distance (a triangle's
 //!   corners are outside a convex body, its middle can be in) is pushed out
 //!   ([`Body::push_out`](crate::Body::push_out)), as the first positions are. On another body
@@ -89,15 +90,126 @@ pub struct Carried {
     pub fresh: usize,
 }
 
+/// Where the pattern of a piece went since the old cloth was built (mm, y down).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Moved {
+    /// The whole piece moved by this step.
+    Step(DVec2),
+    /// The piece was made at another size (v2 ticket 04): its outline points before and now, one
+    /// for one. A point between them goes with the outline (mean value coordinates), so an edge is
+    /// found on the same edge before: the drape grows or shrinks as a whole and its seams stay
+    /// closed.
+    Outline { old: Vec<DVec2>, new: Vec<DVec2> },
+}
+
+/// Two outline points moved by the same step if the steps differ by less than this (mm).
+const SAME_STEP: f64 = 0.5;
+/// [`Moved::Outline`] at most stretches or shortens an edge of the outline by this factor: a
+/// drape squeezed or pulled more would burst.
+const MOST_STRETCH: f64 = 1.3;
+
+impl Moved {
+    /// How a piece made again moved, from its outline points before and now in the same order (a
+    /// design's remake: the same piece, new points). `None` if there are not as many.
+    ///
+    /// - The median of the points' steps (x and y apart) if half of the points or more made it (an
+    ///   option changed one side: a longer sleeve keeps its cap where it was), or if an edge
+    ///   changed its length too much for the outline.
+    /// - Else (another size: each point moved by its own step) the outline.
+    pub fn remade(old: &[DVec2], new: &[DVec2]) -> Option<Self> {
+        if old.len() != new.len() || old.is_empty() {
+            return None;
+        }
+        let median = |mut values: Vec<f64>| {
+            values.sort_by(f64::total_cmp);
+            let n = values.len();
+            if n % 2 == 1 {
+                values[n / 2]
+            } else {
+                (values[n / 2 - 1] + values[n / 2]) / 2.0
+            }
+        };
+        let steps: Vec<DVec2> = old.iter().zip(new).map(|(a, b)| *b - *a).collect();
+        let step = DVec2::new(
+            median(steps.iter().map(|s| s.x).collect()),
+            median(steps.iter().map(|s| s.y).collect()),
+        );
+        let same = steps
+            .iter()
+            .filter(|s| s.distance(step) < SAME_STEP)
+            .count();
+        let edge = |points: &[DVec2], i: usize| points[i].distance(points[(i + 1) % points.len()]);
+        let stretched = (0..old.len()).any(|i| {
+            let (a, b) = (edge(old, i), edge(new, i));
+            a.max(b) > MOST_STRETCH * a.min(b)
+        });
+        Some(if same * 2 >= old.len() || stretched || old.len() < 3 {
+            Self::Step(step)
+        } else {
+            Self::Outline {
+                old: old.to_vec(),
+                new: new.to_vec(),
+            }
+        })
+    }
+
+    /// Where the pattern point `at` of the new piece was in the old pattern.
+    pub fn before(&self, at: DVec2) -> DVec2 {
+        match self {
+            Self::Step(step) => at - *step,
+            Self::Outline { old, new } => with_outline(new, old, at),
+        }
+    }
+}
+
+/// The point that is to the polygon `to` as `at` is to the polygon `from` (as many corners): mean
+/// value coordinates (Hormann and Floater 2006), linear along each edge.
+fn with_outline(from: &[DVec2], to: &[DVec2], at: DVec2) -> DVec2 {
+    let n = from.len();
+    let to_corner: Vec<DVec2> = from.iter().map(|p| *p - at).collect();
+    let far: Vec<f64> = to_corner.iter().map(|s| s.length()).collect();
+    const ON: f64 = 1.0e-6;
+    if let Some(i) = far.iter().position(|&r| r < ON) {
+        return to[i];
+    }
+    // The tangent of half the angle that each edge has from `at`.
+    let mut half = Vec::with_capacity(n);
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let cross = to_corner[i].perp_dot(to_corner[j]);
+        let dot = to_corner[i].dot(to_corner[j]);
+        if cross.abs() < ON * from[i].distance(from[j]) {
+            if dot < 0.0 {
+                // On the edge.
+                return to[i].lerp(to[j], far[i] / (far[i] + far[j]));
+            }
+            half.push(0.0);
+        } else {
+            half.push((far[i] * far[j] - dot) / cross);
+        }
+    }
+    let mut sum = DVec2::ZERO;
+    let mut total = 0.0;
+    for i in 0..n {
+        let w = (half[(i + n - 1) % n] + half[i]) / far[i];
+        // The displacement of the corner, not its place: exact for a piece that only moved.
+        sum += (to[i] - from[i]) * w;
+        total += w;
+    }
+    if total.abs() < 1.0e-12 {
+        return at;
+    }
+    at + sum / total
+}
+
 /// The state of `new` that continues `state` (the state of `old`; see the module docs). `moved`:
-/// how far a piece's pattern moved as a whole since `old` was built (mm, y down; a piece not in
-/// the list did not move as a whole). If `state` does not fit `old`, `new` starts at its first
-/// state.
+/// where the pieces' patterns went since `old` was built (a piece not in the list stayed). If
+/// `state` does not fit `old`, `new` starts at its first state.
 pub fn carry_state(
     old: &ClothSetup,
     state: &ClothState,
     new: &ClothSetup,
-    moved: &[(PieceId, DVec2)],
+    moved: &[(PieceId, Moved)],
 ) -> (ClothState, Carried) {
     let mut out = ClothState::first(new);
     let mut carried = Carried::default();
@@ -133,10 +245,10 @@ pub fn carry_state(
             carried.kept += 1;
             continue;
         }
-        let offset = moved
+        let went = moved
             .iter()
             .find(|(id, _)| *id == piece.piece)
-            .map_or(DVec2::ZERO, |(_, d)| *d);
+            .map_or(&Moved::Step(DVec2::ZERO), |(_, m)| m);
         let Some(locator) = Locator::new(old, before) else {
             carried.fresh += 1;
             continue;
@@ -146,7 +258,7 @@ pub fn carry_state(
         carried.mapped += 1;
         for &slot in &piece.slots {
             let [x, y] = new.pattern[slot as usize];
-            let q = DVec2::new(f64::from(x), f64::from(y)) - offset;
+            let q = went.before(DVec2::new(f64::from(x), f64::from(y)));
             let Some(found) = locator.locate(q) else {
                 continue;
             };
@@ -156,7 +268,7 @@ pub fn carry_state(
             let mix_old = |values: &[Vec3], weights: [f64; 3]| mix(values, found.corners, weights);
             let slot = slot as usize;
             let mut position = mix_old(&state.positions, found.extended);
-            if found.outside {
+            if let (true, Moved::Step(step)) = (found.outside, went) {
                 // Far outside the old outline the old triangle's plane goes astray (a sleeve made
                 // 40 cm longer would go on as a cone from its hem): the new cloth there follows
                 // the shape of its first position from the nearest old point instead.
@@ -167,7 +279,7 @@ pub fn carry_state(
                         .get_or_insert_with(|| Locator::new(new, piece))
                         .as_ref()
                         .and_then(|at| {
-                            let there = at.locate(edge + offset)?;
+                            let there = at.locate(edge + *step)?;
                             let first = mix(&new.positions, there.corners, there.extended);
                             Some(new.positions[slot] - first)
                         });
@@ -505,6 +617,77 @@ fn ring_cells(x: i64, y: i64, ring: i64) -> impl Iterator<Item = (i64, i64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn points(list: &[(f64, f64)]) -> Vec<DVec2> {
+        list.iter().map(|&(x, y)| DVec2::new(x, y)).collect()
+    }
+
+    /// A sleeve: the top, the cap's ends, the hem's ends.
+    fn sleeve() -> Vec<DVec2> {
+        points(&[
+            (0.0, 0.0),
+            (180.0, 120.0),
+            (160.0, 180.0),
+            (-160.0, 180.0),
+            (-180.0, 120.0),
+        ])
+    }
+
+    #[test]
+    fn a_longer_sleeve_stays_at_its_cap() {
+        let long = points(&[
+            (40.0, 5.0),
+            (220.0, 125.0),
+            (160.0, 585.0),
+            (-80.0, 585.0),
+            (-140.0, 125.0),
+        ]);
+        let moved = Moved::remade(&sleeve(), &long).unwrap();
+        assert_eq!(moved, Moved::Step(DVec2::new(40.0, 5.0)));
+        assert_eq!(moved.before(long[1]), sleeve()[1]);
+        // Not as many points: nothing to go by.
+        assert_eq!(Moved::remade(&sleeve(), &long[..4]), None);
+    }
+
+    #[test]
+    fn at_another_size_each_edge_is_found_on_the_same_edge_before() {
+        // Wider about a middle that the layout moved 40 mm right.
+        let wider = points(&[
+            (40.0, 0.0),
+            (230.0, 125.0),
+            (211.0, 186.0),
+            (-131.0, 186.0),
+            (-150.0, 125.0),
+        ]);
+        let moved = Moved::remade(&sleeve(), &wider).unwrap();
+        assert!(matches!(moved, Moved::Outline { .. }));
+        let old = sleeve();
+        for i in 0..5 {
+            let j = (i + 1) % 5;
+            assert!(moved.before(wider[i]).distance(old[i]) < 1.0e-9);
+            for t in [0.1, 0.5, 0.8] {
+                let was = moved.before(wider[i].lerp(wider[j], t));
+                assert!(was.distance(old[i].lerp(old[j], t)) < 1.0e-6, "{i} {t}");
+            }
+        }
+        // Inside, and near an edge, it goes with the outline without a jump.
+        let near = moved.before(wider[2].lerp(wider[3], 0.3) - DVec2::new(0.0, 1.0e-4));
+        assert!(near.distance(old[2].lerp(old[3], 0.3)) < 1.0e-2);
+        assert!(
+            moved
+                .before(DVec2::new(40.0, 100.0))
+                .distance(DVec2::new(0.0, 97.0))
+                < 3.0
+        );
+    }
+
+    #[test]
+    fn a_piece_that_only_moved_is_found_exactly_through_its_outline() {
+        let step = DVec2::new(12.0, -7.0);
+        let new: Vec<DVec2> = sleeve().iter().map(|p| *p + step).collect();
+        let at = DVec2::new(30.0, 90.0);
+        assert!(with_outline(&new, &sleeve(), at).distance(at - step) < 1.0e-9);
+    }
 
     #[test]
     fn the_rings_of_cells_have_every_cell_once() {

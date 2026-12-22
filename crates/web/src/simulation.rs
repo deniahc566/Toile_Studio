@@ -53,8 +53,8 @@ use toile_mesher::MeshState;
 use toile_sim::body::HEADER;
 use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch, vec3_positions, vec4_positions};
 use toile_sim::{
-    Body, Carried, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, SimParams, carry_state,
-    cloth_seams, sew::seam_gaps, unpin_sewn,
+    Body, Carried, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, Moved, SimParams,
+    carry_state, cloth_seams, sew::seam_gaps, unpin_sewn,
 };
 use wasm_bindgen::prelude::*;
 
@@ -405,19 +405,15 @@ fn outlines(
         .collect()
 }
 
-/// How far each piece moved as a whole between two outlines: the pieces that did, and the step
-/// (mm).
+/// Where the pattern of each piece went between two outlines: the pieces that did.
 /// - A piece that keeps its points (an edit, ticket 19) moved as a whole if all its points moved
 ///   by the same step.
 /// - A piece that was made again (a design's remake, v2 ticket 04: the same piece, new points in
-///   the same order) moved by the step most of its points agree on (the median of the steps of
-///   its outline points, x and y apart): the points that the change did not move tell where the
-///   piece went. A longer sleeve keeps its cap where it was; at another size the layout moves the
-///   pieces right, and the pieces' shapes change about their middle.
+///   the same order): [`Moved::remade`].
 fn moved_pieces(
     before: &[(PieceId, Vec<(PointId, Point)>)],
     after: &[(PieceId, Vec<(PointId, Point)>)],
-) -> Vec<(PieceId, DVec2)> {
+) -> Vec<(PieceId, Moved)> {
     after
         .iter()
         .filter_map(|(piece, points)| {
@@ -425,7 +421,7 @@ fn moved_pieces(
             let kept = points
                 .iter()
                 .all(|(id, _)| old.iter().any(|(o, _)| o == id));
-            let step = if kept {
+            let moved = if kept {
                 let mut step: Option<DVec2> = None;
                 for (id, at) in points {
                     let (_, was) = old.iter().find(|(o, _)| o == id)?;
@@ -436,42 +432,17 @@ fn moved_pieces(
                         Some(_) => return None,
                     }
                 }
-                step?
+                Moved::Step(step?)
             } else {
-                remade_step(old, points)?
+                let places = |points: &[(PointId, Point)]| -> Vec<DVec2> {
+                    points.iter().map(|(_, p)| DVec2::new(p.x, p.y)).collect()
+                };
+                Moved::remade(&places(old), &places(points))?
             };
-            (step.length() > 1.0e-6).then_some((*piece, step))
+            let stayed = matches!(&moved, Moved::Step(step) if step.length() <= 1.0e-6);
+            (!stayed).then_some((*piece, moved))
         })
         .collect()
-}
-
-/// The step that most outline points of a piece made again agree on (see [`moved_pieces`]): the
-/// median of the steps between its old and new points in outline order, x and y apart. `None`
-/// if the outlines do not have as many points.
-fn remade_step(old: &[(PointId, Point)], new: &[(PointId, Point)]) -> Option<DVec2> {
-    if old.len() != new.len() || old.is_empty() {
-        return None;
-    }
-    let median = |mut values: Vec<f64>| {
-        values.sort_by(f64::total_cmp);
-        let n = values.len();
-        if n % 2 == 1 {
-            values[n / 2]
-        } else {
-            (values[n / 2 - 1] + values[n / 2]) / 2.0
-        }
-    };
-    let dx = old
-        .iter()
-        .zip(new)
-        .map(|((_, a), (_, b))| b.x - a.x)
-        .collect();
-    let dy = old
-        .iter()
-        .zip(new)
-        .map(|((_, a), (_, b))| b.y - a.y)
-        .collect();
-    Some(DVec2::new(median(dx), median(dy)))
 }
 
 /// True if `new` are the seams `old` drafted again: the same seams (by origin) between the same
@@ -1054,11 +1025,11 @@ mod tests {
         let moved = moved_pieces(&before, &after);
         assert_eq!(moved.len(), 1);
         assert_eq!(moved[0].0, PieceId(1));
-        assert!(moved[0].1.distance(DVec2::new(20.0, -5.0)) < 1e-12);
+        assert_eq!(moved[0].1, Moved::Step(DVec2::new(20.0, -5.0)));
     }
 
     #[test]
-    fn a_piece_made_again_moved_by_the_step_most_of_its_points_agree_on() {
+    fn a_piece_made_again_stays_at_its_unchanged_points_or_goes_with_its_outline() {
         let outline = |first: u64, points: &[(f64, f64)]| {
             points
                 .iter()
@@ -1095,20 +1066,14 @@ mod tests {
             &[
                 (40.0, 0.0),
                 (230.0, 125.0),
-                (210.0, 185.0),
-                (-130.0, 185.0),
+                (211.0, 186.0),
+                (-131.0, 186.0),
                 (-150.0, 125.0),
             ],
         );
         let moved = moved_pieces(&before, &[(PieceId(1), wider)]);
         assert_eq!(moved.len(), 1);
-        assert!(
-            moved[0].1.distance(DVec2::new(40.0, 5.0)) < 1e-12,
-            "{:?}",
-            moved[0].1
-        );
-        // Not as many points: no step.
-        assert_eq!(remade_step(&short, &long[..4]), None);
+        assert!(matches!(moved[0].1, Moved::Outline { .. }));
     }
 
     #[test]

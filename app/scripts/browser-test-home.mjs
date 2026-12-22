@@ -118,13 +118,15 @@ export async function homeChecks(h) {
     assert.equal(await page.getByRole('radio', { name: 'Vừa', exact: true }).getAttribute('aria-checked'), 'true');
     await page.getByRole('spinbutton', { name: 'Dài áo' }).waitFor();
     assert.equal(await page.getByRole('combobox', { name: 'Vải' }).innerText(), 'Jersey cotton');
-    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '4', CANVAS_3D, { timeout: 20_000 });
+    // The cloth drapes on the avatar by itself (v2 ticket 04): all four pieces leave the placed
+    // preview (data-placed counts only the pieces that the cloth does not have).
+    await page.waitForFunction((sel) => ['running', 'rest'].includes(document.querySelector(sel)?.dataset.simulation), CANVAS_3D, { timeout: 60_000 });
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '0', CANVAS_3D, { timeout: 20_000 });
     await assertNoEnglish(page, fragments, 'the design editor');
     await axe(page, 'the design editor, Vietnamese');
     await shot(page, 'design-vi');
 
-    // The cloth drapes on the avatar by itself (v2 ticket 04): no Simulate button.
-    await page.waitForFunction((sel) => ['running', 'rest'].includes(document.querySelector(sel)?.dataset.simulation), CANVAS_3D, { timeout: 30_000 });
+    // No Simulate button (v2 ticket 04).
     assert.equal(await page.getByRole('button', { name: 'Chạy mô phỏng' }).count(), 0);
     await page.waitForTimeout(1500);
     await shot(page, 'design-vi-simulated');

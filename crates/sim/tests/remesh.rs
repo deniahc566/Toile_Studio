@@ -16,8 +16,8 @@ use toile_engine::{Command, Engine, PieceId};
 use toile_mesher::{Mesh, MeshInput, SeamCounts, mesh, mesh_inputs_keeping};
 use toile_sim::sew::{SEAM_CLOSED, SEAM_SPEED, seam_gaps};
 use toile_sim::{
-    Body, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, REST_TIME, SimParams, carry_state,
-    cloth_seams, is_calm, unpin_sewn,
+    Body, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, Moved, REST_TIME, SimParams,
+    carry_state, cloth_seams, is_calm, unpin_sewn,
 };
 
 /// The fabric of the cloth.
@@ -534,7 +534,7 @@ fn a_piece_meshed_again_keeps_its_3d_shape() {
                 points: points.clone(),
                 delta: Point::new(step.x, step.y),
             },
-            vec![(id, step)],
+            vec![(id, Moved::Step(step))],
         ),
     ] {
         let mut edited_engine = Engine::new();

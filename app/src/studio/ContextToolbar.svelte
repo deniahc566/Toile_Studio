@@ -145,6 +145,17 @@ scrolls sideways.
     display: block;
     width: 112px;
   }
+  /* The field keeps to its box: its input's own width would go under the slider next to it. */
+  .number :global(.tl-field) {
+    display: flex;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .number :global(input) {
+    flex: 1;
+    width: 0;
+    min-width: 0;
+  }
   .slider {
     display: block;
     width: 140px;

@@ -92,7 +92,7 @@ export async function followChecks(h) {
     console.log(
       `      ${label} (${built.vertices} vertices, carried ${JSON.stringify(built.carried)}): from the drape ${said(drape)}, seam gap ${mm(seams.maxGap)}; from the placement ${said(placed)}`,
     );
-    return { drape, placed };
+    return { drape, placed, gap: seams.maxGap };
   }
 
   await check('The cloth follows each change (v2 ticket 04), WebGPU: no Simulate in the design editor; the T-shirt drapes by itself and rests, then nothing runs; long sleeves go on from the drape; the GPU matches the CPU; the slider drags on coarse meshes and the fine meshes follow', async () => {
@@ -146,11 +146,12 @@ export async function followChecks(h) {
     });
     await page.mouse.down();
     const dragStart = Date.now();
-    const framesBefore = (await info(page)).frames;
     let coarse = Infinity;
+    // The frames simulated in the drag, over its builds (each build counts from 0 again): what the
+    // samples see, so at least this many.
     let steps = 0;
+    let last = await info(page);
     const samples = [];
-    const frameTimes = [];
     for (let i = 0; i < 12; i++) {
       x -= box.width / 40;
       await page.mouse.move(x, y);
@@ -158,8 +159,8 @@ export async function followChecks(h) {
       const now = await info(page);
       coarse = Math.min(coarse, now.vertices);
       samples.push(now.vertices);
-      if (now.frameMs !== null) frameTimes.push(now.frameMs);
-      steps = now.frames;
+      steps += now.builds === last.builds ? now.frames - last.frames : now.frames;
+      last = now;
     }
     const dragMs = Date.now() - dragStart;
     const tasks = await page.evaluate(() => {
@@ -173,8 +174,7 @@ export async function followChecks(h) {
     const after = await info(page);
     console.log(
       `      slider: ${fine} vertices before, ${coarse} at the coarsest while it moved (${samples.join(', ')}); ` +
-        `${steps} frames simulated on the last cloth of the drag (${dragMs} ms of drag here; frames before ${framesBefore}); ` +
-        `time between simulated frames ${frameTimes.map((t) => t.toFixed(0)).join(', ')} ms (SwiftShader); ${tasks.tasks} long tasks, the longest ${tasks.longest.toFixed(0)} ms; ` +
+        `at least ${steps} frames simulated in ${dragMs} ms of drag (SwiftShader); ${tasks.tasks} long tasks, the longest ${tasks.longest.toFixed(0)} ms; ` +
         `fine again (${after.vertices} vertices, carried ${JSON.stringify(after.carried)}) ${followed} ms after the release`,
     );
     assert.ok(coarse * 2 < fine, `coarse meshes while the slider moves (${coarse} of ${fine} vertices)`);
@@ -198,19 +198,24 @@ export async function followChecks(h) {
     const still = await idle(page);
     console.log(`      at rest for 3 s: ${still.frames} animation frames asked, ${still.steps} steps, ${still.messages} cloth worker messages`);
     assert.deepEqual([still.frames, still.steps, still.messages], [0, 0, 0], 'nothing runs at rest');
-    // 4 cm longer (60 to 64 cm): the frames to rest from the drape and from the placement.
-    const field = page.getByRole('spinbutton', { name: 'Body length' });
-    const longer = await follow(page, 'body length 60 to 64 cm', async () => {
-      await field.fill('64');
-      await field.press('Enter');
-    });
-    assert.ok(longer.drape.frames !== null && longer.placed.frames !== null, 'both rest');
-    assert.ok(longer.drape.frames < longer.placed.frames, `from the drape ${longer.drape.frames} frames, from the placement ${longer.placed.frames}`);
-    // Short to long sleeves (the ticket's case): the long sleeves of the T-shirt swing between the
-    // arm and the trunk for a long time, from the drape and from the placement alike (2 127 and
-    // 731 frames in one run): measured only with FOLLOW_SLEEVES=1.
-    if (process.env.FOLLOW_SLEEVES) {
+    // FOLLOW_CASE measures another change of the default T-shirt instead of the asserted one. Short
+    // to long sleeves (the ticket's own case) is not asserted because it fails: from the drape the
+    // long sleeves rest later than from the placement (README, "The cloth follows each change").
+    if (process.env.FOLLOW_CASE === 'sleeves') {
       await follow(page, 'short to long sleeves', () => page.getByRole('radio', { name: 'Long', exact: true }).click(), 600_000);
+    } else if (process.env.FOLLOW_CASE === 'size') {
+      const larger = await follow(page, 'size M to L', () => page.getByRole('radio', { name: 'L', exact: true }).click(), 600_000);
+      assert.ok(larger.drape.frames !== null && larger.gap < 0.001, 'at rest with its seams closed');
+    } else {
+      // 4 cm longer (60 to 64 cm): the frames to rest from the drape and from the placement.
+      const field = page.getByRole('spinbutton', { name: 'Body length' });
+      const longer = await follow(page, 'body length 60 to 64 cm', async () => {
+        await field.fill('64');
+        await field.press('Enter');
+      });
+      assert.ok(longer.drape.frames !== null && longer.placed.frames !== null, 'both rest');
+      assert.ok(longer.gap < 0.001, 'the seams are closed');
+      assert.ok(longer.drape.frames < longer.placed.frames, `from the drape ${longer.drape.frames} frames, from the placement ${longer.placed.frames}`);
     }
     const worker = await info(page);
     console.log(`      the worker: ${worker.cpuFrameMs?.toFixed(1)} ms a frame here (frames 11–40 of the last cloth)`);

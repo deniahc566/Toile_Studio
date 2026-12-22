@@ -1,13 +1,14 @@
 //! V2 ticket 04: the cloth follows each change of a design. The T-shirt (v2 ticket 01) rests on
-//! its avatar; the sleeve goes from short to long: the template makes the pieces again (the same
-//! pieces, new points) and the cloth goes on from its state, mapped to the new meshes through the
-//! pattern (`carry_state`). It comes to rest in fewer frames than the long-sleeved T-shirt from
-//! its placement. On the CPU reference with the app's step settings (the GPU solver is the same
-//! operation by operation) and the app's rest rule.
+//! its avatar; its design changes (the body length, the size with its avatar, the sleeves): the
+//! template makes the pieces again (the same pieces, new points) and the cloth goes on from its
+//! state, mapped to the new meshes through the pattern (`carry_state`), and rests again. The same
+//! T-shirt from its placement for comparison. On the CPU reference with the app's step settings
+//! (the GPU solver is the same operation by operation) and the app's rest rule.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use glam::DVec2;
 use toile_avatar::{Avatar, Shape};
 use toile_engine::template::OptionValue;
 use toile_engine::{Command, DesignId, DesignNames, DesignSize, Engine, PieceId};
@@ -15,8 +16,8 @@ use toile_mesher::{Mesh, MeshInput, SeamCounts, mesh, mesh_inputs_keeping};
 use toile_sim::gpu::{MOTION_EVERY, Motion, RestWatch};
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
-    Body, Carried, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, SimParams, carry_state,
-    cloth_seams, unpin_sewn,
+    Body, Carried, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, Moved, SimParams,
+    carry_state, cloth_seams, unpin_sewn,
 };
 
 /// A new project with the T-shirt in size M (its avatar gets the size's measurements).
@@ -118,7 +119,17 @@ fn max_gap(setup: &ClothSetup, state: &ClothState) -> f32 {
     seam_gaps(setup, &state.positions).fold(0.0, f32::max)
 }
 
-/// How the T-shirt (size M, at rest from its placement) follows a change of one option.
+/// The outline points of a piece, mm.
+fn outline(engine: &Engine, piece: PieceId) -> Vec<DVec2> {
+    let piece = engine.piece(piece).unwrap();
+    let points = piece
+        .outline()
+        .iter()
+        .map(|s| piece.point(s.start).unwrap());
+    points.map(|p| DVec2::new(p.x, p.y)).collect()
+}
+
+/// How the T-shirt (size M, at rest from its placement) follows a change.
 struct Follow {
     before: usize,
     after: usize,
@@ -130,7 +141,7 @@ struct Follow {
     carried: Carried,
 }
 
-fn follow(option: &str, value: OptionValue, limit: u64) -> Follow {
+fn follow(label: &str, change: impl FnOnce(DesignId) -> Command, limit: u64) -> Follow {
     let (mut engine, design) = t_shirt();
     let body = Arc::new(Body::of_shape(&Shape::new(engine.mannequin())));
     let mut kept = SeamCounts::new();
@@ -140,19 +151,31 @@ fn follow(option: &str, value: OptionValue, limit: u64) -> Follow {
     settle(&mut solver, limit).expect("the T-shirt rests");
     let rested = solver.state();
 
-    // The same four pieces, made again.
-    engine
-        .apply(Command::SetDesignOption {
-            design,
-            option: option.into(),
-            value: Some(value),
-        })
-        .unwrap();
+    // The same four pieces, made again; a size sets the avatar's measurements too.
+    let was: Vec<(PieceId, Vec<DVec2>)> = first
+        .iter()
+        .map(|m| (m.piece, outline(&engine, m.piece)))
+        .collect();
+    let mannequin = engine.mannequin();
+    engine.apply(change(design)).unwrap();
+    let body = if engine.mannequin() == mannequin {
+        body
+    } else {
+        Arc::new(Body::of_shape(&Shape::new(engine.mannequin())))
+    };
     let after = meshes(&engine, &mut kept, &first);
     let new = build(&engine, &after, &body);
-    // The design keeps its place on the pattern (no piece moved here: the app's `moved_pieces`
-    // finds the same, see crates/web/src/simulation.rs).
-    let (state, carried) = carry_state(&setup, &rested, &new, &[]);
+    let moved: Vec<(PieceId, Moved)> = was
+        .iter()
+        .map(|(piece, old)| {
+            (
+                *piece,
+                Moved::remade(old, &outline(&engine, *piece)).unwrap(),
+            )
+        })
+        .collect();
+    let (state, carried) = carry_state(&setup, &rested, &new, &moved);
+    let start_gap = max_gap(&new, &state);
     // The pieces whose shape the option does not change keep their mesh and their state.
     assert_eq!(carried.kept + carried.mapped, 4, "{carried:?}");
     assert!(state.is_finite());
@@ -171,24 +194,62 @@ fn follow(option: &str, value: OptionValue, limit: u64) -> Follow {
         carried,
     };
     println!(
-        "T-shirt M, {option}: {} → {} vertices ({:?}); at rest from the drape after {:?} frames (seam gap {:.2} mm), \
+        "T-shirt M, {label}: {} → {} vertices ({:?}); at rest from the drape after {:?} frames (seam gap {:.2} mm, {:.1} at the start), \
          from the placement after {:?} frames (seam gap {:.2} mm)",
         result.before,
         result.after,
         result.carried,
         carried_rest,
         carried_gap * 1000.0,
+        start_gap * 1000.0,
         placed_rest,
         placed_gap * 1000.0,
     );
     result
 }
 
+/// Sets one option of the design.
+fn option(name: &str, value: OptionValue) -> impl FnOnce(DesignId) -> Command {
+    let option = name.into();
+    move |design| Command::SetDesignOption {
+        design,
+        option,
+        value: Some(value),
+    }
+}
+
+/// Moved by one step instead of with their outlines, the pieces of size L kept a seam 40 mm open.
+#[test]
+fn at_another_size_the_t_shirt_goes_on_from_its_drape_with_its_seams_closed() {
+    let limit = 1200;
+    let result = follow(
+        "size L",
+        |design| Command::SetDesignSize {
+            design,
+            size: DesignSize::Chart {
+                chart: "vn-women".into(),
+                size: "L".into(),
+            },
+        },
+        limit,
+    );
+    result.from_drape.0.expect("the drape that goes on rests");
+    assert!(
+        result.from_drape.1 < 1.0e-3,
+        "a seam is {} mm open",
+        result.from_drape.1 * 1000.0
+    );
+}
+
 #[test]
 fn after_a_longer_body_the_t_shirt_rests_sooner_from_its_drape_than_from_its_placement() {
     // 4 cm longer than the default of size M (backLength + 23 = 60 cm).
     let limit = 1200;
-    let result = follow("length", OptionValue::Number(64.0), limit);
+    let result = follow(
+        "length 64 cm",
+        option("length", OptionValue::Number(64.0)),
+        limit,
+    );
     let carried = result.from_drape.0.expect("the drape that goes on rests");
     let placed = result.placed.0.unwrap_or(limit);
     assert!(result.carried.outside > 0);
@@ -210,7 +271,11 @@ fn after_a_longer_body_the_t_shirt_rests_sooner_from_its_drape_than_from_its_pla
 #[ignore]
 fn after_a_longer_sleeve_the_t_shirt_rests_sooner_from_its_drape_than_from_its_placement() {
     let limit = 1200;
-    let result = follow("sleeve", OptionValue::Choice("long".into()), limit);
+    let result = follow(
+        "long sleeves",
+        option("sleeve", OptionValue::Choice("long".into())),
+        limit,
+    );
     let carried = result.from_drape.0.expect("the drape that goes on rests");
     let placed = result.placed.0.unwrap_or(limit);
     assert!(
