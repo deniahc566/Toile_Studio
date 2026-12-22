@@ -125,6 +125,6 @@
     {"kind": "armhole", "edges": ["front.armhole", "back.armhole"], "set": ["shoulderHalf", "armholeScoop"], "start": "sleeve-sleeveless"},
     {"kind": "side", "edges": ["skirtFront.side"], "set": []},
     {"kind": "hem", "edges": ["skirtFront.hem", "skirtBack.hem"], "set": ["hemLength"]},
-    {"kind": "pocket", "edges": [], "set": []}
+    {"kind": "pocket", "edges": ["skirtFront.side"], "set": []}
   ]
 }

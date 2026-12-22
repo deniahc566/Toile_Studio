@@ -433,7 +433,7 @@ toolbar / Design panel ── setDetailOption { design, attach, option, value | 
 
 **In the toolbar** the design's own options stay in the row (which wraps to a second row when they do not fit, instead of scrolling sideways), and the options of the details are in its **More** menu.
 
-**Attach points** (`"attach"` in the template file): `{ "kind": "neckline", "edges": ["front.neckline", "back.neckline"], "set": ["neckWidth", "frontNeckDepth", "backNeckDepth"], "start": "neckline-round" }`. The kind is `neckline`, `armhole`, `hem` or `waist` (a template has one of each at most); `edges` are the edges the detail's seams and outlines are made at; `set` lists the values a detail of this kind may set; `start` is the detail a new design begins with. The T-shirt has `neckline` and `armhole`.
+**Attach points** (`"attach"` in the template file): `{ "kind": "neckline", "edges": ["front.neckline", "back.neckline"], "set": ["neckWidth", "frontNeckDepth", "backNeckDepth"], "start": "neckline-round" }`. The kind is `neckline`, `armhole`, `waist`, `side`, `hem`, `chestPocket` or `pocket` (a template has one of each at most); `edges` are the edges the detail's seams and outlines are made at; `set` lists the values a detail of this kind may set; `start` is the detail a new design begins with. The T-shirt has `neckline` and `armhole`.
 
 **The detail file:**
 
@@ -501,6 +501,27 @@ The pattern PDF shows the places of the buttons (and of their buttonholes), for 
 On the 3D garment (ticket 08) the shirt's length, the cuffed sleeve's length and each collar's sizes have handles; a collar's handles show from the back and the right view, not from the front.
 
 Each formula has a source or `assumed` in the file; all the sources were read in web search summaries only. Native tests: `template/tests.rs` and `crates/sim/tests/shirts.rs`. Browser: `ONLY="v2 ticket 07"`.
+
+## Pockets, ruffles, pleats and side slits (v2 ticket 18)
+
+More details, in the format of ticket 05. Each one says the templates it is drafted for (`"for"`).
+
+| Place (attach kind) | Details | Templates |
+|---|---|---|
+| `side` | side slits (`slit-side-*`): the side seam ends above the hem | skirt, dress |
+| `hem` | ruffle (`ruffle-hem-*`): a strip gathered onto the hem, longer by the fullness, with planned ease | skirt, dress |
+| `neckline`, `armhole` | ruffle neck, ruffle sleeve | T-shirt, shift dress |
+| `chestPocket` | patch pocket on the chest | T-shirt, shirt |
+| `pocket` | patch pockets, in-seam pockets | skirt, dress |
+| `waist` | knife and box pleats, in place of the skirt's darts | skirt; `"offered": false` |
+
+**Pockets are in the pattern, not on the avatar.** Nothing can be sewn to the inside of a piece (a seam and a trim are spans of an outline), so the pocket piece has no placement. The detail marks its place with internal lines and notches on the garment piece, and `Engine::mark_stitches` draws them as topstitch in 3D and in the glTF file. The bag of an in-seam pocket shows only as the stitched mouth.
+
+**Pleats are not offered.** They rest with the seams closed, but the tops crumple in 3D: the fold lines have no fold angle (MVP ticket 52).
+
+The format has these additions: `"for"`, `"offered"`, `"marks"` and `"stitchMarks"` in a detail; `"splits"` in a detail; `"edges"`, `"edgeAllowances"` and `"pleats"` in a splice; `"pleats"` and `"meshEdge"` on a piece. The project file format did not change.
+
+Sources and assumed values: the Result in `.scratch/toile-v2/issues/18-pockets-ruffles-pleats-slits.md`. Native tests: `template/tests.rs` and `crates/sim/tests/skirts.rs`. Browser: `ONLY="v2 ticket 18"`.
 
 ## Pattern PDF (v2 ticket 09)
 

@@ -11,8 +11,8 @@
     {
       "name": "slitLength",
       "min": 8,
-      "max": "max(8, hemLength - hipDepth - 2)",
-      "default": "min(15, max(8, hemLength - hipDepth - 2))",
+      "max": "max(8, hemLength - max(hipDepth + 2, 26))",
+      "default": "min(15, max(8, hemLength - max(hipDepth + 2, 26)))",
       "step": 0.5,
       "handle": {
         "edge": [

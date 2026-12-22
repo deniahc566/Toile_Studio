@@ -491,3 +491,58 @@ fn the_skirt_with_knife_pleats_rests() {
 fn the_skirt_with_box_pleats_rests() {
     with_details("a-line-skirt", &[("waist", "pleats-box-skirt")], 6);
 }
+
+/// Every combination of details that the Details tab offers together (one per place, or none) on
+/// each template, S and XL: the design takes them and each piece meshes. No drape.
+#[test]
+fn every_combination_of_offered_details_meshes() {
+    for template in ["t-shirt", "a-line-skirt", "shift-dress", "shirt"] {
+        let places = design(template, chart("M"), &[])
+            .snapshot()
+            .project
+            .unwrap()
+            .designs
+            .remove(0)
+            .attach;
+        let count: usize = places.iter().map(|a| a.offered.len() + 1).product();
+        let mut failed = Vec::new();
+        for size in ["S", "XL"] {
+            for combination in 0..count {
+                let mut engine = design(template, chart(size), &[]);
+                let id = engine.snapshot().project.unwrap().designs[0].id;
+                let mut rest: usize = combination;
+                let mut picked = Vec::new();
+                for place in &places {
+                    let choice = rest % (place.offered.len() + 1);
+                    rest /= place.offered.len() + 1;
+                    let Some(detail) = choice.checked_sub(1).map(|i| &place.offered[i]) else {
+                        continue;
+                    };
+                    let set = engine.apply(Command::SetDesignDetail {
+                        design: id,
+                        attach: place.kind.clone(),
+                        detail: Some(detail.clone()),
+                        names: BTreeMap::new(),
+                    });
+                    picked.push(detail.clone());
+                    if let Err(error) = set {
+                        failed.push(format!("{size} {picked:?}: {error:?}"));
+                    }
+                }
+                for (_, input) in mesh_inputs(&engine) {
+                    if let Err(error) = mesh(&input) {
+                        failed.push(format!("{size} {picked:?}: {error:?}"));
+                        break;
+                    }
+                }
+            }
+        }
+        println!("{template}: {count} combinations at S and XL");
+        assert!(
+            failed.is_empty(),
+            "{template}: {} failed: {:#?}",
+            failed.len(),
+            &failed[..failed.len().min(10)]
+        );
+    }
+}

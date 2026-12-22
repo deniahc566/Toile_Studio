@@ -103,6 +103,6 @@
     {"kind": "waist", "edges": ["skirtFront.waist", "skirtBack.waist"], "set": ["pleatSpread", "pleatShift"]},
     {"kind": "side", "edges": ["skirtFront.side"], "set": []},
     {"kind": "hem", "edges": ["skirtFront.hem", "skirtBackRight.hem", "skirtBackLeft.hem", "skirtFrontElastic.hem", "skirtBackElastic.hem"], "set": ["hemLength"]},
-    {"kind": "pocket", "edges": [], "set": []}
+    {"kind": "pocket", "edges": ["skirtFront.side"], "set": []}
   ]
 }

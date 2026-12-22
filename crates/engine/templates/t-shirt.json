@@ -165,6 +165,6 @@
       "set": ["shoulderHalf", "armholeScoop"],
       "start": "sleeve-short"
     },
-    {"kind": "chestPocket", "edges": [], "set": []}
+    {"kind": "chestPocket", "edges": ["front.center"], "set": []}
   ]
 }
