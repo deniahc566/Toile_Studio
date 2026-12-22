@@ -428,7 +428,7 @@ No Vietnamese source was checked: the user should review them.
 | English | Tiếng Việt | Source |
 |---|---|---|
 | Body (the part of a garment without its details) | Thân | the trade word for the front and back pieces; no source checked |
-| Neckline; Sleeves; Hem; Waist | Cổ áo; Tay áo; Lai; Eo | the words of the Details tab (ticket 05); "Eo" plain word |
+| Neckline; Sleeves; Hem; Waist | Cổ áo; Tay áo; Gấu; Eo | the words of the Details tab (ticket 05); "Eo" plain word |
 | Style (the detail on a part) | Kiểu | plain word |
 | {option} on the garment (the name of a handle) | {option} trên mẫu 3D | plain words; no source checked |
 
