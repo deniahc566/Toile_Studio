@@ -201,7 +201,7 @@ export function techPackDoc(input: DocInput): TechPackDoc {
           trim.kind === 'buttons'
             ? t('techPack.buttons', { count: trim.count, size: number(trim.size, 1) })
             : trim.kind === 'zip'
-              ? t('techPack.zips', { count: trim.count, size: cm(trim.size), tape: cm(trim.length) })
+              ? t('techPack.zips', { count: trim.count, size: cm(trim.size) })
               : t('techPack.stitches', { rows: trim.count, offset: cm(trim.size), length: number(trim.length / 1000, 2) });
         return [name, trim.pieces.join(', '), quantity, { text: trim.color, swatch: trim.color }];
       }),

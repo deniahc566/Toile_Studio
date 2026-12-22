@@ -39,6 +39,9 @@ code, when the user asks for it.
   const pack = $derived(made && 'pack' in made ? made.pack : null);
   const problem = $derived(made && 'problem' in made ? made.problem : null);
 
+  /** A wide garment (long sleeves) has its two views one over the other, so that they stay large. */
+  const stacked = $derived(pack?.views.some(({ bounds: [x0, y0, x1, y1] }) => x1 - x0 > 1.2 * (y1 - y0)) ?? false);
+
   const viewBox = ({ bounds: [x0, y0, x1, y1] }: FlatView) => `${x0 - 1} ${y0 - 1} ${x1 - x0 + 2} ${y1 - y0 + 2}`;
 
   async function make(event: Event) {
@@ -64,7 +67,7 @@ code, when the user asks for it.
       <p class="problem" role="alert">{problem}</p>
     {:else if pack}
       <form id="export-tech-pack" onsubmit={make}>
-        <div class="flats" role="img" aria-label={t('techPack.preview', { name: pack.name })}>
+        <div class={['flats', stacked && 'stacked']} role="img" aria-label={t('techPack.preview', { name: pack.name })}>
           {#each pack.views as view (view.view)}
             <figure>
               <svg viewBox={viewBox(view)} aria-hidden="true">
@@ -108,6 +111,12 @@ code, when the user asks for it.
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: var(--space-3);
+  }
+  .flats.stacked {
+    grid-template-columns: 1fr;
+  }
+  .stacked svg {
+    max-height: 170px;
   }
   figure {
     margin: 0;

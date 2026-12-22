@@ -1493,7 +1493,7 @@ export const vi: Record<MessageKey, string> = {
   'techPack.trim': 'Phụ liệu',
   'techPack.quantity': 'Số lượng',
   'techPack.buttons': '{count} cúc, đường kính {size} mm',
-  'techPack.zips': '{count} khoá kéo dài {size} cm, băng khoá {tape} cm',
+  'techPack.zips': '{count} khoá kéo dài {size} cm',
   'techPack.stitches': 'Số đường: {rows}, cách mép {offset} cm, tổng đường diễu {length} m',
   'techPack.trimsNote': 'Số lượng cho một sản phẩm cỡ {size}. Chiều dài đường diễu là chiều dài trên vải, không phải số chỉ để mua.',
   'techPack.pieces': 'Chi tiết',

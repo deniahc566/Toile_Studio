@@ -1492,7 +1492,7 @@ export const en = {
   'techPack.trim': 'Trim',
   'techPack.quantity': 'Quantity',
   'techPack.buttons': '{count} {count|button|buttons}, diameter {size} mm',
-  'techPack.zips': '{count} {count|zipper|zippers} of {size} cm, tape {tape} cm',
+  'techPack.zips': '{count} {count|zipper|zippers} of {size} cm',
   'techPack.stitches': 'Rows: {rows}, {offset} cm from the edge, {length} m of stitch line',
   'techPack.trimsNote': 'Quantities for one garment of size {size}. A stitch line length is the length of the seam, not the thread to buy.',
   'techPack.pieces': 'Pieces',
