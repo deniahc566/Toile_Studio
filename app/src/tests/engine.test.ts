@@ -20,7 +20,7 @@ describe('the wasm engine bridge (crates/web)', () => {
     const snapshot = engine.dispatch({ type: 'newProject', name: 'Untitled' });
     expect(snapshot).toEqual({
       revision: 1,
-      project: { name: 'Untitled', pieceCount: 0, pieces: [], seams: [], fabrics: [], mannequin: { height: 175, bust: 88, waist: 70, hip: 96, neck: 34, shoulder: 38, backLength: 41, armLength: 59 }, clothCollision: false, designs: [], images: [], imageBytes: 0, prints: [], logos: [], colorways: [] },
+      project: { name: 'Untitled', pieceCount: 0, pieces: [], seams: [], fabrics: [], mannequin: { kind: 'female', height: 175, bust: 88, waist: 70, hip: 96, neck: 39.4, shoulder: 35.6, backLength: 44.5, armLength: 59.1, underBust: 75.9, upperArm: 26.1, thigh: 50.8, crotchHeight: 70.6 }, clothCollision: false, designs: [], bodies: [], images: [], imageBytes: 0, prints: [], logos: [], colorways: [] },
       undo: null,
       redo: null,
     });
