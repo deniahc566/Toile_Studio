@@ -10,7 +10,7 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
 <script lang="ts">
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import X from '@lucide/svelte/icons/x';
-  import { Button, IconButton, NumberField, Popover, SegmentedControl, Select } from '@toile/ui';
+  import { Button, IconButton, NumberField, Popover, SegmentedControl, Select, Slider } from '@toile/ui';
   import type { Snippet } from 'svelte';
   import { t } from '../i18n/i18n.svelte.js';
   import type { ToolbarOption, ToolbarSubject } from './toolbar.js';
@@ -57,6 +57,23 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
         bind:value={() => option.value, (value) => option.onchange(value)}
       />
     </span>
+    {#if option.slide && option.min !== undefined && option.max !== undefined}
+      {@const slide = option.slide}
+      <!-- v2 ticket 04: the cloth follows the slider (coarse meshes while it moves). -->
+      <span class="slider">
+        <Slider
+          aria-label={option.label}
+          value={option.value}
+          min={option.min}
+          max={option.max}
+          step={option.step ?? 1}
+          unit={option.unit}
+          disabled={option.disabled}
+          onchange={(value) => slide.input(value)}
+          oncommit={(value) => slide.commit(value)}
+        />
+      </span>
+    {/if}
   {:else}
     <Button icon={option.icon} pressed={option.pressed} disabled={option.disabled} onclick={option.onclick}>{option.label}</Button>
   {/if}
@@ -112,7 +129,7 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
     flex: 1;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-1) var(--space-3);
+    gap: var(--tl-gap-target) var(--space-3);
     min-width: 0;
     padding: var(--space-1) 2px;
   }
@@ -139,12 +156,13 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
     align-items: center;
     gap: var(--space-2);
   }
+  /* These widths keep the design's options and More in two rows in a window 1180 px wide. */
   .option :global(.tl-select) {
-    width: 220px;
+    width: 200px;
   }
   .number {
     display: block;
-    width: 112px;
+    width: 84px;
   }
   /* The field keeps to its box: its input's own width would go under the slider next to it. */
   .number :global(.tl-field) {
@@ -157,6 +175,15 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
     width: 0;
     min-width: 0;
   }
+  .slider {
+    display: block;
+    width: 100px;
+  }
+  /* The slider keeps to its place too (a range input has a width of its own). */
+  .slider :global(.tl-slider) {
+    flex: 1;
+    min-width: 0;
+  }
   /* The More menu: one option on each row, the label in front of its control. */
   .more {
     display: grid;
@@ -164,6 +191,9 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
   }
   .more .option {
     justify-content: space-between;
+  }
+  .more .option > :global(.tl-label) {
+    flex: 1;
   }
   .end {
     display: flex;

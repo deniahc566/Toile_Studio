@@ -30,7 +30,7 @@ closes it, and the arrows move in it.
     <ChevronRight class="tl-icon tl-menu__more" aria-hidden="true" />
   </DropdownMenu.SubTrigger>
   <DropdownMenu.Portal>
-    <DropdownMenu.SubContent class="tl-menu" collisionPadding={8}>
+    <DropdownMenu.SubContent class="tl-menu" strategy="fixed" collisionPadding={8}>
       {@render children()}
     </DropdownMenu.SubContent>
   </DropdownMenu.Portal>

@@ -202,19 +202,22 @@ body {
 
 /* ---------- slider ---------- */
 .tl-slider { display: flex; align-items: center; gap: var(--space-3); height: var(--tl-h); }
+/* The input is as high as the control (all of it takes the pointer); its track is the 4 px line. */
 .tl-slider input[type="range"] {
-  -webkit-appearance: none; appearance: none; flex: 1; height: 4px; margin: 0; border-radius: 2px;
-  background: linear-gradient(to right, var(--accent-fill) 0 var(--tl-fill, 50%), var(--surface-control-hover) var(--tl-fill, 50%) 100%);
+  -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 100%; margin: 0; border-radius: 2px; background: transparent;
+  --tl-track: linear-gradient(to right, var(--accent-fill) 0 var(--tl-fill, 50%), var(--surface-control-hover) var(--tl-fill, 50%) 100%);
+  --tl-thumb: 14px;
 }
+.tl-slider input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--tl-track); }
+.tl-slider input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--tl-track); }
 .tl-slider input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
-  background: var(--ink); border: 2px solid var(--surface-panel); box-shadow: 0 0 0 1px var(--line-strong);
+  -webkit-appearance: none; width: var(--tl-thumb); height: var(--tl-thumb); margin-top: calc((4px - var(--tl-thumb)) / 2); border-radius: 50%;
+  box-sizing: border-box; background: var(--ink); border: 2px solid var(--surface-panel); box-shadow: 0 0 0 1px var(--line-strong);
 }
 .tl-slider input[type="range"]::-moz-range-thumb {
-  width: 14px; height: 14px; border-radius: 50%; background: var(--ink); border: 2px solid var(--surface-panel);
+  box-sizing: border-box; width: var(--tl-thumb); height: var(--tl-thumb); border-radius: 50%; background: var(--ink); border: 2px solid var(--surface-panel);
 }
-[data-density="touch"] .tl-slider input[type="range"]::-webkit-slider-thumb { width: 24px; height: 24px; }
-[data-density="touch"] .tl-slider input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; }
+[data-density="touch"] .tl-slider input[type="range"] { --tl-thumb: 24px; }
 
 /* ---------- menu ---------- */
 /* The floating surface of menus and popovers. */

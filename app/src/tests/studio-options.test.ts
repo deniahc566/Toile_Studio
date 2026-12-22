@@ -168,4 +168,28 @@ describe('the template cards (v2, ticket 03)', () => {
     expect(TEMPLATE_CARDS.map((card) => startTemplate(card, host))).toEqual([true, true, true, true, true]);
     expect(calls).toEqual(['template:t-shirt', 'template:a-line-skirt', 'template:shift-dress', 'sample:bodice', 'new']);
   });
+
+  it("each number option has a slider that sets it, a detail's option with its attach point (v2 ticket 04)", () => {
+    const core: EngineCore = openNodeEngine();
+    core.dispatch({ type: 'newProject', name: 'T' });
+    core.dispatch(addDesign(designTemplates().find((t) => t.id === 't-shirt')!, sizeCharts()[0], 'Cotton jersey'));
+    const project = core.snapshot().project as ProjectSnapshot;
+    const moves: (Command | null)[] = [];
+    const slider = { input: (c: Command | null) => moves.push(c), commit: (c: Command | null) => moves.push(c) };
+    const options = studioSubject({
+      project,
+      selected: [],
+      presets: fabricPresets(),
+      defaultPreset: defaultFabricPreset(),
+      sizeCharts: sizeCharts(),
+      dispatch: () => true,
+      slider: slider as never,
+    }).options.filter((option) => option.kind === 'number') as NumberOption[];
+    expect(options.length).toBeGreaterThan(3);
+    expect(options.every((option) => option.slide)).toBe(true);
+    const sleeve = options.find((option) => option.id === 'detail:armhole:sleeveLength')!;
+    sleeve.slide!.input(20);
+    sleeve.slide!.commit(sleeve.value);
+    expect(moves).toEqual([{ type: 'setDetailOption', design: shownDesign(project.designs)!.id, attach: 'armhole', option: 'sleeveLength', value: 20 }, null]);
+  });
 });

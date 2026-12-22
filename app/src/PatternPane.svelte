@@ -184,6 +184,8 @@ Show mesh are in the advanced editor).
           aria-label={t('pattern.canvas')}
         ></canvas>
         {#snippet menu()}
+          <!-- A read-only pattern ("How it is drafted", v2 ticket 14) has only its view command. -->
+          {#if !view.readOnly}
           <MenuItem
             label={t(editor.selected.length > 1 ? 'undo.deletePieces' : 'undo.deletePiece')}
             icon={Trash2}
@@ -196,6 +198,7 @@ Show mesh are in the advanced editor).
           <MenuSeparator />
           {#if tools.tool === 'select'}
             <MenuItem label={t('pattern.selectArea')} icon={SquareDashed} disabled={!project} onSelect={() => view.selectArea()} />
+          {/if}
           {/if}
           <MenuItem label={t('zoom.fit')} icon={Scan} shortcut={fitShortcut} onSelect={() => view.zoomToFit()} />
         {/snippet}

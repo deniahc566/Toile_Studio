@@ -52,9 +52,14 @@ pub enum StrokeStyle {
     /// The fold line of a folded piece (ticket 09): `canvas-internal` at `stroke-detail`, dashed
     /// 8 3 2 3 px on the CPU (`toile-web`'s `pattern_fold.rs`). Ticket 09 uses 22 to 25.
     FoldLine = 22,
+    /// A line of the drafting step that "How it is drafted" shows (v2 ticket 14):
+    /// `selection-line`, twice as wide as a selection.
+    HighlightLine = 26,
+    /// A point of that step: a full `selection-line` square of [`HIGHLIGHT_POINT_SIZE`].
+    HighlightPoint = 27,
     // Seams (ticket 10): one style per color pair `seam-1` … `seam-8`, from 32. Ticket 08 uses
     // 13 to 16, ticket 11 uses 17, ticket 07 uses 18 (19 to 21 kept for it), ticket 09 uses 22
-    // to 25; 26 to 31 are free for other tickets.
+    // to 25, v2 ticket 14 uses 26 and 27; 28 to 31 are free for other tickets.
     /// A seam band: [`SEAM_BAND_WIDTH`] px at [`SEAM_BAND_OPACITY`], drawn inside the edge (flag
     /// `SHIFT`). See [`SEAM_BANDS`].
     SeamBand1 = 32,
@@ -111,6 +116,8 @@ pub const SEAM_ARROW_SIZE: f32 = 11.0;
 pub const HANDLE_SIZE: f32 = 7.0;
 /// The side of the handle of the first point when a click closes the outline, in CSS px.
 pub const TARGET_SIZE: f32 = 13.0;
+/// The side of a highlighted point (v2 ticket 14), in CSS px.
+pub const HIGHLIGHT_POINT_SIZE: f32 = 11.0;
 /// The opacity of the Draw tool's rubber band (like the seam allowance: outline at 60 %).
 pub const DRAFT_OPACITY: f32 = 0.6;
 /// The opacity of the seam allowance's cutting line (design system: outline at 60 %).
@@ -183,6 +190,12 @@ macro_rules! palette {
             CURVE_HANDLE_SIZE - 2.0 * stroke::OUTLINE,
         );
         set(StrokeStyle::Marquee, selection, stroke::DETAIL);
+        set(
+            StrokeStyle::HighlightLine,
+            selection,
+            2.0 * stroke::SELECTION,
+        );
+        set(StrokeStyle::HighlightPoint, selection, HIGHLIGHT_POINT_SIZE);
         let seams = [
             $theme::SEAM_1,
             $theme::SEAM_2,
@@ -289,6 +302,8 @@ mod tests {
             StrokeStyle::HandleLine,
             StrokeStyle::CurveHandle,
             StrokeStyle::Marquee,
+            StrokeStyle::HighlightLine,
+            StrokeStyle::HighlightPoint,
         ] {
             assert_eq!(
                 light.stroke(style).color,

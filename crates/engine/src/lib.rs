@@ -61,7 +61,10 @@ pub use allowance::{
 pub use colorway::{ColorwayPiece, ColorwaySnapshot};
 pub use command::Command;
 pub use darts::{DartSnapshot, DartValue, PleatSnapshot, RunImages};
-pub use design::{DesignNames, DesignSize, DesignSnapshot, Recipe};
+pub use design::{
+    Chosen, DesignNames, DesignSize, DesignSnapshot, Drafting, DraftingFormula, DraftingStep,
+    Recipe,
+};
 pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
 pub use edit::{HandleEnd, SegmentKind};
 pub use error::{CommandError, MAX_NAME_LENGTH};
@@ -248,6 +251,21 @@ impl Engine {
         self.project
             .as_ref()
             .map_or(Measurements::DEFAULT, |project| project.mannequin)
+    }
+
+    /// What the designs that have a recipe are made of: the template and the details, without
+    /// their options (v2 ticket 04: a change of an option goes on from the cloth's drape, another
+    /// detail is another garment).
+    pub fn designs_made_of(&self) -> Vec<(DesignId, String, Vec<String>)> {
+        let designs = self.project.as_ref().map_or(&[][..], |p| &p.designs);
+        designs
+            .iter()
+            .filter_map(|design| {
+                let recipe = design.recipe.as_ref()?;
+                let details = recipe.details.iter().map(|d| d.id.clone()).collect();
+                Some((design.id, recipe.template.clone(), details))
+            })
+            .collect()
     }
 
     /// Whether the open project's cloth collides with itself (ticket 46); off without a project.

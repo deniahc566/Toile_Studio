@@ -716,7 +716,11 @@ impl PatternCanvas {
     pub fn seam_tags(&self) -> Result<JsValue, JsError> {
         let engine = self.engine.borrow();
         let mut tags = Vec::new();
-        for drawn in all_seams(&engine) {
+        // A highlight (ticket 14) shows with no seams.
+        for drawn in all_seams(&engine)
+            .into_iter()
+            .filter(|_| self.highlight.is_none())
+        {
             let names = [("a", drawn.seam.a), ("b", drawn.seam.b)];
             for ((name, side), sewn) in names.into_iter().zip(&drawn.sides) {
                 let Some((piece, edge)) = sewn else {

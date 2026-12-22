@@ -60,7 +60,13 @@ pub struct Meshes {
     /// The seams' edge counts (ticket 19): a seam keeps its count while the pattern is edited,
     /// so an edit re-meshes only the edited piece.
     seam_counts: SeamCounts,
+    /// Coarse meshes (v2 ticket 04): while a slider moves, the pieces mesh at twice their edge
+    /// length, so the cloth that follows the slider has about a quarter of the vertices.
+    coarse: bool,
 }
+
+/// The mesh edge length of coarse meshes: this times the piece's (v2 ticket 04).
+pub const COARSE_SCALE: f64 = 2.0;
 
 /// Shared by the engine and its canvases (main thread only).
 pub type SharedMeshes = Rc<RefCell<Meshes>>;
@@ -75,10 +81,20 @@ impl Meshes {
         self.synced = Some(engine.revision());
         // With the edge counts of the seams (ticket 16): both sides of a seam get the same; a
         // seam keeps its count within limits (ticket 19).
-        self.cache.update(toile_mesher::mesh_inputs_keeping(
+        let scale = if self.coarse { COARSE_SCALE } else { 1.0 };
+        self.cache.update(toile_mesher::mesh_inputs_scaled(
             engine,
             &mut self.seam_counts,
+            scale,
         ));
+    }
+
+    /// Coarse meshes on or off (see `coarse`): the next sync gives every piece its new input.
+    pub fn set_coarse(&mut self, coarse: bool) {
+        if self.coarse != coarse {
+            self.coarse = coarse;
+            self.synced = None;
+        }
     }
 
     /// The edges of the last mesh of every piece (a piece whose meshing failed has none).
@@ -157,6 +173,15 @@ impl Engine {
     #[wasm_bindgen(js_name = failMesh)]
     pub fn fail_mesh(&self, id: f64, message: String) -> bool {
         self.meshes.borrow_mut().cache.fail(id as u64, message)
+    }
+
+    /// Coarse meshes (v2 ticket 04): while a slider of the design editor moves, every piece is
+    /// meshed at twice its mesh edge length (the cloth follows the slider with about a quarter of
+    /// the vertices); off, the pieces are meshed at their own edge length again. Not saved, not
+    /// undone. The next `meshJobs` gives the jobs.
+    #[wasm_bindgen(js_name = setCoarseMeshes)]
+    pub fn set_coarse_meshes(&self, coarse: bool) {
+        self.meshes.borrow_mut().set_coarse(coarse);
     }
 
     /// Forgets the jobs that are out (the mesh worker stopped): their pieces get new jobs.
@@ -262,5 +287,51 @@ mod tests {
         meshes.sync(&engine);
         assert!(meshes.cache.is_meshing());
         assert_eq!(meshes.cache.jobs(4).len(), 1);
+    }
+
+    #[test]
+    fn coarse_meshes_have_twice_the_edge_length_until_they_are_off() {
+        let mut engine = toile_engine::Engine::new();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
+        let points = vec![
+            Point::new(0.0, 0.0),
+            Point::new(300.0, 0.0),
+            Point::new(300.0, 200.0),
+        ];
+        engine
+            .apply(Command::AddPiece {
+                points,
+                name: "Piece".into(),
+            })
+            .unwrap();
+        let mut meshes = Meshes::default();
+        let mesh_all = |meshes: &mut Meshes| {
+            meshes.sync(&engine);
+            let jobs = meshes.cache.jobs(4);
+            assert_eq!(jobs.len(), 1);
+            let bytes = mesh_piece(&jobs[0].input.to_numbers()).unwrap();
+            let mesh = Mesh::from_bytes(&bytes).unwrap();
+            let vertices = mesh.positions.len();
+            assert!(meshes.cache.accept(jobs[0].id, mesh));
+            (jobs[0].input.edge_length, vertices)
+        };
+        let (fine, fine_vertices) = mesh_all(&mut meshes);
+        meshes.set_coarse(true);
+        let (coarse, coarse_vertices) = mesh_all(&mut meshes);
+        assert_eq!(coarse, fine * COARSE_SCALE);
+        assert!(
+            coarse_vertices * 3 < fine_vertices,
+            "{coarse_vertices} of {fine_vertices}"
+        );
+        // On again changes nothing; off meshes at the piece's edge length again.
+        meshes.set_coarse(true);
+        meshes.sync(&engine);
+        assert!(!meshes.cache.is_meshing());
+        meshes.set_coarse(false);
+        assert_eq!(mesh_all(&mut meshes), (fine, fine_vertices));
     }
 }

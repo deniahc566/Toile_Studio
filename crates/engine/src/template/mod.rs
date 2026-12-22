@@ -557,7 +557,7 @@ impl Template {
     }
 
     /// The catalog keys of the template's texts (the app's tests check that both catalogs have
-    /// them): its name, its options and choices, its pieces and its measurements.
+    /// them): its name, its options and choices, its pieces, measurements, values and edges.
     pub fn text_keys(&self) -> Vec<String> {
         let mut keys = vec![format!("template.{}", self.id)];
         for option in &self.options {
@@ -583,6 +583,16 @@ impl Template {
                 .iter()
                 .map(|m| format!("measurement.{}", m.name())),
         );
+        // The names that "How it is drafted" shows (ticket 14): values, pieces and edges.
+        keys.extend(
+            self.values
+                .iter()
+                .map(|v| format!("designValue.{}", v.name)),
+        );
+        for piece in &self.pieces {
+            keys.push(format!("designPiece.{}", piece.key));
+            keys.extend(piece.edges.iter().map(|e| format!("designEdge.{}", e.name)));
+        }
         keys
     }
 

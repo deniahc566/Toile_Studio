@@ -426,6 +426,63 @@ describe('Simulation', () => {
   });
 });
 
+describe('the live cloth of the design editor (v2 ticket 04)', () => {
+  it('starts the cloth, goes on from the drape after a change, and asks for no frame at rest', async () => {
+    const { host, canvas, simulation } = setup();
+    simulation.live();
+    expect(simulation.state).toBe('running');
+    host.frames();
+    expect(simulation.state).toBe('rest');
+    const requests = host.requests;
+    // At rest a change of the project that changes nothing asks for nothing.
+    simulation.live();
+    simulation.sync();
+    expect(host.requests).toBe(requests);
+    expect(host.beforeFrame!()).toEqual({ draw: false, more: false });
+    // A design made again: its meshes change ("remesh"); the state is read and the cloth goes on.
+    canvas.sync = 'remesh';
+    simulation.sync();
+    expect(canvas.reads).toBe(1);
+    canvas.finish!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(canvas.builds).toBe(2);
+    expect(simulation.state).toBe('running');
+    // Paused in the advanced editor: the design editor starts it again.
+    simulation.pause();
+    simulation.live();
+    expect(simulation.state).toBe('running');
+  });
+
+  it('runs a cloth at rest that is built again from its placement (another detail); in the advanced editor it waits', () => {
+    const { host, canvas, simulation } = setup();
+    simulation.live();
+    host.frames();
+    expect(simulation.state).toBe('rest');
+    canvas.sync = 'rebuild';
+    simulation.sync();
+    expect(canvas.builds).toBe(2);
+    expect(simulation.state).toBe('running');
+    host.frames();
+    expect(simulation.state).toBe('rest');
+    simulation.live(false);
+    canvas.sync = 'rebuild';
+    simulation.sync();
+    expect(simulation.state).toBe('paused');
+  });
+
+  it('does not start again after the device failed', () => {
+    const { canvas, simulation } = setup();
+    canvas.buildError = new Error('no solver');
+    simulation.live();
+    expect(simulation.state).toBe('off');
+    expect(simulation.errorKey).toBe('simulation.cannotRun');
+    canvas.buildError = null;
+    simulation.live();
+    expect(simulation.state).toBe('off');
+  });
+});
+
 describe('the Simulate shortcut', () => {
   const key = (init: KeyboardEventInit, target: EventTarget = document.body) => {
     const event = new KeyboardEvent('keydown', init);

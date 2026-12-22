@@ -108,6 +108,11 @@ impl<'a> Strokes<'a> {
         }
     }
 
+    /// A point of a highlighted drafting step (v2 ticket 14): a large full square.
+    pub fn highlight_point(&mut self, at: Point) {
+        add_marker(self.out, at, StrokeStyle::HighlightPoint);
+    }
+
     /// A curve handle at `at`, with the line from its point `owner`.
     pub fn curve_handle(&mut self, owner: Point, at: Point) {
         if owner != at {

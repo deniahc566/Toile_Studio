@@ -47,7 +47,7 @@ For your own trigger, use the `trigger` snippet and spread its props on a button
     {/snippet}
   </DropdownMenu.Trigger>
   <DropdownMenu.Portal>
-    <DropdownMenu.Content class="tl-menu" {align} {side} sideOffset={4} collisionPadding={8}>
+    <DropdownMenu.Content class="tl-menu" strategy="fixed" {align} {side} sideOffset={4} collisionPadding={8}>
       {@render children()}
     </DropdownMenu.Content>
   </DropdownMenu.Portal>

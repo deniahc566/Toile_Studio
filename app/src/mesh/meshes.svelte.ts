@@ -18,6 +18,8 @@ export interface MeshEngine {
   failMesh(id: number, message: string): boolean;
   cancelMeshJobs(): void;
   meshStatus(): MeshStatus;
+  /** Coarse meshes while a slider moves (v2 ticket 04). */
+  setCoarseMeshes?(coarse: boolean): void;
 }
 
 /** The result of one job: the mesh bytes, or a message for the user. `crashed`: the mesher stopped. */
@@ -54,6 +56,8 @@ export class MeshStore {
   status: MeshStatus | null = $state.raw(null);
   /** Why meshing stopped (the mesh worker did not start), or null. */
   stopped: string | null = $state(null);
+  /** Coarse meshes (v2 ticket 04): while a slider of the design editor moves, the pieces mesh at twice their edge length. */
+  coarse = $state(false);
   /** Called when a mesh or an error arrives: the canvas draws again. */
   onchange: () => void = () => {};
 
@@ -87,6 +91,18 @@ export class MeshStore {
     if (this.#needed.has(reason) === needed) return;
     if (needed) this.#needed.add(reason);
     else this.#needed.delete(reason);
+    this.update();
+  }
+
+  /**
+   * Coarse meshes on or off (v2 ticket 04): while a slider moves, the cloth follows with about a
+   * quarter of the vertices; off, the pieces are meshed at their own edge length again and the
+   * cloth goes on with the fine meshes.
+   */
+  setCoarse(coarse: boolean): void {
+    if (this.coarse === coarse) return;
+    this.coarse = coarse;
+    this.#call((core) => core.setCoarseMeshes?.(coarse));
     this.update();
   }
 
