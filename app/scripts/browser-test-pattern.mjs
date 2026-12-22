@@ -247,7 +247,7 @@ export async function patternChecks(h) {
     await page.getByRole('button', { name: 'Tệp' }).click();
     await page.getByRole('menuitem', { name: 'Tạo từ mẫu' }).click();
     await page.getByRole('menuitem', { name: 'Áo thun' }).click();
-    await waitForStatus(page, '4 chi tiết');
+    await waitForStatus(page, '6 chi tiết');
     await page.getByRole('button', { name: 'Tệp' }).click();
     await page.getByRole('menuitem', { name: 'Xuất rập (PDF)' }).click();
     const dialog = page.getByRole('dialog', { name: 'Xuất rập' });
