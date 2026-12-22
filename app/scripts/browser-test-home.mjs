@@ -254,7 +254,7 @@ export async function homeChecks(h) {
     // Export lists the formats that exist now.
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     const items = (await page.getByRole('menu').getByRole('menuitem').allInnerTexts()).map((text) => text.split('\n')[0].trim());
-    assert.deepEqual(items, ['Export project file (.toile)', 'Export 3D model (.glb)', 'Export 3D model with avatar (.glb)']);
+    assert.deepEqual(items, ['Export pattern (PDF)', 'Export project file (.toile)', 'Export 3D model (.glb)', 'Export 3D model with avatar (.glb)']);
     await axe(page, 'the Export menu');
     await shot(page, 'design-en-export');
     await page.keyboard.press('Escape');
