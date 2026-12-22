@@ -132,8 +132,8 @@ Ways of working that save time and tokens:
   - After a merge that changes `package-lock.json`, run `npm ci` in the main checkout before the browser test.
 - **Solver rule:** the CPU solver (`crates/sim/src/cpu.rs`, `energy.rs`) and the GPU solver (`solver.wgsl`) match operation by operation. The browser test needs a maximum difference of 0 m between them.
 - **Builds:**
-  - The wasm uses the cargo profile `wasm` (fat LTO, `opt-level = "s"`, the solver crates at 3; see `Cargo.toml` and `app/scripts/build-wasm.mjs`).
-  - The first-load size matters: README has the size table.
+  - The wasm uses the cargo profile `wasm` (fat LTO, `opt-level = "z"`, the solver crates at 3; see `Cargo.toml` and `app/scripts/build-wasm.mjs`).
+  - The first-load size matters: README has the size table; `app/scripts/check-size.mjs` has the limit (CI).
 - **Text:**
   - UI text is English in ASD-STE100 (simple technical English).
   - Vietnamese (ticket 39) follows the rules and the glossary in ticket 39.

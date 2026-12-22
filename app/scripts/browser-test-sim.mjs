@@ -26,6 +26,18 @@ function countFrames() {
   };
 }
 
+/** Run in the page before the app: the names of the workers that it starts (they share one script). */
+function namesOfWorkers() {
+  window.__toileWorkers = [];
+  const Base = window.Worker;
+  window.Worker = class extends Base {
+    constructor(url, options) {
+      super(url, options);
+      window.__toileWorkers.push(options?.name);
+    }
+  };
+}
+
 export async function simulationChecks(h) {
   const { check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe } = h;
   const CANVAS = 'canvas[aria-label="3D view canvas"]';
@@ -120,14 +132,17 @@ export async function simulationChecks(h) {
   }
 
   await check('the body field is made at the first Simulate only: no body worker before, one after, none for later Simulates (ticket 29)', async () => {
-    const requests = [];
     const opened = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     const { context, page, problems } = opened;
-    page.on('request', (request) => {
-      if (/body-worker/.test(request.url())) requests.push(request.url());
-    });
-    // The page was loaded before the listener: the entries of the resource timing say the same.
-    const workerLoads = () => page.evaluate(() => performance.getEntriesByType('resource').filter((e) => /body-worker/.test(e.name)).length);
+    // Again with the workers counted from the start of the app, then a new project as openDrawing does.
+    await page.addInitScript(namesOfWorkers);
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('canvas')?.dataset.zoom, null, { timeout: 10_000 });
+    await afterFrames(page);
+    await page.keyboard.press('ControlOrMeta+n');
+    await waitForStatus(page, '0 pieces');
+    for (let i = 0; i < 2; i++) await page.keyboard.press('-');
+    const workerStarts = () => page.evaluate(() => window.__toileWorkers.filter((name) => name === 'body-worker').length);
     await page.evaluate(countFrames);
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
     for (let i = 0; i < 2; i++) await page.keyboard.press('-');
@@ -136,8 +151,7 @@ export async function simulationChecks(h) {
     await page.keyboard.press('v');
     await place(page, 'torso-front', 1);
     await page.waitForTimeout(3000);
-    assert.equal(await workerLoads(), 0, 'no body worker script after start-up and drawing');
-    assert.equal(requests.length, 0, 'no body worker request after start-up and drawing');
+    assert.equal(await workerStarts(), 0, 'no body worker after start-up and drawing');
     assert.equal(await page.locator(CANVAS).getAttribute('data-body'), 'idle');
     // Collect the status texts: the first Simulate shows that it prepares the avatar.
     await page.evaluate(() => {
@@ -161,7 +175,7 @@ export async function simulationChecks(h) {
     });
     await page.keyboard.press('Shift+Space');
     await waitForState(page, 'running');
-    assert.equal(await workerLoads(), 1, 'one body worker script after the first Simulate');
+    assert.equal(await workerStarts(), 1, 'one body worker after the first Simulate');
     const texts = await page.evaluate(() => [...window.__toileTexts]);
     assert.ok(texts.some((text) => text.startsWith('Cloth waits for the avatar')), `the status says that it prepares the avatar (saw: ${texts.join(' | ')})`);
     assert.equal(await page.locator(CANVAS).getAttribute('data-body'), 'ready');
@@ -173,7 +187,7 @@ export async function simulationChecks(h) {
     await waitForState(page, 'paused');
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'running');
-    assert.equal(await workerLoads(), 1, 'no second body worker');
+    assert.equal(await workerStarts(), 1, 'no second body worker');
     assert.deepEqual(problems, []);
     await context.close();
   });

@@ -83,7 +83,7 @@ use crate::setup::{ClothSetup, Contact, Spring};
 use crate::sew::seam_ramp;
 
 /// The WGSL source of the solver.
-pub const SHADER: &str = include_str!("solver.wgsl");
+pub const SHADER: &str = include_str!(concat!(env!("OUT_DIR"), "/solver.wgsl"));
 /// Threads per workgroup of the per-slot entry points (`WORKGROUP` in the shader).
 pub const WORKGROUP: u32 = 64;
 /// Threads of the one `measure_motion` and `limit_energy` workgroup (`MOTION_WORKGROUP`).

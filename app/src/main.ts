@@ -3,6 +3,14 @@ import '@fontsource/ibm-plex-sans/500.css';
 import '@fontsource/ibm-plex-sans/600.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
+// The Vietnamese files again, after the others: the letters that latin-ext also has (đ, ă, ơ, ư)
+// then come from the Vietnamese file, so a Vietnamese page does not download latin-ext for them
+// (v2 ticket 20: about 50 KB less before the first screen).
+import '@fontsource/ibm-plex-sans/vietnamese-400.css';
+import '@fontsource/ibm-plex-sans/vietnamese-500.css';
+import '@fontsource/ibm-plex-sans/vietnamese-600.css';
+import '@fontsource/ibm-plex-mono/vietnamese-400.css';
+import '@fontsource/ibm-plex-mono/vietnamese-500.css';
 import './fonts.css';
 import '@toile/ui/toile.css';
 import { mount } from 'svelte';

@@ -27,7 +27,7 @@ function countWork() {
   window.Worker = class extends Base {
     constructor(url, options) {
       super(url, options);
-      if (/cloth-worker/.test(String(url))) this.addEventListener('message', () => (window.__count.messages += 1));
+      if (options?.name === 'cloth-worker') this.addEventListener('message', () => (window.__count.messages += 1));
     }
   };
 }

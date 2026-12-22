@@ -27,7 +27,7 @@ use toile_tokens::Rgba;
 use wgpu::util::DeviceExt;
 
 /// The WGSL source of the strain kernel.
-pub const SHADER: &str = include_str!("fit_map.wgsl");
+pub const SHADER: &str = include_str!(concat!(env!("OUT_DIR"), "/fit_map.wgsl"));
 /// Threads per workgroup of `slot_strain`.
 pub const WORKGROUP: u32 = 64;
 

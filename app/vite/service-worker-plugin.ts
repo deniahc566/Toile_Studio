@@ -1,7 +1,7 @@
 // Vite plugin (production builds only): makes dist/sw.js, the service worker of ticket 21.
 //
 // After Vite wrote dist/, it lists the app shell (src/pwa/precache.ts: HTML, JS, CSS, fonts,
-// the .wasm, the avatar .glb, the manifest and icons from public/), bundles src/pwa/sw.ts as a
+// the .wasm, the avatar mesh, the manifest and icons from public/), bundles src/pwa/sw.ts as a
 // classic script, computes the build version (a hash of the shell files and the worker code) and
 // writes sw.js = the build information + the worker code. index.html gets the same version in
 // <meta name="toile-version">, so the page can tell whether a waiting worker is its own build.
