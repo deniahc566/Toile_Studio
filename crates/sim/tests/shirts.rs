@@ -108,7 +108,7 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str)
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
     let setup = ClothSetup::sewn(&pieces, &seams).with_body(field);
-    let mut solver = CpuSolver::new(setup, SimParams::default());
+    let mut solver = CpuSolver::new(setup, SimParams::LIVE);
     let shape = avatar.shape();
     let open = seam_gaps(solver.setup(), &solver.x).fold(0.0, f32::max);
     let begun = std::time::Instant::now();

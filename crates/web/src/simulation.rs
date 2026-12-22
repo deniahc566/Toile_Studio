@@ -293,7 +293,7 @@ impl ViewportCanvas {
         setup: ClothSetup,
         state: Option<&ClothState>,
     ) -> Result<Cloth, JsValue> {
-        let params = SimParams::INTERACTIVE;
+        let params = SimParams::LIVE;
         if self.gpu.cpu_solver() {
             let link = self
                 .working_link()
