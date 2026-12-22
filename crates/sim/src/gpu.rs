@@ -155,7 +155,7 @@ impl ParamsUniform {
     pub fn new(params: &SimParams, setup: &ClothSetup, collision: Option<&Collision>) -> Self {
         let h = params.step();
         let gravity = params.gravity * (h * h);
-        let keep = (1.0 - params.air_damping * h).max(0.0);
+        let keep = params.keep(false);
         let mut uniform = Self {
             gravity: [gravity.x, gravity.y, gravity.z, h],
             count: setup.vertex_count() as u32,
@@ -852,6 +852,8 @@ pub struct GpuCloth {
     /// The drag uniform and the drag in it (ticket 17).
     drag_buffer: wgpu::Buffer,
     drag: Option<Drag>,
+    /// The params uniform and the colour ranges.
+    uniforms: wgpu::Buffer,
 }
 
 impl GpuCloth {
@@ -1022,7 +1024,12 @@ impl GpuCloth {
                 .copy_from_slice(bytemuck::bytes_of(&range));
             range_offsets.push(offset as u32);
         }
-        let uniforms = init("cloth uniforms", &uniforms, wgpu::BufferUsages::UNIFORM);
+        let uniforms = init(
+            "cloth uniforms",
+            &uniforms,
+            // COPY_DST: `set_drag` writes the params' `keep_h`.
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        );
         let drag_buffer = init(
             "cloth drag",
             bytemuck::bytes_of(&DragUniform::new(None)),
@@ -1120,6 +1127,7 @@ impl GpuCloth {
             busy: Arc::new(AtomicBool::new(false)),
             drag_buffer,
             drag: None,
+            uniforms,
         })
     }
 
@@ -1311,6 +1319,15 @@ impl GpuCloth {
                 0,
                 bytemuck::bytes_of(&DragUniform::new(drag.as_ref())),
             );
+            // The air drag is less while a drag holds the cloth (`SimParams::damping`).
+            if drag.is_some() != self.drag.is_some() {
+                let keep_h = self.params.keep(drag.is_some()) * self.params.step();
+                queue.write_buffer(
+                    &self.uniforms,
+                    std::mem::offset_of!(ParamsUniform, keep_h) as u64,
+                    bytemuck::bytes_of(&keep_h),
+                );
+            }
             self.drag = drag;
         }
         self.drag.as_ref()
@@ -1739,6 +1756,15 @@ mod tests {
         assert_eq!(uniform.gravity[1], -9.81 * (h * h));
         assert_eq!(uniform.count, 7);
         assert_eq!(uniform.keep_h, (1.0 - params.air_damping * h) * h);
+        // A drag damps the cloth less (v2 ticket 19); without damping, a drag adds none.
+        assert_eq!(params.damping(true), 2.0);
+        assert_eq!(SimParams::LIVE.damping(false), 4.0);
+        assert_eq!(SimParams::LIVE.damping(true), 2.0);
+        let free = SimParams {
+            air_damping: 0.0,
+            ..params
+        };
+        assert_eq!(free.damping(true), 0.0);
         assert_eq!(uniform.springs, 3);
         assert_eq!((uniform.triangles, uniform.hinges), (5, 4));
         // An open seam's stiffness doubles in SEAM_DOUBLING seconds while it closes slower than

@@ -16,6 +16,8 @@ pub struct SimParams {
     pub gravity: Vec3,
     /// Air drag, 1/s: the velocity loses `air_damping × h` of itself each step.
     pub air_damping: f32,
+    /// The most the air drag is while a drag holds the cloth, 1/s ([`SimParams::damping`]).
+    pub drag_damping: f32,
 }
 
 impl SimParams {
@@ -26,17 +28,43 @@ impl SimParams {
     /// speed of g / 2 ≈ 5 m/s, where a 140 g/m² sheet falls face-on at about 1.4 m/s
     /// (½ ρ_air C_d v² = its weight, C_d ≈ 1.2) and edge-on much faster. It changes only the
     /// motion, not the shape at rest (the lab tests, `tests/lab.rs`, check the shape at rest).
+    /// The app's cloth is damped more: [`SimParams::LIVE`].
     pub const INTERACTIVE: SimParams = SimParams {
         frame_time: 1.0 / 60.0,
         substeps: 6,
         iterations: 6,
         gravity: Vec3::new(0.0, -9.81, 0.0),
         air_damping: 2.0,
+        drag_damping: 2.0,
+    };
+
+    /// The app's cloth (v2 ticket 19): [`SimParams::INTERACTIVE`] with an air drag of 4/s, so the
+    /// garment swings less after a change and rests sooner, at the same shape. While a drag holds
+    /// the cloth it is 2/s, so the cloth follows the pointer as freely as before. More (6 and up)
+    /// made the slow slide of a skirt take longer, or the rest rule stop it on the way.
+    pub const LIVE: SimParams = SimParams {
+        air_damping: 4.0,
+        ..SimParams::INTERACTIVE
     };
 
     /// The step length, s.
     pub fn step(&self) -> f32 {
         self.frame_time / self.substeps.max(1) as f32
+    }
+
+    /// The air drag of a step, 1/s: `air_damping`, but at most `drag_damping` while a drag holds
+    /// the cloth (`held`). Both solvers use this.
+    pub fn damping(&self, held: bool) -> f32 {
+        if held {
+            self.air_damping.min(self.drag_damping)
+        } else {
+            self.air_damping
+        }
+    }
+
+    /// How much of its velocity a vertex keeps over one step: 1 − [`SimParams::damping`] h.
+    pub fn keep(&self, held: bool) -> f32 {
+        (1.0 - self.damping(held) * self.step()).max(0.0)
     }
 }
 
