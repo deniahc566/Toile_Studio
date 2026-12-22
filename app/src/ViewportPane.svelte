@@ -133,7 +133,7 @@ v2 (ticket 03): in the design editor the pane is `simple`: Simulate, Fit map and
   // The browser test's hook for the images of the 3D view (v2 ticket 11; not used by the UI).
   $effect(() => {
     const hook = globalThis as { __toileLook?: unknown };
-    hook.__toileLook = { imagesReady: () => view.imagesReady };
+    hook.__toileLook = { imagesReady: () => view.imagesReady, trims: () => view.wasm?.trimCount() ?? 0, draw: () => view.wasm?.render() };
     return () => {
       delete hook.__toileLook;
     };

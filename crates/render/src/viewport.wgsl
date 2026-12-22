@@ -486,3 +486,149 @@ fn logo_fs(in: ClothOut, @builtin(front_facing) front: bool) -> @location(0) vec
     // Premultiplied alpha.
     return vec4<f32>(color * alpha, alpha);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Buttons and zippers (v2 ticket 17, trim.rs): instances of small shapes, each on an anchor of
+// the cloth: the three corners of a triangle (copied from the cloth's positions before the pass),
+// barycentric weights and the change of them along and across the trim. The same math as
+// `Anchor::frame` and `Shape::vertex` (trim.rs). Kinds: 0 button, 1 metal, 2 tape, 3 invisible.
+
+struct TrimIn {
+    // Local position (see `Shape`) and part; local normal.
+    @location(0) local: vec4<f32>,
+    @location(1) normal: vec4<f32>,
+    // The corners of the first and of the second anchor.
+    @location(2) a0: vec4<f32>,
+    @location(3) a1: vec4<f32>,
+    @location(4) a2: vec4<f32>,
+    @location(5) b0: vec4<f32>,
+    @location(6) b1: vec4<f32>,
+    @location(7) b2: vec4<f32>,
+    // weights of A, sign of A.
+    @location(8) s0: vec4<f32>,
+    // along of A, size (m).
+    @location(9) s1: vec4<f32>,
+    // across of A, arc length at A (mm).
+    @location(10) s2: vec4<f32>,
+    // weights of B, sign of B.
+    @location(11) s3: vec4<f32>,
+    // across of B, arc length at B (mm).
+    @location(12) s4: vec4<f32>,
+    // color, kind.
+    @location(13) s5: vec4<f32>,
+}
+
+struct TrimOut {
+    @builtin(position) position: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    // Local x, y, arc length (mm), part.
+    @location(2) local: vec4<f32>,
+    // Color, kind.
+    @location(3) color: vec4<f32>,
+    // The width of the tape, mm.
+    @location(4) width: f32,
+}
+
+fn safe_unit(v: vec3<f32>) -> vec3<f32> {
+    return v / max(length(v), 1.0e-9);
+}
+
+@vertex
+fn trim_vs(v: TrimIn) -> TrimOut {
+    let kind = v.s5.w;
+    let tape = kind > 1.5;
+    // A tape: its second end is on the second anchor.
+    let second = tape && v.local.y > 0.5;
+    let p0 = select(v.a0.xyz, v.b0.xyz, second);
+    let p1 = select(v.a1.xyz, v.b1.xyz, second);
+    let p2 = select(v.a2.xyz, v.b2.xyz, second);
+    let w = select(v.s0, v.s3, second);
+    let across_change = select(v.s2.xyz, v.s4.xyz, second);
+    let point = p0 * w.x + p1 * w.y + p2 * w.z;
+    let n = safe_unit(cross(p1 - p0, p2 - p0)) * w.w;
+    var y = p0 * v.s1.x + p1 * v.s1.y + p2 * v.s1.z;
+    y = safe_unit(y - n * dot(y, n));
+    var x = p0 * across_change.x + p1 * across_change.y + p2 * across_change.z;
+    x = x - n * dot(x, n);
+    x = safe_unit(x - y * dot(x, y));
+
+    let size = v.s1.w;
+    var world: vec3<f32>;
+    var normal: vec3<f32>;
+    if tape {
+        // TAPE_LIFT
+        world = point + n * 0.0006 + x * (v.local.x * size);
+        normal = n;
+    } else {
+        // BUTTON_LIFT, SLIDER_LIFT
+        let lift = select(0.0014, 0.0008, kind < 0.5);
+        world = point + n * lift + (x * v.local.x + y * v.local.y + n * v.local.z) * size;
+        normal = x * v.normal.x + y * v.normal.y + n * v.normal.z;
+    }
+    var out: TrimOut;
+    out.position = frame.view_proj * vec4<f32>(world, 1.0);
+    out.world = world;
+    out.normal = normal;
+    out.local = vec4<f32>(v.local.x, v.local.y, select(v.s2.w, v.s4.w, second), v.local.w);
+    out.color = v.s5;
+    out.width = size * 1000.0;
+    return out;
+}
+
+// 1 inside (d < 0), 0 outside, with a soft edge of one pixel (`soft`).
+fn inside(d: f32, soft: f32) -> f32 {
+    return clamp(0.5 - d / max(soft, 1.0e-6), 0.0, 1.0);
+}
+
+@fragment
+fn trim_fs(in: TrimOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let kind = in.color.w;
+    // Derivatives in uniform control flow.
+    let soft = fwidth(in.local.x) + fwidth(in.local.y);
+    let soft_arc = fwidth(in.local.z);
+    let soft_mm = fwidth(in.local.x * in.width);
+    var albedo = in.color.rgb;
+    var params = vec4<f32>(0.1, 0.3, 40.0, 0.0);
+    let n = safe_unit(in.normal);
+    let to_eye = safe_unit(frame.eye.xyz - in.world);
+    let toward = select(-n, n, dot(n, to_eye) >= 0.0);
+    if kind < 0.5 {
+        if in.local.w > 0.5 {
+            // Four holes and the thread across them, which fade when the button is small.
+            let q = abs(in.local.xy);
+            let detail = 1.0 - smoothstep(0.04, 0.12, soft);
+            let hole = inside(length(q - vec2<f32>(0.11, 0.11)) - 0.065, soft);
+            let along_cross = abs(q.x - q.y) * 0.7071;
+            let thread = inside(max(along_cross - 0.028, max(q.x, q.y) - 0.11), soft);
+            let light = dot(albedo, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let thread_color = select(albedo * 2.2 + 0.08, albedo * 0.55, light > 0.18);
+            albedo = mix(albedo, albedo * 0.3, hole * detail);
+            albedo = mix(albedo, thread_color, thread * detail);
+        }
+        params = vec4<f32>(0.12, 0.45, 50.0, 0.0);
+    } else if kind < 1.5 {
+        params = vec4<f32>(0.1, 0.7, 30.0, 0.0);
+    } else {
+        let mm = in.local.x * in.width;
+        if kind < 2.5 {
+            // Teeth of 2 mm along the zipper's line, 2.2 mm wide on each side of it. Where the
+            // teeth are less than a few pixels long, their average.
+            let t = fract(in.local.z / 2.0);
+            let sharp = select(0.0, 1.0, t < 0.62);
+            let fade = smoothstep(0.35, 1.1, soft_arc);
+            let teeth = mix(sharp, 0.62, fade);
+            let metal = mix(vec3<f32>(0.09), vec3<f32>(0.5), teeth);
+            let is_teeth = inside(mm - 2.2, soft_mm);
+            albedo = mix(albedo, metal, is_teeth);
+            // The stitch line of the tape.
+            let stitch = inside(abs(mm - 5.4) - 0.25, soft_mm);
+            albedo = mix(albedo, albedo * 0.6, stitch * (1.0 - smoothstep(0.3, 1.2, soft_mm)));
+        } else {
+            // An invisible zipper: a fold of the fabric at the line.
+            albedo = mix(albedo, albedo * 0.45, inside(mm - 0.35, soft_mm));
+        }
+        params = vec4<f32>(0.14, 0.08, 16.0, 0.0);
+    }
+    return vec4<f32>(lit(albedo, params, toward, in.world), 1.0);
+}

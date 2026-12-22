@@ -13,7 +13,8 @@
 //! - Five pipelines: `ground` (a fullscreen triangle), `mesh` (indexed triangles, two-sided: the
 //!   avatar), `cloth` and `logo` (v2 ticket 11: the placed pieces and the cloth with their
 //!   fabric's look and print, then their logos blended over them; see [`crate::look`]) and `fit`
-//!   (the cloth's fit map, ticket 33: the mesh with its strain, see [`crate::fit_map`]).
+//!   (the cloth's fit map, ticket 33: the mesh with its strain, see [`crate::fit_map`]); and the
+//!   buttons and zippers on the cloth (v2 ticket 17, [`crate::trim`]; not on the fit map).
 //! - Images (prints, logos) are textures with CPU mip levels ([`crate::texture`]), kept by ID
 //!   ([`ViewportRenderer::set_texture`]); until an image has its texture, its print or logo is
 //!   not drawn.
@@ -35,6 +36,7 @@ use crate::camera::{OrbitCamera, key_light};
 use crate::cpu_mesh::CpuMesh;
 use crate::fit_map::{FIT_SCALE, FitClothData, FitUniform, StrainCloth, StrainPipeline};
 use crate::look::{FabricLook, Surface, TextureMap};
+use crate::trim_draw::{TrimBatch, TrimDraw, TrimSource};
 
 /// The WGSL source of the 3D viewport.
 pub const SHADER: &str = include_str!("viewport.wgsl");
@@ -329,6 +331,8 @@ pub struct ViewportRenderer {
     mesh_pipeline: wgpu::RenderPipeline,
     cloth_pipeline: wgpu::RenderPipeline,
     logo_pipeline: wgpu::RenderPipeline,
+    /// The buttons and zippers (v2 ticket 17).
+    trims: TrimDraw,
     frame: wgpu::Buffer,
     frame_bind_group: wgpu::BindGroup,
     material_layout: wgpu::BindGroupLayout,
@@ -655,6 +659,20 @@ impl ViewportRenderer {
                 shader_location: 2,
             }],
         };
+        let trim_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("viewport trim"),
+            bind_group_layouts: &[Some(&frame_layout)],
+            immediate_size: 0,
+        });
+        let trims = TrimDraw::new(
+            device,
+            &shader,
+            &trim_layout,
+            &targets,
+            primitive,
+            depth_stencil.clone(),
+            multisample,
+        );
         let fit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("viewport fit"),
             layout: Some(&fit_pipeline_layout),
@@ -687,6 +705,7 @@ impl ViewportRenderer {
             mesh_pipeline,
             cloth_pipeline,
             logo_pipeline,
+            trims,
             frame,
             frame_bind_group,
             material_layout,
@@ -936,6 +955,18 @@ impl ViewportRenderer {
             .collect();
     }
 
+    /// The buttons and zippers on the cloth and on the placed pieces (v2 ticket 17): replaces
+    /// those of the last call. Call it again after a new cloth or new pieces; each frame copies
+    /// their anchors from the meshes on the GPU.
+    pub fn set_trims(&mut self, device: &wgpu::Device, trims: &[TrimBatch]) {
+        self.trims.set(device, trims);
+    }
+
+    /// How many buttons, sliders, pulls and segments of tape it draws.
+    pub fn trim_count(&self) -> u32 {
+        self.trims.instance_count()
+    }
+
     /// Shows the fit map (ticket 33) on the cloth, or the fabric colors. The map needs the
     /// cloth's rest shape: see [`Self::wants_fit_cloth`].
     pub fn set_fit_map(&mut self, on: bool) {
@@ -1157,6 +1188,20 @@ impl ViewportRenderer {
                 bytemuck::bytes_of(&FitUniform::new(palette.map, &FIT_SCALE)),
             );
         }
+        // The anchors of the trims, from the positions of this frame.
+        let trim_source = |source: TrimSource| match source {
+            TrimSource::Cloth => self
+                .cloth
+                .as_ref()
+                .filter(|c| c.buffers.index_count > 0)
+                .map(|c| c.buffers.positions.clone()),
+            TrimSource::Piece(i) => self.pieces[..self.piece_count]
+                .get(i)
+                .map(|p| p.mesh.buffers().positions),
+        };
+        if fit.is_none() {
+            self.trims.encode(encoder, trim_source);
+        }
         let targets = self.targets.as_ref().expect("made above");
         let resolve_target = match (target, &targets.resolved) {
             (ViewportTarget::Resolve(view), _) => view,
@@ -1250,6 +1295,12 @@ impl ViewportRenderer {
                 }
             }
         }
+        if fit.is_none() {
+            self.trims.draw(&mut pass, |source| match source {
+                TrimSource::Cloth => self.cloth.is_some(),
+                TrimSource::Piece(i) => i < self.piece_count,
+            });
+        }
         drop(pass);
         if let (ViewportTarget::Copy(target), Some((resolved, _))) = (target, &targets.resolved) {
             let size = target.size();
@@ -1312,6 +1363,8 @@ mod tests {
             "cloth_vs",
             "cloth_fs",
             "logo_fs",
+            "trim_vs",
+            "trim_fs",
         ] {
             assert!(
                 module.entry_points.iter().any(|e| e.name == entry),
@@ -1341,6 +1394,8 @@ mod tests {
             ("cloth_fs", naga::ShaderStage::Fragment),
             ("logo_fs", naga::ShaderStage::Fragment),
             ("fit_fs", naga::ShaderStage::Fragment),
+            ("trim_vs", naga::ShaderStage::Vertex),
+            ("trim_fs", naga::ShaderStage::Fragment),
         ] {
             let options = glsl::Options {
                 version: glsl::Version::Embedded {

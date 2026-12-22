@@ -759,7 +759,7 @@ export const vi: Record<MessageKey, string> = {
   'error.logoNotFound': 'Dự án không có logo {logo}.',
   'error.colorwayNotFound': 'Dự án không có phối màu {colorway}.',
   'error.trimNotFound': 'Dự án không có phụ liệu {trim}.',
-  'error.designTrimNotValid': 'Thiết kế không có phụ liệu "{trim}".',
+  'error.designTrimNotValid': 'Thiết kế không có phụ liệu \"{trim}\".',
   'error.trimValueNotValid': 'Giá trị {value} không hợp lệ. Gõ một giá trị từ {min} đến {max}{unit}.',
   'error.printValueNotValid': 'Giá trị {value} không hợp lệ. Gõ một giá trị từ {min} đến {max}{unit}.',
 

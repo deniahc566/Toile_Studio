@@ -758,7 +758,7 @@ export const en = {
   'error.logoNotFound': 'Logo {logo} is not in the project.',
   'error.colorwayNotFound': 'Colorway {colorway} is not in the project.',
   'error.trimNotFound': 'Trim {trim} is not in the project.',
-  'error.designTrimNotValid': 'The design has no trim "{trim}".',
+  'error.designTrimNotValid': 'The design has no trim \"{trim}\".',
   'error.trimValueNotValid': 'The {value} is not valid. Type a value from {min} to {max}{unit}.',
   'error.printValueNotValid': 'The {value} is not valid. Type a value from {min} to {max}{unit}.',
 

@@ -12,6 +12,7 @@
 //! - [`fit_map`]: the cloth's fit map (ticket 33): the fit levels, the strain kernel.
 //! - [`look`]: the look of a fabric, its print and logos (v2 ticket 11). Pure.
 //! - [`texture`]: image textures with CPU mip levels (v2 ticket 11).
+//! - [`trim`]: buttons and zippers on the cloth (v2 ticket 17). Pure.
 
 pub mod camera;
 pub mod cpu_mesh;
@@ -22,6 +23,8 @@ pub mod palette;
 pub mod pattern;
 pub mod strokes;
 pub mod texture;
+pub mod trim;
+mod trim_draw;
 pub mod view;
 pub mod viewport;
 
@@ -32,6 +35,7 @@ pub use palette::{Palette, SEAM_BANDS, SEAM_MARKS, StrokeStyle};
 pub use pattern::{Layer, LayerKey, PatternRenderer};
 pub use strokes::Strokes;
 pub use toile_tokens::Theme;
+pub use trim_draw::{TrimBatch, TrimSource};
 pub use view::View;
 pub use viewport::{
     ClothPart, MeshBuffers, MeshData, PieceMesh, ViewportPalette, ViewportRenderer, ViewportTarget,

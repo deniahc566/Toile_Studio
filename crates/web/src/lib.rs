@@ -33,6 +33,7 @@ mod pattern_sew;
 mod pattern_tools;
 mod simulation;
 mod surface;
+mod trims;
 mod viewport_canvas;
 mod viewport_pieces;
 
