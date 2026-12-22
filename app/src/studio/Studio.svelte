@@ -8,14 +8,18 @@ the 3D view large.
 - The views: the 3D view, or the pattern, or both side by side in a wide window (the 3D | Pattern
   switch at the right of the toolbar). Both stay mounted, so their canvases keep their views.
 - The strip of designs at the bottom (DesignStrip.svelte).
+- "How it is drafted" (Advanced menu, v2 ticket 14): its panel beside the pattern, which shows
+  alone; choosing a view closes it.
 The engine, the selection, the views and the simulation are the app's (App.svelte): the advanced
 editor shows the same project.
 -->
 <script lang="ts">
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import ListOrdered from '@lucide/svelte/icons/list-ordered';
   import PencilRuler from '@lucide/svelte/icons/pencil-ruler';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import { Button, Menu, MenuItem, SegmentedControl } from '@toile/ui';
+  import { tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import HistoryButtons from '../HistoryButtons.svelte';
   import PatternPane from '../PatternPane.svelte';
@@ -23,6 +27,7 @@ editor shows the same project.
   import SettingsMenu from '../SettingsMenu.svelte';
   import ViewportPane from '../ViewportPane.svelte';
   import { designPicture, shownDesign } from '../design/design.js';
+  import DraftingPanel from '../drafting/DraftingPanel.svelte';
   import type { Editor } from '../editor.svelte.js';
   import type { EngineStore } from '../engine.svelte.js';
   import { defaultFabricPreset, fabricPresets, sizeCharts, type FabricPreset } from '../generated/toile_web.js';
@@ -91,7 +96,34 @@ editor shows the same project.
   /** The library starts open in a wide window (Templates), closed in a narrower one (the 3D view gets the room). */
   let libraryTab: LibraryTab | '' = $state(wide.current ? 'templates' : '');
   let mode = $state<ViewMode>('3d');
-  const shown: ViewMode = $derived(mode === 'both' && !wide.current ? '3d' : mode);
+  /** Advanced › How it is drafted (ticket 14): its panel is beside the pattern, which shows alone. */
+  let drafting = $state(false);
+  const shown: ViewMode = $derived(drafting ? 'pattern' : mode === 'both' && !wide.current ? '3d' : mode);
+
+  /** The library's tab before the steps opened: they close it, so the pattern has the room. */
+  let tabBeforeDrafting: LibraryTab | '' = '';
+
+  async function showDrafting() {
+    if (!drafting) {
+      tabBeforeDrafting = libraryTab;
+      libraryTab = '';
+    }
+    drafting = true;
+    await tick();
+    // The pattern's room changes: all of it in view again, after the canvas has its new size.
+    requestAnimationFrame(() => requestAnimationFrame(() => patternView.zoomToFit()));
+  }
+
+  function closeDrafting() {
+    if (!drafting) return;
+    drafting = false;
+    libraryTab ||= tabBeforeDrafting;
+  }
+
+  function chooseView(value: ViewMode) {
+    closeDrafting();
+    mode = value;
+  }
   const modes = $derived([
     { value: '3d', label: t('viewMode.3d') },
     { value: 'pattern', label: t('viewMode.pattern') },
@@ -168,6 +200,7 @@ editor shows the same project.
           <span class="label">{t('studio.advanced')}</span>
         </button>
       {/snippet}
+      <MenuItem label={t('studio.howDrafted')} icon={ListOrdered} onSelect={showDrafting} />
       <MenuItem label={t('studio.editPattern')} icon={PencilRuler} onSelect={onAdvanced} />
     </Menu>
     <SettingsMenu {settings} persistence={projects.persistence} onExport={project ? () => projects.exportProject() : null} />
@@ -180,11 +213,11 @@ editor shows the same project.
       {#if subject}
         <ContextToolbar {subject} ondeselect={() => editor.clearSelection()}>
           {#snippet end()}
-            <SegmentedControl label={t('viewMode.label')} items={modes} value={shown} onchange={(value) => (mode = value as ViewMode)} />
+            <SegmentedControl label={t('viewMode.label')} items={modes} value={shown} onchange={(value) => chooseView(value as ViewMode)} />
           {/snippet}
         </ContextToolbar>
       {/if}
-      <div class="views" bind:this={views} data-mode={shown} data-layout={shown === 'both' ? 'split' : 'tabs'}>
+      <div class="views" bind:this={views} data-mode={shown} data-layout={shown === 'both' ? 'split' : 'tabs'} data-drafting={drafting || null}>
         <div class="view" data-view="3d" hidden={shown === 'pattern'}>
           <ViewportPane {engine} {gpu} {editor} view={viewportView} {resetShortcut} {simulation} canSimulate={canDrape} {settings} simple />
         </div>
@@ -201,6 +234,9 @@ editor shows the same project.
             simple
           />
         </div>
+        {#if drafting}
+          <DraftingPanel {engine} {patternView} onclose={closeDrafting} />
+        {/if}
       </div>
       {#if project}
         <DesignStrip designs={strip} {current} />
@@ -284,6 +320,22 @@ editor shows the same project.
   }
   .view[hidden] {
     display: none;
+  }
+  /* "How it is drafted": the pattern and the steps beside it; in a narrow window, below it. */
+  .views[data-drafting] {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 1px;
+  }
+  @media (min-width: 1200px) {
+    .views[data-drafting] {
+      grid-template-columns: minmax(0, 1fr) 380px;
+    }
+  }
+  @media (max-width: 759px) {
+    .views[data-drafting] {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    }
   }
   /* A narrow window: Advanced shows its icon only (its name stays for screen readers and in the tooltip). */
   @media (max-width: 759px) {

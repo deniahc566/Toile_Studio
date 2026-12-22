@@ -1,7 +1,7 @@
 // The engine as the UI sees it. The UI reads `snapshot` and changes the project only with
 // `dispatch(command)`. The engine runs on the main thread, so dispatch is synchronous.
 import { toast } from '@toile/ui';
-import type { Command, Pattern, SampleNames, Snapshot } from './generated/toile_web.js';
+import type { Command, Drafting, Pattern, SampleNames, Snapshot } from './generated/toile_web.js';
 import { DetachGate } from './design/detach.svelte.js';
 import { errorText, t } from './i18n/i18n.svelte.js';
 import { removedFoldsMessage } from './fold/fold.js';
@@ -22,6 +22,8 @@ export interface EngineCore {
   sample(key: string, names: SampleNames): Uint8Array | undefined;
   /** The pieces to print (v2 ticket 09): each live design at the given sizes of its size chart, or at its own size (null). Changes nothing. Throws an Error (`key`, `values`). */
   patternData(sizes?: string[] | null): Pattern;
+  /** The drafting steps of a design (v2 ticket 14), or null: a detached design has none. Changes nothing. */
+  drafting?(design: number): Drafting | null;
   /** True if the app must ask before `command`: it takes a design off its template (v2 ticket 15). Changes nothing. */
   detaches?(command: Command): boolean;
   /** dispatch for a command that the user said yes to: the design leaves its template in the same undo step. */

@@ -61,7 +61,10 @@ pub use allowance::{
 pub use colorway::{ColorwayPiece, ColorwaySnapshot};
 pub use command::Command;
 pub use darts::{DartSnapshot, DartValue, PleatSnapshot, RunImages};
-pub use design::{DesignNames, DesignSize, DesignSnapshot, Recipe};
+pub use design::{
+    Chosen, DesignNames, DesignSize, DesignSnapshot, Drafting, DraftingFormula, DraftingStep,
+    Recipe,
+};
 pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
 pub use edit::{HandleEnd, SegmentKind};
 pub use error::{CommandError, MAX_NAME_LENGTH};

@@ -996,6 +996,15 @@ Advanced › Edit pattern opens the design's pieces in the MVP's editor. Before 
 - **No question** for the fabric, a colorway, a print or a logo, the placement, the layer, the mesh edge length, a piece's name, a move of a whole piece, the camera, the size, the body or a detail; nor for a detached design or an MVP project (one detached design).
 - **Tests:** `design/tests.rs`, `detach.test.ts`; browser (`browser-test-advanced.mjs`, `ONLY="v2 ticket 15"`): the T-shirt from the home screen, each way to change it on the canvas, in the inspector and in the Edit menu, Cancel, the yes, the toolbar, Undo; Vietnamese with touch; a version 13 file.
 
+## How it is drafted (v2, ticket 14)
+
+Advanced › How it is drafted shows the steps of a template design beside its pattern: the measurements and options, the values, the lengths from the pattern, the points and the curves, with formulas in the names a tailor reads ("Vòng ngực / 4 + cử động ngực"), the values for this body and size, and the source of each (assumed, or read only in a search summary, where the file says so). A selected step marks its points and lines on the pattern. The panel is read-only: no command, no undo step, no change of the project file. Beside it, the pattern only pans and zooms. A detached design has no steps.
+
+- **Engine:** `Engine::drafting` (`crates/engine/src/design/steps.rs`) drafts the merged template again. A live design's outline point is the drafted point of the same name; mirrored copies run the other way. A point marks itself and its two lines; a measurement, option or value marks the points and curves that use it, also through other values.
+- **App:** `app/src/drafting/` (the panel; `formula.ts` writes the names). The canvas highlight (`patternCanvas.setHighlight`) is drawn in place of the selection and the seams; the selection stays.
+- **A new template or detail** needs `designValue.*`, `designPiece.*` and `designEdge.*` texts in both catalogs, point names of 1 to 3 letters, and its notes in `app/src/drafting/notes.ts`. The tests fail otherwise.
+- **Tests:** `design/steps/tests.rs`, `Drafting.test.ts`, `browser-test-drafting.mjs` (`ONLY="ticket 14"`).
+
 ## Input rules (Apple Pencil, touch, mouse)
 
 `app/src/input/pointer-policy.svelte.ts` decides for every canvas pointer before a tool or navigation sees it. One `InputSession` (made in `App.svelte`) is shared by all canvases.

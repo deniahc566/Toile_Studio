@@ -49,6 +49,8 @@ pub struct PatternCanvas {
     pub(crate) selection: Vec<PieceId>,
     /// Changes with `selection`, so the pattern layer is made again.
     pub(crate) selection_version: u64,
+    /// The drafting step that the canvas marks in place of the selection (`drafting.rs`).
+    pub(crate) highlight: Option<crate::drafting::Highlight>,
     /// The outline that the user draws now with the Draw tool.
     pub(crate) draft: Draft,
     /// Changes with `draft`, so the overlay layer is made again.
@@ -92,6 +94,7 @@ impl PatternCanvas {
             fitted: false,
             selection: Vec::new(),
             selection_version: 0,
+            highlight: None,
             draft: Draft::default(),
             overlay_version: 0,
             snap: true,
@@ -220,17 +223,30 @@ impl PatternCanvas {
             });
         drop(meshes);
         let (selection, edit, sew, darts) = (&self.selection, &self.edit, &self.sew, &self.darts);
+        let highlight = self.highlight.as_ref();
         let pattern_key = (engine.revision(), self.selection_version);
         let fold_dash = crate::pattern_fold::dash_unit(&self.view);
         self.renderer
             .update(device, queue, Layer::Pattern, pattern_key, |strokes| {
-                // Seam bands under the outlines, seam arrows over them (pattern_sew.rs).
+                // Seam bands under the outlines, seam arrows over them (pattern_sew.rs). A
+                // highlight (drafting.rs) shows with no seams and no selection.
                 crate::pattern_allowance::draw_allowances(strokes, &engine, fold_dash);
-                crate::pattern_sew::draw_seam_bands(strokes, &engine);
+                if highlight.is_none() {
+                    crate::pattern_sew::draw_seam_bands(strokes, &engine);
+                }
                 crate::pattern_fold::draw_fold_lines(strokes, &engine, fold_dash);
                 crate::pattern_darts::draw_darts(strokes, &engine, darts, fold_dash);
-                crate::pattern_edit::draw_pattern(strokes, &engine, selection, edit);
-                crate::pattern_sew::draw_seam_marks(strokes, &engine, sew);
+                match highlight {
+                    Some(highlight) => {
+                        let none = Default::default();
+                        crate::pattern_edit::draw_pattern(strokes, &engine, &[], &none);
+                        highlight.draw(strokes, &engine);
+                    }
+                    None => {
+                        crate::pattern_edit::draw_pattern(strokes, &engine, selection, edit);
+                        crate::pattern_sew::draw_seam_marks(strokes, &engine, sew);
+                    }
+                }
             });
         let (draft, line) = (&self.draft, &self.marks.line);
         let overlay_key = (self.overlay_version, engine.revision());
