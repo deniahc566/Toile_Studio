@@ -1,0 +1,87 @@
+// The images of Export › Mockup (v2 ticket 10): the front, the back and the side of the draped
+// garment as PNG files, in each colorway.
+import type { ColorwaySnapshot } from '../generated/toile_web.js';
+import { VIEWS, VIEW_YAWS, imagePlans, mockupFileName } from './plan.js';
+import type { MockupView } from './plan.js';
+import { MockupError, framingOf, paint, renderShot, waitForRest, type MockupHost, type MockupShot } from './render.js';
+
+export interface ImageChoice {
+  /** With the avatar, or a ghost mannequin. */
+  avatar: boolean;
+  /** sRGB bytes, or null: transparent. */
+  background: [number, number, number] | null;
+  /** Width and height, px. */
+  size: number;
+  /** Every colorway, or only the look of the view. */
+  allColorways: boolean;
+}
+
+/** One PNG file of the set. */
+export interface MockupImage {
+  file: File;
+  view: MockupView;
+  /** The colorway's name, or null. */
+  colorway: string | null;
+}
+
+export interface ImageRequest {
+  project: string;
+  colorways: readonly ColorwaySnapshot[];
+  choice: ImageChoice;
+  /** The name of each view in the file names (the language in use). */
+  viewNames: Record<MockupView, string>;
+}
+
+/** What the export does now. */
+export type Progress = { phase: 'waiting' } | { phase: 'working'; done: number; total: number };
+
+/** `canvas` as a PNG file's bytes. */
+export function pngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new MockupError('mockup.failed'))), 'image/png'));
+}
+
+/** Waits for the cloth, then draws and encodes each image. */
+export async function makeImages(
+  host: MockupHost,
+  { project, colorways, choice, viewNames }: ImageRequest,
+  signal: AbortSignal,
+  onprogress: (progress: Progress) => void,
+  encode: (pixels: Uint8Array, size: number) => Promise<Blob> = encodePng,
+): Promise<MockupImage[]> {
+  onprogress({ phase: 'waiting' });
+  await waitForRest(host, signal);
+  const plans = imagePlans(colorways, choice.allColorways);
+  // With one colorway or none, its name is not in the file names.
+  const named = colorways.length > 1;
+  const active = colorways.find((colorway) => colorway.active) ?? null;
+  const images: MockupImage[] = [];
+  onprogress({ phase: 'working', done: 0, total: plans.length });
+  const framing = await framingOf(host, choice.avatar, VIEWS.map((view) => VIEW_YAWS[view]), signal);
+  try {
+    for (const { view, colorway } of plans) {
+      const shot: MockupShot = {
+        size: choice.size,
+        yaw: VIEW_YAWS[view],
+        framing,
+        avatar: choice.avatar,
+        background: choice.background,
+        colorway: colorway && !colorway.active ? colorway : null,
+      };
+      const pixels = await renderShot(host, shot, signal);
+      const name = named ? ((colorway ?? active)?.name ?? null) : null;
+      const file = mockupFileName(project, [name ?? '', viewNames[view]], 'png');
+      images.push({ file: new File([await encode(pixels, choice.size)], file, { type: 'image/png' }), view, colorway: name });
+      onprogress({ phase: 'working', done: images.length, total: plans.length });
+      signal.throwIfAborted();
+    }
+  } finally {
+    host.canvas()?.endMockups();
+  }
+  return images;
+}
+
+async function encodePng(pixels: Uint8Array, size: number): Promise<Blob> {
+  const canvas = document.createElement('canvas');
+  paint(canvas, pixels, size);
+  return pngBlob(canvas);
+}

@@ -358,6 +358,20 @@ No Vietnamese source was checked: the user should review them. "Cử động", "
 | shoulder line, armhole, side seam, hem, neckline | vai con, vòng nách, sườn, gấu, vòng cổ | tailors' words; no source checked |
 | cap of the sleeve (back, front), underarm seam of the sleeve | đầu tay (sau, trước), sườn tay | tailors' words; no source checked |
 
+### Terms added for v2 ticket 10: mockup images and the 360° video (2026-12-22)
+
+No Vietnamese source was checked: the user should review them. "Mockup" stays "mockup" (the word that print shops and sellers use); "manơcanh" and "phối màu" are the app's words.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| mockup image | ảnh mockup | the English word as it is used in Vietnamese; no source checked |
+| ghost mannequin (the garment as worn, without the avatar) | manơcanh tàng hình | the photographers' effect, in plain words; no source checked |
+| background (of an image); white, theme color, transparent | nền; trắng, màu giao diện, trong suốt | common words |
+| front, back, side (a view) | mặt trước, mặt sau, mặt bên | common words |
+| 360° video, one turn | video xoay 360°, một vòng | common words |
+| frame (of a video) | khung hình | the common word for video |
+| Share, Download, Download zip | Chia sẻ, Tải xuống, Tải tệp zip | the words of iOS and of browsers |
+
 ## In the code
 
 - **A text for the person is never in a component or in Rust.** A component calls `t('key', values)` (`app/src/i18n/i18n.svelte.ts`); `@toile/ui` has its own few built-in texts (`ui/src/lib/i18n.ts`, "Close message") in the language of `ToileProvider`.

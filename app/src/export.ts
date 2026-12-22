@@ -69,11 +69,12 @@ async function giveFile(file: File, win: Window): Promise<ExportResult> {
       // Else (no permission, an error of the share target): download it.
     }
   }
-  download(file, win);
+  downloadFile(file, win);
   return 'downloaded';
 }
 
-function download(file: File, win: Window): void {
+/** A download of the file (also the mockups', v2 ticket 10). */
+export function downloadFile(file: File, win: Window = window): void {
   const url = URL.createObjectURL(file);
   const link = win.document.createElement('a');
   link.href = url;

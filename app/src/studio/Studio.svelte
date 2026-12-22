@@ -215,7 +215,7 @@ editor shows the same project.
       <MenuItem label={t('studio.editPattern')} icon={PencilRuler} onSelect={onAdvanced} />
     </Menu>
     <SettingsMenu {settings} persistence={projects.persistence} onExport={project ? () => projects.exportProject() : null} />
-    <ExportMenu {engine} {projects} name={project?.name ?? null} viewport={viewportView} {canExportModel} disabled={engine.status !== 'ready'} />
+    <ExportMenu {engine} {projects} name={project?.name ?? null} viewport={viewportView} {simulation} {canExportModel} disabled={engine.status !== 'ready'} />
   </header>
 
   <div class="body">

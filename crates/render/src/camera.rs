@@ -301,6 +301,23 @@ impl OrbitCamera {
         self.pitch = 0.0;
     }
 
+    /// Looks at `target` from `distance` metres, turned by `yaw` and `pitch` radians (a still of
+    /// v2 ticket 10).
+    pub fn look_from(&mut self, target: DVec3, yaw: f64, pitch: f64, distance: f64) {
+        if !(yaw.is_finite() && pitch.is_finite() && distance.is_finite()) {
+            return;
+        }
+        self.set_target(target);
+        self.yaw = wrap_angle(yaw);
+        self.pitch = pitch.clamp(-MAX_PITCH, MAX_PITCH);
+        self.distance = distance.clamp(MIN_DISTANCE, MAX_DISTANCE);
+    }
+
+    /// What "Reset camera" shows: the box of the avatar.
+    pub fn home(&self) -> Frame {
+        self.home
+    }
+
     /// Sets what "Reset camera" shows (the avatar bounds).
     pub fn set_home(&mut self, home: Frame) {
         if home.min.is_finite() && home.max.is_finite() && home.min.cmple(home.max).all() {

@@ -250,6 +250,14 @@ impl ViewportCanvas {
         })
     }
 
+    /// Brings what the renderer draws up to date, before a frame or a still (mockup.rs).
+    pub(crate) fn update_scene(&mut self) {
+        self.update_pieces();
+        self.update_cloth();
+        self.update_cloth_colors();
+        self.update_fit_map();
+    }
+
     /// Draws one frame. Returns false if the canvas could not draw now (the surface must be
     /// configured again); then call it again in the next frame.
     pub fn render(&mut self) -> Result<bool, JsError> {
@@ -259,10 +267,7 @@ impl ViewportCanvas {
         let Some(frame) = self.surface.frame(&self.gpu)? else {
             return Ok(false);
         };
-        self.update_pieces();
-        self.update_cloth();
-        self.update_cloth_colors();
-        self.update_fit_map();
+        self.update_scene();
         let mut encoder = self
             .gpu
             .device

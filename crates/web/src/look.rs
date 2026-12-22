@@ -2,15 +2,16 @@
 //! color and procedural look, its print, its logos) and the UV of each vertex, for the placed
 //! pieces (`viewport_pieces.rs`), the cloth (`fabric.rs`, `simulation.rs`) and the glTF export.
 //!
-//! - UV: `x, y` the grain coordinates in metres (`toile_avatar::scene::grain_uv`; on the mirrored
-//!   half of a folded piece, those of its mirror image, as the export's TEXCOORD_0), `z, w` the
-//!   pattern position in mm (for the logos, which are on one place of the full piece).
+//! - UV: `x, y` the grain coordinates in metres (`toile_avatar::scene::grain_uv`; as the export's
+//!   TEXCOORD_0), `z, w` the pattern position in mm (for the logos, which are on one place of the
+//!   full piece). A piece cut on the fold is one piece of fabric: its weave and its print go on
+//!   across the fold line. Only a bias grain is mirrored there ([`uv_mirror`]).
 //! - The textures of the images: the app decodes each image of the project and gives its pixels
 //!   to the canvas (`ViewportCanvas.setImage`); until then its print or logo is not drawn.
 
 use toile_avatar::scene::grain_uv;
 use toile_engine::geometry::Point;
-use toile_engine::{DEFAULT_PRESET, Engine, Mirror, Piece, PieceId};
+use toile_engine::{DEFAULT_PRESET, Engine, FabricId, Mirror, Piece, PieceId, PrintId};
 use toile_render::look::{
     FabricLook, Surface, TextureMap, fabric_type_look, logo_map, preset_look, print_map,
 };
@@ -38,12 +39,25 @@ pub(crate) fn grain_uv_of(
     grain_uv(p, warp, weft)
 }
 
+/// The fold line that mirrors the UV of a piece, or `None`: only a folded piece with a grain that
+/// is not along or across its fold line, as the cloth's warp there (ticket 36: two halves with
+/// mirrored grains). With the usual grain the warp is the same on both halves and the fabric goes
+/// on across the fold, as cloth cut on the fold does. (Mirrored, the triangles across the fold
+/// line, which no mesh edge follows, squeezed the weave and the print into a stripe.)
+pub(crate) fn uv_mirror(piece: &Piece) -> Option<Mirror> {
+    let warp = piece.grainline().warp();
+    piece.image_mirror().filter(|mirror| {
+        let image = mirror.vector(warp);
+        (image.x * warp.y - image.y * warp.x).abs() > 1.0e-6
+    })
+}
+
 /// The UV of each pattern point (mm) of a piece's mesh.
 pub(crate) fn piece_uvs(piece: &Piece, pattern: impl Iterator<Item = [f32; 2]>) -> Vec<[f32; 4]> {
     let grain = piece.grainline();
     let warp = [grain.warp().x, grain.warp().y];
     let weft = [grain.weft().x, grain.weft().y];
-    let mirror = piece.image_mirror();
+    let mirror = uv_mirror(piece);
     pattern
         .map(|p| {
             let [u, v] = grain_uv_of(p, warp, weft, mirror.as_ref());
@@ -70,9 +84,12 @@ pub(crate) fn cloth_uvs(engine: &Engine, setup: &ClothSetup) -> Vec<[f32; 4]> {
 /// The look of a piece's fabric: its preset's, its fabric type's (a measured fabric), or the
 /// default preset's.
 pub(crate) fn piece_look(engine: &Engine, piece: &Piece) -> FabricLook {
-    let fabric = piece
-        .fabric()
-        .and_then(|id| engine.fabrics().iter().find(|f| f.id == id));
+    fabric_look(engine, piece.fabric())
+}
+
+/// The look of a fabric of the project (`None`: the default preset's).
+fn fabric_look(engine: &Engine, id: Option<FabricId>) -> FabricLook {
+    let fabric = id.and_then(|id| engine.fabrics().iter().find(|f| f.id == id));
     let look = match fabric {
         Some(fabric) => fabric.preset.as_deref().and_then(preset_look).or_else(|| {
             let measurements = fabric.measurements.as_ref()?;
@@ -85,10 +102,12 @@ pub(crate) fn piece_look(engine: &Engine, piece: &Piece) -> FabricLook {
 
 /// The print of a piece, as a texture map.
 pub(crate) fn piece_print(engine: &Engine, piece: &Piece) -> Option<TextureMap> {
-    let print = engine
-        .prints()
-        .iter()
-        .find(|p| Some(p.id) == piece.print())?;
+    print_of(engine, piece.print())
+}
+
+/// A print of the project, as a texture map.
+fn print_of(engine: &Engine, id: Option<PrintId>) -> Option<TextureMap> {
+    let print = engine.prints().iter().find(|p| Some(p.id) == id)?;
     let image = engine.image(print.image)?;
     Some(print_map(
         print.image.0,
@@ -119,15 +138,30 @@ pub(crate) fn piece_logos(engine: &Engine, piece: &Piece) -> Vec<TextureMap> {
         .collect()
 }
 
+/// The fabric and the print that a piece wears in a colorway (v2 ticket 10: a mockup of each),
+/// as `ColorwayPiece` of the snapshot gives them.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Worn {
+    pub(crate) piece: PieceId,
+    pub(crate) fabric: Option<FabricId>,
+    pub(crate) print: Option<PrintId>,
+}
+
 /// What a piece shows in the 3D view.
 pub(crate) fn piece_surface(engine: &Engine, id: PieceId) -> Surface {
+    worn_surface(engine, id, None)
+}
+
+/// What a piece shows in the fabric and the print of `worn`, or in its own.
+pub(crate) fn worn_surface(engine: &Engine, id: PieceId, worn: Option<&Worn>) -> Surface {
     let Some(piece) = engine.piece(id) else {
         return Surface::default();
     };
+    let (fabric, print) = worn.map_or((piece.fabric(), piece.print()), |w| (w.fabric, w.print));
     Surface {
-        color: crate::fabric::piece_color(engine, id),
-        look: piece_look(engine, piece),
-        print: piece_print(engine, piece),
+        color: crate::fabric::color_of(engine, fabric),
+        look: fabric_look(engine, fabric),
+        print: print_of(engine, print),
         logos: piece_logos(engine, piece),
     }
 }
@@ -251,5 +285,41 @@ mod tests {
         let surface = piece_surface(&engine, ids[0]);
         assert_eq!(surface.look, preset_look(DEFAULT_PRESET).unwrap());
         assert!(surface.print.is_some());
+    }
+
+    /// Cloth cut on the fold is one piece: with the grain along or across the fold line the UV goes
+    /// on across it with one step (a triangle across it is not squeezed). A bias grain is mirrored.
+    #[test]
+    fn the_fabric_goes_on_across_the_fold() {
+        let mut engine = Engine::new();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
+        let corners = [(0.0, 0.0), (200.0, 0.0), (200.0, 300.0), (0.0, 300.0)];
+        engine
+            .apply(Command::AddPiece {
+                points: corners.iter().map(|&(x, y)| Point::new(x, y)).collect(),
+                name: "Piece".into(),
+            })
+            .unwrap();
+        let piece = engine.pieces().next().unwrap();
+        let (id, fold) = (piece.id(), piece.outline()[3].start);
+        engine.apply(Command::SetFold { segment: fold }).unwrap();
+        for (angle, mirrored) in [(0.0, false), (90.0, false), (180.0, false), (30.0, true)] {
+            engine
+                .apply(Command::SetGrainAngle { piece: id, angle })
+                .unwrap();
+            let piece = engine.piece(id).unwrap();
+            assert_eq!(uv_mirror(piece).is_some(), mirrored, "{angle}");
+            let uv = piece_uvs(
+                piece,
+                [[-10.0, 80.0], [0.0, 80.0], [10.0, 80.0]].into_iter(),
+            );
+            let step = |i: usize| [uv[i + 1][0] - uv[i][0], uv[i + 1][1] - uv[i][1]];
+            let same = (0..2).all(|k| (step(0)[k] - step(1)[k]).abs() < 1.0e-6);
+            assert_eq!(same, !mirrored, "{angle}: {uv:?}");
+        }
     }
 }

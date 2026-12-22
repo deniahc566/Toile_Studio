@@ -52,7 +52,7 @@ struct Part {
     pattern: Vec<[f32; 2]>,
     warp: [f64; 2],
     weft: [f64; 2],
-    /// The fold line of a folded piece (`Piece::image_mirror`), or `None`.
+    /// The fold line that mirrors its UV (`look::uv_mirror`), or `None`.
     mirror: Option<Mirror>,
     indices: Vec<u32>,
     /// Where the positions come from.
@@ -170,7 +170,7 @@ impl ViewportCanvas {
                 pattern,
                 warp: [grain.warp().x, grain.warp().y],
                 weft: [grain.weft().x, grain.weft().y],
-                mirror: piece.image_mirror(),
+                mirror: crate::look::uv_mirror(piece),
                 indices,
                 source,
                 look,
