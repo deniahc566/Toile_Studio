@@ -53,6 +53,7 @@ pub mod sample;
 mod seam;
 mod snapshot;
 pub mod template;
+mod trim;
 
 pub use allowance::{
     AllowanceSnapshot, CuttingLine, DEFAULT_ALLOWANCE, EXPORT_TOLERANCE, MAX_ALLOWANCE,
@@ -76,7 +77,7 @@ pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
 pub use id::{
     ColorwayId, DartId, DesignId, FabricId, ImageId, InternalLineId, LogoId, NotchId, PieceId,
-    PleatId, PointId, PrintId, SeamId,
+    PleatId, PointId, PrintId, SeamId, TrimId,
 };
 pub use image::{
     Image, ImageBytes, ImageError, ImageFormat, ImageInfo, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE,
@@ -117,6 +118,12 @@ pub use snapshot::{
     ProjectSnapshot, SegmentSnapshot, Snapshot,
 };
 pub use toile_avatar::Measurements;
+pub use trim::{
+    BUTTON_COLOR, BUTTON_COUNT_RANGE, BUTTON_MARGIN_RANGE, BUTTON_OFFSET_RANGE, BUTTON_SIZE_RANGE,
+    BUTTON_SPACING_RANGE, ButtonRow, INVISIBLE_ZIP_HALF_WIDTH, STITCH_DASH, STITCH_GAP,
+    STITCH_OFFSET_RANGE, STITCH_ROW_GAP, STITCH_WIDTH, Trim, TrimItem, TrimLine, TrimSnapshot,
+    TrimSpec, TrimValue, ZIP_HALF_WIDTH, ZIP_LENGTH_RANGE,
+};
 
 use geometry::Point;
 use history::History;
@@ -1120,7 +1127,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             serde_json::to_value(engine.snapshot()).unwrap(),
-            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 }, "clothCollision": false, "designs": [], "bodies": [], "images": [], "imageBytes": 0, "prints": [], "logos": [], "colorways": [] }, "undo": null, "redo": null })
+            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 }, "clothCollision": false, "designs": [], "bodies": [], "images": [], "imageBytes": 0, "prints": [], "logos": [], "colorways": [], "trims": [] }, "undo": null, "redo": null })
         );
         engine
             .apply(add(vec![p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]))
@@ -1169,7 +1176,8 @@ mod tests {
                     "imageBytes": 0,
                     "prints": [],
                     "logos": [],
-                    "colorways": []
+                    "colorways": [],
+                    "trims": []
                 },
                 "undo": "undo.addPiece",
                 "redo": null
@@ -1331,6 +1339,9 @@ mod tests {
             CommandError::LogoNotFound(LogoId(1)),
             CommandError::ColorwayNotFound(ColorwayId(1)),
             CommandError::PrintValueNotValid(PrintValue::Repeat),
+            CommandError::TrimNotFound(TrimId(1)),
+            CommandError::DesignTrimNotValid("pockets".into()),
+            CommandError::TrimValueNotValid(TrimValue::Size),
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

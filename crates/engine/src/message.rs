@@ -92,6 +92,9 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.addImage",
     "undo.addInternalLine",
     "undo.addLogo",
+    "undo.addTrim",
+    "undo.changeTrim",
+    "undo.removeTrim",
     "undo.addMeasuredFabric",
     "undo.addNotch",
     "undo.addPiece",
@@ -184,6 +187,7 @@ pub fn keys() -> Vec<&'static str> {
     keys.extend_from_slice(crate::mannequin::VALUE_KEYS);
     keys.extend_from_slice(crate::darts::VALUE_KEYS);
     keys.extend_from_slice(crate::print::VALUE_KEYS);
+    keys.extend_from_slice(crate::trim::VALUE_KEYS);
     keys
 }
 

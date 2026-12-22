@@ -50,6 +50,7 @@ mod detail;
 mod eval;
 pub mod expr;
 mod sizes;
+mod trim;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -60,11 +61,12 @@ use toile_avatar::Measurement;
 
 pub use detail::{DETAIL_FORMAT, DETAIL_FORMAT_VERSION, Detail, detail, details, offered};
 pub use eval::{
-    Drafted, DraftedPiece, DraftedSeam, DraftedSide, OptionValue, ResolvedOption,
-    ResolvedOptionKind, Step, StepValue,
+    Drafted, DraftedPiece, DraftedPlace, DraftedSeam, DraftedSide, DraftedTrim, OptionValue,
+    ResolvedOption, ResolvedOptionKind, Step, StepValue,
 };
 pub use expr::{Expr, MathError, SyntaxError};
 pub use sizes::{SIZE_CHART_FORMAT, SizeChart, SizeValue, size_chart, size_charts};
+pub use trim::{TrimDef, TrimDefKind};
 
 /// The `format` of a template file.
 pub const TEMPLATE_FORMAT: &str = "toile-template";
@@ -435,6 +437,8 @@ pub struct Template {
     pub seams: Vec<SeamDef>,
     /// Where details attach (ticket 05).
     pub attach: Vec<AttachDef>,
+    /// The trims it declares (v2 ticket 17, `trim.rs`).
+    pub trims: Vec<TrimDef>,
     /// The file's JSON, kept to add details to it ([`Template::with_details`]).
     pub(crate) json: Value,
     /// The dependency graph's nodes in an order where each comes after the ones it uses.
@@ -498,6 +502,7 @@ impl Template {
         let pieces = builder.pieces(root.array("pieces")?, &points)?;
         let seams = builder.seams(root.optional_array("seams")?, &pieces)?;
         let attach = attach_points(root.optional_array("attach")?, &values, &pieces)?;
+        let trims = builder.trims(root.optional_array("trims")?, &pieces)?;
         root.no_other(&[
             "format",
             "formatVersion",
@@ -512,6 +517,7 @@ impl Template {
             "pieces",
             "seams",
             "attach",
+            "trims",
         ])?;
         let mut template = Template {
             id,
@@ -525,6 +531,7 @@ impl Template {
             pieces,
             seams,
             attach,
+            trims,
             json: value.clone(),
             order: Vec::new(),
             names: HashMap::new(),
@@ -571,6 +578,7 @@ impl Template {
             keys.push(format!("designPiece.{}", piece.key));
             keys.extend(piece.edges.iter().map(|e| format!("designEdge.{}", e.name)));
         }
+        keys.extend(self.trims.iter().map(|t| format!("designTrim.{}", t.key)));
         keys
     }
 
@@ -1035,6 +1043,19 @@ impl Builder<'_> {
             out.push(SeamDef { a, b, ease });
         }
         Ok(out)
+    }
+
+    fn trims(
+        &mut self,
+        list: &[Value],
+        pieces: &[PieceDef],
+    ) -> Result<Vec<TrimDef>, TemplateError> {
+        trim::parse(
+            list,
+            pieces,
+            |value, at| self.quantity(value, at),
+            |value, at| self.source(value, at).map(drop),
+        )
     }
 
     fn placement(&self, value: &Value, at: &str) -> Result<PlacementDef, TemplateError> {

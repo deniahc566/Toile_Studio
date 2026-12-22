@@ -121,6 +121,16 @@ impl PlacedPieces {
     pub(crate) fn invalidate(&mut self) {
         self.key = None;
     }
+
+    /// What the pieces were made from: changes when they do.
+    pub(crate) fn key(&self) -> Option<(u64, u64, u64, u64)> {
+        self.key
+    }
+
+    /// The placed pieces, in the order the renderer has them.
+    pub(crate) fn pieces(&self) -> impl Iterator<Item = PieceId> {
+        self.pieces.iter().map(|p| p.piece)
+    }
 }
 
 impl ViewportCanvas {

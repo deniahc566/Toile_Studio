@@ -101,6 +101,8 @@ describe("the design editor's toolbar (v2, ticket 03)", () => {
     expect(subject.options.map((o) => [o.id, o.label, o.kind])).toEqual([
       ['size', 'Size', 'choice'],
       ['option:fit', 'Fit', 'choice'],
+      // The trims that its template offers (v2 ticket 17): trim-options.test.ts.
+      ['trims', 'Trims', 'group'],
       ['option:length', 'Body length', 'number'],
       ['detail:neckline:neckDepth', 'Neck depth', 'number'],
       ['detail:neckline:bandWidth', 'Neckband width', 'number'],
@@ -112,16 +114,16 @@ describe("the design editor's toolbar (v2, ticket 03)", () => {
     size.onchange('L');
     expect(sent.at(-1)).toMatchObject({ type: 'setDesignSize', size: { type: 'chart', chart: 'vn-women', size: 'L' } });
     (studioSubject(host()).options[1] as ChoiceOption).onchange('loose');
-    (studioSubject(host()).options[2] as NumberOption).onchange(70);
+    (studioSubject(host()).options[3] as NumberOption).onchange(70);
     expect(sent.slice(-2)).toMatchObject([
       { type: 'setDesignOption', option: 'fit', value: 'loose' },
       { type: 'setDesignOption', option: 'length', value: 70 },
     ]);
     expect(core.snapshot().undo).toBe('undo.changeDesignOption');
-    expect((studioSubject(host()).options[2] as NumberOption).value).toBe(70);
+    expect((studioSubject(host()).options[3] as NumberOption).value).toBe(70);
     // The options of the details (v2 ticket 05): one command each, with the attach point.
-    (studioSubject(host()).options[3] as NumberOption).onchange(12);
-    (studioSubject(host()).options[5] as NumberOption).onchange(25);
+    (studioSubject(host()).options[4] as NumberOption).onchange(12);
+    (studioSubject(host()).options[6] as NumberOption).onchange(25);
     expect(sent.slice(-2)).toMatchObject([
       { type: 'setDetailOption', attach: 'neckline', option: 'neckDepth', value: 12 },
       { type: 'setDetailOption', attach: 'armhole', option: 'sleeveLength', value: 25 },
@@ -132,6 +134,7 @@ describe("the design editor's toolbar (v2, ticket 03)", () => {
     expect(studioSubject(host()).options.map((o) => o.id)).toEqual([
       'size',
       'option:fit',
+      'trims',
       'option:length',
       'detail:neckline:neckHalfWidth',
       'detail:neckline:neckDepth',

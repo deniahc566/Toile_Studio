@@ -14,10 +14,11 @@ use toile_avatar::Measurements;
 use super::expr::{EvalError, Expr};
 use super::{
     CurveDef, Node, OptionKind, PieceDef, PlacementDef, Quantity, SourceRef, Template,
-    TemplateError, TemplateErrorKind, error, span,
+    TemplateError, TemplateErrorKind, TrimDefKind, error, span,
 };
 use crate::geometry::{Point, cubic_length};
 use crate::placement::Placement;
+use crate::trim::{ButtonRow, TrimSpec};
 
 /// The room between two pieces on the pattern, cm.
 const LAYOUT_GAP: f64 = 5.0;
@@ -91,6 +92,28 @@ pub struct Drafted {
     pub steps: Vec<Step>,
     pub pieces: Vec<DraftedPiece>,
     pub seams: Vec<DraftedSeam>,
+    /// The declared trims, one per key (v2 ticket 17).
+    pub trims: Vec<DraftedTrim>,
+}
+
+/// A declared trim in mm: its values and where it goes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DraftedTrim {
+    pub key: String,
+    /// A new design has it.
+    pub start: bool,
+    pub spec: crate::trim::TrimSpec,
+    /// The pieces and edges it is on (both halves of a folded piece).
+    pub places: Vec<DraftedPlace>,
+}
+
+/// An edge of a drafted piece: from outline point `from` to `to`, on its drawn or mirrored half.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DraftedPlace {
+    pub piece: usize,
+    pub from: usize,
+    pub to: usize,
+    pub mirrored: bool,
 }
 
 /// One cut piece, ready for the engine (mm, y down, clockwise on the screen).
@@ -395,6 +418,7 @@ impl Template {
         }
         layout(&mut pieces);
         let seams = self.build_seams(&state, &pieces)?;
+        let trims = self.build_trims(&state, &pieces)?;
         for piece in &mut pieces {
             scale(piece, 10.0);
         }
@@ -403,6 +427,7 @@ impl Template {
             steps,
             pieces,
             seams,
+            trims,
         })
     }
 
@@ -646,6 +671,112 @@ impl Template {
         Ok(drafted)
     }
 
+    /// An edge of a cut piece as a span of its drafted piece (in the order of `pieces`: each
+    /// template piece's copies in order).
+    fn drafted_side(&self, pieces: &[DraftedPiece], s: &super::SideDef) -> DraftedSide {
+        let def = &self.pieces[s.piece];
+        let edge = &def.edges[s.edge];
+        let index = self.pieces[..s.piece]
+            .iter()
+            .map(|p| p.copies.len())
+            .sum::<usize>()
+            + s.copy;
+        let n = def.outline.len();
+        let (from, to, forward) = if pieces[index].mirror {
+            // A mirrored copy's outline runs the other way: the edge's segments are the span
+            // from the image of `to` to the image of `from`, run backward.
+            let image = |i: usize| if i == 0 { 0 } else { n - i };
+            (image(edge.to), image(edge.from), false)
+        } else {
+            (edge.from, edge.to, true)
+        };
+        DraftedSide {
+            piece: index,
+            from,
+            to,
+            mirrored: s.mirrored,
+            forward: forward != s.reverse,
+        }
+    }
+
+    /// The declared trims (v2 ticket 17), one per key: the values of the first entry, the places
+    /// of all entries. A value out of its range is an error.
+    fn build_trims(
+        &self,
+        state: &State,
+        pieces: &[DraftedPiece],
+    ) -> Result<Vec<DraftedTrim>, TemplateError> {
+        let mut out: Vec<DraftedTrim> = Vec::new();
+        for def in &self.trims {
+            let mut places = Vec::new();
+            for side in &def.on {
+                let piece = &self.pieces[side.piece];
+                let edge = &piece.edges[side.edge];
+                let drafted = self.drafted_side(pieces, side);
+                let place = |mirrored| DraftedPlace {
+                    piece: drafted.piece,
+                    from: drafted.from,
+                    to: drafted.to,
+                    mirrored,
+                };
+                places.push(place(false));
+                // The fold line is one line in the middle of the piece.
+                let on_fold = piece.fold == Some(edge.from)
+                    && edge.to == (edge.from + 1) % piece.outline.len();
+                if piece.fold.is_some() && !on_fold {
+                    places.push(place(true));
+                }
+            }
+            if let Some(trim) = out.iter_mut().find(|t| t.key == def.key) {
+                trim.places.extend(places);
+                continue;
+            }
+            let at = format!("trims.{}", def.key);
+            let mm = |q: &Quantity, name: &str| -> Result<f64, TemplateError> {
+                Ok(state.eval(q, &format!("{at}.{name}"))? * 10.0)
+            };
+            let spec = match &def.kind {
+                TrimDefKind::Buttons {
+                    size,
+                    row,
+                    first,
+                    last,
+                    offset,
+                } => TrimSpec::Buttons {
+                    size: mm(size, "size")?,
+                    row: match row {
+                        Ok(count) => ButtonRow::Count(*count),
+                        Err(spacing) => ButtonRow::Spacing(mm(spacing, "spacing")?),
+                    },
+                    first: mm(first, "first")?,
+                    last: mm(last, "last")?,
+                    offset: mm(offset, "offset")?,
+                },
+                TrimDefKind::Zip { length, invisible } => TrimSpec::Zip {
+                    length: mm(length, "length")?,
+                    invisible: *invisible,
+                },
+                TrimDefKind::Topstitch { offset, rows } => TrimSpec::Topstitch {
+                    offset: mm(offset, "offset")?,
+                    rows: *rows,
+                },
+            };
+            if let Err(value) = spec.check() {
+                return Err(error(
+                    at,
+                    TemplateErrorKind::Invalid(format!("{} is out of its range", value.key())),
+                ));
+            }
+            out.push(DraftedTrim {
+                key: def.key.clone(),
+                start: def.start,
+                spec,
+                places,
+            });
+        }
+        Ok(out)
+    }
+
     /// The seams as spans of the drafted pieces (in the order of `pieces`: each template piece's
     /// copies in order).
     fn build_seams(
@@ -653,34 +784,7 @@ impl Template {
         state: &State,
         pieces: &[DraftedPiece],
     ) -> Result<Vec<DraftedSeam>, TemplateError> {
-        let index_of = |piece: usize, copy: usize| -> usize {
-            self.pieces[..piece]
-                .iter()
-                .map(|p| p.copies.len())
-                .sum::<usize>()
-                + copy
-        };
-        let side = |s: &super::SideDef| -> DraftedSide {
-            let def = &self.pieces[s.piece];
-            let edge = &def.edges[s.edge];
-            let index = index_of(s.piece, s.copy);
-            let n = def.outline.len();
-            let (from, to, forward) = if pieces[index].mirror {
-                // A mirrored copy's outline runs the other way: the edge's segments are the
-                // span from the image of `to` to the image of `from`, run backward.
-                let image = |i: usize| if i == 0 { 0 } else { n - i };
-                (image(edge.to), image(edge.from), false)
-            } else {
-                (edge.from, edge.to, true)
-            };
-            DraftedSide {
-                piece: index,
-                from,
-                to,
-                mirrored: s.mirrored,
-                forward: forward != s.reverse,
-            }
-        };
+        let side = |s: &super::SideDef| self.drafted_side(pieces, s);
         let mut out = Vec::with_capacity(self.seams.len());
         for (i, seam) in self.seams.iter().enumerate() {
             let ease = match &seam.ease {

@@ -31,8 +31,8 @@
 //!   curve as in an outline) and the points between A and B (`through`: outline entries, none
 //!   removes them). The edge keeps its name and its ends, so the seams of the template and of
 //!   the detail that name it follow the new shape.
-//! - `measurements`, `options`, `values`, `points`, `pieces`, `seams`, `sources`: added to the
-//!   template's, as the template file writes them. A name that the template has is an error (a
+//! - `measurements`, `options`, `values`, `points`, `pieces`, `seams`, `trims`, `sources`: added
+//!   to the template's, as the template file writes them. A name that the template has is an error (a
 //!   detail names its own things with its own words: `neckDepth`, not `depth`).
 
 use std::collections::{BTreeMap, HashMap};
@@ -137,6 +137,7 @@ const FIELDS: &[&str] = &[
     "splice",
     "pieces",
     "seams",
+    "trims",
 ];
 
 impl Detail {
@@ -187,6 +188,7 @@ impl Detail {
             "splice",
             "pieces",
             "seams",
+            "trims",
         ] {
             root.optional_array(field)?;
         }
@@ -271,6 +273,12 @@ impl Detail {
                 .iter()
                 .filter_map(|v| v.get("name").and_then(Value::as_str))
                 .map(|name| format!("designValue.{name}")),
+        );
+        keys.extend(
+            self.list("trims")
+                .iter()
+                .filter_map(|t| t.get("key").and_then(Value::as_str))
+                .map(|key| format!("designTrim.{key}")),
         );
         for piece in self.list("pieces") {
             if let Some(key) = piece.get("key").and_then(Value::as_str) {
@@ -412,7 +420,7 @@ impl Template {
             splice_edge(root, splice, &format!("{at}.splice[{i}]"))?;
         }
 
-        for field in ["pieces", "seams"] {
+        for field in ["pieces", "seams", "trims"] {
             list_mut(root, field).extend(detail.list(field).iter().cloned());
         }
         Ok(())

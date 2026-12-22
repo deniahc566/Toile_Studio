@@ -96,6 +96,8 @@ pub struct ViewportCanvas {
     pub(crate) sim: Simulation,
     /// The triangles the fit map's rest shape was made from (ticket 33, `fit_map.rs`).
     pub(crate) fit_source: Option<FitSource>,
+    /// What the trims of the view were made from (v2 ticket 17, `trims.rs`).
+    pub(crate) trim_key: Option<crate::trims::TrimKey>,
     /// The avatar that the canvas shows (ticket 44, `avatar.rs`): its shape (picking, the cloth's
     /// test hooks) and its arrangement points (the placed pieces, the markers, the cloth). The
     /// default mannequin until `setAvatar` gives another.
@@ -128,6 +130,7 @@ impl ViewportCanvas {
             placed: PlacedPieces::default(),
             sim: Simulation::default(),
             fit_source: None,
+            trim_key: None,
             avatar: toile_avatar::Avatar::sample().clone(),
         })
     }
@@ -255,6 +258,7 @@ impl ViewportCanvas {
         self.update_pieces();
         self.update_cloth();
         self.update_cloth_colors();
+        self.update_trims();
         self.update_fit_map();
     }
 

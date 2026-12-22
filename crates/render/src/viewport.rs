@@ -13,7 +13,8 @@
 //! - Five pipelines: `ground` (a fullscreen triangle), `mesh` (indexed triangles, two-sided: the
 //!   avatar), `cloth` and `logo` (v2 ticket 11: the placed pieces and the cloth with their
 //!   fabric's look and print, then their logos blended over them; see [`crate::look`]) and `fit`
-//!   (the cloth's fit map, ticket 33: the mesh with its strain, see [`crate::fit_map`]).
+//!   (the cloth's fit map, ticket 33: the mesh with its strain, see [`crate::fit_map`]); and the
+//!   buttons and zippers on the cloth (v2 ticket 17, [`crate::trim`]; not on the fit map).
 //! - Images (prints, logos) are textures with CPU mip levels ([`crate::texture`]), kept by ID
 //!   ([`ViewportRenderer::set_texture`]); until an image has its texture, its print or logo is
 //!   not drawn.
@@ -36,6 +37,8 @@ use crate::cpu_mesh::CpuMesh;
 use crate::fit_map::{FIT_SCALE, FitClothData, FitUniform, StrainCloth, StrainPipeline};
 use crate::look::{FabricLook, Surface, TextureMap};
 use crate::still::Scene;
+use crate::trim::{STITCH_SEGMENTS, stitch_chunks};
+use crate::trim_draw::{TrimBatch, TrimDraw, TrimSource};
 
 /// The WGSL source of the 3D viewport.
 pub const SHADER: &str = include_str!("viewport.wgsl");
@@ -212,11 +215,48 @@ impl ClothUniform {
     }
 }
 
-/// The bind groups that draw one surface: the cloth with its print, then each logo.
+/// The thread lines of one draw of the topstitch (v2 ticket 17): `Stitch` in the shader.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub(crate) struct StitchUniform {
+    color: [f32; 4],
+    bounds: [f32; 4],
+    /// x: how many segments, y: half the thread's width (mm), z: a stitch, w: the gap (mm).
+    params: [f32; 4],
+    segments: [[f32; 4]; STITCH_SEGMENTS],
+    /// The length along its line at each segment's start, mm, four to a vector.
+    arcs: [[f32; 4]; STITCH_SEGMENTS / 4],
+}
+
+impl StitchUniform {
+    fn new(color: Rgba, segments: &[crate::trim::Segment], bounds: [f32; 4]) -> Self {
+        let mut uniform = Self {
+            color,
+            bounds,
+            params: [
+                segments.len() as f32,
+                (toile_engine::STITCH_WIDTH / 2.0) as f32,
+                toile_engine::STITCH_DASH as f32,
+                toile_engine::STITCH_GAP as f32,
+            ],
+            segments: [[0.0; 4]; STITCH_SEGMENTS],
+            arcs: [[0.0; 4]; STITCH_SEGMENTS / 4],
+        };
+        for (i, &(segment, arc)) in segments.iter().enumerate() {
+            uniform.segments[i] = segment;
+            uniform.arcs[i / 4][i % 4] = arc;
+        }
+        uniform
+    }
+}
+
+/// The bind groups that draw one surface: the cloth with its print, then each logo, then its
+/// topstitch.
 #[derive(Debug)]
 struct SurfaceDraw {
     base: wgpu::BindGroup,
     logos: Vec<wgpu::BindGroup>,
+    stitches: Vec<wgpu::BindGroup>,
 }
 
 /// A placed piece for [`ViewportRenderer::set_pieces`] (ticket 14).
@@ -330,6 +370,11 @@ pub struct ViewportRenderer {
     mesh_pipeline: wgpu::RenderPipeline,
     cloth_pipeline: wgpu::RenderPipeline,
     logo_pipeline: wgpu::RenderPipeline,
+    /// Topstitch (v2 ticket 17): over the cloth and its logos, blended like them.
+    stitch_pipeline: wgpu::RenderPipeline,
+    stitch_layout: wgpu::BindGroupLayout,
+    /// The buttons and zippers (v2 ticket 17).
+    trims: TrimDraw,
     frame: wgpu::Buffer,
     frame_bind_group: wgpu::BindGroup,
     material_layout: wgpu::BindGroupLayout,
@@ -636,6 +681,52 @@ impl ViewportRenderer {
             multiview_mask: None,
             cache: None,
         });
+        let stitch_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("viewport stitch"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    ..uniform_entry(std::mem::size_of::<ClothUniform>())
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    ..uniform_entry(std::mem::size_of::<StitchUniform>())
+                },
+            ],
+        });
+        let stitch_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("viewport stitch"),
+                bind_group_layouts: &[Some(&frame_layout), Some(&stitch_layout)],
+                immediate_size: 0,
+            });
+        let stitch_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("viewport stitch"),
+            layout: Some(&stitch_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("cloth_vs"),
+                compilation_options: Default::default(),
+                buffers: &cloth_buffers,
+            },
+            primitive,
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample,
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("stitch_fs"),
+                compilation_options: Default::default(),
+                targets: &logo_targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let white = crate::texture::image_texture(device, queue, 1, 1, &[255; 4])
             .create_view(&Default::default());
         let sampler = |label: &str, mode: wgpu::AddressMode| {
@@ -660,6 +751,20 @@ impl ViewportRenderer {
                 shader_location: 2,
             }],
         };
+        let trim_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("viewport trim"),
+            bind_group_layouts: &[Some(&frame_layout)],
+            immediate_size: 0,
+        });
+        let trims = TrimDraw::new(
+            device,
+            &shader,
+            &trim_layout,
+            &targets,
+            primitive,
+            depth_stencil.clone(),
+            multisample,
+        );
         let fit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("viewport fit"),
             layout: Some(&fit_pipeline_layout),
@@ -692,6 +797,9 @@ impl ViewportRenderer {
             mesh_pipeline,
             cloth_pipeline,
             logo_pipeline,
+            stitch_pipeline,
+            stitch_layout,
+            trims,
             frame,
             frame_bind_group,
             material_layout,
@@ -837,7 +945,54 @@ impl ViewportRenderer {
                 Some(self.bind_cloth(device, &uniform, Some(view), &self.clamp_sampler, label))
             })
             .collect();
-        SurfaceDraw { base, logos }
+        let cloth = ClothUniform::new(color, &surface.look, selection, None, false);
+        let stitches = surface
+            .stitches
+            .iter()
+            .flat_map(|s| {
+                stitch_chunks(&s.lines)
+                    .into_iter()
+                    .map(|(segments, bounds)| StitchUniform::new(s.color, &segments, bounds))
+            })
+            .map(|uniform| self.bind_stitch(device, &cloth, &uniform, label))
+            .collect();
+        SurfaceDraw {
+            base,
+            logos,
+            stitches,
+        }
+    }
+
+    fn bind_stitch(
+        &self,
+        device: &wgpu::Device,
+        cloth: &ClothUniform,
+        stitch: &StitchUniform,
+        label: &str,
+    ) -> wgpu::BindGroup {
+        let uniform = |contents: &[u8]| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage: wgpu::BufferUsages::UNIFORM,
+            })
+        };
+        let cloth = uniform(bytemuck::bytes_of(cloth));
+        let stitch = uniform(bytemuck::bytes_of(stitch));
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: &self.stitch_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: cloth.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: stitch.as_entire_binding(),
+                },
+            ],
+        })
     }
 
     fn bind_cloth(
@@ -941,6 +1096,18 @@ impl ViewportRenderer {
                 (part.indices.clone(), draw)
             })
             .collect();
+    }
+
+    /// The buttons and zippers on the cloth and on the placed pieces (v2 ticket 17): replaces
+    /// those of the last call. Call it again after a new cloth or new pieces; each frame copies
+    /// their anchors from the meshes on the GPU.
+    pub fn set_trims(&mut self, device: &wgpu::Device, trims: &[TrimBatch]) {
+        self.trims.set(device, trims);
+    }
+
+    /// How many buttons, sliders, pulls and segments of tape it draws.
+    pub fn trim_count(&self) -> u32 {
+        self.trims.instance_count()
     }
 
     /// Shows the fit map (ticket 33) on the cloth, or the fabric colors. The map needs the
@@ -1163,6 +1330,20 @@ impl ViewportRenderer {
                 bytemuck::bytes_of(&FitUniform::new(palette.map, &FIT_SCALE)),
             );
         }
+        // The anchors of the trims, from the positions of this frame.
+        let trim_source = |source: TrimSource| match source {
+            TrimSource::Cloth => self
+                .cloth
+                .as_ref()
+                .filter(|c| c.buffers.index_count > 0)
+                .map(|c| c.buffers.positions.clone()),
+            TrimSource::Piece(i) => self.pieces[..self.piece_count]
+                .get(i)
+                .map(|p| p.mesh.buffers().positions),
+        };
+        if fit.is_none() {
+            self.trims.encode(encoder, trim_source);
+        }
         let targets = self.targets.as_ref().expect("made above");
         let resolve_target = match (target, &targets.resolved) {
             (ViewportTarget::Resolve(view), _) => view,
@@ -1221,6 +1402,13 @@ impl ViewportRenderer {
                         pass.draw_indexed(range.clone(), 0, 0..1);
                     }
                 }
+                if !draw.stitches.is_empty() {
+                    pass.set_pipeline(&self.stitch_pipeline);
+                    for stitch in &draw.stitches {
+                        pass.set_bind_group(1, stitch, &[]);
+                        pass.draw_indexed(range.clone(), 0, 0..1);
+                    }
+                }
             };
         // The placed pieces.
         for piece in &self.pieces[..self.piece_count] {
@@ -1258,6 +1446,12 @@ impl ViewportRenderer {
                     }
                 }
             }
+        }
+        if fit.is_none() {
+            self.trims.draw(&mut pass, |source| match source {
+                TrimSource::Cloth => self.cloth.is_some(),
+                TrimSource::Piece(i) => i < self.piece_count,
+            });
         }
         drop(pass);
         if let (ViewportTarget::Copy(target), Some((resolved, _))) = (target, &targets.resolved) {
@@ -1321,6 +1515,9 @@ mod tests {
             "cloth_vs",
             "cloth_fs",
             "logo_fs",
+            "trim_vs",
+            "trim_fs",
+            "stitch_fs",
         ] {
             assert!(
                 module.entry_points.iter().any(|e| e.name == entry),
@@ -1350,6 +1547,9 @@ mod tests {
             ("cloth_fs", naga::ShaderStage::Fragment),
             ("logo_fs", naga::ShaderStage::Fragment),
             ("fit_fs", naga::ShaderStage::Fragment),
+            ("trim_vs", naga::ShaderStage::Vertex),
+            ("trim_fs", naga::ShaderStage::Fragment),
+            ("stitch_fs", naga::ShaderStage::Fragment),
         ] {
             let options = glsl::Options {
                 version: glsl::Version::Embedded {
@@ -1394,6 +1594,7 @@ mod tests {
         assert_eq!(size_of("Frame"), std::mem::size_of::<FrameUniform>());
         assert_eq!(size_of("Material"), std::mem::size_of::<MaterialUniform>());
         assert_eq!(size_of("Cloth"), std::mem::size_of::<ClothUniform>());
+        assert_eq!(size_of("Stitch"), std::mem::size_of::<StitchUniform>());
     }
 
     #[test]

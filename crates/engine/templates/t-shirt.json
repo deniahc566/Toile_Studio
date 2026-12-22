@@ -2,7 +2,7 @@
   "format": "toile-template",
   "formatVersion": 1,
   "id": "t-shirt",
-  "version": 2,
+  "version": 3,
   "fabric": "cotton-jersey",
   "sources": {
     "thuvientrithuc": {
@@ -129,7 +129,7 @@
         "Hc",
         { "point": "Cf", "curve": { "start": 0, "end": "shoulderAngle - 90", "source": { "ref": "assumed", "note": "at right angles to the fold and to the shoulder" } } }
       ],
-      "edges": { "shoulder": ["N", "S"], "armhole": ["S", "U"], "side": ["U", "Hs"], "hem": ["Hs", "Hc"], "neckline": ["Cf", "N"] },
+      "edges": { "shoulder": ["N", "S"], "armhole": ["S", "U"], "side": ["U", "Hs"], "hem": ["Hs", "Hc"], "neckline": ["Cf", "N"], "center": ["Hc", "Cf"] },
       "fold": ["Hc", "Cf"],
       "allowance": 1,
       "edgeAllowances": { "hem": 2 },
@@ -139,6 +139,18 @@
   "seams": [
     { "a": "front.shoulder", "b": { "edge": "back.shoulder", "mirrored": true } },
     { "a": "front.side", "b": { "edge": "back.side", "mirrored": true } }
+  ],
+  "trims": [
+    {
+      "key": "frontButtons", "kind": "buttons", "on": ["front.center"], "start": false,
+      "size": 1.4, "count": 5, "first": 2.5, "last": 12,
+      "source": { "ref": "assumed", "note": "a button row on the center front, as a Henley shirt has" }
+    },
+    {
+      "key": "hemStitch", "kind": "topstitch", "on": ["front.hem", "back.hem"], "start": false,
+      "offset": 1.7, "rows": 2,
+      "source": { "ref": "assumed", "note": "a twin needle near the fold of the 2 cm hem" }
+    }
   ],
   "attach": [
     {

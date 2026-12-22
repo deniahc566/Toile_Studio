@@ -11,9 +11,11 @@
 
 use toile_avatar::scene::grain_uv;
 use toile_engine::geometry::Point;
-use toile_engine::{DEFAULT_PRESET, Engine, FabricId, Mirror, Piece, PieceId, PrintId};
+use toile_engine::{
+    DEFAULT_PRESET, Engine, FabricId, Mirror, Piece, PieceId, PrintId, STITCH_ROW_GAP, TrimSpec,
+};
 use toile_render::look::{
-    FabricLook, Surface, TextureMap, fabric_type_look, logo_map, preset_look, print_map,
+    FabricLook, Stitching, Surface, TextureMap, fabric_type_look, logo_map, preset_look, print_map,
 };
 use toile_sim::ClothSetup;
 use wasm_bindgen::prelude::*;
@@ -147,6 +149,41 @@ pub(crate) struct Worn {
     pub(crate) print: Option<PrintId>,
 }
 
+/// The topstitch of a piece (v2 ticket 17): the thread lines of its trims, one [`Stitching`] per
+/// trim, in the trim's color.
+pub(crate) fn piece_stitches(engine: &Engine, piece: PieceId) -> Vec<Stitching> {
+    engine
+        .trims()
+        .iter()
+        .filter_map(|trim| {
+            let TrimSpec::Topstitch { offset, rows } = trim.spec else {
+                return None;
+            };
+            if !trim.places.iter().any(|p| p.piece == piece) {
+                return None;
+            }
+            let lines: Vec<Vec<[f32; 2]>> = engine
+                .trim_lines(trim)
+                .iter()
+                .filter(|line| line.piece == piece)
+                .flat_map(|line| {
+                    (0..rows).map(move |row| {
+                        line.offset(offset + f64::from(row) * STITCH_ROW_GAP)
+                            .points
+                            .iter()
+                            .map(|p| [p.x as f32, p.y as f32])
+                            .collect()
+                    })
+                })
+                .collect();
+            Some(Stitching {
+                color: toile_render::fabric_color(engine.trim_color(trim)),
+                lines,
+            })
+        })
+        .collect()
+}
+
 /// What a piece shows in the 3D view.
 pub(crate) fn piece_surface(engine: &Engine, id: PieceId) -> Surface {
     worn_surface(engine, id, None)
@@ -163,6 +200,7 @@ pub(crate) fn worn_surface(engine: &Engine, id: PieceId, worn: Option<&Worn>) ->
         look: fabric_look(engine, fabric),
         print: print_of(engine, print),
         logos: piece_logos(engine, piece),
+        stitches: piece_stitches(engine, id),
     }
 }
 

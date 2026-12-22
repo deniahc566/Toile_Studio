@@ -30,6 +30,10 @@ export const NOTES_EN: Readonly<Record<string, string>> = {
 
 export const NOTES_VI: Readonly<Record<string, string>> = {
   'A, the top of the sleeve': 'A, đỉnh tay áo',
+  // The trims (v2 ticket 17).
+  'a button row on the center front, as a Henley shirt has': 'hàng cúc giữa thân trước, như áo Henley',
+  'a twin needle near the fold of the 2 cm hem': 'diễu kim đôi gần nếp gấu 2 cm',
+  'as the hem of the body': 'như gấu thân áo',
   'AB = (vòng nách sau + vòng nách trước) / 2, − capTrim': 'AB = (vòng nách sau + vòng nách trước) / 2, − phần giảm đầu tay',
   'B on the cap-height line, AB long': 'B nằm trên đường hạ nách tay, cách A một đoạn AB',
   'B on the other side': 'B ở phía bên kia',

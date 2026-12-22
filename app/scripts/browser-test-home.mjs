@@ -352,7 +352,7 @@ export async function homeChecks(h) {
       }
       await page.getByRole('dialog', { name: 'More' }).waitFor({ state: 'detached' });
     };
-    assert.deepEqual(await options(), ['size', 'option:fit', 'option:length', 'fabric']);
+    assert.deepEqual(await options(), ['size', 'option:fit', 'trims', 'option:length', 'fabric']); // v2 ticket 17: trims
     let more = await inMore();
     assert.deepEqual(await more.locator('.option').evaluateAll((list) => list.map((o) => o.dataset.option)), ['detail:neckline:neckDepth', 'detail:neckline:bandWidth', 'detail:armhole:sleeveLength']);
     await closeMore();
