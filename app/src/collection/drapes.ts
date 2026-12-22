@@ -31,12 +31,20 @@ export interface CollectionHost extends MockupHost {
 /** A camera for the picture of one design: `[x, y, z, distance]`. */
 export type DrapeFraming = Float64Array;
 
+/** `ids` in the order of the designs. */
+function inOrder(host: CollectionHost, ids: Float64Array | number[] | undefined): number[] {
+  const set = new Set<number>(ids ?? []);
+  return host.designs().flatMap((design) => (set.has(design.id) ? [design.id] : []));
+}
+
 /** The designs that have a drape, in order. */
 export function drapedDesigns(host: CollectionHost): number[] {
-  const engine = host.engine();
-  if (!engine) return [];
-  const draped = new Set<number>(engine.drapedDesigns());
-  return host.designs().flatMap((design) => (draped.has(design.id) ? [design.id] : []));
+  return inOrder(host, host.engine()?.drapedDesigns());
+}
+
+/** The designs whose drape was at rest, in order: a design left before that is draped again. */
+export function settledDesigns(host: CollectionHost): number[] {
+  return inOrder(host, host.engine()?.settledDesigns());
 }
 
 /** The cameras of the pictures of `designs` (with drapes), all at one distance, so the designs keep their sizes. */

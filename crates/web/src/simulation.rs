@@ -733,6 +733,7 @@ impl ViewportCanvas {
         let read = cloth.read_state(&self.gpu);
         let outlines = self.sim.outlines.clone();
         let made = self.sim.made.clone();
+        let settled = self.sim.at_rest;
         let drapes = engine.drapes.clone();
         // A project opened meanwhile has other designs.
         let core = engine.core.clone();
@@ -754,6 +755,7 @@ impl ViewportCanvas {
                 outlines,
                 made,
                 body,
+                settled,
             };
             drapes.borrow_mut().insert(design, drape);
             Ok(JsValue::TRUE)

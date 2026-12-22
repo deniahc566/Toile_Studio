@@ -45,10 +45,14 @@ collection (collection/CollectionGrid.svelte).
   /** What the last move said (for a screen reader). */
   let announced = $state('');
 
+  /** The width of the list: another width (the iPad turns) can put the design on screen out of view. */
+  let listWidth = $state(0);
+
   // The design on screen is in view in a strip that scrolls.
   $effect(() => {
     const id = shown?.id;
     void designs.length;
+    void listWidth;
     if (id === undefined) return;
     list?.querySelector(`[data-design="${id}"]`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   });
@@ -143,7 +147,7 @@ collection (collection/CollectionGrid.svelte).
 
 <section class="strip" aria-labelledby="{uid}-title">
   <h2 class="tl-sr-only" id="{uid}-title">{t('strip.label')}</h2>
-  <ul class="designs" aria-labelledby="{uid}-title" bind:this={list}>
+  <ul class="designs" aria-labelledby="{uid}-title" bind:this={list} bind:clientWidth={listWidth}>
     {#each designs as design, index (design.id)}
       <li
         class={['design', drag?.id === design.id && 'dragged', dropAt?.id === design.id && (dropAt.after ? 'drop-after' : 'drop-before')]}

@@ -126,7 +126,10 @@ export async function collectionChecks(h) {
       await command(page, 'Commands for Long skirt', 'Delete design');
       assert.deepEqual(await names(page), ['T-shirt', 'A-line skirt']);
 
-      // The grid: every design has a drape, so both cards get a picture.
+      // The grid: every design has a drape at rest, so both cards get a picture.
+      await strip(page).getByRole('button', { name: 'A-line skirt', exact: true }).click();
+      await clothOn(page);
+      await rest(page);
       await strip(page).getByRole('button', { name: 'T-shirt' }).click();
       await clothOn(page);
       await rest(page);
@@ -304,6 +307,17 @@ export async function collectionChecks(h) {
       );
       await shot(page, 'collection-strip-eight');
       await resize(page, PORTRAIT);
+      // The strip scrolls: the design on screen stays in view, with its menu, in a narrower window.
+      await page.waitForFunction(
+        () => {
+          const item = document.querySelector('.strip li.design[aria-current="true"]');
+          const list = item.parentElement.getBoundingClientRect();
+          const box = item.getBoundingClientRect();
+          return box.left >= list.left - 1 && box.right <= list.right + 1;
+        },
+        undefined,
+        { timeout: 10_000 },
+      );
       await shot(page, 'collection-strip-eight-1024');
       assert.ok(Math.max(opening, ...fresh.worst, ...again.worst) <= 200, 'no task over 200 ms');
       assert.deepEqual(problems, []);

@@ -1,7 +1,8 @@
 <!--
 The collection (v2 ticket 12): all the designs side by side, each with the picture of its last
 drape. No solver runs for the pictures. A design without a drape (not on screen since the project
-opened) says so; "Drape the other designs" drapes them one after the other. A click on a design
+opened) says so; "Drape the other designs" drapes them, and those left before their cloth came to
+rest, one after the other. A click on a design
 shows it in the editor. This code loads when the user asks for it (Studio.svelte).
 -->
 <script lang="ts">
@@ -14,7 +15,7 @@ shows it in the editor. This code loads when the user asks for it (Studio.svelte
   import GarmentPicture from '../home/GarmentPicture.svelte';
   import { errorText, t } from '../i18n/i18n.svelte.js';
   import { MockupError, paint } from '../mockup/render.js';
-  import { drapeDesigns, drapedDesigns, drapeFramings, drapePicture, keepShownDrape } from './drapes.js';
+  import { drapeDesigns, drapedDesigns, drapeFramings, drapePicture, keepShownDrape, settledDesigns } from './drapes.js';
   import { collectionHost, type CollectionApp } from './host.js';
 
   interface Props extends CollectionApp {
@@ -37,15 +38,17 @@ shows it in the editor. This code loads when the user asks for it (Studio.svelte
   const host = collectionHost(() => ({ engine, viewport, simulation, canSimulate }));
 
   let pictures = $state.raw(new Map<number, Uint8Array>());
-  /** The designs with a drape. */
+  /** The designs with a drape, and those of them whose drape was at rest. */
   let draped = $state.raw<readonly number[]>([]);
+  let settled = $state.raw<readonly number[]>([]);
   /** While the designs drape one after the other. */
   let draping: { done: number; total: number; name: string } | null = $state(null);
   let failure = $state<string | null>(null);
   let controller: AbortController | null = null;
   let title: HTMLElement | undefined = $state();
 
-  const missing = $derived(designs.filter((design) => !draped.includes(design.id)));
+  /** What "Drape the other designs" drapes. */
+  const missing = $derived(designs.filter((design) => !settled.includes(design.id)));
 
   function report(error: unknown) {
     if (error instanceof DOMException && error.name === 'AbortError') return;
@@ -56,6 +59,7 @@ shows it in the editor. This code loads when the user asks for it (Studio.svelte
   /** The pictures of the designs that have a drape now. */
   async function draw(signal: AbortSignal) {
     draped = drapedDesigns(host);
+    settled = settledDesigns(host);
     const framings = drapeFramings(host, [...draped]);
     const made = new Map<number, Uint8Array>();
     for (const [design, framing] of framings) {

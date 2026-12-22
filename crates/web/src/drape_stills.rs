@@ -87,6 +87,18 @@ impl Engine {
             .map(|(id, _)| id.0 as f64)
             .collect()
     }
+
+    /// Those of `drapedDesigns()` whose cloth was at rest when it was kept.
+    #[wasm_bindgen(js_name = settledDesigns, unchecked_return_type = "DesignId[]")]
+    pub fn settled_designs(&self) -> Vec<f64> {
+        let core = self.core.borrow();
+        self.drapes
+            .borrow()
+            .iter()
+            .filter(|(id, drape)| drape.settled && is_current(&core, **id, drape))
+            .map(|(id, _)| id.0 as f64)
+            .collect()
+    }
 }
 
 #[wasm_bindgen]

@@ -1,9 +1,9 @@
-// The line sheet (v2 ticket 12): the designs without a drape are draped one after the other, then
+// The line sheet (v2 ticket 12): the designs without a drape at rest are draped one after the other, then
 // each design in each colorway gets its picture, and the pages become a PDF or PNG images. This
 // code, the font and the PDF writer load when the user asks for a line sheet.
 import fontUrl from '../pattern-pdf/fonts/plex-sans-vi.ttf?url';
 import { paint } from '../mockup/render.js';
-import { drapeDesigns, drapedDesigns, drapeFramings, drapePicture, keepShownDrape, type CollectionHost } from '../collection/drapes.js';
+import { drapeDesigns, drapedDesigns, drapeFramings, drapePicture, keepShownDrape, settledDesigns, type CollectionHost } from '../collection/drapes.js';
 import { mockupFileName } from '../mockup/plan.js';
 import type { Sheet } from './layout.js';
 import { sheetPdf, type Jpeg } from './pdf.js';
@@ -41,8 +41,8 @@ export async function makeLineSheet(job: LineSheetJob, signal: AbortSignal, onpr
   const { host, format } = job;
   const names = () => new Map(host.designs().map((design) => [design.id, design.name]));
   await keepShownDrape(host, signal);
-  const draped = new Set(drapedDesigns(host));
-  const missing = host.designs().flatMap((design) => (draped.has(design.id) ? [] : [design.id]));
+  const settled = new Set(settledDesigns(host));
+  const missing = host.designs().flatMap((design) => (settled.has(design.id) ? [] : [design.id]));
   if (missing.length > 0) {
     const original = host.designs().find((design) => design.shown)?.id ?? missing[0];
     await drapeDesigns(

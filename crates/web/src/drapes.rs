@@ -35,6 +35,8 @@ pub(crate) struct Drape {
     pub(crate) made: Vec<Made>,
     /// The mannequin it is draped on.
     pub(crate) body: Measurements,
+    /// The cloth was at rest. A design left before that is draped again for the line sheet.
+    pub(crate) settled: bool,
 }
 
 impl Drape {
