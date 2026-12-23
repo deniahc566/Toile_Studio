@@ -15,8 +15,8 @@
 use js_sys::Promise;
 use serde::Serialize;
 use toile_engine::{
-    DEFAULT_PRESET, FABRIC_TYPES, FabricMeasurements, FabricProperties, MeasuredValues,
-    MeasurementField, PRESETS, PieceId,
+    DEFAULT_PRESET, FABRIC_TYPES, FabricId, FabricMeasurements, FabricProperties, MeasuredValues,
+    MeasurementField, PRESETS,
 };
 use toile_render::{ClothPart, fabric_color};
 use toile_sim::gpu::GpuCloth;
@@ -24,6 +24,7 @@ use toile_sim::lab::Cantilever;
 use toile_sim::{CpuSolver, Fabric, SimParams};
 use wasm_bindgen::prelude::*;
 
+use crate::look::Worn;
 use crate::{ViewportCanvas, to_js};
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -220,11 +221,14 @@ pub fn default_fabric_preset() -> String {
     DEFAULT_PRESET.to_owned()
 }
 
-/// The color of a piece in the 3D view (linear): its fabric's color, or `None` (the palette's
-/// cloth color).
-pub(crate) fn piece_color(engine: &toile_engine::Engine, piece: PieceId) -> Option<[f32; 4]> {
-    let (_, color) = engine.piece_fabric(piece)?;
-    toile_engine::fabric::color_bytes(color?).map(fabric_color)
+/// The color of a fabric of the project in the 3D view (linear), or `None` (the palette's cloth
+/// color: a piece without a fabric).
+pub(crate) fn color_of(
+    engine: &toile_engine::Engine,
+    fabric: Option<FabricId>,
+) -> Option<[f32; 4]> {
+    let fabric = engine.fabrics().iter().find(|f| Some(f.id) == fabric)?;
+    toile_engine::fabric::color_bytes(&fabric.color).map(fabric_color)
 }
 
 /// The results of the GPU runs, read back.
@@ -242,8 +246,15 @@ struct LabResult {
 }
 
 impl ViewportCanvas {
-    /// Gives each piece of the cloth its fabric's color. Call it before each draw.
+    /// Gives each piece of the cloth its fabric's color, look, print and logos (v2 ticket 11).
+    /// Call it before each draw.
     pub(crate) fn update_cloth_colors(&mut self) {
+        self.dress_cloth(&[], self.placed.marks_cloth);
+    }
+
+    /// The same, with the fabric and the print that `worn` gives a piece (a colorway of a mockup,
+    /// v2 ticket 10) in place of its own. `mark`: the selected pieces are marked (v2 ticket 08).
+    pub(crate) fn dress_cloth(&mut self, worn: &[Worn], mark: bool) {
         let Some(setup) = self.sim.cloth_setup() else {
             return;
         };
@@ -253,11 +264,17 @@ impl ViewportCanvas {
             .iter()
             .map(|piece| ClothPart {
                 indices: piece.triangles.start * 3..piece.triangles.end * 3,
-                color: piece_color(&engine, piece.piece).unwrap_or(self.palette.cloth),
+                surface: crate::look::worn_surface(
+                    &engine,
+                    piece.piece,
+                    worn.iter().find(|w| w.piece == piece.piece),
+                ),
+                selected: mark && self.placed.is_selected(piece.piece),
             })
             .collect();
         drop(engine);
-        self.renderer.set_cloth_parts(&self.gpu.device, &parts);
+        self.renderer
+            .set_cloth_parts(&self.gpu.device, &parts, &self.palette);
     }
 }
 

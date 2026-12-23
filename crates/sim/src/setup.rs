@@ -39,6 +39,10 @@ use crate::sew::{
     ClothSeam, SEAM_START, SewnSide, closed_positions, measure, pair_sides, seam_stiffness,
 };
 
+/// Without the cloth collision, how much farther from the body a vertex rests for each layer of
+/// its piece, metres (v2 ticket 07): the gap that two layers of cloth keep when they collide.
+pub const LAYER_LIFT: f32 = CLOTH_GAP;
+
 /// The grid cell of [`ClothSetup::separate_layers`], metres: a vertex looks for the triangles of
 /// the lower layers within about this distance.
 const LAYER_CELL: f32 = 0.06;
@@ -431,13 +435,22 @@ impl ClothSetup {
         self
     }
 
-    /// Adds the body: the cloth collides with it and with its floor. First positions nearer to
+    /// Adds the body: the cloth collides with it and with its floor. Without the cloth collision,
+    /// each layer above 0 rests [`LAYER_LIFT`] farther from them, so that a piece that lies on
+    /// another one (a collar on a shirt) shows over it (v2 ticket 07). First positions nearer to
     /// them than their contact distance (a piece placed with offset 0, or turned into an arm)
     /// are moved out first, so that no vertex starts inside.
     ///
     /// Then, if the cloth collides with itself, the pieces of each layer are moved outside those
     /// of the lower layers where they lie on them (ticket 46, [`ClothSetup::separate_layers`]).
     pub fn with_body(mut self, body: Arc<Body>) -> ClothSetup {
+        if !self.collide {
+            for piece in self.pieces.iter().filter(|p| p.layer > 0) {
+                for &slot in &piece.slots {
+                    self.contacts[slot as usize].distance += piece.layer as f32 * LAYER_LIFT;
+                }
+            }
+        }
         for (x, contact) in self.positions.iter_mut().zip(&self.contacts) {
             *x = body.push_out(*x, contact.distance);
         }

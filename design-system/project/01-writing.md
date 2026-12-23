@@ -53,6 +53,9 @@ Industry terms are technical nouns in STE. Use these spellings and meanings only
 | avatar | The 3D body |
 | drape | The simulation that makes the fabric hang on the avatar |
 | colorway | One set of colors for a garment |
+| design | One garment in a project |
+| collection | The designs of one project |
+| line sheet | A page for buyers with each design and its colorways |
 | grading | Making the pattern in other sizes |
 | POM | Point of measure |
 | mesh edge length | The target length of the mesh edges on a piece, in mm |
@@ -137,6 +140,8 @@ The final glossary of ticket 39 (2026-12-17), with its sources in the ticket fil
 | open, save, import, export | mở, lưu, nhập, xuất |
 | delete, duplicate, select, drag | xoá, nhân bản, chọn, kéo |
 | sew, cut, mirror | may, cắt, lật đối xứng |
+
+**The user approved the added terms below on 2026-12-23** (all the tables up to v2 ticket 18), so they stay as they are. Where a table says that the user should review them, that is done. What the tables say about sources still holds: most terms have none, so change one if a pattern maker or a sample room uses another word. "Line sheet" stays "line sheet".
 
 ### Terms added during the work on ticket 39
 
@@ -242,9 +247,232 @@ No Vietnamese source was checked (no web access): the user should review them.
 | layer (of a piece in the cloth: "Layer", "Layer 1", "Change layer") | lớp ("Lớp", "Lớp 1", "Đổi lớp") | common word; unchecked (no source) |
 | cloth collision, to collide ("Collide cloth with cloth", "Change cloth collision") | va chạm vải, va chạm ("Va chạm vải với vải", "Đổi va chạm vải") | common word (physics); unchecked (no source) |
 
+### Terms added for v2 ticket 03: the home screen and the design editor (2026-12-20)
+
+No Vietnamese source was checked (no web access): the user should review them. "Chi tiết" stays the pattern piece, so a *detail* of a design (a collar, a sleeve, a pocket) is "bộ phận".
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| template (a garment to start a design from) | mẫu thiết kế | plain words; "mẫu" is a sample or a pattern in the trade |
+| detail (a collar, sleeve, pocket, ruffle that you add to a design) | bộ phận | plain words; not "chi tiết" (a pattern piece) |
+| print (a repeat pattern on a fabric), logo | hoạ tiết, logo | common words (QĐ 1989: "hoạ") |
+| uploads (your own pictures) | Tải lên | common word |
+| the library (the left bar of the design editor: Templates, Details, Fabrics, Prints, Avatar, Uploads) | thư viện | common word; not "Vải mẫu", which is the fabric library |
+| Home (the home screen) | Trang chủ | common word |
+| Advanced (the MVP's pattern editor) | Nâng cao | common word |
+| editor | trình chỉnh sửa | common word |
+| toolbar | thanh công cụ | common word |
+| design (a garment in a project), "Options: Design" | thiết kế, "Tuỳ chọn: Thiết kế" | common words |
+| T-shirt; blank pattern | áo thun; rập trống | common words (hydrashop.vn and shops: "áo thun") |
+| Soon | Sắp có | common words |
+| later version | phiên bản sau | common words |
+| ruffle, collar, sleeve, pocket | bèo, cổ áo, tay áo, túi | textbooks and shops |
+| colorway | phối màu | plain words; no source checked |
+| fabric look (the surface of a fabric) | bề mặt vải | plain words |
+| scale (of a print) | tỉ lệ | common word |
+| Show: 3D, Pattern, Both | Hiển thị: 3D, Rập, Cả hai | common words |
+
+### Terms added for v2 ticket 02: the avatar's body (2026-12-20)
+
+No Vietnamese source was checked (the measurement names of tailors' guides were not reached): the user should review them. The English follows CLO 3D's avatar editor in plain words.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| body (the kind of avatar body: female; male in ticket 16) | Giới tính: Nữ (Nam) | plain words; the user asked for "giới tính" |
+| neck, shoulder width, back length, arm length | vòng cổ, rộng vai, dài eo sau, dài tay | v2 ticket 01's terms |
+| under-bust, upper arm, thigh, crotch height | vòng chân ngực, vòng bắp tay, vòng đùi, chiều cao đáy | common words of tailoring; no source checked ("chiều cao đáy": from the crotch to the floor) |
+| More measurements | Thêm số đo | plain words |
+| Set by you (a detail that no longer follows the main measurements) | Đặt riêng | plain words (no "bạn": ticket 39's rules) |
+| On the avatar: 36.2 cm (what the generated body measures) | Trên manơcanh: 36,2 cm | plain words |
+| saved body, Save as my body | bộ số đo đã lưu, Lưu thành số đo của tôi | plain words |
+
+### Terms added for v2 ticket 05: details, necklines and sleeves (2026-12-22)
+
+No Vietnamese source was checked (the pages on these terms were not reached): the user should review them. A *detail* of a design stays "bộ phận" (not "chi tiết", the pattern piece).
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| neckline (the kind of attach point); round neck, V neck, boat neck, square neck | cổ áo; cổ tròn, cổ chữ V, cổ thuyền, cổ vuông | tailors' words ("cổ tim" is the V neck's other name); no source checked |
+| neckband (a rib band), facing | bo cổ, nẹp cổ | tailors' words; no source checked |
+| neck depth, neck width (half), neckband width, facing width | hạ cổ, rộng cổ (nửa), bản bo cổ, bản nẹp cổ | "hạ cổ" and "vào cổ" are the books' words (ticket 01's sources); the rest are plain words |
+| sleeve (the kind of attach point); sleeveless, cap sleeve, short sleeve, three-quarter sleeve, long sleeve, puff sleeve | tay áo; không tay, tay con, tay ngắn, tay lỡ, tay dài, tay phồng | tailors' and shops' words ("tay lỡ" is the three-quarter sleeve, "tay con" the cap sleeve); no source checked |
+| puff (how much the cap is gathered) | độ phồng | plain words |
+| eased (a seam whose sides differ by plan: the cap of a sleeve), stretched (a rib band shorter than its neckline) | nhún, kéo giãn | "nhún" is the sewing word for ease and gathers; no source checked |
+| planned ease | độ nhún theo kế hoạch | plain words |
+| hem, waist (the other kinds of attach point) | gấu, eo | common words ("lai" is the southern word for the hem: one word in the app) |
+| Remove (a detail), None | Bỏ, Không có | common words |
+| More (the toolbar menu with the options of a detail) | Thêm | common word |
+
+### Terms added for v2 ticket 16: the male body (2026-12-22)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| Male (the kind of avatar body) | Nam | plain word; pairs with "Nữ" (ticket 02) |
+| chest (a man's bust, the first girth of the male body) | vòng ngực | the same measurement as the women's "vòng ngực"; the English word follows the body |
+
+### Terms added for v2 ticket 06: the skirt (2026-12-22)
+
+The names of the Vietnamese method the skirt is drafted by (read in web search summaries; the pages themselves could not be opened). The others are plain words: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| A-line skirt | chân váy chữ A | thietkerap.com.vn ("thiết kế rập váy chữ A"), search summary |
+| waist of a skirt, waistband | lưng váy | plain words of pattern making; no source checked |
+| zip (the closure) | khoá kéo | the sewing sites of the search summaries write "dây kéo" (thietkerap.com.vn) and "khoá kéo"; "khoá kéo" is used |
+| elastic waist | lưng thun | common shop words; no source checked |
+| skirt length | dài váy | thietkerap.com.vn ("dài váy"), search summary |
+
+### Terms added for v2 ticket 06: the dress (2026-12-22)
+
+The tailor's words come from the notes of the template files; their sources were read in web search summaries only. The others are plain words: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| shift dress | đầm suông | common shop words; no source checked. "Đầm", as the sources write (thietkerap.com.vn), not "váy liền" |
+| bodice, skirt (the parts of a dress) | thân áo, thân váy | plain words of pattern making; no source checked |
+| bust dart, waist dart | pen ngực, pen eo | thietkerap.com.vn, search summary; "pen" is the app's word for a dart |
+| dart width | tô bản pen | thietkerap.com.vn ("tô bản pen ngực"), search summary |
+| bust point, bust point depth, distance between the bust points | đầu ngực, hạ ngực, dang ngực | tailors' words; no source checked |
+| waist depth, hip depth | hạ eo, hạ mông | thietkerap.com.vn, search summary |
+| hem width, hem flare | ngang gấu, phần xoè gấu | "gấu" is the app's word (the sources write "lai") |
+| waistband height | bản lưng | plain words of pattern making; no source checked |
+
+### Terms added for v2 ticket 07: the shirt and its collars (2026-12-22)
+
+Some words come from the notes of the template files; their sources were read in web search summaries only. The others are plain words: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| shirt | áo sơ mi | thietkerap.com.vn ("áo sơ mi"), search summary |
+| yoke | đô áo | dungpham1985.blogspot.com ("đô áo"), search summary |
+| placket, button overlap, front edge | nẹp, giao khuy, mép giao khuy | thietkerap.com.vn ("giao khuy", "nẹp"), search summary |
+| cuff | măng sét | badass.vn ("măng sét"), search summary |
+| collar stand, collar (leaf), shirt collar | chân cổ, lá cổ, cổ sơ mi | hocthietkefree.wordpress.com, vainghia.vn ("chân cổ", "lá cổ"), search summaries |
+| mandarin collar | cổ trụ | common shop word; no source checked |
+| Peter Pan collar | cổ lá sen | hoc247.net, vietjack.com ("bâu lá sen"), search summaries; "cổ" is the northern word for "bâu" |
+| topstitch (a seam that shows on the face) | diễu | ticket 17's term |
+
+### Terms added for v2 ticket 15: leaving the template (2026-12-22)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| Edit pattern (opens the design's pieces in the advanced editor) | Sửa rập | plain words; "rập" is the trade word for a pattern |
+| leave the template (a design keeps its pieces, not its options) | tách khỏi mẫu | plain words; not "thoát" (to leave a screen) |
+
+### Terms added for v2 ticket 14: how it is drafted (2026-12-22)
+
+No Vietnamese source was checked: the user should review them. "Cử động", "ngang ngực", "ngang vai", "hạ nách", "hạ cổ", "vào cổ", "hạ xuôi vai", "hạ nách tay" are the words that the sources of the template files use (most were read only in a search summary). The notes of the template files have their texts in `app/src/drafting/notes.ts`.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| How it is drafted; step, formula, value | Cách dựng rập; bước, công thức, giá trị | "dựng rập" is the trade's word for drafting a pattern; no source checked |
+| source, note, assumed | nguồn, ghi chú, giả định | "giả định" is the ticket's word |
+| Not checked: read only in a search summary | Chưa kiểm chứng: chỉ đọc trong bản tóm tắt tìm kiếm | plain words |
+| chest ease, hip ease; armhole depth; front neck depth, neck width | cử động ngực, cử động mông; hạ nách; hạ cổ trước, vào cổ | the template's sources |
+| across, down (a point) | ngang, dọc | plain words |
+| curve, handle (of a curve), direction | đường cong, tay nắm, hướng | as in the advanced editor |
+| shoulder line, armhole, side seam, hem, neckline | vai con, vòng nách, sườn, gấu, vòng cổ | tailors' words; no source checked |
+
+### Terms added for v2 ticket 17: trims (2026-12-22)
+
+No Vietnamese source was checked: the user should review them. English: "zipper" (the American word, as the rest of the catalog), "topstitch" for the thread that shows.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| trim (button, zipper, topstitch) | phụ liệu | the trade's word for what goes on a garment besides the fabric |
+| button, front buttons | cúc, hàng cúc trước | "cúc" (North), not "nút" |
+| zipper; visible, invisible | khoá kéo; lộ răng, giọt lệ | "giọt lệ" is the shop word for an invisible zipper |
+| topstitch, topstitched hems | đường diễu, diễu gấu | "diễu" is the tailors' word |
+| rows (of stitches), from edge | số đường, cách mép | plain words |
+| distance (between buttons) | khoảng cách | plain words; not "spacing" in English (STE: no -ing form) |
+| cap of the sleeve (back, front), underarm seam of the sleeve | đầu tay (sau, trước), sườn tay | tailors' words; no source checked |
+
+### Terms added for v2 ticket 10: mockup images and the 360° video (2026-12-22)
+
+No Vietnamese source was checked: the user should review them. "Mockup" stays "mockup" (the word that print shops and sellers use); "manơcanh" and "phối màu" are the app's words.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| mockup image | ảnh mockup | the English word as it is used in Vietnamese; no source checked |
+| ghost mannequin (the garment as worn, without the avatar) | manơcanh tàng hình | the photographers' effect, in plain words; no source checked |
+| background (of an image); white, theme color, transparent | nền; trắng, màu giao diện, trong suốt | common words |
+| front, back, side (a view) | mặt trước, mặt sau, mặt bên | common words |
+| 360° video, one turn | video xoay 360°, một vòng | common words |
+| frame (of a video) | khung hình | the common word for video |
+| Share, Download, Download zip | Chia sẻ, Tải xuống, Tải tệp zip | the words of iOS and of browsers |
+
+### Terms added for v2 ticket 12: the collection (2026-12-22)
+
+No Vietnamese source was checked: the user should review them. "Line sheet" stays "line sheet" (the word that brands and buyers use), as "mockup" does.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| design (one garment of a project) | thiết kế | the app's word since ticket 03 |
+| collection (the designs of a project) | bộ sưu tập | the common word of fashion |
+| line sheet | line sheet | the English word as it is used in Vietnamese; no source checked |
+| move left, move right (a design in the strip) | chuyển sang trái, chuyển sang phải | plain words |
+
 ## In the code
 
 - **A text for the person is never in a component or in Rust.** A component calls `t('key', values)` (`app/src/i18n/i18n.svelte.ts`); `@toile/ui` has its own few built-in texts (`ui/src/lib/i18n.ts`, "Close message") in the language of `ToileProvider`.
 - **The engine gives a key and values** (`toile_engine::message`): errors, undo labels and the names of values in a sentence. The app shows them with `engineText()`. A new key goes into the engine's list and into both catalogs (the tests fail otherwise).
 - **Plurals:** `{count|piece|pieces}` takes the first word when `count` is 1. Vietnamese has no plural forms and writes the word once.
 - **Numbers:** `num()`, `plain()`, `formatLength()` write a decimal comma in Vietnamese; the number fields take a comma and a point. Never use these for files.
+
+### Terms added for v2 ticket 08: edit on the 3D garment (2026-12-22)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| Body (the part of a garment without its details) | Thân | the trade word for the front and back pieces; no source checked |
+| Neckline; Sleeves; Hem; Waist | Cổ áo; Tay áo; Gấu; Eo | the words of the Details tab (ticket 05); "Eo" plain word |
+| Style (the detail on a part) | Kiểu | plain word |
+| {option} on the garment (the name of a handle) | {option} trên mẫu 3D | plain words; no source checked |
+
+
+### Terms added for v2 ticket 13: the tech pack (2026-12-22)
+
+No Vietnamese source was checked: the user should review them. "(?)" marks a term that is not sure.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| Tech pack | Tài liệu kỹ thuật | plain words; no source checked (?) |
+| Flats (the technical drawings) | Hình vẽ phẳng | plain words (?) |
+| Sample room | Phòng mẫu | trade word; no source checked |
+| Points of measure; Letter (of a point) | Vị trí đo; Ký hiệu | plain words |
+| Measurement chart | Bảng thông số | trade word; no source checked |
+| Chest, waist, hip, hem width | Ngang ngực, ngang eo, ngang mông, ngang gấu | trade words |
+| Shoulder width; Neck width; Neck drop | Rộng vai; Ngang cổ; Hạ cổ | trade words |
+| Armhole, straight | Vòng nách, đo thẳng | trade word and plain words |
+| Body length; Sleeve length; Skirt length | Dài áo; Dài tay; Dài váy | trade words |
+| Yoke height | Cao đô | "đô" for a yoke is a shop word (?) |
+| Upper sleeve width; Sleeve width at the hem | Rộng bắp tay; Rộng cửa tay | trade words (?) |
+| Cuff height and length; Waistband height | Bản măng sét, dài măng sét; Bản lưng | "bản" for the height of a band, trade word |
+| Collar stand; Collar leaf; Collar point | Chân cổ; Lá cổ; Đầu lá cổ | trade words (?) |
+| Elastic relaxed, elastic stretched | Thun để tự nhiên, thun kéo giãn | plain words |
+| Cutting line; Marker (the cutting layout) | Đường cắt; Sơ đồ cắt | trade words |
+| On the fold; Mirrored pair | Xếp đôi vải; Cặp đối xứng | trade words (?) |
+| Construction (notes) | Quy cách may | trade words; no source checked (?) |
+| Closed with buttons, not sewn | Cài cúc, không may | plain words |
+| Planned ease (of a seam) | Độ cầm định trước | "độ cầm" for ease in a seam (?) |
+| Stitch line (its length) | Đường diễu | the word of the trims (ticket 17) |
+| Ruffle included (in a length) | Tính cả bèo | plain words |
+| Ruffle seam; position of a pocket | Đường may bèo; vị trí túi | plain words; "bèo" from ticket 18 |
+
+### Terms added for v2 ticket 18: pockets, ruffles, pleats and slits (2026-12-22)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| side slit; slit length | xẻ tà hai bên; dài xẻ tà | the trade word; no source checked |
+| ruffle; ruffle neck; ruffle sleeve | bèo nhún; cổ bèo; tay bèo | the trade words; no source checked |
+| ruffle height; ruffle fullness | cao bèo; độ nhún | plain words |
+| patch pocket; in-seam pocket; chest pocket | túi đắp; túi sườn; túi ngực | the trade words; no source checked |
+| pocket mouth; pocket bag | miệng túi; lót túi | the trade words; no source checked |
+| knife pleat; box pleat; pleat depth; fold line | xếp ly một chiều; ly hộp; sâu ly; đường ly | the trade words; no source checked |

@@ -13,22 +13,33 @@ mod cloth_drag;
 mod cloth_wire;
 mod cloth_worker;
 mod cpu_cloth;
+mod design;
 mod document;
+mod drafting;
+mod drape_stills;
+mod drapes;
 mod export;
+mod export_trims;
 mod fabric;
 mod fit_map;
+mod garment;
 mod gpu;
+mod look;
 mod meshes;
+mod mockup;
 mod pattern_allowance;
 mod pattern_canvas;
 mod pattern_darts;
 mod pattern_edit;
+mod pattern_export;
 mod pattern_fold;
 mod pattern_marks;
 mod pattern_sew;
 mod pattern_tools;
 mod simulation;
 mod surface;
+mod tech_pack;
+mod trims;
 mod viewport_canvas;
 mod viewport_pieces;
 
@@ -42,6 +53,7 @@ use wasm_bindgen::prelude::*;
 pub use cloth_worker::ClothWorker;
 pub use gpu::Gpu;
 pub use meshes::{Meshes, SharedMeshes};
+pub use mockup::MockupRead;
 pub use pattern_canvas::PatternCanvas;
 pub use viewport_canvas::ViewportCanvas;
 
@@ -66,6 +78,13 @@ export type FabricId = number;
 
 /** A stable dart ID (ticket 47), from the same counter. */
 export type DartId = number;
+/** The ID of an image, a print, a logo or a colorway of the project (v2 ticket 11). */
+export type ImageId = number;
+export type PrintId = number;
+export type LogoId = number;
+export type ColorwayId = number;
+/** The ID of a trim (v2 ticket 17). */
+export type TrimId = number;
 
 /** A stable pleat ID (ticket 47), from the same counter. */
 export type PleatId = number;
@@ -195,9 +214,32 @@ export type Command =
   /** Take pieces off the avatar ("Remove from avatar"). */
   | { type: "unplacePieces"; pieces: PieceId[] }
   | { type: "setMannequin"; mannequin: Mannequin }
+  /** Keep a named body in the project (v2 ticket 02); a body of the same name is replaced. One undo step. */
+  | { type: "saveBody"; name: string; measurements: Mannequin }
+  /** Delete a body the project keeps. One undo step. */
+  | { type: "deleteBody"; name: string }
   /** Put pieces on a layer (ticket 46; 0 to 9): where pieces of the cloth overlap, a piece of a higher layer stays outside one of a lower layer. One undo step. */
   | { type: "setPieceLayer"; pieces: PieceId[]; layer: number }
   | { type: "setClothCollision"; on: boolean }
+  /** Add a design from a built-in template (v2 ticket 01; designTemplates()): its pieces and seams, placed on the avatar, with the template's fabric, drafted for `size` with `options` (the others: their defaults). The mannequin gets the size's measurements. One undo step. */
+  | { type: "addDesign"; template: string; size: DesignSize; options?: Record<string, OptionValue>; names: DesignNames }
+  /** Put a design on screen (v2 ticket 12): the 3D view, the cloth, the pattern view, the toolbar, the panels and the exports have this design. Not an undo step. */
+  | { type: "showDesign"; design: DesignId }
+  /** Copy a design after it (its pieces, seams, trims, logos, colorways and recipe) and show the copy. One undo step. */
+  | { type: "duplicateDesign"; design: DesignId }
+  | { type: "renameDesign"; design: DesignId; name: string }
+  /** Move a design to the place `to` (0: the first). One undo step. */
+  | { type: "moveDesign"; design: DesignId; to: number }
+  /** Delete a design with all that is its own. One undo step. */
+  | { type: "deleteDesign"; design: DesignId }
+  /** Draft a design for another size: its pieces and seams are made again; the mannequin gets the size. One undo step. */
+  | { type: "setDesignSize"; design: DesignId; size: DesignSize }
+  /** Set one option of a design (value null: the default): its pieces and seams are made again. One undo step. */
+  | { type: "setDesignOption"; design: DesignId; option: string; value?: OptionValue | null; names?: Record<string, string> }
+  /** Put a detail on an attach point of a design (v2 ticket 05; designDetails()): `detail` (an id) goes to `attach` (a kind: "neckline", "armhole") instead of the one there; null takes the detail off. The new detail has its options' defaults. The design's pieces and seams are made again; new pieces are named by `names` (a template key to a name in the language of the user). One undo step. */
+  | { type: "setDesignDetail"; design: DesignId; attach: string; detail?: string | null; names?: Record<string, string> }
+  /** Set one option of the detail on an attach point of a design (value null: its default). One undo step. */
+  | { type: "setDetailOption"; design: DesignId; attach: string; option: string; value?: OptionValue | null }
   /** The seam allowance of pieces, mm (ticket 07; 0 to 100, 0: none). One undo step. */
   | { type: "setAllowance"; pieces: PieceId[]; width: number }
   /** Give outline segments (by their start points) a seam allowance of their own, mm, or (width null) their piece's again. One undo step. */
@@ -212,6 +254,37 @@ export type Command =
   | { type: "deleteFabric"; fabric: FabricId }
   /** Add a fabric from the user's measurements (ticket 26), put on `pieces`. The values come from the measurements (see measureFabric()), the color from the fabric type. The fabric keeps the measurements. One undo step. */
   | { type: "addMeasuredFabric"; name: string; measurements: FabricMeasurements; thickness: number; friction: number; pieces?: PieceId[] }
+  /** Add an image (v2 ticket 11): a PNG or JPEG file (imageLimits()). `usage`: only add it ("none", the default), make a print of it on `pieces` ("print"), or a logo of it on each of `pieces` ("logo"). One undo step. */
+  | { type: "addImage"; name: string; bytes: Uint8Array; usage?: "none" | "print" | "logo"; pieces?: PieceId[] }
+  /** Delete an image with its prints (their pieces get no print) and logos. */
+  | { type: "deleteImage"; image: ImageId }
+  /** Make a print of an image and put it on `pieces`. */
+  | { type: "addPrint"; image: ImageId; pieces?: PieceId[] }
+  /** A print's name, repeat width (mm), angle from the grain (degrees, clockwise) and offset (mm: x along the weft, y along the warp). Ranges: imageLimits(). */
+  | { type: "editPrint"; print: PrintId; name: string; repeat: number; angle: number; offset: Point }
+  /** Put a print on pieces (null: no print). */
+  | { type: "setPiecePrint"; pieces: PieceId[]; print?: PrintId | null }
+  | { type: "deletePrint"; print: PrintId }
+  /** Put a logo of an image on each of `pieces`. */
+  | { type: "addLogo"; image: ImageId; pieces: PieceId[] }
+  /** A logo's place (mm from the top middle of its piece's bounding box: x right, y down), width (mm) and angle (degrees, clockwise). */
+  | { type: "setLogo"; logo: LogoId; x: number; y: number; width: number; angle: number }
+  | { type: "deleteLogos"; logos: LogoId[] }
+  /** Add a colorway, a copy of the pieces' look, active (the first time, the current look is also colorway 1). `name`: the default name without a number ("Colorway"). */
+  | { type: "addColorway"; name: string }
+  | { type: "renameColorway"; colorway: ColorwayId; name: string }
+  /** Make a colorway active: the pieces get its fabrics and prints. */
+  | { type: "setColorway"; colorway: ColorwayId }
+  /** Delete a colorway; if it is active, its neighbor becomes active. */
+  | { type: "deleteColorway"; colorway: ColorwayId }
+  /** Add a trim on edges of pieces (v2 ticket 17): buttons, a zipper or topstitch. color null: the color that goes with the fabric. A trim does not detach a design. One undo step. */
+  | { type: "addTrim"; places: EdgeSpan[]; spec: TrimSpec; color?: string | null }
+  /** New values and a color for a trim (its kind stays). One undo step. */
+  | { type: "setTrim"; trim: TrimId; spec: TrimSpec; color?: string | null }
+  /** Delete trims; one that the design's template declares stays off. */
+  | { type: "deleteTrims"; trims: TrimId[] }
+  /** Turn a trim that the design's template or details declare (`key`) on or off. */
+  | { type: "setDesignTrim"; design: DesignId; key: string; on: boolean }
   /** A drag: the next edits are live, and commitGesture makes them one undo step. cancelGesture puts the project back. */
   | { type: "beginGesture" }
   | { type: "commitGesture" }
@@ -244,14 +317,149 @@ export interface ProjectSnapshot {
   mannequin: Mannequin;
   /** Whether the cloth collides with itself and its other pieces (ticket 46; on by default). */
   clothCollision: boolean;
+  /** The designs (v2 ticket 01), in the order they were made. */
+  designs: DesignSnapshot[];
+  /** The bodies the project keeps (v2 ticket 02), in the order saved. */
+  bodies: SavedBody[];
+  /** The uploaded images (v2 ticket 11), in the order they were added, and their size together, bytes. */
+  images: ImageSnapshot[];
+  imageBytes: number;
+  /** The prints and logos (v2 ticket 11), in the order they were added. */
+  prints: PrintSnapshot[];
+  logos: LogoSnapshot[];
+  /** The colorways (v2 ticket 11): none, or one is active. */
+  colorways: ColorwaySnapshot[];
+  /** The trims (v2 ticket 17), in the order they were made. */
+  trims: TrimSnapshot[];
 }
 
-/** The mannequin's measurements, cm (ticket 44; toile_avatar::Measurements). Ranges: mannequinRanges(). */
+/** The values of a trim (v2 ticket 17), mm. */
+export type TrimSpec =
+  /** A row of round buttons: `size` across, from `first` to `last` mm from the ends of each edge, `offset` mm into the piece. */
+  | { kind: "buttons"; size: number; row: { count: number } | { spacing: number }; first: number; last: number; offset: number }
+  /** A zipper from the top of each edge, `length` mm down (or the whole edge if it is shorter). */
+  | { kind: "zip"; length: number; invisible: boolean }
+  /** One or two rows of stitches, the first `offset` mm into the piece. */
+  | { kind: "topstitch"; offset: number; rows: number };
+
+/** A trim of the project (v2 ticket 17). */
+export interface TrimSnapshot {
+  id: TrimId;
+  spec: TrimSpec;
+  /** The color the user set, or null. */
+  color: string | null;
+  /** The color it shows. */
+  shownColor: string;
+  /** The key that the design's template gives it, or null for a trim the user added. */
+  key: string | null;
+  pieces: PieceId[];
+  /** Buttons: how many; zipper: how many; topstitch: rows. */
+  count: number;
+}
+
+/** An uploaded image (v2 ticket 11). Its file: Engine.imageBytes(id). */
+export interface ImageSnapshot {
+  id: ImageId;
+  name: string;
+  format: "png" | "jpeg";
+  /** Px. */
+  width: number;
+  height: number;
+  /** The size of the file. */
+  bytes: number;
+  /** The prints and logos that show it. */
+  prints: PrintId[];
+  logos: LogoId[];
+}
+
+/** A print (v2 ticket 11): an image that repeats along the grain. */
+export interface PrintSnapshot {
+  id: PrintId;
+  name: string;
+  image: ImageId;
+  /** The width and height of one repeat, mm (the height keeps the image's proportions). */
+  repeat: number;
+  repeatHeight: number;
+  /** Degrees from the grain, clockwise, in (-180, 180]. */
+  angle: number;
+  /** Mm: x along the weft, y along the warp. */
+  offset: Point;
+  /** The pieces that have it, in drawing order. */
+  pieces: PieceId[];
+}
+
+/** A logo on a piece (v2 ticket 11). */
+export interface LogoSnapshot {
+  id: LogoId;
+  piece: PieceId;
+  image: ImageId;
+  /** Its middle, mm right of (x) and below (y) the top middle of the piece's bounding box. */
+  x: number;
+  y: number;
+  /** Mm; the height keeps the image's proportions. */
+  width: number;
+  height: number;
+  /** Degrees, clockwise, in (-180, 180]. */
+  angle: number;
+}
+
+/** A colorway (v2 ticket 11): a fabric and a print for each piece. */
+export interface ColorwaySnapshot {
+  id: ColorwayId;
+  name: string;
+  active: boolean;
+  pieces: { piece: PieceId; fabric?: FabricId; print?: PrintId }[];
+}
+
+/** The limits of images, prints and logos (v2 ticket 11): imageLimits(). Sizes in bytes, lengths in mm. */
+export interface ImageLimits {
+  maxImageBytes: number;
+  maxProjectBytes: number;
+  maxSide: number;
+  repeat: [number, number];
+  offset: [number, number];
+  logoWidth: [number, number];
+  logoPosition: [number, number];
+}
+
+/** The kind of body (v2 tickets 02 and 16). The male body has no under-bust (its value is not a measurement). */
+export type BodyKind = "female" | "male";
+
+/** The name of a measurement of the body. */
+export type MeasurementName = "height" | "bust" | "waist" | "hip" | "neck" | "shoulder" | "backLength" | "armLength" | "underBust" | "upperArm" | "thigh" | "crotchHeight";
+
+/** The mannequin's measurements, cm (ticket 44, v2 tickets 01 and 02; toile_avatar::Measurements): the main ones (height, bust, waist, hip) and the details. The body follows all of them. Ranges: mannequinRanges(); for one body: bodyRanges(). */
 export interface Mannequin {
+  /** Missing in a command: female. */
+  kind?: BodyKind;
   height: number;
   bust: number;
   waist: number;
   hip: number;
+  /** Around the base of the neck. */
+  neck: number;
+  /** Straight across the back from one shoulder point to the other. */
+  shoulder: number;
+  /** Down the back from the base of the neck to the waist. */
+  backLength: number;
+  /** From the shoulder point over the elbow to the wrist. */
+  armLength: number;
+  /** Around the chest just under the bust (v2 ticket 02). */
+  underBust: number;
+  /** Around the upper arm, half way to the elbow. */
+  upperArm: number;
+  /** Around one thigh, just under the crotch. */
+  thigh: number;
+  /** From the crotch to the floor. */
+  crotchHeight: number;
+  /** The details that the user set: they stay when a main measurement changes (missing: none). */
+  set?: MeasurementName[];
+}
+
+/** A body that the project keeps ("Save as my body", v2 ticket 02). */
+export interface SavedBody {
+  name: string;
+  measurements: Mannequin;
 }
 
 /** A fabric of the project (ticket 18). */
@@ -306,6 +514,8 @@ export interface PieceSnapshot {
   pleats: PleatSnapshot[];
   /** Its layer in the cloth (ticket 46): 0 to 9, 0 by default. */
   layer: number;
+  /** Its print (v2 ticket 11), or null. */
+  print: PrintId | null;
 }
 
 /** A dart (ticket 47): three outline points in a row (its legs meet at the apex) and its numbers, mm and degrees. Its edge runs from the outline point before the dart to the point after it. */
@@ -436,6 +646,8 @@ pub struct Engine {
     pub(crate) core: Rc<RefCell<toile_engine::Engine>>,
     /// The meshes of the pieces (derived data, see `meshes.rs`), shared with the canvases.
     pub(crate) meshes: SharedMeshes,
+    /// The drape of each design (v2 ticket 12, `drapes.rs`), shared with the canvases.
+    pub(crate) drapes: drapes::SharedDrapes,
 }
 
 #[wasm_bindgen]
@@ -461,13 +673,54 @@ impl Engine {
     ) -> Result<JsValue, JsValue> {
         let command: Command = serde_wasm_bindgen::from_value(command)
             .map_err(|e| JsError::new(&format!("The engine cannot read the command: {e}")))?;
+        // Another project: its designs have no drape yet (v2 ticket 12).
+        let replaces = matches!(command, Command::NewProject { .. });
         let snapshot = self
             .core
             .borrow_mut()
             .apply(command)
             .map_err(|e| message_error(&e.message()))?;
+        if replaces {
+            self.drapes.borrow_mut().clear();
+        }
         Ok(to_js(&snapshot)?)
     }
+}
+
+#[wasm_bindgen]
+impl Engine {
+    /// The file of an image of the project (v2 ticket 11), as it is (PNG or JPEG), or `undefined`.
+    #[wasm_bindgen(js_name = imageBytes)]
+    pub fn image_bytes(&self, id: f64) -> Option<Vec<u8>> {
+        let core = self.core.borrow();
+        let image = core.image(toile_engine::ImageId(id as u64))?;
+        Some(image.data.as_slice().to_vec())
+    }
+}
+
+/// The limits of images, prints and logos (v2 ticket 11).
+#[wasm_bindgen(js_name = imageLimits, unchecked_return_type = "ImageLimits")]
+pub fn image_limits() -> Result<JsValue, JsError> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Limits {
+        max_image_bytes: usize,
+        max_project_bytes: usize,
+        max_side: u32,
+        repeat: (f64, f64),
+        offset: (f64, f64),
+        logo_width: (f64, f64),
+        logo_position: (f64, f64),
+    }
+    to_js(&Limits {
+        max_image_bytes: toile_engine::MAX_IMAGE_BYTES,
+        max_project_bytes: toile_engine::MAX_PROJECT_IMAGE_BYTES,
+        max_side: toile_engine::MAX_IMAGE_SIDE,
+        repeat: toile_engine::REPEAT_RANGE,
+        offset: toile_engine::OFFSET_RANGE,
+        logo_width: toile_engine::LOGO_WIDTH_RANGE,
+        logo_position: toile_engine::LOGO_POSITION_RANGE,
+    })
 }
 
 /// An `Error` with a message for the user (ticket 39): `key` and `values` for the app's catalogs;

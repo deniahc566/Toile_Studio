@@ -9,8 +9,16 @@ import { setTheme } from './browser-test-window.mjs';
 
 const RECT = [[-80, -60], [80, -60], [80, 60], [-80, 60]];
 
+/** The tasks of the page's main thread in a trace ('toplevel'): how many, and the longest one's CPU time and time on the clock, ms. */
+function mainThreadTasks(events) {
+  const mains = new Set(events.filter((e) => e.name === 'thread_name' && e.args.name === 'CrRendererMain').map((e) => `${e.pid}:${e.tid}`));
+  const tasks = events.filter((e) => e.ph === 'X' && e.tdur !== undefined && mains.has(`${e.pid}:${e.tid}`));
+  const most = (key) => tasks.reduce((max, e) => Math.max(max, e[key]), 0) / 1000;
+  return { cpu: most('tdur'), wall: most('dur'), count: tasks.length };
+}
+
 export async function meshChecks(h) {
-  const { check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe } = h;
+  const { check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, afterFrames } = h;
 
   /** A new project with RECT, the Select tool, the piece selected. */
   async function openRect() {
@@ -203,40 +211,43 @@ export async function meshChecks(h) {
     await page.keyboard.press('m');
     const coarse = await meshCounts(page);
 
-    // A timer on the main thread every 10 ms (its longest gap), and the long tasks of the main
-    // thread, while the worker meshes.
+    // A timer on the main thread every 10 ms (its longest gap), and the CPU time of each task of the
+    // main thread, while the worker meshes. Not the time on the clock (the long tasks): that counts
+    // the wait for the GPU too, which is a program on the CPU here. On a slow machine a scroll or a
+    // change of the page waited 300 to 750 ms for its last frame (WaitForCommitCompletion) while
+    // the page itself worked for 3 ms.
+    const field = page.getByRole('spinbutton', { name: 'Mesh edge length', exact: true });
+    await field.fill('5');
     await page.evaluate(() => {
-      window.__gaps = { last: performance.now(), max: 0, ticks: 0, task: 0 };
+      window.__gaps = { last: performance.now(), max: 0, ticks: 0 };
       window.__timer = setInterval(() => {
         const now = performance.now();
         window.__gaps.max = Math.max(window.__gaps.max, now - window.__gaps.last);
         window.__gaps.last = now;
         window.__gaps.ticks += 1;
       }, 10);
-      window.__tasks = new PerformanceObserver((list) => {
-        for (const entry of list.getEntries()) window.__gaps.task = Math.max(window.__gaps.task, entry.duration);
-      });
-      window.__tasks.observe({ type: 'longtask' });
     });
+    const browser = context.browser();
+    await browser.startTracing(page, { categories: ['toplevel'] });
     const start = Date.now();
-    await page.getByRole('spinbutton', { name: 'Mesh edge length', exact: true }).fill('5');
-    await page.keyboard.press('Enter');
+    await field.press('Enter');
     const fine = await meshCounts(page, { unlike: coarse.text });
     const took = Date.now() - start;
-    const { max: gap, ticks, task } = await page.evaluate(() => {
+    await afterFrames(page); // the frame that draws the mesh
+    const { max: gap, ticks } = await page.evaluate(() => {
       clearInterval(window.__timer);
-      window.__tasks.disconnect();
       return window.__gaps;
     });
+    const { cpu, wall, count } = mainThreadTasks(JSON.parse((await browser.stopTracing()).toString()).traceEvents);
     console.log(
       `      ${(x1 - x0) / 1000} m × ${(y1 - y0) / 1000} m at 5 mm: ${fine.text} in ${took} ms; ` +
-        `timer: ${ticks} ticks, longest gap ${gap.toFixed(0)} ms; longest task ${task.toFixed(0)} ms`,
+        `timer: ${ticks} ticks, longest gap ${gap.toFixed(0)} ms; ${count} tasks, the longest works ${cpu.toFixed(0)} ms (${wall.toFixed(0)} ms with waits)`,
     );
+    assert.ok(count > 20, `the trace has the main thread's tasks (${count})`);
     assert.ok(fine.vertices > 10_000, fine.text);
     // The page takes the mesh (2 MB) and draws 150 000 lines on the main thread (about 30 ms);
-    // the meshing itself (120 ms or more in wasm) is in the worker. The timer gap also counts the
-    // time that a busy machine gives to other programs, so the long tasks are the measure.
-    assert.ok(task < 150, `a task blocked the main thread for ${task.toFixed(0)} ms`);
+    // the meshing itself (120 ms or more in wasm) is in the worker.
+    assert.ok(cpu < 100, `a task worked on the main thread for ${cpu.toFixed(0)} ms`);
     assert.ok(gap < took, `the timer did not run while the worker meshed (${gap.toFixed(0)} ms gap)`);
     await shot(page, 'mesh-large');
     assert.deepEqual(problems, []);

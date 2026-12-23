@@ -1,0 +1,101 @@
+{
+  "format": "toile-template",
+  "formatVersion": 1,
+  "id": "shirt",
+  "version": 1,
+  "fabric": "cotton-poplin",
+  "sources": {
+    "thuvientrithuc": {"title": "Học cắt may cơ bản: áo tay căn bản, nách cong, không ben, cổ tròn", "url": "https://thuvientrithuc.wordpress.com/2011/08/11/h%E1%BB%8Dc-c%E1%BA%AFt-may-c%C6%A1-b%E1%BA%A3n-ao-tay-can-b%E1%BA%A3n-nach-cong-khong-ben-c%E1%BB%95-tron/", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"},
+    "binhthuy": {"title": "Học cắt may cơ bản: áo tay căn bản, nách cong, không ben, cổ tròn (Công đoàn giáo dục Bình Thủy)", "url": "http://congdoangiaoduc.binhthuy.vn/index.php?language=vi&nv=news&op=Nu-cong-gia-chanh%2FHoc-cat-may-co-ban-ao-tay-can-ban-nach-cong-khong-ben-co-tron-39", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"},
+    "maioanh": {"title": "May áo căn bản không bành, cổ tròn", "url": "https://maioanh.blogspot.com/2010/10/may-ao-can-ban-khong-banh-co-tron.html", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"},
+    "xuongmaychipi": {"title": "Rập may áo thun nam nữ", "url": "https://xuongmaychipi.com/rap-may-ao-thun-nam-nu/", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"},
+    "thietkerap": {"title": "Áo tay ráp căn bản không pince", "url": "https://thietkerap.com.vn/ao-tay-rap-can-ban-khong-pince/", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"},
+    "toanTranShirtFront": {"title": "Thiết kế rập áo sơ mi nữ căn bản (thân trước)", "url": "https://thietkerap.com.vn/thiet-ke-rap-ao-so-mi-nu-can-ban-than-truoc/", "reached": "2026-12-22: read in a web search summary; the page itself was not opened", "by": "Thiết kế rập Toán Trần"},
+    "toanTranShirt": {"title": "Thiết kế áo sơ mi nữ căn bản", "url": "https://thietkerap.com.vn/bai-7-thiet-ke-ao-nu-can-ban/", "reached": "2026-12-22: read in a web search summary; the page itself was not opened", "by": "Thiết kế rập Toán Trần"},
+    "vestNguyen": {"title": "Công thức thiết kế áo sơ mi nữ 4 chiết", "url": "http://vestnguyen.com/cong-thuc-thiet-ke-ao-so-mi-nu-4-chiet.html", "reached": "2026-12-22: read in a web search summary; the page itself was not opened"},
+    "chipiShirt": {"title": "Cách thiết kế rập may áo sơ mi nam căn bản", "url": "https://xuongmaychipi.com/rap-may-ao-so-mi-nam/", "reached": "2026-12-22: read in a web search summary; the page itself was not opened"},
+    "dungShirt": {"title": "Phương pháp thiết kế áo sơ mi nam", "url": "http://dungpham1985.blogspot.com/2013/09/phuong-phap-thiet-ke-ao-so-mi-nam.html", "reached": "2026-12-22: read in a web search summary; the page itself was not opened", "by": "Phạm Thị Mỹ Dung"},
+    "shirtBook": {"title": "Giáo trình phương pháp thiết kế áo sơ mi nam", "url": "https://thuvientailieu.org/giao-trinh-phuong-phap-thiet-ke-ao-so-mi-nam-14987/", "reached": "2026-12-22: read in a web search summary; the page itself was not opened"}
+  },
+  "measurements": ["bust", "hip", "neck", "shoulder", "backLength"],
+  "options": [
+    {"name": "fit", "choices": ["fitted", "regular", "loose"], "default": "regular"},
+    {"name": "length", "min": 50, "max": 85, "default": "backLength + 26", "handle": {"edge": "front.hem"}},
+    {"name": "yoke", "choices": ["yoke", "none"], "default": "yoke"}
+  ],
+  "values": [
+    {"name": "chestEase", "value": {"by": "fit", "fitted": {"value": 1, "source": {"ref": "assumed", "note": "less than the source's 2 cm"}}, "regular": {"value": 2, "source": {"ref": "toanTranShirt", "note": "ngang ngực = 1/4 vòng ngực + 2"}}, "loose": {"value": 4, "source": {"ref": "assumed", "note": "more than the source's 2 cm"}}}, "source": {"ref": "toanTranShirt", "note": "cử động"}},
+    {"name": "chestWidth", "value": "bust / 4 + chestEase", "source": {"ref": "toanTranShirt", "note": "ngang ngực = 1/4 vòng ngực + cử động"}},
+    {"name": "armholeEase", "value": {"by": "fit", "fitted": 0, "regular": 1, "loose": 2}, "source": {"ref": "assumed", "note": "hạ nách: a little lower for a looser fit (chipiShirt adds 0 to 3 cm)"}},
+    {"name": "armholeDepth", "value": "bust / 4 + armholeEase", "source": {"ref": "chipiShirt", "note": "hạ nách = Vn/4 + 0 đến 3 cm"}},
+    {"name": "neckOpening", "value": 1, "source": {"ref": "assumed", "note": "a little room under the collar"}},
+    {"name": "neckWidth", "value": "neck / 6 + neckOpening", "source": {"ref": "toanTranShirt", "note": "vào cổ = 1/6 vòng cổ, + neckOpening"}},
+    {"name": "neckDrop", "value": 0.5, "source": {"ref": "assumed", "note": "the front neck a little lower than the book's"}},
+    {"name": "frontNeckDepth", "value": "neckWidth + 0.5 + neckDrop", "source": {"ref": "vestNguyen", "note": "hạ cổ = vào cổ + 0,5, + neckDrop"}},
+    {"name": "backNeckDepth", "value": 1.5, "source": {"ref": "assumed", "note": "hạ cổ sau of a shirt"}},
+    {"name": "shoulderHalf", "value": "shoulder / 2", "source": {"ref": "maioanh", "note": "ngang vai = Rv/2"}},
+    {"name": "shoulderDrop", "value": "shoulder / 10 + 0.5", "source": {"ref": "toanTranShirt", "note": "hạ xuôi vai = 1/10 vai + 0,5 cm"}},
+    {"name": "armholeScoop", "value": 1, "source": {"ref": "assumed", "note": "the armhole 1 cm in from the straight line"}},
+    {"name": "hipEase", "value": {"by": "fit", "fitted": {"value": 2, "source": {"ref": "thietkerap", "note": "Vm/4 + 2–3"}}, "regular": {"value": 3, "source": {"ref": "thietkerap", "note": "Vm/4 + 2–3"}}, "loose": {"value": 3, "source": {"ref": "assumed", "note": "the book's largest"}}}, "source": {"ref": "thietkerap", "note": "cử động mông"}},
+    {"name": "hemWidth", "value": "max(chestWidth, hip / 4 + hipEase)", "source": {"ref": "thietkerap", "note": "ngang mông = Vm/4 + 2–3; never narrower than the chest (assumed)"}},
+    {"name": "hemRise", "value": 3, "source": {"ref": "assumed", "note": "the shirt tail: the hem rises at the side"}},
+    {"name": "overlap", "value": 1.5, "source": {"ref": "toanTranShirtFront", "note": "giao khuy: the front edge is 1,5 cm past the center front"}},
+    {"name": "placketWidth", "value": 3, "source": {"ref": "toanTranShirtFront", "note": "nẹp 3 cm"}},
+    {"name": "yokeHeight", "value": "shoulder / 4 + 2.5", "source": {"ref": "dungShirt", "note": "cao đô = 1/4 vai + 2 đến 3 cm"}},
+    {"name": "yokeRatio", "value": "clamp((yokeHeight - shoulderDrop) / (armholeDepth - shoulderDrop), 0.3, 0.65)", "source": {"ref": "assumed", "note": "the yoke line on the armhole: a fraction from the shoulder point to the underarm"}},
+    {"name": "shoulderAngle", "value": "angle(S.x - N.x, S.y - N.y)", "source": {"ref": "assumed", "note": "the shoulder line's direction"}},
+    {"name": "armholeChord", "value": "angle(U.x - S.x, U.y - S.y)", "source": {"ref": "assumed", "note": "the direction from the shoulder point to the underarm point"}},
+    {"name": "capHeight", "value": "bust / 10 + 2.5", "source": {"ref": "shirtBook", "note": "hạ nách tay = 1/10 vòng ngực + 2 đến 3 cm"}},
+    {"name": "capTrim", "value": 0.3, "source": {"ref": "assumed", "note": "keeps the cap's ease under 1 cm with the curves here"}},
+    {"name": "capDiagonal", "value": "(front.armhole + back.armhole) / 2 - capTrim", "source": {"ref": "xuongmaychipi", "note": "AB = (vòng nách sau + vòng nách trước) / 2, − capTrim"}},
+    {"name": "sleeveHalfWidth", "value": "sqrt(capDiagonal * capDiagonal - capHeight * capHeight)", "source": {"ref": "xuongmaychipi", "note": "B on the cap-height line, AB long"}}
+  ],
+  "points": [
+    {"name": "N", "x": "neckWidth", "y": 0, "source": {"ref": "toanTranShirt", "note": "the neck point on the top line"}},
+    {"name": "S", "x": "shoulderHalf", "y": "shoulderDrop", "source": {"ref": "toanTranShirt", "note": "ngang vai, hạ xuôi vai"}},
+    {"name": "U", "x": "chestWidth", "y": "armholeDepth", "source": {"ref": "toanTranShirt", "note": "ngang ngực on the line of hạ nách"}},
+    {"name": "G", "x": "S.x + yokeRatio * (U.x - S.x) - armholeScoop * (U.y - S.y) / hypot(U.x - S.x, U.y - S.y)", "y": "S.y + yokeRatio * (U.y - S.y) + armholeScoop * (U.x - S.x) / hypot(U.x - S.x, U.y - S.y)", "source": {"ref": "assumed", "note": "the armhole in from the straight line; the yoke line meets the armhole here"}},
+    {"name": "Hs", "x": "hemWidth", "y": "length - hemRise", "source": {"ref": "thietkerap", "note": "ngang mông at the hem, higher at the side"}},
+    {"name": "Hc", "x": 0, "y": "length", "source": {"ref": "thuvientrithuc", "note": "dài áo on the center line"}},
+    {"name": "Cb", "x": 0, "y": "backNeckDepth", "source": {"ref": "assumed", "note": "the back neck on the center line"}},
+    {"name": "Cf", "x": 0, "y": "frontNeckDepth", "source": {"ref": "vestNguyen", "note": "hạ cổ trước on the center front"}},
+    {"name": "He", "x": "-overlap", "y": "length", "source": {"ref": "toanTranShirtFront", "note": "the front edge (giao khuy) at the hem"}},
+    {"name": "Eo", "x": "-overlap", "y": "frontNeckDepth", "source": {"ref": "toanTranShirtFront", "note": "the front edge at the neck"}},
+    {"name": "Yc", "x": 0, "y": "G.y", "source": {"ref": "assumed", "note": "the yoke line on the center back"}},
+    {"name": "T", "x": 0, "y": 0, "source": {"ref": "xuongmaychipi", "note": "A, the top of the sleeve"}},
+    {"name": "Er", "x": "sleeveHalfWidth", "y": "capHeight", "source": {"ref": "xuongmaychipi", "note": "B, the underarm point"}},
+    {"name": "El", "x": "-sleeveHalfWidth", "y": "capHeight", "source": {"ref": "xuongmaychipi", "note": "B on the other side"}}
+  ],
+  "pieces": [
+    {"key": "front", "source": {"ref": "toanTranShirtFront", "note": "a front with its button overlap; the placket is folded back along the front edge"}, "outline": ["N", {"point": "S", "curve": {"start": "shoulderAngle + 90", "end": "armholeChord", "source": {"ref": "assumed", "note": "at a right angle to the shoulder"}}}, {"point": "G", "curve": {"start": "armholeChord", "end": 0, "source": {"ref": "assumed", "note": "at a right angle to the side"}}}, "U", {"point": "Hs", "curve": {"start": 150, "end": 180, "source": {"ref": "assumed", "note": "a curved hem, level at the center"}}}, "Hc", "He", "Eo", {"point": "Cf", "curve": {"start": 0, "end": "shoulderAngle - 90", "source": {"ref": "assumed", "note": "at right angles to the center line and to the shoulder"}}}], "edges": {"shoulder": ["N", "S"], "armhole": ["S", "U"], "side": ["U", "Hs"], "hem": ["Hs", "He"], "opening": ["He", "Eo"], "placketNeck": ["Eo", "Cf"], "neckline": ["Cf", "N"]}, "allowance": 1, "edgeAllowances": {"hem": 1.5, "opening": "placketWidth + 1"}, "copies": [{"key": "frontLeft", "placement": {"point": "torso-front", "shift": ["(hemWidth + overlap) / 2", 0]}}, {"key": "frontRight", "mirror": true, "placement": {"point": "torso-front", "shift": ["-(hemWidth + overlap) / 2", 0]}}]},
+    {"key": "back", "when": {"yoke": "none"}, "source": {"ref": "toanTranShirt", "note": "the back piece, cut on the fold"}, "outline": ["N", {"point": "S", "curve": {"start": "shoulderAngle + 90", "end": "armholeChord", "source": {"ref": "assumed", "note": "at a right angle to the shoulder"}}}, {"point": "G", "curve": {"start": "armholeChord", "end": 0, "source": {"ref": "assumed", "note": "at a right angle to the side"}}}, "U", {"point": "Hs", "curve": {"start": 150, "end": 180, "source": {"ref": "assumed", "note": "a curved hem, level at the center"}}}, "Hc", {"point": "Cb", "curve": {"start": 0, "end": "shoulderAngle - 90", "source": {"ref": "assumed", "note": "at right angles to the fold and to the shoulder"}}}], "edges": {"shoulder": ["N", "S"], "armhole": ["S", "U"], "side": ["U", "Hs"], "hem": ["Hs", "Hc"], "neckline": ["Cb", "N"]}, "fold": ["Hc", "Cb"], "allowance": 1, "edgeAllowances": {"hem": 1.5}, "placement": {"point": "torso-back"}},
+    {"key": "backYoke", "when": {"yoke": "yoke"}, "cut": 2, "source": {"ref": "dungShirt", "note": "đô áo: the top of the back, cut on the fold, two times (the yoke and its lining)"}, "outline": ["N", {"point": "S", "curve": {"start": "shoulderAngle + 90", "end": "armholeChord", "source": {"ref": "assumed", "note": "at a right angle to the shoulder"}}}, "G", "Yc", {"point": "Cb", "curve": {"start": 0, "end": "shoulderAngle - 90", "source": {"ref": "assumed", "note": "at right angles to the fold and to the shoulder"}}}], "edges": {"shoulder": ["N", "S"], "armhole": ["S", "G"], "join": ["G", "Yc"], "neckline": ["Cb", "N"]}, "fold": ["Yc", "Cb"], "allowance": 1, "placement": {"point": "torso-back", "shift": [0, "length / 2 - G.y / 2"]}},
+    {"key": "backLower", "when": {"yoke": "yoke"}, "source": {"ref": "dungShirt", "note": "the back under the yoke, cut on the fold"}, "outline": ["Yc", {"point": "G", "curve": {"start": "armholeChord", "end": 0, "source": {"ref": "assumed", "note": "at a right angle to the side"}}}, "U", {"point": "Hs", "curve": {"start": 150, "end": 180, "source": {"ref": "assumed", "note": "a curved hem, level at the center"}}}, "Hc"], "edges": {"join": ["Yc", "G"], "armhole": ["G", "U"], "side": ["U", "Hs"], "hem": ["Hs", "Hc"]}, "fold": ["Hc", "Yc"], "allowance": 1, "edgeAllowances": {"hem": 1.5}, "placement": {"point": "torso-back", "shift": [0, "-G.y / 2"]}}
+  ],
+  "seams": [
+    {"a": "front.shoulder", "b": {"edge": "back.shoulder", "mirrored": true}},
+    {"a": {"edge": "front.shoulder", "mirrored": true}, "b": "back.shoulder"},
+    {"a": "front.side", "b": {"edge": "back.side", "mirrored": true}},
+    {"a": {"edge": "front.side", "mirrored": true}, "b": "back.side"},
+    {"a": "front.opening", "b": {"edge": "front.opening", "mirrored": true}, "closure": true},
+    {"a": "backYoke.join", "b": {"edge": "backLower.join", "reverse": true}}
+  ],
+  "splits": [
+    {"when": {"yoke": "yoke"}, "edge": "back.neckline", "parts": ["backYoke.neckline"]},
+    {"when": {"yoke": "yoke"}, "edge": "back.shoulder", "parts": ["backYoke.shoulder"]},
+    {"when": {"yoke": "yoke"}, "edge": "back.armhole", "parts": ["backYoke.armhole", "backLower.armhole"]},
+    {"when": {"yoke": "yoke"}, "edge": "back.side", "parts": ["backLower.side"]},
+    {"when": {"yoke": "yoke"}, "edge": "back.hem", "parts": ["backLower.hem"]}
+  ],
+  "trims": [
+    {"key": "frontButtons", "kind": "buttons", "on": ["frontLeft.opening"], "start": true, "size": 1.15, "count": 6, "first": 5, "last": 9, "offset": "overlap", "source": {"ref": "assumed", "note": "six buttons on the center front, about 8 cm apart"}},
+    {"key": "placketStitch", "kind": "topstitch", "on": ["frontLeft.opening", "frontRight.opening"], "start": true, "offset": "placketWidth", "rows": 1, "source": {"ref": "toanTranShirtFront", "note": "the stitching of the 3 cm placket"}},
+    {"key": "hemStitch", "kind": "topstitch", "on": ["frontLeft.hem", "frontRight.hem", "back.hem", "backLower.hem"], "start": true, "offset": 1, "rows": 1, "source": {"ref": "assumed", "note": "the narrow hem of a shirt tail"}},
+    {"key": "yokeStitch", "kind": "topstitch", "on": ["backYoke.join"], "start": true, "offset": 0.3, "rows": 1, "source": {"ref": "assumed", "note": "the yoke seam, stitched near the edge"}}
+  ],
+  "attach": [
+    {"kind": "neckline", "edges": ["front.neckline", "back.neckline"], "set": ["neckWidth", "frontNeckDepth", "backNeckDepth"], "start": "collar-mandarin", "opening": true},
+    {"kind": "armhole", "edges": ["front.armhole", "back.armhole"], "set": ["shoulderHalf", "armholeScoop"], "start": "sleeve-cuff"},
+    {"kind": "chestPocket", "edges": ["front.opening"], "set": []}
+  ]
+}

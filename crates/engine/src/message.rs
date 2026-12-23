@@ -85,45 +85,68 @@ impl fmt::Display for Message {
 
 /// The labels of the undo steps (`Snapshot::undo`, `Snapshot::redo`).
 pub const UNDO_LABELS: &[&str] = &[
+    "undo.addColorway",
     "undo.addDart",
+    "undo.addDesign",
     "undo.addFabric",
+    "undo.addImage",
     "undo.addInternalLine",
+    "undo.addLogo",
+    "undo.addTrim",
+    "undo.changeTrim",
+    "undo.removeTrim",
     "undo.addMeasuredFabric",
     "undo.addNotch",
     "undo.addPiece",
     "undo.addPleat",
     "undo.addPoint",
+    "undo.addPrint",
     "undo.centerGrainline",
     "undo.changeDart",
+    "undo.changeDesignOption",
+    "undo.changeDetailOption",
+    "undo.changeDesignSize",
     "undo.changeFabric",
     "undo.changeFabricColor",
     "undo.changeGrainAngle",
     "undo.changeLayer",
     "undo.changeClothCollision",
     "undo.changeLength",
+    "undo.changeLogo",
     "undo.changeMannequin",
     "undo.changeMeshEdgeLength",
     "undo.changePlacement",
     "undo.changePleat",
+    "undo.changePrint",
     "undo.changeSeamAllowance",
     "undo.changeSegmentAllowance",
     "undo.changeToCurve",
     "undo.changeToLine",
     "undo.clearFoldLine",
+    "undo.deleteColorway",
     "undo.deleteDart",
     "undo.deleteDarts",
     "undo.deleteDartsAndPleats",
+    "undo.deleteBody",
     "undo.deleteFabric",
+    "undo.deleteImage",
     "undo.deleteInternalLine",
     "undo.deleteInternalLines",
+    "undo.deleteLogo",
+    "undo.deleteLogos",
     "undo.deleteNotch",
     "undo.deleteNotches",
+    "undo.deleteDesign",
+    "undo.duplicateDesign",
+    "undo.moveDesign",
+    "undo.renameDesign",
     "undo.deletePiece",
     "undo.deletePieces",
     "undo.deletePleat",
     "undo.deletePleats",
     "undo.deletePoint",
     "undo.deletePoints",
+    "undo.deletePrint",
     "undo.deleteSeam",
     "undo.deleteSeams",
     "undo.drawGrainline",
@@ -137,14 +160,21 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.movePoints",
     "undo.placePiece",
     "undo.placePieces",
+    "undo.removeDesignDetail",
     "undo.removeFromAvatar",
+    "undo.renameColorway",
     "undo.renameFabric",
     "undo.renamePiece",
+    "undo.renamePrint",
     "undo.renameProject",
+    "undo.saveBody",
     "undo.resetSegmentAllowance",
+    "undo.setDesignDetail",
     "undo.setFabric",
     "undo.setFoldLine",
+    "undo.setPrint",
     "undo.sewEdges",
+    "undo.switchColorway",
     "undo.unfold",
 ];
 
@@ -155,10 +185,15 @@ pub fn keys() -> Vec<&'static str> {
     keys.extend_from_slice(UNDO_LABELS);
     keys.extend_from_slice(crate::document::LOAD_KEYS);
     keys.extend_from_slice(crate::offset::ALLOWANCE_KEYS);
+    keys.extend_from_slice(crate::pattern::PATTERN_KEYS);
+    keys.extend_from_slice(crate::tech_pack::TECH_PACK_KEYS);
+    keys.extend_from_slice(crate::tech_pack::POINT_KEYS);
     keys.extend_from_slice(crate::fabric::VALUE_KEYS);
     keys.extend_from_slice(crate::measure::KEYS);
     keys.extend_from_slice(crate::mannequin::VALUE_KEYS);
     keys.extend_from_slice(crate::darts::VALUE_KEYS);
+    keys.extend_from_slice(crate::print::VALUE_KEYS);
+    keys.extend_from_slice(crate::trim::VALUE_KEYS);
     keys
 }
 
@@ -175,6 +210,27 @@ pub fn data_keys() -> Vec<String> {
     for fabric_type in crate::measure::FABRIC_TYPES {
         keys.push(format!("fabricType.{}", fabric_type.key));
         keys.push(format!("fabricTypeHeading.{}", fabric_type.key));
+    }
+    // The texts of the built-in templates (v2 ticket 01): names, options, choices, pieces and
+    // measurements.
+    for template in crate::template::templates() {
+        for key in template.text_keys() {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
+    // The texts of the built-in details (v2 ticket 05): names, options, pieces and the attach
+    // points' group names ("Necklines", "Sleeves").
+    for detail in crate::template::details() {
+        for key in detail.text_keys() {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
+    for kind in crate::template::ATTACH_KINDS {
+        keys.push(format!("details.{kind}"));
     }
     keys
 }
@@ -216,7 +272,26 @@ mod tests {
             assert!(key.starts_with("undo."), "{key}");
         }
         let data = data_keys();
-        assert_eq!(data.len(), 3 * crate::presets::PRESETS.len() + 2 * 5);
+        let templates: std::collections::BTreeSet<String> = crate::template::templates()
+            .iter()
+            .flat_map(|t| t.text_keys())
+            .collect();
+        // The details' texts that no template has, and a group name for each attach kind.
+        let details: std::collections::BTreeSet<String> = crate::template::details()
+            .iter()
+            .flat_map(|d| d.text_keys())
+            .filter(|key| !templates.contains(key))
+            .collect();
+        assert_eq!(
+            data.len(),
+            3 * crate::presets::PRESETS.len()
+                + 2 * 5
+                + templates.len()
+                + details.len()
+                + crate::template::ATTACH_KINDS.len()
+        );
+        assert!(data.contains(&"detail.neckline-v".to_owned()));
+        assert!(data.contains(&"template.t-shirt".to_owned()));
         assert!(data.contains(&"fabricTypeHeading.knit".to_owned()));
         assert!(data.contains(&"preset.denim.name".to_owned()));
         assert!(data.contains(&"fabricType.knit".to_owned()));

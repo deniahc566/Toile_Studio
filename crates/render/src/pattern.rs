@@ -22,7 +22,7 @@ use crate::strokes::{SegmentInstance, Strokes, flatten_tolerance};
 use crate::view::View;
 
 /// The WGSL source of the 2D pattern view.
-pub const SHADER: &str = include_str!("pattern.wgsl");
+pub const SHADER: &str = include_str!(concat!(env!("OUT_DIR"), "/pattern.wgsl"));
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]

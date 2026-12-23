@@ -1,0 +1,35 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "sleeve-three-quarter",
+  "version": 1,
+  "attach": "armhole",
+  "sources": {
+    "xuongmaychipi": {"title": "Rập may áo thun nam nữ", "url": "https://xuongmaychipi.com/rap-may-ao-thun-nam-nu/", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"}
+  },
+  "measurements": ["armLength"],
+  "options": [
+    {"name": "sleeveLength", "min": "armLength * 0.55", "max": "armLength * 0.85", "default": "armLength * 0.7", "handle": {"edge": "sleeve.hem"}}
+  ],
+  "values": [
+    {"name": "sleeveHemHalf", "value": "bust / 10 + 2", "source": {"ref": "assumed", "note": "between a short and a long sleeve"}}
+  ],
+  "points": [
+    {"name": "Wr", "x": "sleeveHemHalf", "y": "sleeveLength", "source": {"ref": "assumed", "note": "the hem, at the back underarm"}},
+    {"name": "Wl", "x": "-sleeveHemHalf", "y": "sleeveLength", "source": {"ref": "assumed", "note": "the hem, at the front underarm"}}
+  ],
+  "pieces": [
+    {"key": "sleeve", "source": {"ref": "xuongmaychipi", "note": "the sleeve, its cap from the armhole"}, "outline": [{"point": "T", "curve": {"start": 0, "end": 0, "source": {"ref": "assumed", "note": "flat at the top and at the underarm"}}}, "Er", "Wr", "Wl", {"point": "El", "curve": {"start": 0, "end": 0, "source": {"ref": "assumed", "note": "flat at the underarm and at the top"}}}], "edges": {"capBack": ["T", "Er"], "underarmBack": ["Er", "Wr"], "hem": ["Wr", "Wl"], "underarmFront": ["Wl", "El"], "capFront": ["El", "T"]}, "allowance": 1, "edgeAllowances": {"hem": 2}, "copies": [{"key": "sleeveLeft", "placement": {"point": "arm-left"}}, {"key": "sleeveRight", "mirror": true, "placement": {"point": "arm-right"}}]}
+  ],
+  "trims": [
+    {"key": "hemStitch", "kind": "topstitch", "on": ["sleeveLeft.hem", "sleeveRight.hem"], "offset": 1.7, "rows": 2, "source": {"ref": "assumed", "note": "as the hem of the body"}}
+  ],
+  "seams": [
+    {"a": "sleeveLeft.capBack", "b": {"edge": "back.armhole", "mirrored": true}, "ease": {"min": 0, "max": 0.75, "source": {"ref": "assumed", "note": "the cap is eased into the armhole: 0 to 7.5 mm a seam (0 to 15 mm a sleeve), as the ticket-01 method says"}}},
+    {"a": {"edge": "sleeveLeft.capFront", "reverse": true}, "b": "front.armhole", "ease": {"min": 0, "max": 0.75, "source": {"ref": "assumed", "note": "the cap is eased into the armhole: 0 to 7.5 mm a seam (0 to 15 mm a sleeve), as the ticket-01 method says"}}},
+    {"a": "sleeveRight.capBack", "b": "back.armhole", "ease": {"min": 0, "max": 0.75, "source": {"ref": "assumed", "note": "the cap is eased into the armhole: 0 to 7.5 mm a seam (0 to 15 mm a sleeve), as the ticket-01 method says"}}},
+    {"a": {"edge": "sleeveRight.capFront", "reverse": true}, "b": {"edge": "front.armhole", "mirrored": true}, "ease": {"min": 0, "max": 0.75, "source": {"ref": "assumed", "note": "the cap is eased into the armhole: 0 to 7.5 mm a seam (0 to 15 mm a sleeve), as the ticket-01 method says"}}},
+    {"a": "sleeveLeft.underarmBack", "b": {"edge": "sleeveLeft.underarmFront", "reverse": true}},
+    {"a": "sleeveRight.underarmBack", "b": {"edge": "sleeveRight.underarmFront", "reverse": true}}
+  ]
+}

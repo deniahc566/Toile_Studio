@@ -1,0 +1,29 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "a-line-skirt",
+  "front": [
+    {"type": "piece", "piece": ["skirtFront", "skirtFrontElastic"], "move": {"Ws": ["waistQuarter - dartWidth", 0], "Gs": ["elasticQuarter", 0]}},
+    {"type": "band", "edge": ["skirtFront.waist", "skirtFrontElastic.waist"], "width": "bandWidth"},
+    {"type": "gather", "edge": "skirtFrontElastic.waist", "offset": "-bandWidth / 2", "depth": "bandWidth * 0.4"},
+    {"type": "gather", "edge": "skirtFrontElastic.waist", "offset": 0, "depth": 2.6, "ticks": true}
+  ],
+  "back": [
+    {"type": "piece", "piece": ["skirtBackRight", "skirtBackElastic"], "move": {"Ws": ["waistQuarter - dartWidth", 0], "Gs": ["elasticQuarter", 0]}},
+    {"type": "band", "edge": ["skirtBackRight.waist", "skirtBackElastic.waist"], "width": "bandWidth"},
+    {"type": "line", "with": "waistbandBackRight", "weight": "detail", "path": [[0, "backDip"], [0, "backDip - bandWidth"]]},
+    {"type": "gather", "edge": "skirtBackElastic.waist", "offset": "-bandWidth / 2", "depth": "bandWidth * 0.4"},
+    {"type": "gather", "edge": "skirtBackElastic.waist", "offset": 0, "depth": 2.6, "ticks": true}
+  ],
+  "shows": ["waistbandFront", "waistbandBack", "elasticFront", "elasticBack"],
+  "measures": [
+    {"name": "waistWidth", "view": "front", "kind": "edges", "edges": ["skirtFront.waist"], "shift": [0, "-bandWidth - 3"]},
+    {"name": "waistRelaxed", "view": "front", "kind": "edges", "edges": ["elasticFront.waist"], "line": [["-elasticQuarter", "-bandWidth - 3"], ["elasticQuarter", "-bandWidth - 3"]]},
+    {"name": "waistStretched", "view": "back", "kind": "edges", "edges": ["skirtBackElastic.waist"], "line": [["-elasticQuarter", "-bandWidth - 3"], ["elasticQuarter", "-bandWidth - 3"]]},
+    {"name": "waistbandHeight", "view": "front", "kind": "edges", "edges": [["waistbandFront.end", "elasticFront.end"]], "times": 1, "line": [["waistQuarter / 2 + 3", 0], ["waistQuarter / 2 + 3", "-bandWidth"]]},
+    {"name": "hipWidth", "view": "front", "kind": "width", "at": ["skirtFront:Hp", "skirtFrontElastic:Hp"]},
+    {"name": "hipDrop", "view": "front", "kind": "height", "from": ["skirtFront.waist.start", "skirtFrontElastic.waist.start"], "to": ["skirtFront:Hp", "skirtFrontElastic:Hp"], "shift": [-3, 0]},
+    {"name": "skirtLength", "view": "front", "kind": "height", "from": ["skirtFront.waist.start", "skirtFrontElastic.waist.start"], "to": ["skirtFront.hem.end", "skirtFrontElastic.hem.end"], "shift": [3, 0]},
+    {"name": "hemWidth", "view": "front", "kind": "width", "at": ["skirtFront.hem.start", "skirtFrontElastic.hem.start"], "shift": [0, -5]}
+  ]
+}

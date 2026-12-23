@@ -82,7 +82,11 @@ export interface SeamSnapshot {
   reversed: boolean;
   /** The length difference of the two sides, mm (not negative). */
   difference: number;
-  /** True if the difference is more than the tolerance (3 mm). */
+  /** Side A minus side B, mm (v2 ticket 05). */
+  signedDifference: number;
+  /** The ease the template plans for the seam, mm (side A minus side B from min to max; a band stretched on has less than 0), or null (v2 ticket 05). */
+  ease: { min: number; max: number } | null;
+  /** True if the difference is a problem: more than the tolerance (3 mm), or, for a seam with planned ease, outside its range. */
   unequal: boolean;
   /** True if the seam's two sides are on folded pieces, so the mirror of the seam is sewn too (ticket 36): the same edges on the other side of the fold lines. */
   mirrorSewn: boolean;
@@ -164,7 +168,10 @@ enum SewClick {
     SideA,
     Extended,
     Point,
-    Sew { command: Command },
+    /// Boxed: a command is large (a body's measurements).
+    Sew {
+        command: Box<Command>,
+    },
     Ignored,
 }
 
@@ -379,7 +386,7 @@ impl SewState {
                 SewClick::SideA
             }
             Some(a) => SewClick::Sew {
-                command: Command::AddSeam { a, b: span },
+                command: Box::new(Command::AddSeam { a, b: span }),
             },
         }
     }
@@ -541,7 +548,12 @@ fn all_seams(engine: &Engine) -> Vec<DrawnSeam<'_>> {
         let taken = taken.entry(side.piece).or_insert_with(|| piece.taken_in());
         Some((piece, piece.sewn_edge_in(side, taken)?))
     };
-    let seams = engine.seams().iter().map(|seam| (seam.clone(), false));
+    // Of the design on screen (v2 ticket 12).
+    let seams = engine
+        .seams()
+        .iter()
+        .filter(|seam| engine.is_shown(seam.a.piece) && engine.is_shown(seam.b.piece))
+        .map(|seam| (seam.clone(), false));
     seams
         .chain(engine.mirror_seams().into_iter().map(|seam| (seam, true)))
         .map(|(seam, mirror)| DrawnSeam {
@@ -709,7 +721,11 @@ impl PatternCanvas {
     pub fn seam_tags(&self) -> Result<JsValue, JsError> {
         let engine = self.engine.borrow();
         let mut tags = Vec::new();
-        for drawn in all_seams(&engine) {
+        // A highlight (ticket 14) shows with no seams.
+        for drawn in all_seams(&engine)
+            .into_iter()
+            .filter(|_| self.highlight.is_none())
+        {
             let names = [("a", drawn.seam.a), ("b", drawn.seam.b)];
             for ((name, side), sewn) in names.into_iter().zip(&drawn.sides) {
                 let Some((piece, edge)) = sewn else {
@@ -867,9 +883,10 @@ mod tests {
 
     fn sewn(result: SewClick) -> (EdgeSpan, EdgeSpan) {
         match result {
-            SewClick::Sew {
-                command: Command::AddSeam { a, b },
-            } => (a, b),
+            SewClick::Sew { command } => match *command {
+                Command::AddSeam { a, b } => (a, b),
+                other => panic!("not a seam: {other:?}"),
+            },
             other => panic!("not a seam: {other:?}"),
         }
     }

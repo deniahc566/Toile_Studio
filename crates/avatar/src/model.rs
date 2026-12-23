@@ -12,12 +12,14 @@ use std::sync::{Arc, OnceLock};
 use glam::Vec3;
 
 use crate::arrange::{self, ArrangementPoint, Cylinder, KEYS};
-use crate::mannequin::{Factors, Measurements, Shape};
+use crate::body::{BodyKind, Measurement, Measurements};
+use crate::mannequin::{Factors, Shape};
 
 /// The bytes of [`Avatar::to_bytes`] start with this.
 const MAGIC: &[u8; 4] = b"TAVT";
-/// The format of the bytes.
-const FORMAT: u32 = 1;
+/// The format of the bytes (2: v2 ticket 02, the kind, every measurement, the shape's
+/// parameters and what the body measures).
+const FORMAT: u32 = 2;
 /// Floats per point: position, normal, cylinder origin, axis, radius, facing. The points are in
 /// the order of [`KEYS`].
 const POINT_FLOATS: usize = 16;
@@ -32,6 +34,7 @@ pub const SAMPLE_AVATAR: &[u8] = include_bytes!("../assets/mannequin.avatar");
 pub struct Avatar {
     shape: Shape,
     points: OnceLock<Vec<ArrangementPoint>>,
+    measured: OnceLock<Measurements>,
 }
 
 /// Why bytes are not an avatar.
@@ -58,6 +61,7 @@ impl Avatar {
         Avatar {
             shape,
             points: OnceLock::new(),
+            measured: OnceLock::new(),
         }
     }
 
@@ -85,6 +89,12 @@ impl Avatar {
         self.shape.measurements()
     }
 
+    /// What a tape measure gives on this avatar's body (`Shape::measure`), cm: the Model tab
+    /// shows it beside each value that was set. Made at the first call.
+    pub fn measured(&self) -> Measurements {
+        *self.measured.get_or_init(|| self.shape.measure())
+    }
+
     /// The arrangement points, in the order of [`KEYS`].
     pub fn points(&self) -> &[ArrangementPoint] {
         self.points
@@ -99,16 +109,22 @@ impl Avatar {
         self.points().iter().find(|p| p.key == key)
     }
 
-    /// The measurements, the shape's factors and the points, little-endian: what a worker sends
-    /// to the page.
+    /// The kind, the measurements, the shape's parameters, what the body measures and the
+    /// points, little-endian: what a worker sends to the page.
     pub fn to_bytes(&self) -> Vec<u8> {
         let points = self.points();
-        let mut bytes = Vec::with_capacity(8 + 7 * 8 + 4 + points.len() * POINT_FLOATS * 4);
+        let mut bytes = Vec::with_capacity(12 + 35 * 8 + 4 + points.len() * POINT_FLOATS * 4);
         bytes.extend_from_slice(MAGIC);
         bytes.extend_from_slice(&FORMAT.to_le_bytes());
         let m = self.measurements();
-        let f = self.shape.factors().0;
-        for value in [m.height, m.bust, m.waist, m.hip, f[0], f[1], f[2]] {
+        let measured = self.measured();
+        bytes.extend_from_slice(&m.kind.code().to_le_bytes());
+        let numbers = Measurement::ALL
+            .iter()
+            .map(|&k| m.get(k))
+            .chain(self.shape.factors().to_array())
+            .chain(Measurement::ALL.iter().map(|&k| measured.get(k)));
+        for value in numbers {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
         bytes.extend_from_slice(&(points.len() as u32).to_le_bytes());
@@ -149,34 +165,35 @@ impl Avatar {
         if format != FORMAT {
             return Err(AvatarError(format!("format {format}")));
         }
-        let mut numbers = [0.0f64; 7];
+        let code = u32::from_le_bytes(take(4)?.try_into().expect("4 bytes"));
+        let kind = BodyKind::from_code(code).ok_or_else(|| error("the kind is not known"))?;
+        let mut numbers = [0.0f64; 35];
         for number in &mut numbers {
             *number = f64::from_le_bytes(take(8)?.try_into().expect("8 bytes"));
         }
-        let [
-            height,
-            bust,
-            waist,
-            hip,
-            factor_bust,
-            factor_waist,
-            factor_hip,
-        ] = numbers;
-        let measurements = Measurements {
-            height,
-            bust,
-            waist,
-            hip,
+        let read = |at: usize| {
+            let mut m = Measurements {
+                kind,
+                ..Measurements::DEFAULT
+            };
+            for (i, &k) in Measurement::ALL.iter().enumerate() {
+                m.set_value(k, numbers[at + i]);
+            }
+            m
         };
+        // The details the user set do not change the body: the bytes do not keep them.
+        let measurements = read(0);
         measurements
             .check()
-            .map_err(|m| AvatarError(format!("the {} is out of range", m.name())))?;
-        let factors = Factors([factor_bust, factor_waist, factor_hip]);
-        if ![factor_bust, factor_waist, factor_hip]
+            .map_err(|e| AvatarError(e.to_string()))?;
+        let factors = Factors::from_array(numbers[12..23].try_into().expect("11 numbers"))
+            .ok_or_else(|| error("a factor is out of range"))?;
+        let measured = read(23);
+        if !Measurement::ALL
             .iter()
-            .all(|f| f.is_finite() && (0.2..=5.0).contains(f))
+            .all(|&k| measured.get(k).is_finite() && measured.get(k) > 0.0)
         {
-            return Err(error("a factor is out of range"));
+            return Err(error("a measured value is not valid"));
         }
         let count = u32::from_le_bytes(take(4)?.try_into().expect("4 bytes")) as usize;
         if count != KEYS.len() {
@@ -209,6 +226,7 @@ impl Avatar {
         }
         let avatar = Avatar::of(Shape::with_factors(measurements, factors));
         avatar.points.set(points).expect("not made yet");
+        avatar.measured.set(measured).expect("not made yet");
         Ok(avatar)
     }
 }
@@ -219,16 +237,12 @@ mod tests {
 
     #[test]
     fn the_bytes_read_back() {
-        let avatar = Avatar::new(Measurements {
-            height: 160.0,
-            bust: 96.0,
-            waist: 80.0,
-            hip: 104.0,
-        });
+        let avatar = Avatar::new(Measurements::proportional(160.0, 96.0, 80.0, 104.0));
         let bytes = avatar.to_bytes();
         let copy = Avatar::from_bytes(&bytes).unwrap();
         assert_eq!(copy.shape(), avatar.shape());
         assert_eq!(copy.points(), avatar.points());
+        assert_eq!(copy.measured(), avatar.measured());
         // Cut or changed bytes are refused, never a panic.
         for end in 0..bytes.len() {
             assert!(Avatar::from_bytes(&bytes[..end]).is_err(), "{end}");
@@ -237,7 +251,7 @@ mod tests {
         longer.push(0);
         assert!(Avatar::from_bytes(&longer).is_err());
         let mut wrong = bytes.clone();
-        wrong[8..16].copy_from_slice(&300.0f64.to_le_bytes());
+        wrong[12..20].copy_from_slice(&300.0f64.to_le_bytes());
         assert!(Avatar::from_bytes(&wrong).is_err(), "a height of 300 cm");
         for index in 0..bytes.len() {
             let mut changed = bytes.clone();

@@ -1,0 +1,116 @@
+// Garment templates and designs (v2 ticket 01): the commands of File › New from template and of
+// the Design panel. The engine drafts the pieces (toile_engine::template); a design keeps its
+// recipe, and a change of the size or an option makes its pieces again (one undo step).
+import { designDetails, designTemplates, sizeCharts, type Command, type DesignDetail, type DesignNames, type DesignOption, type DesignSize, type DesignSnapshot, type DesignTemplate, type OptionValue, type SizeChart } from '../generated/toile_web.js';
+import type { GarmentKind } from '../home/templates.js';
+import { engineText } from '../i18n/i18n.svelte.js';
+
+/** The size chart of the templates (the Vietnamese women's sizes S–XL). */
+export const SIZE_CHART = 'vn-women';
+
+/** The text of a catalog key that the engine gives (a template's name, option, choice or piece). */
+export function templateText(key: string): string {
+  return engineText({ key });
+}
+
+/** The flat drawing of a design in the strip: its template's; a design without one (an older file) is a bodice. */
+export function designPicture(template: string | null): GarmentKind {
+  if (template === 't-shirt') return 'tshirt';
+  if (template === 'a-line-skirt') return 'skirt';
+  if (template === 'shirt') return 'shirt';
+  return template === 'shift-dress' ? 'dress' : 'bodice';
+}
+
+/** The name of a template in the language of the user ("T-shirt"). */
+export function templateName(id: string): string {
+  return templateText(`template.${id}`);
+}
+
+/** The names of the pieces that the details add, by template key, in the language of the user (a detail can come on a design at any time: the engine names the new pieces from these). */
+export function detailPieceNames(): Record<string, string> {
+  return Object.fromEntries(designDetails().flatMap((d) => d.pieces.map((key) => [key, templateText(`designPiece.${key}`)])));
+}
+
+/** The names of a new design's parts in the language of the user. */
+export function designNames(template: DesignTemplate, fabricName: string): DesignNames {
+  return {
+    design: templateName(template.id),
+    fabric: fabricName,
+    pieces: { ...detailPieceNames(), ...Object.fromEntries(template.pieces.map((key) => [key, templateText(`designPiece.${key}`)])) },
+  };
+}
+
+/** The name of a detail in the language of the user ("V neck"). */
+export function detailName(id: string): string {
+  return templateText(`detail.${id}`);
+}
+
+/** The name of a kind of attach point in the language of the user ("Necklines", "Sleeves"). */
+export function attachName(kind: string): string {
+  return engineText({ key: `details.${kind}` });
+}
+
+/** The built-in details of one kind of attach point, in the order of the Details list. */
+export function detailsOf(kind: string): DesignDetail[] {
+  return designDetails().filter((d) => d.attach === kind);
+}
+
+/** The command that puts a detail on an attach point of a design (`null`: takes it off). One undo step. */
+export function setDetail(design: DesignSnapshot, attach: string, detail: string | null): Command {
+  return { type: 'setDesignDetail', design: design.id, attach, detail, names: detailPieceNames() };
+}
+
+/** The command that sets an option of the detail on an attach point (`null`: its default). One undo step. */
+export function setDetailOption(design: DesignSnapshot, attach: string, option: string, value: OptionValue | null): Command {
+  return { type: 'setDetailOption', design: design.id, attach, option, value };
+}
+
+/** The options of the details on a design, each with its attach point (the detail's options come after the template's). */
+export function detailOptions(design: DesignSnapshot): { attach: string; option: DesignOption }[] {
+  return design.attach.flatMap((a) => a.options.map((option) => ({ attach: a.kind, option })));
+}
+
+/** The command that adds a design of `template` in the chart's default size. */
+export function addDesign(template: DesignTemplate, chart: SizeChart, fabricName: string): Command {
+  return {
+    type: 'addDesign',
+    template: template.id,
+    size: { type: 'chart', chart: chart.id, size: chart.default },
+    names: designNames(template, fabricName),
+  };
+}
+
+/** The design on screen (v2 ticket 12: the engine says which) if it was made from a template, for the panels and the toolbar of a template; else null. */
+export function shownDesign(designs: readonly DesignSnapshot[]): DesignSnapshot | null {
+  return designs.find((d) => d.shown && d.template !== null) ?? null;
+}
+
+/** The chart size of a design, or null (a design for a person's measurements). */
+export function chartSize(size: DesignSize | null): string | null {
+  return size?.type === 'chart' ? size.size : null;
+}
+
+/** The command that sets an option of a design. It gives the names of the template's pieces too: a choice can bring other pieces (ticket 06: an elastic waist). */
+export function setOption(design: DesignSnapshot, option: string, value: OptionValue | null): Command {
+  const pieces = designTemplates().find((t) => t.id === design.template)?.pieces ?? [];
+  return { type: 'setDesignOption', design: design.id, option, value, names: Object.fromEntries(pieces.map((key) => [key, templateText(`designPiece.${key}`)])) };
+}
+
+/** What starts a project with a design (ProjectSession.newFromTemplate). */
+export interface DesignProjects {
+  newFromTemplate(name: string, design: Command): boolean;
+}
+
+/**
+ * Starts a new project with a design of the built-in template `id` ("t-shirt") in the default size,
+ * named in the language of the user (File › New from template, the home screen's card). Needs the
+ * engine module. False if there is no such template.
+ */
+export function newTemplateProject(projects: DesignProjects, id: string): boolean {
+  const template = designTemplates().find((t) => t.id === id);
+  const chart = sizeCharts().find((c) => c.id === SIZE_CHART);
+  if (!template || !chart) return false;
+  const name = templateName(id);
+  const fabric = template.fabric ? templateText(`preset.${template.fabric}.name`) : name;
+  return projects.newFromTemplate(name, addDesign(template, chart, fabric));
+}

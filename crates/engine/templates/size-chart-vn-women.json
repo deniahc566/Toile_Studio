@@ -1,0 +1,87 @@
+{
+  "format": "toile-size-chart",
+  "formatVersion": 1,
+  "id": "vn-women",
+  "kind": "female",
+  "sizes": ["S", "M", "L", "XL"],
+  "default": "M",
+  "sources": {
+    "shopeeDress": {"title": "Bảng size váy nữ", "url": "https://shopee.vn/blog/bang-size-vay-nu/", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"},
+    "shopeeWomen": {"title": "Bảng size quần áo nữ", "url": "https://shopee.vn/blog/bang-size-quan-ao-nu/", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"},
+    "shopeeShirt": {"title": "Bảng size áo sơ mi nữ", "url": "https://shopee.vn/blog/bang-size-ao-so-mi-nu/", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"}
+  },
+  "values": {
+    "height": {
+      "S": {"value": 157, "source": {"ref": "assumed", "note": "between the sizes around it"}},
+      "M": {"value": 162.5, "source": {"ref": "shopeeWomen", "note": "M: 160–165 cm, the middle"}},
+      "L": {"value": 165, "source": {"ref": "assumed", "note": "a step above M"}},
+      "XL": {"value": 167, "source": {"ref": "assumed", "note": "a step above L"}}
+    },
+    "bust": {
+      "S": {"value": 83, "source": {"ref": "shopeeDress", "note": "S: 81–85 cm, the middle"}},
+      "M": {"value": 88, "source": {"ref": "shopeeWomen", "note": "M: 86–90 cm, the middle"}},
+      "L": {"value": 92.5, "source": {"ref": "shopeeShirt", "note": "L: 91–94 cm, the middle"}},
+      "XL": {"value": 97, "source": {"ref": "shopeeShirt", "note": "XL: 95–99 cm, the middle"}}
+    },
+    "waist": {
+      "S": {"value": 65, "source": {"ref": "shopeeDress", "note": "S: 63–67 cm, the middle"}},
+      "M": {"value": 70, "source": {"ref": "shopeeWomen", "note": "M: 68–72 cm, the middle"}},
+      "L": {"value": 74.5, "source": {"ref": "shopeeShirt", "note": "L: 73–76 cm, the middle"}},
+      "XL": {"value": 79, "source": {"ref": "shopeeShirt", "note": "XL: 77–81 cm, the middle"}}
+    },
+    "hip": {
+      "S": {"value": 89, "source": {"ref": "shopeeDress", "note": "S: 87–91 cm, the middle"}},
+      "M": {"value": 94, "source": {"ref": "shopeeWomen", "note": "M: 92–96 cm, the middle (the sportswear table)"}},
+      "L": {"value": 98, "source": {"ref": "assumed", "note": "4 cm above M"}},
+      "XL": {"value": 102, "source": {"ref": "assumed", "note": "4 cm above L"}}
+    },
+    "neck": {
+      "S": {"value": 32, "source": {"ref": "assumed", "note": "1 cm a size"}},
+      "M": {"value": 33, "source": {"ref": "assumed", "note": "1 cm a size"}},
+      "L": {"value": 34, "source": {"ref": "assumed", "note": "1 cm a size"}},
+      "XL": {"value": 35, "source": {"ref": "assumed", "note": "1 cm a size"}}
+    },
+    "shoulder": {
+      "S": {"value": 35, "source": {"ref": "assumed", "note": "1 cm a size"}},
+      "M": {"value": 36, "source": {"ref": "assumed", "note": "1 cm a size"}},
+      "L": {"value": 37, "source": {"ref": "assumed", "note": "1 cm a size"}},
+      "XL": {"value": 38, "source": {"ref": "assumed", "note": "1 cm a size"}}
+    },
+    "backLength": {
+      "S": {"value": 36, "source": {"ref": "assumed", "note": "1 cm a size"}},
+      "M": {"value": 37, "source": {"ref": "assumed", "note": "1 cm a size"}},
+      "L": {"value": 38, "source": {"ref": "assumed", "note": "1 cm a size"}},
+      "XL": {"value": 38.5, "source": {"ref": "assumed", "note": "0.5 cm above L"}}
+    },
+    "armLength": {
+      "S": {"value": 53, "source": {"ref": "assumed", "note": "1 cm a size"}},
+      "M": {"value": 54, "source": {"ref": "assumed", "note": "1 cm a size"}},
+      "L": {"value": 55, "source": {"ref": "assumed", "note": "1 cm a size"}},
+      "XL": {"value": 56, "source": {"ref": "assumed", "note": "1 cm a size"}}
+    },
+    "underBust": {
+      "S": {"value": 70, "source": {"ref": "assumed", "note": "a bra band size a step (70, 75, 80, 85: the band sizes that VN shops commonly give S–XL); no source reached"}},
+      "M": {"value": 75, "source": {"ref": "assumed", "note": "a bra band size a step (70, 75, 80, 85: the band sizes that VN shops commonly give S–XL); no source reached"}},
+      "L": {"value": 80, "source": {"ref": "assumed", "note": "a bra band size a step (70, 75, 80, 85: the band sizes that VN shops commonly give S–XL); no source reached"}},
+      "XL": {"value": 85, "source": {"ref": "assumed", "note": "a bra band size a step (70, 75, 80, 85: the band sizes that VN shops commonly give S–XL); no source reached"}}
+    },
+    "upperArm": {
+      "S": {"value": 25, "source": {"ref": "assumed", "note": "about 30 % of the bust; no source reached"}},
+      "M": {"value": 26, "source": {"ref": "assumed", "note": "about 30 % of the bust; no source reached"}},
+      "L": {"value": 27.5, "source": {"ref": "assumed", "note": "about 30 % of the bust; no source reached"}},
+      "XL": {"value": 29, "source": {"ref": "assumed", "note": "about 30 % of the bust; no source reached"}}
+    },
+    "thigh": {
+      "S": {"value": 50, "source": {"ref": "assumed", "note": "about 56 % of the hip; no source reached"}},
+      "M": {"value": 52, "source": {"ref": "assumed", "note": "about 56 % of the hip; no source reached"}},
+      "L": {"value": 54.5, "source": {"ref": "assumed", "note": "about 56 % of the hip; no source reached"}},
+      "XL": {"value": 57, "source": {"ref": "assumed", "note": "about 56 % of the hip; no source reached"}}
+    },
+    "crotchHeight": {
+      "S": {"value": 70.5, "source": {"ref": "assumed", "note": "about 45 % of the height; no source reached"}},
+      "M": {"value": 73, "source": {"ref": "assumed", "note": "about 45 % of the height; no source reached"}},
+      "L": {"value": 74, "source": {"ref": "assumed", "note": "about 45 % of the height; no source reached"}},
+      "XL": {"value": 75, "source": {"ref": "assumed", "note": "about 45 % of the height; no source reached"}}
+    }
+  }
+}

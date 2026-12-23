@@ -1,7 +1,10 @@
 use std::fmt;
 
 use crate::allowance::MAX_ALLOWANCE;
-use crate::id::{DartId, FabricId, InternalLineId, NotchId, PieceId, PleatId, PointId, SeamId};
+use crate::id::{
+    ColorwayId, DartId, FabricId, ImageId, InternalLineId, LogoId, NotchId, PieceId, PleatId,
+    PointId, PrintId, SeamId, TrimId,
+};
 use crate::mesh_edge::{MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 use crate::message::Message;
 use crate::piece::MIN_SEGMENT_LENGTH;
@@ -83,8 +86,9 @@ pub enum CommandError {
     FabricValueNotValid(crate::fabric::FabricValue),
     /// A measurement of a fabric that is missing or not valid (ticket 26, `measure.rs`).
     MeasurementNotValid(crate::measure::MeasurementError),
-    /// A measurement of the mannequin out of its range (ticket 44, `mannequin.rs`).
-    MannequinNotValid(toile_avatar::Measurement),
+    /// A measurement of the mannequin out of its plausible range for the body (tickets 44 and v2
+    /// 02, `mannequin.rs`), and that range.
+    MannequinNotValid(toile_avatar::OutOfRange),
     /// A layer above the highest (ticket 46, `layer.rs`).
     LayerNotValid,
     // Darts and pleats (ticket 47, darts.rs).
@@ -104,6 +108,38 @@ pub enum CommandError {
     DartValueNotValid(crate::darts::DartValue),
     /// A seam side only on the legs of a dart or the folds of a pleat: they are sewn already.
     SeamOnDart,
+    // Designs (v2 ticket 01, design.rs).
+    DesignNotFound(crate::id::DesignId),
+    /// The project keeps no body of this name (v2 ticket 02, `body.rs`).
+    BodyNotFound(String),
+    /// No built-in template has this id.
+    TemplateNotFound(String),
+    /// No built-in size chart has this size ("vn-women XXL").
+    SizeNotFound(String),
+    /// The design's pieces do not follow its recipe any more.
+    DesignDetached,
+    /// The template has no such option, or does not take the value.
+    DesignOptionNotValid(String),
+    /// No built-in detail has this id, or the template cannot take it (v2 ticket 05).
+    DesignDetailNotValid(String),
+    /// The template cannot make the pieces for this recipe: where and why, for the console.
+    TemplateFailed(String),
+    // Images, prints, logos and colorways (v2 ticket 11, image.rs, print.rs, colorway.rs).
+    /// An image that cannot go into the project: not a PNG or a JPEG, too large, too many pixels,
+    /// or the project's images are full.
+    ImageNotValid(crate::image::ImageError),
+    ImageNotFound(ImageId),
+    PrintNotFound(PrintId),
+    LogoNotFound(LogoId),
+    ColorwayNotFound(ColorwayId),
+    /// A number of a print or a logo out of its range.
+    PrintValueNotValid(crate::print::PrintValue),
+    // Trims (v2 ticket 17, trim.rs).
+    TrimNotFound(TrimId),
+    /// The design's template and details declare no trim with this key.
+    DesignTrimNotValid(String),
+    /// A value of a trim out of its range.
+    TrimValueNotValid(crate::trim::TrimValue),
 }
 
 /// The longest piece name, in characters.
@@ -161,6 +197,26 @@ pub const KEYS: &[&str] = &[
     "error.onDartOrPleat",
     "error.dartValueNotValid",
     "error.seamOnDart",
+    "error.designNotFound",
+    "error.bodyNotFound",
+    "error.templateNotFound",
+    "error.sizeNotFound",
+    "error.designDetached",
+    "error.designDetailNotValid",
+    "error.designOptionNotValid",
+    "error.templateFailed",
+    "error.imageNotValid",
+    "error.imageTooLarge",
+    "error.imageTooManyPixels",
+    "error.imagesFull",
+    "error.imageNotFound",
+    "error.printNotFound",
+    "error.logoNotFound",
+    "error.colorwayNotFound",
+    "error.printValueNotValid",
+    "error.trimNotFound",
+    "error.designTrimNotValid",
+    "error.trimValueNotValid",
 ];
 
 impl CommandError {
@@ -238,10 +294,13 @@ impl CommandError {
                     )
             }
             Self::MeasurementNotValid(error) => error.message(),
-            Self::MannequinNotValid(measurement) => {
-                let [min, max] = measurement.range();
+            Self::MannequinNotValid(error) => {
+                let [min, max] = error.range;
                 Message::new("error.mannequinNotValid")
-                    .key("value", crate::mannequin::value_key(*measurement))
+                    .key(
+                        "value",
+                        crate::mannequin::value_key(error.kind, error.measurement),
+                    )
                     .number("min", min)
                     .number("max", max)
             }
@@ -264,6 +323,53 @@ impl CommandError {
                     .text("unit", unit.to_owned())
             }
             Self::SeamOnDart => Message::new("error.seamOnDart"),
+            Self::DesignNotFound(design) => id("error.designNotFound", "design", design.0),
+            Self::BodyNotFound(name) => {
+                Message::new("error.bodyNotFound").text("name", name.clone())
+            }
+            Self::TemplateNotFound(template) => {
+                Message::new("error.templateNotFound").text("template", template.clone())
+            }
+            Self::SizeNotFound(size) => {
+                Message::new("error.sizeNotFound").text("size", size.clone())
+            }
+            Self::DesignDetached => Message::new("error.designDetached"),
+            Self::DesignOptionNotValid(option) => {
+                Message::new("error.designOptionNotValid").text("option", option.clone())
+            }
+            Self::DesignDetailNotValid(detail) => {
+                Message::new("error.designDetailNotValid").text("detail", detail.clone())
+            }
+            Self::TemplateFailed(detail) => {
+                Message::new("error.templateFailed").text("detail", detail.clone())
+            }
+            Self::ImageNotValid(error) => Self::image_message(error),
+            Self::ImageNotFound(image) => id("error.imageNotFound", "image", image.0),
+            Self::PrintNotFound(print) => id("error.printNotFound", "print", print.0),
+            Self::LogoNotFound(logo) => id("error.logoNotFound", "logo", logo.0),
+            Self::ColorwayNotFound(colorway) => {
+                id("error.colorwayNotFound", "colorway", colorway.0)
+            }
+            Self::PrintValueNotValid(value) => {
+                let ([min, max], unit) = value.range();
+                Message::new("error.printValueNotValid")
+                    .key("value", value.key())
+                    .number("min", min)
+                    .number("max", max)
+                    .text("unit", unit.to_owned())
+            }
+            Self::TrimNotFound(trim) => id("error.trimNotFound", "trim", trim.0),
+            Self::DesignTrimNotValid(key) => {
+                Message::new("error.designTrimNotValid").text("trim", key.clone())
+            }
+            Self::TrimValueNotValid(value) => {
+                let ([min, max], unit) = value.range();
+                Message::new("error.trimValueNotValid")
+                    .key("value", value.key())
+                    .number("min", min)
+                    .number("max", max)
+                    .text("unit", unit.to_owned())
+            }
         }
     }
 }

@@ -1,0 +1,573 @@
+//! v2 ticket 06: the A-line skirt and the shift dress of the templates on the body of their size.
+//! The pieces are placed, sewn (seams and darts) and settle with the CPU solver (the GPU solver's
+//! reference; the browser test compares them): at rest, every seam closed and no vertex inside the
+//! body. The skirt has no pins: the body holds it at the waist, and the test measures how far the
+//! waistband slides from where it starts until rest, and where it rests against the waist line.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use toile_avatar::{Avatar, Measurement, Measurements};
+use toile_engine::template::OptionValue;
+use toile_engine::{Command, DesignNames, DesignSize, Engine};
+use toile_mesher::{mesh, mesh_inputs};
+use toile_sim::sew::seam_gaps;
+use toile_sim::{
+    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, REST_TIME, SimParams, cloth_seams, is_calm,
+    unpin_sewn,
+};
+
+fn design(template: &str, size: DesignSize, options: &[(&str, OptionValue)]) -> Engine {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
+    engine
+        .apply(Command::AddDesign {
+            template: template.into(),
+            size,
+            options: options
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), value.clone()))
+                .collect(),
+            names: DesignNames {
+                design: "Design".into(),
+                fabric: "Fabric".into(),
+                pieces: BTreeMap::new(),
+            },
+        })
+        .unwrap();
+    engine
+}
+
+fn chart(size: &str) -> DesignSize {
+    DesignSize::Chart {
+        chart: "vn-women".into(),
+        size: size.into(),
+    }
+}
+
+fn choice(value: &str) -> OptionValue {
+    OptionValue::Choice(value.into())
+}
+
+/// Simulates until the app's rest rule holds (calm for `REST_TIME`), at most `limit` frames.
+fn settle(solver: &mut CpuSolver, limit: usize) -> Option<usize> {
+    let rest_frames = (REST_TIME / solver.params().frame_time).round() as usize;
+    let mut calm_from = None;
+    for frame in 1..=limit {
+        solver.frame();
+        if is_calm(solver.rms_speed(), solver.max_speed()) {
+            let from = *calm_from.get_or_insert(frame);
+            if frame + 1 - from >= rest_frames {
+                return Some(frame);
+            }
+        } else {
+            calm_from = None;
+        }
+    }
+    None
+}
+
+/// With `TOILE_DUMP=<folder>`, writes the settled cloth there (the pieces' names, vertices and
+/// triangles), to draw it and look at it.
+fn dump(engine: &Engine, solver: &CpuSolver, label: &str) {
+    let Ok(folder) = std::env::var("TOILE_DUMP") else {
+        return;
+    };
+    let setup = solver.setup();
+    let mut of_slot = vec![0; solver.x.len()];
+    let mut names = Vec::new();
+    for (i, piece) in setup.pieces.iter().enumerate() {
+        for &slot in &piece.slots {
+            of_slot[slot as usize] = i;
+        }
+        names.push(format!("{:?}", engine.piece(piece.piece).unwrap().name()));
+    }
+    let vertices: Vec<String> = solver
+        .x
+        .iter()
+        .zip(&of_slot)
+        .map(|(p, i)| format!("[{},{},{},{i}]", p.x, p.y, p.z))
+        .collect();
+    let triangles: Vec<String> = setup
+        .triangles
+        .iter()
+        .map(|t| format!("[{},{},{}]", t.v[0], t.v[1], t.v[2]))
+        .collect();
+    let lines = stitched_marks(engine, solver);
+    let file: String = label
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '-' })
+        .collect();
+    let json = format!(
+        "{{\"names\":[{}],\"vertices\":[{}],\"triangles\":[{}],\"lines\":[{}]}}",
+        names.join(","),
+        vertices.join(","),
+        triangles.join(","),
+        lines.join(",")
+    );
+    std::fs::write(format!("{folder}/{file}.json"), json).unwrap();
+}
+
+/// The stitched pocket marks (v2 ticket 18) on the settled cloth, as the app draws them: each
+/// line's points, found in the pattern's triangles.
+fn stitched_marks(engine: &Engine, solver: &CpuSolver) -> Vec<String> {
+    let setup = solver.setup();
+    let mut lines = Vec::new();
+    for slots in &setup.pieces {
+        let Some((marks, _)) = engine.mark_stitches(slots.piece) else {
+            continue;
+        };
+        let range = slots.triangles.start as usize..slots.triangles.end as usize;
+        let place = |x: f64, y: f64| {
+            setup.triangles[range.clone()].iter().find_map(|t| {
+                let [a, b, c] = [0, 1, 2].map(|k| setup.pattern[t.v[k] as usize].map(f64::from));
+                let den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+                let l0 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / den;
+                let l1 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / den;
+                let l2 = 1.0 - l0 - l1;
+                (l0 >= -1e-6 && l1 >= -1e-6 && l2 >= -1e-6).then(|| {
+                    let p = |i: usize| solver.x[t.v[i] as usize];
+                    p(0) * l0 as f32 + p(1) * l1 as f32 + p(2) * l2 as f32
+                })
+            })
+        };
+        for line in marks {
+            let mut points = Vec::new();
+            for pair in line.windows(2) {
+                let steps = (pair[0].distance(pair[1]) / 4.0).ceil().max(1.0) as usize;
+                for k in 0..=steps {
+                    let t = k as f64 / steps as f64;
+                    let x = pair[0].x + (pair[1].x - pair[0].x) * t;
+                    let y = pair[0].y + (pair[1].y - pair[0].y) * t;
+                    if let Some(p) = place(x, y) {
+                        points.push(format!("[{},{},{}]", p.x, p.y, p.z));
+                    }
+                }
+            }
+            lines.push(format!("[{}]", points.join(",")));
+        }
+    }
+    lines
+}
+
+/// The height of a group of pieces (by name): mean, lowest and highest vertex, metres.
+fn heights(engine: &Engine, solver: &CpuSolver, prefix: &str) -> Option<[f32; 3]> {
+    let ys: Vec<f32> = solver
+        .setup()
+        .pieces
+        .iter()
+        .filter(|p| {
+            engine
+                .piece(p.piece)
+                .is_some_and(|p| p.name().starts_with(prefix))
+        })
+        .flat_map(|p| p.slots.iter().map(|&s| solver.x[s as usize].y))
+        .collect();
+    if ys.is_empty() {
+        return None;
+    }
+    Some([
+        ys.iter().sum::<f32>() / ys.len() as f32,
+        ys.iter().copied().fold(f32::MAX, f32::min),
+        ys.iter().copied().fold(f32::MIN, f32::max),
+    ])
+}
+
+/// Sews the design on the body of `body` and settles it: at rest with every seam closed (under
+/// 1 mm), no vertex inside the body, and the pieces named `band` at the waist line. It prints how
+/// far they slid from the start. (The pieces are named by their template keys.)
+fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str, band: &[&str]) {
+    let avatar = Avatar::new(body);
+    let field = Arc::new(Body::of_shape(avatar.shape()));
+    let meshes: Vec<_> = mesh_inputs(engine)
+        .into_iter()
+        .map(|(id, input)| (id, mesh(&input).unwrap()))
+        .collect();
+    let preset = |id| {
+        let fabric = engine.piece(id).unwrap().fabric();
+        let project = engine.snapshot().project.unwrap();
+        let key = project
+            .fabrics
+            .iter()
+            .find(|f| Some(f.id) == fabric)
+            .and_then(|f| f.preset.clone())
+            .unwrap_or_else(|| "cotton-poplin".into());
+        Fabric::preset(&key).unwrap()
+    };
+    let mut pieces: Vec<ClothPiece<'_>> = meshes
+        .iter()
+        .filter_map(|(id, mesh)| {
+            let piece = ClothPiece::placed(engine.piece(*id)?, mesh, 1, &avatar)?;
+            Some(ClothPiece {
+                fabric: preset(*id),
+                ..piece
+            })
+        })
+        .collect();
+    assert_eq!(
+        pieces.len(),
+        pieces_wanted,
+        "{label}: the pieces are placed"
+    );
+    let seams = cloth_seams(engine, &pieces);
+    unpin_sewn(&mut pieces, &seams);
+    let setup = ClothSetup::sewn(&pieces, &seams).with_body(field);
+    let mut solver = CpuSolver::new(setup, SimParams::default());
+    let shape = avatar.shape();
+    let waist = shape.line_y(Measurement::Waist) as f32;
+    let start: Vec<[f32; 3]> = band
+        .iter()
+        .map(|b| heights(engine, &solver, b).unwrap_or_else(|| panic!("{label}: no piece {b}")))
+        .collect();
+    let open = seam_gaps(solver.setup(), &solver.x).fold(0.0, f32::max);
+    let begun = std::time::Instant::now();
+    let rest = settle(&mut solver, 3000);
+    let gap = seam_gaps(solver.setup(), &solver.x).fold(0.0, f32::max);
+    let nearest = solver
+        .x
+        .iter()
+        .map(|p| shape.distance(p.as_dvec3()))
+        .fold(f64::MAX, f64::min);
+    let lowest = solver.x.iter().map(|p| p.y).fold(f32::MAX, f32::min);
+    dump(engine, &solver, label);
+    let mut slides = String::new();
+    for (b, start) in band.iter().zip(start) {
+        let end = heights(engine, &solver, b).unwrap();
+        slides.push_str(&format!(
+            "; {b}: slid {:.1} mm down from the start, rests {:+.1} mm from the waist line (lowest {:+.1}, highest {:+.1})",
+            (start[0] - end[0]) * 1e3,
+            (end[0] - waist) * 1e3,
+            (end[1] - waist) * 1e3,
+            (end[2] - waist) * 1e3,
+        ));
+    }
+    println!(
+        "{label}: {} vertices, seams {:.0} mm open at the start; at rest at frame {rest:?} ({:.0} s here); seam gap {:.2} mm; nearest to the body {:.2} mm; lowest vertex {:.0} mm up{slides}",
+        solver.x.len(),
+        open * 1e3,
+        begun.elapsed().as_secs_f64(),
+        gap * 1e3,
+        nearest * 1e3,
+        lowest * 1e3,
+    );
+    assert!(rest.is_some(), "{label}: not at rest");
+    assert!(gap < 1e-3, "{label}: a seam is {gap} m open");
+    assert!(nearest > 0.0, "{label}: a vertex is inside the body");
+    // The waistband stays at the waist: its mean height within 4 cm of the waist line.
+    for b in band {
+        let [mean, ..] = heights(engine, &solver, b).unwrap();
+        assert!(
+            (mean - waist).abs() < 0.04,
+            "{label}: {b} rests {:.0} mm from the waist line",
+            (mean - waist) * 1e3
+        );
+    }
+}
+
+fn skirt(size: &str, finish: &str) {
+    let engine = design(
+        "a-line-skirt",
+        chart(size),
+        &[("waistFinish", choice(finish))],
+    );
+    let (count, band): (usize, &[&str]) = match finish {
+        "zip" => (6, &["waistband"]),
+        _ => (4, &["elastic"]),
+    };
+    rests(
+        &engine,
+        engine.mannequin(),
+        count,
+        &format!("skirt {size} {finish}"),
+        band,
+    );
+}
+
+#[test]
+fn the_skirt_with_a_zip_s_stays_at_the_waist() {
+    skirt("S", "zip");
+}
+
+#[test]
+fn the_skirt_with_a_zip_m_stays_at_the_waist() {
+    skirt("M", "zip");
+}
+
+#[test]
+fn the_skirt_with_a_zip_xl_stays_at_the_waist() {
+    skirt("XL", "zip");
+}
+
+#[test]
+fn the_skirt_with_an_elastic_waist_s_stays_at_the_waist() {
+    skirt("S", "elastic");
+}
+
+#[test]
+fn the_skirt_with_an_elastic_waist_xl_stays_at_the_waist() {
+    skirt("XL", "elastic");
+}
+
+/// The shift dress at a size, with other details than the ones it starts with. It hangs from the
+/// shoulders: at rest, every seam and dart closed and no vertex inside the body.
+fn dress(size: &str, details: &[(&str, &str)], pieces: usize) {
+    let mut engine = design("shift-dress", chart(size), &[]);
+    let id = engine.snapshot().project.unwrap().designs[0].id;
+    for (attach, detail) in details {
+        engine
+            .apply(Command::SetDesignDetail {
+                design: id,
+                attach: (*attach).into(),
+                detail: Some((*detail).into()),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+    }
+    let names: Vec<&str> = details.iter().map(|d| d.1).collect();
+    rests(
+        &engine,
+        engine.mannequin(),
+        pieces,
+        &format!("dress {size} {names:?}"),
+        &[],
+    );
+}
+
+// The dress starts with a round neck (two rib bands) and no sleeves: six pieces.
+
+#[test]
+fn the_shift_dress_s_rests_with_its_darts_closed() {
+    dress("S", &[], 6);
+}
+
+#[test]
+fn the_shift_dress_m_rests_with_its_darts_closed() {
+    dress("M", &[], 6);
+}
+
+#[test]
+fn the_shift_dress_xl_rests_with_its_darts_closed() {
+    dress("XL", &[], 6);
+}
+
+#[test]
+fn the_shift_dress_with_a_boat_neck_and_long_sleeves_rests() {
+    dress(
+        "M",
+        &[("neckline", "neckline-boat"), ("armhole", "sleeve-long")],
+        8,
+    );
+}
+
+#[test]
+fn the_shift_dress_with_a_v_neck_and_puff_sleeves_rests() {
+    dress(
+        "M",
+        &[("neckline", "neckline-v"), ("armhole", "sleeve-puff")],
+        8,
+    );
+}
+
+#[test]
+fn the_shift_dress_with_a_square_neck_and_cap_sleeves_rests() {
+    dress(
+        "L",
+        &[("neckline", "neckline-square"), ("armhole", "sleeve-cap")],
+        8,
+    );
+}
+
+#[test]
+fn the_shift_dress_with_long_sleeves_rests_at_s_and_xl() {
+    dress("S", &[("armhole", "sleeve-long")], 8);
+    dress("XL", &[("armhole", "sleeve-long")], 8);
+}
+
+#[test]
+fn the_shift_dress_with_three_quarter_and_short_sleeves_rests() {
+    dress("M", &[("armhole", "sleeve-three-quarter")], 8);
+    dress("M", &[("armhole", "sleeve-short")], 8);
+}
+
+/// A garment with details of v2 ticket 18 on it, M: at rest, every seam closed and no vertex
+/// inside the body.
+fn with_details(template: &str, details: &[(&str, &str)], pieces: usize) -> Engine {
+    let mut engine = design(template, chart("M"), &[]);
+    let id = engine.snapshot().project.unwrap().designs[0].id;
+    for (attach, detail) in details {
+        engine
+            .apply(Command::SetDesignDetail {
+                design: id,
+                attach: (*attach).into(),
+                detail: Some((*detail).into()),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+    }
+    let names: Vec<&str> = details.iter().map(|d| d.1).collect();
+    let band: &[&str] = match template {
+        "a-line-skirt" => &["waistband"],
+        _ => &[],
+    };
+    rests(
+        &engine,
+        engine.mannequin(),
+        pieces,
+        &format!("{template} M {names:?}"),
+        band,
+    );
+    engine
+}
+
+#[test]
+fn the_skirt_with_side_slits_rests() {
+    with_details("a-line-skirt", &[("side", "slit-side-skirt")], 6);
+}
+
+#[test]
+fn the_shift_dress_with_side_slits_rests() {
+    with_details("shift-dress", &[("side", "slit-side-dress")], 6);
+}
+
+#[test]
+fn the_skirt_with_a_ruffle_rests() {
+    with_details("a-line-skirt", &[("hem", "ruffle-hem-skirt")], 8);
+}
+
+#[test]
+fn the_shift_dress_with_a_ruffle_rests() {
+    with_details("shift-dress", &[("hem", "ruffle-hem-dress")], 8);
+}
+
+#[test]
+fn the_shift_dress_with_ruffle_sleeves_and_a_ruffle_neck_rests() {
+    with_details(
+        "shift-dress",
+        &[
+            ("neckline", "neckline-ruffle"),
+            ("armhole", "sleeve-ruffle"),
+        ],
+        10,
+    );
+}
+
+#[test]
+fn the_skirt_with_patch_pockets_rests() {
+    with_details("a-line-skirt", &[("pocket", "pocket-patch-skirt")], 6);
+}
+
+#[test]
+fn the_skirt_with_in_seam_pockets_and_side_slits_rests() {
+    with_details(
+        "a-line-skirt",
+        &[
+            ("side", "slit-side-skirt"),
+            ("pocket", "pocket-inseam-skirt"),
+        ],
+        6,
+    );
+}
+
+#[test]
+fn the_t_shirt_with_a_patch_pocket_rests() {
+    with_details("t-shirt", &[("chestPocket", "pocket-chest-t-shirt")], 6);
+}
+
+#[test]
+fn the_shirt_with_a_patch_pocket_rests() {
+    with_details("shirt", &[("chestPocket", "pocket-chest-shirt")], 9);
+}
+
+#[test]
+fn the_skirt_with_knife_pleats_rests() {
+    with_details("a-line-skirt", &[("waist", "pleats-knife-skirt")], 6);
+}
+
+#[test]
+fn the_skirt_with_box_pleats_rests() {
+    with_details("a-line-skirt", &[("waist", "pleats-box-skirt")], 6);
+}
+
+#[test]
+fn the_t_shirt_with_a_ruffle_neck_and_ruffle_sleeves_rests() {
+    with_details(
+        "t-shirt",
+        &[
+            ("neckline", "neckline-ruffle"),
+            ("armhole", "sleeve-ruffle"),
+        ],
+        8,
+    );
+}
+
+#[test]
+fn the_skirt_with_side_slits_a_ruffle_and_patch_pockets_rests() {
+    with_details(
+        "a-line-skirt",
+        &[
+            ("side", "slit-side-skirt"),
+            ("hem", "ruffle-hem-skirt"),
+            ("pocket", "pocket-patch-skirt"),
+        ],
+        8,
+    );
+}
+
+/// Every combination of details that the Details tab offers together (one per place, or none) on
+/// each template, S and XL: the design takes them and each piece meshes. No drape.
+#[test]
+fn every_combination_of_offered_details_meshes() {
+    for template in ["t-shirt", "a-line-skirt", "shift-dress", "shirt"] {
+        let places = design(template, chart("M"), &[])
+            .snapshot()
+            .project
+            .unwrap()
+            .designs
+            .remove(0)
+            .attach;
+        let count: usize = places.iter().map(|a| a.offered.len() + 1).product();
+        let mut failed = Vec::new();
+        for size in ["S", "XL"] {
+            for combination in 0..count {
+                let mut engine = design(template, chart(size), &[]);
+                let id = engine.snapshot().project.unwrap().designs[0].id;
+                let mut rest: usize = combination;
+                let mut picked = Vec::new();
+                for place in &places {
+                    let choice = rest % (place.offered.len() + 1);
+                    rest /= place.offered.len() + 1;
+                    let Some(detail) = choice.checked_sub(1).map(|i| &place.offered[i]) else {
+                        continue;
+                    };
+                    let set = engine.apply(Command::SetDesignDetail {
+                        design: id,
+                        attach: place.kind.clone(),
+                        detail: Some(detail.clone()),
+                        names: BTreeMap::new(),
+                    });
+                    picked.push(detail.clone());
+                    if let Err(error) = set {
+                        failed.push(format!("{size} {picked:?}: {error:?}"));
+                    }
+                }
+                for (_, input) in mesh_inputs(&engine) {
+                    if let Err(error) = mesh(&input) {
+                        failed.push(format!("{size} {picked:?}: {error:?}"));
+                        break;
+                    }
+                }
+            }
+        }
+        println!("{template}: {count} combinations at S and XL");
+        assert!(
+            failed.is_empty(),
+            "{template}: {} failed: {:#?}",
+            failed.len(),
+            &failed[..failed.len().min(10)]
+        );
+    }
+}

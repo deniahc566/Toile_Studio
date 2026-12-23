@@ -1,0 +1,38 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "sleeve-puff",
+  "version": 1,
+  "attach": "armhole",
+  "sources": {
+    "xuongmaychipi": {"title": "Rập may áo thun nam nữ", "url": "https://xuongmaychipi.com/rap-may-ao-thun-nam-nu/", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"}
+  },
+  "options": [
+    {"name": "sleeveLength", "min": "bust / 10 + 8", "max": 40, "default": 22, "handle": {"edge": "sleeve.hem"}},
+    {"name": "puffEase", "min": 2, "max": 8, "default": 4, "step": 0.5}
+  ],
+  "values": [
+    {"name": "puffWidth", "value": "sleeveHalfWidth + puffEase * 0.5", "source": {"ref": "assumed", "note": "the cap is wider by about the ease; it is gathered into the armhole"}},
+    {"name": "sleeveHemHalf", "value": "sleeveHalfWidth - 1.5 + puffEase * 0.5", "source": {"ref": "assumed", "note": "the hem is wider too: gathered into a cuff or an elastic"}}
+  ],
+  "points": [
+    {"name": "PEr", "x": "puffWidth", "y": "capHeight", "source": {"ref": "assumed", "note": "the underarm point, wider"}},
+    {"name": "PEl", "x": "-puffWidth", "y": "capHeight", "source": {"ref": "assumed", "note": "the underarm point on the other side"}},
+    {"name": "Wr", "x": "sleeveHemHalf", "y": "sleeveLength", "source": {"ref": "assumed", "note": "the hem, at the back underarm"}},
+    {"name": "Wl", "x": "-sleeveHemHalf", "y": "sleeveLength", "source": {"ref": "assumed", "note": "the hem, at the front underarm"}}
+  ],
+  "pieces": [
+    {"key": "sleeve", "source": {"ref": "xuongmaychipi", "note": "the sleeve, its cap from the armhole"}, "outline": [{"point": "T", "curve": {"start": 0, "end": 0, "source": {"ref": "assumed", "note": "flat at the top and at the underarm"}}}, "PEr", "Wr", "Wl", {"point": "PEl", "curve": {"start": 0, "end": 0, "source": {"ref": "assumed", "note": "flat at the underarm and at the top"}}}], "edges": {"capBack": ["T", "PEr"], "underarmBack": ["PEr", "Wr"], "hem": ["Wr", "Wl"], "underarmFront": ["Wl", "PEl"], "capFront": ["PEl", "T"]}, "allowance": 1, "edgeAllowances": {"hem": 2}, "copies": [{"key": "sleeveLeft", "placement": {"point": "arm-left"}}, {"key": "sleeveRight", "mirror": true, "placement": {"point": "arm-right"}}]}
+  ],
+  "trims": [
+    {"key": "hemStitch", "kind": "topstitch", "on": ["sleeveLeft.hem", "sleeveRight.hem"], "offset": 1.7, "rows": 2, "source": {"ref": "assumed", "note": "as the hem of the body"}}
+  ],
+  "seams": [
+    {"a": "sleeveLeft.capBack", "b": {"edge": "back.armhole", "mirrored": true}, "ease": {"min": "puffEase * 0.35", "max": "puffEase * 0.65", "source": {"ref": "assumed", "note": "a puff sleeve is gathered: about the ease the option asks for"}}},
+    {"a": {"edge": "sleeveLeft.capFront", "reverse": true}, "b": "front.armhole", "ease": {"min": "puffEase * 0.35", "max": "puffEase * 0.65", "source": {"ref": "assumed", "note": "a puff sleeve is gathered: about the ease the option asks for"}}},
+    {"a": "sleeveRight.capBack", "b": "back.armhole", "ease": {"min": "puffEase * 0.35", "max": "puffEase * 0.65", "source": {"ref": "assumed", "note": "a puff sleeve is gathered: about the ease the option asks for"}}},
+    {"a": {"edge": "sleeveRight.capFront", "reverse": true}, "b": {"edge": "front.armhole", "mirrored": true}, "ease": {"min": "puffEase * 0.35", "max": "puffEase * 0.65", "source": {"ref": "assumed", "note": "a puff sleeve is gathered: about the ease the option asks for"}}},
+    {"a": "sleeveLeft.underarmBack", "b": {"edge": "sleeveLeft.underarmFront", "reverse": true}},
+    {"a": "sleeveRight.underarmBack", "b": {"edge": "sleeveRight.underarmFront", "reverse": true}}
+  ]
+}

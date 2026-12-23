@@ -50,8 +50,16 @@ class FakeCanvas implements ClothCanvas {
   clothSync(): ClothSync {
     return this.sync;
   }
+  /** The drapes kept (v2 ticket 12): call `kept` to let the read come back. */
+  keeps = 0;
+  kept: (() => void) | null = null;
+  keepDrape(): Promise<boolean> {
+    this.keeps += 1;
+    return new Promise((resolve) => (this.kept = () => resolve(true)));
+  }
   clearCloth(): void {
     this.hasCloth = false;
+    if (this.sync === 'switch') this.sync = 'rebuild';
   }
   stepCloth(): boolean {
     if (this.busy || this.#state === 'reading') return false;
@@ -408,6 +416,23 @@ describe('Simulation', () => {
     expect(simulation.cpuFrameMs).toBeNull();
   });
 
+  it('keeps the drape of the design left behind, then builds the cloth of the design on screen (v2 ticket 12)', async () => {
+    const { host, canvas, simulation } = setup();
+    canvas.restAfter = 100;
+    simulation.play();
+    expect(canvas.builds).toBe(1);
+    canvas.sync = 'switch';
+    simulation.sync();
+    expect([canvas.keeps, canvas.builds, canvas.hasCloth, simulation.state]).toEqual([1, 1, false, 'waiting']);
+    // The next cloth waits for the drape: it may be of the same design.
+    simulation.sync();
+    expect(canvas.builds).toBe(1);
+    canvas.kept!();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect([canvas.builds, simulation.state]).toEqual([2, 'running']);
+    expect(host.frames(1)).toBe(1);
+  });
+
   it('builds the cloth on a new canvas (the 3D pane shown again)', () => {
     const { host, simulation } = setup();
     simulation.play();
@@ -423,6 +448,63 @@ describe('Simulation', () => {
     expect((globalThis as { __toileSimulation?: unknown }).__toileSimulation).toBeDefined();
     stop();
     expect((globalThis as { __toileSimulation?: unknown }).__toileSimulation).toBeUndefined();
+  });
+});
+
+describe('the live cloth of the design editor (v2 ticket 04)', () => {
+  it('starts the cloth, goes on from the drape after a change, and asks for no frame at rest', async () => {
+    const { host, canvas, simulation } = setup();
+    simulation.live();
+    expect(simulation.state).toBe('running');
+    host.frames();
+    expect(simulation.state).toBe('rest');
+    const requests = host.requests;
+    // At rest a change of the project that changes nothing asks for nothing.
+    simulation.live();
+    simulation.sync();
+    expect(host.requests).toBe(requests);
+    expect(host.beforeFrame!()).toEqual({ draw: false, more: false });
+    // A design made again: its meshes change ("remesh"); the state is read and the cloth goes on.
+    canvas.sync = 'remesh';
+    simulation.sync();
+    expect(canvas.reads).toBe(1);
+    canvas.finish!();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(canvas.builds).toBe(2);
+    expect(simulation.state).toBe('running');
+    // Paused in the advanced editor: the design editor starts it again.
+    simulation.pause();
+    simulation.live();
+    expect(simulation.state).toBe('running');
+  });
+
+  it('runs a cloth at rest that is built again from its placement (another detail); in the advanced editor it waits', () => {
+    const { host, canvas, simulation } = setup();
+    simulation.live();
+    host.frames();
+    expect(simulation.state).toBe('rest');
+    canvas.sync = 'rebuild';
+    simulation.sync();
+    expect(canvas.builds).toBe(2);
+    expect(simulation.state).toBe('running');
+    host.frames();
+    expect(simulation.state).toBe('rest');
+    simulation.live(false);
+    canvas.sync = 'rebuild';
+    simulation.sync();
+    expect(simulation.state).toBe('paused');
+  });
+
+  it('does not start again after the device failed', () => {
+    const { canvas, simulation } = setup();
+    canvas.buildError = new Error('no solver');
+    simulation.live();
+    expect(simulation.state).toBe('off');
+    expect(simulation.errorKey).toBe('simulation.cannotRun');
+    canvas.buildError = null;
+    simulation.live();
+    expect(simulation.state).toBe('off');
   });
 });
 

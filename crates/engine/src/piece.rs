@@ -2,7 +2,9 @@
 //! those points.
 
 mod allowance;
+mod copy;
 mod darts;
+mod drafted;
 mod edit;
 mod fold;
 mod grain;
@@ -94,6 +96,10 @@ pub struct Piece {
     /// have it; a piece on layer 0 does not write it.
     #[serde(default, skip_serializing_if = "crate::layer::is_bottom")]
     layer: u32,
+    /// The print of the piece (v2 ticket 11, `print.rs`): a print of the project, or none. Files
+    /// of versions 1 to 13 do not have it; a piece without a print does not write it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    print: Option<crate::id::PrintId>,
 }
 
 /// One segment of a closed outline: from the point `start` to the start point of the next
@@ -150,6 +156,7 @@ impl Piece {
             darts: Vec::new(),
             pleats: Vec::new(),
             layer: 0,
+            print: None,
         };
         for point in ordered {
             let point_id = ids.point();
@@ -232,6 +239,15 @@ impl Piece {
 
     pub(crate) fn set_fabric(&mut self, fabric: Option<crate::id::FabricId>) {
         self.fabric = fabric;
+    }
+
+    /// The print of the piece (v2 ticket 11), or `None`.
+    pub fn print(&self) -> Option<crate::id::PrintId> {
+        self.print
+    }
+
+    pub(crate) fn set_print(&mut self, print: Option<crate::id::PrintId>) {
+        self.print = print;
     }
 
     /// The layer of the piece (ticket 46): where it overlaps a piece of a lower layer in the

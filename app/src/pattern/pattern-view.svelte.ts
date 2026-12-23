@@ -57,6 +57,9 @@ export class PatternView {
   readonly seams: (SewHost & { readonly selected: SeamId[] }) | null;
   /** True after Select area (the context menu): the next drag is a marquee. */
   selectingArea = $state(false);
+  /** True while a highlight shows ("How it is drafted", v2 ticket 14): the pattern only pans and zooms. */
+  readOnly = $state(false);
+  #highlight: { points: PointId[]; segments: PointId[] } | null = null;
 
   #canvas: PatternCanvas | null = null;
   #frame = 0;
@@ -102,6 +105,7 @@ export class PatternView {
       canvas.setSeamSelection(this.#seamSelection);
       canvas.setNotchSelection(this.#notchSelection);
       canvas.setDartSelection(this.#dartSelection.darts, this.#dartSelection.pleats);
+      canvas.setHighlight(this.#highlight);
       canvas.setShowMesh(this.#showMesh);
     } catch (error) {
       this.#fail(error);
@@ -212,6 +216,22 @@ export class PatternView {
     this.#dartSelection = { darts, pleats };
     try {
       this.#canvas?.setDartSelection(darts, pleats);
+    } catch (error) {
+      this.#fail(error);
+      return;
+    }
+    this.#request();
+  }
+
+  /**
+   * Marks these points and segments in place of the selection, which stays as it is, and makes the
+   * pattern read-only; null goes back to the selection. UI state, not a command.
+   */
+  setHighlight(highlight: { points: PointId[]; segments: PointId[] } | null): void {
+    this.#highlight = highlight;
+    this.readOnly = highlight !== null;
+    try {
+      this.#canvas?.setHighlight(highlight);
     } catch (error) {
       this.#fail(error);
       return;
@@ -331,7 +351,7 @@ export class PatternView {
     // The policy holds a finger or the pen until it is a tap, a drag or a long press, and drops palms.
     const policy = new PointerPolicy<ToolPointer>(
       this.input,
-      patternPointerSink(navigation, tools, guard, (p) => dispatchContextMenu(element, p.x, p.y)),
+      patternPointerSink(navigation, tools, guard, (p) => dispatchContextMenu(element, p.x, p.y), () => this.readOnly),
     );
 
     const onPointerDown = (event: PointerEvent) => {
@@ -367,7 +387,7 @@ export class PatternView {
         return;
       }
       const { x, y } = position(event);
-      guard(() => tools.contextMenu(x, y));
+      if (!this.readOnly) guard(() => tools.contextMenu(x, y));
     };
     // The middle button must not start the browser's autoscroll.
     const onMouseDown = (event: MouseEvent) => {
@@ -456,15 +476,19 @@ export function patternPointerSink(
   tools: Tools,
   guard: (run: () => void) => void,
   longPress: (p: ToolPointer) => void,
+  readOnly: () => boolean = () => false,
 ): PointerSink<ToolPointer> {
   return {
     dragEdits: (p) => {
+      if (readOnly()) return false;
       let edits = false;
       guard(() => (edits = tools.selectTool?.dragEditsAt(p) ?? false));
       return edits;
     },
     down: (p, route) => {
       if (route === 'navigate') return navigation.pointerDown(p);
+      // A read-only pattern: the pointer pans, no tool gets it.
+      if (readOnly()) return navigation.pointerDown(p);
       if (route === 'edit') {
         guard(() => tools.selectTool?.pointerDown(p));
         return true;
@@ -480,12 +504,12 @@ export function patternPointerSink(
     move: (p, route) => {
       if (route === 'edit') return guard(() => void tools.selectTool?.pointerMove(p));
       const panned = navigation.pointerMove(p);
-      if (route === 'tools') guard(() => tools.pointerMove(p, panned || navigation.active));
+      if (route === 'tools' && !readOnly()) guard(() => tools.pointerMove(p, panned || navigation.active));
     },
     up: (p, route) => {
       if (route === 'edit') return guard(() => tools.selectTool?.pointerUp(p));
       navigation.pointerUp(p);
-      if (route === 'tools') guard(() => tools.pointerUp(p));
+      if (route === 'tools' && !readOnly()) guard(() => tools.pointerUp(p));
     },
     cancel: (p, route) => {
       if (route === 'edit') return guard(() => tools.selectTool?.pointerCancel(p));

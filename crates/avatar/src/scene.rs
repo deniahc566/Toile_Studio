@@ -74,6 +74,29 @@ pub struct Material {
     pub base_color: [f32; 4],
     pub double_sided: bool,
     pub roughness: f32,
+    /// `baseColorTexture`, if there is one (Toile v2 ticket 11: a print or a logo).
+    pub texture: Option<TextureRef>,
+    /// `alphaMode` `BLEND` (a logo over its piece), else `OPAQUE`.
+    pub blend: bool,
+}
+
+/// A material's base color texture: an image of the scene ([`SceneImage`]), the UV set of the
+/// mesh that it uses (`TEXCOORD_0` or `TEXCOORD_1`), and whether it repeats (a print) or is
+/// clamped at its edges (a logo).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextureRef {
+    pub image: usize,
+    pub tex_coord: u32,
+    pub repeat: bool,
+}
+
+/// An image file in the scene's binary chunk (a PNG or a JPEG, as it is).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SceneImage {
+    pub name: String,
+    /// `image/png` or `image/jpeg`.
+    pub mime: &'static str,
+    pub bytes: Vec<u8>,
 }
 
 /// One mesh of the scene, with the index of its material.
@@ -84,15 +107,24 @@ pub struct SceneMesh {
     pub normals: Vec<[f32; 3]>,
     /// `TEXCOORD_0`, if there is one (the avatar has none).
     pub uvs: Option<Vec<[f32; 2]>>,
+    /// `TEXCOORD_1`, if there is one (Toile v2 ticket 11: the coordinates of a print). It needs
+    /// `uvs`.
+    pub uvs1: Option<Vec<[f32; 2]>>,
     /// Three per triangle, counterclockwise seen from the front.
     pub indices: Vec<u32>,
     pub material: usize,
 }
 
-/// Writes the meshes, each as one node of the one scene, as a `.glb`. A mesh with no triangle is
-/// left out. Positions and normals must have the same length, every index must be below it, and
-/// `material` must be a valid index (else this panics: the caller builds them).
-pub fn write_scene(meshes: &[SceneMesh], materials: &[Material], info: AssetInfo<'_>) -> Vec<u8> {
+/// Writes the meshes, each as one node of the one scene, as a `.glb`, with the images that the
+/// materials' textures use. A mesh with no triangle is left out. Positions and normals must have
+/// the same length, every index must be below it, and `material` and a texture's `image` must be
+/// valid indices (else this panics: the caller builds them).
+pub fn write_scene(
+    meshes: &[SceneMesh],
+    materials: &[Material],
+    images: &[SceneImage],
+    info: AssetInfo<'_>,
+) -> Vec<u8> {
     let mut bin = Vec::new();
     let mut views: Vec<String> = Vec::new();
     let mut accessors: Vec<String> = Vec::new();
@@ -153,6 +185,16 @@ pub fn write_scene(meshes: &[SceneMesh], materials: &[Material], info: AssetInfo
                 )
             })
         });
+        let uv1 = mesh.uvs1.as_ref().map(|uvs| {
+            assert_eq!(uvs.len(), count);
+            assert!(mesh.uvs.is_some(), "TEXCOORD_1 needs TEXCOORD_0");
+            let bytes: Vec<u8> = uvs.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+            add(&bytes, ARRAY_BUFFER, &|view| {
+                format!(
+                    r#"{{"bufferView":{view},"componentType":5126,"count":{count},"type":"VEC2"}}"#
+                )
+            })
+        });
         let index_bytes: Vec<u8> = mesh.indices.iter().flat_map(|i| i.to_le_bytes()).collect();
         let indices = add(&index_bytes, ELEMENT_ARRAY_BUFFER, &|view| {
             format!(
@@ -160,7 +202,8 @@ pub fn write_scene(meshes: &[SceneMesh], materials: &[Material], info: AssetInfo
                 mesh.indices.len()
             )
         });
-        let texcoord = uv.map_or(String::new(), |uv| format!(r#","TEXCOORD_0":{uv}"#));
+        let texcoord = uv.map_or(String::new(), |uv| format!(r#","TEXCOORD_0":{uv}"#))
+            + &uv1.map_or(String::new(), |uv| format!(r#","TEXCOORD_1":{uv}"#));
         json_meshes.push(format!(
             r#"{{"name":{},"primitives":[{{"attributes":{{"POSITION":{position},"NORMAL":{normal}{texcoord}}},"indices":{indices},"material":{},"mode":4}}]}}"#,
             json_string(&mesh.name),
@@ -173,13 +216,47 @@ pub fn write_scene(meshes: &[SceneMesh], materials: &[Material], info: AssetInfo
         ));
     }
 
+    // The images (a buffer view each, no target), and a texture for each pair of an image and a
+    // sampler (0: repeat, 1: clamp) that a material uses.
+    let mut json_images = Vec::new();
+    for image in images {
+        let offset = bin.len();
+        bin.extend_from_slice(&image.bytes);
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
+        views.push(format!(
+            r#"{{"buffer":0,"byteOffset":{offset},"byteLength":{}}}"#,
+            image.bytes.len()
+        ));
+        json_images.push(format!(
+            r#"{{"name":{},"bufferView":{},"mimeType":{}}}"#,
+            json_string(&image.name),
+            views.len() - 1,
+            json_string(image.mime)
+        ));
+    }
+    let mut textures: Vec<(usize, usize)> = Vec::new();
     let json_materials: Vec<String> = materials
         .iter()
         .map(|m| {
+            let texture = m.texture.map_or(String::new(), |t| {
+                assert!(t.image < images.len());
+                let key = (t.image, usize::from(!t.repeat));
+                let index = textures.iter().position(|&k| k == key).unwrap_or_else(|| {
+                    textures.push(key);
+                    textures.len() - 1
+                });
+                format!(
+                    r#","baseColorTexture":{{"index":{index},"texCoord":{}}}"#,
+                    t.tex_coord
+                )
+            });
             format!(
-                r#"{{"name":{},"doubleSided":{},"pbrMetallicRoughness":{{"baseColorFactor":[{},{},{},{}],"metallicFactor":0,"roughnessFactor":{}}}}}"#,
+                r#"{{"name":{},"doubleSided":{},{}"pbrMetallicRoughness":{{"baseColorFactor":[{},{},{},{}]{texture},"metallicFactor":0,"roughnessFactor":{}}}}}"#,
                 json_string(&m.name),
                 m.double_sided,
+                if m.blend { r#""alphaMode":"BLEND","# } else { "" },
                 json_f32(m.base_color[0]),
                 json_f32(m.base_color[1]),
                 json_f32(m.base_color[2]),
@@ -188,12 +265,26 @@ pub fn write_scene(meshes: &[SceneMesh], materials: &[Material], info: AssetInfo
             )
         })
         .collect();
+    // glTF arrays have one item or more: the image arrays only when there are textures.
+    let image_arrays = if textures.is_empty() {
+        String::new()
+    } else {
+        let json_textures: Vec<String> = textures
+            .iter()
+            .map(|&(source, sampler)| format!(r#"{{"sampler":{sampler},"source":{source}}}"#))
+            .collect();
+        format!(
+            r#""images":[{}],"textures":[{}],"samplers":[{{"magFilter":9729,"minFilter":9987,"wrapS":10497,"wrapT":10497}},{{"magFilter":9729,"minFilter":9987,"wrapS":33071,"wrapT":33071}}],"#,
+            json_images.join(","),
+            json_textures.join(",")
+        )
+    };
     let scene_nodes: Vec<String> = (0..nodes.len()).map(|i| i.to_string()).collect();
     let json = format!(
         concat!(
             r#"{{"asset":{{"version":"2.0","generator":{generator},"copyright":{copyright}}},"#,
             r#""scene":0,"scenes":[{{"nodes":[{scene_nodes}]}}],"nodes":[{nodes}],"#,
-            r#""meshes":[{meshes}],"materials":[{materials}],"accessors":[{accessors}],"#,
+            r#""meshes":[{meshes}],"materials":[{materials}],{image_arrays}"accessors":[{accessors}],"#,
             r#""bufferViews":[{views}],"buffers":[{{"byteLength":{bin_length}}}]}}"#
         ),
         generator = json_string(info.generator),
@@ -202,6 +293,7 @@ pub fn write_scene(meshes: &[SceneMesh], materials: &[Material], info: AssetInfo
         nodes = nodes.join(","),
         meshes = json_meshes.join(","),
         materials = json_materials.join(","),
+        image_arrays = image_arrays,
         accessors = accessors.join(","),
         views = views.join(","),
         bin_length = bin.len(),

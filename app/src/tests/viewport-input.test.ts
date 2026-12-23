@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PieceId, Placement } from '../generated/toile_web.js';
 import { InputSession, PointerPolicy, type PointerRoute } from '../input/pointer-policy.svelte.js';
-import type { ArrangeCanvas } from '../viewport/arrange-input.js';
+import type { ArrangeCanvas, ArrangeInput } from '../viewport/arrange-input.js';
 import { OrbitNavigation } from '../viewport/orbit-navigation.js';
 import { ViewportInput, clothTolerance, type ClothDragCanvas, type ViewportPointer } from '../viewport/viewport-input.js';
 
@@ -46,6 +46,10 @@ class FakeCanvas implements ArrangeCanvas, ClothDragCanvas {
     this.calls.push(`take ${taken}`);
     return taken;
   }
+  clothHit(): number | null | undefined {
+    const x = this.#picked;
+    return x !== null && x >= 100 && x <= 200 ? 7 : undefined;
+  }
   dragClothTo(x: number, y: number): boolean {
     this.calls.push(`drag ${x},${y}`);
     return true;
@@ -55,7 +59,8 @@ class FakeCanvas implements ArrangeCanvas, ClothDragCanvas {
   }
 }
 
-function setup({ simulating = true } = {}) {
+function setup({ simulating = true, selects = false } = {}) {
+  const taps: string[] = [];
   const camera: string[] = [];
   const navigation = new OrbitNavigation({
     orbitBy: (dx, dy) => camera.push(`orbit ${dx},${dy}`),
@@ -66,13 +71,17 @@ function setup({ simulating = true } = {}) {
   const state = { simulating, moved: 0 };
   const input = new ViewportInput(navigation, {
     canvas: () => canvas,
-    arrange: () => null,
+    arrange: () =>
+      selects
+        ? ({ pointerDown: () => false, tapPiece: (piece: number) => taps.push(`piece ${piece}`), tap: () => taps.push('empty') } as unknown as ArrangeInput)
+        : null,
+    tapSelects: () => selects,
     clothDraggable: () => state.simulating,
     clothMoved: () => (state.moved += 1),
     guard: (run) => run(),
     changed: () => {},
   });
-  return { input, canvas, camera, state };
+  return { input, canvas, camera, state, taps };
 }
 
 const at = (pointerType: string, pointerId: number, x: number, y: number, more: Partial<ViewportPointer> = {}): ViewportPointer => ({
@@ -197,6 +206,60 @@ describe('ViewportInput: the cloth (ticket 17)', () => {
     input.reset();
     expect(canvas.calls.slice(-1)).toEqual(['release']);
     expect(input.dragging).toBeNull();
+  });
+});
+
+describe('ViewportInput: a tap or a drag where a tap selects (v2 ticket 08)', () => {
+  it('a press that stays within the slop selects the piece and never takes the cloth', async () => {
+    const { input, canvas, camera, taps, state } = setup({ selects: true });
+    input.down(mouse(150, 50), tools);
+    await canvas.answer();
+    input.move(mouse(154, 50), tools);
+    expect(input.dragging).not.toBe('cloth');
+    input.up(mouse(154, 50), tools);
+    expect(canvas.calls).toEqual([`pick 150,50 ±${clothTolerance('mouse')}`, 'release']);
+    expect(taps).toEqual(['piece 7']);
+    expect(state.moved).toBe(0);
+    expect(camera).toEqual([]);
+  });
+
+  it('a drag from the cloth takes it where the press went down, for a finger past 10 px', async () => {
+    const { input, canvas, taps } = setup({ selects: true });
+    input.down(finger(1, 150, 50), tools);
+    await canvas.answer();
+    input.move(finger(1, 158, 50), tools);
+    expect(canvas.calls).toHaveLength(1);
+    input.move(finger(1, 162, 50), tools);
+    expect(input.dragging).toBe('cloth');
+    input.up(finger(1, 162, 50), tools);
+    expect(canvas.calls.slice(1)).toEqual(['take true', 'drag 162,50', 'release']);
+    expect(taps).toEqual([]);
+  });
+
+  it('a tap that ends before the answer selects when it comes; beside the cloth it clears', async () => {
+    const { input, canvas, taps } = setup({ selects: true });
+    input.down(pen(150, 50), tools);
+    input.up(pen(150, 50), tools);
+    await canvas.answer();
+    expect(taps).toEqual(['piece 7']);
+    input.down(mouse(20, 50), tools);
+    input.up(mouse(20, 50), tools);
+    await canvas.answer();
+    expect(taps).toEqual(['piece 7', 'empty']);
+    input.down(mouse(20, 50), tools);
+    await canvas.answer(); // beside the cloth: the camera's press
+    input.up(mouse(20, 50), tools);
+    expect(taps).toEqual(['piece 7', 'empty', 'empty']);
+  });
+
+  it('a second finger makes it a camera gesture, not a tap', async () => {
+    const { input, canvas, taps } = setup({ selects: true });
+    input.down(finger(1, 150, 50), tools);
+    await canvas.answer();
+    input.down(finger(2, 180, 80), tools);
+    input.up(finger(2, 180, 80), tools);
+    input.up(finger(1, 150, 50), tools);
+    expect(taps).toEqual([]);
   });
 });
 

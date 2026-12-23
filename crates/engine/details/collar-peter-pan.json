@@ -1,0 +1,74 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "collar-peter-pan",
+  "version": 1,
+  "attach": "neckline",
+  "offered": false,
+  "sources": {
+    "congNghe": {"title": "Công nghệ 9, bài 11: cắt may một số kiểu bâu lá sen", "url": "https://hoc247.net/cong-nghe-9/bai-11-cat-may-mot-so-kieu-bau-la-sen-l6596.html", "reached": "2026-12-22: read in a web search summary; the page itself was not opened"}
+  },
+  "options": [
+    {"name": "collarWidth", "min": 4, "max": 8, "default": 6, "step": 0.5, "handle": {"edge": "peterFront.outer", "at": 0.5}}
+  ],
+  "open": {
+    "values": [
+      {"name": "peterSweep", "value": 180, "source": {"ref": "assumed", "note": "the neck edge turns as the neckline does, so the collar lies flat"}},
+      {"name": "peterRadius", "value": "(front.neckline + back.neckline) * 180 / (3.14159265 * peterSweep)", "source": {"ref": "congNghe", "note": "the neck edge is as long as the neckline"}},
+      {"name": "peterFront", "value": "peterSweep * front.neckline / (front.neckline + back.neckline)", "source": {"ref": "assumed", "note": "the angle of the front part"}},
+      {"name": "peterBack", "value": "peterSweep - peterFront", "source": {"ref": "assumed", "note": "the angle of the back part"}},
+      {"name": "peterRound", "value": "angle(sqrt((peterRadius + collarWidth) * (peterRadius + collarWidth) - 0.36 * collarWidth * collarWidth), 0.6 * collarWidth)", "source": {"ref": "assumed", "note": "where the round corner meets the outer edge"}}
+    ],
+    "points": [
+      {"name": "Ff", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the neck edge at the center front"}},
+      {"name": "Fn", "x": "peterRadius * sin(peterFront)", "y": "peterRadius - peterRadius * cos(peterFront)", "source": {"ref": "assumed", "note": "the neck edge at the shoulder: an arc as long as the front neckline"}},
+      {"name": "Fo", "x": "(peterRadius + collarWidth) * sin(peterFront)", "y": "peterRadius - (peterRadius + collarWidth) * cos(peterFront)", "source": {"ref": "congNghe", "note": "the outer edge at the shoulder, the collar's width out"}},
+      {"name": "Fe", "x": "(peterRadius + collarWidth) * sin(peterRound)", "y": "peterRadius - (peterRadius + collarWidth) * cos(peterRound)", "source": {"ref": "assumed", "note": "the end of the round corner"}},
+      {"name": "Bb", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the neck edge at the center back"}},
+      {"name": "Bn", "x": "peterRadius * sin(peterBack)", "y": "peterRadius - peterRadius * cos(peterBack)", "source": {"ref": "assumed", "note": "the neck edge at the shoulder: an arc as long as the back neckline"}},
+      {"name": "Bo", "x": "(peterRadius + collarWidth) * sin(peterBack)", "y": "peterRadius - (peterRadius + collarWidth) * cos(peterBack)", "source": {"ref": "congNghe", "note": "the outer edge at the shoulder, the collar's width out"}},
+      {"name": "Bc", "x": 0, "y": "-collarWidth", "source": {"ref": "congNghe", "note": "the width at the center back"}}
+    ],
+    "pieces": [
+      {"key": "peterFront", "cut": 2, "layer": 2, "source": {"ref": "congNghe", "note": "lá sen, drafted flat on the neckline; fronts joined to the back at the shoulders"}, "outline": [{"point": "Ff", "curve": {"start": 270, "end": "peterRound", "startLength": "0.7 * collarWidth", "endLength": "0.4 * collarWidth", "source": {"ref": "assumed", "note": "the round corner of the collar"}}}, {"point": "Fe", "curve": {"start": "peterRound", "end": "peterFront", "startLength": "4 / 3 * (peterRadius + collarWidth) * sin((peterFront - peterRound) / 4) / cos((peterFront - peterRound) / 4)", "endLength": "4 / 3 * (peterRadius + collarWidth) * sin((peterFront - peterRound) / 4) / cos((peterFront - peterRound) / 4)", "source": {"ref": "assumed", "note": "an arc: the outer edge"}}}, "Fo", {"point": "Fn", "curve": {"start": "180 + peterFront", "end": 180, "startLength": "4 / 3 * peterRadius * sin((peterFront) / 4) / cos((peterFront) / 4)", "endLength": "4 / 3 * peterRadius * sin((peterFront) / 4) / cos((peterFront) / 4)", "source": {"ref": "assumed", "note": "an arc: the neck edge"}}}], "edges": {"end": ["Ff", "Fe"], "outer": ["Fe", "Fo"], "shoulder": ["Fo", "Fn"], "neck": ["Fn", "Ff"]}, "allowance": 1, "copies": [{"key": "peterLeft", "placement": {"point": "torso-front", "offset": 3, "shift": ["(peterRadius + collarWidth) * sin(peterFront) / 2", "(backLength + 23) / 2 + 0.3"]}}, {"key": "peterRight", "mirror": true, "placement": {"point": "torso-front", "offset": 3, "shift": ["-((peterRadius + collarWidth) * sin(peterFront) / 2)", "(backLength + 23) / 2 + 0.3"]}}]},
+      {"key": "peterBack", "cut": 2, "layer": 2, "source": {"ref": "congNghe", "note": "the back part of the flat collar, cut on the fold at the center back, two times"}, "outline": [{"point": "Bc", "curve": {"start": 0, "end": "peterBack", "startLength": "4 / 3 * (peterRadius + collarWidth) * sin((peterBack) / 4) / cos((peterBack) / 4)", "endLength": "4 / 3 * (peterRadius + collarWidth) * sin((peterBack) / 4) / cos((peterBack) / 4)", "source": {"ref": "assumed", "note": "an arc: the outer edge"}}}, "Bo", {"point": "Bn", "curve": {"start": "180 + peterBack", "end": 180, "startLength": "4 / 3 * peterRadius * sin((peterBack) / 4) / cos((peterBack) / 4)", "endLength": "4 / 3 * peterRadius * sin((peterBack) / 4) / cos((peterBack) / 4)", "source": {"ref": "assumed", "note": "an arc: the neck edge"}}}, "Bb"], "edges": {"outer": ["Bc", "Bo"], "shoulder": ["Bo", "Bn"], "neck": ["Bn", "Bb"]}, "fold": ["Bb", "Bc"], "allowance": 1, "placement": {"point": "torso-back", "offset": 3, "shift": [0, "(backLength + 23) / 2 + collarWidth / 2 + 0.3"]}}
+    ],
+    "seams": [
+      {"a": {"edge": "peterLeft.neck", "reverse": true}, "b": "front.neckline"},
+      {"a": {"edge": "peterRight.neck", "reverse": true}, "b": {"edge": "front.neckline", "mirrored": true}},
+      {"a": {"edge": "peterBack.neck", "reverse": true}, "b": "back.neckline"},
+      {"a": "peterRight.shoulder", "b": "peterBack.shoulder"},
+      {"a": "peterLeft.shoulder", "b": {"edge": "peterBack.shoulder", "mirrored": true}}
+    ]
+  },
+  "closed": {
+    "values": [
+      {"name": "peterSweep", "value": 180, "source": {"ref": "assumed", "note": "the neck edge turns as the neckline does, so the collar lies flat"}},
+      {"name": "peterRadius", "value": "(front.neckline + back.neckline) * 180 / (3.14159265 * peterSweep)", "source": {"ref": "congNghe", "note": "the neck edge is as long as the neckline"}},
+      {"name": "peterFront", "value": "peterSweep * front.neckline / (front.neckline + back.neckline)", "source": {"ref": "assumed", "note": "the angle of the front part"}},
+      {"name": "peterBack", "value": "peterSweep - peterFront", "source": {"ref": "assumed", "note": "the angle of the back part"}},
+      {"name": "peterRound", "value": "angle(sqrt((peterRadius + collarWidth) * (peterRadius + collarWidth) - 0.36 * collarWidth * collarWidth), 0.6 * collarWidth)", "source": {"ref": "assumed", "note": "where the round corner meets the outer edge"}}
+    ],
+    "points": [
+      {"name": "Ff", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the neck edge at the center front"}},
+      {"name": "Fn", "x": "peterRadius * sin(peterFront)", "y": "peterRadius - peterRadius * cos(peterFront)", "source": {"ref": "assumed", "note": "the neck edge at the shoulder: an arc as long as the front neckline"}},
+      {"name": "Fo", "x": "(peterRadius + collarWidth) * sin(peterFront)", "y": "peterRadius - (peterRadius + collarWidth) * cos(peterFront)", "source": {"ref": "congNghe", "note": "the outer edge at the shoulder, the collar's width out"}},
+      {"name": "Fe", "x": "(peterRadius + collarWidth) * sin(peterRound)", "y": "peterRadius - (peterRadius + collarWidth) * cos(peterRound)", "source": {"ref": "assumed", "note": "the end of the round corner"}},
+      {"name": "Bb", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the neck edge at the center back"}},
+      {"name": "Bn", "x": "peterRadius * sin(peterBack)", "y": "peterRadius - peterRadius * cos(peterBack)", "source": {"ref": "assumed", "note": "the neck edge at the shoulder: an arc as long as the back neckline"}},
+      {"name": "Bo", "x": "(peterRadius + collarWidth) * sin(peterBack)", "y": "peterRadius - (peterRadius + collarWidth) * cos(peterBack)", "source": {"ref": "congNghe", "note": "the outer edge at the shoulder, the collar's width out"}},
+      {"name": "Bc", "x": 0, "y": "-collarWidth", "source": {"ref": "congNghe", "note": "the width at the center back"}}
+    ],
+    "pieces": [
+      {"key": "peterFront", "cut": 2, "layer": 2, "source": {"ref": "congNghe", "note": "lá sen, drafted flat on the neckline; fronts joined to the back at the shoulders"}, "outline": [{"point": "Ff", "curve": {"start": 270, "end": "peterRound", "startLength": "0.7 * collarWidth", "endLength": "0.4 * collarWidth", "source": {"ref": "assumed", "note": "the round corner of the collar"}}}, {"point": "Fe", "curve": {"start": "peterRound", "end": "peterFront", "startLength": "4 / 3 * (peterRadius + collarWidth) * sin((peterFront - peterRound) / 4) / cos((peterFront - peterRound) / 4)", "endLength": "4 / 3 * (peterRadius + collarWidth) * sin((peterFront - peterRound) / 4) / cos((peterFront - peterRound) / 4)", "source": {"ref": "assumed", "note": "an arc: the outer edge"}}}, "Fo", {"point": "Fn", "curve": {"start": "180 + peterFront", "end": 180, "startLength": "4 / 3 * peterRadius * sin((peterFront) / 4) / cos((peterFront) / 4)", "endLength": "4 / 3 * peterRadius * sin((peterFront) / 4) / cos((peterFront) / 4)", "source": {"ref": "assumed", "note": "an arc: the neck edge"}}}], "edges": {"end": ["Ff", "Fe"], "outer": ["Fe", "Fo"], "shoulder": ["Fo", "Fn"], "neck": ["Fn", "Ff"]}, "allowance": 1, "copies": [{"key": "peterLeft", "placement": {"point": "torso-front", "offset": 3, "shift": ["(peterRadius + collarWidth) * sin(peterFront) / 2", "length / 2 + 0.3"]}}, {"key": "peterRight", "mirror": true, "placement": {"point": "torso-front", "offset": 3, "shift": ["-((peterRadius + collarWidth) * sin(peterFront) / 2)", "length / 2 + 0.3"]}}]},
+      {"key": "peterBack", "cut": 2, "layer": 2, "source": {"ref": "congNghe", "note": "the back part of the flat collar, cut on the fold at the center back, two times"}, "outline": [{"point": "Bc", "curve": {"start": 0, "end": "peterBack", "startLength": "4 / 3 * (peterRadius + collarWidth) * sin((peterBack) / 4) / cos((peterBack) / 4)", "endLength": "4 / 3 * (peterRadius + collarWidth) * sin((peterBack) / 4) / cos((peterBack) / 4)", "source": {"ref": "assumed", "note": "an arc: the outer edge"}}}, "Bo", {"point": "Bn", "curve": {"start": "180 + peterBack", "end": 180, "startLength": "4 / 3 * peterRadius * sin((peterBack) / 4) / cos((peterBack) / 4)", "endLength": "4 / 3 * peterRadius * sin((peterBack) / 4) / cos((peterBack) / 4)", "source": {"ref": "assumed", "note": "an arc: the neck edge"}}}, "Bb"], "edges": {"outer": ["Bc", "Bo"], "shoulder": ["Bo", "Bn"], "neck": ["Bn", "Bb"]}, "fold": ["Bb", "Bc"], "allowance": 1, "placement": {"point": "torso-back", "offset": 3, "shift": [0, "length / 2 + collarWidth / 2 + 0.3"]}}
+    ],
+    "seams": [
+      {"a": {"edge": "peterLeft.neck", "reverse": true}, "b": "front.neckline"},
+      {"a": {"edge": "peterRight.neck", "reverse": true}, "b": {"edge": "front.neckline", "mirrored": true}},
+      {"a": {"edge": "peterBack.neck", "reverse": true}, "b": "back.neckline"},
+      {"a": "peterRight.shoulder", "b": "peterBack.shoulder"},
+      {"a": "peterLeft.shoulder", "b": {"edge": "peterBack.shoulder", "mirrored": true}}
+    ]
+  }
+}

@@ -16,20 +16,26 @@
 //! [`Engine::load`] opens them again (`document.rs`: format, version, migrations).
 
 mod allowance;
+pub mod body;
+mod collection;
+mod colorway;
 mod command;
 mod curve;
 mod darts;
+mod design;
 mod document;
 pub mod draft;
 mod edit;
 mod error;
 pub mod fabric;
+mod flat;
 mod fold;
 pub mod geometry;
 mod gesture;
 mod history;
 mod hit;
 mod id;
+mod image;
 mod layer;
 pub mod line_draft;
 mod mannequin;
@@ -38,21 +44,32 @@ pub mod measure;
 mod mesh_edge;
 pub mod message;
 mod offset;
+mod pattern;
 mod piece;
 mod placement;
 mod presets;
+mod print;
 mod project;
 pub mod redo;
 pub mod sample;
 mod seam;
 mod snapshot;
+mod tech_pack;
+pub mod template;
+mod trim;
 
 pub use allowance::{
     AllowanceSnapshot, CuttingLine, DEFAULT_ALLOWANCE, EXPORT_TOLERANCE, MAX_ALLOWANCE,
     SNAPSHOT_TOLERANCE, SegmentAllowanceSnapshot,
 };
+pub use colorway::{ColorwayPiece, ColorwaySnapshot};
 pub use command::Command;
 pub use darts::{DartSnapshot, DartValue, PleatSnapshot, RunImages};
+pub use design::{
+    Chosen, DesignNames, DesignSize, DesignSnapshot, Drafting, DraftingFormula, DraftingStep,
+    Recipe,
+};
+pub use design::{DesignHandle, DesignPlace};
 pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
 pub use edit::{HandleEnd, SegmentKind};
 pub use error::{CommandError, MAX_NAME_LENGTH};
@@ -60,9 +77,17 @@ pub use fabric::{
     BendingFrom, DEFAULT_PRESET, Fabric, FabricPreset, FabricProperties, FabricSnapshot, PRESETS,
     preset,
 };
+pub use flat::{FlatShape, FlatView};
 pub use history::MAX_UNDO_STEPS;
 pub use hit::{HandleHit, PointHit, SegmentHit};
-pub use id::{DartId, FabricId, InternalLineId, NotchId, PieceId, PleatId, PointId, SeamId};
+pub use id::{
+    ColorwayId, DartId, DesignId, FabricId, ImageId, InternalLineId, LogoId, NotchId, PieceId,
+    PleatId, PointId, PrintId, SeamId, TrimId,
+};
+pub use image::{
+    Image, ImageBytes, ImageError, ImageFormat, ImageInfo, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE,
+    MAX_PROJECT_IMAGE_BYTES,
+};
 pub use layer::MAX_LAYER;
 pub use mannequin::check_mannequin;
 pub use marks::{NotchHit, OutlineHit, RunHit};
@@ -73,6 +98,7 @@ pub use measure::{
 pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 pub use message::Message;
 pub use offset::{AllowanceError, MITER_LIMIT};
+pub use pattern::{Pattern, PatternError, PatternPiece, PatternVariant};
 pub use piece::{
     AUTOMATIC_LENGTH, Allowance, Curve, DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape,
     DartSize, EDGE_MARGIN, EdgeLine, FullDart, FullLine, FullNotch, FullPleat, FullSegment,
@@ -84,15 +110,30 @@ pub use piece::{
 pub use placement::{
     DEFAULT_OFFSET_MM, MAX_OFFSET_MM, MAX_SHIFT_MM, MIN_OFFSET_MM, Placement, placed_positions,
 };
+pub use print::{
+    ImageSnapshot, ImageUsage, LOGO_POSITION_RANGE, LOGO_WIDTH_RANGE, Logo, LogoSnapshot,
+    OFFSET_RANGE, Print, PrintSnapshot, PrintValue, REPEAT_RANGE, turn_angle,
+};
 pub use seam::{
-    EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamOrigin, SeamSideSnapshot, SeamSnapshot,
-    SewnEdge, SewnSeam, SpanGeometry, TakenIn,
+    EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamEase, SeamOrigin, SeamSideSnapshot,
+    SeamSnapshot, SewnEdge, SewnSeam, SpanGeometry, TakenIn,
 };
 pub use snapshot::{
     GrainlineSnapshot, InternalLineSnapshot, NotchSnapshot, PieceSnapshot, PointSnapshot,
     ProjectSnapshot, SegmentSnapshot, Snapshot,
 };
+pub use tech_pack::{
+    TechPack, TechPackColorway, TechPackEdge, TechPackError, TechPackFabric, TechPackLogo,
+    TechPackLook, TechPackMeasure, TechPackOption, TechPackPiece, TechPackPrint, TechPackSeam,
+    TechPackSide, TechPackTrim,
+};
 pub use toile_avatar::Measurements;
+pub use trim::{
+    BUTTON_COLOR, BUTTON_COUNT_RANGE, BUTTON_MARGIN_RANGE, BUTTON_OFFSET_RANGE, BUTTON_SIZE_RANGE,
+    BUTTON_SPACING_RANGE, ButtonRow, INVISIBLE_ZIP_HALF_WIDTH, STITCH_DASH, STITCH_GAP,
+    STITCH_OFFSET_RANGE, STITCH_ROW_GAP, STITCH_WIDTH, Trim, TrimItem, TrimLine, TrimSnapshot,
+    TrimSpec, TrimValue, ZIP_HALF_WIDTH, ZIP_LENGTH_RANGE,
+};
 
 use geometry::Point;
 use history::History;
@@ -108,6 +149,8 @@ pub struct Engine {
     /// Outside the project and the history: an ID is never given twice in a session.
     ids: IdSource,
     revision: u64,
+    /// See [`Engine::generation`].
+    generation: u64,
     /// The open gesture (a drag): its edits become one undo step. See `gesture.rs`.
     gesture: Option<gesture::Gesture>,
 }
@@ -126,6 +169,7 @@ impl Engine {
                 self.project = Some(Project::new(piece::clean_name(&name)?));
                 self.history.clear();
                 self.gesture = None;
+                self.generation += 1;
                 true
             }
             Command::Undo => {
@@ -144,6 +188,12 @@ impl Engine {
                         None => false,
                     }
             }
+            // The design on screen (v2 ticket 12): not an undo step.
+            Command::ShowDesign { design } => {
+                let committed = self.commit_gesture();
+                let project = self.project.as_mut().ok_or(CommandError::NoProject)?;
+                project.show(design)? | committed
+            }
             Command::BeginGesture => self.begin_gesture()?,
             Command::CommitGesture => self.commit_gesture(),
             Command::CancelGesture => self.cancel_gesture(),
@@ -152,6 +202,8 @@ impl Engine {
                 let before = project.clone();
                 match project.apply(edit, &mut self.ids) {
                     Ok(Some(label)) => {
+                        // A design that is gone is not on screen any more.
+                        project.shown = project.shown_id();
                         self.record(label, before);
                         true
                     }
@@ -185,8 +237,14 @@ impl Engine {
         self.revision
     }
 
-    /// The pieces of the open project, in drawing order (the last on top).
+    /// The pieces on screen, in drawing order (the last on top): those of the design on screen
+    /// (v2 ticket 12, `collection.rs`). The views and the outputs work on these.
     pub fn pieces(&self) -> impl Iterator<Item = &Piece> {
+        self.all_pieces().filter(|piece| self.is_shown(piece.id()))
+    }
+
+    /// The pieces of every design of the open project, in drawing order.
+    pub fn all_pieces(&self) -> impl Iterator<Item = &Piece> {
         self.project
             .iter()
             .flat_map(|project| project.pieces.iter().map(Arc::as_ref))
@@ -196,6 +254,59 @@ impl Engine {
         self.project.as_ref()?.piece(id)
     }
 
+    /// True if the piece is on screen: it is not a piece of a design that is not shown.
+    pub fn is_shown(&self, id: PieceId) -> bool {
+        self.project.as_ref().is_none_or(|p| p.is_shown(id))
+    }
+
+    /// Changes when another project is open (a new one or a file): what the frontend keeps for
+    /// the designs of a project is for one generation.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// The design on screen, if the project has designs.
+    pub fn shown_design(&self) -> Option<DesignId> {
+        self.project.as_ref()?.shown_id()
+    }
+
+    /// True if the piece is one of the design, or in no design: its cloth can have it
+    /// (v2 ticket 12).
+    pub fn is_of_design(&self, piece: PieceId, design: DesignId) -> bool {
+        self.project.as_ref().is_some_and(|project| {
+            project.piece(piece).is_some()
+                && project
+                    .designs
+                    .iter()
+                    .all(|d| d.id == design || d.pieces.iter().all(|p| p.piece != piece))
+                && project.designs.iter().any(|d| d.id == design)
+        })
+    }
+
+    /// The pieces of a design that are on the avatar.
+    pub fn placed_pieces_of(&self, design: DesignId) -> Vec<PieceId> {
+        let Some(project) = &self.project else {
+            return Vec::new();
+        };
+        project
+            .designs
+            .iter()
+            .filter(|d| d.id == design)
+            .flat_map(|d| &d.pieces)
+            .filter(|p| {
+                project
+                    .piece(p.piece)
+                    .is_some_and(|piece| piece.placement().is_some())
+            })
+            .map(|p| p.piece)
+            .collect()
+    }
+
+    /// How many designs the project has.
+    pub fn design_count(&self) -> usize {
+        self.project.as_ref().map_or(0, |p| p.designs.len())
+    }
+
     /// The fabrics of the open project (ticket 18).
     pub fn fabrics(&self) -> &[Fabric] {
         self.project
@@ -203,11 +314,48 @@ impl Engine {
             .map_or(&[], |project| &project.fabrics)
     }
 
-    /// The mannequin's measurements of the open project (ticket 44), or the default without one.
+    /// The uploaded images of the open project (v2 ticket 11), in the order they were added.
+    pub fn images(&self) -> &[Image] {
+        self.project.as_ref().map_or(&[], |project| &project.images)
+    }
+
+    pub fn image(&self, id: ImageId) -> Option<&Image> {
+        self.images().iter().find(|image| image.id == id)
+    }
+
+    /// The prints of the open project (v2 ticket 11).
+    pub fn prints(&self) -> &[Print] {
+        self.project.as_ref().map_or(&[], |project| &project.prints)
+    }
+
+    /// The logos of the open project (v2 ticket 11).
+    pub fn logos(&self) -> &[Logo] {
+        self.project.as_ref().map_or(&[], |project| &project.logos)
+    }
+
+    /// The mannequin's measurements of the design on screen (ticket 44, v2 ticket 12), or the
+    /// default without a project.
     pub fn mannequin(&self) -> Measurements {
         self.project
             .as_ref()
-            .map_or(Measurements::DEFAULT, |project| project.mannequin)
+            .map_or(Measurements::DEFAULT, Project::body)
+    }
+
+    /// What the design on screen is made of, if it has a recipe: the template and the details,
+    /// without their options (v2 ticket 04: a change of an option goes on from the cloth's drape,
+    /// another detail is another garment).
+    pub fn designs_made_of(&self) -> Vec<(DesignId, String, Vec<String>)> {
+        let shown = self.shown_design();
+        let designs = self.project.as_ref().map_or(&[][..], |p| &p.designs);
+        designs
+            .iter()
+            .filter(|design| Some(design.id) == shown)
+            .filter_map(|design| {
+                let recipe = design.recipe.as_ref()?;
+                let details = recipe.details.iter().map(|d| d.id.clone()).collect();
+                Some((design.id, recipe.template.clone(), details))
+            })
+            .collect()
     }
 
     /// Whether the open project's cloth collides with itself (ticket 46); off without a project.
@@ -767,9 +915,10 @@ mod tests {
                         bust: 92.0,
                         waist: 74.5,
                         hip: 100.0,
+                        ..Measurements::DEFAULT
                     },
                 },
-                json!({ "type": "setMannequin", "mannequin": { "height": 168.0, "bust": 92.0, "waist": 74.5, "hip": 100.0 } }),
+                json!({ "type": "setMannequin", "mannequin": { "kind": "female", "height": 168.0, "bust": 92.0, "waist": 74.5, "hip": 100.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 } }),
             ),
             (Command::BeginGesture, json!({ "type": "beginGesture" })),
             (Command::CommitGesture, json!({ "type": "commitGesture" })),
@@ -1061,7 +1210,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             serde_json::to_value(engine.snapshot()).unwrap(),
-            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 }, "clothCollision": false }, "undo": null, "redo": null })
+            json!({ "revision": 1, "project": { "name": "Untitled", "pieceCount": 0, "pieces": [], "seams": [], "fabrics": [], "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 }, "clothCollision": false, "designs": [], "bodies": [], "images": [], "imageBytes": 0, "prints": [], "logos": [], "colorways": [], "trims": [] }, "undo": null, "redo": null })
         );
         engine
             .apply(add(vec![p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]))
@@ -1097,12 +1246,21 @@ mod tests {
                         "fabric": null,
                         "darts": [],
                         "pleats": [],
-                        "layer": 0
+                        "layer": 0,
+                        "print": null
                     }],
                     "seams": [],
                     "fabrics": [],
-                    "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 },
-                    "clothCollision": false
+                    "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 },
+                    "clothCollision": false,
+                    "designs": [],
+                    "bodies": [],
+                    "images": [],
+                    "imageBytes": 0,
+                    "prints": [],
+                    "logos": [],
+                    "colorways": [],
+                    "trims": []
                 },
                 "undo": "undo.addPiece",
                 "redo": null
@@ -1232,7 +1390,11 @@ mod tests {
             CommandError::ColorNotValid,
             CommandError::FabricValueNotValid(fabric::FabricValue::Shear),
             CommandError::MeasurementNotValid(measurement),
-            CommandError::MannequinNotValid(toile_avatar::Measurement::Hip),
+            CommandError::MannequinNotValid(toile_avatar::OutOfRange {
+                kind: toile_avatar::BodyKind::Female,
+                measurement: toile_avatar::Measurement::Hip,
+                range: [82.0, 128.0],
+            }),
             CommandError::DartNotFound(DartId(1)),
             CommandError::PleatNotFound(PleatId(1)),
             CommandError::NotStraight,
@@ -1243,6 +1405,26 @@ mod tests {
             CommandError::DartValueNotValid(DartValue::Angle),
             CommandError::SeamOnDart,
             CommandError::LayerNotValid,
+            CommandError::DesignNotFound(DesignId(1)),
+            CommandError::BodyNotFound("Lan".into()),
+            CommandError::TemplateNotFound("coat".into()),
+            CommandError::SizeNotFound("vn-women XXL".into()),
+            CommandError::DesignDetached,
+            CommandError::DesignOptionNotValid("collar".into()),
+            CommandError::DesignDetailNotValid("neckline-v".into()),
+            CommandError::TemplateFailed("values.ease: …".into()),
+            CommandError::ImageNotValid(ImageError::NotValid),
+            CommandError::ImageNotValid(ImageError::TooLarge(1)),
+            CommandError::ImageNotValid(ImageError::TooManyPixels(1, 1)),
+            CommandError::ImageNotValid(ImageError::ProjectFull(1)),
+            CommandError::ImageNotFound(ImageId(1)),
+            CommandError::PrintNotFound(PrintId(1)),
+            CommandError::LogoNotFound(LogoId(1)),
+            CommandError::ColorwayNotFound(ColorwayId(1)),
+            CommandError::PrintValueNotValid(PrintValue::Repeat),
+            CommandError::TrimNotFound(TrimId(1)),
+            CommandError::DesignTrimNotValid("pockets".into()),
+            CommandError::TrimValueNotValid(TrimValue::Size),
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

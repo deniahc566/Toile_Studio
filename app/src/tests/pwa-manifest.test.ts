@@ -23,18 +23,23 @@ function ecruToken(name: string): string {
   return reference ? ecruToken(reference[1]) : value;
 }
 
-/** The color of the top-left pixel of an 8-bit RGB or RGBA PNG (no interlace). */
+/** The color of the top-left pixel of an 8-bit RGB, RGBA or palette PNG (no interlace). */
 function pngCorner(bytes: Buffer): string {
-  const channels = bytes[25] === 2 ? 3 : bytes[25] === 6 ? 4 : 0;
-  if (bytes[24] !== 8 || bytes[28] !== 0 || !channels) throw new Error('not an 8-bit RGB or RGBA PNG');
+  const channels = bytes[25] === 2 ? 3 : bytes[25] === 6 ? 4 : bytes[25] === 3 ? 1 : 0;
+  if (bytes[24] !== 8 || bytes[28] !== 0 || !channels) throw new Error('not an 8-bit RGB, RGBA or palette PNG');
   const data: Buffer[] = [];
+  let palette: Buffer | undefined;
   for (let offset = 8; offset < bytes.length; ) {
     const length = bytes.readUInt32BE(offset);
-    if (bytes.toString('ascii', offset + 4, offset + 8) === 'IDAT') data.push(bytes.subarray(offset + 8, offset + 8 + length));
+    const type = bytes.toString('ascii', offset + 4, offset + 8);
+    const chunk = bytes.subarray(offset + 8, offset + 8 + length);
+    if (type === 'IDAT') data.push(chunk);
+    if (type === 'PLTE') palette = chunk;
     offset += 12 + length;
   }
   // Byte 0 is the filter of the first line; every filter predicts 0 for the first pixel.
-  const pixel = inflateSync(Buffer.concat(data)).subarray(1, 4);
+  const first = inflateSync(Buffer.concat(data)).subarray(1, 4);
+  const pixel = channels === 1 ? palette!.subarray(3 * first[0]!, 3 * first[0]! + 3) : first;
   return `#${[...pixel].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 }
 

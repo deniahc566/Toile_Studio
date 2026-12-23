@@ -1,0 +1,17 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "sleeve-cuff",
+  "front": [
+    {"type": "sleeve", "piece": "sleeveLeft", "armhole": [["front.armhole"]], "cuff": "cuffLeft"}
+  ],
+  "back": [
+    {"type": "sleeve", "piece": "sleeveLeft", "armhole": [["back.armhole"], ["backYoke.armhole", "backLower.armhole"]], "cuff": "cuffLeft"}
+  ],
+  "measures": [
+    {"name": "sleeveLength", "view": "front", "kind": "sleeve", "part": "length"},
+    {"name": "upperSleeve", "view": "back", "kind": "sleeve", "part": "upper"},
+    {"name": "cuffHeight", "view": "front", "kind": "sleeve", "part": "cuffHeight"},
+    {"name": "cuffLength", "view": "front", "kind": "sleeve", "part": "cuffLength"}
+  ]
+}

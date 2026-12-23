@@ -175,7 +175,7 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
       const name = `toile ${site.url} ${version}`;
       assert.deepEqual(Object.keys(caches), [name]);
       assert.deepEqual(caches[name].sort(), build.assets.map((asset) => new URL(asset, site.url).href).sort());
-      for (const pattern of [/index\.html$/, /\.wasm$/, /mannequin-.*\.glb$/, /\.woff2$/, /fraunces-latin-opsz-normal-.*\.woff2$/, /index-.*\.js$/, /index-.*\.css$/, /storage-worker-.*\.js$/, /manifest\.webmanifest$/]) {
+      for (const pattern of [/index\.html$/, /\.wasm$/, /mannequin-.*\.bin$/, /\.woff2$/, /fraunces-latin-opsz-normal-.*\.woff2$/, /index-.*\.js$/, /index-.*\.css$/, /storage-worker-.*\.js$/, /manifest\.webmanifest$/]) {
         assert.ok(caches[name].some((url) => pattern.test(url)), `the cache has ${pattern}`);
       }
       assert.ok(!caches[name].some((url) => url.endsWith('.woff') || url.endsWith('sw.js')), 'no .woff, no sw.js');
@@ -191,11 +191,22 @@ export async function pwaChecks({ check, browser, dist, types, openApp, waitForS
       await waitForStatus(page, '1 piece');
       await page.waitForFunction(() => document.querySelector('canvas')?.dataset.zoom, null, { timeout: 10_000 });
       assert.deepEqual(fromWorker, [true], 'the .wasm comes from the service worker');
-      // A start from the Home Screen is a new page load: also without the network.
+      // A start from the Home Screen is a new page load: also without the network. It shows the
+      // home screen (v2, ticket 03) with the project in Recent projects; the advanced editor opens it.
       const again = await context.newPage();
       await again.goto(site.url);
+      await again.getByRole('heading', { name: 'Recent projects' }).waitFor();
+      await again.locator('[data-testid="recent-project"]').first().waitFor();
+      await again.goto(`${site.url}#/advanced`);
       await waitForStatus(again, '1 piece');
       await shot(again, 'offline-start');
+      // Export pattern (v2 ticket 09) offline: the PDF code and its font load now, from the worker's cache.
+      await again.getByRole('button', { name: 'File' }).click();
+      await again.getByRole('menuitem', { name: 'Export pattern (PDF)' }).click();
+      const patternDialog = again.getByRole('dialog', { name: 'Export pattern' });
+      const [pdf] = await Promise.all([again.waitForEvent('download', { timeout: 30_000 }), patternDialog.getByRole('button', { name: 'Make PDF' }).click()]);
+      assert.equal(pdf.suggestedFilename().endsWith('.pdf'), true);
+      assert.equal(new TextDecoder().decode((await readFile(await pdf.path())).subarray(0, 5)), '%PDF-', 'the pattern PDF is made offline');
       // The browser's own update check of the worker script (a soft update some time after a
       // navigation) does not come from the page, so the emulated offline mode does not stop it;
       // on a slow machine it reaches the server before this line. It is not a request of the app.

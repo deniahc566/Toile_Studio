@@ -41,6 +41,12 @@ pub struct InternalLine {
 }
 
 impl InternalLine {
+    /// A new ID for a copy of the piece (`copy.rs`), with its new points.
+    pub(super) fn renumber(&mut self, id: InternalLineId, point: impl Fn(PointId) -> PointId) {
+        self.id = id;
+        self.points.iter_mut().for_each(|p| *p = point(*p));
+    }
+
     /// An internal line (the fold's unfold makes the images of lines, `fold.rs`).
     pub(super) fn new(id: InternalLineId, points: Vec<PointId>, curves: Vec<Curve>) -> Self {
         Self { id, points, curves }

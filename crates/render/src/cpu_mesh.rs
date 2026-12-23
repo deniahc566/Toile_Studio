@@ -1,5 +1,5 @@
 //! A mesh whose vertices come from the CPU (ticket 40): `queue.write_buffer` writes its positions
-//! and normals into `VERTEX | COPY_DST` buffers in the 3D view's vertex layout (`vec4<f32>` per
+//! and normals into `VERTEX | COPY_DST | COPY_SRC` buffers in the 3D view's vertex layout (`vec4<f32>` per
 //! vertex, 16-byte stride), on WebGPU and on WebGL2 alike.
 //!
 //! This is the one path for CPU positions into the 3D view: the placed pieces (ticket 14,
@@ -124,7 +124,10 @@ fn vertex_buffer(device: &wgpu::Device, label: &str, count: usize) -> wgpu::Buff
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size: count.max(1) as u64 * VEC4,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        // COPY_SRC: the anchors of the trims (v2 ticket 17) are copied from the positions.
+        usage: wgpu::BufferUsages::VERTEX
+            | wgpu::BufferUsages::COPY_DST
+            | wgpu::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     })
 }

@@ -20,6 +20,9 @@ export function projectFileName(name: string, extension = 'toile'): string {
 /** The MIME type of a glTF binary file. */
 export const GLB_TYPE = 'model/gltf-binary';
 
+/** The MIME type of a PDF file. */
+export const PDF_TYPE = 'application/pdf';
+
 export type ExportResult = 'shared' | 'downloaded' | 'cancelled';
 
 /**
@@ -45,6 +48,16 @@ export async function exportGlbFile(
   return giveFile(file, win);
 }
 
+/** The pattern PDF ("Front bodice.pdf"), shared or downloaded like the project. */
+export async function exportPdfFile(
+  bytes: Uint8Array,
+  projectName: string,
+  win: Window = window,
+): Promise<ExportResult> {
+  const file = new File([bytes as Uint8Array<ArrayBuffer>], projectFileName(projectName, 'pdf'), { type: PDF_TYPE });
+  return giveFile(file, win);
+}
+
 async function giveFile(file: File, win: Window): Promise<ExportResult> {
   const nav = win.navigator;
   if (nav.maxTouchPoints > 0 && nav.canShare?.({ files: [file] })) {
@@ -56,11 +69,12 @@ async function giveFile(file: File, win: Window): Promise<ExportResult> {
       // Else (no permission, an error of the share target): download it.
     }
   }
-  download(file, win);
+  downloadFile(file, win);
   return 'downloaded';
 }
 
-function download(file: File, win: Window): void {
+/** A download of the file (also the mockups', v2 ticket 10). */
+export function downloadFile(file: File, win: Window = window): void {
   const url = URL.createObjectURL(file);
   const link = win.document.createElement('a');
   link.href = url;
@@ -71,4 +85,24 @@ function download(file: File, win: Window): void {
   link.remove();
   // The browser reads the URL after the click; keep it a short time.
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/**
+ * Exports the draped garment as a glTF binary (the 3D view makes it), with or without the avatar
+ * (ticket 20): the File menu of the advanced editor and Export of the design editor (ticket 03).
+ * Call it from a click. On an error it shows a message.
+ */
+export async function exportGltf(
+  viewport: { exportGlb(avatar: boolean): Promise<Uint8Array> },
+  projectName: string,
+  avatar: boolean,
+  onerror: (error: unknown) => void,
+): Promise<void> {
+  try {
+    const bytes = await viewport.exportGlb(avatar);
+    await exportGlbFile(bytes, projectName);
+  } catch (error) {
+    console.error(error);
+    onerror(error);
+  }
 }

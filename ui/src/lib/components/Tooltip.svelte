@@ -61,7 +61,8 @@ The trigger snippet gets the props to spread on the element.
     {/snippet}
   </Tooltip.Trigger>
   <Tooltip.Portal>
-    <Tooltip.Content class="tl-tooltip" {side} sideOffset={6} collisionPadding={8}>
+    <!-- Fixed: at its old place after a rotation or a resize, it must not make the page wider. -->
+    <Tooltip.Content class="tl-tooltip" strategy="fixed" {side} sideOffset={6} collisionPadding={8}>
       <span>{text}</span>
       {#if shortcut}<kbd class="tl-kbd">{shortcut}</kbd>{/if}
     </Tooltip.Content>

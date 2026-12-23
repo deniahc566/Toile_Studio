@@ -1,0 +1,30 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "collar-shirt",
+  "back": [
+    {"type": "line", "fill": true, "mirror": true, "path": [[0, "backNeckDepth"], {"edge": ["back.neckline", "backYoke.neckline"]}, ["N.x - 0.4", "-standHeight"], {"c": [["N.x * 0.6", "-standHeight - 0.3"], ["N.x * 0.3", "backNeckDepth - standHeight"], [0, "backNeckDepth - standHeight"]]}]},
+    {"type": "line", "fill": true, "mirror": true, "path": [[0, "backNeckDepth - standHeight - 0.4"], {"c": [["N.x * 0.35", "backNeckDepth - standHeight - 0.4"], ["N.x * 0.7", "-standHeight - 0.3"], ["N.x - 0.4", "-standHeight - 0.3"]]}, {"c": [["N.x + collarWidth * 0.3", "-standHeight * 0.5"], ["N.x + collarWidth * 0.5", "0"], ["N.x + collarWidth * 0.6", "collarWidth - standHeight"]]}, {"c": [["N.x * 0.7", "backNeckDepth - standHeight + collarWidth - 0.4"], ["N.x * 0.4", "backNeckDepth - standHeight + collarWidth - 0.4"], [0, "backNeckDepth - standHeight + collarWidth - 0.4"]]}]}
+  ],
+  "open": {
+    "front": [
+      {"type": "line", "fill": true, "mirror": true, "path": [[0, "backNeckDepth"], {"edge": ["back.neckline", "backYoke.neckline"]}, ["N.x - 0.4", "-standHeight"], {"c": [["N.x * 0.6", "-standHeight - 0.3"], ["N.x * 0.3", "backNeckDepth - standHeight"], [0, "backNeckDepth - standHeight"]]}], "behind": true},
+      {"type": "line", "path": [["-overlap", "frontNeckDepth"], [0, "frontNeckDepth"], {"edge": "front.neckline"}, ["N.x - 0.4", "-standHeight"], {"c": [["N.x - 0.6", "frontNeckDepth * 0.45 - standHeight"], ["N.x * 0.6", "frontNeckDepth - standHeight"], ["standHeight * 0.5 - overlap", "frontNeckDepth - standHeight"]]}, {"c": [["-overlap", "frontNeckDepth - standHeight"], ["-overlap", "frontNeckDepth - standHeight"], ["-overlap", "frontNeckDepth - standHeight * 0.5"]]}, ["-overlap", "frontNeckDepth"]], "fill": true, "mirror": true},
+      {"type": "line", "fill": true, "mirror": true, "path": [[0.25, "frontNeckDepth - standHeight + 0.3"], {"c": [["N.x * 0.55", "frontNeckDepth - standHeight"], ["N.x - 0.8", "frontNeckDepth * 0.35 - standHeight"], ["N.x - 0.4", "-standHeight - 0.3"]]}, {"c": [["N.x + collarWidth * 0.55", "-standHeight * 0.4"], ["N.x + collarWidth * 0.55", "frontNeckDepth * 0.4"], ["collarPoint * 0.55 + 1.6", "frontNeckDepth - standHeight + collarPoint * 0.9"]]}, [0.25, "frontNeckDepth - standHeight + 0.3"]]},
+      {"type": "button", "at": [0, "frontNeckDepth - standHeight / 2"], "trim": "collarButton"}
+    ]
+  },
+  "closed": {
+    "front": [
+      {"type": "line", "fill": true, "mirror": true, "path": [[0, "backNeckDepth"], {"edge": ["back.neckline", "backYoke.neckline"]}, ["N.x - 0.4", "-standHeight"], {"c": [["N.x * 0.6", "-standHeight - 0.3"], ["N.x * 0.3", "backNeckDepth - standHeight"], [0, "backNeckDepth - standHeight"]]}], "behind": true},
+      {"type": "line", "path": [[0, "frontNeckDepth"], {"edge": "front.neckline"}, ["N.x - 0.4", "-standHeight"], {"c": [["N.x - 0.6", "frontNeckDepth * 0.45 - standHeight"], ["N.x * 0.6", "frontNeckDepth - standHeight"], ["standHeight * 0.5", "frontNeckDepth - standHeight"]]}, {"c": [[0, "frontNeckDepth - standHeight"], [0, "frontNeckDepth - standHeight"], [0, "frontNeckDepth - standHeight * 0.5"]]}, [0, "frontNeckDepth"]], "fill": true, "mirror": true},
+      {"type": "line", "fill": true, "mirror": true, "path": [[0.25, "frontNeckDepth - standHeight + 0.3"], {"c": [["N.x * 0.55", "frontNeckDepth - standHeight"], ["N.x - 0.8", "frontNeckDepth * 0.35 - standHeight"], ["N.x - 0.4", "-standHeight - 0.3"]]}, {"c": [["N.x + collarWidth * 0.55", "-standHeight * 0.4"], ["N.x + collarWidth * 0.55", "frontNeckDepth * 0.4"], ["collarPoint * 0.55 + 1.6", "frontNeckDepth - standHeight + collarPoint * 0.9"]]}, [0.25, "frontNeckDepth - standHeight + 0.3"]]}
+    ]
+  },
+  "shows": ["standCollar", "collarLeaf"],
+  "measures": [
+    {"name": "standHeight", "view": "back", "kind": "straight", "from": "standCollar:Sb", "to": "standCollar:Sa", "line": [[2.5, "backNeckDepth"], [2.5, "backNeckDepth - standHeight"]]},
+    {"name": "collarWidth", "view": "back", "kind": "straight", "from": "collarLeaf:La", "to": "collarLeaf:Lb", "line": [[0, "backNeckDepth - standHeight - 0.4"], [0, "backNeckDepth - standHeight + collarWidth - 0.4"]]},
+    {"name": "collarPoint", "view": "front", "kind": "edges", "edges": ["collarLeaf.front"], "times": 1, "line": [["-N.x + 0.4", "-standHeight - 0.3"], ["-collarPoint * 0.55 - 1.6", "frontNeckDepth - standHeight + collarPoint * 0.9"]]}
+  ]
+}

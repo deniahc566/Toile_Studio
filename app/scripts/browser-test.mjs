@@ -7,6 +7,7 @@
 // The 2D canvas checks read pixels from screenshots and compare them with the canvas tokens (CSS variables).
 // Playwright is not a dependency: the test uses the copy on the machine (require('playwright')).
 // SCREENSHOTS=<folder> saves a screenshot of each view. ONLY=<text> runs only the checks whose name has <text>.
+// SHARD=<k>/<n> runs one of n parts that take about the same time (browser-test-parts.mjs; CI runs them on n machines at once).
 // CHROMIUM=<file> runs another Chromium build (for example the one a CI runner gets).
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -20,6 +21,7 @@ import { viewportChecks } from './browser-test-3d.mjs';
 import { editChecks } from './browser-test-edit.mjs';
 import { marksChecks } from './browser-test-marks.mjs';
 import { meshChecks } from './browser-test-mesh.mjs';
+import { partOf } from './browser-test-parts.mjs';
 import { pwaChecks } from './browser-test-pwa.mjs';
 import { assertFitsWindow, hideInspector, openFile, setTheme, settled, showInspector, waitForStatus } from './browser-test-window.mjs';
 import { sewChecks } from './browser-test-sew.mjs';
@@ -31,6 +33,16 @@ const axeSource = await readFile(require.resolve('axe-core/axe.min.js'), 'utf8')
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const screenshots = process.env.SCREENSHOTS;
 const only = process.env.ONLY;
+/** The part of the checks to run: number `part` (from 0) of `of`. */
+const shard = (() => {
+  if (!process.env.SHARD) return { part: 0, of: 1 };
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(process.env.SHARD);
+  if (!match || Number(match[1]) > Number(match[2])) throw new Error(`SHARD is "${process.env.SHARD}": write <k>/<n>, for example 1/3`);
+  return { part: Number(match[1]) - 1, of: Number(match[2]) };
+})();
+const partOfCheck = partOf(shard.of);
+/** The checks of all parts so far. */
+let checksSeen = 0;
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -39,6 +51,7 @@ const TYPES = {
   '.wasm': 'application/wasm',
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
+  '.ttf': 'font/ttf',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.json': 'application/json',
@@ -92,31 +105,61 @@ pinLocale(browser);
 const { server, url } = await serve();
 const results = [];
 
-/** New contexts of `target` get the en-US locale and reduced motion unless the options give them. */
+/**
+ * New contexts of `target` get the en-US locale and reduced motion unless the options give them.
+ * The app starts in Vietnamese whatever the browser's language (v2, ticket 03), so an English
+ * context also gets English as the saved choice of language (if the page has no choice). With
+ * `firstStart: true` it does not: the app starts as on a new device.
+ */
 function pinLocale(target) {
   const newContext = target.newContext.bind(target);
-  target.newContext = (options = {}) => newContext({ locale: 'en-US', reducedMotion: 'reduce', ...options });
+  target.newContext = async ({ firstStart = false, ...options } = {}) => {
+    const settings = { locale: 'en-US', reducedMotion: 'reduce', ...options };
+    const context = await newContext(settings);
+    if (!firstStart && settings.locale.startsWith('en')) {
+      await context.addInitScript(() => {
+        try {
+          if (!localStorage.getItem('toile.locale')) localStorage.setItem('toile.locale', 'en');
+        } catch {
+          // No localStorage (a check without it): the app starts in its default language.
+        }
+      });
+    }
+    return context;
+  };
   return target;
+}
+
+/**
+ * The address of the advanced editor (the MVP's editor, behind Advanced since ticket 03) at `at`,
+ * if `at` has no screen: the MVP's checks open it, and the checks of the home screen open `at`.
+ */
+function advanced(at) {
+  return new URL(at).hash ? at : `${at}#/advanced`;
 }
 
 async function check(name, run) {
   if (only && !name.includes(only)) return;
+  checksSeen++;
+  if (partOfCheck(name) !== shard.part) return;
+  const start = performance.now();
+  const took = () => `${((performance.now() - start) / 1000).toFixed(0)} s`;
   try {
     await run();
     results.push(true);
-    console.log(`ok    ${name}`);
+    console.log(`ok    ${name} (${took()})`);
   } catch (error) {
     results.push(false);
-    console.log(`FAIL  ${name}\n      ${String(error?.stack ?? error).replaceAll('\n', '\n      ')}`);
+    console.log(`FAIL  ${name} (${took()})\n      ${String(error?.stack ?? error).replaceAll('\n', '\n      ')}`);
   }
 }
 
 /**
- * Opens the app in a new context of `target` (default: the browser with WebGPU) and waits until the
- * engine is ready (the status bar says `status`). `init` runs in the page before the app; with
+ * Opens the app's advanced editor (`at` with no screen gets #/advanced) in a new context of `target`
+ * (default: the browser with WebGPU) and waits until the engine is ready (the status bar says `status`). `init` runs in the page before the app; with
  * `allowWarnings` console warnings are not problems (Chromium warns about WebGL).
  */
-async function openApp(contextOptions = {}, at = url, status = 'No project', { target = browser, init = null, allowWarnings = false } = {}) {
+async function openApp(contextOptions = {}, at = advanced(url), status = 'No project', { target = browser, init = null, allowWarnings = false } = {}) {
   const context = await target.newContext(contextOptions);
   const page = await context.newPage();
   const problems = [];
@@ -129,7 +172,7 @@ async function openApp(contextOptions = {}, at = url, status = 'No project', { t
   page.on('response', (response) => {
     if (new URL(response.url()).pathname.endsWith('.wasm')) wasmResponses.push(response);
   });
-  await page.goto(at);
+  await page.goto(advanced(at));
   await waitForStatus(page, status);
   return { context, page, problems, wasmResponses };
 }
@@ -371,6 +414,8 @@ async function openCanvas(contextOptions = { viewport: { width: 1280, height: 80
 
 /** Clicks the points (mm) with the Draw tool, then closes the outline on the first point (or with Enter). */
 async function drawPiece(page, points, { close = 'first' } = {}) {
+  // A menu that closes (File > New project) fades out over the canvas: a click then goes to it.
+  await page.waitForFunction(() => !document.querySelector('[role="menu"]') && getComputedStyle(document.body).pointerEvents !== 'none');
   await page.keyboard.press('p');
   const info = await canvasInfo(page);
   for (const point of points) await page.mouse.click(...pageXY(info, point));
@@ -507,7 +552,7 @@ try {
       await held;
       await route.continue();
     });
-    await page.goto(url);
+    await page.goto(advanced(url));
     await page.getByRole('status', { name: 'Toile starts' }).waitFor();
     return { context, page, problems, release };
   }
@@ -1514,7 +1559,9 @@ try {
     const content = await readFile(await file.path());
     const json = JSON.parse(content.toString('utf8'));
     assert.equal(json.format, 'toile');
-    assert.equal(json.version, 13);
+    // The engine's file version (crates/engine/src/document.rs), so a new version needs no change here.
+    const engineSource = await readFile(new URL('../../crates/engine/src/document.rs', import.meta.url), 'utf8');
+    assert.equal(json.version, Number(/pub const FILE_VERSION: u32 = (\d+);/.exec(engineSource)[1]));
     assert.deepEqual(json.project.pieces.map((p) => p.name), ['Front']);
 
     await page.keyboard.press('ControlOrMeta+n');
@@ -1601,7 +1648,7 @@ try {
   }); // ticket 43
   await marksChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 08: browser-test-marks.mjs
   await (await import('./browser-test-darts.mjs')).dartChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, canvasColors, near, shot, axe, waitForSaved, setField, undoLabel, afterFrames, sendPointer, tapWith, pressAndMove }); // ticket 47
-  await meshChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe }); // ticket 11: browser-test-mesh.mjs
+  await meshChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, afterFrames }); // ticket 11: browser-test-mesh.mjs
   await (await import('./browser-test-arrange.mjs')).arrangeChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, setField, undoLabel }); // ticket 14
   await (await import('./browser-test-sim.mjs')).simulationChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 13
   await (await import('./browser-test-collide.mjs')).collideChecks({ check, openDrawing, waitForStatus, shot, axe, undoLabel, waitForCanvasData }); // ticket 46
@@ -1614,6 +1661,9 @@ try {
   await (await import('./browser-test-fold.mjs')).foldChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, near, shot, axe, waitForSaved }); // ticket 09
   await (await import('./browser-test-allowance.mjs')).allowanceChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, shot, axe, waitForSaved }); // ticket 07
   await (await import('./browser-test-export.mjs')).exportChecks({ check, openDrawing, drawPiece, waitForStatus, shot }); // ticket 20
+  await (await import('./browser-test-pattern.mjs')).patternChecks({ check, openApp, url, waitForStatus, browser, shot }); // v2 ticket 09
+  await (await import('./browser-test-look.mjs')).lookChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, afterFrames, decodePng, shot, axe, waitForSaved, setField, undoLabel, canvasInfo, pageXY }); // v2 ticket 11
+  await (await import('./browser-test-trims.mjs')).trimChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, afterFrames, decodePng, shot, axe, waitForSaved, canvasInfo, pageXY, browser, url }); // v2 ticket 17
   await (await import('./browser-test-fit.mjs')).fitMapChecks({ check, openDrawing, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 33
 
   // ---- Vietnamese (ticket 39) ----
@@ -1621,6 +1671,20 @@ try {
 
   // ---- The UI/UX pass for iPad (ticket 62): header, inspector, split, touch targets ----
   await (await import('./browser-test-ipad.mjs')).ipadChecks({ check, openApp, waitForStatus, shot, axe });
+
+  // ---- v2: the home screen and the design editor (ticket 03) ----
+  await (await import('./browser-test-home.mjs')).homeChecks({ check, browser, url, axe, shot });
+  // Advanced › How it is drafted (v2 ticket 14).
+  await (await import('./browser-test-drafting.mjs')).draftingChecks({ check, browser, url, axe, shot });
+  // v2 ticket 04: the cloth follows each change in the design editor.
+  await (await import('./browser-test-follow.mjs')).followChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, shot });
+  // Export › mockup images and 360° video (v2 ticket 10).
+  await (await import('./browser-test-mockup.mjs')).mockupChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, shot, axe });
+  await (await import('./browser-test-templates.mjs')).templateChecks({ check, browser, url, axe, shot }); // v2 ticket 06
+  await (await import('./browser-test-collection.mjs')).collectionChecks({ check, browser, url, axe, shot }); // v2 ticket 12
+  await (await import('./browser-test-tech-pack.mjs')).techPackChecks({ check, browser, url, axe, shot }); // v2 ticket 13
+  // Advanced › Edit pattern and the question to leave the template (v2 ticket 15).
+  await (await import('./browser-test-advanced.mjs')).advancedChecks({ check, browser, url, axe, shot, canvasInfo, pageXY, afterFrames });
 
   // ---- Install as an app: manifest, service worker, offline, updates, persistent storage (ticket 21) ----
   await pwaChecks({ check, browser, dist, types: TYPES, openApp, waitForStatus, drawPiece, axe, shot });
@@ -1673,5 +1737,5 @@ try {
 }
 
 const failed = results.filter((ok) => !ok).length;
-console.log(`\nbrowser test: ${results.length - failed} passed, ${failed} failed`);
+console.log(`\nbrowser test: ${results.length - failed} passed, ${failed} failed${shard.of > 1 ? ` (part ${shard.part + 1} of ${shard.of}: ${results.length} of ${checksSeen} checks)` : ''}`);
 process.exitCode = failed ? 1 : 0;

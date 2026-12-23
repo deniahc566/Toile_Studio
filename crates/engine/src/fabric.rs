@@ -350,7 +350,7 @@ impl Project {
     }
 
     /// Adds a fabric and puts it on the pieces at `indices`.
-    fn push_fabric(&mut self, fabric: Fabric, indices: &[usize]) {
+    pub(crate) fn push_fabric(&mut self, fabric: Fabric, indices: &[usize]) {
         let id = fabric.id;
         self.fabrics.push(fabric);
         for &index in indices {
@@ -390,7 +390,7 @@ impl Project {
     }
 
     /// `name`, or "name 2", "name 3" … if a fabric has it.
-    fn free_fabric_name(&self, name: &str) -> String {
+    pub(crate) fn free_fabric_name(&self, name: &str) -> String {
         std::iter::once(name.to_owned())
             .chain((2..).map(|n| format!("{name} {n}")))
             .find(|candidate| self.fabrics.iter().all(|f| &f.name != candidate))
@@ -974,7 +974,8 @@ mod tests {
                 pieces: vec![],
             })
             .unwrap();
-        assert_eq!(fabrics(&snapshot)[2].id, FabricId(12));
+        // (12 is the detached design of the older file, v2 ticket 01.)
+        assert_eq!(fabrics(&snapshot)[2].id, FabricId(13));
     }
 
     #[test]

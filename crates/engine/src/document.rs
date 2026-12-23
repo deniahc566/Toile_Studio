@@ -87,6 +87,34 @@
 //! - Version 13 (ticket 46) adds `layer` to a piece and `clothCollision` to the project (see
 //!   `layer.rs`; written only for a piece above layer 0 and a project with the cloth collision
 //!   on). An older file has every piece on layer 0 and the cloth collision off.
+//! - Version 14 (v2 ticket 01) adds `designs` to the project (see `design.rs`): the designs and
+//!   their recipes (template, size, options, fabric), pieces and seams. The mannequin has four
+//!   more measurements (`neck`, `shoulder`, `backLength`, `armLength`; an older file has the
+//!   default's). An older file opens as one detached design with all its pieces and seams (the
+//!   migration adds it with ID 0; it gets a free ID when the file opens), or none if it has no
+//!   pieces.
+//! - Version 15 (v2 ticket 11) adds `images`, `prints`, `logos`, `colorways` and `colorway` to
+//!   the project and `print` to a piece (see `image.rs`, `print.rs`, `colorway.rs`; each written
+//!   only when there is one). An image's file is base64 in `data`. An older file has none.
+//! - Version 16 (v2 ticket 02) adds to the mannequin and to a design's body measurements the
+//!   `kind` ("female"), the details `underBust`, `upperArm`, `thigh` and `crotchHeight`, and
+//!   `set` (the details the user set; written only when there is one), and `bodies` to the
+//!   project (see `body.rs`; written only when there is one). The body now follows every
+//!   measurement, so an older file's details are made plausible ([`body_details`]).
+//! - Version 17 (v2 ticket 05) adds `ease` to a seam (`{ "min", "max" }` in mm, side A minus side B;
+//!   written only for a seam with planned ease, see `seam.rs`) and `details` to a recipe (the
+//!   details on the template's attach points, see `design.rs`; written only if there are any).
+//!   Version 16 is ticket 02's (the avatar's body). An older file has none of them; a T-shirt
+//!   design of an older file is detached (its template changed in version 17).
+//!
+//! - Version 18 (v2 ticket 17) adds `trims` to the project (see `trim.rs`; written only when
+//!   there is one) and `trims` to a recipe (which declared trims are on; written only when set).
+//!   An older file has none; its designs stay as they are (a T-shirt's trims are off).
+//!
+//! - Version 19 (v2 ticket 12) puts `colorways` and `colorway` in each design (they were on the
+//!   project, which keeps them only without designs) and adds `body` to a design (its mannequin,
+//!   if not the project's) and `shown` beside `project` (the design on screen; written when there
+//!   are several). See `collection.rs`.
 //!
 //! Load: bytes → JSON → check `format` and `version` → migrate an older version one step at a time
 //! ([`MIGRATIONS`]) → the typed project → check it (references, positions, unique IDs). Damaged
@@ -115,7 +143,14 @@
 //! measurements of the older versions; its fixture test is in `mannequin.rs`), 12 (ticket 47: the
 //! `darts` and `pleats` of a piece, default none; its fixture test is in `darts.rs`), 13 (ticket
 //! 46: the `layer` of a piece, default 0, and the project's `clothCollision`, default off; its
-//! fixture test is in `layer.rs`).
+//! fixture test is in `layer.rs`), 14 (v2 ticket 01: the project's `designs`; an older file is one
+//! detached design; its fixture tests are in `design/tests.rs`), 15 (v2 ticket 11: images,
+//! prints, logos and colorways, default none; its fixture test is in `print.rs`), 16 (v2 ticket
+//! 02: the body's kind and details and the saved bodies; its fixture test is in `body.rs`), 17 (v2
+//! ticket 05: `ease` of a seam and `details` of a recipe, default none; its fixture test is in
+//! `design/tests.rs`), 18 (v2 ticket 17: `trims` of the project and of a recipe, default none;
+//! its fixture test is in `trim/tests.rs`), 19 (v2 ticket 12: the colorways in the designs,
+//! a design's `body` and the document's `shown`; its fixture tests are in `collection/tests.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -126,7 +161,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::id::IdSource;
+use crate::id::{DesignId, IdSource};
 use crate::message::Message;
 use crate::piece::clean_name;
 use crate::project::Project;
@@ -135,7 +170,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 13;
+pub const FILE_VERSION: u32 = 19;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -163,9 +198,39 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 11 → 12 (ticket 47): a piece's `darts` and `pleats` (default: none).
 /// - 12 → 13 (ticket 46): a piece's `layer` (default: 0) and the project's `clothCollision`
 ///   (default: off).
+/// - 13 → 14 (v2 ticket 01): the project's `designs`: one detached design with all the pieces
+///   and seams ([`one_detached_design`]).
+/// - 14 → 15 (v2 ticket 11): the project's `images`, `prints`, `logos`, `colorways` and
+///   `colorway`, and a piece's `print` (default: none).
+/// - 15 → 16 (v2 ticket 02): the body's details ([`body_details`]); the kind (default female),
+///   `set` and the project's `bodies` (default none).
+/// - 16 → 17 (v2 ticket 05): a seam's `ease` and a recipe's `details` (default: none). The
+///   T-shirt template (version 2) has no sleeves in itself: a T-shirt design of an older file
+///   becomes a detached design whose recipe records its sleeve as a detail
+///   ([`t_shirt_details`]).
+/// - 17 → 18 (v2 ticket 17): the project's `trims` and a recipe's `trims` (default: none).
+/// - 18 → 19 (v2 ticket 12): the colorways are on each design
+///   ([`colorways_of_the_designs`]); a design's `body` and the document's `shown` (default:
+///   none).
 const MIGRATIONS: &[Migration] = &[
-    no_change, no_change, no_change, no_change, no_change, no_change, no_change, no_change,
-    no_change, no_change, no_change, no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    no_change,
+    one_detached_design,
+    no_change,
+    body_details,
+    t_shirt_details,
+    no_change,
+    colorways_of_the_designs,
 ];
 const _: () = assert!(
     MIGRATIONS.len() + 1 == FILE_VERSION as usize,
@@ -177,6 +242,210 @@ fn no_change(_: &mut Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
 
+/// Version 13 → 14: the project's pieces and seams become one detached design (no recipe), named
+/// as the project, with ID 0 (`read` gives it a free ID). A project without pieces has no design.
+fn one_detached_design(document: &mut Map<String, Value>) -> Result<(), String> {
+    let Some(Value::Object(project)) = document.get_mut("project") else {
+        return Err("no \"project\" object".into());
+    };
+    let ids = |list: Option<&Value>| -> Vec<Value> {
+        list.and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(|i| i.get("id").cloned()).collect())
+            .unwrap_or_default()
+    };
+    let pieces = ids(project.get("pieces"));
+    if pieces.is_empty() {
+        return Ok(());
+    }
+    let seams = ids(project.get("seams"));
+    let name = project.get("name").cloned().unwrap_or(Value::Null);
+    let design = serde_json::json!({
+        "id": 0,
+        "name": name,
+        "pieces": pieces.into_iter().map(|piece| serde_json::json!({ "piece": piece })).collect::<Vec<_>>(),
+        "seams": seams,
+    });
+    project.insert("designs".into(), Value::Array(vec![design]));
+    Ok(())
+}
+
+/// Version 18 → 19: the project's colorways become those of each design, about its pieces and
+/// the pieces in no design. The first design keeps the colorways' IDs; the others get new ones.
+/// A project without designs keeps them.
+fn colorways_of_the_designs(document: &mut Map<String, Value>) -> Result<(), String> {
+    let mut next = document.get("nextId").and_then(Value::as_u64).unwrap_or(0);
+    let Some(Value::Object(project)) = document.get_mut("project") else {
+        return Err("no \"project\" object".into());
+    };
+    let empty = |key: &str| {
+        project
+            .get(key)
+            .and_then(Value::as_array)
+            .is_none_or(Vec::is_empty)
+    };
+    if empty("designs") || empty("colorways") {
+        return Ok(());
+    }
+    let (Some(Value::Array(colorways)), active) =
+        (project.remove("colorways"), project.remove("colorway"))
+    else {
+        return Ok(());
+    };
+    let in_design: HashSet<u64> = (project["designs"].as_array().into_iter().flatten())
+        .flat_map(|d| d["pieces"].as_array().into_iter().flatten())
+        .filter_map(|p| p["piece"].as_u64())
+        .collect();
+    let Some(Value::Array(designs)) = project.get_mut("designs") else {
+        return Ok(());
+    };
+    for (index, design) in designs.iter_mut().enumerate() {
+        let Value::Object(design) = design else {
+            return Err("a design that is not an object".into());
+        };
+        let own: HashSet<u64> = (design.get("pieces").and_then(Value::as_array))
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p["piece"].as_u64())
+            .collect();
+        let mut list = colorways.clone();
+        let mut worn = active.clone();
+        for colorway in &mut list {
+            if let Some(Value::Array(pieces)) = colorway.get_mut("pieces") {
+                pieces.retain(|e| {
+                    e["piece"]
+                        .as_u64()
+                        .is_none_or(|id| own.contains(&id) || !in_design.contains(&id))
+                });
+            }
+            if index > 0 && colorway.is_object() {
+                if active.as_ref() == colorway.get("id") {
+                    worn = Some(Value::from(next));
+                }
+                colorway["id"] = Value::from(next);
+                next = next.saturating_add(1);
+            }
+        }
+        design.insert("colorways".into(), Value::Array(list));
+        if let Some(worn) = worn {
+            design.insert("colorway".into(), worn);
+        }
+    }
+    document.insert("nextId".into(), Value::from(next));
+    Ok(())
+}
+
+/// The four details a version 14 or 15 file wrote when nothing set them (v2 ticket 01's
+/// defaults): neck, shoulder, back length and arm length.
+const VERSION_14_DETAILS: [(&str, f64); 4] = [
+    ("neck", 34.0),
+    ("shoulder", 38.0),
+    ("backLength", 41.0),
+    ("armLength", 59.0),
+];
+
+/// Version 15 → 16: the body follows every measurement now (v2 ticket 02), so each body of the
+/// file (the mannequin, a design's body measurements) gets plausible details. One whose details
+/// are missing or the version 14 defaults (nothing set them: the older apps had no field for
+/// them) gets the default body's in proportion (`Measurements::proportional`: the default stays
+/// the default, the bundled avatar). Otherwise (a size of the chart) the missing details come in
+/// proportion and each detail is brought into its plausible range. A body without its four main
+/// measurements is left as it is (loading says it is damaged).
+fn body_details(document: &mut Map<String, Value>) -> Result<(), String> {
+    let Some(Value::Object(project)) = document.get_mut("project") else {
+        return Err("no \"project\" object".into());
+    };
+    if let Some(Value::Object(mannequin)) = project.get_mut("mannequin") {
+        plausible_details(mannequin);
+    }
+    if let Some(Value::Array(designs)) = project.get_mut("designs") {
+        for design in designs {
+            if let Some(Value::Object(size)) = design.pointer_mut("/recipe/size")
+                && size.get("type").and_then(Value::as_str) == Some("body")
+                && let Some(Value::Object(body)) = size.get_mut("measurements")
+            {
+                plausible_details(body);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// See [`body_details`].
+fn plausible_details(body: &mut Map<String, Value>) {
+    use toile_avatar::{Measurement, Measurements};
+    let number = |name: &str| body.get(name).and_then(Value::as_f64);
+    let [Some(height), Some(bust), Some(waist), Some(hip)] =
+        Measurement::MAIN.map(|m| number(m.name()))
+    else {
+        return;
+    };
+    let proportional = Measurements::proportional(height, bust, waist, hip);
+    if proportional.check_mains().is_err() {
+        return;
+    }
+    let defaults = VERSION_14_DETAILS
+        .iter()
+        .all(|&(name, value)| number(name).is_none_or(|v| v == value));
+    let mut values = proportional;
+    for detail in Measurement::DETAILS {
+        if let (false, Some(value)) = (defaults, number(detail.name())) {
+            values.set_value(detail, value);
+        }
+    }
+    if !defaults {
+        for detail in Measurement::DETAILS {
+            let [low, high] = values.plausible(detail);
+            values.set_value(detail, values.get(detail).clamp(low, high));
+        }
+    }
+    for detail in Measurement::DETAILS {
+        body.insert(detail.name().into(), Value::from(values.get(detail)));
+    }
+}
+
+/// Version 16 → 17: the T-shirt template had the sleeve and its length as options of its own;
+/// its version 2 takes them as details (`neckline-round` and a sleeve detail). The pieces of an
+/// older design have no neckband, so the design is detached (its pieces stay as they are) and its
+/// recipe records the details: `sleeve: long` is `sleeve-long`, and `sleeveLength` its option.
+fn t_shirt_details(document: &mut Map<String, Value>) -> Result<(), String> {
+    let Some(Value::Object(project)) = document.get_mut("project") else {
+        return Err("no \"project\" object".into());
+    };
+    let Some(Value::Array(designs)) = project.get_mut("designs") else {
+        return Ok(());
+    };
+    for design in designs {
+        let Some(Value::Object(design)) = Some(design) else {
+            continue;
+        };
+        let Some(Value::Object(recipe)) = design.get_mut("recipe") else {
+            continue;
+        };
+        if recipe.get("template").and_then(Value::as_str) != Some("t-shirt") {
+            continue;
+        }
+        let mut options = match recipe.remove("options") {
+            Some(Value::Object(options)) => options,
+            _ => Map::new(),
+        };
+        let long = options
+            .remove("sleeve")
+            .and_then(|v| v.as_str().map(|s| s == "long"));
+        let length = options.remove("sleeveLength");
+        let mut sleeve = serde_json::json!({ "id": if long == Some(true) { "sleeve-long" } else { "sleeve-short" } });
+        if let Some(length) = length {
+            sleeve["options"] = serde_json::json!({ "sleeveLength": length });
+        }
+        recipe.insert("options".into(), Value::Object(options));
+        recipe.insert(
+            "details".into(),
+            Value::Array(vec![serde_json::json!({ "id": "neckline-round" }), sleeve]),
+        );
+        design.insert("detached".into(), Value::Bool(true));
+    }
+    Ok(())
+}
+
 /// What the engine writes. The field order is the order in the file.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -184,6 +453,9 @@ struct DocumentOut<'a> {
     format: &'static str,
     version: u32,
     next_id: u64,
+    /// The design on screen (v2 ticket 12): written when there is a choice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shown: Option<DesignId>,
     project: &'a Project,
 }
 
@@ -192,6 +464,8 @@ struct DocumentOut<'a> {
 #[serde(rename_all = "camelCase")]
 struct DocumentIn {
     next_id: u64,
+    #[serde(default)]
+    shown: Option<DesignId>,
     project: Project,
 }
 
@@ -264,6 +538,7 @@ impl Engine {
             format: FILE_FORMAT,
             version: FILE_VERSION,
             next_id: self.ids.next(),
+            shown: project.shown_id().filter(|_| project.designs.len() > 1),
             project,
         };
         // Into a Vec, a project cannot fail: map keys are IDs and all numbers are finite.
@@ -281,6 +556,7 @@ impl Engine {
         self.history.clear();
         self.ids = IdSource::starting_at(next_id);
         self.revision += 1;
+        self.generation += 1;
         Ok(self.snapshot())
     }
 }
@@ -315,6 +591,7 @@ fn read(bytes: &[u8]) -> Result<(Project, u64), LoadError> {
     migrate(&mut document, version, MIGRATIONS).map_err(LoadError::Damaged)?;
     let DocumentIn {
         next_id,
+        shown,
         mut project,
     } = serde_json::from_value(Value::Object(document))
         .map_err(|error| LoadError::Damaged(error.to_string()))?;
@@ -322,7 +599,11 @@ fn read(bytes: &[u8]) -> Result<(Project, u64), LoadError> {
     if next_id > MAX_ID {
         return Err(LoadError::Damaged(format!("nextId {next_id} is too large")));
     }
-    Ok((project, next_id.max(largest + 1)))
+    // The design of an older file gets the next free ID.
+    let next_id = project.number_designs(next_id.max(largest + 1));
+    project.shown = shown;
+    project.shown = project.shown_id();
+    Ok((project, next_id))
 }
 
 /// Runs the steps after `version`: `steps[i]` changes version `i + 1` into `i + 2`. Each step
@@ -361,12 +642,24 @@ fn check_project(project: &mut Project) -> Result<u64, String> {
     project.check_seams()?;
     project.check_folds()?;
     project.check_fabrics()?;
+    project.check_decorations()?;
+    let trims = project.check_trims()?;
     crate::mannequin::check_loaded(&project.mannequin)?;
+    project.check_bodies()?;
+    // A design of an older file has ID 0 until `read` numbers it.
+    let designs: Vec<u64> = project
+        .check_designs()?
+        .into_iter()
+        .filter(|&id| id != 0)
+        .collect();
     let others: Vec<u64> = project
         .seams
         .iter()
         .map(|seam| seam.id.0)
         .chain(project.fabric_ids())
+        .chain(designs)
+        .chain(project.decoration_ids())
+        .chain(trims)
         .collect();
     for id in others {
         if id == 0 || id > MAX_ID {
@@ -376,6 +669,9 @@ fn check_project(project: &mut Project) -> Result<u64, String> {
             return Err(format!("ID {id} is used two times"));
         }
     }
+    // The colorways follow the pieces, fabrics and prints of the file (colorway.rs).
+    project.tidy_decorations();
+    project.tidy_trims();
     Ok(ids.into_iter().max().unwrap_or(0))
 }
 
@@ -927,7 +1223,8 @@ mod tests {
         // 3 → 4 → 2 walks over the end of the outline list.
         assert_eq!(seams[1].a.segments, [PointId(3), PointId(4)]);
         assert_eq!(seams[1].color, 2);
-        assert_eq!(engine.ids.next(), 11);
+        // (+ 1: the detached design of an older file takes the next free ID, v2 ticket 01.)
+        assert_eq!(engine.ids.next(), 12);
         assert_eq!(engine.next_seam_number(), 2);
         // A version 2 file has no marks (ticket 08): their defaults.
         for piece in engine.pieces() {
@@ -1002,7 +1299,8 @@ mod tests {
         let small = VERSION_2.replace("\"nextId\": 11", "\"nextId\": 3");
         let mut engine = Engine::new();
         engine.load(small.as_bytes()).unwrap();
-        assert_eq!(engine.ids.next(), 11);
+        // (+ 1: the detached design of an older file takes the next free ID, v2 ticket 01.)
+        assert_eq!(engine.ids.next(), 12);
     }
 
     #[test]
@@ -1026,7 +1324,8 @@ mod tests {
             engine.piece(PieceId(5)).unwrap().point(PointId(8)),
             Some(p(250.0, 80.5))
         );
-        assert_eq!(engine.ids.next(), 9);
+        // (+ 1: the detached design of an older file takes the next free ID, v2 ticket 01.)
+        assert_eq!(engine.ids.next(), 10);
     }
 
     #[test]
@@ -1049,7 +1348,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 13,
+                "version": 19,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1075,13 +1374,13 @@ mod tests {
                     }],
                     "seams": [],
                     "fabrics": [],
-                    "mannequin": { "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0 }
+                    "mannequin": { "kind": "female", "height": 175.0, "bust": 88.0, "waist": 70.0, "hip": 96.0, "neck": 39.4, "shoulder": 35.6, "backLength": 44.5, "armLength": 59.1, "underBust": 75.9, "upperArm": 26.1, "thigh": 50.8, "crotchHeight": 70.6 }
                 }
             })
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 13,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 19,"),
             "readable: {text}"
         );
     }
@@ -1107,9 +1406,10 @@ mod tests {
         let changed = VERSION_1.replace("\"nextId\": 9", "\"nextId\": 2");
         let mut engine = Engine::new();
         engine.load(changed.as_bytes()).unwrap();
-        assert_eq!(engine.ids.next(), 9);
+        // (+ 1: the detached design of an older file takes the next free ID, v2 ticket 01.)
+        assert_eq!(engine.ids.next(), 10);
         engine.apply(rectangle(500.0)).unwrap();
-        assert_eq!(model(&engine).last().unwrap().id(), PieceId(9));
+        assert_eq!(model(&engine).last().unwrap().id(), PieceId(10));
     }
 
     #[test]
@@ -1354,7 +1654,8 @@ mod tests {
             (project.seams[0].a.length, project.seams[0].b.length),
             (200.0, 100.0)
         );
-        assert_eq!(engine.ids.next(), 17);
+        // (+ 1: the detached design of an older file takes the next free ID, v2 ticket 01.)
+        assert_eq!(engine.ids.next(), 18);
         // New IDs continue after the file's, also those of lines, notches and seams.
         engine
             .apply(Command::AddNotch {
@@ -1363,7 +1664,7 @@ mod tests {
             })
             .unwrap();
         let added = engine.piece(PieceId(1)).unwrap().notches()[2].id();
-        assert_eq!(added, crate::NotchId(17));
+        assert_eq!(added, crate::NotchId(18));
     }
 
     /// A project with marks: an internal line with a curve, notches and a drawn grainline.

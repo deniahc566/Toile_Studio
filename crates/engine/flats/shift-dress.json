@@ -1,0 +1,27 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "shift-dress",
+  "front": [
+    {"type": "inside", "from": "back.neckline", "to": "front.neckline"},
+    {"type": "piece", "piece": "front", "move": {"Wf": ["waistQuarter - dartWidth", "backWaistLevel"], "Cwf": [0, "backWaistLevel"]}},
+    {"type": "piece", "piece": "skirtFront", "at": [0, "backWaistLevel"], "move": {"Kw": ["waistQuarter - dartWidth", 0]}}
+  ],
+  "back": [
+    {"type": "piece", "piece": "back", "move": {"Wb": ["waistQuarter - dartWidth", "backWaistLevel"]}},
+    {"type": "piece", "piece": "skirtBack", "at": [0, "backWaistLevel"], "move": {"Kw": ["waistQuarter - dartWidth", 0]}}
+  ],
+  "measures": [
+    {"name": "chestWidth", "view": "front", "kind": "width", "at": "front.armhole.end"},
+    {"name": "waistWidth", "view": "front", "kind": "edges", "edges": ["front.waist"]},
+    {"name": "hipWidth", "view": "front", "kind": "width", "at": "skirtFront:Hp"},
+    {"name": "hemWidth", "view": "front", "kind": "width", "at": "skirtFront.hem.start", "shift": [0, -5]},
+    {"name": "shoulderWidth", "view": "back", "kind": "width", "at": "back.shoulder.end"},
+    {"name": "neckWidth", "view": "back", "kind": "width", "at": "back.shoulder.start", "shift": [0, -6]},
+    {"name": "frontNeckDrop", "view": "front", "kind": "height", "from": "front.shoulder.start", "to": "front.neckline.start", "shift": ["-N.x", 0]},
+    {"name": "backNeckDrop", "view": "back", "kind": "height", "from": "back.shoulder.start", "to": "back.neckline.start", "shift": ["-N.x", 0]},
+    {"name": "armhole", "view": "front", "kind": "straight", "from": "front.armhole.start", "to": "front.armhole.end", "line": [["-S.x", "S.y"], ["-U.x", "U.y"]]},
+    {"name": "bodyLength", "view": "back", "kind": "height", "from": "back.shoulder.start", "to": "skirtBack.hem.end", "shift": ["-2 * N.x", 0]},
+    {"name": "skirtLength", "view": "back", "kind": "height", "from": "skirtBack.waist.start", "to": "skirtBack.hem.end", "shift": [6, 0]}
+  ]
+}

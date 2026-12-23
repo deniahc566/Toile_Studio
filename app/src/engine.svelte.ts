@@ -1,7 +1,8 @@
 // The engine as the UI sees it. The UI reads `snapshot` and changes the project only with
 // `dispatch(command)`. The engine runs on the main thread, so dispatch is synchronous.
 import { toast } from '@toile/ui';
-import type { Command, SampleNames, Snapshot } from './generated/toile_web.js';
+import type { Command, Drafting, Pattern, SampleNames, Snapshot, TechPack } from './generated/toile_web.js';
+import { DetachGate } from './design/detach.svelte.js';
 import { errorText, t } from './i18n/i18n.svelte.js';
 import { removedFoldsMessage } from './fold/fold.js';
 import { removedSeamsMessage } from './seams.svelte.js';
@@ -19,6 +20,16 @@ export interface EngineCore {
   load(bytes: Uint8Array): Snapshot;
   /** The .toile file of a sample project (`toile_engine::sample`) with these names, or undefined if there is no sample with this key. */
   sample(key: string, names: SampleNames): Uint8Array | undefined;
+  /** The pieces to print (v2 ticket 09): each live design at the given sizes of its size chart, or at its own size (null). Changes nothing. Throws an Error (`key`, `values`). */
+  patternData(sizes?: string[] | null): Pattern;
+  /** The drafting steps of a design (v2 ticket 14), or null: a detached design has none. Changes nothing. */
+  drafting?(design: number): Drafting | null;
+  /** The data of a design's tech pack (v2 ticket 13). Changes nothing. Throws an Error (`key`, `values`), for a detached design too. */
+  techPack?(design: number): TechPack;
+  /** True if the app must ask before `command`: it takes a design off its template (v2 ticket 15). Changes nothing. */
+  detaches?(command: Command): boolean;
+  /** dispatch for a command that the user said yes to: the design leaves its template in the same undo step. */
+  dispatchOffTemplate?(command: Command): Snapshot;
 }
 
 export type EngineStatus = 'loading' | 'ready' | 'failed';
@@ -28,6 +39,12 @@ export class EngineStore {
   /** The state after the last command. Null until the engine is ready. */
   snapshot: Snapshot | null = $state.raw(null);
   #core: EngineCore | null = null;
+  /** The question before a change that takes a design off its template (v2 ticket 15, design/detach.svelte.ts). */
+  readonly detach = new DetachGate({
+    snapshot: () => this.snapshot,
+    detaches: (command) => this.#detaches(command),
+    apply: (command, quiet, confirmed) => this.#apply(command, quiet, confirmed),
+  });
 
   /** The engine object, for the canvases (they read the project in Rust). Null unless ready. */
   get core(): EngineCore | null {
@@ -46,9 +63,13 @@ export class EngineStore {
     }
   }
 
-  /** Sends one command to the engine. Returns false if the engine is not ready or refuses the command. */
-  dispatch(command: Command): boolean {
-    return this.#send(command, false);
+  /**
+   * Sends one command to the engine. Returns false if the engine is not ready or refuses the
+   * command, or if the command waits for the answer to "leave the template?" (v2 ticket 15):
+   * `later` then runs after a yes, for what the sender does after a command.
+   */
+  dispatch(command: Command, later?: () => void): boolean {
+    return this.detach.send(command, false, later);
   }
 
   /**
@@ -56,14 +77,25 @@ export class EngineStore {
    * message: the edit stops at the last valid position, and the next move tries again.
    */
   tryDispatch(command: Command): boolean {
-    return this.#send(command, true);
+    return this.detach.send(command, true);
   }
 
-  #send(command: Command, quiet: boolean): boolean {
+  #detaches(command: Command): boolean {
+    try {
+      return this.#core?.detaches?.(command) ?? false;
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) this.crash(error);
+      else console.error(error);
+      return false;
+    }
+  }
+
+  #apply(command: Command, quiet: boolean, confirmed = false): boolean {
     if (!this.#core) return false;
     try {
       const before = this.snapshot;
-      this.snapshot = this.#core.dispatch(command);
+      const off = confirmed ? this.#core.dispatchOffTemplate?.bind(this.#core) : undefined;
+      this.snapshot = off ? off(command) : this.#core.dispatch(command);
       // A delete can remove seams with their points or pieces: say so (seams.svelte.ts).
       const removed = removedSeamsMessage(command, before, this.snapshot);
       if (removed) toast(removed);
@@ -117,6 +149,7 @@ export class EngineStore {
     if (!this.#core) throw Object.assign(new Error('The engine is not ready.'), { key: 'engine.notReady' });
     try {
       this.snapshot = this.#core.load(bytes);
+      this.detach.clear();
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) this.crash(error);
       throw error;

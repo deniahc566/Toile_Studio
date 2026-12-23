@@ -131,7 +131,7 @@ body {
 /* ---------- segmented control ---------- */
 .tl-seg { display: inline-flex; align-self: flex-start; padding: 2px; gap: 2px; background: var(--surface-control); border-radius: var(--radius-sm); }
 .tl-seg__item {
-  height: max(calc(var(--tl-h) - 4px), var(--tl-hit)); padding: 0 var(--tl-pad-x); display: inline-flex; align-items: center; gap: var(--space-1);
+  height: max(calc(var(--tl-h) - 4px), var(--tl-hit)); min-width: var(--tl-hit); padding: 0 var(--tl-pad-x); display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
   font: inherit; font-size: var(--tl-label); font-weight: 500; color: var(--ink-muted);
   background: transparent; border: 1px solid transparent; border-radius: calc(var(--radius-sm) - 1px); cursor: pointer;
 }
@@ -202,19 +202,22 @@ body {
 
 /* ---------- slider ---------- */
 .tl-slider { display: flex; align-items: center; gap: var(--space-3); height: var(--tl-h); }
+/* The input is as high as the control (all of it takes the pointer); its track is the 4 px line. */
 .tl-slider input[type="range"] {
-  -webkit-appearance: none; appearance: none; flex: 1; height: 4px; margin: 0; border-radius: 2px;
-  background: linear-gradient(to right, var(--accent-fill) 0 var(--tl-fill, 50%), var(--surface-control-hover) var(--tl-fill, 50%) 100%);
+  -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 100%; margin: 0; border-radius: 2px; background: transparent;
+  --tl-track: linear-gradient(to right, var(--accent-fill) 0 var(--tl-fill, 50%), var(--surface-control-hover) var(--tl-fill, 50%) 100%);
+  --tl-thumb: 14px;
 }
+.tl-slider input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--tl-track); }
+.tl-slider input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--tl-track); }
 .tl-slider input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
-  background: var(--ink); border: 2px solid var(--surface-panel); box-shadow: 0 0 0 1px var(--line-strong);
+  -webkit-appearance: none; width: var(--tl-thumb); height: var(--tl-thumb); margin-top: calc((4px - var(--tl-thumb)) / 2); border-radius: 50%;
+  box-sizing: border-box; background: var(--ink); border: 2px solid var(--surface-panel); box-shadow: 0 0 0 1px var(--line-strong);
 }
 .tl-slider input[type="range"]::-moz-range-thumb {
-  width: 14px; height: 14px; border-radius: 50%; background: var(--ink); border: 2px solid var(--surface-panel);
+  box-sizing: border-box; width: var(--tl-thumb); height: var(--tl-thumb); border-radius: 50%; background: var(--ink); border: 2px solid var(--surface-panel);
 }
-[data-density="touch"] .tl-slider input[type="range"]::-webkit-slider-thumb { width: 24px; height: 24px; }
-[data-density="touch"] .tl-slider input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; }
+[data-density="touch"] .tl-slider input[type="range"] { --tl-thumb: 24px; }
 
 /* ---------- menu ---------- */
 /* The floating surface of menus and popovers. */
@@ -274,6 +277,11 @@ body {
 [data-density="touch"] .tl-rail__label { display: block; }
 [data-density="touch"] .tl-rail__tool { padding: var(--space-1) 0; }
 .tl-rail__sep { width: 60%; height: 1px; margin: var(--space-1) 0; background: var(--line); }
+/* The library of the design editor (v2, ticket 03): labels at both densities, a wider bar (80 px)
+   and taller targets (60 px), as the side bar of a template app. */
+.tl-rail--labelled { --tl-rail: calc(var(--size-rail-touch) + var(--space-4)); }
+.tl-rail--labelled .tl-rail__tool { gap: var(--space-1); min-height: calc(var(--size-hit-min) + var(--space-4)); padding: var(--space-2) 0; }
+.tl-rail--labelled .tl-rail__label { display: block; font-size: 12px; line-height: 14px; }
 
 /* ---------- pane header ----------
    The toolbar row of a canvas pane (2D, 3D): a short title, the pane's commands, a spacer, a group

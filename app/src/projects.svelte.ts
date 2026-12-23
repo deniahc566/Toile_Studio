@@ -7,7 +7,7 @@
 import { toast } from '@toile/ui';
 import { untrack } from 'svelte';
 import { Autosave, AUTOSAVE_DELAY, type SaveJob } from './autosave.svelte.js';
-import type { EngineCore, EngineStore } from './engine.svelte.js';
+import type { Command, EngineCore, EngineStore } from './engine.svelte.js';
 import { exportFile } from './export.js';
 import type { StoragePersistence } from './pwa/persistence.svelte.js';
 import { newProjectId, type ProjectInfo, type ProjectStorage } from './storage/types.js';
@@ -121,6 +121,20 @@ export class ProjectSession {
     if (!this.#engine.dispatch({ type: 'newProject', name: t('project.untitled') })) return false;
     this.#replaced('new', this.#storage ? { id: newProjectId(), name: this.#projectName(), modified: Date.now() } : null, false);
     return true;
+  }
+
+  /**
+   * Starts a project named `name` with a design from a template (v2 ticket 01): `design` is its
+   * addDesign command. Stores it at once and zooms to fit, as after an open. Undo takes the design
+   * away (an empty project).
+   */
+  newFromTemplate(name: string, design: Command): boolean {
+    if (this.#engine.status !== 'ready') return false;
+    void this.autosave.flush();
+    if (!this.#engine.dispatch({ type: 'newProject', name })) return false;
+    const added = this.#engine.dispatch(design);
+    this.#replaced(added ? 'open' : 'new', this.#storage ? { id: newProjectId(), name: this.#projectName(), modified: Date.now() } : null, false);
+    return added;
   }
 
   /** Opens a stored project. False (and a message) if it cannot open; then the open project stays. */

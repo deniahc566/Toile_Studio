@@ -1,0 +1,170 @@
+{
+  "format": "toile-template",
+  "formatVersion": 1,
+  "id": "t-shirt",
+  "version": 3,
+  "fabric": "cotton-jersey",
+  "sources": {
+    "thuvientrithuc": {
+      "title": "Học cắt may cơ bản: áo tay căn bản, nách cong, không ben, cổ tròn",
+      "url": "https://thuvientrithuc.wordpress.com/2011/08/11/h%E1%BB%8Dc-c%E1%BA%AFt-may-c%C6%A1-b%E1%BA%A3n-ao-tay-can-b%E1%BA%A3n-nach-cong-khong-ben-c%E1%BB%95-tron/",
+      "reached": "2026-12-20: read in a web search summary; the page itself was not opened"
+    },
+    "binhthuy": {
+      "title": "Học cắt may cơ bản: áo tay căn bản, nách cong, không ben, cổ tròn (Công đoàn giáo dục Bình Thủy)",
+      "url": "http://congdoangiaoduc.binhthuy.vn/index.php?language=vi&nv=news&op=Nu-cong-gia-chanh%2FHoc-cat-may-co-ban-ao-tay-can-ban-nach-cong-khong-ben-co-tron-39",
+      "reached": "2026-12-20: read in a web search summary; the page itself was not opened"
+    },
+    "maioanh": {
+      "title": "May áo căn bản không bành, cổ tròn",
+      "url": "https://maioanh.blogspot.com/2010/10/may-ao-can-ban-khong-banh-co-tron.html",
+      "reached": "2026-12-20: read in a web search summary; the page itself was not opened"
+    },
+    "thietkerap": {
+      "title": "Áo tay ráp căn bản không pince",
+      "url": "https://thietkerap.com.vn/ao-tay-rap-can-ban-khong-pince/",
+      "reached": "2026-12-20: read in a web search summary; the page itself was not opened"
+    },
+    "xuongmaychipi": {
+      "title": "Rập may áo thun nam nữ",
+      "url": "https://xuongmaychipi.com/rap-may-ao-thun-nam-nu/",
+      "reached": "2026-12-20: read in a web search summary; the page itself was not opened"
+    }
+  },
+  "measurements": ["bust", "hip", "neck", "shoulder", "backLength"],
+  "options": [
+    { "name": "fit", "choices": ["fitted", "regular", "loose"], "default": "regular" },
+    { "name": "length", "min": 40, "max": 80, "default": "backLength + 23", "handle": { "edge": "front.hem", "at": 1 } }
+  ],
+  "values": [
+    {
+      "name": "chestEase",
+      "value": {
+        "by": "fit",
+        "fitted": { "value": 1, "source": { "ref": "assumed", "note": "less than the book's 2 cm" } },
+        "regular": { "value": 2, "source": { "ref": "thietkerap", "note": "2 cm cử động" } },
+        "loose": { "value": 4, "source": { "ref": "assumed", "note": "more than the book's 2 cm" } }
+      },
+      "source": "thietkerap"
+    },
+    { "name": "chestWidth", "value": "bust / 4 + chestEase", "source": { "ref": "thietkerap", "note": "ngang ngực = Vn/4 + cử động" } },
+    {
+      "name": "armholeEase",
+      "value": { "by": "fit", "fitted": 0, "regular": 1, "loose": 2 },
+      "source": { "ref": "assumed", "note": "a T-shirt's armhole a little lower than the blouse's" }
+    },
+    { "name": "armholeDepth", "value": "bust / 4 + armholeEase", "source": { "ref": "thuvientrithuc", "note": "hạ nách = Vn/4" } },
+    { "name": "neckOpening", "value": 1.5, "source": { "ref": "assumed", "note": "a T-shirt's neck opens wider than the blouse's" } },
+    { "name": "neckWidth", "value": "neck / 5 + neckOpening", "source": { "ref": "thuvientrithuc", "note": "vào cổ = 2/10 Vc, + neckOpening" } },
+    { "name": "neckDrop", "value": 1, "source": { "ref": "assumed", "note": "a T-shirt's front neck a little lower than the blouse's" } },
+    { "name": "frontNeckDepth", "value": "neck / 5 + 0.5 + neckDrop", "source": { "ref": "thuvientrithuc", "note": "hạ cổ = 2/10 Vc + 0,5, + neckDrop" } },
+    { "name": "backNeckDepth", "value": 2, "source": "assumed" },
+    { "name": "shoulderHalf", "value": "shoulder / 2", "source": { "ref": "maioanh", "note": "ngang vai = Rv/2" } },
+    { "name": "shoulderDrop", "value": 4, "source": { "ref": "xuongmaychipi", "note": "hạ xuôi vai 4 cm" } },
+    { "name": "armholeScoop", "value": 0.5, "source": { "ref": "binhthuy", "note": "nách cong vào 0,5 cm" } },
+    {
+      "name": "hipEase",
+      "value": {
+        "by": "fit",
+        "fitted": { "value": 2, "source": { "ref": "thietkerap", "note": "Vm/4 + 2–3" } },
+        "regular": { "value": 3, "source": { "ref": "thietkerap", "note": "Vm/4 + 2–3" } },
+        "loose": { "value": 3, "source": { "ref": "assumed", "note": "the book's largest" } }
+      },
+      "source": "thietkerap"
+    },
+    { "name": "hemWidth", "value": "max(chestWidth, hip / 4 + hipEase)", "source": { "ref": "thietkerap", "note": "ngang mông = Vm/4 + 2–3; never narrower than the chest (assumed)" } },
+    { "name": "shoulderAngle", "value": "angle(S.x - N.x, S.y - N.y)", "source": { "ref": "assumed", "note": "the shoulder line's direction" } },
+    { "name": "armholeChord", "value": "angle(U.x - S.x, U.y - S.y)", "source": { "ref": "assumed", "note": "the direction from the shoulder point to the underarm point" } },
+    { "name": "capHeight", "value": "bust / 10 + 3", "source": { "ref": "binhthuy", "note": "hạ nách tay = Vn/10 + 3" } },
+    { "name": "capTrim", "value": 0.3, "source": { "ref": "assumed", "note": "keeps the cap's ease under 1 cm with the curves here" } },
+    { "name": "capDiagonal", "value": "(front.armhole + back.armhole) / 2 - capTrim", "source": { "ref": "xuongmaychipi", "note": "AB = (vòng nách sau + vòng nách trước) / 2, − capTrim" } },
+    { "name": "sleeveHalfWidth", "value": "sqrt(capDiagonal * capDiagonal - capHeight * capHeight)", "source": { "ref": "xuongmaychipi", "note": "B on the cap-height line, AB long" } }
+  ],
+  "points": [
+    { "name": "N", "x": "neckWidth", "y": 0, "source": { "ref": "thuvientrithuc", "note": "the neck point on the top line" } },
+    { "name": "S", "x": "shoulderHalf", "y": "shoulderDrop", "source": { "ref": "maioanh", "note": "ngang vai, hạ xuôi vai" } },
+    { "name": "U", "x": "chestWidth", "y": "armholeDepth", "source": { "ref": "thietkerap", "note": "ngang ngực on the line of hạ nách" } },
+    {
+      "name": "G",
+      "x": "(S.x + U.x) / 2 - armholeScoop * (U.y - S.y) / hypot(U.x - S.x, U.y - S.y)",
+      "y": "(S.y + U.y) / 2 + armholeScoop * (U.x - S.x) / hypot(U.x - S.x, U.y - S.y)",
+      "source": { "ref": "binhthuy", "note": "the armhole 0,5 cm in from the straight line at its middle" }
+    },
+    { "name": "Hs", "x": "hemWidth", "y": "length", "source": { "ref": "thietkerap", "note": "ngang mông at the hem" } },
+    { "name": "Hc", "x": 0, "y": "length", "source": { "ref": "thuvientrithuc", "note": "dài áo on the centre line" } },
+    { "name": "Cb", "x": 0, "y": "backNeckDepth", "source": "assumed" },
+    { "name": "Cf", "x": 0, "y": "frontNeckDepth", "source": { "ref": "thuvientrithuc", "note": "hạ cổ trước on the centre line" } },
+    { "name": "T", "x": 0, "y": 0, "source": { "ref": "xuongmaychipi", "note": "A, the top of the sleeve" } },
+    { "name": "Er", "x": "sleeveHalfWidth", "y": "capHeight", "source": { "ref": "xuongmaychipi", "note": "B, the underarm point" } },
+    { "name": "El", "x": "-sleeveHalfWidth", "y": "capHeight", "source": { "ref": "xuongmaychipi", "note": "B on the other side" } }
+  ],
+  "pieces": [
+    {
+      "key": "back",
+      "source": { "ref": "thuvientrithuc", "note": "the back piece, cut on the fold" },
+      "outline": [
+        "N",
+        { "point": "S", "curve": { "start": "shoulderAngle + 90", "end": "armholeChord", "source": { "ref": "assumed", "note": "at a right angle to the shoulder" } } },
+        { "point": "G", "curve": { "start": "armholeChord", "end": 0, "source": { "ref": "assumed", "note": "at a right angle to the side" } } },
+        "U",
+        "Hs",
+        "Hc",
+        { "point": "Cb", "curve": { "start": 0, "end": "shoulderAngle - 90", "source": { "ref": "assumed", "note": "at right angles to the fold and to the shoulder" } } }
+      ],
+      "edges": { "shoulder": ["N", "S"], "armhole": ["S", "U"], "side": ["U", "Hs"], "hem": ["Hs", "Hc"], "neckline": ["Cb", "N"] },
+      "fold": ["Hc", "Cb"],
+      "allowance": 1,
+      "edgeAllowances": { "hem": 2 },
+      "placement": { "point": "torso-back" }
+    },
+    {
+      "key": "front",
+      "source": { "ref": "binhthuy", "note": "the front takes its length and armhole from the back" },
+      "outline": [
+        "N",
+        { "point": "S", "curve": { "start": "shoulderAngle + 90", "end": "armholeChord", "source": { "ref": "assumed", "note": "at a right angle to the shoulder" } } },
+        { "point": "G", "curve": { "start": "armholeChord", "end": 0, "source": { "ref": "assumed", "note": "at a right angle to the side" } } },
+        "U",
+        "Hs",
+        "Hc",
+        { "point": "Cf", "curve": { "start": 0, "end": "shoulderAngle - 90", "source": { "ref": "assumed", "note": "at right angles to the fold and to the shoulder" } } }
+      ],
+      "edges": { "shoulder": ["N", "S"], "armhole": ["S", "U"], "side": ["U", "Hs"], "hem": ["Hs", "Hc"], "neckline": ["Cf", "N"], "center": ["Hc", "Cf"] },
+      "fold": ["Hc", "Cf"],
+      "allowance": 1,
+      "edgeAllowances": { "hem": 2 },
+      "placement": { "point": "torso-front" }
+    }
+  ],
+  "seams": [
+    { "a": "front.shoulder", "b": { "edge": "back.shoulder", "mirrored": true } },
+    { "a": "front.side", "b": { "edge": "back.side", "mirrored": true } }
+  ],
+  "trims": [
+    {
+      "key": "frontButtons", "kind": "buttons", "on": ["front.center"], "start": false,
+      "size": 1.4, "count": 5, "first": 2.5, "last": 12,
+      "source": { "ref": "assumed", "note": "a button row on the center front, as a Henley shirt has" }
+    },
+    {
+      "key": "hemStitch", "kind": "topstitch", "on": ["front.hem", "back.hem"], "start": false,
+      "offset": 1.7, "rows": 2,
+      "source": { "ref": "assumed", "note": "a twin needle near the fold of the 2 cm hem" }
+    }
+  ],
+  "attach": [
+    {
+      "kind": "neckline",
+      "edges": ["front.neckline", "back.neckline"],
+      "set": ["neckWidth", "frontNeckDepth", "backNeckDepth"],
+      "start": "neckline-round"
+    },
+    {
+      "kind": "armhole",
+      "edges": ["front.armhole", "back.armhole"],
+      "set": ["shoulderHalf", "armholeScoop"],
+      "start": "sleeve-short"
+    },
+    {"kind": "chestPocket", "edges": ["front.center"], "set": []}
+  ]
+}

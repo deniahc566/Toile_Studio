@@ -26,6 +26,18 @@ function countFrames() {
   };
 }
 
+/** Run in the page before the app: the names of the workers that it starts (they share one script). */
+function namesOfWorkers() {
+  window.__toileWorkers = [];
+  const Base = window.Worker;
+  window.Worker = class extends Base {
+    constructor(url, options) {
+      super(url, options);
+      window.__toileWorkers.push(options?.name);
+    }
+  };
+}
+
 export async function simulationChecks(h) {
   const { check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe } = h;
   const CANVAS = 'canvas[aria-label="3D view canvas"]';
@@ -120,14 +132,17 @@ export async function simulationChecks(h) {
   }
 
   await check('the body field is made at the first Simulate only: no body worker before, one after, none for later Simulates (ticket 29)', async () => {
-    const requests = [];
     const opened = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
     const { context, page, problems } = opened;
-    page.on('request', (request) => {
-      if (/body-worker/.test(request.url())) requests.push(request.url());
-    });
-    // The page was loaded before the listener: the entries of the resource timing say the same.
-    const workerLoads = () => page.evaluate(() => performance.getEntriesByType('resource').filter((e) => /body-worker/.test(e.name)).length);
+    // Again with the workers counted from the start of the app, then a new project as openDrawing does.
+    await page.addInitScript(namesOfWorkers);
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('canvas')?.dataset.zoom, null, { timeout: 10_000 });
+    await afterFrames(page);
+    await page.keyboard.press('ControlOrMeta+n');
+    await waitForStatus(page, '0 pieces');
+    for (let i = 0; i < 2; i++) await page.keyboard.press('-');
+    const workerStarts = () => page.evaluate(() => window.__toileWorkers.filter((name) => name === 'body-worker').length);
     await page.evaluate(countFrames);
     await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
     for (let i = 0; i < 2; i++) await page.keyboard.press('-');
@@ -136,8 +151,7 @@ export async function simulationChecks(h) {
     await page.keyboard.press('v');
     await place(page, 'torso-front', 1);
     await page.waitForTimeout(3000);
-    assert.equal(await workerLoads(), 0, 'no body worker script after start-up and drawing');
-    assert.equal(requests.length, 0, 'no body worker request after start-up and drawing');
+    assert.equal(await workerStarts(), 0, 'no body worker after start-up and drawing');
     assert.equal(await page.locator(CANVAS).getAttribute('data-body'), 'idle');
     // Collect the status texts: the first Simulate shows that it prepares the avatar.
     await page.evaluate(() => {
@@ -161,7 +175,7 @@ export async function simulationChecks(h) {
     });
     await page.keyboard.press('Shift+Space');
     await waitForState(page, 'running');
-    assert.equal(await workerLoads(), 1, 'one body worker script after the first Simulate');
+    assert.equal(await workerStarts(), 1, 'one body worker after the first Simulate');
     const texts = await page.evaluate(() => [...window.__toileTexts]);
     assert.ok(texts.some((text) => text.startsWith('Cloth waits for the avatar')), `the status says that it prepares the avatar (saw: ${texts.join(' | ')})`);
     assert.equal(await page.locator(CANVAS).getAttribute('data-body'), 'ready');
@@ -173,7 +187,7 @@ export async function simulationChecks(h) {
     await waitForState(page, 'paused');
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
     await waitForState(page, 'running');
-    assert.equal(await workerLoads(), 1, 'no second body worker');
+    assert.equal(await workerStarts(), 1, 'no second body worker');
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -474,6 +488,81 @@ export async function simulationChecks(h) {
       assert.ok(Number.isFinite(ms) && ms > 0);
     }
     console.log(`      SwiftShader GPU time: ${report.join(', ')}`);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('New from template > T-shirt (v2 ticket 01): the Design panel; Simulate sews the T-shirt, it rests on the avatar with the seams closed; the GPU matches the CPU; a size change makes the pieces again (one undo step) and the cloth follows', async () => {
+    const opened = await openDrawing({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const { context, page, problems } = opened;
+    await page.evaluate(countFrames);
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 15_000 });
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('menuitem', { name: 'New from template' }).click();
+    await page.getByRole('menuitem', { name: 'T-shirt' }).click();
+    await waitForStatus(page, '6 pieces');
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.placed === '6', CANVAS, { timeout: 30_000 });
+    // The Design panel (no piece selected): the template, size M, the options.
+    await page.getByRole('heading', { name: 'Design' }).waitFor();
+    assert.equal(await page.getByTestId('design-template').innerText(), 'T-shirt');
+    assert.equal(await page.getByRole('radio', { name: 'M', exact: true }).getAttribute('aria-checked'), 'true');
+    assert.equal(await page.getByRole('radio', { name: 'Regular' }).getAttribute('aria-checked'), 'true');
+    assert.ok(await page.getByRole('spinbutton', { name: 'Body length' }).isVisible());
+    assert.equal(await page.getByTestId('seam-row').count(), 11);
+    await shot(page, 'design-t-shirt-placed');
+
+    /** Simulate to rest: the seams (and the mirrors of the shoulder and side seams) closed, on the body. */
+    async function toRest(label, { apart = true } = {}) {
+      if ((await state(page)) !== 'running') await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+      await waitForState(page, 'running', 60_000).catch(async (error) => {
+        throw new Error(`${label}: the simulation is ${await state(page)} (${await status(page)}): ${error.message}; ${problems.join('; ')}`);
+      });
+      const open = await seams(page);
+      await waitForState(page, 'rest', 600_000);
+      const info = await hook(page);
+      const rest = await seams(page);
+      const against = await contact(page);
+      console.log(
+        `      ${label}: ${open.springs} sewn pairs; at rest after ${info.frames} frames (${(info.frames / 60).toFixed(1)} s simulated), ${info.vertices} vertices; seam gap max ${mm(rest.maxGap)}, mean ${mm(rest.meanGap)}; nearest to the body ${mm(against.body)}, ${against.touching} vertices touch`,
+      );
+      if (apart) assert.ok(open.maxGap > 0.05, `the pieces start apart (${mm(open.maxGap)})`);
+      assert.ok(rest.maxGap < 1e-3, `a seam is ${mm(rest.maxGap)} open`);
+      assert.ok(against.touching >= 10, `${against.touching} vertices touch the body`);
+      assert.ok(against.body > 0, `a vertex is ${mm(-against.body)} inside the body`);
+      return info;
+    }
+    const m = await toRest('size M');
+    await page.locator(CANVAS).focus();
+    await page.keyboard.press('1');
+    await afterFrames(page);
+    await shot(page, 'design-t-shirt-rest-front');
+    await page.keyboard.press('3');
+    await afterFrames(page);
+    await shot(page, 'design-t-shirt-rest-left');
+    const result = await page.evaluate(() => window.__toileSimulation.compare(40));
+    console.log(`      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference.toExponential(2)} m, max move ${(result.maxMove * 1000).toFixed(1)} mm`);
+    assert.ok(result.maxMove > 0.02, `the cloth moved ${result.maxMove} m`);
+    assert.ok(result.maxDifference < 1e-4, `max difference ${result.maxDifference} m`);
+
+    // Size L: the pieces are made again in one undo step; undo and redo.
+    await page.getByRole('radio', { name: 'L', exact: true }).click();
+    await page.getByRole('button', { name: 'Edit' }).click();
+    const undo = (await page.getByRole('menuitem', { name: /^Undo/ }).innerText()).split('\n')[0].trim();
+    await page.keyboard.press('Escape');
+    assert.equal(undo, 'Undo change design size');
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.getByRole('radio', { name: 'M', exact: true }).and(page.locator('[aria-checked="true"]')).waitFor();
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await page.getByRole('radio', { name: 'L', exact: true }).and(page.locator('[aria-checked="true"]')).waitFor();
+    await waitForStatus(page, '6 pieces');
+    // The cloth follows (v2 ticket 04): the larger T-shirt on the larger avatar, from its drape.
+    await page.waitForFunction((n) => window.__toileSimulation.info().vertices > n, m.vertices, { timeout: 30_000 });
+    const followed = await hook(page);
+    console.log(`      after the size change: the cloth goes on from its drape (${followed.vertices} vertices, carried ${JSON.stringify(followed.carried)}), ${await state(page)}`);
+    assert.ok(followed.carried, 'the cloth went on from its drape');
+    const l = await toRest('size L', { apart: false });
+    assert.ok(l.vertices > m.vertices, `size L has more vertices (${l.vertices}) than M (${m.vertices})`);
+    await shot(page, 'design-t-shirt-l-rest');
     assert.deepEqual(problems, []);
     await context.close();
   });

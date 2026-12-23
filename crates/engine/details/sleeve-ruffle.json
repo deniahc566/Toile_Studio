@@ -1,0 +1,402 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "sleeve-ruffle",
+  "version": 1,
+  "attach": "armhole",
+  "for": ["t-shirt", "shift-dress"],
+  "sources": {
+    "usu": {
+      "title": "Dropped Waist Skirt with Ruffles",
+      "by": "Utah State University Extension",
+      "url": "https://extension.usu.edu/sewing/research/dropped-waist-skirt-with-ruffles.php",
+      "reached": "2026-12-22: read in a web search summary; the page itself was not opened"
+    },
+    "chipi": {
+      "title": "Rập may áo thun nam nữ",
+      "url": "https://xuongmaychipi.com/rap-may-ao-thun-nam-nu/",
+      "reached": "2026-12-20: read in a web search summary; the page itself was not opened"
+    }
+  },
+  "measurements": [
+    "armLength"
+  ],
+  "options": [
+    {
+      "name": "sleeveLength",
+      "min": "bust / 10 + 10",
+      "max": 40,
+      "default": 22,
+      "handle": {
+        "edge": "flounce.hem"
+      }
+    },
+    {
+      "name": "flounceHeight",
+      "min": 3,
+      "max": "max(3, min(10, sleeveLength - capHeight - 2))",
+      "default": "min(7, max(3, sleeveLength - capHeight - 2))",
+      "step": 0.5
+    },
+    {
+      "name": "flounceFullness",
+      "min": 1.2,
+      "max": 2.5,
+      "default": 2,
+      "step": 0.1
+    }
+  ],
+  "values": [
+    {
+      "name": "sleeveHemHalf",
+      "value": "sleeveHalfWidth - 1.5",
+      "source": {
+        "ref": "assumed",
+        "note": "the sleeve narrows 1.5 cm, as the short sleeve"
+      }
+    },
+    {
+      "name": "flounceWidth",
+      "value": "flounceFullness * sleeve.hem",
+      "source": {
+        "ref": "usu",
+        "note": "fullness 1.5 to 2 times the edge; 2 by default (assumed)"
+      }
+    }
+  ],
+  "points": [
+    {
+      "name": "Sw",
+      "x": "sleeveHemHalf",
+      "y": "sleeveLength - flounceHeight",
+      "source": {
+        "ref": "assumed",
+        "note": "the gathered seam, at the back underarm"
+      }
+    },
+    {
+      "name": "Sv",
+      "x": "-sleeveHemHalf",
+      "y": "sleeveLength - flounceHeight",
+      "source": {
+        "ref": "assumed",
+        "note": "the gathered seam, at the front underarm"
+      }
+    },
+    {
+      "name": "SfA",
+      "x": 0,
+      "y": 0,
+      "source": {
+        "ref": "assumed",
+        "note": "the gathered edge, on the center line"
+      }
+    },
+    {
+      "name": "SfB",
+      "x": "flounceWidth",
+      "y": 0,
+      "source": {
+        "ref": "usu",
+        "note": "the strip is 1.5 to 2 times as long as the edge it goes on"
+      }
+    },
+    {
+      "name": "SfC",
+      "x": "flounceWidth",
+      "y": "flounceHeight",
+      "source": {
+        "ref": "assumed",
+        "note": "the free edge of the ruffle"
+      }
+    },
+    {
+      "name": "SfD",
+      "x": 0,
+      "y": "flounceHeight",
+      "source": {
+        "ref": "assumed",
+        "note": "the free edge of the ruffle"
+      }
+    }
+  ],
+  "pieces": [
+    {
+      "key": "sleeve",
+      "source": {
+        "ref": "chipi",
+        "note": "the sleeve, its cap from the armhole"
+      },
+      "outline": [
+        {
+          "point": "T",
+          "curve": {
+            "start": 0,
+            "end": 0,
+            "source": {
+              "ref": "assumed",
+              "note": "flat at the top and at the underarm"
+            }
+          }
+        },
+        "Er",
+        "Sw",
+        "Sv",
+        {
+          "point": "El",
+          "curve": {
+            "start": 0,
+            "end": 0,
+            "source": {
+              "ref": "assumed",
+              "note": "flat at the underarm and at the top"
+            }
+          }
+        }
+      ],
+      "edges": {
+        "capBack": [
+          "T",
+          "Er"
+        ],
+        "underarmBack": [
+          "Er",
+          "Sw"
+        ],
+        "hem": [
+          "Sw",
+          "Sv"
+        ],
+        "underarmFront": [
+          "Sv",
+          "El"
+        ],
+        "capFront": [
+          "El",
+          "T"
+        ]
+      },
+      "allowance": 1,
+      "copies": [
+        {
+          "key": "sleeveLeft",
+          "placement": {
+            "point": "arm-left",
+            "offset": 1.5,
+            "shift": [
+              0,
+              "0.3 * armLength - (sleeveLength - flounceHeight) / 2"
+            ]
+          }
+        },
+        {
+          "key": "sleeveRight",
+          "mirror": true,
+          "placement": {
+            "point": "arm-right",
+            "offset": 1.5,
+            "shift": [
+              0,
+              "0.3 * armLength - (sleeveLength - flounceHeight) / 2"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "flounce",
+      "source": {
+        "ref": "assumed",
+        "note": "a straight strip, gathered along one edge"
+      },
+      "outline": [
+        "SfA",
+        "SfB",
+        "SfC",
+        "SfD"
+      ],
+      "edges": {
+        "join": [
+          "SfA",
+          "SfB"
+        ],
+        "end": [
+          "SfB",
+          "SfC"
+        ],
+        "hem": [
+          "SfC",
+          "SfD"
+        ],
+        "endInner": [
+          "SfD",
+          "SfA"
+        ]
+      },
+      "allowance": 1,
+      "meshEdge": 1.0,
+      "copies": [
+        {
+          "key": "flounceLeft",
+          "placement": {
+            "point": "arm-left",
+            "offset": 4,
+            "shift": [
+              0,
+              "0.3 * armLength - (sleeveLength - flounceHeight) - flounceHeight / 2 - 0.5"
+            ]
+          }
+        },
+        {
+          "key": "flounceRight",
+          "mirror": true,
+          "placement": {
+            "point": "arm-right",
+            "offset": 4,
+            "shift": [
+              0,
+              "0.3 * armLength - (sleeveLength - flounceHeight) - flounceHeight / 2 - 0.5"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "seams": [
+    {
+      "a": "sleeveLeft.capBack",
+      "b": {
+        "edge": "back.armhole",
+        "mirrored": true
+      },
+      "ease": {
+        "min": 0,
+        "max": 0.75,
+        "source": {
+          "ref": "assumed",
+          "note": "the cap is eased into the armhole, as for the short sleeve"
+        }
+      }
+    },
+    {
+      "a": {
+        "edge": "sleeveLeft.capFront",
+        "reverse": true
+      },
+      "b": "front.armhole",
+      "ease": {
+        "min": 0,
+        "max": 0.75,
+        "source": {
+          "ref": "assumed",
+          "note": "the cap is eased into the armhole, as for the short sleeve"
+        }
+      }
+    },
+    {
+      "a": "sleeveRight.capBack",
+      "b": "back.armhole",
+      "ease": {
+        "min": 0,
+        "max": 0.75,
+        "source": {
+          "ref": "assumed",
+          "note": "the cap is eased into the armhole, as for the short sleeve"
+        }
+      }
+    },
+    {
+      "a": {
+        "edge": "sleeveRight.capFront",
+        "reverse": true
+      },
+      "b": {
+        "edge": "front.armhole",
+        "mirrored": true
+      },
+      "ease": {
+        "min": 0,
+        "max": 0.75,
+        "source": {
+          "ref": "assumed",
+          "note": "the cap is eased into the armhole, as for the short sleeve"
+        }
+      }
+    },
+    {
+      "a": "sleeveLeft.underarmBack",
+      "b": {
+        "edge": "sleeveLeft.underarmFront",
+        "reverse": true
+      }
+    },
+    {
+      "a": "sleeveLeft.hem",
+      "b": {
+        "edge": "flounceLeft.join",
+        "reverse": true
+      },
+      "ease": {
+        "min": "sleeve.hem - flounceWidth - 0.5",
+        "max": "sleeve.hem - flounceWidth + 0.5",
+        "source": {
+          "ref": "assumed",
+          "note": "the strip is gathered onto the edge: longer by the fullness"
+        }
+      }
+    },
+    {
+      "a": "flounceLeft.end",
+      "b": {
+        "edge": "flounceLeft.endInner",
+        "reverse": true
+      }
+    },
+    {
+      "a": "sleeveRight.underarmBack",
+      "b": {
+        "edge": "sleeveRight.underarmFront",
+        "reverse": true
+      }
+    },
+    {
+      "a": "sleeveRight.hem",
+      "b": {
+        "edge": "flounceRight.join",
+        "reverse": true
+      },
+      "ease": {
+        "min": "sleeve.hem - flounceWidth - 0.5",
+        "max": "sleeve.hem - flounceWidth + 0.5",
+        "source": {
+          "ref": "assumed",
+          "note": "the strip is gathered onto the edge: longer by the fullness"
+        }
+      }
+    },
+    {
+      "a": "flounceRight.end",
+      "b": {
+        "edge": "flounceRight.endInner",
+        "reverse": true
+      }
+    }
+  ],
+  "trims": [
+    {
+      "key": "flounceStitch",
+      "kind": "topstitch",
+      "on": [
+        "flounceLeft.hem",
+        "flounceRight.hem"
+      ],
+      "start": true,
+      "offset": 0.6,
+      "rows": 1,
+      "source": {
+        "ref": "assumed",
+        "note": "one row on the narrow hem of the ruffle"
+      }
+    }
+  ]
+}

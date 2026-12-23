@@ -96,6 +96,8 @@ pub struct ViewportCanvas {
     pub(crate) sim: Simulation,
     /// The triangles the fit map's rest shape was made from (ticket 33, `fit_map.rs`).
     pub(crate) fit_source: Option<FitSource>,
+    /// What the trims of the view were made from (v2 ticket 17, `trims.rs`).
+    pub(crate) trim_key: Option<crate::trims::TrimKey>,
     /// The avatar that the canvas shows (ticket 44, `avatar.rs`): its shape (picking, the cloth's
     /// test hooks) and its arrangement points (the placed pieces, the markers, the cloth). The
     /// default mannequin until `setAvatar` gives another.
@@ -115,7 +117,7 @@ impl ViewportCanvas {
     ) -> Result<ViewportCanvas, JsError> {
         let (shared, surface) = gpu.for_canvas(canvas)?;
         let surface = CanvasSurface::new(&shared, surface, Use::CopyOrResolve)?;
-        let renderer = ViewportRenderer::new(&shared.device, surface.target_format);
+        let renderer = ViewportRenderer::new(&shared.device, &shared.queue, surface.target_format);
         Ok(ViewportCanvas {
             gpu: shared,
             surface,
@@ -128,6 +130,7 @@ impl ViewportCanvas {
             placed: PlacedPieces::default(),
             sim: Simulation::default(),
             fit_source: None,
+            trim_key: None,
             avatar: toile_avatar::Avatar::sample().clone(),
         })
     }
@@ -250,6 +253,15 @@ impl ViewportCanvas {
         })
     }
 
+    /// Brings what the renderer draws up to date, before a frame or a still (mockup.rs).
+    pub(crate) fn update_scene(&mut self) {
+        self.update_pieces();
+        self.update_cloth();
+        self.update_cloth_colors();
+        self.update_trims();
+        self.update_fit_map();
+    }
+
     /// Draws one frame. Returns false if the canvas could not draw now (the surface must be
     /// configured again); then call it again in the next frame.
     pub fn render(&mut self) -> Result<bool, JsError> {
@@ -259,10 +271,7 @@ impl ViewportCanvas {
         let Some(frame) = self.surface.frame(&self.gpu)? else {
             return Ok(false);
         };
-        self.update_pieces();
-        self.update_cloth();
-        self.update_cloth_colors();
-        self.update_fit_map();
+        self.update_scene();
         let mut encoder = self
             .gpu
             .device

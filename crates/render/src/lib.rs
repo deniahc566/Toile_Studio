@@ -10,23 +10,35 @@
 //! - [`viewport`]: the wgpu pipelines of the 3D viewport (ground, lit meshes).
 //! - [`cpu_mesh`]: a 3D mesh whose vertices come from the CPU (`queue.write_buffer`; ticket 40).
 //! - [`fit_map`]: the cloth's fit map (ticket 33): the fit levels, the strain kernel.
+//! - [`look`]: the look of a fabric, its print and logos (v2 ticket 11). Pure.
+//! - [`still`]: images of the 3D view for mockups and videos (v2 ticket 10).
+//! - [`texture`]: image textures with CPU mip levels (v2 ticket 11).
+//! - [`trim`]: buttons and zippers on the cloth (v2 ticket 17). Pure.
 
 pub mod camera;
 pub mod cpu_mesh;
 pub mod fit_map;
 pub mod grid;
+pub mod look;
 pub mod palette;
 pub mod pattern;
+pub mod still;
 pub mod strokes;
+pub mod texture;
+pub mod trim;
+mod trim_draw;
 pub mod view;
 pub mod viewport;
 
 pub use cpu_mesh::CpuMesh;
 pub use fit_map::{FIT_SCALE, FitClothData, FitLevel, FitScale, FitTriangle, StrainCloth};
+pub use look::{FabricLook, Surface, TextureMap, Weave, logo_map, print_map};
 pub use palette::{Palette, SEAM_BANDS, SEAM_MARKS, StrokeStyle};
 pub use pattern::{Layer, LayerKey, PatternRenderer};
+pub use still::{Still, framing, still_pixels};
 pub use strokes::Strokes;
 pub use toile_tokens::Theme;
+pub use trim_draw::{TrimBatch, TrimSource};
 pub use view::View;
 pub use viewport::{
     ClothPart, MeshBuffers, MeshData, PieceMesh, ViewportPalette, ViewportRenderer, ViewportTarget,

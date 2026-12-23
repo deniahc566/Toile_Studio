@@ -95,10 +95,10 @@ export async function openSample(page) {
 }
 
 /** File > Open file, and the file picker gets `file`. */
-export async function openFile(page, file) {
+export async function openFile(page, file, names = { file: 'File', open: /Open file/ }) {
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'File' }).click();
-  await page.getByRole('menuitem', { name: /Open file/ }).click();
+  await page.getByRole('button', { name: names.file }).click();
+  await page.getByRole('menuitem', { name: names.open }).click();
   await (await chooser).setFiles(file);
 }
 
@@ -128,6 +128,8 @@ export const targetProblems = (page, scope) =>
     const targets = all.filter((el) => {
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0 || getComputedStyle(el).visibility === 'hidden') return false;
+      // A control in a closed fold (<details>) keeps a box, but it does not show and cannot be tapped.
+      if (!el.checkVisibility()) return false;
       if (el.closest('.tl-statusbar, canvas')) return false;
       // Under the inspector sheet a pane's control is not a target (it cannot be tapped).
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);

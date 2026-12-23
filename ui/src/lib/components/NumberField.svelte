@@ -63,11 +63,13 @@ Escape puts back the last one.
     rest['aria-label'] ? undefined : [prop?.labelId, label || axis ? scrubId : null].filter(Boolean).join(' ') || undefined,
   );
 
-  function set(next: number) {
+  /** Sets the value and returns it: a bound getter may still give the old one until the next render. */
+  function set(next: number): number {
     const v = clamp(roundTo(next, decimals), min, max);
-    if (v === value) return;
+    if (v === value) return v;
     value = v;
     onchange?.(v);
+    return v;
   }
 
   function selectAll() {
@@ -76,8 +78,7 @@ Escape puts back the last one.
 
   function nudge(e: KeyboardEvent, direction: 1 | -1, big = false) {
     const factor = big || e.shiftKey ? 10 : e.altKey ? 0.1 : 1;
-    set((parsed ?? value) + direction * step * factor);
-    draft = format(value, decimals);
+    draft = format(set((parsed ?? value) + direction * step * factor), decimals);
     selectAll();
   }
 
@@ -102,8 +103,7 @@ Escape puts back the last one.
       case 'Enter':
         e.preventDefault();
         if (parsed === null) return;
-        set(parsed);
-        draft = format(value, decimals);
+        draft = format(set(parsed), decimals);
         selectAll();
         break;
       case 'Escape':
@@ -116,14 +116,19 @@ Escape puts back the last one.
     }
   }
 
+  /** The text the field showed when it took the focus. */
+  let shown = '';
+
   function onfocus() {
     editing = true;
-    draft = format(value, decimals);
+    draft = shown = format(value, decimals);
     selectAll();
   }
 
   function onblur() {
-    if (parsed !== null) set(parsed);
+    // Only a text that was changed: a field that took the focus and lost it keeps its value (a
+    // value with more decimals than the field shows, like a drafted 11.16 cm, is not rounded).
+    if (parsed !== null && draft !== shown) set(parsed);
     editing = false;
   }
 

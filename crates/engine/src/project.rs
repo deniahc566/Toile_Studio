@@ -36,6 +36,32 @@ pub(crate) struct Project {
     /// default; written only when on.
     #[serde(default, skip_serializing_if = "crate::layer::is_off")]
     pub(crate) cloth_collision: bool,
+    /// The designs (v2 ticket 01, `design.rs`), in the order they were made. A version 14 file
+    /// has them; an older file opens as one detached design with all its pieces.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) designs: Vec<crate::design::Design>,
+    /// The bodies the project keeps (v2 ticket 02, `body.rs`), in the order saved.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) bodies: Vec<crate::body::SavedBody>,
+    /// The uploaded images (v2 ticket 11, `image.rs`), in the order they were added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) images: Vec<crate::image::Image>,
+    /// The prints and the logos (v2 ticket 11, `print.rs`), in the order they were added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) prints: Vec<crate::print::Print>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) logos: Vec<crate::print::Logo>,
+    /// The colorways and the active one of a project without designs (v2 ticket 11,
+    /// `colorway.rs`; v2 ticket 12: each design has its own).
+    #[serde(flatten)]
+    pub(crate) looks: crate::colorway::Colorways,
+    /// The trims (v2 ticket 17, `trim.rs`), in the order they were made.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) trims: Vec<crate::trim::Trim>,
+    /// The design on screen (v2 ticket 12, `collection.rs`): view state, which the file keeps
+    /// outside `project`.
+    #[serde(skip)]
+    pub(crate) shown: Option<crate::id::DesignId>,
 }
 
 impl Project {
@@ -48,6 +74,14 @@ impl Project {
             fabrics: Vec::new(),
             mannequin: toile_avatar::Measurements::DEFAULT,
             cloth_collision: false,
+            designs: Vec::new(),
+            bodies: Vec::new(),
+            images: Vec::new(),
+            prints: Vec::new(),
+            logos: Vec::new(),
+            looks: Default::default(),
+            trims: Vec::new(),
+            shown: None,
         }
     }
 
@@ -70,6 +104,23 @@ impl Project {
         command: Command,
         ids: &mut IdSource,
     ) -> Result<Option<&'static str>, CommandError> {
+        let is_design_command = matches!(
+            command,
+            Command::AddDesign { .. }
+                | Command::SetDesignSize { .. }
+                | Command::SetDesignOption { .. }
+                | Command::SetDesignDetail { .. }
+                | Command::SetDetailOption { .. }
+                | Command::SetDesignTrim { .. }
+                | Command::DuplicateDesign { .. }
+                | Command::RenameDesign { .. }
+                | Command::MoveDesign { .. }
+                | Command::DeleteDesign { .. }
+        );
+        // The pieces and seams before the command (cheap: shared pieces), to see whether it
+        // edits a design's pieces (`design.rs`).
+        let watched = (!is_design_command && self.has_live_designs())
+            .then(|| (self.pieces.clone(), self.seams.clone()));
         let label = match command {
             Command::RenameProject { name } => self.rename(&name),
             Command::AddPiece { points, name } => self.add_piece(&points, &name, ids).map(Some),
@@ -84,9 +135,27 @@ impl Project {
             | Command::UnplacePieces { .. }) => self.apply_placement(placement),
             // The mannequin's measurements (ticket 44): mannequin.rs.
             mannequin @ Command::SetMannequin { .. } => self.apply_mannequin(mannequin),
+            // Saved bodies (v2 ticket 02): body.rs.
+            body @ (Command::SaveBody { .. } | Command::DeleteBody { .. }) => self.apply_body(body),
             // The layer of a piece and the cloth collision (ticket 46): layer.rs.
             Command::SetPieceLayer { pieces, layer } => self.apply_layer(&pieces, layer),
             Command::SetClothCollision { on } => Ok(self.apply_cloth_collision(on)),
+            // Designs (v2 ticket 01): design.rs.
+            design @ (Command::AddDesign { .. }
+            | Command::SetDesignSize { .. }
+            | Command::SetDesignOption { .. }
+            | Command::SetDesignDetail { .. }
+            | Command::SetDetailOption { .. }
+            | Command::SetDesignTrim { .. }) => self.apply_design(design, ids),
+            // The collection (v2 ticket 12): collection.rs.
+            collection @ (Command::DuplicateDesign { .. }
+            | Command::RenameDesign { .. }
+            | Command::MoveDesign { .. }
+            | Command::DeleteDesign { .. }) => self.apply_collection(collection, ids),
+            // Trims (v2 ticket 17): trim.rs.
+            trim @ (Command::AddTrim { .. }
+            | Command::SetTrim { .. }
+            | Command::DeleteTrims { .. }) => self.apply_trim(trim, ids),
             // Seam allowance (ticket 07): allowance.rs.
             allowance @ (Command::SetAllowance { .. } | Command::SetSegmentAllowance { .. }) => {
                 self.apply_allowance(allowance)
@@ -97,7 +166,23 @@ impl Project {
             | Command::EditFabric { .. }
             | Command::DeleteFabric { .. }
             | Command::AddMeasuredFabric { .. }) => self.apply_fabric(fabric, ids),
+            // Images, prints and logos (v2 ticket 11): print.rs.
+            decoration @ (Command::AddImage { .. }
+            | Command::DeleteImage { .. }
+            | Command::AddPrint { .. }
+            | Command::EditPrint { .. }
+            | Command::SetPiecePrint { .. }
+            | Command::DeletePrint { .. }
+            | Command::AddLogo { .. }
+            | Command::SetLogo { .. }
+            | Command::DeleteLogos { .. }) => self.apply_decoration(decoration, ids),
+            // Colorways (v2 ticket 11): colorway.rs.
+            colorway @ (Command::AddColorway { .. }
+            | Command::RenameColorway { .. }
+            | Command::SetColorway { .. }
+            | Command::DeleteColorway { .. }) => self.apply_colorway(colorway, ids),
             Command::NewProject { .. }
+            | Command::ShowDesign { .. }
             | Command::Undo
             | Command::Redo
             | Command::BeginGesture
@@ -130,9 +215,17 @@ impl Project {
             // Point and curve edits: edit.rs.
             edit => self.apply_edit(edit, ids),
         }?;
-        // A seam whose piece or end point is gone goes in the same step (seam.rs).
+        // A seam whose piece or end point is gone goes in the same step (seam.rs); so do the logos
+        // of a deleted piece, and the colorways follow the pieces (print.rs, colorway.rs).
         if label.is_some() {
             self.remove_broken_seams();
+            self.follow_design_edits(
+                watched
+                    .as_ref()
+                    .map(|(pieces, seams)| (pieces.as_slice(), seams.as_slice())),
+            );
+            self.tidy_decorations();
+            self.tidy_trims();
         }
         Ok(label)
     }
@@ -154,7 +247,19 @@ impl Project {
     ) -> Result<&'static str, CommandError> {
         let name = self.next_piece_name(&clean_name(name)?);
         let piece = Piece::polygon(ids.piece(), name, points, ids)?;
+        let id = piece.id();
         self.pieces.push(Arc::new(piece));
+        // With other designs, a piece drawn on a design that follows no template is its piece.
+        if self.designs.len() > 1
+            && let Some(shown) = self.shown_index()
+            && !self.designs[shown].is_live()
+        {
+            let design = &mut self.designs[shown];
+            design.pieces.push(crate::design::DesignPiece {
+                piece: id,
+                key: None,
+            });
+        }
         Ok("undo.addPiece")
     }
 
@@ -193,19 +298,37 @@ impl Project {
         })
     }
 
+    /// What the frontend shows: the pieces, seams, trims and logos of the design on screen
+    /// (`collection.rs`), and every design.
     pub(crate) fn snapshot(&self) -> ProjectSnapshot {
+        let pieces: Vec<PieceSnapshot> = self
+            .pieces
+            .iter()
+            .filter(|piece| self.is_shown(piece.id()))
+            .map(|piece| piece_snapshot(piece, &self.fabrics))
+            .collect();
+        let mut seams = self.seam_snapshots();
+        seams.retain(|s| self.is_shown(s.a.piece) && self.is_shown(s.b.piece));
+        let mut logos = self.logo_snapshots();
+        logos.retain(|l| self.is_shown(l.piece));
+        let mut trims = self.trim_snapshots();
+        trims.retain(|t| t.pieces.iter().any(|&p| self.is_shown(p)));
         ProjectSnapshot {
             name: self.name.clone(),
-            piece_count: self.pieces.len(),
-            pieces: self
-                .pieces
-                .iter()
-                .map(|piece| piece_snapshot(piece, &self.fabrics))
-                .collect(),
-            seams: self.seam_snapshots(),
+            piece_count: pieces.len(),
+            pieces,
+            seams,
             fabrics: self.fabric_snapshots(),
-            mannequin: self.mannequin,
+            mannequin: self.body(),
             cloth_collision: self.cloth_collision,
+            designs: self.design_snapshots(),
+            bodies: self.bodies.clone(),
+            images: self.image_snapshots(),
+            image_bytes: self.image_bytes(),
+            prints: self.print_snapshots(),
+            logos,
+            colorways: self.shown_colorways().snapshots(),
+            trims,
         }
     }
 }
@@ -238,6 +361,7 @@ fn piece_snapshot(piece: &Arc<Piece>, fabrics: &[crate::fabric::Fabric]) -> Piec
         layer: piece.layer(),
         darts: crate::darts::dart_snapshots(piece),
         pleats: crate::darts::pleat_snapshots(piece),
+        print: piece.print(),
     }
 }
 

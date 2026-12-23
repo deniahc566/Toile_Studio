@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 use crate::Engine;
 use crate::error::CommandError;
+use crate::history::ChangedDesigns;
 use crate::project::Project;
 
 #[derive(Debug)]
@@ -42,14 +43,23 @@ impl Engine {
 
     /// Ends the open gesture with one undo step for its edits. True if it recorded a step.
     pub(crate) fn commit_gesture(&mut self) -> bool {
-        let (Some(gesture), Some(project)) = (self.gesture.take(), &self.project) else {
+        let (Some(gesture), Some(project)) = (self.gesture.take(), &mut self.project) else {
             return false;
         };
         if same(project, &gesture.base) {
-            return false;
+            // No step: a design that the drag took off its template is on it again (v2 ticket 15).
+            let mut back = false;
+            for design in &mut project.designs {
+                if let Some(old) = gesture.base.designs.iter().find(|d| d.id == design.id) {
+                    back |= design.detached != old.detached;
+                    design.detached = old.detached;
+                }
+            }
+            return back;
         }
+        let designs = ChangedDesigns::between(&gesture.base, project);
         self.history
-            .record(gesture.label.unwrap_or("undo.edit"), gesture.base);
+            .record(gesture.label.unwrap_or("undo.edit"), gesture.base, designs);
         true
     }
 
@@ -72,7 +82,11 @@ impl Engine {
             Some(gesture) => {
                 gesture.label.get_or_insert(label);
             }
-            None => self.history.record(label, before),
+            None => {
+                let after = self.project.as_ref().expect("a project that changed");
+                let designs = ChangedDesigns::between(&before, after);
+                self.history.record(label, before, designs);
+            }
         }
     }
 }
@@ -87,6 +101,7 @@ fn same(a: &Project, b: &Project) -> bool {
             .iter()
             .zip(&b.pieces)
             .all(|(x, y)| Arc::ptr_eq(x, y) || x == y)
+        && a.same_decorations(b)
 }
 
 #[cfg(test)]

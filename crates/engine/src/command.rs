@@ -3,11 +3,17 @@ use serde::{Deserialize, Serialize};
 use crate::edit::{HandleEnd, SegmentKind};
 use crate::fabric::FabricProperties;
 use crate::geometry::Point;
-use crate::id::{DartId, FabricId, InternalLineId, NotchId, PieceId, PleatId, PointId, SeamId};
+use crate::id::{
+    ColorwayId, DartId, DesignId, FabricId, ImageId, InternalLineId, LogoId, NotchId, PieceId,
+    PleatId, PointId, PrintId, SeamId, TrimId,
+};
+use crate::image::ImageBytes;
 use crate::measure::FabricMeasurements;
 use crate::piece::{GrainPlacement, PleatKind};
 use crate::placement::Placement;
+use crate::print::ImageUsage;
 use crate::seam::EdgeSpan;
+use crate::trim::TrimSpec;
 
 /// A request from the frontend to change the engine state.
 ///
@@ -184,6 +190,14 @@ pub enum Command {
     SetMannequin {
         mannequin: toile_avatar::Measurements,
     },
+    /// Keep a named body in the project ("Save as my body", v2 ticket 02, `body.rs`); a body of
+    /// the same name is replaced. One undo step.
+    SaveBody {
+        name: String,
+        measurements: toile_avatar::Measurements,
+    },
+    /// Delete a body the project keeps. One undo step.
+    DeleteBody { name: String },
     /// Put pieces on a layer (ticket 46, `layer.rs`; 0 to 9): where pieces of the cloth overlap,
     /// a piece of a higher layer stays outside one of a lower layer. One undo step for all the
     /// pieces.
@@ -238,6 +252,172 @@ pub enum Command {
         #[serde(default)]
         pieces: Vec<PieceId>,
     },
+
+    // Designs (v2 ticket 01). See `design.rs`.
+    /// Add a design from a built-in template (its id, `template::templates`): its pieces and
+    /// seams, placed on the avatar, with the template's library fabric (a new fabric of the
+    /// project named `names.fabric`, or the project's fabric of that preset), drafted for `size`
+    /// with `options` (the others take their defaults). The mannequin gets the size's
+    /// measurements. One undo step.
+    AddDesign {
+        template: String,
+        size: crate::design::DesignSize,
+        #[serde(default)]
+        options: std::collections::BTreeMap<String, crate::template::OptionValue>,
+        names: crate::design::DesignNames,
+    },
+    /// Draft a design for another size: its pieces and seams are made again, and the mannequin
+    /// gets the size's measurements. One undo step.
+    SetDesignSize {
+        design: crate::id::DesignId,
+        size: crate::design::DesignSize,
+    },
+    /// Set one option of a design (`value: None`: the template's default): its pieces and seams
+    /// are made again. Another option whose value the template no longer takes goes back to its
+    /// default. One undo step.
+    SetDesignOption {
+        design: crate::id::DesignId,
+        option: String,
+        #[serde(default)]
+        value: Option<crate::template::OptionValue>,
+        /// The names of the pieces that the option can bring (v2 ticket 06: an elastic waist has
+        /// its own pieces), by template key, in the language of the user.
+        #[serde(default)]
+        names: std::collections::BTreeMap<String, String>,
+    },
+
+    /// Put a detail on an attach point of a design (v2 ticket 05, `template/detail.rs`): the
+    /// detail with the id `detail` goes to the attach point `attach` (a kind: "neckline",
+    /// "armhole"), instead of the one that was there; `detail: None` takes the detail off. The
+    /// new detail has its options' defaults. The design's pieces and seams are made again; the
+    /// pieces that are new are named by `names` (a piece key to a name, in the language of the
+    /// user; a piece without a name gets its key). One undo step.
+    SetDesignDetail {
+        design: crate::id::DesignId,
+        attach: String,
+        #[serde(default)]
+        detail: Option<String>,
+        #[serde(default)]
+        names: std::collections::BTreeMap<String, String>,
+    },
+    /// Set one option of the detail at an attach point of a design (`value: None`: its default).
+    /// One undo step.
+    SetDetailOption {
+        design: crate::id::DesignId,
+        attach: String,
+        option: String,
+        #[serde(default)]
+        value: Option<crate::template::OptionValue>,
+    },
+
+    // Trims (v2 ticket 17). See `trim.rs`. A trim does not take a design off its template.
+    /// Add a trim (buttons, a zip, topstitch) on edges of pieces (`color: None`: the color that
+    /// goes with the fabric). One undo step.
+    AddTrim {
+        places: Vec<EdgeSpan>,
+        spec: TrimSpec,
+        #[serde(default)]
+        color: Option<String>,
+    },
+    /// Give a trim other values and a color (its kind stays). One undo step.
+    SetTrim {
+        trim: TrimId,
+        spec: TrimSpec,
+        #[serde(default)]
+        color: Option<String>,
+    },
+    /// Delete trims (one undo step for all of them). A trim that a template declares stays off.
+    DeleteTrims { trims: Vec<TrimId> },
+    /// Turn a trim that the design's template or details declare (its key) on or off. The pieces
+    /// stay. One undo step.
+    SetDesignTrim {
+        design: crate::id::DesignId,
+        key: String,
+        on: bool,
+    },
+
+    // Images, prints and logos (v2 ticket 11). See `image.rs` and `print.rs`.
+    /// Add an image to the project: a PNG or a JPEG file (at most 4 MiB and 4096 px on each side;
+    /// all the images of a project at most 16 MiB), named `name`. `usage`: only add it (`none`),
+    /// make a print of it on `pieces` (`print`), or put a logo of it on each of `pieces` (`logo`).
+    /// One undo step.
+    AddImage {
+        name: String,
+        bytes: ImageBytes,
+        #[serde(default)]
+        usage: ImageUsage,
+        #[serde(default)]
+        pieces: Vec<PieceId>,
+    },
+    /// Delete an image, its prints (their pieces get no print) and its logos.
+    DeleteImage { image: ImageId },
+    /// Make a print of an image of the project (named as the image, its repeat from the image's
+    /// size at 150 dpi) and put it on `pieces` (none: only add it).
+    AddPrint {
+        image: ImageId,
+        #[serde(default)]
+        pieces: Vec<PieceId>,
+    },
+    /// Give a print a name, a repeat width (mm, 5 to 2000), an angle from the grain (degrees)
+    /// and an offset (mm, each −1000 to 1000).
+    EditPrint {
+        print: PrintId,
+        name: String,
+        repeat: f64,
+        angle: f64,
+        offset: Point,
+    },
+    /// Put a print of the project on pieces (`print: None`: no print).
+    SetPiecePrint {
+        pieces: Vec<PieceId>,
+        #[serde(default)]
+        print: Option<PrintId>,
+    },
+    /// Delete a print. Its pieces get no print.
+    DeletePrint { print: PrintId },
+    /// Put a logo of an image of the project on each of `pieces`.
+    AddLogo {
+        image: ImageId,
+        pieces: Vec<PieceId>,
+    },
+    /// Give a logo a place (mm from the top middle of its piece's bounding box, each −2000 to
+    /// 2000), a width (mm, 5 to 1000) and an angle (degrees).
+    SetLogo {
+        logo: LogoId,
+        x: f64,
+        y: f64,
+        width: f64,
+        angle: f64,
+    },
+    /// Delete logos (one undo step for all of them).
+    DeleteLogos { logos: Vec<LogoId> },
+
+    // Colorways (v2 ticket 11). See `colorway.rs`.
+    /// Add a colorway: a copy of the look of the pieces, active. `name` is the default name
+    /// without a number, in the language of the user ("Colorway", "Phối màu"): the engine adds
+    /// the smallest number that no colorway has. The first time, the current look also becomes
+    /// colorway 1.
+    AddColorway { name: String },
+    /// Give a colorway a new name.
+    RenameColorway { colorway: ColorwayId, name: String },
+    /// Make a colorway active: the pieces get its fabrics and prints.
+    SetColorway { colorway: ColorwayId },
+    /// Delete a colorway. If it is active, its neighbor becomes active.
+    DeleteColorway { colorway: ColorwayId },
+
+    // The collection (v2 ticket 12). See `collection.rs`.
+    /// Put a design on screen. Not an undo step: the 3D view, the pattern view, the toolbar and
+    /// the exports have this design.
+    ShowDesign { design: DesignId },
+    /// Make a copy of a design after it, with its pieces, seams, trims, logos and colorways, and
+    /// put it on screen: a variant of the garment.
+    DuplicateDesign { design: DesignId },
+    /// Give a design a new name.
+    RenameDesign { design: DesignId, name: String },
+    /// Move a design to the place `to` (0: the first) in the order of the designs.
+    MoveDesign { design: DesignId, to: usize },
+    /// Delete a design with its pieces, seams, trims, logos and colorways.
+    DeleteDesign { design: DesignId },
 
     /// Start a gesture (a drag): the next edits change the project live, and
     /// `CommitGesture` makes them one undo step. An open gesture is committed first.

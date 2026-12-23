@@ -99,8 +99,26 @@ impl EdgeSpan {
     }
 }
 
-/// Two edges sewn together. File format: `{ "id", "number", "a", "b", "reversed" }`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The ease that a seam plans (v2 ticket 05): side A is longer than side B by a length from `min`
+/// to `max` mm (below 0: shorter, as a rib band that is stretched on). A cap of a sleeve is eased
+/// into its armhole; a puff sleeve is gathered. The template says it (`ease` of a seam); the
+/// seams list does not flag a difference in this range. File format: `{ "min": 0.0, "max": 7.5 }`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SeamEase {
+    pub min: f64,
+    pub max: f64,
+}
+
+impl SeamEase {
+    /// True if `difference` (side A minus side B, mm) is in the range, a hair over its ends.
+    pub fn contains(&self, difference: f64) -> bool {
+        difference >= self.min - 1e-6 && difference <= self.max + 1e-6
+    }
+}
+
+/// Two edges sewn together. File format: `{ "id", "number", "a", "b", "reversed" }`, and `"ease"`
+/// for a seam with planned ease (file version 17).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Seam {
     pub id: SeamId,
@@ -112,6 +130,9 @@ pub struct Seam {
     /// `b.from` to `b.to`.
     #[serde(default)]
     pub reversed: bool,
+    /// The planned ease (v2 ticket 05), or `None`: the sides are planned equal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ease: Option<SeamEase>,
 }
 
 impl Seam {
@@ -418,7 +439,7 @@ impl Piece {
 }
 
 impl crate::Engine {
-    /// The seams of the open project, in the order they were made.
+    /// The seams of the open project, in the order they were made (of every design).
     pub fn seams(&self) -> &[Seam] {
         self.project.as_ref().map_or(&[], |p| p.seams.as_slice())
     }
@@ -438,9 +459,13 @@ impl crate::Engine {
     /// seam itself (a drawn edge sewn to its own image) or another seam of the project. The 3D
     /// view sews them, and the 2D canvas draws them, as the seams of the mirrored halves.
     pub fn mirror_seams(&self) -> Vec<Seam> {
-        self.project
+        let mut seams = self
+            .project
             .as_ref()
-            .map_or_else(Vec::new, Project::mirror_seams)
+            .map_or_else(Vec::new, Project::mirror_seams);
+        // Of the design on screen (v2 ticket 12).
+        seams.retain(|s| self.is_shown(s.a.piece) && self.is_shown(s.b.piece));
+        seams
     }
 
     /// Every seam that the garment is sewn with, in this order: the seams of the project, the
@@ -448,9 +473,13 @@ impl crate::Engine {
     /// pleats (ticket 47, `Piece::dart_seams`, with their images on the mirrored half of a folded
     /// piece). The mesher matches their sides and the simulation sews them.
     pub fn sewn_seams(&self) -> Vec<SewnSeam> {
-        self.project
+        let mut seams = self
+            .project
             .as_ref()
-            .map_or_else(Vec::new, Project::sewn_seams)
+            .map_or_else(Vec::new, Project::sewn_seams);
+        // Of the design on screen (v2 ticket 12).
+        seams.retain(|s| self.is_shown(s.a.piece) && self.is_shown(s.b.piece));
+        seams
     }
 
     /// The number of the tag that the next seam gets.
@@ -475,7 +504,12 @@ pub struct SeamSnapshot {
     pub reversed: bool,
     /// The length difference of the two sides, mm (not negative).
     pub difference: f64,
-    /// True if the difference is more than [`SEAM_TOLERANCE`].
+    /// Side A minus side B, mm (v2 ticket 05).
+    pub signed_difference: f64,
+    /// The ease the template plans for the seam (v2 ticket 05), or `None`.
+    pub ease: Option<SeamEase>,
+    /// True if the difference is a problem: more than [`SEAM_TOLERANCE`], or, for a seam with
+    /// planned ease, outside the planned range (the seam with ease is "eased", not unequal).
     pub unequal: bool,
     /// True if the mirror of the seam is sewn too: its two sides are on folded pieces (ticket 36,
     /// [`crate::Engine::mirror_seams`]).
@@ -568,6 +602,7 @@ impl Project {
             a,
             b,
             reversed,
+            ease: None,
         };
         // The same two edges, or (both pieces folded) the mirror of a seam: it sews them already.
         let folded = self.is_folded(a.piece) && self.is_folded(b.piece);
@@ -725,7 +760,12 @@ impl Project {
             .filter_map(|seam| {
                 let a = self.side_snapshot(&seam.a)?;
                 let b = self.side_snapshot(&seam.b)?;
-                let difference = (a.length - b.length).abs();
+                let signed_difference = a.length - b.length;
+                let difference = signed_difference.abs();
+                let unequal = match seam.ease {
+                    Some(ease) => !ease.contains(signed_difference),
+                    None => difference > SEAM_TOLERANCE,
+                };
                 Some(SeamSnapshot {
                     id: seam.id,
                     number: seam.number,
@@ -733,7 +773,9 @@ impl Project {
                     color: seam.color(),
                     reversed: seam.reversed,
                     difference,
-                    unequal: difference > SEAM_TOLERANCE,
+                    signed_difference,
+                    ease: seam.ease,
+                    unequal,
                     mirror_sewn: self.mirror_is_sewn(seam),
                     a,
                     b,
@@ -913,6 +955,7 @@ mod tests {
             a: span(&engine, 0, left[0], left[1]),
             b: span(&engine, 0, left[2], left[3]),
             reversed: false,
+            ease: None,
         };
         assert_eq!(seam.color(), 0);
     }
@@ -1297,7 +1340,8 @@ mod tests {
                 "id": 11, "number": 1, "tag": "S1", "color": 0,
                 "a": { "piece": 1, "from": 3, "to": 4, "mirrored": false, "segments": [3], "length": 50.0 },
                 "b": { "piece": 6, "from": 10, "to": 7, "mirrored": false, "segments": [10], "length": 50.0 },
-                "reversed": false, "difference": 0.0, "unequal": false, "mirrorSewn": false
+                "reversed": false, "difference": 0.0, "signedDifference": 0.0, "ease": null,
+                "unequal": false, "mirrorSewn": false
             }])
         );
     }

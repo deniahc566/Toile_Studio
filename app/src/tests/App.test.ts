@@ -10,12 +10,20 @@ import { GpuStore } from '../gpu.svelte.js';
 import { openWasmGpu } from '../wasm-gpu.js';
 import { openNodeEngine } from './wasm-node.js';
 import { LOCALE_KEY, setLocale } from '../i18n/i18n.svelte.js';
+import { Route } from '../route.svelte.js';
+
+/** The advanced editor (the MVP's window, v2 ticket 03): these tests are about it. */
+function advanced(): Route {
+  const route = new Route(null);
+  route.go('advanced');
+  return route;
+}
 
 /** The app as main.ts starts it. jsdom has no WebGPU, so the 2D pane shows its message. */
 async function renderApp(open: () => Promise<EngineCore> = async () => openNodeEngine()) {
   const engine = new EngineStore();
   const gpu = new GpuStore();
-  render(App, { props: { engine, gpu } });
+  render(App, { props: { engine, gpu, route: advanced() } });
   await engine.load(open);
   await gpu.load(openWasmGpu);
   return engine;
@@ -103,6 +111,8 @@ describe('App', () => {
     const menu = await openMenu();
     expect(menu.getByText('Hoàn tác: thêm chi tiết')).toBeTruthy();
     await user.keyboard('{Escape}');
+    // The open menu takes the pointer from the page until it is gone.
+    await waitFor(() => expect(screen.queryByRole('menu', { hidden: true })).toBeNull());
     // A new piece gets its default name in the language in use; the first piece keeps its name.
     engine.dispatch({ type: 'addPiece', name: 'Chi tiết', points: [{ x: 200, y: 0 }, { x: 300, y: 0 }, { x: 200, y: 100 }] });
     expect(engine.snapshot?.project?.pieces.map((piece) => piece.name)).toEqual(['Piece 1', 'Chi tiết 1']);
@@ -127,7 +137,7 @@ describe('App', () => {
   it('shows the splash while the engine and the GPU start; then the window and the No project empty state', async () => {
     const engine = new EngineStore();
     const gpu = new GpuStore();
-    render(App, { props: { engine, gpu } });
+    render(App, { props: { engine, gpu, route: advanced() } });
     const app = document.querySelector<HTMLElement>('.app')!;
     // The splash is one status region; the window behind it is inert.
     expect(screen.getByRole('status', { name: 'Toile starts' })).toBeTruthy();
@@ -156,7 +166,7 @@ describe('App', () => {
     try {
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const engine = new EngineStore();
-      render(App, { props: { engine, gpu: new GpuStore() } });
+      render(App, { props: { engine, gpu: new GpuStore(), route: advanced() } });
       const splash = screen.getByTestId('splash');
       expect(splash.textContent).not.toContain('The 3D engine is not ready yet.');
       await vi.advanceTimersByTimeAsync(SLOW_START_MS);
@@ -204,7 +214,7 @@ describe('App', () => {
     expect(screen.queryByRole('region', { name: 'No project' })).toBeNull();
     expect(engine.snapshot).toEqual({
       revision: 1,
-      project: { name: 'Untitled', pieceCount: 0, pieces: [], seams: [], fabrics: [], mannequin: { height: 175, bust: 88, waist: 70, hip: 96 }, clothCollision: false },
+      project: { name: 'Untitled', pieceCount: 0, pieces: [], seams: [], fabrics: [], mannequin: { kind: 'female', height: 175, bust: 88, waist: 70, hip: 96, neck: 39.4, shoulder: 35.6, backLength: 44.5, armLength: 59.1, underBust: 75.9, upperArm: 26.1, thigh: 50.8, crotchHeight: 70.6 }, clothCollision: false, designs: [], bodies: [], images: [], imageBytes: 0, prints: [], logos: [], colorways: [], trims: [] },
       undo: null,
       redo: null,
     });

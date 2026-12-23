@@ -1,8 +1,14 @@
 <!--
-The Toile window: menu bar, tool rail, 2D and 3D panes, inspector and status bar.
-Everything on screen comes from the engine snapshot; every change goes through engine.dispatch().
+The Toile window. v2 (ticket 03): it opens on the home screen (home/Home.svelte: the templates and
+the recent projects); a template or a project opens in the design editor (studio/Studio.svelte, the
+"Canva" layout); Advanced opens the MVP's window below (menu bar, tool rail, 2D and 3D panes,
+inspector and status bar; ticket 15 finishes it). The screen is in the address (route.svelte.ts).
+The engine, the selection, the views and the simulation are shared by the two editors.
+Everything on screen comes from the engine snapshot; every change goes through engine.dispatch(),
+which asks first before a change takes a design off its template (ticket 15, DetachDialog).
 -->
 <script lang="ts">
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import PanelRight from '@lucide/svelte/icons/panel-right';
   import Scan from '@lucide/svelte/icons/scan';
   import { untrack } from 'svelte';
@@ -35,6 +41,12 @@ Everything on screen comes from the engine snapshot; every change goes through e
   } from '@toile/ui';
   import { locale, t, type MessageKey } from './i18n/i18n.svelte.js';
   import AppSplash, { isStarting } from './AppSplash.svelte';
+  import Home from './home/Home.svelte';
+  import { startTemplate, type TemplateCard } from './home/templates.js';
+  import { newTemplateProject } from './design/design.js';
+  import DetachDialog from './design/DetachDialog.svelte';
+  import { Route, type Screen } from './route.svelte.js';
+  import Studio from './studio/Studio.svelte';
   import EditMenu from './EditMenu.svelte';
   import FileMenu from './FileMenu.svelte';
   import SaveStatus from './SaveStatus.svelte';
@@ -44,9 +56,12 @@ Everything on screen comes from the engine snapshot; every change goes through e
   import PenModeStatus from './PenModeStatus.svelte';
   import PiecesPanel from './PiecesPanel.svelte';
   import FabricPanel from './FabricPanel.svelte';
+  import PrintPanel from './look/PrintPanel.svelte';
+  import ColorwaysPanel from './look/ColorwaysPanel.svelte';
   import MeshPanel from './MeshPanel.svelte';
   import PlacementPanel from './PlacementPanel.svelte';
   import MannequinPanel from './MannequinPanel.svelte';
+  import DesignPanel from './design/DesignPanel.svelte';
   import { MeshStore } from './mesh/meshes.svelte.js';
   import PointPanel from './PointPanel.svelte';
   import MarksPanel from './MarksPanel.svelte';
@@ -87,6 +102,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
     meshes?: MeshStore;
     /** The view settings (theme, density, layout, fit map), kept on this device. Without it, nothing is kept (tests). */
     settings?: ViewSettings;
+    /** The screen (home, design editor, advanced editor), kept in the address. Without it, the home screen and no address (tests). */
+    route?: Route;
   }
   let {
     engine,
@@ -95,6 +112,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
     myFabrics = new MyFabrics(null),
     meshes = new MeshStore(() => engine, null),
     settings = new ViewSettings(null),
+    route = new Route(null),
   }: Props = $props();
 
   /** The selection and the edit commands. Undo and Redo act on the draft of the 2D tools first (ticket 43). */
@@ -174,6 +192,34 @@ Everything on screen comes from the engine snapshot; every change goes through e
   /** The Open project dialog (File > Open project, Mod+O). */
   let openDialog = $state(false);
 
+  /**
+   * The screen that shows (v2, ticket 03). The design editor needs a project: without one (a reload
+   * of #/design with no stored project, or after the engine stopped) the home screen shows.
+   */
+  const screen: Screen = $derived(route.screen === 'design' && !project && !starting ? 'home' : route.screen);
+
+  /** Advanced › Edit pattern (ticket 15): the design's pieces in the pattern pane, all in view. */
+  function editPattern() {
+    paneTab = '2d';
+    route.go('advanced');
+  }
+
+  // A question about a change does not stay over another screen (the browser's Back).
+  $effect(() => {
+    void screen;
+    untrack(() => engine.detach.cancel());
+  });
+
+  /** A template card: a new design in a new project, in the design editor (the blank pattern: in the advanced editor). */
+  function pickTemplate(card: TemplateCard) {
+    const host = {
+      newFromTemplate: (template: string) => newTemplateProject(projects, template),
+      openSample: (key: string) => projects.openSample(key),
+      newProject: () => projects.newProject(),
+    };
+    if (startTemplate(card, host)) route.go(card.opens);
+  }
+
   // The engine has another project (new, open, open file): the old selection and draft go.
   // (The projects prop does not change.)
   // svelte-ignore state_referenced_locally
@@ -183,6 +229,23 @@ Everything on screen comes from the engine snapshot; every change goes through e
     seams.clearSelection();
     if (reason === 'open') patternView.zoomToFit();
   };
+
+  // Another design on screen (v2 ticket 12): what was selected is not on screen any more, and the
+  // pattern view goes to the design.
+  const shownDesignId = $derived(engine.snapshot?.project?.designs.find((design) => design.shown)?.id ?? null);
+  let lastShownDesign: number | null = null;
+  $effect(() => {
+    const id = shownDesignId;
+    untrack(() => {
+      if (id !== null && lastShownDesign !== null && id !== lastShownDesign) {
+        patternView.tools.cancel();
+        editor.clearSelection();
+        seams.clearSelection();
+        patternView.zoomToFit();
+      }
+      lastShownDesign = id;
+    });
+  });
 
   function newProject() {
     projects.newProject();
@@ -223,6 +286,12 @@ Everything on screen comes from the engine snapshot; every change goes through e
   const canSimulate = $derived(canMoveCamera && anyPlaced);
   /** The simulation needs a device: the GPU solver with WebGPU, the CPU solver with WebGL2 (ticket 41). */
   const canDrape = $derived(canSimulate && gpu.canSimulate);
+  // The design editor (v2 ticket 04): the cloth is always on and follows each change.
+  $effect(() => {
+    void engine.snapshot;
+    const live = screen === 'design' && canDrape;
+    untrack(() => simulation.live(live));
+  });
   const webgl2 = $derived(gpu.status === 'ready' && gpu.api === 'webgl2');
   // Without WebGPU (ticket 41): if the CPU is slow for this cloth, propose a larger mesh edge
   // length for the pieces on the avatar (once a page load), at most what their fabrics allow.
@@ -270,8 +339,37 @@ Everything on screen comes from the engine snapshot; every change goes through e
     else viewportView.resetCamera();
   }
 
+  /**
+   * The keys of the design editor (v2): undo, redo and Esc (Clear selection), the camera, Mod+S.
+   * Not Delete: the pieces of a design come from its template (ticket 01). Not Simulate: the cloth
+   * follows each change by itself (ticket 04).
+   */
+  function studioKeydown(event: KeyboardEvent) {
+    const deleting = event.key === 'Delete' || event.key === 'Backspace';
+    if (!deleting && editor.keydown(event)) {
+      event.preventDefault();
+      return;
+    }
+    if (isModShortcut(event, 's')) {
+      event.preventDefault();
+      void projects.autosave.flush();
+      return;
+    }
+    const cameraCommand = canMoveCamera ? cameraCommandFor(event) : null;
+    if (cameraCommand) {
+      event.preventDefault();
+      if (cameraCommand.preset) viewportView.setView(cameraCommand.preset);
+      else viewportView.resetCamera();
+    }
+  }
+
   function onkeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.repeat || isShortcutBlocked(event.target, event)) return;
+    if (screen === 'home') return;
+    if (screen === 'design') {
+      studioKeydown(event);
+      return;
+    }
     // The Draw tool's keys first (Esc, Enter, Backspace while drawing), then undo, redo, delete.
     if (patternView.tools.keydown(event) || seams.keydown(event, editor.selected.length > 0) || editor.keydown(event)) {
       event.preventDefault();
@@ -326,9 +424,34 @@ Everything on screen comes from the engine snapshot; every change goes through e
 
 <ToileProvider theme={settings.theme} density={settings.density} locale={locale()}>
   {#if starting}<AppSplash />{/if}
+  {#if screen === 'home'}
+    <Home {engine} {projects} {settings} onTemplate={pickTemplate} onOpened={() => route.go('design')} inert={starting} />
+  {:else if screen === 'design'}
+    <Studio
+      {engine}
+      {gpu}
+      {projects}
+      {settings}
+      {editor}
+      {meshes}
+      {patternView}
+      {viewportView}
+      {simulation}
+      {canDrape}
+      canExportModel={canSimulate}
+      resetShortcut={cameraCommands[0].shortcut}
+      fitShortcut={shiftShortcutLabel('1')}
+      onHome={() => route.go('home')}
+      onAdvanced={editPattern}
+      onTemplate={pickTemplate}
+      inert={starting}
+    />
+  {:else}
+  <!-- The advanced editor: the MVP's window (v2 ticket 15). -->
   <div class="app" inert={starting}>
     <!-- One row in every window size (ticket 62): the settings are in the Settings panel. -->
     <header class={['top', narrowHeader.current && 'narrow']}>
+      <IconButton icon={ChevronLeft} label={t('studio.home')} onclick={() => route.go('home')} />
       <!-- Under 600 px the brand is only for screen readers (it stays the page's heading). -->
       <h1 class={['brand', narrowHeader.current && 'tl-sr-only']}>Toile</h1>
       <div class="menus">
@@ -435,8 +558,11 @@ Everything on screen comes from the engine snapshot; every change goes through e
         <DartsPanel {editor} />
         <SeamsPanel {seams} onselect={() => editor.clearSelection()} />
         <FabricPanel {editor} {engine} {myFabrics} />
+        <PrintPanel {editor} {engine} />
+        <ColorwaysPanel {editor} {engine} />
         <MeshPanel {editor} {engine} {meshes} />
         <PlacementPanel {editor} {engine} />
+        <DesignPanel {editor} {engine} />
         <MannequinPanel {editor} {engine} />
       </Inspector>
     </div>
@@ -479,6 +605,8 @@ Everything on screen comes from the engine snapshot; every change goes through e
       </StatusBar>
     </footer>
   </div>
+  {/if}
+  <DetachDialog {engine} />
 </ToileProvider>
 
 <style>

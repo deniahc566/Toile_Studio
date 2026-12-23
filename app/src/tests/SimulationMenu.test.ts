@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/svelte';
+import { render, screen, waitFor, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { createRawSnippet, flushSync } from 'svelte';
 import { ToileProvider } from '@toile/ui';
@@ -45,10 +45,12 @@ describe('The cloth collision in the Simulation menu (ticket 46)', () => {
     expect(item.getAttribute('aria-checked')).toBe('false');
     expect(item.getAttribute('aria-label')).toBe('Collide cloth with cloth');
     const hint = document.getElementById(item.getAttribute('aria-describedby') ?? '');
-    expect(hint?.textContent).toBe('The layers have an effect only when this is on.');
+    expect(hint?.textContent).toBe('The layers push on each other only when this is on.');
     await user.click(item);
     expect(engine.snapshot!.project!.clothCollision).toBe(true);
     expect(engine.snapshot!.undo).toBe('undo.changeClothCollision');
+    // The open menu takes the pointer from the page until it is gone: a click before that is lost.
+    await waitFor(() => expect(screen.queryByRole('menu', { hidden: true })).toBeNull());
     await user.click(screen.getByRole('button', { name: 'Simulation' }));
     const on = await collideItem();
     expect(on.getAttribute('aria-checked')).toBe('true');

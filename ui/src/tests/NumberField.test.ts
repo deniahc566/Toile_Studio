@@ -72,4 +72,19 @@ describe('NumberField', () => {
     await user.keyboard('{Escape}');
     expect(input.value).toBe('412.0');
   });
+
+  it('steps on from the new value when the value it is bound to lags a render (v2 ticket 17)', async () => {
+    // A toolbar binds with a getter and a command: the getter gives the old value until the next
+    // render, and here it never changes.
+    const onchange = vi.fn();
+    const props = { step: 1, 'aria-label': 'Count', onchange };
+    Object.defineProperty(props, 'value', { enumerable: true, configurable: true, get: () => 8, set: () => {} });
+    render(NumberField, { props });
+    const input = screen.getByRole('spinbutton', { name: 'Count' }) as HTMLInputElement;
+    const user = userEvent.setup();
+    await user.click(input);
+    await user.keyboard('{ArrowUp}{ArrowUp}');
+    expect(onchange.mock.calls).toEqual([[9], [10]]);
+    expect(input.value).toBe('10');
+  });
 });

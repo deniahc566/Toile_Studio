@@ -1,0 +1,30 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "pocket-inseam-dress",
+  "version": 1,
+  "attach": "pocket",
+  "for": ["shift-dress"],
+  "sources": {},
+  "options": [
+    {"name": "pocketOpening", "min": 12, "max": 18, "default": 15, "step": 0.5},
+    {"name": "pocketStart", "min": 2, "max": 7, "default": 4, "step": 0.5}
+  ],
+  "values": [
+    {"name": "bagDepth", "value": "max(hipDepth + 3, pocketStart + pocketOpening + 7)", "source": {"ref": "assumed", "note": "the bag goes 7 cm below the opening"}}
+  ],
+  "points": [
+    {"name": "Bg1", "x": "hipQuarter + (hemQuarter - hipQuarter) * (bagDepth - hipDepth) / (hemLength - hipDepth)", "y": "bagDepth", "source": {"ref": "assumed", "note": "the bag, on the side line"}},
+    {"name": "Bg2", "x": "hipQuarter - 7", "y": "bagDepth + 1", "source": {"ref": "assumed", "note": "the bottom of the bag"}},
+    {"name": "Bg3", "x": "min(hipQuarter - 15, Kw.x - 6)", "y": "bagDepth - 9", "source": {"ref": "assumed", "note": "the inner side of the bag, about 15 cm from the side"}},
+    {"name": "Bg4", "x": "Kw.x - 6", "y": 1, "source": {"ref": "assumed", "note": "the top of the bag, near the waist"}}
+  ],
+  "pieces": [
+    {"key": "pocketBag", "source": {"ref": "assumed", "note": "the pocket bag, traced from the side of the front; cut four, two for each side"}, "outline": [{"point": "Kw", "curve": {"start": "sideCurveStartAngle", "end": "sideCurveEndAngle", "source": {"ref": "assumed", "note": "the side of the skirt, traced"}}}, "Hp", "Bg1", {"point": "Bg2", "curve": {"start": 180, "end": 270, "source": {"ref": "assumed", "note": "a round bottom"}}}, "Bg3", "Bg4"], "edges": {"side": ["Kw", "Bg1"], "bottom": ["Bg1", "Bg3"], "inner": ["Bg3", "Kw"]}, "allowance": 1, "notches": [{"edge": "side", "at": "pocketStart"}, {"edge": "side", "at": "pocketStart + pocketOpening"}], "cut": 4}
+  ],
+  "marks": [
+    {"on": "skirtFront", "edge": "side", "from": "pocketStart", "to": "pocketStart + pocketOpening", "inset": 1, "notches": true},
+    {"on": "skirtBack", "edge": "side", "from": "pocketStart", "to": "pocketStart + pocketOpening", "notches": true}
+  ],
+  "stitchMarks": "both"
+}

@@ -59,6 +59,8 @@ jobs:
           npm run check -w @toile/app
           npm test -w @toile/app
           npm run build -w @toile/app
+      # Fails when the first load passes the limit written in app/scripts/check-size.mjs.
+      - run: npm run check:size -w @toile/app
       - uses: actions/upload-artifact@v4
         with:
           name: dist
@@ -101,9 +103,16 @@ jobs:
       - run: cargo test -p toile-sim --test ${{ matrix.test }}
 
   browser:
-    name: Browser test (Chromium, software WebGPU)
+    name: Browser test (Chromium, software WebGPU, part ${{ matrix.part }} of 4)
     needs: check
     runs-on: ubuntu-24.04
+    # The checks run one after the other and drape cloth in software: over two hours on one slow machine.
+    # Four parts of about the same time (browser-test-parts.mjs); together they run every check.
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -131,12 +140,14 @@ jobs:
           # that comes with Chromium, so the page and WebGPU draw on the same device.
           sudo apt-get install -y --no-install-recommends libvulkan1
       - name: Browser test
+        env:
+          SHARD: ${{ matrix.part }}/4
         run: NODE_PATH="$(npm root -g)" node app/scripts/browser-test.mjs
       # Pictures that a failed pixel comparison saved (browser-test-webgl2.mjs).
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: browser-test-failures
+          name: browser-test-failures-${{ matrix.part }}
           path: app/test-failures
           if-no-files-found: ignore
           retention-days: 7

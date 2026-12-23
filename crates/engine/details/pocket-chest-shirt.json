@@ -1,0 +1,39 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "pocket-chest-shirt",
+  "version": 1,
+  "attach": "chestPocket",
+  "for": ["shirt"],
+  "sources": {"thietkerapvn": {"title": "Thiết kế sơ mi tay dài: công thức", "url": "https://thietkerapvn.com/thiet-ke-so-mi-tay-dai-cong-thuc/", "reached": "2026-12-22: read in a web search summary; the page itself was not opened"}},
+  "options": [
+    {"name": "pocketWidth", "min": 7, "max": "max(7, min(16, chestWidth - 9))", "default": "min(12, max(7, chestWidth - 9))", "step": 0.5},
+    {"name": "pocketHeight", "min": 7, "max": 18, "default": 13, "step": 0.5},
+    {"name": "pocketDrop", "min": "bust / 4 - 7", "max": "bust / 4 + 3", "default": "bust / 4 - 2", "step": 0.5}
+  ],
+  "points": [
+    {"name": "PkA", "x": 4.5, "y": "pocketDrop", "source": {"ref": "thietkerapvn", "note": "the top of the pocket, 4.5 cm from the centre front, below the neck point (the sources give 18 to 21 cm, or bust / 4)"}},
+    {"name": "PkB", "x": 4.5, "y": "pocketDrop + pocketHeight - 1.5", "source": {"ref": "assumed", "note": "the bottom of the pocket, at the side next to the centre"}},
+    {"name": "PkE", "x": "4.5 + pocketWidth", "y": "pocketDrop", "source": {"ref": "assumed", "note": "the top of the pocket, at the side next to the armhole"}},
+    {"name": "PkD", "x": "4.5 + pocketWidth", "y": "pocketDrop + pocketHeight - 1.5", "source": {"ref": "assumed", "note": "the bottom of the pocket, at the side next to the armhole"}},
+    {"name": "PkC", "x": "4.5 + pocketWidth / 2", "y": "pocketDrop + pocketHeight", "source": {"ref": "assumed", "note": "the point at the bottom of a shirt pocket"}},
+    {"name": "PkF", "x": "4.8", "y": "pocketDrop", "source": {"ref": "assumed", "note": "the stitching at the top of the pocket"}},
+    {"name": "PkG", "x": "4.2 + pocketWidth", "y": "pocketDrop", "source": {"ref": "assumed", "note": "the stitching at the top of the pocket"}},
+    {"name": "PkH", "x": "4.8", "y": "pocketDrop + 2", "source": {"ref": "assumed", "note": "the stitching at the top of the pocket"}},
+    {"name": "PkI", "x": "4.2 + pocketWidth", "y": "pocketDrop + 2", "source": {"ref": "assumed", "note": "the stitching at the top of the pocket"}},
+    {"name": "PqA", "x": 0, "y": 0, "source": {"ref": "assumed", "note": "the pocket piece, its top corner"}},
+    {"name": "PqB", "x": "pocketWidth", "y": 0, "source": {"ref": "thietkerapvn", "note": "the pocket, 12 x 13 cm"}},
+    {"name": "PqC", "x": "pocketWidth", "y": "pocketHeight - 1.5", "source": {"ref": "assumed", "note": "the side of the pocket"}},
+    {"name": "PqD", "x": 0, "y": "pocketHeight - 1.5", "source": {"ref": "assumed", "note": "the side of the pocket"}},
+    {"name": "PqE", "x": "pocketWidth / 2", "y": "pocketHeight", "source": {"ref": "assumed", "note": "the point at the bottom"}}
+  ],
+  "pieces": [
+    {"key": "chestPocket", "source": {"ref": "thietkerapvn", "note": "a patch pocket, sewn onto the left front along its sides and bottom; its top is turned in"}, "outline": ["PqA", "PqB", "PqC", "PqE", "PqD"], "edges": {"top": ["PqA", "PqB"], "right": ["PqB", "PqC"], "bottom": ["PqC", "PqD"], "left": ["PqD", "PqA"]}, "allowance": 1, "edgeAllowances": {"top": 3}}
+  ],
+  "marks": [
+    {"on": "frontLeft", "through": ["PkA", "PkB", "PkC", "PkD", "PkE"]},
+    {"on": "frontLeft", "through": ["PkF", "PkG"]},
+    {"on": "frontLeft", "through": ["PkH", "PkI"]}
+  ],
+  "stitchMarks": "one"
+}
