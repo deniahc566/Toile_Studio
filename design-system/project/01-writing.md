@@ -141,6 +141,8 @@ The final glossary of ticket 39 (2026-12-17), with its sources in the ticket fil
 | delete, duplicate, select, drag | xoá, nhân bản, chọn, kéo |
 | sew, cut, mirror | may, cắt, lật đối xứng |
 
+**The user approved the added terms below on 2026-12-23** (all the tables up to v2 ticket 18), so they stay as they are. Where a table says that the user should review them, that is done. What the tables say about sources still holds: most terms have none, so change one if a pattern maker or a sample room uses another word. "Line sheet" stays "line sheet".
+
 ### Terms added during the work on ticket 39
 
 These terms were not in the final glossary. No Vietnamese source was checked for them (the work had no web access): they are common words or plain words, and the user should review them.
