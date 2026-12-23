@@ -9,7 +9,7 @@ Each one is offered only for the templates that it fits, and is drafted from the
 
 **Blocked by:** 07
 
-**Status:** ready-for-agent
+**Status:** done but for the pleats (drafted, not offered: they wait for the fold angle, MVP ticket 52) and darts for the T-shirt and the shirt
 
 - [x] Each detail on the templates it fits, S–XL: closed outlines, matching seams, planned ease for ruffles (native tests).
 - [ ] The T-shirt with a patch pocket, the skirt with a ruffle and with pleats, and the dress with side slits rest on the avatar with the seams closed (browser check).

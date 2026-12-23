@@ -6,7 +6,7 @@ Split on 2026-12-22 (it was too large for one agent): the trims (buttons, zips, 
 
 **Blocked by:** 05, 06 (the same template files), 17 (the shirt's buttons)
 
-**Status:** ready-for-agent
+**Status:** done; its two folded collars are ticket 21
 
 - [x] The shirt at S–XL (women and men) and each collar on the templates it fits: closed outlines, matching seams (native tests).
 - [x] The shirt with its collar and cuffs rests on the avatar with the seams closed (browser check).

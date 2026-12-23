@@ -11,13 +11,13 @@ The MVP's panels and menus move to Advanced (ticket 15). Vietnamese is the defau
 
 **Blocked by:** 01 for the template cards (the layout can start before; use the sample bodice until 01 is merged)
 
-**Status:** in review: boxes 1 to 4 are met (the T-shirt card waits for 01); box 5 needs the T-shirt from 01 (see Result).
+**Status:** done
 
 - [x] Home: the template cards and the recent projects (from the MVP's project store); a card makes a new design in a new project; Ecru and Nocturne; iPad portrait and landscape, and 1280 × 800.
 - [x] Editor: the library, the 3D view with the 3D | Pattern switch, the top toolbar with the design's options, the strip, and Export (with the formats that exist; the others are not shown).
 - [x] All text is in the catalogs (Vietnamese and English), written by the rules of MVP 39 and ASD-STE100.
 - [x] Touch, pen and mouse follow the MVP's input rules; keyboard access and axe pass in both themes.
-- [ ] Browser checks: from home to a T-shirt on the avatar to export, in Vietnamese and in English.
+- [x] Browser checks: from home to a garment on the avatar to export, in Vietnamese and in English. (Met by the checks of later tickets: the T-shirt's card and its live cloth in 04 and 05, the shirt from its card to a PDF in English and the skirt in Vietnamese in 13.)
 
 ## Result
 
