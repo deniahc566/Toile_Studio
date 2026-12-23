@@ -41,6 +41,8 @@ const shard = (() => {
   return { part: Number(match[1]) - 1, of: Number(match[2]) };
 })();
 const partOfCheck = partOf(shard.of);
+/** The checks of all parts so far. */
+let checksSeen = 0;
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -138,6 +140,7 @@ function advanced(at) {
 
 async function check(name, run) {
   if (only && !name.includes(only)) return;
+  checksSeen++;
   if (partOfCheck(name) !== shard.part) return;
   const start = performance.now();
   const took = () => `${((performance.now() - start) / 1000).toFixed(0)} s`;
