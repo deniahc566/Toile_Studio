@@ -1,0 +1,14 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "slit-side-skirt",
+  "front": [
+    {"type": "slit", "edge": ["skirtFront.slit", "skirtFrontElastic.slit"]}
+  ],
+  "back": [
+    {"type": "slit", "edge": ["skirtBack.slit", "skirtBackRight.slit", "skirtBackLeft.slit", "skirtBackElastic.slit"]}
+  ],
+  "measures": [
+    {"name": "slitLength", "view": "front", "kind": "straight", "from": ["skirtFront.slit.start", "skirtFrontElastic.slit.start"], "to": ["skirtFront.slit.end", "skirtFrontElastic.slit.end"], "shift": [3, 0]}
+  ]
+}

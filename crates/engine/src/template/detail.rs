@@ -216,6 +216,13 @@ impl Detail {
     pub(crate) fn stitched_marks(&self) -> Option<&str> {
         self.json.get("stitchMarks").and_then(Value::as_str)
     }
+
+    /// True if a mark is the outline of a piece that goes on top (not a length of an edge).
+    pub(crate) fn marks_outline(&self) -> bool {
+        self.list("marks")
+            .iter()
+            .any(|m| m.get("through").is_some())
+    }
 }
 
 const FIELDS: &[&str] = &[

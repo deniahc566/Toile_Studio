@@ -1,0 +1,18 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "sleeve-ruffle",
+  "front": [
+    {"type": "sleeve", "piece": "sleeveLeft", "armhole": [["front.armhole"]], "ruffle": "flounceLeft"}
+  ],
+  "back": [
+    {"type": "sleeve", "piece": "sleeveLeft", "armhole": [["back.armhole"], ["backYoke.armhole", "backLower.armhole"]], "ruffle": "flounceLeft"}
+  ],
+  "shows": ["flounceLeft"],
+  "measures": [
+    {"name": "sleeveLengthRuffle", "view": "front", "kind": "sleeve", "part": "length"},
+    {"name": "upperSleeve", "view": "back", "kind": "sleeve", "part": "upper"},
+    {"name": "sleeveRuffleSeam", "view": "front", "kind": "sleeve", "part": "opening"},
+    {"name": "sleeveRuffleHeight", "view": "front", "kind": "sleeve", "part": "ruffleHeight"}
+  ]
+}

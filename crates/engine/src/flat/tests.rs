@@ -27,13 +27,15 @@ impl Case {
 }
 
 /// Every combination of the details that a template can take (the ones that are offered and the
-/// ones that are not yet) and of its choice options, in one size.
+/// ones that are not yet but have a flat) and of its choice options, in one size. An attach point
+/// that starts empty (a pocket, a slit, a hem ruffle) can stay empty too.
 fn combinations(base: &Template, size: &str) -> Vec<Case> {
-    let mut lists: Vec<Vec<AppliedDetail>> = vec![Vec::new()];
+    let mut lists: Vec<Vec<Option<AppliedDetail>>> = vec![Vec::new()];
     for attach in &base.attach {
         let fitting: Vec<_> = details()
             .iter()
             .filter(|d| d.attach == attach.kind && base.offers(d))
+            .filter(|d| d.offered || flat(&d.id).is_some())
             .collect();
         if fitting.is_empty() {
             continue;
@@ -41,14 +43,21 @@ fn combinations(base: &Template, size: &str) -> Vec<Case> {
         lists = lists
             .iter()
             .flat_map(|list| {
-                fitting.iter().map(|detail| {
-                    let mut list = list.clone();
-                    list.push(AppliedDetail {
-                        id: detail.id.clone(),
-                        options: BTreeMap::new(),
-                    });
-                    list
-                })
+                let empty = attach.start.is_none().then_some(None);
+                fitting
+                    .iter()
+                    .map(|detail| {
+                        Some(AppliedDetail {
+                            id: detail.id.clone(),
+                            options: BTreeMap::new(),
+                        })
+                    })
+                    .chain(empty)
+                    .map(|applied| {
+                        let mut list = list.clone();
+                        list.push(applied);
+                        list
+                    })
             })
             .collect();
     }
@@ -83,7 +92,7 @@ fn combinations(base: &Template, size: &str) -> Vec<Case> {
                         size: size.into(),
                     },
                     options: options.clone(),
-                    details: details.clone(),
+                    details: details.iter().flatten().cloned().collect(),
                     fabric: None,
                     trims: BTreeMap::new(),
                 },
@@ -199,9 +208,14 @@ fn every_garment_draws_with_every_piece_and_no_letters_on_each_other() {
                         Element::Piece { piece, .. } => {
                             known.extend(piece.all().iter().map(|k| piece_of(k)));
                         }
-                        Element::Sleeve { piece, cuff, .. } => {
+                        Element::Sleeve {
+                            piece,
+                            cuff,
+                            ruffle,
+                            ..
+                        } => {
                             known.insert(piece_of(piece));
-                            known.extend(cuff.iter().map(|k| piece_of(k)));
+                            known.extend(cuff.iter().chain(ruffle).map(|k| piece_of(k)));
                         }
                         _ => {}
                     }

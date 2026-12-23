@@ -166,3 +166,7 @@ On this branch with 271639f merged, one browser check at a time:
 Tests changed because the files changed (same assertions): the PWA check looks for `mannequin-*.bin`,
 the three checks that knew a worker by its file name now use the worker's name, and the manifest test
 reads palette PNGs.
+
+## Later
+
+- 2026-12-22, tickets 13 and 18: the limit is 2 920 000 bytes. The tech pack takes 66 KB (its drawing code is Rust, in the engine's wasm) and the pockets, ruffles and slits with their flats 25 KB. Both are features of the first load's engine; the total (2 877 935) is still 233 KB below what it was before this ticket.

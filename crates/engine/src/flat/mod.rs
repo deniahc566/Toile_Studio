@@ -40,6 +40,16 @@
 //! - `gather`: a zigzag along an edge (an elastic), or `ticks` (gathered cloth).
 //! - `line`: a free path, which can take edges of the pattern.
 //! - `button`: one button, if the design has the trim `trim`.
+//! - `ruffle`: the gathered strip `piece` on an edge: gather ticks at its seam and a wavy free
+//!   edge, `toward` the outside (a hem, with `flare`) or the inside (a frill that falls from a
+//!   neckline). On a side with a slit it stops open. A sleeve's ruffle is `ruffle` of `sleeve`.
+//! - `slit`: an open side slit along the edge `edge`.
+//! - `pocket`: what is marked on a piece (its internal lines): the pocket's outline and its
+//!   stitching.
+//! - `mouth`: the opening of an in-seam pocket along the edge `edge`, from and to these lengths
+//!   from its top, with its bar tacks.
+//!
+//! A flat can leave out measures of the other flats (`replaces`, their names), for its own.
 
 mod draw;
 mod geom;
@@ -97,6 +107,54 @@ pub(crate) const BUILT_IN: &[(&str, &str)] = &[
     ),
     ("sleeve-long", include_str!("../../flats/sleeve-long.json")),
     ("sleeve-puff", include_str!("../../flats/sleeve-puff.json")),
+    (
+        "neckline-ruffle",
+        include_str!("../../flats/neckline-ruffle.json"),
+    ),
+    (
+        "sleeve-ruffle",
+        include_str!("../../flats/sleeve-ruffle.json"),
+    ),
+    (
+        "ruffle-hem-skirt",
+        include_str!("../../flats/ruffle-hem-skirt.json"),
+    ),
+    (
+        "ruffle-hem-dress",
+        include_str!("../../flats/ruffle-hem-dress.json"),
+    ),
+    (
+        "slit-side-skirt",
+        include_str!("../../flats/slit-side-skirt.json"),
+    ),
+    (
+        "slit-side-dress",
+        include_str!("../../flats/slit-side-dress.json"),
+    ),
+    (
+        "pocket-chest-t-shirt",
+        include_str!("../../flats/pocket-chest-t-shirt.json"),
+    ),
+    (
+        "pocket-chest-shirt",
+        include_str!("../../flats/pocket-chest-shirt.json"),
+    ),
+    (
+        "pocket-patch-skirt",
+        include_str!("../../flats/pocket-patch-skirt.json"),
+    ),
+    (
+        "pocket-patch-dress",
+        include_str!("../../flats/pocket-patch-dress.json"),
+    ),
+    (
+        "pocket-inseam-skirt",
+        include_str!("../../flats/pocket-inseam-skirt.json"),
+    ),
+    (
+        "pocket-inseam-dress",
+        include_str!("../../flats/pocket-inseam-dress.json"),
+    ),
     ("sleeve-cuff", include_str!("../../flats/sleeve-cuff.json")),
     (
         "collar-shirt",
@@ -163,6 +221,8 @@ pub(crate) struct Flat {
     pub front: Vec<Element>,
     pub back: Vec<Element>,
     pub measures: Vec<Measure>,
+    /// Names of measures of other flats that this one says in its own way.
+    pub replaces: Vec<String>,
     /// More for a garment that is open at the neck.
     pub open: Option<Variant>,
     /// More for a garment that is closed there.
@@ -218,6 +278,27 @@ pub(crate) enum Element {
         armhole: Vec<Vec<String>>,
         cuff: Option<String>,
         puff: Option<Num>,
+        /// The cut ruffle at the end of the sleeve.
+        ruffle: Option<String>,
+    },
+    Ruffle {
+        edge: Names,
+        piece: String,
+        toward: Toward,
+        /// How much wider than its seam the free edge is drawn, on each side.
+        flare: Option<Num>,
+    },
+    Slit {
+        edge: Names,
+    },
+    Pocket {
+        piece: Names,
+        mirror: bool,
+    },
+    Mouth {
+        edge: Names,
+        from: Num,
+        to: Num,
     },
     Gather {
         edge: Names,
@@ -276,6 +357,7 @@ pub(crate) enum SleevePart {
     Opening,
     CuffHeight,
     CuffLength,
+    RuffleHeight,
 }
 
 /// A point of measure. Its value is measured on the drafted pattern; its line is drawn on the
@@ -303,6 +385,17 @@ pub(crate) enum MeasureKind {
     Height {
         from: Names,
         to: Names,
+        /// Added below `to` (the ruffle under a hem).
+        plus: Option<Num>,
+    },
+    /// A value of the pattern (an option, a point's place); the file gives the `line`.
+    Value {
+        value: Num,
+    },
+    /// The mouth of the view's in-seam pocket: its length, or (`below`) how far under the top
+    /// of the side it starts.
+    Mouth {
+        below: bool,
     },
     /// Straight between two points.
     Straight {

@@ -8,9 +8,10 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 /**
  * The largest first load, bytes after gzip: the one place where it is written. Raise it only for a
  * change that is worth its bytes, and say in the ticket why. It was 2 787 238 bytes when it was set
- * (v2 ticket 20).
+ * (2 860 000, v2 ticket 20); raised for the tech pack and the details of v2 tickets 13 and 18
+ * (2 877 935 bytes).
  */
-const LIMIT = 2_860_000;
+const LIMIT = 2_920_000;
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const worker = readFileSync(`${dist}sw.js`, 'utf8');

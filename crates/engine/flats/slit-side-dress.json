@@ -1,0 +1,14 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "slit-side-dress",
+  "front": [
+    {"type": "slit", "edge": "skirtFront.slit"}
+  ],
+  "back": [
+    {"type": "slit", "edge": "skirtBack.slit"}
+  ],
+  "measures": [
+    {"name": "slitLength", "view": "front", "kind": "straight", "from": "skirtFront.slit.start", "to": "skirtFront.slit.end", "shift": [3, 0]}
+  ]
+}

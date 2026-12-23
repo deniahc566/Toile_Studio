@@ -155,6 +155,84 @@ fn a_button_front_is_not_a_seam() {
     }
 }
 
+fn with_details(engine: &mut Engine, id: DesignId, details: &[(&str, &str)]) -> TechPack {
+    for (attach, detail) in details {
+        engine
+            .apply(Command::SetDesignDetail {
+                design: id,
+                attach: (*attach).into(),
+                detail: Some((*detail).into()),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+    }
+    engine.tech_pack(id).unwrap()
+}
+
+#[test]
+fn a_pocket_that_is_only_marked_is_stitched_on_and_in_no_seam() {
+    let mut engine = engine();
+    let (id, _) = add(&mut engine, "shift-dress", chart("M"));
+    let plain = engine.tech_pack(id).unwrap();
+    assert!(plain.stitched_on.is_empty());
+    let pack = with_details(
+        &mut engine,
+        id,
+        &[
+            ("side", "slit-side-dress"),
+            ("hem", "ruffle-hem-dress"),
+            ("pocket", "pocket-patch-dress"),
+        ],
+    );
+    assert_eq!(pack.stitched_on, ["patchPocket"]);
+    let pocket = pack.pieces.iter().find(|p| p.key == "patchPocket").unwrap();
+    assert_eq!(pocket.cut, 2);
+    assert!(
+        pocket.edges.iter().any(|e| e.allowance == 35.0),
+        "{pocket:?}"
+    );
+    for seam in &pack.seams {
+        assert!(seam.a.piece != "patchPocket" && seam.b.piece != "patchPocket");
+    }
+    // The side seam stops at the slit, and the two hem ruffles are not sewn there.
+    let edges: Vec<&str> = pack
+        .seams
+        .iter()
+        .flat_map(|s| s.a.edges.iter().chain(&s.b.edges))
+        .map(String::as_str)
+        .collect();
+    assert!(!edges.contains(&"slit"), "{edges:?}");
+    let side = pack
+        .seams
+        .iter()
+        .find(|s| s.a.piece == "skirtFront" && s.b.piece == "skirtBack")
+        .unwrap();
+    assert_eq!(side.a.edges, ["sideSewn"]);
+    assert_eq!(side.b.edges, ["sideSewn"]);
+    assert!(
+        !pack
+            .seams
+            .iter()
+            .any(|s| s.a.piece == "ruffleFront" && s.b.piece == "ruffleBack"),
+        "{:?}",
+        pack.seams
+    );
+    let area = |p: &TechPack| p.fabrics.iter().map(|f| f.area[1]).sum::<f64>();
+    assert!(area(&pack) > area(&plain));
+}
+
+#[test]
+fn the_bag_of_an_in_seam_pocket_is_cut_four_times_and_goes_into_the_side() {
+    let mut engine = engine();
+    let (id, _) = add(&mut engine, "a-line-skirt", chart("M"));
+    let pack = with_details(&mut engine, id, &[("pocket", "pocket-inseam-skirt")]);
+    let bag = pack.pieces.iter().find(|p| p.key == "pocketBag").unwrap();
+    assert_eq!(bag.cut, 4);
+    // The template lists no seam for the bag: the PDF has a line for it instead.
+    assert!(pack.stitched_on.is_empty());
+    assert_eq!(pack.in_seam, ["pocketBag"]);
+}
+
 #[test]
 fn every_template_has_a_tech_pack() {
     for template in crate::template::templates() {

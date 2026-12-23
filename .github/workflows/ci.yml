@@ -107,7 +107,7 @@ jobs:
     needs: check
     runs-on: ubuntu-24.04
     # The checks run one after the other and drape cloth in software: about an hour on one machine.
-    # Each part runs every third check (SHARD in browser-test.mjs); together they run all of them.
+    # Three parts of about the same time (browser-test-parts.mjs); together they run every check.
     timeout-minutes: 75
     strategy:
       fail-fast: false

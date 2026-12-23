@@ -459,6 +459,8 @@ No Vietnamese source was checked: the user should review them. "(?)" marks a ter
 | Closed with buttons, not sewn | Cài cúc, không may | plain words |
 | Planned ease (of a seam) | Độ cầm định trước | "độ cầm" for ease in a seam (?) |
 | Stitch line (its length) | Đường diễu | the word of the trims (ticket 17) |
+| Ruffle included (in a length) | Tính cả bèo | plain words |
+| Ruffle seam; position of a pocket | Đường may bèo; vị trí túi | plain words; "bèo" from ticket 18 |
 
 ### Terms added for v2 ticket 18: pockets, ruffles, pleats and slits (2026-12-22)
 

@@ -26,6 +26,7 @@ pub(super) fn flat(text: &str) -> Read<Flat> {
             "front",
             "back",
             "measures",
+            "replaces",
             "open",
             "closed",
             "shows",
@@ -41,6 +42,7 @@ pub(super) fn flat(text: &str) -> Read<Flat> {
         front: lists.front,
         back: lists.back,
         measures: lists.measures,
+        replaces: strings(o.get("replaces"))?,
         open: o.get("open").map(variant).transpose()?,
         closed: o.get("closed").map(variant).transpose()?,
         shows: strings(o.get("shows"))?,
@@ -92,22 +94,19 @@ fn element(value: &Value) -> Read<Element> {
             Element::Band {
                 edge: names(need(o, "edge")?)?,
                 width: num(need(o, "width")?)?,
-                toward: match o.get("toward").and_then(Value::as_str) {
-                    None | Some("out") => Toward::Out,
-                    Some("in") => Toward::In,
-                    Some(other) => return Err(format!("toward '{other}'")),
-                },
+                toward: toward(o)?,
                 round: o.get("round").map(num).transpose()?,
                 extend: o.get("extend").map(num).transpose()?,
             }
         }
         "sleeve" => {
-            known(o, &["type", "piece", "armhole", "cuff", "puff"])?;
+            known(o, &["type", "piece", "armhole", "cuff", "puff", "ruffle"])?;
             Element::Sleeve {
                 piece: string(o, "piece")?,
                 armhole: each(Some(need(o, "armhole")?), |chain| strings(Some(chain)))?,
                 cuff: o.get("cuff").map(|_| string(o, "cuff")).transpose()?,
                 puff: o.get("puff").map(num).transpose()?,
+                ruffle: o.get("ruffle").map(|_| string(o, "ruffle")).transpose()?,
             }
         }
         "gather" => {
@@ -148,8 +147,46 @@ fn element(value: &Value) -> Read<Element> {
                 mirror: flag(o, "mirror")?,
             }
         }
+        "ruffle" => {
+            known(o, &["type", "edge", "piece", "toward", "flare"])?;
+            Element::Ruffle {
+                edge: names(need(o, "edge")?)?,
+                piece: string(o, "piece")?,
+                toward: toward(o)?,
+                flare: o.get("flare").map(num).transpose()?,
+            }
+        }
+        "slit" => {
+            known(o, &["type", "edge"])?;
+            Element::Slit {
+                edge: names(need(o, "edge")?)?,
+            }
+        }
+        "pocket" => {
+            known(o, &["type", "piece", "mirror"])?;
+            Element::Pocket {
+                piece: names(need(o, "piece")?)?,
+                mirror: flag(o, "mirror")?,
+            }
+        }
+        "mouth" => {
+            known(o, &["type", "edge", "from", "to"])?;
+            Element::Mouth {
+                edge: names(need(o, "edge")?)?,
+                from: num(need(o, "from")?)?,
+                to: num(need(o, "to")?)?,
+            }
+        }
         other => return Err(format!("element '{other}'")),
     })
+}
+
+fn toward(o: &Map<String, Value>) -> Read<Toward> {
+    match o.get("toward").and_then(Value::as_str) {
+        None | Some("out") => Ok(Toward::Out),
+        Some("in") => Ok(Toward::In),
+        Some(other) => Err(format!("toward '{other}'")),
+    }
 }
 
 fn path_item(value: &Value) -> Read<PathItem> {
@@ -182,8 +219,24 @@ fn measure(value: &Value) -> Read<Measure> {
         ),
         "height" => {
             let (from, to) = both()?;
-            (MeasureKind::Height { from, to }, &["from", "to"])
+            let plus = o.get("plus").map(num).transpose()?;
+            (
+                MeasureKind::Height { from, to, plus },
+                &["from", "to", "plus"],
+            )
         }
+        "value" => (
+            MeasureKind::Value {
+                value: num(need(o, "value")?)?,
+            },
+            &["value"],
+        ),
+        "mouth" => (
+            MeasureKind::Mouth {
+                below: flag(o, "below")?,
+            },
+            &["below"],
+        ),
         "straight" => {
             let (from, to) = both()?;
             (MeasureKind::Straight { from, to }, &["from", "to"])
@@ -203,6 +256,7 @@ fn measure(value: &Value) -> Read<Measure> {
                     "opening" => SleevePart::Opening,
                     "cuffHeight" => SleevePart::CuffHeight,
                     "cuffLength" => SleevePart::CuffLength,
+                    "ruffleHeight" => SleevePart::RuffleHeight,
                     other => return Err(format!("sleeve part '{other}'")),
                 },
             },

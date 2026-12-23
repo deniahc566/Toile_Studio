@@ -7,7 +7,7 @@
 // The 2D canvas checks read pixels from screenshots and compare them with the canvas tokens (CSS variables).
 // Playwright is not a dependency: the test uses the copy on the machine (require('playwright')).
 // SCREENSHOTS=<folder> saves a screenshot of each view. ONLY=<text> runs only the checks whose name has <text>.
-// SHARD=<k>/<n> runs every n-th check, from the k-th (CI runs the parts on n machines at once).
+// SHARD=<k>/<n> runs one of n parts that take about the same time (browser-test-parts.mjs; CI runs them on n machines at once).
 // CHROMIUM=<file> runs another Chromium build (for example the one a CI runner gets).
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -21,6 +21,7 @@ import { viewportChecks } from './browser-test-3d.mjs';
 import { editChecks } from './browser-test-edit.mjs';
 import { marksChecks } from './browser-test-marks.mjs';
 import { meshChecks } from './browser-test-mesh.mjs';
+import { partOf } from './browser-test-parts.mjs';
 import { pwaChecks } from './browser-test-pwa.mjs';
 import { assertFitsWindow, hideInspector, openFile, setTheme, settled, showInspector, waitForStatus } from './browser-test-window.mjs';
 import { sewChecks } from './browser-test-sew.mjs';
@@ -32,14 +33,14 @@ const axeSource = await readFile(require.resolve('axe-core/axe.min.js'), 'utf8')
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const screenshots = process.env.SCREENSHOTS;
 const only = process.env.ONLY;
-/** The part of the checks to run: every `of`-th one, from number `part` (from 0). */
+/** The part of the checks to run: number `part` (from 0) of `of`. */
 const shard = (() => {
   if (!process.env.SHARD) return { part: 0, of: 1 };
   const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(process.env.SHARD);
   if (!match || Number(match[1]) > Number(match[2])) throw new Error(`SHARD is "${process.env.SHARD}": write <k>/<n>, for example 1/3`);
   return { part: Number(match[1]) - 1, of: Number(match[2]) };
 })();
-let checksSeen = 0;
+const partOfCheck = partOf(shard.of);
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -137,7 +138,7 @@ function advanced(at) {
 
 async function check(name, run) {
   if (only && !name.includes(only)) return;
-  if (checksSeen++ % shard.of !== shard.part) return;
+  if (partOfCheck(name) !== shard.part) return;
   const start = performance.now();
   const took = () => `${((performance.now() - start) / 1000).toFixed(0)} s`;
   try {

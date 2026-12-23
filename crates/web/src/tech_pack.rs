@@ -137,6 +137,10 @@ export interface TechPack {
   colorways: TechPackColorway[];
   trims: TechPackTrim[];
   seams: TechPackSeam[];
+  /** The pockets that are in no seam: stitched on along their marked lines. */
+  stitchedOn: string[];
+  /** The bags of in-seam pockets: in no seam, sewn into the side seam. */
+  inSeam: string[];
 }
 "##;
 

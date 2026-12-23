@@ -1,0 +1,16 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "pocket-patch-dress",
+  "front": [
+    {"type": "pocket", "piece": "skirtFront", "mirror": true}
+  ],
+  "back": [],
+  "shows": ["patchPocket"],
+  "measures": [
+    {"name": "pocketWidth", "view": "front", "kind": "value", "value": "pocketWidth", "line": [["PkA.x", "PkA.y + 0.55 * pocketHeight + backWaistLevel"], ["PkE.x", "PkE.y + 0.55 * pocketHeight + backWaistLevel"]]},
+    {"name": "pocketHeight", "view": "front", "kind": "value", "value": "pocketHeight", "line": [["PkA.x + 0.5 * pocketWidth", "PkA.y + backWaistLevel"], ["PkA.x + 0.5 * pocketWidth", "PkA.y + pocketHeight + backWaistLevel"]]},
+    {"name": "pocketFromWaist", "view": "front", "kind": "value", "value": "PkA.y", "line": [["PkA.x", "0 + backWaistLevel"], ["PkA.x", "PkA.y + backWaistLevel"]]},
+    {"name": "pocketFromCenter", "view": "front", "kind": "value", "value": "PkA.x", "line": [[0, "PkA.y - 1.5 + backWaistLevel"], ["PkA.x", "PkA.y - 1.5 + backWaistLevel"]]}
+  ]
+}
