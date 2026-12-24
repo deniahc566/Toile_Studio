@@ -30,14 +30,21 @@
 
 **Changed limit.** `tests/pressed.rs` allows 12° for flat folds (10° for the others): layers held 1.2 mm or more apart at a 10 mm mesh cannot close to 180°.
 
-**The waistband.** The tangle of the first try is gone: the start shape puts the layers in order, and the contacts are stable. What is left, in the pictures: a knife fold can open into a slit at the hip, and poplin's folded edges are jagged close up.
+**The waistband.** The tangle of the first try is gone: the start shape puts the layers in order, and the contacts are stable.
+
+**The look** (a second round, on the four faults of the first pictures).
+- Dark and bright nicks along every crease, and torn spikes on folded edges: shading. One vertex normal was the average of both sides of the fold. With a normal for each side of a fold both are gone, in the app (WebGPU, WebGL2 and the CPU cloth), the mockup pictures, the drape pictures and glTF. The rest shapes did not change.
+- The crease itself: its vertices leave a smooth line by 0.9 mm (rms) on the two-fold skirt at a 10 mm mesh, and by 1.4 mm on the T-shirt at 90° at 20 mm, the same as the unfolded shirt along those lines. Close up, a faint sawtooth of about 1 mm stays on some inner creases of pleats (geometry). On the turned hem it is 2.8 mm (plain shirt: 1.3 mm).
+- Tried and dropped: a layer gap that grows with the distance from the line (no better at 10 mm, worse at 20 mm: more triangles cross at the folds), and no contacts next to seams (the inner layer came through).
+- Pinched corners of the turned hem: still there, where the side seams cross it.
+- The slit at the hip is the fit: with 80 mm more round the hip the front pleat stays closed, another stays open and narrower (`skirt-hip-ease.jpg`), and 2 of 1 344 contacts are through instead of 12.
 
 **Assumed.** The crease strength (0.05 N) is chosen, not measured on real fabric; it does not depend on the fabric. The layer room (4 mm and 2 mm) and the pull that keeps pressed layers together were chosen on the skirt and the T-shirt: with 2 mm a turned hem showed through at the hips, with 4 mm six pleats opened by 11°.
 
 **Not met.**
-- The flat fold box: the layers rest 2.4–6 mm apart at 160–168°, a few layer contacts are through on the skirt, and the slit above is visible. No flicker was looked for in the running 3D view.
+- The flat fold box: the layers rest 2.4–6 mm apart at 160–168°, a few layer contacts are through on the skirt, a tight skirt's pleat opens into a slit and a turned hem's corners are pinched. No flicker was looked for in the running 3D view.
 - A curved or partial line with a flat fold starts flat and can cross through itself.
 - No contacts between the layers of two sewn pieces; ticket 25 needs them for a lapel sewn of two pieces.
 - Not tried on a real GPU, an iPad or with a real Pencil (the browser check sends pen events).
 
-Pictures: `../pictures/23/` (skirt folds front, side, 3/4 and near; a T-shirt with creases; a turned hem near; the pattern with the fold).
+Pictures: `../pictures/23/` (skirt folds front, side, 3/4 and near; a T-shirt with creases; a turned hem near; the skirt with more ease at the hip; the pattern with the fold). The cloth pictures are drawn from the solver's positions by a script with split normals, not by the app.
