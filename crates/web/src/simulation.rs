@@ -626,8 +626,14 @@ impl ViewportCanvas {
             .and_then(|(old, state)| {
                 let (mut carried, how) = carry_state(&old, &state, &setup, &moved);
                 setup.put_back(&mut carried, |piece| engine.core.borrow().interfaced(piece));
-                // A design made again whose seams would open wide starts from its placement.
-                let from_start = remade && opens_seams(&old, &state, &setup, &carried);
+                // A design made again whose seams would open wide starts from its placement, and
+                // so does one with a collar held round the neck (v2 ticket 21): carried over, the
+                // cloth stays caught under the collar in folds (a man's L after a woman's M).
+                let held = {
+                    let core = engine.core.borrow();
+                    setup.pieces.iter().any(|p| core.interfaced(p.piece))
+                };
+                let from_start = remade && (held || opens_seams(&old, &state, &setup, &carried));
                 (!from_start).then_some((carried, how))
             });
         let mut info = ClothInfo {

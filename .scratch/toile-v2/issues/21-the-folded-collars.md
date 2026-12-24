@@ -44,11 +44,14 @@ Four of the 32 miss one limit; the test names them with their own limit:
 | Shirt, men's M, shirt collar | left and right: 7 mm | 7.8 mm |
 | Dress, men's M, Peter Pan | every vertex within 8 mm | 8.4 mm |
 
+**Fixed after a first look at the pictures.** A man's L reached in the app by changing the avatar and the size showed a hole under the arm (taken before the cloth was at rest) and, at rest, deep folds under the arm and a crease across the chest. The same changes with the mandarin collar showed none, and neither did the shirt collar draped from its placement: carried over from the smaller body, the cloth stayed caught under the held collar. Now a garment with a held collar starts from its placement when its design is made again (another size, or avatar kind) (`crates/web/src/simulation.rs`); other garments go on from their drape as before. Checked by the pictures, not by a test.
+
 **Not met, seen in the pictures:**
-- Peter Pan on the shirt: the two front ends are uneven at the button front; one shows a small raised tip (women's M, side view). So box 2 is not ticked.
-- From the side a small slot can show under the edge at the shoulder (men's L, shirt collar): the edge bridges a hollow of the shirt.
+- Peter Pan on the shirt: at the center front the two halves meet at the neck edge (0.2 mm apart) and part below, over the button front: a small dark slit at the top. On the women's M they are 8 mm apart 1 to 2 cm below the top and 3 cm at the round corners (under 1 mm on the T-shirt and the dress down to 3 cm, about 5 mm at 3 to 4 cm). No test bounds this opening. One front end shows a small raised tip from the side. So box 2 is not ticked.
+- From the side a Peter Pan collar shows a dark slot at the front (seen on the dress): it is the underside of the far half, past the line of the chest, not a hole. The collar stands a few mm off the cloth; the test bounds that gap (9 vertices in 10 within 8 mm), not how the slot looks.
+- From the side a small slot can show under the edge of the shirt collar at the shoulder (men's L): the edge bridges a hollow of the shirt.
 - The outline of a collar shows the corners of the 2 cm mesh.
-- The men's L shirt has a crease across the chest by the second button. It was not compared with the mandarin collar.
+- Men's L, shirt collar: the first button below the collar is half hidden by the button front (not so with the mandarin collar).
 - Measured on a native render, not by the test: a small notch of shirt inside the Peter Pan collar at the back left, within the 1 cm neck seam (men's L).
 
 **Not met: the lengths.** The leaf is not the pattern's length: the middle edge of a shirt collar is 8 to 14 % longer (1 in 20 up to 52 %), a Peter Pan collar within 2 % (−25 % to +30 % at the ends). The fit map's colors on a collar mean nothing.
