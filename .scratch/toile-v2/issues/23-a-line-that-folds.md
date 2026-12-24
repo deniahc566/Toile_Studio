@@ -39,6 +39,8 @@
 - Pinched corners of the turned hem: still there, where the side seams cross it.
 - The slit at the hip is the fit: with 80 mm more round the hip the front pleat stays closed, another stays open and narrower (`skirt-hip-ease.jpg`), and 2 of 1 344 contacts are through instead of 12.
 
+**Known double rule.** Which side of a fold line a triangle is on is decided twice: by `mark_side` (`sim/src/setup.rs`, left or right of the line in the pattern) for the app's 3D view and mockup pictures, and by `split_normals` (`avatar/src/scene.rs`, which triangles at a vertex share an edge that is no fold) for glTF and the drape pictures. Where a line ends inside its piece the two can differ. One rule for both is not done.
+
 **Assumed.** The crease strength (0.05 N) is chosen, not measured on real fabric; it does not depend on the fabric. The layer room (4 mm and 2 mm) and the pull that keeps pressed layers together were chosen on the skirt and the T-shirt: with 2 mm a turned hem showed through at the hips, with 4 mm six pleats opened by 11°.
 
 **Not met.**
