@@ -298,3 +298,43 @@ fn a_size_the_chart_does_not_have_and_no_project_are_errors() {
         Err(PatternError::Command(CommandError::NoProject))
     ));
 }
+
+#[test]
+fn a_line_with_a_fold_angle_is_a_fold_with_its_angle() {
+    let mut engine = t_shirt("M");
+    let front = engine.pattern(None).unwrap().pieces[1].variants[0].clone();
+    let snapshot = engine.snapshot();
+    let piece = &snapshot.project.unwrap().pieces[1];
+    let id = piece.id;
+    // A line 30 mm over the hem, in the stored piece's own coordinates.
+    let (low_x, high_x, low_y) = piece.points.iter().fold(
+        (f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY),
+        |(a, b, c), p| (a.min(p.x), b.max(p.x), c.max(p.y)),
+    );
+    let at = low_y - 30.0;
+    engine
+        .apply(Command::AddInternalLine {
+            piece: id,
+            points: vec![Point::new(low_x + 40.0, at), Point::new(high_x - 40.0, at)],
+        })
+        .unwrap();
+    let plain = engine.pattern(None).unwrap().pieces[1].variants[0].clone();
+    assert_eq!(plain.lines.len(), front.lines.len() + 1);
+    assert!(plain.folds.is_empty());
+    let line = engine.snapshot().project.unwrap().pieces[1]
+        .internal_lines
+        .last()
+        .unwrap()
+        .id;
+    engine
+        .apply(Command::SetFoldAngle {
+            lines: vec![line],
+            angle: -180.0,
+        })
+        .unwrap();
+    let folded = engine.pattern(None).unwrap().pieces[1].variants[0].clone();
+    assert_eq!(folded.lines, front.lines);
+    assert_eq!(folded.folds.len(), 1);
+    assert_eq!(folded.folds[0].angle, -180.0);
+    assert_eq!(folded.folds[0].points, *plain.lines.last().unwrap());
+}

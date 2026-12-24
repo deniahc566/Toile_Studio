@@ -39,7 +39,7 @@ const RIGHT_DASHES: [f64; 2] = [6.0, 3.0];
 const MAX_DASHES: usize = 4096;
 /// Where along its line a fold's tag is: not at the middle, where the length label of a selected
 /// segment is.
-const TAG_AT: f64 = 0.3;
+const TAG_AT: f64 = 0.25;
 /// The flattening tolerance of a curved fold line, mm.
 const FLATTEN: f64 = 0.05;
 

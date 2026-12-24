@@ -1,7 +1,7 @@
 <!--
 The tags of the internal lines with a fold angle on the 2D canvas (v2 ticket 23): a chip at the
 line ("Fold 90°, right side"), so the dashed line says how far it folds and which
-way. A folded piece has a tag on each half (at 3/10 of the line, clear of the length label of a
+way. A folded piece has a tag on each half (a quarter along the line, clear of the length label of a
 selected segment). Rust gives the positions in CSS px
 (PatternCanvas.foldTags, after each frame). The tags take no pointer input.
 -->

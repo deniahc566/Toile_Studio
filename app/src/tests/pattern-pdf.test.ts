@@ -302,3 +302,19 @@ describe('the pattern of the shirt (v2 ticket 07)', () => {
     expect(first).toContain('Cut 2 on the fold');
   });
 });
+
+describe('a line that folds (v2 ticket 23)', () => {
+  it('is drawn dashed with its angle and side, and listed in the legend', async () => {
+    const pattern = tShirt();
+    const plain = pattern.pieces[1].variants[0];
+    const [left, top] = [-100, 300];
+    plain.folds = [{ points: [left, top, left + 200, top], angle: -180 }];
+    const bytes = await make(pattern, 'a0');
+    const { document } = await open(bytes);
+    const words = await text(document, 1);
+    expect(words).toContain('Fold 180°, wrong side');
+    expect(words).toContain('Fold toward the wrong side');
+    expect(words).not.toContain('Fold toward the right side');
+    expect(streams(bytes).some((s) => s.includes('[6 2 1 2 1 2] 0 d'))).toBe(true);
+  });
+});

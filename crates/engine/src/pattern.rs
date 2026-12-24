@@ -91,11 +91,22 @@ pub struct PatternVariant {
     pub notches: Vec<[f64; 5]>,
     /// The grainline `[x0, y0, x1, y1]`.
     pub grain: [f64; 4],
-    /// The lines inside the piece (internal lines, the fold lines of pleats).
+    /// The lines inside the piece (internal lines with no fold angle, the fold lines of pleats).
     pub lines: Vec<Vec<f64>>,
+    /// The internal lines with a fold angle (v2 ticket 23).
+    pub folds: Vec<PatternFold>,
     /// The places of the buttons (and of their buttonholes on the other side of the opening):
     /// `[x, y, diameter]`, of the buttons that the design has on (v2 ticket 07).
     pub buttons: Vec<[f64; 3]>,
+}
+
+/// An internal line that the cloth is folded on.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PatternFold {
+    /// The line, `[x0, y0, x1, y1, …]`.
+    pub points: Vec<f64>,
+    /// Degrees from -180 to 180, positive toward the right side; not 0.
+    pub angle: f64,
 }
 
 /// Why there is no pattern.
@@ -384,12 +395,21 @@ fn variant_of(piece: &Piece, size: Option<String>) -> Result<PatternVariant, All
             placement.center.y + direction.y * half,
         ]
     };
-    let mut lines: Vec<Vec<f64>> = piece
-        .line_images()
-        .into_iter()
-        .filter(|&(.., image)| !image)
-        .map(|(_, path, _)| flat(&path, OUTLINE_TOLERANCE))
-        .collect();
+    let mut lines = Vec::new();
+    let mut folds = Vec::new();
+    for (id, path, image) in piece.line_images() {
+        if image {
+            continue;
+        }
+        let points = flat(&path, OUTLINE_TOLERANCE);
+        match piece
+            .internal_line(id)
+            .map_or(0.0, |line| line.fold_angle())
+        {
+            angle if angle != 0.0 => folds.push(PatternFold { points, angle }),
+            _ => lines.push(points),
+        }
+    }
     lines.extend(
         piece
             .pleat_images()
@@ -409,6 +429,7 @@ fn variant_of(piece: &Piece, size: Option<String>) -> Result<PatternVariant, All
         notches,
         grain,
         lines,
+        folds,
         buttons: Vec::new(),
     })
 }
@@ -457,6 +478,9 @@ impl PatternVariant {
         }
         for line in &mut self.lines {
             shift(line);
+        }
+        for fold in &mut self.folds {
+            shift(&mut fold.points);
         }
     }
 }

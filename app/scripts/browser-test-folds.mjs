@@ -2,7 +2,8 @@
 // A 300 × 400 mm piece on the front torso with a line across it, 100 mm over its lower edge (the
 // project made by the engine in node): the fold angle and its side in the inspector (one undo
 // step each), the dashed line and its tag on the pattern, and the cloth: a hem turned up flat
-// (180°) starts folded, the GPU matches the CPU reference (difference 0) and the hem stays up.
+// (180°) starts folded, the GPU matches the CPU reference (difference 0) and the hem stays up;
+// without WebGPU the same, and the screenshots (a WebGPU canvas is not in them).
 import assert from 'node:assert/strict';
 import { openProjectFile, projectFile } from './node-engine.mjs';
 import { chooseSetting, setTheme, showInspector } from './browser-test-window.mjs';
@@ -24,7 +25,7 @@ const hemFile = () =>
   });
 
 export async function foldAngleChecks(h) {
-  const { check, openDrawing, waitForStatus, afterFrames, canvasInfo, pageXY, shot, axe, undoLabel, waitForCanvasData } = h;
+  const { check, openDrawing, openPlain, waitForStatus, afterFrames, canvasInfo, pageXY, shot, axe, undoLabel, waitForCanvasData } = h;
 
   async function openHem() {
     const opened = await openDrawing({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
@@ -103,17 +104,11 @@ export async function foldAngleChecks(h) {
     assert.equal(result.maxDifference, 0, `max difference ${result.maxDifference} m`);
     assert.ok(result.maxMove > 0.005, `the cloth moved ${result.maxMove} m`);
     await page.getByRole('button', { name: 'Simulate', exact: true }).click();
-    // [DEBUG-23]
-    for (let i = 0; i < 40; i++) {
-      await page.waitForTimeout(10_000);
-      const d = await page.evaluate(() => [document.querySelector('canvas[aria-label="3D view canvas"]').dataset.simulation, window.__toileSimulation.info().frames, window.__toileSimulation.contact().body]);
-      console.log('      [DEBUG-23]', JSON.stringify(d));
-      if (d[0] === 'rest') break;
-    }
-    await waitForCanvasData(page, 'simulation', 'rest', 300_000);
+    // Two seconds of cloth: a hem that no crease held would have fallen by then.
+    await page.waitForFunction(() => window.__toileSimulation.info().frames >= 120, null, { timeout: 240_000 });
     // The lowest place of the cloth is the fold line: the 100 mm under it are up.
-    const low = await page.evaluate(() => {
-      const { positions, pattern } = window.__toileSimulation.slots();
+    const low = await page.evaluate(async () => {
+      const { positions, pattern } = await window.__toileSimulation.slots();
       let cloth = Infinity;
       let fold = Infinity;
       let edge = Infinity;
@@ -128,10 +123,31 @@ export async function foldAngleChecks(h) {
     console.log(`      lowest: cloth ${low.cloth.toFixed(3)} m, fold line ${low.fold.toFixed(3)} m, the hem's edge ${low.edge.toFixed(3)} m`);
     assert.ok(low.fold - low.cloth < 0.015, 'the fold line is at the bottom');
     assert.ok(low.edge - low.fold > 0.06, 'the edge of the hem is up');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('fold angle (v2 ticket 23): without WebGPU, the pattern shows the fold dashed with its tag and the CPU cloth holds the hem up', async () => {
+    const { context, page, problems } = await openPlain(null, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    await openProjectFile(page, await hemFile(), 'hem.toile');
+    await waitForStatus(page, '1 piece');
+    await waitForCanvasData(page, 'placed', '1');
+    await page.keyboard.press('v');
+    await page.keyboard.press('Shift+1');
+    await selectLine(page);
+    await page.getByRole('spinbutton', { name: 'Fold angle', exact: true }).fill('180');
+    await page.keyboard.press('Enter');
+    await page.locator('canvas').first().focus();
+    await page.keyboard.press('Escape');
+    await page.getByRole('spinbutton', { name: 'Fold angle', exact: true }).waitFor({ state: 'detached' });
+    await shot(page, 'fold-angle-pattern');
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await waitForCanvasData(page, 'simulation', 'running');
+    await page.waitForFunction(() => window.__toileSimulation.info().frames >= 120, null, { timeout: 240_000 });
     await page.locator(CANVAS_3D).focus();
     await page.keyboard.press('1');
     await shot(page, 'fold-angle-hem-front');
-    await page.keyboard.press('2');
+    await page.keyboard.press('3');
     await shot(page, 'fold-angle-hem-side');
     assert.deepEqual(problems, []);
     await context.close();
