@@ -25,7 +25,7 @@ use toile_sim::lab::grain;
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
     Body, ClothPiece, ClothSeam, ClothSetup, ClothState, CpuSolver, Fabric, REST_TIME, SewnSide,
-    SimParams, cloth_seams, is_calm, unpin_sewn,
+    SimParams, add_piece_folds, cloth_seams, is_calm, unpin_sewn,
 };
 
 fn design(template: &str) -> Engine {
@@ -284,6 +284,111 @@ fn t_shirt(degrees: f32, drape: bool, name: &str) -> Rest {
     r
 }
 
+/// The T-shirt M with a 3 cm hem turned under on its front and its back, from the lines of the
+/// pattern alone (what the app does).
+fn hemmed(name: &str) -> Rest {
+    let mut engine = design("t-shirt");
+    let pieces: Vec<PieceId> = engine
+        .snapshot()
+        .project
+        .unwrap()
+        .pieces
+        .iter()
+        .filter(|p| p.name == "front" || p.name == "back")
+        .map(|p| p.id)
+        .collect();
+    for &piece in &pieces {
+        let mut outline = Vec::new();
+        // The drawn outline: on a folded piece the line is drawn on one half, its image makes
+        // it whole.
+        engine
+            .piece(piece)
+            .unwrap()
+            .path()
+            .flatten(0.05, |p| outline.push(p));
+        let hem = outline.iter().map(|p| p.y).fold(f64::MIN, f64::max);
+        let y = hem - 30.0;
+        // Where the line at `y` meets the sides.
+        let mut at: Vec<f64> = (0..outline.len())
+            .filter_map(|i| {
+                let (p, q) = (outline[i], outline[(i + 1) % outline.len()]);
+                ((p.y > y) != (q.y > y)).then(|| p.x + (q.x - p.x) * (y - p.y) / (q.y - p.y))
+            })
+            .collect();
+        at.sort_by(f64::total_cmp);
+        let points = vec![
+            Point::new(at[0] + 0.05, y),
+            Point::new(at[at.len() - 1] - 0.05, y),
+        ];
+        engine
+            .apply(Command::AddInternalLine { piece, points })
+            .unwrap();
+        let line = engine
+            .piece(piece)
+            .unwrap()
+            .internal_lines()
+            .last()
+            .unwrap()
+            .id();
+        engine
+            .apply(Command::SetFoldAngle {
+                lines: vec![line],
+                angle: -180.0,
+            })
+            .unwrap();
+    }
+    let avatar = Avatar::new(engine.mannequin());
+    let meshes: Vec<(PieceId, Mesh)> = mesh_inputs(&engine)
+        .into_iter()
+        .map(|(id, input)| (id, mesh(&input).unwrap()))
+        .collect();
+    let mut cloth: Vec<ClothPiece<'_>> = meshes
+        .iter()
+        .filter_map(|(id, mesh)| {
+            let mut piece = ClothPiece::placed(engine.piece(*id)?, mesh, 1, &avatar)?;
+            piece.fabric = Fabric::from(&engine.piece_fabric(*id)?.0);
+            Some(piece)
+        })
+        .collect();
+    let seams = cloth_seams(&engine, &cloth);
+    unpin_sewn(&mut cloth, &seams);
+    let mut folds = Folds::default();
+    for (index, piece) in cloth.iter_mut().enumerate() {
+        add_piece_folds(
+            engine.piece(piece.piece).unwrap(),
+            &avatar,
+            index,
+            piece,
+            &mut folds,
+        );
+    }
+    assert!(!folds.contacts.is_empty(), "the hems start folded");
+    let started = std::time::Instant::now();
+    let setup = ClothSetup::folded(&cloth, &seams, &folds)
+        .with_body(Arc::new(Body::of_shape(avatar.shape())));
+    let mut solver = CpuSolver::new(setup, SimParams::INTERACTIVE);
+    let frame = settle(&mut solver, 2000);
+    dump(name, &solver);
+    let r = measure(&mut solver, &avatar, frame);
+    println!(
+        "{}",
+        line(name, solver.x.len(), &r, started.elapsed().as_secs_f64())
+    );
+    r
+}
+
+#[test]
+fn a_t_shirt_with_a_turned_hem_holds_it() {
+    // Turned under: at rest, sewn, nothing through, the fold near flat. The layers are held
+    // 2.4 mm apart and the side seams cross the hem, so it is not flat to the degree.
+    let r = hemmed("tshirt-hem");
+    assert!(r.frame.is_some(), "not at rest");
+    assert!(r.gap < 1.0, "a seam is {} mm open", r.gap);
+    assert!(r.body > 0.0, "inside the body");
+    assert_eq!(r.through[0], 0, "through the layer over them");
+    assert!(r.crease[0] > 160.0, "the hem is at {}", r.crease[0]);
+}
+
 // --- The skirt ---------------------------------------------------------------------------------
 
 /// The finished block of size M, mm: a quarter of the waist and its dip, the hip and the hem, the
@@ -474,7 +579,7 @@ fn skirt(options: &Skirt, name: &str) -> Rest {
             &p.mesh.triangles,
             &p.lines,
             DVec2::new(0.0, 0.5 * LENGTH),
-            2.0,
+            fold::LAYER_GAP,
         )
     };
     let front_shape = shape(&front);
@@ -731,8 +836,10 @@ fn holds(r: &Rest, degrees: f64, gap: f32) {
     assert!(r.frame.is_some(), "not at rest");
     assert!(r.gap < gap, "a seam is {} mm open", r.gap);
     assert!(r.body > 0.0, "inside the body");
+    // A flat fold's layers are held 1.2 mm apart, which opens it by about 7° at a 10 mm mesh.
+    let within = if degrees > 150.0 { 12.0 } else { 10.0 };
     assert!(
-        (r.crease[0] - degrees).abs() < 10.0,
+        (r.crease[0] - degrees).abs() < within,
         "creases at {}",
         r.crease[0]
     );

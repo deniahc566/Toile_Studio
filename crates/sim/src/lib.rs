@@ -43,6 +43,7 @@ pub mod fold;
 pub mod gpu;
 pub mod lab;
 mod params;
+mod piece_folds;
 pub mod place;
 pub mod remesh;
 mod setup;
@@ -54,6 +55,7 @@ pub use cpu::CpuSolver;
 pub use drag::Drag;
 pub use fabric::Fabric;
 pub use params::{REST_MAX_SPEED, REST_RMS_SPEED, REST_TIME, SimParams, is_calm};
+pub use piece_folds::add_piece_folds;
 pub use remesh::{Carried, ClothState, Moved, carry_state, opens_seams};
 pub use setup::{
     BEND_RATIO, ClothPiece, ClothSetup, Contact, Hinge, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE,

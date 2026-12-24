@@ -1,0 +1,343 @@
+//! The folds of a piece in the cloth (v2 ticket 23): a crease ([`crate::fold`]) on each internal
+//! line with a fold angle, and on its image on a folded piece.
+//!
+//! A flat fold (from 172°) whose line goes straight across its piece starts folded, by geometry:
+//! the part beyond the line is turned over before the piece is put on the avatar, and contacts
+//! hold the two layers apart. Every other fold starts flat and the crease folds the cloth. (A
+//! flat fold that ends inside its piece, or bends, has no layers known from the pattern: with the
+//! cloth collision off, its layers can go through each other.)
+
+use glam::{DVec2, DVec3};
+use toile_avatar::Avatar;
+use toile_engine::geometry::{Path, Point, Segment};
+use toile_engine::{Piece, PieceGeometry, placed_lifted_positions};
+
+use crate::fold::{self, Crease, FoldLine, Folds};
+use crate::setup::ClothPiece;
+
+/// How near two points of the pattern are one, mm (lines, their crossings with the outline).
+const NEAR: f64 = 0.5;
+/// The most a fold line may stop short of the outline and still go across the piece, mm.
+const SHORT: f64 = 2.0;
+/// The flattening tolerance of the outline for the crossings, mm.
+const FLATTEN: f64 = 0.05;
+
+/// Adds the folds of `piece`, which is number `index` of the cloth's pieces and was made by
+/// [`ClothPiece::placed`] on `avatar`, to `folds`. A piece whose folds start folded gets its
+/// folded start positions.
+pub fn add_piece_folds(
+    piece: &Piece,
+    avatar: &Avatar,
+    index: usize,
+    cloth: &mut ClothPiece<'_>,
+    folds: &mut Folds,
+) {
+    let Some(placement) = piece.placement() else {
+        return;
+    };
+    let geometry = piece.geometry();
+    // A flipped piece shows its other side: its right side is the back of the pattern.
+    let turn = if placement.flip { -1.0 } else { 1.0 };
+    let mut straight = Vec::new();
+    // The mesh's constraint lines are the internal lines of the geometry, in order.
+    for (full, vertices) in geometry.internal_lines.iter().zip(&cloth.mesh.constraints) {
+        let degrees = piece
+            .internal_line(full.line)
+            .map_or(0.0, |line| line.fold_angle());
+        if degrees == 0.0 {
+            continue;
+        }
+        let angle = (turn * degrees).to_radians();
+        folds.creases.push(Crease {
+            piece: index,
+            line: vertices.clone(),
+            angle: angle as f32,
+            strength: fold::STRENGTH,
+        });
+        if angle.abs() > fold::FLAT
+            && let Some((a, b)) = ends_of_straight(&full.path)
+        {
+            straight.push(FoldLine { a, b, angle });
+        }
+    }
+    let chords = chords(&geometry, &straight);
+    if chords.is_empty() {
+        return;
+    }
+    let Some(point) = placement.arrangement_point(avatar) else {
+        return;
+    };
+    let mesh = cloth.mesh;
+    let points: Vec<DVec2> = mesh
+        .positions
+        .iter()
+        .map(|p| DVec2::new(p.x, p.y))
+        .collect();
+    let base = base(&points, &mesh.triangles, &chords);
+    let folded = |gap| fold::folded_shape(&points, &mesh.triangles, &chords, base, gap);
+    let mut shape = folded(fold::TURNED_GAP);
+    if shape.level.iter().any(|level| level.abs() > 1.0) {
+        shape = folded(fold::LAYER_GAP);
+    }
+    // `folded_shape` has y up.
+    let lifted: Vec<(Point, f64)> = shape
+        .positions
+        .iter()
+        .map(|p: &DVec3| (Point::new(p.x, -p.y), p.z))
+        .collect();
+    cloth.positions = placed_lifted_positions(&mesh.positions, &lifted, placement, point);
+    folds
+        .contacts
+        .extend(shape.contacts.iter().map(|&c| (index, c)));
+}
+
+/// The ends of a path that is one straight line.
+fn ends_of_straight(path: &Path) -> Option<(DVec2, DVec2)> {
+    let vector = |p: Point| DVec2::new(p.x, p.y);
+    let a = vector(path.start);
+    let b = vector(path.segments.last()?.end());
+    let along = (b - a).try_normalize()?;
+    path.segments
+        .iter()
+        .all(|segment| {
+            matches!(segment, Segment::Line { .. })
+                && along.perp_dot(vector(segment.end()) - a).abs() <= NEAR
+        })
+        .then_some((a, b))
+}
+
+/// The fold lines that go straight across the piece, each from outline to outline: the pieces of
+/// one line (a line and its image, or two lines drawn end to end) with one angle are joined, and
+/// the joined line must cross the outline at its two ends only.
+fn chords(geometry: &PieceGeometry, lines: &[FoldLine]) -> Vec<FoldLine> {
+    let mut outline = Vec::new();
+    geometry
+        .outline
+        .flatten(FLATTEN, |p| outline.push(DVec2::new(p.x, p.y)));
+    let mut done = vec![false; lines.len()];
+    let mut chords = Vec::new();
+    for i in 0..lines.len() {
+        if done[i] {
+            continue;
+        }
+        let line = lines[i];
+        let along = (line.b - line.a).normalize();
+        let off = |p: DVec2| along.perp_dot(p - line.a);
+        let t = |p: DVec2| along.dot(p - line.a);
+        let mut spans = Vec::new();
+        for (j, other) in lines.iter().enumerate().skip(i) {
+            // Toward the right side is the same side whichever way the line is drawn.
+            if off(other.a).abs() <= NEAR
+                && off(other.b).abs() <= NEAR
+                && (other.angle - line.angle).abs() < 1e-9
+            {
+                done[j] = true;
+                let (s, e) = (t(other.a), t(other.b));
+                spans.push((s.min(e), s.max(e)));
+            }
+        }
+        let mut crossings: Vec<f64> = (0..outline.len())
+            .filter_map(|k| {
+                let (p, q) = (outline[k], outline[(k + 1) % outline.len()]);
+                let (p_off, q_off) = (off(p), off(q));
+                ((p_off > 0.0) != (q_off > 0.0)).then(|| t(p.lerp(q, p_off / (p_off - q_off))))
+            })
+            .collect();
+        crossings.sort_by(f64::total_cmp);
+        crossings.dedup_by(|a, b| (*a - *b).abs() <= NEAR);
+        let [from, to] = crossings[..] else {
+            continue;
+        };
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let reach = spans.iter().fold(from, |reach, &(s, e)| {
+            if s <= reach + SHORT {
+                reach.max(e)
+            } else {
+                reach
+            }
+        });
+        if reach >= to - SHORT {
+            chords.push(FoldLine {
+                a: line.a + along * from,
+                b: line.a + along * to,
+                angle: line.angle,
+            });
+        }
+    }
+    chords
+}
+
+/// A point of the largest part that the lines cut the piece into: that part stays where it is.
+fn base(points: &[DVec2], triangles: &[[u32; 3]], lines: &[FoldLine]) -> DVec2 {
+    // Per part (the side of each line): its area, and the centre of its largest triangle.
+    let mut parts: Vec<(Vec<bool>, f64, f64, DVec2)> = Vec::new();
+    for t in triangles {
+        let [a, b, c] = t.map(|v| points[v as usize]);
+        let (centre, area) = ((a + b + c) / 3.0, (b - a).perp_dot(c - a).abs());
+        let part: Vec<bool> = lines
+            .iter()
+            .map(|l| (l.b - l.a).perp_dot(centre - l.a) > 0.0)
+            .collect();
+        match parts.iter_mut().find(|p| p.0 == part) {
+            Some(p) => {
+                p.1 += area;
+                if area > p.2 {
+                    (p.2, p.3) = (area, centre);
+                }
+            }
+            None => parts.push((part, area, area, centre)),
+        }
+    }
+    parts
+        .iter()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map_or(DVec2::ZERO, |p| p.3)
+}
+
+#[cfg(test)]
+mod tests {
+    use toile_engine::{Command, Engine, InternalLineId, PieceId};
+    use toile_mesher::{Mesh, MeshInput, mesh};
+
+    use super::*;
+
+    fn p(x: f64, y: f64) -> Point {
+        Point::new(x, y)
+    }
+
+    /// A 200 × 300 mm piece placed on the front of the torso, with these straight lines.
+    fn engine(lines: &[[Point; 2]]) -> (Engine, PieceId, Vec<InternalLineId>) {
+        let mut engine = Engine::new();
+        engine
+            .apply(Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
+        engine
+            .apply(Command::AddPiece {
+                points: vec![p(0.0, 0.0), p(200.0, 0.0), p(200.0, 300.0), p(0.0, 300.0)],
+                name: "Piece".into(),
+            })
+            .unwrap();
+        let piece = engine.pieces().next().unwrap().id();
+        engine
+            .apply(Command::PlacePieces {
+                pieces: vec![piece],
+                point: Some("torso-front".into()),
+            })
+            .unwrap();
+        for line in lines {
+            engine
+                .apply(Command::AddInternalLine {
+                    piece,
+                    points: line.to_vec(),
+                })
+                .unwrap();
+        }
+        let ids = engine
+            .piece(piece)
+            .unwrap()
+            .internal_lines()
+            .iter()
+            .map(|l| l.id())
+            .collect();
+        (engine, piece, ids)
+    }
+
+    /// The flat start, the start with the folds, and the folds.
+    fn folded(engine: &Engine, piece: PieceId) -> (Mesh, Vec<glam::Vec3>, Vec<glam::Vec3>, Folds) {
+        let avatar = Avatar::new(engine.mannequin());
+        let piece = engine.piece(piece).unwrap();
+        let mesh = mesh(&MeshInput::from_piece(piece)).unwrap();
+        let mut cloth = ClothPiece::placed(piece, &mesh, 1, &avatar).unwrap();
+        let flat = cloth.positions.clone();
+        let mut folds = Folds::default();
+        add_piece_folds(piece, &avatar, 0, &mut cloth, &mut folds);
+        let after = cloth.positions.clone();
+        drop(cloth);
+        (mesh, flat, after, folds)
+    }
+
+    fn set(engine: &mut Engine, lines: &[InternalLineId], angle: f64) {
+        engine
+            .apply(Command::SetFoldAngle {
+                lines: lines.to_vec(),
+                angle,
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn a_line_without_a_fold_angle_changes_nothing() {
+        let (engine, piece, _) = engine(&[[p(0.5, 250.0), p(199.5, 250.0)]]);
+        let (_, flat, after, folds) = folded(&engine, piece);
+        assert_eq!(flat, after);
+        assert_eq!(folds, Folds::default());
+    }
+
+    #[test]
+    fn a_hem_folded_flat_starts_on_the_side_it_turns_to() {
+        for angle in [180.0, -180.0] {
+            let (mut engine, piece, lines) = engine(&[[p(0.5, 250.0), p(199.5, 250.0)]]);
+            set(&mut engine, &lines, angle);
+            let (mesh, flat, after, folds) = folded(&engine, piece);
+            assert_eq!(folds.creases.len(), 1);
+            assert!(!folds.contacts.is_empty());
+            let avatar = Avatar::new(engine.mannequin());
+            let placement = engine.piece(piece).unwrap().placement().unwrap();
+            let axis = placement.arrangement_point(&avatar).unwrap().cylinder;
+            let radius = |x: glam::Vec3| {
+                let r = x - axis.origin;
+                (r - axis.axis * r.dot(axis.axis)).length()
+            };
+            let mut turned = 0;
+            for (v, at) in mesh.positions.iter().enumerate() {
+                if at.y <= 250.5 {
+                    // The body of the piece does not move.
+                    if at.y < 249.5 {
+                        assert_eq!(flat[v], after[v]);
+                    }
+                    continue;
+                }
+                turned += 1;
+                // 300 mm lies at 200 mm: as far down as it was up, over or under the body.
+                assert!(after[v].y > flat[v].y);
+                let out = radius(after[v]) - radius(flat[v]);
+                assert!(
+                    (f64::from(out) - angle.signum() * fold::TURNED_GAP * 1e-3).abs() < 2e-4,
+                    "{angle}: {out}"
+                );
+            }
+            assert!(turned > 0);
+        }
+    }
+
+    #[test]
+    fn a_partial_or_open_fold_starts_flat() {
+        // A line that ends inside the piece, and a line at 90°.
+        for (lines, angle) in [
+            (vec![[p(50.0, 250.0), p(150.0, 250.0)]], 180.0),
+            (vec![[p(0.5, 250.0), p(199.5, 250.0)]], 90.0),
+        ] {
+            let (mut engine, piece, ids) = engine(&lines);
+            set(&mut engine, &ids, angle);
+            let (_, flat, after, folds) = folded(&engine, piece);
+            assert_eq!(flat, after, "{lines:?} {angle}");
+            assert_eq!(folds.creases.len(), ids.len());
+            assert!(folds.contacts.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_flipped_piece_folds_toward_its_own_right_side() {
+        let (mut engine, piece, lines) = engine(&[[p(0.5, 250.0), p(199.5, 250.0)]]);
+        set(&mut engine, &lines, 90.0);
+        let crease = folded(&engine, piece).3.creases[0].angle;
+        let mut placement = engine.piece(piece).unwrap().placement().unwrap().clone();
+        placement.flip = true;
+        engine
+            .apply(Command::SetPlacement { piece, placement })
+            .unwrap();
+        assert_eq!(folded(&engine, piece).3.creases[0].angle, -crease);
+    }
+}

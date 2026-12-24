@@ -191,7 +191,7 @@ const FOLD_REACH: f32 = 0.5;
 // fold.rs `SLIDE`: how far beside its point a layer contact still acts, m.
 const FOLD_SLIDE: f32 = 0.015;
 // fold.rs `HOLD` and `HOLD_REACH`: the soft pull that keeps pressed layers together.
-const FOLD_HOLD: f32 = 2.0e-4;
+const FOLD_HOLD: f32 = 5.0e-5;
 const FOLD_HOLD_REACH: f32 = 0.003;
 const HALF_PI: f32 = 1.5707963267948966;
 const PI: f32 = 3.141592653589793;

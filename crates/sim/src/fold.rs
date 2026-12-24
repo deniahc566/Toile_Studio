@@ -40,6 +40,14 @@ use crate::setup::Hinge;
 /// Beyond this many radians from the fold angle the force of a crease stops growing.
 pub const REACH: f32 = 0.5;
 
+/// The room between the layers of folds that stack (pleats), mm: the start shape puts them this
+/// far apart and the contacts keep 60 % of it.
+pub const LAYER_GAP: f64 = 2.0;
+/// The same where one layer only lies on another (a turned edge, a lapel). With [`LAYER_GAP`]
+/// there, the two layers, meshed apart, show through each other where a hem curves round the
+/// hips; with this gap, stacked pleats open by 11° more.
+pub const TURNED_GAP: f64 = 4.0;
+
 /// A layer contact acts only while the vertex is within this far of its point on the triangle,
 /// sideways (m): farther, the layers do not lie on each other, and the triangle's plane would
 /// push from beside (a flap that swings onto its base from flat blew up).
@@ -47,7 +55,7 @@ pub const SLIDE: f32 = 0.015;
 
 /// Layers that a flat fold pressed stay together: a contact whose vertex is farther than its
 /// least distance from the triangle pulls it back with this share of the contact's stiffness.
-pub const HOLD: f32 = 2.0e-4;
+pub const HOLD: f32 = 5.0e-5;
 
 /// Beyond this far from the least distance the pull stops growing (m): at most 15 Pa between the
 /// layers, several times the weight of a fabric and far less than a seam.
@@ -324,7 +332,7 @@ pub struct FoldedShape {
 const ON_LINE: f64 = 0.01;
 /// From this fold angle (radians) a fold lays its layers flat on each other: the start shape
 /// turns it half a turn and gives the layers their order by their levels.
-const FLAT: f64 = 3.0;
+pub(crate) const FLAT: f64 = 3.0;
 /// The share of the layers' gap that the contacts keep.
 const KEEP: f64 = 0.6;
 

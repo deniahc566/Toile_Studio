@@ -215,6 +215,31 @@ impl ArrangementPoint {
             .collect()
     }
 
+    /// As [`Self::wrap`] for points off the pattern plane: each of `lifted` is a pattern point
+    /// (mm, as `points_mm`) and a height (mm) over it, toward who looks at the pattern. The
+    /// center stays that of `points_mm`. A folded piece's start (v2 ticket 23).
+    pub fn wrap_lifted(
+        &self,
+        points_mm: &[DVec2],
+        lifted: &[(DVec2, f64)],
+        wrap: &Wrap,
+    ) -> Vec<Vec3> {
+        let Some(&first) = points_mm.first() else {
+            return Vec::new();
+        };
+        let (min, max) = points_mm
+            .iter()
+            .fold((first, first), |(min, max), &p| (min.min(p), max.max(p)));
+        let center = (min + max) * 0.5;
+        let frame = Frame::new(self, wrap);
+        // A flipped piece shows its other side: toward who looks at the pattern is inward.
+        let out = if wrap.flip { -0.001 } else { 0.001 };
+        lifted
+            .iter()
+            .map(|&(p, height)| frame.lifted(p - center, height * out).as_vec3())
+            .collect()
+    }
+
     /// The 3D position of a place on the wrap cylinder at `radius` metres from the axis:
     /// `around` metres of arc to the right of the point (seen from outside) and `along` metres up.
     pub fn on_cylinder(&self, around: f64, along: f64, radius: f64) -> DVec3 {
@@ -300,6 +325,11 @@ impl Frame {
 
     /// `offset`: mm from the piece center in pattern axes (x right, y down).
     fn position(&self, offset: DVec2) -> DVec3 {
+        self.lifted(offset, 0.0)
+    }
+
+    /// [`Self::position`], `lift` metres farther from the axis.
+    fn lifted(&self, offset: DVec2, lift: f64) -> DVec3 {
         // Metres in the piece frame: u to the right, v up.
         let u = if self.flip { -offset.x } else { offset.x } / 1000.0;
         let v = -offset.y / 1000.0;
@@ -308,7 +338,7 @@ impl Frame {
         let angle = around / self.radius;
         self.origin
             + self.axis * along
-            + (self.facing * angle.cos() + self.across * angle.sin()) * self.radius
+            + (self.facing * angle.cos() + self.across * angle.sin()) * (self.radius + lift)
     }
 }
 

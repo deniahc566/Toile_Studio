@@ -48,13 +48,17 @@ use js_sys::{Float32Array, Promise};
 use serde::Serialize;
 use toile_avatar::Measurements;
 use toile_engine::geometry::Point;
-use toile_engine::{DesignId, FabricProperties, Message, PieceId, Placement, PointId, SewnSeam};
+use toile_engine::{
+    DesignId, FabricProperties, InternalLineId, Message, Piece, PieceId, Placement, PointId,
+    SewnSeam,
+};
 use toile_mesher::MeshState;
 use toile_sim::body::HEADER;
 use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch, vec3_positions, vec4_positions};
 use toile_sim::{
     Body, Carried, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, Moved, SimParams,
-    carry_state, cloth_seams, opens_seams, sew::seam_gaps, unpin_sewn,
+    add_piece_folds, carry_state, cloth_seams, fold::Folds, opens_seams, sew::seam_gaps,
+    unpin_sewn,
 };
 use wasm_bindgen::prelude::*;
 
@@ -190,8 +194,8 @@ enum BodyState {
     Without,
 }
 
-/// A piece of the cloth: its mesh generation, placement, fabric, warp and layer when the cloth
-/// was built (a change of any builds the cloth again).
+/// A piece of the cloth: its mesh generation, placement, fabric, warp, layer and folds when the
+/// cloth was built (a change of any builds the cloth again).
 #[derive(Debug, Clone, PartialEq)]
 struct Built {
     piece: PieceId,
@@ -201,6 +205,19 @@ struct Built {
     warp: toile_engine::geometry::Point,
     /// Ticket 46.
     layer: u32,
+    /// The internal lines with a fold angle (v2 ticket 23). Another angle drapes the cloth again
+    /// from its start: a flat fold starts folded, which a drape in another shape cannot go on to.
+    folds: Vec<(InternalLineId, f64)>,
+}
+
+/// The fold lines of a piece and their angles.
+fn folds_of(piece: &Piece) -> Vec<(InternalLineId, f64)> {
+    piece
+        .internal_lines()
+        .iter()
+        .filter(|line| line.fold_angle() != 0.0)
+        .map(|line| (line.id(), line.fold_angle()))
+        .collect()
 }
 
 impl Built {
@@ -405,6 +422,7 @@ fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
                 fabric,
                 warp: piece.grainline().warp(),
                 layer: piece.layer(),
+                folds: folds_of(piece),
             });
         } else if cache.state(id) == Some(MeshState::Failed) {
             failed += 1;
@@ -579,10 +597,18 @@ impl ViewportCanvas {
         debug_assert_eq!(pieces.len(), built_from.len());
         let seams = cloth_seams(&core, &pieces);
         unpin_sewn(&mut pieces, &seams);
+        // The fold lines (v2 ticket 23): their creases, and the folded start of the flat folds
+        // that go across their piece.
+        let mut folds = Folds::default();
+        for (index, cloth) in pieces.iter_mut().enumerate() {
+            if let Some(piece) = core.piece(cloth.piece) {
+                add_piece_folds(piece, &self.avatar, index, cloth, &mut folds);
+            }
+        }
         // The project's cloth collision off (ticket 46): the cloth collides with the body only,
         // and its layers do not move it.
         let collision = core.cloth_collision();
-        let mut setup = ClothSetup::sewn(&pieces, &seams).with_cloth_collision(collision);
+        let mut setup = ClothSetup::folded(&pieces, &seams, &folds).with_cloth_collision(collision);
         if let BodyState::Ready(body, _) = &self.sim.body {
             setup = setup.with_body(body.clone());
         }
@@ -679,7 +705,7 @@ impl ViewportCanvas {
             && list
                 .iter()
                 .zip(&self.sim.built_from)
-                .all(|(a, b)| a.follows(b, remade(a.piece), same_made));
+                .all(|(a, b)| a.follows(b, remade(a.piece), same_made) && a.folds == b.folds);
         // A woman's drape on a man's body never closed its seams.
         let same_kind = self.sim.built_avatar.is_none_or(|b| b.kind == avatar.kind);
         if meshing > 0 {
@@ -1099,6 +1125,7 @@ mod tests {
                 .properties(),
             warp: Point::new(0.0, 1.0),
             layer: 0,
+            folds: Vec::new(),
         }
     }
 

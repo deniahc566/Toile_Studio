@@ -18,8 +18,6 @@ const BASE: f64 = 150.0;
 /// The flap, mm: a turned hem of 3 cm. (`FOLD_FLAP` sets another for `numbers`.)
 const FLAP: f64 = 30.0;
 const WIDTH: f64 = 60.0;
-/// The gap between two layers at the start, mm.
-const GAP: f64 = 2.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Lay {
@@ -75,7 +73,13 @@ fn shape_of(mesh: &Mesh, degrees: f64) -> FoldedShape {
         b: DVec2::new(BASE, WIDTH),
         angle: degrees.to_radians(),
     };
-    fold::folded_shape(&points, &mesh.triangles, &[line], DVec2::new(0.0, 0.0), GAP)
+    fold::folded_shape(
+        &points,
+        &mesh.triangles,
+        &[line],
+        DVec2::new(0.0, 0.0),
+        fold::TURNED_GAP,
+    )
 }
 
 fn build(o: Options) -> Strip {
