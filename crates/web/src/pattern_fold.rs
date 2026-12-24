@@ -1,5 +1,6 @@
 //! The fold line part of `PatternCanvas` (ticket 09): the dashed fold line of each folded piece,
-//! and the mirror of a drag that starts on the mirrored half.
+//! and the mirror of a drag that starts on the mirrored half. And the internal lines with a fold
+//! angle (v2 ticket 23): dashed, with a tag that says the angle and the side.
 //!
 //! The rest of the canvas draws and hit-tests the full shape of a folded piece through the
 //! engine (`Piece::full_path`, `point_images`, `segment_images`, `line_images`,
@@ -7,10 +8,40 @@
 //! real IDs. A drag that starts on a mirrored point or curve handle moves the real one so that
 //! its image follows the pointer.
 
-use toile_engine::geometry::Point;
-use toile_engine::{Engine, Mirror, PointId};
+use serde::Serialize;
+use toile_engine::geometry::{Path, Point};
+use toile_engine::{Engine, InternalLineId, Mirror, PieceId, PointId};
 use toile_render::strokes::flatten_tolerance;
 use toile_render::{StrokeStyle, Strokes, View};
+use wasm_bindgen::prelude::*;
+
+use crate::pattern_canvas::PatternCanvas;
+use crate::to_js;
+
+#[wasm_bindgen(typescript_custom_section)]
+const FOLD_TYPES: &'static str = r#"
+/** The tag of an internal line with a fold angle: near the middle of the line (or of its image on a folded piece), CSS px from the top-left corner of the canvas. */
+export interface FoldTag {
+  piece: PieceId;
+  line: InternalLineId;
+  mirrored: boolean;
+  x: number;
+  y: number;
+  /** Degrees, not 0 (see setFoldAngle). */
+  angle: number;
+}
+"#;
+
+/// The dashes of a fold line toward the right side of the cloth, CSS px: dash, gap. Toward the
+/// wrong side it has [`FOLD_DASHES`].
+const RIGHT_DASHES: [f64; 2] = [6.0, 3.0];
+/// The most dashes of one fold line (a long line at a large zoom).
+const MAX_DASHES: usize = 4096;
+/// Where along its line a fold's tag is: not at the middle, where the length label of a selected
+/// segment is.
+const TAG_AT: f64 = 0.3;
+/// The flattening tolerance of a curved fold line, mm.
+const FLATTEN: f64 = 0.05;
 
 /// The dashes of the fold line, CSS px: dash, gap, dot, gap (design system: `dash 8 3 2 3`).
 pub(crate) const FOLD_DASHES: [f64; 4] = [8.0, 3.0, 2.0, 3.0];
@@ -35,6 +66,124 @@ pub(crate) fn draw_fold_lines(strokes: &mut Strokes, engine: &Engine, unit: f64)
                 strokes.line(a, b, StrokeStyle::FoldLine);
             }
         }
+    }
+}
+
+/// Each internal line with a fold angle, and its image: dashed in `canvas-internal`, with a dot
+/// in the dashes when it folds toward the wrong side. `unit` is mm per CSS px ([`dash_unit`]).
+pub(crate) fn draw_fold_angles(strokes: &mut Strokes, engine: &Engine, unit: f64) {
+    for piece in engine.pieces() {
+        for (id, path, _) in piece.line_images() {
+            let angle = piece
+                .internal_line(id)
+                .map_or(0.0, |line| line.fold_angle());
+            if angle == 0.0 {
+                continue;
+            }
+            let pattern: &[f64] = if angle > 0.0 {
+                &RIGHT_DASHES
+            } else {
+                &FOLD_DASHES
+            };
+            for dash in dashes_along(&path, pattern, unit) {
+                for pair in dash.windows(2) {
+                    strokes.line(pair[0], pair[1], StrokeStyle::InternalLine);
+                }
+            }
+        }
+    }
+}
+
+/// The dashes along an open path: `pattern` (dash, gap, …) in CSS px with `unit` mm per CSS px.
+/// Each dash is a polyline (it can go round a corner). The whole path as one dash if `unit` is
+/// not valid.
+fn dashes_along(path: &Path, pattern: &[f64], unit: f64) -> Vec<Vec<Point>> {
+    let mut points = Vec::new();
+    path.flatten(FLATTEN, |p| points.push(p));
+    let period: f64 = pattern.iter().sum::<f64>() * unit;
+    if !(period > 0.0 && period.is_finite()) {
+        return vec![points];
+    }
+    let mut out = Vec::new();
+    // The part of the pattern, how much of it is left, and the dash that is on.
+    let (mut part, mut left) = (0, pattern[0] * unit);
+    let mut dash: Vec<Point> = points.first().copied().into_iter().collect();
+    for w in points.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let edge = a.distance(b);
+        let mut done = 0.0;
+        while edge - done > left && out.len() < MAX_DASHES {
+            done += left;
+            let at = a.lerp(b, done / edge);
+            if part % 2 == 0 {
+                dash.push(at);
+                out.push(std::mem::take(&mut dash));
+            }
+            part = (part + 1) % pattern.len();
+            left = pattern[part] * unit;
+            if part % 2 == 0 {
+                dash.push(at);
+            }
+        }
+        left -= edge - done;
+        if part % 2 == 0 {
+            dash.push(b);
+        }
+    }
+    if dash.len() > 1 {
+        out.push(dash);
+    }
+    out
+}
+
+/// The point `share` of the way along an open path (by length).
+fn along(path: &Path, share: f64) -> Point {
+    let mut left = share * path.length();
+    for (from, segment) in path.segments_from() {
+        let length = segment.length(from);
+        if left <= length {
+            return segment.point_at(from, segment.t_at_length(from, left));
+        }
+        left -= length;
+    }
+    path.start
+}
+
+#[derive(Debug, Serialize)]
+struct FoldTag {
+    piece: PieceId,
+    line: InternalLineId,
+    mirrored: bool,
+    x: f64,
+    y: f64,
+    angle: f64,
+}
+
+#[wasm_bindgen]
+impl PatternCanvas {
+    /// The tags of the internal lines with a fold angle.
+    #[wasm_bindgen(js_name = foldTags, unchecked_return_type = "FoldTag[]")]
+    pub fn fold_tags(&self) -> Result<JsValue, JsError> {
+        let engine = self.engine.borrow();
+        let mut tags = Vec::new();
+        for piece in engine.pieces() {
+            for (line, path, mirrored) in piece.line_images() {
+                let angle = piece.internal_line(line).map_or(0.0, |l| l.fold_angle());
+                if angle == 0.0 {
+                    continue;
+                }
+                let [x, y] = self.view.to_css(along(&path, TAG_AT));
+                tags.push(FoldTag {
+                    piece: piece.id(),
+                    line,
+                    mirrored,
+                    x,
+                    y,
+                    angle,
+                });
+            }
+        }
+        to_js(&tags)
     }
 }
 
@@ -119,6 +268,7 @@ pub(crate) fn flip(mirror: Option<Mirror>, p: Point) -> Point {
 mod tests {
     use super::*;
     use toile_engine::Command;
+    use toile_engine::geometry::Segment;
 
     fn p(x: f64, y: f64) -> Point {
         Point::new(x, y)
@@ -144,6 +294,29 @@ mod tests {
         assert!(dashes(p(0.0, 0.0), p(0.0, 10.0), f64::NAN).is_empty());
         // A short line is one dash.
         assert_eq!(dashes(p(0.0, 0.0), p(1.0, 0.0), unit).len(), 1);
+    }
+
+    #[test]
+    fn dashes_go_along_a_path_round_its_corners() {
+        // 10 mm right, then 10 mm down, with dashes of 6 mm and gaps of 3 mm: 0–6, 9–15, 18–20.
+        let path = Path {
+            start: p(0.0, 0.0),
+            segments: [p(10.0, 0.0), p(10.0, 10.0)]
+                .map(|to| Segment::Line { to })
+                .to_vec(),
+            closed: false,
+        };
+        let out = dashes_along(&path, &RIGHT_DASHES, 1.0);
+        assert_eq!(
+            out,
+            [
+                vec![p(0.0, 0.0), p(6.0, 0.0)],
+                vec![p(9.0, 0.0), p(10.0, 0.0), p(10.0, 5.0)],
+                vec![p(10.0, 8.0), p(10.0, 10.0)],
+            ]
+        );
+        assert_eq!(dashes_along(&path, &RIGHT_DASHES, f64::NAN).len(), 1);
+        assert_eq!(along(&path, 0.5), p(10.0, 0.0));
     }
 
     #[test]

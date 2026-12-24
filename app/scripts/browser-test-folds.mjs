@@ -1,0 +1,157 @@
+// Browser checks of v2 ticket 23 (a line that folds), run by browser-test.mjs with its helpers.
+// A 300 × 400 mm piece on the front torso with a line across it, 100 mm over its lower edge (the
+// project made by the engine in node): the fold angle and its side in the inspector (one undo
+// step each), the dashed line and its tag on the pattern, and the cloth: a hem turned up flat
+// (180°) starts folded, the GPU matches the CPU reference (difference 0) and the hem stays up.
+import assert from 'node:assert/strict';
+import { openProjectFile, projectFile } from './node-engine.mjs';
+import { chooseSetting, setTheme, showInspector } from './browser-test-window.mjs';
+
+const CANVAS_3D = 'canvas[aria-label="3D view canvas"]';
+
+/** The piece spans y −200 to 200 mm; the line is at y = 100 mm. */
+const hemFile = () =>
+  projectFile((dispatch) => {
+    const points = [
+      { x: -150, y: -200 },
+      { x: 150, y: -200 },
+      { x: 150, y: 200 },
+      { x: -150, y: 200 },
+    ];
+    const piece = dispatch({ type: 'addPiece', points, name: 'Piece' }).project.pieces[0].id;
+    dispatch({ type: 'placePieces', pieces: [piece], point: 'torso-front' });
+    dispatch({ type: 'addInternalLine', piece, points: [{ x: -149.9, y: 100 }, { x: 149.9, y: 100 }] });
+  });
+
+export async function foldAngleChecks(h) {
+  const { check, openDrawing, waitForStatus, afterFrames, canvasInfo, pageXY, shot, axe, undoLabel, waitForCanvasData } = h;
+
+  async function openHem() {
+    const opened = await openDrawing({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    const { page } = opened;
+    await waitForCanvasData(page, 'avatar', 'ready', 15_000);
+    await openProjectFile(page, await hemFile(), 'hem.toile');
+    await waitForStatus(page, '1 piece');
+    await waitForCanvasData(page, 'placed', '1');
+    await page.keyboard.press('v');
+    await page.keyboard.press('Shift+1');
+    return opened;
+  }
+
+  /** Clicks on the line (away from its tag). */
+  async function selectLine(page) {
+    const info = await canvasInfo(page);
+    await page.mouse.click(...pageXY(info, [-110, 100]));
+    await page.getByRole('spinbutton', { name: 'Fold angle', exact: true }).waitFor();
+  }
+
+  const tags = async (page) => {
+    await afterFrames(page);
+    return page.getByTestId('fold-tag').allInnerTexts();
+  };
+
+  await check('fold angle (v2 ticket 23): the inspector sets the angle and the side of a line, one undo step each; the pattern shows the tag', async () => {
+    const { context, page, problems } = await openHem();
+    await selectLine(page);
+    const field = page.getByRole('spinbutton', { name: 'Fold angle', exact: true });
+    const side = (name) => page.getByRole('button', { name, exact: true });
+    assert.equal(await field.inputValue(), '0.0');
+    assert.deepEqual(await tags(page), []);
+    // The side first: a flat line keeps it for its angle.
+    await side('Wrong side').click();
+    assert.equal(await side('Wrong side').getAttribute('aria-pressed'), 'true');
+    await field.fill('90');
+    await page.keyboard.press('Enter');
+    assert.equal(await undoLabel(page), 'Undo change fold angle');
+    assert.deepEqual(await tags(page), ['Fold 90°, wrong side']);
+    await side('Right side').click();
+    assert.deepEqual(await tags(page), ['Fold 90°, right side']);
+    await field.fill('180');
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await tags(page), ['Fold 180°, right side']);
+    await page.getByText('A flat fold lies best on a straight line').waitFor();
+    await axe(page, 'the fold angle in the inspector');
+    await shot(page, 'fold-angle-inspector');
+    await field.blur();
+    await page.keyboard.press('ControlOrMeta+z');
+    assert.deepEqual(await tags(page), ['Fold 90°, right side']);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    assert.deepEqual(await tags(page), ['Fold 180°, right side']);
+    // The keyboard: an arrow key in the field is one step of 5°.
+    await field.focus();
+    await page.keyboard.press('ArrowDown');
+    assert.deepEqual(await tags(page), ['Fold 175°, right side']);
+    // The dark theme and Vietnamese.
+    await setTheme(page, 'Dark');
+    await chooseSetting(page, 'Tiếng Việt');
+    await page.getByTestId('fold-tag').getByText('Gấp 175°, mặt phải').waitFor();
+    await axe(page, 'the fold angle, dark and in Vietnamese');
+    await shot(page, 'fold-angle-dark-vi');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('fold angle (v2 ticket 23): a hem folded flat starts folded, the GPU matches the CPU reference (0 m) and the hem stays up', async () => {
+    const { context, page, problems } = await openHem();
+    await selectLine(page);
+    await page.getByRole('spinbutton', { name: 'Fold angle', exact: true }).fill('180');
+    await page.keyboard.press('Enter');
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    await waitForCanvasData(page, 'simulation', 'running');
+    const result = await page.evaluate(() => window.__toileSimulation.compare(40));
+    console.log(`      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference} m, max move ${(result.maxMove * 1000).toFixed(1)} mm`);
+    assert.equal(result.maxDifference, 0, `max difference ${result.maxDifference} m`);
+    assert.ok(result.maxMove > 0.005, `the cloth moved ${result.maxMove} m`);
+    await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+    // [DEBUG-23]
+    for (let i = 0; i < 40; i++) {
+      await page.waitForTimeout(10_000);
+      const d = await page.evaluate(() => [document.querySelector('canvas[aria-label="3D view canvas"]').dataset.simulation, window.__toileSimulation.info().frames, window.__toileSimulation.contact().body]);
+      console.log('      [DEBUG-23]', JSON.stringify(d));
+      if (d[0] === 'rest') break;
+    }
+    await waitForCanvasData(page, 'simulation', 'rest', 300_000);
+    // The lowest place of the cloth is the fold line: the 100 mm under it are up.
+    const low = await page.evaluate(() => {
+      const { positions, pattern } = window.__toileSimulation.slots();
+      let cloth = Infinity;
+      let fold = Infinity;
+      let edge = Infinity;
+      for (let i = 0; i < positions.length / 3; i++) {
+        const y = positions[3 * i + 1];
+        cloth = Math.min(cloth, y);
+        if (Math.abs(pattern[3 * i + 1] - 100) < 1) fold = Math.min(fold, y);
+        if (pattern[3 * i + 1] > 199) edge = Math.min(edge, y);
+      }
+      return { cloth, fold, edge };
+    });
+    console.log(`      lowest: cloth ${low.cloth.toFixed(3)} m, fold line ${low.fold.toFixed(3)} m, the hem's edge ${low.edge.toFixed(3)} m`);
+    assert.ok(low.fold - low.cloth < 0.015, 'the fold line is at the bottom');
+    assert.ok(low.edge - low.fold > 0.06, 'the edge of the hem is up');
+    await page.locator(CANVAS_3D).focus();
+    await page.keyboard.press('1');
+    await shot(page, 'fold-angle-hem-front');
+    await page.keyboard.press('2');
+    await shot(page, 'fold-angle-hem-side');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('fold angle (v2 ticket 23): the inspector at a narrow touch window', async () => {
+    const { context, page, problems } = await openDrawing({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2, hasTouch: true });
+    await openProjectFile(page, await hemFile(), 'hem.toile');
+    await waitForStatus(page, '1 piece');
+    await page.keyboard.press('v');
+    await page.keyboard.press('Shift+1');
+    const info = await canvasInfo(page);
+    await page.touchscreen.tap(...pageXY(info, [-110, 100]));
+    await showInspector(page);
+    const field = page.getByRole('spinbutton', { name: 'Fold angle', exact: true });
+    await field.fill('45');
+    await page.keyboard.press('Enter');
+    await axe(page, 'the fold angle, narrow and touch');
+    await shot(page, 'fold-angle-narrow');
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+}

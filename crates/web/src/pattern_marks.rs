@@ -77,7 +77,13 @@ struct LineDraftSnapshot {
 pub(crate) fn draw_marks(strokes: &mut Strokes, piece: &Piece, edit: &EditState) {
     // A folded piece (ticket 09): also the mirrored lines and notches, selected with their real one.
     let lines = piece.line_images();
-    for (_, path, _) in &lines {
+    // A line with a fold angle is drawn dashed (v2 ticket 23, pattern_fold.rs).
+    let flat = |id| {
+        piece
+            .internal_line(id)
+            .is_none_or(|l| l.fold_angle() == 0.0)
+    };
+    for (_, path, _) in lines.iter().filter(|(id, ..)| flat(*id)) {
         strokes.path(path, StrokeStyle::InternalLine);
     }
     for (id, path, _) in &lines {
