@@ -1155,6 +1155,18 @@ impl Builder<'_> {
                     .ok_or_else(|| format_error(format!("{at}.layer"), "a number from 0 to 9"))?
                     as u32,
             };
+            // A piece of a detail that is worn round the neck (v2 ticket 21, `crate::worn`); the
+            // engine reads it from the detail ([`detail::Detail::worn`]).
+            if let Some(value) = fields.optional("worn") {
+                let at = format!("{at}.worn");
+                let worn = Fields::object(value, &at)?;
+                worn.optional("slope")
+                    .and_then(Value::as_f64)
+                    .filter(|s| (0.0..=180.0).contains(s))
+                    .ok_or_else(|| format_error(format!("{at}.slope"), "degrees from 0 to 180"))?;
+                self.source(worn.optional("source"), &format!("{at}.source"))?;
+                worn.no_other(&["slope", "source"])?;
+            }
             let mesh_edge = match fields.optional("meshEdge") {
                 None => None,
                 Some(v) => Some(v.as_f64().filter(|h| (0.5..=5.0).contains(h)).ok_or_else(
@@ -1179,6 +1191,7 @@ impl Builder<'_> {
                 "when",
                 "cut",
                 "layer",
+                "worn",
                 "meshEdge",
                 "source",
             ])?;

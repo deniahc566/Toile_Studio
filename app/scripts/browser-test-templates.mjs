@@ -12,7 +12,7 @@ const CANVAS_3D = '.view[data-view="3d"] canvas';
 const LAPTOP = { width: 1366, height: 1024 };
 
 export async function templateChecks(h) {
-  const { check, browser, url, shot, axe } = h;
+  const { check, browser, openPlain, url, shot, axe } = h;
   const fragments = await englishFragments();
 
   /** Opens the app (the home screen) in a new context and waits until the template cards can be used. */
@@ -120,6 +120,13 @@ export async function templateChecks(h) {
     assert.ok(against.touching >= 10, `${label}: ${against.touching} vertices touch the body`);
     assert.ok(against.body > 0, `${label}: a vertex is ${mm(-against.body)} inside the body`);
     return info;
+  }
+
+  /** The leaf of the collar lies on the draped garment where the garment has it (v2 ticket 21). */
+  async function collarIsLaid(page) {
+    const off = await sim(page, 'collar');
+    console.log(`      the collar is ${mm(off)} from its place on the garment`);
+    assert.ok(off >= 0 && off < 0.001, `the collar is not laid: ${mm(off)}`);
   }
 
   /** The lines of the toolbar, with its title and buttons. */
@@ -448,7 +455,7 @@ export async function templateChecks(h) {
       const box = await page.locator(`[data-handle="${option}"]`).boundingBox();
       return [box.x + box.width / 2, box.y + box.height / 2];
     };
-    const collar = await at('collarHeight');
+    const collar = await at('standHeight');
     const hem = await at('length');
     const sleeve = await at('sleeveLength');
     const canvas = await page.locator(CANVAS_3D).boundingBox();
@@ -466,7 +473,7 @@ export async function templateChecks(h) {
       // Each has buttons on it: the trims are in the toolbar.
       ['cuff', 'Sleeves', ['style', 'detail:armhole:sleeveLength', 'detail:armhole:cuffHeight', 'fabric', 'trims']],
       ['placket', 'Body', ['option:fit', 'option:length', 'fabric', 'trims']],
-      ['collar', 'Neckline', ['style', 'detail:neckline:collarHeight', 'fabric', 'trims']],
+      ['collar', 'Neckline', ['style', 'detail:neckline:standHeight', 'detail:neckline:collarWidth', 'fabric', 'trims']],
     ]) {
       await page.mouse.click(...points[part]);
       // The pick reads the cloth back from the GPU: the selection comes a little later.
@@ -484,7 +491,7 @@ export async function templateChecks(h) {
         // front they do not show, from the right side they do.
         await page.locator(CANVAS_3D).focus();
         await page.keyboard.press('4');
-        await page.locator('.handle:not(.idle)[data-handle="collarHeight"]').waitFor({ timeout: 30_000 }).catch(() => wrong.push({ part, noHandleFromTheSide: true }));
+        await page.locator('.handle:not(.idle)[data-handle="standHeight"]').waitFor({ timeout: 30_000 }).catch(() => wrong.push({ part, noHandleFromTheSide: true }));
         await shot(page, 'shirt-tap-collar-side');
         await page.keyboard.press('1');
       }
@@ -494,9 +501,9 @@ export async function templateChecks(h) {
     assert.deepEqual(wrong, []);
   }
 
-  await check('Shirt template (v2 ticket 07): the shirt card makes the design with a mandarin collar and cuffed sleeves; it sews and rests on the avatar with every seam closed, with its buttons and topstitch drawn, and the GPU matches the CPU; a mandarin collar from the Details tab sews and rests too; a tap on the collar, a cuff and the placket selects its part', async () => {
+  await check('Shirt template (v2 ticket 07): the shirt card makes the design with a shirt collar and cuffed sleeves; it sews and rests on the avatar with every seam closed, with its buttons and topstitch drawn, and the GPU matches the CPU; a mandarin collar from the Details tab sews and rests too; a tap on the collar, a cuff and the placket selects its part', async () => {
     const { context, page, problems } = await openHome();
-    await openDesign(page, 'shirt', 9);
+    await openDesign(page, 'shirt', 10);
     const toolbar = page.locator('.toolbar');
     await toolbar.getByRole('radio', { name: 'Regular', exact: true }).waitFor();
     await yokeInMore(page, 'More', ['With yoke', 'Without yoke']);
@@ -506,14 +513,31 @@ export async function templateChecks(h) {
     const trims = await page.evaluate(() => window.__toileLook.trims());
     console.log(`      ${trims} trims drawn`);
     assert.ok(trims > 0, 'the buttons and topstitch are drawn');
+    await collarIsLaid(page);
     await shirtParts(page);
     await shirtViews(page, 'shirt');
     await gpuAgainstCpu(page);
     const panel = page.locator('.library .panel');
     await page.getByRole('toolbar', { name: 'Library' }).getByRole('radio', { name: 'Details' }).click();
-    await panel.getByRole('button', { name: 'Mandarin collar', exact: true }).and(page.locator('[aria-pressed="true"]')).waitFor();
-    // The folded collars are not in the list until they look right (v2 ticket 21).
-    for (const name of ['Shirt collar', 'Peter Pan collar']) assert.equal(await panel.getByRole('button', { name, exact: true }).count(), 0, name);
+    await panel.getByRole('button', { name: 'Shirt collar', exact: true }).and(page.locator('[aria-pressed="true"]')).waitFor();
+    await change(page, 'a mandarin collar', () => panel.getByRole('button', { name: 'Mandarin collar', exact: true }).click(), false);
+    await waitForPlaced(page, 9);
+    await toRest(page, problems, 'shirt M with a mandarin collar');
+    await shirtViews(page, 'shirt-mandarin');
+    await panel.getByRole('button', { name: 'Peter Pan collar', exact: true }).waitFor();
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Shirt template (v2 ticket 21) without WebGPU: the shirt rests on the CPU with its collar laid on the garment, as with WebGPU', async () => {
+    const { context, page, problems } = await openPlain(undefined, { viewport: LAPTOP, deviceScaleFactor: 1 });
+    await page.goto(url);
+    await page.getByTestId('home').waitFor();
+    await page.waitForFunction(() => document.querySelector('[data-template="shirt"]')?.disabled === false, null, { timeout: 30_000 });
+    await openDesign(page, 'shirt', 10);
+    await toRest(page, problems, 'shirt M on the CPU');
+    await collarIsLaid(page);
+    await shot(page, 'shirt-cpu');
     assert.deepEqual(problems, []);
     await context.close();
   });
@@ -525,7 +549,7 @@ export async function templateChecks(h) {
     assert.equal(await card.locator('svg path.outline').count(), 1);
     await assertNoEnglish(page, fragments, 'the home screen');
     await shot(page, 'shirt-home-vi');
-    await openDesign(page, 'shirt', 9);
+    await openDesign(page, 'shirt', 10);
     const toolbar = page.locator('.toolbar');
     await toolbar.getByRole('radio', { name: 'Vừa', exact: true }).waitFor();
     await yokeInMore(page, 'Thêm', ['Có đô', 'Không đô']);
@@ -538,7 +562,7 @@ export async function templateChecks(h) {
     await shot(page, 'shirt-1180-vi');
     await page.setViewportSize(LAPTOP);
     await page.locator('.library').getByRole('radio', { name: 'Bộ phận' }).click();
-    for (const name of ['Cổ trụ', 'Tay măng sét']) await page.locator('.library .panel').getByRole('button', { name, exact: true }).waitFor();
+    for (const name of ['Cổ sơ mi', 'Cổ trụ', 'Cổ lá sen', 'Tay măng sét']) await page.locator('.library .panel').getByRole('button', { name, exact: true }).waitFor();
     await assertNoEnglish(page, fragments, 'the details of the shirt');
     await shot(page, 'shirt-details-vi');
     await formulaSteps(page, 'shirt');
@@ -549,7 +573,7 @@ export async function templateChecks(h) {
   await check('Shirt template (v2 ticket 07): the pattern PDF of the shirt has no error in pdf.js, with the names of the pieces, how many to cut and the button places', async () => {
     const reader = await pdfReader(browser);
     const { context, page, problems } = await openHome();
-    await openDesign(page, 'shirt', 9);
+    await openDesign(page, 'shirt', 10);
     // The strip's "Add design" lists the shirt (v2 ticket 12).
     await page.locator('.strip').getByRole('button', { name: 'Add design', exact: true }).click();
     await page.getByRole('menuitem', { name: 'Shirt', exact: true }).waitFor();
@@ -566,7 +590,7 @@ export async function templateChecks(h) {
     for (let n = 1; n <= info.pages; n++) words.push(...(await reader.words(n)).map((w) => w.text));
     const text = words.join(' ');
     console.log(`      ${info.pages} A0 sheets`);
-    for (const name of ['Left front', 'Yoke', 'Mandarin collar', 'Left cuff', 'Button or buttonhole', 'Cut 2 on the fold']) {
+    for (const name of ['Left front', 'Yoke', 'Collar stand', 'Left cuff', 'Button or buttonhole', 'Cut 2 on the fold']) {
       assert.ok(text.includes(name), `"${name}" is on the sheet: ${text.slice(0, 900)}`);
     }
     await reader.close();

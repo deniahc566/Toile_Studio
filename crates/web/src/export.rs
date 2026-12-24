@@ -171,7 +171,9 @@ impl ViewportCanvas {
                 creases = local_creases(setup, &local);
                 (Source::Slots(slots.slots.clone()), pattern, indices)
             } else {
-                let Some((positions, mesh)) = self.placed_positions_of(piece, &meshes.cache) else {
+                let Some((positions, mesh)) =
+                    self.placed_positions_of(&engine, piece, &meshes.cache)
+                else {
                     continue;
                 };
                 (

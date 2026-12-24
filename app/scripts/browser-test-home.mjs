@@ -609,7 +609,7 @@ export async function homeChecks(h) {
     await rail.getByRole('radio', { name: 'Details' }).click();
     const panel = page.locator('.library .panel');
     const names = async (group) => (await panel.getByRole('region', { name: group }).locator('[data-detail]').allInnerTexts()).map((x) => x.trim());
-    assert.deepEqual(await names('Necklines'), ['Round neck', 'V neck', 'Boat neck', 'Square neck', 'Ruffle neck', 'Mandarin collar']); // v2 ticket 18: the ruffle
+    assert.deepEqual(await names('Necklines'), ['Round neck', 'V neck', 'Boat neck', 'Square neck', 'Ruffle neck', 'Mandarin collar', 'Peter Pan collar']); // v2 ticket 18: the ruffle
     assert.deepEqual(await names('Sleeves'), ['Sleeveless', 'Cap sleeve', 'Short sleeve', 'Three-quarter sleeve', 'Long sleeve', 'Puff sleeve', 'Cuffed sleeve', 'Ruffle sleeve']);
     assert.deepEqual(await names('Chest pocket'), ['Chest pocket']); // v2 ticket 18
     const pressed = async (name) => (await panel.getByRole('button', { name, exact: true }).getAttribute('aria-pressed')) === 'true';

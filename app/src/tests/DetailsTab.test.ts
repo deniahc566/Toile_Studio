@@ -34,7 +34,7 @@ describe('the Details tab (v2 ticket 05)', () => {
   it('lists the necklines and the sleeves that fit the T-shirt and marks the ones on it', async () => {
     await setup();
     const necklines = screen.getByRole('region', { name: 'Necklines' });
-    expect([...necklines.querySelectorAll('[data-detail]')].map((b) => b.textContent!.trim())).toEqual(['Round neck', 'V neck', 'Boat neck', 'Square neck', 'Ruffle neck', 'Mandarin collar']);
+    expect([...necklines.querySelectorAll('[data-detail]')].map((b) => b.textContent!.trim())).toEqual(['Round neck', 'V neck', 'Boat neck', 'Square neck', 'Ruffle neck', 'Mandarin collar', 'Peter Pan collar']);
     const sleeves = screen.getByRole('region', { name: 'Sleeves' });
     expect([...sleeves.querySelectorAll('[data-detail]')].map((b) => b.textContent!.trim())).toEqual([
       'Sleeveless',

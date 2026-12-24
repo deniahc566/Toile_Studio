@@ -285,9 +285,7 @@ describe('the pattern of the shirt (v2 ticket 07)', () => {
     const core = openNodeEngine();
     core.dispatch({ type: 'newProject', name: 'Áo sơ mi' });
     const template = designTemplates().find((x) => x.id === 'shirt')!;
-    const { designs } = core.dispatch(addDesign(template, sizeCharts()[0], 'Cotton poplin')).project!;
-    // The collar with the most parts (a stand and a leaf); the shirt starts with the mandarin collar.
-    core.dispatch({ type: 'setDesignDetail', design: designs[0].id, attach: 'neckline', detail: 'collar-shirt' });
+    core.dispatch(addDesign(template, sizeCharts()[0], 'Cotton poplin'));
     const pattern = core.patternData(null);
     const pieces = Object.fromEntries(pattern.pieces.map((p) => [p.key, p]));
     // The yoke and the collar are cut two times on the fold, each with its facing.

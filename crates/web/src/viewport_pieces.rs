@@ -19,7 +19,7 @@ use serde::Serialize;
 use toile_avatar::Shape;
 use toile_avatar::arrange::{self, ArrangementPoint};
 use toile_avatar::scene::smooth_normals;
-use toile_engine::{Piece, PieceId, Placement, placed_positions};
+use toile_engine::{Piece, PieceId, Placement};
 use toile_mesher::{Mesh, MeshCache};
 use toile_render::PieceMesh;
 use toile_render::viewport::MeshData;
@@ -141,17 +141,17 @@ impl PlacedPieces {
 
 impl ViewportCanvas {
     /// Where a placed piece is on the canvas's avatar: the 3D positions of its last mesh
-    /// (`toile_engine::placed_positions`), and the mesh. `None` if the piece is not placed, its
+    /// (`Engine::start_positions`), and the mesh. `None` if the piece is not placed, its
     /// point is not on the avatar, or it has no mesh yet.
     pub(crate) fn placed_positions_of<'m>(
         &self,
+        engine: &toile_engine::Engine,
         piece: &Piece,
         cache: &'m MeshCache,
     ) -> Option<(Vec<Vec3>, &'m Mesh)> {
-        let placement = piece.placement()?;
-        let point = placement.arrangement_point(&self.avatar)?;
         let mesh = cache.mesh(piece.id())?;
-        Some((placed_positions(&mesh.positions, placement, point), mesh))
+        let positions = engine.start_positions(piece.id(), &mesh.positions, &self.avatar)?;
+        Some((positions, mesh))
     }
 }
 
@@ -176,7 +176,7 @@ impl ViewportCanvas {
             .pieces()
             .filter(|piece| !self.sim.simulates(piece.id()))
             .filter_map(|piece| {
-                let (positions, mesh) = self.placed_positions_of(piece, &meshes.cache)?;
+                let (positions, mesh) = self.placed_positions_of(&engine, piece, &meshes.cache)?;
                 let indices: Vec<u32> = mesh.triangles.iter().flatten().copied().collect();
                 let positions: Vec<[f32; 3]> = positions.iter().map(|v| v.to_array()).collect();
                 let normals = smooth_normals(&positions, &indices);
@@ -332,7 +332,7 @@ impl ViewportCanvas {
         let Some(placement) = engine.piece(hit).and_then(|p| p.placement()).cloned() else {
             return false;
         };
-        let Some(&point) = placement.arrangement_point(&self.avatar) else {
+        let Some(point) = engine.arrangement_of(hit, &self.avatar) else {
             return false;
         };
         let (origin, direction) = self.camera.ray([x, y]);

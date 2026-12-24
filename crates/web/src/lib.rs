@@ -12,6 +12,7 @@ mod cloth;
 mod cloth_drag;
 mod cloth_wire;
 mod cloth_worker;
+mod collar;
 mod cpu_cloth;
 mod design;
 mod document;

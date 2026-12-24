@@ -1398,7 +1398,7 @@ export const en = {
   'designEdge.waist': 'Waist',
   // v2 ticket 07: the shirt and its collars.
   'template.shirt': 'Shirt',
-  'template.shirtText': 'Button front, mandarin collar and cuffs. Select sleeves.',
+  'template.shirtText': 'Button front, collar and cuffs. Select a collar and sleeves.',
   'designOption.yoke': 'Yoke',
   'designChoice.yoke.yoke': 'With yoke',
   'designChoice.yoke.none': 'Without yoke',
@@ -1435,6 +1435,7 @@ export const en = {
   'designValue.standSlope': 'Neck edge direction at the front',
   'designValue.leafNeck': 'Collar neck edge length',
   'designTrim.collarButton': 'Collar button',
+  'designTrim.collarStitch': 'Topstitched collar',
   'designEdge.backNeck': 'Back neck edge',
   'designEdge.extNeck': 'Overlap neck edge',
   'designEdge.frontNeck': 'Front neck edge',

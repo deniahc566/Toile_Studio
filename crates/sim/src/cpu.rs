@@ -204,6 +204,15 @@ impl CpuSolver {
         self.frames += 1;
     }
 
+    /// Puts pinned slots at other places, as [`crate::gpu::GpuCloth::move_slots`] does.
+    pub fn move_slots(&mut self, moves: &[(u32, Vec3)]) {
+        for &(slot, p) in moves {
+            if self.setup.pinned.get(slot as usize) == Some(&true) {
+                self.x[slot as usize] = p;
+            }
+        }
+    }
+
     /// Finds the cloth's contacts with itself for the next frame ([`ClothContacts::detect`]).
     /// Nothing if the cloth does not collide with itself.
     fn find_contacts(&mut self) {

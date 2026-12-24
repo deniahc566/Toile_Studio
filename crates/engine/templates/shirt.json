@@ -94,7 +94,7 @@
     {"key": "yokeStitch", "kind": "topstitch", "on": ["backYoke.join"], "start": true, "offset": 0.3, "rows": 1, "source": {"ref": "assumed", "note": "the yoke seam, stitched near the edge"}}
   ],
   "attach": [
-    {"kind": "neckline", "edges": ["front.neckline", "back.neckline"], "set": ["neckWidth", "frontNeckDepth", "backNeckDepth"], "start": "collar-mandarin", "opening": true},
+    {"kind": "neckline", "edges": ["front.neckline", "back.neckline"], "set": ["neckWidth", "frontNeckDepth", "backNeckDepth"], "start": "collar-shirt", "opening": true},
     {"kind": "armhole", "edges": ["front.armhole", "back.armhole"], "set": ["shoulderHalf", "armholeScoop"], "start": "sleeve-cuff"},
     {"kind": "chestPocket", "edges": ["front.opening"], "set": []}
   ]
