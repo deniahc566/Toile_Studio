@@ -10,9 +10,12 @@
 //! through the one over it. With `TOILE_DUMP=<folder>` each case writes its cloth there to draw
 //! it. `-- --nocapture` prints the numbers.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use common::settle;
 use glam::{DVec2, DVec3, Vec3};
 use toile_avatar::Avatar;
 use toile_engine::geometry::{Path, Point, Segment};
@@ -24,8 +27,8 @@ use toile_sim::fold::{self, Crease, FoldLine, Folds};
 use toile_sim::lab::grain;
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
-    Body, ClothPiece, ClothSeam, ClothSetup, ClothState, CpuSolver, Fabric, REST_TIME, SewnSide,
-    SimParams, add_piece_folds, cloth_seams, is_calm, unpin_sewn,
+    Body, ClothPiece, ClothSeam, ClothSetup, ClothState, CpuSolver, Fabric, SewnSide, SimParams,
+    add_piece_folds, cloth_seams, unpin_sewn,
 };
 
 fn design(template: &str) -> Engine {
@@ -49,23 +52,6 @@ fn design(template: &str) -> Engine {
         })
         .unwrap();
     engine
-}
-
-fn settle(solver: &mut CpuSolver, limit: usize) -> Option<usize> {
-    let rest_frames = (REST_TIME / solver.params().frame_time).round() as usize;
-    let mut calm_from = None;
-    for frame in 1..=limit {
-        solver.frame();
-        if is_calm(solver.rms_speed(), solver.max_speed()) {
-            let from = *calm_from.get_or_insert(frame);
-            if frame + 1 - from >= rest_frames {
-                return Some(frame);
-            }
-        } else {
-            calm_from = None;
-        }
-    }
-    None
 }
 
 /// Writes the cloth to `TOILE_DUMP/<name>.bin`: the vertex count, the positions (f32 LE), the
@@ -96,11 +82,12 @@ struct Rest {
     crease: [f64; 2],
     /// The layer contacts whose vertex is through the triangle over it, and all of them.
     through: [usize; 2],
-    /// The farthest a vertex moves in 3 s more, mm.
-    drift: f32,
+    /// The farthest a vertex moves in 3 s more, mm (only for the report).
+    drift: Option<f32>,
 }
 
-fn measure(solver: &mut CpuSolver, avatar: &Avatar, frame: Option<usize>) -> Rest {
+/// What the cloth at rest measures; for the `report` also how far it moves in 3 s more.
+fn measure(solver: &mut CpuSolver, avatar: &Avatar, frame: Option<usize>, report: bool) -> Rest {
     let x = &solver.x;
     let gap = seam_gaps(solver.setup(), x).fold(0.0, f32::max);
     let body = x
@@ -138,28 +125,30 @@ fn measure(solver: &mut CpuSolver, avatar: &Avatar, frame: Option<usize>) -> Res
             }
         }
     }
-    let before = solver.x.clone();
-    for _ in 0..180 {
-        solver.frame();
-    }
-    let drift = before
-        .iter()
-        .zip(&solver.x)
-        .map(|(a, b)| a.distance(*b))
-        .fold(0.0, f32::max);
+    let drift = report.then(|| {
+        let before = solver.x.clone();
+        for _ in 0..180 {
+            solver.frame();
+        }
+        before
+            .iter()
+            .zip(&solver.x)
+            .map(|(a, b)| a.distance(*b))
+            .fold(0.0, f32::max)
+    });
     Rest {
         frame,
         gap: gap * 1e3,
         body: body * 1e3,
         crease,
         through,
-        drift: drift * 1e3,
+        drift: drift.map(|drift| drift * 1e3),
     }
 }
 
 fn line(name: &str, vertices: usize, r: &Rest, seconds: f64) -> String {
     format!(
-        "{name:28} {vertices:5} vertices: rest {:>5}, seam {:.2} mm, body {:.2} mm, creases {:.0} (least {:.0}), through {} of {}, 3 s more {:.1} mm ({seconds:.0} s)",
+        "{name:28} {vertices:5} vertices: rest {:>5}, seam {:.2} mm, body {:.2} mm, creases {:.0} (least {:.0}), through {} of {}{} ({seconds:.0} s)",
         r.frame.map_or("never".into(), |f| f.to_string()),
         r.gap,
         r.body,
@@ -168,6 +157,7 @@ fn line(name: &str, vertices: usize, r: &Rest, seconds: f64) -> String {
         r.through[0],
         r.through[1],
         r.drift
+            .map_or(String::new(), |d| format!(", 3 s more {d:.1} mm"))
     )
 }
 
@@ -176,7 +166,7 @@ fn line(name: &str, vertices: usize, r: &Rest, seconds: f64) -> String {
 /// The T-shirt M with a line down each side of its front, 9 cm from the centre, creased at
 /// `degrees` (none: 0). With `drape`, it first settles flat, then gets the fold angle and goes on
 /// from its drape.
-fn t_shirt(degrees: f32, drape: bool, name: &str) -> Rest {
+fn t_shirt(degrees: f32, drape: bool, name: &str, report: bool) -> Rest {
     let mut engine = design("t-shirt");
     let front = engine
         .snapshot()
@@ -276,7 +266,7 @@ fn t_shirt(degrees: f32, drape: bool, name: &str) -> Rest {
     };
     let frame = settle(&mut solver, 2000);
     dump(name, &solver);
-    let r = measure(&mut solver, &avatar, frame);
+    let r = measure(&mut solver, &avatar, frame, report);
     println!(
         "{}",
         line(name, solver.x.len(), &r, started.elapsed().as_secs_f64())
@@ -369,7 +359,7 @@ fn hemmed(name: &str) -> Rest {
     let mut solver = CpuSolver::new(setup, SimParams::INTERACTIVE);
     let frame = settle(&mut solver, 2000);
     dump(name, &solver);
-    let r = measure(&mut solver, &avatar, frame);
+    let r = measure(&mut solver, &avatar, frame, false);
     println!(
         "{}",
         line(name, solver.x.len(), &r, started.elapsed().as_secs_f64())
@@ -551,7 +541,7 @@ struct Skirt {
     fabric: &'static str,
 }
 
-fn skirt(options: &Skirt, name: &str) -> Rest {
+fn skirt(options: &Skirt, name: &str, report: bool) -> Rest {
     let engine = design("a-line-skirt");
     let avatar = Avatar::new(engine.mannequin());
     let height = engine.mannequin().height * 10.0;
@@ -808,7 +798,7 @@ fn skirt(options: &Skirt, name: &str) -> Rest {
     let mut solver = CpuSolver::new(setup, SimParams::INTERACTIVE);
     let frame = settle(&mut solver, 2000);
     dump(name, &solver);
-    let r = measure(&mut solver, &avatar, frame);
+    let r = measure(&mut solver, &avatar, frame, report);
     println!(
         "{}; seams {:.0} mm open at the start",
         line(name, solver.x.len(), &r, started.elapsed().as_secs_f64()),
@@ -853,13 +843,13 @@ fn holds(r: &Rest, degrees: f64, gap: f32) {
 
 #[test]
 fn a_t_shirt_with_pressed_creases_holds_them() {
-    let r = t_shirt(-45.0, false, "tshirt-crease45");
+    let r = t_shirt(-45.0, false, "tshirt-crease45", false);
     holds(&r, 45.0, 1.0);
 }
 
 #[test]
 fn a_skirt_with_six_knife_folds_keeps_them() {
-    let r = skirt(&pressed(SIX, 20.0), "skirt-6");
+    let r = skirt(&pressed(SIX, 20.0), "skirt-6", false);
     holds(&r, 178.0, 3.0);
 }
 
@@ -868,17 +858,18 @@ fn a_skirt_with_six_knife_folds_keeps_them() {
 #[test]
 #[ignore]
 fn others() {
-    t_shirt(0.0, false, "tshirt-plain");
-    t_shirt(-90.0, false, "tshirt-crease90");
-    t_shirt(-45.0, true, "tshirt-crease45-from-drape");
-    holds(&skirt(&pressed(TWO, 25.0), "skirt-2"), 178.0, 3.0);
-    skirt(&pressed(&[], 0.0), "skirt-0");
+    t_shirt(0.0, false, "tshirt-plain", true);
+    t_shirt(-90.0, false, "tshirt-crease90", true);
+    t_shirt(-45.0, true, "tshirt-crease45-from-drape", true);
+    holds(&skirt(&pressed(TWO, 25.0), "skirt-2", true), 178.0, 3.0);
+    skirt(&pressed(&[], 0.0), "skirt-0", true);
     skirt(
         &Skirt {
             fabric: "denim",
             ..pressed(SIX, 20.0)
         },
         "skirt-6-denim",
+        true,
     );
 }
 
@@ -892,5 +883,6 @@ fn falls_open() {
             ..pressed(SIX, 20.0)
         },
         "skirt-6-pressed-15cm",
+        true,
     );
 }

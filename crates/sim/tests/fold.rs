@@ -12,7 +12,7 @@ use glam::{DVec2, DVec3, Vec3};
 use toile_mesher::Mesh;
 use toile_sim::fold::{self, Crease, FoldLine, FoldedShape, Folds};
 use toile_sim::lab::{grain, piece, strip, vertices};
-use toile_sim::{Body, ClothSetup, CpuSolver, Drag, Fabric, SimParams, is_calm};
+use toile_sim::{Body, ClothSetup, CpuSolver, CreaseNormals, Drag, Fabric, SimParams, is_calm};
 
 const BASE: f64 = 150.0;
 /// The flap, mm: a turned hem of 3 cm. (`FOLD_FLAP` sets another for `numbers`.)
@@ -376,10 +376,18 @@ fn a_crease_holds_a_hanging_strip_of_silk_satin() {
 }
 
 #[test]
-fn a_crease_holds_a_lying_strip() {
-    for fabric in FABRICS {
-        all(Lay::Lying, fabric);
-    }
+fn a_crease_holds_a_lying_strip_of_poplin() {
+    all(Lay::Lying, "cotton-poplin");
+}
+
+#[test]
+fn a_crease_holds_a_lying_strip_of_denim() {
+    all(Lay::Lying, "denim");
+}
+
+#[test]
+fn a_crease_holds_a_lying_strip_of_silk_satin() {
+    all(Lay::Lying, "silk-satin");
 }
 
 /// A line that cannot start folded by geometry (a curved one, or one that ends inside its piece)
@@ -449,7 +457,8 @@ fn each_side_of_a_fold_has_its_normal() {
     for degrees in [90.0, -90.0, 180.0, -180.0] {
         let strip = build(Options::new(degrees, "cotton-poplin"));
         let setup = &strip.setup;
-        let sides = setup.crease_normals(&setup.positions);
+        let creases = CreaseNormals::new(setup);
+        let sides: Vec<_> = creases.at(setup, &setup.positions).collect();
         assert!(sides.len() > 3, "{} vertices on the fold line", sides.len());
         for triangle in &setup.triangles {
             let [a, b, c] = [0, 1, 2].map(|k| setup.positions[triangle.v[k] as usize]);
