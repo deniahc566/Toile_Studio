@@ -36,6 +36,7 @@ mod pattern_fold;
 mod pattern_marks;
 mod pattern_sew;
 mod pattern_tools;
+mod person;
 mod simulation;
 mod surface;
 mod tech_pack;

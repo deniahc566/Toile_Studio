@@ -78,6 +78,8 @@ pub struct Material {
     pub texture: Option<TextureRef>,
     /// `alphaMode` `BLEND` (a logo over its piece), else `OPAQUE`.
     pub blend: bool,
+    /// `alphaMode` `MASK` with this `alphaCutoff` (hair, cut out of its texture).
+    pub cutoff: Option<f32>,
 }
 
 /// A material's base color texture: an image of the scene ([`SceneImage`]), the UV set of the
@@ -256,7 +258,14 @@ pub fn write_scene(
                 r#"{{"name":{},"doubleSided":{},{}"pbrMetallicRoughness":{{"baseColorFactor":[{},{},{},{}]{texture},"metallicFactor":0,"roughnessFactor":{}}}}}"#,
                 json_string(&m.name),
                 m.double_sided,
-                if m.blend { r#""alphaMode":"BLEND","# } else { "" },
+                match m.cutoff {
+                    Some(cutoff) => format!(
+                        r#""alphaMode":"MASK","alphaCutoff":{},"#,
+                        json_f32(cutoff)
+                    ),
+                    None if m.blend => r#""alphaMode":"BLEND","#.into(),
+                    None => String::new(),
+                },
                 json_f32(m.base_color[0]),
                 json_f32(m.base_color[1]),
                 json_f32(m.base_color[2]),

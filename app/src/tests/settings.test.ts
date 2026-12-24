@@ -18,9 +18,22 @@ describe('ViewSettings (ticket 62)', () => {
     settings.setInspector(false);
     settings.setSplit(0.6234);
     expect([...kept.items.keys()]).toEqual([VIEW_SETTINGS_KEY]);
-    expect(JSON.parse(kept.items.get(VIEW_SETTINGS_KEY)!)).toEqual({ fitMap: false, theme: 'dark', density: 'touch', inspector: false, split: 0.623 });
+    expect(JSON.parse(kept.items.get(VIEW_SETTINGS_KEY)!)).toEqual({ fitMap: false, theme: 'dark', density: 'touch', inspector: false, split: 0.623, model: 'person', tone: 'light', hair: 'bun' });
     const next = new ViewSettings(kept);
     expect([next.theme, next.density, next.inspector, next.split]).toEqual(['dark', 'touch', false, 0.623]);
+  });
+
+  // v2 ticket 22.
+  it('shows a person by default, and keeps the model, the skin tone and the hair', () => {
+    const kept = memory();
+    const settings = new ViewSettings(kept);
+    expect(settings.personChoice).toEqual({ model: 'person', tone: 'light', hair: 'bun' });
+    settings.setModel('mannequin');
+    settings.setTone('tan');
+    settings.setHair('ponytail');
+    expect(new ViewSettings(kept).personChoice).toEqual({ model: 'mannequin', tone: 'tan', hair: 'ponytail' });
+    const odd = new ViewSettings(memory(new Map([[VIEW_SETTINGS_KEY, JSON.stringify({ model: 'robot', tone: 'blue', hair: 3 })]])));
+    expect(odd.personChoice).toEqual({ model: 'person', tone: 'light', hair: 'bun' });
   });
 
   it('ignores values it does not know, and works without localStorage', () => {

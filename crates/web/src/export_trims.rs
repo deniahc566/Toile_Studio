@@ -186,6 +186,7 @@ pub(crate) fn add_trims(
             roughness: builder.roughness,
             texture: None,
             blend: false,
+            cutoff: None,
         });
         meshes.push(SceneMesh {
             name,

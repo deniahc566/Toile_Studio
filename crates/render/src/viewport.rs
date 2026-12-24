@@ -36,6 +36,7 @@ use crate::camera::{OrbitCamera, key_light};
 use crate::cpu_mesh::CpuMesh;
 use crate::fit_map::{FIT_SCALE, FitClothData, FitUniform, StrainCloth, StrainPipeline};
 use crate::look::{FabricLook, Surface, TextureMap};
+use crate::person::{PersonDraw, PersonSurface, Pixels};
 use crate::still::Scene;
 use crate::trim::{STITCH_SEGMENTS, stitch_chunks};
 use crate::trim_draw::{TrimBatch, TrimDraw, TrimSource};
@@ -98,6 +99,9 @@ impl Default for ViewportPalette {
         }
     }
 }
+
+/// The `w` of the frame's eye when a person stands on the ground (else 1).
+const PERSON_ON_GROUND: f32 = 2.0;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
@@ -393,6 +397,8 @@ pub struct ViewportRenderer {
     /// and what a frame draws (the view: everything; a still: less).
     pub(crate) still_targets: Option<Targets>,
     pub(crate) scene: Scene,
+    frame_layout: wgpu::BindGroupLayout,
+    person: Option<PersonDraw>,
     avatar: Option<GpuMesh>,
     /// The placed pieces (ticket 14), drawn after the avatar: `pieces[..piece_count]` (the
     /// others wait to be used again).
@@ -814,6 +820,8 @@ impl ViewportRenderer {
             targets: None,
             still_targets: None,
             scene: Scene::VIEW,
+            frame_layout,
+            person: None,
             avatar: None,
             pieces: Vec::new(),
             piece_count: 0,
@@ -831,10 +839,60 @@ impl ViewportRenderer {
         }
     }
 
-    /// Uploads the avatar mesh (or removes it with `None`).
+    /// The textures of the person of `kind` (skin, eyes-brows-lashes, hair).
+    pub fn set_person_textures(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        kind: u32,
+        textures: [Pixels<'_>; 3],
+    ) {
+        self.person_draw(device)
+            .set_textures(device, queue, kind, textures);
+    }
+
+    /// Draws this person in place of the avatar mesh, once it has the textures of its `kind`.
+    pub fn set_person(&mut self, device: &wgpu::Device, kind: u32, surfaces: &[PersonSurface<'_>]) {
+        self.person_draw(device)
+            .set_surfaces(device, kind, surfaces);
+    }
+
+    /// The avatar mesh is drawn again.
+    pub fn clear_person(&mut self) {
+        if let Some(person) = &mut self.person {
+            person.clear();
+        }
+    }
+
+    /// The skin tone: the skin's color is multiplied by it (linear).
+    pub fn set_person_tone(&mut self, device: &wgpu::Device, tone: [f32; 3]) {
+        self.person_draw(device).tone = tone;
+    }
+
+    /// Whether the person is drawn in place of the avatar mesh.
+    pub fn has_person(&self) -> bool {
+        self.person.as_ref().is_some_and(PersonDraw::ready)
+    }
+
+    /// The person's pipelines, made when first needed (not at the start of the app).
+    fn person_draw(&mut self, device: &wgpu::Device) -> &mut PersonDraw {
+        self.person.get_or_insert_with(|| {
+            PersonDraw::new(
+                device,
+                &self.frame_layout,
+                self.format,
+                SAMPLE_COUNT,
+                DEPTH_FORMAT,
+            )
+        })
+    }
+
+    /// Uploads the avatar mesh (or removes it with `None`). The person was fitted to the mesh
+    /// before it, so it goes: give the new one with [`ViewportRenderer::set_person`].
     pub fn set_avatar(&mut self, device: &wgpu::Device, mesh: Option<MeshData<'_>>, color: Rgba) {
         self.avatar =
             mesh.map(|mesh| self.upload(device, mesh, MaterialUniform::matte(color), "avatar"));
+        self.clear_person();
     }
 
     /// Writes the placed pieces (ticket 14) with their surfaces (v2 ticket 11; without a color,
@@ -1312,6 +1370,15 @@ impl ViewportRenderer {
         let mut frame = FrameUniform::new(camera, palette);
         // The inside of the fabric in a still (the shader reads the light's unused w).
         frame.light[3] = self.scene.inside;
+        let person = self
+            .person
+            .as_ref()
+            .filter(|p| self.scene.avatar && p.ready());
+        if let Some(person) = person {
+            person.prepare(queue, camera);
+            // The ground adds a soft shadow under each foot of a person.
+            frame.eye[3] = PERSON_ON_GROUND;
+        }
         queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
         // The fit map: the strain at the positions of this frame, before they are drawn (the
         // kernel's, or the CPU's without the kernel).
@@ -1383,8 +1450,14 @@ impl ViewportRenderer {
             pass.set_pipeline(&self.ground_pipeline);
             pass.draw(0..3, 0..1);
         }
-        // The avatar.
-        let avatar = self.avatar.as_ref().filter(|_| self.scene.avatar);
+        // The avatar: the person, or the mannequin until the person is there.
+        if let Some(person) = person {
+            person.draw(&mut pass, self.scene.full, false);
+        }
+        let avatar = self
+            .avatar
+            .as_ref()
+            .filter(|_| self.scene.avatar && person.is_none());
         if let Some(avatar) = avatar.filter(|a| a.index_count > 0) {
             pass.set_pipeline(&self.mesh_pipeline);
             pass.set_vertex_buffer(0, avatar.positions.slice(..));
@@ -1457,6 +1530,11 @@ impl ViewportRenderer {
                 TrimSource::Cloth => shown_cloth.is_some(),
                 TrimSource::Piece(i) => i < self.piece_count,
             });
+        }
+        // The person's blended cards (brows, lashes) come last, over the skin; the depth test
+        // hides them behind cloth.
+        if let Some(person) = person {
+            person.draw(&mut pass, self.scene.full, true);
         }
         drop(pass);
         if let (ViewportTarget::Copy(target), Some((resolved, _))) = (target, &targets.resolved) {

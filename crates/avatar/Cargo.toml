@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 glam.workspace = true
+bytemuck = { workspace = true, features = ["extern_crate_alloc"] }
 # The measurements in the engine's project file and wire format (ticket 44): the engine turns it on.
 serde = { workspace = true, optional = true }
 
@@ -17,6 +18,8 @@ serde = ["dep:serde"]
 # The reference for the reader in src/glb.rs, and a validator for the writer. Not in the app:
 # it adds about 500 KB to the WebAssembly module.
 gltf = { version = "1.4", default-features = false, features = ["utils"] }
+# Reads the person's skin texture in a test: the base layer is painted in it.
+image-webp = "0.2"
 
 [[bin]]
 name = "make-mannequin"

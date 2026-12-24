@@ -1,6 +1,8 @@
 <!--
 The Model tab of the library (ticket 44, v2 ticket 02): the avatar's body.
 
+- What the 3D view shows (v2 ticket 22): a person (the default) or the mannequin, and for a person the skin tone and a woman's hair. These are view settings, kept on this device: not in the project, not in undo.
+
 - The kind of body (female or male: v2 ticket 16; a change is one undo step that gives the new kind's body of the same size; the male body has no under-bust).
 - Presets: the sizes of the kind's size chart and the bodies the project keeps ("Save as my body").
 - The main measurements (height, bust, waist, hip) and, in the "More measurements" fold, the
@@ -19,20 +21,33 @@ its pieces are drafted again) or, without a design, the project's mannequin (set
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Save from '@lucide/svelte/icons/save';
   import Trash2 from '@lucide/svelte/icons/trash-2';
-  import { Badge, Button, IconButton, NumberField, Prop, SegmentedControl, TextField } from '@toile/ui';
+  import { Badge, Button, ColorSwatch, IconButton, NumberField, Prop, SegmentedControl, TextField } from '@toile/ui';
   import { MAIN, bodyCommand, bodyDesign, detailsOf, kindCommand, measurementCommand, resetCommand, sameBody, sizeCommand, sizeOfBody } from '../../body.js';
   import type { EngineStore } from '../../engine.svelte.js';
   import { bodyRanges, sizeCharts, type BodyKind, type Mannequin, type MeasurementName } from '../../generated/toile_web.js';
   import { num, t, type MessageKey } from '../../i18n/i18n.svelte.js';
+  import { HAIR_STYLES, MODELS, SKIN_TONES, type HairStyle, type ModelChoice, type SkinTone } from '../../person/choice.js';
   import { sampleMannequin } from '../../viewport/avatar.js';
+  import type { ViewSettings } from '../../viewport/view-settings.svelte.js';
+  import type { PersonStatus } from '../../viewport/viewport-view.svelte.js';
 
   interface Props {
     engine: EngineStore;
     /** The body of the avatar that the 3D view shows, and what that body measures (null before one shows). */
     shown?: Mannequin | null;
     measured?: Mannequin | null;
+    /** The view settings: a person or the mannequin, the skin tone and the hair (v2 ticket 22). */
+    settings: ViewSettings;
+    /** Whether the 3D view shows the chosen person yet. */
+    person?: PersonStatus;
   }
-  let { engine, shown = null, measured = null }: Props = $props();
+  let { engine, shown = null, measured = null, settings, person = 'off' }: Props = $props();
+
+  const MODEL_NAMES: Record<ModelChoice, MessageKey> = { person: 'person.person', mannequin: 'person.mannequin' };
+  const TONE_NAMES: Record<SkinTone, MessageKey> = { light: 'person.toneLight', medium: 'person.toneMedium', tan: 'person.toneTan', deep: 'person.toneDeep' };
+  /** About how each tone looks on the body in the view (skin, not a theme color). */
+  const TONE_COLORS: Record<SkinTone, string> = { light: '#d9ab8e', medium: '#bd8a6c', tan: '#97664a', deep: '#6a4434' };
+  const HAIR_NAMES: Record<HairStyle, MessageKey> = { bun: 'person.hairBun', ponytail: 'person.hairPonytail' };
 
   const project = $derived(engine.snapshot?.project ?? null);
   const body = $derived(project?.mannequin ?? null);
@@ -135,6 +150,37 @@ its pieces are drafted again) or, without a design, the project's mannequin (set
   {/if}
 {/snippet}
 
+<div class="fields look">
+  <Prop label={t('person.show')}>
+    <SegmentedControl
+      label={t('person.show')}
+      items={MODELS.map((value) => ({ value, label: t(MODEL_NAMES[value]) }))}
+      value={settings.model}
+      onchange={(value) => settings.setModel(value as ModelChoice)}
+    />
+  </Prop>
+  {#if settings.model === 'person'}
+    <Prop label={t('person.tone')}>
+      <div class="tl-row" role="group" aria-label={t('person.tone')}>
+        {#each SKIN_TONES as tone (tone)}
+          <ColorSwatch color={TONE_COLORS[tone]} name={t(TONE_NAMES[tone])} pressed={settings.tone === tone} onclick={() => settings.setTone(tone)} />
+        {/each}
+      </div>
+    </Prop>
+    {#if body?.kind !== 'male'}
+      <Prop label={t('person.hair')}>
+        <SegmentedControl
+          label={t('person.hair')}
+          items={HAIR_STYLES.map((value) => ({ value, label: t(HAIR_NAMES[value]) }))}
+          value={settings.hair}
+          onchange={(value) => settings.setHair(value as HairStyle)}
+        />
+      </Prop>
+    {/if}
+  {/if}
+</div>
+<p class="note status" role="status" data-person={person}>{#if person === 'loading'}{t('person.loading')}{:else if person === 'failed'}{t('person.failed')}{/if}</p>
+
 {#if body && project}
   <div class="fields">
     <Prop label={t('body.kind')}>
@@ -231,6 +277,12 @@ its pieces are drafted again) or, without a design, the project's mannequin (set
   .note {
     margin: var(--space-3) 0;
     color: var(--ink-muted);
+  }
+  .look {
+    margin-bottom: var(--space-3);
+  }
+  .status:empty {
+    margin: 0;
   }
   .heading {
     margin: var(--space-3) 0 var(--space-2);

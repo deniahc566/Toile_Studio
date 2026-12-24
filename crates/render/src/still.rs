@@ -42,6 +42,8 @@ pub(crate) struct Scene {
     pub(crate) ground: bool,
     pub(crate) avatar: bool,
     pub(crate) cloth: bool,
+    /// All the triangles of the person (a picture), not the lighter ones of the live view.
+    pub(crate) full: bool,
     /// The color where nothing is drawn.
     pub(crate) clear: wgpu::Color,
     /// How much darker the inside of the fabric is (0: as the outside).
@@ -54,6 +56,7 @@ impl Scene {
         ground: true,
         avatar: true,
         cloth: true,
+        full: false,
         clear: wgpu::Color::BLACK,
         inside: 0.0,
     };
@@ -78,6 +81,7 @@ impl Still {
             ground: self.background.is_some() && self.avatar,
             avatar: self.avatar,
             cloth: self.cloth,
+            full: true,
             clear,
             inside: INSIDE_SHADE,
         };

@@ -15,12 +15,17 @@
 // avatar it has until the new one is ready, then takes the mesh, the points and the field at
 // once (the placed pieces and the markers move, the cloth is built again on the new body). The
 // last few avatars and fields are kept, so undo and redo are quick.
+// v2 ticket 22: a person can stand in place of the mannequin (setPersonChoice). It is drawn only:
+// the cloth collides with the mannequin's shape. Its files load after the first picture; until
+// then, and if they fail, the mannequin shows. It is fitted to each new body in the avatar worker.
 // v2 ticket 11: the canvas draws each piece's fabric look, print and logos; it needs the pixels of
 // the project's images (setImages: decoded once in look/textures.ts, given to each new canvas).
 import {
+  PersonFiles,
   ViewportCanvas,
   avatarMeasured,
   defaultFabricPreset,
+  type BodyKind,
   type CameraSnapshot,
   type Engine,
   type GarmentHandle,
@@ -36,6 +41,9 @@ import { sampleAvatarShape, sampleMannequin } from './avatar.js';
 import { presetName } from '../fabric/fabric.js';
 import { blockPageGestures, capturePointer } from '../input/canvas-input.js';
 import { onContextLost } from '../context-lost.js';
+import { DEFAULT_PERSON, TONE_FACTORS, type HairStyle, type PersonChoice } from '../person/choice.js';
+import type { PersonSource } from '../person/load.js';
+import type { PersonService } from '../person/service.js';
 import { InputSession, PointerPolicy } from '../input/pointer-policy.svelte.js';
 import { observeCanvasSize } from '../pattern/canvas-size.js';
 import type { ArrangeInput } from './arrange-input.js';
@@ -86,9 +94,21 @@ interface Entry {
   model: Promise<AvatarModel>;
   /** undefined: the field could not be made (the cloth does not collide). */
   field: Promise<Uint8Array | undefined> | null;
+  /** The person fitted to this avatar, by kind and hair (v2 ticket 22). */
+  persons?: Map<string, Promise<Uint8Array>>;
   /** The workers' times, set where each job finishes. */
   times: Omit<AvatarTimes, 'mannequin'>;
 }
+
+/**
+ * The person (v2 ticket 22): 'off' (the mannequin is chosen, or no canvas), 'loading' (its files
+ * or its fit; the mannequin shows meanwhile), 'shown', or 'failed' (the mannequin stays; the next
+ * change of the avatar or of the choice tries again).
+ */
+export type PersonStatus = 'off' | 'loading' | 'shown' | 'failed';
+
+/** A man has one style of hair. */
+const sourceKey = (kind: BodyKind, hair: HairStyle) => (kind === 'male' ? 'male' : `female ${hair}`);
 
 export class ViewportView {
   /** The last camera, or null while no canvas draws. */
@@ -96,6 +116,7 @@ export class ViewportView {
   status: ViewportStatus = $state('idle');
   avatar: AvatarStatus = $state('idle');
   body: BodyStatus = $state('idle');
+  person: PersonStatus = $state('off');
   /** What a drag does now (for the cursor). */
   dragging: ViewportDrag | null = $state(null);
   /** Called with an error that stopped the canvas (a WebAssembly.RuntimeError is a Rust panic). */
@@ -150,6 +171,18 @@ export class ViewportView {
   #textures = new ImageTextures();
   #showPoints = false;
   #fitMap = false;
+  #persons: PersonService | null;
+  #choice: PersonChoice = { ...DEFAULT_PERSON, model: 'mannequin' };
+  /** The person that the canvas draws: the avatar's key and the hair; null: the mannequin. */
+  #shownPerson: string | null = null;
+  /** The kind of person whose textures a canvas has. */
+  #personTextures: { canvas: ViewportCanvas; kind: BodyKind } | null = null;
+  /** The files of the persons that loaded, by kind and hair. */
+  #sources = new Map<string, PersonSource>();
+  /** The run of #syncPerson in work. */
+  #personSync: { canvas: ViewportCanvas; done: Promise<void> } | null = null;
+  /** Resolves when the canvas has drawn its first picture: the person loads after it. */
+  #picture: { canvas: ViewportCanvas; drawn: Promise<void>; done: () => void } | null = null;
 
   /**
    * `loadAvatar` gets the default avatar's glTF binary file; it is called once (again after a
@@ -158,6 +191,8 @@ export class ViewportView {
    * `startSolver` starts a cloth worker (cloth-solver.ts) for a canvas without WebGPU (ticket 41);
    * without it such a canvas does not simulate. `makeAvatar` makes the avatar of other
    * measurements (ticket 44, in a worker); without it the canvas shows the default avatar.
+   * `persons` gives the person that stands in place of the mannequin (v2 ticket 22); without it
+   * the mannequin shows.
    */
   constructor(
     loadAvatar: () => Promise<Uint8Array>,
@@ -165,7 +200,9 @@ export class ViewportView {
     input: InputSession = new InputSession(),
     startSolver: (() => Promise<Worker>) | null = null,
     makeAvatar: ((mannequin: Mannequin) => AvatarJob) | null = null,
+    persons: PersonService | null = null,
   ) {
+    this.#persons = persons;
     this.#loadAvatar = loadAvatar;
     this.#loadBody = loadBody;
     this.input = input;
@@ -200,6 +237,12 @@ export class ViewportView {
     // A new canvas shows no avatar and has no field yet.
     this.mannequin = null;
     this.body = 'idle';
+    this.person = 'off';
+    this.#shownPerson = null;
+    this.#personTextures = null;
+    let done = () => {};
+    const drawn = new Promise<void>((resolve) => (done = resolve));
+    this.#picture = { canvas, drawn, done };
     void this.#sync(canvas);
     void this.#syncImages(canvas);
 
@@ -239,7 +282,151 @@ export class ViewportView {
     const canvas = this.#canvas;
     if (!canvas) throw new Error('The 3D view is not open.');
     const avatar = includeAvatar ? (this.#shownGlb ?? (await this.#entry(this.#mannequin()).model).glb) : undefined;
-    return canvas.exportGlb(avatar, presetName(defaultFabricPreset()));
+    let files: PersonFiles | undefined;
+    if (includeAvatar && this.#choice.model === 'person') {
+      await this.#syncPerson(canvas);
+      const source = this.person === 'shown' ? this.#source() : undefined;
+      if (source) files = new PersonFiles(...(await this.#persons!.images(source, this.#choice.tone)));
+    }
+    if (this.#canvas !== canvas) throw new Error('The 3D view is not open.');
+    return canvas.exportGlb(avatar, presetName(defaultFabricPreset()), files);
+  }
+
+  /** What stands in the view (v2 ticket 22): a person or the mannequin, its tone and hair. */
+  setPersonChoice(choice: PersonChoice): void {
+    const before = this.#choice;
+    if (before.model === choice.model && before.tone === choice.tone && before.hair === choice.hair) return;
+    this.#choice = { ...choice };
+    const canvas = this.#canvas;
+    if (!canvas) return;
+    if (before.tone !== choice.tone && this.#shownPerson !== null) {
+      this.#call((c) => c.setPersonTone(...TONE_FACTORS[choice.tone]));
+      this.#request();
+    }
+    void this.#syncPerson(canvas);
+  }
+
+  /** True once the view shows what is chosen: the mannequin, the person, or the mannequin because the person did not load. */
+  get personSettled(): boolean {
+    return this.#choice.model !== 'person' || !this.#persons || this.person === 'shown' || this.person === 'failed';
+  }
+
+  /** The kind of body that the canvas shows. */
+  get #shownKind(): BodyKind {
+    return this.mannequin?.kind ?? 'female';
+  }
+
+  /** The loaded files of the person that fits the shown body with the chosen hair. */
+  #source(): PersonSource | undefined {
+    return this.#sources.get(sourceKey(this.#shownKind, this.#choice.hair));
+  }
+
+  /** The person of `source` fitted to the avatar of `entry` (made once; the last two are kept). */
+  #fitted(entry: Entry, source: PersonSource, shape: Uint8Array): Promise<Uint8Array> {
+    const key = sourceKey(source.kind, this.#choice.hair);
+    entry.persons ??= new Map();
+    let fitted = entry.persons.get(key);
+    if (!fitted) {
+      fitted = this.#persons!.fit(source, shape);
+      const made = fitted;
+      made.catch(() => entry.persons?.delete(key));
+      entry.persons.set(key, fitted);
+      for (const old of [...entry.persons.keys()].slice(0, -2)) entry.persons.delete(old);
+    }
+    return fitted;
+  }
+
+  /** Draws the fitted person in place of the mannequin. */
+  #givePerson(canvas: ViewportCanvas, source: PersonSource, fitted: Uint8Array, key: string) {
+    try {
+      if (this.#personTextures?.canvas !== canvas || this.#personTextures.kind !== source.kind) {
+        const { skin, detail, hairTexture } = source;
+        canvas.setPersonTextures(
+          source.kind === 'male' ? 1 : 0,
+          skin.rgba, skin.width, skin.height,
+          detail.rgba, detail.width, detail.height,
+          hairTexture.rgba, hairTexture.width, hairTexture.height,
+        );
+        this.#personTextures = { canvas, kind: source.kind };
+      }
+      // A copy: the canvas takes the bytes, and the cache keeps them.
+      canvas.setPerson(fitted.slice());
+      canvas.setPersonTone(...TONE_FACTORS[this.#choice.tone]);
+      this.#shownPerson = key;
+      this.person = 'shown';
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) {
+        this.#fail(error);
+        return;
+      }
+      console.warn(error);
+      this.person = 'failed';
+    }
+    this.#changed();
+  }
+
+  /**
+   * Brings the canvas to the chosen person (v2 ticket 22): its files after the first picture, its
+   * fit to the shown body, then the person in place of the mannequin. One run at a time; it goes
+   * on until nothing changed meanwhile. A failure leaves the mannequin.
+   */
+  #syncPerson(canvas: ViewportCanvas): Promise<void> {
+    if (this.#personSync?.canvas === canvas) return this.#personSync.done;
+    const run = async () => {
+      while (this.#canvas === canvas && this.#shownKey !== null) {
+        const persons = this.#persons;
+        if (!persons || this.#choice.model !== 'person') {
+          if (this.#shownPerson !== null) {
+            this.#call((c) => c.setPerson(undefined));
+            this.#shownPerson = null;
+            this.#changed();
+          }
+          this.person = 'off';
+          return;
+        }
+        const avatarKey = this.#shownKey;
+        const hair = this.#choice.hair;
+        const kind = this.#shownKind;
+        const key = `${avatarKey} ${hair}`;
+        if (this.#shownPerson === key) {
+          this.person = 'shown';
+          return;
+        }
+        this.person = 'loading';
+        const entry = this.#entry(this.#mannequin());
+        const stale = () => this.#canvas !== canvas || this.#shownKey !== avatarKey || this.#choice.hair !== hair || this.#choice.model !== 'person';
+        let source: PersonSource;
+        let fitted: Uint8Array;
+        try {
+          await this.#picture?.drawn;
+          source = await persons.load(kind, hair);
+          this.#sources.set(sourceKey(kind, hair), source);
+          const { shape } = await entry.model;
+          if (stale()) continue;
+          fitted = await this.#fitted(entry, source, shape);
+        } catch (error) {
+          if (stale()) continue;
+          console.warn('The person could not be loaded; the mannequin stays.', error);
+          // The mannequin, not the person of another hair.
+          if (this.#shownPerson !== null) {
+            this.#call((c) => c.setPerson(undefined));
+            this.#shownPerson = null;
+            this.#changed();
+          }
+          this.person = 'failed';
+          return;
+        }
+        if (stale()) continue;
+        this.#givePerson(canvas, source, fitted, key);
+        return;
+      }
+    };
+    const sync = { canvas, done: Promise.resolve() };
+    this.#personSync = sync;
+    sync.done = run().finally(() => {
+      if (this.#personSync === sync) this.#personSync = null;
+    });
+    return sync.done;
   }
 
   /** The attach edges of the design on the cloth, as the camera sees them now (v2 ticket 08). */
@@ -519,8 +706,21 @@ export class ViewportView {
     if (withBody) this.body = 'loading';
     let model: AvatarModel;
     let field: Uint8Array | undefined;
+    // A person whose files are here is fitted with the avatar, so the mannequin does not show
+    // between two bodies.
+    const source = this.#choice.model === 'person' ? this.#sources.get(sourceKey(entry.mannequin.kind ?? 'female', this.#choice.hair)) : undefined;
+    const hair = this.#choice.hair;
+    let fitted: Uint8Array | undefined;
     try {
-      [model, field] = await Promise.all([entry.model, withBody ? this.#field(entry) : undefined]);
+      [model, field, fitted] = await Promise.all([
+        entry.model,
+        withBody ? this.#field(entry) : undefined,
+        source
+          ? entry.model
+              .then(({ shape }) => this.#fitted(entry, source, shape))
+              .catch(() => undefined)
+          : undefined,
+      ]);
     } catch (error) {
       if (this.#canvas === canvas) this.avatar = 'failed';
       console.warn(error);
@@ -528,8 +728,9 @@ export class ViewportView {
     }
     if (this.#stale(canvas, key)) return true;
     try {
-      // A new avatar drops the canvas's field.
+      // A new avatar drops the canvas's field (and its person).
       canvas.setAvatar(model.glb, model.shape);
+      this.#shownPerson = null;
       this.#shownGlb = model.glb;
       this.mannequin = entry.mannequin;
       this.measured = avatarMeasured(model.shape);
@@ -543,6 +744,13 @@ export class ViewportView {
         console.warn(error);
       }
       return false;
+    }
+    if (source && fitted && this.#choice.model === 'person' && this.#choice.hair === hair) {
+      this.#givePerson(canvas, source, fitted, `${key} ${hair}`);
+    } else {
+      // The files load after the first picture; the mannequin shows until then.
+      if (this.#choice.model === 'person' && this.#persons) this.person = 'loading';
+      void this.#syncPerson(canvas);
     }
     this.#changed();
     return true;
@@ -659,6 +867,7 @@ export class ViewportView {
         this.#dirty = false;
         // false: the surface was not ready (it is configured again); try in the next frame.
         if (draw && !canvas.render()) this.#dirty = true;
+        else if (draw && this.#picture?.canvas === canvas) this.#picture.done();
         if (draw && this.design) {
           const handles = canvas.garmentHandles();
           if (handles.length > 0 || this.handles.length > 0) this.handles = handles;

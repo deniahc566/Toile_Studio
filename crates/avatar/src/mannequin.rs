@@ -234,6 +234,8 @@ const FOREARM: f64 = 0.245;
 /// The hip joint and the knee of the base body (left leg).
 const HIP_JOINT: DVec3 = DVec3::new(0.075687, 0.90, -0.014);
 const KNEE: DVec3 = DVec3::new(0.098, 0.485, 0.004);
+/// The ankle of the base body (left leg).
+const ANKLE: DVec3 = DVec3::new(0.102, 0.085, -0.018);
 /// The fillet between the legs and the torso, metres (of the base body).
 const LEG_BLEND: f64 = 0.10;
 
@@ -344,6 +346,25 @@ pub struct Shape {
     /// The trunk's distance is the base body's at moved heights times this (≤ 1): a stretch
     /// makes distances up to that much longer, so the field stays a bound.
     lipschitz: f64,
+}
+
+/// The landmarks of a unit body that the person is moved by (`person.rs`).
+pub(crate) struct Landmarks {
+    /// The floor, ankle, knee, hip line, waist line, bust line, base of the neck and the top of
+    /// the head.
+    pub levels: [f64; 8],
+    pub shoulder: DVec3,
+    pub elbow: DVec3,
+    pub wrist: DVec3,
+    pub hip_joint: DVec3,
+    pub knee: DVec3,
+    pub ankle: DVec3,
+    /// The torso's half width, half depth and offset at the levels of
+    /// [`crate::person::SECTION_LEVELS`] (the crotch takes the hip line's).
+    pub sections: [[f64; 3]; 6],
+    /// The upper arm's radius at the shoulder, and the thigh's at its top.
+    pub arm_radius: f64,
+    pub thigh_radius: f64,
 }
 
 /// The joints and axes of the left arm of the unit body (made once per shape).
@@ -545,6 +566,46 @@ impl Shape {
     /// the convex hull of its horizontal section, as a tape goes round it.
     pub fn girth(&self, y: f64) -> f64 {
         self.unit_girth(y / self.scale) * self.scale
+    }
+
+    /// The landmarks of the unit body.
+    pub(crate) fn landmarks(&self) -> Landmarks {
+        let row = |i: usize| self.base.torso[i][0];
+        let [hip_y, waist_y, bust_y] = [2, 4, 6].map(row);
+        let neck_y = row(10);
+        let section = |y: f64| self.torso_section(y);
+        let shoulder = self.arm.shoulder;
+        Landmarks {
+            levels: [
+                0.0,
+                self.unit_y(ANKLE.y),
+                self.unit_y(KNEE.y),
+                self.unit_y(hip_y),
+                self.unit_y(waist_y),
+                self.unit_y(bust_y),
+                self.unit_y(neck_y),
+                self.unit_y(BASE_HEIGHT),
+            ],
+            shoulder,
+            elbow: self.arm.elbow,
+            wrist: self.arm.wrist,
+            hip_joint: self.unit_point(self.hip_joint_unit()),
+            knee: self.unit_point(KNEE),
+            ankle: self.unit_point(ANKLE),
+            sections: [
+                section(hip_y),
+                section(hip_y),
+                section(waist_y),
+                section(bust_y),
+                section(self.base_y(shoulder.y)),
+                section(neck_y),
+            ],
+            arm_radius: self.arm.radii[0],
+            thigh_radius: 0.074005
+                * (0.5 + 0.5 * self.factors.girths[HIP])
+                * self.factors.thigh
+                * self.base.leg,
+        }
     }
 
     /// What a tape measure gives on this body, cm (the kind and the set details are the
@@ -855,7 +916,7 @@ impl Shape {
         let thigh_factor = self.factors.thigh;
         let leg = self.base.leg;
         let (hip, knee) = (self.hip_joint_unit(), KNEE);
-        let ankle = DVec3::new(0.102, 0.085, -0.018);
+        let ankle = ANKLE;
         // The thigh's top sphere grows less than the hip: it reaches up toward the waist.
         let thigh = round_cone(
             p,
