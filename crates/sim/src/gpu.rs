@@ -220,6 +220,46 @@ impl CollisionsLayout {
     }
 }
 
+/// The creases of each frame of a ramp (v2 ticket 23), the same numbers as
+/// `CpuSolver::frame` sets: their records one frame after the other, to copy to the end of the
+/// hinges.
+#[derive(Debug)]
+struct Ramp {
+    records: wgpu::Buffer,
+    /// Where the creases start in the hinges buffer and their size, bytes.
+    at: u64,
+    size: u64,
+}
+
+impl Ramp {
+    /// `None` without a ramp or without creases.
+    fn new(device: &wgpu::Device, setup: &ClothSetup) -> Option<Ramp> {
+        let first = setup.hinges.iter().position(crate::fold::is_crease)?;
+        let creases = &setup.hinges[first..];
+        if setup.fold_ramp == 0 {
+            return None;
+        }
+        let records: Vec<crate::Hinge> = (0..setup.fold_ramp)
+            .flat_map(|frame| {
+                let share = crate::fold::ramp_share(u64::from(frame), setup.fold_ramp);
+                creases.iter().map(move |h| crate::Hinge {
+                    w: [h.w[0] * share, h.w[1], h.w[2], h.w[3]],
+                    ..*h
+                })
+            })
+            .collect();
+        Some(Ramp {
+            records: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("cloth crease ramp"),
+                contents: bytemuck::cast_slice(&records),
+                usage: wgpu::BufferUsages::COPY_SRC,
+            }),
+            at: std::mem::size_of_val(&setup.hinges[..first]) as u64,
+            size: std::mem::size_of_val(creases) as u64,
+        })
+    }
+}
+
 /// `Body` in the shader (ticket 15).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
@@ -400,12 +440,52 @@ pub struct ClothPipelines {
     predict_alone: Kernel,
     solve_alone: Kernel,
     update_alone: Kernel,
+    /// The solver's code and the kernels of a cloth with folds (v2 ticket 23), made for the
+    /// first such cloth.
+    module: wgpu::ShaderModule,
+    folds: Arc<Mutex<Option<FoldKernels>>>,
     /// The stride of the colour ranges in the uniform buffer (the device's uniform offset
     /// alignment).
     range_stride: u64,
     /// The last body field made on this device (ticket 15): a cloth built again with the same
     /// body uses it again.
     body: Arc<Mutex<Option<Arc<BodyTexture>>>>,
+}
+
+/// `solve` (with and without the cloth's contacts) and `element_energy` with the code of the
+/// folds (`FOLDS` true in the shader; v2 ticket 23). Their layouts are those of the kernels
+/// without it.
+#[derive(Debug, Clone)]
+struct FoldKernels {
+    solve: Kernel,
+    solve_alone: Kernel,
+    elements: Kernel,
+}
+
+/// The pipeline of `entry` of the solver with these override constants.
+fn compute_pipeline(
+    device: &wgpu::Device,
+    module: &wgpu::ShaderModule,
+    entry: &'static str,
+    layout: &wgpu::BindGroupLayout,
+    constants: &[(&str, f64)],
+) -> wgpu::ComputePipeline {
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(entry),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some(entry),
+        layout: Some(&pipeline_layout),
+        module,
+        entry_point: Some(entry),
+        compilation_options: wgpu::PipelineCompilationOptions {
+            constants,
+            ..Default::default()
+        },
+        cache: None,
+    })
 }
 
 /// A body's signed distance field on the GPU: an `r16float` 3D texture (no sampler: the shader
@@ -553,26 +633,10 @@ impl ClothPipelines {
             label: Some("cloth solver"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
         });
-        let pipeline = |entry: &'static str,
-                        layout: &wgpu::BindGroupLayout,
-                        constants: &[(&str, f64)]| {
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(entry),
-                bind_group_layouts: &[Some(layout)],
-                immediate_size: 0,
-            });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pipeline_layout),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: wgpu::PipelineCompilationOptions {
-                    constants,
-                    ..Default::default()
-                },
-                cache: None,
-            })
-        };
+        let pipeline =
+            |entry: &'static str, layout: &wgpu::BindGroupLayout, constants: &[(&str, f64)]| {
+                compute_pipeline(device, &module, entry, layout, constants)
+            };
         let kernel = |entry: &'static str, bindings: &'static [u32]| {
             let entries: Vec<wgpu::BindGroupLayoutEntry> = bindings
                 .iter()
@@ -616,10 +680,27 @@ impl ClothPipelines {
             pairs: kernel("patch_pairs", &PATCH_PAIRS),
             find: kernel("find_contacts", &FIND_CONTACTS),
             snapshot: kernel("snapshot", &SNAPSHOT),
+            folds: Arc::default(),
+            module: module.clone(),
             range_stride: (limits.min_uniform_buffer_offset_alignment as u64)
                 .max(std::mem::size_of::<RangeUniform>() as u64),
             body: Arc::default(),
         })
+    }
+
+    /// The kernels of a cloth with folds.
+    fn fold_kernels(&self, device: &wgpu::Device) -> FoldKernels {
+        let make = |with: &Kernel, entry: &'static str, constants: &[(&str, f64)]| Kernel {
+            pipeline: compute_pipeline(device, &self.module, entry, &with.layout, constants),
+            ..with.clone()
+        };
+        lock(&self.folds)
+            .get_or_insert_with(|| FoldKernels {
+                solve: make(&self.solve, "solve", &[("FOLDS", 1.0)]),
+                solve_alone: make(&self.solve, "solve", &[("COLLIDE", 0.0), ("FOLDS", 1.0)]),
+                elements: make(&self.elements, "element_energy", &[("FOLDS", 1.0)]),
+            })
+            .clone()
     }
 
     /// The GPU field of `body`: the last one if it is the same body, else a new one.
@@ -813,6 +894,11 @@ impl Future for Readback {
 #[derive(Debug)]
 pub struct GpuCloth {
     pipelines: ClothPipelines,
+    /// For a cloth with folds (v2 ticket 23): its kernels, and while its creases ramp, the
+    /// crease records of each frame of the ramp.
+    folds: Option<FoldKernels>,
+    ramp: Option<Ramp>,
+    hinges: wgpu::Buffer,
     setup: ClothSetup,
     params: SimParams,
     positions: wgpu::Buffer,
@@ -990,7 +1076,18 @@ impl GpuCloth {
             bytemuck::cast_slice(&setup.triangles),
             storage,
         );
-        let hinges = init("cloth hinges", bytemuck::cast_slice(&setup.hinges), storage);
+        let hinges = init(
+            "cloth hinges",
+            bytemuck::cast_slice(&setup.hinges),
+            storage | wgpu::BufferUsages::COPY_DST,
+        );
+        let folds = setup
+            .hinges
+            .iter()
+            .any(crate::fold::is_fold)
+            .then(|| pipelines.fold_kernels(device));
+        // The creases are the last hinges (`ClothSetup::folded`).
+        let ramp = Ramp::new(device, &setup);
         let springs = init(
             "cloth springs",
             bytemuck::cast_slice(&setup.springs),
@@ -1119,6 +1216,9 @@ impl GpuCloth {
 
         Ok(Self {
             pipelines: pipelines.clone(),
+            folds,
+            ramp,
+            hinges,
             index_count: draw.len() as u32,
             setup,
             params,
@@ -1234,10 +1334,10 @@ impl GpuCloth {
         let groups = count.div_ceil(WORKGROUP);
         let springs = self.setup.springs.len() as u32;
         let elements = element_count(&self.setup) as u32;
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+        let cloth_pass = wgpu::ComputePassDescriptor {
             label: Some("cloth"),
             timestamp_writes: None,
-        });
+        };
         let patches = self.patches;
         // Without the cloth's contacts, the kernels without their code (ticket 46).
         let [predict, solve, update] = if patches > 0 {
@@ -1249,7 +1349,27 @@ impl GpuCloth {
                 &pipelines.update_alone,
             ]
         };
-        for _ in 0..frames {
+        let (solve, element_energy) = match &self.folds {
+            Some(f) if patches > 0 => (&f.solve, &f.elements),
+            Some(f) => (&f.solve_alone, &f.elements),
+            None => (solve, &pipelines.elements),
+        };
+        let mut pass = encoder.begin_compute_pass(&cloth_pass);
+        for frame in self.frames..self.frames + u64::from(frames) {
+            // The creases of this frame of their ramp (v2 ticket 23): a copy between passes.
+            if let Some(ramp) = &self.ramp
+                && frame < u64::from(self.setup.fold_ramp)
+            {
+                drop(pass);
+                encoder.copy_buffer_to_buffer(
+                    &ramp.records,
+                    frame * ramp.size,
+                    &self.hinges,
+                    ramp.at,
+                    ramp.size,
+                );
+                pass = encoder.begin_compute_pass(&cloth_pass);
+            }
             if patches > 0 {
                 // The cloth's contacts with itself where the frame starts (ticket 46).
                 pass.set_pipeline(&pipelines.bounds.pipeline);
@@ -1283,7 +1403,7 @@ impl GpuCloth {
                     }
                 }
                 if elements > 0 {
-                    pass.set_pipeline(&pipelines.elements.pipeline);
+                    pass.set_pipeline(&element_energy.pipeline);
                     pass.set_bind_group(0, &self.elements, &[]);
                     pass.dispatch_workgroups(elements.div_ceil(WORKGROUP), 1, 1);
                 }
@@ -1648,6 +1768,17 @@ mod tests {
             )
             .unwrap_or_else(|e| panic!("{entry}: {e}"));
         }
+        // With the folds (v2 ticket 23).
+        constants.insert("FOLDS".to_owned(), 1.0);
+        for entry in ["solve", "element_energy"] {
+            naga::back::pipeline_constants::process_overrides(
+                &module,
+                &info,
+                Some((naga::ShaderStage::Compute, entry)),
+                &constants,
+            )
+            .unwrap_or_else(|e| panic!("{entry}: {e}"));
+        }
     }
 
     #[test]
@@ -1697,6 +1828,8 @@ mod tests {
         assert_eq!(value("AREA_FLOOR"), crate::energy::AREA_FLOOR as f64);
         assert_eq!(value("ENERGY_SHARE"), crate::energy::ENERGY_SHARE as f64);
         assert_eq!(value("MOTION_WORKGROUP"), MOTION_WORKGROUP as f64);
+        assert_eq!(value("FOLD_REACH"), crate::fold::REACH as f64);
+        assert_eq!(value("FOLD_SLIDE"), crate::fold::SLIDE as f64);
         assert_eq!(value("MAX_DRAG_POINTS"), MAX_POINTS as f64);
         // The cloth's contacts with itself (ticket 46).
         use crate::collide;

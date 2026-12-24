@@ -99,6 +99,8 @@ pub struct CpuSolver {
     /// The cloth's contacts with itself in the step and the broad phase's data (ticket 46, made
     /// with the solver), if it collides with itself.
     contacts: Option<ClothContacts>,
+    /// The fold angle of each crease, by its hinge (v2 ticket 23): the ramp's end.
+    creases: Vec<(usize, f32)>,
 }
 
 impl CpuSolver {
@@ -117,6 +119,13 @@ impl CpuSolver {
             inertia: setup.positions.clone(),
             springs: setup.springs.clone(),
             slack: energy_slack(&setup.masses),
+            creases: setup
+                .hinges
+                .iter()
+                .enumerate()
+                .filter(|(_, h)| crate::fold::is_crease(h))
+                .map(|(i, h)| (i, h.w[0]))
+                .collect(),
             setup,
             params,
             frames: 0,
@@ -172,6 +181,7 @@ impl CpuSolver {
     pub fn reset(&mut self) {
         let drag = self.drag.take();
         let collision = self.contacts.take().map(|c| c.collision);
+        self.ramp_creases(1.0);
         *self = Self::start(self.setup.clone(), self.params, collision);
         self.drag = drag;
     }
@@ -197,11 +207,22 @@ impl CpuSolver {
     /// Simulates one frame (`params.substeps` steps). The cloth's contacts with itself are found
     /// where the frame starts (ticket 46, [`ClothContacts::detect`]).
     pub fn frame(&mut self) {
+        let ramp = self.setup.fold_ramp;
+        if ramp > 0 && self.frames < u64::from(ramp) {
+            self.ramp_creases(crate::fold::ramp_share(self.frames, ramp));
+        }
         self.find_contacts();
         for _ in 0..self.params.substeps.max(1) {
             self.step(self.params.step());
         }
         self.frames += 1;
+    }
+
+    /// Sets each crease at this share of its fold angle.
+    fn ramp_creases(&mut self, share: f32) {
+        for &(i, angle) in &self.creases {
+            self.setup.hinges[i].w[0] = angle * share;
+        }
     }
 
     /// Finds the cloth's contacts with itself for the next frame ([`ClothContacts::detect`]).
