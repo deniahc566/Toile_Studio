@@ -45,6 +45,16 @@ impl Default for Allowance {
 
 impl Allowance {
     /// The overrides of the new segments of a copy of the piece (`copy.rs`).
+    /// Only the overrides of the segments that `keep` takes.
+    pub(super) fn retain(&mut self, keep: impl Fn(PointId) -> bool) {
+        self.segments.retain(|&start, _| keep(start));
+    }
+
+    /// The overrides under new segment keys.
+    pub(super) fn rekey(&mut self, point: impl Fn(PointId) -> PointId) {
+        self.renumber(point);
+    }
+
     pub(super) fn renumber(&mut self, point: impl Fn(PointId) -> PointId) {
         self.segments = std::mem::take(&mut self.segments)
             .into_iter()

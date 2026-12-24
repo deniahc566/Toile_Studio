@@ -51,6 +51,7 @@ mod presets;
 mod print;
 mod project;
 pub mod redo;
+mod reshape;
 pub mod sample;
 mod seam;
 mod snapshot;
@@ -100,6 +101,7 @@ pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDG
 pub use message::Message;
 pub use offset::{AllowanceError, MITER_LIMIT};
 pub use pattern::{Pattern, PatternError, PatternFold, PatternPiece, PatternVariant};
+pub use piece::JOIN_TOLERANCE;
 pub use piece::{
     AUTOMATIC_LENGTH, Allowance, Curve, DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape,
     DartSize, EDGE_MARGIN, EdgeLine, FullDart, FullLine, FullNotch, FullPleat, FullSegment,
@@ -116,6 +118,7 @@ pub use print::{
     ImageSnapshot, ImageUsage, LOGO_POSITION_RANGE, LOGO_WIDTH_RANGE, Logo, LogoSnapshot,
     OFFSET_RANGE, Print, PrintSnapshot, PrintValue, REPEAT_RANGE, turn_angle,
 };
+pub use reshape::MirrorAxis;
 pub use seam::{
     EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamEase, SeamOrigin, SeamSideSnapshot,
     SeamSnapshot, SewnEdge, SewnSeam, SpanGeometry, TakenIn,
@@ -1436,6 +1439,17 @@ mod tests {
             CommandError::TrimNotFound(TrimId(1)),
             CommandError::DesignTrimNotValid("pockets".into()),
             CommandError::TrimValueNotValid(TrimValue::Size),
+            CommandError::CutNotAcross,
+            CommandError::CutLeavesPiece,
+            CommandError::CutCrossesItself,
+            CommandError::CutDartOrPleat,
+            CommandError::CutFoldLine,
+            CommandError::CutFold,
+            CommandError::JoinSamePiece,
+            CommandError::JoinFold,
+            CommandError::JoinDoesNotFit(4.0),
+            CommandError::JoinOverlap,
+            CommandError::JoinDart,
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

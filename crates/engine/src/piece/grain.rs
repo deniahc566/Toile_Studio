@@ -68,6 +68,11 @@ impl Grainline {
 
     /// The warp direction: a unit vector in the pattern plane (x right, y down),
     /// `(-sin angle, cos angle)`.
+    pub(super) fn set(&mut self, angle: f64, placement: Option<GrainPlacement>) {
+        self.angle = angle;
+        self.placement = placement;
+    }
+
     pub fn warp(&self) -> Point {
         let (sin, cos) = self.angle.to_radians().sin_cos();
         Point::new(-sin + 0.0, cos)

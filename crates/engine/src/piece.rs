@@ -3,22 +3,28 @@
 
 mod allowance;
 mod copy;
+mod cut;
 mod darts;
 mod drafted;
 mod edit;
 mod fold;
 mod grain;
+mod join;
 mod lines;
+mod motion;
 mod notches;
 mod pleats;
 mod runs;
 
 pub use allowance::Allowance;
+pub(crate) use cut::VERTEX_SNAP;
 pub use darts::{DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape, DartSize};
 pub use fold::{FullDart, FullLine, FullNotch, FullPleat, FullSegment, Mirror, PieceGeometry};
 pub use grain::{AUTOMATIC_LENGTH, GrainPlacement, Grainline, MIN_GRAIN_LENGTH, normalize_angle};
+pub use join::JOIN_TOLERANCE;
 pub(crate) use lines::SegmentAt;
 pub use lines::{InternalLine, ON_OUTLINE_TOLERANCE};
+pub(crate) use motion::Motion;
 pub use notches::{NOTCH_DEPTH, Notch};
 pub use pleats::{
     PLEAT_DEPTH, PLEAT_LENGTH, Pleat, PleatKind, PleatLine, PleatLineKind, PleatShape, PleatSize,

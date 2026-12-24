@@ -190,6 +190,13 @@ impl Project {
             | Command::CancelGesture => {
                 unreachable!("the engine applies {command:?} itself")
             }
+            // Cut, join, duplicate, rotate and mirror (v2 ticket 28): reshape.rs.
+            reshape @ (Command::CutPiece { .. }
+            | Command::CutAlongLine { .. }
+            | Command::JoinSeam { .. }
+            | Command::DuplicatePieces { .. }
+            | Command::RotatePieces { .. }
+            | Command::MirrorPieces { .. }) => self.apply_reshape(reshape, ids),
             // The fold line (ticket 09): fold.rs.
             Command::SetFold { .. } | Command::ClearFold { .. } | Command::Unfold { .. } => {
                 self.apply_fold(command, ids)

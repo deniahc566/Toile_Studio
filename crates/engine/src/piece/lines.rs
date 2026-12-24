@@ -52,6 +52,15 @@ fn is_flat(angle: &f64) -> bool {
 }
 
 impl InternalLine {
+    pub(super) fn set_path(&mut self, points: Vec<PointId>, curves: Vec<Curve>) {
+        self.points = points;
+        self.curves = curves;
+    }
+
+    pub(super) fn curves_mut(&mut self) -> impl Iterator<Item = &mut Curve> {
+        self.curves.iter_mut()
+    }
+
     /// A new ID for a copy of the piece (`copy.rs`), with its new points.
     pub(super) fn renumber(&mut self, id: InternalLineId, point: impl Fn(PointId) -> PointId) {
         self.id = id;
