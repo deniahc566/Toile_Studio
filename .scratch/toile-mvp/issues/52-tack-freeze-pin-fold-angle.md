@@ -4,7 +4,7 @@
 
 **Blocked by:** See the queue in HANDOFF.md.
 
-**Status:** parked (v2 pivot, 2026-12-20: `docs/product-v2.md`; an Advanced-layer or later feature).
+**Status:** the fold angle is v2 tickets 23 and 25; tack, freeze and pin stay parked
 
 - [ ] Tack: join two points of the cloth (or a point to the body) with a short spring, from the 3D view or 2D; delete it later. Saved with the project.
 - [ ] Freeze a piece (it keeps its shape and position and still collides) and unfreeze; pin vertices in 3D (hold them in place) and unpin. Saved with the project; the solver change stays equal on CPU and GPU (`cpu.rs`/`energy.rs` = `solver.wgsl`).

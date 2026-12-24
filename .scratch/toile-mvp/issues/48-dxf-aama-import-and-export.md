@@ -4,7 +4,7 @@
 
 **Blocked by:** None. Ticket 47 (darts, pleats) and 49 (grading) add to it later; keep the writer open to them.
 
-**Status:** parked (v2 pivot, 2026-12-20: `docs/product-v2.md`; an Advanced-layer or later feature).
+**Status:** parked for the import; the export is v2 ticket 31
 
 - [ ] Export (File > Export DXF): each piece as a block with its cut line (outline with the seam allowance, ticket 07), its sew line, internal lines, notches, grainline, fold line (mirror), and the piece name, in mm, on the layers that AAMA defines (layer numbers: 1 cut line, 8 sew line, 4 notches, 7 grainline, 11 internal lines, 13 drill holes, as the standard says: check them against the standard and write the table in the README). Curves as the standard allows (points; say how curves are cut into points and the error).
 - [ ] Import (File > Open file accepts .dxf, or File > Import DXF): reads AAMA/ASTM files: pieces from their blocks, the cut and sew lines (if only the cut line is there, the seam allowance is computed or the cut line becomes the outline: say which), notches, grainlines, internal lines, names. A file it cannot read gives a clear error in both languages, never a crash. One undo step.
