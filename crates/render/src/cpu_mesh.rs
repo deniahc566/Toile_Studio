@@ -98,6 +98,17 @@ impl CpuMesh {
         }
     }
 
+    /// Writes the normal of one vertex after [`Self::set_vertices`], `w` too: a second normal at
+    /// a cloth's fold line (`viewport.wgsl` `second_side`).
+    pub fn set_normal(&self, queue: &wgpu::Queue, vertex: u32, normal: [f32; 4]) {
+        assert!(vertex < self.vertex_count, "a vertex of the mesh");
+        queue.write_buffer(
+            &self.normals,
+            u64::from(vertex) * VEC4,
+            bytemuck::bytes_of(&normal),
+        );
+    }
+
     /// The number of vertices of the last write.
     pub fn vertex_count(&self) -> u32 {
         self.vertex_count

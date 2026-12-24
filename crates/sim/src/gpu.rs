@@ -25,7 +25,7 @@
 //! | 16 | drag (uniform, 2064 B: up to 64 held vertices; tickets 17 and 34) | | UNIFORM, COPY_DST | | ✓ | | ✓ | | | | |
 //! | 17 | shape (ticket 46: the broad phase's data that does not change) | | STORAGE | | | | | | | | |
 //!
-//! Storage buffers per stage: predict 5, solve 8, elements 6, update 4, limit 3, sew 2, normals 4,
+//! Storage buffers per stage: predict 5, solve 8, elements 6, update 4, limit 3, sew 2, normals 5,
 //! motion 3 (`solve` uses all of the default 8 since ticket 46; the drag of tickets 17 and 34 is a
 //! uniform). The cloth's contacts with itself (ticket 46, [`crate::collide`]) have four more entry
 //! points: `patch_bounds` (bindings 0, 2, 3, 6, 15, 17), `patch_pairs` (0, 15, 17), `find_contacts`
@@ -420,6 +420,7 @@ struct FoldKernels {
     solve: Kernel,
     solve_alone: Kernel,
     elements: Kernel,
+    normals: Kernel,
 }
 
 /// The pipeline of `entry` of the solver with these override constants.
@@ -659,6 +660,7 @@ impl ClothPipelines {
                 solve: make(&self.solve, "solve", &[("FOLDS", 1.0)]),
                 solve_alone: make(&self.solve, "solve", &[("COLLIDE", 0.0), ("FOLDS", 1.0)]),
                 elements: make(&self.elements, "element_energy", &[("FOLDS", 1.0)]),
+                normals: make(&self.normals, "vertex_normals", &[("FOLDS", 1.0)]),
             })
             .clone()
     }
@@ -705,7 +707,7 @@ pub const ELEMENTS: [u32; 7] = [0, 2, 3, 6, 7, 13, 14];
 pub const UPDATE: [u32; 7] = [0, 2, 3, 5, 14, COLLISIONS_BINDING, DRAG_BINDING];
 pub const LIMIT: [u32; 4] = [0, 3, 4, 9];
 pub const SEW: [u32; 3] = [0, 2, 13];
-pub const NORMALS: [u32; 5] = [0, 2, 5, 6, 8];
+pub const NORMALS: [u32; 6] = [0, 2, 5, 6, 7, 8];
 pub const MOTION: [u32; 4] = [0, 3, 4, 9];
 pub const PATCH_BOUNDS: [u32; 6] = [0, 2, 3, 6, COLLISIONS_BINDING, SHAPE_BINDING];
 pub const PATCH_PAIRS: [u32; 3] = [0, COLLISIONS_BINDING, SHAPE_BINDING];
@@ -1354,7 +1356,11 @@ impl GpuCloth {
                 }
             }
         }
-        pass.set_pipeline(&pipelines.normals.pipeline);
+        let normals = self
+            .folds
+            .as_ref()
+            .map_or(&pipelines.normals, |f| &f.normals);
+        pass.set_pipeline(&normals.pipeline);
         pass.set_bind_group(0, &self.normals_group, &[]);
         pass.dispatch_workgroups(groups, 1, 1);
         drop(pass);
@@ -1704,7 +1710,7 @@ mod tests {
         }
         // With the folds (v2 ticket 23).
         constants.insert("FOLDS".to_owned(), 1.0);
-        for entry in ["solve", "element_energy"] {
+        for entry in ["solve", "element_energy", "vertex_normals"] {
             naga::back::pipeline_constants::process_overrides(
                 &module,
                 &info,

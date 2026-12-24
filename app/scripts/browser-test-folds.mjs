@@ -3,11 +3,17 @@
 // project made by the engine in node): the fold angle and its side in the inspector (one undo
 // step each), the dashed line and its tag on the pattern, and the cloth: a hem turned up flat
 // (180°) starts folded, the GPU matches the CPU reference (difference 0) and the hem stays up;
-// without WebGPU the same, and the screenshots (a WebGPU canvas is not in them).
+// without WebGPU the same, and the screenshots (a WebGPU canvas is not in them). The glTF file has
+// a normal for each side of the fold.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { parseGlb } from './browser-test-export.mjs';
 import { openProjectFile, projectFile } from './node-engine.mjs';
 import { chooseSetting, hideInspector, setTheme, showInspector } from './browser-test-window.mjs';
 
+const require = createRequire(import.meta.url);
+const validator = require('gltf-validator');
 const CANVAS_3D = 'canvas[aria-label="3D view canvas"]';
 
 /** The piece spans y −200 to 200 mm; the line is at y = 100 mm. */
@@ -118,11 +124,25 @@ export async function foldAngleChecks(h) {
         if (Math.abs(pattern[3 * i + 1] - 100) < 1) fold = Math.min(fold, y);
         if (pattern[3 * i + 1] > 199) edge = Math.min(edge, y);
       }
-      return { cloth, fold, edge };
+      let onFold = 0;
+      for (let i = 0; i < positions.length / 3; i++) if (Math.abs(pattern[3 * i + 1] - 100) < 1e-3) onFold++;
+      return { cloth, fold, edge, slots: positions.length / 3, onFold };
     });
     console.log(`      lowest: cloth ${low.cloth.toFixed(3)} m, fold line ${low.fold.toFixed(3)} m, the hem's edge ${low.edge.toFixed(3)} m`);
     assert.ok(low.fold - low.cloth < 0.015, 'the fold line is at the bottom');
     assert.ok(low.edge - low.fold > 0.06, 'the edge of the hem is up');
+    // In the glTF file each side of the fold has its own normals: the fold's vertices are there twice.
+    await page.getByRole('button', { name: 'File' }).click();
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 60_000 }),
+      page.getByRole('menuitem', { name: 'Export glTF', exact: true }).click(),
+    ]);
+    const glb = new Uint8Array(await readFile(await download.path()));
+    const { json } = parseGlb(glb);
+    assert.ok(low.onFold > 5, `${low.onFold} vertices on the fold line`);
+    assert.equal(json.accessors[json.meshes[0].primitives[0].attributes.POSITION].count, low.slots + low.onFold);
+    const report = await validator.validateBytes(glb);
+    assert.equal(report.issues.numErrors + report.issues.numWarnings, 0, JSON.stringify(report.issues.messages));
     assert.deepEqual(problems, []);
     await context.close();
   });

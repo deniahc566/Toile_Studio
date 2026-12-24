@@ -1195,6 +1195,25 @@ fn sew(@builtin(global_invocation_id) id: vec3<u32>) {
 // ---------------------------------------------------------------------------------------------
 // Normals for drawing: the area-weighted sum of the face normals around each vertex (gather).
 
+fn unit_or_z(n: vec3<f32>) -> vec3<f32> {
+    let length_squared = dot(n, n);
+    if length_squared > 0.0 {
+        return n * inverseSqrt(length_squared);
+    }
+    return vec3<f32>(0.0, 0.0, 1.0);
+}
+
+// A unit vector in one f32: octahedral, 12 bits a side, a whole number from 1 to 2^24 (0 is none).
+// viewport.wgsl reads it back.
+fn pack_normal(n: vec3<f32>) -> f32 {
+    var p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+    if n.z < 0.0 {
+        p = (1.0 - abs(p.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+    }
+    let q = floor(clamp(p * 0.5 + 0.5, vec2<f32>(0.0), vec2<f32>(1.0)) * 4095.0 + 0.5);
+    return q.x * 4096.0 + q.y + 1.0;
+}
+
 @compute @workgroup_size(WORKGROUP)
 fn vertex_normals(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
@@ -1204,6 +1223,45 @@ fn vertex_normals(@builtin(global_invocation_id) id: vec3<u32>) {
     var n = vec3<f32>(0.0);
     let first = adjacency[i];
     let last = adjacency[i + 1u];
+    // A vertex on a fold line has a normal for each side of it (v2 ticket 23,
+    // ClothSetup::crease_normals): the first in xyz, the second packed in w.
+    if FOLDS {
+        var crease = false;
+        for (var e = first; e < last; e++) {
+            let entry = adjacency[e];
+            if (entry >> 30u) == KIND_HINGE && ((entry >> 28u) & 3u) < 2u {
+                let w = hinges[entry & ELEMENT_MASK].w;
+                if w.w < 0.0 && w.z == 0.0 {
+                    crease = true;
+                }
+            }
+        }
+        if crease {
+            var side_a = vec3<f32>(0.0);
+            var side_b = vec3<f32>(0.0);
+            for (var e = first; e < last; e++) {
+                let entry = adjacency[e];
+                if (entry >> 30u) == KIND_TRIANGLE {
+                    let t = triangles[entry & ELEMENT_MASK];
+                    let x0 = positions[t.v.x].xyz;
+                    let face = cross(positions[t.v.y].xyz - x0, positions[t.v.z].xyz - x0);
+                    if ((t.v.w >> ((entry >> 28u) & 3u)) & 1u) == 1u {
+                        side_b += face;
+                    } else {
+                        side_a += face;
+                    }
+                }
+            }
+            if dot(side_a, side_a) == 0.0 {
+                side_a = side_b;
+            }
+            if dot(side_b, side_b) == 0.0 {
+                side_b = side_a;
+            }
+            normals[i] = vec4<f32>(unit_or_z(side_a), pack_normal(unit_or_z(side_b)));
+            return;
+        }
+    }
     for (var e = first; e < last; e++) {
         let entry = adjacency[e];
         if (entry >> 30u) == KIND_TRIANGLE {

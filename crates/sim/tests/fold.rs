@@ -441,3 +441,27 @@ fn numbers() {
         }
     }
 }
+
+/// A drawing's two normals at a fold line: each triangle's corner on the line takes the normal of
+/// its own side, so the two sides of the fold are lit apart.
+#[test]
+fn each_side_of_a_fold_has_its_normal() {
+    for degrees in [90.0, -90.0, 180.0, -180.0] {
+        let strip = build(Options::new(degrees, "cotton-poplin"));
+        let setup = &strip.setup;
+        let sides = setup.crease_normals(&setup.positions);
+        assert!(sides.len() > 3, "{} vertices on the fold line", sides.len());
+        for triangle in &setup.triangles {
+            let [a, b, c] = [0, 1, 2].map(|k| setup.positions[triangle.v[k] as usize]);
+            let face = (b - a).cross(c - a).normalize();
+            for k in 0..3 {
+                if let Some((_, two)) = sides.iter().find(|(slot, _)| *slot == triangle.v[k]) {
+                    let own = two[(triangle.v[3] >> k & 1) as usize];
+                    // (At 180° the start shape's layers lie 4 mm apart, so the faces at the
+                    // line are a little aslant.)
+                    assert!(face.dot(own) > 0.9, "{degrees}: {face} against {own}");
+                }
+            }
+        }
+    }
+}

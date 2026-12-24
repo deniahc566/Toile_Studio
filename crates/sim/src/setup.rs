@@ -20,12 +20,12 @@
 //!   ([`crate::collide`]; the solvers make the broad phase's data); each piece has its layer
 //!   ([`PieceSlots::layer`]).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{DVec2, Vec3};
+use glam::{DVec2, Vec2, Vec3};
 use toile_engine::geometry::Point;
 use toile_engine::{Mirror, Piece, PieceId, placed_positions};
 use toile_mesher::Mesh;
@@ -76,8 +76,9 @@ pub const fn split_entry(entry: u32) -> (u32, u32, u32) {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct Triangle {
-    /// The slots of its corners (counterclockwise seen from the right side of the fabric); the
-    /// fourth is 0.
+    /// The slots of its corners (counterclockwise seen from the right side of the fabric); in the
+    /// fourth, bit `k` is set if corner `k` is on a fold line and the triangle is on the second of
+    /// that line's sides (v2 ticket 23; a drawing gives each side its own normal). Else 0.
     pub v: [u32; 4],
     /// The inverse of the rest shape `[u1 − u0, u2 − u0]` in the warp/weft frame (metres), row
     /// by row: `[a, b, c, d]`. The deformation gradient's warp column is `(x1 − x0) a + (x2 − x0) c`,
@@ -343,7 +344,16 @@ impl ClothSetup {
                 .filter(|c| c.0 == index)
                 .map(|c| &c.1)
                 .collect();
+            let first = globals.triangles.len();
             globals.add_piece(piece, &creased, &contacts);
+            for crease in folds.creases.iter().filter(|c| c.piece == index) {
+                mark_side(
+                    &mut globals.triangles[first..],
+                    piece.mesh,
+                    bases[index].unwrap_or_default(),
+                    &crease.line,
+                );
+            }
         }
         for (index, seam) in seams.iter().enumerate() {
             globals.add_seam(index as u32, seam, pieces, &bases);
@@ -400,7 +410,7 @@ impl ClothSetup {
                 .triangles
                 .iter()
                 .map(|t| Triangle {
-                    v: [slot(t.v[0]), slot(t.v[1]), slot(t.v[2]), 0],
+                    v: [slot(t.v[0]), slot(t.v[1]), slot(t.v[2]), t.v[3]],
                     ..*t
                 })
                 .collect(),
@@ -599,6 +609,45 @@ impl ClothSetup {
         let start = self.adjacency[slot] as usize;
         let end = self.adjacency[slot + 1] as usize;
         &self.adjacency[start..end]
+    }
+
+    /// The two normals of each slot on a fold line (v2 ticket 23) at `positions`, one for each
+    /// side of the line: an average over both lit the line with dark and bright nicks. As the
+    /// GPU's `vertex_normals` makes them.
+    pub fn crease_normals(&self, positions: &[Vec3]) -> Vec<(u32, [Vec3; 2])> {
+        let mut sums: BTreeMap<u32, [Vec3; 2]> = self
+            .crease_edges()
+            .flatten()
+            .map(|slot| (slot, [Vec3::ZERO; 2]))
+            .collect();
+        if sums.is_empty() {
+            return Vec::new();
+        }
+        for t in &self.triangles {
+            let [a, b, c] = [0, 1, 2].map(|k| positions[t.v[k] as usize]);
+            let face = (b - a).cross(c - a);
+            for k in 0..3 {
+                if let Some(sum) = sums.get_mut(&t.v[k]) {
+                    sum[(t.v[3] >> k & 1) as usize] += face;
+                }
+            }
+        }
+        sums.into_iter()
+            .map(|(slot, [a, b])| {
+                let a = a.try_normalize();
+                let b = b.try_normalize();
+                let one = a.or(b).unwrap_or(Vec3::Z);
+                (slot, [a.unwrap_or(one), b.unwrap_or(one)])
+            })
+            .collect()
+    }
+
+    /// The edges of the fold lines, as pairs of slots.
+    pub fn crease_edges(&self) -> impl Iterator<Item = [u32; 2]> {
+        self.hinges
+            .iter()
+            .filter(|h| crate::fold::is_crease(h))
+            .map(|h| [h.v[0], h.v[1]])
     }
 
     /// The triangles' corners for drawing (u32 indices into the slots).
@@ -979,6 +1028,54 @@ pub(crate) fn hinge_weights([x0, x1, x2, x3]: [DVec2; 4], area: f64, stiffness: 
         -(alpha + beta) * scale,
         1.0 / (4.0 * edge2 * scale2),
     ]
+}
+
+/// A unit vector in one `f32` (v2 ticket 23: the second normal of a vertex on a fold line, in the
+/// normal's w): octahedral, 12 bits a side, a whole number from 1 to 2^24 (0 is none). As
+/// `pack_normal` in `solver.wgsl`; `viewport.wgsl` reads it back.
+pub fn pack_normal(n: Vec3) -> f32 {
+    let mut p = Vec2::new(n.x, n.y) / (n.x.abs() + n.y.abs() + n.z.abs());
+    if n.z < 0.0 {
+        let sign = |v: f32| if v >= 0.0 { 1.0 } else { -1.0 };
+        p = Vec2::new((1.0 - p.y.abs()) * sign(p.x), (1.0 - p.x.abs()) * sign(p.y));
+    }
+    let q = |v: f32| ((v * 0.5 + 0.5).clamp(0.0, 1.0) * 4095.0 + 0.5).floor();
+    q(p.x) * 4096.0 + q(p.y) + 1.0
+}
+
+/// Marks in the piece's `triangles` (slots from `base`) the corners on the fold line `line` (mesh
+/// vertices, in order) whose triangle is to the line's left in the pattern (the second side).
+fn mark_side(triangles: &mut [Triangle], mesh: &Mesh, base: u32, line: &[u32]) {
+    let at = |v: u32| {
+        let p = mesh.positions[v as usize];
+        DVec2::new(p.x, p.y)
+    };
+    for (i, &v) in line.iter().enumerate() {
+        let here = at(v);
+        // The line's ways on and back from the vertex; past an end it goes straight on.
+        let on = line.get(i + 1).map(|&u| at(u) - here);
+        let back = i.checked_sub(1).map(|j| at(line[j]) - here);
+        let (on, back) = match (on, back) {
+            (Some(on), Some(back)) => (on, back),
+            (Some(on), None) => (on, -on),
+            (None, Some(back)) => (-back, back),
+            (None, None) => continue,
+        };
+        let turn = |d: DVec2| {
+            on.perp_dot(d)
+                .atan2(on.dot(d))
+                .rem_euclid(std::f64::consts::TAU)
+        };
+        for t in triangles.iter_mut() {
+            let corners = [t.v[0], t.v[1], t.v[2]].map(|g| g - base);
+            if let Some(k) = corners.iter().position(|&c| c == v) {
+                let centre = corners.iter().map(|&c| at(c)).sum::<DVec2>() / 3.0;
+                if turn(centre - here) < turn(back) {
+                    t.v[3] |= 1 << k;
+                }
+            }
+        }
+    }
 }
 
 /// The adjacency of the slots (see the module docs).

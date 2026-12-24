@@ -306,6 +306,18 @@ impl Drop for WorkerLink {
     }
 }
 
+/// Writes the two normals of the slots on fold lines over the one that `mesh` has (v2 ticket 23).
+fn write_crease_normals(
+    mesh: &CpuMesh,
+    queue: &wgpu::Queue,
+    setup: &ClothSetup,
+    positions: &[Vec3],
+) {
+    for (slot, [a, b]) in setup.crease_normals(positions) {
+        mesh.set_normal(queue, slot, [a.x, a.y, a.z, toile_sim::pack_normal(b)]);
+    }
+}
+
 /// The cloth of a canvas without WebGPU: its setup, what it looks like now, and its worker.
 #[derive(Debug)]
 pub(crate) struct CpuCloth {
@@ -358,6 +370,7 @@ impl CpuCloth {
             &normals,
             &indices,
         );
+        write_crease_normals(&mesh, &gpu.queue, &setup, &positions);
         Self {
             link,
             setup,
@@ -483,6 +496,7 @@ impl CpuCloth {
         if self.unwritten {
             self.mesh
                 .set_vertices(queue, bytemuck::cast_slice(&self.positions), &self.normals);
+            write_crease_normals(&self.mesh, queue, &self.setup, &self.positions);
             self.unwritten = false;
         }
     }
