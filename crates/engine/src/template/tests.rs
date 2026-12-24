@@ -1535,7 +1535,7 @@ fn a_hem_ruffle_stops_at_a_side_slit() {
 /// each panel (and 0.8 cm of ease): it keeps its dart and its side, and the sewn waist stays.
 #[test]
 fn pleats_add_their_cloth_to_the_skirt_and_the_sewn_waist_stays() {
-    for (id, pleats_on_a_panel) in [("pleats-knife-skirt", 2), ("pleats-box-skirt", 1)] {
+    for (id, pleats_on_a_panel) in [("pleats-knife-skirt", 3), ("pleats-box-skirt", 2)] {
         let plain = with_extra("a-line-skirt", None);
         let pleated = with_extra("a-line-skirt", Some(id));
         for (name, measurements) in bodies(template("a-line-skirt").unwrap(), &[]) {

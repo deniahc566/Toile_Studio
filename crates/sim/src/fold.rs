@@ -74,10 +74,14 @@ pub const STRENGTH: f32 = 0.05;
 /// The fold angle of a pressed pleat's folds, degrees: flat, short of the wrap at 180°.
 pub const PLEAT_ANGLE: f64 = 178.0;
 
+/// The strength of a pressed pleat's fold line over its pressed length, N: a pressed crease holds
+/// against the wider cloth that falls open below it.
+pub const PLEAT_STRENGTH: f32 = 0.4;
+
 /// Below a pleat's pressed length its fold lines want to be flat, softly, N: about the fabric's
 /// own bending. The cloth starts folded there too, and the bending hinge of a fold at 180° would
 /// throw it open.
-pub const UNPRESSED_STRENGTH: f32 = 0.001;
+pub const UNPRESSED_STRENGTH: f32 = 0.004;
 
 const HALF_PI: f32 = std::f32::consts::FRAC_PI_2;
 const PI: f32 = std::f32::consts::PI;

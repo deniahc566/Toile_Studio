@@ -101,7 +101,7 @@ pub fn add_piece_folds(
                 piece: index,
                 line: vertices[..kept].to_vec(),
                 angle: angle as f32,
-                strength: fold::STRENGTH,
+                strength: fold::PLEAT_STRENGTH,
             });
             if kept < vertices.len() {
                 folds.creases.push(Crease {
@@ -133,11 +133,10 @@ pub fn add_piece_folds(
         .collect();
     let mut stays = base(&points, &mesh.triangles, &chords);
     if pressed.is_some() {
-        // The top layer of pleats stays (v2 ticket 24): the other layers turn under it, so the
-        // two halves of a skirt lie at the same depth at their seams.
-        nearest_first(&mut chords, stays);
-        let level = fold::folded_shape(&points, &mesh.triangles, &chords, stays, 0.0).level;
-        stays = top_layer(&points, &level, &chords).unwrap_or(stays);
+        // What hangs at the middle of the body stays (v2 ticket 24): the centre front of a
+        // piece cut on the fold, the centre back edge of a half. So both halves fold alike and
+        // the sides come in, not the middle away.
+        stays = middle(&points, &mesh.triangles, &cloth.positions).unwrap_or(stays);
         nearest_first(&mut chords, stays);
     }
     let folded = |gap| fold::folded_shape(&points, &mesh.triangles, &chords, stays, gap);
@@ -252,21 +251,11 @@ fn nearest_first(lines: &mut [FoldLine], stays: DVec2) {
     lines.sort_by(|a, b| away(a).total_cmp(&away(b)));
 }
 
-/// The point of the highest level that is farthest from the lines: inside the largest stretch of
-/// the top layer.
-fn top_layer(points: &[DVec2], level: &[f64], lines: &[FoldLine]) -> Option<DVec2> {
-    let top = level.iter().copied().fold(f64::MIN, f64::max);
-    let clear = |p: DVec2| {
-        let away = |l: &FoldLine| (l.b - l.a).normalize().perp_dot(p - l.a).abs();
-        lines.iter().map(away).fold(f64::MAX, f64::min)
-    };
-    points
-        .iter()
-        .zip(level)
-        .filter(|&(_, &l)| l > top - 0.5)
-        .map(|(&p, _)| (clear(p), p))
-        .max_by(|a, b| a.0.total_cmp(&b.0))
-        .map(|(_, p)| p)
+/// The centre of the triangle that is placed nearest to the mid plane of the body (x = 0).
+fn middle(points: &[DVec2], triangles: &[[u32; 3]], placed: &[glam::Vec3]) -> Option<DVec2> {
+    let off = |t: &[u32; 3]| t.iter().map(|&v| placed[v as usize].x.abs()).sum::<f32>();
+    let t = triangles.iter().min_by(|a, b| off(a).total_cmp(&off(b)))?;
+    Some(t.iter().map(|&v| points[v as usize]).sum::<DVec2>() / 3.0)
 }
 
 /// A point of the largest part that the lines cut the piece into: that part stays where it is.

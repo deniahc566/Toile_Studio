@@ -586,3 +586,46 @@ fn every_combination_of_offered_details_meshes() {
         );
     }
 }
+
+/// The pressed pleats start folded alike on the wearer's left and right (v2 ticket 24): the centre
+/// front and the centre back edges stay where they are and the sides come in, so what a piece
+/// spans from side to side is the mirror image of what a piece spans on the other side (the
+/// front's own, cut on the fold).
+#[test]
+fn a_pleated_skirt_starts_alike_on_both_sides() {
+    for detail in ["pleats-knife-skirt", "pleats-box-skirt"] {
+        let mut engine = design("a-line-skirt", chart("M"), &[]);
+        let id = engine.snapshot().project.unwrap().designs[0].id;
+        engine
+            .apply(Command::SetDesignDetail {
+                design: id,
+                attach: "waist".into(),
+                detail: Some(detail.into()),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+        let avatar = Avatar::new(engine.mannequin());
+        let spans: Vec<[f32; 2]> = mesh_inputs(&engine)
+            .into_iter()
+            .enumerate()
+            .map(|(index, (id, input))| {
+                let piece = engine.piece(id).unwrap();
+                let mesh = mesh(&input).unwrap();
+                let mut cloth = ClothPiece::placed(piece, &mesh, 1, &avatar).unwrap();
+                let mut folds = fold::Folds::default();
+                add_piece_folds(piece, &avatar, index, &mut cloth, &mut folds);
+                let x = cloth.positions.iter().map(|p| p.x);
+                [
+                    x.clone().fold(f32::MAX, f32::min),
+                    x.fold(f32::MIN, f32::max),
+                ]
+            })
+            .collect();
+        for [min, max] in &spans {
+            let mirrored = spans
+                .iter()
+                .any(|[a, b]| (a + max).abs() < 0.004 && (b + min).abs() < 0.004);
+            assert!(mirrored, "{detail}: {spans:.3?}");
+        }
+    }
+}
