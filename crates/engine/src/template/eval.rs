@@ -167,6 +167,7 @@ pub struct DraftedPleat {
     pub points: Vec<usize>,
     pub length: f64,
     pub reverse: bool,
+    pub pressed: f64,
 }
 
 /// One side of a drafted seam: the span of a piece's outline from point index `from` to `to` in
@@ -730,11 +731,29 @@ impl Template {
                     )),
                 ));
             }
+            let pressed = match &pleat.pressed {
+                None => 0.0,
+                Some(pressed) => {
+                    let at_pressed = format!("{at}.pleats[{i}].pressed");
+                    let pressed = state.eval(pressed, &at_pressed)?;
+                    if !(0.0..=high / 10.0).contains(&pressed) {
+                        return Err(error(
+                            at_pressed,
+                            TemplateErrorKind::Invalid(format!(
+                                "a pleat is pressed 0 to {} cm (it is {pressed:.2})",
+                                high / 10.0
+                            )),
+                        ));
+                    }
+                    pressed
+                }
+            };
             pleats.push(DraftedPleat {
                 kind: pleat.kind,
                 points: pleat.points.clone(),
                 length: length * 10.0,
                 reverse: pleat.reverse,
+                pressed: pressed * 10.0,
             });
         }
         let mut drafted = DraftedPiece {

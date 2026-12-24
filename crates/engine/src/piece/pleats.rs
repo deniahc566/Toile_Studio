@@ -43,6 +43,10 @@ use crate::geometry::{Path, Point, Segment};
 use crate::id::{IdSource, PleatId, PointId};
 use crate::seam::is_false;
 
+fn not_pressed(pressed: &f64) -> bool {
+    *pressed == 0.0
+}
+
 /// The range of a pleat's depth, mm.
 pub const PLEAT_DEPTH: [f64; 2] = [2.0, 200.0];
 /// The range of the length of a pleat's fold lines, mm.
@@ -79,6 +83,11 @@ pub struct Pleat {
     points: Vec<PointId>,
     /// How far the fold lines go into the piece, mm.
     length: f64,
+    /// How far down from the edge the pleat is pressed, mm; 0: not pressed (v2 ticket 24). A
+    /// pressed pleat's fold and inner fold lines go across the piece, so that the cloth can start
+    /// folded along them.
+    #[serde(default, skip_serializing_if = "not_pressed")]
+    pressed: f64,
     /// A knife pleat: the fold faces the start of the edge (`P M F Q`). A box pleat: the inverted
     /// box pleat (its folds meet in front).
     #[serde(default, skip_serializing_if = "is_false")]
@@ -93,6 +102,7 @@ impl Pleat {
         points: Vec<PointId>,
         length: f64,
         reverse: bool,
+        pressed: f64,
     ) -> Self {
         Self {
             id,
@@ -100,6 +110,7 @@ impl Pleat {
             points,
             length,
             reverse,
+            pressed,
         }
     }
 
@@ -137,6 +148,11 @@ impl Pleat {
 
     pub fn reverse(&self) -> bool {
         self.reverse
+    }
+
+    /// How far down from the edge the pleat is pressed, mm; 0: not pressed.
+    pub fn pressed(&self) -> f64 {
+        self.pressed
     }
 
     /// The knife pleats of the pleat: each as four of its outline points in outline order and
@@ -297,7 +313,13 @@ impl Piece {
                     continue;
                 }
                 let start = self.points[&point];
-                if let Some(to) = clip_into(&polygon, start, edge.inward, pleat.length) {
+                // A pressed fold goes across the piece, to the outline.
+                let (length, margin) = if pleat.pressed > 0.0 && kind != PleatLineKind::Placement {
+                    (f64::MAX, 0.0)
+                } else {
+                    (pleat.length, LINE_MARGIN)
+                };
+                if let Some(to) = clip_into(&polygon, start, edge.inward, length, margin) {
                     lines.push(PleatLine {
                         kind,
                         point,
@@ -368,6 +390,7 @@ impl Piece {
             points,
             length: size.length,
             reverse: size.reverse,
+            pressed: 0.0,
         });
         Ok(())
     }
@@ -399,7 +422,8 @@ impl Piece {
             let at = edge.from;
             self.add_pleat(id, at, size, ids)?;
             // Back in its place in the list.
-            let added = self.pleats.pop().expect("the pleat was added");
+            let mut added = self.pleats.pop().expect("the pleat was added");
+            added.pressed = pleat.pressed;
             self.pleats.insert(index.min(self.pleats.len()), added);
             return Ok(true);
         }
@@ -428,9 +452,15 @@ fn open_line(from: Point, to: Point) -> Path {
 }
 
 /// The end of the line from `start` (on the outline) along the unit `direction` for `length` mm,
-/// or [`LINE_MARGIN`] before the first edge of `polygon` that it reaches; `None` if that leaves
-/// less than [`LINE_MARGIN`].
-fn clip_into(polygon: &[Point], start: Point, direction: Point, length: f64) -> Option<Point> {
+/// or `margin` before the first edge of `polygon` that it reaches; `None` if that leaves less
+/// than [`LINE_MARGIN`].
+fn clip_into(
+    polygon: &[Point],
+    start: Point,
+    direction: Point,
+    length: f64,
+    margin: f64,
+) -> Option<Point> {
     let mut reach = length;
     let n = polygon.len();
     for i in 0..n {
@@ -445,7 +475,7 @@ fn clip_into(polygon: &[Point], start: Point, direction: Point, length: f64) -> 
         let s = (w.x * e.y - w.y * e.x) / denominator;
         let u = (w.x * direction.y - w.y * direction.x) / denominator;
         if (0.0..=1.0).contains(&u) && s > 1e-6 {
-            reach = reach.min(s - LINE_MARGIN);
+            reach = reach.min(s - margin);
         }
     }
     (reach >= LINE_MARGIN)

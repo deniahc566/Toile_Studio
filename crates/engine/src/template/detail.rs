@@ -681,6 +681,7 @@ fn splice_edge(
         "edges",
         "edgeAllowances",
         "pleats",
+        "darts",
     ])?;
     let piece = list_mut(root, "pieces")
         .iter_mut()
@@ -724,16 +725,17 @@ fn splice_edge(
         outline.remove(index);
     }
     let from_index = position(outline, from).expect("the start stays");
-    // A dart on the changed edge goes with its points (v2 ticket 18: pleats take its place).
-    let kept: Vec<String> = outline
-        .iter()
-        .filter_map(|e| entry_point(e).map(str::to_owned))
-        .collect();
     let through: Vec<Value> = match fields.optional("through") {
         None => Vec::new(),
         Some(Value::Array(list)) => list.clone(),
         Some(_) => return Err(format_error(format!("{at}.through"), "a list")),
     };
+    // A dart on the changed edge goes with its points, if the new path does not name them.
+    let kept: Vec<String> = outline
+        .iter()
+        .chain(&through)
+        .filter_map(|e| entry_point(e).map(str::to_owned))
+        .collect();
     outline.splice(from_index + 1..from_index + 1, through);
     if let Some(darts) = piece.get_mut("darts").and_then(Value::as_array_mut) {
         darts.retain(|dart| {
@@ -750,6 +752,13 @@ fn splice_edge(
             .as_array()
             .ok_or_else(|| format_error(format!("{at}.pleats"), "a list"))?;
         list_mut(piece, "pleats").extend(pleats.iter().cloned());
+    }
+    // And darts on the new path (v2 ticket 24: a pleated skirt keeps its shaping).
+    if let Some(darts) = fields.optional("darts") {
+        let darts = darts
+            .as_array()
+            .ok_or_else(|| format_error(format!("{at}.darts"), "a list"))?;
+        list_mut(piece, "darts").extend(darts.iter().cloned());
     }
     // New named edges on the changed outline, and their seam allowances.
     for field in ["edges", "edgeAllowances"] {
