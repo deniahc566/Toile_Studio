@@ -35,3 +35,14 @@ The rule of the fit changed: the person keeps the person's own form and is only 
 
 Part 2 also: a body of 8 to 10 thousand triangles for the live view (the user's iPad has no WebGPU), the full one for pictures; the mannequin shows until the files are there; browser checks that compare pictures run on the mannequin.
 
+## Result of part 1 (2026-12-24): the person's form and look
+
+Done: `scripts/make-person.py` and the binary `make-person` make a woman and a man from the CC0 data; `toile_avatar::person` fits them to a `Shape`; `crates/avatar/tests/person.rs` measures the fit on 148 bodies. The distance field and `mannequin.glb` did not change. The pictures were made with a throwaway WebGL2 renderer, not with the app's.
+
+Second round: the person keeps its own form (pushed in only; pulled out only where cloth lies close); new faces, painted brows, visible irises, a low bun; the base layer in the skin texture; pictures with a shift dress and a T-shirt at rest beside Clo3D.
+
+Numbers: no covered skin outside the field; no folded triangle; where cloth lies close 7 mm at most for S to XL (9.5 mm at the ends of the ranges); elsewhere up to 24 mm (40 mm on extreme bodies). Women 629 KB, men 558 KB. The fit takes about 60–65 ms (wasm in Node).
+
+Not met or weak: the hips and the man's chest show the mannequin's bulges (the field's shape); arms and legs look long and thin; faces are plainer than Clo3D's; the knot of the bun is a smooth ball; the women's flats are plain (the data has no heels); the cloth is drawn by the throwaway renderer, without stitching lines.
+
+Part 2 is not started. Its shader (and a glTF export) must use the alpha of the skin texture for the edge of the base layer.

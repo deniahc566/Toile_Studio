@@ -383,6 +383,25 @@ The Model tab's **Body** chooses Female or Male. The choice is the `kind` of the
 - **Times** (headless Chromium, one run each): the worker takes 102–170 ms for the shape, points and measurements of men's M and 228–259 ms for its mesh (women's S in the same run: 119 and 119 ms).
 - **Size** (`app/dist`, every file, gzip -9 and brotli 11, against the integration branch): 3 181 119 → 3 184 312 bytes gzip (+3.2 KB), brotli +2.2 KB: the wasm +2.9 KB gzip, the JS +0.3 KB.
 
+## The person (v2 ticket 22)
+
+A human body that can be drawn in place of the mannequin. **The cloth does not see it:** it collides with `Shape` as before, so no drape changes. Part 1 (done) is the asset and the fit; the app does not draw the person yet (part 2).
+
+```
+scripts/make-person.py (numpy, Pillow; the CC0 data of ara3d-data 1.4.0, not in the repository)
+   shape, face, pose (arms 40°), hair, eyes, shoes, two texture atlases, per vertex what the fit does
+   ─▶ cargo run -p toile-avatar --bin make-person: the body laid on the default mannequin
+   ─▶ crates/avatar/assets/person/<kind>.person, <kind>-detail.webp (1024×512)
+   ─▶ the script paints the base layer on the fitted body: <kind>-skin.webp (1024, RGBA)
+at run time (toile_avatar::person): Person::from_bytes ─▶ Person::fit(shape) ─▶ positions and normals of each surface
+```
+
+- **Make the assets again** (after a change of the script, of `make-person` or of the mannequin): `python3 -I scripts/make-person.py --data <ara3d-data>/assets`. The women's hair: `--hair ponytail|bob|long --out <folder>`. The license and the authors are in `crates/avatar/assets/person/LICENSE.md`.
+- **The fit.** The person moves from the default mannequin's frame (landmarks, torso sections, joints of the arm and the leg) to the shape's. It keeps its own form and is only pushed in where it would come out of the field. Where cloth lies close (bust, under-bust, waist, hip, upper back, tops of the shoulders near the neck) the skin is also pulled out, to a few millimetres under the surface. Arms, legs, the outer corners of the shoulders and the armpits may lie deeper: a sleeve does not show that the arm under it is thinner.
+- **The base layer** (a sleeveless top and shorts) is in the skin texture. The alpha channel holds the distance to its edge (the edge is at 191.5/255), so a shader can draw a sharp line at any size; the colour channels also show it, for a viewer that ignores alpha. The body is never to be drawn without it.
+- **Measured** (`crates/avatar/tests/person.rs`, 148 bodies: S to XL, the corners of the ranges, each detail at its ends, both kinds): no covered skin outside the field; no folded triangle; both sides alike. Depth under the surface where cloth lies close: middle vertex 1.4 mm at most, 99 of 100 within 5 mm, deepest 7 mm for S to XL (9.5 mm at the ends of the ranges). Elsewhere (arms, legs, armpits): up to 24 mm for S to XL, 40 mm on extreme bodies. The inner sides of the thighs, where the mannequin's two legs are one body, are not counted.
+- **Size and time.** Women 629 KB, men 558 KB (geometry and both textures). The fit takes about 60–65 ms (wasm in Node, best of 5, women's M and men's default).
+
 ## Garment templates and designs (v2 ticket 01)
 
 A garment template is data, not code: a JSON file in `crates/engine/templates/` (one line in `BUILT_IN` of `crates/engine/src/template/mod.rs` adds it). The evaluator (`template/eval.rs`) turns a template, option values and body measurements into the engine's pieces, seams and placements; a **design** (`crates/engine/src/design.rs`) keeps its recipe and makes its pieces from it.
