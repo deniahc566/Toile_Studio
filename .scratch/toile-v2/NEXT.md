@@ -38,12 +38,12 @@ Pictures are on each branch in `.scratch/toile-v2/pictures/`.
 
 - Answers in Vietnamese, short and direct. Texts in the app in Vietnamese and English.
 - At most 3 agents at once on 4 CPUs; coding agents run on the model that the user names (ask at the start).
-- Ask before you merge into `main`: a merge goes live. The approval of PR #11 was for that one.
+- Merge a ticket's pull request into `main` as soon as its CI is green (the user, 2026-12-24); a merge goes live, so follow the deploy to its result.
 - Hide what does not look right and say so.
+- The person model of ticket 22 is still ugly beside Clo3D's (the user, 2026-12-24): judge it by its look, not only by the fit. The women's default hair is the low bun.
 - **This repository is public:** no personal details in tickets, commits or pull requests, and no pictures or recordings of other software.
 
 ## Open questions
 
-- The women's hair: a low bun (the default now) or a ponytail?
 - Which software must open the DXF, and two or three pictures of details that the user wants to make: they decide what 23, 25 and 31 are tried on.
 - Not tried on a real iPad: sliders, touch on the garment, the MP4, Share.
