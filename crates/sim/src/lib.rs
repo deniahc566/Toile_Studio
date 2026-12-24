@@ -39,6 +39,7 @@ mod cpu;
 pub mod drag;
 pub mod energy;
 mod fabric;
+pub mod fold;
 pub mod gpu;
 pub mod lab;
 mod params;

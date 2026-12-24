@@ -34,6 +34,7 @@ use crate::body::{Body, CONTACT_STIFFNESS, SKIN_OFFSET};
 use crate::collide::CLOTH_GAP;
 use crate::color::color_vertices;
 use crate::fabric::Fabric;
+use crate::fold::{self, Folds, LayerContact};
 use crate::place::top_corners;
 use crate::sew::{
     ClothSeam, SEAM_START, SewnSide, closed_positions, measure, pair_sides, seam_stiffness,
@@ -301,6 +302,9 @@ pub struct ClothSetup {
     /// The solvers make the broad phase's data ([`crate::collide::Collision::new`]) where they
     /// run.
     pub collide: bool,
+    /// The frames over which the creases go from flat to their fold angle after a start (v2
+    /// ticket 23); 0: at once (a start that is folded already).
+    pub fold_ramp: u32,
 }
 
 impl ClothSetup {
@@ -313,17 +317,39 @@ impl ClothSetup {
     /// Builds the system of `pieces` with their seams (ticket 16; [`crate::cloth_seams`]): one
     /// spring per pair of sewn points (see [`Spring`]). A seam on a skipped piece is left out.
     pub fn sewn(pieces: &[ClothPiece<'_>], seams: &[ClothSeam]) -> ClothSetup {
+        Self::folded(pieces, seams, &Folds::default())
+    }
+
+    /// As [`ClothSetup::sewn`], with the folds of the pieces (v2 ticket 23, [`crate::fold`]): a
+    /// hinge on a crease takes the place of the bending hinge there, and each layer contact is
+    /// one more element. Without folds the system is the same as before.
+    pub fn folded(pieces: &[ClothPiece<'_>], seams: &[ClothSeam], folds: &Folds) -> ClothSetup {
         // 1. All vertices in piece order ("global" indices), elements on them.
         let mut globals = Builder::default();
         let mut bases = Vec::with_capacity(pieces.len());
-        for piece in pieces {
+        for (index, piece) in pieces.iter().enumerate() {
             if piece.positions.len() != piece.mesh.vertex_count() {
                 bases.push(None);
                 continue;
             }
             bases.push(Some(globals.positions.len() as u32));
-            globals.add_piece(piece);
+            let mut creased = HashMap::new();
+            for crease in folds.creases.iter().filter(|c| c.piece == index) {
+                for edge in crease.line.windows(2) {
+                    let key = (edge[0].min(edge[1]), edge[0].max(edge[1]));
+                    creased.insert(key, (crease.angle, crease.strength));
+                }
+            }
+            let contacts: Vec<&LayerContact> = folds
+                .contacts
+                .iter()
+                .filter(|c| c.0 == index)
+                .map(|c| &c.1)
+                .collect();
+            globals.add_piece(piece, &creased, &contacts);
         }
+        // The creases last: the GPU writes them while they ramp.
+        globals.hinges.sort_by_key(fold::is_crease);
         for (index, seam) in seams.iter().enumerate() {
             globals.add_seam(index as u32, seam, pieces, &bases);
         }
@@ -410,6 +436,7 @@ impl ClothSetup {
             colors: ranges,
             adjacency: Vec::new(),
             collide: false,
+            fold_ramp: 0,
             pieces: globals
                 .pieces
                 .into_iter()
@@ -421,6 +448,13 @@ impl ClothSetup {
         };
         setup.adjacency = adjacency(count, &setup.triangles, &setup.hinges, &setup.springs);
         setup
+    }
+
+    /// The cloth whose creases go from flat to their fold angle in `frames` frames after each
+    /// start (v2 ticket 23): for a drape that is flat on the fold lines.
+    pub fn with_fold_ramp(mut self, frames: u32) -> ClothSetup {
+        self.fold_ramp = frames;
+        self
     }
 
     /// The cloth with its collision with itself and its other pieces on or off (ticket 46: the
@@ -696,7 +730,12 @@ impl Builder {
         }
     }
 
-    fn add_piece(&mut self, piece: &ClothPiece<'_>) {
+    fn add_piece(
+        &mut self,
+        piece: &ClothPiece<'_>,
+        creased: &HashMap<(u32, u32), (f32, f32)>,
+        contacts: &[&LayerContact],
+    ) {
         let mesh = piece.mesh;
         let base = self.positions.len() as u32;
         let fabric = &piece.fabric;
@@ -803,6 +842,17 @@ impl Builder {
         // Element order must not depend on the hash map: sort by the edge.
         pairs.sort_unstable_by_key(|&(key, ..)| key);
         for ((e0, e1), o0, o1, t0, t1) in pairs {
+            // A crease (v2 ticket 23) in the place of the bending hinge, its edge turned so that
+            // the first triangle is counterclockwise seen from the right side (y is down here).
+            if let Some(&(angle, strength)) = creased.get(&(e0, e1)) {
+                let edge = plane[e1 as usize] - plane[e0 as usize];
+                let turned = edge.perp_dot(plane[o0 as usize] - plane[e0 as usize]) > 0.0;
+                let (a, b) = if turned { (e1, e0) } else { (e0, e1) };
+                let v = [base + a, base + b, base + o0, base + o1];
+                let k = strength.max(0.0) * edge.length() as f32;
+                self.hinges.push(fold::crease(v, angle, k));
+                continue;
+            }
             // On the fold of a folded piece (one triangle on each half): the mean of the two.
             let bend = |t: usize| {
                 let frame = frame_of_triangle(t);
@@ -827,6 +877,18 @@ impl Builder {
                 v: [base + e0, base + e1, base + o0, base + o1],
                 w: weights.map(|w| w as f32),
             });
+        }
+
+        // The layer contacts of the flat folds (v2 ticket 23).
+        for contact in contacts {
+            let [a, b, c] = contact.triangle;
+            let k = Contact::new(fabric, vertex_areas[contact.vertex as usize]).stiffness;
+            if contact.offset != 0.0 && k > 0.0 {
+                self.hinges.push(Hinge {
+                    v: [contact.vertex, a, b, c].map(|v| base + v),
+                    w: [contact.weights[0], contact.weights[1], contact.offset, -k],
+                });
+            }
         }
 
         self.pieces.push(PieceSlots {

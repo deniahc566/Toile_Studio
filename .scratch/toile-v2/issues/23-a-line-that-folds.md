@@ -15,3 +15,12 @@
 - [ ] Saved in the project file (version 20, a migration and a fixture); copied with the piece; mirrored on a folded piece; in the pattern PDF as a fold line with its direction.
 - [ ] UI text in both languages (new terms in `design-system/project/01-writing.md`); touch, Pencil, mouse and keyboard; every drag has a number field; each change is one undo step; axe passes.
 - [ ] README section and the Result: what was chosen, what was measured, how it looks (pictures from the front, the side and near), what is assumed, what is not met.
+
+## State at the pause (2026-12-24)
+
+Part 1 (the solver) is in work, stopped in the middle; the numbers below are the work's own and were not checked by anybody else.
+
+- `crates/sim/src/fold.rs`: a signed fold angle on the hinges of a line (`½ K (φ − φ0)²`, its force bounded), one-sided contacts between the layers of a flat fold (their pairs known from the pattern), a folded start. The same in `solver.wgsl`.
+- `crates/sim/tests/fold.rs` (strips) and `pressed.rs` (the T-shirt with a crease, the skirt with two and six pressed folds). Pictures in `.scratch/toile-v2/pictures/23/`: six folds read as pleats, also pressed for 15 cm and falling open below; a fold tangles or gapes at the waistband in places.
+- Said to hold, to be checked: a garment without a fold rests bit for bit as before (15 cases of `settle.rs`).
+- Not done: the cost of a frame without folds, part 2 (engine, file version 20, inspector, pattern PDF, texts, README, browser checks).
