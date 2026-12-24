@@ -27,7 +27,7 @@ Where to look (the notes of ticket 07 and of the review; check them):
 
 **Pictures** (the app in Chromium without WebGPU, so the CPU cloth; front, a three-quarter view, side, back): `../pictures/21/shirt-collar.jpg` (women's M, men's L), `../pictures/21/peter-pan-collar.jpg` (shirt, T-shirt, dress; women's M).
 
-**Tests** (`crates/sim/tests/shirts.rs`, native CPU drapes). S, M, L, XL of `vn-women` and `vn-men`: the shirt with each collar, the T-shirt and the shift dress with the Peter Pan collar (32 drapes). Each comes to rest with seams under 1 mm before and after the collar is laid. Then `collar_is_seen`:
+**Tests** (`crates/sim/tests/shirts.rs`, native CPU drapes, one test for each garment, chart and size). S, M, L, XL of `vn-women` and `vn-men`: the shirt with each collar, the T-shirt and the shift dress with the Peter Pan collar (32 drapes). Each comes to rest with seams under 1 mm before and after the collar is laid. Then `collar_is_seen`:
 - no vertex of a shirt collar's free edge is above the neck line (a Peter Pan collar: at most 3 mm, for men, whose shoulders are level beside the neck; measured up to 2.9 mm);
 - the free edge is at least 1 mm over the cloth, 9 vertices in 10 within 8 mm, every one within 8 mm of the cloth on its side or the other;
 - no vertex juts 6 mm out of the edge (measured 1.3 to 5.9);
@@ -44,7 +44,7 @@ Four of the 32 miss one limit; the test names them with their own limit:
 | Shirt, men's M, shirt collar | left and right: 7 mm | 7.8 mm |
 | Dress, men's M, Peter Pan | every vertex within 8 mm | 8.4 mm |
 
-**Fixed after a first look at the pictures.** A man's L reached in the app by changing the avatar and the size showed a hole under the arm (taken before the cloth was at rest) and, at rest, deep folds under the arm and a crease across the chest. The same changes with the mandarin collar showed none, and neither did the shirt collar draped from its placement: carried over from the smaller body, the cloth stayed caught under the held collar. Now a garment with a held collar starts from its placement when its design is made again (another size, or avatar kind) (`crates/web/src/simulation.rs`); other garments go on from their drape as before. Checked by the pictures, not by a test.
+**Fixed after a first look at the pictures.** A man's L reached in the app by changing the avatar and the size showed a hole under the arm (taken before the cloth was at rest) and, at rest, deep folds under the arm and a crease across the chest. The same changes with the mandarin collar showed none, and neither did the shirt collar draped from its placement: carried over from the smaller body, the cloth stayed caught under the held collar. Now a garment with a held collar starts from its placement when its design is made again (another size, or avatar kind) (`crates/web/src/simulation.rs`); other garments go on from their drape as before. The drape was checked by the pictures; the rule itself has a native test in `simulation.rs`.
 
 **Not met, seen in the pictures:**
 - Peter Pan on the shirt: at the center front the two halves meet at the neck edge (0.2 mm apart) and part below, over the button front: a small dark slit at the top. On the women's M they are 8 mm apart 1 to 2 cm below the top and 3 cm at the round corners (under 1 mm on the T-shirt and the dress down to 3 cm, about 5 mm at 3 to 4 cm). No test bounds this opening. One front end shows a small raised tip from the side. So box 2 is not ticked.
@@ -54,9 +54,11 @@ Four of the 32 miss one limit; the test names them with their own limit:
 - Men's L, shirt collar: the first button below the collar is half hidden by the button front (not so with the mandarin collar).
 - Measured on a native render, not by the test: a small notch of shirt inside the Peter Pan collar at the back left, within the 1 cm neck seam (men's L).
 
-**Not met: the lengths.** The leaf is not the pattern's length: the middle edge of a shirt collar is 8 to 14 % longer (1 in 20 up to 52 %), a Peter Pan collar within 2 % (−25 % to +30 % at the ends). The fit map's colors on a collar mean nothing.
+**Not met: the lengths.** The leaf is not the pattern's length: the middle edge of a shirt collar is 8 to 14 % longer (1 in 20 up to 52 %), a Peter Pan collar within 2 % (−25 % to +30 % at the ends). The fit map measures no strain on a collar (a held slot has none, in both solvers): it has the color of 0 %, the same as cloth that fits.
 
 **Assumed.** The values of `worn.rs` (ring, rise) and of `collar.rs` (gap, stiffness, spread). Cloth collision (not the default) was not measured with the laid collar. The collar was not checked in the app with WebGPU after the last changes, nor on a real GPU.
 
 **No other garment changes.** The 15 cases of `settle.rs` (T-shirt, skirt, dress, shirt, sample bodice) rest at the same places as on `origin/main`, 0.00 mm apart; the shirt case was run with the mandarin collar set, for this one comparison, because the shirt now starts with the shirt collar. No shader changed, and only held (worn) pieces take the new path in `setup.rs`.
+
+**After a cleanup review** (2026-12-24). The drapes and the laid collars are the same bytes before and after it (the first positions and the positions at rest with the collar laid: the shirt with its collar, women's M and men's L, the shirt men's S and the dress women's M with the Peter Pan collar, the T-shirt without a collar; native, release). Native times, best of several runs on a loaded 4-CPU machine: one laying 11 to 12 ms before and 10 to 11 ms after; building the cloth of a garment with a collar 79 to 126 ms before and 41 to 89 ms after (the neck ring is made once, not once for each piece). CI runs `shirts.rs` in its own job, and `deploy` waits for it.
 
