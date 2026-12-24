@@ -98,7 +98,7 @@ pub use measure::{
 pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 pub use message::Message;
 pub use offset::{AllowanceError, MITER_LIMIT};
-pub use pattern::{Pattern, PatternError, PatternPiece, PatternVariant};
+pub use pattern::{Pattern, PatternError, PatternFold, PatternPiece, PatternVariant};
 pub use piece::{
     AUTOMATIC_LENGTH, Allowance, Curve, DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape,
     DartSize, EDGE_MARGIN, EdgeLine, FullDart, FullLine, FullNotch, FullPleat, FullSegment,
@@ -108,7 +108,8 @@ pub use piece::{
     normalize_angle,
 };
 pub use placement::{
-    DEFAULT_OFFSET_MM, MAX_OFFSET_MM, MAX_SHIFT_MM, MIN_OFFSET_MM, Placement, placed_positions,
+    DEFAULT_OFFSET_MM, MAX_OFFSET_MM, MAX_SHIFT_MM, MIN_OFFSET_MM, Placement,
+    placed_lifted_positions, placed_positions,
 };
 pub use print::{
     ImageSnapshot, ImageUsage, LOGO_POSITION_RANGE, LOGO_WIDTH_RANGE, Logo, LogoSnapshot,
@@ -931,6 +932,13 @@ mod tests {
                 json!({ "type": "addInternalLine", "piece": 1, "points": [{ "x": 1.0, "y": 2.0 }, { "x": 3.0, "y": 4.0 }] }),
             ),
             (
+                Command::SetFoldAngle {
+                    lines: vec![InternalLineId(7)],
+                    angle: -90.0,
+                },
+                json!({ "type": "setFoldAngle", "lines": [7], "angle": -90.0 }),
+            ),
+            (
                 Command::DeleteInternalLines {
                     lines: vec![InternalLineId(7)],
                 },
@@ -1299,7 +1307,8 @@ mod tests {
                 "id": 5,
                 "points": [{ "id": 6, "x": 5.0, "y": 5.0 }, { "id": 7, "x": 5.0, "y": 25.0 }],
                 "segments": [{ "start": 6, "end": 7, "kind": "line", "ctrl1": null, "ctrl2": null, "length": 20.0 }],
-                "length": 20.0
+                "length": 20.0,
+                "foldAngle": 0.0
             }])
         );
         assert_eq!(

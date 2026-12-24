@@ -138,6 +138,24 @@ pub fn placed_positions(
     point.wrap(&pattern, &placement.wrap())
 }
 
+/// [`placed_positions`] of a piece that starts folded (v2 ticket 23): `lifted` are its vertices
+/// after the folds, each a pattern point and its height (mm) over the pattern toward its right
+/// side as drawn. They are placed about the center of `positions`, the flat vertices, so the part
+/// that the folds do not move stays where it was.
+pub fn placed_lifted_positions(
+    positions: &[Point],
+    lifted: &[(Point, f64)],
+    placement: &Placement,
+    point: &ArrangementPoint,
+) -> Vec<Vec3> {
+    let pattern: Vec<DVec2> = positions.iter().map(|p| DVec2::new(p.x, p.y)).collect();
+    let lifted: Vec<(DVec2, f64)> = lifted
+        .iter()
+        .map(|&(p, height)| (DVec2::new(p.x, p.y), height))
+        .collect();
+    point.wrap_lifted(&pattern, &lifted, &placement.wrap())
+}
+
 impl Project {
     /// The placement commands. Returns the label of the undo step, or `None` if nothing changed.
     pub(crate) fn apply_placement(

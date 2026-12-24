@@ -23,8 +23,10 @@ export interface PatternVariant {
   notches: [number, number, number, number, number][];
   /** The grainline [x0, y0, x1, y1]. */
   grain: [number, number, number, number];
-  /** Lines inside the piece (internal lines, the fold lines of pleats). */
+  /** Lines inside the piece (internal lines with no fold angle, the fold lines of pleats). */
   lines: number[][];
+  /** Internal lines with a fold angle: degrees, -180 to 180, positive toward the right side. */
+  folds: { points: number[]; angle: number }[];
   /** Button (and buttonhole) places: [x, y, diameter], mm. */
   buttons: [number, number, number][];
 }

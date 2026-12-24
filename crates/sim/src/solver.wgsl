@@ -183,6 +183,19 @@ const NO_SEAM: u32 = 0xffffffffu;
 // cloth's contacts. gpu.rs `ClothPipelines` makes them twice, with true and false: without it,
 // the contact code was in the pipelines of a cloth that does not collide, and SwiftShader ran it.
 override COLLIDE: bool = true;
+// The cloth has creases or layer contacts (v2 ticket 23): `solve` and `element_energy` run their
+// code (fold.rs). False by default: a cloth without them runs the same kernels as before.
+override FOLDS: bool = false;
+// fold.rs `REACH`: beyond this many radians from the fold angle a crease's force stops growing.
+const FOLD_REACH: f32 = 0.5;
+// fold.rs `SLIDE`: how far beside its point a layer contact still acts, m.
+const FOLD_SLIDE: f32 = 0.015;
+// fold.rs `HOLD` and `HOLD_REACH`: the soft pull that keeps pressed layers together.
+const FOLD_HOLD: f32 = 5.0e-5;
+const FOLD_HOLD_REACH: f32 = 0.003;
+const HALF_PI: f32 = 1.5707963267948966;
+const PI: f32 = 3.141592653589793;
+const TAU: f32 = 6.283185307179586;
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var<uniform> range: Range;
@@ -476,6 +489,196 @@ struct Block {
     hessian: mat3x3<f32>,
 }
 
+// Folds (v2 ticket 23; fold.rs): a hinge with w.w < 0 is a crease (w.z == 0: the edge x0 x1 and
+// the opposite vertices x2 x3; w.x the fold angle, w.y the stiffness) or a layer contact (the
+// vertex x0 over the triangle x1 x2 x3; w.xy the triangle's weights, w.z the side times the least
+// distance, -w.w the stiffness).
+
+// fold.rs `angle`: atan2(s, c) by a polynomial.
+fn fold_angle_of(s: f32, c: f32) -> f32 {
+    let a = abs(s);
+    let b = abs(c);
+    let large = max(a, b);
+    if !(large > 0.0) {
+        return 0.0;
+    }
+    let z = min(a, b) / large;
+    let z2 = z * z;
+    var r = z
+        * (0.999866
+            + z2 * (-0.3302995 + z2 * (0.180141 + z2 * (-0.085133 + z2 * 0.0208351))));
+    if a > b {
+        r = HALF_PI - r;
+    }
+    if c < 0.0 {
+        r = PI - r;
+    }
+    if s < 0.0 {
+        r = -r;
+    }
+    return r;
+}
+
+// fold.rs `fold_angle` and `crease_error`.
+fn crease_error(rest: f32, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>, x3: vec3<f32>) -> f32 {
+    let e = x1 - x0;
+    let len = sqrt(dot(e, e));
+    var phi = 0.0;
+    if len > 1.0e-9 {
+        let n0 = cross3(e, x2 - x0);
+        let n1 = cross3(x3 - x0, e);
+        phi = fold_angle_of(-dot(cross3(n0, n1), e) / len, dot(n0, n1));
+    }
+    if rest > 0.0 && phi < -HALF_PI {
+        phi += TAU;
+    }
+    if rest < 0.0 && phi > HALF_PI {
+        phi -= TAU;
+    }
+    return phi - rest;
+}
+
+// fold.rs `Depth`: the triangle's normal toward the vertex's side, the depth (negative: farther),
+// the part of the vertex from its point that lies along the plane, and twice the triangle's area
+// (0: the vertex is not over its point).
+struct Depth {
+    normal: vec3<f32>,
+    depth: f32,
+    beside: vec3<f32>,
+    area: f32,
+}
+
+// fold.rs `contact_depth`.
+fn contact_depth(hinge: Hinge, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>, x3: vec3<f32>) -> Depth {
+    var out: Depth;
+    var n = cross3(x2 - x1, x3 - x1);
+    let area = sqrt(dot(n, n));
+    if !(area > 1.0e-12) {
+        return out;
+    }
+    n = n * (1.0 / area);
+    let q = x1 + (x2 - x1) * hinge.w.x + (x3 - x1) * hinge.w.y;
+    var side = 1.0;
+    if hinge.w.z < 0.0 {
+        side = -1.0;
+    }
+    let apart = x0 - q;
+    let along = dot(n, apart);
+    let beside = apart - n * along;
+    if dot(beside, beside) > min(FOLD_SLIDE * FOLD_SLIDE, area) {
+        return out;
+    }
+    let depth = abs(hinge.w.z) - along * side;
+    return Depth(n * side, depth, beside, area);
+}
+
+// fold.rs `contact_law`: x the stiffness, y how far the force grows, z the depth within that.
+fn contact_law(hinge: Hinge, depth: f32) -> vec3<f32> {
+    var k = -hinge.w.w * FOLD_HOLD;
+    var reach = FOLD_HOLD_REACH;
+    if depth > 0.0 {
+        k = -hinge.w.w;
+        reach = 2.0 * abs(hinge.w.z);
+    }
+    return vec3<f32>(k, reach, clamp(depth, -reach, reach));
+}
+
+// fold.rs `energy`.
+fn fold_energy(hinge: Hinge, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>, x3: vec3<f32>) -> f32 {
+    var k = 0.0;
+    var error = 0.0;
+    var reach = 0.0;
+    if hinge.w.z == 0.0 {
+        k = hinge.w.y;
+        error = abs(crease_error(hinge.w.x, x0, x1, x2, x3));
+        reach = FOLD_REACH;
+    } else {
+        let c = contact_depth(hinge, x0, x1, x2, x3);
+        if !(c.area > 0.0) {
+            return 0.0;
+        }
+        let law = contact_law(hinge, c.depth);
+        k = law.x;
+        error = abs(c.depth);
+        reach = law.y;
+    }
+    if error <= reach {
+        return 0.5 * k * error * error;
+    }
+    return k * reach * (error - 0.5 * reach);
+}
+
+// fold.rs `force`.
+fn fold_block(hinge: Hinge, corner: u32) -> Block {
+    var out: Block;
+    let x0 = positions[hinge.v.x].xyz;
+    let x1 = positions[hinge.v.y].xyz;
+    let x2 = positions[hinge.v.z].xyz;
+    let x3 = positions[hinge.v.w].xyz;
+    if hinge.w.z != 0.0 {
+        let c = contact_depth(hinge, x0, x1, x2, x3);
+        if !(c.area > 0.0) {
+            return out;
+        }
+        let law = contact_law(hinge, c.depth);
+        let k = law.x;
+        // fold.rs `contact_slopes`.
+        var side = 1.0;
+        if hinge.w.z < 0.0 {
+            side = -1.0;
+        }
+        let t = c.beside * (side / c.area);
+        let s0 = c.normal;
+        let s1 = cross3(x2 - x3, t) - c.normal * (1.0 - hinge.w.x - hinge.w.y);
+        let s2 = cross3(x3 - x1, t) - c.normal * hinge.w.x;
+        let s3 = cross3(x1 - x2, t) - c.normal * hinge.w.y;
+        let sizes = vec4<f32>(sqrt(dot(s0, s0)), sqrt(dot(s1, s1)), sqrt(dot(s2, s2)), sqrt(dot(s3, s3)));
+        var g = s3;
+        var size = sizes.w;
+        if corner == 0u {
+            g = s0;
+            size = sizes.x;
+        } else if corner == 1u {
+            g = s1;
+            size = sizes.y;
+        } else if corner == 2u {
+            g = s2;
+            size = sizes.z;
+        }
+        if !(size > 0.0) {
+            return out;
+        }
+        out.gradient = g * -(k * law.z);
+        let sum = sizes.x + sizes.y + sizes.z + sizes.w;
+        out.hessian = outer(g, g * (k * sum / size));
+        return out;
+    }
+    let e = x1 - x0;
+    let len = sqrt(dot(e, e));
+    let n0 = cross3(e, x2 - x0);
+    let n1 = cross3(x3 - x0, e);
+    let nn0 = dot(n0, n0);
+    let nn1 = dot(n1, n1);
+    if !(len > 1.0e-9 && nn0 > 1.0e-20 && nn1 > 1.0e-20) {
+        return out;
+    }
+    let a = n0 * (1.0 / nn0);
+    let b = n1 * (1.0 / nn1);
+    var g = b * len;
+    if corner == 0u {
+        g = a * (dot(x2 - x1, e) / len) + b * (dot(x3 - x1, e) / len);
+    } else if corner == 1u {
+        g = a * (-dot(x2 - x0, e) / len) + b * (-dot(x3 - x0, e) / len);
+    } else if corner == 2u {
+        g = a * len;
+    }
+    let k = hinge.w.y;
+    let error = clamp(crease_error(hinge.w.x, x0, x1, x2, x3), -FOLD_REACH, FOLD_REACH);
+    out.gradient = g * (k * error);
+    out.hessian = outer(g, g * k);
+    return out;
+}
+
 // drag.rs `DragPoint::force`: xyz the spring's force on the vertex at x, w the stiffness of its
 // block.
 fn drag_spring(point: DragPoint, x: vec3<f32>) -> vec4<f32> {
@@ -591,6 +794,12 @@ fn solve(@builtin(global_invocation_id) id: vec3<u32>) {
         } else if kind == KIND_HINGE {
             // Bending (ticket 32): energy.rs `hinge_force`, ½ S² tan²(θ / 2).
             let hinge = hinges[element];
+            if FOLDS && hinge.w.w < 0.0 {
+                let block = fold_block(hinge, corner);
+                force -= block.gradient;
+                hessian += block.hessian;
+                continue;
+            }
             let x3 = positions[hinge.v.w].xyz;
             let s = (positions[hinge.v.x].xyz - x3) * hinge.w.x + (positions[hinge.v.y].xyz - x3) * hinge.w.y
                 + (positions[hinge.v.z].xyz - x3) * hinge.w.z;
@@ -793,6 +1002,13 @@ fn element_energy(@builtin(global_invocation_id) id: vec3<u32>) {
     let k = n - params.triangles;
     if k < params.hinges {
         let hinge = hinges[k];
+        if FOLDS && hinge.w.w < 0.0 {
+            changes[e] = fold_energy(hinge, positions[hinge.v.x].xyz, positions[hinge.v.y].xyz,
+                    positions[hinge.v.z].xyz, positions[hinge.v.w].xyz)
+                - fold_energy(hinge, slots[hinge.v.x].previous.xyz, slots[hinge.v.y].previous.xyz,
+                    slots[hinge.v.z].previous.xyz, slots[hinge.v.w].previous.xyz);
+            return;
+        }
         changes[e] = hinge_energy(hinge, positions[hinge.v.x].xyz, positions[hinge.v.y].xyz,
                 positions[hinge.v.z].xyz, positions[hinge.v.w].xyz)
             - hinge_energy(hinge, slots[hinge.v.x].previous.xyz, slots[hinge.v.y].previous.xyz,
@@ -979,6 +1195,25 @@ fn sew(@builtin(global_invocation_id) id: vec3<u32>) {
 // ---------------------------------------------------------------------------------------------
 // Normals for drawing: the area-weighted sum of the face normals around each vertex (gather).
 
+fn unit_or_z(n: vec3<f32>) -> vec3<f32> {
+    let length_squared = dot(n, n);
+    if length_squared > 0.0 {
+        return n * inverseSqrt(length_squared);
+    }
+    return vec3<f32>(0.0, 0.0, 1.0);
+}
+
+// A unit vector in one f32: octahedral, 12 bits a side, a whole number from 1 to 2^24 (0 is none).
+// viewport.wgsl reads it back.
+fn pack_normal(n: vec3<f32>) -> f32 {
+    var p = n.xy / (abs(n.x) + abs(n.y) + abs(n.z));
+    if n.z < 0.0 {
+        p = (1.0 - abs(p.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+    }
+    let q = floor(clamp(p * 0.5 + 0.5, vec2<f32>(0.0), vec2<f32>(1.0)) * 4095.0 + 0.5);
+    return q.x * 4096.0 + q.y + 1.0;
+}
+
 @compute @workgroup_size(WORKGROUP)
 fn vertex_normals(@builtin(global_invocation_id) id: vec3<u32>) {
     let i = id.x;
@@ -988,6 +1223,45 @@ fn vertex_normals(@builtin(global_invocation_id) id: vec3<u32>) {
     var n = vec3<f32>(0.0);
     let first = adjacency[i];
     let last = adjacency[i + 1u];
+    // A vertex on a fold line has a normal for each side of it (v2 ticket 23,
+    // ClothSetup::crease_normals): the first in xyz, the second packed in w.
+    if FOLDS {
+        var crease = false;
+        for (var e = first; e < last; e++) {
+            let entry = adjacency[e];
+            if (entry >> 30u) == KIND_HINGE && ((entry >> 28u) & 3u) < 2u {
+                let w = hinges[entry & ELEMENT_MASK].w;
+                if w.w < 0.0 && w.z == 0.0 {
+                    crease = true;
+                }
+            }
+        }
+        if crease {
+            var side_a = vec3<f32>(0.0);
+            var side_b = vec3<f32>(0.0);
+            for (var e = first; e < last; e++) {
+                let entry = adjacency[e];
+                if (entry >> 30u) == KIND_TRIANGLE {
+                    let t = triangles[entry & ELEMENT_MASK];
+                    let x0 = positions[t.v.x].xyz;
+                    let face = cross(positions[t.v.y].xyz - x0, positions[t.v.z].xyz - x0);
+                    if ((t.v.w >> ((entry >> 28u) & 3u)) & 1u) == 1u {
+                        side_b += face;
+                    } else {
+                        side_a += face;
+                    }
+                }
+            }
+            if dot(side_a, side_a) == 0.0 {
+                side_a = side_b;
+            }
+            if dot(side_b, side_b) == 0.0 {
+                side_b = side_a;
+            }
+            normals[i] = vec4<f32>(unit_or_z(side_a), pack_normal(unit_or_z(side_b)));
+            return;
+        }
+    }
     for (var e = first; e < last; e++) {
         let entry = adjacency[e];
         if (entry >> 30u) == KIND_TRIANGLE {

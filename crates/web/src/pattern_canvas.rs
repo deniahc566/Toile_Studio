@@ -235,6 +235,7 @@ impl PatternCanvas {
                     crate::pattern_sew::draw_seam_bands(strokes, &engine);
                 }
                 crate::pattern_fold::draw_fold_lines(strokes, &engine, fold_dash);
+                crate::pattern_fold::draw_fold_angles(strokes, &engine, fold_dash);
                 crate::pattern_darts::draw_darts(strokes, &engine, darts, fold_dash);
                 match highlight {
                     Some(highlight) => {

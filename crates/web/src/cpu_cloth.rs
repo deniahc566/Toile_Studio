@@ -22,7 +22,7 @@ use toile_avatar::scene::smooth_normals;
 use toile_render::{CpuMesh, MeshBuffers};
 use toile_sim::gpu::Motion;
 use toile_sim::strain::SlotStrains;
-use toile_sim::{Body, ClothSetup, ClothState, Drag, SimParams};
+use toile_sim::{Body, ClothSetup, ClothState, CreaseNormals, Drag, SimParams};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -320,6 +320,8 @@ pub(crate) struct CpuCloth {
     /// The corners of the setup's triangles (the mesh's indices, and the normals of a reset).
     indices: Vec<u32>,
     mesh: CpuMesh,
+    /// The slots on fold lines, which are written with a normal for each side (v2 ticket 23).
+    creases: CreaseNormals,
     /// The positions changed since they were written to the mesh.
     unwritten: bool,
     /// They changed since the fit map's strains were made.
@@ -358,7 +360,10 @@ impl CpuCloth {
             &normals,
             &indices,
         );
-        Self {
+        // With folds, the frame is written again, with their normals.
+        let creases = CreaseNormals::new(&setup);
+        let unwritten = !creases.is_empty();
+        let mut cloth = Self {
             link,
             setup,
             params,
@@ -368,10 +373,13 @@ impl CpuCloth {
             normals,
             indices,
             mesh,
-            unwritten: false,
+            creases,
+            unwritten,
             strained: true,
             fit: None,
-        }
+        };
+        cloth.write(&gpu.queue);
+        cloth
     }
 
     pub(crate) fn setup(&self) -> &ClothSetup {
@@ -481,8 +489,17 @@ impl CpuCloth {
     /// Writes the last positions into the mesh, if they are not there yet.
     pub(crate) fn write(&mut self, queue: &wgpu::Queue) {
         if self.unwritten {
-            self.mesh
-                .set_vertices(queue, bytemuck::cast_slice(&self.positions), &self.normals);
+            let creased: Vec<(u32, [f32; 4])> = self
+                .creases
+                .at(&self.setup, &self.positions)
+                .map(|(slot, [a, b])| (slot, [a.x, a.y, a.z, toile_sim::pack_normal(b)]))
+                .collect();
+            self.mesh.set_vertices_with(
+                queue,
+                bytemuck::cast_slice(&self.positions),
+                &self.normals,
+                &creased,
+            );
             self.unwritten = false;
         }
     }

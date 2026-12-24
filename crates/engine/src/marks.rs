@@ -36,6 +36,8 @@ pub struct InternalLineSnapshot {
     pub segments: Vec<SegmentSnapshot>,
     /// The arc length, mm.
     pub length: f64,
+    /// Degrees, -180 to 180: positive folds toward the right side of the cloth; 0 is flat.
+    pub fold_angle: f64,
 }
 
 /// One notch: its segment and fraction (what the file keeps), and where it is.
@@ -134,6 +136,17 @@ impl Project {
                     "undo.deleteInternalLine",
                     "undo.deleteInternalLines",
                 )))
+            }
+            Command::SetFoldAngle { lines, angle } => {
+                let groups = group(&lines, |id| {
+                    self.position(|p| p.internal_line(id).is_some())
+                        .ok_or(CommandError::InternalLineNotFound(id))
+                })?;
+                let mut changed = false;
+                for (index, ids) in &groups {
+                    changed |= self.change(*index, |p| p.set_fold_angle(ids, angle))?;
+                }
+                Ok(changed.then_some("undo.changeFoldAngle"))
             }
             Command::AddNotch { segment, fraction } => {
                 let index = self
@@ -265,6 +278,7 @@ pub(crate) fn line_snapshots(piece: &Piece) -> Vec<InternalLineSnapshot> {
                 points,
                 length: segments.iter().map(|s| s.length).sum(),
                 segments,
+                fold_angle: line.fold_angle(),
             }
         })
         .collect()
@@ -1438,5 +1452,53 @@ mod tests {
         copy.load(&before).unwrap();
         assert_eq!(copy.seams(), engine.seams());
         assert_eq!(model(&copy), model(&engine));
+    }
+
+    /// v2 ticket 23: the fold angle of internal lines, one undo step for all of them.
+    #[test]
+    fn a_fold_angle_is_set_on_lines_in_one_undo_step() {
+        let (mut engine, id, _) = engine();
+        let first = add_line(&mut engine, id, &[p(20.0, 20.0), p(180.0, 20.0)]);
+        let second = add_line(&mut engine, id, &[p(20.0, 60.0), p(180.0, 60.0)]);
+        let set = |lines: &[InternalLineId], angle: f64| Command::SetFoldAngle {
+            lines: lines.to_vec(),
+            angle,
+        };
+        let snapshot = apply_and_check_undo(
+            &mut engine,
+            set(&[first, second], -90.0),
+            "undo.changeFoldAngle",
+        );
+        let lines = &snapshot.project.as_ref().unwrap().pieces[0].internal_lines;
+        assert_eq!(
+            lines.iter().map(|l| l.fold_angle).collect::<Vec<_>>(),
+            [-90.0, -90.0]
+        );
+        // The same angle again changes nothing.
+        let revision = engine.revision();
+        engine.apply(set(&[first], -90.0)).unwrap();
+        assert_eq!(engine.revision(), revision);
+        // From -180 to 180 degrees only; a refused command changes nothing.
+        for angle in [180.5, -181.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(
+                engine.apply(set(&[first], angle)).unwrap_err(),
+                CommandError::AngleNotValid
+            );
+        }
+        assert_eq!(engine.revision(), revision);
+        assert_eq!(
+            engine.apply(set(&[InternalLineId(999)], 45.0)).unwrap_err(),
+            CommandError::InternalLineNotFound(InternalLineId(999))
+        );
+        // A copy of the piece keeps the angle.
+        let mut ids = engine.ids.clone();
+        let (copy, _) = piece(&engine, id).copy_with_new_ids(&mut ids);
+        assert_eq!(
+            copy.internal_lines()
+                .iter()
+                .map(|l| l.fold_angle())
+                .collect::<Vec<_>>(),
+            [-90.0, -90.0]
+        );
     }
 }

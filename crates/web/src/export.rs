@@ -35,17 +35,27 @@ use std::collections::HashMap;
 use js_sys::{Promise, Uint8Array};
 use toile_avatar::glb::AssetInfo;
 use toile_avatar::scene::{
-    Material, SceneImage, SceneMesh, TextureRef, smooth_normals, srgb_to_linear, write_scene,
+    Material, SceneImage, SceneMesh, TextureRef, split_normals, srgb_to_linear, write_scene,
 };
 use toile_engine::fabric::color_bytes;
 use toile_engine::{DEFAULT_PRESET, Mirror, PieceId, preset};
 use toile_render::TrimSource;
 use toile_render::look::{FabricLook, Stitching, TextureMap};
 use toile_render::trim::TrimRun;
+use toile_sim::ClothSetup;
 use wasm_bindgen::prelude::*;
 
 use crate::ViewportCanvas;
 use crate::trims::{PieceGeometry, batches as trim_batches};
+
+/// The edges of `setup`'s fold lines that are in a piece, with the piece's vertex numbers
+/// (`local`: the vertex of each of its slots).
+pub(crate) fn local_creases(setup: &ClothSetup, local: &HashMap<u32, u32>) -> Vec<[u32; 2]> {
+    setup
+        .crease_edges()
+        .filter_map(|[a, b]| Some([*local.get(&a)?, *local.get(&b)?]))
+        .collect()
+}
 
 /// One piece to write: its first data, before the positions are known.
 struct Part {
@@ -61,6 +71,8 @@ struct Part {
     /// The fold line that mirrors its UV (`look::uv_mirror`), or `None`.
     mirror: Option<Mirror>,
     indices: Vec<u32>,
+    /// The edges of the mesh that are fold lines in the cloth (v2 ticket 23).
+    creases: Vec<[u32; 2]>,
     /// Where the positions come from.
     source: Source,
     /// The look of its fabric, its print and its logos (v2 ticket 11).
@@ -139,6 +151,7 @@ impl ViewportCanvas {
         for piece in engine.pieces() {
             let id = piece.id();
             let in_cloth = setup.and_then(|s| s.pieces.iter().find(|p| p.piece == id));
+            let mut creases = Vec::new();
             let (source, pattern, indices) = if let (Some(setup), Some(slots)) = (setup, in_cloth) {
                 let mut local = HashMap::new();
                 for (vertex, &slot) in slots.slots.iter().enumerate() {
@@ -155,6 +168,7 @@ impl ViewportCanvas {
                     .iter()
                     .map(|&s| setup.pattern[s as usize])
                     .collect();
+                creases = local_creases(setup, &local);
                 (Source::Slots(slots.slots.clone()), pattern, indices)
             } else {
                 let Some((positions, mesh)) = self.placed_positions_of(piece, &meshes.cache) else {
@@ -184,6 +198,7 @@ impl ViewportCanvas {
                 weft: [grain.weft().x, grain.weft().y],
                 mirror: crate::look::uv_mirror(piece),
                 indices,
+                creases,
                 source,
                 look,
                 print,
@@ -440,14 +455,21 @@ fn build_glb(
             blend: false,
         });
         let piece_material = materials.len() - 1;
-        let normals = smooth_normals(&positions, &part.indices);
+        // A vertex on a fold line is written once for each side, with its normal (v2 ticket 23);
+        // the trims below are placed on the mesh without the copies.
+        let split = split_normals(&positions, &part.indices, &part.creases);
+        let (mut positions, mut uvs4) = (positions, uvs4);
+        let vertices = positions.len();
+        split.extend(&mut positions);
+        split.extend(&mut uvs4);
+        let normals = split.normals;
         let mut logos = Vec::new();
         for (n, map) in part.logos.iter().enumerate() {
             let Some(image) = image_index(map) else {
                 continue;
             };
             let (vertices, indices) =
-                logo_mesh(&positions, &normals, &uvs4, &part.indices, map, 0.0005);
+                logo_mesh(&positions, &normals, &uvs4, &split.indices, map, 0.0005);
             if indices.is_empty() {
                 continue;
             }
@@ -481,7 +503,7 @@ fn build_glb(
             &part.name,
             &part.runs,
             &part.stitching,
-            &positions,
+            &positions[..vertices],
             &part.pattern,
             &part.indices,
             part.flip,
@@ -492,7 +514,7 @@ fn build_glb(
             uvs: Some(uvs4.iter().map(|uv| [uv[0], uv[1]]).collect()),
             normals,
             positions,
-            indices: part.indices,
+            indices: split.indices,
             material: piece_material,
         });
         meshes.append(&mut logos);
