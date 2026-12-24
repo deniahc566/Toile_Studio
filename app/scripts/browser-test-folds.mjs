@@ -6,7 +6,7 @@
 // without WebGPU the same, and the screenshots (a WebGPU canvas is not in them).
 import assert from 'node:assert/strict';
 import { openProjectFile, projectFile } from './node-engine.mjs';
-import { chooseSetting, setTheme, showInspector } from './browser-test-window.mjs';
+import { chooseSetting, hideInspector, setTheme, showInspector } from './browser-test-window.mjs';
 
 const CANVAS_3D = 'canvas[aria-label="3D view canvas"]';
 
@@ -25,7 +25,7 @@ const hemFile = () =>
   });
 
 export async function foldAngleChecks(h) {
-  const { check, openDrawing, openPlain, waitForStatus, afterFrames, canvasInfo, pageXY, shot, axe, undoLabel, waitForCanvasData } = h;
+  const { check, openDrawing, openPlain, tapWith, waitForStatus, afterFrames, canvasInfo, pageXY, shot, axe, undoLabel, waitForCanvasData } = h;
 
   async function openHem() {
     const opened = await openDrawing({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
@@ -153,7 +153,7 @@ export async function foldAngleChecks(h) {
     await context.close();
   });
 
-  await check('fold angle (v2 ticket 23): the inspector at a narrow touch window', async () => {
+  await check('fold angle (v2 ticket 23): the inspector at a narrow touch window, the line picked by a finger and by the Pencil', async () => {
     const { context, page, problems } = await openDrawing({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2, hasTouch: true });
     await openProjectFile(page, await hemFile(), 'hem.toile');
     await waitForStatus(page, '1 piece');
@@ -167,6 +167,14 @@ export async function foldAngleChecks(h) {
     await page.keyboard.press('Enter');
     await axe(page, 'the fold angle, narrow and touch');
     await shot(page, 'fold-angle-narrow');
+    // The Pencil selects the line too.
+    await hideInspector(page);
+    await page.locator('canvas').first().focus();
+    await page.keyboard.press('Escape');
+    await field.waitFor({ state: 'detached' });
+    await tapWith(page, 'pen', 7, pageXY(await canvasInfo(page), [-110, 100]));
+    await showInspector(page);
+    assert.equal(await field.inputValue(), '45.0');
     assert.deepEqual(problems, []);
     await context.close();
   });

@@ -26,6 +26,7 @@ const SLOW = [
   ['Male body (v2 ticket 16)', 175],
   ['File > Open sample, Simulate', 175],
   ['The darted bodice (ticket 47)', 175],
+  ['fold angle (v2 ticket 23): a hem folded flat', 180],
   ['the sample bodice simulates to rest on a larger avatar', 155],
   ['Handles on the garment (v2 ticket 08)', 140],
   ['v2 ticket 17: the frame time', 130],
