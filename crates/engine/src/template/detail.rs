@@ -206,7 +206,7 @@ pub struct Detail {
     /// The keys of the cut pieces it adds, in order.
     pub piece_keys: Vec<String>,
     /// False (`"offered": false`): not in the Details list yet. A design that has it keeps it
-    /// (v2 ticket 21: the folded collars do not look right on the avatar).
+    /// (the pleats of v2 ticket 18).
     pub offered: bool,
     json: Map<String, Value>,
 }
@@ -450,6 +450,23 @@ impl Detail {
             );
         }
         keys
+    }
+
+    /// The "worn" object of the cut piece `key` if it is worn round the neck (v2 ticket 21,
+    /// [`crate::Engine::worn`]), in any variant of the detail.
+    pub(crate) fn worn(&self, key: &str) -> Option<&Value> {
+        [None, Some("open"), Some("closed")]
+            .into_iter()
+            .flat_map(|variant| self.list_of(variant, "pieces"))
+            .filter(|piece| {
+                let is_key = |p: &Value| p.get("key").and_then(Value::as_str) == Some(key);
+                is_key(piece)
+                    || piece
+                        .get("copies")
+                        .and_then(Value::as_array)
+                        .is_some_and(|copies| copies.iter().any(is_key))
+            })
+            .find_map(|piece| piece.get("worn"))
     }
 
     fn list(&self, field: &str) -> &[Value] {

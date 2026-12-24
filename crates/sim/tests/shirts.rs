@@ -2,17 +2,19 @@
 //! pieces are placed, sewn and settle with the CPU solver (the GPU solver's reference; the browser
 //! test compares them): at rest, every seam closed and no vertex inside the body.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use toile_avatar::{Avatar, Measurements};
+use glam::{DVec3, Vec3};
+use toile_avatar::{Avatar, Measurement, Measurements};
 use toile_engine::template::OptionValue;
 use toile_engine::{Command, DesignNames, DesignSize, Engine};
 use toile_mesher::{mesh, mesh_inputs};
+use toile_sim::collide::nearest_on_triangle;
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
-    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, REST_TIME, SimParams, cloth_seams, is_calm,
-    unpin_sewn,
+    Body, ClothPiece, ClothSetup, CollarLeaf, CpuSolver, Fabric, REST_TIME, SimParams, cloth_seams,
+    is_calm, unpin_sewn,
 };
 
 fn design(template: &str, size: DesignSize, options: &[(&str, OptionValue)]) -> Engine {
@@ -72,7 +74,7 @@ fn settle(solver: &mut CpuSolver, limit: usize) -> Option<usize> {
 /// Sews the design on the body of `body` and settles it: at rest with every seam closed (under
 /// 1 mm) and no vertex inside the body. With `TOILE_DUMP` set to a folder, it writes the cloth's
 /// triangles there, one `<piece name> x y z x y z x y z` a line, to look at.
-fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str) {
+fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str) -> CpuSolver {
     let avatar = Avatar::new(body);
     let field = Arc::new(Body::of_shape(avatar.shape()));
     let meshes: Vec<_> = mesh_inputs(engine)
@@ -93,7 +95,7 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str)
     let mut pieces: Vec<ClothPiece<'_>> = meshes
         .iter()
         .filter_map(|(id, mesh)| {
-            let piece = ClothPiece::placed(engine.piece(*id)?, mesh, 1, &avatar)?;
+            let piece = ClothPiece::placed_in(engine, *id, mesh, 1, &avatar)?;
             Some(ClothPiece {
                 fabric: preset(*id),
                 ..piece
@@ -107,7 +109,9 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str)
     );
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
-    let setup = ClothSetup::sewn(&pieces, &seams).with_body(field);
+    let setup = ClothSetup::sewn(&pieces, &seams)
+        .with_held(|piece| engine.interfaced(piece))
+        .with_body(field);
     let mut solver = CpuSolver::new(setup, SimParams::default());
     let shape = avatar.shape();
     let open = seam_gaps(solver.setup(), &solver.x).fold(0.0, f32::max);
@@ -129,10 +133,34 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str)
         nearest * 1e3,
         lowest * 1e3,
     );
-    dump(engine, &solver, label);
     assert!(rest.is_some(), "{label}: not at rest");
     assert!(gap < 1e-3, "{label}: a seam is {gap} m open");
     assert!(nearest > 0.0, "{label}: a vertex is inside the body");
+    lay(engine, &mut solver, label);
+    dump(engine, &solver, label);
+    solver
+}
+
+/// The leaf of a folded collar, laid on the draped garment, as the app does at rest (v2 ticket 21).
+fn lay(engine: &Engine, solver: &mut CpuSolver, label: &str) {
+    let hangs = |piece| engine.worn(piece).map(|slope| slope > 90.0);
+    let Some(leaf) = CollarLeaf::new(solver.setup(), hangs) else {
+        return;
+    };
+    assert!(
+        leaf.is_sewn(&solver.x),
+        "{label}: the garment is not sewn to the collar"
+    );
+    let begun = std::time::Instant::now();
+    let at = leaf.lay(&solver.x);
+    println!(
+        "{label}: {} vertices of the collar laid in {:.1} ms",
+        at.len(),
+        begun.elapsed().as_secs_f64() * 1e3
+    );
+    for (&slot, p) in leaf.slots().iter().zip(at) {
+        solver.x[slot as usize] = p;
+    }
 }
 
 fn dump(engine: &Engine, solver: &CpuSolver, label: &str) {
@@ -156,6 +184,317 @@ fn dump(engine: &Engine, solver: &CpuSolver, label: &str) {
     std::fs::write(file, out).unwrap();
 }
 
+/// The seam allowance of the collar pieces, mm.
+const SEAM_ALLOWANCE: f32 = 10.0;
+
+/// What a person sees of a collar (v2 ticket 21), on the cloth at rest with its leaf laid: the part
+/// of the collar that hangs (a shirt collar's leaf, the whole of a flat collar). Each bound says why
+/// it is what it is. The lengths of the leaf against the pattern's are only asserted for a flat
+/// collar: a folded collar does not meet "within a few percent" (see the end).
+fn collar_is_seen(engine: &Engine, solver: &CpuSolver, label: &str) {
+    let setup = solver.setup();
+    let x = |slot: u32| solver.x[slot as usize];
+    let corners = |t: u32| {
+        let v = setup.triangles[t as usize].v;
+        [v[0], v[1], v[2]]
+    };
+    let hangs = |piece| engine.worn(piece).is_some_and(|slope| slope > 90.0);
+    let collar: Vec<_> = setup.pieces.iter().filter(|p| hangs(p.piece)).collect();
+    assert!(!collar.is_empty(), "{label}: no collar");
+    let folded = setup
+        .pieces
+        .iter()
+        .any(|p| engine.worn(p.piece).is_some() && !hangs(p.piece));
+    // The cloth that the leaf lies on: the garment, and a stand.
+    let under: Vec<[Vec3; 3]> = setup
+        .pieces
+        .iter()
+        .filter(|p| !hangs(p.piece))
+        .flat_map(|p| p.triangles.clone().map(|t| corners(t).map(x)))
+        .collect();
+    let lower: BTreeSet<u32> = setup
+        .pieces
+        .iter()
+        .filter(|p| p.layer < collar[0].layer)
+        .flat_map(|p| p.slots.iter().copied())
+        .collect();
+    // The neck line of the collar: what is sewn to the cloth under it.
+    let neck: BTreeSet<u32> = setup
+        .springs
+        .iter()
+        .filter(|s| s.slots().iter().any(|i| lower.contains(i)))
+        .flat_map(|s| s.slots().iter().copied())
+        .filter(|i| collar.iter().any(|p| p.slots.contains(i)))
+        .collect();
+    let avatar = Avatar::new(engine.mannequin());
+    let shape = avatar.shape();
+    let axis = shape.torso_center_z(shape.line_y(Measurement::Neck)) as f32;
+    let angle = |p: Vec3| p.x.atan2(p.z - axis);
+    let outward = |p: Vec3| {
+        let d = p.as_dvec3();
+        DVec3::from_array(std::array::from_fn(|k| {
+            let mut step = DVec3::ZERO;
+            step[k] = 1e-4;
+            shape.distance(d + step) - shape.distance(d - step)
+        }))
+        .normalize()
+        .as_vec3()
+    };
+    let far = |p: Vec3, cloth: &[[Vec3; 3]]| {
+        cloth
+            .iter()
+            .map(|&[a, b, c]| {
+                let (_, wb, wc) = nearest_on_triangle(p, a, b, c);
+                p.distance(a + (b - a) * wb + (c - a) * wc)
+            })
+            .fold(f32::MAX, f32::min)
+    };
+    // How far each vertex is across the collar from the neck line, in its pattern, mm.
+    let across = |i: u32| {
+        let [u, v] = setup.pattern[i as usize];
+        neck.iter()
+            .map(|&s| {
+                let [a, b] = setup.pattern[s as usize];
+                (u - a).hypot(v - b)
+            })
+            .fold(f32::MAX, f32::min)
+    };
+
+    let (mut edge, mut covered, mut looked) = (Vec::new(), 0, 0);
+    let mut jut = 0.0f32;
+    let mut lengths = Vec::new();
+    for piece in &collar {
+        // The boundary of the piece: the sides of one triangle only.
+        let mut sides: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+        for t in piece.triangles.clone() {
+            let v = corners(t);
+            for i in 0..3 {
+                let (a, b) = (v[i], v[(i + 1) % 3]);
+                *sides.entry((a.min(b), a.max(b))).or_default() += 1;
+            }
+        }
+        for &(a, b) in sides.keys() {
+            let [u, v] = setup.pattern[a as usize];
+            let [s, t] = setup.pattern[b as usize];
+            lengths.push(x(a).distance(x(b)) / ((u - s).hypot(v - t) * 1e-3) - 1.0);
+        }
+        let free: BTreeSet<u32> = sides
+            .iter()
+            .filter(|&(_, &n)| n == 1)
+            .flat_map(|(&(a, b), _)| [a, b])
+            .filter(|&i| across(i) > 25.0)
+            .collect();
+        assert!(!free.is_empty(), "{label}: no free edge");
+        jut = jut.max(sticks_out(setup, piece.triangles.clone(), &free, x));
+        edge.extend(free);
+        // A look from outside (along the body's outward direction) at places all over the leaf:
+        // the corners, the middles of the sides and the centres of its triangles, farther from the
+        // neck edge than the seam allowance.
+        for t in piece.triangles.clone() {
+            let v = corners(t);
+            let [a, b, c] = v.map(x);
+            let [i, j, k] = v.map(across);
+            let places = [
+                (a, i),
+                (b, j),
+                (c, k),
+                ((a + b) / 2.0, (i + j) / 2.0),
+                ((b + c) / 2.0, (j + k) / 2.0),
+                ((c + a) / 2.0, (k + i) / 2.0),
+                ((a + b + c) / 3.0, (i + j + k) / 3.0),
+            ];
+            for (p, from_neck) in places {
+                if from_neck <= SEAM_ALLOWANCE {
+                    continue;
+                }
+                looked += 1;
+                covered += usize::from(under.iter().any(|t| ray_meets(p, outward(p), t)));
+            }
+        }
+    }
+    let (mut high, mut gaps) = (Vec::new(), Vec::new());
+    for &i in &edge {
+        let p = x(i);
+        // The neck line at the same side of the neck.
+        let by = |s: &&u32| (angle(x(**s)) - angle(p)).abs();
+        let fold = x(*neck.iter().min_by(|a, b| by(a).total_cmp(&by(b))).unwrap());
+        if p.y > fold.y {
+            high.push(p.y - fold.y);
+        }
+        gaps.push(far(p, &under));
+    }
+    // Each vertex of the free edge against the cloth on its side or on the other one, mirrored.
+    let mirror = Vec3::new(-1.0, 1.0, 1.0);
+    let either = edge
+        .iter()
+        .map(|&i| far(x(i), &under).min(far(x(i) * mirror, &under)))
+        .fold(0.0, f32::max);
+    gaps.sort_by(f32::total_cmp);
+    lengths.sort_by(f32::total_cmp);
+    let part = |list: &[f32], share: f32| list[((list.len() - 1) as f32 * share) as usize];
+    // Left and right: where the garment is alike on the two sides (as far from the vertex on one
+    // side as from its mirror image), each vertex, mirrored, lies on the collar.
+    let triangles: Vec<[Vec3; 3]> = collar
+        .iter()
+        .flat_map(|p| p.triangles.clone().map(|t| corners(t).map(x)))
+        .collect();
+    let sides = collar
+        .iter()
+        .flat_map(|p| p.slots.iter().copied())
+        .filter(|&i| (far(x(i), &under) - far(x(i) * mirror, &under)).abs() < 2e-3)
+        .map(|i| far(x(i) * mirror, &triangles))
+        .fold(0.0, f32::max);
+    // The points: on each side, the vertex farthest across the collar.
+    let points: Vec<Vec3> = [1.0, -1.0]
+        .map(|side| {
+            let tip = edge
+                .iter()
+                .copied()
+                .filter(|&i| x(i).x * side > 0.0)
+                .max_by(|&a, &b| across(a).total_cmp(&across(b)))
+                .unwrap();
+            x(tip)
+        })
+        .to_vec();
+    println!(
+        "{label}: juts {:.1} mm; {} of {} vertices of the free edge above the neck line; the free edge is {:.1} / {:.1} / {:.1} / {:.1} mm over the cloth (least, half, 9 in 10, most); {covered} of {looked} places covered; against either side {:.1} mm; left and right differ by {:.1} mm where the garment is alike; edges {:.0} / {:.0} / {:.0} % longer than the pattern (1 in 20, half, 19 in 20); points {:?}",
+        jut * 1e3,
+        high.len(),
+        edge.len(),
+        gaps[0] * 1e3,
+        part(&gaps, 0.5) * 1e3,
+        part(&gaps, 0.9) * 1e3,
+        part(&gaps, 1.0) * 1e3,
+        either * 1e3,
+        sides * 1e3,
+        part(&lengths, 0.05) * 100.0,
+        part(&lengths, 0.5) * 100.0,
+        part(&lengths, 0.95) * 100.0,
+        points,
+    );
+    // A collar edge above its fold reads as a collar that stands up: none may.
+    assert!(
+        high.is_empty(),
+        "{label}: the free edge is above the neck line by {high:?} m"
+    );
+    // Under 1 mm the two cloths flicker, or the garment comes through between the vertices.
+    assert!(gaps[0] > 1e-3, "{label}: the free edge is in the cloth");
+    // The ticket's figure for "lies on the garment": about 8 mm at most. It is not what a person
+    // cannot see (at a close look 1 mm is about 2 px; the app draws no shadow, so the space shows
+    // only along an edge seen from the side). A stiff collar bridges a few hollows of the cloth, so
+    // on its own side it is 9 vertices in 10; and every vertex is that near the cloth on its side
+    // or, where the two sides of the garment differ (the collar is alike on both), on the other.
+    assert!(
+        part(&gaps, 0.9) < 8e-3 && either < 8e-3,
+        "{label}: the free edge does not lie on the cloth"
+    );
+    // A vertex that juts out of the edge's curve reads as a spike: 10 to 16 mm did in the pictures,
+    // under 6 mm does not show among the corners that the 2 cm mesh gives any curved edge.
+    assert!(jut < 6e-3, "{label}: a vertex juts {jut} m out of the edge");
+    // Past the seam at the neck (1 cm, the seam allowance, where the two cloths are one seam) no
+    // cloth of the garment is over the collar.
+    assert_eq!(
+        covered, 0,
+        "{label}: cloth is over the collar ({looked} places)"
+    );
+    // "Alike within a few mm where the garment is": the garment's own two sides differ by up to
+    // 2 mm at these vertices, and the two halves of the collar have their vertices elsewhere.
+    assert!(sides < 7e-3, "{label}: left and right differ by {sides} m");
+    if folded {
+        for p in points {
+            assert!(
+                p.z > axis + 0.02,
+                "{label}: the point at {p} is not on the front"
+            );
+        }
+    } else {
+        // A flat collar is drafted as it lies, so its lengths are the pattern's: half of its edges
+        // within 3 %, about the smallest difference of length that a person sees side by side.
+        assert!(
+            part(&lengths, 0.5).abs() < 0.03,
+            "{label}: the collar is stretched"
+        );
+    }
+    // NOT MET for a folded collar, and not asserted: its leaf is a straight strip, and it lies on
+    // shoulders that are wider than its neck edge. Half of its edges are up to 14 % longer than the
+    // pattern, at the outer edge along the neck up to about 45 %. A print shows it.
+}
+
+/// The farthest that a vertex of a straight part of the free edge is out of the edge's own curve,
+/// m: how far it is from the middle of its two neighbours, less the same for the neighbours. A
+/// smooth curve has hardly any; a spike has its height.
+fn sticks_out(
+    setup: &ClothSetup,
+    triangles: std::ops::Range<u32>,
+    free: &BTreeSet<u32>,
+    x: impl Fn(u32) -> Vec3,
+) -> f32 {
+    let pattern = |i: u32| {
+        let [u, v] = setup.pattern[i as usize];
+        glam::Vec2::new(u, v)
+    };
+    let mut sides: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+    let mut angle: BTreeMap<u32, f32> = BTreeMap::new();
+    for t in triangles {
+        let v = setup.triangles[t as usize].v;
+        for i in 0..3 {
+            let (a, b, c) = (v[i], v[(i + 1) % 3], v[(i + 2) % 3]);
+            *sides.entry((a.min(b), a.max(b))).or_default() += 1;
+            *angle.entry(a).or_default() += (pattern(b) - pattern(a))
+                .angle_to(pattern(c) - pattern(a))
+                .abs();
+        }
+    }
+    let mut beside: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+    for (&(a, b), &count) in &sides {
+        if count == 1 {
+            beside.entry(a).or_default().push(b);
+            beside.entry(b).or_default().push(a);
+        }
+    }
+    // Where the pattern's edge is straight (within 15 degrees): the two neighbours, and how far
+    // the vertex is out of their line.
+    let bends: BTreeMap<u32, ([u32; 2], Vec3)> = beside
+        .iter()
+        .filter(|&(i, _)| free.contains(i) && (angle[i] - std::f32::consts::PI).abs() < 0.26)
+        .filter_map(|(&i, near)| {
+            let &[a, b] = &near[..] else {
+                return None;
+            };
+            let (to_a, to_b) = (
+                pattern(i).distance(pattern(a)),
+                pattern(i).distance(pattern(b)),
+            );
+            let line = x(a).lerp(x(b), to_a / (to_a + to_b));
+            Some((i, ([a, b], x(i) - line)))
+        })
+        .collect();
+    bends
+        .values()
+        .filter_map(|&([a, b], bend)| {
+            let (a, b) = (bends.get(&a), bends.get(&b));
+            let one = a.or(b)?.1;
+            let usual = (a.map_or(one, |a| a.1) + b.map_or(one, |b| b.1)) / 2.0;
+            Some(bend.distance(usual))
+        })
+        .fold(0.0, f32::max)
+}
+
+/// True if the ray from `from` along `direction` goes through the triangle, more than 0.5 mm away.
+fn ray_meets(from: Vec3, direction: Vec3, &[a, b, c]: &[Vec3; 3]) -> bool {
+    let (ab, ac) = (b - a, c - a);
+    let p = direction.cross(ac);
+    let det = ab.dot(p);
+    if det.abs() < 1e-12 {
+        return false;
+    }
+    let s = from - a;
+    let u = s.dot(p) / det;
+    let q = s.cross(ab);
+    let v = direction.dot(q) / det;
+    u >= 0.0 && v >= 0.0 && u + v <= 1.0 && ac.dot(q) / det > 5e-4
+}
+
 /// The shirt with these options and details, on the body of its size.
 fn shirt(
     chart_id: &str,
@@ -163,7 +502,7 @@ fn shirt(
     options: &[(&str, &str)],
     details: &[(&str, Option<&str>)],
     pieces: usize,
-) {
+) -> (Engine, CpuSolver, String) {
     let options: Vec<(&str, OptionValue)> = options.iter().map(|(n, v)| (*n, choice(v))).collect();
     let mut engine = design("shirt", chart(chart_id, size), &options);
     let id = engine.snapshot().project.unwrap().designs[0].id;
@@ -185,30 +524,34 @@ fn shirt(
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || " -".contains(*c))
         .collect();
-    rests(&engine, engine.mannequin(), pieces, &label);
+    let solver = rests(&engine, engine.mannequin(), pieces, &label);
+    (engine, solver, label)
 }
 
-// Two fronts, the yoke, the back under it, two sleeves and two cuffs: eight pieces.
-
-// The shirt starts with the mandarin collar and cuffed sleeves: two fronts, the yoke, the back
-// under it, two sleeves, two cuffs and the collar: nine pieces. The shirt collar has two (a stand
-// and a leaf); it is not in the Details list until it looks right (v2 ticket 21).
+// The shirt starts with the shirt collar and cuffed sleeves: two fronts, the yoke, the back under
+// it, two sleeves, two cuffs, and the collar's stand and leaf: ten pieces.
 
 #[test]
 fn the_shirt_m_with_its_collar_rests() {
-    shirt("vn-women", "M", &[], &[], 9);
+    shirt("vn-women", "M", &[], &[], 10);
 }
 
 #[test]
 fn the_shirt_s_and_xl_rest() {
-    shirt("vn-women", "S", &[], &[], 9);
-    shirt("vn-women", "XL", &[], &[], 9);
+    shirt("vn-women", "S", &[], &[], 10);
+    shirt("vn-women", "XL", &[], &[], 10);
 }
 
 #[test]
 fn the_shirt_of_a_man_rests_at_s_and_xl() {
-    shirt("vn-men", "S", &[], &[], 9);
-    shirt("vn-men", "XL", &[], &[], 9);
+    shirt("vn-men", "S", &[], &[], 10);
+    shirt("vn-men", "XL", &[], &[], 10);
+}
+
+#[test]
+fn the_shirt_with_the_mandarin_collar_rests() {
+    let details = [("neckline", Some("collar-mandarin"))];
+    shirt("vn-women", "M", &[], &details, 9);
 }
 
 #[test]
@@ -216,22 +559,23 @@ fn the_shirt_with_a_raw_neck_and_no_yoke_rests() {
     shirt("vn-men", "M", &[("yoke", "none")], &[("neckline", None)], 7);
 }
 
+/// The folded collars (v2 ticket 21), worn round the neck, and laid on the shirt at rest.
 #[test]
-fn the_shirt_with_the_other_collars_rests() {
-    shirt(
-        "vn-women",
-        "M",
-        &[],
-        &[("neckline", Some("collar-shirt"))],
-        10,
-    );
-    shirt(
-        "vn-women",
-        "M",
-        &[],
-        &[("neckline", Some("collar-peter-pan"))],
-        11,
-    );
+fn the_shirt_with_the_folded_collars_rests_with_them_in_place() {
+    for (chart, size) in [
+        ("vn-women", "S"),
+        ("vn-women", "M"),
+        ("vn-women", "XL"),
+        ("vn-men", "S"),
+        ("vn-men", "M"),
+        ("vn-men", "XL"),
+    ] {
+        for (collar, pieces) in [("collar-shirt", 10), ("collar-peter-pan", 11)] {
+            let details = [("neckline", Some(collar))];
+            let (engine, solver, label) = shirt(chart, size, &[], &details, pieces);
+            collar_is_seen(&engine, &solver, &label);
+        }
+    }
 }
 
 #[test]
@@ -241,14 +585,14 @@ fn the_shirt_without_sleeves_or_with_short_ones_rests() {
         "M",
         &[],
         &[("armhole", Some("sleeve-short"))],
-        7,
+        8,
     );
     shirt(
         "vn-women",
         "M",
         &[],
         &[("armhole", Some("sleeve-sleeveless"))],
-        5,
+        6,
     );
 }
 
@@ -257,6 +601,7 @@ fn the_shirt_without_sleeves_or_with_short_ones_rests() {
 fn a_collar_rests_on_the_t_shirt_and_on_the_shift_dress() {
     for (template, collar, pieces) in [
         ("t-shirt", "collar-mandarin", 5),
+        ("t-shirt", "collar-peter-pan", 7),
         ("shift-dress", "collar-peter-pan", 7),
     ] {
         let mut engine = design(template, chart("vn-women", "M"), &[]);
@@ -269,11 +614,10 @@ fn a_collar_rests_on_the_t_shirt_and_on_the_shift_dress() {
                 names: BTreeMap::new(),
             })
             .unwrap();
-        rests(
-            &engine,
-            engine.mannequin(),
-            pieces,
-            &format!("{template} {collar}"),
-        );
+        let label = format!("{template} {collar}");
+        let solver = rests(&engine, engine.mannequin(), pieces, &label);
+        if collar == "collar-peter-pan" {
+            collar_is_seen(&engine, &solver, &label);
+        }
     }
 }

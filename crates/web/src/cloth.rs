@@ -182,6 +182,14 @@ impl Cloth {
         }
     }
 
+    /// Puts pinned slots at other places (a collar, v2 ticket 21).
+    pub(crate) fn move_slots(&mut self, gpu: &GpuShared, moves: &[(u32, Vec3)]) {
+        match self {
+            Cloth::Gpu(cloth) => cloth.move_slots(&gpu.device, &gpu.queue, moves),
+            Cloth::Cpu(cloth) => cloth.move_slots(moves),
+        }
+    }
+
     /// The positions after the work sent before, `vec4<f32>` per slot.
     pub(crate) fn read_positions(&self, gpu: &GpuShared) -> Read {
         match self {

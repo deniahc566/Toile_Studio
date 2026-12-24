@@ -1384,7 +1384,7 @@ export const vi: Record<MessageKey, string> = {
   'designEdge.waist': 'Eo',
   // v2 ticket 07: áo sơ mi và cổ áo.
   'template.shirt': 'Áo sơ mi',
-  'template.shirtText': 'Thân trước cài cúc, cổ trụ và măng sét. Chọn tay áo.',
+  'template.shirtText': 'Thân trước cài cúc, cổ áo và măng sét. Chọn cổ và tay áo.',
   'designOption.yoke': 'Đô áo',
   'designChoice.yoke.yoke': 'Có đô',
   'designChoice.yoke.none': 'Không đô',
@@ -1421,6 +1421,7 @@ export const vi: Record<MessageKey, string> = {
   'designValue.standSlope': 'Hướng mép cổ ở giữa trước',
   'designValue.leafNeck': 'Dài mép cổ của lá cổ',
   'designTrim.collarButton': 'Cúc cổ',
+  'designTrim.collarStitch': 'Diễu lá cổ',
   'designEdge.backNeck': 'Mép cổ sau',
   'designEdge.extNeck': 'Mép cổ của phần giao khuy',
   'designEdge.frontNeck': 'Mép cổ trước',

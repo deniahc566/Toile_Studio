@@ -316,6 +316,7 @@ export const NOTES_VI: Readonly<Record<string, string>> = {
   'lá cổ: drafted folded down; cut two, sewn to the top of the stand': 'lá cổ: dựng ở dạng đã bẻ xuống; hai lớp (lá trên và lá dưới), ráp vào mép trên của chân cổ',
   'the outer edge, from the point to the center back': 'mép ngoài, từ đầu cổ đến giữa sau',
   'one button on the center front': 'một cúc ở giữa trước',
+  'the edge of the collar, stitched 6 mm in': 'mép cổ áo, diễu vào trong 6 mm',
   'the band curves up 0,8 cm to the center front so that it lies to the neck': 'cổ trụ cong lên 0,8 cm về giữa trước để ôm cổ',
   'a stand-up band cut on the fold at the center back, two times (the collar and its facing)': 'cổ đứng cắt vải gấp đôi ở giữa sau, hai lớp (cổ và lót)',
   'the round corner at the center front': 'góc tròn ở giữa trước',

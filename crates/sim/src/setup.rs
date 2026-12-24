@@ -27,7 +27,7 @@ use std::sync::Arc;
 use bytemuck::{Pod, Zeroable};
 use glam::{DVec2, Vec3};
 use toile_engine::geometry::Point;
-use toile_engine::{Mirror, Piece, PieceId, placed_positions};
+use toile_engine::{Engine, Mirror, Piece, PieceId, placed_positions};
 use toile_mesher::Mesh;
 
 use crate::body::{Body, CONTACT_STIFFNESS, SKIN_OFFSET};
@@ -35,6 +35,7 @@ use crate::collide::CLOTH_GAP;
 use crate::color::color_vertices;
 use crate::fabric::Fabric;
 use crate::place::top_corners;
+use crate::remesh::ClothState;
 use crate::sew::{
     ClothSeam, SEAM_START, SewnSide, closed_positions, measure, pair_sides, seam_stiffness,
 };
@@ -249,9 +250,32 @@ impl<'a> ClothPiece<'a> {
         let placement = piece.placement()?;
         let point = placement.arrangement_point(avatar)?;
         let positions = placed_positions(&mesh.positions, placement, point);
+        Some(Self::starting(piece, mesh, generation, positions))
+    }
+
+    /// [`ClothPiece::placed`] for the piece `id` of `engine`, where the 3D view shows it: a piece
+    /// worn round the neck (v2 ticket 21, `Engine::worn`) starts there. Hold such pieces
+    /// ([`ClothSetup::with_held`]).
+    pub fn placed_in(
+        engine: &Engine,
+        id: PieceId,
+        mesh: &'a Mesh,
+        generation: u64,
+        avatar: &toile_avatar::Avatar,
+    ) -> Option<Self> {
+        let positions = engine.start_positions(id, &mesh.positions, avatar)?;
+        Some(Self::starting(
+            engine.piece(id)?,
+            mesh,
+            generation,
+            positions,
+        ))
+    }
+
+    fn starting(piece: &Piece, mesh: &'a Mesh, generation: u64, positions: Vec<Vec3>) -> Self {
         let pins = top_corners(mesh, &positions);
         let grain = piece.grainline();
-        Some(Self {
+        Self {
             piece: piece.id(),
             mesh,
             generation,
@@ -263,7 +287,7 @@ impl<'a> ClothPiece<'a> {
             pins,
             gravity_start: None,
             layer: piece.layer(),
-        })
+        }
     }
 }
 
@@ -435,6 +459,75 @@ impl ClothSetup {
         self
     }
 
+    /// Holds the pieces that `holds` picks (the ones worn round the neck, v2 ticket 21) at their
+    /// first positions, as pins do: the interfacing of a collar stand keeps its shape, and the
+    /// garment is sewn to it.
+    pub fn with_held(mut self, holds: impl Fn(PieceId) -> bool) -> ClothSetup {
+        for piece in self.pieces.iter().filter(|p| holds(p.piece)) {
+            for &slot in &piece.slots {
+                self.pinned[slot as usize] = true;
+            }
+        }
+        self.close_held_seams();
+        self
+    }
+
+    /// Closes the seams between held pieces (a collar leaf on its stand): neither side moves in
+    /// the drape, so the side of the higher layer goes to the other one here. A seam with all its
+    /// corners pinned is such a seam only: a sewn vertex has no pin ([`crate::unpin_sewn`]).
+    fn close_held_seams(&mut self) {
+        let mut layers = vec![0u32; self.vertex_count()];
+        for piece in &self.pieces {
+            for &slot in &piece.slots {
+                layers[slot as usize] = piece.layer;
+            }
+        }
+        // The seams pull on each other's vertices: a few passes settle them.
+        for _ in 0..8 {
+            for spring in &self.springs {
+                let corners: Vec<(usize, f32)> = spring
+                    .slots()
+                    .iter()
+                    .zip(spring.w)
+                    .map(|(&slot, w)| (slot as usize, w))
+                    .collect();
+                if !corners.iter().all(|&(slot, _)| self.pinned[slot]) {
+                    continue;
+                }
+                let gap: Vec3 = corners.iter().map(|&(i, w)| self.positions[i] * w).sum();
+                let top = corners.iter().map(|&(i, _)| layers[i]).max().unwrap_or(0);
+                let moving = corners.iter().filter(|&&(i, _)| layers[i] == top);
+                let weights: f32 = moving.clone().map(|&(_, w)| w * w).sum();
+                if weights > 0.0 {
+                    for &(i, w) in moving {
+                        self.positions[i] -= gap * (w / weights);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Puts the pieces that `holds` picks back to their first positions in `state`, a state
+    /// carried over from another cloth ([`crate::carry_state`]): after a change of the avatar or
+    /// of the pattern, a held piece is where the new cloth has it, and its seams close again from
+    /// soft.
+    pub fn put_back(&self, state: &mut ClothState, holds: impl Fn(PieceId) -> bool) {
+        let mut moved = vec![false; self.vertex_count()];
+        for piece in self.pieces.iter().filter(|p| holds(p.piece)) {
+            for &slot in &piece.slots {
+                let slot = slot as usize;
+                state.positions[slot] = self.positions[slot];
+                state.velocities[slot] = Vec3::ZERO;
+                moved[slot] = true;
+            }
+        }
+        for (spring, first) in state.springs.iter_mut().zip(&self.springs) {
+            if first.slots().iter().any(|&slot| moved[slot as usize]) {
+                *spring = *first;
+            }
+        }
+    }
+
     /// Adds the body: the cloth collides with it and with its floor. Without the cloth collision,
     /// each layer above 0 rests [`LAYER_LIFT`] farther from them, so that a piece that lies on
     /// another one (a collar on a shirt) shows over it (v2 ticket 07). First positions nearer to
@@ -454,6 +547,8 @@ impl ClothSetup {
         for (x, contact) in self.positions.iter_mut().zip(&self.contacts) {
             *x = body.push_out(*x, contact.distance);
         }
+        // The body can push the two sides of a seam between held pieces apart.
+        self.close_held_seams();
         if self.collide {
             self.separate_layers(&body);
         }
@@ -477,6 +572,15 @@ impl ClothSetup {
             }
             layers
         };
+        // A piece that is pinned everywhere (a held one, [`ClothSetup::with_held`]) stays.
+        let mut stays = vec![false; self.vertex_count()];
+        for piece in &self.pieces {
+            if piece.slots.iter().all(|&s| self.pinned[s as usize]) {
+                for &s in &piece.slots {
+                    stays[s as usize] = true;
+                }
+            }
+        }
         let mut layers: Vec<u32> = self.pieces.iter().map(|p| p.layer).collect();
         layers.sort_unstable();
         layers.dedup();
@@ -504,7 +608,7 @@ impl ClothSetup {
                 }
             }
             for (slot, &of) in layer_of.iter().enumerate() {
-                if of != layer {
+                if of != layer || stays[slot] {
                     continue;
                 }
                 let x = self.positions[slot];
