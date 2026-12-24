@@ -1830,6 +1830,8 @@ mod tests {
         assert_eq!(value("MOTION_WORKGROUP"), MOTION_WORKGROUP as f64);
         assert_eq!(value("FOLD_REACH"), crate::fold::REACH as f64);
         assert_eq!(value("FOLD_SLIDE"), crate::fold::SLIDE as f64);
+        assert_eq!(value("FOLD_HOLD"), crate::fold::HOLD as f64);
+        assert_eq!(value("FOLD_HOLD_REACH"), crate::fold::HOLD_REACH as f64);
         assert_eq!(value("MAX_DRAG_POINTS"), MAX_POINTS as f64);
         // The cloth's contacts with itself (ticket 46).
         use crate::collide;

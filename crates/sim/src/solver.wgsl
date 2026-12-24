@@ -190,6 +190,9 @@ override FOLDS: bool = false;
 const FOLD_REACH: f32 = 0.5;
 // fold.rs `SLIDE`: how far beside its point a layer contact still acts, m.
 const FOLD_SLIDE: f32 = 0.015;
+// fold.rs `HOLD` and `HOLD_REACH`: the soft pull that keeps pressed layers together.
+const FOLD_HOLD: f32 = 2.0e-4;
+const FOLD_HOLD_REACH: f32 = 0.003;
 const HALF_PI: f32 = 1.5707963267948966;
 const PI: f32 = 3.141592653589793;
 const TAU: f32 = 6.283185307179586;
@@ -535,15 +538,25 @@ fn crease_error(rest: f32, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>, x3: vec3
     return phi - rest;
 }
 
-// fold.rs `contact_depth`: xyz the triangle's normal toward the vertex's side, w the depth
-// (0: outside).
-fn contact_depth(hinge: Hinge, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>, x3: vec3<f32>) -> vec4<f32> {
+// fold.rs `Depth`: the triangle's normal toward the vertex's side, the depth (negative: farther),
+// the part of the vertex from its point that lies along the plane, and twice the triangle's area
+// (0: the vertex is not over its point).
+struct Depth {
+    normal: vec3<f32>,
+    depth: f32,
+    beside: vec3<f32>,
+    area: f32,
+}
+
+// fold.rs `contact_depth`.
+fn contact_depth(hinge: Hinge, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>, x3: vec3<f32>) -> Depth {
+    var out: Depth;
     var n = cross3(x2 - x1, x3 - x1);
-    let l = sqrt(dot(n, n));
-    if !(l > 1.0e-12) {
-        return vec4<f32>(0.0);
+    let area = sqrt(dot(n, n));
+    if !(area > 1.0e-12) {
+        return out;
     }
-    n = n * (1.0 / l);
+    n = n * (1.0 / area);
     let q = x1 + (x2 - x1) * hinge.w.x + (x3 - x1) * hinge.w.y;
     var side = 1.0;
     if hinge.w.z < 0.0 {
@@ -552,14 +565,22 @@ fn contact_depth(hinge: Hinge, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>, x3: 
     let apart = x0 - q;
     let along = dot(n, apart);
     let beside = apart - n * along;
-    if dot(beside, beside) > FOLD_SLIDE * FOLD_SLIDE {
-        return vec4<f32>(0.0);
+    if dot(beside, beside) > min(FOLD_SLIDE * FOLD_SLIDE, area) {
+        return out;
     }
     let depth = abs(hinge.w.z) - along * side;
-    if !(depth > 0.0) {
-        return vec4<f32>(0.0);
+    return Depth(n * side, depth, beside, area);
+}
+
+// fold.rs `contact_law`: x the stiffness, y how far the force grows, z the depth within that.
+fn contact_law(hinge: Hinge, depth: f32) -> vec3<f32> {
+    var k = -hinge.w.w * FOLD_HOLD;
+    var reach = FOLD_HOLD_REACH;
+    if depth > 0.0 {
+        k = -hinge.w.w;
+        reach = 2.0 * abs(hinge.w.z);
     }
-    return vec4<f32>(n * side, depth);
+    return vec3<f32>(k, reach, clamp(depth, -reach, reach));
 }
 
 // fold.rs `energy`.
@@ -573,12 +594,13 @@ fn fold_energy(hinge: Hinge, x0: vec3<f32>, x1: vec3<f32>, x2: vec3<f32>, x3: ve
         reach = FOLD_REACH;
     } else {
         let c = contact_depth(hinge, x0, x1, x2, x3);
-        if !(c.w > 0.0) {
+        if !(c.area > 0.0) {
             return 0.0;
         }
-        k = -hinge.w.w;
-        error = c.w;
-        reach = 2.0 * abs(hinge.w.z);
+        let law = contact_law(hinge, c.depth);
+        k = law.x;
+        error = abs(c.depth);
+        reach = law.y;
     }
     if error <= reach {
         return 0.5 * k * error * error;
@@ -595,21 +617,40 @@ fn fold_block(hinge: Hinge, corner: u32) -> Block {
     let x3 = positions[hinge.v.w].xyz;
     if hinge.w.z != 0.0 {
         let c = contact_depth(hinge, x0, x1, x2, x3);
-        if !(c.w > 0.0) {
+        if !(c.area > 0.0) {
             return out;
         }
-        let n = c.xyz;
-        let k = -hinge.w.w;
-        var weight = hinge.w.y;
-        if corner == 0u {
-            weight = -1.0;
-        } else if corner == 1u {
-            weight = 1.0 - hinge.w.x - hinge.w.y;
-        } else if corner == 2u {
-            weight = hinge.w.x;
+        let law = contact_law(hinge, c.depth);
+        let k = law.x;
+        // fold.rs `contact_slopes`.
+        var side = 1.0;
+        if hinge.w.z < 0.0 {
+            side = -1.0;
         }
-        out.gradient = n * (k * min(c.w, 2.0 * abs(hinge.w.z)) * weight);
-        out.hessian = outer(n, n * (2.0 * k * abs(weight)));
+        let t = c.beside * (side / c.area);
+        let s0 = c.normal;
+        let s1 = cross3(x2 - x3, t) - c.normal * (1.0 - hinge.w.x - hinge.w.y);
+        let s2 = cross3(x3 - x1, t) - c.normal * hinge.w.x;
+        let s3 = cross3(x1 - x2, t) - c.normal * hinge.w.y;
+        let sizes = vec4<f32>(sqrt(dot(s0, s0)), sqrt(dot(s1, s1)), sqrt(dot(s2, s2)), sqrt(dot(s3, s3)));
+        var g = s3;
+        var size = sizes.w;
+        if corner == 0u {
+            g = s0;
+            size = sizes.x;
+        } else if corner == 1u {
+            g = s1;
+            size = sizes.y;
+        } else if corner == 2u {
+            g = s2;
+            size = sizes.z;
+        }
+        if !(size > 0.0) {
+            return out;
+        }
+        out.gradient = g * -(k * law.z);
+        let sum = sizes.x + sizes.y + sizes.z + sizes.w;
+        out.hessian = outer(g, g * (k * sum / size));
         return out;
     }
     let e = x1 - x0;
