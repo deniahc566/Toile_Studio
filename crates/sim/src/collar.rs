@@ -71,6 +71,9 @@ const SPREAD_ANGLE: f32 = 0.6;
 const HOVER: f32 = 0.007;
 const DRAWS: usize = 3;
 
+/// The width of the seam at the neck edge (a seam allowance), m: no lift there.
+const SEAM: f32 = 0.01;
+
 /// The passes that even the free edge, and how far a vertex goes in each (under 0.5, or the passes
 /// would grow a bump instead).
 const EVENINGS: usize = 6;
@@ -163,6 +166,10 @@ pub struct CollarLeaf {
     seam: Vec<([u32; 3], [f32; 3])>,
     /// The body under each column, as points in its plane: the garment may leave it bare.
     body: Vec<Vec<Vec2>>,
+    /// The seam springs between hanging pieces (a flat collar's shoulder seams).
+    joins: Vec<([u32; 3], [f32; 3])>,
+    /// The leaf's vertex of each of the cloth's slots, or `u32::MAX`.
+    index: Vec<u32>,
     fall: Fall,
 }
 
@@ -171,27 +178,31 @@ impl CollarLeaf {
     /// is part of a collar and hangs (`Some(true)`), is part of it and stands (`Some(false)`), or
     /// is not part of it.
     pub fn new(setup: &ClothSetup, worn: impl Fn(PieceId) -> Option<bool>) -> Option<CollarLeaf> {
+        // Asked once for each piece.
+        let worn: Vec<Option<bool>> = setup.pieces.iter().map(|p| worn(p.piece)).collect();
         let hangs: Vec<_> = setup
             .pieces
             .iter()
-            .filter(|p| worn(p.piece) == Some(true))
+            .zip(&worn)
+            .filter_map(|(piece, &worn)| (worn == Some(true)).then_some(piece))
             .collect();
         if hangs.is_empty() {
             return None;
         }
-        let flat = !setup.pieces.iter().any(|p| worn(p.piece) == Some(false));
+        let flat = !worn.contains(&Some(false));
         let mut of = vec![None; setup.vertex_count()];
         for (index, piece) in setup.pieces.iter().enumerate() {
             for &slot in &piece.slots {
                 of[slot as usize] = Some(index);
             }
         }
-        let collar = |slot: u32| of[slot as usize].and_then(|i| worn(setup.pieces[i].piece));
+        let collar = |slot: u32| of[slot as usize].and_then(|i| worn[i]);
         let layer = |slot: u32| of[slot as usize].map_or(0, |i| setup.pieces[i].layer);
 
         // The neck edge of each hanging piece: what is sewn to the cloth under it.
         let mut sewn = vec![false; setup.vertex_count()];
         let mut seam = Vec::new();
+        let mut joins = Vec::new();
         for spring in &setup.springs {
             let corners = spring.slots();
             for &a in corners {
@@ -203,23 +214,23 @@ impl CollarLeaf {
                     sewn[a as usize] = true;
                 }
             }
+            // Two corners: the third is the second once more, with no weight.
+            let (third, w) = if spring.corners() == 3 {
+                (spring.v[2], spring.w[2])
+            } else {
+                (spring.v[1], 0.0)
+            };
+            let spring = (
+                [spring.v[0], spring.v[1], third],
+                [spring.w[0], spring.w[1], w],
+            );
             if corners.iter().any(|&s| collar(s).is_some())
                 && corners.iter().any(|&s| collar(s).is_none())
             {
-                let third = if spring.corners() == 3 {
-                    spring.v[2]
-                } else {
-                    spring.v[1]
-                };
-                let w = if spring.corners() == 3 {
-                    spring.w[2]
-                } else {
-                    0.0
-                };
-                seam.push((
-                    [spring.v[0], spring.v[1], third],
-                    [spring.w[0], spring.w[1], w],
-                ));
+                seam.push(spring);
+            }
+            if corners.iter().all(|&s| collar(s) == Some(true)) {
+                joins.push(spring);
             }
         }
         let on_neck: Vec<Vec3> = setup
@@ -228,14 +239,15 @@ impl CollarLeaf {
             .zip(&sewn)
             .filter_map(|(&p, &sewn)| sewn.then_some(p))
             .collect();
+        // Sewn to nothing under it (the garment is not on the avatar): there is no neck edge.
+        if on_neck.is_empty() {
+            return None;
+        }
         let axis = {
             let z = on_neck.iter().map(|p| p.z);
             let (low, high) = z.fold((f32::MAX, f32::MIN), |(l, h), z| (l.min(z), h.max(z)));
             (low + high) / 2.0
         };
-        if !axis.is_finite() {
-            return None;
-        }
 
         // The neck edge round the neck, from the center back (angle 0) to the center front (π).
         let place = |p: Vec3| (angle(p, axis), Vec2::new(radius(p, axis), p.y));
@@ -402,6 +414,8 @@ impl CollarLeaf {
             under,
             seam,
             body,
+            joins,
+            index,
             fall: if flat { FLAT } else { FOLDED },
         })
     }
@@ -412,15 +426,25 @@ impl CollarLeaf {
     }
 
     /// True once the garment is sewn to the collar in `x` (the positions of the cloth's slots): it
-    /// is round the neck, and the leaf can be laid on it.
+    /// is round the neck, and the leaf can be laid on it. False for positions of another cloth.
     pub fn is_sewn(&self, x: &[Vec3]) -> bool {
-        self.seam.iter().all(|(slots, w)| {
-            let gap: Vec3 = slots.iter().zip(w).map(|(&s, &w)| x[s as usize] * w).sum();
-            gap.length() < SEWN
-        })
+        x.len() == self.index.len()
+            && self.seam.iter().all(|(slots, w)| {
+                let gap: Vec3 = slots.iter().zip(w).map(|(&s, &w)| x[s as usize] * w).sum();
+                gap.length() < SEWN
+            })
     }
 
-    /// Where the leaf's vertices go on the cloth at `x`, in the order of [`CollarLeaf::slots`].
+    /// The place of the slot `slot`: in `laid` for a vertex of the leaf, else in `x`.
+    fn at(&self, x: &[Vec3], laid: &[Vec3], slot: u32) -> Vec3 {
+        match self.index[slot as usize] {
+            u32::MAX => x[slot as usize],
+            i => laid[i as usize],
+        }
+    }
+
+    /// Where the leaf's vertices go on the cloth at `x` (one position for each of the cloth's
+    /// slots), in the order of [`CollarLeaf::slots`].
     pub fn lay(&self, x: &[Vec3]) -> Vec<Vec3> {
         let longest = self.lengths.iter().copied().fold(0.0, f32::max);
         let deepest = self.vertices.iter().map(|v| v.across).fold(0.0, f32::max);
@@ -528,34 +552,68 @@ impl CollarLeaf {
             .map(|(own, alike)| alike + (own - alike).clamp_length_max(OWN_SIDE))
             .collect();
         let laid = self.even_edge(x, &cloth, laid);
-        self.lift(x, &cloth, laid)
+        let laid = self.lift(x, &cloth, laid);
+        self.close(x, laid)
+    }
+
+    /// Closes the seams between the hanging pieces: the columns lay each piece's vertices by
+    /// themselves, so the two sides of a seam end a few millimetres apart, and the garment would
+    /// show through the slit.
+    fn close(&self, x: &[Vec3], mut laid: Vec<Vec3>) -> Vec<Vec3> {
+        // The seams pull on each other's vertices: a few passes settle them.
+        for _ in 0..8 {
+            for (slots, w) in &self.joins {
+                let gap: Vec3 = (0..3).map(|k| self.at(x, &laid, slots[k]) * w[k]).sum();
+                // A vertex of the neck edge stays.
+                let moving = || (0..3).filter(|&k| self.index[slots[k] as usize] != u32::MAX);
+                let weights: f32 = moving().map(|k| w[k] * w[k]).sum();
+                if weights > 0.0 {
+                    for k in moving() {
+                        laid[self.index[slots[k] as usize] as usize] -= gap * (w[k] / weights);
+                    }
+                }
+            }
+        }
+        laid
     }
 
     /// Lifts the leaf where `cloth` comes through it between its vertices.
     fn lift(&self, x: &[Vec3], cloth: &[[Vec3; 3]], mut laid: Vec<Vec3>) -> Vec<Vec3> {
         let near = NearCloth::around(cloth, &laid);
-        let mut place = vec![None; x.len()];
-        for (i, &slot) in self.slots.iter().enumerate() {
-            place[slot as usize] = Some(i);
-        }
         for _ in 0..2 {
             let mut lifts = vec![Vec3::ZERO; laid.len()];
             for face in &self.faces {
-                let [a, b, c] = face.map(|s| place[s as usize].map_or(x[s as usize], |i| laid[i]));
+                let [a, b, c] = face.map(|s| self.at(x, &laid, s));
                 let middle = (a + b + c) / 3.0;
                 let mut out = (b - a).cross(c - a).normalize_or_zero();
                 if out.dot(middle - Vec3::new(0.0, middle.y - 0.05, self.axis)) < 0.0 {
                     out = -out;
                 }
-                for p in [middle, (a + b) / 2.0, (b + c) / 2.0, (c + a) / 2.0] {
-                    let Some(far) = near.over(p, out, 0.006) else {
+                // How far each corner is from the neck edge, in the pattern.
+                let [i, j, k] = face.map(|s| {
+                    let v = self.index[s as usize] as usize;
+                    self.vertices.get(v).map_or(0.0, |v| v.across)
+                });
+                for (p, from_neck) in [
+                    (middle, (i + j + k) / 3.0),
+                    ((a + b) / 2.0, (i + j) / 2.0),
+                    ((b + c) / 2.0, (j + k) / 2.0),
+                    ((c + a) / 2.0, (k + i) / 2.0),
+                ] {
+                    // In the seam allowance the two cloths are one seam, and the neck edge does
+                    // not move: a lift there only makes a spike beside it.
+                    if from_neck < SEAM {
+                        continue;
+                    }
+                    let Some(far) = near.over(p, out, 0.009) else {
                         continue;
                     };
-                    for s in face {
-                        if let Some(i) = place[*s as usize]
-                            && lifts[i].length() < far + 0.001
+                    for &s in face {
+                        let i = self.index[s as usize] as usize;
+                        if let Some(lift) = lifts.get_mut(i)
+                            && lift.length() < far + 0.001
                         {
-                            lifts[i] = out * (far + 0.001);
+                            *lift = out * (far + 0.001);
                         }
                     }
                 }
@@ -574,10 +632,6 @@ impl CollarLeaf {
     /// (for the ends of the edge that the drape holds).
     fn even_edge(&self, x: &[Vec3], cloth: &[[Vec3; 3]], mut laid: Vec<Vec3>) -> Vec<Vec3> {
         let near = NearCloth::around(cloth, &laid);
-        let mut place = vec![None; x.len()];
-        for (i, &slot) in self.slots.iter().enumerate() {
-            place[slot as usize] = Some(i);
-        }
         // Where `to` must be for a vertex at `from` to stay on its side of the cloth, not nearer to
         // it than the gap, and not farther from it than it was (or than it may hover).
         let clear = |from: Vec3, mut to: Vec3| {
@@ -606,7 +660,7 @@ impl CollarLeaf {
             }
         }
         for _ in 0..EVENINGS {
-            let at = |slot: u32| place[slot as usize].map_or(x[slot as usize], |i| laid[i]);
+            let at = |slot: u32| self.at(x, &laid, slot);
             let out: Vec<(Vec3, Vec3)> = self
                 .straight
                 .iter()

@@ -472,10 +472,24 @@ impl ClothSetup {
         self
     }
 
+    /// Which slots are of a piece that is pinned everywhere ([`ClothSetup::with_held`]).
+    fn held_slots(&self) -> Vec<bool> {
+        let mut held = vec![false; self.vertex_count()];
+        for piece in &self.pieces {
+            if piece.slots.iter().all(|&s| self.pinned[s as usize]) {
+                for &s in &piece.slots {
+                    held[s as usize] = true;
+                }
+            }
+        }
+        held
+    }
+
     /// Closes the seams between held pieces (a collar leaf on its stand): neither side moves in
-    /// the drape, so the side of the higher layer goes to the other one here. A seam with all its
-    /// corners pinned is such a seam only: a sewn vertex has no pin ([`crate::unpin_sewn`]).
+    /// the drape, so the side of the higher layer goes to the other one here. A garment with no
+    /// held piece stays as it is.
     fn close_held_seams(&mut self) {
+        let held = self.held_slots();
         let mut layers = vec![0u32; self.vertex_count()];
         for piece in &self.pieces {
             for &slot in &piece.slots {
@@ -491,7 +505,7 @@ impl ClothSetup {
                     .zip(spring.w)
                     .map(|(&slot, w)| (slot as usize, w))
                     .collect();
-                if !corners.iter().all(|&(slot, _)| self.pinned[slot]) {
+                if !corners.iter().all(|&(slot, _)| held[slot]) {
                     continue;
                 }
                 let gap: Vec3 = corners.iter().map(|&(i, w)| self.positions[i] * w).sum();
@@ -572,15 +586,8 @@ impl ClothSetup {
             }
             layers
         };
-        // A piece that is pinned everywhere (a held one, [`ClothSetup::with_held`]) stays.
-        let mut stays = vec![false; self.vertex_count()];
-        for piece in &self.pieces {
-            if piece.slots.iter().all(|&s| self.pinned[s as usize]) {
-                for &s in &piece.slots {
-                    stays[s as usize] = true;
-                }
-            }
-        }
+        // A held piece stays.
+        let stays = self.held_slots();
         let mut layers: Vec<u32> = self.pieces.iter().map(|p| p.layer).collect();
         layers.sort_unstable();
         layers.dedup();

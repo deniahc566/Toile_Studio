@@ -157,12 +157,7 @@ impl Collar {
         self.read = None;
         if let Ok(bytes) = bytes {
             let positions = vec3_positions(&bytes);
-            let fits = self
-                .leaf
-                .slots()
-                .iter()
-                .all(|&s| (s as usize) < positions.len());
-            if fits && self.leaf.is_sewn(&positions) {
+            if self.leaf.is_sewn(&positions) {
                 self.goal = Some(self.leaf.lay(&positions));
             }
         }
