@@ -1164,11 +1164,8 @@ impl Builder<'_> {
                     .and_then(Value::as_f64)
                     .filter(|s| (0.0..=180.0).contains(s))
                     .ok_or_else(|| format_error(format!("{at}.slope"), "degrees from 0 to 180"))?;
-                if worn.optional("interfaced").is_some_and(|v| !v.is_boolean()) {
-                    return Err(format_error(format!("{at}.interfaced"), "true or false"));
-                }
                 self.source(worn.optional("source"), &format!("{at}.source"))?;
-                worn.no_other(&["slope", "interfaced", "source"])?;
+                worn.no_other(&["slope", "source"])?;
             }
             let mesh_edge = match fields.optional("meshEdge") {
                 None => None,

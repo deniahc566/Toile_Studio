@@ -1403,15 +1403,17 @@ impl GpuCloth {
         queue: &wgpu::Queue,
         moves: &[(u32, glam::Vec3)],
     ) {
-        for &(slot, p) in moves {
-            if self.setup.pinned.get(slot as usize) == Some(&true) {
-                let at = u64::from(slot) * 16;
-                queue.write_buffer(
-                    &self.positions,
-                    at,
-                    bytemuck::bytes_of(&[p.x, p.y, p.z, 1.0]),
-                );
-            }
+        let mut moves: Vec<(u32, [f32; 4])> = moves
+            .iter()
+            .filter(|&&(slot, _)| self.setup.pinned.get(slot as usize) == Some(&true))
+            .map(|&(slot, p)| (slot, [p.x, p.y, p.z, 1.0]))
+            .collect();
+        moves.sort_unstable_by_key(|&(slot, _)| slot);
+        // One write for each run of slots side by side.
+        for run in moves.chunk_by(|a, b| a.0 + 1 == b.0) {
+            let at: Vec<[f32; 4]> = run.iter().map(|&(_, p)| p).collect();
+            let offset = u64::from(run[0].0) * 16;
+            queue.write_buffer(&self.positions, offset, bytemuck::cast_slice(&at));
         }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("cloth moves"),

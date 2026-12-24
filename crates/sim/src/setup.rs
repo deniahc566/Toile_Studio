@@ -33,6 +33,7 @@ use toile_mesher::Mesh;
 use crate::body::{Body, CONTACT_STIFFNESS, SKIN_OFFSET};
 use crate::collide::CLOTH_GAP;
 use crate::color::color_vertices;
+use crate::energy::spring_gap;
 use crate::fabric::Fabric;
 use crate::place::top_corners;
 use crate::remesh::ClothState;
@@ -291,6 +292,28 @@ impl<'a> ClothPiece<'a> {
     }
 }
 
+/// Closes the seams of `springs` in the positions `x`: each spring moves those of its corners that
+/// `moves` picks by its gap, in the share of their weights. The seams pull on each other's
+/// vertices: a few passes settle them.
+pub(crate) fn close_seams(
+    springs: &[Spring],
+    x: &mut [Vec3],
+    moves: impl Fn(&Spring, usize) -> bool,
+) {
+    for _ in 0..8 {
+        for spring in springs {
+            let gap = spring_gap(spring, [0, 1, 2].map(|k| x[spring.v[k] as usize]));
+            let moving = || (0..spring.corners()).filter(|&k| moves(spring, k));
+            let weights: f32 = moving().map(|k| spring.w[k] * spring.w[k]).sum();
+            if weights > 0.0 {
+                for k in moving() {
+                    x[spring.v[k] as usize] -= gap * (spring.w[k] / weights);
+                }
+            }
+        }
+    }
+}
+
 /// The whole cloth system. Build it with [`ClothSetup::build`].
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ClothSetup {
@@ -472,8 +495,13 @@ impl ClothSetup {
         self
     }
 
+    /// True if a piece is held ([`ClothSetup::with_held`]).
+    pub fn has_held(&self) -> bool {
+        self.held_slots().contains(&true)
+    }
+
     /// Which slots are of a piece that is pinned everywhere ([`ClothSetup::with_held`]).
-    fn held_slots(&self) -> Vec<bool> {
+    pub(crate) fn held_slots(&self) -> Vec<bool> {
         let mut held = vec![false; self.vertex_count()];
         for piece in &self.pieces {
             if piece.slots.iter().all(|&s| self.pinned[s as usize]) {
@@ -485,58 +513,49 @@ impl ClothSetup {
         held
     }
 
-    /// Closes the seams between held pieces (a collar leaf on its stand): neither side moves in
-    /// the drape, so the side of the higher layer goes to the other one here. A garment with no
-    /// held piece stays as it is.
-    fn close_held_seams(&mut self) {
-        let held = self.held_slots();
+    /// The layer of each slot's piece.
+    pub(crate) fn slot_layers(&self) -> Vec<u32> {
         let mut layers = vec![0u32; self.vertex_count()];
         for piece in &self.pieces {
             for &slot in &piece.slots {
                 layers[slot as usize] = piece.layer;
             }
         }
-        // The seams pull on each other's vertices: a few passes settle them.
-        for _ in 0..8 {
-            for spring in &self.springs {
-                let corners: Vec<(usize, f32)> = spring
-                    .slots()
-                    .iter()
-                    .zip(spring.w)
-                    .map(|(&slot, w)| (slot as usize, w))
-                    .collect();
-                if !corners.iter().all(|&(slot, _)| held[slot]) {
-                    continue;
-                }
-                let gap: Vec3 = corners.iter().map(|&(i, w)| self.positions[i] * w).sum();
-                let top = corners.iter().map(|&(i, _)| layers[i]).max().unwrap_or(0);
-                let moving = corners.iter().filter(|&&(i, _)| layers[i] == top);
-                let weights: f32 = moving.clone().map(|&(_, w)| w * w).sum();
-                if weights > 0.0 {
-                    for &(i, w) in moving {
-                        self.positions[i] -= gap * (w / weights);
-                    }
-                }
-            }
-        }
+        layers
     }
 
-    /// Puts the pieces that `holds` picks back to their first positions in `state`, a state
-    /// carried over from another cloth ([`crate::carry_state`]): after a change of the avatar or
-    /// of the pattern, a held piece is where the new cloth has it, and its seams close again from
-    /// soft.
-    pub fn put_back(&self, state: &mut ClothState, holds: impl Fn(PieceId) -> bool) {
-        let mut moved = vec![false; self.vertex_count()];
-        for piece in self.pieces.iter().filter(|p| holds(p.piece)) {
-            for &slot in &piece.slots {
-                let slot = slot as usize;
-                state.positions[slot] = self.positions[slot];
-                state.velocities[slot] = Vec3::ZERO;
-                moved[slot] = true;
-            }
+    /// Closes the seams between held pieces (a collar leaf on its stand): neither side moves in
+    /// the drape, so the side of the higher layer goes to the other one here. A garment with no
+    /// held piece stays as it is.
+    fn close_held_seams(&mut self) {
+        let held = self.held_slots();
+        if !held.contains(&true) {
+            return;
+        }
+        let layers = self.slot_layers();
+        let springs: Vec<Spring> = self
+            .springs
+            .iter()
+            .filter(|s| s.slots().iter().all(|&slot| held[slot as usize]))
+            .copied()
+            .collect();
+        close_seams(&springs, &mut self.positions, |spring, k| {
+            let layer = |slot: &u32| layers[*slot as usize];
+            spring.slots().iter().map(layer).max() == Some(layer(&spring.v[k]))
+        });
+    }
+
+    /// Puts the held pieces back to their first positions in `state`, a state carried over from
+    /// another cloth ([`crate::carry_state`]): after a change of the avatar or of the pattern, a
+    /// held piece is where the new cloth has it, and its seams close again from soft.
+    pub fn put_back(&self, state: &mut ClothState) {
+        let held = self.held_slots();
+        for (slot, _) in held.iter().enumerate().filter(|(_, held)| **held) {
+            state.positions[slot] = self.positions[slot];
+            state.velocities[slot] = Vec3::ZERO;
         }
         for (spring, first) in state.springs.iter_mut().zip(&self.springs) {
-            if first.slots().iter().any(|&slot| moved[slot as usize]) {
+            if first.slots().iter().any(|&slot| held[slot as usize]) {
                 *spring = *first;
             }
         }
@@ -577,15 +596,7 @@ impl ClothSetup {
     /// to a little more than the contact distance. Two pieces placed at the same point and offset
     /// lie on each other: the one of the higher layer starts outside.
     pub fn separate_layers(&mut self, body: &Body) {
-        let layer_of: Vec<u32> = {
-            let mut layers = vec![0u32; self.vertex_count()];
-            for piece in &self.pieces {
-                for &s in &piece.slots {
-                    layers[s as usize] = piece.layer;
-                }
-            }
-            layers
-        };
+        let layer_of = self.slot_layers();
         // A held piece stays.
         let stays = self.held_slots();
         let mut layers: Vec<u32> = self.pieces.iter().map(|p| p.layer).collect();

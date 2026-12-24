@@ -76,7 +76,7 @@ fn build_in(
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
     ClothSetup::sewn(&pieces, &seams)
-        .with_held(|piece| engine.interfaced(piece))
+        .with_held(|piece| engine.worn(piece).is_some())
         .with_body(body.clone())
 }
 
@@ -191,7 +191,7 @@ fn changed(mut engine: Engine, change: Command) -> Start {
         })
         .collect();
     let (mut state, _) = carry_state(&setup, &rested, &new, &moved);
-    new.put_back(&mut state, |piece| engine.interfaced(piece));
+    new.put_back(&mut state);
     Start {
         setup: new,
         state,

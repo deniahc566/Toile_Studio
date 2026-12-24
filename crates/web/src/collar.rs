@@ -59,10 +59,10 @@ pub(crate) struct Collar {
 }
 
 impl Collar {
-    /// The collar of a cloth of `setup`, or `None` without one. `worn`: see `CollarLeaf::new`.
+    /// The collar of a cloth of `setup`, or `None` without one. `worn`: `Engine::worn`.
     pub(crate) fn new(
         setup: &ClothSetup,
-        worn: impl Fn(toile_engine::PieceId) -> Option<bool>,
+        worn: impl Fn(toile_engine::PieceId) -> Option<toile_engine::Worn>,
     ) -> Option<Collar> {
         let leaf = CollarLeaf::new(setup, worn)?;
         let first: Vec<Vec3> = leaf
@@ -170,18 +170,13 @@ impl Collar {
 
     /// The leaf a part of its way to its goal.
     fn ease(&mut self, cloth: &mut Cloth, gpu: &GpuShared) -> bool {
-        let Some(goal) = &self.goal else {
+        let Some(goal) = self.goal.as_ref().filter(|&goal| *goal != self.shown) else {
+            // Nowhere to go: at rest, the collar is done.
             if self.rest == Rest::Easing {
                 self.rest = Rest::Done;
             }
             return false;
         };
-        if self.shown == *goal {
-            if self.rest == Rest::Easing {
-                self.rest = Rest::Done;
-            }
-            return false;
-        }
         let near = self
             .shown
             .iter()

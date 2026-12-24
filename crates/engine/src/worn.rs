@@ -1,5 +1,5 @@
 //! Pieces worn round the neck (v2 ticket 21): the folded collars. A piece of a collar detail says
-//! so in its JSON (`"worn": { "slope": degrees, "interfaced": true }`), and it starts round the neck
+//! so in its JSON (`"worn": { "slope": degrees }`), and it starts round the neck
 //! of the avatar in place of the flat strip that the torso's wrap cylinder (45 cm in radius) made of
 //! it. Its neck edge (what is sewn to pieces of a lower layer) goes round a ring, and the piece goes
 //! from the ring at `slope` from straight up: 0 is a stand, up the neck; more than 90 hangs, as the
@@ -9,7 +9,7 @@
 //! toward the front as the neck edges are long. So the garment is sewn where it rests by itself,
 //! and its cloth does not bunch by the neck.
 //!
-//! An `interfaced` piece is held where it starts: the drape sews the garment to it and does not move
+//! Every worn piece is held where it starts: the drape sews the garment to it and does not move
 //! it. A collar is stiffened with interfacing, and the drape cannot fold cloth into this shape. A
 //! stand keeps the start shape. A piece that hangs is only here until the garment is round the neck:
 //! then it is laid on the garment by geometry (`toile_sim::CollarLeaf`). So the collar is designed,
@@ -20,15 +20,16 @@
 //! or the front for `torso-front`), `shift.x` along the neck edge from there (to the right seen from
 //! outside), `shift.y` up from the neck line, `offset` out from the neck.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 use glam::{DVec2, DVec3, Vec3};
-use serde_json::Value;
 use toile_avatar::arrange::{ArrangementPoint, Cylinder};
 use toile_avatar::{Avatar, Measurement, Shape};
 
 use crate::Engine;
-use crate::geometry::{Path, Point};
+use crate::geometry::Point;
 use crate::id::PieceId;
 use crate::piece::Piece;
 use crate::placement::{Placement, placed_positions};
@@ -66,17 +67,47 @@ const LEAST_GAP: f64 = 0.003;
 /// The steps of the ring's table from the side a piece is centred on to the other one.
 const STEPS: usize = 60;
 
-/// Where a worn piece starts.
+/// The rings made last are kept: see [`Ring::shared`].
+const RINGS_KEPT: usize = 4;
+
+/// How a piece is worn round the neck ([`Engine::worn`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Worn {
+    /// The direction from its neck edge, degrees from straight up.
+    pub slope: f64,
+    pub layer: u32,
+    /// It hangs (a slope over 90°): the leaf of a collar, or a flat collar. Else it stands.
+    pub hangs: bool,
+    /// The collar it is part of.
+    pub collar: CollarKind,
+}
+
+/// The kind of a collar of worn pieces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CollarKind {
+    /// It has a stand: what hangs is folded down over it (a shirt collar).
+    Folded,
+    /// No stand: the pieces sewn to the garment hang themselves (a flat collar).
+    Flat,
+}
+
+/// The collar that a worn piece is part of: the worn pieces of its design.
+struct Collar<'a> {
+    /// How the piece itself is worn.
+    worn: Worn,
+    /// The pieces of the lowest layer: the ones sewn to the garment.
+    lowest: Vec<&'a Piece>,
+}
+
+/// Where a worn piece starts, but for its [`Ring`].
 struct Neck {
     /// The circle as long as the ring, for a drag on the piece.
     point: ArrangementPoint,
-    ring: Ring,
+    /// The length of the neck edges that close into the ring, m.
+    around: f64,
     /// The piece's neck edge in its pattern, from left to right, mm.
     edge: Vec<DVec2>,
-    /// The direction of the piece from its neck edge, radians from straight up.
-    slope: f64,
-    /// A flat collar: the ring is the neckline on the body, and the piece goes straight out from it.
-    flat: bool,
+    worn: Worn,
 }
 
 /// The line that the neck edges of the worn pieces close into: the section of the neck, moved out
@@ -101,7 +132,7 @@ impl Ring {
         for _ in 0..20 {
             let drop = (high + low) / 2.0;
             let ring = Ring::on(avatar, front, |forward| nape - drop * forward * forward);
-            if ring.length(LEAST_GAP) < around {
+            if ring.length() < around {
                 high = drop;
             } else {
                 low = drop;
@@ -109,8 +140,34 @@ impl Ring {
         }
         let drop = (high + low) / 2.0;
         let mut ring = Ring::on(avatar, front, |forward| nape - drop * forward * forward);
-        ring.close(LEAST_GAP, around);
+        ring.close(around);
         ring
+    }
+
+    /// [`Ring::neckline`], made once for the pieces of a collar: it depends on nothing but its
+    /// arguments and takes long to make (some 30 000 distances to the body).
+    fn shared(avatar: &Avatar, around: f64, front: bool, nape: f64) -> Rc<Ring> {
+        type Kept = (Shape, (f64, bool, f64), Rc<Ring>);
+        thread_local! {
+            static RINGS: RefCell<Vec<Kept>> = const { RefCell::new(Vec::new()) };
+        }
+        let shape = avatar.shape();
+        let key = (around, front, nape);
+        RINGS.with_borrow_mut(|rings| {
+            if let Some((.., ring)) = rings.iter().find(|(of, at, _)| {
+                *at == key
+                    && of.measurements() == shape.measurements()
+                    && of.factors() == shape.factors()
+            }) {
+                return ring.clone();
+            }
+            let ring = Rc::new(Ring::neckline(avatar, around, front, nape));
+            if rings.len() == RINGS_KEPT {
+                rings.remove(0);
+            }
+            rings.push((shape.clone(), key, ring.clone()));
+            ring
+        })
     }
 
     /// The body's surface at the heights `over` the neck line: `over` gets 1 at the front of the
@@ -148,23 +205,23 @@ impl Ring {
         }
     }
 
-    /// Moves the ring `gap` out and makes its table of lengths.
-    fn close(&mut self, gap: f64, around: f64) {
-        self.length = self.lengths(gap);
-        self.radius.iter_mut().for_each(|r| *r += gap);
+    /// Moves the ring [`LEAST_GAP`] out and makes its table of lengths.
+    fn close(&mut self, around: f64) {
+        self.length = self.lengths();
+        self.radius.iter_mut().for_each(|r| *r += LEAST_GAP);
         self.stretch = 2.0 * self.length[STEPS] / around;
     }
 
-    /// The length of the whole line `gap` outside this one.
-    fn length(&self, gap: f64) -> f64 {
-        2.0 * self.lengths(gap)[STEPS]
+    /// The length of the whole line [`LEAST_GAP`] outside this one.
+    fn length(&self) -> f64 {
+        2.0 * self.lengths()[STEPS]
     }
 
-    fn lengths(&self, gap: f64) -> Vec<f64> {
+    fn lengths(&self) -> Vec<f64> {
         let step = std::f64::consts::PI / STEPS as f64;
         let mut length = vec![0.0];
         for (r, h) in self.radius.windows(2).zip(self.height.windows(2)) {
-            let (a, b) = (r[0] + gap, r[1] + gap);
+            let (a, b) = (r[0] + LEAST_GAP, r[1] + LEAST_GAP);
             let chord = a * a + b * b - 2.0 * a * b * step.cos() + (h[1] - h[0]).powi(2);
             length.push(length[length.len() - 1] + chord.sqrt());
         }
@@ -199,33 +256,49 @@ impl Ring {
 }
 
 impl Engine {
-    /// The slope of a piece that is worn round the neck, degrees, or `None`.
-    pub fn worn(&self, piece: PieceId) -> Option<f64> {
-        self.worn_as(piece)?.get("slope")?.as_f64()
+    /// How `piece` is worn round the neck, or `None` if it is not.
+    pub fn worn(&self, piece: PieceId) -> Option<Worn> {
+        Some(self.collar_of(piece)?.worn)
     }
 
-    /// True for a worn piece that is stiffened with interfacing (a collar stand): it keeps its
-    /// shape round the neck, and the drape holds it there.
-    pub fn interfaced(&self, piece: PieceId) -> bool {
-        self.worn_as(piece)
-            .and_then(|worn| worn.get("interfaced")?.as_bool())
-            .unwrap_or(false)
-    }
-
-    fn worn_as(&self, piece: PieceId) -> Option<&'static Value> {
+    fn collar_of(&self, piece: PieceId) -> Option<Collar<'_>> {
         let project = self.project.as_ref()?;
-        project.designs.iter().find_map(|design| {
-            let recipe = design.recipe.as_ref()?;
-            let key = design
-                .pieces
-                .iter()
-                .find(|p| p.piece == piece)?
-                .key
-                .as_deref()?;
-            recipe
+        let design = project
+            .designs
+            .iter()
+            .find(|d| d.pieces.iter().any(|p| p.piece == piece))?;
+        let recipe = design.recipe.as_ref()?;
+        let slope = |key: &str| {
+            let worn = recipe
                 .details
                 .iter()
-                .find_map(|applied| detail(&applied.id)?.worn(key))
+                .find_map(|applied| detail(&applied.id)?.worn(key))?;
+            worn.get("slope")?.as_f64()
+        };
+        let pieces: Vec<(&Piece, f64)> = design
+            .pieces
+            .iter()
+            .filter_map(|p| Some((self.piece(p.piece)?, slope(p.key.as_deref()?)?)))
+            .collect();
+        let &(found, of_piece) = pieces.iter().find(|(p, _)| p.id() == piece)?;
+        let lowest = pieces.iter().map(|(p, _)| p.layer()).min()?;
+        let hangs = |slope: f64| slope > 90.0;
+        let (lowest, slopes): (Vec<&Piece>, Vec<f64>) = pieces
+            .into_iter()
+            .filter(|(p, _)| p.layer() == lowest)
+            .unzip();
+        Some(Collar {
+            worn: Worn {
+                slope: of_piece,
+                layer: found.layer(),
+                hangs: hangs(of_piece),
+                collar: if slopes.into_iter().all(hangs) {
+                    CollarKind::Flat
+                } else {
+                    CollarKind::Folded
+                },
+            },
+            lowest,
         })
     }
 
@@ -249,7 +322,16 @@ impl Engine {
     ) -> Option<Vec<Vec3>> {
         let placement = self.piece(piece)?.placement()?;
         match self.neck(piece, placement, avatar) {
-            Some(neck) => Some(neck.wrap(positions, placement, avatar)),
+            Some(neck) => {
+                let flat = neck.worn.collar == CollarKind::Flat;
+                let ring = Ring::shared(
+                    avatar,
+                    neck.around,
+                    neck.point.facing.z > 0.0,
+                    if flat { FLAT_NAPE } else { NAPE },
+                );
+                Some(neck.wrap(&ring, positions, placement, avatar))
+            }
             None => Some(placed_positions(
                 positions,
                 placement,
@@ -259,7 +341,7 @@ impl Engine {
     }
 
     fn neck(&self, piece: PieceId, placement: &Placement, avatar: &Avatar) -> Option<Neck> {
-        let slope = self.worn(piece)?.to_radians();
+        let collar = self.collar_of(piece)?;
         let facing = match placement.point.as_str() {
             "torso-back" => -Vec3::Z,
             "torso-front" => Vec3::Z,
@@ -269,26 +351,9 @@ impl Engine {
         // The ring is as long as the neck edges of the worn pieces of the lowest layer together:
         // those are sewn to the garment (a collar in two halves and a back closes as one in one
         // piece does). What is on a higher layer, such as a leaf on its stand, goes round it.
-        let project = self.project.as_ref()?;
-        let design = project
-            .designs
+        let around: f64 = collar
+            .lowest
             .iter()
-            .find(|d| d.pieces.iter().any(|p| p.piece == piece))?;
-        let worn: Vec<&Piece> = design
-            .pieces
-            .iter()
-            .filter_map(|p| self.piece(p.piece))
-            .filter(|p| self.worn(p.id()).is_some())
-            .collect();
-        let lowest = worn.iter().map(|p| p.layer()).min()?;
-        // A collar with no stand: its pieces on the garment already hang.
-        let flat = worn
-            .iter()
-            .filter(|p| p.layer() == lowest)
-            .all(|p| self.worn(p.id()).is_some_and(|slope| slope > 90.0));
-        let around: f64 = worn
-            .iter()
-            .filter(|p| p.layer() == lowest)
             .filter_map(|p| Some(length(&self.neck_edge(p)?)))
             .sum::<f64>()
             / 1000.0;
@@ -308,15 +373,9 @@ impl Engine {
                 },
                 facing,
             },
-            ring: Ring::neckline(
-                avatar,
-                around,
-                facing.z > 0.0,
-                if flat { FLAT_NAPE } else { NAPE },
-            ),
+            around,
             edge,
-            slope,
-            flat,
+            worn: collar.worn,
         })
     }
 
@@ -342,9 +401,12 @@ impl Engine {
                     continue;
                 };
                 for run in &sewn.runs {
-                    let mut line = Vec::new();
-                    let path: Path = run.path();
-                    path.flatten(TOLERANCE, |p| line.push(DVec2::new(p.x, p.y)));
+                    let line: Vec<DVec2> = run
+                        .path()
+                        .polyline(TOLERANCE)
+                        .into_iter()
+                        .map(|p| DVec2::new(p.x, p.y))
+                        .collect();
                     // Both halves of a folded piece are one edge round the neck.
                     let image: Option<Vec<DVec2>> = mirror.map(|m| {
                         line.iter()
@@ -448,9 +510,16 @@ fn length(line: &[DVec2]) -> f64 {
 impl Neck {
     /// Each pattern point as its place along the neck edge and its distance from it: the edge
     /// becomes the ring, the distance goes from it at the slope.
-    fn wrap(&self, positions: &[Point], placement: &Placement, avatar: &Avatar) -> Vec<Vec3> {
+    fn wrap(
+        &self,
+        ring: &Ring,
+        positions: &[Point],
+        placement: &Placement,
+        avatar: &Avatar,
+    ) -> Vec<Vec3> {
         let shape = avatar.shape();
-        let hangs = self.slope > std::f64::consts::FRAC_PI_2;
+        let hangs = self.worn.hangs;
+        let flat = self.worn.collar == CollarKind::Flat;
         let edge = &self.edge;
         let total = length(edge);
         // How much the edge turns per mm: an arc of a flat collar gets longer farther from it.
@@ -462,7 +531,7 @@ impl Neck {
         let origin = self.point.cylinder.origin.as_dvec3();
         let facing = self.point.facing.as_dvec3();
         let across = DVec3::Y.cross(facing);
-        let (sin, cos) = self.slope.sin_cos();
+        let (sin, cos) = self.worn.slope.to_radians().sin_cos();
         let segments = edge.len() - 1;
         let nearest: Vec<(f64, f64, f64)> = positions
             .iter()
@@ -510,20 +579,20 @@ impl Neck {
                 };
                 // A flat collar lies down and out from its neck edge: each place stays at the
                 // angle of its nearest place on the edge.
-                let grows = if self.flat { 0.0 } else { grows };
+                let grows = if flat { 0.0 } else { grows };
                 let arc = (u + placement.shift.x) * (1.0 + away * grows) / 1000.0;
                 let away = away / 1000.0;
                 // The offset moves the piece out without turning it, so pieces of different
                 // offsets still meet at the same angles.
-                let out_by = if self.flat { 0.0 } else { away * sin };
-                let (angle, radius, low) = self.ring.at(arc, out_by);
+                let out_by = if flat { 0.0 } else { away * sin };
+                let (angle, radius, low) = ring.at(arc, out_by);
                 let radius = radius + away * sin + placement.offset / 1000.0;
                 let height = low + placement.shift.y / 1000.0 + away * cos;
                 let out = facing * angle.cos() + across * angle.sin();
                 let (radius, height) = if hangs {
                     // From the ring at the neck edge, `away` along the walk.
                     let from = DVec2::new(radius - away * sin, low + placement.shift.y / 1000.0);
-                    let (rise, clear) = if self.flat {
+                    let (rise, clear) = if flat {
                         (RISE, FLAT_CLEAR)
                     } else {
                         (0.0, LEAF_CLEAR)

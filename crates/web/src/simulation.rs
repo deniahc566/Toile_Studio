@@ -507,6 +507,26 @@ fn same_seams_redrafted(old: &[SewnSeam], new: &[SewnSeam]) -> bool {
         })
 }
 
+/// The state that a new cloth of `setup` goes on from: the old cloth's `state` moved to it
+/// (`carry_state`), or `None` to start from its placement. A design made again (`remade`: another
+/// size, or another body) starts from its placement if a collar is held round its neck (v2 ticket
+/// 21: carried over, the cloth stays caught under the collar in folds, a man's L after a woman's
+/// M), or if its seams would open wide.
+fn carried_over(
+    old: &ClothSetup,
+    state: &ClothState,
+    setup: &ClothSetup,
+    moved: &[(PieceId, Moved)],
+    remade: bool,
+) -> Option<(ClothState, Carried)> {
+    if setup.is_empty() || remade && setup.has_held() {
+        return None;
+    }
+    let (mut carried, how) = carry_state(old, state, setup, moved);
+    setup.put_back(&mut carried);
+    (!(remade && opens_seams(old, state, setup, &carried))).then_some((carried, how))
+}
+
 /// The state in the bytes of a cloth read, on the GPU or (`cpu`) from the cloth worker.
 fn parse_drape(setup: &ClothSetup, cpu: bool, bytes: &[u8]) -> Option<ClothState> {
     if cpu {
@@ -598,8 +618,8 @@ impl ViewportCanvas {
         let collision = core.cloth_collision();
         let mut setup = ClothSetup::sewn(&pieces, &seams)
             .with_cloth_collision(collision)
-            // A collar stand keeps its shape round the neck (v2 ticket 21).
-            .with_held(|piece| core.interfaced(piece));
+            // A collar keeps its shape round the neck (v2 ticket 21).
+            .with_held(|piece| core.worn(piece).is_some());
         if let BodyState::Ready(body, _) = &self.sim.body {
             setup = setup.with_body(body.clone());
         }
@@ -619,23 +639,10 @@ impl ViewportCanvas {
         // A collar's hanging part is laid on the garment (v2 ticket 21).
         let mut collar = {
             let core = engine.core.borrow();
-            Collar::new(&setup, |piece| core.worn(piece).map(|slope| slope > 90.0))
+            Collar::new(&setup, |piece| core.worn(piece))
         };
-        let carried = carry
-            .filter(|_| !setup.is_empty())
-            .and_then(|(old, state)| {
-                let (mut carried, how) = carry_state(&old, &state, &setup, &moved);
-                setup.put_back(&mut carried, |piece| engine.core.borrow().interfaced(piece));
-                // A design made again whose seams would open wide starts from its placement, and
-                // so does one with a collar held round the neck (v2 ticket 21): carried over, the
-                // cloth stays caught under the collar in folds (a man's L after a woman's M).
-                let held = {
-                    let core = engine.core.borrow();
-                    setup.pieces.iter().any(|p| core.interfaced(p.piece))
-                };
-                let from_start = remade && (held || opens_seams(&old, &state, &setup, &carried));
-                (!from_start).then_some((carried, how))
-            });
+        let carried =
+            carry.and_then(|(old, state)| carried_over(&old, &state, &setup, &moved, remade));
         let mut info = ClothInfo {
             vertices: setup.vertex_count(),
             triangles: setup.triangle_count(),
@@ -1142,6 +1149,8 @@ pub(crate) fn body_of(field: &js_sys::Uint8Array) -> Result<Body, JsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::Vec3;
+    use toile_sim::lab::{grain, piece, strip};
 
     fn built() -> Built {
         Built {
@@ -1159,6 +1168,28 @@ mod tests {
                 .properties(),
             warp: Point::new(0.0, 1.0),
             layer: 0,
+        }
+    }
+
+    #[test]
+    fn a_design_made_again_with_a_held_collar_starts_from_its_placement() {
+        let mesh = strip(DVec2::X, 0.0, 100.0, 40.0, &[], 20.0);
+        let positions: Vec<Vec3> = mesh
+            .positions
+            .iter()
+            .map(|p| Vec3::new(p.x as f32, -p.y as f32, 0.0) * 1.0e-3)
+            .collect();
+        let sheet = piece(&mesh, Fabric::default(), grain(0.0), positions, Vec::new());
+        let free = ClothSetup::build(&[sheet]);
+        let held = free.clone().with_held(|_| true);
+        for (setup, remade, goes_on) in [
+            (&held, true, false),
+            (&held, false, true),
+            (&free, true, true),
+        ] {
+            let state = ClothState::first(setup);
+            let carried = carried_over(setup, &state, setup, &[], remade);
+            assert_eq!(carried.is_some(), goes_on, "remade {remade}");
         }
     }
 

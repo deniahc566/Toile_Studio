@@ -135,6 +135,7 @@ pub use trim::{
     STITCH_OFFSET_RANGE, STITCH_ROW_GAP, STITCH_WIDTH, Trim, TrimItem, TrimLine, TrimSnapshot,
     TrimSpec, TrimValue, ZIP_HALF_WIDTH, ZIP_LENGTH_RANGE,
 };
+pub use worn::{CollarKind, Worn};
 
 use geometry::Point;
 use history::History;

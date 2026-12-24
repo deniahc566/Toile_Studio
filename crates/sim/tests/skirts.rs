@@ -215,9 +215,9 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
     );
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
-    // As the app: an interfaced piece (the shirt's collar) is held where it starts.
+    // As the app: an collar (the shirt's) is held where it starts.
     let setup = ClothSetup::sewn(&pieces, &seams)
-        .with_held(|piece| engine.interfaced(piece))
+        .with_held(|piece| engine.worn(piece).is_some())
         .with_body(field);
     let mut solver = CpuSolver::new(setup, SimParams::default());
     let shape = avatar.shape();

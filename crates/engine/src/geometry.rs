@@ -288,7 +288,7 @@ impl Path {
             .fold(f64::INFINITY, f64::min)
     }
 
-    fn polyline(&self, tolerance: f64) -> Vec<Point> {
+    pub(crate) fn polyline(&self, tolerance: f64) -> Vec<Point> {
         let mut points = Vec::new();
         self.flatten(tolerance, |point| points.push(point));
         points

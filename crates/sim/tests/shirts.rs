@@ -110,7 +110,7 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str)
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
     let setup = ClothSetup::sewn(&pieces, &seams)
-        .with_held(|piece| engine.interfaced(piece))
+        .with_held(|piece| engine.worn(piece).is_some())
         .with_body(field);
     let mut solver = CpuSolver::new(setup, SimParams::default());
     let shape = avatar.shape();
@@ -148,8 +148,7 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str)
 
 /// The leaf of a folded collar, laid on the draped garment, as the app does at rest (v2 ticket 21).
 fn lay(engine: &Engine, solver: &mut CpuSolver, label: &str) {
-    let hangs = |piece| engine.worn(piece).map(|slope| slope > 90.0);
-    let Some(leaf) = CollarLeaf::new(solver.setup(), hangs) else {
+    let Some(leaf) = CollarLeaf::new(solver.setup(), |piece| engine.worn(piece)) else {
         return;
     };
     assert!(
@@ -244,7 +243,7 @@ fn collar_is_seen(engine: &Engine, solver: &CpuSolver, label: &str) {
         let v = setup.triangles[t as usize].v;
         [v[0], v[1], v[2]]
     };
-    let hangs = |piece| engine.worn(piece).is_some_and(|slope| slope > 90.0);
+    let hangs = |piece| engine.worn(piece).is_some_and(|w| w.hangs);
     let collar: Vec<_> = setup.pieces.iter().filter(|p| hangs(p.piece)).collect();
     assert!(!collar.is_empty(), "{label}: no collar");
     let folded = setup
@@ -584,23 +583,6 @@ fn shirt(
 // it, two sleeves, two cuffs, and the collar's stand and leaf: ten pieces.
 
 #[test]
-fn the_shirt_m_with_its_collar_rests() {
-    shirt("vn-women", "M", &[], &[], 10);
-}
-
-#[test]
-fn the_shirt_s_and_xl_rest() {
-    shirt("vn-women", "S", &[], &[], 10);
-    shirt("vn-women", "XL", &[], &[], 10);
-}
-
-#[test]
-fn the_shirt_of_a_man_rests_at_s_and_xl() {
-    shirt("vn-men", "S", &[], &[], 10);
-    shirt("vn-men", "XL", &[], &[], 10);
-}
-
-#[test]
 fn the_shirt_with_the_mandarin_collar_rests() {
     let details = [("neckline", Some("collar-mandarin"))];
     shirt("vn-women", "M", &[], &details, 9);
@@ -660,31 +642,34 @@ fn collar_rests(
 
 /// The folded collars (v2 ticket 21), worn round the neck: in each size of both charts the garment
 /// rests, and the collar, laid on it, looks like one (`collar_is_seen`).
-fn folded_collar_is_seen(template: &str, collar: &str, pieces: usize) {
-    for chart_id in ["vn-women", "vn-men"] {
-        for size in ["S", "M", "L", "XL"] {
-            let (engine, solver, label) = collar_rests(template, chart_id, size, collar, pieces);
-            collar_is_seen(&engine, &solver, &label);
+fn folded_collar_is_seen(template: &str, collar: &str, pieces: usize, chart_id: &str, size: &str) {
+    let (engine, solver, label) = collar_rests(template, chart_id, size, collar, pieces);
+    collar_is_seen(&engine, &solver, &label);
+}
+
+/// One test for each chart and size of each garment with its collar, so they run side by side.
+macro_rules! folded_collars {
+    ($($garment:ident: $template:literal, $collar:literal, $pieces:literal;)*) => {$(
+        mod $garment {
+            folded_collars!(@sizes $template, $collar, $pieces;
+                women_s "vn-women" "S", women_m "vn-women" "M",
+                women_l "vn-women" "L", women_xl "vn-women" "XL",
+                men_s "vn-men" "S", men_m "vn-men" "M",
+                men_l "vn-men" "L", men_xl "vn-men" "XL");
         }
-    }
+    )*};
+    (@sizes $template:literal, $collar:literal, $pieces:literal;
+        $($name:ident $chart:literal $size:literal),*) => {$(
+        #[test]
+        fn $name() {
+            super::folded_collar_is_seen($template, $collar, $pieces, $chart, $size);
+        }
+    )*};
 }
 
-#[test]
-fn the_shirt_collar_on_the_shirt_is_seen() {
-    folded_collar_is_seen("shirt", "collar-shirt", 10);
-}
-
-#[test]
-fn the_peter_pan_collar_on_the_shirt_is_seen() {
-    folded_collar_is_seen("shirt", "collar-peter-pan", 11);
-}
-
-#[test]
-fn the_peter_pan_collar_on_the_t_shirt_is_seen() {
-    folded_collar_is_seen("t-shirt", "collar-peter-pan", 7);
-}
-
-#[test]
-fn the_peter_pan_collar_on_the_shift_dress_is_seen() {
-    folded_collar_is_seen("shift-dress", "collar-peter-pan", 7);
+folded_collars! {
+    the_shirt_collar_on_the_shirt_is_seen: "shirt", "collar-shirt", 10;
+    the_peter_pan_collar_on_the_shirt_is_seen: "shirt", "collar-peter-pan", 11;
+    the_peter_pan_collar_on_the_t_shirt_is_seen: "t-shirt", "collar-peter-pan", 7;
+    the_peter_pan_collar_on_the_shift_dress_is_seen: "shift-dress", "collar-peter-pan", 7;
 }
