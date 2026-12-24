@@ -85,6 +85,11 @@ impl ClothRunner {
                     solver.set_drag(drag);
                 }
             }
+            Request::Move(moves) => {
+                if let Some(solver) = solver {
+                    solver.move_slots(&moves);
+                }
+            }
             Request::Step { epoch, frames } => {
                 let mut head = FrameHead {
                     epoch,

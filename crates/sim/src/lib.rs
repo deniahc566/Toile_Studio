@@ -18,6 +18,8 @@
 //! - [`CpuSolver`]: the reference (native tests, and the browser's GPU vs CPU check).
 //! - [`gpu::GpuCloth`]: the WGSL compute pipelines (`solver.wgsl`) on a wgpu device; the viewport
 //!   draws its position and normal buffers without a copy.
+//! - [`collar`]: the hanging part of a collar, laid on the draped garment by geometry (v2 ticket
+//!   21): [`CollarLeaf`].
 //! - [`Drag`]: the springs that pull a small patch of the cloth toward the pointer (tickets 17
 //!   and 34), in both solvers; [`drag::pick`] finds the cloth under a ray, [`drag::Grip`] the
 //!   patch around it.
@@ -33,6 +35,7 @@
 //! Units: metres, kilograms, seconds; y up (the 3D view's world).
 
 pub mod body;
+pub mod collar;
 pub mod collide;
 pub mod color;
 mod cpu;
@@ -49,6 +52,7 @@ pub mod sew;
 pub mod strain;
 
 pub use body::Body;
+pub use collar::CollarLeaf;
 pub use cpu::CpuSolver;
 pub use drag::Drag;
 pub use fabric::Fabric;

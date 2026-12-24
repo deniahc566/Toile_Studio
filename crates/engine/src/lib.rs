@@ -57,6 +57,7 @@ mod snapshot;
 mod tech_pack;
 pub mod template;
 mod trim;
+mod worn;
 
 pub use allowance::{
     AllowanceSnapshot, CuttingLine, DEFAULT_ALLOWANCE, EXPORT_TOLERANCE, MAX_ALLOWANCE,

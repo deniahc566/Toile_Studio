@@ -508,6 +508,18 @@ On the 3D garment (ticket 08) the shirt's length, the cuffed sleeve's length and
 
 Each formula has a source or `assumed` in the file; all the sources were read in web search summaries only. Native tests: `template/tests.rs` and `crates/sim/tests/shirts.rs`. Browser: `ONLY="v2 ticket 07"`.
 
+## Folded collars, worn round the neck (v2 ticket 21)
+
+The shirt collar (`collar-shirt`, the shirt starts with it) and the Peter Pan collar (`collar-peter-pan`) are not simulated as cloth: a collar is stiffened with interfacing, and the drape cannot fold cloth into its shape. Three steps make them (nothing is saved in the project file, and no solver changed its physics):
+
+1. **It starts round the neck** (`crates/engine/src/worn.rs`). A piece with `"worn": { "slope": degrees, "interfaced": true }` in its detail has its neck edge (what is sewn to pieces under it) on a ring: the neckline on the body, 2 cm over the neck line at the nape and as much lower at the front as the edge is long. From the ring it goes at `slope` from straight up (0: a stand; over 90: it hangs).
+2. **The drape holds it there** (`ClothSetup::with_held`, `put_back`) and sews the garment to the stand or to the neck edge. Nothing hangs on the part that hangs (the leaf of a shirt collar, the whole of a flat collar).
+3. **So that part is laid on the draped garment by geometry** (`crates/sim/src/collar.rs`, `CollarLeaf::lay`). Round the neck's axis, from the back to the front, it has 61 columns. A column starts on the neck edge and goes on in 3 mm steps, turned down as far as the cloth under it (with a gap of 2.5 mm) and its stiffness let it: it rests on what is below and bridges hollows. The turns are evened from column to column, only upward, so a fold of the garment shows as no dent. A vertex goes to the column at its place along the neck and as far down it as it is from the neck edge. A flat collar keeps each place at its angle; a folded collar is spread evenly from the center back to a front edge that makes a V. Where the leaf then hovers more than 7 mm it is drawn down, one side at most 4 mm farther than the other. Both sides are laid as one, so the collar is alike.
+
+The 3D view lays it every 20 steps of the cloth while it drapes and once when it is at rest (`crates/web/src/collar.rs`), from the positions read back from the GPU or from the cloth worker, and eases it to its place; the cloth is "at rest" only then. The new places go into the solver (`move_slots`), so the mockup images, the video, the glTF and the kept drapes have the laid collar. One laying takes about 8 ms natively (not measured in the browser).
+
+What it does not do: the leaf's lengths are not the pattern's. Along a shirt collar's edges the middle one is 6 to 10 % longer than the pattern and 1 in 20 is up to 49 % longer (the leaf of the draft is a straight strip, and the shoulder line under it is longer than its neck edge); a flat collar keeps the middle length within 2 % with −28 % to +28 % at the ends of the range. So the fit map's colors on a collar mean nothing. The free edge lies 3 to 16 mm over the cloth (half of it within 7 mm). The test `collar_is_seen` (`crates/sim/tests/shirts.rs`) holds these on the shirt, the T-shirt and the dress.
+
 ## Pockets, ruffles, pleats and side slits (v2 ticket 18)
 
 More details, in the format of ticket 05. Each one says the templates it is drafted for (`"for"`).

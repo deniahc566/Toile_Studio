@@ -23,6 +23,9 @@
 //! `atRest`. `clothSync(engine)` says when the meshes changed and `buildCloth(engine)` must run
 //! again. The cloth state is not part of the project: nothing here is saved or undone.
 //!
+//! A collar (v2 ticket 21) is held by the drape, and its hanging part is laid on the draped
+//! garment (`collar.rs`); `clothMotion()` says `atRest` only once it lies on the cloth at rest.
+//!
 //! Each piece has its fabric (ticket 18, `fabric.rs`): its project fabric or the default preset,
 //! the warp and the weft from its grainline. A change of either keeps the cloth's state and goes
 //! on with the new material (ticket 30, `clothSync` says "refabric"; `Reset`, a placement change
@@ -61,6 +64,7 @@ use wasm_bindgen::prelude::*;
 use crate::cloth::Cloth;
 use crate::cloth_drag::ClothHand;
 use crate::cloth_wire::decode_state;
+use crate::collar::Collar;
 use crate::cpu_cloth::{CpuCloth, WorkerLink};
 use crate::drapes::{Drape, Made, nothing_kept, trimmed};
 use crate::garment::Spots;
@@ -129,7 +133,11 @@ pub(crate) struct Simulation {
     /// The cloth worker without WebGPU (ticket 41, `cpu_cloth.rs`).
     link: Option<Rc<WorkerLink>>,
     rest: RestWatch,
+    /// The solver's motion says that the cloth is at rest (its collar may still be on its way:
+    /// [`Simulation::settled`]).
     at_rest: bool,
+    /// The collar of the cloth (v2 ticket 21).
+    collar: Option<Collar>,
     last: Option<Motion>,
     /// The pieces of the cloth, with what it was built from.
     built_from: Vec<Built>,
@@ -244,6 +252,11 @@ impl Simulation {
     /// True if the cloth has this piece (the 3D view then does not draw its placed preview).
     pub(crate) fn simulates(&self, piece: PieceId) -> bool {
         self.built_from.iter().any(|b| b.piece == piece)
+    }
+
+    /// True once the cloth is at rest, with its collar laid on it.
+    fn settled(&self) -> bool {
+        self.at_rest && self.collar.as_ref().is_none_or(Collar::done)
     }
 
     /// True while the cloth's state is being read for a re-mesh (ticket 19): the cloth must not
@@ -571,7 +584,8 @@ impl ViewportCanvas {
             .filter_map(|built| {
                 let piece = core.piece(built.piece)?;
                 let mesh = cache.current_mesh(built.piece)?;
-                let mut cloth = ClothPiece::placed(piece, mesh, built.generation, &self.avatar)?;
+                let mut cloth =
+                    ClothPiece::placed_in(&core, piece.id(), mesh, built.generation, &self.avatar)?;
                 cloth.fabric = Fabric::from(&built.fabric);
                 Some(cloth)
             })
@@ -582,7 +596,10 @@ impl ViewportCanvas {
         // The project's cloth collision off (ticket 46): the cloth collides with the body only,
         // and its layers do not move it.
         let collision = core.cloth_collision();
-        let mut setup = ClothSetup::sewn(&pieces, &seams).with_cloth_collision(collision);
+        let mut setup = ClothSetup::sewn(&pieces, &seams)
+            .with_cloth_collision(collision)
+            // A collar stand keeps its shape round the neck (v2 ticket 21).
+            .with_held(|piece| core.interfaced(piece));
         if let BodyState::Ready(body, _) = &self.sim.body {
             setup = setup.with_body(body.clone());
         }
@@ -599,10 +616,16 @@ impl ViewportCanvas {
         self.sim.made = engine.core.borrow().designs_made_of();
         self.sim.design = shown;
         self.placed.invalidate();
+        // A collar's hanging part is laid on the garment (v2 ticket 21).
+        let mut collar = {
+            let core = engine.core.borrow();
+            Collar::new(&setup, |piece| core.worn(piece).map(|slope| slope > 90.0))
+        };
         let carried = carry
             .filter(|_| !setup.is_empty())
             .and_then(|(old, state)| {
-                let (carried, how) = carry_state(&old, &state, &setup, &moved);
+                let (mut carried, how) = carry_state(&old, &state, &setup, &moved);
+                setup.put_back(&mut carried, |piece| engine.core.borrow().interfaced(piece));
                 // A design made again whose seams would open wide starts from its placement.
                 let from_start = remade && opens_seams(&old, &state, &setup, &carried);
                 (!from_start).then_some((carried, how))
@@ -618,7 +641,10 @@ impl ViewportCanvas {
             carried: None,
         };
         if !setup.is_empty() {
-            let carried = carried.filter(|(state, _)| state.is_finite());
+            let mut carried = carried.filter(|(state, _)| state.is_finite());
+            if let (Some(collar), Some((state, _))) = (&mut collar, &mut carried) {
+                collar.lay_on(&mut state.positions);
+            }
             let uvs = crate::look::cloth_uvs(&engine.core.borrow(), &setup);
             let spots = {
                 let core = engine.core.borrow();
@@ -626,8 +652,7 @@ impl ViewportCanvas {
                     .as_ref()
                     .map_or(&setup.positions, |(state, _)| &state.positions);
                 Spots::new(&core, &setup, positions, |piece| {
-                    let placement = core.piece(piece)?.placement()?;
-                    Some(placement.arrangement_point(&self.avatar)?.normal)
+                    Some(core.arrangement_of(piece, &self.avatar)?.normal)
                 })
             };
             let cloth = self.new_cloth(setup, carried.as_ref().map(|(state, _)| state))?;
@@ -638,6 +663,7 @@ impl ViewportCanvas {
             self.renderer
                 .set_cloth_uvs(&self.gpu.device, &self.gpu.queue, &uvs);
             self.sim.cloth = Some(cloth);
+            self.sim.collar = collar;
         }
         Ok(to_js(&info)?)
     }
@@ -733,7 +759,7 @@ impl ViewportCanvas {
         let read = cloth.read_state(&self.gpu);
         let outlines = self.sim.outlines.clone();
         let made = self.sim.made.clone();
-        let settled = self.sim.at_rest;
+        let settled = self.sim.settled();
         let drapes = engine.drapes.clone();
         // A project opened meanwhile has other designs.
         let core = engine.core.clone();
@@ -837,6 +863,7 @@ impl ViewportCanvas {
     pub fn clear_cloth(&mut self) {
         // On the CPU the worker lets its solver go (`CpuCloth`'s drop).
         self.sim.cloth = None;
+        self.sim.collar = None;
         self.sim.built_avatar = None;
         self.sim.sewn.clear();
         self.sim.outlines.clear();
@@ -862,22 +889,30 @@ impl ViewportCanvas {
         self.sim.cloth.is_some()
     }
 
-    /// Simulates one frame (1/60 s) if the GPU finished the last one; returns true if it did.
-    /// Draw with `render()` after it.
+    /// Simulates one frame (1/60 s) if the GPU finished the last one; returns true if it did, or
+    /// if the cloth's collar moved. Draw with `render()` after it.
     #[wasm_bindgen(js_name = stepCloth)]
     ///
     /// Without WebGPU (ticket 41) it takes the frame that came back from the cloth worker, if one
     /// did (true: draw it), and sends the next step unless two are out.
     pub fn step_cloth(&mut self) -> bool {
         let holds = self.sim.holds();
+        let at_rest = self.sim.at_rest;
         let Some(cloth) = &mut self.sim.cloth else {
             return false;
         };
-        let stepped = cloth.advance(&self.gpu, holds);
-        if stepped {
+        // At rest the cloth is still stepped for while its collar goes to its place.
+        let stepped = !at_rest && cloth.advance(&self.gpu, holds);
+        let laid = !holds
+            && self
+                .sim
+                .collar
+                .as_mut()
+                .is_some_and(|collar| collar.advance(cloth, &self.gpu, at_rest, stepped));
+        if stepped || laid {
             self.sim.spots.follow(cloth, &self.gpu);
         }
-        stepped
+        stepped || laid
     }
 
     /// The cloth's frame count and the last motion reading (it picks up a reading that came
@@ -905,14 +940,17 @@ impl ViewportCanvas {
         if let Some(e) = &error {
             crate::console_error(&format!("The cloth worker stopped: {e}"));
         }
+        let frames = cloth.frames();
+        let waits = cloth.waits();
+        let cpu_frame_ms = cloth.frame_ms();
         to_js(&ClothMotion {
-            frames: cloth.frames(),
+            frames,
             rms_speed: sim.last.map(|m| m.rms_speed),
             max_speed: sim.last.map(|m| m.max_speed),
-            at_rest: sim.at_rest,
+            at_rest: sim.settled(),
             stopped: error.is_some(),
-            waits: cloth.waits(),
-            cpu_frame_ms: cloth.frame_ms(),
+            waits,
+            cpu_frame_ms,
         })
     }
 
@@ -934,6 +972,9 @@ impl ViewportCanvas {
         *self.sim.carry.borrow_mut() = Carry::None;
         if let Some(cloth) = &mut self.sim.cloth {
             cloth.reset(&self.gpu);
+        }
+        if let Some(collar) = &mut self.sim.collar {
+            collar.reset();
         }
     }
 
@@ -1039,6 +1080,19 @@ impl ViewportCanvas {
             }
         }
         Float32Array::from(&floats[..])
+    }
+
+    /// The most that the cloth's collar at `positions` (as `readClothPositions`; tests) is from
+    /// where the garment there has it, metres; -1 without a collar.
+    #[wasm_bindgen(js_name = clothCollarOff)]
+    pub fn cloth_collar_off(&self, positions: &[f32]) -> f32 {
+        let x = vec3_positions(bytemuck::cast_slice(positions));
+        match (&self.sim.collar, &self.sim.cloth) {
+            (Some(collar), Some(cloth)) if x.len() == cloth.setup().vertex_count() => {
+                collar.off(&x)
+            }
+            _ => -1.0,
+        }
     }
 
     /// How far the slots of `positions` (as `readClothPositions`) are from the body (tests): per

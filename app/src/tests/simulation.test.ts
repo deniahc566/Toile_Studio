@@ -103,6 +103,9 @@ class FakeCanvas implements ClothCanvas {
   clothSeamGaps(): Float32Array {
     return new Float32Array();
   }
+  clothCollarOff(): number {
+    return -1;
+  }
 }
 
 class FakeHost implements SimulationHost {

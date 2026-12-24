@@ -55,6 +55,7 @@ export interface ClothCanvas {
   labCantilever(key: string, warp: boolean, frames: number): Promise<LabCantilever>;
   clothBodyDistances(positions: Float32Array): Float32Array;
   clothSeamGaps(positions: Float32Array): Float32Array;
+  clothCollarOff(positions: Float32Array): number;
   clothSlots?(): Float32Array;
   clothDrag?(): ClothDrag | null;
 }
@@ -590,6 +591,11 @@ export class Simulation {
           if (distances[i] < distances[i + 2] + 5e-4) touching++;
         }
         return { vertices: distances.length / 3, field, body, touching };
+      },
+      /** The most that the collar is from its place on the garment (metres), -1 without a collar (v2 ticket 21). */
+      collar: async (): Promise<number> => {
+        const cloth = canvas();
+        return cloth.clothCollarOff(await cloth.readClothPositions());
       },
       /** How far the seams of the GPU cloth are open (metres). */
       seams: async (): Promise<SeamGaps> => {
