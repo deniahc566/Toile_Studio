@@ -158,6 +158,15 @@ fn mirrored(point: &ArrangementPoint, key: &'static str) -> ArrangementPoint {
     }
 }
 
+/// The center of the bounding box of `points`, `None` without points.
+fn center(points: &[DVec2]) -> Option<DVec2> {
+    let &first = points.first()?;
+    let (min, max) = points
+        .iter()
+        .fold((first, first), |(min, max), &p| (min.min(p), max.max(p)));
+    Some((min + max) * 0.5)
+}
+
 /// The point for a piece that is placed without a choice ("Place on avatar"), from its name:
 /// "Back" goes to the back, "Sleeve" to an arm, "Skirt" to the hips, "Trousers" to a thigh;
 /// "right" chooses the avatar's right side. Else the front torso.
@@ -201,17 +210,34 @@ impl ArrangementPoint {
     /// length kept, at `radius + offset`), pattern y runs down the axis. Rotation is about that
     /// center, after the flip. Same length and order as `points_mm`.
     pub fn wrap(&self, points_mm: &[DVec2], wrap: &Wrap) -> Vec<Vec3> {
-        let Some(&first) = points_mm.first() else {
+        let Some(center) = center(points_mm) else {
             return Vec::new();
         };
-        let (min, max) = points_mm
-            .iter()
-            .fold((first, first), |(min, max), &p| (min.min(p), max.max(p)));
-        let center = (min + max) * 0.5;
         let frame = Frame::new(self, wrap);
         points_mm
             .iter()
             .map(|&p| frame.position(p - center).as_vec3())
+            .collect()
+    }
+
+    /// As [`Self::wrap`] for points off the pattern plane: each of `lifted` is a pattern point
+    /// (mm, as `points_mm`) and a height (mm) over it, toward who looks at the pattern. The
+    /// center stays that of `points_mm`. A folded piece's start (v2 ticket 23).
+    pub fn wrap_lifted(
+        &self,
+        points_mm: &[DVec2],
+        lifted: &[(DVec2, f64)],
+        wrap: &Wrap,
+    ) -> Vec<Vec3> {
+        let Some(center) = center(points_mm) else {
+            return Vec::new();
+        };
+        let frame = Frame::new(self, wrap);
+        // A flipped piece shows its other side: toward who looks at the pattern is inward.
+        let out = if wrap.flip { -0.001 } else { 0.001 };
+        lifted
+            .iter()
+            .map(|&(p, height)| frame.lifted(p - center, height * out).as_vec3())
             .collect()
     }
 
@@ -300,6 +326,11 @@ impl Frame {
 
     /// `offset`: mm from the piece center in pattern axes (x right, y down).
     fn position(&self, offset: DVec2) -> DVec3 {
+        self.lifted(offset, 0.0)
+    }
+
+    /// [`Self::position`], `lift` metres farther from the axis.
+    fn lifted(&self, offset: DVec2, lift: f64) -> DVec3 {
         // Metres in the piece frame: u to the right, v up.
         let u = if self.flip { -offset.x } else { offset.x } / 1000.0;
         let v = -offset.y / 1000.0;
@@ -308,7 +339,7 @@ impl Frame {
         let angle = around / self.radius;
         self.origin
             + self.axis * along
-            + (self.facing * angle.cos() + self.across * angle.sin()) * self.radius
+            + (self.facing * angle.cos() + self.across * angle.sin()) * (self.radius + lift)
     }
 }
 

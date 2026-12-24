@@ -49,15 +49,19 @@ use std::sync::Arc;
 use glam::DVec2;
 use js_sys::{Float32Array, Promise};
 use serde::Serialize;
-use toile_avatar::Measurements;
+use toile_avatar::{Avatar, Measurements};
 use toile_engine::geometry::Point;
-use toile_engine::{DesignId, FabricProperties, Message, PieceId, Placement, PointId, SewnSeam};
+use toile_engine::{
+    DesignId, FabricProperties, InternalLineId, Message, Piece, PieceId, Placement, PointId,
+    SewnSeam,
+};
 use toile_mesher::MeshState;
 use toile_sim::body::HEADER;
 use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch, vec3_positions, vec4_positions};
 use toile_sim::{
     Body, Carried, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, Moved, SimParams,
-    carry_state, cloth_seams, opens_seams, sew::seam_gaps, unpin_sewn,
+    add_piece_folds, carry_state, cloth_seams, fold::Folds, opens_seams, sew::seam_gaps,
+    unpin_sewn,
 };
 use wasm_bindgen::prelude::*;
 
@@ -198,8 +202,8 @@ enum BodyState {
     Without,
 }
 
-/// A piece of the cloth: its mesh generation, placement, fabric, warp and layer when the cloth
-/// was built (a change of any builds the cloth again).
+/// A piece of the cloth: its mesh generation, placement, fabric, warp, layer and folds when the
+/// cloth was built (a change of any builds the cloth again).
 #[derive(Debug, Clone, PartialEq)]
 struct Built {
     piece: PieceId,
@@ -209,6 +213,34 @@ struct Built {
     warp: toile_engine::geometry::Point,
     /// Ticket 46.
     layer: u32,
+    /// The internal lines with a fold angle (v2 ticket 23). Another angle drapes the cloth again
+    /// from its start: a flat fold starts folded, which a drape in another shape cannot go on to.
+    folds: Vec<(InternalLineId, f64)>,
+}
+
+/// The fold lines of the cloth's pieces (v2 ticket 23): their creases, and the folded start of the
+/// flat folds that go across their piece. Not on a collar: it is held in its own shape round the
+/// neck (v2 ticket 21), which a folded start would put back flat.
+fn add_folds(core: &toile_engine::Engine, avatar: &Avatar, pieces: &mut [ClothPiece<'_>]) -> Folds {
+    let mut folds = Folds::default();
+    for (index, cloth) in pieces.iter_mut().enumerate() {
+        if core.worn(cloth.piece).is_none()
+            && let Some(piece) = core.piece(cloth.piece)
+        {
+            add_piece_folds(piece, avatar, index, cloth, &mut folds);
+        }
+    }
+    folds
+}
+
+/// The fold lines of a piece and their angles.
+fn folds_of(piece: &Piece) -> Vec<(InternalLineId, f64)> {
+    piece
+        .internal_lines()
+        .iter()
+        .filter(|line| line.fold_angle() != 0.0)
+        .map(|line| (line.id(), line.fold_angle()))
+        .collect()
 }
 
 impl Built {
@@ -224,9 +256,10 @@ impl Built {
     /// its placement are the same, or its design was made again of the same template and details
     /// (`same_made`: v2 ticket 04; the template then gives a new placement, e.g. of a neckband when
     /// the body gets longer). A design made with another detail is another garment: it starts from
-    /// its placement. `remade`: the piece has new points.
+    /// its placement. `remade`: the piece has new points. Another fold angle never follows.
     fn follows(&self, before: &Self, remade: bool, same_made: bool) -> bool {
         self.piece == before.piece
+            && self.folds == before.folds
             && if remade {
                 same_made
             } else {
@@ -418,6 +451,7 @@ fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
                 fabric,
                 warp: piece.grainline().warp(),
                 layer: piece.layer(),
+                folds: folds_of(piece),
             });
         } else if cache.state(id) == Some(MeshState::Failed) {
             failed += 1;
@@ -613,10 +647,11 @@ impl ViewportCanvas {
         debug_assert_eq!(pieces.len(), built_from.len());
         let seams = cloth_seams(&core, &pieces);
         unpin_sewn(&mut pieces, &seams);
+        let folds = add_folds(&core, &self.avatar, &mut pieces);
         // The project's cloth collision off (ticket 46): the cloth collides with the body only,
         // and its layers do not move it.
         let collision = core.cloth_collision();
-        let mut setup = ClothSetup::sewn(&pieces, &seams)
+        let mut setup = ClothSetup::folded(&pieces, &seams, &folds)
             .with_cloth_collision(collision)
             // A collar keeps its shape round the neck (v2 ticket 21).
             .with_held(|piece| core.worn(piece).is_some());
@@ -1150,6 +1185,7 @@ pub(crate) fn body_of(field: &js_sys::Uint8Array) -> Result<Body, JsError> {
 mod tests {
     use super::*;
     use glam::Vec3;
+    use toile_engine::{Command, DesignNames, DesignSize};
     use toile_sim::lab::{grain, piece, strip};
 
     fn built() -> Built {
@@ -1168,6 +1204,7 @@ mod tests {
                 .properties(),
             warp: Point::new(0.0, 1.0),
             layer: 0,
+            folds: Vec::new(),
         }
     }
 
@@ -1190,6 +1227,79 @@ mod tests {
             let state = ClothState::first(setup);
             let carried = carried_over(setup, &state, setup, &[], remade);
             assert_eq!(carried.is_some(), goes_on, "remade {remade}");
+        }
+    }
+
+    /// A line across a shirt's collar leaf, folded flat: the collar stays worn round the neck, and
+    /// the cloth has no crease there. The same line across the back folds it.
+    #[test]
+    fn a_fold_on_a_collar_leaves_it_round_the_neck() {
+        let mut core = toile_engine::Engine::new();
+        core.apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
+        core.apply(Command::AddDesign {
+            template: "shirt".into(),
+            size: DesignSize::Chart {
+                chart: "vn-women".into(),
+                size: "M".into(),
+            },
+            options: Default::default(),
+            names: DesignNames {
+                design: "Shirt".into(),
+                fabric: "Fabric".into(),
+                pieces: Default::default(),
+            },
+        })
+        .unwrap();
+        let avatar = Avatar::new(core.mannequin());
+        for (name, worn) in [("collarLeaf", true), ("backLower", false)] {
+            let piece = core.pieces().find(|p| p.name() == name).unwrap();
+            let id = piece.id();
+            // Across the drawn half, from the fold line to the outline, halfway down.
+            let mut corners = Vec::new();
+            piece.geometry().outline.flatten(0.1, |p| corners.push(p));
+            let (mut left, mut right) = (f64::MAX, f64::MIN);
+            let (mut top, mut bottom) = (f64::MAX, f64::MIN);
+            for p in &corners {
+                (left, right) = (left.min(p.x), right.max(p.x));
+                (top, bottom) = (top.min(p.y), bottom.max(p.y));
+            }
+            let (middle, y) = (0.5 * (left + right), 0.5 * (top + bottom));
+            let line = |to: f64| Command::AddInternalLine {
+                piece: id,
+                points: vec![Point::new(middle, y), Point::new(to, y)],
+            };
+            // The line ends inside the outline, on the side of the drawn half.
+            let added = (1..80).any(|inset| {
+                let inset = f64::from(inset);
+                core.apply(line(right - inset)).is_ok() || core.apply(line(left + inset)).is_ok()
+            });
+            assert!(added, "{name}: no line");
+            let lines = vec![
+                core.piece(id)
+                    .unwrap()
+                    .internal_lines()
+                    .last()
+                    .unwrap()
+                    .id(),
+            ];
+            core.apply(Command::SetFoldAngle {
+                lines,
+                angle: -180.0,
+            })
+            .unwrap();
+            let piece = core.piece(id).unwrap();
+            let mesh = toile_mesher::mesh(&toile_mesher::MeshInput::from_piece(piece)).unwrap();
+            let cloth = ClothPiece::placed_in(&core, id, &mesh, 1, &avatar).unwrap();
+            let start = cloth.positions.clone();
+            let mut pieces = [cloth];
+            let folds = add_folds(&core, &avatar, &mut pieces);
+            assert_eq!(folds.creases.is_empty(), worn, "{name}");
+            if worn {
+                assert_eq!(pieces[0].positions, start, "{name}");
+            }
         }
     }
 
@@ -1256,6 +1366,17 @@ mod tests {
         assert!(was_remade(&points(1), &points(10)));
         // An edit keeps the other points.
         assert!(!was_remade(&points(1), &points(2)));
+    }
+
+    #[test]
+    fn a_piece_with_another_fold_angle_starts_again() {
+        let mut before = built();
+        before.folds = vec![(InternalLineId(1), 90.0)];
+        let mut flat = before.clone();
+        flat.folds = vec![(InternalLineId(1), 180.0)];
+        assert!(before.follows(&before, false, false));
+        assert!(!flat.follows(&before, false, false));
+        assert!(!flat.follows(&before, true, true));
     }
 
     #[test]

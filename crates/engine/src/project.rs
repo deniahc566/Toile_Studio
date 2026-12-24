@@ -207,6 +207,7 @@ impl Project {
             // Internal lines, notches and the grainline (ticket 08): marks.rs.
             marks @ (Command::AddInternalLine { .. }
             | Command::DeleteInternalLines { .. }
+            | Command::SetFoldAngle { .. }
             | Command::AddNotch { .. }
             | Command::MoveNotch { .. }
             | Command::DeleteNotches { .. }

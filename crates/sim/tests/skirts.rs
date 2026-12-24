@@ -4,17 +4,19 @@
 //! body. The skirt has no pins: the body holds it at the waist, and the test measures how far the
 //! waistband slides from where it starts until rest, and where it rests against the waist line.
 
+mod common;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use common::settle;
 use toile_avatar::{Avatar, Measurement, Measurements};
 use toile_engine::template::OptionValue;
 use toile_engine::{Command, DesignNames, DesignSize, Engine};
 use toile_mesher::{mesh, mesh_inputs};
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
-    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, REST_TIME, SimParams, cloth_seams, is_calm,
-    unpin_sewn,
+    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, cloth_seams, unpin_sewn,
 };
 
 fn design(template: &str, size: DesignSize, options: &[(&str, OptionValue)]) -> Engine {
@@ -51,24 +53,6 @@ fn chart(size: &str) -> DesignSize {
 
 fn choice(value: &str) -> OptionValue {
     OptionValue::Choice(value.into())
-}
-
-/// Simulates until the app's rest rule holds (calm for `REST_TIME`), at most `limit` frames.
-fn settle(solver: &mut CpuSolver, limit: usize) -> Option<usize> {
-    let rest_frames = (REST_TIME / solver.params().frame_time).round() as usize;
-    let mut calm_from = None;
-    for frame in 1..=limit {
-        solver.frame();
-        if is_calm(solver.rms_speed(), solver.max_speed()) {
-            let from = *calm_from.get_or_insert(frame);
-            if frame + 1 - from >= rest_frames {
-                return Some(frame);
-            }
-        } else {
-            calm_from = None;
-        }
-    }
-    None
 }
 
 /// With `TOILE_DUMP=<folder>`, writes the settled cloth there (the pieces' names, vertices and

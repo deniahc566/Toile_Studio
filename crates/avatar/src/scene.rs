@@ -66,6 +66,112 @@ pub fn smooth_normals_into(positions: &[[f32; 3]], indices: &[u32], normals: &mu
     }
 }
 
+/// The normals of a mesh that is folded sharply at the edges `creases`, for a file: a vertex on a
+/// fold has one normal for each side of it, so it is in the mesh once for each.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SplitNormals {
+    /// The vertex after the last of the mesh, `k` places on, is a copy of vertex `copies[k]`.
+    pub copies: Vec<u32>,
+    /// The mesh's triangles, with the copies on their sides.
+    pub indices: Vec<u32>,
+    /// One for each vertex, then one for each copy.
+    pub normals: Vec<[f32; 3]>,
+}
+
+impl SplitNormals {
+    /// Appends each copy's value to `values`, one per vertex of the mesh (a list that has none
+    /// stays empty).
+    pub fn extend<T: Copy>(&self, values: &mut Vec<T>) {
+        for &v in &self.copies {
+            if let Some(&value) = values.get(v as usize) {
+                values.push(value);
+            }
+        }
+    }
+}
+
+/// [`smooth_normals`] that do not cross the edges of `creases`. Without creases: the same
+/// normals, no copy, the same triangles.
+pub fn split_normals(
+    positions: &[[f32; 3]],
+    indices: &[u32],
+    creases: &[[u32; 2]],
+) -> SplitNormals {
+    let mut split = SplitNormals {
+        copies: Vec::new(),
+        indices: indices.to_vec(),
+        normals: smooth_normals(positions, indices),
+    };
+    let edge = |a: u32, b: u32| (a.min(b), a.max(b));
+    let cut: std::collections::HashSet<(u32, u32)> =
+        creases.iter().map(|&[a, b]| edge(a, b)).collect();
+    let mut on: Vec<u32> = creases.iter().flatten().copied().collect();
+    on.sort_unstable();
+    on.dedup();
+    // The triangles at each of them, in their order.
+    let mut fans: Vec<Vec<usize>> = vec![Vec::new(); on.len()];
+    for (t, triangle) in indices.chunks_exact(3).enumerate() {
+        for (k, v) in triangle.iter().enumerate() {
+            // (Once, for a triangle that has a vertex twice.)
+            if !triangle[..k].contains(v)
+                && let Ok(i) = on.binary_search(v)
+            {
+                fans[i].push(t);
+            }
+        }
+    }
+    for (v, around) in on.into_iter().zip(fans) {
+        // The sides: the triangles that share an edge at `v` that is no fold.
+        let mut side: Vec<usize> = (0..around.len()).collect();
+        for i in 0..around.len() {
+            for j in i + 1..around.len() {
+                let [a, b] = [around[i], around[j]].map(|t| &indices[3 * t..3 * t + 3]);
+                let joined = a
+                    .iter()
+                    .any(|&u| u != v && b.contains(&u) && !cut.contains(&edge(u, v)));
+                if joined && side[i] != side[j] {
+                    let (from, to) = (side[j], side[i]);
+                    side.iter_mut().for_each(|s| {
+                        if *s == from {
+                            *s = to;
+                        }
+                    });
+                }
+            }
+        }
+        let mut sides = side.clone();
+        sides.sort_unstable();
+        sides.dedup();
+        for (n, &group) in sides.iter().enumerate() {
+            let mut sum = Vec3::ZERO;
+            for (i, &t) in around.iter().enumerate() {
+                if side[i] == group {
+                    let p = |k: usize| Vec3::from_array(positions[indices[3 * t + k] as usize]);
+                    sum += (p(1) - p(0)).cross(p(2) - p(0));
+                }
+            }
+            let normal = sum.try_normalize().unwrap_or(Vec3::Z).to_array();
+            if n == 0 {
+                split.normals[v as usize] = normal;
+                continue;
+            }
+            let copy = (positions.len() + split.copies.len()) as u32;
+            split.copies.push(v);
+            split.normals.push(normal);
+            for (i, &t) in around.iter().enumerate() {
+                if side[i] == group {
+                    for index in &mut split.indices[3 * t..3 * t + 3] {
+                        if *index == v {
+                            *index = copy;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    split
+}
+
 /// A metallic-roughness material, double-sided or not.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Material {
@@ -314,5 +420,32 @@ fn bounds3(values: &[[f32; 3]]) -> ([f32; 3], [f32; 3]) {
         ([0.0; 3], [0.0; 3])
     } else {
         (min, max)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fold_has_a_normal_for_each_side() {
+        // Two triangles at a right angle on the edge 0-1.
+        let positions = [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+        ];
+        let indices = [0, 1, 2, 1, 0, 3];
+        let smooth = split_normals(&positions, &indices, &[]);
+        assert!(smooth.copies.is_empty());
+        assert_eq!(smooth.indices, indices);
+        assert_eq!(smooth.normals, smooth_normals(&positions, &indices));
+        let split = split_normals(&positions, &indices, &[[1, 0]]);
+        assert_eq!(split.copies, [0, 1]);
+        // The second triangle takes the copies; the first keeps the vertices.
+        assert_eq!(split.indices, [0, 1, 2, 5, 4, 3]);
+        let [up, side] = [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
+        assert_eq!(split.normals, [up, up, up, side, side, side]);
     }
 }

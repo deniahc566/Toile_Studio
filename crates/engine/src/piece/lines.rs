@@ -24,20 +24,31 @@ use crate::id::{InternalLineId, PointId};
 
 /// A point is on the outline within this distance, in mm.
 pub const ON_OUTLINE_TOLERANCE: f64 = 0.1;
+/// The largest fold angle of a line, degrees: a flat fold (v2 ticket 23).
+pub const MAX_FOLD_ANGLE: f64 = 180.0;
 /// The flattening tolerance of the inside test, in mm.
 const INSIDE_FLATTEN: f64 = 0.01;
 
 /// One internal line: an open path through 2 or more points of its piece.
 ///
 /// File format: `{ "id": 9, "points": [10, 11, 12], "curves": [{ "type": "line" }, { "type":
-/// "cubic", "ctrl1": …, "ctrl2": … }] }`: `curves[i]` goes from `points[i]` to `points[i + 1]`, with
-/// the handles as offsets from their points, as on the outline.
+/// "cubic", "ctrl1": …, "ctrl2": … }], "foldAngle": -90 }`: `curves[i]` goes from `points[i]` to
+/// `points[i + 1]`, with the handles as offsets from their points, as on the outline.
+/// `foldAngle` (version 20) is written only when it is not 0.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InternalLine {
     id: InternalLineId,
     points: Vec<PointId>,
     curves: Vec<Curve>,
+    /// Degrees, -180 to 180: the cloth folds at the line, toward its right side for a positive
+    /// angle and toward its wrong side for a negative one; 0 is flat (v2 ticket 23).
+    #[serde(default, skip_serializing_if = "is_flat")]
+    fold_angle: f64,
+}
+
+fn is_flat(angle: &f64) -> bool {
+    *angle == 0.0
 }
 
 impl InternalLine {
@@ -49,7 +60,23 @@ impl InternalLine {
 
     /// An internal line (the fold's unfold makes the images of lines, `fold.rs`).
     pub(super) fn new(id: InternalLineId, points: Vec<PointId>, curves: Vec<Curve>) -> Self {
-        Self { id, points, curves }
+        Self {
+            id,
+            points,
+            curves,
+            fold_angle: 0.0,
+        }
+    }
+
+    /// The line with the fold angle of `other` (the images of an unfolded piece's lines).
+    pub(super) fn folding_as(mut self, other: &InternalLine) -> Self {
+        self.fold_angle = other.fold_angle;
+        self
+    }
+
+    /// The fold angle, degrees ([`InternalLine`]).
+    pub fn fold_angle(&self) -> f64 {
+        self.fold_angle
     }
 
     pub fn id(&self) -> InternalLineId {
@@ -76,6 +103,25 @@ pub(crate) enum SegmentAt {
 }
 
 impl Piece {
+    /// Sets the fold angle of the lines `ids`; true if one changed.
+    pub(crate) fn set_fold_angle(
+        &mut self,
+        ids: &BTreeSet<InternalLineId>,
+        angle: f64,
+    ) -> Result<bool, CommandError> {
+        if !valid_fold_angle(angle) {
+            return Err(CommandError::AngleNotValid);
+        }
+        let mut changed = false;
+        for line in &mut self.internal_lines {
+            if ids.contains(&line.id) && line.fold_angle != angle {
+                line.fold_angle = angle;
+                changed = true;
+            }
+        }
+        Ok(changed)
+    }
+
     /// The internal lines, in the order they were added.
     pub fn internal_lines(&self) -> &[InternalLine] {
         &self.internal_lines
@@ -83,6 +129,12 @@ impl Piece {
 
     pub fn internal_line(&self, id: InternalLineId) -> Option<&InternalLine> {
         self.internal_lines.iter().find(|line| line.id == id)
+    }
+
+    /// The fold angle of the internal line `id` ([`InternalLine::fold_angle`]); 0 (no fold) for
+    /// an unknown line.
+    pub fn fold_angle(&self, id: InternalLineId) -> f64 {
+        self.internal_line(id).map_or(0.0, InternalLine::fold_angle)
     }
 
     /// The internal line that has the point, if it is a point of an internal line.
@@ -236,6 +288,7 @@ impl Piece {
             id,
             points: ids.to_vec(),
             curves: vec![Curve::Line; ids.len() - 1],
+            fold_angle: 0.0,
         });
         Ok(())
     }
@@ -323,6 +376,9 @@ impl Piece {
         }
         let polygon = self.outline_polygon();
         for line in &self.internal_lines {
+            if !valid_fold_angle(line.fold_angle) {
+                return Err(CommandError::AngleNotValid);
+            }
             if line.points.len() < 2 {
                 return Err(CommandError::TooFewLinePoints);
             }
@@ -393,6 +449,10 @@ impl Piece {
             .flatten(INSIDE_FLATTEN, |point| polygon.push(point));
         polygon
     }
+}
+
+fn valid_fold_angle(angle: f64) -> bool {
+    angle.abs() <= MAX_FOLD_ANGLE
 }
 
 /// A segment from `from` to `to` with the shape of `curve` (handles as offsets from their points).

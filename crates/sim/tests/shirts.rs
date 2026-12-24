@@ -2,19 +2,24 @@
 //! pieces are placed, sewn and settle with the CPU solver (the GPU solver's reference; the browser
 //! test compares them): at rest, every seam closed and no vertex inside the body.
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use common::settle;
 use glam::{DVec3, Vec3};
 use toile_avatar::{Avatar, Measurement, Measurements};
+use toile_engine::geometry::Point;
 use toile_engine::template::OptionValue;
 use toile_engine::{Command, DesignNames, DesignSize, Engine};
 use toile_mesher::{mesh, mesh_inputs};
 use toile_sim::collide::nearest_on_triangle;
+use toile_sim::fold::{self, Folds};
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
-    Body, ClothPiece, ClothSetup, CollarLeaf, CpuSolver, Fabric, REST_TIME, SimParams, cloth_seams,
-    is_calm, unpin_sewn,
+    Body, ClothPiece, ClothSetup, CollarLeaf, CpuSolver, CreaseNormals, Fabric, SimParams,
+    add_piece_folds, cloth_seams, unpin_sewn,
 };
 
 fn design(template: &str, size: DesignSize, options: &[(&str, OptionValue)]) -> Engine {
@@ -51,24 +56,6 @@ fn chart(chart: &str, size: &str) -> DesignSize {
 
 fn choice(value: &str) -> OptionValue {
     OptionValue::Choice(value.into())
-}
-
-/// Simulates until the app's rest rule holds (calm for `REST_TIME`), at most `limit` frames.
-fn settle(solver: &mut CpuSolver, limit: usize) -> Option<usize> {
-    let rest_frames = (REST_TIME / solver.params().frame_time).round() as usize;
-    let mut calm_from = None;
-    for frame in 1..=limit {
-        solver.frame();
-        if is_calm(solver.rms_speed(), solver.max_speed()) {
-            let from = *calm_from.get_or_insert(frame);
-            if frame + 1 - from >= rest_frames {
-                return Some(frame);
-            }
-        } else {
-            calm_from = None;
-        }
-    }
-    None
 }
 
 /// Sews the design on the body of `body` and settles it: at rest with every seam closed (under
@@ -109,7 +96,16 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str)
     );
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
-    let setup = ClothSetup::sewn(&pieces, &seams)
+    // The fold lines (v2 ticket 23), as the app adds them: not on a worn piece.
+    let mut folds = Folds::default();
+    for (index, cloth) in pieces.iter_mut().enumerate() {
+        if engine.worn(cloth.piece).is_none()
+            && let Some(piece) = engine.piece(cloth.piece)
+        {
+            add_piece_folds(piece, &avatar, index, cloth, &mut folds);
+        }
+    }
+    let setup = ClothSetup::folded(&pieces, &seams, &folds)
         .with_held(|piece| engine.worn(piece).is_some())
         .with_body(field);
     let mut solver = CpuSolver::new(setup, SimParams::default());
@@ -609,6 +605,91 @@ fn the_shirt_without_sleeves_or_with_short_ones_rests() {
         &[("armhole", Some("sleeve-sleeveless"))],
         6,
     );
+}
+
+/// The lower back's hem turned under, on the shirt with its held collar (v2 tickets 21 and 23):
+/// the crease holds the hem folded, its layers stay apart, and the collar laid on the shirt looks
+/// as it does without it.
+#[test]
+fn a_turned_hem_and_the_shirt_collar_hold_together() {
+    let mut engine = design("shirt", chart("vn-women", "M"), &[]);
+    let back = engine.pieces().find(|p| p.name() == "backLower").unwrap();
+    let id = back.id();
+    let mut outline = Vec::new();
+    back.geometry().outline.flatten(0.1, |p| outline.push(p));
+    let of = |get: fn(&Point) -> f64| outline.iter().map(get).fold(f64::MIN, f64::max);
+    let (left, right, bottom) = (-of(|p| -p.x), of(|p| p.x), of(|p| p.y));
+    // From the fold line to the outline of the drawn half, 60 mm over the lowest place.
+    let (middle, y) = (0.5 * (left + right), bottom - 60.0);
+    let line = |to: f64| Command::AddInternalLine {
+        piece: id,
+        points: vec![Point::new(middle, y), Point::new(to, y)],
+    };
+    let added = (1..80).any(|inset| {
+        let inset = f64::from(inset);
+        engine.apply(line(right - inset)).is_ok() || engine.apply(line(left + inset)).is_ok()
+    });
+    assert!(added, "no line across the back");
+    let lines = vec![
+        engine
+            .piece(id)
+            .unwrap()
+            .internal_lines()
+            .last()
+            .unwrap()
+            .id(),
+    ];
+    engine
+        .apply(Command::SetFoldAngle {
+            lines,
+            angle: -180.0,
+        })
+        .unwrap();
+
+    let label = "shirt vn-women M collar-shirt, hem turned";
+    let solver = rests(&engine, engine.mannequin(), 10, label);
+    let setup = solver.setup();
+    let at = |v: u32| solver.x[v as usize];
+    let creases: Vec<_> = setup.hinges.iter().filter(|h| fold::is_crease(h)).collect();
+    assert!(!creases.is_empty(), "no crease");
+    assert!(
+        creases
+            .iter()
+            .all(|h| h.v.iter().all(|&v| !setup.pinned[v as usize])),
+        "a crease on a held piece"
+    );
+    let mean = creases
+        .iter()
+        .map(|h| fold::fold_angle(h.v.map(at)).abs().to_degrees())
+        .sum::<f32>()
+        / creases.len() as f32;
+    let contacts = setup
+        .hinges
+        .iter()
+        .filter(|h| fold::is_fold(h) && !fold::is_crease(h));
+    // Among the contacts that act: the shirt's tail is curved, so the layers of its hem do not lie
+    // vertex on vertex, and one that slid more than `SLIDE` sideways holds nothing (with a held
+    // collar or without).
+    let through = contacts
+        .clone()
+        .filter(|h| {
+            let [p, a, b, c] = h.v.map(at);
+            let normal = (b - a).cross(c - a).normalize_or_zero();
+            let q = a + (b - a) * h.w[0] + (c - a) * h.w[1];
+            let height = normal.dot(p - q);
+            let sideways = (p - q - normal * height).length();
+            sideways <= fold::SLIDE && height * h.w[2].signum() < 0.0
+        })
+        .count();
+    println!(
+        "{label}: {} creases at {mean:.0} degrees, {through} of {} contacts through",
+        creases.len(),
+        contacts.count()
+    );
+    assert!(mean > 160.0, "the hem is at {mean}");
+    assert_eq!(through, 0, "through the layer over them");
+    assert!(!CreaseNormals::new(setup).is_empty());
+    collar_is_seen(&engine, &solver, label);
 }
 
 /// A collar on a closed neckline of a knit top: the T-shirt and the shift dress.

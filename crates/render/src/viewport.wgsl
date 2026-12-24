@@ -178,6 +178,7 @@ struct MeshOut {
     @builtin(position) position: vec4<f32>,
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
+    @location(7) other: vec4<f32>,
 }
 
 @vertex
@@ -186,12 +187,43 @@ fn mesh_vs(vertex: MeshIn) -> MeshOut {
     out.position = frame.view_proj * vec4<f32>(vertex.position.xyz, 1.0);
     out.world = vertex.position.xyz;
     out.normal = vertex.normal.xyz;
+    out.other = second_side(vertex.normal);
     return out;
 }
 
-// The normal toward the viewer's side of the face (two-sided).
-fn facing_normal(normal: vec3<f32>, front: bool) -> vec3<f32> {
-    let n = normalize(normal);
+// A vertex on a cloth's fold line has a normal for each side of it (v2 ticket 23): the second is
+// packed in `normal.w` (solver.wgsl `pack_normal`; 0 is none). Returns it, and 1 if there is one.
+fn second_side(normal: vec4<f32>) -> vec4<f32> {
+    if normal.w < 0.5 {
+        return vec4<f32>(normal.xyz, 0.0);
+    }
+    let k = normal.w - 1.0;
+    let u = floor(k / 4096.0);
+    let p = vec2<f32>(u, k - u * 4096.0) / 4095.0 * 2.0 - 1.0;
+    var n = vec3<f32>(p, 1.0 - abs(p.x) - abs(p.y));
+    if n.z < 0.0 {
+        let q = (1.0 - abs(n.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), n.xy >= vec2<f32>(0.0));
+        n = vec3<f32>(q, n.z);
+    }
+    return vec4<f32>(normalize(n), 1.0);
+}
+
+// The normal toward the viewer's side of the face (two-sided). In a triangle at a fold line the
+// vertex normals of the two sides come in `normal` and `other`: the one nearer the face's own
+// (`world`: the fragment's place) is this triangle's.
+fn facing_normal(normal: vec3<f32>, other: vec4<f32>, front: bool, world: vec3<f32>) -> vec3<f32> {
+    // Derivatives in uniform control flow.
+    let face = cross(dpdx(world), dpdy(world));
+    var m = normal;
+    if other.w > 0.0 {
+        // The face's normal as the triangle's corners turn (toward its front side).
+        let seen = select(-face, face, dot(face, frame.eye.xyz - world) >= 0.0);
+        let wound = select(-seen, seen, front);
+        if dot(safe_unit(other.xyz), wound) > dot(safe_unit(normal), wound) {
+            m = other.xyz;
+        }
+    }
+    let n = normalize(m);
     return select(-n, n, front);
 }
 
@@ -211,7 +243,7 @@ fn lit(albedo: vec3<f32>, params: vec4<f32>, n: vec3<f32>, world: vec3<f32>) -> 
 
 @fragment
 fn mesh_fs(in: MeshOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    let n = facing_normal(in.normal, front);
+    let n = facing_normal(in.normal, in.other, front, in.world);
     var color = lit(material.albedo.rgb, material.params, n, in.world);
     // Selection: the selection color at the silhouette, a light tint elsewhere.
     let to_eye = normalize(frame.eye.xyz - in.world);
@@ -238,6 +270,7 @@ struct FitOut {
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) strain: f32,
+    @location(7) other: vec4<f32>,
 }
 
 @vertex
@@ -246,6 +279,7 @@ fn fit_vs(vertex: FitIn) -> FitOut {
     out.position = frame.view_proj * vec4<f32>(vertex.position.xyz, 1.0);
     out.world = vertex.position.xyz;
     out.normal = vertex.normal.xyz;
+    out.other = second_side(vertex.normal);
     out.strain = vertex.strain;
     return out;
 }
@@ -270,7 +304,7 @@ fn hatch_lines(along: f32, gap: f32, width: f32) -> f32 {
 
 @fragment
 fn fit_fs(in: FitOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    let n = facing_normal(in.normal, front);
+    let n = facing_normal(in.normal, in.other, front, in.world);
     let albedo = fit_color(in.strain);
     // The cloth's lighting, partly: the shape reads, the colors stay near the legend's.
     var color = mix(albedo, lit(albedo, vec4<f32>(0.12, 0.03, 12.0, 0.0), n, in.world), fit.hatch.z);
@@ -309,6 +343,7 @@ struct ClothOut {
     @location(0) world: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) uv: vec4<f32>,
+    @location(7) other: vec4<f32>,
 }
 
 @vertex
@@ -317,6 +352,7 @@ fn cloth_vs(vertex: ClothIn) -> ClothOut {
     out.position = frame.view_proj * vec4<f32>(vertex.position.xyz, 1.0);
     out.world = vertex.position.xyz;
     out.normal = vertex.normal.xyz;
+    out.other = second_side(vertex.normal);
     out.uv = vertex.uv;
     return out;
 }
@@ -420,7 +456,7 @@ fn weave_at(kind: u32, p: vec2<f32>, twill: f32) -> vec2<f32> {
 // A cloth fragment lit: the fabric's color with its structure, or `image_color` over it (a
 // print's or a logo's color, its alpha how much).
 fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
-    let n0 = facing_normal(in.normal, front);
+    let n0 = facing_normal(in.normal, in.other, front, in.world);
     let kind = u32(cloth.weave.x + 0.5);
     let period = max(cloth.weave.y, 1.0e-5);
     let cells = in.uv.xy / period;

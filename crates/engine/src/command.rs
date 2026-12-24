@@ -80,6 +80,12 @@ pub enum Command {
     AddInternalLine { piece: PieceId, points: Vec<Point> },
     /// Delete internal lines and their points (one undo step for all of them).
     DeleteInternalLines { lines: Vec<InternalLineId> },
+    /// v2 ticket 23: the fold angle of internal lines, degrees from -180 to 180 (positive: toward
+    /// the right side of the cloth; 0: flat). One undo step for all of them.
+    SetFoldAngle {
+        lines: Vec<InternalLineId>,
+        angle: f64,
+    },
     /// Add a notch on an outline segment at `fraction` (0 to 1) of its arc length.
     AddNotch { segment: PointId, fraction: f64 },
     /// Put a notch at `fraction` of the arc length of an outline segment of its piece.
