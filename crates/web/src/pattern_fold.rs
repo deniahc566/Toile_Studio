@@ -32,9 +32,11 @@ export interface FoldTag {
 }
 "#;
 
-/// The dashes of a fold line toward the right side of the cloth, CSS px: dash, gap. Toward the
-/// wrong side it has [`FOLD_DASHES`].
+/// The dashes of a fold line toward the right side of the cloth, CSS px: dash, gap.
 const RIGHT_DASHES: [f64; 2] = [6.0, 3.0];
+/// Toward the wrong side: dash, gap, dot, gap, dot, gap. The mirror line ([`FOLD_DASHES`]) has
+/// one dot. The pattern PDF draws both sides with these numbers in mm.
+const WRONG_DASHES: [f64; 6] = [6.0, 2.0, 1.0, 2.0, 1.0, 2.0];
 /// The most dashes of one fold line (a long line at a large zoom).
 const MAX_DASHES: usize = 4096;
 /// Where along its line a fold's tag is: not at the middle, where the length label of a selected
@@ -69,21 +71,19 @@ pub(crate) fn draw_fold_lines(strokes: &mut Strokes, engine: &Engine, unit: f64)
     }
 }
 
-/// Each internal line with a fold angle, and its image: dashed in `canvas-internal`, with a dot
-/// in the dashes when it folds toward the wrong side. `unit` is mm per CSS px ([`dash_unit`]).
+/// Each internal line with a fold angle, and its image: dashed in `canvas-internal`, with two
+/// dots between the dashes when it folds toward the wrong side. `unit` is mm per CSS px ([`dash_unit`]).
 pub(crate) fn draw_fold_angles(strokes: &mut Strokes, engine: &Engine, unit: f64) {
     for piece in engine.pieces() {
         for (id, path, _) in piece.line_images() {
-            let angle = piece
-                .internal_line(id)
-                .map_or(0.0, |line| line.fold_angle());
+            let angle = piece.fold_angle(id);
             if angle == 0.0 {
                 continue;
             }
             let pattern: &[f64] = if angle > 0.0 {
                 &RIGHT_DASHES
             } else {
-                &FOLD_DASHES
+                &WRONG_DASHES
             };
             for dash in dashes_along(&path, pattern, unit) {
                 for pair in dash.windows(2) {
@@ -168,7 +168,7 @@ impl PatternCanvas {
         let mut tags = Vec::new();
         for piece in engine.pieces() {
             for (line, path, mirrored) in piece.line_images() {
-                let angle = piece.internal_line(line).map_or(0.0, |l| l.fold_angle());
+                let angle = piece.fold_angle(line);
                 if angle == 0.0 {
                     continue;
                 }
@@ -223,6 +223,13 @@ pub(crate) fn dashes(from: Point, to: Point, unit: f64) -> Vec<(Point, Point)> {
         }
     }
     out
+}
+
+/// The fold angle, degrees, beyond which a fold lays its layers flat on each other
+/// ([`toile_sim::fold::FLAT`]): the inspector's hint about such a fold.
+#[wasm_bindgen(js_name = flatFoldDegrees)]
+pub fn flat_fold_degrees() -> f64 {
+    toile_sim::fold::FLAT.to_degrees()
 }
 
 /// The mirror for a drag of `points` that `grab` follows, with the pointer at `pointer` (mm): the

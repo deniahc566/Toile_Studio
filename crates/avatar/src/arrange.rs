@@ -158,6 +158,15 @@ fn mirrored(point: &ArrangementPoint, key: &'static str) -> ArrangementPoint {
     }
 }
 
+/// The center of the bounding box of `points`, `None` without points.
+fn center(points: &[DVec2]) -> Option<DVec2> {
+    let &first = points.first()?;
+    let (min, max) = points
+        .iter()
+        .fold((first, first), |(min, max), &p| (min.min(p), max.max(p)));
+    Some((min + max) * 0.5)
+}
+
 /// The point for a piece that is placed without a choice ("Place on avatar"), from its name:
 /// "Back" goes to the back, "Sleeve" to an arm, "Skirt" to the hips, "Trousers" to a thigh;
 /// "right" chooses the avatar's right side. Else the front torso.
@@ -201,13 +210,9 @@ impl ArrangementPoint {
     /// length kept, at `radius + offset`), pattern y runs down the axis. Rotation is about that
     /// center, after the flip. Same length and order as `points_mm`.
     pub fn wrap(&self, points_mm: &[DVec2], wrap: &Wrap) -> Vec<Vec3> {
-        let Some(&first) = points_mm.first() else {
+        let Some(center) = center(points_mm) else {
             return Vec::new();
         };
-        let (min, max) = points_mm
-            .iter()
-            .fold((first, first), |(min, max), &p| (min.min(p), max.max(p)));
-        let center = (min + max) * 0.5;
         let frame = Frame::new(self, wrap);
         points_mm
             .iter()
@@ -224,13 +229,9 @@ impl ArrangementPoint {
         lifted: &[(DVec2, f64)],
         wrap: &Wrap,
     ) -> Vec<Vec3> {
-        let Some(&first) = points_mm.first() else {
+        let Some(center) = center(points_mm) else {
             return Vec::new();
         };
-        let (min, max) = points_mm
-            .iter()
-            .fold((first, first), |(min, max), &p| (min.min(p), max.max(p)));
-        let center = (min + max) * 0.5;
         let frame = Frame::new(self, wrap);
         // A flipped piece shows its other side: toward who looks at the pattern is inward.
         let out = if wrap.flip { -0.001 } else { 0.001 };

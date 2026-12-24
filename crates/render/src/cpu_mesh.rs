@@ -76,6 +76,18 @@ impl CpuMesh {
         positions: &[[f32; 3]],
         normals: &[[f32; 3]],
     ) {
+        self.set_vertices_with(queue, positions, normals, &[]);
+    }
+
+    /// As [`Self::set_vertices`], with the normal of each vertex of `replaced` in place of its
+    /// own, `w` too: a second normal at a cloth's fold line (`viewport.wgsl` `second_side`).
+    pub fn set_vertices_with(
+        &mut self,
+        queue: &wgpu::Queue,
+        positions: &[[f32; 3]],
+        normals: &[[f32; 3]],
+        replaced: &[(u32, [f32; 4])],
+    ) {
         assert_eq!(positions.len(), normals.len(), "one normal per position");
         assert!(
             positions.len() as u64 * VEC4 <= self.positions.size(),
@@ -87,26 +99,18 @@ impl CpuMesh {
         if positions.is_empty() {
             return;
         }
-        for (buffer, values, w) in [
-            (&self.positions, positions, 1.0),
-            (&self.normals, normals, 0.0),
+        for (buffer, values, w, replaced) in [
+            (&self.positions, positions, 1.0, &[][..]),
+            (&self.normals, normals, 0.0, replaced),
         ] {
             self.scratch.clear();
             self.scratch
                 .extend(values.iter().map(|&[x, y, z]| [x, y, z, w]));
+            for &(vertex, value) in replaced {
+                self.scratch[vertex as usize] = value;
+            }
             queue.write_buffer(buffer, 0, bytemuck::cast_slice(&self.scratch));
         }
-    }
-
-    /// Writes the normal of one vertex after [`Self::set_vertices`], `w` too: a second normal at
-    /// a cloth's fold line (`viewport.wgsl` `second_side`).
-    pub fn set_normal(&self, queue: &wgpu::Queue, vertex: u32, normal: [f32; 4]) {
-        assert!(vertex < self.vertex_count, "a vertex of the mesh");
-        queue.write_buffer(
-            &self.normals,
-            u64::from(vertex) * VEC4,
-            bytemuck::bytes_of(&normal),
-        );
     }
 
     /// The number of vertices of the last write.

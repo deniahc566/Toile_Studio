@@ -14,7 +14,7 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Button, InspectorSection, NumberField, Prop } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
-  import type { NotchId, PieceId } from './generated/toile_web.js';
+  import { flatFoldDegrees, type NotchId, type PieceId } from './generated/toile_web.js';
   import { t, type MessageKey } from './i18n/i18n.svelte.js';
 
   let { editor }: { editor: Editor } = $props();
@@ -77,7 +77,7 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
           <Button pressed={side === option.sign} onclick={() => foldToward(option.sign)}>{t(option.label)}</Button>
         {/each}
       </div>
-      {#if Math.abs(fold) > 170}
+      {#if Math.abs(fold) > flatFoldDegrees()}
         <p class="caption">{t('foldAngle.flatHint')}</p>
       {/if}
       {#if mixed}

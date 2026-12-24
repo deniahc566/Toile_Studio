@@ -144,7 +144,7 @@ pub fn hinge_sum(hinge: &Hinge, x: [Vec3; 4]) -> Vec3 {
 /// `Ψ(q) = q / (1 − q)` (tan²(θ / 2)) up to [`FOLD_CAP`], then linear in `q`.
 pub fn hinge_energy(hinge: &Hinge, x: [Vec3; 4]) -> f32 {
     // A crease or a layer contact (v2 ticket 23).
-    if hinge.w[3] < 0.0 {
+    if crate::fold::is_fold(hinge) {
         return crate::fold::energy(hinge, x);
     }
     let s = hinge_sum(hinge, x);
@@ -164,7 +164,7 @@ pub fn hinge_energy(hinge: &Hinge, x: [Vec3; 4]) -> f32 {
 /// cap, where Ψ is linear (kept there, that term grows with q, and a jersey drape at 20 mm blew
 /// up). The same operations as the hinge part of `solve` in `solver.wgsl`.
 pub fn hinge_force(hinge: &Hinge, corner: u32, x: [Vec3; 4]) -> (Vec3, Mat3) {
-    if hinge.w[3] < 0.0 {
+    if crate::fold::is_fold(hinge) {
         return crate::fold::force(hinge, corner, x);
     }
     let s = hinge_sum(hinge, x);

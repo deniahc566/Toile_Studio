@@ -88,7 +88,11 @@ pub struct Triangle {
     pub stiffness: [f32; 4],
 }
 
-/// One bending hinge (32 bytes): the two triangles on an inner edge (ticket 32). With the
+/// One record of four vertices (32 bytes, the GPU layout). Three kinds: a **bending hinge**,
+/// a **crease** and a **layer contact** (v2 ticket 23; `w[3] < 0`, their `v` and `w` in
+/// [`crate::fold`]).
+///
+/// A bending hinge is the two triangles on an inner edge (ticket 32). With the
 /// cotangent weights `w_j` of Bergou et al. 2006 (scaled by `√(k / (A0 + A1))`, flat rest shape),
 /// `s = Σ w_j x_j` measures the fold: for two triangles folded by θ without stretching,
 /// `|s| = S sin(θ / 2)` with `S = 2 |e| √(k / (A0 + A1))`, whatever their shape. The energy is
@@ -102,8 +106,9 @@ pub struct Triangle {
 pub struct Hinge {
     /// The two vertices of the edge, then the two opposite vertices.
     pub v: [u32; 4],
-    /// The weights of the first three corners, √(N·m)/m (the fourth is minus their sum,
-    /// [`crate::energy::hinge_weight`]), then `1 / S²` (1/J; 0 for a hinge without stiffness).
+    /// Of a bending hinge: the weights of the first three corners, √(N·m)/m (the fourth is minus
+    /// their sum, [`crate::energy::hinge_weight`]), then `1 / S²` (1/J; 0 for a hinge without
+    /// stiffness).
     pub w: [f32; 4],
 }
 
@@ -330,9 +335,11 @@ impl ClothSetup {
                 bases.push(None);
                 continue;
             }
-            bases.push(Some(globals.positions.len() as u32));
+            let base = globals.positions.len() as u32;
+            bases.push(Some(base));
+            let creases: Vec<_> = folds.creases.iter().filter(|c| c.piece == index).collect();
             let mut creased = HashMap::new();
-            for crease in folds.creases.iter().filter(|c| c.piece == index) {
+            for crease in &creases {
                 for edge in crease.line.windows(2) {
                     let key = (edge[0].min(edge[1]), edge[0].max(edge[1]));
                     creased.insert(key, (crease.angle, crease.strength));
@@ -346,11 +353,11 @@ impl ClothSetup {
                 .collect();
             let first = globals.triangles.len();
             globals.add_piece(piece, &creased, &contacts);
-            for crease in folds.creases.iter().filter(|c| c.piece == index) {
+            for crease in creases {
                 mark_side(
                     &mut globals.triangles[first..],
                     piece.mesh,
-                    bases[index].unwrap_or_default(),
+                    base,
                     &crease.line,
                 );
             }
@@ -609,37 +616,6 @@ impl ClothSetup {
         let start = self.adjacency[slot] as usize;
         let end = self.adjacency[slot + 1] as usize;
         &self.adjacency[start..end]
-    }
-
-    /// The two normals of each slot on a fold line (v2 ticket 23) at `positions`, one for each
-    /// side of the line: an average over both lit the line with dark and bright nicks. As the
-    /// GPU's `vertex_normals` makes them.
-    pub fn crease_normals(&self, positions: &[Vec3]) -> Vec<(u32, [Vec3; 2])> {
-        let mut sums: BTreeMap<u32, [Vec3; 2]> = self
-            .crease_edges()
-            .flatten()
-            .map(|slot| (slot, [Vec3::ZERO; 2]))
-            .collect();
-        if sums.is_empty() {
-            return Vec::new();
-        }
-        for t in &self.triangles {
-            let [a, b, c] = [0, 1, 2].map(|k| positions[t.v[k] as usize]);
-            let face = (b - a).cross(c - a);
-            for k in 0..3 {
-                if let Some(sum) = sums.get_mut(&t.v[k]) {
-                    sum[(t.v[3] >> k & 1) as usize] += face;
-                }
-            }
-        }
-        sums.into_iter()
-            .map(|(slot, [a, b])| {
-                let a = a.try_normalize();
-                let b = b.try_normalize();
-                let one = a.or(b).unwrap_or(Vec3::Z);
-                (slot, [a.unwrap_or(one), b.unwrap_or(one)])
-            })
-            .collect()
     }
 
     /// The edges of the fold lines, as pairs of slots.
@@ -1028,6 +1004,60 @@ pub(crate) fn hinge_weights([x0, x1, x2, x3]: [DVec2; 4], area: f64, stiffness: 
         -(alpha + beta) * scale,
         1.0 / (4.0 * edge2 * scale2),
     ]
+}
+
+/// The slots on fold lines (v2 ticket 23) and the triangles at each, found once for a setup.
+#[derive(Debug, Clone, Default)]
+pub struct CreaseNormals {
+    /// In slot order, with each slot's triangles in their order and the line's side of each.
+    fans: Vec<(u32, Vec<(u32, usize)>)>,
+}
+
+impl CreaseNormals {
+    pub fn new(setup: &ClothSetup) -> CreaseNormals {
+        let mut fans: BTreeMap<u32, Vec<(u32, usize)>> = setup
+            .crease_edges()
+            .flatten()
+            .map(|slot| (slot, Vec::new()))
+            .collect();
+        if !fans.is_empty() {
+            for (t, triangle) in (0..).zip(&setup.triangles) {
+                for k in 0..3 {
+                    if let Some(fan) = fans.get_mut(&triangle.v[k]) {
+                        fan.push((t, (triangle.v[3] >> k & 1) as usize));
+                    }
+                }
+            }
+        }
+        CreaseNormals {
+            fans: fans.into_iter().collect(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.fans.is_empty()
+    }
+
+    /// The two normals of each slot on a fold line at `positions`, one for each side of the
+    /// line: an average over both lit the line with dark and bright nicks. As the GPU's
+    /// `vertex_normals` makes them. `setup` is the one these are of.
+    pub fn at<'a>(
+        &'a self,
+        setup: &'a ClothSetup,
+        positions: &'a [Vec3],
+    ) -> impl Iterator<Item = (u32, [Vec3; 2])> + 'a {
+        self.fans.iter().map(move |(slot, fan)| {
+            let mut sums = [Vec3::ZERO; 2];
+            for &(t, side) in fan {
+                let v = setup.triangles[t as usize].v;
+                let [a, b, c] = [0, 1, 2].map(|k| positions[v[k] as usize]);
+                sums[side] += (b - a).cross(c - a);
+            }
+            let [a, b] = sums.map(Vec3::try_normalize);
+            let one = a.or(b).unwrap_or(Vec3::Z);
+            (*slot, [a.unwrap_or(one), b.unwrap_or(one)])
+        })
+    }
 }
 
 /// A unit vector in one `f32` (v2 ticket 23: the second normal of a vertex on a fold line, in the

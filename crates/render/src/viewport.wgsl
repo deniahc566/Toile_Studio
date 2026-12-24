@@ -227,6 +227,8 @@ fn facing_normal(normal: vec3<f32>, other: vec4<f32>, front: bool, world: vec3<f
     return select(-n, n, front);
 }
 
+// `albedo` lit by the hemisphere, the key light and a rim. `params`: x rim, y specular strength,
+// z specular power.
 fn lit(albedo: vec3<f32>, params: vec4<f32>, n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let to_eye = normalize(frame.eye.xyz - world);
     let light = frame.light.xyz;

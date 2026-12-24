@@ -233,9 +233,10 @@ impl Built {
     /// its placement are the same, or its design was made again of the same template and details
     /// (`same_made`: v2 ticket 04; the template then gives a new placement, e.g. of a neckband when
     /// the body gets longer). A design made with another detail is another garment: it starts from
-    /// its placement. `remade`: the piece has new points.
+    /// its placement. `remade`: the piece has new points. Another fold angle never follows.
     fn follows(&self, before: &Self, remade: bool, same_made: bool) -> bool {
         self.piece == before.piece
+            && self.folds == before.folds
             && if remade {
                 same_made
             } else {
@@ -705,7 +706,7 @@ impl ViewportCanvas {
             && list
                 .iter()
                 .zip(&self.sim.built_from)
-                .all(|(a, b)| a.follows(b, remade(a.piece), same_made) && a.folds == b.folds);
+                .all(|(a, b)| a.follows(b, remade(a.piece), same_made));
         // A woman's drape on a man's body never closed its seams.
         let same_kind = self.sim.built_avatar.is_none_or(|b| b.kind == avatar.kind);
         if meshing > 0 {
@@ -1192,6 +1193,17 @@ mod tests {
         assert!(was_remade(&points(1), &points(10)));
         // An edit keeps the other points.
         assert!(!was_remade(&points(1), &points(2)));
+    }
+
+    #[test]
+    fn a_piece_with_another_fold_angle_starts_again() {
+        let mut before = built();
+        before.folds = vec![(InternalLineId(1), 90.0)];
+        let mut flat = before.clone();
+        flat.folds = vec![(InternalLineId(1), 180.0)];
+        assert!(before.follows(&before, false, false));
+        assert!(!flat.follows(&before, false, false));
+        assert!(!flat.follows(&before, true, true));
     }
 
     #[test]

@@ -42,10 +42,20 @@ use toile_engine::{DEFAULT_PRESET, Mirror, PieceId, preset};
 use toile_render::TrimSource;
 use toile_render::look::{FabricLook, Stitching, TextureMap};
 use toile_render::trim::TrimRun;
+use toile_sim::ClothSetup;
 use wasm_bindgen::prelude::*;
 
 use crate::ViewportCanvas;
 use crate::trims::{PieceGeometry, batches as trim_batches};
+
+/// The edges of `setup`'s fold lines that are in a piece, with the piece's vertex numbers
+/// (`local`: the vertex of each of its slots).
+pub(crate) fn local_creases(setup: &ClothSetup, local: &HashMap<u32, u32>) -> Vec<[u32; 2]> {
+    setup
+        .crease_edges()
+        .filter_map(|[a, b]| Some([*local.get(&a)?, *local.get(&b)?]))
+        .collect()
+}
 
 /// One piece to write: its first data, before the positions are known.
 struct Part {
@@ -158,11 +168,7 @@ impl ViewportCanvas {
                     .iter()
                     .map(|&s| setup.pattern[s as usize])
                     .collect();
-                creases.extend(
-                    setup
-                        .crease_edges()
-                        .filter_map(|[a, b]| Some([*local.get(&a)?, *local.get(&b)?])),
-                );
+                creases = local_creases(setup, &local);
                 (Source::Slots(slots.slots.clone()), pattern, indices)
             } else {
                 let Some((positions, mesh)) = self.placed_positions_of(piece, &meshes.cache) else {
@@ -454,10 +460,8 @@ fn build_glb(
         let split = split_normals(&positions, &part.indices, &part.creases);
         let (mut positions, mut uvs4) = (positions, uvs4);
         let vertices = positions.len();
-        for &v in &split.copies {
-            positions.push(positions[v as usize]);
-            uvs4.push(uvs4[v as usize]);
-        }
+        split.extend(&mut positions);
+        split.extend(&mut uvs4);
         let normals = split.normals;
         let mut logos = Vec::new();
         for (n, map) in part.logos.iter().enumerate() {

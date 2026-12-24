@@ -332,7 +332,7 @@ pub struct FoldedShape {
 const ON_LINE: f64 = 0.01;
 /// From this fold angle (radians) a fold lays its layers flat on each other: the start shape
 /// turns it half a turn and gives the layers their order by their levels.
-pub(crate) const FLAT: f64 = 3.0;
+pub const FLAT: f64 = 3.0;
 /// The share of the layers' gap that the contacts keep.
 const KEEP: f64 = 0.6;
 

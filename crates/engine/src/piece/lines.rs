@@ -131,6 +131,12 @@ impl Piece {
         self.internal_lines.iter().find(|line| line.id == id)
     }
 
+    /// The fold angle of the internal line `id` ([`InternalLine::fold_angle`]); 0 (no fold) for
+    /// an unknown line.
+    pub fn fold_angle(&self, id: InternalLineId) -> f64 {
+        self.internal_line(id).map_or(0.0, InternalLine::fold_angle)
+    }
+
     /// The internal line that has the point, if it is a point of an internal line.
     pub fn line_of_point(&self, point: PointId) -> Option<&InternalLine> {
         self.internal_lines

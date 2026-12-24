@@ -78,6 +78,18 @@ pub struct SplitNormals {
     pub normals: Vec<[f32; 3]>,
 }
 
+impl SplitNormals {
+    /// Appends each copy's value to `values`, one per vertex of the mesh (a list that has none
+    /// stays empty).
+    pub fn extend<T: Copy>(&self, values: &mut Vec<T>) {
+        for &v in &self.copies {
+            if let Some(&value) = values.get(v as usize) {
+                values.push(value);
+            }
+        }
+    }
+}
+
 /// [`smooth_normals`] that do not cross the edges of `creases`. Without creases: the same
 /// normals, no copy, the same triangles.
 pub fn split_normals(
@@ -96,10 +108,19 @@ pub fn split_normals(
     let mut on: Vec<u32> = creases.iter().flatten().copied().collect();
     on.sort_unstable();
     on.dedup();
-    for v in on {
-        let around: Vec<usize> = (0..indices.len() / 3)
-            .filter(|&t| indices[3 * t..3 * t + 3].contains(&v))
-            .collect();
+    // The triangles at each of them, in their order.
+    let mut fans: Vec<Vec<usize>> = vec![Vec::new(); on.len()];
+    for (t, triangle) in indices.chunks_exact(3).enumerate() {
+        for (k, v) in triangle.iter().enumerate() {
+            // (Once, for a triangle that has a vertex twice.)
+            if !triangle[..k].contains(v)
+                && let Ok(i) = on.binary_search(v)
+            {
+                fans[i].push(t);
+            }
+        }
+    }
+    for (v, around) in on.into_iter().zip(fans) {
         // The sides: the triangles that share an edge at `v` that is no fold.
         let mut side: Vec<usize> = (0..around.len()).collect();
         for i in 0..around.len() {

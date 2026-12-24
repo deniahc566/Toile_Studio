@@ -6,8 +6,9 @@ selected segment). Rust gives the positions in CSS px
 (PatternCanvas.foldTags, after each frame). The tags take no pointer input.
 -->
 <script lang="ts">
-  import { num, t } from '../i18n/i18n.svelte.js';
+  import { t } from '../i18n/i18n.svelte.js';
   import type { FoldTag } from '../generated/toile_web.js';
+  import { foldDegrees } from './fold-degrees.js';
 
   let { tags }: { tags: FoldTag[] } = $props();
 </script>
@@ -16,7 +17,7 @@ selected segment). Rust gives the positions in CSS px
   <ul class="fold-tags" aria-label={t('foldAngle.tags')}>
     {#each tags as tag (`${tag.line}-${tag.mirrored}`)}
       <li class="tl-text-data-strong" style:transform="translate({tag.x}px, {tag.y}px) translate(-50%, -50%)" data-testid="fold-tag">
-        {t(tag.angle > 0 ? 'foldAngle.tagRight' : 'foldAngle.tagWrong', { angle: num(Math.abs(tag.angle), Number.isInteger(tag.angle) ? 0 : 1) })}
+        {t(tag.angle > 0 ? 'foldAngle.tagRight' : 'foldAngle.tagWrong', { angle: foldDegrees(tag.angle) })}
       </li>
     {/each}
   </ul>

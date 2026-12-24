@@ -402,10 +402,7 @@ fn variant_of(piece: &Piece, size: Option<String>) -> Result<PatternVariant, All
             continue;
         }
         let points = flat(&path, OUTLINE_TOLERANCE);
-        match piece
-            .internal_line(id)
-            .map_or(0.0, |line| line.fold_angle())
-        {
+        match piece.fold_angle(id) {
             angle if angle != 0.0 => folds.push(PatternFold { points, angle }),
             _ => lines.push(points),
         }

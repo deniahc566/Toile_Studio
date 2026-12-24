@@ -2,8 +2,9 @@
 // square, the legend, the page map, and the marks round each page. All mm, y down.
 
 import type { MessageValues } from '@toile/ui';
-import { num, type MessageKey } from '../i18n/i18n.svelte.js';
+import type { MessageKey } from '../i18n/i18n.svelte.js';
 import type { Pattern, PatternPiece, PatternVariant } from '../generated/toile_web.js';
+import { foldDegrees } from '../pattern/fold-degrees.js';
 import { Content } from './content.js';
 import type { PdfFont } from './font.js';
 import { MARGIN, OVERLAP, type Arrangement, type TilePlan } from './layout.js';
@@ -60,8 +61,7 @@ export function cutLabel(job: Job, piece: PatternPiece): string {
 
 /** The words on a fold line: its angle and the side it folds toward. */
 export function foldWords(job: Job, angle: number): string {
-  const degrees = Math.abs(angle);
-  return job.tr(angle > 0 ? 'pdf.foldRight' : 'pdf.foldWrong', { angle: num(degrees, Number.isInteger(degrees) ? 0 : 1) });
+  return job.tr(angle > 0 ? 'pdf.foldRight' : 'pdf.foldWrong', { angle: foldDegrees(angle) });
 }
 
 /** The point half way along a polyline and the direction of the line there, degrees. */

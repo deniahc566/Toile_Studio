@@ -51,10 +51,7 @@ fn draped_pieces(engine: &toile_engine::Engine, drape: &Drape) -> Vec<Draped> {
                     .iter()
                     .map(|&s| setup.pattern[s as usize])
                     .collect(),
-                creases: setup
-                    .crease_edges()
-                    .filter_map(|[a, b]| Some([*local.get(&a)?, *local.get(&b)?]))
-                    .collect(),
+                creases: crate::export::local_creases(setup, &local),
             }
         })
         .collect()
@@ -170,12 +167,8 @@ impl ViewportCanvas {
                 let mut uvs = core.piece(draped.piece).map_or_else(Vec::new, |piece| {
                     crate::look::piece_uvs(piece, draped.pattern.iter().copied())
                 });
-                for &v in &split.copies {
-                    positions.push(positions[v as usize]);
-                    if let Some(&uv) = uvs.get(v as usize) {
-                        uvs.push(uv);
-                    }
-                }
+                split.extend(&mut positions);
+                split.extend(&mut uvs);
                 let entry = worn.iter().find(|w| w.piece == draped.piece);
                 let surface = crate::look::worn_surface(&core, draped.piece, entry);
                 Drawn {

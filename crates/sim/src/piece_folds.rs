@@ -35,15 +35,16 @@ pub fn add_piece_folds(
     let Some(placement) = piece.placement() else {
         return;
     };
+    if piece.internal_lines().iter().all(|l| l.fold_angle() == 0.0) {
+        return;
+    }
     let geometry = piece.geometry();
     // A flipped piece shows its other side: its right side is the back of the pattern.
     let turn = if placement.flip { -1.0 } else { 1.0 };
     let mut straight = Vec::new();
     // The mesh's constraint lines are the internal lines of the geometry, in order.
     for (full, vertices) in geometry.internal_lines.iter().zip(&cloth.mesh.constraints) {
-        let degrees = piece
-            .internal_line(full.line)
-            .map_or(0.0, |line| line.fold_angle());
+        let degrees = piece.fold_angle(full.line);
         if degrees == 0.0 {
             continue;
         }
@@ -59,6 +60,9 @@ pub fn add_piece_folds(
         {
             straight.push(FoldLine { a, b, angle });
         }
+    }
+    if straight.is_empty() {
+        return;
     }
     let chords = chords(&geometry, &straight);
     if chords.is_empty() {
