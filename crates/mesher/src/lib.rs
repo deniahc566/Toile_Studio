@@ -25,6 +25,7 @@ mod seams;
 mod triangulate;
 
 use std::fmt;
+use toile_engine::geometry::Point;
 
 pub use cache::{MeshCache, MeshJob, MeshState, PieceMeshStatus};
 pub use input::MeshInput;
@@ -141,6 +142,7 @@ pub fn mesh(input: &MeshInput) -> Result<Mesh, MeshError> {
         let samples = sample_segment(*from, segment, count);
         boundary.extend_from_slice(&samples[..samples.len() - 1]);
     }
+    pin(&mut boundary, &segment_starts, &input.pins);
     let mut constraints = Vec::with_capacity(input.internal_lines.len());
     for path in &input.internal_lines {
         let length = path.length();
@@ -160,9 +162,50 @@ pub fn mesh(input: &MeshInput) -> Result<Mesh, MeshError> {
     })
 }
 
+/// Puts a vertex of the outline on each pin: the nearest one that is no corner of the outline
+/// (no start of a segment) and holds no pin yet moves there.
+fn pin(boundary: &mut [Point], segment_starts: &[u32], pins: &[Point]) {
+    let mut taken: Vec<bool> = vec![false; boundary.len()];
+    for &start in segment_starts {
+        taken[start as usize] = true;
+    }
+    for &pin in pins {
+        let nearest = (0..boundary.len()).filter(|&i| !taken[i]).min_by(|&a, &b| {
+            boundary[a]
+                .distance(pin)
+                .total_cmp(&boundary[b].distance(pin))
+        });
+        if let Some(i) = nearest {
+            boundary[i] = pin;
+            taken[i] = true;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use toile_engine::geometry::Segment;
+
+    /// v2 ticket 24: the outline has a vertex where a pressed fold line ends, and the mesh input
+    /// keeps its pins on the way to the worker.
+    #[test]
+    fn a_pin_is_a_vertex_of_the_outline() {
+        let corners = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
+        let outline = (0..4)
+            .map(|i| {
+                let [from, to] = [corners[i], corners[(i + 1) % 4]].map(|(x, y)| Point::new(x, y));
+                (from, Segment::Line { to })
+            })
+            .collect();
+        let mut input = MeshInput::new(outline, 20.0);
+        let pin_at = Point::new(33.0, 100.0);
+        input.pins.push(pin_at);
+        let read = MeshInput::from_numbers(&input.to_numbers()).unwrap();
+        assert_eq!(read, input);
+        let mesh = mesh(&read).unwrap();
+        assert!(mesh.positions.iter().any(|p| p.distance(pin_at) < 1.0e-9));
+    }
 
     #[test]
     fn the_key_of_each_error_is_in_the_list() {
