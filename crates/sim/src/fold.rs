@@ -61,8 +61,23 @@ pub const HOLD: f32 = 5.0e-5;
 /// layers, several times the weight of a fabric and far less than a seam.
 pub const HOLD_REACH: f32 = 0.003;
 
+/// The layers of a pressed pleat hold each other more than other folds ([`HOLD`]): the seams
+/// that pull the skirt round the body drag a knife pleat open, and its flap then stands off the
+/// hips. A second contact from the other side does this, with this share of the contact's
+/// stiffness, from this far beyond the vertex (m).
+pub const PRESSED_HOLD: f32 = 1.0e-2;
+pub const PRESSED_HOLD_REACH: f32 = 0.0015;
+
 /// The default strength of a crease, N (N·m of torque per metre of line and per radian).
 pub const STRENGTH: f32 = 0.05;
+
+/// The fold angle of a pressed pleat's folds, degrees: flat, short of the wrap at 180°.
+pub const PLEAT_ANGLE: f64 = 178.0;
+
+/// Below a pleat's pressed length its fold lines want to be flat, softly, N: about the fabric's
+/// own bending. The cloth starts folded there too, and the bending hinge of a fold at 180° would
+/// throw it open.
+pub const UNPRESSED_STRENGTH: f32 = 0.001;
 
 const HALF_PI: f32 = std::f32::consts::FRAC_PI_2;
 const PI: f32 = std::f32::consts::PI;
@@ -304,6 +319,8 @@ pub struct LayerContact {
     /// The side of the triangle the vertex stays on (the sign, along the triangle's normal by its
     /// corners' order) times the least distance, m.
     pub offset: f32,
+    /// The share of the contact's stiffness (1: a contact as any other).
+    pub strength: f32,
 }
 
 /// A straight fold line of the pattern (mm, y down) and its fold angle (radians, positive toward
@@ -531,6 +548,7 @@ pub fn folded_shape(
                 continue;
             }
             contacts.push(LayerContact {
+                strength: 1.0,
                 vertex: v as u32,
                 triangle: tri,
                 weights: [wb as f32, wc as f32],

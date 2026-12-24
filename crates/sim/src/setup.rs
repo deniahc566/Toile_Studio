@@ -895,6 +895,7 @@ impl Builder {
         for contact in contacts {
             let [a, b, c] = contact.triangle;
             let k = Contact::new(fabric, vertex_areas[contact.vertex as usize]).stiffness;
+            let k = k * contact.strength;
             if contact.offset != 0.0 && k > 0.0 {
                 self.hinges.push(Hinge {
                     v: [contact.vertex, a, b, c].map(|v| base + v),

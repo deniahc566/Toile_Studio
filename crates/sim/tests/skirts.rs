@@ -16,7 +16,8 @@ use toile_engine::{Command, DesignNames, DesignSize, Engine};
 use toile_mesher::{mesh, mesh_inputs};
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
-    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, cloth_seams, unpin_sewn,
+    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, add_piece_folds, cloth_seams, fold,
+    unpin_sewn,
 };
 
 fn design(template: &str, size: DesignSize, options: &[(&str, OptionValue)]) -> Engine {
@@ -199,7 +200,13 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
     );
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
-    let setup = ClothSetup::sewn(&pieces, &seams).with_body(field);
+    // As the app: the folds of the pressed pleats (v2 ticket 24), none for the other garments.
+    let mut folds = fold::Folds::default();
+    for (index, cloth) in pieces.iter_mut().enumerate() {
+        let piece = engine.piece(cloth.piece).unwrap();
+        add_piece_folds(piece, &avatar, index, cloth, &mut folds);
+    }
+    let setup = ClothSetup::folded(&pieces, &seams, &folds).with_body(field);
     let mut solver = CpuSolver::new(setup, SimParams::default());
     let shape = avatar.shape();
     let waist = shape.line_y(Measurement::Waist) as f32;
@@ -241,6 +248,30 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
     assert!(rest.is_some(), "{label}: not at rest");
     assert!(gap < 1e-3, "{label}: a seam is {gap} m open");
     assert!(nearest > 0.0, "{label}: a vertex is inside the body");
+    // Every pressed fold is still folded, to its own side.
+    let flattest = solver
+        .setup()
+        .hinges
+        .iter()
+        .filter(|h| fold::is_crease(h) && h.w[0] != 0.0)
+        .map(|h| fold::fold_angle(h.v.map(|v| solver.x[v as usize])) * h.w[0].signum())
+        .map(|a| {
+            if a < -std::f32::consts::FRAC_PI_2 {
+                -a
+            } else {
+                a
+            }
+        })
+        .fold(std::f32::consts::PI, f32::min);
+    println!(
+        "{label}: flattest pressed fold {:.0}°",
+        flattest.to_degrees()
+    );
+    assert!(
+        flattest.to_degrees() > 150.0,
+        "{label}: a pressed fold opened to {:.0}°",
+        flattest.to_degrees()
+    );
     // The waistband stays at the waist: its mean height within 4 cm of the waist line.
     for b in band {
         let [mean, ..] = heights(engine, &solver, b).unwrap();
