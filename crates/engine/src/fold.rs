@@ -358,6 +358,40 @@ mod tests {
         ));
     }
 
+    /// v2 ticket 23: the image of a fold line folds to the same side of the cloth, and the
+    /// lines keep their angle when the piece is unfolded.
+    #[test]
+    fn a_fold_angle_is_on_the_mirrored_half_too() {
+        let (mut engine, id, ids) = half_rectangle();
+        engine
+            .apply(Command::AddInternalLine {
+                piece: id,
+                points: vec![p(20.0, 30.0), p(60.0, 70.0)],
+            })
+            .unwrap();
+        set_fold(&mut engine, ids[3]);
+        let line = piece(&engine, id).internal_lines()[0].id();
+        engine
+            .apply(Command::SetFoldAngle {
+                lines: vec![line],
+                angle: 45.0,
+            })
+            .unwrap();
+        let angles = |piece: &Piece| -> Vec<f64> {
+            piece
+                .geometry()
+                .internal_lines
+                .iter()
+                .map(|l| piece.internal_line(l.line).unwrap().fold_angle())
+                .collect()
+        };
+        assert_eq!(angles(&piece(&engine, id)), [45.0, 45.0]);
+        engine.apply(Command::Unfold { piece: id }).unwrap();
+        let unfolded = piece(&engine, id);
+        assert_eq!(unfolded.internal_lines().len(), 2);
+        assert_eq!(angles(&unfolded), [45.0, 45.0]);
+    }
+
     #[test]
     fn notches_and_internal_lines_show_on_the_mirrored_half() {
         let (mut engine, id, ids) = half_rectangle();
