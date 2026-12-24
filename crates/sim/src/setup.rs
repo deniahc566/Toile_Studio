@@ -302,9 +302,6 @@ pub struct ClothSetup {
     /// The solvers make the broad phase's data ([`crate::collide::Collision::new`]) where they
     /// run.
     pub collide: bool,
-    /// The frames over which the creases go from flat to their fold angle after a start (v2
-    /// ticket 23); 0: at once (a start that is folded already).
-    pub fold_ramp: u32,
 }
 
 impl ClothSetup {
@@ -348,8 +345,6 @@ impl ClothSetup {
                 .collect();
             globals.add_piece(piece, &creased, &contacts);
         }
-        // The creases last: the GPU writes them while they ramp.
-        globals.hinges.sort_by_key(fold::is_crease);
         for (index, seam) in seams.iter().enumerate() {
             globals.add_seam(index as u32, seam, pieces, &bases);
         }
@@ -436,7 +431,6 @@ impl ClothSetup {
             colors: ranges,
             adjacency: Vec::new(),
             collide: false,
-            fold_ramp: 0,
             pieces: globals
                 .pieces
                 .into_iter()
@@ -448,13 +442,6 @@ impl ClothSetup {
         };
         setup.adjacency = adjacency(count, &setup.triangles, &setup.hinges, &setup.springs);
         setup
-    }
-
-    /// The cloth whose creases go from flat to their fold angle in `frames` frames after each
-    /// start (v2 ticket 23): for a drape that is flat on the fold lines.
-    pub fn with_fold_ramp(mut self, frames: u32) -> ClothSetup {
-        self.fold_ramp = frames;
-        self
     }
 
     /// The cloth with its collision with itself and its other pieces on or off (ticket 46: the

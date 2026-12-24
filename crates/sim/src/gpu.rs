@@ -220,46 +220,6 @@ impl CollisionsLayout {
     }
 }
 
-/// The creases of each frame of a ramp (v2 ticket 23), the same numbers as
-/// `CpuSolver::frame` sets: their records one frame after the other, to copy to the end of the
-/// hinges.
-#[derive(Debug)]
-struct Ramp {
-    records: wgpu::Buffer,
-    /// Where the creases start in the hinges buffer and their size, bytes.
-    at: u64,
-    size: u64,
-}
-
-impl Ramp {
-    /// `None` without a ramp or without creases.
-    fn new(device: &wgpu::Device, setup: &ClothSetup) -> Option<Ramp> {
-        let first = setup.hinges.iter().position(crate::fold::is_crease)?;
-        let creases = &setup.hinges[first..];
-        if setup.fold_ramp == 0 {
-            return None;
-        }
-        let records: Vec<crate::Hinge> = (0..setup.fold_ramp)
-            .flat_map(|frame| {
-                let share = crate::fold::ramp_share(u64::from(frame), setup.fold_ramp);
-                creases.iter().map(move |h| crate::Hinge {
-                    w: [h.w[0] * share, h.w[1], h.w[2], h.w[3]],
-                    ..*h
-                })
-            })
-            .collect();
-        Some(Ramp {
-            records: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("cloth crease ramp"),
-                contents: bytemuck::cast_slice(&records),
-                usage: wgpu::BufferUsages::COPY_SRC,
-            }),
-            at: std::mem::size_of_val(&setup.hinges[..first]) as u64,
-            size: std::mem::size_of_val(creases) as u64,
-        })
-    }
-}
-
 /// `Body` in the shader (ticket 15).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
@@ -894,11 +854,8 @@ impl Future for Readback {
 #[derive(Debug)]
 pub struct GpuCloth {
     pipelines: ClothPipelines,
-    /// For a cloth with folds (v2 ticket 23): its kernels, and while its creases ramp, the
-    /// crease records of each frame of the ramp.
+    /// For a cloth with folds (v2 ticket 23): its kernels.
     folds: Option<FoldKernels>,
-    ramp: Option<Ramp>,
-    hinges: wgpu::Buffer,
     setup: ClothSetup,
     params: SimParams,
     positions: wgpu::Buffer,
@@ -1076,18 +1033,12 @@ impl GpuCloth {
             bytemuck::cast_slice(&setup.triangles),
             storage,
         );
-        let hinges = init(
-            "cloth hinges",
-            bytemuck::cast_slice(&setup.hinges),
-            storage | wgpu::BufferUsages::COPY_DST,
-        );
+        let hinges = init("cloth hinges", bytemuck::cast_slice(&setup.hinges), storage);
         let folds = setup
             .hinges
             .iter()
             .any(crate::fold::is_fold)
             .then(|| pipelines.fold_kernels(device));
-        // The creases are the last hinges (`ClothSetup::folded`).
-        let ramp = Ramp::new(device, &setup);
         let springs = init(
             "cloth springs",
             bytemuck::cast_slice(&setup.springs),
@@ -1217,8 +1168,6 @@ impl GpuCloth {
         Ok(Self {
             pipelines: pipelines.clone(),
             folds,
-            ramp,
-            hinges,
             index_count: draw.len() as u32,
             setup,
             params,
@@ -1334,10 +1283,10 @@ impl GpuCloth {
         let groups = count.div_ceil(WORKGROUP);
         let springs = self.setup.springs.len() as u32;
         let elements = element_count(&self.setup) as u32;
-        let cloth_pass = wgpu::ComputePassDescriptor {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("cloth"),
             timestamp_writes: None,
-        };
+        });
         let patches = self.patches;
         // Without the cloth's contacts, the kernels without their code (ticket 46).
         let [predict, solve, update] = if patches > 0 {
@@ -1354,22 +1303,7 @@ impl GpuCloth {
             Some(f) => (&f.solve_alone, &f.elements),
             None => (solve, &pipelines.elements),
         };
-        let mut pass = encoder.begin_compute_pass(&cloth_pass);
-        for frame in self.frames..self.frames + u64::from(frames) {
-            // The creases of this frame of their ramp (v2 ticket 23): a copy between passes.
-            if let Some(ramp) = &self.ramp
-                && frame < u64::from(self.setup.fold_ramp)
-            {
-                drop(pass);
-                encoder.copy_buffer_to_buffer(
-                    &ramp.records,
-                    frame * ramp.size,
-                    &self.hinges,
-                    ramp.at,
-                    ramp.size,
-                );
-                pass = encoder.begin_compute_pass(&cloth_pass);
-            }
+        for _ in 0..frames {
             if patches > 0 {
                 // The cloth's contacts with itself where the frame starts (ticket 46).
                 pass.set_pipeline(&pipelines.bounds.pipeline);

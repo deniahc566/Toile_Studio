@@ -61,12 +61,6 @@ const PI: f32 = std::f32::consts::PI;
 const TAU: f32 = std::f32::consts::TAU;
 const PI_64: f64 = std::f64::consts::PI;
 
-/// The share of the fold angle that the creases have in frame `frame` (from 0) of a ramp over
-/// `ramp` frames.
-pub fn ramp_share(frame: u64, ramp: u32) -> f32 {
-    ((frame + 1) as f32 / ramp.max(1) as f32).min(1.0)
-}
-
 /// The angle of the point `(c, s)`, radians in −π … π: `atan2(s, c)` with a polynomial of the
 /// ratio (within 1e-5 rad), the same operations as `fold_angle` in `solver.wgsl`.
 pub fn angle(s: f32, c: f32) -> f32 {

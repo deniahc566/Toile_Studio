@@ -410,7 +410,6 @@ fn write_setup(w: &mut Writer, s: &ClothSetup) {
         )
         .list(&s.adjacency)
         .u32(u32::from(s.collide))
-        .u32(s.fold_ramp)
         .u32(s.pieces.len() as u32);
     for piece in &s.pieces {
         w.u64(piece.piece.0)
@@ -443,7 +442,6 @@ fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
         .collect::<Vec<Range<u32>>>();
     let adjacency = r.list()?;
     let collide = r.u32()? != 0;
-    let fold_ramp = r.u32()?;
     let mut pieces = Vec::new();
     for _ in 0..r.u32()? {
         pieces.push(PieceSlots {
@@ -478,7 +476,6 @@ fn read_setup(r: &mut Reader<'_>) -> Result<ClothSetup, WireError> {
         adjacency,
         pieces,
         collide,
-        fold_ramp,
     };
     check_setup(&setup)?;
     Ok(setup)

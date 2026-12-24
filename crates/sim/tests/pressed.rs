@@ -56,9 +56,7 @@ fn settle(solver: &mut CpuSolver, limit: usize) -> Option<usize> {
     let mut calm_from = None;
     for frame in 1..=limit {
         solver.frame();
-        if is_calm(solver.rms_speed(), solver.max_speed())
-            && frame > solver.setup().fold_ramp as usize
-        {
+        if is_calm(solver.rms_speed(), solver.max_speed()) {
             let from = *calm_from.get_or_insert(frame);
             if frame + 1 - from >= rest_frames {
                 return Some(frame);
@@ -177,8 +175,8 @@ fn line(name: &str, vertices: usize, r: &Rest, seconds: f64) -> String {
 
 /// The T-shirt M with a line down each side of its front, 9 cm from the centre, creased at
 /// `degrees` (none: 0). With `drape`, it first settles flat, then gets the fold angle and goes on
-/// from its drape, ramped.
-fn t_shirt(degrees: f32, ramp: u32, drape: bool, name: &str) -> Rest {
+/// from its drape.
+fn t_shirt(degrees: f32, drape: bool, name: &str) -> Rest {
     let mut engine = design("t-shirt");
     let front = engine
         .snapshot()
@@ -246,9 +244,7 @@ fn t_shirt(degrees: f32, ramp: u32, drape: bool, name: &str) -> Rest {
     };
     let body = Arc::new(Body::of_shape(avatar.shape()));
     let started = std::time::Instant::now();
-    let setup = ClothSetup::folded(&pieces, &seams, &folds)
-        .with_fold_ramp(ramp)
-        .with_body(body.clone());
+    let setup = ClothSetup::folded(&pieces, &seams, &folds).with_body(body.clone());
     let mut solver = if drape {
         let flat = ClothSetup::sewn(&pieces, &seams).with_body(body);
         let mut first = CpuSolver::new(flat, SimParams::INTERACTIVE);
@@ -750,7 +746,7 @@ fn holds(r: &Rest, degrees: f64, gap: f32) {
 
 #[test]
 fn a_t_shirt_with_pressed_creases_holds_them() {
-    let r = t_shirt(-45.0, 0, false, "tshirt-crease45");
+    let r = t_shirt(-45.0, false, "tshirt-crease45");
     holds(&r, 45.0, 1.0);
 }
 
@@ -765,9 +761,9 @@ fn a_skirt_with_six_knife_folds_keeps_them() {
 #[test]
 #[ignore]
 fn others() {
-    t_shirt(0.0, 0, false, "tshirt-plain");
-    t_shirt(-90.0, 0, false, "tshirt-crease90");
-    t_shirt(-45.0, 60, true, "tshirt-crease45-from-drape");
+    t_shirt(0.0, false, "tshirt-plain");
+    t_shirt(-90.0, false, "tshirt-crease90");
+    t_shirt(-45.0, true, "tshirt-crease45-from-drape");
     holds(&skirt(&pressed(TWO, 25.0), "skirt-2"), 178.0, 3.0);
     skirt(&pressed(&[], 0.0), "skirt-0");
     skirt(

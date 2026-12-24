@@ -43,8 +43,8 @@ struct Options {
     lay: Lay,
     strength: f32,
     contacts: bool,
-    /// From flat, the creases ramped over this many frames; 0: folded by geometry.
-    ramp: u32,
+    /// The cloth starts flat and the crease folds it; else it starts folded by geometry.
+    from_flat: bool,
     flap: f64,
 }
 
@@ -57,7 +57,7 @@ impl Options {
             lay: Lay::Hanging,
             strength: fold::STRENGTH,
             contacts: true,
-            ramp: 0,
+            from_flat: false,
             flap: FLAP,
         }
     }
@@ -80,7 +80,7 @@ fn shape_of(mesh: &Mesh, degrees: f64) -> FoldedShape {
 
 fn build(o: Options) -> Strip {
     let mesh = strip(DVec2::X, 0.0, BASE + o.flap, WIDTH, &[BASE], o.h);
-    let shape = shape_of(&mesh, if o.ramp > 0 { 0.0 } else { o.degrees });
+    let shape = shape_of(&mesh, if o.from_flat { 0.0 } else { o.degrees });
     // The contacts are those of the folded shape, also from a flat start.
     let contacts = shape_of(&mesh, o.degrees).contacts;
     // Local (x along the strip, y across, z toward the right side) to the world.
@@ -119,7 +119,7 @@ fn build(o: Options) -> Strip {
             Vec::new()
         },
     };
-    let mut setup = ClothSetup::folded(&[cloth], &[], &folds).with_fold_ramp(o.ramp);
+    let mut setup = ClothSetup::folded(&[cloth], &[], &folds);
     if o.lay == Lay::Lying {
         let floor = Body::from_distance(
             |p| p.y + 1.0,
@@ -165,7 +165,7 @@ fn run(solver: &mut CpuSolver) -> Option<u64> {
         } else {
             0
         };
-        if calm >= 90 && frame > u64::from(solver.setup().fold_ramp) {
+        if calm >= 90 {
             return Some(frame);
         }
     }
@@ -378,14 +378,14 @@ fn a_crease_holds_a_lying_strip() {
     }
 }
 
-/// A drape that is flat on the fold line gets to the fold angle as the crease ramps. (Silk satin
-/// folded flat from flat still goes through itself in places: `numbers`.)
+/// A line that cannot start folded by geometry (a curved one, or one that ends inside its piece)
+/// starts flat and the crease folds it.
 #[test]
-fn a_flat_strip_gets_to_its_fold_over_a_ramp() {
+fn a_flat_strip_folds_by_force() {
     for fabric in ["cotton-poplin", "denim"] {
-        for degrees in [90.0, 180.0] {
+        for degrees in [45.0, 90.0, 150.0] {
             holds(Options {
-                ramp: 60,
+                from_flat: true,
                 ..Options::new(degrees, fabric)
             });
         }
@@ -425,13 +425,13 @@ fn numbers() {
                 let (r, far) = pulled(o);
                 let name = format!("{lay:?} {fabric} {degrees} pulled {far:.0} mm");
                 println!("{}", line(&name, r));
-                let o = Options { ramp: 60, ..o };
+                let o = Options {
+                    from_flat: true,
+                    ..o
+                };
                 println!(
                     "{}",
-                    line(
-                        &format!("{lay:?} {fabric} {degrees} from flat, ramp 60"),
-                        rest(o)
-                    )
+                    line(&format!("{lay:?} {fabric} {degrees} from flat"), rest(o))
                 );
             }
         }
