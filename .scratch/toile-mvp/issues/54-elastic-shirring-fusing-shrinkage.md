@@ -4,7 +4,7 @@
 
 **Blocked by:** See the queue in HANDOFF.md.
 
-**Status:** parked (v2 pivot, 2026-12-20: `docs/product-v2.md`; an Advanced-layer or later feature).
+**Status:** the fusing is v2 ticket 27; elastic, shirring and shrinkage stay parked
 
 - [ ] Elastic on an edge or line: the rest length of that edge is shortened by a ratio, so it gathers (a waistband, a cuff); the ratio in the inspector.
 - [ ] Shirring / gathering: an edge sewn to a shorter edge gathers evenly (ease), or an internal line with a shorter rest length; the 3D shows the gathers.
