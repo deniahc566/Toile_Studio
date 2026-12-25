@@ -502,9 +502,7 @@ impl Studio {
             toward(camera, [turn, height]).extend(strength).to_array()
         };
         let rgb = |[r, g, b]: [f32; 3]| [r, g, b, 1.0];
-        let backdrop = still
-            .background
-            .map_or([0.0; 4], |color| fabric_color(color));
+        let backdrop = still.background.map_or([0.0; 4], fabric_color);
         let uniform = StudioUniform {
             key_proj: key_proj.as_mat4().to_cols_array_2d(),
             sky_proj: sky_proj.as_mat4().to_cols_array_2d(),

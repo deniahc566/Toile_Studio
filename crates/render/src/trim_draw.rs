@@ -96,7 +96,7 @@ impl TrimDraw {
             })
         };
         let (vertex, instance) = (wgpu::VertexStepMode::Vertex, wgpu::VertexStepMode::Instance);
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("viewport trim"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -122,8 +122,7 @@ impl TrimDraw {
             }),
             multiview_mask: None,
             cache: None,
-        });
-        pipeline
+        })
     }
 
     pub(crate) fn new(device: &wgpu::Device) -> Self {
