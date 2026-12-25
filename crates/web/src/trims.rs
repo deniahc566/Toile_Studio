@@ -169,6 +169,7 @@ impl ViewportCanvas {
     /// Before each draw, after the placed pieces and the cloth: the trims on them.
     pub(crate) fn update_trims(&mut self) {
         let engine = self.engine.borrow();
+        let engine = engine.sized();
         let setup = self.sim.cloth_setup();
         let key = (
             engine.revision(),
@@ -240,7 +241,7 @@ impl ViewportCanvas {
                 },
             );
         }
-        let batches = batches(&engine, &geometry);
+        let batches = batches(engine, &geometry);
         drop((engine, meshes));
         self.renderer.set_trims(&self.gpu.device, &batches);
     }

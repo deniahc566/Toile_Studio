@@ -74,6 +74,8 @@ impl Piece {
             layer: drafted.layer,
             print: None,
             traced_from: Vec::new(),
+            steps: Default::default(),
+            bends: Default::default(),
         };
         piece.darts = drafted
             .darts
@@ -159,5 +161,7 @@ impl Piece {
             && self.allowance == other.allowance
             && self.darts == other.darts
             && self.pleats == other.pleats
+            && self.steps == other.steps
+            && self.bends == other.bends
     }
 }

@@ -144,7 +144,7 @@ fn a_front_neck_facing_of_the_t_shirt_is_a_band_on_the_fold_sewn_to_the_neck() {
     assert!((seams[0].0 - source_neck).abs() < 0.5, "{seams:?}");
     assert_reopens(&engine);
     assert_sewn_point_to_point(&engine, id, false);
-    // Where it came from is in the file (since version 21); a file of version 20 has no such field.
+    // Where it came from is in the file (version 21 and later); a file of version 20 has no such field.
     let file = String::from_utf8(engine.save().unwrap()).unwrap();
     assert!(file.contains("\"tracedFrom\""));
     assert_seams_sew(&engine);

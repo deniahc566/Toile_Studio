@@ -96,6 +96,9 @@ pub(crate) struct Design {
     /// Its colorways (v2 ticket 12, `colorway.rs`).
     #[serde(flatten)]
     pub(crate) looks: Colorways,
+    /// The size table of a detached design (v2 ticket 33, `grade.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) grading: Option<crate::grade::Grading>,
     #[serde(default)]
     pub(crate) pieces: Vec<DesignPiece>,
     #[serde(default)]
@@ -257,6 +260,7 @@ impl Design {
             detached: false,
             body: None,
             looks: Colorways::default(),
+            grading: None,
             pieces: Vec::new(),
             seams: Vec::new(),
         }
@@ -463,6 +467,7 @@ impl Project {
                 ),
             };
         let design = Design {
+            grading: None,
             id: ids.design(),
             name,
             recipe: Some(Recipe {
@@ -978,12 +983,14 @@ impl Engine {
         if let Some(project) = &mut self.project
             && let Some(shown) = project.shown_index()
         {
+            project.grade_from_template(shown);
             project.designs[shown].detached = true;
             // With other designs, the new piece is this design's.
             if project.designs.len() > 1 {
                 project.adopt_loose_pieces(&mut self.ids);
             }
         }
+        self.resize();
         Ok(self.snapshot())
     }
 }

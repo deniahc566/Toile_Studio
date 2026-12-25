@@ -58,8 +58,14 @@ impl Project {
                     SegmentKind::Line => "undo.changeToLine",
                     SegmentKind::Cubic => "undo.changeToCurve",
                 };
-                self.change(index, |piece| Ok(piece.convert(at, kind)))
-                    .map(|changed| changed.then_some(label))
+                self.change(index, |piece| {
+                    let changed = piece.convert(at, kind);
+                    if changed && kind == SegmentKind::Line {
+                        piece.clear_bend(segment);
+                    }
+                    Ok(changed)
+                })
+                .map(|changed| changed.then_some(label))
             }
             Command::MoveHandle {
                 segment,

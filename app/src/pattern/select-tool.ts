@@ -28,6 +28,7 @@
 // dragEditsAt is true (a point or a handle, also of an internal line, a selected segment, a notch)
 // comes here as a pen drag (route 'edit' of the pointer policy, ticket 23); any other finger drag
 // pans. In pen mode a finger only pans.
+import { gradingUi } from '../grade/grading.svelte.js';
 import type { Command, EditHit, HandleEnd, NotchId, PieceId, PointId, Run } from '../generated/toile_web.js';
 import type { ToolHost, ToolPointer } from './tools.svelte.js';
 
@@ -43,6 +44,9 @@ export interface EditCanvas {
   dragRunStart(run: Run, x: number, y: number): boolean;
   dragTo(x: number, y: number): Command | null | undefined;
   dragEnd(): void;
+  /** The handle of a selected point in a size of the nest (v2 ticket 33): [point, size]. */
+  nestHit?(x: number, y: number, tolerance: number): ArrayLike<number> | null | undefined;
+  dragSizeStart?(point: number, size: number, one: boolean, x: number, y: number): boolean;
 }
 
 /** What the Select tool needs from the app (the Editor). */
@@ -71,7 +75,7 @@ export const DRAG_SLOP = 4;
 /** The second click of a double click comes within this time, in ms. */
 export const DOUBLE_CLICK_TIME = 500;
 
-type Mode = 'press' | 'points' | 'handle' | 'notch' | 'run' | 'marquee';
+type Mode = 'press' | 'points' | 'handle' | 'notch' | 'run' | 'size' | 'marquee';
 
 interface Press {
   pointerId: number;
@@ -79,6 +83,8 @@ interface Press {
   x: number;
   y: number;
   hit: EditHit | null;
+  /** The handle of a size under the pointer: [point, size]. */
+  size: ArrayLike<number> | null;
   /** Shift, Ctrl or ⌘: add to the selection. */
   additive: boolean;
   /** Select area was on: a drag is a marquee, a release without a drag does nothing. */
@@ -137,6 +143,7 @@ export class SelectTool {
     const canvas = this.#canvas;
     if (!canvas || !this.#host.canEdit) return false;
     if (this.#area) return true;
+    if (canvas.nestHit?.(p.x, p.y, this.#tolerance(p.pointerType))) return true;
     const hit = canvas.editHit(p.x, p.y, this.#tolerance(p.pointerType));
     switch (hit?.kind) {
       case 'point':
@@ -162,7 +169,12 @@ export class SelectTool {
     if (!canvas || !this.#host.canEdit) return;
     const area = this.#area;
     this.cancel();
-    const hit = canvas.editHit(p.x, p.y, this.#tolerance(p.pointerType)) ?? null;
+    // A handle of the nest is over what the pattern has there.
+    const size = (!area && canvas.nestHit?.(p.x, p.y, this.#tolerance(p.pointerType))) || null;
+    const under = canvas.editHit(p.x, p.y, this.#tolerance(p.pointerType)) ?? null;
+    const hit = size ? null : under;
+    // A click on a handle that lies on its own point is a click on the point.
+    const clicked = size && under?.kind === 'point' && under.point === size[0] ? under : hit;
     if (!area && hit?.kind === 'segment' && this.#isDoubleClick(p, hit.segment)) {
       this.#lastClick = null;
       this.#host.insertPoint(hit.segment, hit.t);
@@ -176,10 +188,11 @@ export class SelectTool {
       x: p.x,
       y: p.y,
       hit,
+      size,
       additive,
       area,
       mode: 'press',
-      onClick: area ? null : this.#selectOnPress(hit, p),
+      onClick: area || (size && !clicked) ? null : this.#selectOnPress(clicked, p),
     };
   }
 
@@ -215,6 +228,7 @@ export class SelectTool {
       case 'handle':
       case 'notch':
       case 'run':
+      case 'size':
         canvas.dragEnd();
         this.#host.liveEdit({ type: 'commitGesture' });
         break;
@@ -251,7 +265,7 @@ export class SelectTool {
       this.onchange();
     }
     if (!press || !canvas) return;
-    if (press.mode === 'points' || press.mode === 'handle' || press.mode === 'notch' || press.mode === 'run') {
+    if (press.mode === 'points' || press.mode === 'handle' || press.mode === 'notch' || press.mode === 'run' || press.mode === 'size') {
       canvas.dragEnd();
       this.#host.liveEdit({ type: 'cancelGesture' });
     } else if (press.mode === 'marquee') {
@@ -355,6 +369,10 @@ export class SelectTool {
     const hit = press.hit;
     const host = this.#host;
     if (press.area) return 'marquee';
+    if (press.size && canvas.dragSizeStart?.(press.size[0], press.size[1], gradingUi.oneSize, press.x, press.y)) {
+      host.liveEdit({ type: 'beginGesture' });
+      return 'size';
+    }
     if (hit?.kind === 'handle' && canvas.dragHandleStart(hit.segment, hit.handle, press.x, press.y)) {
       host.liveEdit({ type: 'beginGesture' });
       return 'handle';

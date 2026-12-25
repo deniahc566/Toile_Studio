@@ -529,3 +529,16 @@ No Vietnamese source was checked: the user should review them.
 | pocket bag | lót túi | not used in the app yet |
 | corner radius, round the corner | bán kính góc, bo tròn góc | plain words |
 | sew to its source | may vào chi tiết gốc | plain words |
+
+### Terms added for v2 ticket 33: sizes for your own pattern (2026-12-25)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| grade, grading | nhảy mẫu | the word of the glossary; the ticket also says "nhảy cỡ" |
+| step (of a size) | bước nhảy | the trade's word |
+| size list, size table | bảng cỡ | plain words |
+| base size | cỡ gốc | plain words |
+| show all sizes (nest) | xem chồng các cỡ | plain words for the nest |
+| grade by hand | nhảy mẫu bằng tay | plain words |

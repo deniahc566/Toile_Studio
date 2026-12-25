@@ -87,6 +87,7 @@ impl Piece {
                 *ctrl2 = motion.vector(*ctrl2);
             }
         }
+        self.map_steps(&|v| motion.vector(v));
         let placement = self.grainline.placement().map(|p| GrainPlacement {
             center: motion.point(p.center),
             ..p
@@ -134,6 +135,12 @@ impl Piece {
         }
         self.fold = self.fold.map(end);
         self.allowance.rekey(end);
+        // A segment now starts where it ended, and its handles changed places.
+        for (p, mut bend) in std::mem::take(&mut self.bends) {
+            bend.chunks_exact_mut(2).for_each(|b| b.swap(0, 1));
+            self.bends.insert(end(p), bend);
+        }
+        self.map_steps(&vector);
         for notch in &mut self.notches {
             notch.put(end(notch.segment()), 1.0 - notch.fraction());
         }

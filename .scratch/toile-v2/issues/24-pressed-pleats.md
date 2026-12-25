@@ -33,7 +33,7 @@
 
 **What was changed**
 - The grey notches at the hem were the turned-under layer showing: the layers end a little apart at the hem, so a vertex on the outline had no contact and was not drawn under. It now counts a layer that ends within 5 mm.
-- `pressed` of a pleat is a flag (file version 22, after ticket 30's 21; older files open the same).
+- `pressed` of a pleat is a flag (file version 23, after tickets 30 and 33; older files open the same).
 - `onlyWith` in a detail file: the list has the box pleats only with a zip (an elastic waist takes none).
 - `notWith` in a detail file: the two details above.
 - The flats close the pressed pleats (waist and hem as sewn, the same values as the pattern of the closed skirt) and draw each fold.
@@ -43,6 +43,6 @@
 
 **Pictures** (the app's renderer): `box.jpg` (poplin M: front, side, back, near), `box-fabrics.jpg` (rows: khaki twill, denim, crepe), `box-sizes.jpg` (rows: S, XL), `satin.jpg`. `flats.jpg`: the plain and the pleated flat.
 
-**The first-load limit:** the first load is 3 112 961 bytes after gzip, about 21 KB more than main (3 092 251), most of it the engine's `.wasm`. `LIMIT` in `app/scripts/check-size.mjs` is 3 128 000: the size and about 15 000 more.
+**The first-load limit:** the first load is 3 157 258 bytes after gzip, about 27 KB more than main (3 130 532), most of it the engine's `.wasm`. `LIMIT` in `app/scripts/check-size.mjs` is 3 172 000: the size and about 15 000 more.
 
-**Checks** (after the merge of main with ticket 30): `cargo fmt --check` and clippy (workspace, all targets, `-D warnings`) clean; `cargo test --release` of engine, mesher, web and render 642 passed; of sim, every test file passed before that merge except the combination test (patch pockets did not mesh with the pleats then, which led to `notWith`), and after it the pleat and combination tests of `skirts` pass; `settle.rs` numbers: 15 garments, the same bytes as main; GPU against CPU on the pleated M skirt (before that merge) 0 vertices differ at frames 5 and 40; `npm run check` 0 errors, `npm test` 606 passed, build, `check:size`; browser checks "Box pleats" and "Skirt template (v2 ticket 06) in Vietnamese" pass. The frame time was not timed again. The CPU/GPU box above stays unticked for that reason.
+**Checks** (on the branch with main up to ticket 33): `cargo fmt --check` and clippy (workspace, all targets, `-D warnings`) clean; `cargo test --release` of engine, mesher, web and render 671 passed; the pleat and combination tests of `toile-sim` `skirts` pass; `npm run check` 0 errors, `npm test` 617 passed, build, `check:size`; browser checks "Box pleats" and "Skirt template (v2 ticket 06) in Vietnamese" pass. Run before the last merges, with no change to the solver or the mesher since: the whole `toile-sim` suite (all passed but the combination test, which led to `notWith`; `yoke` run on its own) before ticket 30; after ticket 30, `settle.rs` numbers, 15 garments, the same bytes as main. GPU against CPU on the pleated M skirt, before ticket 30: 0 vertices differ at frames 5 and 40. The frame time was not timed again, so the CPU/GPU box above stays unticked.

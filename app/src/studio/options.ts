@@ -40,6 +40,22 @@ export interface OptionsHost {
  */
 const IN_MORE = new Set(['yoke']);
 
+/** The size of a pattern with its own size table (v2 ticket 33). */
+function ownSizes({ project, dispatch }: OptionsHost): ToolbarOption[] {
+  const grading = project.grading;
+  if (!grading || grading.sizes.length < 2) return [];
+  return [
+    {
+      kind: 'select',
+      id: 'size',
+      label: t('design.size'),
+      value: String(grading.shown),
+      items: grading.sizes.map((label, i) => ({ value: String(i), label })),
+      onchange: (size) => dispatch({ type: 'showSize', size: Number(size) }),
+    },
+  ];
+}
+
 /** The size and the template's options of a design whose pieces follow its recipe (ticket 01). */
 export function designOptions(host: OptionsHost, design: DesignSnapshot): ToolbarOption[] {
   const { dispatch } = host;
@@ -191,7 +207,7 @@ export function studioSubject(host: OptionsHost): ToolbarSubject {
     };
   }
   const design = shownDesign(project.designs);
-  const recipe = design?.live ? designOptions(host, design) : [];
+  const recipe = design?.live ? designOptions(host, design) : ownSizes(host);
   const options = [...recipe, fabricOption(host, project.pieces)];
   // The trims (v2 ticket 17) go before the first measurement, at the end of the first line of the
   // toolbar: at the end of the second they would push More to a third line at 1180 px.

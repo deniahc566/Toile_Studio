@@ -70,6 +70,7 @@ pub struct PatternCanvas {
     /// The engine's meshes, and whether the canvas shows them (Show mesh).
     meshes: crate::SharedMeshes,
     show_mesh: bool,
+    show_nest: bool,
 }
 
 #[wasm_bindgen]
@@ -106,6 +107,7 @@ impl PatternCanvas {
             preview: None,
             meshes: engine.meshes.clone(),
             show_mesh: false,
+            show_nest: false,
         })
     }
 
@@ -131,6 +133,27 @@ impl PatternCanvas {
     #[wasm_bindgen(js_name = setShowMesh)]
     pub fn set_show_mesh(&mut self, show: bool) {
         self.show_mesh = show;
+    }
+
+    /// Shows or hides the nest view (v2 ticket 33): every size drawn over each other.
+    #[wasm_bindgen(js_name = setShowNest)]
+    pub fn set_show_nest(&mut self, show: bool) {
+        self.show_nest = show;
+        self.selection_version += 1;
+    }
+
+    /// The handle of a selected point in another size at (x, y) (CSS pixels), within `tolerance`
+    /// CSS pixels: `[point, size]`, or `undefined`.
+    #[wasm_bindgen(js_name = nestHit)]
+    pub fn nest_hit(&self, x: f64, y: f64, tolerance: f64) -> Option<Vec<f64>> {
+        if !self.show_nest {
+            return None;
+        }
+        let engine = self.engine.borrow();
+        let at = self.view.to_mm([x, y]);
+        let tolerance = tolerance / self.view.scale();
+        crate::pattern_nest::hit_nest(&engine, self.edit.points(), at, tolerance)
+            .map(|(point, size)| vec![point.0 as f64, size as f64])
     }
 
     /// "dark" or "light".
@@ -227,13 +250,20 @@ impl PatternCanvas {
         let (selection, edit, sew, darts) = (&self.selection, &self.edit, &self.sew, &self.darts);
         let highlight = self.highlight.as_ref();
         let previews = self.preview.is_some();
+        let nest =
+            crate::pattern_nest::shows(&engine, self.show_nest) && highlight.is_none() && !previews;
         let pattern_key = (engine.revision(), self.selection_version);
         let fold_dash = crate::pattern_fold::dash_unit(&self.view);
         self.renderer
             .update(device, queue, Layer::Pattern, pattern_key, |strokes| {
                 // Seam bands under the outlines, seam arrows over them (pattern_sew.rs). A
                 // highlight (drafting.rs) shows with no seams and no selection.
-                crate::pattern_allowance::draw_allowances(strokes, &engine, fold_dash);
+                // The nest has its own thin lines: no cutting lines beside them.
+                if nest {
+                    crate::pattern_nest::draw_nest(strokes, &engine, edit.points());
+                } else {
+                    crate::pattern_allowance::draw_allowances(strokes, &engine, fold_dash);
+                }
                 if highlight.is_none() {
                     crate::pattern_sew::draw_seam_bands(strokes, &engine);
                 }
