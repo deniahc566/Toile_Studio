@@ -154,8 +154,9 @@
 //! 20 (v2 ticket 23: the `foldAngle` of an internal line, default 0), 21 (v2 ticket 30: the
 //! `tracedFrom` of a piece, default none; its fixture test is in `trace/tests.rs`), 22 (v2 ticket
 //! 33: the size table and the steps of the points, default none; its tests are in
-//! `grade/tests.rs`), 23 (v2 ticket 24: `pressed` of a pleat, default false; its fixture test is
-//! in `darts.rs`).
+//! `grade/tests.rs`), 23 (v2 ticket 26: a seam side may be a span of an inner line, its two
+//! points; its fixture test is in `seam.rs`), 24 (v2 ticket 36, which lands before this one),
+//! 25 (v2 ticket 24: `pressed` of a pleat, default false; its fixture test is in `darts.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -175,7 +176,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 23;
+pub const FILE_VERSION: u32 = 25;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -243,7 +244,13 @@ const MIGRATIONS: &[Migration] = &[
     colorways_of_the_designs,
     no_change,
     no_change,
+    // 21 → 22 (v2 ticket 33): sizes of a pattern.
     no_change,
+    // 22 → 23 (v2 ticket 26): a seam side on an inner line has the form of any side.
+    no_change,
+    // 23 → 24 (v2 ticket 36).
+    no_change,
+    // 24 → 25 (v2 ticket 24): pressed pleats.
     no_change,
 ];
 const _: () = assert!(
@@ -1372,7 +1379,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 23,
+                "version": 25,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1404,7 +1411,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 23,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 25,"),
             "readable: {text}"
         );
     }

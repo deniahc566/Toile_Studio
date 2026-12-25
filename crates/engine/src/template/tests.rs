@@ -770,6 +770,12 @@ fn a_seam_ease_and_a_piece_shift_can_be_formulas() {
 /// The sewn length of one side of a seam, mm: the legs of a dart on the edge are not part of it.
 fn sewn_length(drafted: &Drafted, side: &DraftedSide) -> f64 {
     let piece = &drafted.pieces[side.piece];
+    if let Some(line) = side.line {
+        return piece.lines[line]
+            .windows(2)
+            .map(|w| w[0].distance(w[1]))
+            .sum();
+    }
     let n = piece.points.len();
     span(side.from, side.to, n)
         .into_iter()
@@ -1271,6 +1277,7 @@ fn the_shirt_fronts_have_a_placket_and_the_back_has_a_yoke() {
     let span_of = |p: &DraftedPiece, from: &str, to: &str| -> f64 {
         let index = |name: &str| p.points.iter().position(|(n, _)| n == name).unwrap();
         let side = DraftedSide {
+            line: None,
             piece: 0,
             from: index(from),
             to: index(to),
@@ -1297,6 +1304,7 @@ fn the_shirt_fronts_have_a_placket_and_the_back_has_a_yoke() {
         let n = p.points.len();
         let end = p.points.iter().position(|(n, _)| n == "Er").unwrap();
         let side = DraftedSide {
+            line: None,
             piece: d.pieces.iter().position(|q| q.key == p.key).unwrap(),
             from: 0,
             to: end % n,

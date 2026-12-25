@@ -131,7 +131,11 @@ fn a_front_neck_facing_of_the_t_shirt_is_a_band_on_the_fold_sewn_to_the_neck() {
     let new = engine.piece(id).unwrap();
     assert!(new.fold().is_some(), "on the fold: {:?}", new.path());
     assert_eq!(new.traced_from(), ["front"]);
-    assert!(new.placement().is_none(), "inside the garment: not in 3D");
+    // v2 ticket 26: put inside the front, the contacts between the two keep it there.
+    let front = piece(&engine, "front").placement().unwrap().clone();
+    let place = new.placement().expect("in 3D, inside the front");
+    assert_eq!(place.point, front.point);
+    assert!(place.offset < front.offset, "{place:?}");
     // Neck, shoulder end, inner line, fold.
     let all = lengths(&engine, id);
     assert!(

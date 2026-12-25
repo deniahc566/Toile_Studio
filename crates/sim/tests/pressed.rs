@@ -230,8 +230,7 @@ fn t_shirt(degrees: f32, drape: bool, name: &str, report: bool) -> Rest {
     assert_eq!(creases.len(), 2, "the line and its image");
     let folds = Folds {
         creases: if degrees == 0.0 { Vec::new() } else { creases },
-        contacts: Vec::new(),
-        lifts: Vec::new(),
+        ..Folds::default()
     };
     let body = Arc::new(Body::of_shape(avatar.shape()));
     let started = std::time::Instant::now();

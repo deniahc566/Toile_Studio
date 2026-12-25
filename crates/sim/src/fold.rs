@@ -318,6 +318,11 @@ pub struct Folds {
     /// Per piece that has layers to show: how far each of its mesh vertices is drawn out from
     /// where the solver has it, m ([`DRAWN_GAP`]).
     pub lifts: Vec<(usize, Vec<Vec3>)>,
+    /// The contacts between pieces that lie on each other (v2 ticket 26, [`crate::lie`]).
+    pub between: Vec<crate::lie::Between>,
+    /// Vertices (piece, mesh vertex) that rest this much farther from the body, m: they lie on
+    /// another piece.
+    pub lifted: Vec<(usize, u32, f32)>,
 }
 
 /// A vertex of a layer and a triangle of the layer next to it (mesh vertex indices).

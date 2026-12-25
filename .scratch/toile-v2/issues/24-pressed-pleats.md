@@ -34,7 +34,7 @@
 
 **What was changed**
 - The grey notches at the hem were the turned-under layer showing: the layers end a little apart at the hem, so a vertex on the outline had no contact and was not drawn under. It now counts a layer that ends within 5 mm.
-- `pressed` of a pleat is a flag (file version 23, after tickets 30 and 33; older files open the same).
+- `pressed` of a pleat is a flag (file version 25, after tickets 26 and 36; older files open the same).
 - `onlyWith` in a detail file: the list has the box pleats only with a zip (an elastic waist takes none).
 - `notWith` in a detail file: the two details above.
 - The flats close the pressed pleats (waist and hem as sewn, the same values as the pattern of the closed skirt) and draw each fold.

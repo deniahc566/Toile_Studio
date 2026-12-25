@@ -790,6 +790,11 @@ impl Project {
                     if mine.mirrored && piece.mirror().is_none() {
                         continue;
                     }
+                    // A piece sewn onto a line is not laid beside the other (v2 ticket 26).
+                    let inner = |s: &EdgeSpan| self.on_line(s);
+                    if inner(&mine) || inner(&theirs) {
+                        continue;
+                    }
                     let touches = |span: &EdgeSpan| {
                         chosen(span.piece)
                             .filter(|&edge| {
@@ -1176,17 +1181,31 @@ impl Project {
     }
 
     /// Puts the new piece on the body just inside its source, if it lies well there: from one
-    /// piece and sewn to it along two edges or more (a yoke, a pocket bag). Measured: a facing
-    /// sewn along one edge shows through the garment, and one from two pieces comes to rest
-    /// with a seam 96 mm open.
+    /// piece and sewn to it along two edges or more (a yoke, a pocket bag), or along one edge
+    /// with no dart or pleat in it (a neck facing: the contacts between the two keep it inside,
+    /// v2 ticket 26). Measured: a facing whose edge closes a dart shows through the garment, and
+    /// one from two pieces comes to rest with a seam 96 mm open.
     fn place_behind(
         &mut self,
         shape: &Shape,
         id: PieceId,
         source: &Piece,
     ) -> Result<(), CommandError> {
-        let to_source = |s: &&crate::seam::Seam| (s.a.piece == id) != (s.b.piece == id);
-        if shape.sources.len() != 1 || self.seams.iter().filter(to_source).count() < 2 {
+        // The sides of the seams on the source.
+        let theirs: Vec<EdgeSpan> = self
+            .seams
+            .iter()
+            .filter(|s| (s.a.piece == id) != (s.b.piece == id))
+            .map(|s| if s.a.piece == id { s.b } else { s.a })
+            .collect();
+        let plain = |span: &EdgeSpan| {
+            let source = self.index_of(span.piece).ok().map(|i| &self.pieces[i]);
+            source
+                .and_then(|p| p.sewn_edge(span))
+                .is_some_and(|edge| edge.runs.len() == 1)
+        };
+        let lies_well = theirs.len() >= 2 || theirs.iter().any(plain);
+        if shape.sources.len() != 1 || !lies_well {
             return Ok(());
         }
         let Some(mut place) = source.placement().cloned() else {

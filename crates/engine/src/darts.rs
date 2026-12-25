@@ -1178,18 +1178,18 @@ mod tests {
         }
     }
 
-    /// A version 23 file (v2 ticket 24): a pleat that is pressed. Keep this test (add a
+    /// A version 25 file (v2 ticket 24): a pleat that is pressed. Keep this test (add a
     /// migration step instead of changing it).
     #[test]
     fn a_pressed_pleat_goes_through_a_save_and_load() {
         let pressed = VERSION_12
-            .replace(r#""version": 12"#, r#""version": 23"#)
+            .replace(r#""version": 12"#, r#""version": 25"#)
             .replace(r#""length": 120.0"#, r#""length": 120.0, "pressed": true"#);
         let mut engine = Engine::new();
         engine.load(pressed.as_bytes()).unwrap();
         assert!(engine.pieces().next().unwrap().pleats()[0].pressed());
         let file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
-        assert_eq!(file["version"], json!(23));
+        assert_eq!(file["version"], json!(25));
         assert_eq!(
             file["project"]["pieces"][0]["pleats"][0]["pressed"],
             json!(true)

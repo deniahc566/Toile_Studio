@@ -46,6 +46,7 @@ mod fabric;
 pub mod fold;
 pub mod gpu;
 pub mod lab;
+pub mod lie;
 mod params;
 mod piece_folds;
 pub mod place;
@@ -59,6 +60,7 @@ pub use collar::CollarLeaf;
 pub use cpu::CpuSolver;
 pub use drag::Drag;
 pub use fabric::Fabric;
+pub use lie::lay;
 pub use params::{
     Marks, REST_MAX_SPEED, REST_RMS_SPEED, REST_TIME, STILL_REACH, STILL_TIME, SimParams, is_calm,
 };

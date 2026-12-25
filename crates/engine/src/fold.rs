@@ -18,7 +18,7 @@
 //! of its points deleted) clears the fold in the same step (`Project::change` calls
 //! `Piece::settle_fold`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::command::Command;
 use crate::error::CommandError;
@@ -81,6 +81,12 @@ impl Project {
                     .into_iter()
                     .filter(|seam| seam.a.piece == piece || seam.b.piece == piece)
                     .collect();
+                // The points of the inner lines: a side on one (v2 ticket 26) keeps its order.
+                let lines: BTreeSet<PointId> = self.pieces[index]
+                    .internal_lines()
+                    .iter()
+                    .flat_map(|l| l.points().iter().copied())
+                    .collect();
                 let mut images = BTreeMap::new();
                 self.change(index, |p| {
                     let (unfolded, map) = p.unfolded(ids);
@@ -89,10 +95,10 @@ impl Project {
                     Ok(true)
                 })?;
                 for seam in &mut self.seams {
-                    unfold_sides(seam, piece, &images);
+                    unfold_sides(seam, piece, &images, &lines);
                 }
                 for mut seam in mirrors {
-                    unfold_sides(&mut seam, piece, &images);
+                    unfold_sides(&mut seam, piece, &images, &lines);
                     seam.id = ids.seam();
                     seam.number = self.next_seam_number();
                     self.seams.push(seam);
@@ -133,9 +139,20 @@ impl Project {
 /// from `from` to `to` is, in the unfolded outline order, the span from the image of `to` to the
 /// image of `from`: the side now runs the other way along its points, so side B's direction
 /// flips with it and the same points stay sewn together.
-fn unfold_sides(seam: &mut Seam, piece: PieceId, images: &BTreeMap<PointId, PointId>) {
+fn unfold_sides(
+    seam: &mut Seam,
+    piece: PieceId,
+    images: &BTreeMap<PointId, PointId>,
+    lines: &BTreeSet<PointId>,
+) {
     for side in [&mut seam.a, &mut seam.b] {
         if side.piece != piece || !side.mirrored {
+            continue;
+        }
+        if lines.contains(&side.from) {
+            // The image of a line runs the same way along its points (itself on the fold).
+            let image = |p: PointId| images.get(&p).copied().unwrap_or(p);
+            *side = EdgeSpan::new(piece, image(side.from), image(side.to));
             continue;
         }
         let (Some(&from), Some(&to)) = (images.get(&side.to), images.get(&side.from)) else {

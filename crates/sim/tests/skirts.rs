@@ -17,7 +17,7 @@ use toile_mesher::{mesh, mesh_inputs};
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
     Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, add_piece_folds, cloth_seams, fold,
-    unpin_sewn,
+    fold::Folds, lay, unpin_sewn,
 };
 
 fn design(template: &str, size: DesignSize, options: &[(&str, OptionValue)]) -> Engine {
@@ -200,13 +200,16 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
     );
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
-    // As the app: the folds of the pressed pleats (v2 ticket 24), and a collar (the shirt's) is
-    // held where it starts.
-    let mut folds = fold::Folds::default();
+    // As the app: the folds of the pressed pleats (v2 ticket 24), a pocket lies on its piece,
+    // and a collar (the shirt's) is held where it starts.
+    let mut folds = Folds::default();
     for (index, cloth) in pieces.iter_mut().enumerate() {
-        let piece = engine.piece(cloth.piece).unwrap();
-        add_piece_folds(piece, &avatar, index, cloth, &mut folds);
+        if engine.worn(cloth.piece).is_none() {
+            let piece = engine.piece(cloth.piece).unwrap();
+            add_piece_folds(piece, &avatar, index, cloth, &mut folds);
+        }
     }
+    lay(engine, &mut pieces, &seams, &mut folds);
     let setup = ClothSetup::folded(&pieces, &seams, &folds)
         .with_held(|piece| engine.worn(piece).is_some())
         .with_body(field);
@@ -475,7 +478,7 @@ fn the_shift_dress_with_ruffle_sleeves_and_a_ruffle_neck_rests() {
 
 #[test]
 fn the_skirt_with_patch_pockets_rests() {
-    with_details("a-line-skirt", &[("pocket", "pocket-patch-skirt")], 6);
+    with_details("a-line-skirt", &[("pocket", "pocket-patch-skirt")], 8);
 }
 
 #[test]
@@ -492,12 +495,12 @@ fn the_skirt_with_in_seam_pockets_and_side_slits_rests() {
 
 #[test]
 fn the_t_shirt_with_a_patch_pocket_rests() {
-    with_details("t-shirt", &[("chestPocket", "pocket-chest-t-shirt")], 6);
+    with_details("t-shirt", &[("chestPocket", "pocket-chest-t-shirt")], 7);
 }
 
 #[test]
 fn the_shirt_with_a_patch_pocket_rests() {
-    with_details("shirt", &[("chestPocket", "pocket-chest-shirt")], 10);
+    with_details("shirt", &[("chestPocket", "pocket-chest-shirt")], 11);
 }
 
 #[test]
@@ -531,7 +534,7 @@ fn the_skirt_with_side_slits_a_ruffle_and_patch_pockets_rests() {
             ("hem", "ruffle-hem-skirt"),
             ("pocket", "pocket-patch-skirt"),
         ],
-        8,
+        10,
     );
 }
 
@@ -623,7 +626,7 @@ fn a_pleated_skirt_starts_alike_on_both_sides() {
                 let piece = engine.piece(id).unwrap();
                 let mesh = mesh(&input).unwrap();
                 let mut cloth = ClothPiece::placed(piece, &mesh, 1, &avatar).unwrap();
-                let mut folds = fold::Folds::default();
+                let mut folds = Folds::default();
                 add_piece_folds(piece, &avatar, index, &mut cloth, &mut folds);
                 let x = cloth.positions.iter().map(|p| p.x);
                 [
@@ -663,7 +666,7 @@ fn only_a_pressed_pleat_is_drawn_apart() {
             let piece = engine.piece(id).unwrap();
             let mesh = mesh(&input).unwrap();
             let mut cloth = ClothPiece::placed(piece, &mesh, 1, &avatar).unwrap();
-            let mut folds = fold::Folds::default();
+            let mut folds = Folds::default();
             add_piece_folds(piece, &avatar, index, &mut cloth, &mut folds);
             let Some((_, lifts)) = folds.lifts.first() else {
                 continue;

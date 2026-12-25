@@ -452,6 +452,13 @@ impl Detail {
                     .map(|(name, _)| format!("designEdge.{name}")),
             );
         }
+        // The named marks that seams sew onto (v2 ticket 26): the tech pack names them as edges.
+        keys.extend(
+            list("marks")
+                .iter()
+                .filter_map(|m| m.get("name").and_then(Value::as_str))
+                .map(|name| format!("designEdge.{name}")),
+        );
         for piece in list("pieces") {
             if let Some(key) = piece.get("key").and_then(Value::as_str) {
                 keys.push(format!("designPiece.{key}"));

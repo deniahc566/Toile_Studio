@@ -349,8 +349,8 @@ export async function templateChecks(h) {
     await openDesign(tshirt.page, 'tshirt', 6);
     let panel = await panelOf(tshirt.page);
     await apply(tshirt.page, panel, 'pocket-chest-t-shirt');
-    // The pocket piece is in the pattern, not on the avatar.
-    await waitForPlaced(tshirt.page, 6);
+    // The pocket piece is on the avatar too, sewn onto the front (v2 ticket 26).
+    await waitForPlaced(tshirt.page, 7);
     await toRest(tshirt.page, tshirt.problems, 'T-shirt M with a chest pocket');
     await looks(tshirt.page, 'v2t18-pocket-tshirt', 0.33, 0.55);
     assert.deepEqual(tshirt.problems, []);
@@ -362,7 +362,7 @@ export async function templateChecks(h) {
     await apply(skirt.page, panel, 'slit-side-skirt', false);
     await apply(skirt.page, panel, 'pocket-patch-skirt', false);
     await apply(skirt.page, panel, 'ruffle-hem-skirt');
-    await waitForPlaced(skirt.page, 8);
+    await waitForPlaced(skirt.page, 10);
     await toRest(skirt.page, skirt.problems, 'A-line skirt M with side slits, patch pockets and a ruffle');
     await looks(skirt.page, 'v2t18-skirt', 0.5);
     // Remove takes a detail off: one undo step.

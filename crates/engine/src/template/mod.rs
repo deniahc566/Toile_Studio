@@ -349,6 +349,9 @@ pub struct MarkDef {
     pub piece: usize,
     pub copy: usize,
     pub line: MarkLine,
+    /// The name by which a seam sews onto the line (v2 ticket 26): `"piece.name"`. Only a line
+    /// through points can have one.
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -498,6 +501,9 @@ pub struct SideDef {
     pub edge: usize,
     pub mirrored: bool,
     pub reverse: bool,
+    /// The side is a whole named line inside the piece (v2 ticket 26), an index into
+    /// [`Template::marks`]; `edge` is then 0 and means nothing.
+    pub mark: Option<usize>,
 }
 
 /// A seam: the start of side A is sewn to the start of side B, the end to the end.
@@ -633,12 +639,12 @@ impl Template {
         let values = builder.values(root.optional_array("values")?)?;
         let points = builder.points(root.optional_array("points")?)?;
         let pieces = builder.pieces(root.array("pieces")?, &points)?;
-        let seams = builder.seams(root.optional_array("seams")?, &pieces)?;
         let attach = attach_points(root.optional_array("attach")?, &values, &pieces)?;
         let handles = handle::parse(root.optional_array("options")?, &pieces)?;
         let trims = builder.trims(root.optional_array("trims")?, &pieces)?;
         let splits = builder.splits(root.optional_array("splits")?, &pieces)?;
         let marks = builder.marks(root.optional_array("marks")?, &pieces, &points)?;
+        let seams = builder.seams(root.optional_array("seams")?, &pieces, &marks)?;
         root.no_other(&[
             "format",
             "formatVersion",
@@ -1305,12 +1311,14 @@ impl Builder<'_> {
         &mut self,
         list: &[Value],
         pieces: &[PieceDef],
+        marks: &[MarkDef],
     ) -> Result<Vec<SeamDef>, TemplateError> {
         let mut out = Vec::new();
         for (i, seam) in list.iter().enumerate() {
             let at = format!("seams[{i}]");
             let fields = Fields::object(seam, &at)?;
-            let side = |field: &str| side(fields.get(field)?, pieces, &format!("{at}.{field}"));
+            let side =
+                |field: &str| side(fields.get(field)?, pieces, marks, &format!("{at}.{field}"));
             let (a, b) = (side("a")?, side("b")?);
             let ease = match fields.optional("ease") {
                 None => None,
@@ -1350,11 +1358,11 @@ impl Builder<'_> {
                 .optional("when")
                 .map(|v| self.when(v, &format!("{at}.when")))
                 .transpose()?;
-            let edge = side(fields.get("edge")?, pieces, &format!("{at}.edge"))?;
+            let edge = side(fields.get("edge")?, pieces, &[], &format!("{at}.edge"))?;
             let parts = fields
                 .array("parts")?
                 .iter()
-                .map(|p| side(p, pieces, &format!("{at}.parts")))
+                .map(|p| side(p, pieces, &[], &format!("{at}.parts")))
                 .collect::<Result<Vec<_>, _>>()?;
             fields.no_other(&["when", "edge", "parts"])?;
             if parts.is_empty() {
@@ -1428,7 +1436,7 @@ impl Builder<'_> {
                 if through.len() < 2 {
                     return Err(format_error(format!("{at}.through"), "two points or more"));
                 }
-                fields.no_other(&["on", "through"])?;
+                fields.no_other(&["on", "through", "name"])?;
                 MarkLine::Through(through)
             } else {
                 let name = fields.string("edge")?;
@@ -1453,7 +1461,16 @@ impl Builder<'_> {
                     notches,
                 }
             };
-            out.push(MarkDef { piece, copy, line });
+            let name = fields
+                .optional("name")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            out.push(MarkDef {
+                piece,
+                copy,
+                line,
+                name,
+            });
         }
         Ok(out)
     }
@@ -1835,7 +1852,12 @@ pub(crate) fn span(from: usize, to: usize, len: usize) -> Vec<usize> {
     out
 }
 
-fn side(value: &Value, pieces: &[PieceDef], at: &str) -> Result<SideDef, TemplateError> {
+fn side(
+    value: &Value,
+    pieces: &[PieceDef],
+    marks: &[MarkDef],
+    at: &str,
+) -> Result<SideDef, TemplateError> {
     let (path, mirrored, reverse) = match value {
         Value::String(path) => (path.as_str(), false, false),
         Value::Object(_) => {
@@ -1880,16 +1902,25 @@ fn side(value: &Value, pieces: &[PieceDef], at: &str) -> Result<SideDef, Templat
                 format!("'{copy_key}' is not a cut piece of the template"),
             )
         })?;
-    let edge = pieces[piece]
-        .edges
-        .iter()
-        .position(|e| e.name == edge_name)
-        .ok_or_else(|| {
-            invalid(
-                at,
-                format!("'{edge_name}' is not an edge of '{}'", pieces[piece].key),
-            )
-        })?;
+    // A named line on the cut piece, else an edge.
+    let named = |c: usize| {
+        marks
+            .iter()
+            .position(|m| m.piece == piece && m.copy == c && m.name.as_deref() == Some(edge_name))
+    };
+    let edge = match named(copy) {
+        Some(_) => 0,
+        None => pieces[piece]
+            .edges
+            .iter()
+            .position(|e| e.name == edge_name)
+            .ok_or_else(|| {
+                invalid(
+                    at,
+                    format!("'{edge_name}' is not an edge of '{}'", pieces[piece].key),
+                )
+            })?,
+    };
     // On a pair without a fold, the mirrored half is the other piece of the pair.
     let mut mirrored = mirrored;
     let copies = &pieces[piece].copies;
@@ -1906,6 +1937,7 @@ fn side(value: &Value, pieces: &[PieceDef], at: &str) -> Result<SideDef, Templat
         edge,
         mirrored,
         reverse,
+        mark: named(copy),
     })
 }
 

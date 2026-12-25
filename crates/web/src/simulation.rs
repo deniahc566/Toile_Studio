@@ -418,7 +418,9 @@ impl ViewportCanvas {
     ) -> (ClothSetup, usize) {
         let seams = cloth_seams(core, &pieces);
         unpin_sewn(&mut pieces, &seams);
-        let folds = add_folds(core, &self.avatar, &mut pieces);
+        let mut folds = add_folds(core, &self.avatar, &mut pieces);
+        // A pocket or a facing lies on the piece it is sewn to (v2 ticket 26).
+        toile_sim::lay(core, &mut pieces, &seams, &mut folds);
         let mut setup = ClothSetup::folded(&pieces, &seams, &folds)
             .with_cloth_collision(core.cloth_collision())
             // A collar keeps its shape round the neck (v2 ticket 21).

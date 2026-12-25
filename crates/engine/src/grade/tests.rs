@@ -1045,3 +1045,144 @@ fn a_typed_x_for_several_points_keeps_each_points_y() {
         assert_eq!(engine.steps_of(c).unwrap()[2], p(6.0, 20.0));
     }
 }
+
+/// The seams that do not fit in some size.
+fn size_gaps(engine: &Engine) -> Vec<SizeGap> {
+    engine
+        .project
+        .as_ref()
+        .unwrap()
+        .grading_snapshot(None)
+        .unwrap()
+        .gaps
+}
+
+/// v2 ticket 26 with 33: a pocket and the line it is sewn onto, drafted by the templates: graded
+/// by hand, they fit in every size.
+#[test]
+fn a_template_pocket_and_its_line_grade_together() {
+    for (template, attach, detail) in [
+        ("t-shirt", "chestPocket", "pocket-chest-t-shirt"),
+        ("shirt", "chestPocket", "pocket-chest-shirt"),
+        ("a-line-skirt", "pocket", "pocket-patch-skirt"),
+        ("shift-dress", "pocket", "pocket-patch-dress"),
+    ] {
+        let mut engine = new_engine();
+        let design = add_design(&mut engine, template, "M");
+        engine
+            .apply(Command::SetDesignDetail {
+                design,
+                attach: attach.into(),
+                detail: Some(detail.into()),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+        engine.apply(Command::GradeByHand).unwrap();
+        assert!(engine.size_table().unwrap().0.len() > 1);
+        assert_eq!(size_gaps(&engine), [], "{template}");
+    }
+}
+
+/// The same for a pattern drawn and graded by hand: the line goes with the front as a whole and
+/// keeps the shape of the pocket, also when the pocket itself is graded.
+#[test]
+fn a_drawn_pocket_line_keeps_the_shape_of_the_pocket_in_every_size() {
+    let mut engine = new_engine();
+    let front = add(
+        &mut engine,
+        &[p(0.0, 0.0), p(200.0, 0.0), p(200.0, 300.0), p(0.0, 300.0)],
+    );
+    engine
+        .apply(Command::AddInternalLine {
+            piece: front,
+            points: vec![
+                p(60.0, 80.0),
+                p(60.0, 160.0),
+                p(140.0, 160.0),
+                p(140.0, 80.0),
+            ],
+        })
+        .unwrap();
+    let line = piece(&engine, front).internal_lines()[0].points().to_vec();
+    let pocket = add(
+        &mut engine,
+        &[p(300.0, 0.0), p(380.0, 0.0), p(380.0, 80.0), p(300.0, 80.0)],
+    );
+    let [a, b, c] = [0, 1, 2].map(|k| start(&engine, pocket, k));
+    let span = |piece, from, to| crate::EdgeSpan {
+        piece,
+        from,
+        to,
+        mirrored: false,
+    };
+    engine
+        .apply(Command::AddSeam {
+            a: span(pocket, b, a),
+            b: span(front, line[0], line[3]),
+        })
+        .unwrap();
+    table(&mut engine, &["S", "M", "L"], 1);
+    let corners = [1, 2, 3].map(|k| start(&engine, front, k));
+    step(&mut engine, &[corners[0]], 30.0, 0.0);
+    step(&mut engine, &[corners[1]], 30.0, 50.0);
+    step(&mut engine, &[corners[2]], 0.0, 50.0);
+    assert_eq!(size_gaps(&engine), [], "an ungraded pocket");
+    // The line moved with the front, as a whole.
+    let moved = |engine: &Engine, k: usize| {
+        let at = piece(engine, front).point(line[k]).unwrap();
+        sub(corner(engine, front, 2, line[k]), at)
+    };
+    assert!(moved(&engine, 0).x > 1.0 && moved(&engine, 0).y > 1.0);
+    assert!(moved(&engine, 0).distance(moved(&engine, 2)) < 1e-9);
+    // A wider pocket in L: its line is wider too.
+    step(&mut engine, &[b, c], 10.0, 0.0);
+    assert_eq!(size_gaps(&engine), [], "a graded pocket");
+    let width =
+        |k: usize| corner(&engine, front, k, line[3]).x - corner(&engine, front, k, line[0]).x;
+    assert!((width(2) - 90.0).abs() < 1e-6, "{}", width(2));
+    assert!((width(0) - 70.0).abs() < 1e-6, "{}", width(0));
+}
+
+/// v2 ticket 26: the place that the seam gave a pocket follows the template at another size.
+#[test]
+fn a_pocket_is_placed_anew_at_another_size() {
+    let pocket = |engine: &Engine| {
+        let piece = engine
+            .pieces()
+            .find(|p| p.name().to_lowercase().contains("pocket"))
+            .unwrap();
+        piece.placement().unwrap().clone()
+    };
+    let with_pocket = |size: &str| {
+        let mut engine = new_engine();
+        let design = add_design(&mut engine, "a-line-skirt", size);
+        engine
+            .apply(Command::SetDesignDetail {
+                design,
+                attach: "pocket".into(),
+                detail: Some("pocket-patch-skirt".into()),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+        (engine, design)
+    };
+    let (mut engine, design) = with_pocket("S");
+    let small = pocket(&engine);
+    engine
+        .apply(Command::SetDesignSize {
+            design,
+            size: DesignSize::Chart {
+                chart: "vn-women".into(),
+                size: "XL".into(),
+            },
+        })
+        .unwrap();
+    let (fresh, _) = with_pocket("XL");
+    assert_ne!(pocket(&fresh).shift, small.shift);
+    let now = pocket(&engine);
+    assert!(
+        now.shift.distance(pocket(&fresh).shift) < 1e-6,
+        "{now:?} {:?}",
+        pocket(&fresh)
+    );
+}

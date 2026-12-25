@@ -180,6 +180,9 @@ pub struct DraftedSide {
     pub to: usize,
     pub mirrored: bool,
     pub forward: bool,
+    /// The side is the whole inner line of this index of [`DraftedPiece::lines`] (v2 ticket 26);
+    /// `from` and `to` are then 0.
+    pub line: Option<usize>,
 }
 
 /// A drafted seam: the start of side A is sewn to the start of side B.
@@ -879,8 +882,25 @@ impl Template {
         first: usize,
     ) -> DraftedSide {
         let def = &self.pieces[s.piece];
-        let edge = &def.edges[s.edge];
         let index = first + s.copy;
+        // A named line: its index among the lines of its cut piece, which are made in the order
+        // of the marks.
+        if let Some(mark) = s.mark {
+            let line = self.marks[..mark]
+                .iter()
+                .filter(|m| (m.piece, m.copy) == (s.piece, s.copy))
+                .filter(|m| !matches!(m.line, MarkLine::Edge { inset: None, .. }))
+                .count();
+            return DraftedSide {
+                piece: index,
+                from: 0,
+                to: 0,
+                mirrored: s.mirrored,
+                forward: !s.reverse,
+                line: Some(line),
+            };
+        }
+        let edge = &def.edges[s.edge];
         let n = def.outline.len();
         let (from, to, forward) = if pieces[index].mirror {
             // A mirrored copy's outline runs the other way: the edge's segments are the span
@@ -896,6 +916,7 @@ impl Template {
             to,
             mirrored: s.mirrored,
             forward: forward != s.reverse,
+            line: None,
         }
     }
 
