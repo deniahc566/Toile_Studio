@@ -60,66 +60,49 @@ pub(crate) fn thicken(piece: &Draped, drawn: &mut Drawn) {
         *o = o.normalize_or_zero();
     }
     let sewn = |v: u32| piece.sewn[mesh_of[&v]];
-    // The rows of the lip for a border vertex, made once: (place, normal).
-    let mut rows: HashMap<u32, [u32; 4]> = HashMap::new();
+    // The vertices of a border vertex's row in the lip and in a seam's strip, made once: the
+    // first is at this place in `drawn`, the others follow it.
+    let mut rows: HashMap<(u32, bool), u32> = HashMap::new();
     for &(a, b) in &border {
-        if sewn(a) && sewn(b) {
-            continue;
-        }
-        let mut row = |v: u32| {
-            *rows.entry(v).or_insert_with(|| {
+        let seam = sewn(a) && sewn(b);
+        let [from, to] = [a, b].map(|v| {
+            *rows.entry((v, seam)).or_insert_with(|| {
                 let p = vec(drawn.positions[v as usize]);
                 let n = vec(drawn.normals[v as usize]);
                 let o = out[&v];
                 let uv = drawn.uvs[v as usize];
-                let mut add = |place: Vec3, normal: Vec3| {
+                let first = drawn.positions.len() as u32;
+                // (place, normal) of each vertex of the row, from the edge inward.
+                let lip = [
+                    (p, n + o * 0.35),
+                    (p + o * (0.55 * THICK) - n * (0.45 * THICK), o + n * 0.2),
+                    (p + o * (0.1 * THICK) - n * THICK, o * 0.4 - n),
+                    (p - o * RETURN - n * THICK, -n),
+                ];
+                // A narrow strip just above the cloth whose normal turns into the seam at the
+                // edge: a fine line of light and shade on each side, as wide as the strip.
+                let strip = [
+                    (p + n * RAISED, n + o * INTO_SEAM),
+                    (p - o * SEAM + n * RAISED, n),
+                ];
+                for &(place, normal) in if seam { &strip[..] } else { &lip[..] } {
                     drawn.positions.push(place.to_array());
                     drawn.normals.push(normal.normalize_or_zero().to_array());
                     drawn.uvs.push(uv);
-                    drawn.positions.len() as u32 - 1
-                };
-                [
-                    add(p, n + o * 0.35),
-                    add(p + o * (0.55 * THICK) - n * (0.45 * THICK), o + n * 0.2),
-                    add(p + o * (0.1 * THICK) - n * THICK, o * 0.4 - n),
-                    add(p - o * RETURN - n * THICK, -n),
-                ]
+                }
+                first
             })
-        };
-        let (from, to) = (row(a), row(b));
-        for k in 0..3 {
-            drawn.indices.extend([to[k], from[k], from[k + 1]]);
-            drawn.indices.extend([to[k], from[k + 1], to[k + 1]]);
+        });
+        // The strips between the two rows: the lip turns under, the seam lies on top.
+        for k in 0..if seam { 1 } else { 3 } {
+            let (near, far) = if seam { (k + 1, k) } else { (k, k + 1) };
+            drawn.indices.extend([to + k, from + near, from + far]);
+            drawn.indices.extend(if seam {
+                [to + k, to + near, from + near]
+            } else {
+                [to + k, from + far, to + far]
+            });
         }
-    }
-    // A sewn edge: a narrow strip, just above the cloth, whose normal turns into the seam at the
-    // edge: a fine line of light and shade on each side, as wide as the strip.
-    let mut seam_rows: HashMap<u32, [u32; 2]> = HashMap::new();
-    for &(a, b) in &border {
-        if !(sewn(a) && sewn(b)) {
-            continue;
-        }
-        let mut row = |v: u32| {
-            *seam_rows.entry(v).or_insert_with(|| {
-                let p = vec(drawn.positions[v as usize]);
-                let n = vec(drawn.normals[v as usize]);
-                let o = out[&v];
-                let uv = drawn.uvs[v as usize];
-                let mut add = |place: Vec3, normal: Vec3| {
-                    drawn.positions.push(place.to_array());
-                    drawn.normals.push(normal.normalize_or_zero().to_array());
-                    drawn.uvs.push(uv);
-                    drawn.positions.len() as u32 - 1
-                };
-                [
-                    add(p + n * RAISED, n + o * INTO_SEAM),
-                    add(p - o * SEAM + n * RAISED, n),
-                ]
-            })
-        };
-        let (from, to) = (row(a), row(b));
-        drawn.indices.extend([to[0], from[1], from[0]]);
-        drawn.indices.extend([to[0], to[1], from[1]]);
     }
 }
 
