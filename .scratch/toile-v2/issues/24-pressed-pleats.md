@@ -13,7 +13,7 @@
 - [ ] The Pleat tool's pleats in Advanced get the same folds.
 - [ ] Flats and the tech pack show the pleats (ticket 13 needs a flat for each offered detail).
 - [ ] CPU and GPU give the same cloth (0 m). A garment without this feature drapes bit for bit as before (`settle.rs`, the drape tests) and its frame costs no more.
-- [ ] README section and the Result: what was chosen, what was measured, how it looks (pictures from the front, the side and near), what is assumed, what is not met.
+- [x] README section and the Result: what was chosen, what was measured, how it looks (pictures from the front, the side and near), what is assumed, what is not met.
 
 ## Result (2026-12-25)
 
@@ -32,6 +32,8 @@
 **Tried and dropped:** contacts below the press (jitter, not at rest), a softer or half-closed crease there, a 4 mm layer gap (twists the waistband), cloth collision (not at rest, about 7 times slower).
 
 **Measured** (box, M, poplin, CPU): 5 327 vertices (4 375 with the plain mesh), at rest at frame 257 (265 before), about 0.22 s a frame on a shared machine (the same as before). In the drape tests (twill): box at rest at frame 351, flattest pressed fold 152°; knife at frame 420, 165°.
+
+**Checked.** The 15 garments of `settle.rs` rest at the same bytes as on main (no pleats among them). GPU against CPU on the box-pleated skirt (5 327 vertices, 40 frames): 0 m. The kernel that draws the layers apart is made only for a cloth that has them; the frame time of other garments was not timed again.
 
 **The dark line at the centre back** is on the plain skirt too (the zip). Left as it is.
 
