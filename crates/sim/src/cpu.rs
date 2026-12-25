@@ -67,7 +67,8 @@ use crate::energy::{
     limit_energy, membrane_energy, membrane_force, sew_stiffness, solve3, spring_energy,
     spring_force, spring_gap,
 };
-use crate::params::SimParams;
+use crate::gpu::Motion;
+use crate::params::{Marks, SimParams};
 use crate::remesh::ClothState;
 use crate::setup::{ClothSetup, KIND_HINGE, KIND_SPRING, KIND_TRIANGLE, Spring, split_entry};
 use crate::sew::seam_ramp;
@@ -91,6 +92,8 @@ pub struct CpuSolver {
     /// [`crate::energy::sew_stiffness`]).
     springs: Vec<Spring>,
     frames: u64,
+    /// The marks of the rest rule (v2 ticket 19).
+    marks: Marks,
     drag: Option<Drag>,
     /// The energy check (ticket 42, [`limit_energy`]): how far the cloth's energy is above the
     /// lowest it has had, and the slack, J.
@@ -116,6 +119,7 @@ impl CpuSolver {
             previous: setup.positions.clone(),
             inertia: setup.positions.clone(),
             springs: setup.springs.clone(),
+            marks: Marks::new(&setup.positions),
             slack: energy_slack(&setup.masses),
             setup,
             params,
@@ -137,6 +141,7 @@ impl CpuSolver {
         self.previous.clone_from(&state.positions);
         self.inertia.clone_from(&state.positions);
         self.springs.clone_from(&state.springs);
+        self.marks = Marks::new(&state.positions);
         self.frames = 0;
         self.excess = 0.0;
     }
@@ -166,6 +171,17 @@ impl CpuSolver {
     /// Frames simulated since the start (or the last reset).
     pub fn frames(&self) -> u64 {
         self.frames
+    }
+
+    /// A reading of the cloth's motion for the rest rule ([`crate::gpu::RestWatch`]). It sets the
+    /// marks that the cloth has left again, so each reading goes to the watch.
+    pub fn motion(&mut self) -> Motion {
+        Motion {
+            frame: self.frames,
+            rms_speed: self.rms_speed(),
+            max_speed: self.max_speed(),
+            moved: self.marks.measure(&self.x),
+        }
     }
 
     /// Back to the first positions, at rest (a drag stays).

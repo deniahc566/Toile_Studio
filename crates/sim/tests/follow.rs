@@ -13,7 +13,7 @@ use toile_avatar::{Avatar, Shape};
 use toile_engine::template::OptionValue;
 use toile_engine::{Command, DesignId, DesignNames, DesignSize, Engine, PieceId};
 use toile_mesher::{Mesh, MeshInput, SeamCounts, mesh, mesh_inputs_keeping};
-use toile_sim::gpu::{MOTION_EVERY, Motion, RestWatch};
+use toile_sim::gpu::{MOTION_EVERY, RestWatch};
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
     Body, Carried, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, Moved, SimParams,
@@ -95,18 +95,14 @@ fn build(engine: &Engine, meshes: &[PieceMesh], body: &Arc<Body>) -> ClothSetup 
 }
 
 /// Simulates until the app's rest rule holds (`RestWatch`: a motion reading every
-/// `MOTION_EVERY` frames, calm in every reading for `REST_TIME`), at most `limit` frames: the
+/// `MOTION_EVERY` frames, see its rules), at most `limit` frames: the
 /// frame it rested at.
 fn settle(solver: &mut CpuSolver, limit: u64) -> Option<u64> {
     let mut watch = RestWatch::default();
     for frame in 1..=limit {
         solver.frame();
         if frame % MOTION_EVERY == 0 {
-            let motion = Motion {
-                frame,
-                rms_speed: solver.rms_speed(),
-                max_speed: solver.max_speed(),
-            };
+            let motion = solver.motion();
             if watch.observe(&motion, solver.params().frame_time) {
                 return Some(frame);
             }

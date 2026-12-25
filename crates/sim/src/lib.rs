@@ -58,7 +58,9 @@ pub use collar::CollarLeaf;
 pub use cpu::CpuSolver;
 pub use drag::Drag;
 pub use fabric::Fabric;
-pub use params::{REST_MAX_SPEED, REST_RMS_SPEED, REST_TIME, SimParams, is_calm};
+pub use params::{
+    Marks, REST_MAX_SPEED, REST_RMS_SPEED, REST_TIME, STILL_REACH, STILL_TIME, SimParams, is_calm,
+};
 pub use piece_folds::add_piece_folds;
 pub use remesh::{Carried, ClothState, Moved, carry_state, opens_seams};
 pub use setup::{
