@@ -599,3 +599,63 @@ fn no_point_is_made_in_a_dart_leg_of_a_source() {
     let result = project.points_at(id, (leg, 0.5), (at[1], 0.0), &mut ids);
     assert!(result.is_err(), "{result:?}");
 }
+
+/// A 300 × 400 rectangle with these inner lines, each a part to trace.
+fn with_lines(lines: &[&[(f64, f64)]]) -> (Engine, Vec<TracePart>) {
+    let mut engine = new_engine();
+    let corners = [p(0.0, 0.0), p(300.0, 0.0), p(300.0, 400.0), p(0.0, 400.0)];
+    let id = add(&mut engine, &corners);
+    for line in lines {
+        let points = line.iter().map(|&(x, y)| p(x, y)).collect();
+        engine
+            .apply(Command::AddInternalLine { piece: id, points })
+            .unwrap();
+    }
+    let parts = (engine.piece(id).unwrap().internal_lines().iter())
+        .map(|l| TracePart {
+            piece: id,
+            edge: None,
+            line: Some(l.id()),
+            offset: 0.0,
+        })
+        .collect();
+    (engine, parts)
+}
+
+#[test]
+fn lines_that_cross_lose_their_tails() {
+    let (mut engine, parts) = with_lines(&[
+        &[(50.0, 50.0), (50.0, 200.0)],
+        &[(30.0, 180.0), (200.0, 180.0)],
+    ]);
+    let id = trace(&mut engine, &parts, 0.0, false).unwrap();
+    let b = engine.piece(id).unwrap().path().bounds();
+    assert!(
+        (b.width() - 150.0).abs() < 0.1 && (b.height() - 130.0).abs() < 0.1,
+        "{b:?}"
+    );
+}
+
+#[test]
+fn a_moved_line_stops_at_the_first_line_that_it_meets() {
+    // A short line moved down by 30 mm, and a U with a hook: the line, made longer, crosses the
+    // hook behind the U's left side too.
+    let (mut engine, mut parts) = with_lines(&[
+        &[(100.0, 100.0), (150.0, 100.0)],
+        &[
+            (40.0, 160.0),
+            (40.0, 60.0),
+            (90.0, 60.0),
+            (90.0, 200.0),
+            (200.0, 200.0),
+            (200.0, 60.0),
+        ],
+    ]);
+    parts[0].offset = 30.0;
+    let id = trace(&mut engine, &parts, 0.0, false).unwrap();
+    let b = engine.piece(id).unwrap().path().bounds();
+    assert!(
+        (b.width() - 110.0).abs() < 0.1 && (b.height() - 70.0).abs() < 0.1,
+        "{b:?}"
+    );
+}

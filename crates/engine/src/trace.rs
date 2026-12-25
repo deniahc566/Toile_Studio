@@ -1398,6 +1398,7 @@ fn closed(
         curves.push(curve(vec![arc], (0.0, long), true));
     }
     // Where each meets each other one.
+    let mut pairs: Vec<[(usize, f64); 2]> = Vec::new();
     for i in 0..curves.len() {
         for j in i + 1..curves.len() {
             let mut found = crossings(&curves[i].line, &curves[j].line);
@@ -1411,11 +1412,30 @@ fn closed(
                     }
                 }
             }
-            for (a, b) in found {
-                curves[i].contacts.push(a);
-                curves[j].contacts.push(b);
-            }
+            pairs.extend(found.into_iter().map(|(a, b)| [(i, a), (j, b)]));
         }
+    }
+    // A part that is made longer stops at the first line that it meets there.
+    let reach: Vec<(f64, f64)> = (curves.iter().enumerate())
+        .map(|(i, c)| {
+            (pairs.iter().flatten().filter(|m| m.0 == i)).fold(
+                (f64::NEG_INFINITY, f64::INFINITY),
+                |(lo, hi), &(_, s)| {
+                    (
+                        if s < c.own.0 - 1e-6 { lo.max(s) } else { lo },
+                        if s > c.own.1 + 1e-6 { hi.min(s) } else { hi },
+                    )
+                },
+            )
+        })
+        .collect();
+    let past = |&(i, s): &(usize, f64)| {
+        (s < curves[i].own.0 - 1e-6 && s < reach[i].0 - 0.5)
+            || (s > curves[i].own.1 + 1e-6 && s > reach[i].1 + 0.5)
+    };
+    pairs.retain(|pair| !pair.iter().any(past));
+    for (i, s) in pairs.into_iter().flatten() {
+        curves[i].contacts.push(s);
     }
     let mut kept: Vec<Chain> = Vec::new();
     let mut lone_fold = None;
@@ -1441,7 +1461,11 @@ fn closed(
                 lone_fold = Some((c.chain[0], c.line[k].1));
                 continue;
             }
-            1 => (c.own.0.min(contacts[0]), c.own.1.max(contacts[0])),
+            // One place only: the longer side of it stays, the tail goes.
+            1 if contacts[0] - c.own.0 > c.own.1 - contacts[0] => {
+                (c.own.0.min(contacts[0]), contacts[0])
+            }
+            1 => (contacts[0], c.own.1.max(contacts[0])),
             _ => ends,
         };
         let part = slice(&c.chain, range.0, range.1);
