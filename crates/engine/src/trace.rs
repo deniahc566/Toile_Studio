@@ -865,6 +865,17 @@ impl Project {
         {
             return Err(refuse("error.traceNumbers"));
         }
+        // Each edge once, under one name: a dart cuts an edge into segments that are all it.
+        let mut once: Vec<TracePart> = Vec::new();
+        for &part in parts {
+            let part = self.canonical(part)?;
+            if !(once.iter())
+                .any(|o| (o.piece, o.edge, o.line) == (part.piece, part.edge, part.line))
+            {
+                once.push(part);
+            }
+        }
+        let parts = once.as_slice();
         // A dart or pleat of a chosen edge that the new piece does not reach stays open in the
         // second go: closing it would only turn the piece away from its grain.
         let (mut sheets, mut loop_) = self.outline_of(parts, width, &[])?;
@@ -880,6 +891,15 @@ impl Project {
         };
         self.settle_shape(&mut shape, &sheets[0])?;
         Ok(shape)
+    }
+
+    /// The part with its edge named by the edge's first segment.
+    pub(crate) fn canonical(&self, mut part: TracePart) -> Result<TracePart, CommandError> {
+        if let Some(edge) = part.edge {
+            let piece = &self.pieces[self.index_of(part.piece)?];
+            part.edge = edge_of(piece, edge)?.first().copied();
+        }
+        Ok(part)
     }
 
     /// The first segments of the darts and pleats on the chosen edges that have the new piece on
@@ -913,12 +933,7 @@ impl Project {
     ) -> Result<(Vec<Sheet>, Chain), CommandError> {
         let sheets = self.sheets(parts, width, open)?;
         let mut chosen: Vec<(Chain, TracePart)> = Vec::new();
-        let mut seen: Vec<TracePart> = Vec::new();
         for (i, part) in parts.iter().enumerate() {
-            if seen.contains(part) {
-                continue;
-            }
-            seen.push(*part);
             let k = (sheets.iter().position(|s| s.piece == part.piece))
                 .ok_or(CommandError::PieceNotFound(part.piece))?;
             let piece = &self.pieces[self.index_of(part.piece)?];
@@ -1114,7 +1129,12 @@ impl Project {
         let more = self.free_offset(id, Point::new(1.0, 0.0));
         let at = self.pieces.len() - 1;
         std::sync::Arc::make_mut(&mut self.pieces[at]).move_by(Motion::shift(more));
+        // A design that follows its template makes its pieces again and drops a new one: only a
+        // sewn trace, which takes the design off its template, joins such a design.
         for design in self.designs_of(shape.sources[0]) {
+            if design.is_live() && !sew {
+                continue;
+            }
             design.pieces.push(crate::design::DesignPiece {
                 piece: id,
                 key: None,

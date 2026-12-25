@@ -504,3 +504,32 @@ fn a_pocket_bag_at_the_side_of_a_piece_on_the_fold_does_not_reach_the_fold() {
     assert_reopens(&engine);
     assert_sewn_point_to_point(&engine, bag, false);
 }
+
+#[test]
+fn an_unsewn_traced_piece_stays_when_its_design_is_made_again() {
+    let mut engine = template("t-shirt");
+    let neck = nth(&engine, "front", 6);
+    let id = trace(&mut engine, &[neck], 50.0, false).unwrap();
+    let design = engine.project.as_ref().unwrap().designs[0].id;
+    engine
+        .apply(Command::SetDesignOption {
+            design,
+            option: "fit".into(),
+            value: Some(crate::template::OptionValue::Choice("loose".into())),
+            names: Default::default(),
+        })
+        .unwrap();
+    assert!(engine.piece(id).is_some(), "the traced piece is gone");
+    assert_reopens(&engine);
+}
+
+#[test]
+fn two_segments_of_one_darted_edge_are_one_edge() {
+    let mut engine = template("a-line-skirt");
+    let (left, right) = (nth(&engine, "skirtFront", 0), nth(&engine, "skirtFront", 3));
+    let one = trace(&mut engine, &[left], 60.0, false).unwrap();
+    let both = trace(&mut engine, &[left, right], 60.0, false).unwrap();
+    assert_eq!(lengths(&engine, one).len(), lengths(&engine, both).len());
+    let sum = |id| lengths(&engine, id).iter().sum::<f64>();
+    assert!((sum(one) - sum(both)).abs() < 0.1);
+}

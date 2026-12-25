@@ -53,12 +53,13 @@ impl Engine {
         let hit = self.segment_at(at, tolerance)?;
         let piece = self.piece(hit.piece)?;
         let line = piece.line_of_point(hit.segment).map(|l| l.id());
-        Some(crate::TracePart {
+        let part = crate::TracePart {
             piece: hit.piece,
             edge: line.is_none().then_some(hit.segment),
             line,
             offset: 0.0,
-        })
+        };
+        self.project.as_ref()?.canonical(part).ok()
     }
 
     /// Tries `command` on a copy of the project (cheap: the pieces are shared).
