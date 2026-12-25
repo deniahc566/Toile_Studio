@@ -231,6 +231,7 @@ fn t_shirt(degrees: f32, drape: bool, name: &str, report: bool) -> Rest {
     let folds = Folds {
         creases: if degrees == 0.0 { Vec::new() } else { creases },
         contacts: Vec::new(),
+        lifts: Vec::new(),
     };
     let body = Arc::new(Body::of_shape(avatar.shape()));
     let started = std::time::Instant::now();

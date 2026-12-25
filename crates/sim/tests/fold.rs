@@ -122,6 +122,7 @@ fn build(o: Options) -> Strip {
         } else {
             Vec::new()
         },
+        lifts: Vec::new(),
     };
     let mut setup = ClothSetup::folded(&[cloth], &[], &folds);
     if o.lay == Lay::Lying {

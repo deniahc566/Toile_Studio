@@ -119,6 +119,12 @@ impl ViewportCanvas {
             .cloth
             .as_ref()
             .map(|cloth| cloth.read_positions(&self.gpu));
+        // As drawn (v2 ticket 24).
+        let lifts = self
+            .sim
+            .cloth
+            .as_ref()
+            .map_or_else(Vec::new, |cloth| cloth.setup().lifts.clone());
         let palette_avatar = self.palette.avatar;
         Ok(wasm_bindgen_futures::future_to_promise(async move {
             let cloth: Vec<[f32; 3]> = match read {
@@ -128,7 +134,8 @@ impl ViewportCanvas {
                         .map_err(|e| JsError::new(&format!("Cannot read the cloth: {e}")))?;
                     toile_sim::gpu::vec3_positions(&bytes)
                         .iter()
-                        .map(|p| p.to_array())
+                        .enumerate()
+                        .map(|(i, &p)| (p + lifts.get(i).copied().unwrap_or_default()).to_array())
                         .collect()
                 }
                 None => Vec::new(),

@@ -76,7 +76,17 @@ pub const PLEAT_ANGLE: f64 = 178.0;
 
 /// The strength of a pressed pleat's fold line over its pressed length, N: a pressed crease holds
 /// against the wider cloth that falls open below it.
-pub const PLEAT_STRENGTH: f32 = 0.4;
+pub const PLEAT_STRENGTH: f32 = 0.7;
+
+/// The layers of a pressed pleat are drawn this far apart, mm: the solver holds them only at
+/// their vertices, so an under layer comes through the one over it between them. Each vertex is
+/// drawn out by the number of layers under it; the drape itself is the solver's.
+pub const DRAWN_GAP: f64 = 3.0;
+
+/// How far below its pressed length a pleat's crease fades out, mm, and the strength it fades
+/// from, N: with a stronger one there the knife pleats do not come to rest.
+pub const PLEAT_FADE: f64 = 50.0;
+pub const FADE_STRENGTH: f32 = 0.4;
 
 /// Below a pleat's pressed length its fold lines want to be flat, softly, N: about the fabric's
 /// own bending. The cloth starts folded there too, and the bending hinge of a fold at 180° would
@@ -310,6 +320,9 @@ pub struct Crease {
 pub struct Folds {
     pub creases: Vec<Crease>,
     pub contacts: Vec<(usize, LayerContact)>,
+    /// Per piece that has layers to show: how far each of its mesh vertices is drawn out from
+    /// where the solver has it, m ([`DRAWN_GAP`]).
+    pub lifts: Vec<(usize, Vec<Vec3>)>,
 }
 
 /// A vertex of a layer and a triangle of the layer next to it (mesh vertex indices).
@@ -347,6 +360,9 @@ pub struct FoldedShape {
     pub level: Vec<f64>,
     /// The layer contacts that hold the flat folds apart.
     pub contacts: Vec<LayerContact>,
+    /// Per vertex: how many layers lie under it where it is, seen from the right side, and how
+    /// many over it (0 everywhere without a flat fold).
+    pub stack: Vec<[f64; 2]>,
 }
 
 /// The distance to a fold line within which a vertex is on it, mm.
@@ -488,6 +504,7 @@ pub fn folded_shape(
             positions,
             level,
             contacts: Vec::new(),
+            stack: vec![[0.0; 2]; points.len()],
         };
     }
 
@@ -514,11 +531,14 @@ pub fn folded_shape(
         (wa >= -1.0e-6 && wb >= -1.0e-6 && wc >= -1.0e-6).then_some([wa, wb, wc])
     };
     let mut contacts = Vec::new();
+    let mut stack = vec![[0.0; 2]; points.len()];
+    let mut on_line = vec![false; points.len()];
     for (v, &p) in points.iter().enumerate() {
         if turns
             .iter()
             .any(|l| l.is_flat() && l.beyond(up(p)).abs() <= ON_LINE)
         {
+            on_line[v] = true;
             continue;
         }
         // The nearest layer over the vertex and the nearest under it: with the one alone, a
@@ -526,18 +546,27 @@ pub fn folded_shape(
         let at = positions[v].truncate();
         for side in [1.0, -1.0] {
             let mut nearest: Option<(f64, usize, [f64; 3])> = None;
+            // The levels of this side that have cloth here.
+            let mut layers: Vec<f64> = Vec::new();
             for t in 0..triangles.len() {
                 let over = (levels[t] - level[v]) * side;
-                if over <= 0.0
-                    || nearest.is_some_and(|n| over >= n.0)
-                    || triangles[t].contains(&(v as u32))
-                {
+                if over <= 0.0 || triangles[t].contains(&(v as u32)) {
+                    continue;
+                }
+                let nearer = !nearest.is_some_and(|n| over >= n.0);
+                if !nearer && layers.contains(&levels[t]) {
                     continue;
                 }
                 if let Some(weights) = covers(at, t) {
-                    nearest = Some((over, t, weights));
+                    if !layers.contains(&levels[t]) {
+                        layers.push(levels[t]);
+                    }
+                    if nearer {
+                        nearest = Some((over, t, weights));
+                    }
                 }
             }
+            stack[v][usize::from(side > 0.0)] = layers.len() as f64;
             let Some((_, t, [_, wb, wc])) = nearest else {
                 continue;
             };
@@ -560,10 +589,29 @@ pub fn folded_shape(
             });
         }
     }
+    // A vertex on a fold line joins two layers: between its neighbours' places.
+    let mut around = vec![([0.0; 2], 0.0); points.len()];
+    for t in triangles {
+        for &a in t {
+            for &b in t {
+                let (a, b) = (a as usize, b as usize);
+                if on_line[a] && !on_line[b] {
+                    around[a].0 = [around[a].0[0] + stack[b][0], around[a].0[1] + stack[b][1]];
+                    around[a].1 += 1.0;
+                }
+            }
+        }
+    }
+    for (v, (sum, count)) in around.into_iter().enumerate() {
+        if count > 0.0 {
+            stack[v] = sum.map(|s| s / count);
+        }
+    }
     FoldedShape {
         positions,
         level,
         contacts,
+        stack,
     }
 }
 

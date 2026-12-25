@@ -37,6 +37,7 @@ pub mod collide;
 pub mod color;
 mod cpu;
 pub mod drag;
+mod drawn;
 pub mod energy;
 mod fabric;
 pub mod fold;

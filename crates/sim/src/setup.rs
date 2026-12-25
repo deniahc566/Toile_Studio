@@ -308,6 +308,9 @@ pub struct ClothSetup {
     /// The solvers make the broad phase's data ([`crate::collide::Collision::new`]) where they
     /// run.
     pub collide: bool,
+    /// How far each slot is drawn out from where the solver has it, m ([`crate::fold::DRAWN_GAP`]);
+    /// empty (every other cloth): drawn where it is.
+    pub lifts: Vec<Vec3>,
 }
 
 impl ClothSetup {
@@ -396,6 +399,14 @@ impl ClothSetup {
 
         // 3. Everything in slot order.
         let slot = |g: u32| slot_of[g as usize];
+        let mut lifts = vec![Vec3::ZERO; if folds.lifts.is_empty() { 0 } else { count }];
+        for (index, list) in &folds.lifts {
+            if let Some(&Some(base)) = bases.get(*index) {
+                for (v, &lift) in (0..).zip(list) {
+                    lifts[slot(base + v) as usize] = lift;
+                }
+            }
+        }
         let mut setup = ClothSetup {
             positions: order
                 .iter()
@@ -448,6 +459,7 @@ impl ClothSetup {
             colors: ranges,
             adjacency: Vec::new(),
             collide: false,
+            lifts,
             pieces: globals
                 .pieces
                 .into_iter()

@@ -21,6 +21,8 @@ const NEAR: f64 = 0.5;
 const SHORT: f64 = 2.0;
 /// The flattening tolerance of the outline for the crossings, mm.
 const FLATTEN: f64 = 0.05;
+/// Over this far from the top edge of a pleat its layers come apart in the drawing, mm.
+const LIFT_EASE: f64 = 30.0;
 
 /// Adds the folds of `piece`, which is number `index` of the cloth's pieces and was made by
 /// [`ClothPiece::placed`] on `avatar`, to `folds`: those of its internal lines with a fold angle,
@@ -103,12 +105,16 @@ pub fn add_piece_folds(
                 angle: angle as f32,
                 strength: fold::PLEAT_STRENGTH,
             });
-            if kept < vertices.len() {
+            // Below it the crease fades out, edge by edge: less of the angle and less hold.
+            for edge in vertices[kept.saturating_sub(1)..].windows(2) {
+                let past = 0.5 * (along(edge[0]) + along(edge[1])) - depth;
+                let left = (1.0 - past / fold::PLEAT_FADE).clamp(0.0, 1.0);
                 folds.creases.push(Crease {
                     piece: index,
-                    line: vertices[kept.saturating_sub(1)..].to_vec(),
-                    angle: 0.0,
-                    strength: fold::UNPRESSED_STRENGTH,
+                    line: edge.to_vec(),
+                    angle: (angle * left) as f32,
+                    strength: fold::UNPRESSED_STRENGTH
+                        + (fold::FADE_STRENGTH - fold::UNPRESSED_STRENGTH) * (left * left) as f32,
                 });
             }
             if pressed.is_none_or(|p| depth > p.2) {
@@ -151,6 +157,26 @@ pub fn add_piece_folds(
         .map(|p: &DVec3| (Point::new(p.x, -p.y), p.z))
         .collect();
     cloth.positions = placed_lifted_positions(&mesh.positions, &lifted, placement, point);
+    if let Some((a, down, depth)) = pressed {
+        // The layers are drawn apart ([`fold::DRAWN_GAP`]), outward from the body: more the more
+        // layers lie under a vertex. From nothing at the seam at the top, and to nothing where
+        // the pleats fall open.
+        let out: Vec<(Point, f64)> = lifted
+            .iter()
+            .enumerate()
+            .map(|(v, &(p, height))| {
+                let below = down.dot(points[v] - a);
+                let ease = (below / LIFT_EASE).clamp(0.0, 1.0);
+                let fade = (1.0 - (below - depth) / fold::PLEAT_FADE).clamp(0.0, 1.0);
+                // A flipped piece has its wrong side out.
+                let layers = shape.stack[v][usize::from(turn < 0.0)];
+                (p, height + turn * layers * fold::DRAWN_GAP * ease * fade)
+            })
+            .collect();
+        let out = placed_lifted_positions(&mesh.positions, &out, placement, point);
+        let lifts = out.iter().zip(&cloth.positions).map(|(o, p)| *o - *p);
+        folds.lifts.push((index, lifts.collect()));
+    }
     // Below the pressed length the layers fall open: a contact there would push from beside.
     let held = |c: &LayerContact| {
         pressed.is_none_or(|(a, down, depth)| down.dot(points[c.vertex as usize] - a) <= depth)
