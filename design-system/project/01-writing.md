@@ -421,6 +421,7 @@ No Vietnamese source was checked: the user should review them.
 | soft box (a photo light) | đèn hộp | photographers' word (softbox); no source checked |
 | window (light from a window), dramatic | cửa sổ, tương phản | plain words |
 | finer cloth | vải mịn hơn | plain words for a finer mesh |
+| shaded white (a background) | trắng chuyển sắc | plain words for a gradient |
 
 ### Terms added for v2 ticket 12: the collection (2026-12-22)
 
