@@ -70,8 +70,8 @@ use crate::placement::Placement;
 use crate::project::Project;
 use crate::seam::{EdgeSpan, Seam, SeamEase, is_false};
 use crate::template::{
-    Detail, Drafted, DraftedPlace, OptionValue, ResolvedOption, Template, TemplateErrorKind,
-    detail, offered, size_chart, template,
+    Detail, Drafted, DraftedPlace, OptionValue, ResolvedOption, ResolvedOptionKind, Template,
+    TemplateErrorKind, detail, offered, size_chart, template,
 };
 use crate::trim::Trim;
 use crate::{Engine, Snapshot};
@@ -1307,10 +1307,14 @@ fn resolved_options(
                 kind: point.kind.clone(),
                 detail: applied.map(|d| d.id.clone()),
                 start: point.start.clone(),
+                // Without the details that need another choice of an option.
                 offered: offered
                     .get(&point.kind)
-                    .map(|ids| ids.iter().map(|id| (*id).to_owned()).collect())
-                    .unwrap_or_default(),
+                    .into_iter()
+                    .flatten()
+                    .filter(|id| detail_def(id).is_some_and(|d| chosen(&own, &d.only_with)))
+                    .map(|id| (*id).to_owned())
+                    .collect(),
                 options: rest
                     .iter()
                     .filter(|o| names.contains(&o.name))
@@ -1330,6 +1334,16 @@ fn resolved_options(
         })
         .collect();
     Some((own, attach, trims))
+}
+
+/// True if the design's options have each of these choices.
+fn chosen(options: &[ResolvedOption], needed: &[(String, String)]) -> bool {
+    needed.iter().all(|(name, choice)| {
+        options.iter().any(|o| {
+            o.name == *name
+                && matches!(&o.kind, ResolvedOptionKind::Choice { value, .. } if value == choice)
+        })
+    })
 }
 
 fn template_failed(detail: &str) -> CommandError {

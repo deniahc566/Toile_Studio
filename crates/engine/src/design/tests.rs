@@ -1754,3 +1754,33 @@ fn each_new_detail_is_applied_changed_and_removed_in_one_undo_step_each() {
     // T-shirt and shirt: the chest pocket.
     assert_eq!(seen, 14);
 }
+
+/// v2 ticket 24: the pleats go on the waist with a zip; on an elastic waist they would change
+/// nothing, so they are not in the list there.
+#[test]
+fn box_pleats_are_offered_for_a_waist_with_a_zip_only() {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject { name: "P".into() })
+        .unwrap();
+    let snapshot = engine
+        .apply(Command::AddDesign {
+            template: "a-line-skirt".into(),
+            size: size("M"),
+            options: BTreeMap::new(),
+            names: names(),
+        })
+        .unwrap();
+    let id = design(&snapshot).id;
+    let waist = |snapshot: &Snapshot| {
+        design(snapshot)
+            .attach
+            .iter()
+            .find(|a| a.kind == "waist")
+            .map(|a| a.offered.clone())
+            .unwrap()
+    };
+    assert_eq!(waist(&snapshot), ["pleats-box-skirt"]);
+    let elastic = option(&mut engine, id, "waistFinish", choice("elastic"));
+    assert_eq!(waist(&elastic), Vec::<String>::new());
+}

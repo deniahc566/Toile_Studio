@@ -5,6 +5,7 @@
   "version": 1,
   "attach": "waist",
   "for": ["a-line-skirt"],
+  "onlyWith": {"waistFinish": "zip"},
   "sources": {},
   "offered": false,
   "options": [

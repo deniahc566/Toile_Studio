@@ -5,10 +5,10 @@
   "version": 1,
   "attach": "waist",
   "for": ["a-line-skirt"],
-  "offered": false,
+  "onlyWith": {"waistFinish": "zip"},
   "sources": {},
   "options": [
-    {"name": "pleatDepth", "min": 1, "max": "max(1, min(3, (waistQuarter - dartWidth) / 4.6))", "default": "max(1, min(3, (waistQuarter - dartWidth) / 4.6))", "step": 0.5}
+    {"name": "pleatDepth", "min": 2, "max": "max(2, min(3, (waistQuarter - dartWidth) / 4.6))", "default": "max(2, min(3, (waistQuarter - dartWidth) / 4.6))", "step": 0.5}
   ],
   "set": [
     {"name": "pleatSpread", "value": {"by": "waistFinish", "zip": "8 * pleatDepth + pleatEase", "elastic": 0}, "source": {"ref": "assumed", "note": "cut and spread: each panel is wider by the cloth that the pleats take, 8 times their depth, and by a little ease, so that the pleats do not pull open over the hips"}},

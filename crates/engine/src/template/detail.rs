@@ -45,6 +45,8 @@
 //!   `seams` and `trims` for a garment that is open at the attach point (`"opening": true`: a
 //!   button front) or closed there. A detail for an open one has `open` (it can be empty); a
 //!   detail with only `open` is not offered for a closed one.
+//! - `onlyWith` (v2 ticket 24): the choices that the detail needs, `{"waistFinish": "zip"}`. With
+//!   another choice it is not in the list.
 //! - `measurements`, `options`, `values`, `points`, `pieces`, `seams`, `trims`, `sources`: added
 //!   to the template's, as the template file writes them. A name that the template has is an error (a
 //!   detail names its own things with its own words: `neckDepth`, not `depth`).
@@ -208,6 +210,9 @@ pub struct Detail {
     /// False (`"offered": false`): not in the Details list yet. A design that has it keeps it
     /// (the pleats of v2 ticket 18).
     pub offered: bool,
+    /// `"onlyWith"` (v2 ticket 24): the choices of the design's options that the detail needs; it
+    /// is not in the list with another (the pleats and an elastic waist).
+    pub only_with: Vec<(String, String)>,
     json: Map<String, Value>,
 }
 
@@ -245,6 +250,7 @@ const FIELDS: &[&str] = &[
     "open",
     "closed",
     "offered",
+    "onlyWith",
     "for",
     "marks",
     "stitchMarks",
@@ -372,6 +378,7 @@ impl Detail {
             option_names,
             piece_keys,
             offered: root_offered(value)?,
+            only_with: root_only_with(value)?,
             json: value.as_object().cloned().unwrap_or_default(),
         })
     }
@@ -810,6 +817,20 @@ fn splice_edge(
         };
     }
     Ok(())
+}
+
+/// `"onlyWith"` of a detail file: option name → the choice it needs.
+fn root_only_with(value: &Value) -> Result<Vec<(String, String)>, TemplateError> {
+    let Some(only) = value.get("onlyWith") else {
+        return Ok(Vec::new());
+    };
+    only.as_object()
+        .and_then(|only| {
+            only.iter()
+                .map(|(name, choice)| Some((name.clone(), choice.as_str()?.to_owned())))
+                .collect()
+        })
+        .ok_or_else(|| format_error("onlyWith", "option names with a choice each"))
 }
 
 /// `"offered"` of a detail file: true without it.
