@@ -1,7 +1,7 @@
 // Garment templates and designs (v2 ticket 01): the commands of File › New from template and of
 // the Design panel. The engine drafts the pieces (toile_engine::template); a design keeps its
 // recipe, and a change of the size or an option makes its pieces again (one undo step).
-import { designDetails, designTemplates, sizeCharts, type Command, type DesignDetail, type DesignNames, type DesignOption, type DesignSize, type DesignSnapshot, type DesignTemplate, type OptionValue, type SizeChart } from '../generated/toile_web.js';
+import { designDetails, designTemplates, sizeCharts, type Command, type DesignDetail, type DesignNames, type DesignOption, type DesignSize, type DesignSnapshot, type DesignTemplate, type OptionValue, type ProjectSnapshot, type SizeChart } from '../generated/toile_web.js';
 import type { GarmentKind } from '../home/templates.js';
 import { engineText } from '../i18n/i18n.svelte.js';
 
@@ -113,4 +113,16 @@ export function newTemplateProject(projects: DesignProjects, id: string): boolea
   const name = templateName(id);
   const fabric = template.fabric ? templateText(`preset.${template.fabric}.name`) : name;
   return projects.newFromTemplate(name, addDesign(template, chart, fabric));
+}
+
+/** The fabrics in which box pleats do not hold: the waistband folds down (v2 ticket 24, tried). */
+const SOFT_FOR_PLEATS = ['silk-satin', 'cotton-jersey'];
+
+/**
+ * True if the list of `group` has the box pleats and a piece of `design` is in a fabric too soft
+ * for them: the list then says so.
+ */
+export function softForPleats(group: { offered: string[] }, design: DesignSnapshot, project: ProjectSnapshot): boolean {
+  if (!group.offered.includes('pleats-box-skirt')) return false;
+  return project.pieces.some((piece) => design.pieces.includes(piece.id) && SOFT_FOR_PLEATS.includes(project.fabrics.find((fabric) => fabric.id === piece.fabric)?.preset ?? ''));
 }

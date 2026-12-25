@@ -128,14 +128,19 @@ the dart that it was typed for, also after a click on the canvas changed the sel
           />
         </Prop>
         <Prop label={t('pleat.length')}>
-          <NumberField
-            unit="mm"
-            step={STEP}
-            min={range('foldLength')[0]}
-            max={range('foldLength')[1]}
-            aria-label={t('pleat.lengthLabel')}
-            bind:value={() => pleatValue(id, 'length'), (length) => editor.setPleat(id, { length })}
-          />
+          {#if editor.pleat(id)?.pressed}
+            <!-- A length would change nothing: the folds are pressed through the piece. -->
+            <span>{t('pleat.pressed')}</span>
+          {:else}
+            <NumberField
+              unit="mm"
+              step={STEP}
+              min={range('foldLength')[0]}
+              max={range('foldLength')[1]}
+              aria-label={t('pleat.lengthLabel')}
+              bind:value={() => pleatValue(id, 'length'), (length) => editor.setPleat(id, { length })}
+            />
+          {/if}
         </Prop>
         <div class="tl-section__actions">
           <Button icon={ArrowLeftRight} onclick={() => editor.setPleat(id, { reverse: !editor.pleat(id)?.reverse })}>

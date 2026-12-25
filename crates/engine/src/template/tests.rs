@@ -1541,9 +1541,11 @@ fn a_hem_ruffle_stops_at_a_side_slit() {
     }
 }
 
+/// v2 ticket 24: cut and spread. The pleated skirt is the plain skirt with the pleats' cloth in
+/// each panel (and 0.8 cm of ease): it keeps its dart and its side, and the sewn waist stays.
 #[test]
-fn pleats_take_the_place_of_the_darts_and_the_sewn_waist_stays() {
-    for (id, pleats_on_a_panel) in [("pleats-knife-skirt", 2), ("pleats-box-skirt", 1)] {
+fn pleats_add_their_cloth_to_the_skirt_and_the_sewn_waist_stays() {
+    for (id, pleats_on_a_panel) in [("pleats-knife-skirt", 3), ("pleats-box-skirt", 2)] {
         let plain = with_extra("a-line-skirt", None);
         let pleated = with_extra("a-line-skirt", Some(id));
         for (name, measurements) in bodies(template("a-line-skirt").unwrap(), &[]) {
@@ -1563,9 +1565,25 @@ fn pleats_take_the_place_of_the_darts_and_the_sewn_waist_stays() {
                 );
             }
             for key in ["skirtFront", "skirtBackRight", "skirtBackLeft"] {
-                let piece = b.pieces.iter().find(|p| p.key == key).unwrap();
-                assert!(piece.darts.is_empty(), "{name} {id} {key}");
+                let find = |d: &Drafted| d.pieces.iter().find(|p| p.key == key).unwrap().clone();
+                let (before, piece) = (find(&a), find(&b));
+                assert_eq!(piece.darts.len(), 1, "{name} {id} {key}");
                 assert_eq!(piece.pleats.len(), pleats_on_a_panel, "{name} {id} {key}");
+                // A pleat takes 2/3 of the stretch of its points (4 d of 6 d for a box).
+                let takeup: f64 = piece
+                    .pleats
+                    .iter()
+                    .map(|pleat| {
+                        let at = |i: usize| piece.points[pleat.points[i]].1;
+                        at(0).distance(at(pleat.points.len() - 1)) * 2.0 / 3.0
+                    })
+                    .sum();
+                let added = bounds_width(&piece) - bounds_width(&before);
+                assert!(
+                    (added - takeup - 8.0).abs() < 0.5,
+                    "{name} {id} {key}: {added:.1} mm wider for pleats of {takeup:.1} mm"
+                );
+                assert!(piece.pleats.iter().all(|p| p.pressed), "{name} {id}");
             }
         }
     }

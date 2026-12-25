@@ -13,7 +13,7 @@ use toile_render::Still;
 use toile_sim::{ClothSetup, ClothState};
 use wasm_bindgen::prelude::*;
 
-use crate::drape_stills::{draped_pieces, drawn_pieces};
+use crate::drape_stills::{draped_pieces, drawn_pieces, middle_of};
 use glam::Vec3;
 
 use crate::hem::{covering, puff, thicken};
@@ -76,8 +76,9 @@ impl ViewportCanvas {
                     .ok_or_else(|| JsError::new("No drape is kept."))?;
                 let pieces = draped_pieces(core, setup, state);
                 let mut drawn = drawn_pieces(core, &pieces, &worn);
+                let middle = middle_of(&pieces);
                 for (piece, drawn) in pieces.iter().zip(&mut drawn) {
-                    thicken(piece, drawn);
+                    thicken(piece, drawn, middle);
                     let over = covering(core, piece.piece);
                     let cover: Vec<[Vec3; 3]> = pieces
                         .iter()

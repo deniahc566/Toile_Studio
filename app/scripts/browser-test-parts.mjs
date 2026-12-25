@@ -14,6 +14,7 @@
 const SLOW = [
   ['Skirt template (v2 ticket 06): the A-line', 1200],
   ['Details (v2 ticket 18)', 955],
+  ['Box pleats (v2 ticket 24)', 800], // one run of 556 on a shared development machine
   ['v2 ticket 12, the collection: the strip', 560],
   ['Details (v2 ticket 05): a boat neck', 500],
   ['Dress template (v2 ticket 06): the shift', 480],

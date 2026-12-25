@@ -52,8 +52,8 @@ use serde::Serialize;
 use toile_avatar::{Avatar, Measurements};
 use toile_engine::geometry::Point;
 use toile_engine::{
-    DesignId, FabricProperties, InternalLineId, Message, Piece, PieceId, Placement, PointId,
-    SewnSeam,
+    DesignId, FabricProperties, InternalLineId, Message, Piece, PieceId, Placement, PleatId,
+    PointId, SewnSeam,
 };
 use toile_mesher::MeshState;
 use toile_sim::body::HEADER;
@@ -220,6 +220,18 @@ struct Built {
     /// The internal lines with a fold angle (v2 ticket 23). Another angle drapes the cloth again
     /// from its start: a flat fold starts folded, which a drape in another shape cannot go on to.
     folds: Vec<(InternalLineId, f64)>,
+    /// The pressed pleats (v2 ticket 24), for the same reason.
+    pressed: Vec<PleatId>,
+}
+
+/// The pressed pleats of a piece.
+fn pressed_of(piece: &Piece) -> Vec<PleatId> {
+    piece
+        .pleats()
+        .iter()
+        .filter(|pleat| pleat.pressed())
+        .map(|pleat| pleat.id())
+        .collect()
 }
 
 /// The fold lines of the cloth's pieces (v2 ticket 23): their creases, and the folded start of the
@@ -264,6 +276,7 @@ impl Built {
     fn follows(&self, before: &Self, remade: bool, same_made: bool) -> bool {
         self.piece == before.piece
             && self.folds == before.folds
+            && self.pressed == before.pressed
             && if remade {
                 same_made
             } else {
@@ -555,6 +568,7 @@ fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
                 warp: piece.grainline().warp(),
                 layer: piece.layer(),
                 folds: folds_of(piece),
+                pressed: pressed_of(piece),
             });
         } else if cache.state(id) == Some(MeshState::Failed) {
             failed += 1;
@@ -1317,6 +1331,7 @@ mod tests {
             warp: Point::new(0.0, 1.0),
             layer: 0,
             folds: Vec::new(),
+            pressed: Vec::new(),
         }
     }
 

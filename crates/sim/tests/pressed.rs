@@ -570,6 +570,7 @@ fn skirt(options: &Skirt, name: &str, report: bool) -> Rest {
             &p.lines,
             DVec2::new(0.0, 0.5 * LENGTH),
             fold::LAYER_GAP,
+            0.0,
         )
     };
     let front_shape = shape(&front);

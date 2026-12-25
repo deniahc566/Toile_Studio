@@ -106,8 +106,8 @@ export async function templateChecks(h) {
   }
 
   /** Waits for rest, then checks the cloth: every seam closed and no vertex inside the body. */
-  async function toRest(page, problems, label) {
-    await waitForState(page, 'rest', 900_000).catch((error) => {
+  async function toRest(page, problems, label, timeout = 900_000) {
+    await waitForState(page, 'rest', timeout).catch((error) => {
       throw new Error(`${label}: not at rest: ${error.message}; ${problems.join('; ')}`);
     });
     const info = await sim(page, 'info');
@@ -282,9 +282,10 @@ export async function templateChecks(h) {
     await page.setViewportSize(LAPTOP);
     await formulaSteps(page, 'skirt');
     await page.locator('.library').getByRole('radio', { name: 'Bộ phận' }).click();
-    // v2 ticket 18: the skirt has side slits, a ruffle and pockets (its pleats are not offered).
+    // v2 tickets 18 and 24: the skirt has box pleats, side slits, a ruffle and pockets (knife pleats are not offered).
     await page.locator('.library .panel [data-detail="slit-side-skirt"]').waitFor();
-    assert.deepEqual(await page.locator('.library .panel section h3').allInnerTexts(), ['Sườn', 'Gấu', 'Túi']);
+    assert.deepEqual(await page.locator('.library .panel section h3').allInnerTexts(), ['Eo', 'Sườn', 'Gấu', 'Túi']);
+    assert.deepEqual(await page.locator('.library .panel [data-attach="waist"] .name').allInnerTexts(), ['Ly hộp']);
     assert.deepEqual(await clipped(page), []);
     await shot(page, 'skirt-details-vi');
     // The shift dress from the Templates panel: its texts, and its details.
@@ -381,6 +382,34 @@ export async function templateChecks(h) {
     await looks(dress.page, 'v2t18-slit-dress', 0.68);
     assert.deepEqual(dress.problems, []);
     await dress.context.close();
+  });
+
+  await check('Box pleats (v2 ticket 24): chosen from the Details list on a short A-line skirt, the skirt rests with its seams closed; one undo takes them off', async () => {
+    // Few pixels and a short skirt: the software GPU takes minutes to bring this cloth to rest.
+    const { context, page, problems } = await openHome({ deviceScaleFactor: 0.5 });
+    await openDesign(page, 'a-line-skirt', 6);
+    const length = page.locator('.toolbar').getByRole('spinbutton', { name: 'Skirt length' });
+    await change(page, 'a skirt of 35 cm', async () => {
+      await length.fill('35');
+      await length.press('Enter');
+    }, null);
+    await page.getByRole('toolbar', { name: 'Library' }).getByRole('radio', { name: 'Details' }).click();
+    const item = page.locator('.library .panel [data-detail="pleats-box-skirt"]');
+    const chosen = (on) => page.waitForFunction((v) => document.querySelector('.library .panel [data-detail="pleats-box-skirt"]')?.getAttribute('aria-pressed') === v, String(on), { timeout: 20_000 });
+    await change(page, 'box pleats', () => item.click(), null);
+    await chosen(true);
+    await waitForPlaced(page, 6);
+    await toRest(page, problems, 'A-line skirt M, 35 cm, with box pleats', 1_800_000);
+    for (const [key, side] of [['1', 'front'], ['3', 'side'], ['2', 'back']]) {
+      await page.locator(CANVAS_3D).focus();
+      await page.keyboard.press(key);
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await shot(page, `v2t24-box-pleats-${side}`);
+    }
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await chosen(false);
+    assert.deepEqual(problems, []);
+    await context.close();
   });
 
   await check('Skirt template (v2 ticket 06): the pattern PDF of the skirt (ticket 09) has no error in pdf.js, with S–XL on A0 sheets and the names of the pieces', async () => {

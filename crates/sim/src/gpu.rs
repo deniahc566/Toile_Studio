@@ -77,6 +77,7 @@ use wgpu::util::DeviceExt;
 use crate::body::{Body, CONTACT_RANGE, FRICTION_SPEED, HARD_SHARE};
 use crate::collide::{BOUNDS, CANDIDATES, Collision, LIST};
 use crate::drag::{Drag, MAX_POINTS};
+use crate::drawn::Drawn;
 use crate::energy::energy_slack;
 use crate::params::{REST_TIME, STILL_REACH, STILL_TIME, SimParams, is_calm};
 use crate::remesh::ClothState;
@@ -408,6 +409,9 @@ pub struct ClothPipelines {
     /// first such cloth.
     module: wgpu::ShaderModule,
     folds: Arc<Mutex<Option<FoldKernels>>>,
+    /// The kernel that draws the layers of pressed pleats apart (v2 ticket 24), made for the
+    /// first such cloth.
+    lift: Arc<Mutex<Option<wgpu::ComputePipeline>>>,
     /// The stride of the colour ranges in the uniform buffer (the device's uniform offset
     /// alignment).
     range_stride: u64,
@@ -646,6 +650,7 @@ impl ClothPipelines {
             find: kernel("find_contacts", &FIND_CONTACTS),
             snapshot: kernel("snapshot", &SNAPSHOT),
             folds: Arc::default(),
+            lift: Arc::default(),
             module: module.clone(),
             range_stride: (limits.min_uniform_buffer_offset_alignment as u64)
                 .max(std::mem::size_of::<RangeUniform>() as u64),
@@ -666,6 +671,13 @@ impl ClothPipelines {
                 elements: make(&self.elements, "element_energy", &[("FOLDS", 1.0)]),
                 normals: make(&self.normals, "vertex_normals", &[("FOLDS", 1.0)]),
             })
+            .clone()
+    }
+
+    /// The kernel of a cloth that is drawn apart from where the solver has it.
+    fn lift_pipeline(&self, device: &wgpu::Device) -> wgpu::ComputePipeline {
+        lock(&self.lift)
+            .get_or_insert_with(|| crate::drawn::pipeline(device))
             .clone()
     }
 
@@ -896,6 +908,8 @@ pub struct GpuCloth {
     setup: ClothSetup,
     params: SimParams,
     positions: wgpu::Buffer,
+    /// For a cloth that is drawn away from where the solver has it (v2 ticket 24).
+    drawn: Option<Drawn>,
     normals: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
@@ -1215,11 +1229,18 @@ impl GpuCloth {
         let find_group = group(&pipelines.find);
         let snapshot_group = group(&pipelines.snapshot);
 
+        let drawn = (!setup.lifts.is_empty()).then(|| {
+            let lift = pipelines.lift_pipeline(device);
+            Drawn::new(device, lift, &positions, &setup)
+        });
+
         let mut made = made.into_inner();
         made.extend([changes.clone(), collisions.clone(), motion_read.clone()]);
+        made.extend(drawn.iter().flat_map(Drawn::buffers));
         Ok(Self {
             made,
             pipelines: pipelines.clone(),
+            drawn,
             folds,
             index_count: draw.len() as u32,
             setup,
@@ -1277,9 +1298,13 @@ impl GpuCloth {
         self.frames
     }
 
-    /// The positions (`vec4<f32>` per slot, w = 1): the vertex buffer to draw.
+    /// The positions (`vec4<f32>` per slot, w = 1): the vertex buffer to draw. For a cloth with
+    /// [`ClothSetup::lifts`], where it is drawn; [`GpuCloth::read_positions`] stays the
+    /// solver's.
     pub fn positions(&self) -> &wgpu::Buffer {
-        &self.positions
+        self.drawn
+            .as_ref()
+            .map_or(&self.positions, |d| &d.positions)
     }
 
     /// The unit normals (`vec4<f32>` per slot, w = 0), made at the end of every [`step`].
@@ -1427,6 +1452,9 @@ impl GpuCloth {
         pass.set_pipeline(&normals.pipeline);
         pass.set_bind_group(0, &self.normals_group, &[]);
         pass.dispatch_workgroups(groups, 1, 1);
+        if let Some(drawn) = &self.drawn {
+            drawn.dispatch(&mut pass);
+        }
         drop(pass);
         self.frames += frames as u64;
     }

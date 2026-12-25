@@ -16,8 +16,8 @@ use toile_engine::{Command, DesignNames, DesignSize, Engine};
 use toile_mesher::{mesh, mesh_inputs};
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
-    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, cloth_seams, fold::Folds, lay,
-    unpin_sewn,
+    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, add_piece_folds, cloth_seams, fold,
+    fold::Folds, lay, unpin_sewn,
 };
 
 fn design(template: &str, size: DesignSize, options: &[(&str, OptionValue)]) -> Engine {
@@ -200,9 +200,15 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
     );
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
-    // As the app: a pocket lies on its piece, and a collar (the shirt's) is held where it
-    // starts.
+    // As the app: the folds of the pressed pleats (v2 ticket 24), a pocket lies on its piece,
+    // and a collar (the shirt's) is held where it starts.
     let mut folds = Folds::default();
+    for (index, cloth) in pieces.iter_mut().enumerate() {
+        if engine.worn(cloth.piece).is_none() {
+            let piece = engine.piece(cloth.piece).unwrap();
+            add_piece_folds(piece, &avatar, index, cloth, &mut folds);
+        }
+    }
     lay(engine, &mut pieces, &seams, &mut folds);
     let setup = ClothSetup::folded(&pieces, &seams, &folds)
         .with_held(|piece| engine.worn(piece).is_some())
@@ -248,6 +254,30 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
     assert!(rest.is_some(), "{label}: not at rest");
     assert!(gap < 1e-3, "{label}: a seam is {gap} m open");
     assert!(nearest > 0.0, "{label}: a vertex is inside the body");
+    // Every pressed fold is still folded, to its own side.
+    let flattest = solver
+        .setup()
+        .hinges
+        .iter()
+        .filter(|h| fold::is_crease(h) && h.w[0].abs() > fold::FLAT as f32)
+        .map(|h| fold::fold_angle(h.v.map(|v| solver.x[v as usize])) * h.w[0].signum())
+        .map(|a| {
+            if a < -std::f32::consts::FRAC_PI_2 {
+                -a
+            } else {
+                a
+            }
+        })
+        .fold(std::f32::consts::PI, f32::min);
+    println!(
+        "{label}: flattest pressed fold {:.0}°",
+        flattest.to_degrees()
+    );
+    assert!(
+        flattest.to_degrees() > 150.0,
+        "{label}: a pressed fold opened to {:.0}°",
+        flattest.to_degrees()
+    );
     // The waistband stays at the waist: its mean height within 4 cm of the waist line.
     for b in band {
         let [mean, ..] = heights(engine, &solver, b).unwrap();
@@ -509,7 +539,8 @@ fn the_skirt_with_side_slits_a_ruffle_and_patch_pockets_rests() {
 }
 
 /// Every combination of details that the Details tab offers together (one per place, or none) on
-/// each template, S and XL: the design takes them and each piece meshes. No drape.
+/// each template, S and XL: the design takes them and each piece meshes. No drape. A detail that
+/// is not in the list with one that is already chosen (v2 ticket 24, `notWith`) is left out.
 #[test]
 fn every_combination_of_offered_details_meshes() {
     for template in ["t-shirt", "a-line-skirt", "shift-dress", "shirt"] {
@@ -534,6 +565,13 @@ fn every_combination_of_offered_details_meshes() {
                     let Some(detail) = choice.checked_sub(1).map(|i| &place.offered[i]) else {
                         continue;
                     };
+                    let now = engine.snapshot().project.unwrap().designs.remove(0).attach;
+                    if now
+                        .iter()
+                        .any(|a| a.kind == place.kind && !a.offered.contains(detail))
+                    {
+                        continue;
+                    }
                     let set = engine.apply(Command::SetDesignDetail {
                         design: id,
                         attach: place.kind.clone(),
@@ -560,5 +598,102 @@ fn every_combination_of_offered_details_meshes() {
             failed.len(),
             &failed[..failed.len().min(10)]
         );
+    }
+}
+
+/// The pressed pleats start folded alike on the wearer's left and right (v2 ticket 24): the centre
+/// front and the centre back edges stay where they are and the sides come in, so what a piece
+/// spans from side to side is the mirror image of what a piece spans on the other side (the
+/// front's own, cut on the fold).
+#[test]
+fn a_pleated_skirt_starts_alike_on_both_sides() {
+    for detail in ["pleats-knife-skirt", "pleats-box-skirt"] {
+        let mut engine = design("a-line-skirt", chart("M"), &[]);
+        let id = engine.snapshot().project.unwrap().designs[0].id;
+        engine
+            .apply(Command::SetDesignDetail {
+                design: id,
+                attach: "waist".into(),
+                detail: Some(detail.into()),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+        let avatar = Avatar::new(engine.mannequin());
+        let spans: Vec<[f32; 2]> = mesh_inputs(&engine)
+            .into_iter()
+            .enumerate()
+            .map(|(index, (id, input))| {
+                let piece = engine.piece(id).unwrap();
+                let mesh = mesh(&input).unwrap();
+                let mut cloth = ClothPiece::placed(piece, &mesh, 1, &avatar).unwrap();
+                let mut folds = Folds::default();
+                add_piece_folds(piece, &avatar, index, &mut cloth, &mut folds);
+                let x = cloth.positions.iter().map(|p| p.x);
+                [
+                    x.clone().fold(f32::MAX, f32::min),
+                    x.fold(f32::MIN, f32::max),
+                ]
+            })
+            .collect();
+        for [min, max] in &spans {
+            let mirrored = spans
+                .iter()
+                .any(|[a, b]| (a + max).abs() < 0.004 && (b + min).abs() < 0.004);
+            assert!(mirrored, "{detail}: {spans:.3?}");
+        }
+    }
+}
+
+/// The layers of a pressed pleat are drawn apart (v2 ticket 24, [`fold::DRAWN_GAP`]): a few
+/// millimetres where the cloth is doubled, down to the hem, nothing at the top edge, which one
+/// seam holds, and nothing at all for a skirt without pleats.
+#[test]
+fn only_a_pressed_pleat_is_drawn_apart() {
+    for detail in [None, Some("pleats-knife-skirt"), Some("pleats-box-skirt")] {
+        let mut engine = design("a-line-skirt", chart("M"), &[]);
+        let id = engine.snapshot().project.unwrap().designs[0].id;
+        engine
+            .apply(Command::SetDesignDetail {
+                design: id,
+                attach: "waist".into(),
+                detail: detail.map(Into::into),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+        let avatar = Avatar::new(engine.mannequin());
+        let mut most = 0.0f32;
+        for (index, (id, input)) in mesh_inputs(&engine).into_iter().enumerate() {
+            let piece = engine.piece(id).unwrap();
+            let mesh = mesh(&input).unwrap();
+            let mut cloth = ClothPiece::placed(piece, &mesh, 1, &avatar).unwrap();
+            let mut folds = Folds::default();
+            add_piece_folds(piece, &avatar, index, &mut cloth, &mut folds);
+            let Some((_, lifts)) = folds.lifts.first() else {
+                continue;
+            };
+            assert_eq!(lifts.len(), cloth.positions.len());
+            let y = cloth.positions.iter().map(|p| p.y);
+            let highest = y.clone().fold(f32::MIN, f32::max);
+            let lowest = y.fold(f32::MAX, f32::min);
+            let mut at_the_hem = 0.0f32;
+            for (p, lift) in cloth.positions.iter().zip(lifts) {
+                most = most.max(lift.length());
+                if p.y > highest - 0.001 {
+                    assert!(lift.length() < 1e-3, "{detail:?}: {lift} at the top");
+                }
+                if p.y < lowest + 0.05 {
+                    at_the_hem = at_the_hem.max(lift.length());
+                }
+            }
+            assert!(at_the_hem > 0.002, "{detail:?}: {at_the_hem} at the hem");
+        }
+        match detail {
+            None => assert_eq!(most, 0.0, "a plain skirt"),
+            Some(detail) => assert!(
+                (0.002..0.016).contains(&most),
+                "{detail}: drawn {} mm apart at most",
+                most * 1000.0
+            ),
+        }
     }
 }

@@ -70,8 +70,8 @@ use crate::placement::Placement;
 use crate::project::Project;
 use crate::seam::{EdgeSpan, Seam, SeamEase, is_false};
 use crate::template::{
-    Detail, Drafted, DraftedPlace, OptionValue, ResolvedOption, Template, TemplateErrorKind,
-    detail, offered, size_chart, template,
+    Detail, Drafted, DraftedPlace, OptionKind, OptionValue, ResolvedOption, Template,
+    TemplateErrorKind, detail, offered, size_chart, template,
 };
 use crate::trim::Trim;
 use crate::{Engine, Snapshot};
@@ -329,6 +329,8 @@ impl Project {
                     Some(value) => recipe.options.insert(option.clone(), value),
                     None => recipe.options.remove(&option),
                 };
+                // In the same undo step (v2 ticket 24): an elastic waist takes the pleats off.
+                drop_misfits(template, recipe);
                 self.make_design_named(index, &previous, Some(&option), &names, ids)?;
                 Ok(Some("undo.changeDesignOption"))
             }
@@ -352,9 +354,15 @@ impl Project {
                     .retain(|d| detail_def(&d.id).is_none_or(|def| def.attach != attach));
                 let label = match &detail {
                     Some(id) => {
-                        let fits = detail_def(id)
-                            .is_some_and(|def| def.attach == attach && base.offers(def));
-                        if !fits {
+                        // Refused: a detail of another place or template, and one that does
+                        // not go with the design's choices and details (v2 ticket 24).
+                        let others = ids_of(recipe);
+                        let takes = detail_def(id).is_some_and(|def| {
+                            def.attach == attach
+                                && base.offers(def)
+                                && fits(base, &recipe.options, &others, def)
+                        });
+                        if !takes {
                             recipe.details = before;
                             return Err(CommandError::DesignDetailNotValid(id.clone()));
                         }
@@ -372,6 +380,8 @@ impl Project {
                         .iter()
                         .position(|a| detail_def(&d.id).is_some_and(|def| def.attach == a.kind))
                 });
+                // A detail that does not go with the new one comes off with this step.
+                drop_misfits(base, recipe);
                 if recipe.details == before {
                     return Ok(None);
                 }
@@ -416,6 +426,29 @@ impl Project {
     }
 
     /// The index of a design whose pieces follow its recipe.
+    /// v2 ticket 24: a file can hold a detail that does not fit its design (written by hand).
+    /// It comes off, and the pieces are made again. A design that cannot be made so stays as it
+    /// was in the file.
+    pub(crate) fn drop_misfit_details(&mut self, ids: &mut IdSource) {
+        for index in 0..self.designs.len() {
+            if !self.designs[index].is_live() {
+                continue;
+            }
+            let Some(recipe) = self.designs[index].recipe.as_mut() else {
+                continue;
+            };
+            let previous = recipe.clone();
+            if let Some(base) = template(&previous.template)
+                && drop_misfits(base, recipe)
+            {
+                let before = self.clone();
+                if self.make_design(index, &previous, None, ids).is_err() {
+                    *self = before;
+                }
+            }
+        }
+    }
+
     fn live_design(&self, id: DesignId) -> Result<usize, CommandError> {
         let index = self.design_index(id)?;
         if !self.designs[index].is_live() {
@@ -1339,14 +1372,33 @@ fn resolved_options(
             let names = applied
                 .and_then(|d| detail_def(&d.id))
                 .map_or(&[][..], |def| def.option_names.as_slice());
+            // The details on the other attach points.
+            let others: Vec<String> = ids_of(recipe)
+                .into_iter()
+                .filter(|id| detail_def(id).is_some_and(|def| def.attach != point.kind))
+                .collect();
+            // It goes with them both ways.
+            let goes = |id: &str| {
+                detail_def(id).is_some_and(|def| {
+                    fits(base, &recipe.options, &others, def)
+                        && !others
+                            .iter()
+                            .filter_map(|other| detail_def(other))
+                            .any(|other| other.not_with.contains(&def.id))
+                })
+            };
             AttachSnapshot {
                 kind: point.kind.clone(),
                 detail: applied.map(|d| d.id.clone()),
                 start: point.start.clone(),
+                // Without the details that do not go with the design's choices and details.
                 offered: offered
                     .get(&point.kind)
-                    .map(|ids| ids.iter().map(|id| (*id).to_owned()).collect())
-                    .unwrap_or_default(),
+                    .into_iter()
+                    .flatten()
+                    .filter(|id| goes(id))
+                    .map(|id| (*id).to_owned())
+                    .collect(),
                 options: rest
                     .iter()
                     .filter(|o| names.contains(&o.name))
@@ -1366,6 +1418,44 @@ fn resolved_options(
         })
         .collect();
     Some((own, attach, trims))
+}
+
+/// The ids of a recipe's details.
+fn ids_of(recipe: &Recipe) -> Vec<String> {
+    recipe.details.iter().map(|d| d.id.clone()).collect()
+}
+
+/// v2 ticket 24: true if a detail goes with the choices of a design (`onlyWith`) and it names
+/// none of `others` (`notWith`).
+fn fits(
+    base: &Template,
+    options: &BTreeMap<String, OptionValue>,
+    others: &[String],
+    def: &Detail,
+) -> bool {
+    let chosen = |name: &str, choice: &str| match options.get(name) {
+        Some(value) => *value == OptionValue::Choice(choice.to_owned()),
+        None => matches!(
+            base.option(name).map(|o| &o.kind),
+            Some(OptionKind::Choice { default, .. }) if default == choice
+        ),
+    };
+    def.only_with
+        .iter()
+        .all(|(name, choice)| chosen(name, choice))
+        && !def.not_with.iter().any(|id| others.contains(id))
+}
+
+/// Takes off the recipe each detail that does not [fit](fits) it, so no design holds one. True if
+/// it took one off.
+fn drop_misfits(base: &Template, recipe: &mut Recipe) -> bool {
+    let others = ids_of(recipe);
+    let before = recipe.details.len();
+    let options = &recipe.options;
+    recipe
+        .details
+        .retain(|d| detail_def(&d.id).is_none_or(|def| fits(base, options, &others, def)));
+    recipe.details.len() != before
 }
 
 fn template_failed(detail: &str) -> CommandError {

@@ -525,9 +525,12 @@ impl CpuCloth {
                 .at(&self.setup, &self.positions)
                 .map(|(slot, [a, b])| (slot, [a.x, a.y, a.z, toile_sim::pack_normal(b)]))
                 .collect();
+            // As drawn (v2 ticket 24).
+            let lifted = (!self.setup.lifts.is_empty()).then(|| self.setup.drawn(&self.positions));
+            let drawn = lifted.as_deref().unwrap_or(&self.positions);
             self.mesh.set_vertices_with(
                 queue,
-                bytemuck::cast_slice(&self.positions),
+                bytemuck::cast_slice(drawn),
                 &self.normals,
                 &creased,
             );

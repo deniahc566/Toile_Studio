@@ -25,6 +25,7 @@ mod seams;
 mod triangulate;
 
 use std::fmt;
+use toile_engine::geometry::{Point, distance_to_segment};
 
 pub use cache::{MeshCache, MeshJob, MeshState, PieceMeshStatus};
 pub use input::MeshInput;
@@ -141,6 +142,7 @@ pub fn mesh(input: &MeshInput) -> Result<Mesh, MeshError> {
         let samples = sample_segment(*from, segment, count);
         boundary.extend_from_slice(&samples[..samples.len() - 1]);
     }
+    pin(&mut boundary, &mut segment_starts, &input.pins);
     let mut constraints = Vec::with_capacity(input.internal_lines.len());
     for (l, path) in input.internal_lines.iter().enumerate() {
         let length = path.length();
@@ -157,13 +159,211 @@ pub fn mesh(input: &MeshInput) -> Result<Mesh, MeshError> {
         boundary: &boundary,
         segment_starts,
         constraints: &constraints,
+        folds: &pressed_folds(input),
         h,
     })
+}
+
+/// The straight lines that end on a pin: the pressed fold lines of pleats (v2 ticket 24), as
+/// their two ends. The mesh stands in columns between them.
+fn pressed_folds(input: &MeshInput) -> Vec<[Point; 2]> {
+    input
+        .internal_lines
+        .iter()
+        .filter_map(|path| {
+            let end = path.segments.last()?.end();
+            let pinned = input.pins.iter().any(|pin| pin.distance(end) < 0.5);
+            (pinned && path.segments.len() == 1).then_some([path.start, end])
+        })
+        .collect()
+}
+
+/// A pin with a vertex of the outline this near (mm) has its vertex.
+const PIN_SNAP: f64 = 1.0;
+
+/// Puts a vertex of the outline on each pin that has none. The nearest vertex moves there,
+/// unless it is a corner of the outline (a start of a segment) or holds another pin: then a new
+/// vertex goes into the nearest edge, so that the outline keeps its order.
+fn pin(boundary: &mut Vec<Point>, segment_starts: &mut [u32], pins: &[Point]) {
+    let mut fixed: Vec<bool> = vec![false; boundary.len()];
+    for &start in segment_starts.iter() {
+        fixed[start as usize] = true;
+    }
+    for &pin in pins {
+        let Some(nearest) = (0..boundary.len()).min_by(|&a, &b| {
+            boundary[a]
+                .distance(pin)
+                .total_cmp(&boundary[b].distance(pin))
+        }) else {
+            return;
+        };
+        if boundary[nearest].distance(pin) <= PIN_SNAP {
+            continue;
+        }
+        if !fixed[nearest] {
+            boundary[nearest] = pin;
+            fixed[nearest] = true;
+            continue;
+        }
+        let n = boundary.len();
+        let far = |i: usize| distance_to_segment(pin, boundary[i], boundary[(i + 1) % n]);
+        if let Some(edge) = (0..n).min_by(|&a, &b| far(a).total_cmp(&far(b))) {
+            boundary.insert(edge + 1, pin);
+            fixed.insert(edge + 1, true);
+            for start in segment_starts.iter_mut() {
+                if *start as usize > edge {
+                    *start += 1;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use toile_engine::geometry::Segment;
+
+    /// v2 ticket 24: the outline has a vertex where a pressed fold line ends, and the mesh input
+    /// keeps its pins on the way to the worker.
+    #[test]
+    fn a_pin_is_a_vertex_of_the_outline() {
+        let corners = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)];
+        let outline = (0..4)
+            .map(|i| {
+                let [from, to] = [corners[i], corners[(i + 1) % 4]].map(|(x, y)| Point::new(x, y));
+                (from, Segment::Line { to })
+            })
+            .collect();
+        let mut input = MeshInput::new(outline, 20.0);
+        let pin_at = Point::new(33.0, 100.0);
+        input.pins.push(pin_at);
+        let read = MeshInput::from_numbers(&input.to_numbers()).unwrap();
+        assert_eq!(read, input);
+        let mesh = mesh(&read).unwrap();
+        assert!(mesh.positions.iter().any(|p| p.distance(pin_at) < 1.0e-9));
+    }
+
+    /// v2 ticket 24: a pin on a corner of the outline, or two pins close together on a coarse
+    /// mesh, leave the outline simple with a vertex on each pin.
+    #[test]
+    fn pins_never_double_a_vertex_or_cross_the_outline() {
+        let corners = [(0.0, 0.0), (200.0, 0.0), (200.0, 100.0), (0.0, 100.0)];
+        let outline: Vec<(Point, Segment)> = (0..4)
+            .map(|i| {
+                let [from, to] = [corners[i], corners[(i + 1) % 4]].map(|(x, y)| Point::new(x, y));
+                (from, Segment::Line { to })
+            })
+            .collect();
+        for (h, pins) in [
+            // On the start of a segment.
+            (20.0, vec![Point::new(200.0, 100.0)]),
+            // Two, 20 mm apart, where the vertices are 50 mm apart: the first takes the vertex
+            // of 100, the second is nearer to it than to any other.
+            (
+                50.0,
+                vec![Point::new(90.0, 100.0), Point::new(108.0, 100.0)],
+            ),
+            (
+                50.0,
+                vec![Point::new(110.0, 100.0), Point::new(92.0, 100.0)],
+            ),
+        ] {
+            let mut input = MeshInput::new(outline.clone(), h);
+            input.pins.clone_from(&pins);
+            let mesh = mesh(&input).unwrap_or_else(|e| panic!("{pins:?}: {e:?}"));
+            for pin in &pins {
+                let on = mesh.positions.iter().filter(|p| p.distance(*pin) < 1.0);
+                assert_eq!(on.count(), 1, "{pins:?}");
+            }
+            // The bottom edge goes one way, with no vertex two times.
+            let bottom: Vec<f64> = mesh
+                .segment_vertices(2)
+                .into_iter()
+                .map(|v| mesh.positions[v as usize].x)
+                .collect();
+            assert!(
+                bottom.windows(2).all(|w| w[1] < w[0]),
+                "{pins:?}: {bottom:?}"
+            );
+        }
+    }
+
+    /// v2 ticket 24: the columns follow the edge length: fine for a fine mesh (no edge longer
+    /// than asked), and no slivers in a coarse one.
+    #[test]
+    fn the_columns_follow_the_edge_length() {
+        let corners = [(0.0, 0.0), (200.0, 0.0), (200.0, 300.0), (0.0, 300.0)];
+        let outline: Vec<(Point, Segment)> = (0..4)
+            .map(|i| {
+                let [from, to] = [corners[i], corners[(i + 1) % 4]].map(|(x, y)| Point::new(x, y));
+                (from, Segment::Line { to })
+            })
+            .collect();
+        for h in [5.0, 10.0, 20.0, 40.0] {
+            let mut input = MeshInput::new(outline.clone(), h);
+            // Two pleat folds of 20 mm.
+            for x in [60.0, 80.0, 100.0, 140.0, 160.0, 180.0] {
+                let [from, to] = [Point::new(x, 0.0), Point::new(x, 300.0)];
+                input.internal_lines.push(toile_engine::geometry::Path {
+                    start: from,
+                    segments: vec![Segment::Line { to }],
+                    closed: false,
+                });
+                input.pins.push(to);
+            }
+            let mesh = mesh(&input).unwrap();
+            let longest = mesh
+                .each_edge()
+                .map(|[a, b]| mesh.positions[a as usize].distance(mesh.positions[b as usize]))
+                .fold(0.0, f64::max);
+            let smallest = mesh.quality().min_angle;
+            println!("h {h}: longest {longest:.1}, smallest angle {smallest:.1}");
+            assert!(longest <= 1.6 * h, "h {h}: {longest}");
+            assert!(smallest >= 18.0, "h {h}: {smallest}");
+        }
+    }
+
+    /// v2 ticket 24: between two pressed fold lines (lines that end on a pin) the vertices stand
+    /// in columns that run with them, about half the edge length apart (10 mm for the app's 20),
+    /// so that the folds have no teeth.
+    #[test]
+    fn pressed_fold_lines_are_meshed_in_columns() {
+        let corners = [(0.0, 0.0), (200.0, 0.0), (200.0, 300.0), (0.0, 300.0)];
+        let outline = (0..4)
+            .map(|i| {
+                let [from, to] = [corners[i], corners[(i + 1) % 4]].map(|(x, y)| Point::new(x, y));
+                (from, Segment::Line { to })
+            })
+            .collect();
+        let mut input = MeshInput::new(outline, 20.0);
+        // Two lines that lean 6 mm, 30 mm apart.
+        for x in [80.0, 110.0] {
+            let [from, to] = [Point::new(x, 0.0), Point::new(x + 6.0, 300.0)];
+            input.internal_lines.push(toile_engine::geometry::Path {
+                start: from,
+                segments: vec![Segment::Line { to }],
+                closed: false,
+            });
+            input.pins.push(to);
+        }
+        let mesh = mesh(&input).unwrap();
+        let mut columns = [0usize; 2];
+        for p in &mesh.positions {
+            // How far right of the first line, at this height.
+            let across = p.x - (80.0 + p.y * 0.02);
+            if across > 1.0 && across < 29.0 && p.y > 1.0 && p.y < 299.0 {
+                let k = (across / 10.0).round();
+                assert!((across - 10.0 * k).abs() < 1.0e-6, "{across} mm at {}", p.y);
+                columns[k as usize - 1] += 1;
+            }
+        }
+        // A vertex about every edge length down each of the two columns.
+        assert!(
+            columns.iter().all(|&n| (13..=17).contains(&n)),
+            "{columns:?}"
+        );
+    }
 
     #[test]
     fn the_key_of_each_error_is_in_the_list() {

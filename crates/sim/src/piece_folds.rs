@@ -10,9 +10,9 @@
 use glam::{DVec2, DVec3};
 use toile_avatar::Avatar;
 use toile_engine::geometry::{Path, Point, Segment};
-use toile_engine::{Piece, PieceGeometry, placed_lifted_positions};
+use toile_engine::{Piece, PieceGeometry, PleatLineKind, placed_lifted_positions};
 
-use crate::fold::{self, Crease, FoldLine, Folds};
+use crate::fold::{self, Crease, FoldLine, Folds, LayerContact};
 use crate::setup::ClothPiece;
 
 /// How near two points of the pattern are one, mm (lines, their crossings with the outline).
@@ -21,9 +21,12 @@ const NEAR: f64 = 0.5;
 const SHORT: f64 = 2.0;
 /// The flattening tolerance of the outline for the crossings, mm.
 const FLATTEN: f64 = 0.05;
+/// Over this far from the top edge of a pleat its layers come apart in the drawing, mm.
+const LIFT_EASE: f64 = 30.0;
 
 /// Adds the folds of `piece`, which is number `index` of the cloth's pieces and was made by
-/// [`ClothPiece::placed`] on `avatar`, to `folds`. A piece whose folds start folded gets its
+/// [`ClothPiece::placed`] on `avatar`, to `folds`: those of its internal lines with a fold angle,
+/// and those of its pressed pleats (v2 ticket 24). A piece whose folds start folded gets its
 /// folded start positions.
 pub fn add_piece_folds(
     piece: &Piece,
@@ -35,15 +38,19 @@ pub fn add_piece_folds(
     let Some(placement) = piece.placement() else {
         return;
     };
-    if piece.internal_lines().iter().all(|l| l.fold_angle() == 0.0) {
+    if piece.internal_lines().iter().all(|l| l.fold_angle() == 0.0)
+        && piece.pleats().iter().all(|p| !p.pressed())
+    {
         return;
     }
     let geometry = piece.geometry();
     // A flipped piece shows its other side: its right side is the back of the pattern.
     let turn = if placement.flip { -1.0 } else { 1.0 };
+    let mesh = cloth.mesh;
     let mut straight = Vec::new();
-    // The mesh's constraint lines are the internal lines of the geometry, in order.
-    for (full, vertices) in geometry.internal_lines.iter().zip(&cloth.mesh.constraints) {
+    // The mesh's constraint lines are the internal lines of the geometry, in order, then the
+    // lines of its pleats.
+    for (full, vertices) in geometry.internal_lines.iter().zip(&mesh.constraints) {
         let degrees = piece.fold_angle(full.line);
         if degrees == 0.0 {
             continue;
@@ -61,24 +68,68 @@ pub fn add_piece_folds(
             straight.push(FoldLine { a, b, angle });
         }
     }
+    // The edge of the pressed pleats and the way down from it.
+    let mut pressed: Option<(DVec2, DVec2)> = None;
+    let mut next = geometry.internal_lines.len();
+    for full in &geometry.pleats {
+        let is_pressed = piece.pleat(full.pleat).is_some_and(|p| p.pressed());
+        for line in &full.lines {
+            let vertices = mesh.constraints.get(next);
+            next += 1;
+            // The visible fold turns under (wrong sides together), the inner fold back.
+            let degrees = match line.kind {
+                PleatLineKind::Fold => -fold::PLEAT_ANGLE,
+                PleatLineKind::Inner => fold::PLEAT_ANGLE,
+                PleatLineKind::Placement => continue,
+            };
+            let (Some(vertices), Some((a, b))) = (vertices, ends_of_straight(&line.path())) else {
+                continue;
+            };
+            if !is_pressed {
+                continue;
+            }
+            let angle = (turn * degrees).to_radians();
+            straight.push(FoldLine { a, b, angle });
+            folds.creases.push(Crease {
+                piece: index,
+                line: vertices.clone(),
+                angle: angle as f32,
+                strength: fold::PLEAT_STRENGTH,
+            });
+            pressed = Some((a, (b - a).normalize()));
+        }
+    }
     if straight.is_empty() {
         return;
     }
-    let chords = chords(&geometry, &straight);
+    let mut chords = chords(&geometry, &straight);
     if chords.is_empty() {
         return;
     }
     let Some(point) = placement.arrangement_point(avatar) else {
         return;
     };
-    let mesh = cloth.mesh;
     let points: Vec<DVec2> = mesh
         .positions
         .iter()
         .map(|p| DVec2::new(p.x, p.y))
         .collect();
-    let base = base(&points, &mesh.triangles, &chords);
-    let folded = |gap| fold::folded_shape(&points, &mesh.triangles, &chords, base, gap);
+    let mut stays = base(&points, &mesh.triangles, &chords);
+    if pressed.is_some() {
+        // What hangs at the middle of the body stays (v2 ticket 24): the centre front of a
+        // piece cut on the fold, the centre back edge of a half. So both halves fold alike and
+        // the sides come in, not the middle away.
+        stays = middle(&points, &mesh.triangles, &cloth.positions).unwrap_or(stays);
+        nearest_first(&mut chords, stays);
+    }
+    // The hems of the layers of a pressed pleat end a little apart: at the outline a layer
+    // counts as there a little past its own edge.
+    let reach = if pressed.is_some() {
+        fold::EDGE_REACH
+    } else {
+        0.0
+    };
+    let folded = |gap| fold::folded_shape(&points, &mesh.triangles, &chords, stays, gap, reach);
     let mut shape = folded(fold::TURNED_GAP);
     if shape.level.iter().any(|level| level.abs() > 1.0) {
         shape = folded(fold::LAYER_GAP);
@@ -90,9 +141,36 @@ pub fn add_piece_folds(
         .map(|p: &DVec3| (Point::new(p.x, -p.y), p.z))
         .collect();
     cloth.positions = placed_lifted_positions(&mesh.positions, &lifted, placement, point);
-    folds
-        .contacts
-        .extend(shape.contacts.iter().map(|&c| (index, c)));
+    if let Some((a, down)) = pressed {
+        // The layers are drawn apart ([`fold::DRAWN_GAP`]), outward from the body: more the more
+        // layers lie under a vertex, from nothing at the seam at the top.
+        let out: Vec<(Point, f64)> = lifted
+            .iter()
+            .enumerate()
+            .map(|(v, &(p, height))| {
+                let below = down.dot(points[v] - a);
+                let ease = (below / LIFT_EASE).clamp(0.0, 1.0);
+                // A flipped piece has its wrong side out.
+                let layers = shape.stack[v][usize::from(turn < 0.0)];
+                (p, height + turn * layers * fold::DRAWN_GAP * ease)
+            })
+            .collect();
+        let out = placed_lifted_positions(&mesh.positions, &out, placement, point);
+        let lifts = out.iter().zip(&cloth.positions).map(|(o, p)| *o - *p);
+        folds.lifts.push((index, lifts.collect()));
+    }
+    for &contact in &shape.contacts {
+        folds.contacts.push((index, contact));
+        if pressed.is_some() {
+            // The same from the other side: it pulls the two layers together.
+            let other = LayerContact {
+                offset: -contact.offset.signum() * fold::PRESSED_HOLD_REACH,
+                strength: fold::PRESSED_HOLD,
+                ..contact
+            };
+            folds.contacts.push((index, other));
+        }
+    }
 }
 
 /// The ends of a path that is one straight line.
@@ -169,6 +247,19 @@ fn chords(geometry: &PieceGeometry, lines: &[FoldLine]) -> Vec<FoldLine> {
         }
     }
     chords
+}
+
+/// `folded_shape` takes a line farther from the point that stays after a nearer one.
+fn nearest_first(lines: &mut [FoldLine], stays: DVec2) {
+    let away = |l: &FoldLine| (l.b - l.a).normalize().perp_dot(stays - l.a).abs();
+    lines.sort_by(|a, b| away(a).total_cmp(&away(b)));
+}
+
+/// The centre of the triangle that is placed nearest to the mid plane of the body (x = 0).
+fn middle(points: &[DVec2], triangles: &[[u32; 3]], placed: &[glam::Vec3]) -> Option<DVec2> {
+    let off = |t: &[u32; 3]| t.iter().map(|&v| placed[v as usize].x.abs()).sum::<f32>();
+    let t = triangles.iter().min_by(|a, b| off(a).total_cmp(&off(b)))?;
+    Some(t.iter().map(|&v| points[v as usize]).sum::<DVec2>() / 3.0)
 }
 
 /// A point of the largest part that the lines cut the piece into: that part stays where it is.

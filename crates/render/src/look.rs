@@ -503,6 +503,12 @@ pub struct Surface {
     pub logos: Vec<TextureMap>,
     /// Topstitch on it (v2 ticket 17), over the logos.
     pub stitches: Vec<Stitching>,
+    /// It has pressed pleats (v2 ticket 24): a still lights the slots between their layers, and
+    /// draws no lip behind the layers that lie under.
+    pub pressed: bool,
+    /// Lines on the pattern (mm) along which the cloth is shaded softly: where a pressed fold
+    /// lies on it (v2 ticket 24).
+    pub shades: Vec<Vec<[f32; 2]>>,
     /// The thickness of a thick material's cut edge, m (v2 ticket 36); 0 for another fabric.
     pub thickness: f32,
 }
@@ -526,6 +532,8 @@ impl Default for Surface {
             print: None,
             logos: Vec::new(),
             stitches: Vec::new(),
+            pressed: false,
+            shades: Vec::new(),
             thickness: 0.0,
         }
     }

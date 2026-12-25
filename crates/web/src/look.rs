@@ -12,7 +12,7 @@
 use toile_avatar::scene::grain_uv;
 use toile_engine::geometry::Point;
 use toile_engine::{
-    DEFAULT_PRESET, Engine, FabricId, Mirror, Piece, PieceId, PrintId, QuiltPattern,
+    DEFAULT_PRESET, Engine, FabricId, Mirror, Piece, PieceId, PleatLineKind, PrintId, QuiltPattern,
     STITCH_ROW_GAP, TrimSpec,
 };
 use toile_render::look::{
@@ -216,6 +216,32 @@ pub(crate) fn piece_stitches(engine: &Engine, piece: PieceId) -> Vec<Stitching> 
         .collect()
 }
 
+/// Where the visible folds of a piece's pressed pleats lie on the cloth beneath (v2 ticket 24),
+/// mm on the pattern: from each placement point, as far as the fold nearest to it (the lines of
+/// a pleat run side by side; the placement line itself is only a mark at the edge).
+pub(crate) fn pleat_shades(engine: &Engine, id: PieceId) -> Vec<Vec<[f32; 2]>> {
+    let Some(piece) = engine.piece(id) else {
+        return Vec::new();
+    };
+    let point = |x: f64, y: f64| [x as f32, y as f32];
+    let pleats = piece.geometry().pleats;
+    pleats
+        .iter()
+        .filter(|full| piece.pleat(full.pleat).is_some_and(|p| p.pressed()))
+        .flat_map(|full| {
+            let of = |kind: PleatLineKind| full.lines.iter().filter(move |l| l.kind == kind);
+            of(PleatLineKind::Placement).filter_map(move |mark| {
+                let from = mark.from;
+                let away =
+                    |l: &&toile_engine::PleatLine| (l.from.x - from.x).hypot(l.from.y - from.y);
+                let fold = of(PleatLineKind::Fold).min_by(|a, b| away(a).total_cmp(&away(b)))?;
+                let (dx, dy) = (fold.to.x - fold.from.x, fold.to.y - fold.from.y);
+                Some(vec![point(from.x, from.y), point(from.x + dx, from.y + dy)])
+            })
+        })
+        .collect()
+}
+
 /// What a piece shows in the 3D view.
 pub(crate) fn piece_surface(engine: &Engine, id: PieceId) -> Surface {
     worn_surface(engine, id, None)
@@ -235,6 +261,8 @@ pub(crate) fn worn_surface(engine: &Engine, id: PieceId, worn: Option<&Worn>) ->
         print: print_of(engine, print),
         logos: piece_logos(engine, piece),
         stitches: piece_stitches(engine, id),
+        pressed: false,
+        shades: Vec::new(),
     }
 }
 
@@ -322,6 +350,63 @@ mod tests {
                 .unwrap();
         }
         engine
+    }
+
+    /// v2 ticket 24: the 3D view shades the cloth where a pressed fold lies on it, along the
+    /// placement lines; a skirt without pleats has no shade.
+    #[test]
+    fn a_pressed_pleat_has_a_shade_where_its_fold_lies() {
+        let mut engine = Engine::new();
+        engine
+            .apply(Command::NewProject { name: "P".into() })
+            .unwrap();
+        engine
+            .apply(Command::AddDesign {
+                template: "a-line-skirt".into(),
+                size: toile_engine::DesignSize::Chart {
+                    chart: "vn-women".into(),
+                    size: "M".into(),
+                },
+                options: Default::default(),
+                names: toile_engine::DesignNames {
+                    design: "Skirt".into(),
+                    fabric: "Fabric".into(),
+                    pieces: Default::default(),
+                },
+            })
+            .unwrap();
+        let shades = |engine: &Engine| -> usize {
+            engine
+                .pieces()
+                .map(|p| pleat_shades(engine, p.id()).len())
+                .sum()
+        };
+        assert_eq!(shades(&engine), 0);
+        let design = engine.snapshot().project.unwrap().designs[0].id;
+        engine
+            .apply(Command::SetDesignDetail {
+                design,
+                attach: "waist".into(),
+                detail: Some("pleats-box-skirt".into()),
+                names: Default::default(),
+            })
+            .unwrap();
+        // One placement line for each knife of each pleat.
+        let placements: usize = engine
+            .pieces()
+            .flat_map(|p| p.geometry().pleats)
+            .flat_map(|full| full.lines)
+            .filter(|l| l.kind == toile_engine::PleatLineKind::Placement)
+            .count();
+        assert!(placements > 0);
+        assert_eq!(shades(&engine), placements);
+        // Down to the hem, as the fold that lies there.
+        for piece in engine.pieces() {
+            for line in pleat_shades(&engine, piece.id()) {
+                let [a, b] = [line[0], line[1]];
+                assert!((b[0] - a[0]).hypot(b[1] - a[1]) > 400.0, "{a:?} {b:?}");
+            }
+        }
     }
 
     /// A print matches across the seam of two pieces that touch in the pattern with the same
