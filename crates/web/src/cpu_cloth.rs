@@ -22,7 +22,7 @@ use toile_avatar::scene::smooth_normals;
 use toile_render::{CpuMesh, MeshBuffers};
 use toile_sim::gpu::Motion;
 use toile_sim::strain::SlotStrains;
-use toile_sim::{Body, ClothSetup, ClothState, Drag, SimParams};
+use toile_sim::{Body, ClothSetup, ClothState, CreaseNormals, Drag, SimParams};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -320,12 +320,17 @@ pub(crate) struct CpuCloth {
     /// The corners of the setup's triangles (the mesh's indices, and the normals of a reset).
     indices: Vec<u32>,
     mesh: CpuMesh,
+    /// The slots on fold lines, which are written with a normal for each side (v2 ticket 23).
+    creases: CreaseNormals,
     /// The positions changed since they were written to the mesh.
     unwritten: bool,
     /// They changed since the fit map's strains were made.
     strained: bool,
     /// The fit map's strains (made at the first call of [`Self::new_strains`]).
     fit: Option<SlotStrains>,
+    /// Where the page last put pinned slots ([`Self::move_slots`]): a frame that the worker made
+    /// before it had them does not put them back.
+    moved: Vec<(u32, Vec3)>,
 }
 
 impl CpuCloth {
@@ -358,7 +363,10 @@ impl CpuCloth {
             &normals,
             &indices,
         );
-        Self {
+        // With folds, the frame is written again, with their normals.
+        let creases = CreaseNormals::new(&setup);
+        let unwritten = !creases.is_empty();
+        let mut cloth = Self {
             link,
             setup,
             params,
@@ -368,10 +376,14 @@ impl CpuCloth {
             normals,
             indices,
             mesh,
-            unwritten: false,
+            creases,
+            unwritten,
             strained: true,
             fit: None,
-        }
+            moved: Vec::new(),
+        };
+        cloth.write(&gpu.queue);
+        cloth
     }
 
     pub(crate) fn setup(&self) -> &ClothSetup {
@@ -462,10 +474,36 @@ impl CpuCloth {
         self.normals.resize(n, [0.0; 3]);
         positions.copy_to(bytemuck::cast_slice_mut(&mut self.positions));
         normals.copy_to(bytemuck::cast_slice_mut(&mut self.normals));
+        self.keep_moved();
         self.frames = frames;
         self.unwritten = true;
         self.strained = true;
         true
+    }
+
+    /// Puts pinned slots at other places, here and in the worker (`CpuSolver::move_slots`).
+    pub(crate) fn move_slots(&mut self, moves: &[(u32, Vec3)]) {
+        self.link.post(&Request::Move(moves.to_vec()));
+        self.moved = moves.to_vec();
+        self.keep_moved();
+        self.unwritten = true;
+        self.strained = true;
+    }
+
+    /// The moved slots where the page put them, and the normals of that shape.
+    fn keep_moved(&mut self) {
+        let mut other = false;
+        for &(slot, p) in &self.moved {
+            if let Some(at) = self.positions.get_mut(slot as usize)
+                && at.distance_squared(p) > 1e-10
+            {
+                *at = p;
+                other = true;
+            }
+        }
+        if other {
+            self.normals = smooth_normals(bytemuck::cast_slice(&self.positions), &self.indices);
+        }
     }
 
     /// Gives `each` the motion readings that came back since the last call, in order.
@@ -481,8 +519,17 @@ impl CpuCloth {
     /// Writes the last positions into the mesh, if they are not there yet.
     pub(crate) fn write(&mut self, queue: &wgpu::Queue) {
         if self.unwritten {
-            self.mesh
-                .set_vertices(queue, bytemuck::cast_slice(&self.positions), &self.normals);
+            let creased: Vec<(u32, [f32; 4])> = self
+                .creases
+                .at(&self.setup, &self.positions)
+                .map(|(slot, [a, b])| (slot, [a.x, a.y, a.z, toile_sim::pack_normal(b)]))
+                .collect();
+            self.mesh.set_vertices_with(
+                queue,
+                bytemuck::cast_slice(&self.positions),
+                &self.normals,
+                &creased,
+            );
             self.unwritten = false;
         }
     }
@@ -503,6 +550,7 @@ impl CpuCloth {
 
     /// Back to the first positions, at rest (a drag stays).
     pub(crate) fn reset(&mut self) {
+        self.moved.clear();
         self.link.next_epoch();
         self.link.post(&Request::Reset);
         self.show(self.setup.positions.clone());

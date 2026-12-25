@@ -47,6 +47,8 @@ Industry terms are technical nouns in STE. Use these spellings and meanings only
 | pleat | A fold of fabric held at the top |
 | fold line | A line where the fabric folds; a piece can be mirrored on it |
 | internal line | A line inside a piece (for darts, folds, placement) |
+| fold angle | How far the fabric folds at an internal line: 0° is flat, 180° is folded flat |
+| right side, wrong side | The face of the fabric that shows on the garment, and the face inside |
 | grainline | The direction of the warp on a piece |
 | warp, weft, bias | Lengthwise yarns, crosswise yarns, 45 degrees between them |
 | toile | A test garment; in Toile, the 3D garment |
@@ -120,6 +122,8 @@ The final glossary of ticket 39 (2026-12-17), with its sources in the ticket fil
 | pleat | ly |
 | fold line, cut on the fold | đường xếp đôi, xếp đôi |
 | internal line | đường nội vi |
+| fold angle | góc gấp |
+| right side, wrong side | mặt phải, mặt trái (vải) |
 | grainline | canh sợi |
 | warp, weft, bias | sợi dọc, sợi ngang, canh xéo |
 | fabric | vải |
@@ -353,6 +357,7 @@ Some words come from the notes of the template files; their sources were read in
 | mandarin collar | cổ trụ | common shop word; no source checked |
 | Peter Pan collar | cổ lá sen | hoc247.net, vietjack.com ("bâu lá sen"), search summaries; "cổ" is the northern word for "bâu" |
 | topstitch (a seam that shows on the face) | diễu | ticket 17's term |
+| topstitched collar (v2 ticket 21) | diễu lá cổ | "diễu" (ticket 17) and "lá cổ" above; no source checked |
 
 ### Terms added for v2 ticket 15: leaving the template (2026-12-22)
 

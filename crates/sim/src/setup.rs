@@ -20,21 +20,24 @@
 //!   ([`crate::collide`]; the solvers make the broad phase's data); each piece has its layer
 //!   ([`PieceSlots::layer`]).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{DVec2, Vec3};
+use glam::{DVec2, Vec2, Vec3};
 use toile_engine::geometry::Point;
-use toile_engine::{Mirror, Piece, PieceId, placed_positions};
+use toile_engine::{Engine, Mirror, Piece, PieceId, placed_positions};
 use toile_mesher::Mesh;
 
 use crate::body::{Body, CONTACT_STIFFNESS, SKIN_OFFSET};
 use crate::collide::CLOTH_GAP;
 use crate::color::color_vertices;
+use crate::energy::spring_gap;
 use crate::fabric::Fabric;
+use crate::fold::{self, Folds, LayerContact};
 use crate::place::top_corners;
+use crate::remesh::ClothState;
 use crate::sew::{
     ClothSeam, SEAM_START, SewnSide, closed_positions, measure, pair_sides, seam_stiffness,
 };
@@ -75,8 +78,9 @@ pub const fn split_entry(entry: u32) -> (u32, u32, u32) {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct Triangle {
-    /// The slots of its corners (counterclockwise seen from the right side of the fabric); the
-    /// fourth is 0.
+    /// The slots of its corners (counterclockwise seen from the right side of the fabric); in the
+    /// fourth, bit `k` is set if corner `k` is on a fold line and the triangle is on the second of
+    /// that line's sides (v2 ticket 23; a drawing gives each side its own normal). Else 0.
     pub v: [u32; 4],
     /// The inverse of the rest shape `[u1 − u0, u2 − u0]` in the warp/weft frame (metres), row
     /// by row: `[a, b, c, d]`. The deformation gradient's warp column is `(x1 − x0) a + (x2 − x0) c`,
@@ -86,7 +90,11 @@ pub struct Triangle {
     pub stiffness: [f32; 4],
 }
 
-/// One bending hinge (32 bytes): the two triangles on an inner edge (ticket 32). With the
+/// One record of four vertices (32 bytes, the GPU layout). Three kinds: a **bending hinge**,
+/// a **crease** and a **layer contact** (v2 ticket 23; `w[3] < 0`, their `v` and `w` in
+/// [`crate::fold`]).
+///
+/// A bending hinge is the two triangles on an inner edge (ticket 32). With the
 /// cotangent weights `w_j` of Bergou et al. 2006 (scaled by `√(k / (A0 + A1))`, flat rest shape),
 /// `s = Σ w_j x_j` measures the fold: for two triangles folded by θ without stretching,
 /// `|s| = S sin(θ / 2)` with `S = 2 |e| √(k / (A0 + A1))`, whatever their shape. The energy is
@@ -100,8 +108,9 @@ pub struct Triangle {
 pub struct Hinge {
     /// The two vertices of the edge, then the two opposite vertices.
     pub v: [u32; 4],
-    /// The weights of the first three corners, √(N·m)/m (the fourth is minus their sum,
-    /// [`crate::energy::hinge_weight`]), then `1 / S²` (1/J; 0 for a hinge without stiffness).
+    /// Of a bending hinge: the weights of the first three corners, √(N·m)/m (the fourth is minus
+    /// their sum, [`crate::energy::hinge_weight`]), then `1 / S²` (1/J; 0 for a hinge without
+    /// stiffness).
     pub w: [f32; 4],
 }
 
@@ -249,9 +258,32 @@ impl<'a> ClothPiece<'a> {
         let placement = piece.placement()?;
         let point = placement.arrangement_point(avatar)?;
         let positions = placed_positions(&mesh.positions, placement, point);
+        Some(Self::starting(piece, mesh, generation, positions))
+    }
+
+    /// [`ClothPiece::placed`] for the piece `id` of `engine`, where the 3D view shows it: a piece
+    /// worn round the neck (v2 ticket 21, `Engine::worn`) starts there. Hold such pieces
+    /// ([`ClothSetup::with_held`]).
+    pub fn placed_in(
+        engine: &Engine,
+        id: PieceId,
+        mesh: &'a Mesh,
+        generation: u64,
+        avatar: &toile_avatar::Avatar,
+    ) -> Option<Self> {
+        let positions = engine.start_positions(id, &mesh.positions, avatar)?;
+        Some(Self::starting(
+            engine.piece(id)?,
+            mesh,
+            generation,
+            positions,
+        ))
+    }
+
+    fn starting(piece: &Piece, mesh: &'a Mesh, generation: u64, positions: Vec<Vec3>) -> Self {
         let pins = top_corners(mesh, &positions);
         let grain = piece.grainline();
-        Some(Self {
+        Self {
             piece: piece.id(),
             mesh,
             generation,
@@ -263,7 +295,29 @@ impl<'a> ClothPiece<'a> {
             pins,
             gravity_start: None,
             layer: piece.layer(),
-        })
+        }
+    }
+}
+
+/// Closes the seams of `springs` in the positions `x`: each spring moves those of its corners that
+/// `moves` picks by its gap, in the share of their weights. The seams pull on each other's
+/// vertices: a few passes settle them.
+pub(crate) fn close_seams(
+    springs: &[Spring],
+    x: &mut [Vec3],
+    moves: impl Fn(&Spring, usize) -> bool,
+) {
+    for _ in 0..8 {
+        for spring in springs {
+            let gap = spring_gap(spring, [0, 1, 2].map(|k| x[spring.v[k] as usize]));
+            let moving = || (0..spring.corners()).filter(|&k| moves(spring, k));
+            let weights: f32 = moving().map(|k| spring.w[k] * spring.w[k]).sum();
+            if weights > 0.0 {
+                for k in moving() {
+                    x[spring.v[k] as usize] -= gap * (spring.w[k] / weights);
+                }
+            }
+        }
     }
 }
 
@@ -313,16 +367,47 @@ impl ClothSetup {
     /// Builds the system of `pieces` with their seams (ticket 16; [`crate::cloth_seams`]): one
     /// spring per pair of sewn points (see [`Spring`]). A seam on a skipped piece is left out.
     pub fn sewn(pieces: &[ClothPiece<'_>], seams: &[ClothSeam]) -> ClothSetup {
+        Self::folded(pieces, seams, &Folds::default())
+    }
+
+    /// As [`ClothSetup::sewn`], with the folds of the pieces (v2 ticket 23, [`crate::fold`]): a
+    /// hinge on a crease takes the place of the bending hinge there, and each layer contact is
+    /// one more element. Without folds the system is the same as before.
+    pub fn folded(pieces: &[ClothPiece<'_>], seams: &[ClothSeam], folds: &Folds) -> ClothSetup {
         // 1. All vertices in piece order ("global" indices), elements on them.
         let mut globals = Builder::default();
         let mut bases = Vec::with_capacity(pieces.len());
-        for piece in pieces {
+        for (index, piece) in pieces.iter().enumerate() {
             if piece.positions.len() != piece.mesh.vertex_count() {
                 bases.push(None);
                 continue;
             }
-            bases.push(Some(globals.positions.len() as u32));
-            globals.add_piece(piece);
+            let base = globals.positions.len() as u32;
+            bases.push(Some(base));
+            let creases: Vec<_> = folds.creases.iter().filter(|c| c.piece == index).collect();
+            let mut creased = HashMap::new();
+            for crease in &creases {
+                for edge in crease.line.windows(2) {
+                    let key = (edge[0].min(edge[1]), edge[0].max(edge[1]));
+                    creased.insert(key, (crease.angle, crease.strength));
+                }
+            }
+            let contacts: Vec<&LayerContact> = folds
+                .contacts
+                .iter()
+                .filter(|c| c.0 == index)
+                .map(|c| &c.1)
+                .collect();
+            let first = globals.triangles.len();
+            globals.add_piece(piece, &creased, &contacts);
+            for crease in creases {
+                mark_side(
+                    &mut globals.triangles[first..],
+                    piece.mesh,
+                    base,
+                    &crease.line,
+                );
+            }
         }
         for (index, seam) in seams.iter().enumerate() {
             globals.add_seam(index as u32, seam, pieces, &bases);
@@ -379,7 +464,7 @@ impl ClothSetup {
                 .triangles
                 .iter()
                 .map(|t| Triangle {
-                    v: [slot(t.v[0]), slot(t.v[1]), slot(t.v[2]), 0],
+                    v: [slot(t.v[0]), slot(t.v[1]), slot(t.v[2]), t.v[3]],
                     ..*t
                 })
                 .collect(),
@@ -435,6 +520,85 @@ impl ClothSetup {
         self
     }
 
+    /// Holds the pieces that `holds` picks (the ones worn round the neck, v2 ticket 21) at their
+    /// first positions, as pins do: the interfacing of a collar stand keeps its shape, and the
+    /// garment is sewn to it.
+    pub fn with_held(mut self, holds: impl Fn(PieceId) -> bool) -> ClothSetup {
+        for piece in self.pieces.iter().filter(|p| holds(p.piece)) {
+            for &slot in &piece.slots {
+                self.pinned[slot as usize] = true;
+            }
+        }
+        self.close_held_seams();
+        self
+    }
+
+    /// True if a piece is held ([`ClothSetup::with_held`]).
+    pub fn has_held(&self) -> bool {
+        self.held_slots().contains(&true)
+    }
+
+    /// Which slots are of a piece that is pinned everywhere ([`ClothSetup::with_held`]).
+    pub(crate) fn held_slots(&self) -> Vec<bool> {
+        let mut held = vec![false; self.vertex_count()];
+        for piece in &self.pieces {
+            if piece.slots.iter().all(|&s| self.pinned[s as usize]) {
+                for &s in &piece.slots {
+                    held[s as usize] = true;
+                }
+            }
+        }
+        held
+    }
+
+    /// The layer of each slot's piece.
+    pub(crate) fn slot_layers(&self) -> Vec<u32> {
+        let mut layers = vec![0u32; self.vertex_count()];
+        for piece in &self.pieces {
+            for &slot in &piece.slots {
+                layers[slot as usize] = piece.layer;
+            }
+        }
+        layers
+    }
+
+    /// Closes the seams between held pieces (a collar leaf on its stand): neither side moves in
+    /// the drape, so the side of the higher layer goes to the other one here. A garment with no
+    /// held piece stays as it is.
+    fn close_held_seams(&mut self) {
+        let held = self.held_slots();
+        if !held.contains(&true) {
+            return;
+        }
+        let layers = self.slot_layers();
+        let springs: Vec<Spring> = self
+            .springs
+            .iter()
+            .filter(|s| s.slots().iter().all(|&slot| held[slot as usize]))
+            .copied()
+            .collect();
+        close_seams(&springs, &mut self.positions, |spring, k| {
+            let layer = |slot: &u32| layers[*slot as usize];
+            spring.slots().iter().map(layer).max() == Some(layer(&spring.v[k]))
+        });
+    }
+
+    /// Puts the held pieces back to their first positions in `state`, a state carried over from
+    /// another cloth ([`crate::carry_state`]): after a change of the avatar or of the pattern, a
+    /// held piece is where the new cloth has it, and its seams close again from soft.
+    pub fn put_back(&self, state: &mut ClothState) {
+        let held = self.held_slots();
+        for (slot, _) in held.iter().enumerate().filter(|(_, held)| **held) {
+            state.positions[slot] = self.positions[slot];
+            state.velocities[slot] = Vec3::ZERO;
+        }
+        for (spring, first) in state.springs.iter_mut().zip(&self.springs) {
+            if first.slots().iter().any(|&slot| held[slot as usize]) {
+                *spring = *first;
+            }
+        }
+    }
+
     /// Adds the body: the cloth collides with it and with its floor. Without the cloth collision,
     /// each layer above 0 rests [`LAYER_LIFT`] farther from them, so that a piece that lies on
     /// another one (a collar on a shirt) shows over it (v2 ticket 07). First positions nearer to
@@ -454,6 +618,8 @@ impl ClothSetup {
         for (x, contact) in self.positions.iter_mut().zip(&self.contacts) {
             *x = body.push_out(*x, contact.distance);
         }
+        // The body can push the two sides of a seam between held pieces apart.
+        self.close_held_seams();
         if self.collide {
             self.separate_layers(&body);
         }
@@ -468,15 +634,9 @@ impl ClothSetup {
     /// to a little more than the contact distance. Two pieces placed at the same point and offset
     /// lie on each other: the one of the higher layer starts outside.
     pub fn separate_layers(&mut self, body: &Body) {
-        let layer_of: Vec<u32> = {
-            let mut layers = vec![0u32; self.vertex_count()];
-            for piece in &self.pieces {
-                for &s in &piece.slots {
-                    layers[s as usize] = piece.layer;
-                }
-            }
-            layers
-        };
+        let layer_of = self.slot_layers();
+        // A held piece stays.
+        let stays = self.held_slots();
         let mut layers: Vec<u32> = self.pieces.iter().map(|p| p.layer).collect();
         layers.sort_unstable();
         layers.dedup();
@@ -504,7 +664,7 @@ impl ClothSetup {
                 }
             }
             for (slot, &of) in layer_of.iter().enumerate() {
-                if of != layer {
+                if of != layer || stays[slot] {
                     continue;
                 }
                 let x = self.positions[slot];
@@ -578,6 +738,14 @@ impl ClothSetup {
         let start = self.adjacency[slot] as usize;
         let end = self.adjacency[slot + 1] as usize;
         &self.adjacency[start..end]
+    }
+
+    /// The edges of the fold lines, as pairs of slots.
+    pub fn crease_edges(&self) -> impl Iterator<Item = [u32; 2]> {
+        self.hinges
+            .iter()
+            .filter(|h| crate::fold::is_crease(h))
+            .map(|h| [h.v[0], h.v[1]])
     }
 
     /// The triangles' corners for drawing (u32 indices into the slots).
@@ -696,7 +864,12 @@ impl Builder {
         }
     }
 
-    fn add_piece(&mut self, piece: &ClothPiece<'_>) {
+    fn add_piece(
+        &mut self,
+        piece: &ClothPiece<'_>,
+        creased: &HashMap<(u32, u32), (f32, f32)>,
+        contacts: &[&LayerContact],
+    ) {
         let mesh = piece.mesh;
         let base = self.positions.len() as u32;
         let fabric = &piece.fabric;
@@ -803,6 +976,17 @@ impl Builder {
         // Element order must not depend on the hash map: sort by the edge.
         pairs.sort_unstable_by_key(|&(key, ..)| key);
         for ((e0, e1), o0, o1, t0, t1) in pairs {
+            // A crease (v2 ticket 23) in the place of the bending hinge, its edge turned so that
+            // the first triangle is counterclockwise seen from the right side (y is down here).
+            if let Some(&(angle, strength)) = creased.get(&(e0, e1)) {
+                let edge = plane[e1 as usize] - plane[e0 as usize];
+                let turned = edge.perp_dot(plane[o0 as usize] - plane[e0 as usize]) > 0.0;
+                let (a, b) = if turned { (e1, e0) } else { (e0, e1) };
+                let v = [base + a, base + b, base + o0, base + o1];
+                let k = strength.max(0.0) * edge.length() as f32;
+                self.hinges.push(fold::crease(v, angle, k));
+                continue;
+            }
             // On the fold of a folded piece (one triangle on each half): the mean of the two.
             let bend = |t: usize| {
                 let frame = frame_of_triangle(t);
@@ -827,6 +1011,18 @@ impl Builder {
                 v: [base + e0, base + e1, base + o0, base + o1],
                 w: weights.map(|w| w as f32),
             });
+        }
+
+        // The layer contacts of the flat folds (v2 ticket 23).
+        for contact in contacts {
+            let [a, b, c] = contact.triangle;
+            let k = Contact::new(fabric, vertex_areas[contact.vertex as usize]).stiffness;
+            if contact.offset != 0.0 && k > 0.0 {
+                self.hinges.push(Hinge {
+                    v: [contact.vertex, a, b, c].map(|v| base + v),
+                    w: [contact.weights[0], contact.weights[1], contact.offset, -k],
+                });
+            }
         }
 
         self.pieces.push(PieceSlots {
@@ -930,6 +1126,108 @@ pub(crate) fn hinge_weights([x0, x1, x2, x3]: [DVec2; 4], area: f64, stiffness: 
         -(alpha + beta) * scale,
         1.0 / (4.0 * edge2 * scale2),
     ]
+}
+
+/// The slots on fold lines (v2 ticket 23) and the triangles at each, found once for a setup.
+#[derive(Debug, Clone, Default)]
+pub struct CreaseNormals {
+    /// In slot order, with each slot's triangles in their order and the line's side of each.
+    fans: Vec<(u32, Vec<(u32, usize)>)>,
+}
+
+impl CreaseNormals {
+    pub fn new(setup: &ClothSetup) -> CreaseNormals {
+        let mut fans: BTreeMap<u32, Vec<(u32, usize)>> = setup
+            .crease_edges()
+            .flatten()
+            .map(|slot| (slot, Vec::new()))
+            .collect();
+        if !fans.is_empty() {
+            for (t, triangle) in (0..).zip(&setup.triangles) {
+                for k in 0..3 {
+                    if let Some(fan) = fans.get_mut(&triangle.v[k]) {
+                        fan.push((t, (triangle.v[3] >> k & 1) as usize));
+                    }
+                }
+            }
+        }
+        CreaseNormals {
+            fans: fans.into_iter().collect(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.fans.is_empty()
+    }
+
+    /// The two normals of each slot on a fold line at `positions`, one for each side of the
+    /// line: an average over both lit the line with dark and bright nicks. As the GPU's
+    /// `vertex_normals` makes them. `setup` is the one these are of.
+    pub fn at<'a>(
+        &'a self,
+        setup: &'a ClothSetup,
+        positions: &'a [Vec3],
+    ) -> impl Iterator<Item = (u32, [Vec3; 2])> + 'a {
+        self.fans.iter().map(move |(slot, fan)| {
+            let mut sums = [Vec3::ZERO; 2];
+            for &(t, side) in fan {
+                let v = setup.triangles[t as usize].v;
+                let [a, b, c] = [0, 1, 2].map(|k| positions[v[k] as usize]);
+                sums[side] += (b - a).cross(c - a);
+            }
+            let [a, b] = sums.map(Vec3::try_normalize);
+            let one = a.or(b).unwrap_or(Vec3::Z);
+            (*slot, [a.unwrap_or(one), b.unwrap_or(one)])
+        })
+    }
+}
+
+/// A unit vector in one `f32` (v2 ticket 23: the second normal of a vertex on a fold line, in the
+/// normal's w): octahedral, 12 bits a side, a whole number from 1 to 2^24 (0 is none). As
+/// `pack_normal` in `solver.wgsl`; `viewport.wgsl` reads it back.
+pub fn pack_normal(n: Vec3) -> f32 {
+    let mut p = Vec2::new(n.x, n.y) / (n.x.abs() + n.y.abs() + n.z.abs());
+    if n.z < 0.0 {
+        let sign = |v: f32| if v >= 0.0 { 1.0 } else { -1.0 };
+        p = Vec2::new((1.0 - p.y.abs()) * sign(p.x), (1.0 - p.x.abs()) * sign(p.y));
+    }
+    let q = |v: f32| ((v * 0.5 + 0.5).clamp(0.0, 1.0) * 4095.0 + 0.5).floor();
+    q(p.x) * 4096.0 + q(p.y) + 1.0
+}
+
+/// Marks in the piece's `triangles` (slots from `base`) the corners on the fold line `line` (mesh
+/// vertices, in order) whose triangle is to the line's left in the pattern (the second side).
+fn mark_side(triangles: &mut [Triangle], mesh: &Mesh, base: u32, line: &[u32]) {
+    let at = |v: u32| {
+        let p = mesh.positions[v as usize];
+        DVec2::new(p.x, p.y)
+    };
+    for (i, &v) in line.iter().enumerate() {
+        let here = at(v);
+        // The line's ways on and back from the vertex; past an end it goes straight on.
+        let on = line.get(i + 1).map(|&u| at(u) - here);
+        let back = i.checked_sub(1).map(|j| at(line[j]) - here);
+        let (on, back) = match (on, back) {
+            (Some(on), Some(back)) => (on, back),
+            (Some(on), None) => (on, -on),
+            (None, Some(back)) => (-back, back),
+            (None, None) => continue,
+        };
+        let turn = |d: DVec2| {
+            on.perp_dot(d)
+                .atan2(on.dot(d))
+                .rem_euclid(std::f64::consts::TAU)
+        };
+        for t in triangles.iter_mut() {
+            let corners = [t.v[0], t.v[1], t.v[2]].map(|g| g - base);
+            if let Some(k) = corners.iter().position(|&c| c == v) {
+                let centre = corners.iter().map(|&c| at(c)).sum::<DVec2>() / 3.0;
+                if turn(centre - here) < turn(back) {
+                    t.v[3] |= 1 << k;
+                }
+            }
+        }
+    }
 }
 
 /// The adjacency of the slots (see the module docs).

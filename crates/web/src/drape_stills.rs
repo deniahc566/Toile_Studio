@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use glam::DVec3;
-use toile_avatar::scene::smooth_normals;
+use toile_avatar::scene::split_normals;
 use toile_engine::{DesignId, PieceId};
 use toile_render::{MeshData, PieceMesh, Still, Surface, TrimSource, framing};
 use wasm_bindgen::prelude::*;
@@ -22,6 +22,8 @@ struct Draped {
     positions: Vec<[f32; 3]>,
     indices: Vec<u32>,
     pattern: Vec<[f32; 2]>,
+    /// The mesh's edges on fold lines (v2 ticket 23).
+    creases: Vec<[u32; 2]>,
 }
 
 fn draped_pieces(engine: &toile_engine::Engine, drape: &Drape) -> Vec<Draped> {
@@ -49,6 +51,7 @@ fn draped_pieces(engine: &toile_engine::Engine, drape: &Drape) -> Vec<Draped> {
                     .iter()
                     .map(|&s| setup.pattern[s as usize])
                     .collect(),
+                creases: crate::export::local_creases(setup, &local),
             }
         })
         .collect()
@@ -56,6 +59,9 @@ fn draped_pieces(engine: &toile_engine::Engine, drape: &Drape) -> Vec<Draped> {
 
 /// What the renderer draws of a [`Draped`] piece besides its shape.
 struct Drawn {
+    /// The piece's positions and triangles, with the fold's vertices once for each side.
+    positions: Vec<[f32; 3]>,
+    indices: Vec<u32>,
     normals: Vec<[f32; 3]>,
     uvs: Vec<[f32; 4]>,
     surface: Surface,
@@ -156,14 +162,19 @@ impl ViewportCanvas {
         let drawn: Vec<Drawn> = pieces
             .iter()
             .map(|draped| {
-                let normals = smooth_normals(&draped.positions, &draped.indices);
-                let uvs = core.piece(draped.piece).map_or_else(Vec::new, |piece| {
+                let split = split_normals(&draped.positions, &draped.indices, &draped.creases);
+                let mut positions = draped.positions.clone();
+                let mut uvs = core.piece(draped.piece).map_or_else(Vec::new, |piece| {
                     crate::look::piece_uvs(piece, draped.pattern.iter().copied())
                 });
+                split.extend(&mut positions);
+                split.extend(&mut uvs);
                 let entry = worn.iter().find(|w| w.piece == draped.piece);
                 let surface = crate::look::worn_surface(&core, draped.piece, entry);
                 Drawn {
-                    normals,
+                    positions,
+                    indices: split.indices,
+                    normals: split.normals,
                     uvs,
                     surface,
                 }
@@ -172,11 +183,11 @@ impl ViewportCanvas {
         let meshes: Vec<PieceMesh<'_>> = pieces
             .iter()
             .zip(&drawn)
-            .map(|(draped, drawn)| PieceMesh {
+            .map(|(_, drawn)| PieceMesh {
                 mesh: MeshData {
-                    positions: &draped.positions,
+                    positions: &drawn.positions,
                     normals: &drawn.normals,
-                    indices: &draped.indices,
+                    indices: &drawn.indices,
                 },
                 uvs: &drawn.uvs,
                 selected: false,

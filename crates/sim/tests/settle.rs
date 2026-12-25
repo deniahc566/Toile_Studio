@@ -65,8 +65,7 @@ fn build_in(
     let mut pieces: Vec<ClothPiece<'_>> = meshes
         .iter()
         .filter_map(|m| {
-            let mut piece =
-                ClothPiece::placed(engine.piece(m.piece)?, &m.mesh, m.generation, &avatar)?;
+            let mut piece = ClothPiece::placed_in(engine, m.piece, &m.mesh, m.generation, &avatar)?;
             piece.fabric = match fabric {
                 Some(key) => Fabric::preset(key).unwrap(),
                 None => Fabric::from(&engine.piece_fabric(m.piece)?.0),
@@ -76,7 +75,9 @@ fn build_in(
         .collect();
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
-    ClothSetup::sewn(&pieces, &seams).with_body(body.clone())
+    ClothSetup::sewn(&pieces, &seams)
+        .with_held(|piece| engine.worn(piece).is_some())
+        .with_body(body.clone())
 }
 
 fn design(template: &str, size: &str, options: &[(&str, OptionValue)]) -> (Engine, DesignId) {
@@ -189,7 +190,8 @@ fn changed(mut engine: Engine, change: Command) -> Start {
             )
         })
         .collect();
-    let (state, _) = carry_state(&setup, &rested, &new, &moved);
+    let (mut state, _) = carry_state(&setup, &rested, &new, &moved);
+    new.put_back(&mut state);
     Start {
         setup: new,
         state,

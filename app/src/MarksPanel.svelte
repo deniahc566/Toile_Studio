@@ -3,6 +3,9 @@ The marks of the selected piece in the inspector (ticket 08): its grainline (ang
 Center), its internal lines and notches (how many, Delete), and the selected notch (its distance
 from the start of its segment). Every value is a command; the fields show the engine snapshot.
 
+Fold angle (v2 ticket 23): with internal lines selected, how far the cloth folds at them, 0 to
+180 degrees, and toward which side of the fabric. The engine keeps one signed angle per line.
+
 Grain angle: degrees, 0 is along the pattern's y axis (the warp vertical), 90 horizontal, 45 is
 bias "/" (a positive angle turns clockwise on the screen). The engine keeps it in (-90, 90].
 -->
@@ -11,7 +14,7 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Button, InspectorSection, NumberField, Prop } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
-  import type { NotchId, PieceId } from './generated/toile_web.js';
+  import { flatFoldDegrees, type NotchId, type PieceId } from './generated/toile_web.js';
   import { t, type MessageKey } from './i18n/i18n.svelte.js';
 
   let { editor }: { editor: Editor } = $props();
@@ -20,6 +23,23 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
   const notches = $derived(editor.selectedNotchInfo);
   const notch = $derived(notches.length === 1 ? notches[0].id : null);
   const lines = $derived(editor.selectedLines);
+  const angles = $derived((piece?.internalLines ?? []).filter((line) => lines.includes(line.id)).map((line) => line.foldAngle));
+  /** The first selected line's angle; the field and the side buttons set all of them. */
+  const fold = $derived(angles[0] ?? 0);
+  const mixed = $derived(angles.some((angle) => angle !== fold));
+  /** The side for a line that is flat: it gets the side when it gets an angle. */
+  let flatSide = $state(1);
+  const side = $derived(fold === 0 ? flatSide : Math.sign(fold));
+
+  const SIDES: { label: MessageKey; sign: number }[] = [
+    { label: 'foldAngle.right', sign: 1 },
+    { label: 'foldAngle.wrong', sign: -1 },
+  ];
+
+  function foldToward(sign: number) {
+    flatSide = sign;
+    if (fold !== 0) editor.setFoldAngle(sign * Math.abs(fold));
+  }
 
   const PRESETS: { label: MessageKey; angle: number }[] = [
     { label: 'grain.vertical', angle: 0 },
@@ -38,6 +58,34 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
 </script>
 
 {#if editor.canEdit && piece}
+  {#if angles.length > 0}
+    <InspectorSection title={t('foldAngle.title')}>
+      <Prop label={t('foldAngle.label')}>
+        <NumberField
+          unit="°"
+          step={5}
+          precision={1}
+          min={0}
+          max={180}
+          aria-label={t('foldAngle.label')}
+          bind:value={() => Math.abs(fold), (angle) => editor.setFoldAngle(side * angle)}
+        />
+      </Prop>
+      <p class="caption" id="fold-side">{t('foldAngle.side')}</p>
+      <div class="presets" role="group" aria-labelledby="fold-side">
+        {#each SIDES as option (option.sign)}
+          <Button pressed={side === option.sign} onclick={() => foldToward(option.sign)}>{t(option.label)}</Button>
+        {/each}
+      </div>
+      {#if Math.abs(fold) > flatFoldDegrees()}
+        <p class="caption">{t('foldAngle.flatHint')}</p>
+      {/if}
+      {#if mixed}
+        <p class="caption" data-testid="fold-mixed">{t('foldAngle.mixed')}</p>
+      {/if}
+    </InspectorSection>
+  {/if}
+
   {#each [piece.id] as id (id)}
     <InspectorSection title={t('tool.grain')}>
       <Prop label={t('grain.angle')}>
@@ -108,6 +156,11 @@ bias "/" (a positive angle turns clockwise on the screen). The engine keeps it i
 <style>
   .empty {
     margin: 0;
+  }
+  .caption {
+    margin: 0;
+    padding-top: var(--space-1);
+    color: var(--ink-muted);
   }
   .value {
     min-width: 0;

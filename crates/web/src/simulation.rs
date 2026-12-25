@@ -23,6 +23,9 @@
 //! `atRest`. `clothSync(engine)` says when the meshes changed and `buildCloth(engine)` must run
 //! again. The cloth state is not part of the project: nothing here is saved or undone.
 //!
+//! A collar (v2 ticket 21) is held by the drape, and its hanging part is laid on the draped
+//! garment (`collar.rs`); `clothMotion()` says `atRest` only once it lies on the cloth at rest.
+//!
 //! Each piece has its fabric (ticket 18, `fabric.rs`): its project fabric or the default preset,
 //! the warp and the weft from its grainline. A change of either keeps the cloth's state and goes
 //! on with the new material (ticket 30, `clothSync` says "refabric"; `Reset`, a placement change
@@ -46,21 +49,26 @@ use std::sync::Arc;
 use glam::DVec2;
 use js_sys::{Float32Array, Promise};
 use serde::Serialize;
-use toile_avatar::Measurements;
+use toile_avatar::{Avatar, Measurements};
 use toile_engine::geometry::Point;
-use toile_engine::{DesignId, FabricProperties, Message, PieceId, Placement, PointId, SewnSeam};
+use toile_engine::{
+    DesignId, FabricProperties, InternalLineId, Message, Piece, PieceId, Placement, PointId,
+    SewnSeam,
+};
 use toile_mesher::MeshState;
 use toile_sim::body::HEADER;
 use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch, vec3_positions, vec4_positions};
 use toile_sim::{
     Body, Carried, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, Moved, SimParams,
-    carry_state, cloth_seams, opens_seams, sew::seam_gaps, unpin_sewn,
+    add_piece_folds, carry_state, cloth_seams, fold::Folds, opens_seams, sew::seam_gaps,
+    unpin_sewn,
 };
 use wasm_bindgen::prelude::*;
 
 use crate::cloth::Cloth;
 use crate::cloth_drag::ClothHand;
 use crate::cloth_wire::decode_state;
+use crate::collar::Collar;
 use crate::cpu_cloth::{CpuCloth, WorkerLink};
 use crate::drapes::{Drape, Made, nothing_kept, trimmed};
 use crate::garment::Spots;
@@ -129,7 +137,11 @@ pub(crate) struct Simulation {
     /// The cloth worker without WebGPU (ticket 41, `cpu_cloth.rs`).
     link: Option<Rc<WorkerLink>>,
     rest: RestWatch,
+    /// The solver's motion says that the cloth is at rest (its collar may still be on its way:
+    /// [`Simulation::settled`]).
     at_rest: bool,
+    /// The collar of the cloth (v2 ticket 21).
+    collar: Option<Collar>,
     last: Option<Motion>,
     /// The pieces of the cloth, with what it was built from.
     built_from: Vec<Built>,
@@ -190,8 +202,8 @@ enum BodyState {
     Without,
 }
 
-/// A piece of the cloth: its mesh generation, placement, fabric, warp and layer when the cloth
-/// was built (a change of any builds the cloth again).
+/// A piece of the cloth: its mesh generation, placement, fabric, warp, layer and folds when the
+/// cloth was built (a change of any builds the cloth again).
 #[derive(Debug, Clone, PartialEq)]
 struct Built {
     piece: PieceId,
@@ -201,6 +213,34 @@ struct Built {
     warp: toile_engine::geometry::Point,
     /// Ticket 46.
     layer: u32,
+    /// The internal lines with a fold angle (v2 ticket 23). Another angle drapes the cloth again
+    /// from its start: a flat fold starts folded, which a drape in another shape cannot go on to.
+    folds: Vec<(InternalLineId, f64)>,
+}
+
+/// The fold lines of the cloth's pieces (v2 ticket 23): their creases, and the folded start of the
+/// flat folds that go across their piece. Not on a collar: it is held in its own shape round the
+/// neck (v2 ticket 21), which a folded start would put back flat.
+fn add_folds(core: &toile_engine::Engine, avatar: &Avatar, pieces: &mut [ClothPiece<'_>]) -> Folds {
+    let mut folds = Folds::default();
+    for (index, cloth) in pieces.iter_mut().enumerate() {
+        if core.worn(cloth.piece).is_none()
+            && let Some(piece) = core.piece(cloth.piece)
+        {
+            add_piece_folds(piece, avatar, index, cloth, &mut folds);
+        }
+    }
+    folds
+}
+
+/// The fold lines of a piece and their angles.
+fn folds_of(piece: &Piece) -> Vec<(InternalLineId, f64)> {
+    piece
+        .internal_lines()
+        .iter()
+        .filter(|line| line.fold_angle() != 0.0)
+        .map(|line| (line.id(), line.fold_angle()))
+        .collect()
 }
 
 impl Built {
@@ -216,9 +256,10 @@ impl Built {
     /// its placement are the same, or its design was made again of the same template and details
     /// (`same_made`: v2 ticket 04; the template then gives a new placement, e.g. of a neckband when
     /// the body gets longer). A design made with another detail is another garment: it starts from
-    /// its placement. `remade`: the piece has new points.
+    /// its placement. `remade`: the piece has new points. Another fold angle never follows.
     fn follows(&self, before: &Self, remade: bool, same_made: bool) -> bool {
         self.piece == before.piece
+            && self.folds == before.folds
             && if remade {
                 same_made
             } else {
@@ -244,6 +285,11 @@ impl Simulation {
     /// True if the cloth has this piece (the 3D view then does not draw its placed preview).
     pub(crate) fn simulates(&self, piece: PieceId) -> bool {
         self.built_from.iter().any(|b| b.piece == piece)
+    }
+
+    /// True once the cloth is at rest, with its collar laid on it.
+    fn settled(&self) -> bool {
+        self.at_rest && self.collar.as_ref().is_none_or(Collar::done)
     }
 
     /// True while the cloth's state is being read for a re-mesh (ticket 19): the cloth must not
@@ -405,6 +451,7 @@ fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
                 fabric,
                 warp: piece.grainline().warp(),
                 layer: piece.layer(),
+                folds: folds_of(piece),
             });
         } else if cache.state(id) == Some(MeshState::Failed) {
             failed += 1;
@@ -494,6 +541,26 @@ fn same_seams_redrafted(old: &[SewnSeam], new: &[SewnSeam]) -> bool {
         })
 }
 
+/// The state that a new cloth of `setup` goes on from: the old cloth's `state` moved to it
+/// (`carry_state`), or `None` to start from its placement. A design made again (`remade`: another
+/// size, or another body) starts from its placement if a collar is held round its neck (v2 ticket
+/// 21: carried over, the cloth stays caught under the collar in folds, a man's L after a woman's
+/// M), or if its seams would open wide.
+fn carried_over(
+    old: &ClothSetup,
+    state: &ClothState,
+    setup: &ClothSetup,
+    moved: &[(PieceId, Moved)],
+    remade: bool,
+) -> Option<(ClothState, Carried)> {
+    if setup.is_empty() || remade && setup.has_held() {
+        return None;
+    }
+    let (mut carried, how) = carry_state(old, state, setup, moved);
+    setup.put_back(&mut carried);
+    (!(remade && opens_seams(old, state, setup, &carried))).then_some((carried, how))
+}
+
 /// The state in the bytes of a cloth read, on the GPU or (`cpu`) from the cloth worker.
 fn parse_drape(setup: &ClothSetup, cpu: bool, bytes: &[u8]) -> Option<ClothState> {
     if cpu {
@@ -571,7 +638,8 @@ impl ViewportCanvas {
             .filter_map(|built| {
                 let piece = core.piece(built.piece)?;
                 let mesh = cache.current_mesh(built.piece)?;
-                let mut cloth = ClothPiece::placed(piece, mesh, built.generation, &self.avatar)?;
+                let mut cloth =
+                    ClothPiece::placed_in(&core, piece.id(), mesh, built.generation, &self.avatar)?;
                 cloth.fabric = Fabric::from(&built.fabric);
                 Some(cloth)
             })
@@ -579,10 +647,14 @@ impl ViewportCanvas {
         debug_assert_eq!(pieces.len(), built_from.len());
         let seams = cloth_seams(&core, &pieces);
         unpin_sewn(&mut pieces, &seams);
+        let folds = add_folds(&core, &self.avatar, &mut pieces);
         // The project's cloth collision off (ticket 46): the cloth collides with the body only,
         // and its layers do not move it.
         let collision = core.cloth_collision();
-        let mut setup = ClothSetup::sewn(&pieces, &seams).with_cloth_collision(collision);
+        let mut setup = ClothSetup::folded(&pieces, &seams, &folds)
+            .with_cloth_collision(collision)
+            // A collar keeps its shape round the neck (v2 ticket 21).
+            .with_held(|piece| core.worn(piece).is_some());
         if let BodyState::Ready(body, _) = &self.sim.body {
             setup = setup.with_body(body.clone());
         }
@@ -599,14 +671,13 @@ impl ViewportCanvas {
         self.sim.made = engine.core.borrow().designs_made_of();
         self.sim.design = shown;
         self.placed.invalidate();
-        let carried = carry
-            .filter(|_| !setup.is_empty())
-            .and_then(|(old, state)| {
-                let (carried, how) = carry_state(&old, &state, &setup, &moved);
-                // A design made again whose seams would open wide starts from its placement.
-                let from_start = remade && opens_seams(&old, &state, &setup, &carried);
-                (!from_start).then_some((carried, how))
-            });
+        // A collar's hanging part is laid on the garment (v2 ticket 21).
+        let mut collar = {
+            let core = engine.core.borrow();
+            Collar::new(&setup, |piece| core.worn(piece))
+        };
+        let carried =
+            carry.and_then(|(old, state)| carried_over(&old, &state, &setup, &moved, remade));
         let mut info = ClothInfo {
             vertices: setup.vertex_count(),
             triangles: setup.triangle_count(),
@@ -618,7 +689,10 @@ impl ViewportCanvas {
             carried: None,
         };
         if !setup.is_empty() {
-            let carried = carried.filter(|(state, _)| state.is_finite());
+            let mut carried = carried.filter(|(state, _)| state.is_finite());
+            if let (Some(collar), Some((state, _))) = (&mut collar, &mut carried) {
+                collar.lay_on(&mut state.positions);
+            }
             let uvs = crate::look::cloth_uvs(&engine.core.borrow(), &setup);
             let spots = {
                 let core = engine.core.borrow();
@@ -626,8 +700,7 @@ impl ViewportCanvas {
                     .as_ref()
                     .map_or(&setup.positions, |(state, _)| &state.positions);
                 Spots::new(&core, &setup, positions, |piece| {
-                    let placement = core.piece(piece)?.placement()?;
-                    Some(placement.arrangement_point(&self.avatar)?.normal)
+                    Some(core.arrangement_of(piece, &self.avatar)?.normal)
                 })
             };
             let cloth = self.new_cloth(setup, carried.as_ref().map(|(state, _)| state))?;
@@ -638,6 +711,7 @@ impl ViewportCanvas {
             self.renderer
                 .set_cloth_uvs(&self.gpu.device, &self.gpu.queue, &uvs);
             self.sim.cloth = Some(cloth);
+            self.sim.collar = collar;
         }
         Ok(to_js(&info)?)
     }
@@ -733,7 +807,7 @@ impl ViewportCanvas {
         let read = cloth.read_state(&self.gpu);
         let outlines = self.sim.outlines.clone();
         let made = self.sim.made.clone();
-        let settled = self.sim.at_rest;
+        let settled = self.sim.settled();
         let drapes = engine.drapes.clone();
         // A project opened meanwhile has other designs.
         let core = engine.core.clone();
@@ -837,6 +911,7 @@ impl ViewportCanvas {
     pub fn clear_cloth(&mut self) {
         // On the CPU the worker lets its solver go (`CpuCloth`'s drop).
         self.sim.cloth = None;
+        self.sim.collar = None;
         self.sim.built_avatar = None;
         self.sim.sewn.clear();
         self.sim.outlines.clear();
@@ -862,22 +937,30 @@ impl ViewportCanvas {
         self.sim.cloth.is_some()
     }
 
-    /// Simulates one frame (1/60 s) if the GPU finished the last one; returns true if it did.
-    /// Draw with `render()` after it.
+    /// Simulates one frame (1/60 s) if the GPU finished the last one; returns true if it did, or
+    /// if the cloth's collar moved. Draw with `render()` after it.
     #[wasm_bindgen(js_name = stepCloth)]
     ///
     /// Without WebGPU (ticket 41) it takes the frame that came back from the cloth worker, if one
     /// did (true: draw it), and sends the next step unless two are out.
     pub fn step_cloth(&mut self) -> bool {
         let holds = self.sim.holds();
+        let at_rest = self.sim.at_rest;
         let Some(cloth) = &mut self.sim.cloth else {
             return false;
         };
-        let stepped = cloth.advance(&self.gpu, holds);
-        if stepped {
+        // At rest the cloth is still stepped for while its collar goes to its place.
+        let stepped = !at_rest && cloth.advance(&self.gpu, holds);
+        let laid = !holds
+            && self
+                .sim
+                .collar
+                .as_mut()
+                .is_some_and(|collar| collar.advance(cloth, &self.gpu, at_rest, stepped));
+        if stepped || laid {
             self.sim.spots.follow(cloth, &self.gpu);
         }
-        stepped
+        stepped || laid
     }
 
     /// The cloth's frame count and the last motion reading (it picks up a reading that came
@@ -905,14 +988,17 @@ impl ViewportCanvas {
         if let Some(e) = &error {
             crate::console_error(&format!("The cloth worker stopped: {e}"));
         }
+        let frames = cloth.frames();
+        let waits = cloth.waits();
+        let cpu_frame_ms = cloth.frame_ms();
         to_js(&ClothMotion {
-            frames: cloth.frames(),
+            frames,
             rms_speed: sim.last.map(|m| m.rms_speed),
             max_speed: sim.last.map(|m| m.max_speed),
-            at_rest: sim.at_rest,
+            at_rest: sim.settled(),
             stopped: error.is_some(),
-            waits: cloth.waits(),
-            cpu_frame_ms: cloth.frame_ms(),
+            waits,
+            cpu_frame_ms,
         })
     }
 
@@ -934,6 +1020,9 @@ impl ViewportCanvas {
         *self.sim.carry.borrow_mut() = Carry::None;
         if let Some(cloth) = &mut self.sim.cloth {
             cloth.reset(&self.gpu);
+        }
+        if let Some(collar) = &mut self.sim.collar {
+            collar.reset();
         }
     }
 
@@ -1041,6 +1130,19 @@ impl ViewportCanvas {
         Float32Array::from(&floats[..])
     }
 
+    /// The most that the cloth's collar at `positions` (as `readClothPositions`; tests) is from
+    /// where the garment there has it, metres; -1 without a collar.
+    #[wasm_bindgen(js_name = clothCollarOff)]
+    pub fn cloth_collar_off(&self, positions: &[f32]) -> f32 {
+        let x = vec3_positions(bytemuck::cast_slice(positions));
+        match (&self.sim.collar, &self.sim.cloth) {
+            (Some(collar), Some(cloth)) if x.len() == cloth.setup().vertex_count() => {
+                collar.off(&x)
+            }
+            _ => -1.0,
+        }
+    }
+
     /// How far the slots of `positions` (as `readClothPositions`) are from the body (tests): per
     /// slot the field's distance to the body or the floor (what the solver uses), the true signed
     /// distance to the canvas's mannequin (`toile_avatar::Shape::distance`) and the slot's contact
@@ -1082,6 +1184,9 @@ pub(crate) fn body_of(field: &js_sys::Uint8Array) -> Result<Body, JsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::Vec3;
+    use toile_engine::{Command, DesignNames, DesignSize};
+    use toile_sim::lab::{grain, piece, strip};
 
     fn built() -> Built {
         Built {
@@ -1099,6 +1204,102 @@ mod tests {
                 .properties(),
             warp: Point::new(0.0, 1.0),
             layer: 0,
+            folds: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_design_made_again_with_a_held_collar_starts_from_its_placement() {
+        let mesh = strip(DVec2::X, 0.0, 100.0, 40.0, &[], 20.0);
+        let positions: Vec<Vec3> = mesh
+            .positions
+            .iter()
+            .map(|p| Vec3::new(p.x as f32, -p.y as f32, 0.0) * 1.0e-3)
+            .collect();
+        let sheet = piece(&mesh, Fabric::default(), grain(0.0), positions, Vec::new());
+        let free = ClothSetup::build(&[sheet]);
+        let held = free.clone().with_held(|_| true);
+        for (setup, remade, goes_on) in [
+            (&held, true, false),
+            (&held, false, true),
+            (&free, true, true),
+        ] {
+            let state = ClothState::first(setup);
+            let carried = carried_over(setup, &state, setup, &[], remade);
+            assert_eq!(carried.is_some(), goes_on, "remade {remade}");
+        }
+    }
+
+    /// A line across a shirt's collar leaf, folded flat: the collar stays worn round the neck, and
+    /// the cloth has no crease there. The same line across the back folds it.
+    #[test]
+    fn a_fold_on_a_collar_leaves_it_round_the_neck() {
+        let mut core = toile_engine::Engine::new();
+        core.apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
+        core.apply(Command::AddDesign {
+            template: "shirt".into(),
+            size: DesignSize::Chart {
+                chart: "vn-women".into(),
+                size: "M".into(),
+            },
+            options: Default::default(),
+            names: DesignNames {
+                design: "Shirt".into(),
+                fabric: "Fabric".into(),
+                pieces: Default::default(),
+            },
+        })
+        .unwrap();
+        let avatar = Avatar::new(core.mannequin());
+        for (name, worn) in [("collarLeaf", true), ("backLower", false)] {
+            let piece = core.pieces().find(|p| p.name() == name).unwrap();
+            let id = piece.id();
+            // Across the drawn half, from the fold line to the outline, halfway down.
+            let mut corners = Vec::new();
+            piece.geometry().outline.flatten(0.1, |p| corners.push(p));
+            let (mut left, mut right) = (f64::MAX, f64::MIN);
+            let (mut top, mut bottom) = (f64::MAX, f64::MIN);
+            for p in &corners {
+                (left, right) = (left.min(p.x), right.max(p.x));
+                (top, bottom) = (top.min(p.y), bottom.max(p.y));
+            }
+            let (middle, y) = (0.5 * (left + right), 0.5 * (top + bottom));
+            let line = |to: f64| Command::AddInternalLine {
+                piece: id,
+                points: vec![Point::new(middle, y), Point::new(to, y)],
+            };
+            // The line ends inside the outline, on the side of the drawn half.
+            let added = (1..80).any(|inset| {
+                let inset = f64::from(inset);
+                core.apply(line(right - inset)).is_ok() || core.apply(line(left + inset)).is_ok()
+            });
+            assert!(added, "{name}: no line");
+            let lines = vec![
+                core.piece(id)
+                    .unwrap()
+                    .internal_lines()
+                    .last()
+                    .unwrap()
+                    .id(),
+            ];
+            core.apply(Command::SetFoldAngle {
+                lines,
+                angle: -180.0,
+            })
+            .unwrap();
+            let piece = core.piece(id).unwrap();
+            let mesh = toile_mesher::mesh(&toile_mesher::MeshInput::from_piece(piece)).unwrap();
+            let cloth = ClothPiece::placed_in(&core, id, &mesh, 1, &avatar).unwrap();
+            let start = cloth.positions.clone();
+            let mut pieces = [cloth];
+            let folds = add_folds(&core, &avatar, &mut pieces);
+            assert_eq!(folds.creases.is_empty(), worn, "{name}");
+            if worn {
+                assert_eq!(pieces[0].positions, start, "{name}");
+            }
         }
     }
 
@@ -1165,6 +1366,17 @@ mod tests {
         assert!(was_remade(&points(1), &points(10)));
         // An edit keeps the other points.
         assert!(!was_remade(&points(1), &points(2)));
+    }
+
+    #[test]
+    fn a_piece_with_another_fold_angle_starts_again() {
+        let mut before = built();
+        before.folds = vec![(InternalLineId(1), 90.0)];
+        let mut flat = before.clone();
+        flat.folds = vec![(InternalLineId(1), 180.0)];
+        assert!(before.follows(&before, false, false));
+        assert!(!flat.follows(&before, false, false));
+        assert!(!flat.follows(&before, true, true));
     }
 
     #[test]

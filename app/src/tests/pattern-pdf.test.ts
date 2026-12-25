@@ -285,9 +285,7 @@ describe('the pattern of the shirt (v2 ticket 07)', () => {
     const core = openNodeEngine();
     core.dispatch({ type: 'newProject', name: 'Áo sơ mi' });
     const template = designTemplates().find((x) => x.id === 'shirt')!;
-    const { designs } = core.dispatch(addDesign(template, sizeCharts()[0], 'Cotton poplin')).project!;
-    // The collar with the most parts (a stand and a leaf); the shirt starts with the mandarin collar.
-    core.dispatch({ type: 'setDesignDetail', design: designs[0].id, attach: 'neckline', detail: 'collar-shirt' });
+    core.dispatch(addDesign(template, sizeCharts()[0], 'Cotton poplin'));
     const pattern = core.patternData(null);
     const pieces = Object.fromEntries(pattern.pieces.map((p) => [p.key, p]));
     // The yoke and the collar are cut two times on the fold, each with its facing.
@@ -300,5 +298,21 @@ describe('the pattern of the shirt (v2 ticket 07)', () => {
     const first = await text(document, 1);
     expect(first).toContain('Button or buttonhole');
     expect(first).toContain('Cut 2 on the fold');
+  });
+});
+
+describe('a line that folds (v2 ticket 23)', () => {
+  it('is drawn dashed with its angle and side, and listed in the legend', async () => {
+    const pattern = tShirt();
+    const plain = pattern.pieces[1].variants[0];
+    const [left, top] = [-100, 300];
+    plain.folds = [{ points: [left, top, left + 200, top], angle: -180 }];
+    const bytes = await make(pattern, 'a0');
+    const { document } = await open(bytes);
+    const words = await text(document, 1);
+    expect(words).toContain('Fold 180°, wrong side');
+    expect(words).toContain('Fold toward the wrong side');
+    expect(words).not.toContain('Fold toward the right side');
+    expect(streams(bytes).some((s) => s.includes('[6 2 1 2 1 2] 0 d'))).toBe(true);
   });
 });

@@ -65,6 +65,13 @@ pub(crate) fn trimmed(setup: &ClothSetup) -> ClothSetup {
         triangles: setup.triangles.clone(),
         springs: setup.springs.clone(),
         pieces: setup.pieces.clone(),
+        // The fold lines, which the pictures draw with no normal (v2 ticket 23).
+        hinges: setup
+            .hinges
+            .iter()
+            .filter(|h| toile_sim::fold::is_crease(h))
+            .copied()
+            .collect(),
         ..ClothSetup::default()
     }
 }

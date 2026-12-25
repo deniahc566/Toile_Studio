@@ -134,18 +134,18 @@ fn a_fabric_has_the_area_of_its_cutting_lines() {
 fn a_button_front_is_not_a_seam() {
     let mut engine = engine();
     let (id, _) = add(&mut engine, "shirt", chart("M"));
+    let ends = |pack: &TechPack| {
+        pack.seams
+            .iter()
+            .filter(|s| s.closure)
+            .map(|s| s.a.edges[0].clone())
+            .collect::<Vec<_>>()
+    };
+    // The shirt collar's stand is one piece: its button closes it without a seam of the list.
     let pack = engine.tech_pack(id).unwrap();
-    let closures: Vec<(&str, &str)> = pack
-        .seams
-        .iter()
-        .filter(|s| s.closure)
-        .map(|s| (s.a.piece.as_str(), s.a.edges[0].as_str()))
-        .collect();
-    assert_eq!(
-        closures.iter().map(|c| c.1).collect::<Vec<_>>(),
-        ["opening", "end", "end", "end"],
-        "{closures:?}"
-    );
+    assert_eq!(ends(&pack), ["opening", "end", "end"]);
+    let pack = with_details(&mut engine, id, &[("neckline", "collar-mandarin")]);
+    assert_eq!(ends(&pack), ["opening", "end", "end", "end"]);
     // Without buttons there is none.
     for template in ["t-shirt", "a-line-skirt", "shift-dress"] {
         let mut engine = self::engine();

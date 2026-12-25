@@ -700,7 +700,7 @@ impl Piece {
                 .collect();
             piece
                 .internal_lines
-                .push(InternalLine::new(id, points, curves));
+                .push(InternalLine::new(id, points, curves).folding_as(line));
         }
         (piece, images)
     }

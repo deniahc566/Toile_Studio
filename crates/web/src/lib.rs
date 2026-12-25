@@ -12,6 +12,7 @@ mod cloth;
 mod cloth_drag;
 mod cloth_wire;
 mod cloth_worker;
+mod collar;
 mod cpu_cloth;
 mod design;
 mod document;
@@ -183,6 +184,8 @@ export type Command =
   /** An internal line through the points, in order (2 or more), inside the piece or on its outline. Its points and segments take the point and segment commands above; deletePoints deletes a line with fewer than 2 points left. */
   | { type: "addInternalLine"; piece: PieceId; points: Point[] }
   | { type: "deleteInternalLines"; lines: InternalLineId[] }
+  /** The fold angle of internal lines (v2 ticket 23), degrees from -180 to 180: the cloth folds toward its right side for a positive angle, toward its wrong side for a negative one; 0 is flat. */
+  | { type: "setFoldAngle"; lines: InternalLineId[]; angle: number }
   /** A notch on an outline segment at a fraction (0 to 1) of its arc length from its start point. */
   | { type: "addNotch"; segment: PointId; fraction: number }
   | { type: "moveNotch"; notch: NotchId; segment: PointId; fraction: number }
@@ -560,6 +563,8 @@ export interface InternalLineSnapshot {
   segments: SegmentSnapshot[];
   /** The arc length, mm. */
   length: number;
+  /** Degrees, -180 to 180 (see setFoldAngle); 0 is flat. */
+  foldAngle: number;
 }
 
 export interface NotchSnapshot {

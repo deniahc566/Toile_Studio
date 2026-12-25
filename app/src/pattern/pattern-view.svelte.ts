@@ -10,6 +10,7 @@ import {
   PatternCanvas,
   type Engine,
   type Gpu,
+  type FoldTag,
   type LengthLabel,
   type DartId,
   type NotchId,
@@ -53,6 +54,8 @@ export class PatternView {
   labels: LengthLabel[] = $state.raw([]);
   /** Where the canvas shows the seam tags (after each frame). */
   seamTags: SeamTag[] = $state.raw([]);
+  /** The tags of the lines with a fold angle (v2 ticket 23). */
+  foldTags: FoldTag[] = $state.raw([]);
   /** The seams (the Sew tool's host and the seam selection), if the app has them. */
   readonly seams: (SewHost & { readonly selected: SeamId[] }) | null;
   /** True after Select area (the context menu): the next drag is a marquee. */
@@ -138,6 +141,7 @@ export class PatternView {
         this.view = null;
         this.labels = [];
         this.seamTags = [];
+        this.foldTags = [];
         if (this.status === 'ready') this.status = 'idle';
       }
       canvas.free();
@@ -304,6 +308,8 @@ export class PatternView {
     if (JSON.stringify(labels) !== JSON.stringify(this.labels)) this.labels = labels;
     const tags = canvas.seamTags();
     if (JSON.stringify(tags) !== JSON.stringify(this.seamTags)) this.seamTags = tags;
+    const folds = canvas.foldTags();
+    if (JSON.stringify(folds) !== JSON.stringify(this.foldTags)) this.foldTags = folds;
   }
 
   #fail(error: unknown) {
@@ -313,6 +319,7 @@ export class PatternView {
     this.view = null;
     this.labels = [];
     this.seamTags = [];
+    this.foldTags = [];
     this.status = 'failed';
     this.onerror(error);
   }

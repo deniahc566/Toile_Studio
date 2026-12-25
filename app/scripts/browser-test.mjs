@@ -1664,6 +1664,7 @@ try {
   await (await import('./browser-test-arrange.mjs')).arrangeChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, setField, undoLabel }); // ticket 14
   await (await import('./browser-test-sim.mjs')).simulationChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 13
   await (await import('./browser-test-collide.mjs')).collideChecks({ check, openDrawing, waitForStatus, shot, axe, undoLabel, waitForCanvasData }); // ticket 46
+  await (await import('./browser-test-folds.mjs')).foldAngleChecks({ check, openDrawing, openPlain, tapWith, waitForStatus, afterFrames, canvasInfo, pageXY, shot, axe, undoLabel, waitForCanvasData }); // v2 ticket 23
   await (await import('./browser-test-mannequin.mjs')).mannequinChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, shot, axe, waitForSaved, setField, undoLabel, waitForCanvasData }); // ticket 44
   await (await import('./browser-test-drag.mjs')).dragChecks({ check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot }); // ticket 17
   await (await import('./browser-test-remesh.mjs')).remeshChecks({ check, openDrawing, waitForStatus, canvasInfo, pageXY, afterFrames, shot }); // ticket 19
@@ -1693,7 +1694,7 @@ try {
   await (await import('./browser-test-follow.mjs')).followChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, shot });
   // Export › mockup images and 360° video (v2 ticket 10).
   await (await import('./browser-test-mockup.mjs')).mockupChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, shot, axe });
-  await (await import('./browser-test-templates.mjs')).templateChecks({ check, browser, url, axe, shot }); // v2 ticket 06
+  await (await import('./browser-test-templates.mjs')).templateChecks({ check, browser, openPlain, url, axe, shot }); // v2 ticket 06
   await (await import('./browser-test-collection.mjs')).collectionChecks({ check, browser, url, axe, shot }); // v2 ticket 12
   await (await import('./browser-test-tech-pack.mjs')).techPackChecks({ check, browser, url, axe, shot }); // v2 ticket 13
   // Advanced › Edit pattern and the question to leave the template (v2 ticket 15).

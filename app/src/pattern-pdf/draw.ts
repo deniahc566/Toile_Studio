@@ -4,6 +4,7 @@
 import type { MessageValues } from '@toile/ui';
 import type { MessageKey } from '../i18n/i18n.svelte.js';
 import type { Pattern, PatternPiece, PatternVariant } from '../generated/toile_web.js';
+import { foldDegrees } from '../pattern/fold-degrees.js';
 import { Content } from './content.js';
 import type { PdfFont } from './font.js';
 import { MARGIN, OVERLAP, type Arrangement, type TilePlan } from './layout.js';
@@ -30,6 +31,10 @@ export const TEST_SQUARE = 50;
 const CUT_WIDTH = 0.45;
 const STITCH_WIDTH = 0.2;
 const LINE_GRAY = 0.35;
+/** The dashes of a fold: toward the right side of the cloth dashed, toward the wrong side dash-dot-dot. */
+const FOLD_RIGHT_DASH = [6, 3];
+const FOLD_WRONG_DASH = [6, 2, 1, 2, 1, 2];
+const FOLD_ANGLE_WIDTH = 0.3;
 /** The dashes of the sizes, from the smallest: solid, dashed, dotted, dash-dot, long dash, dash-dot-dot. */
 const SIZE_DASHES: readonly (readonly number[])[] = [[], [4, 1.8], [0.5, 1.7], [6, 1.6, 0.5, 1.6], [9, 2.4], [2.6, 1.6, 0.5, 1.6, 0.5, 1.6]];
 /** The stitching line of a piece with one size. */
@@ -53,6 +58,32 @@ export function cutLabel(job: Job, piece: PatternPiece): string {
 }
 
 // --- one piece ------------------------------------------------------------------------------
+
+/** The words on a fold line: its angle and the side it folds toward. */
+export function foldWords(job: Job, angle: number): string {
+  return job.tr(angle > 0 ? 'pdf.foldRight' : 'pdf.foldWrong', { angle: foldDegrees(angle) });
+}
+
+/** The point half way along a polyline and the direction of the line there, degrees. */
+function halfWay(points: ArrayLike<number>): { x: number; y: number; angle: number } {
+  const lengths: number[] = [];
+  for (let i = 0; i + 3 < points.length; i += 2) lengths.push(Math.hypot(points[i + 2] - points[i], points[i + 3] - points[i + 1]));
+  let left = lengths.reduce((sum, length) => sum + length, 0) / 2;
+  let i = 0;
+  while (i < lengths.length - 1 && left > lengths[i]) left -= lengths[i++];
+  const [x0, y0, x1, y1] = [points[2 * i], points[2 * i + 1], points[2 * i + 2], points[2 * i + 3]];
+  const t = lengths[i] > 0 ? left / lengths[i] : 0;
+  return { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, angle: (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI };
+}
+
+/** The words of a fold along its line, just above it, reading left to right (or bottom to top). */
+function labelFold(c: Content, job: Job, points: ArrayLike<number>, angle: number, dx: number, dy: number): void {
+  const middle = halfWay(points);
+  let turn = middle.angle;
+  if (turn > 90 || turn <= -90) turn += turn > 0 ? -180 : 180;
+  const [upX, upY] = [Math.sin((turn * Math.PI) / 180), -Math.cos((turn * Math.PI) / 180)];
+  c.text(job.font, foldWords(job, angle), middle.x + dx + upX * 1.2, middle.y + dy + upY * 1.2, 3, { angle: turn, align: 'center' });
+}
 
 /** True if the point is on the line through the fold segment (to 0.02 mm). */
 function onLine(fold: readonly number[], x: number, y: number): boolean {
@@ -194,6 +225,12 @@ export function drawPiece(c: Content, job: Job, piece: PatternPiece, dx: number,
     }
     c.style(STITCH_WIDTH, LINE_GRAY, [1, 1.2]);
     for (const line of variant.lines) c.polyline(line, false, dx, dy);
+    for (const fold of variant.folds) {
+      c.style(FOLD_ANGLE_WIDTH, 0.2, fold.angle > 0 ? FOLD_RIGHT_DASH : FOLD_WRONG_DASH);
+      c.polyline(fold.points, false, dx, dy);
+      // The words once, on the smallest size.
+      if (index === 0) labelFold(c, job, fold.points, fold.angle, dx, dy);
+    }
     c.style(0.35, 0, []);
     for (const [x, y, nx, ny, length] of variant.notches) {
       // (nx, ny) points into the piece: a positive length goes out of it to the cutting line, a
@@ -342,6 +379,9 @@ export function drawInfo(
 ): number {
   const { font, tr } = job;
   const buttons = job.pattern.pieces.some((p) => p.variants.some((v) => v.buttons.length > 0));
+  const folds = job.pattern.pieces.flatMap((p) => p.variants.flatMap((v) => v.folds));
+  const toRight = folds.some((fold) => fold.angle > 0);
+  const toWrong = folds.some((fold) => fold.angle < 0);
   y = paragraph(c, job, job.name, x, y, width, 7, { bold: true });
   const sizes = job.sizes.length > 0 ? job.sizes.join(' · ') : '';
   const subtitle = [tr('pdf.title'), sizes ? tr('pdf.sizes', { sizes }) : '', tr('pdf.paper', { paper: job.paperName })].filter(Boolean).join('  ·  ');
@@ -353,7 +393,7 @@ export function drawInfo(
   paragraph(c, job, tr('pdf.testSquare'), x + TEST_SQUARE + 8, y - 1, width - TEST_SQUARE - 8, 3.4);
   y += TEST_SQUARE + 8;
   if (map) {
-    const rows = (job.sizes.length > 1 ? job.sizes.length + 1 : 2) + 4 + (buttons ? 1 : 0);
+    const rows = (job.sizes.length > 1 ? job.sizes.length + 1 : 2) + 4 + [buttons, toRight, toWrong].filter(Boolean).length;
     const below = Math.max(rows + 1, job.pattern.pieces.length + 2) * 6 + 8;
     const maxHeight = map.bottom - y - 22 - below;
     y = paragraph(c, job, tr('pdf.pageMap'), x, y, width, 4.4, { bold: true });
@@ -386,6 +426,8 @@ export function drawInfo(
     row(() => drawButtons(c, { buttons: [[x + 10, y + 2.4, 3]] }, 0, 0), tr('pdf.button'));
   }
   row(sample([1, 1.2], STITCH_WIDTH, LINE_GRAY), tr('pdf.innerLine'));
+  if (toRight) row(sample(FOLD_RIGHT_DASH, FOLD_ANGLE_WIDTH, 0.2), tr('pdf.foldToRight'));
+  if (toWrong) row(sample(FOLD_WRONG_DASH, FOLD_ANGLE_WIDTH, 0.2), tr('pdf.foldToWrong'));
   let right = paragraph(c, job, tr('pdf.pieces'), x + half + 8, top, half, 4.4, { bold: true }) + 2;
   for (const piece of job.pattern.pieces) {
     right = paragraph(c, job, `${pieceTitle(piece)}: ${cutLabel(job, piece)}`, x + half + 8, right, half, 3.3);

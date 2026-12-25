@@ -91,6 +91,7 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.addFabric",
     "undo.addImage",
     "undo.addInternalLine",
+    "undo.changeFoldAngle",
     "undo.addLogo",
     "undo.addTrim",
     "undo.changeTrim",

@@ -444,6 +444,14 @@ export class Editor implements EditHost, MarkHost, DartHost {
     return true;
   }
 
+  /**
+   * The fold angle of internal lines, degrees from -180 to 180: toward the right side of the cloth
+   * if positive, toward its wrong side if negative (v2 ticket 23). One undo step.
+   */
+  setFoldAngle(angle: number, lines: InternalLineId[] = this.selectedLines): boolean {
+    return lines.length > 0 && this.#engine.dispatch({ type: 'setFoldAngle', lines, angle });
+  }
+
   /** Deletes the selected notches (one undo step). */
   deleteNotches(): boolean {
     const notches = this.selectedNotches;

@@ -35,6 +35,7 @@ Show mesh are in the advanced editor).
   import { noGraphicsAdvice, type GpuStore } from './gpu.svelte.js';
   import type { MeshStore } from './mesh/meshes.svelte.js';
   import DraftActions from './pattern/DraftActions.svelte';
+  import FoldTags from './pattern/FoldTags.svelte';
   import LengthLabels from './pattern/LengthLabels.svelte';
   import SeamTags from './pattern/SeamTags.svelte';
   import type { PatternView } from './pattern/pattern-view.svelte.js';
@@ -204,6 +205,7 @@ Show mesh are in the advanced editor).
         {/snippet}
       </ContextMenu>
       <SeamTags tags={view.seamTags} seams={project?.seams ?? []} selected={view.seams?.selected ?? []} />
+      <FoldTags tags={view.foldTags} />
       <LengthLabels labels={view.labels} />
       {#if view.selectingArea}
         <p class="draw-hint" data-testid="area-hint">{t('pattern.areaHint')}</p>
