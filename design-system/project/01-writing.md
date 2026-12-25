@@ -410,6 +410,19 @@ No Vietnamese source was checked: the user should review them. "Mockup" stays "m
 | frame (of a video) | khung hình | the common word for video |
 | Share, Download, Download zip | Chia sẻ, Tải xuống, Tải tệp zip | the words of iOS and of browsers |
 
+### Terms added for v2 ticket 32: final pictures (2026-12-25)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| quality (of a picture); final, quick | chất lượng; hoàn thiện, nhanh | common words |
+| light (of a picture) | ánh sáng | common word |
+| soft box (a photo light) | đèn hộp | photographers' word (softbox); no source checked |
+| window (light from a window), dramatic | cửa sổ, tương phản | plain words |
+| finer cloth | vải mịn hơn | plain words for a finer mesh |
+| shaded white (a background) | trắng chuyển sắc | plain words for a gradient |
+
 ### Terms added for v2 ticket 12: the collection (2026-12-22)
 
 No Vietnamese source was checked: the user should review them. "Line sheet" stays "line sheet" (the word that brands and buyers use), as "mockup" does.

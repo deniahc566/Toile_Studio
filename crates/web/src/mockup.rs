@@ -27,9 +27,15 @@ pub(crate) const MARGIN: f64 = 0.06;
 #[wasm_bindgen]
 pub struct MockupRead {
     gpu: Rc<GpuShared>,
-    readback: Readback,
+    /// None once `arrive` took it.
+    readback: Option<Readback>,
+    /// The samples of a final picture that are drawn with this read.
+    pub(crate) done: u32,
     size: [u32; 2],
     format: wgpu::TextureFormat,
+    /// False: a sample of a final picture that is not its last; the read only tells that the GPU
+    /// finished it, and gives no pixels.
+    pixels: bool,
 }
 
 #[wasm_bindgen]
@@ -40,11 +46,32 @@ impl MockupRead {
         // WebGL2 answers only when asked; WebGPU by itself. An empty submit asks (it looks
         // at what is done), without `Device::poll`, which would add to the wasm.
         self.gpu.queue.submit([]);
-        match self.readback.take() {
+        match self.readback.as_ref().and_then(Readback::take) {
             None => Ok(None),
-            Some(Ok(bytes)) => Ok(Some(still_pixels(&bytes, self.size, self.format))),
-            Some(Err(e)) => Err(JsError::new(&format!("Cannot read the image: {e}"))),
+            Some(bytes) => image(bytes, self.pixels, self.size, self.format).map(Some),
         }
+    }
+
+    /// The same bytes as a promise, with WebGPU: the browser resolves it without any timer of the
+    /// page, so it comes in a hidden tab too. Undefined with WebGL2, which answers only when
+    /// asked (`poll`). Only once.
+    #[wasm_bindgen(unchecked_return_type = "Promise<Uint8Array> | undefined")]
+    pub fn arrive(&mut self) -> Option<js_sys::Promise> {
+        if self.gpu.cpu_solver() {
+            return None;
+        }
+        let readback = self.readback.take()?;
+        let (pixels, size, format) = (self.pixels, self.size, self.format);
+        Some(wasm_bindgen_futures::future_to_promise(async move {
+            let bytes = image(readback.await, pixels, size, format)?;
+            Ok(js_sys::Uint8Array::from(bytes.as_slice()).into())
+        }))
+    }
+
+    /// The samples of a final picture that are drawn once this read is there.
+    #[wasm_bindgen(getter)]
+    pub fn done(&self) -> u32 {
+        self.done
     }
 }
 
@@ -122,7 +149,26 @@ impl ViewportCanvas {
     #[wasm_bindgen(js_name = endMockups)]
     pub fn end_mockups(&mut self) {
         self.renderer.end_stills();
+        self.studio.borrow_mut().take();
+        // A final picture that was stopped left its drape in the view's place.
+        self.drop_drape();
     }
+}
+
+/// The pixels of an image from the bytes that were read, or nothing for a sign that the GPU is
+/// done.
+fn image(
+    bytes: Result<Vec<u8>, wgpu::BufferAsyncError>,
+    pixels: bool,
+    size: [u32; 2],
+    format: wgpu::TextureFormat,
+) -> Result<Vec<u8>, JsError> {
+    let bytes = bytes.map_err(|e| JsError::new(&format!("Cannot read the image: {e}")))?;
+    Ok(if pixels {
+        still_pixels(&bytes, size, format)
+    } else {
+        Vec::new()
+    })
 }
 
 /// The fabric and the print of each piece, from `[piece, fabric, print]` triples (-1: the default
@@ -174,17 +220,31 @@ impl ViewportCanvas {
             &self.palette,
             still,
         );
+        self.read_after(encoder, &buffer, still.size, true)
+    }
+
+    /// Submits `encoder` and reads `buffer` back: the `pixels` of an image, or only a sign that
+    /// the GPU is done.
+    pub(crate) fn read_after(
+        &self,
+        encoder: wgpu::CommandEncoder,
+        buffer: &wgpu::Buffer,
+        size: [u32; 2],
+        pixels: bool,
+    ) -> MockupRead {
         let readback = Readback::after(
             &self.gpu.device,
             &self.gpu.queue,
             encoder,
-            &[(&buffer, buffer.size())],
+            &[(buffer, buffer.size())],
         );
         MockupRead {
             gpu: self.gpu.clone(),
-            readback,
-            size: still.size,
+            readback: Some(readback),
+            done: 0,
+            size,
             format: self.renderer.format(),
+            pixels,
         }
     }
 }

@@ -1,7 +1,7 @@
 // Export › Video (v2 ticket 10): one turn around the draped garment, 6 s at 30 frames a second.
-import type { Progress } from '../images.js';
+import { prepareDrape, type Progress } from '../images.js';
 import { TURN_FPS, mockupFileName, turnYaws } from '../plan.js';
-import { MockupError, framingOf, paint, renderShot, waitForRest, type MockupHost, type MockupShot } from '../render.js';
+import { MockupError, framingOf, paint, renderShot, waitForRest, type FinalLook, type MockupHost, type MockupShot } from '../render.js';
 import { encodeVideo, videoFormat } from './encode.js';
 
 export interface VideoChoice {
@@ -10,6 +10,8 @@ export interface VideoChoice {
   background: [number, number, number];
   /** Width and height, px. */
   size: number;
+  /** Final pictures (v2 ticket 32), or null: quick ones. */
+  final: FinalLook | null;
 }
 
 /**
@@ -33,14 +35,19 @@ export async function makeVideo(
   onprogress({ phase: 'working', done: 0, total: yaws.length });
   const framing = await framingOf(host, choice.avatar, yaws, signal);
   try {
+    const clock = await prepareDrape(host, choice.final, signal, onprogress);
     const blob = await encodeVideo(
       format,
       size,
       yaws.length,
       async (i) => {
-        const shot: MockupShot = { size: choice.size, yaw: yaws[i], framing, avatar: choice.avatar, background: choice.background, colorway: null };
-        paint(canvas, await renderShot(host, shot, signal), choice.size);
-        onprogress({ phase: 'working', done: i + 1, total: yaws.length });
+        const shot: MockupShot = { size: choice.size, yaw: yaws[i], framing, avatar: choice.avatar, background: choice.background, colorway: null, final: choice.final };
+        const pixels = await renderShot(host, shot, signal, (sample) => {
+          const part = sample / choice.final!.samples;
+          onprogress({ phase: 'working', done: i, total: yaws.length, part, secondsLeft: clock.left((i + part) / yaws.length) });
+        });
+        paint(canvas, pixels, choice.size);
+        onprogress({ phase: 'working', done: i + 1, total: yaws.length, secondsLeft: choice.final ? clock.left((i + 1) / yaws.length) : undefined });
         return canvas;
       },
       signal,

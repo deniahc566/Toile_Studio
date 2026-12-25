@@ -18,10 +18,12 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
  * bytes; most of it the engine's .wasm); then for trace a new piece and round a corner of v2
  * ticket 30, merged with ticket 19 (3 092 251 bytes; nearly all of it the engine's .wasm); then
  * for sizes for your own pattern (v2 ticket 33: the steps of each point through every edit, the
- * nest view and the Sizes panel; 3 130 532 bytes, about 30 000 of them the engine's .wasm). About
- * 14 000 bytes are left for small changes.
+ * nest view and the Sizes panel; 3 137 464 bytes, about 30 000 of them the engine's .wasm); then
+ * for the final pictures of v2 ticket 32 (about 26 000 bytes more; most of it their draws and the
+ * finer cloth in the engine's .wasm: the service worker keeps every file, so loading a part later
+ * does not help). About 15 000 bytes are left for small changes.
  */
-const LIMIT = 3_145_000;
+const LIMIT = 3_179_000;
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const worker = readFileSync(`${dist}sw.js`, 'utf8');

@@ -35,6 +35,9 @@ OUT = REPO / "crates" / "avatar" / "assets" / "person"
 # joints).
 BODY = 13380
 
+# The passes of smoothing at the top of the shin (`fair`).
+SHIN_SMOOTHING = 12
+
 # ---- The two people --------------------------------------------------------------------------
 
 def both_sides(name, value):
@@ -704,6 +707,20 @@ def smooth_values(values, faces, times):
     return values
 
 
+def fair(points, faces, weight, times):
+    """Smooths the places with `weight` above 0 without shrinking them (Taubin: a step toward the
+    neighbours' middle, then a slightly longer step back)."""
+    a = np.concatenate([faces[:, k] for k in range(4)] + [faces[:, (k + 1) % 4] for k in range(4)])
+    b = np.concatenate([faces[:, (k + 1) % 4] for k in range(4)] + [faces[:, k] for k in range(4)])
+    count = np.bincount(a, minlength=len(points))
+    for _ in range(times):
+        for step in (0.6, -0.62):
+            total = np.stack([np.bincount(a, points[b, k], len(points)) for k in range(3)], 1)
+            to = np.where(count[:, None] > 0, total / np.maximum(count, 1)[:, None], points)
+            points = points + (step * weight)[:, None] * (to - points)
+    return points
+
+
 def normals_of(p, tris):
     n = np.zeros_like(p)
     f = np.cross(p[tris[:, 1]] - p[tris[:, 0]], p[tris[:, 2]] - p[tris[:, 0]])
@@ -1154,6 +1171,11 @@ def person(base, kind, spec, out):
     ]
     assert all(a < b for a, b in zip(landmarks, landmarks[1:])), landmarks
 
+    # The source has a corner at the top of the shin, under the knee (8 mm between two rings of
+    # vertices), which shows in the outline of the leg.
+    y = body[:, 1]
+    shin = smoothstep(knee[1] - 0.13, knee[1] - 0.08, y) * (1 - smoothstep(knee[1] + 0.01, knee[1] + 0.05, y))
+    body[:] = fair(body, quads[(quads < BODY).all(1)], shin * (arm < 0.1), SHIN_SMOOTHING)
     firm_layer(body, quads, smooth_values(arm, quads, 6), head, crotch, knee[1], neck_base)
     normals = normals_of(body, tris)
 

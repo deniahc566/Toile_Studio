@@ -3,31 +3,58 @@
 //! ghost mannequin, so designs on different mannequins look alike). No solver runs; the cloth of
 //! the view and its canvas do not change.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glam::DVec3;
 use toile_avatar::scene::split_normals;
 use toile_engine::{DesignId, PieceId};
 use toile_render::{MeshData, PieceMesh, Still, Surface, TrimSource, framing};
+use toile_sim::{ClothSetup, ClothState};
 use wasm_bindgen::prelude::*;
 
 use crate::drapes::Drape;
+use crate::look::Worn;
 use crate::mockup::{MARGIN, MockupRead, worn_of};
 use crate::trims::PieceGeometry;
 use crate::{Engine, ViewportCanvas};
 
 /// One piece of a drape, as a mesh of its own.
-struct Draped {
-    piece: PieceId,
-    positions: Vec<[f32; 3]>,
-    indices: Vec<u32>,
+pub(crate) struct Draped {
+    pub(crate) piece: PieceId,
+    pub(crate) positions: Vec<[f32; 3]>,
+    pub(crate) indices: Vec<u32>,
     pattern: Vec<[f32; 2]>,
     /// The mesh's edges on fold lines (v2 ticket 23).
     creases: Vec<[u32; 2]>,
+    /// The mesh's vertices on a sewn edge.
+    pub(crate) sewn: Vec<bool>,
 }
 
-fn draped_pieces(engine: &toile_engine::Engine, drape: &Drape) -> Vec<Draped> {
-    let setup = &drape.setup;
+#[cfg(test)]
+impl Draped {
+    /// A piece with no mesh yet.
+    pub(crate) fn empty(piece: PieceId) -> Draped {
+        Draped {
+            piece,
+            positions: Vec::new(),
+            indices: Vec::new(),
+            pattern: Vec::new(),
+            creases: Vec::new(),
+            sewn: Vec::new(),
+        }
+    }
+}
+
+pub(crate) fn draped_pieces(
+    engine: &toile_engine::Engine,
+    setup: &ClothSetup,
+    state: &ClothState,
+) -> Vec<Draped> {
+    let sewn: HashSet<u32> = setup
+        .springs
+        .iter()
+        .flat_map(|s| s.slots().iter().copied())
+        .collect();
     setup
         .pieces
         .iter()
@@ -40,7 +67,7 @@ fn draped_pieces(engine: &toile_engine::Engine, drape: &Drape) -> Vec<Draped> {
                 positions: slots
                     .slots
                     .iter()
-                    .map(|&s| drape.state.positions[s as usize].to_array())
+                    .map(|&s| state.positions[s as usize].to_array())
                     .collect(),
                 indices: setup.triangles[range]
                     .iter()
@@ -52,19 +79,106 @@ fn draped_pieces(engine: &toile_engine::Engine, drape: &Drape) -> Vec<Draped> {
                     .map(|&s| setup.pattern[s as usize])
                     .collect(),
                 creases: crate::export::local_creases(setup, &local),
+                sewn: slots.slots.iter().map(|s| sewn.contains(s)).collect(),
             }
         })
         .collect()
 }
 
 /// What the renderer draws of a [`Draped`] piece besides its shape.
-struct Drawn {
+pub(crate) struct Drawn {
     /// The piece's positions and triangles, with the fold's vertices once for each side.
-    positions: Vec<[f32; 3]>,
-    indices: Vec<u32>,
-    normals: Vec<[f32; 3]>,
-    uvs: Vec<[f32; 4]>,
-    surface: Surface,
+    pub(crate) positions: Vec<[f32; 3]>,
+    pub(crate) indices: Vec<u32>,
+    pub(crate) normals: Vec<[f32; 3]>,
+    pub(crate) uvs: Vec<[f32; 4]>,
+    pub(crate) surface: Surface,
+}
+
+/// The pieces as the renderer draws them, in the look of `worn` (else each piece's own).
+pub(crate) fn drawn_pieces(
+    core: &toile_engine::Engine,
+    pieces: &[Draped],
+    worn: &[Worn],
+) -> Vec<Drawn> {
+    pieces
+        .iter()
+        .map(|draped| {
+            let split = split_normals(&draped.positions, &draped.indices, &draped.creases);
+            let mut positions = draped.positions.clone();
+            let mut uvs = core.piece(draped.piece).map_or_else(Vec::new, |piece| {
+                crate::look::piece_uvs(piece, draped.pattern.iter().copied())
+            });
+            split.extend(&mut positions);
+            split.extend(&mut uvs);
+            let entry = worn.iter().find(|w| w.piece == draped.piece);
+            let surface = crate::look::worn_surface(core, draped.piece, entry);
+            Drawn {
+                positions,
+                indices: split.indices,
+                normals: split.normals,
+                uvs,
+                surface,
+            }
+        })
+        .collect()
+}
+
+impl ViewportCanvas {
+    /// Puts a drape's pieces and the trims on them in place of the view's placed pieces, until the
+    /// view draws again ([`Self::drop_drape`]).
+    pub(crate) fn show_drape(
+        &mut self,
+        core: &toile_engine::Engine,
+        pieces: &[Draped],
+        drawn: &[Drawn],
+    ) {
+        let meshes: Vec<PieceMesh<'_>> = drawn
+            .iter()
+            .map(|drawn| PieceMesh {
+                mesh: MeshData {
+                    positions: &drawn.positions,
+                    normals: &drawn.normals,
+                    indices: &drawn.indices,
+                },
+                uvs: &drawn.uvs,
+                selected: false,
+                surface: &drawn.surface,
+            })
+            .collect();
+        self.renderer
+            .set_pieces(&self.gpu.device, &self.gpu.queue, &meshes, &self.palette);
+        let geometry: BTreeMap<PieceId, PieceGeometry> = pieces
+            .iter()
+            .enumerate()
+            .map(|(index, draped)| {
+                let flip = core
+                    .piece(draped.piece)
+                    .and_then(|p| p.placement())
+                    .is_some_and(|p| p.flip);
+                let geometry = PieceGeometry {
+                    source: TrimSource::Piece(index),
+                    pattern: draped.pattern.clone(),
+                    triangles: draped
+                        .indices
+                        .chunks_exact(3)
+                        .map(|t| [t[0], t[1], t[2]])
+                        .collect(),
+                    flip,
+                };
+                (draped.piece, geometry)
+            })
+            .collect();
+        self.renderer
+            .set_trims(&self.gpu.device, &crate::trims::batches(core, &geometry));
+    }
+
+    /// The view's pieces and trims are made again before it draws.
+    pub(crate) fn drop_drape(&mut self) {
+        self.placed.invalidate();
+        self.trim_key = None;
+        self.studio_shown = None;
+    }
 }
 
 /// True if the drape still shows the design: its pieces are pieces of the design, and every piece
@@ -153,74 +267,17 @@ impl ViewportCanvas {
         let worn = colorway.map(worn_of).unwrap_or_default();
         // The frame's state first (the avatar, the images): the pieces below replace its pieces.
         self.update_scene();
-        let core = engine.core.borrow();
-        let drapes = engine.drapes.borrow();
-        let drape = drapes
-            .get(&DesignId(design as u64))
-            .ok_or_else(|| JsError::new("The design has no drape."))?;
-        let core = core.sized();
-        let pieces = draped_pieces(core, drape);
-        let drawn: Vec<Drawn> = pieces
-            .iter()
-            .map(|draped| {
-                let split = split_normals(&draped.positions, &draped.indices, &draped.creases);
-                let mut positions = draped.positions.clone();
-                let mut uvs = core.piece(draped.piece).map_or_else(Vec::new, |piece| {
-                    crate::look::piece_uvs(piece, draped.pattern.iter().copied())
-                });
-                split.extend(&mut positions);
-                split.extend(&mut uvs);
-                let entry = worn.iter().find(|w| w.piece == draped.piece);
-                let surface = crate::look::worn_surface(core, draped.piece, entry);
-                Drawn {
-                    positions,
-                    indices: split.indices,
-                    normals: split.normals,
-                    uvs,
-                    surface,
-                }
-            })
-            .collect();
-        let meshes: Vec<PieceMesh<'_>> = pieces
-            .iter()
-            .zip(&drawn)
-            .map(|(_, drawn)| PieceMesh {
-                mesh: MeshData {
-                    positions: &drawn.positions,
-                    normals: &drawn.normals,
-                    indices: &drawn.indices,
-                },
-                uvs: &drawn.uvs,
-                selected: false,
-                surface: &drawn.surface,
-            })
-            .collect();
-        self.renderer
-            .set_pieces(&self.gpu.device, &self.gpu.queue, &meshes, &self.palette);
-        let geometry: BTreeMap<PieceId, PieceGeometry> = pieces
-            .iter()
-            .enumerate()
-            .map(|(index, draped)| {
-                let flip = core
-                    .piece(draped.piece)
-                    .and_then(|p| p.placement())
-                    .is_some_and(|p| p.flip);
-                let geometry = PieceGeometry {
-                    source: TrimSource::Piece(index),
-                    pattern: draped.pattern.clone(),
-                    triangles: draped
-                        .indices
-                        .chunks_exact(3)
-                        .map(|t| [t[0], t[1], t[2]])
-                        .collect(),
-                    flip,
-                };
-                (draped.piece, geometry)
-            })
-            .collect();
-        self.renderer
-            .set_trims(&self.gpu.device, &crate::trims::batches(core, &geometry));
-        drop((core, drapes));
+        {
+            let core = engine.core.borrow();
+            let drapes = engine.drapes.borrow();
+            let drape = drapes
+                .get(&DesignId(design as u64))
+                .ok_or_else(|| JsError::new("The design has no drape."))?;
+            let core = core.sized();
+            let pieces = draped_pieces(core, &drape.setup, &drape.state);
+            let drawn = drawn_pieces(core, &pieces, &worn);
+            self.show_drape(core, &pieces, &drawn);
+        }
         let read = self.record_still(
             &camera,
             &Still {
@@ -230,9 +287,7 @@ impl ViewportCanvas {
                 background: background.and_then(|c| c.try_into().ok()),
             },
         );
-        // The view's pieces and trims are made again before it draws.
-        self.placed.invalidate();
-        self.trim_key = None;
+        self.drop_drape();
         Ok(read)
     }
 }

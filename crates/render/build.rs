@@ -9,6 +9,13 @@ fn main() {
         "fit_map.wgsl",
         "viewport.wgsl",
         "person.wgsl",
+        "viewport_live.wgsl",
+        "person_live.wgsl",
+        "studio.wgsl",
+        "viewport_studio.wgsl",
+        "person_studio.wgsl",
+        "person_depth.wgsl",
+        "studio_resolve.wgsl",
     ] {
         println!("cargo::rerun-if-changed=src/{name}");
         let source = std::fs::read_to_string(format!("src/{name}")).expect(name);

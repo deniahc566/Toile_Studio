@@ -16,6 +16,8 @@ const REFERENCES = new URL('./references/', import.meta.url);
 const VIEWS = ['front', 'back', 'side'];
 /** The side of a reference picture, px. */
 const SMALL = 64;
+/** How far a front-lit color of a final picture may be from the chosen one, of 255. */
+const COLOR_WITHIN = 15;
 
 /** The color of the chest in 64 × 64 averages: the middle of the picture, a third from the top. */
 function chest(average) {
@@ -195,11 +197,13 @@ export async function mockupChecks(h) {
 
     const dialog = await openExport(page, 'Export mockup images', 'Export mockup images');
     for (const [group, name] of [['Avatar', 'On the avatar'], ['Background', 'White'], ['Size', '2048 px'], ['Colorways', 'All colorways (2)']]) {
-      const radio = dialog.getByRole('group', { name: group }).getByRole('radio', { name });
+      const radio = dialog.getByRole('group', { name: group }).getByRole('radio', { name, exact: true });
       assert.equal(await radio.getAttribute('aria-checked'), 'true', `${group}: ${name} is the default`);
     }
     await axe(page, 'the mockup dialog');
     await shot(page, 'mockup-dialog');
+    // The references are quick pictures; the final ones have their own check (v2 ticket 32).
+    await dialog.getByRole('radio', { name: 'Quick' }).click();
     let start = Date.now();
     await dialog.getByRole('button', { name: 'Make images' }).click();
     await dialog.getByText('6 images are ready.').waitFor({ timeout: 300_000 });
@@ -308,6 +312,7 @@ export async function mockupChecks(h) {
     const dialog = await openExport(page, 'Export mockup images', 'Export mockup images');
     assert.deepEqual(await targetProblems(page, '[role="dialog"]'), [], 'the options');
     await dialog.getByRole('radio', { name: '1024 px' }).click();
+    await dialog.getByRole('radio', { name: 'Quick' }).click();
     await dialog.getByRole('button', { name: 'Make images' }).click();
     await dialog.getByText('3 images are ready.').waitFor({ timeout: 300_000 });
     assert.deepEqual(await targetProblems(page, '[role="dialog"]'), [], 'the result');
@@ -324,6 +329,77 @@ export async function mockupChecks(h) {
       assert.deepEqual(views[VIEWS[i]].corner, [255, 255, 255, 255]);
     }
     await compare(page, views, 'WebGL2');
+    await context.close();
+  });
+
+  await check('Final pictures (v2 ticket 32): the default for images, with a light to choose; a finer cloth that Cancel stops; front, back and side in a studio with a shaded backdrop; the view and the cloth do not change; axe', async () => {
+    const opened = await openApp({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const { context, page, problems } = opened;
+    await openTShirt(opened);
+    const view = () => page.locator(CANVAS_3D).screenshot();
+    const before = await view();
+    const builds = (await page.evaluate(() => window.__toileSimulation.info())).builds;
+    // A quarter of the samples (64): the color, the white and the shade are the same, a little
+    // grainier.
+    await page.evaluate(() => (window.__toileFinalSamples = 16));
+
+    const dialog = await openExport(page, 'Export mockup images', 'Export mockup images');
+    for (const [group, name] of [['Quality', 'Final'], ['Light', 'Soft box']]) {
+      const radio = dialog.getByRole('group', { name: group }).getByRole('radio', { name, exact: true });
+      assert.equal(await radio.getAttribute('aria-checked'), 'true', `${group}: ${name} is the default`);
+    }
+    const finer = dialog.getByRole('switch', { name: 'Finer cloth (takes longer)' });
+    assert.equal(await finer.getAttribute('aria-checked'), 'true');
+    await axe(page, 'the dialog of final pictures');
+    await shot(page, 'final-dialog');
+    await dialog.getByRole('radio', { name: '1024 px' }).click();
+
+    // The finer cloth, stopped while it settles.
+    await dialog.getByRole('button', { name: 'Make images' }).click();
+    await dialog.getByText('Toile makes the cloth finer and lets it settle.').waitFor({ timeout: 120_000 });
+    // No time is given while the cloth settles: how long it takes is not known.
+    await dialog.getByText('Keep this page open until it is done.').waitFor();
+    assert.equal(await dialog.getByText(/^About \d+ (s|min) left$/).count(), 0);
+    await shot(page, 'final-finer');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.getByRole('button', { name: 'Make images' }).waitFor({ timeout: 60_000 });
+
+    // Without it: the studio, on white (the default) and on the shaded white.
+    await finer.click();
+    for (const background of ['White', 'Shaded white']) {
+      if (background !== 'White') {
+        await dialog.getByRole('button', { name: 'Change options' }).click();
+        await dialog.getByRole('radio', { name: background }).click();
+      }
+      const start = Date.now();
+      await dialog.getByRole('button', { name: 'Make images' }).click();
+      await dialog.getByText('3 images are ready.').waitFor({ timeout: 900_000 });
+      console.log(`      3 final images of 1024 px in ${((Date.now() - start) / 1000).toFixed(1)} s (SwiftShader)`);
+      await axe(page, 'the final pictures');
+      for (const file of unzip(await downloaded(page, dialog, 'Download zip'))) {
+        if (screenshots) await writeFile(`${screenshots}/final-${background === 'White' ? '' : 'shaded-'}${file.name}`, file.bytes);
+        const found = await facts(page, file.bytes);
+        assert.deepEqual([found.width, found.height, found.corner[3]], [1024, 1024, 255]);
+        const beside = found.average[(8 * SMALL + 20) * 4];
+        if (background === 'White') {
+          // Shops ask for a background of 255.
+          assert.deepEqual([...found.corner, beside], [255, 255, 255, 255, 255], 'a white background');
+        } else {
+          assert.ok(found.corner[0] < beside - 6 && found.corner[0] > 180, `a shaded backdrop: ${found.corner[0]} in the corner, ${beside} beside the head`);
+        }
+        if (background === 'White' && /Front/.test(file.name)) {
+          // The T-shirt's jersey is #a7adb5: the soft box shows the color that was chosen.
+          const seen = chest(found.average);
+          console.log(`      the chest is ${seen} for the chosen 167,173,181`);
+          assert.ok([167, 173, 181].every((c, i) => Math.abs(seen[i] - c) <= COLOR_WITHIN), `the color holds: ${seen}`);
+        }
+      }
+    }
+    await dialog.getByRole('button', { name: 'Close' }).first().click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.ok(before.equals(await view()), 'the view did not change');
+    assert.equal((await page.evaluate(() => window.__toileSimulation.info())).builds, builds);
+    assert.deepEqual(problems, []);
     await context.close();
   });
 }
