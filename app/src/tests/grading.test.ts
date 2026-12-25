@@ -8,6 +8,7 @@ import { EngineStore } from '../engine.svelte.js';
 import GradingPanel from './GradingPanelHarness.svelte';
 import { evenSteps, gradingUi, nextSizeName, rowStep } from '../grade/grading.svelte.js';
 import { PatternView } from '../pattern/pattern-view.svelte.js';
+import { patternDxf } from '../pattern-dxf/export.js';
 import { exportSizes } from '../pattern-export.js';
 import SeamsPanel from '../SeamsPanel.svelte';
 import { Seams } from '../seams.svelte.js';
@@ -67,6 +68,21 @@ describe('the steps of the sizes', () => {
     expect(exportSizes({ grading: { sizes: ['36', '38'] }, designs: [] }, charts)).toEqual(['36', '38']);
     expect(exportSizes({ designs: design }, charts)).toEqual(['S', 'M']);
     expect(exportSizes({ designs: [] }, charts)).toEqual([]);
+  });
+});
+
+describe('the DXF of a graded pattern', () => {
+  it('has a block for each size of the table', async () => {
+    const core = openNodeEngine();
+    const engine = new EngineStore();
+    await engine.load(async () => core);
+    engine.dispatch({ type: 'newProject', name: 'Untitled' });
+    engine.dispatch({ type: 'addPiece', name: 'Piece', points: square });
+    engine.dispatch({ type: 'setSizes', sizes: [{ name: '36' }, { name: '38' }], base: 0 });
+    const project = engine.snapshot!.project!;
+    const text = patternDxf(core, project, { flavor: 'aama', allSizes: true }, exportSizes(project, []));
+    const blocks = [...text.matchAll(/\r\nBLOCK\r\n8\r\n0\r\n2\r\n([^\r]+)\r\n/g)].map((match) => match[1]);
+    expect(blocks).toEqual(['PIECE_1_36', 'PIECE_1_38']);
   });
 });
 

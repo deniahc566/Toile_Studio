@@ -1,6 +1,6 @@
 // Browser checks of v2 ticket 33 (sizes for your own pattern), run by browser-test.mjs with its
 // helpers: the T-shirt graded by hand (nest, two sizes on the avatar), and a drawn piece in
-// Vietnamese at iPad size (a step typed and dragged by touch, the seam list, the export).
+// Vietnamese at iPad size (a step typed, a step dragged, the export).
 import assert from 'node:assert/strict';
 import { chooseSetting, showInspector } from './browser-test-window.mjs';
 
@@ -105,7 +105,7 @@ export async function gradingChecks(h) {
     }
   });
 
-  await check('v2 ticket 33: a drawn piece in Vietnamese at iPad size: add sizes, a step typed, a step dragged by touch, undo, the PDF dialog takes the sizes, axe', async () => {
+  await check('v2 ticket 33: a drawn piece in Vietnamese at iPad size: add sizes, a step typed with a touch selection, a step dragged, undo, the PDF dialog takes the sizes, axe', async () => {
     const { context, page, problems } = await openPlain(undefined, { viewport: { width: 1180, height: 820 }, deviceScaleFactor: 1, hasTouch: true });
     try {
       await page.keyboard.press('ControlOrMeta+n');
