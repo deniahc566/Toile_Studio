@@ -453,6 +453,9 @@ fn weave_at(kind: u32, p: vec2<f32>, twill: f32) -> vec2<f32> {
     }
 }
 
+// How much darker a cloth is on a fold line: the contact shadow of its layers.
+const FOLD_SHADE: f32 = 0.35;
+
 // A cloth fragment lit: the fabric's color with its structure, or `image_color` over it (a
 // print's or a logo's color, its alpha how much).
 fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
@@ -525,7 +528,10 @@ fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
     // Selection: the selection color at the silhouette, a light tint elsewhere.
     let edge = pow(1.0 - abs(dot(n0, to_eye)), 2.0);
     color = mix(color, cloth.highlight.rgb, cloth.highlight.a * (0.18 + 0.82 * edge));
-    return color * (1.0 - inside);
+    // The shade along a fold line (v2 ticket 24): `other.w` is 1 at its vertices and 0 one
+    // triangle away, and everywhere on a cloth without folds.
+    let crease = clamp(in.other.w, 0.0, 1.0);
+    return color * (1.0 - inside) * (1.0 - FOLD_SHADE * crease * crease);
 }
 
 fn image_coordinates(uv: vec4<f32>) -> vec2<f32> {
