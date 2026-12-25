@@ -7,7 +7,7 @@
   "sources": {},
   "measurements": ["height", "waist", "hip", "thigh", "crotchHeight"],
   "options": [
-    {"name": "negativeEase", "min": 0, "max": 20, "default": 10}
+    {"name": "negativeEase", "min": 0, "max": 20, "default": 10, "unit": "%"}
   ],
   "values": [
     {"name": "reductionRatio", "value": "negativeEase / 100", "source": {"ref": "assumed", "note": "the share that the pattern is narrower than the body"}},

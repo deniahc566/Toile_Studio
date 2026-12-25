@@ -140,8 +140,10 @@ pub struct TechPackElastic {
 #[serde(rename_all = "camelCase")]
 pub struct TechPackOption {
     pub name: String,
-    /// A number option, cm.
+    /// A number option, in `unit`.
     pub number: Option<f64>,
+    /// "cm" or "%".
+    pub unit: &'static str,
     /// A choice option.
     pub choice: Option<String>,
 }
@@ -530,9 +532,14 @@ fn options(drafted: &Drafted) -> Vec<TechPackOption> {
                 ResolvedOptionKind::Number { value, .. } => (Some(*value), None),
                 ResolvedOptionKind::Choice { value, .. } => (None, Some(value.clone())),
             };
+            let unit = match o.kind {
+                ResolvedOptionKind::Number { unit, .. } => unit,
+                ResolvedOptionKind::Choice { .. } => "cm",
+            };
             TechPackOption {
                 name: o.name.clone(),
                 number,
+                unit,
                 choice,
             }
         })

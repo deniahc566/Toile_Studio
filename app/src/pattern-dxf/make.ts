@@ -7,7 +7,7 @@
 // takes its names, sizes and counts from, so they are English in every language of the app.
 
 import type { Pattern, PatternPiece, PatternVariant } from '../generated/toile_web.js';
-import { addOnLine, mirrorFirst, points, turnAndCurvePoints, type Point } from './geometry.js';
+import { addOnLine, halfWay, mirrorFirst, points, turnAndCurvePoints, type Point } from './geometry.js';
 import { asciiText, blockName } from './text.js';
 
 export type DxfFlavor = 'aama' | 'astm';
@@ -153,8 +153,8 @@ function shapeOf(v: PatternVariant): Shape {
     buttons: v.buttons.map(([x, y, diameter]) => ({ at: [x, -y], diameter })),
     // At the middle of the edge; the program's own length in cm.
     elastics: (v.elastics ?? []).map((elastic) => {
-      const line = points(elastic.points, false);
-      return { at: [...line[Math.floor(line.length / 2)]] as Point, text: `ELASTIC ${Math.round(elastic.ratio * 100)}%, CUT ${(elastic.length / 10).toFixed(1)} CM` };
+      const middle = halfWay(elastic.points);
+      return { at: [middle.x, -middle.y] as Point, text: `ELASTIC ${Math.round(elastic.ratio * 100)}%, CUT ${(elastic.length / 10).toFixed(1)} CM` };
     }),
   };
 }

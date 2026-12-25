@@ -22,11 +22,6 @@ export function designPicture(template: string | null): GarmentKind {
   return template === 'shift-dress' ? 'dress' : 'bodice';
 }
 
-/** The unit of a number option: centimeters, or percent for the negative ease (v2 ticket 37). */
-export function optionUnit(name: string): 'cm' | '%' {
-  return name === 'negativeEase' ? '%' : 'cm';
-}
-
 /** The name of a template in the language of the user ("T-shirt"). */
 export function templateName(id: string): string {
   return templateText(`template.${id}`);

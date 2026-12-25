@@ -250,6 +250,7 @@ pub const KEYS: &[&str] = &[
     "error.allowanceOnFold",
     "error.elasticNotValid",
     "error.elasticOnFold",
+    "error.stretchLimitNotValid",
     "error.fabricNotFound",
     "error.presetNotFound",
     "error.colorNotValid",
@@ -397,6 +398,13 @@ impl CommandError {
             }
             Self::ColorNotValid => Message::new("error.colorNotValid"),
             Self::QuiltNotValid => Message::new("error.quiltNotValid"),
+            Self::FabricValueNotValid(value @ crate::fabric::FabricValue::StretchLimit) => {
+                // 0 is also valid: no limit.
+                let (min, max) = value.range();
+                Message::new("error.stretchLimitNotValid")
+                    .number("min", min)
+                    .number("max", max)
+            }
             Self::FabricValueNotValid(value) => {
                 let (min, max) = value.range();
                 Message::new("error.fabricValueNotValid")

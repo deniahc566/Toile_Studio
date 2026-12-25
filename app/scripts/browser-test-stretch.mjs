@@ -74,6 +74,7 @@ export async function stretchChecks(h) {
     await dialog.waitFor();
     // No finer cloth for a stretch knit: it bunches.
     assert.equal(await dialog.getByText('Finer cloth (takes longer)').count(), 0);
+    await dialog.getByText(/No finer cloth for a stretch knit/).waitFor();
     await dialog.getByRole('radio', { name: '1024 px' }).click();
     await dialog.getByRole('button', { name: 'Make images' }).click();
     await dialog.getByText('3 images are ready.').waitFor({ timeout: 900_000 });

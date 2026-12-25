@@ -135,7 +135,7 @@ export interface TechPack {
   name: string;
   template: string;
   details: string[];
-  options: { name: string; number: number | null; choice: string | null }[];
+  options: { name: string; number: number | null; unit: "cm" | "%"; choice: string | null }[];
   /** The columns of the chart: the sizes, and null for a person's measurements. */
   sizes: (string | null)[];
   /** The column of the design's own size. */

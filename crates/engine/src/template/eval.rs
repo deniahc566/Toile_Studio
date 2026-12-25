@@ -59,6 +59,8 @@ pub enum ResolvedOptionKind {
         max: f64,
         default: f64,
         step: f64,
+        /// "cm", or "%" for a share (v2 ticket 37).
+        unit: &'static str,
     },
 }
 
@@ -538,6 +540,7 @@ impl Template {
                 max,
                 default,
                 step,
+                percent,
             } => {
                 let min = state.eval(min, &format!("{at}.min"))?;
                 let max = state.eval(max, &format!("{at}.max"))?;
@@ -577,6 +580,7 @@ impl Template {
                             max,
                             default,
                             step: *step,
+                            unit: if *percent { "%" } else { "cm" },
                         },
                         set: given.is_some(),
                     },

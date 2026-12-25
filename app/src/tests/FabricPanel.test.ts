@@ -161,6 +161,21 @@ describe('FabricPanel (ticket 18)', () => {
     expect(screen.queryByText(note)).toBeNull();
   });
 
+  it('a stretch limit on a library knit without one is an edit of its values (v2 ticket 37)', async () => {
+    const { engine, editor } = await setup();
+    const note = /These are not the library values for Cotton jersey now/;
+    engine.dispatch({ type: 'addFabric', preset: 'cotton-jersey', name: 'Cotton jersey', pieces: [1] });
+    editor.select([1]);
+    flushSync();
+    expect(screen.queryByText(note)).toBeNull();
+    // The field says what 0 is.
+    expect(screen.getByText(/^0: no limit/)).toBeTruthy();
+    const fabric = project(engine).fabrics[0];
+    engine.dispatch({ type: 'editFabric', fabric: fabric.id, name: fabric.name, color: fabric.color, properties: { ...fabric.properties, stretchLimit: 50 } });
+    flushSync();
+    expect(screen.getByText(note)).toBeTruthy();
+  });
+
   it('keeps the quilt controls, and the focus on them, after a change (v2 ticket 36)', async () => {
     const { engine, editor, user } = await setup();
     engine.dispatch({ type: 'addFabric', preset: 'quilted', name: 'Quilted', pieces: [1] });

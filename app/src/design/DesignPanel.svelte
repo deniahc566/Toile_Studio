@@ -82,7 +82,7 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
           {:else}
             <NumberField
               aria-label={label}
-              unit="cm"
+              unit={option.unit}
               min={option.min}
               max={option.max}
               step={option.step}
@@ -109,7 +109,7 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
           <Prop {label}>
             <NumberField
               aria-label={label}
-              unit="cm"
+              unit={option.unit}
               min={option.min}
               max={option.max}
               step={option.step}

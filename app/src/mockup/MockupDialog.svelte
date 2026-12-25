@@ -46,7 +46,14 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   let light = $state<LightSetup>('softbox');
   let fineCloth = $state(true);
   // Not with a stretch knit (v2 ticket 37): a tight garment with a finer mesh does not come to rest, and it bunches.
-  const stretchKnit = $derived((engine.snapshot?.project?.fabrics ?? []).some((f) => (f.properties.stretchLimit ?? 0) > 0));
+  // Only the fabrics of the pieces in the pictures: the shown design's, or all without one.
+  const stretchKnit = $derived.by(() => {
+    const project = engine.snapshot?.project;
+    if (!project) return false;
+    const shown = project.designs.find((d) => d.shown);
+    const worn = new Set(project.pieces.filter((p) => !shown || shown.pieces.includes(p.id)).map((p) => p.fabric));
+    return project.fabrics.some((f) => worn.has(f.id) && (f.properties.stretchLimit ?? 0) > 0);
+  });
   // The canvas is not reactive: its status is, and says when there is one.
   const supported = $derived.by(() => {
     void viewport.status;
@@ -302,7 +309,9 @@ the work, so the files are not saved by themselves. This code loads when a menu 
             />
           </div>
           {#if quality === 'final'}
-            {#if !stretchKnit}
+            {#if stretchKnit}
+              <p class="status">{t('mockup.noFineCloth')}</p>
+            {:else}
               <Toggle label={t('mockup.fineCloth')} bind:checked={fineCloth} />
             {/if}
             <div class="field">

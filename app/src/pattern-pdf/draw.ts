@@ -4,6 +4,7 @@
 import type { MessageValues } from '@toile/ui';
 import { num, type MessageKey } from '../i18n/i18n.svelte.js';
 import type { Pattern, PatternPiece, PatternVariant } from '../generated/toile_web.js';
+import { halfWay } from '../pattern-dxf/geometry.js';
 import { foldDegrees } from '../pattern/fold-degrees.js';
 import { Content } from './content.js';
 import type { PdfFont } from './font.js';
@@ -62,18 +63,6 @@ export function cutLabel(job: Job, piece: PatternPiece): string {
 /** The words on a fold line: its angle and the side it folds toward. */
 export function foldWords(job: Job, angle: number): string {
   return job.tr(angle > 0 ? 'pdf.foldRight' : 'pdf.foldWrong', { angle: foldDegrees(angle) });
-}
-
-/** The point half way along a polyline and the direction of the line there, degrees. */
-function halfWay(points: ArrayLike<number>): { x: number; y: number; angle: number } {
-  const lengths: number[] = [];
-  for (let i = 0; i + 3 < points.length; i += 2) lengths.push(Math.hypot(points[i + 2] - points[i], points[i + 3] - points[i + 1]));
-  let left = lengths.reduce((sum, length) => sum + length, 0) / 2;
-  let i = 0;
-  while (i < lengths.length - 1 && left > lengths[i]) left -= lengths[i++];
-  const [x0, y0, x1, y1] = [points[2 * i], points[2 * i + 1], points[2 * i + 2], points[2 * i + 3]];
-  const t = lengths[i] > 0 ? left / lengths[i] : 0;
-  return { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, angle: (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI };
 }
 
 /** The words of a fold along its line, just above it, reading left to right (or bottom to top). */

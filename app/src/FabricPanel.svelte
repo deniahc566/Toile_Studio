@@ -80,7 +80,7 @@ puts it on the pieces (one undo step).
   const longEdge = $derived(edgeLimit != null && pieces.some((piece) => piece.meshEdgeLength > edgeLimit));
   const source = $derived(fabric?.preset ? library().find((p) => p.key === fabric.preset) : common === null ? defaultPreset : undefined);
   /** A project fabric whose values are not its preset's now (ticket 64): edited, or the library changed after it was added. */
-  const notLibraryValues = $derived(fabric != null && source != null && !sameProperties(source.properties, fabric.properties));
+  const notLibraryValues = $derived(fabric != null && source != null && !sameProperties({ stretchLimit: 0, ...source.properties }, fabric.properties));
 
   const fabricItems = $derived([
     { value: 'default', label: t('fabric.defaultNamed', { name: defaultPreset ? presetName(defaultPreset.key) : t('fabric.library') }) },
@@ -277,6 +277,7 @@ puts it on the pieces (one undo step).
             bind:value={() => current.properties.stretchLimit ?? 0, (stretchLimit) => edit(current, { properties: { stretchLimit } })}
           />
         </Prop>
+        <p class="note">{t('fabric.stretchLimitNote')}</p>
         <Prop label={t('fabric.bending')} pair>
           <NumberField
             aria-label={t('fabric.bendingWarp')}

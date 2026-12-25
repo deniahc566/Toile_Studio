@@ -302,6 +302,8 @@ pub enum OptionKind {
         default: Quantity,
         /// The step of the field, cm.
         step: f64,
+        /// A share in % (the file's `"unit": "%"`), not a length in cm (v2 ticket 37).
+        percent: bool,
     },
 }
 
@@ -846,12 +848,18 @@ impl Builder<'_> {
                         .filter(|s| *s > 0.0)
                         .ok_or_else(|| format_error(format!("{at}.step"), "a number above 0"))?,
                 };
-                fields.no_other(&["name", "min", "max", "default", "step", "handle"])?;
+                let percent = match fields.optional("unit").map(|u| u.as_str()) {
+                    None => false,
+                    Some(Some("%")) => true,
+                    Some(_) => return Err(format_error(format!("{at}.unit"), "\"%\"")),
+                };
+                fields.no_other(&["name", "min", "max", "default", "step", "handle", "unit"])?;
                 OptionKind::Number {
                     min,
                     max,
                     default,
                     step,
+                    percent,
                 }
             };
             out.push(TemplateOption { name, kind });

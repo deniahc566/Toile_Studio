@@ -1754,3 +1754,26 @@ fn each_new_detail_is_applied_changed_and_removed_in_one_undo_step_each() {
     // T-shirt and shirt: the chest pocket.
     assert_eq!(seen, 14);
 }
+
+#[test]
+fn a_number_option_says_its_unit() {
+    // v2 ticket 37: the negative ease of the leggings is a share, not a length. One source of
+    // the unit: the template.
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject { name: "P".into() })
+        .unwrap();
+    engine
+        .apply(Command::AddDesign {
+            template: "leggings".into(),
+            size: size("M"),
+            options: BTreeMap::new(),
+            names: names(),
+        })
+        .unwrap();
+    let snapshot = engine.snapshot();
+    let option = &design(&snapshot).options[0];
+    assert_eq!(option.name, "negativeEase");
+    let wire = serde_json::to_value(option).unwrap();
+    assert_eq!(wire["unit"], "%", "{wire}");
+}

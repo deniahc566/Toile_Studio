@@ -99,21 +99,28 @@ describe('the names of "How it is drafted" (v2 ticket 14)', () => {
     let notes = 0;
     for (const template of designTemplates()) {
       const engine = await openDesign(template.id);
-      for (const attach of design(engine).attach) {
-        for (const detail of attach.offered) {
-          engine.dispatch(setDetail(design(engine), attach.kind, detail));
-          for (const { source } of drafting(engine).steps) {
-            if (!source?.note) continue;
-            setLocale('vi', null);
-            expect(noteText(source.note), source.note).not.toMatch(/(?<!\p{L})(the|a|an|at|on|of|and|with|than|is|option)(?!\p{L})|[a-z][A-Z]/u);
-            setLocale('en', null);
-            expect(noteText(source.note).normalize('NFD'), source.note).not.toMatch(/\p{Mn}|đ|[a-z][A-Z]|\b(Vn|Vc|Vm|Rv)\b/u);
-            notes += 1;
-          }
+      // As the template makes it (a template may have no attach point), then with each detail.
+      const changes = [null, ...design(engine).attach.flatMap((attach) => attach.offered.map((detail) => ({ kind: attach.kind, detail })))];
+      for (const change of changes) {
+        if (change) engine.dispatch(setDetail(design(engine), change.kind, change.detail));
+        for (const { source } of drafting(engine).steps) {
+          if (!source?.note) continue;
+          setLocale('vi', null);
+          expect(noteText(source.note), source.note).not.toMatch(/(?<!\p{L})(the|a|an|at|on|of|and|with|than|is|option)(?!\p{L})|[a-z][A-Z]/u);
+          setLocale('en', null);
+          expect(noteText(source.note).normalize('NFD'), source.note).not.toMatch(/\p{Mn}|đ|[a-z][A-Z]|\b(Vn|Vc|Vm|Rv)\b/u);
+          notes += 1;
         }
       }
     }
     expect(notes).toBeGreaterThan(100);
+  });
+
+  it('the negative ease of the leggings is a share: its step and field say %, not cm', async () => {
+    const engine = await openDesign('leggings');
+    const step = drafting(engine).steps.find((s) => s.id === 'option:negativeEase')!;
+    expect(stepValue(step)).toBe('10 %');
+    expect(design(engine).options[0]).toMatchObject({ name: 'negativeEase', unit: '%' });
   });
 
   it('a source that was read only in a search summary is not shown as checked', () => {
