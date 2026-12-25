@@ -253,6 +253,10 @@ impl Piece {
         self.points.insert(apex, positions[1]);
         self.points.insert(start, positions[0]);
         self.points.insert(end, positions[2]);
+        // The dart follows the outline in the other sizes (v2 ticket 33).
+        for point in [start, apex, end] {
+            self.clear_step(point);
+        }
         // A notch in the opening of the dart goes to the nearer end of the opening on the edge.
         for notch in &mut self.notches {
             if notch.segment() == start {

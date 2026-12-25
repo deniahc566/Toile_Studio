@@ -156,6 +156,8 @@ pub enum CommandError {
     PrincessPlace,
     /// A trace that gives no good piece (v2 ticket 30): the key of the reason.
     Trace(&'static str),
+    /// A size table or a step that cannot be (v2 ticket 33): the key of the reason.
+    Grade(&'static str),
     /// The sewn edges of two traced pieces differ by this much, mm.
     TraceDoesNotLie(f64),
     /// A trace that fails, with an inner line (its number on its piece) that ends this far from
@@ -291,6 +293,10 @@ pub const KEYS: &[&str] = &[
     "error.traceRing",
     "error.traceTooWide",
     "error.roundCorner",
+    "error.gradeTemplate",
+    "error.gradeNoSizes",
+    "error.gradeSizes",
+    "error.gradeName",
     "error.roundTooLarge",
     "error.designNotFound",
     "error.bodyNotFound",
@@ -442,7 +448,7 @@ impl CommandError {
             Self::PrincessNoDart => Message::new("error.princessNoDart"),
             Self::PrincessDarts => Message::new("error.princessDarts"),
             Self::PrincessPlace => Message::new("error.princessPlace"),
-            Self::Trace(key) => Message::new(key),
+            Self::Trace(key) | Self::Grade(key) => Message::new(key),
             Self::TraceDoesNotLie(mm) => Message::new("error.traceDoesNotLie")
                 .number("difference", (mm * 10.0).ceil() / 10.0),
             Self::TraceLineShort { line, gap } => Message::new("error.traceLineShort")

@@ -53,7 +53,13 @@ impl Engine {
                 if let Some(old) = gesture.base.designs.iter().find(|d| d.id == design.id) {
                     back |= design.detached != old.detached;
                     design.detached = old.detached;
+                    design.grading.clone_from(&old.grading);
                 }
+            }
+            // The sizes that it took with it go too (v2 ticket 33).
+            if back {
+                project.pieces.clone_from(&gesture.base.pieces);
+                self.resize();
             }
             return back;
         }
@@ -73,6 +79,7 @@ impl Engine {
             return false;
         }
         *project = gesture.base;
+        self.resize();
         true
     }
 
@@ -100,7 +107,8 @@ fn same(a: &Project, b: &Project) -> bool {
         && a.pieces
             .iter()
             .zip(&b.pieces)
-            .all(|(x, y)| Arc::ptr_eq(x, y) || x == y)
+            // The sizes that a drag took from a template do not count.
+            .all(|(x, y)| Arc::ptr_eq(x, y) || x == y || x.same_but_new_sizes(y))
         && a.same_decorations(b)
 }
 

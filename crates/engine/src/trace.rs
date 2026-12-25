@@ -1145,6 +1145,8 @@ impl Project {
         }
         piece.set_traced_from(names);
         self.trace_notches(shape, &mut piece, ids)?;
+        // In the sizes of its source (v2 ticket 33), before it is drawn aside.
+        piece.take_steps_of(&source);
         let right = source.full_path().bounds().max.x + APART;
         let shift = sub(
             Point::new(right, source.full_path().bounds().min.y),

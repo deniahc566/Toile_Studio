@@ -8,6 +8,7 @@ mod darts;
 mod drafted;
 mod edit;
 mod fold;
+mod grade;
 mod grain;
 mod join;
 mod lines;
@@ -20,6 +21,8 @@ mod spread;
 
 pub use allowance::Allowance;
 pub use cut::FoldedCut;
+#[cfg(test)]
+pub(crate) use cut::path_samples;
 pub(crate) use cut::{
     VERTEX_SNAP, crossing, distance_to_polyline, last_crossing, polygon_crosses_itself, rename,
 };
@@ -117,6 +120,13 @@ pub struct Piece {
     /// not follow them. Files of versions 1 to 20 do not have it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     traced_from: Vec<String>,
+    /// For each size of the garment's size table (v2 ticket 33, `grade.rs`): how far a point is
+    /// from its base place, mm. Files of versions 1 to 21 do not have them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    steps: BTreeMap<PointId, Vec<Point>>,
+    /// For each size, the correction of the two handles of the curve that starts at a point.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    bends: BTreeMap<PointId, Vec<[Point; 2]>>,
 }
 
 /// One segment of a closed outline: from the point `start` to the start point of the next
@@ -188,6 +198,8 @@ impl Piece {
             layer: 0,
             print: None,
             traced_from: Vec::new(),
+            steps: BTreeMap::new(),
+            bends: BTreeMap::new(),
         };
         for point in ordered {
             let point_id = ids.point();
@@ -225,6 +237,8 @@ impl Piece {
             layer: 0,
             print: None,
             traced_from: Vec::new(),
+            steps: BTreeMap::new(),
+            bends: BTreeMap::new(),
         };
         for &(from, segment) in outline {
             let start = ids.point();
@@ -391,6 +405,8 @@ impl Piece {
                 ));
             }
         }
+        self.check_loaded_steps()
+            .map_err(|error| format!("piece {id}: {error}"))?;
         self.check_loaded_allowance()
             .map_err(|error| format!("piece {id}: {error}"))?;
         self.check_loaded_marks()

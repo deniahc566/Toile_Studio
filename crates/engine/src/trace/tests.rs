@@ -144,7 +144,7 @@ fn a_front_neck_facing_of_the_t_shirt_is_a_band_on_the_fold_sewn_to_the_neck() {
     assert!((seams[0].0 - source_neck).abs() < 0.5, "{seams:?}");
     assert_reopens(&engine);
     assert_sewn_point_to_point(&engine, id, false);
-    // Where it came from is in the file (version 21); a file of version 20 has no such field.
+    // Where it came from is in the file (version 21 and later); a file of version 20 has no such field.
     let file = String::from_utf8(engine.save().unwrap()).unwrap();
     assert!(file.contains("\"tracedFrom\""));
     assert_seams_sew(&engine);
@@ -472,7 +472,7 @@ fn a_file_of_version_20_opens_with_no_piece_traced() {
     let mut engine = new_engine();
     add(&mut engine, &[p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]);
     let file = String::from_utf8(engine.save().unwrap()).unwrap();
-    let old = file.replace("\"version\": 21", "\"version\": 20");
+    let old = file.replace("\"version\": 22", "\"version\": 20");
     assert_ne!(old, file);
     let mut again = Engine::new();
     again.load(old.as_bytes()).unwrap();

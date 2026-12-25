@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use crate::edit::{HandleEnd, SegmentKind};
 use crate::fabric::FabricProperties;
 use crate::geometry::Point;
+use crate::grade::SizeEntry;
 use crate::id::{
     ColorwayId, DartId, DesignId, FabricId, ImageId, InternalLineId, LogoId, NotchId, PieceId,
     PleatId, PointId, PrintId, SeamId, TrimId,
@@ -491,6 +492,47 @@ pub enum Command {
         pieces: Vec<PieceId>,
         axis: crate::reshape::MirrorAxis,
     },
+
+    // Sizes of a pattern of one's own (v2 ticket 33). See `grade.rs`.
+    /// The size table of the garment on screen: the sizes from small to large, and the base size
+    /// (the one that the pieces are drawn in). No sizes: no table. A size keeps its pattern when
+    /// `from` says which size of the old table it was.
+    SetSizes { sizes: Vec<SizeEntry>, base: usize },
+    /// The step of points, mm. `row` none: `step` for each size, counted from the base. `row` r:
+    /// from the size r to the next one; the sizes beyond it move with it.
+    SetSteps {
+        points: Vec<PointId>,
+        step: Point,
+        #[serde(default)]
+        row: Option<usize>,
+    },
+    /// Drag points in the size `size` by `delta`. `all`: each size moves with it, by equal steps.
+    MoveSizePoints {
+        points: Vec<PointId>,
+        size: usize,
+        delta: Point,
+        all: bool,
+    },
+    /// Gives points the steps of another point, mirrored in x (`flipX`) or in y.
+    #[serde(rename_all = "camelCase")]
+    CopySteps {
+        from: PointId,
+        to: Vec<PointId>,
+        flip_x: bool,
+        flip_y: bool,
+    },
+    /// Gives the outline points of a piece the steps of the points at the same places of another.
+    #[serde(rename_all = "camelCase")]
+    CopyPieceSteps {
+        from: PieceId,
+        to: PieceId,
+        flip_x: bool,
+        flip_y: bool,
+    },
+    /// The size on the avatar. The mannequin goes with it, if it is the body of the size before.
+    ShowSize { size: usize },
+    /// The design on screen leaves its template and takes the template's sizes.
+    GradeByHand,
 
     /// Start a gesture (a drag): the next edits change the project live, and
     /// `CommitGesture` makes them one undo step. An open gesture is committed first.

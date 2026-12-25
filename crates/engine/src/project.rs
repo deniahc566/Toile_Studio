@@ -55,6 +55,9 @@ pub(crate) struct Project {
     /// `colorway.rs`; v2 ticket 12: each design has its own).
     #[serde(flatten)]
     pub(crate) looks: crate::colorway::Colorways,
+    /// The size table of a project without designs (v2 ticket 33, `grade.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) grading: Option<crate::grade::Grading>,
     /// The trims (v2 ticket 17, `trim.rs`), in the order they were made.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) trims: Vec<crate::trim::Trim>,
@@ -87,6 +90,7 @@ impl Project {
             prints: Vec::new(),
             logos: Vec::new(),
             looks: Default::default(),
+            grading: None,
             trims: Vec::new(),
             shown: None,
             lost_seams: 0,
@@ -128,6 +132,7 @@ impl Project {
         );
         // The pieces and seams before the command (cheap: shared pieces), to see whether it
         // edits a design's pieces (`design.rs`).
+        let graded = self.pieces.iter().any(|p| p.size_count() > 0);
         let watched = (!is_design_command && self.has_live_designs())
             .then(|| (self.pieces.clone(), self.seams.clone()));
         let label = match command {
@@ -190,6 +195,14 @@ impl Project {
             | Command::RenameColorway { .. }
             | Command::SetColorway { .. }
             | Command::DeleteColorway { .. }) => self.apply_colorway(colorway, ids),
+            // Sizes (v2 ticket 33): grade.rs.
+            grade @ (Command::SetSizes { .. }
+            | Command::SetSteps { .. }
+            | Command::MoveSizePoints { .. }
+            | Command::CopySteps { .. }
+            | Command::CopyPieceSteps { .. }
+            | Command::ShowSize { .. }
+            | Command::GradeByHand) => self.apply_grade(grade),
             Command::NewProject { .. }
             | Command::ShowDesign { .. }
             | Command::Undo
@@ -248,6 +261,12 @@ impl Project {
             );
             self.tidy_decorations();
             self.tidy_trims();
+            // The steps of points that are gone (v2 ticket 33).
+            for piece in &mut self.pieces {
+                if graded && piece.has_stale_steps() {
+                    Arc::make_mut(piece).prune_steps();
+                }
+            }
         }
         Ok(label)
     }
@@ -351,6 +370,7 @@ impl Project {
             logos,
             colorways: self.shown_colorways().snapshots(),
             trims,
+            grading: self.grading_snapshot(),
         }
     }
 }

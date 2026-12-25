@@ -784,6 +784,9 @@ impl Side {
             });
         }
         piece.keep_only(&|p| self.own.contains(&p));
+        piece.rekey_steps(|p| self.id(p));
+        // The edges along the cut are new: their handles have no correction.
+        piece.bends.retain(|p, _| !starts.contains(p));
         piece.allowance.rekey(|s| self.id(s));
         for notch in &mut piece.notches {
             notch.put(self.id(notch.segment()), notch.fraction());
@@ -817,6 +820,9 @@ impl Side {
                 .push(InternalLine::new(line_id, points, chain.curves).folding_as(&chain.line));
         }
         piece.keep_grain_within(path);
+        piece.prune_steps();
+        // The corners of a bent cut line get the steps of their place.
+        piece.take_steps_of(from);
         // The middle of the line by its length.
         let lengths: Vec<f64> = line.iter().map(|&(at, s)| s.length(at)).collect();
         let mut rest = lengths.iter().sum::<f64>() / 2.0;

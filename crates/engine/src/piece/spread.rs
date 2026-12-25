@@ -188,6 +188,7 @@ impl Piece {
         if width != self.allowance.width() {
             self.set_segment_allowance(new, Some(width));
         }
+        self.move_bend(old, new);
         for notch in &mut self.notches {
             if notch.segment() == old {
                 notch.put(new, notch.fraction());
@@ -222,6 +223,14 @@ impl Piece {
             for &p in points {
                 let (at, _) = opened.place(before.points[&p]);
                 self.points.insert(p, at);
+            }
+        }
+        // The steps of a part turn with it.
+        for (&p, &at) in &before.points {
+            let turn = opened.place(at).1;
+            if turn != 0.0 {
+                let motion = Motion::turn(turn, Point::default(), Point::default());
+                self.map_point_steps(p, &|v| motion.vector(v));
             }
         }
         for line in &mut self.internal_lines {
@@ -330,6 +339,7 @@ impl Piece {
             self.points.insert(p, at);
         }
         self.points.insert(copy, to_at);
+        self.copy_step(to, copy, &|v| motion.vector(v));
 
         let mut opened = Opened {
             moved: vec![(region, motion)],
@@ -564,6 +574,7 @@ impl Piece {
                 continue;
             }
             let copy = ids.point();
+            self.copy_step(p, copy, &|v| v);
             let (first, second) = if into.count_ones() <= out.count_ones() {
                 opened.renames.from.push((p, copy));
                 rekeys.push((p, copy));
@@ -766,6 +777,7 @@ impl Piece {
         }
         self.points.insert(tip, apex);
         self.points.insert(end, self.points[&at]);
+        self.copy_step(at, end, &|v| v);
         self.carry_segment(self.segment_allowance(at), at, end);
         let dart = super::Dart::new(ids.dart(), [at, tip, end]);
         self.darts.push(dart);
@@ -788,6 +800,7 @@ impl Piece {
             own.contains(p) || (piece.internal_lines.iter()).any(|l| l.points().contains(p))
         });
         piece.keep_only(&|p| own.contains(&p));
+        piece.prune_steps();
         piece.fold = self.fold.filter(|f| own.contains(f));
         piece.keep_grain_within(&piece.path());
         piece

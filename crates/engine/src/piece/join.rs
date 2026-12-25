@@ -215,6 +215,8 @@ impl Piece {
             .internal_lines
             .extend(moved.internal_lines.iter().cloned());
 
+        joined.join_steps(&moved, &junctions, &theirs_kept, theirs.to, mine.from);
+
         // The two must lie side by side, not on each other.
         let outline = path_samples(&joined.path());
         let area = |p: &Piece| p.path().signed_area().abs();
