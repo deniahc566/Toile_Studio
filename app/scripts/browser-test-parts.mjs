@@ -13,7 +13,7 @@
  */
 const SLOW = [
   ['Skirt template (v2 ticket 06): the A-line', 1200],
-  ['Details (v2 ticket 18)', 800], // one run, on a fast runner: 484
+  ['Details (v2 ticket 18)', 955],
   ['v2 ticket 12, the collection: the strip', 560],
   ['Details (v2 ticket 05): a boat neck', 500],
   ['Dress template (v2 ticket 06): the shift', 480],
@@ -24,21 +24,26 @@ const SLOW = [
   ['New from template > T-shirt', 240],
   ['fold angle (v2 tickets 21 and 23)', 220],
   ['The folded bodice (ticket 36)', 200],
-  ['v2 ticket 30: a yoke', 190],
+  ['v2 ticket 30: a yoke', 280],
   ['Male body (v2 ticket 16)', 175],
   ['File > Open sample, Simulate', 175],
   ['The darted bodice (ticket 47)', 175],
   ['fold angle (v2 ticket 23): a hem folded flat', 180],
   ['the sample bodice simulates to rest on a larger avatar', 155],
   ['Handles on the garment (v2 ticket 08)', 140],
-  ['v2 ticket 17: the frame time', 130],
+  ['v2 ticket 17: the frame time', 225],
   ['self-collision (ticket 46)', 125],
   ['v2 ticket 30: a neck facing', 122],
   // Not measured on a CI runner: 1.3 times the time on a shared machine (2026-12-25).
   ['Final pictures (v2 ticket 32)', 350],
   ['v2 ticket 33: the T-shirt graded by hand', 175],
-  ['v2 ticket 26: the chest pocket of the shirt', 700], // on this machine, alone: about 500 to 700
-  ['v2 ticket 26: a chest pocket on the T-shirt', 140],
+  ['v2 ticket 26: the chest pocket of the shirt', 985],
+  ['v2 ticket 26: a chest pocket on the T-shirt', 325],
+  ['v2 ticket 26: a neck facing traced', 130],
+  ['Shirt template (v2 ticket 21) without WebGPU', 190],
+  ['edit a point of the sample bodice while it simulates', 165],
+  ['v2 ticket 28: a yoke drawn with taps', 160],
+  ['The cloth follows each change (v2 ticket 04), without WebGPU', 122],
 ];
 /** The mean of the others. */
 const USUAL = 17;
