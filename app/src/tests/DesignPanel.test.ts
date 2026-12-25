@@ -8,6 +8,7 @@ import { addDesign, setDetail, shownDesign } from '../design/design.js';
 import { Editor } from '../editor.svelte.js';
 import { EngineStore } from '../engine.svelte.js';
 import { designTemplates, sizeCharts } from '../generated/toile_web.js';
+import { en } from '../i18n/en.js';
 import { openNodeEngine } from './wasm-node.js';
 
 async function setup() {
@@ -35,6 +36,18 @@ describe('DesignPanel (v2 ticket 01)', () => {
     expect(project.fabrics.map((f) => f.name)).toEqual(['Cotton jersey']);
     expect(design(engine)).toMatchObject({ template: 't-shirt', live: true, size: { type: 'chart', chart: 'vn-women', size: 'M' } });
     expect(engine.snapshot!.undo).toBe('undo.addDesign');
+  });
+
+  it('says that box pleats do not hold in a soft fabric (v2 ticket 24)', async () => {
+    const engine = new EngineStore();
+    await engine.load(async () => openNodeEngine());
+    engine.dispatch({ type: 'newProject', name: 'Skirt' });
+    const template = designTemplates().find((t) => t.id === 'a-line-skirt')!;
+    expect(engine.dispatch(addDesign(template, sizeCharts()[0], 'Cotton jersey'))).toBe(true);
+    const pieces = engine.snapshot!.project!.pieces.map((p) => p.id);
+    engine.dispatch({ type: 'addFabric', preset: 'cotton-jersey', name: 'Jersey', pieces });
+    render(DesignPanel, { props: { editor: new Editor(() => engine), engine } });
+    expect(screen.getByText(en['details.softForPleats'])).toBeTruthy();
   });
 
   it('the size and each option make the pieces again in one undo step', async () => {

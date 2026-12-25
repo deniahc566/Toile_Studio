@@ -298,6 +298,7 @@ export const en = {
   'details.remove': 'Remove',
   'details.removeFrom': 'Remove the detail from: {group}',
   'details.none': 'None',
+  'details.softForPleats': 'Box pleats do not hold in silk satin or cotton jersey: the waistband folds down. Use a firmer fabric.',
   'library.fabricsNote': 'The 3D view shows the weave and the sheen of each fabric. To change the fabric, use Fabric in the toolbar.',
   'library.printsSelect': 'Select a piece in the 3D view or the pattern. Then upload a print or a logo for it.',
   'toolbar.optionsOf': 'Options:',
