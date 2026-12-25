@@ -255,7 +255,7 @@ impl PatternCanvas {
             .update(device, queue, Layer::Overlay, overlay_key, |strokes| {
                 sew.draw_overlay(strokes, &engine);
                 draw_draft(strokes, draft);
-                crate::pattern_marks::draw_line_draft(strokes, line);
+                crate::pattern_marks::draw_line_draft(strokes, line, &engine);
                 crate::pattern_darts::draw_dart_press(strokes, darts);
                 edit.draw_marquee(strokes);
             });

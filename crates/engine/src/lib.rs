@@ -51,6 +51,7 @@ mod presets;
 mod print;
 mod project;
 pub mod redo;
+mod reshape;
 pub mod sample;
 mod seam;
 mod snapshot;
@@ -108,6 +109,7 @@ pub use piece::{
     Piece, PieceGeometry, Pleat, PleatKind, PleatLine, PleatLineKind, PleatShape, PleatSize, Run,
     normalize_angle,
 };
+pub use piece::{FoldedCut, JOIN_TOLERANCE};
 pub use placement::{
     DEFAULT_OFFSET_MM, MAX_OFFSET_MM, MAX_SHIFT_MM, MIN_OFFSET_MM, Placement,
     placed_lifted_positions, placed_positions,
@@ -116,6 +118,7 @@ pub use print::{
     ImageSnapshot, ImageUsage, LOGO_POSITION_RANGE, LOGO_WIDTH_RANGE, Logo, LogoSnapshot,
     OFFSET_RANGE, Print, PrintSnapshot, PrintValue, REPEAT_RANGE, turn_angle,
 };
+pub use reshape::MirrorAxis;
 pub use seam::{
     EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamEase, SeamOrigin, SeamSideSnapshot,
     SeamSnapshot, SewnEdge, SewnSeam, SpanGeometry, TakenIn,
@@ -203,6 +206,7 @@ impl Engine {
             edit => {
                 let project = self.project.as_mut().ok_or(CommandError::NoProject)?;
                 let before = project.clone();
+                project.lost_seams = 0;
                 match project.apply(edit, &mut self.ids) {
                     Ok(Some(label)) => {
                         // A design that is gone is not on screen any more.
@@ -232,6 +236,12 @@ impl Engine {
             undo: self.history.undo_label().map(str::to_owned),
             redo: self.history.redo_label().map(str::to_owned),
         }
+    }
+
+    /// How many seams the last command could not keep, if it was a join: those on the edges
+    /// that are gone. Seams that became one are not lost.
+    pub fn lost_seams(&self) -> usize {
+        self.project.as_ref().map_or(0, |p| p.lost_seams)
     }
 
     /// Increases by one for each command that changes the state. A view that caches drawing
@@ -1436,6 +1446,18 @@ mod tests {
             CommandError::TrimNotFound(TrimId(1)),
             CommandError::DesignTrimNotValid("pockets".into()),
             CommandError::TrimValueNotValid(TrimValue::Size),
+            CommandError::CutNotAcross,
+            CommandError::CutLeavesPiece,
+            CommandError::CutCrossesItself,
+            CommandError::CutDartOrPleat,
+            CommandError::CutSewnDart,
+            CommandError::CutFoldLine,
+            CommandError::CutFold,
+            CommandError::JoinSamePiece,
+            CommandError::JoinFold,
+            CommandError::JoinDoesNotFit(4.0),
+            CommandError::JoinOverlap,
+            CommandError::JoinDart,
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

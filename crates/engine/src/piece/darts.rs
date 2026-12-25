@@ -78,6 +78,11 @@ impl Dart {
         }
     }
 
+    /// The points in the other outline order (the piece is turned over).
+    pub(super) fn reverse_points(&mut self) {
+        std::mem::swap(&mut self.start, &mut self.end);
+    }
+
     pub fn id(&self) -> DartId {
         self.id
     }

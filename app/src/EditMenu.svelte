@@ -4,6 +4,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import Undo2 from '@lucide/svelte/icons/undo-2';
   import { Menu, MenuItem, MenuSeparator } from '@toile/ui';
+  import PieceMenuItems from './reshape/PieceMenuItems.svelte';
   import type { Editor } from './editor.svelte.js';
   import { t } from './i18n/i18n.svelte.js';
   import { deleteShortcutLabel, modShiftShortcutLabel, modShortcutLabel } from './shortcuts.js';
@@ -29,6 +30,8 @@
     disabled={!editor.canRedo}
     onSelect={() => editor.redo()}
   />
+  <MenuSeparator />
+  <PieceMenuItems {editor} pieces={editor.selected} />
   <MenuSeparator />
   <MenuItem
     label={editor.deleteLabel}

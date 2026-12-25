@@ -1272,6 +1272,21 @@ A project is a collection. **One design is on screen**: the 3D view, the cloth, 
 - **Not there:** tolerances (no source), a sewing order or method (Toile has no data for it), a marker length (the marker is parked), prints and sleeve logos on the flat.
 - **Tests:** `flat/tests.rs`, `tech_pack/tests.rs`, `tech-pack.test.ts` (the PDF read by pdf.js; `TECH_PACK_PDF_DIR=<folder>` keeps the files), `tech-pack-dialog.test.ts`, `browser-test-tech-pack.mjs`.
 
+## Cut and join pieces (v2, ticket 28)
+
+In the advanced editor. Each change is one undo step, and a design asks before it leaves its template.
+
+- **Cut piece** (the scissors tool, C): click an edge, add points inside the piece if you like, click another edge, then Enter. Or draw an internal line (straight or curved), select it and choose **Cut along this line**; its points have number fields. The curve is cut exactly.
+- The larger part keeps the name ("Back"); the other one is "Back 2", drawn a little aside, at the same place on the avatar. The two are sewn with a new seam, with one notch on each side if it is longer than 20 mm. Seam allowance, seams, notches, inner lines, darts, pleats, marks, buttons, zippers, topstitch, logos, grain, fabric, print, colorways and layer go to the part that has them. A seam that the line crosses becomes two seams.
+- A cut is refused (with the reason) if it does not go from edge to edge, leaves the piece, crosses itself, crosses a dart or a pleat, follows a line that has a fold angle, or needs a new point inside a pleat of a piece that is sewn here. A logo goes whole to the part that has its middle; a row of buttons or a zipper is split (a zipper part under 30 mm goes).
+- A piece on the fold: draw from edge to fold, or from edge to edge across the fold (a yoke from armhole to armhole). A click on the mirrored half counts as its mirror image, and the preview shows the cut on both halves. If the two halves of the drawn line differ by more than 5 mm, both are cut like the half with the first point, and the hint says so. A cut that meets the fold within 10° of square is made square; a larger slant stays, and the hint says that the unfolded piece has a corner. The cut must reach the fold, so that both parts are on it.
+- **Join the two pieces** (on a selected seam): the two edges must fit within 1 mm after a move (about what a pencil line and scissors give), else the message says by how much they differ. The pieces must not lie on each other. The larger piece keeps its name, fabric, print, grain and layer; Toile says so if they differed. The seam and the notches on its two edges go (the panel says so).
+- **Duplicate** (Ctrl/⌘+D), **Mirror left to right** (Shift+H), **Mirror top to bottom** (Shift+T), **Rotate 90°** (Shift+R) or by a typed angle: in the Edit menu, the pieces list, the canvas menu and the inspector. Marks go with the piece and the grain turns with it. A copy is not placed on the avatar and has no link to its original.
+
+For later pattern changes, `crates/engine/src/reshape.rs` has `split_piece` and `join_pieces`: they give the seams, marks and trims to the parts and return what moved, was renamed or was lost. The seam, notches, place and name of a cut are added by `cut_piece` on top.
+
+![A yoke cut into the back of the T-shirt](.scratch/toile-v2/pictures/28/window.jpg)
+
 ## Input rules (Apple Pencil, touch, mouse)
 
 `app/src/input/pointer-policy.svelte.ts` decides for every canvas pointer before a tool or navigation sees it. One `InputSession` (made in `App.svelte`) is shared by all canvases.

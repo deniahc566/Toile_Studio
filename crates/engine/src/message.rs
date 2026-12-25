@@ -85,6 +85,15 @@ impl fmt::Display for Message {
 
 /// The labels of the undo steps (`Snapshot::undo`, `Snapshot::redo`).
 pub const UNDO_LABELS: &[&str] = &[
+    // Cut, join, duplicate, rotate and mirror (v2 ticket 28).
+    "undo.cutPiece",
+    "undo.joinPieces",
+    "undo.duplicatePiece",
+    "undo.duplicatePieces",
+    "undo.rotatePiece",
+    "undo.rotatePieces",
+    "undo.mirrorPiece",
+    "undo.mirrorPieces",
     "undo.addColorway",
     "undo.addDart",
     "undo.addDesign",

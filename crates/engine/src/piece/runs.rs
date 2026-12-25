@@ -153,21 +153,25 @@ impl Piece {
         before - self.darts.len() - self.pleats.len()
     }
 
+    /// Each dart and pleat with its outline points.
+    pub(crate) fn runs(&self) -> impl Iterator<Item = (Run, Vec<PointId>)> + '_ {
+        let darts = self.darts.iter();
+        let pleats = self.pleats.iter();
+        darts
+            .map(|d| (Run::Dart(d.id()), d.points().to_vec()))
+            .chain(pleats.map(|p| (Run::Pleat(p.id()), p.points().to_vec())))
+    }
+
     /// Checks the darts and pleats of a piece read from a file: valid runs, as many points as a
     /// pleat's kind needs, its fold line length in range, each point in one run only.
     pub(crate) fn check_loaded_runs(&self) -> Result<(), String> {
         let clockwise = self.clockwise();
         let mut seen = BTreeSet::new();
-        let runs = self
-            .darts
-            .iter()
-            .map(|d| (format!("dart {}", d.id().0), d.points().to_vec()))
-            .chain(
-                self.pleats
-                    .iter()
-                    .map(|p| (format!("pleat {}", p.id().0), p.points().to_vec())),
-            );
-        for (name, run) in runs {
+        for (of, run) in self.runs() {
+            let name = match of {
+                Run::Dart(id) => format!("dart {}", id.0),
+                Run::Pleat(id) => format!("pleat {}", id.0),
+            };
             if self.run_edge(&run, clockwise).is_none() {
                 return Err(format!(
                     "{name}: its points are not in order on the outline"
@@ -232,16 +236,12 @@ impl Piece {
         pleats: &BTreeSet<PleatId>,
     ) -> Result<bool, CommandError> {
         let runs: Vec<Vec<PointId>> = self
-            .darts
-            .iter()
-            .filter(|d| darts.contains(&d.id()))
-            .map(|d| d.points().to_vec())
-            .chain(
-                self.pleats
-                    .iter()
-                    .filter(|p| pleats.contains(&p.id()))
-                    .map(|p| p.points().to_vec()),
-            )
+            .runs()
+            .filter(|(of, _)| match of {
+                Run::Dart(id) => darts.contains(id),
+                Run::Pleat(id) => pleats.contains(id),
+            })
+            .map(|(_, run)| run)
             .collect();
         if runs.is_empty() {
             return Ok(false);

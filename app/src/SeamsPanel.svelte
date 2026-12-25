@@ -8,6 +8,7 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
 <script lang="ts">
   import { t } from './i18n/i18n.svelte.js';
   import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
+  import Combine from '@lucide/svelte/icons/combine';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Badge, Button, InspectorSection, Prop } from '@toile/ui';
   import { formatLength } from './format.js';
@@ -16,10 +17,12 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
 
   interface Props {
     seams: Seams;
+    /** Joins the two pieces of a seam (v2 ticket 28). */
+    onjoin?: (seam: SeamId) => void;
     /** Called when the person selects seams in the list (the app clears the piece selection). */
     onselect?: () => void;
   }
-  let { seams, onselect }: Props = $props();
+  let { seams, onjoin, onselect }: Props = $props();
 
   const seam = $derived(seams.selectedSeams.length === 1 ? seams.selectedSeams[0] : null);
 
@@ -171,6 +174,9 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
       {#if seam.mirrorSewn}
         <p class="note" data-testid="seam-mirror">{t('seam.mirrorSewn')}</p>
       {/if}
+      {#if onjoin && seam.a.piece !== seam.b.piece}
+        <p class="note">{t('reshape.joinNotches')}</p>
+      {/if}
       {#if seam.unequal}
         <p class="problem" data-testid="seam-problem">
           {#if seam.ease}
@@ -187,6 +193,9 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
       {/if}
       <div class="tl-section__actions">
         <Button icon={ArrowRightLeft} onclick={() => seams.flip(seam.id)}>{t('seam.flip')}</Button>
+        {#if onjoin && seam.a.piece !== seam.b.piece}
+          <Button icon={Combine} onclick={() => onjoin(seam.id)}>{t('reshape.join')}</Button>
+        {/if}
         <Button variant="quiet-danger" icon={Trash2} onclick={() => seams.deleteSelected()}>{t('undo.deleteSeam')}</Button>
       </div>
     </InspectorSection>
@@ -260,6 +269,7 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
     margin: 0;
   }
   .note {
+    margin: 0;
     color: var(--ink-muted);
   }
   .problem {

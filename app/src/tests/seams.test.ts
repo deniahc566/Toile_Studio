@@ -187,6 +187,30 @@ describe('Seams', () => {
     expect(removedSeamsMessage({ type: 'deleteSeams', seams: [] }, two, after)).toBeNull();
   });
 
+  it('says nothing about a join that makes two seams one again (v2 ticket 28)', async () => {
+    const engine = new EngineStore();
+    await engine.load(async () => openNodeEngine());
+    engine.dispatch({ type: 'newProject', name: 'Untitled' });
+    for (const x of [0, 100]) {
+      const points = [[x, 0], [x + 100, 0], [x + 100, 100], [x, 100]].map(([px, py]) => ({ x: px, y: py }));
+      engine.dispatch({ type: 'addPiece', points, name: 'Piece' });
+    }
+    const [first, second] = engine.snapshot!.project!.pieces;
+    engine.dispatch({
+      type: 'addSeam',
+      a: { piece: first.id, from: first.points[1].id, to: first.points[2].id },
+      b: { piece: second.id, from: second.points[3].id, to: second.points[0].id },
+    });
+    engine.dispatch({ type: 'cutPiece', piece: first.id, points: [{ x: 0, y: 40 }, { x: 100, y: 40 }] });
+    expect(engine.snapshot!.project!.seams).toHaveLength(3);
+    const before = engine.snapshot;
+    const cut = engine.snapshot!.project!.seams[2];
+    expect(engine.dispatch({ type: 'joinSeam', seam: cut.id })).toBe(true);
+    expect(engine.snapshot!.project!.seams).toHaveLength(1);
+    expect(removedSeamsMessage({ type: 'joinSeam', seam: cut.id }, before, engine.snapshot, engine.lostSeams())).toBeNull();
+    expect(removedSeamsMessage({ type: 'joinSeam', seam: cut.id }, before, engine.snapshot, 1)).toBe('Toile removed 1 seam.');
+  });
+
   it('says nothing about seams after a command of a design: another one is on screen, or its template made them again (v2 ticket 12)', async () => {
     const engine = new EngineStore();
     await engine.load(async () => openNodeEngine());
