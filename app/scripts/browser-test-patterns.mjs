@@ -111,6 +111,10 @@ export async function patternChangeChecks(h) {
     assert.ok(Number(await page.getByRole('spinbutton', { name: 'Distance along the outline, from its first point' }).inputValue()) > 10);
     await axe(page, 'move a dart');
     await shot(page, 'v2t29-dart-preview');
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'dark'));
+    await page.waitForTimeout(500);
+    await shot(page, 'v2t29-dart-preview-dark');
+    await page.evaluate(() => (document.documentElement.dataset.theme = 'light'));
     await apply(page);
     assert.equal(await undoLabel(page), 'Undo move dart to a new place');
     await afterFrames(page);

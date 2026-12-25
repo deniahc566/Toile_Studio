@@ -337,9 +337,18 @@ impl Project {
         (self.designs.iter_mut()).filter(move |d| d.pieces.iter().any(|p| p.piece == piece))
     }
 
-    /// How much farther than `bounds` a new part goes, in the direction `toward`, to lie on no
-    /// other piece (nor its cutting line).
+    /// How much farther a new part goes, in the direction `toward` or down (the shorter way), to
+    /// lie on no other piece (nor its cutting line).
     fn free_offset(&self, part: PieceId, toward: Point) -> Point {
+        let [a, b] = [toward, Point::new(0.0, 1.0)].map(|way| self.offset_along(part, way));
+        if a.x.hypot(a.y) <= b.x.hypot(b.y) {
+            a
+        } else {
+            b
+        }
+    }
+
+    fn offset_along(&self, part: PieceId, toward: Point) -> Point {
         let Some(shape) = self.piece(part) else {
             return Point::default();
         };

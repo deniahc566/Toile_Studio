@@ -188,6 +188,18 @@ pub(crate) fn crossing(a: Point, b: Point, c: Point, d: Point) -> Option<(f64, f
     (inside(t) && inside(u)).then_some((t.clamp(0.0, 1.0), u.clamp(0.0, 1.0)))
 }
 
+/// The corners of the box around points: the smallest and the largest.
+fn bounds(points: &[Point]) -> [Point; 2] {
+    let low = Point::new(f64::INFINITY, f64::INFINITY);
+    let high = Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+    points.iter().fold([low, high], |[a, b], p| {
+        [
+            Point::new(a.x.min(p.x), a.y.min(p.y)),
+            Point::new(b.x.max(p.x), b.y.max(p.y)),
+        ]
+    })
+}
+
 pub(crate) fn distance_to_polyline(p: Point, line: &[Point]) -> f64 {
     line.windows(2)
         .map(|w| distance_to_segment(p, w[0], w[1]))
@@ -373,14 +385,31 @@ impl Piece {
         let inside = |p: Point| inside_or_on(&polygon, p);
         let (start, end) = (line[0], line[line.len() - 1]);
         let near_end = |p: Point| p.distance(start) < 0.6 || p.distance(end) < 0.6;
+        // The outline in short runs with their boxes: only a run near a chord of the line is
+        // compared with it.
+        let runs: Vec<([Point; 2], &[Point])> = (0..outline.len() - 1)
+            .step_by(24)
+            .map(|k| &outline[k..(k + 25).min(outline.len())])
+            .map(|run| (bounds(run), run))
+            .collect();
         for w in line.windows(2) {
             let middle = w[0].lerp(w[1], 0.5);
+            let [low, high] = bounds(w);
+            let near = || {
+                runs.iter().filter(move |([a, b], _)| {
+                    a.x <= high.x + 0.06
+                        && b.x >= low.x - 0.06
+                        && a.y <= high.y + 0.06
+                        && b.y >= low.y - 0.06
+                })
+            };
             if !near_end(middle)
-                && !(inside(middle) && distance_to_polyline(middle, &outline) > 0.05)
+                && !(inside(middle)
+                    && near().all(|(_, run)| distance_to_polyline(middle, run) > 0.05))
             {
                 return Err(CommandError::CutLeavesPiece);
             }
-            for o in outline.windows(2) {
+            for o in near().flat_map(|(_, run)| run.windows(2)) {
                 if let Some((t, _)) = crossing(w[0], w[1], o[0], o[1])
                     && !near_end(w[0].lerp(w[1], t))
                 {
