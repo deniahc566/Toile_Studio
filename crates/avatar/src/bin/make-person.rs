@@ -54,6 +54,9 @@ fn default_shape(kind: BodyKind) -> Shape {
     Shape::with_factors(kind.default_body(), Factors::ONE)
 }
 
+/// The rounds of `round_shins`.
+const SHIN_ROUNDS: usize = 12;
+
 fn fit_to_default(person: &mut Person) {
     let shape = default_shape(person.kind());
     // The person's own sections at the hip, waist and bust lines.
@@ -132,10 +135,48 @@ fn fit_to_default(person: &mut Person) {
         &mut positions,
         shape.line_y(Measurement::Bust) as f32,
     );
+    round_shins(&person.body, &mut positions, to.knee.y as f32);
     // The unfitted body is symmetric, so its twins are the fitted body's.
     person.body.mirror(&mut positions);
 
     person.set_positions(positions, parts, to);
+}
+
+/// Where the mannequin's calf is thinner than the person's, the laid skin follows it flat and
+/// then turns: a corner in the outline of the leg. Rounds such edges under the knee. A vertex
+/// only moves in, so the skin stays inside the shape.
+fn round_shins(body: &Body, positions: &mut [Vec3], knee: f32) {
+    let weight: Vec<f32> = positions
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let band = ((p.y - (knee - 0.22)) / 0.05).min((knee + 0.02 - p.y) / 0.05);
+            if body.arm[i] < 0.1 {
+                band.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    for _ in 0..SHIN_ROUNDS {
+        let normals = body.normals(positions);
+        // Each vertex's bend: the step to its neighbours' middle. Evening it out keeps the
+        // leg's roundness and takes its sharp turns.
+        let mean = |values: &[Vec3], i: usize| {
+            let around = body.neighbours(i);
+            around.iter().map(|&j| values[j as usize]).sum::<Vec3>() / around.len().max(1) as f32
+        };
+        let bend: Vec<Vec3> = (0..positions.len())
+            .map(|i| mean(positions, i) - positions[i])
+            .collect();
+        for (i, p) in positions.iter_mut().enumerate() {
+            if weight[i] <= 0.0 || body.neighbours(i).is_empty() {
+                continue;
+            }
+            let out = (bend[i] - mean(&bend, i)).dot(normals[i]).min(0.0);
+            *p += normals[i] * out * 0.4 * weight[i];
+        }
+    }
 }
 
 /// No detail of the chest shows through the base layer. Round each of the two places where the
