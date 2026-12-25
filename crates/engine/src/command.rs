@@ -246,6 +246,11 @@ pub enum Command {
         color: String,
         properties: FabricProperties,
     },
+    /// Choose the stitched pattern of a quilted fabric (v2 ticket 36).
+    SetFabricQuilt {
+        fabric: FabricId,
+        quilt: crate::fabric::Quilt,
+    },
     /// Delete a fabric of the project. Its pieces get the default fabric.
     DeleteFabric { fabric: FabricId },
     /// Add a fabric that the user measured (ticket 26, `measure.rs`): its values come from the

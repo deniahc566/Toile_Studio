@@ -21,7 +21,7 @@
 //! and [`Shear::rigidity`].
 
 use crate::fabric::{FabricProperties, STANDARD_GRAVITY, gf_per_cm, stretch_stiffness};
-use crate::measure::{FabricType, HEAVY_WOVEN, KNIT, LIGHT_WOVEN, MEDIUM_WOVEN, SUITING};
+use crate::measure::{FabricType, HEAVY_WOVEN, KNIT, LEATHER, LIGHT_WOVEN, MEDIUM_WOVEN, SUITING};
 
 /// The fabric of a piece that has none.
 pub const DEFAULT_PRESET: &str = "cotton-poplin";
@@ -778,6 +778,65 @@ pub const PRESETS: &[FabricPreset] = &[
         shear: Shear::Kes(2.5),
         thickness: 0.8,
         friction: 0.45,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    // Thick materials (v2 ticket 36). The values that a source gives are thickness and weight
+    // ranges (and a drape range for the leather), from search excerpts; the rest is assumed.
+    FabricPreset {
+        key: "quilted",
+        family: LEATHER,
+        color: "#35495e",
+        weight: 260.0,
+        bending: Bending::Length {
+            warp: 42.0,
+            weft: 42.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 2.0,
+            weft: 3.0,
+        },
+        shear: Shear::Kes(3.0),
+        thickness: 8.0,
+        friction: 0.35,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "faux-leather",
+        family: LEATHER,
+        color: "#211f22",
+        weight: 420.0,
+        bending: Bending::Length {
+            warp: 34.0,
+            weft: 32.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 3.0,
+            weft: 5.0,
+        },
+        shear: Shear::Fast(200.0),
+        thickness: 1.0,
+        friction: 0.45,
+        drape: None,
+        bending_from: BendingFrom::Assumed,
+    },
+    FabricPreset {
+        key: "leather",
+        family: LEATHER,
+        color: "#6b3f26",
+        weight: 450.0,
+        bending: Bending::Length {
+            warp: 34.0,
+            weft: 34.0,
+        },
+        stretch: Stretch::E100 {
+            warp: 3.0,
+            weft: 4.0,
+        },
+        shear: Shear::Fast(250.0),
+        thickness: 0.9,
+        friction: 0.55,
         drape: None,
         bending_from: BendingFrom::Assumed,
     },

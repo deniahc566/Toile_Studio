@@ -231,6 +231,47 @@ pub fn gf_per_cm(load: f64) -> f64 {
     load * STANDARD_GRAVITY * 1.0e-3 / 1.0e-2
 }
 
+/// The stitched pattern of a quilted fabric (v2 ticket 36): cells that puff between their seams.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Quilt {
+    pub pattern: QuiltPattern,
+    /// The distance between two seams, mm ([`QUILT_SIZE_RANGE`]).
+    pub size: f64,
+}
+
+/// How a quilt is stitched: two sets of bias seams, two along the threads, or one set along the
+/// weft (horizontal bands).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum QuiltPattern {
+    Diamonds,
+    Squares,
+    Channels,
+}
+
+/// The smallest and largest cell of a quilt, mm.
+pub const QUILT_SIZE_RANGE: (f64, f64) = (20.0, 200.0);
+
+/// The pattern of a quilted fabric until the person chooses one.
+impl Default for Quilt {
+    fn default() -> Self {
+        Self {
+            pattern: QuiltPattern::Diamonds,
+            size: 60.0,
+        }
+    }
+}
+
+/// The preset whose fabrics have a [`Quilt`].
+pub const QUILTED_PRESET: &str = "quilted";
+
+impl Fabric {
+    /// Its quilt: the chosen or the default one for a quilted fabric, `None` for another.
+    pub fn quilting(&self) -> Option<Quilt> {
+        (self.preset.as_deref() == Some(QUILTED_PRESET)).then(|| self.quilt.unwrap_or_default())
+    }
+}
+
 /// One fabric of the project.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -247,6 +288,9 @@ pub struct Fabric {
     /// properties keeps them: they are the record of the measurement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub measurements: Option<FabricMeasurements>,
+    /// A quilted fabric's pattern, once the person has chosen one ([`Fabric::quilting`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quilt: Option<Quilt>,
 }
 
 /// One fabric as the inspector shows it. Wire format (camelCase):
@@ -261,6 +305,8 @@ pub struct FabricSnapshot {
     pub properties: FabricProperties,
     /// The measurements it was made from (ticket 26), or `None`.
     pub measurements: Option<FabricMeasurements>,
+    /// A quilted fabric's pattern (the default one until chosen), or `None`.
+    pub quilt: Option<Quilt>,
     /// The pieces that have this fabric, in drawing order.
     pub pieces: Vec<PieceId>,
 }
@@ -311,6 +357,7 @@ impl Project {
                 properties,
             } => self.edit_fabric(fabric, &name, &color, properties),
             Command::DeleteFabric { fabric } => self.delete_fabric(fabric),
+            Command::SetFabricQuilt { fabric, quilt } => self.set_fabric_quilt(fabric, quilt),
             Command::AddMeasuredFabric {
                 name,
                 measurements,
@@ -344,6 +391,7 @@ impl Project {
             color: preset.color.to_owned(),
             properties: preset.properties(),
             measurements: None,
+            quilt: None,
         };
         self.push_fabric(fabric, &indices);
         Ok("undo.addFabric")
@@ -384,6 +432,7 @@ impl Project {
             color: fabric_type.preset().color.to_owned(),
             properties,
             measurements: Some(measurements),
+            quilt: None,
         };
         self.push_fabric(fabric, &indices);
         Ok("undo.addMeasuredFabric")
@@ -449,6 +498,27 @@ impl Project {
         Ok(Some(label))
     }
 
+    fn set_fabric_quilt(
+        &mut self,
+        id: FabricId,
+        quilt: Quilt,
+    ) -> Result<Option<&'static str>, CommandError> {
+        let fabric = self
+            .fabrics
+            .iter_mut()
+            .find(|f| f.id == id)
+            .ok_or(CommandError::FabricNotFound(id))?;
+        let sizes = QUILT_SIZE_RANGE.0..=QUILT_SIZE_RANGE.1;
+        let Some(now) = fabric.quilting().filter(|_| sizes.contains(&quilt.size)) else {
+            return Err(CommandError::QuiltNotValid);
+        };
+        if now == quilt {
+            return Ok(None);
+        }
+        fabric.quilt = Some(quilt);
+        Ok(Some("undo.changeQuilt"))
+    }
+
     fn delete_fabric(&mut self, id: FabricId) -> Result<Option<&'static str>, CommandError> {
         let before = self.fabrics.len();
         self.fabrics.retain(|f| f.id != id);
@@ -473,6 +543,7 @@ impl Project {
                 color: fabric.color.clone(),
                 properties: fabric.properties,
                 measurements: fabric.measurements.clone(),
+                quilt: fabric.quilting(),
                 pieces: self
                     .pieces
                     .iter()
@@ -494,6 +565,11 @@ impl Project {
                 .ok_or_else(|| format!("fabric {id}: the color is not valid"))?;
             if let Some(value) = fabric.properties.invalid() {
                 return Err(format!("fabric {id}: the {} is not valid", value.key()));
+            }
+            if let Some(quilt) = fabric.quilt
+                && !(QUILT_SIZE_RANGE.0..=QUILT_SIZE_RANGE.1).contains(&quilt.size)
+            {
+                return Err(format!("fabric {id}: the quilt's cell size is not valid"));
             }
             if let Some(measurements) = &fabric.measurements {
                 measurements
@@ -1040,9 +1116,129 @@ mod tests {
                 ..properties
             },
             measurements: None,
+            quilt: None,
         };
         let (properties, color) = piece_fabric([&fabric], Some(FabricId(4)));
         assert_eq!(properties.density, 250.0);
         assert_eq!(color, Some("#334455"));
+    }
+
+    /// A quilted fabric has a pattern of stitched cells that the person chooses (v2 ticket 36):
+    /// diamonds of 60 mm until then; a change is one undo step; no other fabric has one.
+    #[test]
+    fn a_quilt_has_a_pattern_and_a_size() {
+        let (mut engine, ids) = engine_with_pieces(1);
+        let add = |key: &str| Command::AddFabric {
+            preset: key.into(),
+            name: key.into(),
+            pieces: ids.clone(),
+        };
+        let poplin = fabrics(&engine.apply(add("cotton-poplin")).unwrap())[0].clone();
+        assert_eq!(poplin.quilt, None);
+        let id = fabrics(&engine.apply(add("quilted")).unwrap())[1].id;
+        assert_eq!(
+            fabrics(&engine.snapshot())[1].quilt,
+            Some(Quilt {
+                pattern: QuiltPattern::Diamonds,
+                size: 60.0
+            })
+        );
+        let channels = Quilt {
+            pattern: QuiltPattern::Channels,
+            size: 45.0,
+        };
+        let set = |fabric, quilt| Command::SetFabricQuilt { fabric, quilt };
+        let snapshot = engine.apply(set(id, channels)).unwrap();
+        assert_eq!(fabrics(&snapshot)[1].quilt, Some(channels));
+        assert_eq!(snapshot.undo.as_deref(), Some("undo.changeQuilt"));
+        // The same again is no undo step, and undo brings the diamonds back.
+        engine.apply(set(id, channels)).unwrap();
+        let undone = engine.apply(Command::Undo).unwrap();
+        assert_eq!(
+            fabrics(&undone)[1].quilt.unwrap().pattern,
+            QuiltPattern::Diamonds
+        );
+        for size in [5.0, 500.0, f64::NAN] {
+            assert_eq!(
+                engine.apply(set(id, Quilt { size, ..channels })),
+                Err(CommandError::QuiltNotValid)
+            );
+        }
+        assert_eq!(
+            engine.apply(set(poplin.id, channels)),
+            Err(CommandError::QuiltNotValid)
+        );
+        // It is saved and read again.
+        engine.apply(set(id, channels)).unwrap();
+        let bytes = engine.save().unwrap();
+        let mut read = Engine::new();
+        read.load(&bytes).unwrap();
+        assert_eq!(fabrics(&read.snapshot())[1].quilt, Some(channels));
+        // A file with a cell size that no one can choose does not open.
+        let text = String::from_utf8(bytes).unwrap();
+        for size in ["-5000.0", "5.0", "500.0"] {
+            let damaged = text.replace("\"size\": 45.0", &format!("\"size\": {size}"));
+            assert_ne!(damaged, text, "{text}");
+            assert!(Engine::new().load(damaged.as_bytes()).is_err(), "{size}");
+        }
+    }
+
+    /// A version 24 file (v2 ticket 36): a quilted fabric with its own cells.
+    const VERSION_24: &str = r##"{
+  "format": "toile",
+  "version": 24,
+  "nextId": 7,
+  "project": {
+    "name": "Quilt",
+    "pieces": [
+      {
+        "id": 1,
+        "name": "Front",
+        "points": {
+          "2": { "x": 0.0, "y": 0.0 },
+          "3": { "x": 200.0, "y": 0.0 },
+          "4": { "x": 200.0, "y": 300.0 }
+        },
+        "outline": [
+          { "start": 2, "curve": { "type": "line" } },
+          { "start": 3, "curve": { "type": "line" } },
+          { "start": 4, "curve": { "type": "line" } }
+        ],
+        "fabric": 6
+      }
+    ],
+    "fabrics": [
+      {
+        "id": 6,
+        "name": "Quilted",
+        "preset": "quilted",
+        "color": "#35495e",
+        "properties": {
+          "stretchWarp": 4760.0,
+          "stretchWeft": 3127.0,
+          "shear": 168.6,
+          "bendWarp": 188.9,
+          "bendWeft": 188.9,
+          "density": 260.0,
+          "thickness": 8.0,
+          "friction": 0.35
+        },
+        "quilt": { "pattern": "squares", "size": 90.0 }
+      }
+    ]
+  }
+}"##;
+
+    #[test]
+    fn the_version_24_file_opens_with_its_quilt() {
+        let mut engine = Engine::new();
+        let snapshot = engine.load(VERSION_24.as_bytes()).unwrap();
+        assert_eq!(
+            fabrics(&snapshot)[0].quilt,
+            Some(Quilt {
+                pattern: QuiltPattern::Squares,
+                size: 90.0
+            })
+        );
     }
 }

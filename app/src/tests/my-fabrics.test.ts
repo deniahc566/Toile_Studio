@@ -161,6 +161,7 @@ describe('the list of My fabrics in the app', () => {
     color: '#1f2a44',
     properties: denim().properties,
     measurements: null,
+    quilt: null,
     pieces: [1],
   });
 

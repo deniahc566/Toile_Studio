@@ -82,6 +82,8 @@ pub enum CommandError {
     PresetNotFound(String),
     /// A color that is not `#rrggbb`.
     ColorNotValid,
+    /// A quilt pattern for a fabric that is not quilted, or a cell size out of range.
+    QuiltNotValid,
     /// A physical property of a fabric out of its range.
     FabricValueNotValid(crate::fabric::FabricValue),
     /// A measurement of a fabric that is missing or not valid (ticket 26, `measure.rs`).
@@ -245,6 +247,7 @@ pub const KEYS: &[&str] = &[
     "error.fabricNotFound",
     "error.presetNotFound",
     "error.colorNotValid",
+    "error.quiltNotValid",
     "error.fabricValueNotValid",
     "error.mannequinNotValid",
     "error.layerNotValid",
@@ -384,6 +387,7 @@ impl CommandError {
                 Message::new("error.presetNotFound").text("preset", key.clone())
             }
             Self::ColorNotValid => Message::new("error.colorNotValid"),
+            Self::QuiltNotValid => Message::new("error.quiltNotValid"),
             Self::FabricValueNotValid(value) => {
                 let (min, max) = value.range();
                 Message::new("error.fabricValueNotValid")

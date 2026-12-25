@@ -22,10 +22,11 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
  * for the final pictures of v2 ticket 32 (about 26 000 bytes more; most of it their draws and the
  * finer cloth in the engine's .wasm: the service worker keeps every file, so loading a part later
  * does not help); then for sewing onto a line inside a piece and the pockets as cloth (v2 ticket
- * 26: 3 181 805 bytes; nearly all of it the engine's .wasm). About 15 000 bytes are left for
- * small changes.
+ * 26: 3 181 805 bytes; nearly all of it the engine's .wasm); then for leather and thick fabrics
+ * (v2 ticket 36: 3 197 106 bytes; their shader stages, presets and texts). About 15 000 bytes are
+ * left for small changes.
  */
-const LIMIT = 3_197_000;
+const LIMIT = 3_212_000;
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const worker = readFileSync(`${dist}sw.js`, 'utf8');

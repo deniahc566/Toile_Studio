@@ -43,7 +43,11 @@ use crate::trim::{STITCH_SEGMENTS, stitch_chunks};
 use crate::trim_draw::{TrimBatch, TrimDraw, TrimSource};
 
 /// The WGSL source of the 3D viewport.
-pub const SHADER: &str = include_str!(concat!(env!("OUT_DIR"), "/viewport.wgsl"));
+pub const SHADER: &str = concat!(
+    include_str!(concat!(env!("OUT_DIR"), "/viewport.wgsl")),
+    // The thick materials' stages (v2 ticket 36).
+    include_str!(concat!(env!("OUT_DIR"), "/material.wgsl"))
+);
 /// The view's light, after [`SHADER`] (a final picture has the studio's: studio.rs).
 pub const LIVE_LIGHT: &str = include_str!(concat!(env!("OUT_DIR"), "/viewport_live.wgsl"));
 /// Samples per pixel.
@@ -196,6 +200,8 @@ pub(crate) struct ClothUniform {
     map_s: [f32; 4],
     map_t: [f32; 4],
     map_o: [f32; 4],
+    /// A quilt's cells: size (m), pattern.
+    quilt: [f32; 4],
 }
 
 impl ClothUniform {
@@ -230,6 +236,7 @@ impl ClothUniform {
                 if map.is_some() && has_image { 1.0 } else { 0.0 },
                 if look.sheen_both { 1.0 } else { 0.0 },
             ],
+            quilt: [look.quilt_size, look.quilt_pattern as f32, 0.0, 0.0],
         }
     }
 }
@@ -273,6 +280,8 @@ impl StitchUniform {
 /// topstitch.
 #[derive(Debug)]
 struct SurfaceDraw {
+    /// Leather and the other thick materials (v2 ticket 36): drawn by their own pipelines.
+    material: bool,
     base: wgpu::BindGroup,
     logos: Vec<wgpu::BindGroup>,
     stitches: Vec<wgpu::BindGroup>,
@@ -788,6 +797,7 @@ impl ViewportRenderer {
             .map(|uniform| self.bind_stitch(device, &cloth, &uniform, label))
             .collect();
         SurfaceDraw {
+            material: surface.look.is_material(),
             base,
             logos,
             stitches,
@@ -1272,14 +1282,22 @@ impl ViewportRenderer {
         // A surface over a range of the bound indices: the cloth, then its logos.
         let draw_surface =
             |pass: &mut wgpu::RenderPass<'_>, draw: &SurfaceDraw, range: std::ops::Range<u32>| {
-                pass.set_pipeline(&passes.cloth);
+                pass.set_pipeline(if draw.material {
+                    &passes.material
+                } else {
+                    &passes.cloth
+                });
                 pass.set_bind_group(1, &draw.base, &[]);
                 pass.draw_indexed(range.clone(), 0, 0..1);
                 if !passes.shaded {
                     return;
                 }
                 if !draw.logos.is_empty() {
-                    pass.set_pipeline(&passes.logo);
+                    pass.set_pipeline(if draw.material {
+                        &passes.material_logo
+                    } else {
+                        &passes.logo
+                    });
                     for logo in &draw.logos {
                         pass.set_bind_group(1, logo, &[]);
                         pass.draw_indexed(range.clone(), 0, 0..1);
@@ -1391,6 +1409,8 @@ mod tests {
             "cloth_vs",
             "cloth_fs",
             "logo_fs",
+            "material_fs",
+            "material_logo_fs",
             "trim_vs",
             "trim_fs",
             "stitch_fs",
@@ -1424,6 +1444,8 @@ mod tests {
                 ("cloth_vs", naga::ShaderStage::Vertex),
                 ("cloth_fs", naga::ShaderStage::Fragment),
                 ("logo_fs", naga::ShaderStage::Fragment),
+                ("material_fs", naga::ShaderStage::Fragment),
+                ("material_logo_fs", naga::ShaderStage::Fragment),
                 ("fit_fs", naga::ShaderStage::Fragment),
                 ("trim_vs", naga::ShaderStage::Vertex),
                 ("trim_fs", naga::ShaderStage::Fragment),

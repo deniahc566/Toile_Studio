@@ -1,7 +1,7 @@
 // The projects that the browser keeps (OPFS). The engine makes and reads the bytes of a project
 // (a .toile file); the storage only keeps them, with the name and time for the project list.
 // The same storage keeps "My fabrics" (ticket 35): the fabrics of the user, for all projects.
-import type { FabricMeasurements, FabricProperties } from '../generated/toile_web.js';
+import type { FabricMeasurements, FabricProperties, Quilt } from '../generated/toile_web.js';
 
 /** One project in storage, as the Open project dialog lists it. */
 export interface ProjectInfo {
@@ -61,6 +61,8 @@ export interface MyFabric {
   preset: string | null;
   /** What the user measured (ticket 26), or null. */
   measurements: FabricMeasurements | null;
+  /** A quilted fabric's pattern (v2 ticket 36), or absent. */
+  quilt?: Quilt;
   /** When it went into My fabrics, ms since 1970 (Date.now()). */
   added: number;
 }

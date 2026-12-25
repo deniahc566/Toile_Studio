@@ -61,6 +61,11 @@ fn key_visibility() -> f32 {
     return key_seen;
 }
 
+// The mirrored room (material.wgsl) is dimmer where this pass's light from around is shut out.
+fn reflection_seen() -> f32 {
+    return mix(0.45, 1.0, sky_seen);
+}
+
 // One sample of the light from all around: its mean over the passes is the irradiance.
 fn ambient(n: vec3<f32>) -> vec3<f32> {
     let d = studio.sky_dir.xyz;

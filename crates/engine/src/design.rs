@@ -458,6 +458,7 @@ impl Project {
                                 color: preset.color.to_owned(),
                                 properties: preset.properties(),
                                 measurements: None,
+                                quilt: None,
                             };
                             let id = fabric.id;
                             self.push_fabric(fabric, &[]);
