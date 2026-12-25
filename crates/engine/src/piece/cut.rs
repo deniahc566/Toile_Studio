@@ -786,7 +786,9 @@ impl Side {
         piece.keep_only(&|p| self.own.contains(&p));
         piece.rekey_steps(|p| self.id(p));
         // The edges along the cut are new: their handles have no correction.
-        piece.bends.retain(|p, _| !starts.contains(p));
+        for start in &starts {
+            piece.bends.remove(start);
+        }
         piece.allowance.rekey(|s| self.id(s));
         for notch in &mut piece.notches {
             notch.put(self.id(notch.segment()), notch.fraction());

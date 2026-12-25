@@ -126,7 +126,7 @@ pub struct Piece {
     steps: BTreeMap<PointId, Vec<Point>>,
     /// For each size, the correction of the two handles of the curve that starts at a point.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    bends: BTreeMap<PointId, Vec<[Point; 2]>>,
+    bends: BTreeMap<PointId, Vec<Point>>,
 }
 
 /// One segment of a closed outline: from the point `start` to the start point of the next

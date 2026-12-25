@@ -215,7 +215,7 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 19 → 20 (v2 ticket 23): an internal line's `foldAngle` (default: 0, flat).
 /// - 20 → 21 (v2 ticket 30): a piece's `tracedFrom` (default: not traced).
 /// - 21 → 22 (v2 ticket 33): the size table `grading` of the project or a design, and a piece's
-///   `steps` and `bends` (default: none).
+///   `steps` (a place for each size) and `bends` (two for each size; default: none).
 const MIGRATIONS: &[Migration] = &[
     no_change,
     no_change,

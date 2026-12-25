@@ -40,9 +40,15 @@ impl Piece {
     /// How many sizes the piece's steps are for (0: it has none).
     pub(crate) fn size_count(&self) -> usize {
         (self.steps.values().map(Vec::len))
-            .chain(self.bends.values().map(Vec::len))
+            .chain(self.bends.values().map(|b| b.len() / 2))
             .max()
             .unwrap_or(0)
+    }
+
+    /// The corrections of the two handles of the segment from `start` in the size `size`.
+    fn bend(&self, start: PointId, size: usize) -> [Point; 2] {
+        let at = |i| (self.bends.get(&start)).and_then(|b| b.get(i)).copied();
+        [at(2 * size), at(2 * size + 1)].map(Option::unwrap_or_default)
     }
 
     /// The point's own steps, one for each size.
@@ -84,31 +90,25 @@ impl Piece {
     /// The steps of the sizes of a new table: for each, the old size that it was, or none (then
     /// it goes on by its neighbors' steps). The base size `base` becomes the drawn piece.
     pub(crate) fn resize_steps(&mut self, from: &[Option<usize>], base: usize) {
-        let old: Vec<PointId> = self.steps.keys().copied().collect();
         let table = |steps: &[Point]| -> Vec<Point> {
             let known: Vec<Option<Point>> = (from.iter())
                 .map(|f| f.and_then(|f| steps.get(f).copied()))
                 .collect();
             extrapolate(&known)
         };
-        let steps: Vec<(PointId, Vec<Point>)> = old
-            .into_iter()
-            .map(|p| (p, table(&self.steps[&p])))
-            .collect();
-        let bends: Vec<(PointId, Vec<[Point; 2]>)> = (self.bends.iter())
-            .map(|(&p, b)| {
-                let one = |k: usize| b.iter().map(|b| b[k]).collect::<Vec<_>>();
-                let (a, z) = (table(&one(0)), table(&one(1)));
-                (p, a.into_iter().zip(z).map(|(a, z)| [a, z]).collect())
-            })
-            .collect();
-        self.steps = steps.into_iter().collect();
-        self.bends = bends.into_iter().collect();
-        if self.steps.values().any(|s| s[base] != Point::default())
-            || self
-                .bends
-                .values()
-                .any(|b| b[base] != [Point::default(); 2])
+        for step in self.steps.values_mut() {
+            *step = table(step);
+        }
+        for bend in self.bends.values_mut() {
+            let [a, z] = [0, 1].map(|k| {
+                let one: Vec<Point> = bend.iter().copied().skip(k).step_by(2).collect();
+                table(&one)
+            });
+            *bend = a.into_iter().zip(z).flat_map(|(a, z)| [a, z]).collect();
+        }
+        let moved = |p: &Point| *p != Point::default();
+        if (self.steps.values()).any(|s| moved(&s[base]))
+            || (self.bends.values()).any(|b| b[2 * base..2 * base + 2].iter().any(moved))
         {
             self.rebase(base);
         }
@@ -201,10 +201,7 @@ impl Piece {
                 let curve = match curve_of(a, base) {
                     Curve::Line => Curve::Line,
                     Curve::Cubic { ctrl1, ctrl2 } => {
-                        let bend = (self.bends.get(&from))
-                            .and_then(|v| v.get(size))
-                            .copied()
-                            .unwrap_or_default();
+                        let bend = self.bend(from, size);
                         Curve::Cubic {
                             ctrl1: add(follow_chord(chord, moved, ctrl1), bend[0]),
                             ctrl2: add(follow_chord(chord, moved, ctrl2), bend[1]),
@@ -286,10 +283,7 @@ impl Piece {
             if let Curve::Cubic { ctrl1, ctrl2 } = self.outline[i].curve {
                 let chord = sub(self.points[&to], self.points[&from]);
                 let moved = sub(piece.points[&to], piece.points[&from]);
-                let bend = (self.bends.get(&from))
-                    .and_then(|v| v.get(size))
-                    .copied()
-                    .unwrap_or_default();
+                let bend = self.bend(from, size);
                 piece.outline[i].curve = Curve::Cubic {
                     ctrl1: add(follow_chord(chord, moved, ctrl1), bend[0]),
                     ctrl2: add(follow_chord(chord, moved, ctrl2), bend[1]),
@@ -398,8 +392,8 @@ impl Piece {
             };
             let (from, to) = (self.outline[k].start, self.outline[(k + 1) % count].start);
             let chord = sub(self.points[&to], self.points[&from]);
-            let bends: Vec<[Point; 2]> = (0..n)
-                .map(|size| {
+            let bends: Vec<Point> = (0..n)
+                .flat_map(|size| {
                     let s = &sizes[size];
                     let Curve::Cubic {
                         ctrl1: c1,
@@ -418,7 +412,7 @@ impl Piece {
                     ]
                 })
                 .collect();
-            if bends.iter().flatten().any(|b| b.x.hypot(b.y) > 1e-9) {
+            if bends.iter().any(|b| b.x.hypot(b.y) > 1e-9) {
                 self.bends.insert(from, bends);
             }
         }
@@ -444,7 +438,7 @@ impl Piece {
         let (first, second) = segment.split(from, t);
         let middle = first.end();
         let mut step = Vec::with_capacity(n);
-        let mut halves = [Vec::with_capacity(n), Vec::with_capacity(n)];
+        let mut halves = [Vec::with_capacity(2 * n), Vec::with_capacity(2 * n)];
         for size in 0..n {
             let sized = self.sized(size);
             let Some((a, curve)) = sized.segment(start) else {
@@ -476,7 +470,7 @@ impl Piece {
                     }
                     _ => [Point::default(); 2],
                 };
-                halves[half].push(bend);
+                halves[half].extend(bend);
             }
         }
         self.steps.insert(id, step);
@@ -493,7 +487,7 @@ impl Piece {
             .values_mut()
             .flatten()
             .for_each(|s| *s = vector(*s));
-        (self.bends.values_mut().flatten().flatten()).for_each(|s| *s = vector(*s));
+        (self.bends.values_mut().flatten()).for_each(|s| *s = vector(*s));
     }
 
     /// Turns the steps of one point, and of the segment that starts there.
@@ -502,20 +496,17 @@ impl Piece {
             step.iter_mut().for_each(|s| *s = vector(*s));
         }
         if let Some(bend) = self.bends.get_mut(&point) {
-            bend.iter_mut().flatten().for_each(|s| *s = vector(*s));
+            bend.iter_mut().for_each(|s| *s = vector(*s));
         }
     }
 
     /// Renames the points of the steps (a copy, a cut).
     pub(super) fn rekey_steps(&mut self, point: impl Fn(PointId) -> PointId) {
-        self.steps = std::mem::take(&mut self.steps)
-            .into_iter()
-            .map(|(p, s)| (point(p), s))
-            .collect();
-        self.bends = std::mem::take(&mut self.bends)
-            .into_iter()
-            .map(|(p, s)| (point(p), s))
-            .collect();
+        for map in [&mut self.steps, &mut self.bends] {
+            for (p, step) in std::mem::take(map) {
+                map.insert(point(p), step);
+            }
+        }
     }
 
     /// True if a step is left of a point that is gone.
@@ -525,11 +516,20 @@ impl Piece {
 
     /// Forgets the steps of points that are gone.
     pub(crate) fn prune_steps(&mut self) {
-        let points = &self.points;
-        self.steps.retain(|p, _| points.contains_key(p));
-        let outline = &self.outline;
-        (self.bends)
-            .retain(|p, _| (outline.iter()).any(|s| s.start == *p && s.curve != Curve::Line));
+        let gone: Vec<PointId> = (self.steps.keys())
+            .filter(|p| !self.points.contains_key(p))
+            .copied()
+            .collect();
+        for p in gone {
+            self.steps.remove(&p);
+        }
+        let straight: Vec<PointId> = (self.bends.keys())
+            .filter(|&&p| !(self.outline.iter()).any(|s| s.start == p && s.curve != Curve::Line))
+            .copied()
+            .collect();
+        for p in straight {
+            self.bends.remove(&p);
+        }
     }
 
     /// The sizes of a join: `self` is the piece that stays (cloned), `moved` the other one in its
@@ -578,7 +578,7 @@ impl Piece {
         }
         // Every step of the piece for all its sizes.
         (self.steps.values_mut()).for_each(|s| s.resize(n, Point::default()));
-        (self.bends.values_mut()).for_each(|s| s.resize(n, Default::default()));
+        (self.bends.values_mut()).for_each(|s| s.resize(2 * n, Point::default()));
         self.prune_steps();
     }
 
@@ -623,7 +623,9 @@ impl Piece {
         vector: &dyn Fn(Point) -> Point,
     ) {
         if let Some(bend) = self.bends.get(&bend_of) {
-            let bend = bend.iter().map(|b| [vector(b[1]), vector(b[0])]).collect();
+            let bend = (bend.chunks_exact(2))
+                .flat_map(|b| [vector(b[1]), vector(b[0])])
+                .collect();
             self.bends.insert(start, bend);
         }
     }
@@ -634,9 +636,8 @@ impl Piece {
         let fine = |p: &Point| p.is_finite() && p.x.abs().max(p.y.abs()) <= super::MAX_COORDINATE;
         let steps = (self.steps.iter())
             .all(|(p, s)| self.points.contains_key(p) && s.len() == n && s.iter().all(fine));
-        let bends = (self.bends.iter()).all(|(p, s)| {
-            self.points.contains_key(p) && s.len() == n && s.iter().flatten().all(fine)
-        });
+        let bends = (self.bends.iter())
+            .all(|(p, s)| self.points.contains_key(p) && s.len() == 2 * n && s.iter().all(fine));
         match steps && bends && n <= crate::grade::MAX_SIZES {
             true => Ok(()),
             false => Err("the steps of the sizes are not valid".into()),
