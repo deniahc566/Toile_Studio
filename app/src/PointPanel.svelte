@@ -26,6 +26,9 @@ the selection before the field loses the focus: the text must go to the point th
   const segment = $derived(segments.length === 1 && points.length === 0 ? segments[0].start : null);
   const count = $derived(points.length + segments.length);
 
+  /** The radius that rounds a corner, mm (v2 ticket 30). */
+  let radius = $state(20);
+
   /** 0.1 mm: the precision of the fields. */
   const STEP = 0.1;
 
@@ -88,7 +91,15 @@ the selection before the field loses the focus: the text must go to the point th
             bind:value={() => editor.point(id)?.y ?? 0, (y) => moveTo(id, 'y', y)}
           />
         </Prop>
+        {#if editor.point(id)?.line === undefined}
+          <Prop label={t('point.radius')}>
+            <NumberField unit="mm" step={1} precision={1} min={1} max={1000} aria-label={t('point.radius')} bind:value={radius} />
+          </Prop>
+        {/if}
         <div class="tl-section__actions">
+          {#if editor.point(id)?.line === undefined}
+            <Button onclick={() => editor.roundCorner(id, radius)}>{t('point.round')}</Button>
+          {/if}
           <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deletePoints()}>{t('undo.deletePoint')}</Button>
         </div>
       </InspectorSection>

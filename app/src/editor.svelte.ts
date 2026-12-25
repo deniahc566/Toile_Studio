@@ -386,6 +386,16 @@ export class Editor implements EditHost, MarkHost, DartHost {
     return this.#reshape(command, [piece], later);
   }
 
+  /** Traces a new piece (v2 ticket 30) and selects it. False if the engine refused it. */
+  tracePiece(command: Command, later?: () => void): boolean {
+    return this.#reshape(command, [], later);
+  }
+
+  /** Rounds the corner at an outline point (v2 ticket 30). False if the engine refused it. */
+  roundCorner(point: PointId, radius: number): boolean {
+    return this.#send({ type: 'roundCorner', point, radius }, () => {});
+  }
+
   /** Cuts a piece along one of its internal lines. */
   cutAlongLine(line: InternalLineId): boolean {
     const piece = this.pieces.find((p) => p.internalLines?.some((l) => l.id === line));

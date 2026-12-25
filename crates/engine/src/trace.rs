@@ -54,8 +54,6 @@ const LAY_TOLERANCE: f64 = 6.0;
 const SMALL: f64 = 400.0;
 /// The space between the source and the new piece, mm.
 const APART: f64 = 40.0;
-/// How far behind its source a sewn facing starts on the body, mm.
-const BEHIND: f64 = 4.0;
 
 /// Where a piece of the outline comes from: a part of a segment of a source piece.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -708,7 +706,12 @@ impl Project {
     }
 
     /// The pieces of the parts, each closed and laid beside the first.
-    fn sheets(&self, parts: &[TracePart], width: f64) -> Result<Vec<Sheet>, CommandError> {
+    fn sheets(
+        &self,
+        parts: &[TracePart],
+        width: f64,
+        open: &[PointId],
+    ) -> Result<Vec<Sheet>, CommandError> {
         let mut sheets: Vec<Sheet> = Vec::new();
         for part in parts {
             if sheets.iter().any(|s| s.piece == part.piece) {
@@ -724,7 +727,7 @@ impl Project {
                 }
             }
             let runs: Vec<_> = (piece.runs())
-                .filter(|(_, run)| edges.contains(&run[0]))
+                .filter(|(_, run)| edges.contains(&run[0]) && !open.contains(&run[0]))
                 .collect();
             for (of, run) in runs {
                 // A dart is closed as far as the new piece goes: the band's width, or the first
@@ -862,7 +865,53 @@ impl Project {
         {
             return Err(refuse("error.traceNumbers"));
         }
-        let sheets = self.sheets(parts, width)?;
+        // A dart or pleat of a chosen edge that the new piece does not reach stays open in the
+        // second go: closing it would only turn the piece away from its grain.
+        let (mut sheets, mut loop_) = self.outline_of(parts, width, &[])?;
+        let unreached = self.unreached(&sheets, &loop_)?;
+        if !unreached.is_empty() {
+            (sheets, loop_) = self.outline_of(parts, width, &unreached)?;
+        }
+        let mut shape = Shape {
+            loop_,
+            fold: None,
+            sources: sheets.iter().map(|s| s.piece).collect(),
+            mirrored: sheets.iter().map(|s| s.mirrored).collect(),
+        };
+        self.settle_shape(&mut shape, &sheets[0])?;
+        Ok(shape)
+    }
+
+    /// The first segments of the darts and pleats on the chosen edges that have the new piece on
+    /// one side only.
+    fn unreached(&self, sheets: &[Sheet], loop_: &Chain) -> Result<Vec<PointId>, CommandError> {
+        let mut out = Vec::new();
+        for (index, sheet) in sheets.iter().enumerate() {
+            let piece = &self.pieces[self.index_of(sheet.piece)?];
+            let outline = piece.outline();
+            let has = |src: PointId| {
+                (loop_.iter()).any(|a| a.tag.is_some_and(|t| t.piece == index && t.src == src))
+            };
+            for (_, run) in piece.runs() {
+                let at = piece.segment_index(run[0]).unwrap_or(0);
+                let before = outline[(at + outline.len() - 1) % outline.len()].start;
+                if !(has(before) && has(run[run.len() - 1])) {
+                    out.push(run[0]);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// The loop of the new piece, with the sheets that it is traced on. The darts and pleats
+    /// that start at `open` are not closed.
+    fn outline_of(
+        &self,
+        parts: &[TracePart],
+        width: f64,
+        open: &[PointId],
+    ) -> Result<(Vec<Sheet>, Chain), CommandError> {
+        let sheets = self.sheets(parts, width, open)?;
         let mut chosen: Vec<(Chain, TracePart)> = Vec::new();
         let mut seen: Vec<TracePart> = Vec::new();
         for (i, part) in parts.iter().enumerate() {
@@ -896,16 +945,12 @@ impl Project {
             band(&sheets, &chosen, width)?
         } else {
             let fold = self.fold_arc(&sheets[0]);
-            closed(&sheets, &chosen, fold)?
+            // A piece that does not reach the fold (a pocket at the side) crosses the waist
+            // that runs on to it: then close it without the fold.
+            closed(&sheets, &chosen, fold)
+                .or_else(|e| closed(&sheets, &chosen, None).map_err(|_| e))?
         };
-        let mut shape = Shape {
-            loop_,
-            fold: None,
-            sources: sheets.iter().map(|s| s.piece).collect(),
-            mirrored: sheets.iter().map(|s| s.mirrored).collect(),
-        };
-        self.settle_shape(&mut shape, &sheets[0])?;
-        Ok(shape)
+        Ok((sheets, loop_))
     }
 
     fn fold_arc(&self, sheet: &Sheet) -> Option<Arc> {
@@ -1056,14 +1101,9 @@ impl Project {
         }
         piece.set_traced_from(names);
         self.trace_notches(&shape, &mut piece, ids)?;
-        // Only a sewn piece is on the body: one that is not sewn would fall.
-        if sew && let Some(place) = source.placement() {
-            let mut place = place.clone();
-            place.offset = (place.offset - BEHIND).max(crate::placement::MIN_OFFSET_MM);
-            piece.set_placement(Some(place));
-            let (now, center) = (piece.center(), source.center());
-            crate::reshape::keep_place(&mut piece, center, now);
-        }
+        // It has no place in 3D. It goes inside the garment, on its source: two layers in the same
+        // place do not lie well on the cloth (a sewn yoke of the A-line skirt came to rest with a
+        // seam 61 mm open), and a facing from two pieces would stand up past the body.
         let right = source.full_path().bounds().max.x + APART;
         let shift = sub(
             Point::new(right, source.full_path().bounds().min.y),
@@ -1328,9 +1368,19 @@ fn closed(
     let mut kept: Vec<Chain> = Vec::new();
     let mut lone_fold = None;
     for c in &mut curves {
-        c.contacts.sort_by(f64::total_cmp);
-        c.contacts.dedup_by(|a, b| (*a - *b).abs() < 1.5);
-        let contacts = &c.contacts;
+        // The first and the last place where it meets another one; near ones count once.
+        let ends = (c.contacts.iter()).fold((f64::INFINITY, f64::NEG_INFINITY), |m, &s| {
+            (m.0.min(s), m.1.max(s))
+        });
+        let contacts: &[f64] = &match c.contacts.len() {
+            0 => vec![],
+            _ if ends.1 - ends.0 < 1.5 => vec![ends.0],
+            _ => vec![ends.0, ends.1],
+        };
+        // A third place in the middle makes two shapes.
+        if (c.contacts.iter()).any(|&s| s > ends.0 + 2.0 && s < ends.1 - 2.0) {
+            return Err(refuse("error.traceTwoShapes"));
+        }
         let range = match contacts.len() {
             0 if c.fold => continue,
             0 => c.own,
@@ -1340,14 +1390,7 @@ fn closed(
                 continue;
             }
             1 => (c.own.0.min(contacts[0]), c.own.1.max(contacts[0])),
-            n => {
-                // A third place in the middle makes two shapes.
-                let (lo, hi) = (contacts[0], contacts[n - 1]);
-                if contacts.iter().any(|&s| s > lo + 2.0 && s < hi - 2.0) {
-                    return Err(refuse("error.traceTwoShapes"));
-                }
-                (lo, hi)
-            }
+            _ => ends,
         };
         let part = slice(&c.chain, range.0, range.1);
         if !part.is_empty() {
@@ -1379,19 +1422,16 @@ fn closed(
                 }
             }
         }
-        pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // The nearest two that are both free, then the next.
         let mut other: Vec<Option<usize>> = vec![None; ends.len()];
-        let mut lines = Vec::new();
-        for (gap, a, b) in pairs {
-            if other[a].is_none() && other[b].is_none() {
-                other[a] = Some(b);
-                other[b] = Some(a);
-                if gap > TOUCH {
-                    lines.push((a, b));
-                }
-            }
+        while let Some(&(_, a, b)) = (pairs.iter())
+            .filter(|p| other[p.1].is_none() && other[p.2].is_none())
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+        {
+            other[a] = Some(b);
+            other[b] = Some(a);
         }
-        (other, lines)
+        other
     };
     // One part ends on the fold: the other open end goes square to the fold, then along it.
     if let Some((fold, on)) = lone_fold {
@@ -1418,7 +1458,7 @@ fn closed(
             }]);
         }
     }
-    let (other, _) = link(&kept);
+    let other = link(&kept);
     let mut out = Chain::new();
     let mut used = vec![false; kept.len()];
     let mut at = 0;

@@ -69,7 +69,7 @@ fn a_front_neck_facing_of_the_t_shirt_is_a_band_on_the_fold_sewn_to_the_neck() {
     let new = engine.piece(id).unwrap();
     assert!(new.fold().is_some(), "on the fold: {:?}", new.path());
     assert_eq!(new.traced_from(), ["front"]);
-    assert!(new.placement().is_some());
+    assert!(new.placement().is_none(), "inside the garment: not in 3D");
     // Neck, shoulder end, inner line, fold.
     let all = lengths(&engine, id);
     assert!(
@@ -107,6 +107,7 @@ fn a_facing_across_the_shoulder_seam_lays_the_two_pieces_together() {
     let new = engine.piece(id).unwrap();
     assert!(new.fold().is_some());
     assert_eq!(new.traced_from(), ["front", "back"]);
+    assert!(new.placement().is_none());
     let seams = new_seams(&engine, id);
     // The front neck, the back neck, and the two halves at the center back.
     assert_eq!(seams.len(), 3, "{seams:?}");
@@ -403,4 +404,35 @@ fn a_file_of_version_20_opens_with_no_piece_traced() {
     let mut again = Engine::new();
     again.load(old.as_bytes()).unwrap();
     assert!(again.pieces().all(|p| p.traced_from().is_empty()));
+}
+
+#[test]
+fn a_pocket_bag_at_the_side_of_a_piece_on_the_fold_does_not_reach_the_fold() {
+    let mut engine = template("a-line-skirt");
+    let id = piece(&engine, "skirtFront").id();
+    let points = vec![
+        p(425.0, 5.0),
+        p(425.0, 140.0),
+        p(465.0, 180.0),
+        p(524.0, 182.0),
+    ];
+    engine
+        .apply(Command::AddInternalLine { piece: id, points })
+        .unwrap();
+    let line = TracePart {
+        piece: id,
+        edge: None,
+        line: Some(engine.piece(id).unwrap().internal_lines()[0].id()),
+        offset: 0.0,
+    };
+    let parts = [
+        line,
+        nth(&engine, "skirtFront", 3),
+        nth(&engine, "skirtFront", 4),
+    ];
+    let bag = trace(&mut engine, &parts, 0.0, true).unwrap();
+    let new = engine.piece(bag).unwrap();
+    let b = new.path().bounds();
+    assert!(new.fold().is_none() && b.width() < 110.0, "{b:?}");
+    assert_reopens(&engine);
 }

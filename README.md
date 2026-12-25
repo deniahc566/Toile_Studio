@@ -1331,6 +1331,23 @@ On the shift dress (size M, cotton interlock, CPU drape) the drape with the bust
 
 ![The same dress after slash and spread of the skirt](.scratch/toile-v2/pictures/29/flare.jpg)
 
+## Trace a new piece (v2, ticket 30)
+
+Select a piece or an edge, then **Trace a new piece** in the inspector. Tap edges and inner lines to add or remove them (the list and its **Add a line from a list** field do the same with a keyboard). The canvas draws the piece that the engine would make. Apply is one undo step.
+
+- **Facing band**: a band of the given width beside the chosen edges, closed along the outline of the source.
+- **Chosen lines**: the outline that the lines make. Each line can move inward by a distance. Lines that cross are trimmed, and straight lines close the gaps. An inner line that stops a little short (8 mm) still meets the edge.
+- A piece on the fold gives a piece on the fold when its outline reaches the fold.
+- Edges of two sewn pieces (a neck facing across the shoulder) are laid together along their seam first.
+- A dart or pleat of a chosen edge is closed, if the new piece reaches both sides of it.
+- **Sew to its source** adds seams to the source edges. The new piece keeps the grain, fabric and allowance of the first source and says what it was traced from. It does not follow later changes.
+- A result that is not one simple outline is refused with a reason. Nothing changes.
+- **Round the corner** (one selected outline point, **Corner radius**) makes a corner an arc. A sewn edge next to it gets shorter, and the seam list shows the difference.
+
+A traced piece has no place in the 3D view. It goes inside the garment, on its source, and the cloth model does not hold two layers there well: a sewn yoke of the A-line skirt came to rest with a seam 61 mm open. You can still put it on a placement point by hand.
+
+Engine: `crates/engine/src/trace.rs`, `piece/round.rs`; commands `tracePiece` and `roundCorner`. The project file is version 21 (`tracedFrom`). Browser checks: `app/scripts/browser-test-trace.mjs`.
+
 ## Input rules (Apple Pencil, touch, mouse)
 
 `app/src/input/pointer-policy.svelte.ts` decides for every canvas pointer before a tool or navigation sees it. One `InputSession` (made in `App.svelte`) is shared by all canvases.
