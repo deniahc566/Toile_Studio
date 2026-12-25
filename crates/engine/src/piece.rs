@@ -14,16 +14,18 @@ mod lines;
 mod motion;
 mod notches;
 mod pleats;
+mod round;
 mod runs;
 mod spread;
 
 pub use allowance::Allowance;
 pub use cut::FoldedCut;
-pub(crate) use cut::{VERTEX_SNAP, rename};
+pub(crate) use cut::{VERTEX_SNAP, crossing, polygon_crosses_itself, rename};
 pub use darts::{DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape, DartSize};
 pub use fold::{FullDart, FullLine, FullNotch, FullPleat, FullSegment, Mirror, PieceGeometry};
 pub use grain::{AUTOMATIC_LENGTH, GrainPlacement, Grainline, MIN_GRAIN_LENGTH, normalize_angle};
 pub use join::JOIN_TOLERANCE;
+pub(crate) use join::fit;
 pub(crate) use lines::SegmentAt;
 pub use lines::{InternalLine, ON_OUTLINE_TOLERANCE};
 pub(crate) use motion::Motion;
@@ -109,6 +111,10 @@ pub struct Piece {
     /// of versions 1 to 13 do not have it; a piece without a print does not write it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     print: Option<crate::id::PrintId>,
+    /// The names of the pieces that this one was traced from (v2 ticket 30, `trace.rs`): it does
+    /// not follow them. Files of versions 1 to 20 do not have it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    traced_from: Vec<String>,
 }
 
 /// One segment of a closed outline: from the point `start` to the start point of the next
@@ -179,6 +185,7 @@ impl Piece {
             pleats: Vec::new(),
             layer: 0,
             print: None,
+            traced_from: Vec::new(),
         };
         for point in ordered {
             let point_id = ids.point();
@@ -189,6 +196,57 @@ impl Piece {
             });
         }
         Ok(piece)
+    }
+
+    /// A piece with this closed outline (each segment with its start point), clockwise.
+    pub(crate) fn from_outline(
+        id: PieceId,
+        name: String,
+        outline: &[(Point, Segment)],
+        ids: &mut IdSource,
+    ) -> Piece {
+        let mut piece = Piece {
+            id,
+            name,
+            points: BTreeMap::new(),
+            outline: Vec::with_capacity(outline.len()),
+            internal_lines: Vec::new(),
+            notches: Vec::new(),
+            grainline: Grainline::default(),
+            mesh_edge_length: crate::mesh_edge::DEFAULT_MESH_EDGE_LENGTH,
+            placement: None,
+            fold: None,
+            allowance: Allowance::default(),
+            fabric: None,
+            darts: Vec::new(),
+            pleats: Vec::new(),
+            layer: 0,
+            print: None,
+            traced_from: Vec::new(),
+        };
+        for &(from, segment) in outline {
+            let start = ids.point();
+            piece.points.insert(start, from);
+            piece.outline.push(OutlineSegment {
+                start,
+                curve: edit::curve_of(from, segment),
+            });
+        }
+        piece
+    }
+
+    pub fn traced_from(&self) -> &[String] {
+        &self.traced_from
+    }
+
+    pub(crate) fn set_traced_from(&mut self, names: Vec<String>) {
+        self.traced_from = names;
+    }
+
+    /// The allowance width of `source` (not the widths of its single edges).
+    pub(crate) fn set_allowance_of(&mut self, source: &Piece) {
+        self.allowance = Allowance::default();
+        self.set_allowance_width(source.allowance.width());
     }
 
     pub fn id(&self) -> PieceId {

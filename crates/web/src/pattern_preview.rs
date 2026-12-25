@@ -76,7 +76,12 @@ impl PatternCanvas {
         let preview = match preview {
             Ok(preview) => preview,
             Err(error) => {
-                self.selection_version += 1;
+                // A refused trace still shows what is chosen.
+                if let Command::TracePiece { parts, .. } = &command {
+                    self.preview = Some(self.engine.borrow().preview_of_parts(parts));
+                } else {
+                    self.selection_version += 1;
+                }
                 return Err(error);
             }
         };
@@ -104,6 +109,14 @@ impl PatternCanvas {
             }
         });
         to_js(&pick)
+    }
+
+    /// The edge or inner line at (x, y) CSS px (a part of a trace).
+    #[wasm_bindgen(js_name = tracePick, unchecked_return_type = "TracePart | null")]
+    pub fn trace_pick(&self, x: f64, y: f64) -> Result<JsValue, JsError> {
+        let at: Point = self.view.to_mm([x, y]);
+        let mm_per_px = self.view.to_mm([x + 1.0, y]).distance(at);
+        to_js(&self.engine.borrow().trace_part_at(at, 16.0 * mm_per_px))
     }
 
     /// The place `at` mm along the outline of `piece`.

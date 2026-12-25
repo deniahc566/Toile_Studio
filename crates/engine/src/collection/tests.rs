@@ -491,7 +491,7 @@ fn a_version_18_file_opens_with_its_colorways_on_each_design() {
     // The newest design is on screen; no `shown` in the old file.
     assert_eq!(shown(&opened), ["Skirt"]);
     let saved: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
-    assert_eq!(saved["version"], 20);
+    assert_eq!(saved["version"], 21);
     assert_eq!(saved["nextId"], 42);
     assert_eq!(saved["shown"], 14);
     assert!(saved["project"].get("colorways").is_none());

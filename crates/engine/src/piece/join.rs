@@ -34,7 +34,7 @@ pub(crate) struct Joined {
 
 /// The turn and shift that bring `b` onto `a` best (the least squares of the distances of the
 /// points at the same places), and the largest distance that stays, mm.
-fn fit(a: &[Point], b: &[Point]) -> (Motion, f64) {
+pub(crate) fn fit(a: &[Point], b: &[Point]) -> (Motion, f64) {
     let middle = |p: &[Point]| {
         let sum = p
             .iter()

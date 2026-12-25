@@ -463,6 +463,17 @@ pub enum Command {
     },
     /// As `CutPiece`, along an inner line that goes from edge to edge (with its curves).
     CutAlongLine { line: InternalLineId },
+    /// A new piece from edges and inner lines of pieces (v2 ticket 30, `trace.rs`): their outline
+    /// (`width` 0), or the band `width` mm beside them. `sew`: sew it to the edges it lies on.
+    TracePiece {
+        parts: Vec<crate::trace::TracePart>,
+        width: f64,
+        sew: bool,
+        /// The name of the new piece, in the language of the app.
+        name: String,
+    },
+    /// Round the corner at an outline point with a radius, mm (v2 ticket 30).
+    RoundCorner { point: PointId, radius: f64 },
     /// Join the two pieces of a seam into one.
     JoinSeam { seam: SeamId },
     /// Make copies of pieces beside the pattern, with their marks.

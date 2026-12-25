@@ -11,11 +11,11 @@ use crate::seam::EdgeSpan;
 use crate::trim::{ButtonRow, TrimSpec};
 use crate::{Command, CommandError, Engine, MirrorAxis, Placement};
 
-pub(super) fn p(x: f64, y: f64) -> Point {
+pub(crate) fn p(x: f64, y: f64) -> Point {
     Point::new(x, y)
 }
 
-pub(super) fn new_engine() -> Engine {
+pub(crate) fn new_engine() -> Engine {
     let mut engine = Engine::new();
     engine
         .apply(Command::NewProject {
@@ -25,7 +25,7 @@ pub(super) fn new_engine() -> Engine {
     engine
 }
 
-pub(super) fn add(engine: &mut Engine, points: &[Point]) -> PieceId {
+pub(crate) fn add(engine: &mut Engine, points: &[Point]) -> PieceId {
     engine
         .apply(Command::AddPiece {
             points: points.to_vec(),
@@ -35,7 +35,7 @@ pub(super) fn add(engine: &mut Engine, points: &[Point]) -> PieceId {
     engine.pieces().last().unwrap().id()
 }
 
-pub(super) fn template(id: &str) -> Engine {
+pub(crate) fn template(id: &str) -> Engine {
     let mut engine = new_engine();
     engine
         .apply(Command::AddDesign {
@@ -55,7 +55,7 @@ pub(super) fn template(id: &str) -> Engine {
     engine
 }
 
-pub(super) fn piece<'a>(engine: &'a Engine, name: &str) -> &'a Piece {
+pub(crate) fn piece<'a>(engine: &'a Engine, name: &str) -> &'a Piece {
     engine
         .pieces()
         .find(|p| p.name() == name)
@@ -67,11 +67,11 @@ pub(super) fn piece<'a>(engine: &'a Engine, name: &str) -> &'a Piece {
         })
 }
 
-pub(super) fn area(piece: &Piece) -> f64 {
+pub(crate) fn area(piece: &Piece) -> f64 {
     piece.full_path().signed_area().abs()
 }
 
-pub(super) fn total_area(engine: &Engine) -> f64 {
+pub(crate) fn total_area(engine: &Engine) -> f64 {
     engine.pieces().map(area).sum()
 }
 
@@ -1021,7 +1021,7 @@ fn a_folded_cut_says_when_the_halves_differ_or_leave_a_corner() {
 // The review's cases (v2 ticket 28).
 
 /// The project saves, and the file opens with the same pieces, seams and trims.
-pub(super) fn assert_reopens(engine: &Engine) {
+pub(crate) fn assert_reopens(engine: &Engine) {
     let file = engine.save().expect("a project");
     let mut again = Engine::new();
     again
@@ -1344,7 +1344,7 @@ fn a_zip_on_the_lower_part_of_an_edge_stays_there_after_a_join() {
 }
 
 /// Every seam of the project sews something on both sides.
-pub(super) fn assert_seams_sew(engine: &Engine) {
+pub(crate) fn assert_seams_sew(engine: &Engine) {
     let snapshot = engine.snapshot();
     for seam in &snapshot.project.unwrap().seams {
         assert!(
@@ -1445,7 +1445,7 @@ fn chords(piece: &Piece, a: Point, d: Point) -> Vec<[Point; 2]> {
 }
 
 /// The designs of the guard: every built-in template, and those with pleats and another waist.
-pub(super) fn guarded_designs() -> Vec<(String, Engine)> {
+pub(crate) fn guarded_designs() -> Vec<(String, Engine)> {
     let mut out: Vec<(String, Engine)> = crate::template::templates()
         .iter()
         .map(|t| (t.id.clone(), template(&t.id)))

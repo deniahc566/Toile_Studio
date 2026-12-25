@@ -1,0 +1,406 @@
+//! Trace a new piece (v2 ticket 30), through the commands of the engine.
+
+use crate::id::{PieceId, PointId};
+use crate::piece::Piece;
+use crate::reshape::tests::{
+    add, assert_reopens, assert_seams_sew, guarded_designs, new_engine, p, piece, template,
+};
+use crate::{Command, CommandError, Engine, TracePart};
+
+/// The edge of the piece that starts at its `n`th outline point.
+fn nth(engine: &Engine, name: &str, n: usize) -> TracePart {
+    let piece = piece(engine, name);
+    TracePart {
+        piece: piece.id(),
+        edge: Some(piece.outline()[n].start),
+        line: None,
+        offset: 0.0,
+    }
+}
+
+fn trace(
+    engine: &mut Engine,
+    parts: &[TracePart],
+    width: f64,
+    sew: bool,
+) -> Result<PieceId, CommandError> {
+    let before: Vec<PieceId> = engine.pieces().map(Piece::id).collect();
+    engine.apply(Command::TracePiece {
+        parts: parts.to_vec(),
+        width,
+        sew,
+        name: "Traced".into(),
+    })?;
+    let id = engine
+        .pieces()
+        .map(Piece::id)
+        .find(|id| !before.contains(id))
+        .expect("a new piece");
+    Ok(id)
+}
+
+fn lengths(engine: &Engine, id: PieceId) -> Vec<f64> {
+    engine
+        .piece(id)
+        .unwrap()
+        .segments()
+        .map(|(_, f, s)| s.length(f))
+        .collect()
+}
+
+fn new_seams(engine: &Engine, id: PieceId) -> Vec<(f64, f64)> {
+    let snapshot = engine.snapshot();
+    (snapshot.project.unwrap().seams.iter())
+        .filter(|s| s.a.piece == id || s.b.piece == id)
+        .map(|s| (s.a.length, s.b.length))
+        .collect()
+}
+
+#[test]
+fn a_front_neck_facing_of_the_t_shirt_is_a_band_on_the_fold_sewn_to_the_neck() {
+    let mut engine = template("t-shirt");
+    let neck = nth(&engine, "front", 6);
+    let source_neck = {
+        let (from, s) = piece(&engine, "front").segment(neck.edge.unwrap()).unwrap();
+        s.length(from)
+    };
+    let before = engine.project.clone().unwrap();
+    let id = trace(&mut engine, &[neck], 50.0, true).unwrap();
+    let new = engine.piece(id).unwrap();
+    assert!(new.fold().is_some(), "on the fold: {:?}", new.path());
+    assert_eq!(new.traced_from(), ["front"]);
+    assert!(new.placement().is_some());
+    // Neck, shoulder end, inner line, fold.
+    let all = lengths(&engine, id);
+    assert!(
+        (all.iter().sum::<f64>() - 2.0 * source_neck) > 50.0,
+        "{all:?}"
+    );
+    let seams = new_seams(&engine, id);
+    assert_eq!(seams.len(), 1, "{seams:?}");
+    assert!((seams[0].0 - seams[0].1).abs() < 0.5, "{seams:?}");
+    assert!((seams[0].0 - source_neck).abs() < 0.5, "{seams:?}");
+    assert_reopens(&engine);
+    // Where it came from is in the file (version 21); a file of version 20 has no such field.
+    let file = String::from_utf8(engine.save().unwrap()).unwrap();
+    assert!(file.contains("\"tracedFrom\""));
+    assert_seams_sew(&engine);
+    engine.apply(Command::Undo).unwrap();
+    assert_eq!(
+        engine.project.as_ref().unwrap().pieces,
+        before.pieces,
+        "one undo step"
+    );
+}
+
+#[test]
+fn a_facing_across_the_shoulder_seam_lays_the_two_pieces_together() {
+    let mut engine = template("t-shirt");
+    let front = nth(&engine, "front", 6);
+    let back = nth(&engine, "back", 6);
+    let neck = |engine: &Engine, part: TracePart, name: &str| {
+        let (from, s) = piece(engine, name).segment(part.edge.unwrap()).unwrap();
+        s.length(from)
+    };
+    let (a, b) = (neck(&engine, front, "front"), neck(&engine, back, "back"));
+    let id = trace(&mut engine, &[front, back], 40.0, true).unwrap();
+    let new = engine.piece(id).unwrap();
+    assert!(new.fold().is_some());
+    assert_eq!(new.traced_from(), ["front", "back"]);
+    let seams = new_seams(&engine, id);
+    // The front neck, the back neck, and the two halves at the center back.
+    assert_eq!(seams.len(), 3, "{seams:?}");
+    let sewn: f64 = seams.iter().take(2).map(|s| s.0).sum();
+    assert!((sewn - a - b).abs() < 1.0, "{sewn} {a} {b}");
+    assert_reopens(&engine);
+}
+
+#[test]
+fn a_waist_facing_of_the_skirt_closes_its_dart() {
+    let mut engine = template("a-line-skirt");
+    let waist = nth(&engine, "skirtFront", 0);
+    let id = trace(&mut engine, &[waist], 60.0, true).unwrap();
+    let new = engine.piece(id).unwrap();
+    assert!(new.darts().is_empty());
+    assert!(new.fold().is_some());
+    // As long as the sewn waist: the dart is out of it.
+    let seams = new_seams(&engine, id);
+    assert_eq!(seams.len(), 1, "{seams:?}");
+    assert!((seams[0].0 - seams[0].1).abs() < 0.5, "{seams:?}");
+    assert_reopens(&engine);
+}
+
+#[test]
+fn a_yoke_from_a_drawn_line_of_the_skirt() {
+    let mut engine = template("a-line-skirt");
+    let skirt = piece(&engine, "skirtFront").id();
+    engine
+        .apply(Command::AddInternalLine {
+            piece: skirt,
+            points: vec![p(285.0, 130.0), p(514.0, 120.0)],
+        })
+        .unwrap();
+    let line = TracePart {
+        piece: skirt,
+        edge: None,
+        line: Some(piece(&engine, "skirtFront").internal_lines()[0].id()),
+        offset: 0.0,
+    };
+    let waist = nth(&engine, "skirtFront", 0);
+    let side = nth(&engine, "skirtFront", 4);
+    let id = trace(&mut engine, &[waist, side, line], 0.0, true).unwrap();
+    let new = engine.piece(id).unwrap();
+    assert!(new.fold().is_some(), "{:?}", new.path());
+    assert!(new.darts().is_empty());
+    let size = new.path().bounds();
+    assert!(size.height() < 160.0, "{size:?}");
+    let seams = new_seams(&engine, id);
+    assert_eq!(seams.len(), 2, "{seams:?}");
+    assert_reopens(&engine);
+}
+
+#[test]
+fn a_pocket_bag_from_a_line_and_the_side_of_a_piece() {
+    let mut engine = new_engine();
+    let id = add(
+        &mut engine,
+        &[p(0.0, 0.0), p(300.0, 0.0), p(300.0, 500.0), p(0.0, 500.0)],
+    );
+    // From the top edge round to the right side; both ends a little past them.
+    engine
+        .apply(Command::AddInternalLine {
+            piece: id,
+            points: vec![
+                p(150.0, 0.0),
+                p(150.0, 200.0),
+                p(230.0, 260.0),
+                p(300.0, 260.0),
+            ],
+        })
+        .unwrap();
+    let line = TracePart {
+        piece: id,
+        edge: None,
+        line: Some(engine.piece(id).unwrap().internal_lines()[0].id()),
+        offset: 0.0,
+    };
+    let top = nth(&engine, "Piece 1", 0);
+    let right = nth(&engine, "Piece 1", 1);
+    let bag = trace(&mut engine, &[top, right, line], 0.0, false).unwrap();
+    let new = engine.piece(bag).unwrap();
+    let b = new.path().bounds();
+    assert!(
+        (b.width() - 150.0).abs() < 0.1 && (b.height() - 260.0).abs() < 0.1,
+        "{b:?}"
+    );
+    assert!(new.placement().is_none() && new.fold().is_none());
+    // Sewn: the two edges, with points on the source.
+    let mut engine2 = engine;
+    engine2.apply(Command::Undo).unwrap();
+    let bag = trace(&mut engine2, &[top, right, line], 0.0, true).unwrap();
+    let seams = new_seams(&engine2, bag);
+    assert_eq!(seams.len(), 2, "{seams:?}");
+    assert!((seams[0].0 - seams[0].1).abs() < 0.5, "{seams:?}");
+    assert!((seams[1].0 - seams[1].1).abs() < 0.5, "{seams:?}");
+    assert_reopens(&engine2);
+}
+
+#[test]
+fn an_open_line_is_closed_and_an_offset_moves_a_part_into_the_piece() {
+    let mut engine = new_engine();
+    add(
+        &mut engine,
+        &[p(0.0, 0.0), p(200.0, 0.0), p(200.0, 100.0), p(0.0, 100.0)],
+    );
+    // Top and bottom only: closed with two lines.
+    let top = nth(&engine, "Piece 1", 0);
+    let bottom = nth(&engine, "Piece 1", 2);
+    let new = trace(&mut engine, &[top, bottom], 0.0, false).unwrap();
+    let area = |engine: &Engine, id| engine.piece(id).unwrap().path().signed_area();
+    assert!((area(&engine, new) - 20_000.0).abs() < 1.0);
+    // The top moved 30 mm in; the sides are cut where they meet it.
+    let moved = TracePart {
+        offset: 30.0,
+        ..top
+    };
+    let parts = [
+        moved,
+        nth(&engine, "Piece 1", 1),
+        bottom,
+        nth(&engine, "Piece 1", 3),
+    ];
+    let new = trace(&mut engine, &parts, 0.0, false).unwrap();
+    assert!(
+        (area(&engine, new) - 14_000.0).abs() < 1.0,
+        "{}",
+        area(&engine, new)
+    );
+}
+
+#[test]
+fn faults_are_refused_with_a_reason() {
+    let mut engine = template("t-shirt");
+    let neck = nth(&engine, "front", 6);
+    let refused = |engine: &mut Engine, parts: &[TracePart], width: f64| {
+        let before = engine
+            .project
+            .as_ref()
+            .map(|p| p.pieces.len() + p.seams.len());
+        let error = trace(engine, parts, width, false).unwrap_err();
+        assert_eq!(
+            engine
+                .project
+                .as_ref()
+                .map(|p| (&p.pieces, &p.seams))
+                .map(|p| p.0.len() + p.1.len()),
+            before,
+            "nothing changes"
+        );
+        error.message().key
+    };
+    assert_eq!(refused(&mut engine, &[], 0.0), "error.traceChoose");
+    let shoulder = nth(&engine, "front", 0);
+    assert_eq!(refused(&mut engine, &[shoulder], 0.0), "error.traceEmpty");
+    // Wider than the piece.
+    assert_eq!(refused(&mut engine, &[neck], 900.0), "error.traceTooWide");
+}
+
+#[test]
+fn an_offset_tighter_than_the_line_is_refused() {
+    let mut engine = new_engine();
+    let id = add(
+        &mut engine,
+        &[p(0.0, 0.0), p(300.0, 0.0), p(300.0, 300.0), p(0.0, 300.0)],
+    );
+    // A tight bend of an inner line.
+    engine
+        .apply(Command::AddInternalLine {
+            piece: id,
+            points: vec![
+                p(50.0, 100.0),
+                p(150.0, 100.0),
+                p(155.0, 105.0),
+                p(150.0, 110.0),
+                p(50.0, 110.0),
+            ],
+        })
+        .unwrap();
+    let line = TracePart {
+        piece: id,
+        edge: None,
+        line: Some(engine.piece(id).unwrap().internal_lines()[0].id()),
+        offset: 40.0,
+    };
+    let error = trace(&mut engine, &[line], 0.0, false).unwrap_err();
+    assert_eq!(error.message().key, "error.traceTight");
+}
+
+#[test]
+fn a_corner_is_rounded_with_a_radius_and_its_seams_stay() {
+    let mut engine = new_engine();
+    let id = add(
+        &mut engine,
+        &[p(0.0, 0.0), p(200.0, 0.0), p(200.0, 100.0), p(0.0, 100.0)],
+    );
+    let corner: PointId = engine.piece(id).unwrap().outline()[2].start;
+    let area = |engine: &Engine| engine.piece(id).unwrap().path().signed_area();
+    engine
+        .apply(Command::RoundCorner {
+            point: corner,
+            radius: 30.0,
+        })
+        .unwrap();
+    // The square corner less the quarter circle.
+    let gone = 900.0 * (1.0 - std::f64::consts::FRAC_PI_4);
+    assert!(
+        (area(&engine) - (20_000.0 - gone)).abs() < 1.0,
+        "{}",
+        area(&engine)
+    );
+    // The point is on the arc, 30 mm from its center.
+    let at = engine.piece(id).unwrap().point(corner).unwrap();
+    assert!((at.distance(p(170.0, 70.0)) - 30.0).abs() < 0.01, "{at:?}");
+    assert_reopens(&engine);
+    engine.apply(Command::Undo).unwrap();
+    assert_eq!(area(&engine), 20_000.0);
+    let error = engine
+        .apply(Command::RoundCorner {
+            point: corner,
+            radius: 150.0,
+        })
+        .unwrap_err();
+    assert_eq!(error.message().key, "error.roundTooLarge");
+}
+
+/// Traces many edges of every template, round every corner: each result saves and opens again,
+/// or is refused with a message.
+#[test]
+fn guard_every_result_saves_and_opens() {
+    let (mut made, mut refused, mut rounded) = (0, 0, 0);
+    let step = if cfg!(debug_assertions) { 4 } else { 1 };
+    for (_, mut engine) in guarded_designs() {
+        let pieces: Vec<Piece> = engine.pieces().cloned().collect();
+        let mut at = 0;
+        for piece in &pieces {
+            let n = piece.outline().len();
+            for i in 0..n {
+                at += 1;
+                if at % step != 0 {
+                    continue;
+                }
+                let part = |i: usize| TracePart {
+                    piece: piece.id(),
+                    edge: Some(piece.outline()[i % n].start),
+                    line: None,
+                    offset: 0.0,
+                };
+                let inset = TracePart {
+                    offset: 40.0,
+                    ..part(i)
+                };
+                let tries: [(Vec<TracePart>, f64); 5] = [
+                    (vec![part(i)], 30.0),
+                    (vec![part(i), part(i + 1)], 70.0),
+                    (vec![part(i)], 0.0),
+                    (vec![part(i), part(i + 1), part(i + 2)], 0.0),
+                    (vec![inset, part(i + 1), part(i + n - 1)], 0.0),
+                ];
+                for (parts, width) in tries {
+                    match trace(&mut engine, &parts, width, true) {
+                        Ok(_) => {
+                            made += 1;
+                            assert_reopens(&engine);
+                            assert_seams_sew(&engine);
+                            engine.apply(Command::Undo).unwrap();
+                        }
+                        Err(_) => refused += 1,
+                    }
+                }
+                let point = piece.outline()[i].start;
+                let command = Command::RoundCorner {
+                    point,
+                    radius: 15.0,
+                };
+                if engine.apply(command).is_ok() {
+                    rounded += 1;
+                    assert_reopens(&engine);
+                    engine.apply(Command::Undo).unwrap();
+                }
+            }
+        }
+    }
+    println!("{made} traced, {refused} refused, {rounded} rounded");
+    assert!(made > 50 && rounded > 10, "{made} {rounded}");
+}
+
+#[test]
+fn a_file_of_version_20_opens_with_no_piece_traced() {
+    let mut engine = new_engine();
+    add(&mut engine, &[p(0.0, 0.0), p(30.0, 0.0), p(0.0, 40.0)]);
+    let file = String::from_utf8(engine.save().unwrap()).unwrap();
+    let old = file.replace("\"version\": 21", "\"version\": 20");
+    assert_ne!(old, file);
+    let mut again = Engine::new();
+    again.load(old.as_bytes()).unwrap();
+    assert!(again.pieces().all(|p| p.traced_from().is_empty()));
+}

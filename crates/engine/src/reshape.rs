@@ -167,6 +167,22 @@ impl Project {
                 self.princess_seam(piece, at, side_name.as_deref(), ids)?;
                 Ok(Some("undo.princessSeam"))
             }
+            Command::TracePiece {
+                parts,
+                width,
+                sew,
+                name,
+            } => {
+                self.trace_piece(&parts, width, sew, &name, ids)?;
+                Ok(Some("undo.tracePiece"))
+            }
+            Command::RoundCorner { point, radius } => {
+                let index = (self.pieces.iter())
+                    .position(|p| p.segment_index(point).is_some())
+                    .ok_or(CommandError::PointNotFound(point))?;
+                Arc::make_mut(&mut self.pieces[index]).round_corner(point, radius, ids)?;
+                Ok(Some("undo.roundCorner"))
+            }
             other => unreachable!("not a command of pieces: {other:?}"),
         }
     }
@@ -333,13 +349,16 @@ impl Project {
     }
 
     /// The designs that the piece is in.
-    fn designs_of(&mut self, piece: PieceId) -> impl Iterator<Item = &mut crate::design::Design> {
+    pub(crate) fn designs_of(
+        &mut self,
+        piece: PieceId,
+    ) -> impl Iterator<Item = &mut crate::design::Design> {
         (self.designs.iter_mut()).filter(move |d| d.pieces.iter().any(|p| p.piece == piece))
     }
 
     /// How much farther a new part goes, in the direction `toward` or down (the shorter way), to
     /// lie on no other piece (nor its cutting line).
-    fn free_offset(&self, part: PieceId, toward: Point) -> Point {
+    pub(crate) fn free_offset(&self, part: PieceId, toward: Point) -> Point {
         let [a, b] = [toward, Point::new(0.0, 1.0)].map(|way| self.offset_along(part, way));
         if a.x.hypot(a.y) <= b.x.hypot(b.y) {
             a
@@ -658,7 +677,7 @@ impl Project {
     }
 
     /// "Back 2" for a part or a copy of "Back"; "Piece 2" for one of "Piece 1".
-    fn next_copy_name(&self, name: &str) -> String {
+    pub(crate) fn next_copy_name(&self, name: &str) -> String {
         let base = match name.rsplit_once(' ') {
             Some((base, n)) if n.parse::<u32>().is_ok() && !base.is_empty() => base,
             _ => name,
@@ -1388,7 +1407,7 @@ fn shift_placement(placement: &mut Placement, old: &Placement, center: Point, to
 
 /// The placement of a piece whose outline was part of (or made from) a piece with the same
 /// placement and its middle at `center`; `now` is the middle of this outline.
-fn keep_place(piece: &mut Piece, center: Point, now: Point) {
+pub(crate) fn keep_place(piece: &mut Piece, center: Point, now: Point) {
     if let Some(old) = piece.placement().cloned() {
         let mut placement = old.clone();
         shift_placement(&mut placement, &old, center, now);
@@ -1610,4 +1629,4 @@ mod pattern_tests;
 mod patterns;
 pub use patterns::Preview;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
