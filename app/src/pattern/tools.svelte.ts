@@ -152,6 +152,25 @@ export class Tools {
   draft: DraftSnapshot = $state.raw(NO_DRAFT);
   /** Called after a change that the canvas must draw. */
   onchange: () => void = () => {};
+  /** A panel that asks for places on the pattern (v2 ticket 29): a press, a drag and a tap go to it, not to the tool. */
+  picker: ((p: ToolPointer, drag: boolean) => void) | null = null;
+  /** Whether a drag of one finger from `p` goes to `picker`, not to the view. */
+  pickerGrabs: ((p: ToolPointer) => boolean) | null = null;
+  /** The pointer whose drag goes to `picker`. */
+  #picking: number | null = null;
+  /** `picker` as a tool for a drag that the pointer policy gives to the tools (also of a finger). */
+  readonly pickDrag = {
+    dragEditsAt: (p: ToolPointer): boolean => this.pickerGrabs?.(p) ?? false,
+    pointerDown: (p: ToolPointer): void => {
+      this.#picking = p.pointerId;
+      this.picker?.(p, false);
+    },
+    pointerMove: (p: ToolPointer): void => {
+      if (this.#picking === p.pointerId) this.picker?.(p, true);
+    },
+    pointerUp: (_p: ToolPointer): void => void (this.#picking = null),
+    pointerCancel: (_p: Pick<ToolPointer, 'pointerId'>): void => void (this.#picking = null),
+  };
   /** The Sew tool (ticket 10, sew-tool.svelte.ts), if the app can sew. */
   sew: SewTool | null = $state.raw(null);
   /** The draft of the active tool, or null for a tool without one (Select, Notch, Grainline). */
@@ -196,7 +215,7 @@ export class Tools {
 
   /** The Select tool's point editing while the Select tool is active, else null. A finger edit drag goes to it (pattern-view.svelte.ts). */
   get selectTool(): SelectTool | null {
-    return this.tool === 'select' && this.#select?.attached ? this.#select : null;
+    return this.tool === 'select' && !this.picker && this.#select?.attached ? this.#select : null;
   }
 
   /** The internal line that the user draws now (Internal line tool). */
@@ -278,6 +297,11 @@ export class Tools {
       return false;
     }
     if (p.button !== 0 || !this.#canvas) return false;
+    if (this.picker) {
+      this.#picking = p.pointerId;
+      this.picker(p, false);
+      return true;
+    }
     if (this.tool === 'select' && this.#select?.attached) this.#select.pointerDown(p);
     else if (isMarkTool(this.tool) && this.#marks?.attached) return this.#marks.pointerDown(this.tool, p);
     else if (isDartTool(this.tool) && this.#darts?.attached) return this.#darts.pointerDown(this.tool, p);
@@ -292,6 +316,10 @@ export class Tools {
       if (tap && tap.pointerId === p.pointerId && Math.hypot(p.x - tap.x, p.y - tap.y) > TAP_SLOP) this.#tap = null;
       return;
     }
+    if (this.picker) {
+      if (!navigating && this.#picking === p.pointerId) this.picker(p, true);
+      return;
+    }
     if (!navigating && this.#select?.pointerMove(p)) return;
     if (!navigating && this.#darts?.pointerMove(p)) return;
     if (!navigating && this.tool === 'sew') return this.sew?.hover(p);
@@ -302,6 +330,7 @@ export class Tools {
   }
 
   pointerUp(p: ToolPointer): void {
+    this.#picking = null;
     if (p.pointerType !== 'touch') {
       this.#select?.pointerUp(p);
       this.#marks?.pointerUp(p);
@@ -312,7 +341,10 @@ export class Tools {
     const tap = this.#tap;
     if (!tap || tap.pointerId !== p.pointerId) return;
     this.#tap = null;
-    if (this.#now() - tap.time <= TAP_TIME && Math.hypot(p.x - tap.x, p.y - tap.y) <= TAP_SLOP) this.#click(p);
+    if (this.#now() - tap.time <= TAP_TIME && Math.hypot(p.x - tap.x, p.y - tap.y) <= TAP_SLOP) {
+      if (this.picker) this.picker(p, false);
+      else this.#click(p);
+    }
   }
 
   /** pointercancel and lost pointer capture: not a tap. */
@@ -320,6 +352,7 @@ export class Tools {
     this.#select?.pointerCancel(p);
     this.#marks?.pointerCancel(p);
     this.#darts?.pointerCancel(p);
+    this.#picking = null;
     this.#touches.delete(p.pointerId);
     if (this.#tap?.pointerId === p.pointerId) this.#tap = null;
   }

@@ -1315,6 +1315,22 @@ For later pattern changes, `crates/engine/src/reshape.rs` has `split_piece` and 
 
 ![A yoke cut into the back of the T-shirt](.scratch/toile-v2/pictures/28/window.jpg)
 
+## Move a dart, slash and spread, princess seam (v2, ticket 29)
+
+In the advanced editor, under **Change the pattern** in the inspector. While one is open, a press or a drag on the pattern gives its places, each place also has a number field, and the pattern shows what the engine would make: the new outlines in the selection color with a light fill, the old ones pale. A finger drag that starts on the outline moves the place; one that starts elsewhere pans. **Apply** is one undo step. The part of a piece with the grainline stays where it is, so the grain does not turn. New parts go where no other piece lies.
+
+- **Move this dart** (select a dart): the part of the piece between the dart and the new place turns about the apex, so the old dart closes and the new one opens with the same angle. The sewn lengths stay. A place inside a sewn edge splits its seam around the dart. **Part to move** below 100 % leaves the rest in the old dart (two darts; their points stop 15 mm short of the pivot).
+- **Slash and spread** (select a piece): 1 to 16 cut lines, even ones (along or across the grain, either end closed) or your own, each from an edge to an edge. Spread by **Angle** (hinged at the closed end) or by **Distance** (both ends open the same), one amount or one for each line. **Smooth the edges** is on; the panel says how far it moves an edge. A seam that gets sides of unlike length shows its difference, as ease does.
+- **Princess seam** (select a front with a bust dart and a waist dart, or a waist dart alone): tap the shoulder or the armhole. The bust dart moves there, a smooth seam joins the two darts over the bust point, and the piece is cut into two pieces. A front on the fold gives a centre panel and a pair of side panels, named for the piece ("front, side").
+
+It is refused, with the reason, if the pattern would overlap itself, a cut would cross a dart, a pleat or an internal line, a slash across would cross the fold, two darts do not point to the same bust point, a front has a bust dart only, or a part of a dart would leave a dart under 1 mm.
+
+On the shift dress (size M, cotton interlock, CPU drape) the drape with the bust dart at the shoulder differs from the first one by 1.7 mm on average (95 % under 6.0 mm, at most 18.7 mm); with the princess seam by 1.9 mm (6.6 mm, 15.3 mm). Three 8° slashes in each skirt piece take the hem from 415 × 240 mm to 493 × 362 mm.
+
+![The shift dress with a princess seam: front, side, near](.scratch/toile-v2/pictures/29/princess.jpg)
+
+![The same dress after slash and spread of the skirt](.scratch/toile-v2/pictures/29/flare.jpg)
+
 ## Input rules (Apple Pencil, touch, mouse)
 
 `app/src/input/pointer-policy.svelte.ts` decides for every canvas pointer before a tool or navigation sees it. One `InputSession` (made in `App.svelte`) is shared by all canvases.

@@ -15,6 +15,7 @@ mod motion;
 mod notches;
 mod pleats;
 mod runs;
+mod spread;
 
 pub use allowance::Allowance;
 pub use cut::FoldedCut;
@@ -31,6 +32,7 @@ pub use pleats::{
     PLEAT_DEPTH, PLEAT_LENGTH, Pleat, PleatKind, PleatLine, PleatLineKind, PleatShape, PleatSize,
 };
 pub use runs::{EDGE_MARGIN, EdgeLine, Run};
+pub(crate) use spread::{Opened, Renames};
 
 use std::collections::BTreeMap;
 

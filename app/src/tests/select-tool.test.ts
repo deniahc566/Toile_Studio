@@ -368,6 +368,22 @@ describe('finger edit drags (ticket 23): the pointer policy, navigation and the 
     expect(pans).toEqual([]);
   });
 
+  it('a drag from a place that the preview of a pattern change takes moves it, not the view', () => {
+    const { tools, pans, drag } = fingers();
+    const picked: [number, boolean][] = [];
+    tools.picker = (p, moved) => void picked.push([p.x, moved]);
+    tools.pickerGrabs = (p) => p.x < 100;
+    drag(1, 10, 30, 50);
+    expect(picked).toEqual([
+      [10, false],
+      [30, true],
+      [50, true],
+    ]);
+    expect(pans).toEqual([]);
+    drag(2, 200, 230);
+    expect(pans).toEqual(['pan 30 0']);
+  });
+
   it('a drag from a curve handle moves it; from a segment only when the segment is selected', () => {
     const { host, canvas, pans, drag } = fingers();
     drag(1, 70, 90);

@@ -65,6 +65,10 @@ pub(crate) struct Project {
     /// The seams that the last command, a join, could not keep (v2 ticket 28).
     #[serde(skip)]
     pub(crate) lost_seams: usize,
+    /// The largest distance that smoothing moved the outline in the last command, mm (not
+    /// saved).
+    #[serde(skip)]
+    pub(crate) smoothed: f64,
 }
 
 impl Project {
@@ -86,6 +90,7 @@ impl Project {
             trims: Vec::new(),
             shown: None,
             lost_seams: 0,
+            smoothed: 0.0,
         }
     }
 
@@ -197,6 +202,9 @@ impl Project {
             // Cut, join, duplicate, rotate and mirror (v2 ticket 28): reshape.rs.
             reshape @ (Command::CutPiece { .. }
             | Command::CutAlongLine { .. }
+            | Command::MoveDart { .. }
+            | Command::SlashSpread { .. }
+            | Command::PrincessSeam { .. }
             | Command::JoinSeam { .. }
             | Command::DuplicatePieces { .. }
             | Command::RotatePieces { .. }
