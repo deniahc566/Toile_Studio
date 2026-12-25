@@ -20,10 +20,18 @@ use crate::sew::ClothSeam;
 /// The distance the two pieces keep, m.
 pub const GAP: f32 = 0.002;
 
+/// The distance a lining keeps from its piece, m (v2 ticket 27): more than [`GAP`], as the two
+/// are large and slide on each other, and the contact's triangle is the one of the pattern.
+const LINING_GAP: f32 = 0.004;
+
 /// The stiffness of these contacts, as a share of the stiffness of a vertex against the body
 /// ([`crate::setup::Contact`]). Two sheets are light and both move: at the whole stiffness the
 /// garment chattered and never came to rest.
 pub const STIFFNESS: f32 = 0.1;
+
+/// The same for a lining and its piece (v2 ticket 27): large sheets that slide on each other; at
+/// [`STIFFNESS`] the lining came through at the side of the XL dress.
+const LINING_STIFFNESS: f32 = 0.3;
 
 /// From this far from the seam, mm in the pattern, the gap is whole; at the seam, half.
 const NEAR_SEAM: f64 = 15.0;
@@ -39,6 +47,8 @@ const FIT: f64 = 8.0;
 pub struct Between {
     pub vertex_piece: usize,
     pub triangle_piece: usize,
+    /// The share of a body contact's stiffness: [`STIFFNESS`], or a lining's.
+    pub stiffness: f32,
     pub contact: LayerContact,
 }
 
@@ -188,6 +198,8 @@ struct Sewn {
 struct Lie {
     pieces: (usize, usize),
     outside: bool,
+    /// The upper piece is the lining of the lower one (v2 ticket 27).
+    lining: bool,
     /// The lower piece is flipped: its right side faces the body.
     flipped: bool,
     pairs: Vec<Sewn>,
@@ -280,6 +292,9 @@ pub fn lay(engine: &Engine, pieces: &mut [ClothPiece<'_>], seams: &[ClothSeam], 
             None => lies.push(Lie {
                 pieces: (upper, lower),
                 outside,
+                lining: engine
+                    .piece(pieces[upper].piece)
+                    .is_some_and(|p| p.is_lining()),
                 flipped: engine
                     .piece(pieces[lower].piece)
                     .and_then(|p| p.placement())
@@ -300,8 +315,7 @@ pub fn lay(engine: &Engine, pieces: &mut [ClothPiece<'_>], seams: &[ClothSeam], 
     };
     // A lining (v2 ticket 27) has its piece's darts and pleats at its piece's places, so the
     // pattern still says what lies where.
-    let lining = |i: usize| engine.piece(pieces[i].piece).is_some_and(|p| p.is_lining());
-    lies.retain(|lie| lining(lie.pieces.0) || !jumps(lie.pieces));
+    lies.retain(|lie| lie.lining || !jumps(lie.pieces));
     for lie in lies {
         lay_on(pieces, &lie, folds);
     }
@@ -332,12 +346,16 @@ fn lay_on(pieces: &mut [ClothPiece<'_>], lie: &Lie, folds: &mut Folds) {
         .map(|v| under(below, turn.apply(pattern(above, v))))
         .collect();
     let side = if outside != lie.flipped { 1.0 } else { -1.0 };
+    let (gap, stiffness) = match lie.lining {
+        true => (LINING_GAP, LINING_STIFFNESS),
+        false => (GAP, STIFFNESS),
+    };
     let gap_at = |p: DVec2| {
         let near = pairs
             .iter()
             .map(|&(_, l)| l.distance(p))
             .fold(f64::MAX, f64::min);
-        GAP * (near / NEAR_SEAM).clamp(0.5, 1.0) as f32
+        gap * (near / NEAR_SEAM).clamp(0.5, 1.0) as f32
     };
     let mut starts = above.positions.clone();
     let mut contacts = Vec::new();
@@ -359,6 +377,7 @@ fn lay_on(pieces: &mut [ClothPiece<'_>], lie: &Lie, folds: &mut Folds) {
         }
         if inside {
             contacts.push(Between {
+                stiffness,
                 vertex_piece: upper,
                 triangle_piece: lower,
                 contact: LayerContact {
@@ -379,6 +398,7 @@ fn lay_on(pieces: &mut [ClothPiece<'_>], lie: &Lie, folds: &mut Folds) {
             continue;
         };
         contacts.push(Between {
+            stiffness,
             vertex_piece: lower,
             triangle_piece: upper,
             contact: LayerContact {

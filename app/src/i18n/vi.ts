@@ -1376,6 +1376,7 @@ export const vi: Record<MessageKey, string> = {
   'undo.deleteDesign': 'Xoá thiết kế',
   'undo.changeDesignOption': 'Đổi tuỳ chọn thiết kế',
   'undo.changeDesignSize': 'Đổi cỡ thiết kế',
+  'design.liningSlow': 'Lớp lót làm mô phỏng chậm đi tới 3 lần.',
   'design.liningName': 'Lót {piece}',
   'design.liningFabric': 'Vải lót',
   'design.liningShorter': 'Lót cao hơn gấu',

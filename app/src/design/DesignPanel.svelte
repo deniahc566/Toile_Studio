@@ -13,7 +13,7 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
   import type { EngineStore } from '../engine.svelte.js';
   import { sizeCharts, type DesignOption, type DesignSnapshot } from '../generated/toile_web.js';
   import { t } from '../i18n/i18n.svelte.js';
-  import { attachName, chartSize, detailName, detailOptions, setDetail, setDetailOption, setLining, setOption, shownDesign, templateName, templateText } from './design.js';
+  import { attachName, chartSize, detailName, detailOptions, setDetail, setDetailOption, setLining, MAX_LINING, NEW_LINING, setOption, shownDesign, templateName, templateText } from './design.js';
 
   let { editor, engine }: { editor: Editor; engine: EngineStore } = $props();
 
@@ -47,12 +47,8 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
     if (id !== current) engine.dispatch(setDetail(target, kind, id === '' ? null : id));
   }
 
-  /** The hem of a new lining is this much above the garment's, cm (toile_engine::DEFAULT_SHORTER). */
-  const SHORTER = 3;
-  const MAX_SHORTER = 20;
-
   function lining(target: DesignSnapshot, shorter: number | null) {
-    engine.dispatch(setLining(target, shorter === null ? null : shorter * 10));
+    engine.dispatch(setLining(target, shorter));
   }
 
   function setDetailNumber(target: DesignSnapshot, kind: string, option: DesignOption, value: number) {
@@ -130,8 +126,9 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
       {/each}
       {#if design.lining}
         {#if design.lining.shorter === undefined || design.lining.shorter === null}
+          <p class="note">{t('design.liningSlow')}</p>
           <div class="tl-section__actions">
-            <Button onclick={() => lining(design, SHORTER)}>{t('undo.addLining')}</Button>
+            <Button onclick={() => lining(design, NEW_LINING)}>{t('undo.addLining')}</Button>
           </div>
         {:else}
           <Prop label={t('design.liningShorter')}>
@@ -139,11 +136,11 @@ detached: the panel says so and has no fields. Ticket v2 03 moves it into the ne
               aria-label={t('design.liningShorter')}
               unit="cm"
               min={0}
-              max={MAX_SHORTER}
+              max={MAX_LINING}
               step={0.5}
               precision={1}
               value={design.lining.shorter / 10}
-              onchange={(value) => lining(design, value)}
+              onchange={(value) => lining(design, value * 10)}
             />
           </Prop>
           <div class="tl-section__actions">

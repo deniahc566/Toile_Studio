@@ -32,6 +32,7 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
 </script>
 
 {#snippet control(option: ToolbarOption)}
+  {#if option.note}<p class="hint">{option.note}</p>{/if}
   {#if option.kind === 'select'}
     <Select
       label={option.label}
@@ -192,6 +193,11 @@ sideways hid them). `end` holds what is not an option of the subject (the 3D | P
   /* These widths keep the design's options and More in two rows in a window 1180 px wide. */
   .option :global(.tl-select) {
     width: 200px;
+  }
+  .hint {
+    max-width: 24ch;
+    margin: 0;
+    color: var(--ink-muted);
   }
   .number {
     display: block;

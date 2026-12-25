@@ -2,12 +2,9 @@
 //! collision (the design editor's setting): almost no point of the garment is inside the lining,
 //! the seams close and the lining's hem stays above the garment's.
 
-mod common;
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use common::settle;
 use glam::Vec3;
 use toile_avatar::Avatar;
 use toile_engine::{Command, DesignNames, DesignSize, Engine};
@@ -86,7 +83,20 @@ fn drape(engine: &Engine, collide: bool) -> Draped {
         }
     }
     let mut solver = CpuSolver::new(setup, SimParams::default());
-    let rest = settle(&mut solver, 3000);
+    // The app's rest rule also looks at how far the cloth goes (`STILL_REACH`): no vertex farther
+    // than its first reach in half a second. These cloths tremble above its speeds.
+    let mut marks = toile_sim::Marks::new(&solver.x);
+    let mut since = 0;
+    let mut rest = None;
+    for frame in 1..=900 {
+        solver.frame();
+        if marks.measure(&solver.x)[0] >= toile_sim::STILL_REACH[0] {
+            since = frame;
+        } else if frame - since >= 30 {
+            rest = Some(frame);
+            break;
+        }
+    }
     Draped {
         solver,
         of,

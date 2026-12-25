@@ -900,7 +900,7 @@ impl Builder {
                 ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)).abs() * 0.5e-6 / 3.0
             })
             .sum();
-        let k = Contact::new(&piece.fabric, area).stiffness * crate::lie::STIFFNESS;
+        let k = Contact::new(&piece.fabric, area).stiffness * between.stiffness;
         if contact.offset != 0.0 && k > 0.0 {
             let [a, b, c] = contact.triangle.map(|v| on + v);
             self.hinges.push(Hinge {

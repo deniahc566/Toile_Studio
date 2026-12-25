@@ -102,6 +102,10 @@ export function liningNames(template: string): Record<string, string> {
   return Object.fromEntries(pieces.map((key) => [`${key}Lining`, t('design.liningName', { piece: templateText(`designPiece.${key}`) })]));
 }
 
+/** The hem of a new lining is this much above the garment's, mm (toile_engine::DEFAULT_SHORTER), and the most, cm (MAX_SHORTER). */
+export const NEW_LINING = 30;
+export const MAX_LINING = 20;
+
 /** The command that adds a lining `shorter` mm above the hem, changes it, or (null) takes it away. One undo step. */
 export function setLining(design: DesignSnapshot, shorter: number | null): Command {
   return { type: 'setDesignLining', design: design.id, shorter, names: liningNames(design.template ?? ''), fabricName: t('design.liningFabric') };

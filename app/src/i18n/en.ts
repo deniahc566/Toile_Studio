@@ -1375,6 +1375,7 @@ export const en = {
   'undo.deleteDesign': 'Delete design',
   'undo.changeDesignOption': 'Change design option',
   'undo.changeDesignSize': 'Change design size',
+  'design.liningSlow': 'A lining makes the simulation up to 3 times slower.',
   'design.liningName': '{piece} lining',
   'design.liningFabric': 'Lining',
   'design.liningShorter': 'Lining above the hem',

@@ -280,3 +280,78 @@ fn the_pattern_and_the_tech_pack_list_the_interfacing() {
     let front = pack.pieces.iter().find(|p| p.key == "front").unwrap();
     assert_eq!((front.strips.len(), front.strips[0].width), (1, 30.0));
 }
+
+/// A version 24 file as written: a piece with an interfacing, and its lining.
+const VERSION_24: &str = r#"{
+  "format": "toile",
+  "version": 24,
+  "nextId": 12,
+  "project": {
+    "name": "Lined",
+    "pieces": [
+      {
+        "id": 1,
+        "name": "Front",
+        "points": { "2": { "x": 0.0, "y": 0.0 }, "3": { "x": 100.0, "y": 0.0 }, "4": { "x": 100.0, "y": 100.0 } },
+        "outline": [
+          { "start": 2, "curve": { "type": "line" } },
+          { "start": 3, "curve": { "type": "line" } },
+          { "start": 4, "curve": { "type": "line" } }
+        ],
+        "internalLines": [],
+        "notches": [],
+        "grainline": { "angle": 0.0, "placement": null },
+        "meshEdgeLength": 20.0,
+        "placement": null,
+        "allowance": { "width": 10.0, "segments": {} },
+        "interfacing": "medium",
+        "interfacedEdges": [{ "from": 3, "to": 4, "width": 25.0, "weight": "firm" }]
+      },
+      {
+        "id": 5,
+        "name": "Front lining",
+        "points": { "6": { "x": 0.0, "y": 0.0 }, "7": { "x": 100.0, "y": 0.0 }, "8": { "x": 100.0, "y": 70.0 } },
+        "outline": [
+          { "start": 6, "curve": { "type": "line" } },
+          { "start": 7, "curve": { "type": "line" } },
+          { "start": 8, "curve": { "type": "line" } }
+        ],
+        "internalLines": [],
+        "notches": [],
+        "grainline": { "angle": 0.0, "placement": null },
+        "meshEdgeLength": 20.0,
+        "placement": null,
+        "allowance": { "width": 10.0, "segments": {} },
+        "tracedFrom": ["Front"],
+        "lining": true
+      }
+    ],
+    "seams": [],
+    "fabrics": [],
+    "mannequin": {
+      "kind": "female",
+      "height": 175.0,
+      "bust": 88.0,
+      "waist": 70.0,
+      "hip": 96.0,
+      "neck": 39.4,
+      "shoulder": 35.6,
+      "backLength": 44.5,
+      "armLength": 59.1,
+      "underBust": 75.9,
+      "upperArm": 26.1,
+      "thigh": 50.8,
+      "crotchHeight": 70.6
+    }
+  }
+}"#;
+
+#[test]
+fn a_version_24_file_opens() {
+    let mut engine = Engine::new();
+    engine.load(VERSION_24.as_bytes()).unwrap();
+    let [front, lining] = [0, 1].map(|i| engine.pieces().nth(i).unwrap());
+    assert_eq!(front.interfacing(), Some(Weight::Medium));
+    assert_eq!(front.interfaced_edges().count(), 1);
+    assert!(lining.is_lining() && lining.traced_from() == ["Front"]);
+}

@@ -4,7 +4,8 @@
 //! A template says which of its pieces have a lining (`"lining": {"sewn": ["waist"], "hem":
 //! "hem"}`): the edges where the lining is sewn to its piece, and the hem. A design that asks
 //! for one ([`Lining`] in its recipe) gets, for each such piece, the same drafted piece again
-//! with the same darts and pleats: its hem `shorter` above the garment's, placed
+//! with the same darts and pleats: its hem `shorter` above the garment's and narrower at the
+//! sides, placed
 //! [`BEHIND`] nearer to the body, sewn to its piece on the named edges and to the other lining
 //! pieces as the garment's pieces are sewn to each other. The lining is drafted with the
 //! garment, so it follows every change of the design and every size.
@@ -25,6 +26,9 @@ pub const MIN_SHORTER: f64 = 0.0;
 pub const MAX_SHORTER: f64 = 200.0;
 /// How far inside its piece a lining is placed on the body, mm.
 const BEHIND: f64 = 4.0;
+/// A lining's hem is this much narrower at each flared side, mm: cut with less flare than its
+/// piece, so that it does not reach past it at the side.
+const TAPER: f64 = 10.0;
 /// The hem does not take more than this share of the edge beside it.
 const MOST_OF_SIDE: f64 = 0.8;
 
@@ -65,14 +69,18 @@ fn shorten(piece: &mut DraftedPiece, hem: &[usize], by: f64) {
             by
         }
     });
-    let ends = beside.map(|(end, past)| {
+    let ends = [(beside[0], last), (beside[1], first)].map(|((end, past), other)| {
         let (e, p) = (at(end), at(past));
         let room = e.y - p.y;
-        let x = if room > 0.0 {
+        let mut x = if room > 0.0 {
             e.x + (p.x - e.x) * by / room
         } else {
             e.x
         };
+        // A flared side: in, toward the other end of the hem.
+        if (e.x - p.x).abs() > 1.0 {
+            x += TAPER.copysign(at(other).x - e.x);
+        }
         (end, Point::new(x - e.x, -by))
     });
     let moved: Vec<(usize, Point)> = hem
