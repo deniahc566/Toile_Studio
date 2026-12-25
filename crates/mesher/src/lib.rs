@@ -25,7 +25,7 @@ mod seams;
 mod triangulate;
 
 use std::fmt;
-use toile_engine::geometry::Point;
+use toile_engine::geometry::{Point, distance_to_segment};
 
 pub use cache::{MeshCache, MeshJob, MeshState, PieceMeshStatus};
 pub use input::MeshInput;
@@ -142,7 +142,7 @@ pub fn mesh(input: &MeshInput) -> Result<Mesh, MeshError> {
         let samples = sample_segment(*from, segment, count);
         boundary.extend_from_slice(&samples[..samples.len() - 1]);
     }
-    pin(&mut boundary, &segment_starts, &input.pins);
+    pin(&mut boundary, &mut segment_starts, &input.pins);
     let mut constraints = Vec::with_capacity(input.internal_lines.len());
     for path in &input.internal_lines {
         let length = path.length();
@@ -177,22 +177,41 @@ fn pressed_folds(input: &MeshInput) -> Vec<[Point; 2]> {
         .collect()
 }
 
-/// Puts a vertex of the outline on each pin: the nearest one that is no corner of the outline
-/// (no start of a segment) and holds no pin yet moves there.
-fn pin(boundary: &mut [Point], segment_starts: &[u32], pins: &[Point]) {
-    let mut taken: Vec<bool> = vec![false; boundary.len()];
-    for &start in segment_starts {
-        taken[start as usize] = true;
+/// A pin with a vertex of the outline this near (mm) has its vertex.
+const PIN_SNAP: f64 = 1.0;
+
+/// Puts a vertex of the outline on each pin that has none. The nearest vertex moves there,
+/// unless it is a corner of the outline (a start of a segment) or holds another pin: then a new
+/// vertex goes into the nearest edge, so that the outline keeps its order.
+fn pin(boundary: &mut Vec<Point>, segment_starts: &mut [u32], pins: &[Point]) {
+    let mut fixed: Vec<bool> = vec![false; boundary.len()];
+    for &start in segment_starts.iter() {
+        fixed[start as usize] = true;
     }
     for &pin in pins {
-        let nearest = (0..boundary.len()).filter(|&i| !taken[i]).min_by(|&a, &b| {
-            boundary[a]
-                .distance(pin)
-                .total_cmp(&boundary[b].distance(pin))
-        });
-        if let Some(i) = nearest {
-            boundary[i] = pin;
-            taken[i] = true;
+        let Some(nearest) = (0..boundary.len())
+            .min_by(|&a, &b| boundary[a].distance(pin).total_cmp(&boundary[b].distance(pin)))
+        else {
+            return;
+        };
+        if boundary[nearest].distance(pin) <= PIN_SNAP {
+            continue;
+        }
+        if !fixed[nearest] {
+            boundary[nearest] = pin;
+            fixed[nearest] = true;
+            continue;
+        }
+        let n = boundary.len();
+        let far = |i: usize| distance_to_segment(pin, boundary[i], boundary[(i + 1) % n]);
+        if let Some(edge) = (0..n).min_by(|&a, &b| far(a).total_cmp(&far(b))) {
+            boundary.insert(edge + 1, pin);
+            fixed.insert(edge + 1, true);
+            for start in segment_starts.iter_mut() {
+                if *start as usize > edge {
+                    *start += 1;
+                }
+            }
         }
     }
 }
@@ -220,6 +239,42 @@ mod tests {
         assert_eq!(read, input);
         let mesh = mesh(&read).unwrap();
         assert!(mesh.positions.iter().any(|p| p.distance(pin_at) < 1.0e-9));
+    }
+
+    /// v2 ticket 24: a pin on a corner of the outline, or two pins close together on a coarse
+    /// mesh, leave the outline simple with a vertex on each pin.
+    #[test]
+    fn pins_never_double_a_vertex_or_cross_the_outline() {
+        let corners = [(0.0, 0.0), (200.0, 0.0), (200.0, 100.0), (0.0, 100.0)];
+        let outline: Vec<(Point, Segment)> = (0..4)
+            .map(|i| {
+                let [from, to] = [corners[i], corners[(i + 1) % 4]].map(|(x, y)| Point::new(x, y));
+                (from, Segment::Line { to })
+            })
+            .collect();
+        for (h, pins) in [
+            // On the start of a segment.
+            (20.0, vec![Point::new(200.0, 100.0)]),
+            // Two, 20 mm apart, where the vertices are 50 mm apart: the first takes the vertex
+            // of 100, the second is nearer to it than to any other.
+            (50.0, vec![Point::new(90.0, 100.0), Point::new(108.0, 100.0)]),
+            (50.0, vec![Point::new(110.0, 100.0), Point::new(92.0, 100.0)]),
+        ] {
+            let mut input = MeshInput::new(outline.clone(), h);
+            input.pins.clone_from(&pins);
+            let mesh = mesh(&input).unwrap_or_else(|e| panic!("{pins:?}: {e:?}"));
+            for pin in &pins {
+                let on = mesh.positions.iter().filter(|p| p.distance(*pin) < 1.0);
+                assert_eq!(on.count(), 1, "{pins:?}");
+            }
+            // The bottom edge goes one way, with no vertex two times.
+            let bottom: Vec<f64> = mesh
+                .segment_vertices(2)
+                .into_iter()
+                .map(|v| mesh.positions[v as usize].x)
+                .collect();
+            assert!(bottom.windows(2).all(|w| w[1] < w[0]), "{pins:?}: {bottom:?}");
+        }
     }
 
     /// v2 ticket 24: between two pressed fold lines (lines that end on a pin) the vertices stand
