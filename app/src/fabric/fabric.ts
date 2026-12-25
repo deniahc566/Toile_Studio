@@ -117,7 +117,7 @@ export function pieceFabricLook(
 export function sameProperties(a: Partial<FabricProperties>, b: FabricProperties): boolean {
   return (Object.keys(a) as (keyof FabricProperties)[]).every((key) => {
     const value = a[key] ?? 0;
-    return Math.abs(b[key] - value) <= 1e-9 * Math.max(1, Math.abs(value));
+    return Math.abs((b[key] ?? 0) - value) <= 1e-9 * Math.max(1, Math.abs(value));
   });
 }
 

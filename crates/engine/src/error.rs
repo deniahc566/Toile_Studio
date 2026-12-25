@@ -248,6 +248,8 @@ pub const KEYS: &[&str] = &[
     "error.acrossFold",
     "error.allowanceNotValid",
     "error.allowanceOnFold",
+    "error.elasticNotValid",
+    "error.elasticOnFold",
     "error.fabricNotFound",
     "error.presetNotFound",
     "error.colorNotValid",

@@ -1414,6 +1414,14 @@ The look is procedural (`crates/render/src/material.wgsl`), with no image files,
 
 Final pictures also turn a cut edge as thick as the fabric (`hem.rs`), and a quilt's triangles are cut into 16 and lifted between the seams, so the outline and the shadows are quilted. The live view has the puff in its light only, and no thickness at the cut edge: both need geometry that the solver's buffers do not have.
 
+## Stretch knits, elastic and leggings (v2, ticket 37)
+
+- **Stretch limit** (the Fabric panel, 5 to 300 %): past it a knit gets stiffer, so that it holds the body. The cotton–spandex jersey has 50 %, the new "Swim knit (nylon–elastane)" preset 60 %. The values are assumed: no published curve was read. A fabric without a limit drapes as before.
+- **Elastic** (select an edge or an inner line): a length of 60 to 100 % of the line, one undo step. It is in every size, in the PDF (a dashed line and its cut length), in the DXF (a note) and in the tech pack.
+- **Leggings** template: waist to ankle in a stretch knit, an elastic waist, four pieces, sizes S to XL and your measurements. "Negative ease" (0 to 20 %, default 10) makes them narrower than the body. The fit map shows where they are tight. Toile has no knee or ankle measurement: these widths are shares of the thigh.
+- Pictures of a garment in a stretch knit do not use the finer cloth: it does not come to rest and bunches.
+- Briefs, a bra and a swimsuit are not made.
+
 ## Input rules (Apple Pencil, touch, mouse)
 
 `app/src/input/pointer-policy.svelte.ts` decides for every canvas pointer before a tool or navigation sees it. One `InputSession` (made in `App.svelte`) is shared by all canvases.

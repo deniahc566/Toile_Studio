@@ -261,6 +261,27 @@ fn rests(
     };
     assert!(gap < closed, "{label}: a seam is {gap} m open");
     assert!(nearest > 0.0, "{label}: a vertex is inside the body");
+    // Nor does the body come through the middle of a triangle of a tight knit (v2 ticket 37):
+    // a chord over the calf is nearer to the body than its corners.
+    if label.starts_with("leggings") {
+        let through = solver
+            .setup()
+            .triangles
+            .iter()
+            .filter(|t| {
+                let [a, b, c] = [0, 1, 2].map(|k| solver.x[t.v[k] as usize]);
+                let middles = [
+                    (a + b + c) / 3.0,
+                    (a + b) / 2.0,
+                    (b + c) / 2.0,
+                    (c + a) / 2.0,
+                ];
+                middles.iter().any(|m| shape.distance(m.as_dvec3()) < 0.0)
+            })
+            .count();
+        println!("{label}: the body comes through {through} triangles");
+        assert_eq!(through, 0, "{label}: the body shows through");
+    }
     // The waistband stays at the waist: its mean height within 4 cm of the waist line.
     for b in band {
         let [mean, ..] = heights(engine, &solver, b).unwrap();

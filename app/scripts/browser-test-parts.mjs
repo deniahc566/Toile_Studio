@@ -39,6 +39,7 @@ const SLOW = [
   ['v2 ticket 33: the T-shirt graded by hand', 175],
   ['v2 ticket 26: the chest pocket of the shirt', 700], // on this machine, alone: about 500 to 700
   ['v2 ticket 26: a chest pocket on the T-shirt', 140],
+  ['v2 ticket 37, leggings: the card', 190], // on this machine: 93 to 187 s
 ];
 /** The mean of the others. */
 const USUAL = 17;

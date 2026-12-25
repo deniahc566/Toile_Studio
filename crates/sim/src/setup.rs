@@ -188,7 +188,15 @@ impl Contact {
     pub fn new(fabric: &Fabric, area: f64) -> Contact {
         let half = fabric.thickness_mm.max(0.0) * 0.5e-3;
         Contact {
-            distance: SKIN_OFFSET + half,
+            // A knit with a stretch limit is pulled tight over round parts, where a flat triangle
+            // cuts inside the body between its corners ([`KNIT_LIFT`]).
+            distance: SKIN_OFFSET
+                + half
+                + if fabric.stretch_limit > 0.0 {
+                    KNIT_LIFT
+                } else {
+                    0.0
+                },
             friction: fabric.friction.max(0.0),
             stiffness: (CONTACT_STIFFNESS as f64 * area) as f32,
             radius: 0.5 * CLOTH_GAP + half,
@@ -243,6 +251,10 @@ pub struct ClothPiece<'a> {
 /// An elastic's stiffness along its edge, N/m (on the Green strain): a soft knit elastic, about
 /// 200 N/m of width at 30 % stretch (assumed; no elastic was measured).
 pub const ELASTIC_STIFFNESS: f64 = 500.0;
+/// How much farther from the body a knit with a stretch limit rests, metres (v2 ticket 37): a
+/// 20 mm edge over a 35 mm radius sags 1.4 mm, and the tension of a tight garment keeps it there
+/// (2.5 mm: the least of the values tried with which no size of the leggings shows the body).
+const KNIT_LIFT: f32 = 0.0025;
 /// How much stiffer the seams of a knit with a stretch limit are.
 const KNIT_SEAM: f32 = 3.0;
 /// And the seams that cross an elastic, over the elastic's stiffness.

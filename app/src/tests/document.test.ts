@@ -56,7 +56,7 @@ describe('the project file through the wasm bridge (crates/web)', () => {
     expect(error).toBeInstanceOf(Error);
     expect(error).toMatchObject({ key: 'load.newerVersion', values: {} });
     expect(errorText(error, 'storage.failed')).toBe('The file is from a newer version of Toile. Update Toile, then open the file again.');
-    expect(error?.detail).toBe('file version 999; this engine opens version 24 or older');
+    expect(error?.detail).toBe('file version 999; this engine opens version 25 or older');
     expect(() => engine.load(new Uint8Array([1, 2, 3]))).toThrow(expect.objectContaining({ key: 'load.notToile' }));
     expect(engine.snapshot()).toEqual(before);
   });

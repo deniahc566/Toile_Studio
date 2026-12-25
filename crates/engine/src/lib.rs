@@ -1521,6 +1521,8 @@ mod tests {
             CommandError::Grade("error.gradeSizes"),
             CommandError::Grade("error.gradeName"),
             CommandError::Grade("error.gradeLoose"),
+            CommandError::ElasticNotValid,
+            CommandError::ElasticOnFold,
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

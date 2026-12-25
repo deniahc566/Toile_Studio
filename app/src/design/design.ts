@@ -17,8 +17,14 @@ export function templateText(key: string): string {
 export function designPicture(template: string | null): GarmentKind {
   if (template === 't-shirt') return 'tshirt';
   if (template === 'a-line-skirt') return 'skirt';
+  if (template === 'leggings') return 'leggings';
   if (template === 'shirt') return 'shirt';
   return template === 'shift-dress' ? 'dress' : 'bodice';
+}
+
+/** The unit of a number option: centimeters, or percent for the negative ease (v2 ticket 37). */
+export function optionUnit(name: string): 'cm' | '%' {
+  return name === 'negativeEase' ? '%' : 'cm';
 }
 
 /** The name of a template in the language of the user ("T-shirt"). */

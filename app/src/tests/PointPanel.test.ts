@@ -88,6 +88,20 @@ describe('PointPanel', () => {
     expect(editor.selectedPoints, 'the new point is selected').toHaveLength(1);
   });
 
+  it('gives an edge an elastic with the keyboard, as one undo step (v2 ticket 37)', async () => {
+    const { engine, editor, user } = await setup();
+    editor.selectEdit([], [2]);
+    flushSync();
+    const elastic = field('Elastic, share of the edge length');
+    await user.clear(elastic);
+    await user.type(elastic, '80{Enter}');
+    expect(engine.snapshot?.project?.pieces[0].elastics).toMatchObject([{ segment: 2, ratio: 0.8 }]);
+    expect(engine.snapshot?.undo).toBe('undo.changeElastic');
+    expect(screen.getByTestId('elastic-length').textContent).toContain('80');
+    engine.dispatch({ type: 'undo' });
+    expect(engine.snapshot?.project?.pieces[0].elastics ?? []).toEqual([]);
+  });
+
   it('the arrow keys move the selected points (Shift: 10 mm) and the points of a selected segment', async () => {
     const { engine, editor } = await setup();
     const key = (k: string, shiftKey = false) => editor.keydown(new KeyboardEvent('keydown', { key: k, shiftKey }));

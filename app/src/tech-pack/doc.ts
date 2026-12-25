@@ -68,7 +68,7 @@ export function techPackDoc(input: DocInput): TechPackDoc {
   const pieceNames = (piece: TechPackPiece) => piece.names.join(', ');
 
   const option = (o: TechPack['options'][number]) =>
-    `${key(`designOption.${o.name}`)}: ${o.choice !== null ? key(`designChoice.${o.name}.${o.choice}`) : t('techPack.cmValue', { value: number(o.number ?? 0, 1) })}`;
+    `${key(`designOption.${o.name}`)}: ${o.choice !== null ? key(`designChoice.${o.name}.${o.choice}`) : t(o.name === 'negativeEase' ? 'techPack.percentValue' : 'techPack.cmValue', { value: number(o.number ?? 0, 1) })}`;
 
   const blocks: Block[] = [];
   blocks.push({

@@ -9,7 +9,7 @@
 // body has the template's options, a part of a detail its style (the other details of its attach
 // point) and its detail's options; then the fabric and the trims of the selected pieces. Other
 // selected pieces have their fabric and trims only.
-import { detailName, detailOptions, setDetail, setDetailOption, setOption, shownDesign, templateText } from '../design/design.js';
+import { detailName, detailOptions, optionUnit, setDetail, setDetailOption, setOption, shownDesign, templateText } from '../design/design.js';
 import { partName, partOfSelection, partsOf, type Part, type PartKind } from '../design/parts.js';
 import { commonFabric, fabricTypeHeading, presetName } from '../fabric/fabric.js';
 import type { Command, DesignSnapshot, FabricPreset, OptionValue, PieceSnapshot, ProjectSnapshot, SizeChart } from '../generated/toile_web.js';
@@ -103,7 +103,7 @@ export function designOptions(host: OptionsHost, design: DesignSnapshot): Toolba
         more,
         label,
         value: option.value,
-        unit: 'cm',
+        unit: optionUnit(option.name),
         min: option.min,
         max: option.max,
         step: option.step,

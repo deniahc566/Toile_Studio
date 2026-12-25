@@ -45,6 +45,8 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   const LIGHT_NAMES = { softbox: 'mockup.light.softbox', window: 'mockup.light.window', dramatic: 'mockup.light.dramatic' } as const;
   let light = $state<LightSetup>('softbox');
   let fineCloth = $state(true);
+  // Not with a stretch knit (v2 ticket 37): a tight garment with a finer mesh does not come to rest, and it bunches.
+  const stretchKnit = $derived((engine.snapshot?.project?.fabrics ?? []).some((f) => (f.properties.stretchLimit ?? 0) > 0));
   // The canvas is not reactive: its status is, and says when there is one.
   const supported = $derived.by(() => {
     void viewport.status;
@@ -155,7 +157,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
             light: LIGHTS.indexOf(light),
             // The browser test takes fewer: in software each sample costs seconds.
             samples: (globalThis as { __toileFinalSamples?: number }).__toileFinalSamples ?? (kind === 'images' ? FINAL_SAMPLES : FINAL_VIDEO_SAMPLES),
-            fine: fineCloth,
+            fine: fineCloth && !stretchKnit,
             gradient: shown === 'shaded',
           }
         : null;
@@ -300,7 +302,9 @@ the work, so the files are not saved by themselves. This code loads when a menu 
             />
           </div>
           {#if quality === 'final'}
-            <Toggle label={t('mockup.fineCloth')} bind:checked={fineCloth} />
+            {#if !stretchKnit}
+              <Toggle label={t('mockup.fineCloth')} bind:checked={fineCloth} />
+            {/if}
             <div class="field">
               <span class="label">{t('mockup.light')}</span>
               <SegmentedControl

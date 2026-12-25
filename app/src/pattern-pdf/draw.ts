@@ -2,7 +2,7 @@
 // square, the legend, the page map, and the marks round each page. All mm, y down.
 
 import type { MessageValues } from '@toile/ui';
-import type { MessageKey } from '../i18n/i18n.svelte.js';
+import { num, type MessageKey } from '../i18n/i18n.svelte.js';
 import type { Pattern, PatternPiece, PatternVariant } from '../generated/toile_web.js';
 import { foldDegrees } from '../pattern/fold-degrees.js';
 import { Content } from './content.js';
@@ -92,10 +92,10 @@ const ELASTIC_DASH = [4, 1, 0.5, 1];
 function labelElastic(c: Content, job: Job, piece: PatternPiece, i: number, dx: number, dy: number): void {
   const elastic = piece.variants[0].elastics![i];
   const lengths = piece.variants.map((variant) => {
-    const cm = job.number((variant.elastics?.[i]?.length ?? 0) / 10, 1);
+    const cm = num((variant.elastics?.[i]?.length ?? 0) / 10, 1);
     return piece.variants.length > 1 ? `${variant.size} ${cm}` : cm;
   });
-  const text = job.tr('pdf.elastic', { percent: job.number(elastic.ratio * 100, 0), lengths: lengths.join(' · ') });
+  const text = job.tr('pdf.elastic', { percent: num(elastic.ratio * 100, 0), lengths: lengths.join(' · ') });
   const middle = halfWay(elastic.points);
   let turn = middle.angle;
   if (turn > 90 || turn <= -90) turn += turn > 0 ? -180 : 180;
