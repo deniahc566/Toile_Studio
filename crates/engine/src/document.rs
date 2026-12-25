@@ -571,6 +571,9 @@ impl Engine {
         self.ids = IdSource::starting_at(next_id);
         self.revision += 1;
         self.generation += 1;
+        if let Some(project) = &mut self.project {
+            project.drop_misfit_details(&mut self.ids);
+        }
         self.resize();
         Ok(self.snapshot())
     }
