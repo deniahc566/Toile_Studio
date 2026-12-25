@@ -102,19 +102,32 @@ export async function pause(ms: number, signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();
 }
 
+/** `work`, or the signal's reason as soon as it aborts (`work` is then let go). */
+export function orAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) return abort();
+    signal.addEventListener('abort', abort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
+let ticker: Worker | null = null;
+
 /**
- * Gives the browser a turn: after `ms`, or at once in a hidden tab, where timers come only once a
- * second or less.
+ * Gives the browser a turn of `ms`. In a hidden tab the page's timers come only once a second or
+ * less, so a worker's timer times the turn (a worker's are not slowed, and the wait costs no CPU).
  */
 export function turn(ms: number): Promise<void> {
   return new Promise((resolve) => {
-    if (typeof document === 'undefined' || !document.hidden) return void setTimeout(resolve, ms);
+    if (typeof document === 'undefined' || !document.hidden || typeof Worker === 'undefined') return void setTimeout(resolve, ms);
+    ticker ??= new Worker(new URL('./ticker.js', import.meta.url), { type: 'module', name: 'ticker' });
     const channel = new MessageChannel();
     channel.port1.onmessage = () => {
       channel.port1.close();
       resolve();
     };
-    channel.port2.postMessage(null);
+    ticker.postMessage(ms, [channel.port2]);
   });
 }
 

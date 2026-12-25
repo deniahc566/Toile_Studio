@@ -3,7 +3,7 @@
 // first one is asked for.
 
 import type { Engine } from '../generated/toile_web.js';
-import { MockupError, turn, type StillCanvas } from './render.js';
+import { MockupError, orAbort, turn, type StillCanvas } from './render.js';
 
 /** The longest that the finer cloth settles, in frames of the simulation (1/60 s of the drape). */
 const MAX_FRAMES = 180;
@@ -30,6 +30,8 @@ export async function settleFine(canvas: StillCanvas, engine: Engine, signal: Ab
       const stuck = performance.now() - moved > STUCK_MS;
       // The collar does not come either: the cloth is taken as it is.
       if (stuck && stop) break;
+      // No frame ever came: there is no finer cloth to take.
+      if (stuck && last === 0) throw new MockupError('mockup.failed');
       if (!stop && (stuck || frames >= MAX_FRAMES)) {
         stop = true;
         moved = performance.now();
@@ -37,8 +39,8 @@ export async function settleFine(canvas: StillCanvas, engine: Engine, signal: Ab
       await turn(8);
       signal.throwIfAborted();
     }
-    const kept = await canvas.keepFine();
-    signal.throwIfAborted();
+    // The read goes to the same solver, which may answer no more: Cancel must still get through.
+    const kept = await orAbort(canvas.keepFine(), signal);
     if (!kept) throw new MockupError('mockup.failed');
   } finally {
     canvas.dropFine();

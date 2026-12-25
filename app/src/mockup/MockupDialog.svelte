@@ -27,7 +27,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
     open?: boolean;
     kind: 'images' | 'video';
     engine: EngineStore;
-    viewport: Pick<ViewportView, 'wasm' | 'imagesReady' | 'personSettled'>;
+    viewport: Pick<ViewportView, 'status' | 'wasm' | 'imagesReady' | 'personSettled'>;
     simulation: Simulation;
     /** The project's name (the files' name). */
     name: string;
@@ -45,7 +45,11 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   const LIGHT_NAMES = { softbox: 'mockup.light.softbox', window: 'mockup.light.window', dramatic: 'mockup.light.dramatic' } as const;
   let light = $state<LightSetup>('softbox');
   let fineCloth = $state(true);
-  const supported = $derived(open && (viewport.wasm?.studioSupported ?? false));
+  // The canvas is not reactive: its status is, and says when there is one.
+  const supported = $derived.by(() => {
+    void viewport.status;
+    return open && (viewport.wasm?.studioSupported ?? false);
+  });
   const quality = $derived(!supported ? 'quick' : kind === 'images' ? imageQuality : videoQuality);
 
   // The shaded background is one of a final picture.
@@ -147,7 +151,13 @@ the work, so the files are not saved by themselves. This code loads when a menu 
     const color = colorOf(shown);
     const look =
       quality === 'final'
-        ? { light: LIGHTS.indexOf(light), samples: kind === 'images' ? FINAL_SAMPLES : FINAL_VIDEO_SAMPLES, fine: fineCloth, gradient: shown === 'shaded' }
+        ? {
+            light: LIGHTS.indexOf(light),
+            // The browser test takes fewer: in software each sample costs seconds.
+            samples: (globalThis as { __toileFinalSamples?: number }).__toileFinalSamples ?? (kind === 'images' ? FINAL_SAMPLES : FINAL_VIDEO_SAMPLES),
+            fine: fineCloth,
+            gradient: shown === 'shaded',
+          }
         : null;
     coarse = false;
     const awake = keepScreenOn();

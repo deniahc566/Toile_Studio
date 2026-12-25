@@ -780,6 +780,8 @@ impl RestWatch {
 pub struct Readback {
     buffer: wgpu::Buffer,
     state: Arc<Mutex<ReadState>>,
+    /// The buffer is of this read alone: it is destroyed once read (WebGPU frees nothing on drop).
+    own: bool,
 }
 
 #[derive(Debug, Default)]
@@ -839,7 +841,11 @@ impl Readback {
                 waker.wake();
             }
         });
-        Readback { buffer, state }
+        Readback {
+            buffer,
+            state,
+            own: true,
+        }
     }
 
     /// The bytes if the map is done (then the buffer is unmapped), `None` while it is not.
@@ -857,6 +863,9 @@ impl Readback {
                 .map(|view| view.to_vec())
                 .map_err(|_| wgpu::BufferAsyncError);
             self.buffer.unmap();
+            if self.own {
+                self.buffer.destroy();
+            }
             bytes
         }))
     }
@@ -925,6 +934,8 @@ pub struct GpuCloth {
     /// The drag uniform and the drag in it (ticket 17).
     drag_buffer: wgpu::Buffer,
     drag: Option<Drag>,
+    /// Every buffer that this cloth made, for [`GpuCloth::destroy`].
+    made: Vec<wgpu::Buffer>,
 }
 
 /// The bytes of the positions, the slots and the springs of a cloth of `setup`.
@@ -1003,6 +1014,7 @@ impl GpuCloth {
             )));
         }
 
+        let made = std::cell::RefCell::new(Vec::new());
         let init = |label: &str, contents: &[u8], usage: wgpu::BufferUsages| {
             let padded;
             let contents = if contents.len() < MIN_BUFFER_BYTES {
@@ -1011,11 +1023,13 @@ impl GpuCloth {
             } else {
                 contents
             };
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
                 contents,
                 usage,
-            })
+            });
+            made.borrow_mut().push(buffer.clone());
+            buffer
         };
         let storage = wgpu::BufferUsages::STORAGE;
         let positions = init(
@@ -1201,7 +1215,10 @@ impl GpuCloth {
         let find_group = group(&pipelines.find);
         let snapshot_group = group(&pipelines.snapshot);
 
+        let mut made = made.into_inner();
+        made.extend([changes.clone(), collisions.clone(), motion_read.clone()]);
         Ok(Self {
+            made,
             pipelines: pipelines.clone(),
             folds,
             index_count: draw.len() as u32,
@@ -1241,6 +1258,14 @@ impl GpuCloth {
 
     pub fn setup(&self) -> &ClothSetup {
         &self.setup
+    }
+
+    /// Frees the cloth's buffers at once (the finer cloth of a picture, v2 ticket 32). Only for a
+    /// cloth that no view draws: the view's bind groups would point to them.
+    pub fn destroy(self) {
+        for buffer in &self.made {
+            buffer.destroy();
+        }
     }
 
     pub fn params(&self) -> &SimParams {
@@ -1305,7 +1330,11 @@ impl GpuCloth {
         queue.on_submitted_work_done(move || busy.store(false, Ordering::Release));
         if measure {
             self.reading = Some((
-                Readback::map(self.motion_read.clone()),
+                // The buffer is the cloth's, for the next read.
+                Readback {
+                    own: false,
+                    ..Readback::map(self.motion_read.clone())
+                },
                 self.frames,
                 self.epoch,
             ));

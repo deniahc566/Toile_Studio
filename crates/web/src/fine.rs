@@ -113,6 +113,11 @@ impl ViewportCanvas {
     /// Lets the finer cloth go.
     #[wasm_bindgen(js_name = dropFine)]
     pub fn drop_fine(&mut self) {
-        self.fine = None;
+        // The view does not draw this cloth, so its buffers can go now.
+        if let Some(fine) = self.fine.take()
+            && let Cloth::Gpu(cloth) = fine.cloth
+        {
+            cloth.destroy();
+        }
     }
 }
