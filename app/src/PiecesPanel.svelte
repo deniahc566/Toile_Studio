@@ -90,8 +90,6 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
         {#snippet menu(ids)}
           {@const pieces = ids.map(Number)}
           {@const current = menuFabric(ids)}
-          <PieceMenuItems {editor} {pieces} />
-          <MenuSeparator />
           <MenuSub label={t('fabric.title')} icon={Shirt}>
             {#if editor.fabrics.length > 0}
               <MenuGroup label={t('fabric.inProject')}>
@@ -143,6 +141,8 @@ piece. The name is a command (renamePiece); the sizes come from the engine snaps
               />
             {/each}
           </MenuSub>
+          <MenuSeparator />
+          <PieceMenuItems {editor} {pieces} />
         {/snippet}
       </TreeList>
     {:else}
