@@ -334,7 +334,6 @@ pub(crate) fn keep_state(cloth: &Cloth, gpu: &GpuShared, into: StudioDrape) -> P
     let setup = trimmed(cloth.setup());
     let cpu = matches!(cloth, Cloth::Cpu(_));
     let read = cloth.read_state(gpu);
-    into.borrow_mut().take();
     wasm_bindgen_futures::future_to_promise(async move {
         let bytes = read
             .await
@@ -453,13 +452,6 @@ impl ViewportCanvas {
         let (mut state, _) = carry_state(drape.0, drape.1, &setup, &[]);
         setup.put_back(&mut state);
         Ok((setup, state))
-    }
-
-    /// The collision field for another cloth worker, if the canvas has one.
-    pub(crate) fn send_body_to(&self, link: &WorkerLink) {
-        if let BodyState::Ready(body, field) = &self.sim.body {
-            link.send_body(body, field);
-        }
     }
 
     /// The cloth worker of the canvas, if it has one that works (without WebGPU, ticket 41).

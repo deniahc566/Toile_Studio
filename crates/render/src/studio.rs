@@ -9,12 +9,11 @@
 //! touched.
 
 use glam::{DMat4, DVec3, Vec3};
-use wgpu::util::DeviceExt as _;
 
 use crate::camera::OrbitCamera;
 use crate::passes::{Config, Passes};
 use crate::person::{PERSON_SHADER, PersonDraw, PersonPipelines};
-use crate::still::{Still, padded_row};
+use crate::still::{self, Still};
 use crate::viewport::{
     DEPTH_FORMAT, FrameUniform, SHADER, ViewportPalette, ViewportRenderer, fabric_color,
 };
@@ -23,6 +22,7 @@ const STUDIO: &str = include_str!(concat!(env!("OUT_DIR"), "/studio.wgsl"));
 const BACKDROP: &str = include_str!(concat!(env!("OUT_DIR"), "/viewport_studio.wgsl"));
 const PERSON_STUDIO: &str = include_str!(concat!(env!("OUT_DIR"), "/person_studio.wgsl"));
 const RESOLVE: &str = include_str!(concat!(env!("OUT_DIR"), "/studio_resolve.wgsl"));
+const PERSON_DEPTH: &str = include_str!(concat!(env!("OUT_DIR"), "/person_depth.wgsl"));
 
 /// Linear light, more than 8 bits: the samples and their sum.
 const LIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -49,16 +49,16 @@ struct Light {
 /// dark light.
 const LIGHTS: [Light; 3] = [
     Light {
-        key_at: [-55.0, 34.0],
+        key_at: [-42.0, 34.0],
         key_cone: 14.0,
-        key: [1.0, 0.95, 0.89],
-        sky: [0.33, 0.34, 0.38],
-        floor: [0.17, 0.145, 0.13],
+        key: [0.86, 0.84, 0.81],
+        sky: [0.36, 0.37, 0.40],
+        floor: [0.20, 0.18, 0.17],
         fill: [68.0, 8.0, 0.13],
         rim: [142.0, 30.0, 1.4],
     },
     Light {
-        key_at: [-74.0, 22.0],
+        key_at: [-60.0, 22.0],
         key_cone: 6.0,
         key: [1.12, 1.01, 0.86],
         sky: [0.27, 0.31, 0.40],
@@ -67,15 +67,58 @@ const LIGHTS: [Light; 3] = [
         rim: [125.0, 30.0, 0.8],
     },
     Light {
-        key_at: [-58.0, 48.0],
+        key_at: [-50.0, 42.0],
         key_cone: 4.0,
         key: [1.25, 1.18, 1.10],
-        sky: [0.14, 0.15, 0.19],
-        floor: [0.06, 0.05, 0.05],
+        sky: [0.16, 0.17, 0.21],
+        floor: [0.08, 0.07, 0.07],
         fill: [80.0, 0.0, 0.04],
         rim: [140.0, 25.0, 2.6],
     },
 ];
+
+/// The light that a surface facing the camera gets, as a share of its own color: the same in red,
+/// green and blue, so that a picture holds the color that was chosen. Each set-up's mood is in its
+/// sides (the key, the sky) and in its panels.
+const FRONT_LIGHT: f32 = 0.9;
+
+/// A direction [turn from the camera, height] with the camera toward +z.
+fn facing([turn, height]: [f32; 2]) -> Vec3 {
+    let (sh, ch) = height.to_radians().sin_cos();
+    let (st, ct) = turn.to_radians().sin_cos();
+    Vec3::new(st * ch, sh, ct * ch)
+}
+
+/// The light that a surface facing the camera gets when nothing shades it: what studio.wgsl gives
+/// in the mean of its samples ([`key_light`, `sky`, `floor`] in place of the set-up's colors).
+fn front_light(light: &Light, key: Vec3, sky: Vec3, floor: Vec3) -> Vec3 {
+    const DIRECTIONS: u32 = 4096;
+    let lobe = |d: Vec3, [turn, height, strength]: [f32; 3], sharp: i32| {
+        d.dot(facing([turn, height])).max(0.0).powi(sharp) * strength
+    };
+    let around_all = (0..DIRECTIONS)
+        .map(|i| {
+            let d = around(i, DIRECTIONS);
+            let t = ((d.y + 0.35) / 0.9).clamp(0.0, 1.0);
+            let base = floor.lerp(sky, t * t * (3.0 - 2.0 * t));
+            let room = base + Vec3::splat(lobe(d, light.fill, 6) + lobe(d, light.rim, 12));
+            room * (4.0 * d.z.max(0.0))
+        })
+        .sum::<Vec3>()
+        / DIRECTIONS as f32;
+    // As `lit` and `cloth_light` take the key.
+    let diffuse = ((facing(light.key_at).z + 0.15) / 1.15).max(0.0);
+    around_all + key * diffuse
+}
+
+/// The set-up's key, sky and floor, scaled in each color so that the front gets [`FRONT_LIGHT`].
+fn balanced(light: &Light) -> [Vec3; 3] {
+    let [key, sky, floor] = [light.key, light.sky, light.floor].map(Vec3::from);
+    let panels = front_light(light, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO);
+    let own = front_light(light, key, sky, floor) - panels;
+    let gain = (Vec3::splat(FRONT_LIGHT) - panels) / own;
+    [key * gain, sky * gain, floor * gain]
+}
 
 /// The number of light set-ups.
 pub const LIGHT_COUNT: u32 = LIGHTS.len() as u32;
@@ -85,6 +128,7 @@ pub const LIGHT_COUNT: u32 = LIGHTS.len() as u32;
 struct StudioUniform {
     key_proj: [[f32; 4]; 4],
     sky_proj: [[f32; 4]; 4],
+    top_proj: [[f32; 4]; 4],
     sky_dir: [f32; 4],
     key_dir: [f32; 4],
     key: [f32; 4],
@@ -92,9 +136,15 @@ struct StudioUniform {
     floor: [f32; 4],
     fill: [f32; 4],
     rim: [f32; 4],
-    backdrop: [f32; 4],
     params: [f32; 4],
 }
+
+/// The height over the floor below which a thing darkens it where it stands, and the floor's
+/// reach of that shade around the middle of the figure, m.
+const CONTACT_HEIGHT: f64 = 0.3;
+const CONTACT_REACH: f64 = 0.8;
+/// The side of the map of what stands on the floor, texels.
+const TOP_SIZE: u32 = 512;
 
 /// The pipelines, buffers and textures of final pictures of one size.
 #[derive(Debug)]
@@ -103,23 +153,40 @@ pub(crate) struct Studio {
     samples: u32,
     done: u32,
     light: usize,
+    /// The background is shaded toward its corners.
+    gradient: bool,
     lit: Passes,
     shadow: Passes,
     person: Option<(PersonPipelines, PersonPipelines)>,
     person_shader: wgpu::ShaderModule,
-    person_live: wgpu::ShaderModule,
+    person_depth: wgpu::ShaderModule,
     studio_layout: wgpu::BindGroupLayout,
     uniform: wgpu::Buffer,
     studio_group: wgpu::BindGroup,
-    /// The frame of the camera, and of the two lights (their shadow maps).
-    frames: [(wgpu::Buffer, wgpu::BindGroup); 3],
-    maps: [wgpu::TextureView; 2],
+    /// The frame of the camera, of the two lights and of the view from above (their maps).
+    frames: [(wgpu::Buffer, wgpu::BindGroup); 4],
+    maps: [wgpu::TextureView; 3],
     color: wgpu::TextureView,
     depth: wgpu::TextureView,
     sum: wgpu::TextureView,
     add: (wgpu::RenderPipeline, wgpu::BindGroup),
     resolve: (wgpu::RenderPipeline, wgpu::BindGroup),
+    share: wgpu::Buffer,
     out: wgpu::Texture,
+    /// The buffer that the picture is copied to, and the one that a sample before the last is
+    /// waited for with.
+    picture: wgpu::Buffer,
+    mark: wgpu::Buffer,
+}
+
+/// What the passes are summed with and put on (studio_resolve.wgsl).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Share {
+    /// 1 / samples, 1 for the shaded backdrop, the picture's size.
+    weight: [f32; 4],
+    /// The background's color (linear), a: 1, or 0 for none.
+    background: [f32; 4],
 }
 
 /// The `i`th number of the Halton sequence of `base`, 0 to 1.
@@ -163,13 +230,15 @@ fn light_view(center: DVec3, radius: f64, dir: Vec3) -> DMat4 {
 
 impl ViewportRenderer {
     /// Starts a final picture of `size` px, of `samples` samples, in the light set-up `light`
-    /// (below [`LIGHT_COUNT`]). The studio of the picture before is used again if it can.
+    /// (below [`LIGHT_COUNT`]); `gradient` shades the background toward its corners. The studio
+    /// of the picture before is used again if it can.
     pub fn studio_begin(
         &mut self,
         device: &wgpu::Device,
         size: [u32; 2],
         samples: u32,
         light: u32,
+        gradient: bool,
     ) {
         let samples = samples.max(1);
         let light = light.min(LIGHT_COUNT - 1) as usize;
@@ -180,6 +249,9 @@ impl ViewportRenderer {
             }
             _ => self.studio = Some(Box::new(Studio::new(device, self, size, samples, light))),
         }
+        if let Some(studio) = &mut self.studio {
+            studio.gradient = gradient;
+        }
     }
 
     /// The samples drawn of the picture of [`Self::studio_begin`], and how many it takes.
@@ -188,7 +260,7 @@ impl ViewportRenderer {
     }
 
     /// Records the next sample into `encoder` (submit it before the next call). `camera`'s pixels
-    /// are the picture's. After the last sample, returns the buffer that then holds the picture, as
+    /// are the picture's. True after the last sample: then [`Self::studio_buffers`]' first holds the picture, as
     /// [`ViewportRenderer::render_still`]'s.
     pub fn studio_step(
         &mut self,
@@ -198,14 +270,21 @@ impl ViewportRenderer {
         camera: &OrbitCamera,
         palette: &ViewportPalette,
         still: &Still,
-    ) -> Option<wgpu::Buffer> {
-        let mut studio = self.studio.take()?;
+    ) -> bool {
+        let Some(mut studio) = self.studio.take() else {
+            return false;
+        };
         if studio.done == 0 && self.person.is_some() && studio.person.is_none() {
             studio.make_person(device, self);
         }
-        let buffer = studio.step(device, queue, encoder, self, camera, palette, still);
+        let last = studio.step(queue, encoder, self, camera, palette, still);
         self.studio = Some(studio);
-        buffer
+        last
+    }
+
+    /// The buffer of the picture, and a small one to wait for a sample with.
+    pub fn studio_buffers(&self) -> Option<[&wgpu::Buffer; 2]> {
+        self.studio.as_ref().map(|s| [&s.picture, &s.mark])
     }
 }
 
@@ -249,6 +328,7 @@ impl Studio {
                     3,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                 ),
+                entry(4, map_type),
             ],
         });
         let lit_shader = module("studio", format!("{SHADER}{STUDIO}{BACKDROP}"));
@@ -300,15 +380,8 @@ impl Studio {
         let view = |t: wgpu::Texture| t.create_view(&Default::default());
         let binding = wgpu::TextureUsages::TEXTURE_BINDING;
         let none = wgpu::TextureUsages::empty();
-        let map = || {
-            view(texture(
-                "studio shadow",
-                [SHADOW_SIZE; 2],
-                DEPTH_FORMAT,
-                binding,
-            ))
-        };
-        let maps = [map(), map()];
+        let map = |side| view(texture("studio shadow", [side; 2], DEPTH_FORMAT, binding));
+        let maps = [map(SHADOW_SIZE), map(SHADOW_SIZE), map(TOP_SIZE)];
         let color = view(texture("studio sample", size, LIGHT_FORMAT, binding));
         let depth = view(texture("studio depth", size, DEPTH_FORMAT, none));
         let sum = view(texture("studio sum", size, LIGHT_FORMAT, binding));
@@ -339,6 +412,7 @@ impl Studio {
                 group(wgpu::BindingResource::TextureView(&maps[0]), 1),
                 group(wgpu::BindingResource::TextureView(&maps[1]), 2),
                 group(wgpu::BindingResource::Sampler(&sampler), 3),
+                group(wgpu::BindingResource::TextureView(&maps[2]), 4),
             ],
         });
         let frames = std::array::from_fn(|_| {
@@ -358,10 +432,11 @@ impl Studio {
 
         // The sum of the samples, then the picture.
         let resolve_shader = module("studio resolve", RESOLVE.into());
-        let share = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let share = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("studio share"),
-            contents: bytemuck::cast_slice(&[1.0 / samples as f32, 0.0, 0.0, 0.0]),
-            usage: wgpu::BufferUsages::UNIFORM,
+            size: std::mem::size_of::<Share>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         let full = |entry: &str, format, blend, from: &wgpu::TextureView| {
             let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -389,11 +464,10 @@ impl Studio {
                 multiview_mask: None,
                 cache: None,
             });
-            let mut entries = vec![group(wgpu::BindingResource::TextureView(from), 1)];
-            // The layout that wgpu derives has only what the entry point uses.
-            if entry == "add_fs" {
-                entries.push(group(share.as_entire_binding(), 0));
-            }
+            let entries = [
+                group(share.as_entire_binding(), 0),
+                group(wgpu::BindingResource::TextureView(from), 1),
+            ];
             let bound = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("studio resolve"),
                 layout: &pipeline.get_bind_group_layout(0),
@@ -421,6 +495,7 @@ impl Studio {
             samples,
             done: 0,
             light,
+            gradient: false,
             lit,
             shadow,
             person: None,
@@ -428,9 +503,12 @@ impl Studio {
                 "studio person",
                 format!("{PERSON_SHADER}{STUDIO}{PERSON_STUDIO}"),
             ),
-            person_live: module(
+            person_depth: module(
                 "studio person shadow",
-                format!("{PERSON_SHADER}{}", crate::person::PERSON_LIVE),
+                format!(
+                    "{PERSON_SHADER}{}{PERSON_DEPTH}",
+                    crate::person::PERSON_LIVE
+                ),
             ),
             studio_layout,
             uniform,
@@ -442,7 +520,15 @@ impl Studio {
             sum,
             add,
             resolve,
+            share,
             out,
+            picture: still::picture_buffer(device, size),
+            mark: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("studio sample"),
+                size: 4,
+                usage: wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: false,
+            }),
         }
     }
 
@@ -450,7 +536,7 @@ impl Studio {
         let Some(person) = &renderer.person else {
             return;
         };
-        let make = |shader, studio, shade| {
+        let make = |shader, studio, shade, cut| {
             PersonDraw::make_pipelines(
                 device,
                 person.layout(),
@@ -464,25 +550,25 @@ impl Studio {
                 },
                 &renderer.layouts.frame,
                 DEPTH_FORMAT,
+                cut,
             )
         };
         self.person = Some((
-            make(&self.person_shader, Some(&self.studio_layout), true),
-            make(&self.person_live, None, false),
+            make(&self.person_shader, Some(&self.studio_layout), true, None),
+            make(&self.person_depth, None, false, Some("hair_depth_fs")),
         ));
     }
 
     #[allow(clippy::too_many_arguments)]
     fn step(
         &mut self,
-        device: &wgpu::Device,
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         renderer: &mut ViewportRenderer,
         camera: &OrbitCamera,
         palette: &ViewportPalette,
         still: &Still,
-    ) -> Option<wgpu::Buffer> {
+    ) -> bool {
         let i = self.done;
         let light = &LIGHTS[self.light];
         // One direction of the key light's cone, evenly over its disk.
@@ -501,19 +587,28 @@ impl Studio {
         let direction = |[turn, height, strength]: [f32; 3]| {
             toward(camera, [turn, height]).extend(strength).to_array()
         };
-        let rgb = |[r, g, b]: [f32; 3]| [r, g, b, 1.0];
-        let backdrop = still.background.map_or([0.0; 4], fabric_color);
+        let [key, sky, floor] = balanced(light).map(|c| c.extend(1.0).to_array());
+        // What stands on the floor, seen from above.
+        let top = DVec3::new(0.0, CONTACT_HEIGHT, 0.0);
+        let top_proj = DMat4::orthographic_rh(
+            -CONTACT_REACH,
+            CONTACT_REACH,
+            -CONTACT_REACH,
+            CONTACT_REACH,
+            CONTACT_HEIGHT + 0.01,
+            0.0,
+        ) * DMat4::look_to_rh(top, -DVec3::Y, DVec3::Z);
         let uniform = StudioUniform {
             key_proj: key_proj.as_mat4().to_cols_array_2d(),
             sky_proj: sky_proj.as_mat4().to_cols_array_2d(),
+            top_proj: top_proj.as_mat4().to_cols_array_2d(),
             sky_dir: sky_dir.extend(0.0).to_array(),
             key_dir: key_dir.extend(0.0).to_array(),
-            key: rgb(light.key),
-            sky: rgb(light.sky),
-            floor: rgb(light.floor),
+            key,
+            sky,
+            floor,
             fill: direction(light.fill),
             rim: direction(light.rim),
-            backdrop,
             params: [
                 // Hair is cut at a threshold that goes over all alphas.
                 (0.05 + i as f32 * 0.618_034).fract().max(0.02),
@@ -523,6 +618,17 @@ impl Studio {
             ],
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
+        let threshold = uniform.params[0];
+        let share = Share {
+            weight: [
+                1.0 / self.samples as f32,
+                if self.gradient { 1.0 } else { 0.0 },
+                self.size[0] as f32,
+                self.size[1] as f32,
+            ],
+            background: still.background.map_or([0.0; 4], fabric_color),
+        };
+        queue.write_buffer(&self.share, 0, bytemuck::bytes_of(&share));
 
         // The camera, moved by a part of a pixel.
         let mut frame = FrameUniform::new(camera, palette);
@@ -538,9 +644,11 @@ impl Studio {
         } else {
             crate::still::INSIDE_SHADE
         };
-        frame.set_light(key_dir, light.key, inside);
+        frame.set_light(key_dir, [key[0], key[1], key[2]], inside);
         queue.write_buffer(&self.frames[0].0, 0, bytemuck::bytes_of(&frame));
-        for (slot, proj) in [(1, key_proj), (2, sky_proj)] {
+        // In a shadow pass, `light.w` is the threshold of the hair's cut.
+        frame.set_light(key_dir, [key[0], key[1], key[2]], threshold);
+        for (slot, proj) in [(1, key_proj), (2, sky_proj), (3, top_proj)] {
             frame.set_view_projection(proj);
             queue.write_buffer(&self.frames[slot].0, 0, bytemuck::bytes_of(&frame));
         }
@@ -557,7 +665,9 @@ impl Studio {
         renderer.encode_trims(encoder);
         renderer.scene = still.studio_scene();
 
-        for (slot, map) in [(1, &self.maps[0]), (2, &self.maps[1])] {
+        // The view from above does not change from sample to sample.
+        let maps = if i == 0 { 3 } else { 2 };
+        for (slot, map) in (1..).zip(&self.maps).take(maps) {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("studio shadow"),
                 color_attachments: &[],
@@ -620,7 +730,7 @@ impl Studio {
         full(encoder, &self.sum, load, &self.add);
         self.done += 1;
         if self.done < self.samples {
-            return None;
+            return false;
         }
         self.done = 0;
         full(
@@ -629,27 +739,8 @@ impl Studio {
             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
             &self.resolve,
         );
-        let [width, height] = self.size;
-        let row = padded_row(width);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("studio picture"),
-            size: u64::from(row) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        encoder.copy_texture_to_buffer(
-            self.out.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: None,
-                },
-            },
-            self.out.size(),
-        );
-        Some(buffer)
+        still::copy_picture(encoder, &self.out, &self.picture);
+        true
     }
 }
 
@@ -739,6 +830,13 @@ mod tests {
             ],
         );
         check(
+            format!(
+                "{PERSON_SHADER}{}{PERSON_DEPTH}",
+                crate::person::PERSON_LIVE
+            ),
+            &[("hair_depth_fs", Fragment)],
+        );
+        check(
             RESOLVE.into(),
             &[
                 ("full_vs", Vertex),
@@ -746,6 +844,22 @@ mod tests {
                 ("resolve_fs", Fragment),
             ],
         );
+    }
+
+    #[test]
+    fn each_set_up_lights_a_front_facing_surface_the_same_in_every_color() {
+        for (i, light) in LIGHTS.iter().enumerate() {
+            let [key, sky, floor] = balanced(light);
+            let front = front_light(light, key, sky, floor);
+            assert!(
+                (front - Vec3::splat(FRONT_LIGHT)).abs().max_element() < 0.001,
+                "set-up {i}: {front}"
+            );
+            assert!(
+                key.min_element() > 0.0 && sky.min_element() > 0.0,
+                "set-up {i}"
+            );
+        }
     }
 
     #[test]

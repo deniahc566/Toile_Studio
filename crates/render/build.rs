@@ -14,6 +14,7 @@ fn main() {
         "studio.wgsl",
         "viewport_studio.wgsl",
         "person_studio.wgsl",
+        "person_depth.wgsl",
         "studio_resolve.wgsl",
     ] {
         println!("cargo::rerun-if-changed=src/{name}");

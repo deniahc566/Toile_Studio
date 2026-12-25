@@ -19,7 +19,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   import type { ViewportView } from '../viewport/viewport-view.svelte.js';
   import { makeImages, type MockupImage, type Progress } from './images.js';
   import { FINAL_SAMPLES, FINAL_VIDEO_SAMPLES, LIGHTS, colorBytes, mockupFileName, type Background, type LightSetup, type MockupView } from './plan.js';
-  import { MockupError, type MockupHost } from './render.js';
+  import { MockupError, keepScreenOn, type MockupHost } from './render.js';
   import { canShare, downloadFiles, shareFiles } from './save.js';
   import { makeVideo } from './video/turntable.js';
 
@@ -48,8 +48,15 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   const supported = $derived(open && (viewport.wasm?.studioSupported ?? false));
   const quality = $derived(!supported ? 'quick' : kind === 'images' ? imageQuality : videoQuality);
 
+  // The shaded background is one of a final picture.
+  const shown = $derived<Background>(
+    (kind === 'video' && background === 'transparent') || (quality === 'quick' && background === 'shaded') ? 'white' : background,
+  );
+
   let step = $state<'choose' | 'working' | 'done'>('choose');
-  let progress = $state<Progress>({ phase: 'waiting' });
+  /** The finer cloth could not be made for these pictures. */
+  let coarse = $state(false);
+  let progress = $state<Exclude<Progress, { phase: 'coarse' }>>({ phase: 'waiting' });
   let failure = $state<string | null>(null);
   let images = $state.raw<MockupImage[]>([]);
   let video = $state.raw<File | null>(null);
@@ -75,7 +82,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
       : t(kind === 'images' ? 'mockup.progress' : 'video.progress', { done: Math.min(progress.total, progress.done + 1), total: progress.total }),
   );
   const timeText = $derived.by(() => {
-    if (progress.phase === 'waiting' || progress.secondsLeft === undefined) return '';
+    if (progress.phase !== 'working' || progress.secondsLeft === undefined) return '';
     const seconds = progress.secondsLeft;
     return seconds < 90 ? t('mockup.secondsLeft', { count: Math.max(5, Math.round(seconds / 5) * 5) }) : t('mockup.minutesLeft', { count: Math.round(seconds / 60) });
   });
@@ -109,9 +116,9 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   // Closed (Cancel, Escape, a click outside), or the other export: the work stops.
   $effect(() => {
     void kind;
-    const shown = open;
+    const visible = open;
     untrack(() => {
-      if (!shown || step !== 'working') reset();
+      if (!visible || step !== 'working') reset();
     });
   });
   onDestroy(() => {
@@ -121,7 +128,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
 
   function colorOf(choice: Background): [number, number, number] | null {
     if (choice === 'transparent') return null;
-    if (choice === 'white' || !probe) return [255, 255, 255];
+    if (choice === 'white' || choice === 'shaded' || !probe) return [255, 255, 255];
     return colorBytes(getComputedStyle(probe).backgroundColor);
   }
 
@@ -137,13 +144,20 @@ the work, so the files are not saved by themselves. This code loads when a menu 
     failure = null;
     const run = new AbortController();
     controller = run;
-    const color = colorOf(background);
-    const look = quality === 'final' ? { light: LIGHTS.indexOf(light), samples: kind === 'images' ? FINAL_SAMPLES : FINAL_VIDEO_SAMPLES, fine: fineCloth } : null;
+    const color = colorOf(shown);
+    const look =
+      quality === 'final'
+        ? { light: LIGHTS.indexOf(light), samples: kind === 'images' ? FINAL_SAMPLES : FINAL_VIDEO_SAMPLES, fine: fineCloth, gradient: shown === 'shaded' }
+        : null;
+    coarse = false;
+    const awake = keepScreenOn();
     step = 'working';
     progress = { phase: 'waiting' };
     await focusFooter();
     const onprogress = (next: Progress) => {
-      if (controller === run) progress = next;
+      if (controller !== run) return;
+      if (next.phase === 'coarse') coarse = true;
+      else progress = next;
     };
     try {
       if (kind === 'images') {
@@ -177,6 +191,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
       failure = error instanceof MockupError ? t(error.key) : errorText(error, kind === 'images' ? 'mockup.failed' : 'video.failed');
       step = 'choose';
     } finally {
+      awake();
       if (controller === run) controller = null;
     }
   }
@@ -215,10 +230,11 @@ the work, so the files are not saved by themselves. This code loads when a menu 
             label={t('mockup.background')}
             items={[
               { value: 'white', label: t('mockup.white') },
+              ...(quality === 'final' ? [{ value: 'shaded', label: t('mockup.shaded') }] : []),
               { value: 'theme', label: t('mockup.theme') },
               ...(kind === 'images' ? [{ value: 'transparent', label: t('mockup.transparent') }] : []),
             ]}
-            value={kind === 'video' && background === 'transparent' ? 'white' : background}
+            value={shown}
             onchange={(value) => (background = value as Background)}
           />
         </div>
@@ -302,10 +318,13 @@ the work, so the files are not saved by themselves. This code loads when a menu 
           <progress aria-label={progressText}></progress>
         {/if}
         {#if timeText}<p class="hint">{timeText}</p>{/if}
+        <p class="hint">{t('mockup.keepOpen')}</p>
+        {#if coarse}<p class="hint">{t('mockup.coarse')}</p>{/if}
       {:else}
         <p class="status" role="status">
           {kind === 'images' ? t('mockup.ready', { count: images.length }) : t('video.ready', { format: video?.type === 'video/mp4' ? 'MP4' : 'WebM' })}
         </p>
+        {#if coarse}<p class="hint">{t('mockup.coarse')}</p>{/if}
         {#if kind === 'images'}
           <ul class="images">
             {#each images as image, i (image.file.name + i)}

@@ -8,7 +8,8 @@ export type MockupView = (typeof VIEWS)[number];
 /** Degrees around the garment (MockupShot.yaw): the side view shows the avatar's left side. */
 export const VIEW_YAWS: Record<MockupView, number> = { front: 0, back: 180, side: 90 };
 
-export type Background = 'white' | 'theme' | 'transparent';
+/** 'shaded': white, darker toward the corners (final pictures). */
+export type Background = 'white' | 'shaded' | 'theme' | 'transparent';
 
 /** The light set-ups of a final picture, in the order of `toile_render::studio`. */
 export const LIGHTS = ['softbox', 'window', 'dramatic'] as const;

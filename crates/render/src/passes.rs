@@ -39,6 +39,8 @@ pub(crate) struct Passes {
     /// The buttons and zippers (v2 ticket 17).
     pub(crate) trim: wgpu::RenderPipeline,
     pub(crate) fit: wgpu::RenderPipeline,
+    /// With fragment stages. Without (a shadow map), what only paints over the cloth is not drawn.
+    pub(crate) shaded: bool,
 }
 
 impl Passes {
@@ -288,6 +290,7 @@ impl Passes {
         });
 
         Self {
+            shaded: config.shade,
             ground: ground_pipeline,
             mesh: mesh_pipeline,
             cloth: cloth_pipeline,

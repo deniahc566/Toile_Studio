@@ -151,25 +151,8 @@ impl ViewportRenderer {
         self.fit_map = fit_map;
         std::mem::swap(&mut self.targets, &mut self.still_targets);
 
-        let row = padded_row(width);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("still"),
-            size: u64::from(row) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: None,
-                },
-            },
-            size,
-        );
+        let buffer = picture_buffer(device, [width, height]);
+        copy_picture(encoder, &texture, &buffer);
         buffer
     }
 
@@ -185,8 +168,38 @@ impl ViewportRenderer {
     }
 }
 
+/// A buffer for a picture of `size` to be read back from ([`copy_picture`]).
+pub(crate) fn picture_buffer(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("still"),
+        size: u64::from(padded_row(width)) * u64::from(height),
+        usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// Copies `texture` into its [`picture_buffer`], in padded rows.
+pub(crate) fn copy_picture(
+    encoder: &mut wgpu::CommandEncoder,
+    texture: &wgpu::Texture,
+    buffer: &wgpu::Buffer,
+) {
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded_row(texture.width())),
+                rows_per_image: None,
+            },
+        },
+        texture.size(),
+    );
+}
+
 /// The bytes of one row of `width` pixels in a buffer: a multiple of 256.
-pub(crate) fn padded_row(width: u32) -> u32 {
+fn padded_row(width: u32) -> u32 {
     (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
 }
 

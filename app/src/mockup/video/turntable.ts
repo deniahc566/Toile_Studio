@@ -38,8 +38,8 @@ export async function makeVideo(
   let clock = new Clock();
   try {
     if (choice.final) {
-      const fineClock = new Clock();
-      await keepDrape(host, choice.final.fine, signal, (part) => onprogress({ phase: 'fine', part, secondsLeft: fineClock.left(part) }));
+      // No time for this part: how long the cloth takes to come to rest is not known.
+      if (!(await keepDrape(host, choice.final.fine, signal, (part) => onprogress({ phase: 'fine', part })))) onprogress({ phase: 'coarse' });
       clock = new Clock();
     }
     const blob = await encodeVideo(

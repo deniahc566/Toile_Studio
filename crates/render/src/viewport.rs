@@ -1261,6 +1261,9 @@ impl ViewportRenderer {
                 pass.set_pipeline(&passes.cloth);
                 pass.set_bind_group(1, &draw.base, &[]);
                 pass.draw_indexed(range.clone(), 0, 0..1);
+                if !passes.shaded {
+                    return;
+                }
                 if !draw.logos.is_empty() {
                     pass.set_pipeline(&passes.logo);
                     for logo in &draw.logos {

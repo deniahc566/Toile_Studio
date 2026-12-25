@@ -39,7 +39,9 @@ export interface ImageRequest {
 export type Progress =
   | { phase: 'waiting' }
   /** The finer cloth of a final picture settles: `part` of its longest time is done. */
-  | { phase: 'fine'; part: number; secondsLeft?: number }
+  | { phase: 'fine'; part: number }
+  /** The finer cloth could not be made: the pictures show the cloth as it is. */
+  | { phase: 'coarse' }
   /** `done` of `total` images or frames; `part` of the next one (0 to 1) and, once it is known, the seconds that the rest takes. */
   | { phase: 'working'; done: number; total: number; part?: number; secondsLeft?: number };
 
@@ -68,8 +70,8 @@ export async function makeImages(
   let clock = new Clock();
   try {
     if (choice.final) {
-      const fineClock = new Clock();
-      await keepDrape(host, choice.final.fine, signal, (part) => onprogress({ phase: 'fine', part, secondsLeft: fineClock.left(part) }));
+      // No time for this part: how long the cloth takes to come to rest is not known.
+      if (!(await keepDrape(host, choice.final.fine, signal, (part) => onprogress({ phase: 'fine', part })))) onprogress({ phase: 'coarse' });
       clock = new Clock();
     }
     for (const { view, colorway } of plans) {

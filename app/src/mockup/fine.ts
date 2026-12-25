@@ -3,7 +3,7 @@
 // first one is asked for.
 
 import type { Engine } from '../generated/toile_web.js';
-import { MockupError, type StillCanvas } from './render.js';
+import { MockupError, turn, type StillCanvas } from './render.js';
 
 /** The longest that the finer cloth settles, in frames of the simulation (1/60 s of the drape). */
 const MAX_FRAMES = 180;
@@ -17,15 +17,24 @@ export async function settleFine(canvas: StillCanvas, engine: Engine, signal: Ab
     canvas.startFine(engine, worker);
     let last = 0;
     let moved = performance.now();
+    // Until the cloth is still (or has had its time) and its collar lies on it.
+    let stop = false;
     for (;;) {
-      const [frames, atRest] = canvas.stepFine();
+      const [frames, done] = canvas.stepFine(stop);
       if (frames > last) {
         last = frames;
         moved = performance.now();
         onshare(Math.min(1, frames / MAX_FRAMES));
       }
-      if (atRest || frames >= MAX_FRAMES || performance.now() - moved > STUCK_MS) break;
-      await new Promise((resolve) => setTimeout(resolve, 8));
+      if (done) break;
+      const stuck = performance.now() - moved > STUCK_MS;
+      // The collar does not come either: the cloth is taken as it is.
+      if (stuck && stop) break;
+      if (!stop && (stuck || frames >= MAX_FRAMES)) {
+        stop = true;
+        moved = performance.now();
+      }
+      await turn(8);
       signal.throwIfAborted();
     }
     const kept = await canvas.keepFine();

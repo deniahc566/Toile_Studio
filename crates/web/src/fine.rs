@@ -64,11 +64,8 @@ impl ViewportCanvas {
             collar.lay_on(&mut state.positions);
         }
         let vertices = setup.vertex_count();
-        let link = worker.map(|worker| {
-            let link = Rc::new(WorkerLink::new(worker, None));
-            self.send_body_to(&link);
-            link
-        });
+        // `new_cloth` sends the worker the body.
+        let link = worker.map(|worker| Rc::new(WorkerLink::new(worker, None)));
         let cloth = self.new_cloth(setup, Some(&state), SimParams::INTERACTIVE, link)?;
         self.fine = Some(Box::new(Fine {
             cloth,
@@ -79,14 +76,16 @@ impl ViewportCanvas {
         Ok(vertices)
     }
 
-    /// Steps the finer cloth once if it finished the last step; never waits. Returns
-    /// [frames simulated, 1 if it is at rest].
+    /// Steps the finer cloth once if it finished the last step; never waits. With `stop`, or once
+    /// it is at rest, it steps no more and its collar is laid on it. Returns [frames simulated,
+    /// 1 once both are done].
     #[wasm_bindgen(js_name = stepFine)]
-    pub fn step_fine(&mut self) -> Result<Vec<f64>, JsError> {
+    pub fn step_fine(&mut self, stop: bool) -> Result<Vec<f64>, JsError> {
         let fine = self
             .fine
             .as_mut()
             .ok_or_else(|| JsError::new("There is no finer cloth."))?;
+        fine.at_rest |= stop;
         let stepped = !fine.at_rest && fine.cloth.advance(&self.gpu, false);
         if let Some(collar) = &mut fine.collar {
             collar.advance(&mut fine.cloth, &self.gpu, fine.at_rest, stepped);
@@ -94,14 +93,12 @@ impl ViewportCanvas {
         let frame_time = fine.cloth.params().frame_time;
         let (rest, at_rest) = (&mut fine.rest, &mut fine.at_rest);
         fine.cloth
-            .motions(|motion| *at_rest = rest.observe(&motion, frame_time));
+            .motions(|motion| *at_rest |= rest.observe(&motion, frame_time));
         if let Some(error) = fine.cloth.error() {
             return Err(JsError::new(&error));
         }
-        Ok(vec![
-            fine.cloth.frames() as f64,
-            f64::from(u8::from(fine.at_rest)),
-        ])
+        let done = fine.at_rest && fine.collar.as_ref().is_none_or(Collar::done);
+        Ok(vec![fine.cloth.frames() as f64, f64::from(u8::from(done))])
     }
 
     /// Keeps the finer cloth's drape as it is for the pictures.

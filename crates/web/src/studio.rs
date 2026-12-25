@@ -18,6 +18,9 @@ use crate::hem::thicken;
 use crate::mockup::{MockupRead, worn_of};
 use crate::{Engine, ViewportCanvas};
 
+/// The samples that are drawn between two waits for the GPU.
+const BATCH: u32 = 8;
+
 /// The drape that the final pictures show.
 pub(crate) type StudioDrape = Rc<RefCell<Option<(ClothSetup, ClothState)>>>;
 
@@ -30,10 +33,11 @@ impl ViewportCanvas {
         self.keep_cloth(self.studio.clone())
     }
 
-    /// Draws the next sample of a final picture of `size` × `size` pixels, of `samples` samples in
-    /// the light set-up `light`; `view`, `avatar`, `background` and `colorway` as `renderMockup`
-    /// takes them, the same for every sample of a picture. Poll the result before the next call:
-    /// it gives no bytes until the last sample, then the picture's pixels.
+    /// Draws the next samples of a final picture of `size` × `size` pixels, of `samples` samples
+    /// in the light set-up `light`; `view`, `avatar`, `background` and `colorway` as
+    /// `renderMockup` takes them and `gradient` to shade the background, the same for every call
+    /// of a picture. Wait for the result before the next call: its `done` says how many samples
+    /// are drawn, and it gives no bytes until all are, then the picture's pixels.
     #[wasm_bindgen(js_name = renderFinal)]
     #[allow(clippy::too_many_arguments)]
     pub fn render_final(
@@ -43,15 +47,21 @@ impl ViewportCanvas {
         view: &[f64],
         avatar: bool,
         background: Option<Vec<u8>>,
+        gradient: bool,
         colorway: Option<Vec<f64>>,
         light: u32,
         samples: u32,
     ) -> Result<MockupRead, JsError> {
         let (size, camera) = self.still_camera(size, view)?;
-        let worn = colorway.map(worn_of).unwrap_or_default();
-        // The avatar and the images first: the drape below replaces the view's pieces.
-        self.update_scene();
+        if self
+            .renderer
+            .studio_progress()
+            .is_none_or(|(done, _)| done == 0)
         {
+            let worn = colorway.map(worn_of).unwrap_or_default();
+            // The avatar and the images first: the drape below replaces the view's pieces, until
+            // the picture is done (the view does not draw meanwhile).
+            self.update_scene();
             let core = engine.core.borrow();
             let drape = self.studio.borrow();
             let (setup, state) = drape
@@ -64,14 +74,8 @@ impl ViewportCanvas {
             }
             drop(drape);
             self.show_drape(&core, &pieces, &drawn);
-        }
-        let device = &self.gpu.device;
-        if self
-            .renderer
-            .studio_progress()
-            .is_none_or(|(done, _)| done == 0)
-        {
-            self.renderer.studio_begin(device, size, samples, light);
+            self.renderer
+                .studio_begin(&self.gpu.device, size, samples, light, gradient);
         }
         let still = Still {
             size,
@@ -79,28 +83,42 @@ impl ViewportCanvas {
             cloth: false,
             background: background.and_then(|c| c.try_into().ok()),
         };
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("studio"),
-        });
-        let picture = self.renderer.studio_step(
-            device,
-            &self.gpu.queue,
-            &mut encoder,
-            &camera,
-            &self.palette,
-            &still,
-        );
-        let last = picture.is_some();
-        let buffer = picture.unwrap_or_else(|| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("studio sample"),
-                size: 4,
-                usage: wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
-            })
-        });
-        let read = self.read_after(encoder, &buffer, size, last);
-        self.drop_drape();
+        let device = &self.gpu.device;
+        // Each sample has its own submit: it writes its own uniforms.
+        let mut batch = BATCH;
+        let (encoder, last) = loop {
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("studio"),
+            });
+            let last = self.renderer.studio_step(
+                device,
+                &self.gpu.queue,
+                &mut encoder,
+                &camera,
+                &self.palette,
+                &still,
+            );
+            batch -= 1;
+            if last || batch == 0 {
+                break (encoder, last);
+            }
+            self.gpu.queue.submit([encoder.finish()]);
+        };
+        let done = if last {
+            samples
+        } else {
+            self.renderer.studio_progress().map_or(0, |(done, _)| done)
+        };
+        let [picture, mark] = self
+            .renderer
+            .studio_buffers()
+            .ok_or_else(|| JsError::new("The picture was not started."))?;
+        let buffer = if last { picture } else { mark };
+        let mut read = self.read_after(encoder, buffer, size, last);
+        read.done = done;
+        if last {
+            self.drop_drape();
+        }
         Ok(read)
     }
 }

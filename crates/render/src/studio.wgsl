@@ -8,6 +8,8 @@ struct Studio {
     // World to the shadow maps of this pass's two directions.
     key_proj: mat4x4<f32>,
     sky_proj: mat4x4<f32>,
+    // World to the map of what stands on the floor, seen from above.
+    top_proj: mat4x4<f32>,
     // The direction of this pass's light from around; w: unused.
     sky_dir: vec4<f32>,
     // The key light of this pass: the direction toward it, and its color.
@@ -19,8 +21,6 @@ struct Studio {
     floor: vec4<f32>,
     fill: vec4<f32>,
     rim: vec4<f32>,
-    // The backdrop's color (linear).
-    backdrop: vec4<f32>,
     // x: the alpha under which hair is cut in this pass, y: depth bias, z: normal offset (m),
     // w: 1 if there is a floor under the figure.
     params: vec4<f32>,
@@ -30,6 +30,7 @@ struct Studio {
 @group(2) @binding(1) var key_map: texture_depth_2d;
 @group(2) @binding(2) var sky_map: texture_depth_2d;
 @group(2) @binding(3) var shadow_sampler: sampler_comparison;
+@group(2) @binding(4) var top_map: texture_depth_2d;
 
 var<private> key_seen: f32 = 1.0;
 var<private> sky_seen: f32 = 1.0;

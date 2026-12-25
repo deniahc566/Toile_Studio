@@ -199,6 +199,7 @@ impl PersonDraw {
             },
             frame_layout,
             depth_format,
+            None,
         );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("person"),
@@ -237,6 +238,8 @@ impl PersonDraw {
         config: Config<'_>,
         frame_layout: &wgpu::BindGroupLayout,
         depth_format: wgpu::TextureFormat,
+        // Without shading, the fragment stage that still cuts the hair out.
+        depth_cut: Option<&str>,
     ) -> PersonPipelines {
         let mut groups = vec![Some(frame_layout), Some(layout)];
         if let Some(studio) = config.studio {
@@ -270,6 +273,22 @@ impl PersonDraw {
             ("shoes_fs", None, false, false),
         ];
         PIPELINES.map(|(entry, cull, blend, cut)| {
+            let targets = [Some(wgpu::ColorTargetState {
+                format: config.format,
+                blend: if blend {
+                    Some(wgpu::BlendState::ALPHA_BLENDING)
+                } else {
+                    (cut && config.samples > 1).then_some(CUT_BLEND)
+                },
+                write_mask: wgpu::ColorWrites::ALL,
+            })];
+            // The fragment stage and its targets: with shading, the surface's own; without, only
+            // the one that cuts the hair out.
+            let fragment = if config.shade {
+                Some((entry, &targets[..]))
+            } else {
+                depth_cut.filter(|_| cut).map(|entry| (entry, &[][..]))
+            };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pipeline_layout),
@@ -304,19 +323,11 @@ impl PersonDraw {
                     alpha_to_coverage_enabled: cut && config.samples > 1,
                     ..Default::default()
                 },
-                fragment: config.shade.then_some(wgpu::FragmentState {
+                fragment: fragment.map(|(entry, targets)| wgpu::FragmentState {
                     module: config.shader,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: config.format,
-                        blend: if blend {
-                            Some(wgpu::BlendState::ALPHA_BLENDING)
-                        } else {
-                            (cut && config.samples > 1).then_some(CUT_BLEND)
-                        },
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
+                    targets,
                 }),
                 multiview_mask: None,
                 cache: None,

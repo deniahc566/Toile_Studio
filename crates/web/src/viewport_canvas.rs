@@ -279,6 +279,15 @@ impl ViewportCanvas {
         if !self.camera.has_area() {
             return Ok(true);
         }
+        // The pieces are those of a final picture while it is drawn (studio.rs): the view draws
+        // after it.
+        if self
+            .renderer
+            .studio_progress()
+            .is_some_and(|(done, _)| done > 0)
+        {
+            return Ok(false);
+        }
         let Some(frame) = self.surface.frame(&self.gpu)? else {
             return Ok(false);
         };
