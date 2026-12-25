@@ -300,7 +300,7 @@ export const vi: Record<MessageKey, string> = {
   'details.remove': 'Bỏ',
   'details.removeFrom': 'Bỏ bộ phận khỏi: {group}',
   'details.none': 'Không có',
-  'details.softForPleats': 'Ly hộp không giữ được trên lụa satin hay jersey cotton: cạp bị gập xuống. Hãy dùng vải cứng cáp hơn.',
+  'details.softForPleats': 'Ly hộp không giữ nếp trên lụa satin hay jersey cotton: cạp váy gập xuống. Dùng vải cứng hơn.',
   'library.fabricsNote': 'Khung nhìn 3D cho thấy kiểu dệt và độ bóng của từng loại vải. Để đổi vải, dùng ô Vải trên thanh công cụ.',
   'library.printsSelect': 'Chọn một chi tiết trên khung nhìn 3D hoặc trên rập. Sau đó tải hoạ tiết hoặc logo lên cho chi tiết đó.',
   'toolbar.optionsOf': 'Tuỳ chọn:',
