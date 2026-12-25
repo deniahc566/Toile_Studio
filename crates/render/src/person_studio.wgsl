@@ -17,8 +17,10 @@ fn skin_key() -> vec3<f32> {
     return studio.key_dir.xyz;
 }
 
+// Skin that a garment hides from the light (at an armhole, in a collar) is still lit by the cloth
+// around it.
 fn hemisphere(n: vec3<f32>) -> vec3<f32> {
-    return ambient(n);
+    return max(ambient(n), studio.sky.rgb * 0.5);
 }
 
 // The whole picture is toned when its passes are done.

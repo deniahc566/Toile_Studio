@@ -16,3 +16,7 @@ fn ambient(n: vec3<f32>) -> vec3<f32> {
 fn gloss_light(n: vec3<f32>, to_eye: vec3<f32>, albedo: vec3<f32>, shine: vec4<f32>) -> vec3<f32> {
     return vec3<f32>(0.0);
 }
+
+fn least_light(inside: f32) -> vec3<f32> {
+    return vec3<f32>(0.0);
+}

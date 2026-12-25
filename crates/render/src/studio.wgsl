@@ -69,6 +69,11 @@ fn ambient(n: vec3<f32>) -> vec3<f32> {
     return room(d) * (4.0 * max(dot(n, d), 0.0) * mix(0.2, 1.0, sky_seen));
 }
 
+// The inside of a garment is lit by its own cloth, from every side: never the black of a hole.
+fn least_light(inside: f32) -> vec3<f32> {
+    return studio.sky.rgb * select(0.0, 1.1, inside > 0.0);
+}
+
 // What a shiny fabric mirrors of the room: the more, the more sheen and specular light it has.
 fn gloss_light(n: vec3<f32>, to_eye: vec3<f32>, albedo: vec3<f32>, shine: vec4<f32>) -> vec3<f32> {
     let weight = clamp(shine.z * 0.9 + shine.x * 0.8 - 0.08, 0.0, 0.8);

@@ -519,7 +519,8 @@ fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
     let to_eye = normalize(frame.eye.xyz - in.world);
     let light = frame.light.xyz;
     sample_light(in.world, n);
-    let hemisphere = ambient(n);
+    // The inside of a garment, seen through an armhole, has the light that the cloth throws back.
+    let hemisphere = max(ambient(n), least_light(inside));
     let diffuse = max((dot(n, light) + 0.15) / 1.15, 0.0) * key_visibility();
     let half_vector = normalize(light + to_eye);
     let specular = pow(max(dot(n, half_vector), 0.0), max(cloth.shine.y, 1.0)) * cloth.shine.x * key_visibility();
