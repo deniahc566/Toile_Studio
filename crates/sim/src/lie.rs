@@ -299,5 +299,13 @@ fn lay_on(
         });
     }
     pieces[upper].positions = starts;
+    // Inside, the lower piece rests farther from the body instead: the upper one is between.
+    if !outside {
+        for between in contacts.iter().filter(|c| c.vertex_piece == lower) {
+            folds
+                .lifted
+                .push((lower, between.contact.vertex, between.contact.offset.abs()));
+        }
+    }
     folds.between.extend(contacts);
 }

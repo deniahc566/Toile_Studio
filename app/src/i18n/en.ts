@@ -1766,6 +1766,8 @@ export const en = {
   'designPiece.flounceLeft': 'Left sleeve ruffle',
   'designPiece.flounceRight': 'Right sleeve ruffle',
   'designTrim.ruffleStitch': 'Topstitched ruffle',
+  'designTrim.pocketStitch': 'Topstitched pockets',
+  'designTrim.pocketHem': 'Stitched pocket tops',
   'designTrim.frillStitch': 'Topstitched neck ruffle',
   'designTrim.flounceStitch': 'Topstitched sleeve ruffle',
   'detail.pocket-chest-t-shirt': 'Chest pocket',

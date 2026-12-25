@@ -1189,7 +1189,7 @@ impl Project {
         source: &Piece,
     ) -> Result<(), CommandError> {
         let to_source = |s: &&crate::seam::Seam| (s.a.piece == id) != (s.b.piece == id);
-        if shape.sources.len() != 1 || self.seams.iter().filter(to_source).count() < 2 {
+        if shape.sources.len() != 1 || !self.seams.iter().any(|s| to_source(&s)) {
             return Ok(());
         }
         let Some(mut place) = source.placement().cloned() else {

@@ -29,8 +29,8 @@
     {"a": {"edge": "patchPocket.around", "mirrored": true}, "b": {"edge": "skirtFront.pocketLine", "mirrored": true, "reverse": true}}
   ],
   "trims": [
-    {"key": "pocketStitch", "kind": "topstitch", "on": ["patchPocket.around", {"edge": "patchPocket.around", "mirrored": true}], "offset": 0.2, "rows": 1, "source": {"ref": "assumed", "note": "the stitching that sews the pocket on, at its edge"}},
-    {"key": "pocketHem", "kind": "topstitch", "on": ["patchPocket.top", {"edge": "patchPocket.top", "mirrored": true}], "offset": 2.5, "rows": 1, "source": {"ref": "assumed", "note": "the stitching of the hem at the top of the pocket"}}
+    {"key": "pocketStitch", "kind": "topstitch", "start": true, "on": ["patchPocket.around", {"edge": "patchPocket.around", "mirrored": true}], "offset": 0.2, "rows": 1, "source": {"ref": "assumed", "note": "the stitching that sews the pocket on, at its edge"}},
+    {"key": "pocketHem", "kind": "topstitch", "start": true, "on": ["patchPocket.top", {"edge": "patchPocket.top", "mirrored": true}], "offset": 2.5, "rows": 1, "source": {"ref": "assumed", "note": "the stitching of the hem at the top of the pocket"}}
   ],
   "marks": [
     {"on": "skirtFront", "name": "pocketLine", "through": ["PkA", "PkB", "PkD", "PkE"]}

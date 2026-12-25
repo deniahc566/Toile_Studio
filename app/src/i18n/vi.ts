@@ -1767,6 +1767,8 @@ export const vi: Record<MessageKey, string> = {
   'designPiece.flounceLeft': 'Bèo tay trái',
   'designPiece.flounceRight': 'Bèo tay phải',
   'designTrim.ruffleStitch': 'Diễu gấu bèo',
+  'designTrim.pocketStitch': 'Diễu túi',
+  'designTrim.pocketHem': 'Diễu miệng túi',
   'designTrim.frillStitch': 'Diễu bèo cổ',
   'designTrim.flounceStitch': 'Diễu bèo tay',
   'detail.pocket-chest-t-shirt': 'Túi ngực',

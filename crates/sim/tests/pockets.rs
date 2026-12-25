@@ -9,7 +9,7 @@ use std::sync::Arc;
 use common::settle;
 use glam::Vec3;
 use toile_avatar::Avatar;
-use toile_engine::{Command, DesignNames, DesignSize, Engine};
+use toile_engine::{Command, DesignNames, DesignSize, Engine, TracePart};
 use toile_mesher::{mesh, mesh_inputs};
 use toile_sim::fold::Folds;
 use toile_sim::sew::seam_gaps;
@@ -212,4 +212,57 @@ fn the_patch_pockets_lie_on_the_skirt() {
 fn the_patch_pockets_lie_on_the_dress_at_xl() {
     let engine = design("shift-dress", "XL", ("pocket", "pocket-patch-dress"));
     lies_on(&engine, "viscose-challis", false, 2, "dress XL viscose");
+}
+
+/// Ticket 30's neck facing of the T-shirt front: traced, placed inside and sewn along the neck.
+#[test]
+fn a_front_neck_facing_lies_inside_the_t_shirt() {
+    let mut engine = design("t-shirt", "M", ("chestPocket", "pocket-chest-t-shirt"));
+    let front = engine.pieces().find(|p| p.name() == "front").unwrap();
+    let neck = TracePart {
+        piece: front.id(),
+        edge: Some(front.outline()[6].start),
+        line: None,
+        offset: 0.0,
+    };
+    engine
+        .apply(Command::TracePiece {
+            parts: vec![neck],
+            width: 50.0,
+            sew: true,
+            name: "facing".into(),
+        })
+        .unwrap();
+    let draped = drape(&engine, "cotton-jersey", false);
+    let solver = &draped.solver;
+    let piece_of = |name: &str| {
+        solver
+            .setup()
+            .pieces
+            .iter()
+            .position(|p| engine.piece(p.piece).unwrap().name() == name)
+            .unwrap()
+    };
+    let (facing, front) = (piece_of("facing"), piece_of("front"));
+    let apart: Vec<f32> = solver
+        .x
+        .iter()
+        .zip(&draped.of)
+        .filter(|&(_, &of)| of == facing)
+        .filter_map(|(&p, _)| over(&draped, front, p))
+        .collect();
+    let out = apart.iter().filter(|&&d| d > 0.0005).count();
+    let deepest = apart.iter().copied().fold(f32::MAX, f32::min);
+    let gap = seam_gaps(solver.setup(), &solver.x).fold(0.0, f32::max);
+    println!(
+        "facing: rest {:?}; {} points under the front, {out} out of it, deepest {:.1} mm; seam gap {:.2} mm",
+        draped.rest,
+        apart.len(),
+        deepest * 1e3,
+        gap * 1e3
+    );
+    assert!(draped.rest.is_some(), "not at rest");
+    assert!(gap < 1e-3, "a seam is {gap} m open");
+    assert_eq!(out, 0, "the facing shows through");
+    assert!(apart.len() > 30);
 }

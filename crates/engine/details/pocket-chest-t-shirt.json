@@ -28,8 +28,8 @@
     {"a": "chestPocket.around", "b": {"edge": "front.pocketLine", "reverse": true}}
   ],
   "trims": [
-    {"key": "pocketStitch", "kind": "topstitch", "on": ["chestPocket.around"], "offset": 0.2, "rows": 1, "source": {"ref": "assumed", "note": "the stitching that sews the pocket on, at its edge"}},
-    {"key": "pocketHem", "kind": "topstitch", "on": ["chestPocket.top"], "offset": 2, "rows": 1, "source": {"ref": "assumed", "note": "the stitching of the hem at the top of the pocket"}}
+    {"key": "pocketStitch", "kind": "topstitch", "start": true, "on": ["chestPocket.around"], "offset": 0.2, "rows": 1, "source": {"ref": "assumed", "note": "the stitching that sews the pocket on, at its edge"}},
+    {"key": "pocketHem", "kind": "topstitch", "start": true, "on": ["chestPocket.top"], "offset": 2, "rows": 1, "source": {"ref": "assumed", "note": "the stitching of the hem at the top of the pocket"}}
   ],
   "marks": [
     {"on": "front", "name": "pocketLine", "through": ["PkA", "PkB", "PkD", "PkE"]}
