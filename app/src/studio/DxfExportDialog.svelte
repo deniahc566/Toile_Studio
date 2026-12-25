@@ -9,7 +9,7 @@ the user asks for it.
   import type { EngineStore } from '../engine.svelte.js';
   import { sizeCharts } from '../generated/toile_web.js';
   import { errorText, t } from '../i18n/i18n.svelte.js';
-  import { EmptyPattern, canGrade, gradingSizes } from '../pattern-export.js';
+  import { EmptyPattern, exportSizes, gradingSizes } from '../pattern-export.js';
   import { exportPatternDxf } from '../pattern-dxf/export.js';
   import type { DxfFlavor } from '../pattern-dxf/make.js';
 
@@ -24,8 +24,10 @@ the user asks for it.
   let working = $state(false);
 
   const project = $derived(engine.snapshot?.project ?? null);
-  const names = $derived(open && engine.status === 'ready' ? gradingSizes(sizeCharts()) : []);
-  const grading = $derived(names.length > 1 && canGrade(project?.designs));
+  const own = $derived(open && engine.status === 'ready' ? exportSizes(project, sizeCharts()) : []);
+  const grading = $derived(own.length > 1);
+  /** The sizes of the "All sizes" choice, also while it is off. */
+  const names = $derived(grading || !open || engine.status !== 'ready' ? own : gradingSizes(sizeCharts()));
   // A project that cannot grade makes this size, even if "all" was chosen before.
   const chosen: 'now' | 'all' = $derived(grading ? sizes : 'now');
 

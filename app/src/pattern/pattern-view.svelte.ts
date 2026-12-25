@@ -78,6 +78,8 @@ export class PatternView {
   #notchSelection: NotchId[] = [];
   #dartSelection: { darts: DartId[]; pleats: PleatId[] } = { darts: [], pleats: [] };
   #showMesh = false;
+  /** The nest view (v2 ticket 33): every size drawn over each other. */
+  nest = $state(false);
 
   constructor(
     host: EditHost & MarkHost & DartHost,
@@ -115,6 +117,7 @@ export class PatternView {
       canvas.setDartSelection(this.#dartSelection.darts, this.#dartSelection.pleats);
       canvas.setHighlight(this.#highlight);
       canvas.setShowMesh(this.#showMesh);
+      canvas.setShowNest(this.nest);
     } catch (error) {
       this.#fail(error);
       return () => {};
@@ -151,6 +154,12 @@ export class PatternView {
       }
       canvas.free();
     };
+  }
+
+  setNest(show: boolean): void {
+    this.nest = show;
+    this.#canvas?.setShowNest(show);
+    this.#request();
   }
 
   setTheme(theme: Theme): void {
