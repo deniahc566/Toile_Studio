@@ -275,7 +275,7 @@ mod tests {
         assert!(drag.is_some());
         let indices = setup.draw_indices();
         let vertices = setup.vertex_count();
-        let mut check = |frame: &Frame, reference: &mut CpuSolver| {
+        let check = |frame: &Frame, reference: &mut CpuSolver| {
             assert_eq!(frame.epoch, 1);
             assert_eq!(frame.frames, reference.frames());
             assert_eq!(frame.positions, reference.x, "frame {}", frame.frames);
