@@ -878,7 +878,7 @@ fn a_dart_added_by_hand_and_moved_leaves_no_notch_in_any_size() {
             .unwrap();
         let now = piece(&engine, id);
         equal_legs(&engine, id);
-        for size in 0..3 {
+        for (size, apex) in apex.iter().enumerate() {
             // The bottom edge is at this height in the size.
             let bottom = 300.0 + 20.0 * (size as f64 - 1.0);
             for (k, &q) in [a, c].iter().enumerate() {
@@ -891,7 +891,7 @@ fn a_dart_added_by_hand_and_moved_leaves_no_notch_in_any_size() {
             if share < 1.0 {
                 for dart in now.darts() {
                     let tip = corner(&engine, id, size, dart.points()[1]);
-                    let d = tip.distance(apex[size]);
+                    let d = tip.distance(*apex);
                     assert!(d < 25.5, "{size}: apex {d} mm from the pivot");
                 }
             }

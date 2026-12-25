@@ -145,7 +145,7 @@ pub(crate) struct Simulation {
     last: Option<Motion>,
     /// The pieces of the cloth, with what it was built from.
     built_from: Vec<Built>,
-    /// The size of the pattern's own table that the cloth was built in (v2 ticket 33).
+    /// The size that the cloth was built in ([`cloth_size`], v2 ticket 33).
     size: Option<String>,
     /// The sewn seams between those pieces when it was built (`seams_between`: a seam, a dart or a
     /// pleat added, deleted or flipped builds the cloth again).
@@ -428,14 +428,16 @@ struct ClothMotion {
     cpu_frame_ms: Option<f64>,
 }
 
-/// The placed pieces with a current mesh, and the counts of the other placed pieces (meshing,
-/// failed). Pieces without a placement are not simulated.
-/// True if both clothes are of a graded pattern, in two sizes. A pattern that just got its sizes,
-/// or lost them, is the same garment.
-fn another_size(before: Option<&str>, now: Option<&str>) -> bool {
-    matches!((before, now), (Some(before), Some(now)) if before != now)
+/// The size of the garment where it is not the drawn pattern: a graded pattern in a size other
+/// than its base. A template, a pattern without sizes and one that just got them are the drawn
+/// pattern, so the cloth goes on.
+fn cloth_size(table: Option<(&[String], usize, usize)>) -> Option<String> {
+    let (names, base, shown) = table?;
+    (shown != base).then(|| names[shown].clone())
 }
 
+/// The placed pieces with a current mesh, and the counts of the other placed pieces (meshing,
+/// failed). Pieces without a placement are not simulated.
 fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
     let core = engine.core.borrow();
     let mut meshes = engine.meshes.borrow_mut();
@@ -638,9 +640,8 @@ impl ViewportCanvas {
         }
         // Another size of a graded pattern (v2 ticket 33): from its placement. Carried over,
         // the seams of a much larger or smaller size stay open.
-        let size =
-            (engine.core.borrow().size_table()).map(|(names, _, shown)| names[shown].clone());
-        if another_size(carried_size.as_deref(), size.as_deref()) {
+        let size = cloth_size(engine.core.borrow().size_table());
+        if carried_size != size {
             carry = None;
         }
         let new_outlines = outlines(engine.core.borrow().sized(), &built_from);
@@ -1206,14 +1207,6 @@ pub(crate) fn body_of(field: &js_sys::Uint8Array) -> Result<Body, JsError> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn only_two_sizes_of_a_graded_pattern_drape_afresh() {
-        assert!(super::another_size(Some("M"), Some("XL")));
-        assert!(!super::another_size(Some("M"), Some("M")));
-        assert!(!super::another_size(None, Some("M")));
-        assert!(!super::another_size(Some("M"), None));
-    }
-
     use super::*;
     use glam::Vec3;
     use toile_engine::{Command, DesignNames, DesignSize};
@@ -1517,5 +1510,13 @@ mod tests {
             &[seam(5, span(1, 11, 12), span(3, 13, 14))]
         ));
         assert!(!same_seams_redrafted(&old, &[remade[0], remade[0]]));
+    }
+
+    #[test]
+    fn only_a_size_other_than_the_drawn_one_names_the_cloth() {
+        let names = ["S".to_owned(), "M".to_owned()];
+        assert_eq!(cloth_size(None), None);
+        assert_eq!(cloth_size(Some((&names, 1, 1))), None);
+        assert_eq!(cloth_size(Some((&names, 1, 0))), Some("S".into()));
     }
 }
