@@ -312,7 +312,7 @@ pub enum Material {
 }
 
 impl Material {
-    const ALL: [Material; 6] = [
+    pub const ALL: [Material; 6] = [
         Material::Skin,
         Material::Eyes,
         Material::Brows,
@@ -352,6 +352,24 @@ pub struct Surface {
     /// How open the vertex is to the light from around it (1: in the open, 0: in a crease),
     /// found on the default body.
     pub occlusion: Vec<f32>,
+}
+
+/// The smooth normals of the triangles (area-weighted), in `count` places: vertex `i` of a
+/// triangle adds to place `at(i)`. A place without a triangle looks up.
+pub fn vertex_normals(
+    positions: &[Vec3],
+    triangles: impl IntoIterator<Item = [u32; 3]>,
+    at: impl Fn(u32) -> u32,
+) -> Vec<Vec3> {
+    let mut sums = vec![Vec3::ZERO; positions.len()];
+    for t in triangles {
+        let [a, b, c] = t.map(|i| positions[i as usize]);
+        let normal = (b - a).cross(c - a);
+        for i in t {
+            sums[at(i) as usize] += normal;
+        }
+    }
+    sums.into_iter().map(|n| n.normalize_or(Vec3::Y)).collect()
 }
 
 /// The direction in which the texture's `v` grows at each vertex (area-weighted over its
@@ -1071,9 +1089,7 @@ impl Person {
     /// of [`Self::surfaces`].
     pub fn fit(&self, shape: &Shape) -> Vec<Fitted> {
         debug_assert_eq!(shape.measurements().kind, self.kind);
-        let to = Frame::of(shape, &self.frame);
-        let (mut body, parts) = self.warp(&to);
-        self.body.lay(shape, &mut body);
+        let (body, parts) = self.over_body(shape);
         let normals = self.body.normals(&body);
         let mut out = vec![Fitted {
             positions: self
@@ -1095,19 +1111,13 @@ impl Person {
             if surface.material == Material::Hair {
                 keep_outside(shape, &mut positions);
             }
-            let mut sums = vec![Vec3::ZERO; positions.len()];
-            for t in surface.indices.chunks_exact(3) {
-                let [a, b, c] = [0, 1, 2].map(|k| positions[t[k] as usize]);
-                let normal = (b - a).cross(c - a);
-                for &i in t {
-                    sums[part.weld[i as usize] as usize] += normal;
-                }
-            }
+            let triangles = surface.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]]);
+            let normals = vertex_normals(&positions, triangles, |i| part.weld[i as usize]);
             out.push(Fitted {
                 normals: part
                     .weld
                     .iter()
-                    .map(|&i| sums[i as usize].normalize_or(Vec3::Y).to_array())
+                    .map(|&i| normals[i as usize].to_array())
                     .collect(),
                 positions: positions.iter().map(|p| p.to_array()).collect(),
             });
@@ -1117,10 +1127,15 @@ impl Person {
 
     /// The body's vertices of [`Self::fit`] without the split at the texture's seams.
     pub fn fit_body(&self, shape: &Shape) -> Vec<Vec3> {
+        self.over_body(shape).0
+    }
+
+    /// The person moved onto `shape`: the body's vertices, laid on it, and those of each part.
+    fn over_body(&self, shape: &Shape) -> (Vec<Vec3>, Vec<Vec<Vec3>>) {
         let to = Frame::of(shape, &self.frame);
-        let (mut body, _) = self.warp(&to);
+        let (mut body, parts) = self.warp(&to);
         self.body.lay(shape, &mut body);
-        body
+        (body, parts)
     }
 }
 
@@ -1198,15 +1213,7 @@ impl Body {
 
     /// Smooth normals (area-weighted).
     pub fn normals(&self, positions: &[Vec3]) -> Vec<Vec3> {
-        let mut sums = vec![Vec3::ZERO; positions.len()];
-        for t in &self.triangles {
-            let [a, b, c] = t.map(|i| positions[i as usize]);
-            let normal = (b - a).cross(c - a);
-            for &i in t {
-                sums[i as usize] += normal;
-            }
-        }
-        sums.into_iter().map(|n| n.normalize_or(Vec3::Y)).collect()
+        vertex_normals(positions, self.triangles.iter().copied(), |i| i)
     }
 
     /// Where the fit wants vertex `i`, which is at `p`: inside the shape if it is covered, and

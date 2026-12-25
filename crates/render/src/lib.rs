@@ -47,3 +47,39 @@ pub use viewport::{
     ClothPart, MeshBuffers, MeshData, PieceMesh, ViewportPalette, ViewportRenderer, ViewportTarget,
     fabric_color,
 };
+
+/// WebGL2 (ticket 40): naga writes each entry point as GLSL ES 3.00, as wgpu's GL backend does.
+#[cfg(test)]
+pub(crate) fn assert_writes_glsl_es_300(
+    module: &naga::Module,
+    info: &naga::valid::ModuleInfo,
+    entries: &[(&str, naga::ShaderStage)],
+) {
+    use naga::back::glsl;
+    let options = glsl::Options {
+        version: glsl::Version::Embedded {
+            version: 300,
+            is_webgl: true,
+        },
+        ..Default::default()
+    };
+    for &(entry, stage) in entries {
+        let pipeline = glsl::PipelineOptions {
+            shader_stage: stage,
+            entry_point: entry.into(),
+            multiview: None,
+        };
+        let mut out = String::new();
+        let mut writer = glsl::Writer::new(
+            &mut out,
+            module,
+            info,
+            &options,
+            &pipeline,
+            naga::proc::BoundsCheckPolicies::default(),
+        )
+        .unwrap_or_else(|e| panic!("{entry}: {e}"));
+        writer.write().unwrap_or_else(|e| panic!("{entry}: {e}"));
+        assert!(out.starts_with("#version 300 es"), "{entry}");
+    }
+}

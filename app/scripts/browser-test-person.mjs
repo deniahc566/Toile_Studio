@@ -26,7 +26,6 @@ export async function personChecks(h) {
   const { check, openApp, openPlain, waitForStatus, waitForCanvasData, shot, axe } = h;
   const validator = require('gltf-validator');
 
-  /** The colors of the 3D canvas at `places`, in the frame after a step of the camera and back. */
   /** The canvas as it is drawn now (a data URL): a key redraws the view, and the frame is read at once. */
   const canvasData = (page) =>
     page.evaluate((selector) => {
@@ -40,7 +39,11 @@ export async function personChecks(h) {
         });
       });
     }, CANVAS);
-  const colors = async (page, places) =>
+  /**
+   * The pixels of an image (a data URL, or the bytes of a file): the `colors` at `places`, as
+   * fractions of its size, and how many are `seeThrough` (not fully opaque).
+   */
+  const readImage = (page, data, places = []) =>
     page.evaluate(
       async ([data, places]) => {
         const image = new Image();
@@ -51,10 +54,31 @@ export async function personChecks(h) {
         copy.height = image.height;
         const context = copy.getContext('2d', { willReadFrequently: true });
         context.drawImage(image, 0, 0);
-        return places.map(([x, y]) => [...context.getImageData(Math.floor(x * copy.width), Math.floor(y * copy.height), 1, 1).data].slice(0, 3));
+        const { data: rgba } = context.getImageData(0, 0, copy.width, copy.height);
+        let seeThrough = 0;
+        for (let i = 3; i < rgba.length; i += 4) if (rgba[i] < 255) seeThrough++;
+        const colors = places.map(([x, y]) => [...context.getImageData(Math.floor(x * copy.width), Math.floor(y * copy.height), 1, 1).data].slice(0, 3));
+        return { colors, seeThrough };
       },
-      [await canvasData(page), places],
+      [typeof data === 'string' ? data : `data:;base64,${Buffer.from(data).toString('base64')}`, places],
     );
+  /** The colors of the 3D canvas at `places`, in the frame after a step of the camera and back. */
+  const colors = async (page, places) => (await readImage(page, await canvasData(page), places)).colors;
+  /** The colors of an image file (bytes) at `places`. */
+  const picked = async (page, bytes, places) => (await readImage(page, bytes, places)).colors;
+  /**
+   * How many pixels of an image are not fully opaque. The hair is cut out by the samples of a
+   * pixel: it must not leave holes in what is behind it.
+   */
+  const seeThrough = async (page, data) => (await readImage(page, data)).seeThrough;
+
+  /** The bytes of the file that `click` downloads. */
+  async function downloaded(page, click) {
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120_000 }), click()]);
+    const chunks = [];
+    for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+    return Buffer.concat(chunks);
+  }
 
   /** A new, empty project: the body alone. */
   async function newProject(page) {
@@ -63,29 +87,6 @@ export async function personChecks(h) {
     await waitForCanvasData(page, 'avatar', 'ready', 30_000);
   }
   const waitForPerson = (page, state = 'shown') => waitForCanvasData(page, 'person', state, 120_000);
-
-  /**
-   * How many pixels of an image (a data URL, or the bytes of a file) are not fully opaque. The hair
-   * is cut out by the samples of a pixel: it must not leave holes in what is behind it.
-   */
-  const seeThrough = (page, data) =>
-    page.evaluate(
-      async (data) => {
-        const image = new Image();
-        image.src = data;
-        await image.decode();
-        const copy = document.createElement('canvas');
-        copy.width = image.width;
-        copy.height = image.height;
-        const context = copy.getContext('2d', { willReadFrequently: true });
-        context.drawImage(image, 0, 0);
-        const { data: rgba } = context.getImageData(0, 0, copy.width, copy.height);
-        let count = 0;
-        for (let i = 3; i < rgba.length; i += 4) if (rgba[i] < 255) count++;
-        return count;
-      },
-      typeof data === 'string' ? data : `data:;base64,${Buffer.from(data).toString('base64')}`,
-    );
 
   /** The person is on the canvas, clothed: skin on the thigh, the base layer on chest and hips. */
   async function assertClothed(page, label) {
@@ -210,23 +211,6 @@ export async function personChecks(h) {
     await context.close();
   });
 
-  /** The colors of an image file (bytes) at `places`, as fractions of its size. */
-  const picked = (page, bytes, places) =>
-    page.evaluate(
-      async ([data, places]) => {
-        const image = new Image();
-        image.src = `data:;base64,${data}`;
-        await image.decode();
-        const copy = document.createElement('canvas');
-        copy.width = image.width;
-        copy.height = image.height;
-        const context = copy.getContext('2d', { willReadFrequently: true });
-        context.drawImage(image, 0, 0);
-        return places.map(([x, y]) => [...context.getImageData(Math.floor(x * copy.width), Math.floor(y * copy.height), 1, 1).data].slice(0, 3));
-      },
-      [Buffer.from(bytes).toString('base64'), places],
-    );
-
   await check('The person (v2 ticket 22): a glTF file with the avatar has the person with her base layer in the skin texture; with the mannequin, the mannequin', async () => {
     const { context, page, problems } = await openApp({ ...OPTIONS, acceptDownloads: true });
     await page.getByRole('button', { name: 'File' }).click();
@@ -236,10 +220,7 @@ export async function personChecks(h) {
     await waitForPerson(page);
     const exported = async () => {
       await page.getByRole('button', { name: 'File' }).click();
-      const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120_000 }), page.getByRole('menuitem', { name: 'Export glTF with avatar' }).click()]);
-      const chunks = [];
-      for await (const chunk of await download.createReadStream()) chunks.push(chunk);
-      return new Uint8Array(Buffer.concat(chunks));
+      return new Uint8Array(await downloaded(page, () => page.getByRole('menuitem', { name: 'Export glTF with avatar' }).click()));
     };
     const bytes = await exported();
     const report = await validator.validateBytes(bytes);
@@ -309,12 +290,10 @@ export async function personChecks(h) {
       await dialog.getByRole('radio', { name: kind }).click();
       await dialog.getByRole('button', { name: 'Make images' }).click();
       await dialog.getByText(/images are ready/).waitFor({ timeout: 900_000 });
-      const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download zip' }).click()]);
-      const chunks = [];
-      for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+      const zip = await downloaded(page, () => dialog.getByRole('button', { name: 'Download zip' }).click());
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'detached' });
-      return unzip(Buffer.concat(chunks)).find((file) => file.name.endsWith('Front.png')).bytes;
+      return unzip(zip).find((file) => file.name.endsWith('Front.png')).bytes;
     };
     // The hips below the shirt, and a thigh.
     const places = [[0.46, 0.54], [0.46, 0.65]];

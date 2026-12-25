@@ -32,16 +32,16 @@
 
 use std::collections::HashMap;
 
-use crate::person::material as material_of;
 use js_sys::{Promise, Uint8Array};
 use toile_avatar::glb::AssetInfo;
-use toile_avatar::person_mesh::{PersonMesh, VERTEX_FLOATS};
+use toile_avatar::person::Material as PersonPart;
+use toile_avatar::person_mesh::PersonMesh;
 use toile_avatar::scene::{
     Material, SceneImage, SceneMesh, TextureRef, split_normals, srgb_to_linear, write_scene,
 };
 use toile_engine::fabric::color_bytes;
 use toile_engine::{DEFAULT_PRESET, Mirror, PieceId, preset};
-use toile_render::PersonMaterial;
+use toile_render::PersonVertex;
 use toile_render::TrimSource;
 use toile_render::look::{FabricLook, Stitching, TextureMap};
 use toile_render::trim::TrimRun;
@@ -417,7 +417,6 @@ fn logo_mesh(
     (vertices, out)
 }
 
-/// Builds the file from the parts and the cloth's positions (empty without a cloth).
 /// The image files of a person's textures, for a glTF file: the skin with the base layer as it
 /// looks (a JPEG; the app makes it in the chosen tone), the eyes-brows-lashes and the hair (PNG).
 #[wasm_bindgen]
@@ -469,13 +468,13 @@ fn add_person(
         })
     };
     for surface in fitted.surfaces {
-        let (name, image, roughness, double_sided) = match material_of(surface.material) {
-            PersonMaterial::Skin => ("Avatar skin", Some(0), 0.55, false),
-            PersonMaterial::Eyes => ("Avatar eyes", Some(1), 0.2, false),
-            PersonMaterial::Brows => ("Avatar brows", Some(1), 0.8, true),
-            PersonMaterial::Lashes => ("Avatar lashes", Some(1), 0.8, true),
-            PersonMaterial::Hair => ("Avatar hair", Some(2), 0.6, true),
-            PersonMaterial::Shoes => ("Avatar shoes", None, 0.35, true),
+        let (name, image, roughness, double_sided) = match surface.material {
+            PersonPart::Skin => ("Avatar skin", Some(0), 0.55, false),
+            PersonPart::Eyes => ("Avatar eyes", Some(1), 0.2, false),
+            PersonPart::Brows => ("Avatar brows", Some(1), 0.8, true),
+            PersonPart::Lashes => ("Avatar lashes", Some(1), 0.8, true),
+            PersonPart::Hair => ("Avatar hair", Some(2), 0.6, true),
+            PersonPart::Shoes => ("Avatar shoes", None, 0.35, true),
         };
         let [r, g, b] = surface.color.map(|c| srgb_to_linear(f32::from(c) / 255.0));
         materials.push(Material {
@@ -488,18 +487,15 @@ fn add_person(
             double_sided,
             roughness,
             texture: image.and_then(texture),
-            blend: matches!(
-                material_of(surface.material),
-                PersonMaterial::Brows | PersonMaterial::Lashes
-            ),
-            cutoff: (material_of(surface.material) == PersonMaterial::Hair).then_some(0.5),
+            blend: matches!(surface.material, PersonPart::Brows | PersonPart::Lashes),
+            cutoff: (surface.material == PersonPart::Hair).then_some(0.5),
         });
-        let vertices = surface.vertices.chunks_exact(VERTEX_FLOATS);
+        let vertices: &[PersonVertex] = bytemuck::cast_slice(&surface.vertices);
         meshes.push(SceneMesh {
             name: name.into(),
-            positions: vertices.clone().map(|v| [v[0], v[1], v[2]]).collect(),
-            normals: vertices.clone().map(|v| [v[3], v[4], v[5]]).collect(),
-            uvs: image.map(|_| vertices.map(|v| [v[6], 1.0 - v[7]]).collect()),
+            positions: vertices.iter().map(|v| v.position).collect(),
+            normals: vertices.iter().map(|v| v.normal).collect(),
+            uvs: image.map(|_| vertices.iter().map(|v| [v.uv[0], 1.0 - v.uv[1]]).collect()),
             uvs1: None,
             indices: surface.indices,
             material: materials.len() - 1,
@@ -507,6 +503,7 @@ fn add_person(
     }
 }
 
+/// Builds the file from the parts and the cloth's positions (empty without a cloth).
 fn build_glb(
     parts: Vec<Part>,
     images: Vec<(u64, SceneImage)>,

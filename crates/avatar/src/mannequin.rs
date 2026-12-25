@@ -601,10 +601,7 @@ impl Shape {
                 section(neck_y),
             ],
             arm_radius: self.arm.radii[0],
-            thigh_radius: 0.074005
-                * (0.5 + 0.5 * self.factors.girths[HIP])
-                * self.factors.thigh
-                * self.base.leg,
+            thigh_radius: self.thigh_top_radius(),
         }
     }
 
@@ -910,6 +907,11 @@ impl Shape {
         )
     }
 
+    /// The radius of the thigh's top sphere: it grows half as much as the hip.
+    fn thigh_top_radius(&self) -> f64 {
+        0.074005 * (0.5 + 0.5 * self.factors.girths[HIP]) * self.factors.thigh * self.base.leg
+    }
+
     /// The left leg at the base body's heights.
     fn leg(&self, p: DVec3) -> f64 {
         let hip_factor = self.factors.girths[HIP];
@@ -918,13 +920,7 @@ impl Shape {
         let (hip, knee) = (self.hip_joint_unit(), KNEE);
         let ankle = ANKLE;
         // The thigh's top sphere grows less than the hip: it reaches up toward the waist.
-        let thigh = round_cone(
-            p,
-            hip,
-            knee,
-            0.074005 * (0.5 + 0.5 * hip_factor) * thigh_factor * leg,
-            0.050 * leg,
-        );
+        let thigh = round_cone(p, hip, knee, self.thigh_top_radius(), 0.050 * leg);
         // The top of the thigh is deeper than wide, and flush with the belly and the seat.
         let upper = ellipsoid(
             p - DVec3::new(0.072323 * hip_factor, 0.80, -0.012),

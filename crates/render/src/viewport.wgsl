@@ -8,7 +8,7 @@
 struct Frame {
     view_proj: mat4x4<f32>,
     inverse_view_proj: mat4x4<f32>,
-    // The camera position. w: 2 when a person stands on the ground (v2 ticket 22), else 1.
+    // The camera position (w unused).
     eye: vec4<f32>,
     // Unit vector toward the key light. w: how much darker the inside of the fabric is (a still,
     // still.rs; 0 in the view).
@@ -25,6 +25,9 @@ struct Frame {
     sky: vec4<f32>,
     ground_light: vec4<f32>,
     key: vec4<f32>,
+    // A person on the ground (v2 ticket 22): x, y: where the left foot is on the floor (x, z; the
+    // right one mirrors it). z: 1, else 0.
+    feet: vec4<f32>,
 }
 
 struct Material {
@@ -156,10 +159,10 @@ fn ground_fs(in: GroundOut) -> @location(0) vec4<f32> {
     let radius = length(floor);
     let extent = 1.0 - smoothstep(4.0, 6.0, radius);
     var shadow = 0.22 * (1.0 - smoothstep(0.08, 0.5, radius));
-    if frame.eye.w > 1.5 {
+    if frame.feet.z > 0.5 {
         // A person's feet: a soft contact shadow under each.
-        let left = (floor - vec2<f32>(0.105, 0.03)) / vec2<f32>(0.085, 0.16);
-        let right = (floor - vec2<f32>(-0.105, 0.03)) / vec2<f32>(0.085, 0.16);
+        let left = (floor - frame.feet.xy) / vec2<f32>(0.085, 0.16);
+        let right = (floor - frame.feet.xy * vec2<f32>(-1.0, 1.0)) / vec2<f32>(0.085, 0.16);
         let feet = max(exp(-dot(left, left) * 1.3), exp(-dot(right, right) * 1.3));
         shadow = min(shadow * 0.8 + 0.5 * feet, 0.7);
     }

@@ -7,7 +7,7 @@ All share one strand texture. Metres, y up, the face toward +z.
 """
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 # The strand texture: the cap's strands (repeated CAP_TILES times around the head), a lock with
 # soft sides and tips, and sparse fine hairs (the two ends that left the bun).
@@ -286,7 +286,6 @@ def cap(head, flow, thickness, ridges, seed, clip, rows=40, columns=33, thin=Non
         m = mesh(p.reshape(-1, 3), np.stack([u, v], -1).reshape(-1, 2), grid_tris(rows, columns))
         pieces.append(m)
     out = join(*pieces)
-    r = out["p"] - head.center
     # Cut just outside the hairline: the texture's strands end there, one after the other.
     cut = lambda q: -(head.inside(unit(q - head.center)) + 0.035)
     return clip(out, cut)
@@ -371,12 +370,20 @@ def bun(center, axis, radii, seed):
 
 # ---- The styles -------------------------------------------------------------------------------
 
+# Where the hair of each style goes to: azimuth and elevation from the head's middle, degrees.
+FLOWS = {"bun": (180, -18), "ponytail": (180, 14), "short": (180, 24)}
+
+
+def flow_of(style):
+    azimuth, elevation = np.radians(FLOWS[style])
+    return Flow(direction(azimuth, elevation))
+
 
 def pulled_back(head, flow, pole, seed, clip):
     """The cap of hair pulled back: tight on the skull, with a soft side parting, and thinning
     into single strands along the face."""
     flow.part = 0.34
-    base = volume(head, flow, 0.0045, 0.0095, pole)
+    base = volume(flow, 0.0045, 0.0095, pole)
 
     def thickness(d, inside):
         return base(d, inside) * (1 - 0.16 * np.exp(-((parting(flow, d) / 0.07) ** 2)))
@@ -390,7 +397,7 @@ def pulled_back(head, flow, pole, seed, clip):
     return cap(head, flow, thickness, 0.025, seed, clip, rows=52, thin=thin, sweep=0.13)
 
 
-def volume(head, flow, sides, crown, pole, edge=0.22):
+def volume(flow, sides, crown, pole, edge=0.22):
     """How far the cap lies off the scalp: nothing at the hairline, more on the crown."""
 
     def thickness(d, inside):
@@ -409,7 +416,7 @@ def volume(head, flow, sides, crown, pole, edge=0.22):
 
 def gathered_low(head, clip):
     """A low bun on the nape, the default of the women."""
-    flow = Flow(direction(np.pi, np.radians(-18)))
+    flow = flow_of("bun")
     hair = pulled_back(head, flow, 0.003, 11, clip)
     d = flow.pole
     root = head.point(d, 0.004)
@@ -420,7 +427,7 @@ def gathered_low(head, clip):
 
 def ponytail(head, clip):
     """Gathered at the back of the head, the tail hanging."""
-    flow = Flow(direction(np.pi, np.radians(14)))
+    flow = flow_of("ponytail")
     hair = pulled_back(head, flow, 0.005, 17, clip)
     rng = np.random.default_rng(23)
     # The locks begin under the cap and leave it at the tie.
@@ -465,7 +472,7 @@ def side_fade(d):
 def short_cut(head, clip):
     """A short side-parted cut, brushed back: the hairline shows, some volume over the forehead,
     the sides and the nape short hair that fades into the scalp."""
-    flow = Flow(direction(np.pi, np.radians(24)))
+    flow = flow_of("short")
 
     def thickness(d, inside):
         up = smoothstep(0.3, 0.9, d[..., 1])
@@ -515,7 +522,6 @@ def short_cut(head, clip):
 
 
 STYLES = {"bun": gathered_low, "ponytail": ponytail, "short": short_cut}
-FLOWS = {"bun": (180, -18), "ponytail": (180, 14), "short": (180, 24)}
 
 
 # ---- The scalp under the hair -----------------------------------------------------------------
@@ -530,7 +536,7 @@ def scalp(head, styles, where, known):
     near = known & (np.linalg.norm(r, axis=-1) < head.at(d) + 0.006)
     inside = np.full(known.shape, -1.0)
     inside[near] = head.inside(d[near])
-    flow = Flow(direction(np.radians(FLOWS[styles[0]][0]), np.radians(FLOWS[styles[0]][1])))
+    flow = flow_of(styles[0])
     _, beta = flow.coordinates(d)
     rng = np.random.default_rng(9)
     fine = noise(2048, 9, 1)

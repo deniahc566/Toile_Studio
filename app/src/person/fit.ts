@@ -29,7 +29,9 @@ export function runFit(module: WebAssembly.Module, body: Uint8Array, hair: Uint8
 
 /**
  * Carries the color of a cut-out texture's opaque pixels into its transparent ones (the eyes,
- * brows and lashes, and the hair), so that the filtering at an edge does not mix in black.
+ * brows and lashes, and the hair), so that the filtering at an edge does not mix in black. After
+ * the decode and not in the file: the 2D canvas that decodes (look/textures.ts) keeps no color
+ * under a fully transparent pixel.
  */
 export function bleed(module: WebAssembly.Module, pixels: { width: number; rgba: Uint8Array }): void {
   const { memory, alloc, bleed } = new WebAssembly.Instance(module, {}).exports as unknown as FitExports;

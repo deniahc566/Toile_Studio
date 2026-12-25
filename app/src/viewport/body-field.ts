@@ -94,7 +94,7 @@ export function makeBodyField(module: () => Promise<WebAssembly.Module>, shape: 
 }
 
 /** A promise and its two ends (Promise.withResolvers is newer than Safari 17.5). */
-function deferred<T>() {
+export function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: Error) => void;
   const promise = new Promise<T>((yes, no) => {

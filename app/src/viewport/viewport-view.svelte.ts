@@ -36,7 +36,7 @@ import {
   type PointMarker,
   type ViewPreset,
 } from '../generated/toile_web.js';
-import type { AvatarJob, AvatarModel, BodyField } from './body-field.js';
+import { deferred, type AvatarJob, type AvatarModel, type BodyField } from './body-field.js';
 import { sampleAvatarShape, sampleMannequin } from './avatar.js';
 import { presetName } from '../fabric/fabric.js';
 import { blockPageGestures, capturePointer } from '../input/canvas-input.js';
@@ -173,16 +173,16 @@ export class ViewportView {
   #fitMap = false;
   #persons: PersonService | null;
   #choice: PersonChoice = { ...DEFAULT_PERSON, model: 'mannequin' };
-  /** The person that the canvas draws: the avatar's key and the hair; null: the mannequin. */
-  #shownPerson: string | null = null;
+  /** The person that the canvas draws: `key` is the avatar's key and the hair; null: the mannequin. */
+  #shownPerson: { key: string; source: PersonSource } | null = null;
   /** The kind of person whose textures a canvas has. */
   #personTextures: { canvas: ViewportCanvas; kind: BodyKind } | null = null;
   /** The files of the persons that loaded, by kind and hair. */
   #sources = new Map<string, PersonSource>();
   /** The run of #syncPerson in work. */
   #personSync: { canvas: ViewportCanvas; done: Promise<void> } | null = null;
-  /** Resolves when the canvas has drawn its first picture: the person loads after it. */
-  #picture: { canvas: ViewportCanvas; drawn: Promise<void>; done: () => void } | null = null;
+  /** Resolves when the canvas has drawn its first picture (or never will): the person loads after it. */
+  #picture: { canvas: ViewportCanvas; drawn: ReturnType<typeof deferred<void>> } | null = null;
 
   /**
    * `loadAvatar` gets the default avatar's glTF binary file; it is called once (again after a
@@ -240,9 +240,8 @@ export class ViewportView {
     this.person = 'off';
     this.#shownPerson = null;
     this.#personTextures = null;
-    let done = () => {};
-    const drawn = new Promise<void>((resolve) => (done = resolve));
-    this.#picture = { canvas, drawn, done };
+    const drawn = deferred<void>();
+    this.#picture = { canvas, drawn };
     void this.#sync(canvas);
     void this.#syncImages(canvas);
 
@@ -261,6 +260,7 @@ export class ViewportView {
         if (this.status === 'ready') this.status = 'idle';
       }
       canvas.free();
+      drawn.resolve();
     };
   }
 
@@ -285,7 +285,7 @@ export class ViewportView {
     let files: PersonFiles | undefined;
     if (includeAvatar && this.#choice.model === 'person') {
       await this.#syncPerson(canvas);
-      const source = this.person === 'shown' ? this.#source() : undefined;
+      const source = this.person === 'shown' ? this.#shownPerson?.source : undefined;
       if (source) files = new PersonFiles(...(await this.#persons!.images(source, this.#choice.tone)));
     }
     if (this.#canvas !== canvas) throw new Error('The 3D view is not open.');
@@ -316,14 +316,9 @@ export class ViewportView {
     return this.mannequin?.kind ?? 'female';
   }
 
-  /** The loaded files of the person that fits the shown body with the chosen hair. */
-  #source(): PersonSource | undefined {
-    return this.#sources.get(sourceKey(this.#shownKind, this.#choice.hair));
-  }
-
   /** The person of `source` fitted to the avatar of `entry` (made once; the last two are kept). */
   #fitted(entry: Entry, source: PersonSource, shape: Uint8Array): Promise<Uint8Array> {
-    const key = sourceKey(source.kind, this.#choice.hair);
+    const key = sourceKey(source.kind, source.style);
     entry.persons ??= new Map();
     let fitted = entry.persons.get(key);
     if (!fitted) {
@@ -352,7 +347,7 @@ export class ViewportView {
       // A copy: the canvas takes the bytes, and the cache keeps them.
       canvas.setPerson(fitted.slice());
       canvas.setPersonTone(...TONE_FACTORS[this.#choice.tone]);
-      this.#shownPerson = key;
+      this.#shownPerson = { key, source };
       this.person = 'shown';
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) {
@@ -362,6 +357,14 @@ export class ViewportView {
       console.warn(error);
       this.person = 'failed';
     }
+    this.#changed();
+  }
+
+  /** Back to the mannequin, if the canvas draws a person. */
+  #dropPerson() {
+    if (!this.#shownPerson) return;
+    this.#call((c) => c.setPerson(undefined));
+    this.#shownPerson = null;
     this.#changed();
   }
 
@@ -376,11 +379,7 @@ export class ViewportView {
       while (this.#canvas === canvas && this.#shownKey !== null) {
         const persons = this.#persons;
         if (!persons || this.#choice.model !== 'person') {
-          if (this.#shownPerson !== null) {
-            this.#call((c) => c.setPerson(undefined));
-            this.#shownPerson = null;
-            this.#changed();
-          }
+          this.#dropPerson();
           this.person = 'off';
           return;
         }
@@ -388,7 +387,7 @@ export class ViewportView {
         const hair = this.#choice.hair;
         const kind = this.#shownKind;
         const key = `${avatarKey} ${hair}`;
-        if (this.#shownPerson === key) {
+        if (this.#shownPerson?.key === key) {
           this.person = 'shown';
           return;
         }
@@ -398,7 +397,8 @@ export class ViewportView {
         let source: PersonSource;
         let fitted: Uint8Array;
         try {
-          await this.#picture?.drawn;
+          await this.#picture?.drawn.promise;
+          if (stale()) continue;
           source = await persons.load(kind, hair);
           this.#sources.set(sourceKey(kind, hair), source);
           const { shape } = await entry.model;
@@ -408,11 +408,7 @@ export class ViewportView {
           if (stale()) continue;
           console.warn('The person could not be loaded; the mannequin stays.', error);
           // The mannequin, not the person of another hair.
-          if (this.#shownPerson !== null) {
-            this.#call((c) => c.setPerson(undefined));
-            this.#shownPerson = null;
-            this.#changed();
-          }
+          this.#dropPerson();
           this.person = 'failed';
           return;
         }
@@ -867,7 +863,7 @@ export class ViewportView {
         this.#dirty = false;
         // false: the surface was not ready (it is configured again); try in the next frame.
         if (draw && !canvas.render()) this.#dirty = true;
-        else if (draw && this.#picture?.canvas === canvas) this.#picture.done();
+        else if (draw && this.#picture?.canvas === canvas) this.#picture.drawn.resolve();
         if (draw && this.design) {
           const handles = canvas.garmentHandles();
           if (handles.length > 0 || this.handles.length > 0) this.handles = handles;
@@ -886,6 +882,7 @@ export class ViewportView {
     this.camera = null;
     this.markers = [];
     this.status = 'failed';
+    this.#picture?.drawn.resolve();
     this.onerror(error);
   }
 

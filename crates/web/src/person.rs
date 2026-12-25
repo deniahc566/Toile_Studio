@@ -1,7 +1,7 @@
 //! The person (v2 ticket 22): a human body that the 3D view draws in place of the mannequin. The
 //! cloth does not see it: it collides with the mannequin's shape as before.
 //!
-//! - `fitPerson(person, hair, shape)` of the person module (`crates/person-web`, a wasm module of
+//! - `fit_person(person, hair, shape)` of the person module (`crates/person-web`, a wasm module of
 //!   its own that the app loads with the person's files) fits them to a shape and gives its meshes
 //!   as bytes (about 0.1–0.2 s: the avatar worker does it).
 //! - `ViewportCanvas.setPersonTextures` gives the canvas the textures of one kind of person, and
@@ -9,11 +9,14 @@
 //!   texture, and the person is never shown without it. `setAvatar` drops the meshes.
 
 use toile_avatar::person::Material;
-use toile_avatar::person_mesh::PersonMesh;
-use toile_render::{PersonMaterial, PersonSurface, Pixels};
+use toile_avatar::person_mesh::{PersonMesh, VERTEX_FLOATS};
+use toile_render::{PersonMaterial, PersonSurface, PersonVertex, Pixels};
 use wasm_bindgen::prelude::*;
 
 use crate::ViewportCanvas;
+
+// The fitted vertices' floats are the renderer's vertex.
+const _: () = assert!(size_of::<PersonVertex>() == VERTEX_FLOATS * size_of::<f32>());
 
 /// The renderer's material of each of the person's.
 pub(crate) fn material(material: Material) -> PersonMaterial {
@@ -76,7 +79,7 @@ impl ViewportCanvas {
         Ok(())
     }
 
-    /// Draws the person of `fitted` (the bytes of `fitPerson`) in place of the mannequin, or the
+    /// Draws the person of `fitted` (the bytes of `fit_person`) in place of the mannequin, or the
     /// mannequin again (`undefined`). Throws an `Error` if the bytes are not a fitted person;
     /// then the scene does not change.
     #[wasm_bindgen(js_name = setPerson)]
@@ -110,11 +113,5 @@ impl ViewportCanvas {
     pub fn set_person_tone(&mut self, red: f32, green: f32, blue: f32) {
         self.renderer
             .set_person_tone(&self.gpu.device, [red, green, blue]);
-    }
-
-    /// Whether the person is drawn (its meshes and the textures of its kind are there).
-    #[wasm_bindgen(js_name = hasPerson)]
-    pub fn has_person(&self) -> bool {
-        self.renderer.has_person()
     }
 }

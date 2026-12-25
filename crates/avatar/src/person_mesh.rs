@@ -11,15 +11,6 @@ const MAGIC: &[u8; 4] = b"TPFT";
 /// tangent (3, the hair's), the layout of the renderer's vertex.
 pub const VERTEX_FLOATS: usize = 12;
 
-const MATERIALS: [Material; 6] = [
-    Material::Skin,
-    Material::Eyes,
-    Material::Brows,
-    Material::Lashes,
-    Material::Hair,
-    Material::Shoes,
-];
-
 /// One fitted surface of a person.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MeshSurface {
@@ -85,7 +76,7 @@ impl PersonMesh {
         word(&mut out, self.kind.code() as usize);
         word(&mut out, self.surfaces.len());
         for s in &self.surfaces {
-            let material = MATERIALS
+            let material = Material::ALL
                 .iter()
                 .position(|&m| m == s.material)
                 .expect("every material is in the list");
@@ -116,7 +107,7 @@ impl PersonMesh {
         let count = word(take(4)?);
         let mut surfaces = Vec::new();
         for _ in 0..count {
-            let material = *MATERIALS.get(word(take(4)?))?;
+            let material = *Material::ALL.get(word(take(4)?))?;
             let color = take(4)?;
             let color = [color[0], color[1], color[2]];
             let (nf, ni, nl) = (word(take(4)?), word(take(4)?), word(take(4)?));

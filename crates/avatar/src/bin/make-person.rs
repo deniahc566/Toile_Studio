@@ -3,15 +3,12 @@
 //!
 //! `cargo run -p toile-avatar --release --bin make-person -- <folder of the unfitted files>
 //! [<folder for the fitted ones>]` (the script runs it, then paints the base layer on the skin)
-//!
-//! `make-person shots <folder> [<size>...]` writes the fitted people as plain files for a review
-//! renderer instead (see `shots`).
 
 use std::path::{Path, PathBuf};
 
 use glam::{DVec3, Vec3};
 use toile_avatar::mannequin::Factors;
-use toile_avatar::person::{Body, Frame, Material, Person};
+use toile_avatar::person::{Body, Frame, Material, Person, vertex_normals};
 use toile_avatar::{BodyKind, Measurement, Shape};
 
 /// The person's own form at the vertex, metres: how far it stands out of the person's smoothed
@@ -441,13 +438,8 @@ fn occlusion(person: &mut Person, skin: Option<&[f32]>) {
                 Material::Shoes => &shoes,
                 _ => return vec![1.0; positions.len()],
             };
-            let mut sums = vec![Vec3::ZERO; positions.len()];
-            for t in surface.indices.chunks_exact(3) {
-                let [a, b, c] = [0, 1, 2].map(|k| positions[t[k] as usize]);
-                for &i in t {
-                    sums[i as usize] += (b - a).cross(c - a);
-                }
-            }
+            let triangles = surface.indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]]);
+            let normals = vertex_normals(positions, triangles, |i| i);
             // The eyes keep a part of the lids' shade only: in the app's light they went dull.
             let keep = if surface.material == Material::Eyes {
                 0.6
@@ -456,8 +448,8 @@ fn occlusion(person: &mut Person, skin: Option<&[f32]>) {
             };
             positions
                 .iter()
-                .zip(sums)
-                .map(|(&p, n)| 1.0 - keep * (1.0 - tree.open(p, n.normalize_or(Vec3::Y))))
+                .zip(normals)
+                .map(|(&p, n)| 1.0 - keep * (1.0 - tree.open(p, n)))
                 .collect()
         })
         .collect();
@@ -645,11 +637,11 @@ impl Tree {
     }
 }
 
-/// The hairstyles of a kind, the default first.
 /// The triangles of the skin and of the shoes that the live view draws (the pictures draw all).
 const LIVE_SKIN: usize = 9800;
 const LIVE_SHOES: usize = 2000;
 
+/// The hairstyles of a kind, the default first.
 fn hairstyles(kind: BodyKind) -> &'static [&'static str] {
     match kind {
         BodyKind::Female => &["bun", "ponytail"],
@@ -672,139 +664,8 @@ fn assets_folder() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/person")
 }
 
-/// The sizes of the review pictures.
-fn sized(name: &str) -> (BodyKind, Shape) {
-    let (kind, size) = name.split_once('-').expect("<kind>-<size>");
-    let kind = BodyKind::from_name(kind).expect("female or male");
-    let measurements = if size == "default" {
-        kind.default_body()
-    } else {
-        chart(kind, size)
-    };
-    (kind, Shape::new(measurements))
-}
-
-/// The measurements of a size of the kind's chart.
-fn chart(kind: BodyKind, size: &str) -> toile_avatar::Measurements {
-    use toile_avatar::{Measurement, json};
-    let file = match kind {
-        BodyKind::Female => "size-chart-vn-women.json",
-        BodyKind::Male => "size-chart-vn-men.json",
-    };
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../engine/templates")
-        .join(file);
-    let chart = json::parse(&std::fs::read_to_string(path).expect("the chart reads"))
-        .expect("the chart is JSON");
-    let mut m = kind.default_body();
-    for measurement in Measurement::ALL {
-        let value = chart
-            .get("values")
-            .and_then(|v| v.get(measurement.name()))
-            .and_then(|v| v.get(size))
-            .and_then(|v| v.get("value"))
-            .and_then(|v| v.as_f64());
-        if let Some(value) = value {
-            m.set_value(measurement, value);
-        }
-    }
-    m
-}
-
-/// Writes each fitted person as `<name>.<surface>.bin` (per vertex position, normal, UV,
-/// occlusion and strand direction as f32, then the indices as u32) and `<name>.shape.bin` (the mannequin, the same way),
-/// with a list `meshes.txt`.
-fn shots(out: &Path, names: &[String]) {
-    // `PERSON` names another folder of assets (a hairstyle to look at).
-    let assets = std::env::var_os("PERSON").map_or_else(assets_folder, PathBuf::from);
-    std::fs::create_dir_all(out).expect("can make the folder");
-    let mut list = String::new();
-    for name in names {
-        let (kind, shape) = sized(name);
-        // `HAIR` names another of the kind's hairstyles.
-        let hair = std::env::var("HAIR").ok();
-        let style = hair
-            .as_deref()
-            .filter(|style| hairstyles(kind).contains(style))
-            .unwrap_or(hairstyles(kind)[0]);
-        let person = read(&assets, kind, style);
-        let start = std::time::Instant::now();
-        let fitted = person.fit(&shape);
-        println!(
-            "{name}: fit in {:.1} ms",
-            start.elapsed().as_secs_f64() * 1e3
-        );
-        let mut write = |part: &str,
-                         positions: &[[f32; 3]],
-                         normals: &[[f32; 3]],
-                         uvs: &[[f32; 2]],
-                         tangents: &[[f32; 3]],
-                         occlusion: &[f32],
-                         indices: &[u32],
-                         color: [u8; 3]| {
-            let mut data = Vec::new();
-            for i in 0..positions.len() {
-                let uv = uvs.get(i).copied().unwrap_or_default();
-                for v in positions[i]
-                    .into_iter()
-                    .chain(normals[i])
-                    .chain([uv[0], uv[1], occlusion.get(i).copied().unwrap_or(1.0)])
-                    .chain(tangents.get(i).copied().unwrap_or_default())
-                {
-                    data.extend_from_slice(&v.to_le_bytes());
-                }
-            }
-            for index in indices {
-                data.extend_from_slice(&index.to_le_bytes());
-            }
-            let file = format!("{name}.{part}.bin");
-            std::fs::write(out.join(&file), data).expect("can write a mesh");
-            list += &format!(
-                "{name} {part} {} {} {} {} {} {file}\n",
-                positions.len(),
-                indices.len(),
-                color[0],
-                color[1],
-                color[2]
-            );
-        };
-        for (surface, mesh) in person.surfaces().iter().zip(&fitted) {
-            write(
-                surface.material.name(),
-                &mesh.positions,
-                &mesh.normals,
-                &surface.uvs,
-                &surface.tangents,
-                &surface.occlusion,
-                // `LIVE=1`: the lighter triangles of the live view.
-                match std::env::var_os("LIVE") {
-                    Some(_) if !surface.live.is_empty() => &surface.live,
-                    _ => &surface.indices,
-                },
-                surface.color,
-            );
-        }
-        let mannequin = shape.generate();
-        write(
-            "mannequin",
-            &mannequin.positions,
-            &mannequin.normals,
-            &[],
-            &[],
-            &[],
-            &mannequin.indices,
-            [190; 3],
-        );
-    }
-    std::fs::write(out.join("meshes.txt"), list).expect("can write the list");
-}
-
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|a| a == "shots") {
-        shots(Path::new(&args[1]), &args[2..]);
-        return;
-    }
     let work = Path::new(args.first().expect("the folder of the unfitted files"));
     let assets = args.get(1).map_or_else(assets_folder, PathBuf::from);
     for kind in BodyKind::ALL {

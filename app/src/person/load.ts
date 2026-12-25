@@ -15,7 +15,7 @@ import maleSkin from '../../../crates/avatar/assets/person/male-skin.webp?url';
 import fitModule from '../generated/person/toile_person_web.wasm?url';
 import type { BodyKind } from '../generated/toile_web.js';
 import { decodeImage, type Pixels } from '../look/textures.js';
-import type { HairStyle } from './choice.js';
+import { HAIR_STYLES, type HairStyle } from './choice.js';
 import { bleed } from './fit.js';
 
 export interface PersonFileUrls {
@@ -33,11 +33,11 @@ export function personUrls(kind: BodyKind, hair: HairStyle): PersonFileUrls {
     : { body: femaleBody, hair: hair === 'ponytail' ? femalePonytail : femaleBun, skin: femaleSkin, detail: femaleDetail, hairTexture };
 }
 
-const ALL = [femaleBody, femaleBun, femaleDetail, femalePonytail, femaleSkin, hairTexture, maleBody, maleDetail, maleShort, maleSkin, fitModule];
-
 /** What the 3D view needs of one kind of person with one style of hair. */
 export interface PersonSource {
   kind: BodyKind;
+  /** The style of hair it was asked for with (a man has one style). */
+  style: HairStyle;
   body: Uint8Array;
   hair: Uint8Array;
   /** The person's fit (crates/person-web), compiled. */
@@ -68,7 +68,8 @@ async function fileBytes(url: string): Promise<Uint8Array> {
   if (!response.ok) throw new Error(`The person did not load: ${url}: ${response.status}`);
   const copy = response.clone();
   const bytes = new Uint8Array(await response.arrayBuffer());
-  await cache?.put(url, copy).catch(() => {});
+  // The first picture of the person does not wait for the disk.
+  void cache?.put(url, copy).catch(() => {});
   return bytes;
 }
 
@@ -76,7 +77,8 @@ async function fileBytes(url: string): Promise<Uint8Array> {
 async function prune(): Promise<void> {
   const cache = await openCache();
   if (!cache) return;
-  const current = new Set(ALL.map((url) => new URL(url, location.href).href));
+  const all = [fitModule, ...HAIR_STYLES.flatMap((hair) => [personUrls('female', hair), personUrls('male', hair)].flatMap((urls) => Object.values<string>({ ...urls })))];
+  const current = new Set(all.map((url) => new URL(url, location.href).href));
   for (const request of await cache.keys()) if (!current.has(request.url)) await cache.delete(request);
 }
 
@@ -115,6 +117,7 @@ export async function loadPerson(kind: BodyKind, hair: HairStyle): Promise<Perso
     cutOut(urls.detail),
     cutOut(urls.hairTexture),
   ]);
-  void prune().catch(() => {});
-  return { kind, body, hair: hairBytes, module, skin, detail, hairTexture: strands };
+  // Once a session.
+  void once('prune', prune).catch(() => {});
+  return { kind, style: hair, body, hair: hairBytes, module, skin, detail, hairTexture: strands };
 }

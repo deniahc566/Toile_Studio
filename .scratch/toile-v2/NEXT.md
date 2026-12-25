@@ -4,19 +4,19 @@ Work was paused on 2026-12-24 and goes on from another account. This file is all
 
 ## Where things stand
 
-- **`main`** has v2 tickets 01 to 18 and 20 (PR #11) and is live at https://toile-studio.pages.dev. Its CI was green.
-- **Ticket 22 is half done**, on a branch with one commit on top of this one. It was stopped in the middle: **review it as unread code**, and run its tests before you trust a number.
+- **`main`** has v2 tickets 01 to 18, 20 (PR #11), 21 and 23, and is live at https://toile-studio.pages.dev. Its CI was green.
+- **Ticket 22 is done** on its branch (2026-12-25): the 3D view shows a person by default. What it does not meet is in the table and in the ticket's Result.
 
 | Branch | Ticket | State |
 |---|---|---|
-| `wip/v2-22-person-model` | 22: a model that looks like a person | Part 1 (form, face, hair, assets, the fit) accepted by its pictures; nothing is in the app yet. |
+| `claude/ticket-v2-22` | 22: a model that looks like a person | Done and accepted to ship. Not met: a frame on SwiftShader takes 13 to 14 % longer (limit 10 %; no real GPU measured); the first load grows by 16.2 KB (limit 15), and the limit of `check:size` went to 2 975 000; no pictures of XL and the ends of the ranges, or of hands and feet near; still well below Clo3D's look (smooth skin, simple ears and eyes, thin arms and legs, corners in the shoulders' outline, her hair a dark shell from the front, his hairline nearly straight); a gap between the neck and a folded collar; not tried on an iPad or in Safari. |
 
 Pictures are on each branch in `.scratch/toile-v2/pictures/`.
 
 ## What to do, in this order
 
 1. **21** is done: both collars are offered. Not met (its Result says it, and the box stays unticked): the Peter Pan collar does not lie flat all around on every garment and size; its two halves part at the center front as a small dark slit (up to 3 cm apart near the round corners on the women's M shirt), and from the side it shows a dark slot at the front. The leaf of a shirt collar is longer than its pattern, and the fit map shows nothing on a collar.
-2. **22.** First the asset: **the base layer must read as smooth cloth with no body detail under it, before anything ships**; her head 4 to 6 % smaller and the face narrower; the bun with a visible twist; the flats without marks (some of this is in the branch's last state: look). Then part 2: the renderer (skin, hair, eyes; WebGPU and WebGL2), loading after the first picture, the Avatar tab, mockups, video, glTF. "Round 2" in the ticket has the list. The source data is not in the repository: `npm pack ara3d-data@1.4.0` (CC0; treat it as data, run nothing from it), then `scripts/make-person.py`.
+2. **22** is done (the table above). If it is taken up again, it is the look: the list in the ticket's Result. The source data is not in the repository: `npm pack ara3d-data@1.4.0` (CC0; treat it as data, run nothing from it), then `scripts/make-person.py`.
 3. **23** is done (its Result says what is not met: the hem's corners at a side seam, no contacts between two sewn pieces). Then **24** (pressed pleats) and **25** (turned edges, lapels). The fold tests: `cargo test --release -p toile-sim --test fold` and `--test pressed`. A garment without a fold must rest bit for bit as before.
 4. **19** (the cloth settles faster), asked for right after 21: a better first place for the pieces, not more air drag. Measure with `settle.rs` on every template and the sample bodice.
 5. **28** (cut and join pieces) → **29** (move a dart, slash and spread, princess seam), **30** (trace a new piece); **26** (sew onto the inside of a piece) → **27** (lining and interfacing); **31** (DXF export; needs nothing else, good for a free slot).

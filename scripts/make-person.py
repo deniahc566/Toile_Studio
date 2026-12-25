@@ -10,9 +10,10 @@ Pillow on the machine that makes the files; the app needs neither.
 Steps: shape the base mesh with the targets, make it symmetric, pose it (arms 40 degrees from the
 body, legs as the mannequin's), fit the hair, eyes and shoes to it, pack the textures into two
 atlases, and mark for each vertex what the run-time fit does with it. Then the Rust binary
-`make-person` lays the body on the default mannequin and writes `<kind>.person`.
+`make-person` lays the body on the default mannequin and writes `<kind>.person` and the hair.
 
-Written to crates/avatar/assets/person/: <kind>.person, <kind>-skin.webp, <kind>-detail.webp.
+Written to crates/avatar/assets/person/: <kind>.person, <kind>-<style>.hair, <kind>-skin.webp,
+<kind>-detail.webp and hair.webp (the strands, one for all).
 """
 
 import argparse
@@ -25,7 +26,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageFilter
 
 REPO = Path(__file__).resolve().parent.parent
 OUT = REPO / "crates" / "avatar" / "assets" / "person"
@@ -496,7 +497,7 @@ def ballet_flats(body, tris, foot):
             x, y = centers[i] + r * np.array([np.sin(angle), -np.cos(angle)])
             points[i, j] = (x, max(y, 0.0), z)
     # Round ends: rings that close over the heel and the toes like a dome.
-    rings, zs_all = list(points), list(zs)
+    rings = list(points)
     for i, way in ((0, -1), (slices - 1, 1)):
         ring = points[i]
         middle = ring.mean(0)
@@ -949,7 +950,7 @@ def blur(values, radius):
     return (np.asarray(image.filter(ImageFilter.GaussianBlur(radius)), float) - 128) / 127
 
 
-def upper_lid(body, quads, island_of_tri, islands, eye):
+def upper_lid(body, quads, island_of_tri, islands):
     """The edge of the upper lid of the left eye: where the skin of the head meets the socket,
     over the eye's middle; from the inner corner out."""
     of = lambda name: set(quads[island_of_tri == islands[name]].ravel())
@@ -1257,7 +1258,7 @@ def person(base, kind, spec, out):
 
     oris = [i for i, name in enumerate(base.bone_names) if name.startswith("oris")]
     head_faces = np.flatnonzero(island_of_tri == islands["head"])
-    lid = upper_lid(body, quads, island_of_tri, islands, eye)
+    lid = upper_lid(body, quads, island_of_tri, islands)
     source, gloss = face_paint(
         source, base.uvs, quads, uvt, head_faces, body, base.weights[:BODY][:, oris].sum(1), eye, lid, hair_head, spec
     )

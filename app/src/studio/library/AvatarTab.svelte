@@ -179,7 +179,7 @@ its pieces are drafted again) or, without a design, the project's mannequin (set
     {/if}
   {/if}
 </div>
-<p class="note status" role="status" data-person={person}>{#if person === 'loading'}{t('person.loading')}{:else if person === 'failed'}{t('person.failed')}{/if}</p>
+<p class="note status" role="status">{#if person === 'loading'}{t('person.loading')}{:else if person === 'failed'}{t('person.failed')}{/if}</p>
 
 {#if body && project}
   <div class="fields">

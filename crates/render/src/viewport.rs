@@ -100,9 +100,6 @@ impl Default for ViewportPalette {
     }
 }
 
-/// The `w` of the frame's eye when a person stands on the ground (else 1).
-const PERSON_ON_GROUND: f32 = 2.0;
-
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub(crate) struct FrameUniform {
@@ -118,6 +115,8 @@ pub(crate) struct FrameUniform {
     sky: [f32; 4],
     ground_light: [f32; 4],
     key: [f32; 4],
+    /// Where the left foot of a person stands (x, z), and 1; all 0 without one.
+    feet: [f32; 4],
 }
 
 impl FrameUniform {
@@ -145,6 +144,7 @@ impl FrameUniform {
             sky: palette.sky,
             ground_light: palette.ground_light,
             key: palette.key,
+            feet: [0.0; 4],
         }
     }
 }
@@ -869,11 +869,6 @@ impl ViewportRenderer {
         self.person_draw(device).tone = tone;
     }
 
-    /// Whether the person is drawn in place of the avatar mesh.
-    pub fn has_person(&self) -> bool {
-        self.person.as_ref().is_some_and(PersonDraw::ready)
-    }
-
     /// The person's pipelines, made when first needed (not at the start of the app).
     fn person_draw(&mut self, device: &wgpu::Device) -> &mut PersonDraw {
         self.person.get_or_insert_with(|| {
@@ -1377,7 +1372,9 @@ impl ViewportRenderer {
         if let Some(person) = person {
             person.prepare(queue, camera);
             // The ground adds a soft shadow under each foot of a person.
-            frame.eye[3] = PERSON_ON_GROUND;
+            if let Some([x, z]) = person.feet {
+                frame.feet = [x, z, 1.0, 0.0];
+            }
         }
         queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
         // The fit map: the strain at the positions of this frame, before they are drawn (the
@@ -1613,7 +1610,6 @@ mod tests {
     /// does (no storage buffers, no compute in the 3D view's shader).
     #[test]
     fn the_shader_writes_as_glsl_es_300() {
-        use naga::back::glsl;
         let module = module();
         let info = naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
@@ -1621,44 +1617,23 @@ mod tests {
         )
         .validate(&module)
         .unwrap();
-        for (entry, stage) in [
-            ("ground_vs", naga::ShaderStage::Vertex),
-            ("ground_fs", naga::ShaderStage::Fragment),
-            ("mesh_vs", naga::ShaderStage::Vertex),
-            ("mesh_fs", naga::ShaderStage::Fragment),
-            ("cloth_vs", naga::ShaderStage::Vertex),
-            ("cloth_fs", naga::ShaderStage::Fragment),
-            ("logo_fs", naga::ShaderStage::Fragment),
-            ("fit_fs", naga::ShaderStage::Fragment),
-            ("trim_vs", naga::ShaderStage::Vertex),
-            ("trim_fs", naga::ShaderStage::Fragment),
-            ("stitch_fs", naga::ShaderStage::Fragment),
-        ] {
-            let options = glsl::Options {
-                version: glsl::Version::Embedded {
-                    version: 300,
-                    is_webgl: true,
-                },
-                ..Default::default()
-            };
-            let pipeline = glsl::PipelineOptions {
-                shader_stage: stage,
-                entry_point: entry.into(),
-                multiview: None,
-            };
-            let mut out = String::new();
-            let mut writer = glsl::Writer::new(
-                &mut out,
-                &module,
-                &info,
-                &options,
-                &pipeline,
-                naga::proc::BoundsCheckPolicies::default(),
-            )
-            .unwrap_or_else(|e| panic!("{entry}: {e}"));
-            writer.write().unwrap_or_else(|e| panic!("{entry}: {e}"));
-            assert!(out.starts_with("#version 300 es"), "{entry}");
-        }
+        crate::assert_writes_glsl_es_300(
+            &module,
+            &info,
+            &[
+                ("ground_vs", naga::ShaderStage::Vertex),
+                ("ground_fs", naga::ShaderStage::Fragment),
+                ("mesh_vs", naga::ShaderStage::Vertex),
+                ("mesh_fs", naga::ShaderStage::Fragment),
+                ("cloth_vs", naga::ShaderStage::Vertex),
+                ("cloth_fs", naga::ShaderStage::Fragment),
+                ("logo_fs", naga::ShaderStage::Fragment),
+                ("fit_fs", naga::ShaderStage::Fragment),
+                ("trim_vs", naga::ShaderStage::Vertex),
+                ("trim_fs", naga::ShaderStage::Fragment),
+                ("stitch_fs", naga::ShaderStage::Fragment),
+            ],
+        );
     }
 
     #[test]

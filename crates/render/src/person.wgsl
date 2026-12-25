@@ -18,6 +18,7 @@ struct Frame {
     sky: vec4<f32>,
     ground_light: vec4<f32>,
     key: vec4<f32>,
+    feet: vec4<f32>,
 }
 
 struct Person {
@@ -211,6 +212,8 @@ fn skin_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) ve
     // Pores and fine folds: the texture's own light and dark as a height.
     let pore = bump(n, in.world, luminance(skin.rgb) * 0.0011);
     let layer = smoothstep(EDGE - edge_w, EDGE + edge_w, skin.a);
+    // The file holds the shine as 64 steps under 192. Read over 61: the lips are 5 % glossier
+    // than painted, the look that was accepted.
     let gloss = clamp((192.0 - skin.a * 255.0) / 61.0, 0.0, 1.0);
     let body = skin_light(skin.rgb * person.tone.rgb, pore, v, in.ao, gloss);
     // Its hem: a narrow band a little darker along the edge (distance in mm).

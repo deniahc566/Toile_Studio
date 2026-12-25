@@ -128,6 +128,8 @@ pub(crate) struct PersonDraw {
     textures: Option<Textures>,
     kind: u32,
     surfaces: Vec<Drawn>,
+    /// Where the left foot stands (x, z; the right one mirrors it): the middle of its shoe.
+    pub(crate) feet: Option<[f32; 2]>,
     /// One per surface; made when the textures and the surfaces are of the same kind.
     bindings: Vec<wgpu::BindGroup>,
 }
@@ -282,6 +284,7 @@ impl PersonDraw {
             textures: None,
             kind: 0,
             surfaces: Vec::new(),
+            feet: None,
             bindings: Vec::new(),
         }
     }
@@ -322,6 +325,7 @@ impl PersonDraw {
         };
         let index = wgpu::BufferUsages::INDEX;
         self.kind = kind;
+        self.feet = left_foot(surfaces);
         self.surfaces = surfaces
             .iter()
             .filter(|s| !s.indices.is_empty() && !s.vertices.is_empty())
@@ -435,6 +439,20 @@ impl PersonDraw {
     }
 }
 
+/// The middle (x, z) of what the shoes cover on the left side (+x); `None` without shoes.
+fn left_foot(surfaces: &[PersonSurface<'_>]) -> Option<[f32; 2]> {
+    let (low, high) = surfaces
+        .iter()
+        .filter(|s| s.material == PersonMaterial::Shoes)
+        .flat_map(|s| s.vertices)
+        .map(|v| glam::Vec3::from(v.position))
+        .filter(|p| p.x > 0.0)
+        .fold((glam::Vec3::MAX, glam::Vec3::MIN), |(low, high), p| {
+            (low.min(p), high.max(p))
+        });
+    (low.x <= high.x).then(|| [(low.x + high.x) / 2.0, (low.z + high.z) / 2.0])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,33 +479,30 @@ mod tests {
 
     #[test]
     fn the_shader_writes_as_glsl_es_300_for_webgl2() {
-        use naga::back::glsl;
         let (module, info) = module();
-        for (entry, stage) in ENTRIES {
-            let options = glsl::Options {
-                version: glsl::Version::Embedded {
-                    version: 300,
-                    is_webgl: true,
-                },
-                ..Default::default()
-            };
-            let pipeline = glsl::PipelineOptions {
-                shader_stage: stage,
-                entry_point: entry.into(),
-                multiview: None,
-            };
-            let mut out = String::new();
-            let mut writer = glsl::Writer::new(
-                &mut out,
-                &module,
-                &info,
-                &options,
-                &pipeline,
-                naga::proc::BoundsCheckPolicies::default(),
-            )
-            .unwrap_or_else(|e| panic!("{entry}: {e}"));
-            writer.write().unwrap_or_else(|e| panic!("{entry}: {e}"));
-        }
+        crate::assert_writes_glsl_es_300(&module, &info, &ENTRIES);
+    }
+
+    #[test]
+    fn the_feet_are_the_middle_of_the_left_shoe() {
+        let at = |x, z| PersonVertex {
+            position: [x, 0.0, z],
+            ..Default::default()
+        };
+        let vertices = [at(0.05, -0.1), at(0.15, 0.2), at(-0.3, 0.9)];
+        let shoes = PersonSurface {
+            material: PersonMaterial::Shoes,
+            color: [0; 3],
+            vertices: &vertices,
+            indices: &[],
+            live: &[],
+        };
+        assert_eq!(left_foot(std::slice::from_ref(&shoes)), Some([0.1, 0.05]));
+        let skin = PersonSurface {
+            material: PersonMaterial::Skin,
+            ..shoes
+        };
+        assert_eq!(left_foot(&[skin]), None);
     }
 
     #[test]
@@ -503,6 +518,10 @@ mod tests {
                 .unwrap();
             layouter[handle].size as usize
         };
+        assert_eq!(
+            size_of("Frame"),
+            std::mem::size_of::<crate::viewport::FrameUniform>()
+        );
         assert_eq!(size_of("Person"), std::mem::size_of::<PersonUniform>());
         assert_eq!(size_of("Surface"), std::mem::size_of::<SurfaceUniform>());
     }
