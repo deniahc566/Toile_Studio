@@ -145,6 +145,8 @@ pub(crate) struct Simulation {
     last: Option<Motion>,
     /// The pieces of the cloth, with what it was built from.
     built_from: Vec<Built>,
+    /// The size of the pattern's own table that the cloth was built in (v2 ticket 33).
+    size: Option<usize>,
     /// The sewn seams between those pieces when it was built (`seams_between`: a seam, a dart or a
     /// pleat added, deleted or flipped builds the cloth again).
     sewn: Vec<SewnSeam>,
@@ -625,6 +627,12 @@ impl ViewportCanvas {
             carry = Some((drape.setup.clone(), drape.state.clone()));
             old_outlines.clone_from(&drape.outlines);
         }
+        // Another size of a graded pattern (v2 ticket 33): from its placement. Carried over,
+        // the seams of a much larger or smaller size stay open.
+        let size = engine.core.borrow().size_table().map(|(_, _, shown)| shown);
+        if size != self.sim.size {
+            carry = None;
+        }
         let new_outlines = outlines(engine.core.borrow().sized(), &built_from);
         let moved = moved_pieces(&old_outlines, &new_outlines);
         let remade = new_outlines.iter().any(|(piece, points)| {
@@ -641,15 +649,15 @@ impl ViewportCanvas {
                 let piece = core.piece(built.piece)?;
                 let mesh = cache.current_mesh(built.piece)?;
                 let mut cloth =
-                    ClothPiece::placed_in(&core, piece.id(), mesh, built.generation, &self.avatar)?;
+                    ClothPiece::placed_in(core, piece.id(), mesh, built.generation, &self.avatar)?;
                 cloth.fabric = Fabric::from(&built.fabric);
                 Some(cloth)
             })
             .collect();
         debug_assert_eq!(pieces.len(), built_from.len());
-        let seams = cloth_seams(&core, &pieces);
+        let seams = cloth_seams(core, &pieces);
         unpin_sewn(&mut pieces, &seams);
-        let folds = add_folds(&core, &self.avatar, &mut pieces);
+        let folds = add_folds(core, &self.avatar, &mut pieces);
         // The project's cloth collision off (ticket 46): the cloth collides with the body only,
         // and its layers do not move it.
         let collision = core.cloth_collision();
@@ -665,6 +673,7 @@ impl ViewportCanvas {
 
         self.clear_cloth();
         self.sim.built_from = built_from;
+        self.sim.size = size;
         self.sim.built_avatar = Some(self.avatar.measurements());
         self.sim.built_collision = collision;
         self.sim.sewn = sewn;

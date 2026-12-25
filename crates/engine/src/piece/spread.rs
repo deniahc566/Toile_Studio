@@ -334,7 +334,7 @@ impl Piece {
             self.move_curve(i, motion);
         }
         let to_at = motion.point(self.points[&to]);
-        for p in moving {
+        for &p in &moving {
             let at = motion.point(self.points[&p]);
             self.points.insert(p, at);
         }
@@ -410,9 +410,94 @@ impl Piece {
         };
         self.darts.push(super::Dart::new(id, points));
         self.move_marks(&before, &opened)?;
+        if before.size_count() > 0 {
+            // In each size the part turns by that size's own dart angle about its own apex, so
+            // the old dart closes and the seams fit in every size (v2 ticket 33).
+            let way = if go_forward { 1.0 } else { -1.0 };
+            let mut moved: Vec<(PointId, PointId)> = moving.iter().map(|&p| (p, p)).collect();
+            moved.push((to, copy));
+            for line in &before.internal_lines {
+                let inside = |p: &PointId| inside_or_on(&opened.moved[0].0, before.points[p]);
+                moved.extend(line.points().iter().filter(|p| inside(p)).map(|&p| (p, p)));
+            }
+            // The curves of the part, by their start before and after.
+            let merged = whole && !self.points.contains_key(&if go_forward { e } else { s });
+            let curves: Vec<(PointId, PointId)> = (arc.iter())
+                .map(|&i| before.outline[i].start)
+                .map(|p| match p {
+                    p if merged && go_forward && p == e => (p, s),
+                    p if !go_forward && p == to => (p, copy),
+                    p => (p, p),
+                })
+                .collect();
+            self.turn_dart_steps(&before, [s, a, e], way * share, &moved, &curves);
+            if !whole {
+                self.short_apex_steps([(a, [s, e]), (new_apex, [points[0], points[2]])], apex);
+            }
+        }
         self.prune_allowance();
         self.check_opened()?;
         Ok((opened, id))
+    }
+
+    /// The steps of a moved dart: in each size, the points of the moving part (`moved`: before
+    /// and after) turn about the size's apex by the size's own angle of the dart `[s, a, e]`,
+    /// times `share`, and the corrections of the handles of its curves (`curves`) with them.
+    fn turn_dart_steps(
+        &mut self,
+        before: &Piece,
+        [s, a, e]: [PointId; 3],
+        share: f64,
+        moved: &[(PointId, PointId)],
+        curves: &[(PointId, PointId)],
+    ) {
+        let mut steps = vec![Vec::new(); moved.len()];
+        let mut turns = Vec::new();
+        for size in 0..before.size_count() {
+            let sized = before.sized(size);
+            let at = |p: PointId| sized.points[&p];
+            let degrees = angle_between(minus(at(e), at(a)), minus(at(s), at(a))) * share;
+            let motion = Motion::turn(degrees, at(a), at(a));
+            for (steps, &(from, to)) in steps.iter_mut().zip(moved) {
+                if let Some(&now) = self.points.get(&to) {
+                    steps.push(minus(motion.point(at(from)), now));
+                }
+            }
+            turns.push(degrees);
+        }
+        for (steps, &(_, to)) in steps.into_iter().zip(moved) {
+            if steps.len() == turns.len() {
+                self.set_step(to, steps);
+            }
+        }
+        for &(from, to) in curves {
+            self.turn_bend_of(before, from, to, &turns);
+        }
+    }
+
+    /// The apexes of two darts that share the angle stop short of the pivot in each size too.
+    fn short_apex_steps(&mut self, darts: [(PointId, [PointId; 2]); 2], base: Point) {
+        let pivot: Vec<Point> = (0..self.size_count())
+            .map(|size| {
+                let step = self.own_step(darts[0].0).map(|s| s[size]);
+                step.unwrap_or_default()
+            })
+            .collect();
+        for (apex, [first, last]) in darts {
+            let steps = (pivot.iter().enumerate())
+                .map(|(size, &step)| {
+                    let place = |p: PointId| {
+                        let step = self.step_of(p, size);
+                        Point::new(self.points[&p].x + step.x, self.points[&p].y + step.y)
+                    };
+                    let apex_at = Point::new(base.x + step.x, base.y + step.y);
+                    let middle = place(first).lerp(place(last), 0.5);
+                    let short = APEX_SHORT.min(0.25 * apex_at.distance(middle));
+                    minus(toward(apex_at, middle, short), self.points[&apex])
+                })
+                .collect();
+            self.set_step(apex, steps);
+        }
     }
 
     /// Opens the piece along the cut lines `lines` (each between two outline points: the closed

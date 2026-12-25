@@ -187,7 +187,7 @@ impl ViewportCanvas {
                 (Source::Slots(slots.slots.clone()), pattern, indices)
             } else {
                 let Some((positions, mesh)) =
-                    self.placed_positions_of(&engine, piece, &meshes.cache)
+                    self.placed_positions_of(engine, piece, &meshes.cache)
                 else {
                     continue;
                 };
@@ -200,10 +200,10 @@ impl ViewportCanvas {
                     mesh.triangles.iter().flatten().copied().collect(),
                 )
             };
-            let (fabric, color) = fabric_name_and_color(&engine, id, default_fabric);
-            let look = crate::look::piece_look(&engine, piece);
-            let print = crate::look::piece_print(&engine, piece);
-            let logos = crate::look::piece_logos(&engine, piece);
+            let (fabric, color) = fabric_name_and_color(engine, id, default_fabric);
+            let look = crate::look::piece_look(engine, piece);
+            let print = crate::look::piece_print(engine, piece);
+            let logos = crate::look::piece_logos(engine, piece);
             let grain = piece.grainline();
             parts.push(Part {
                 id,
@@ -221,7 +221,7 @@ impl ViewportCanvas {
                 print,
                 logos,
                 runs: Vec::new(),
-                stitching: crate::look::piece_stitches(&engine, id),
+                stitching: crate::look::piece_stitches(engine, id),
                 flip: piece.placement().is_some_and(|p| p.flip),
             });
         }
@@ -245,7 +245,7 @@ impl ViewportCanvas {
                 )
             })
             .collect();
-        for batch in trim_batches(&engine, &geometry) {
+        for batch in trim_batches(engine, &geometry) {
             if let TrimSource::Piece(index) = batch.source {
                 parts[index].runs = batch.runs;
             }

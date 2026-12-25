@@ -241,7 +241,7 @@ impl ViewportCanvas {
                 },
             );
         }
-        let batches = batches(&engine, &geometry);
+        let batches = batches(engine, &geometry);
         drop((engine, meshes));
         self.renderer.set_trims(&self.gpu.device, &batches);
     }

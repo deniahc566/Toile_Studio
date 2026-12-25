@@ -269,10 +269,10 @@ fn a_cut_keeps_every_size_and_its_seam_fits_and_the_join_gives_it_back() {
     let parts: Vec<PieceId> = engine.pieces().map(Piece::id).collect();
     assert_eq!(parts.len(), 2);
     // The two parts together have the area of the piece in each size.
-    for size in 0..3 {
+    for (size, before) in before.iter().enumerate() {
         let area = |path: &Path| path.signed_area().abs();
         let sum: f64 = outlines(&engine, size).values().map(area).sum();
-        let whole = area(&before[size][&id]);
+        let whole = area(&before[&id]);
         assert!(
             (sum - whole).abs() < 0.005 * whole,
             "size {size}: {sum} {whole}"
@@ -647,4 +647,59 @@ fn the_printed_pattern_takes_the_sizes_of_the_table() {
     assert_eq!(now.pieces[0].variants.len(), 1);
     assert_eq!(now.pieces[0].variants[0].size.as_deref(), Some("L"));
     assert_eq!(now.pieces[0].variants[0].stitch, variants[2].stitch);
+}
+
+#[test]
+fn a_dart_move_and_a_slash_of_a_graded_dress_keep_every_size() {
+    let mut engine = new_engine();
+    add_design(&mut engine, "shift-dress", "M");
+    engine.apply(Command::GradeByHand).unwrap();
+    let front = engine
+        .pieces()
+        .find(|p| p.name() == "front")
+        .unwrap()
+        .clone();
+    let gaps = |engine: &Engine| engine.snapshot().project.unwrap().grading.unwrap().gaps;
+    assert_eq!(gaps(&engine), [], "the template fits in every size");
+    let [n, s] = [0, 1].map(|i| front.point(front.outline()[i].start).unwrap());
+    let at = front.outline_distance(n.lerp(s, 0.5));
+    engine
+        .apply(Command::MoveDart {
+            piece: front.id(),
+            dart: front.darts()[0].id(),
+            at,
+            share: 1.0,
+        })
+        .unwrap();
+    assert_eq!(gaps(&engine), [], "after the dart move");
+    // A slash opens a sewn edge: in each size by as much as in the base size; exactly when the
+    // parts move apart, and within 3 mm when they turn (about the base size's closed end).
+    for (amount, parallel, near) in [(20.0, true, 0.01), (9.0, false, 3.0)] {
+        engine
+            .apply(Command::SlashSpread {
+                piece: front.id(),
+                lines: Vec::new(),
+                count: 1,
+                across: false,
+                flip: false,
+                amounts: vec![amount],
+                parallel,
+                smooth: true,
+            })
+            .unwrap();
+        let project = engine.project.as_ref().unwrap();
+        let opened = gaps(&engine);
+        assert!(!opened.is_empty());
+        for gap in opened {
+            let seam = project.seams.iter().find(|s| s.id == gap.seam).unwrap();
+            let base = project.sewn_length(&seam.a) - project.sewn_length(&seam.b);
+            assert!(
+                (gap.mm - base).abs() < near,
+                "size {}: {} mm against {base} mm in the base size",
+                gap.size,
+                gap.mm
+            );
+        }
+        engine.apply(Command::Undo).unwrap();
+    }
 }

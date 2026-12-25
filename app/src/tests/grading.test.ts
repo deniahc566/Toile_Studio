@@ -9,6 +9,8 @@ import GradingPanel from './GradingPanelHarness.svelte';
 import { evenSteps, gradingUi, nextSizeName, rowStep } from '../grade/grading.svelte.js';
 import { PatternView } from '../pattern/pattern-view.svelte.js';
 import { exportSizes } from '../pattern-export.js';
+import SeamsPanel from '../SeamsPanel.svelte';
+import { Seams } from '../seams.svelte.js';
 import { openNodeEngine } from './wasm-node.js';
 
 const square = [
@@ -122,5 +124,28 @@ describe('GradingPanel', () => {
     expect(grading(engine)?.base).toBe(2);
     await user.click(button('Delete all sizes'));
     expect(grading(engine)?.sizes ?? []).toEqual([]);
+  });
+});
+
+describe('the seam list (v2 ticket 33)', () => {
+  it('shows the size in which a seam does not fit, with the difference', async () => {
+    const engine = new EngineStore();
+    await engine.load(async () => openNodeEngine());
+    engine.dispatch({ type: 'newProject', name: 'Untitled' });
+    engine.dispatch({ type: 'addPiece', name: 'Left', points: square });
+    engine.dispatch({ type: 'addPiece', name: 'Right', points: square.map((p) => ({ x: p.x + 200, y: p.y })) });
+    const [left, right] = engine.snapshot!.project!.pieces;
+    const side = (piece: typeof left, i: number) => ({ piece: piece.id, from: piece.points[i].id, to: piece.points[(i + 1) % 4].id });
+    engine.dispatch({ type: 'addSeam', a: side(left, 1), b: side(right, 3) });
+    engine.dispatch({ type: 'setSizes', sizes: [{ name: 'S' }, { name: 'M' }, { name: 'L' }], base: 1 });
+    // The bottom of the left piece's side goes down 4 mm each size.
+    engine.dispatch({ type: 'setSteps', points: [left.points[2].id], step: { x: 0, y: 4 } });
+    const seams = new Seams(() => engine);
+    render(SeamsPanel, { props: { seams, sizes: engine.snapshot!.project!.grading } });
+    expect(screen.getByTestId('seam-row').textContent).toContain('S Δ 4.0 mm +1');
+    seams.select([engine.snapshot!.project!.seams[0].id]);
+    flushSync();
+    const gaps = screen.getAllByTestId('seam-size-gap').map((p) => p.textContent?.trim());
+    expect(gaps).toEqual(['Size S: side A is shorter by 4.0 mm.', 'Size L: side A is longer by 4.0 mm.']);
   });
 });

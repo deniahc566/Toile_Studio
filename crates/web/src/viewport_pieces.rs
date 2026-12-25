@@ -162,7 +162,7 @@ impl ViewportCanvas {
         let engine = self.engine.borrow();
         let engine = engine.sized();
         let mut meshes = self.meshes.borrow_mut();
-        meshes.sync(&engine);
+        meshes.sync(engine);
         let key = (
             engine.revision(),
             meshes.cache.version(),
@@ -177,7 +177,7 @@ impl ViewportCanvas {
             .pieces()
             .filter(|piece| !self.sim.simulates(piece.id()))
             .filter_map(|piece| {
-                let (positions, mesh) = self.placed_positions_of(&engine, piece, &meshes.cache)?;
+                let (positions, mesh) = self.placed_positions_of(engine, piece, &meshes.cache)?;
                 let indices: Vec<u32> = mesh.triangles.iter().flatten().copied().collect();
                 let positions: Vec<[f32; 3]> = positions.iter().map(|v| v.to_array()).collect();
                 let normals = smooth_normals(&positions, &indices);
@@ -188,7 +188,7 @@ impl ViewportCanvas {
                     positions,
                     normals,
                     indices,
-                    surface: crate::look::piece_surface(&engine, piece.id()),
+                    surface: crate::look::piece_surface(engine, piece.id()),
                 })
             })
             .collect();

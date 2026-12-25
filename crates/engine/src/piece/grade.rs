@@ -500,6 +500,28 @@ impl Piece {
         }
     }
 
+    /// The segment from `to` gets the handle corrections of the segment from `from` of
+    /// `before`, turned by `degrees` of each size.
+    pub(super) fn turn_bend_of(
+        &mut self,
+        before: &Piece,
+        from: PointId,
+        to: PointId,
+        degrees: &[f64],
+    ) {
+        if !before.bends.contains_key(&from) {
+            return;
+        }
+        let bend = (degrees.iter().enumerate())
+            .flat_map(|(size, &degrees)| {
+                let (sin, cos) = degrees.to_radians().sin_cos();
+                (before.bend(from, size))
+                    .map(|v| Point::new(cos * v.x - sin * v.y, sin * v.x + cos * v.y))
+            })
+            .collect();
+        self.bends.insert(to, bend);
+    }
+
     /// Renames the points of the steps (a copy, a cut).
     pub(super) fn rekey_steps(&mut self, point: impl Fn(PointId) -> PointId) {
         for map in [&mut self.steps, &mut self.bends] {

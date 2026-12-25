@@ -49,7 +49,7 @@ pub(crate) fn hit_nest(
         for (size, step) in steps.iter().enumerate().filter(|&(s, _)| s != base) {
             let distance = at.distance(Point::new(from.x + step.x, from.y + step.y));
             let better = best.is_none_or(|(d, was_shown, ..)| {
-                (size == shown) > was_shown || (size == shown) == was_shown && distance <= d
+                (size == shown) & !was_shown || (size == shown) == was_shown && distance <= d
             });
             let clear = size == shown || step.x.hypot(step.y) > tolerance;
             if distance <= tolerance && better && clear {

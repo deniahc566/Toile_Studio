@@ -171,7 +171,7 @@ impl ViewportCanvas {
                 split.extend(&mut positions);
                 split.extend(&mut uvs);
                 let entry = worn.iter().find(|w| w.piece == draped.piece);
-                let surface = crate::look::worn_surface(&core, draped.piece, entry);
+                let surface = crate::look::worn_surface(core, draped.piece, entry);
                 Drawn {
                     positions,
                     indices: split.indices,
@@ -219,7 +219,7 @@ impl ViewportCanvas {
             })
             .collect();
         self.renderer
-            .set_trims(&self.gpu.device, &crate::trims::batches(&core, &geometry));
+            .set_trims(&self.gpu.device, &crate::trims::batches(core, &geometry));
         drop((core, drapes));
         let read = self.record_still(
             &camera,

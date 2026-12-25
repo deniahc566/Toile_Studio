@@ -112,24 +112,28 @@ step.
 
 {#snippet stepFields(label: string, row: number, all: boolean)}
   {@const value = rowStep(steps[0], row)}
-  <Prop {label} pair>
-    <NumberField
-      axis="weft"
-      label="X"
-      aria-label={t('grade.stepX', { row: label })}
-      unit="mm"
-      step={0.1}
-      bind:value={() => value.x, (x) => setStep(all ? null : row, x, value.y)}
-    />
-    <NumberField
-      axis="warp"
-      label="Y"
-      aria-label={t('grade.stepY', { row: label })}
-      unit="mm"
-      step={0.1}
-      bind:value={() => value.y, (y) => setStep(all ? null : row, value.x, y)}
-    />
-  </Prop>
+  <!-- The name above the two fields: beside them the numbers do not fit in the inspector. -->
+  <div class="step">
+    <span>{label}</span>
+    <div class="pair">
+      <NumberField
+        axis="weft"
+        label="X"
+        aria-label={t('grade.stepX', { row: label })}
+        unit="mm"
+        step={0.1}
+        bind:value={() => value.x, (x) => setStep(all ? null : row, x, value.y)}
+      />
+      <NumberField
+        axis="warp"
+        label="Y"
+        aria-label={t('grade.stepY', { row: label })}
+        unit="mm"
+        step={0.1}
+        bind:value={() => value.y, (y) => setStep(all ? null : row, value.x, y)}
+      />
+    </div>
+  </div>
 {/snippet}
 
 {#if editor.canEdit && project && project.pieceCount > 0}
@@ -265,6 +269,15 @@ step.
   .subtitle {
     font-size: var(--tl-label);
     font-weight: 600;
+  }
+  .step {
+    display: grid;
+    gap: var(--space-1);
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
   }
   .actions {
     display: flex;

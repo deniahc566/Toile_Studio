@@ -204,7 +204,7 @@ impl ViewportCanvas {
         let placed = engine
             .pieces()
             .filter_map(|piece| {
-                let (positions, _) = self.placed_positions_of(&engine, piece, &meshes.cache)?;
+                let (positions, _) = self.placed_positions_of(engine, piece, &meshes.cache)?;
                 let middle = positions.iter().copied().sum::<glam::Vec3>() / positions.len() as f32;
                 Some(PlacedAt {
                     piece: piece.id(),
