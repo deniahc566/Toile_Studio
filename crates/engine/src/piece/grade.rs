@@ -454,6 +454,22 @@ impl Piece {
         }
     }
 
+    /// Puts points of inner lines at new places; the curves of the lines follow as in `base`,
+    /// the piece in its base size.
+    pub(crate) fn set_line_points(&mut self, base: &Piece, places: &[(PointId, Point)]) {
+        for &(id, at) in places {
+            self.points.insert(id, at);
+        }
+        for (line, sized) in base.internal_lines.iter().zip(&mut self.internal_lines) {
+            let points = line.points();
+            for (i, curve) in sized.curves_mut().enumerate() {
+                let chord = sub(base.points[&points[i + 1]], base.points[&points[i]]);
+                let moved = sub(self.points[&points[i + 1]], self.points[&points[i]]);
+                *curve = sized_curve(line.curves()[i], chord, moved, [Point::default(); 2]);
+            }
+        }
+    }
+
     /// Takes the sizes from pieces that are `self` in each size (`sizes[base]` is `self`): the
     /// same outline points in the same order, the same inner lines.
     pub(crate) fn steps_from(&mut self, sizes: &[Piece]) {

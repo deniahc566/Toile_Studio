@@ -690,7 +690,7 @@ impl View<'_> {
             let sides = [seam.a, seam.b];
             if !sides
                 .iter()
-                .all(|s| drawn.contains(pieces[s.piece].piece.as_str()))
+                .all(|s| s.line.is_none() && drawn.contains(pieces[s.piece].piece.as_str()))
             {
                 continue;
             }
@@ -1660,7 +1660,18 @@ impl View<'_> {
         let Some(index) = piece.all().iter().find_map(|k| self.drafted_index(k)) else {
             return;
         };
-        let lines = self.marked(index);
+        let mut lines = self.marked(index);
+        // A sewn-on pocket (v2 ticket 26) marks its outline only, from the top at one side round
+        // to the top at the other: the stitching of its hem is 2 cm below the top.
+        if let [outline] = &lines[..]
+            && let [a, b, .., d, e] = outline[..]
+        {
+            let down = |from: Point, to: Point| {
+                let length = from.distance(to).max(1.0e-9);
+                add(from, scale(sub(to, from), 2.0 / length))
+            };
+            lines.push(vec![down(a, b), down(e, d)]);
+        }
         for flipped in [false, true] {
             if flipped && !mirror {
                 break;

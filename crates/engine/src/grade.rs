@@ -149,7 +149,110 @@ impl Project {
                 *piece = Arc::new(piece.sized(size));
             }
         }
+        self.lines_go_with_their_pieces(&mut project);
         project
+    }
+
+    /// An inner line that a piece is sewn onto (v2 ticket 26) and whose points have no steps of
+    /// their own does not stretch with the outline around it: in each size of `sized` it moves
+    /// there as a whole and keeps the shape of the edge that is sewn onto it, so the two fit.
+    fn lines_go_with_their_pieces(&self, sized: &mut Project) {
+        for seam in &self.seams {
+            let Some((line, edge)) = self.line_and_edge(&seam.a, &seam.b) else {
+                continue;
+            };
+            let (Some(host), Some(upper)) = (self.piece(line.piece), self.piece(edge.piece)) else {
+                continue;
+            };
+            let Some(points) = host.line_points(line.from, line.to) else {
+                continue;
+            };
+            if points.iter().any(|&p| host.own_step(p).is_some()) {
+                continue;
+            }
+            let (Some(new_host), Some(new_upper)) =
+                (sized.piece(line.piece), sized.piece(edge.piece))
+            else {
+                continue;
+            };
+            let (Some(side), Some(new_side), Some(whole)) =
+                (upper.edge(&edge), new_upper.edge(&edge), host.edge(&line))
+            else {
+                continue;
+            };
+            // Each point of the line: where it is, the place of the edge that is sewn to it, and
+            // that place in the size.
+            let places: Vec<(Point, Point, Point)> = points
+                .iter()
+                .filter_map(|&p| {
+                    let to = match p == line.from {
+                        true => 0.0,
+                        false => host.span(line.from, p)?.length,
+                    };
+                    let along = to / whole.length;
+                    let along = if seam.reversed { 1.0 - along } else { along };
+                    let at = along * side.length;
+                    // The same part of the same segment in the size: corner stays on corner.
+                    let (mut before, mut k) = (0.0, 0);
+                    while k + 1 < side.lengths.len() && at > before + side.lengths[k] {
+                        before += side.lengths[k];
+                        k += 1;
+                    }
+                    let part = (at - before) / side.lengths[k].max(1e-9);
+                    let new_before: f64 = new_side.lengths.iter().take(k).sum();
+                    Some((
+                        host.point(p)?,
+                        side.at_length(at).0,
+                        new_side
+                            .at_length(new_before + part * new_side.lengths.get(k)?)
+                            .0,
+                    ))
+                })
+                .collect();
+            let now: Vec<Point> = points.iter().filter_map(|&p| new_host.point(p)).collect();
+            if places.len() != points.len() || now.len() != points.len() {
+                continue;
+            }
+            let n = points.len() as f64;
+            let mean = |of: &dyn Fn(&(Point, Point, Point)) -> Point| {
+                scale(places.iter().map(of).fold(p0(), add), 1.0 / n)
+            };
+            let (on, from, to) = (mean(&|p| p.0), mean(&|p| p.1), mean(&|p| p.2));
+            let middle = scale(now.into_iter().fold(p0(), add), 1.0 / n);
+            // The turn (for a mirrored pair, after a flip) from the edge to the line.
+            let fit = |flip: f64| {
+                let (c, s) = places.iter().fold((0.0, 0.0), |(c, s), place| {
+                    let a = sub(place.1, from);
+                    let a = Point::new(flip * a.x, a.y);
+                    let b = sub(place.0, on);
+                    (c + a.x * b.x + a.y * b.y, s + a.x * b.y - a.y * b.x)
+                });
+                (flip, c, s, f64::hypot(c, s))
+            };
+            let (straight, flipped) = (fit(1.0), fit(-1.0));
+            let (flip, c, s, norm) = if straight.3 >= flipped.3 {
+                straight
+            } else {
+                flipped
+            };
+            if norm < 1.0e-9 {
+                continue;
+            }
+            let (c, s) = (c / norm, s / norm);
+            let moved: Vec<(PointId, Point)> = points
+                .iter()
+                .zip(&places)
+                .map(|(&p, place)| {
+                    let d = sub(sub(place.2, to), sub(place.1, from));
+                    let d = Point::new(flip * d.x, d.y);
+                    let d = Point::new(c * d.x - s * d.y, s * d.x + c * d.y);
+                    (p, add(add(middle, sub(place.0, on)), d))
+                })
+                .collect();
+            if let Some(i) = sized.position(|p| p.id() == line.piece) {
+                Arc::make_mut(&mut sized.pieces[i]).set_line_points(host, &moved);
+            }
+        }
     }
 
     /// The seams of the garment on screen that do not fit, in each size but the base (the seam
@@ -636,8 +739,9 @@ impl Engine {
         };
         let mut out = Vec::new();
         for size in 0..grading.sizes.len() {
+            let sized = project.in_sizes(|p| (p.size_count() > 0).then_some(size));
             for piece in self.pieces().filter(|p| p.size_count() > 0) {
-                out.push((size, piece.sized(size)));
+                out.extend(sized.piece(piece.id()).map(|p| (size, p.clone())));
             }
         }
         out

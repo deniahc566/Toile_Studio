@@ -59,6 +59,9 @@ pub struct Placement {
     pub flip: bool,
 }
 
+/// How much farther out than its host a piece that lies on it is placed, mm (v2 ticket 26).
+pub(crate) const OVER_MM: f64 = 4.0;
+
 fn default_offset() -> f64 {
     DEFAULT_OFFSET_MM
 }

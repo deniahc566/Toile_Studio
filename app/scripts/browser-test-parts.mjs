@@ -37,6 +37,8 @@ const SLOW = [
   // Not measured on a CI runner: 1.3 times the time on a shared machine (2026-12-25).
   ['Final pictures (v2 ticket 32)', 350],
   ['v2 ticket 33: the T-shirt graded by hand', 175],
+  ['v2 ticket 26: the chest pocket of the shirt', 700], // on this machine, alone: about 500 to 700
+  ['v2 ticket 26: a chest pocket on the T-shirt', 140],
 ];
 /** The mean of the others. */
 const USUAL = 17;

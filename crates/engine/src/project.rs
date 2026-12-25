@@ -323,6 +323,17 @@ impl Project {
         if self.pieces[index].name() == name {
             return Ok(None);
         }
+        // What was traced from it says so by its name (v2 ticket 30): that follows.
+        let old = self.pieces[index].name().to_owned();
+        let shared = self.pieces.iter().filter(|p| p.name() == old).count() > 1;
+        for piece in &mut self.pieces {
+            if !shared && piece.traced_from().contains(&old) {
+                let names = (piece.traced_from().iter())
+                    .map(|n| if *n == old { name.clone() } else { n.clone() })
+                    .collect();
+                Arc::make_mut(piece).set_traced_from(names);
+            }
+        }
         Arc::make_mut(&mut self.pieces[index]).set_name(name);
         Ok(Some("undo.renamePiece"))
     }

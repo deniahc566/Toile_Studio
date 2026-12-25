@@ -45,7 +45,7 @@ export function makePng(width, height, color) {
 }
 
 /** A red and white checkerboard of 8 × 8 squares (the print). */
-const CHECKER = () => makePng(64, 64, (x, y) => ((Math.floor(x / 8) + Math.floor(y / 8)) % 2 ? [220, 30, 40, 255] : [250, 250, 250, 255]));
+export const CHECKER = () => makePng(64, 64, (x, y) => ((Math.floor(x / 8) + Math.floor(y / 8)) % 2 ? [220, 30, 40, 255] : [250, 250, 250, 255]));
 /** A blue disc on a transparent ground (the logo). */
 const DISC = () => makePng(64, 64, (x, y) => (Math.hypot(x - 31.5, y - 31.5) < 28 ? [20, 60, 200, 255] : [0, 0, 0, 0]));
 

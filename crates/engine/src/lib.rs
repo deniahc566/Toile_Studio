@@ -1487,6 +1487,7 @@ mod tests {
             CommandError::JoinDart,
             CommandError::PatternOverlaps,
             CommandError::LineInTheWay,
+            CommandError::SewnLine,
             CommandError::DartPlace,
             CommandError::DartShare,
             CommandError::SlashLines,

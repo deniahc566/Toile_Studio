@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use glam::Vec3;
+use toile_engine::{Engine, PieceId};
 
 use crate::drape_stills::{Draped, Drawn};
 
@@ -24,14 +25,68 @@ const PARTS: u32 = 4;
 
 /// The ramp of the puff around a trim, mm.
 const AROUND: f32 = 8.0;
+/// Under another piece the quilt is flat, and this far beside it, m; then the puff rises over
+/// [`RISE`].
+const CLEAR: f32 = 0.006;
+const RISE: f32 = 0.008;
+
+/// The pieces that lie on `piece`, or over it as seen from outside (v2 ticket 26, the same rule as
+/// the cloth's contacts in `toile_sim::lie`): those sewn onto a line inside it (a pocket), and
+/// for a facing traced from another piece, that piece.
+pub(crate) fn covering(engine: &Engine, piece: PieceId) -> Vec<PieceId> {
+    let mut over = Vec::new();
+    for seam in engine.seams() {
+        for (here, there) in [(&seam.a, &seam.b), (&seam.b, &seam.a)] {
+            if here.piece != piece || there.piece == piece {
+                continue;
+            }
+            let (Some(this), Some(other)) = (engine.piece(piece), engine.piece(there.piece)) else {
+                continue;
+            };
+            let (on_this, on_other) = (this.is_on_line(here), other.is_on_line(there));
+            let offset = |p: &toile_engine::Piece| p.placement().map(|p| p.offset);
+            let facing = !on_this
+                && !on_other
+                && this.traced_from().iter().any(|n| n == other.name())
+                && offset(this).zip(offset(other)).is_some_and(|(a, b)| a < b);
+            if (on_this && !on_other) || facing {
+                over.push(there.piece);
+            }
+        }
+    }
+    over
+}
+
+/// The distance from `p` to the triangle (Ericson, Real-Time Collision Detection 5.1.5).
+fn distance(p: Vec3, [a, b, c]: [Vec3; 3]) -> f32 {
+    let (ab, ac, ap) = (b - a, c - a, p - a);
+    let normal = ab.cross(ac).normalize_or_zero();
+    let flat = p - normal * ap.dot(normal);
+    // Over the triangle: the distance to its plane.
+    let inside = [(a, b), (b, c), (c, a)]
+        .iter()
+        .all(|&(from, to)| (to - from).cross(flat - from).dot(normal) >= 0.0);
+    if inside && normal != Vec3::ZERO {
+        return ap.dot(normal).abs();
+    }
+    [(a, ab), (b, c - b), (c, a - c)]
+        .iter()
+        .map(|&(from, side)| {
+            let t = ((p - from).dot(side) / side.length_squared().max(f32::MIN_POSITIVE))
+                .clamp(0.0, 1.0);
+            p.distance(from + side * t)
+        })
+        .fold(f32::MAX, f32::min)
+}
 
 /// Lifts a quilted piece between its seams (v2 ticket 36): each triangle of the cloth is cut into
 /// smaller ones whose vertices stand out along the normal, so the outline and the shadows are
 /// quilted too. The piece's edges and fold lines stay where they are, and so does the cloth under
-/// a trim (`flat`: each a middle and a radius on the pattern, mm). The normals stay the drape's:
+/// a trim (`flat`: each a middle and a radius on the pattern, mm) and under another piece
+/// (`cover`: the triangles of those that lie on it, [`covering`]). The normals stay the drape's:
 /// the puff's light is the shader's, as in the view. A sewn edge gets its line here, on the lifted
 /// cloth. After [`thicken`].
-pub(crate) fn puff(piece: &Draped, drawn: &mut Drawn, flat: &[[f32; 3]]) {
+pub(crate) fn puff(piece: &Draped, drawn: &mut Drawn, flat: &[[f32; 3]], cover: &[[Vec3; 3]]) {
     let look = drawn.surface.look;
     if look.puff() == 0.0 {
         return;
@@ -52,6 +107,24 @@ pub(crate) fn puff(piece: &Draped, drawn: &mut Drawn, flat: &[[f32; 3]]) {
     let mesh: HashSet<(usize, usize)> = (0..piece.indices.len())
         .map(|i| (at(i), at(i - i % 3 + (i + 1) % 3)))
         .collect();
+    // The box that holds every place where the cover flattens the quilt.
+    let reach = Vec3::splat(CLEAR + RISE);
+    let (low, high) = cover
+        .iter()
+        .flatten()
+        .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(low, high), &p| {
+            (low.min(p - reach), high.max(p + reach))
+        });
+    // How much of its height the cloth at `p` keeps beside the cover.
+    let clear = |p: Vec3| {
+        if p.cmplt(low).any() || p.cmpgt(high).any() {
+            return 1.0;
+        }
+        let near = cover
+            .iter()
+            .fold(f32::MAX, |near, &t| near.min(distance(p, t)));
+        ((near - CLEAR) / RISE).clamp(0.0, 1.0)
+    };
     let mut new = Vec::with_capacity(old.len() * (PARTS * PARTS) as usize);
     let mut seams = Vec::new();
     for (t, corners) in old.chunks_exact(3).enumerate() {
@@ -95,7 +168,13 @@ pub(crate) fn puff(piece: &Draped, drawn: &mut Drawn, flat: &[[f32; 3]]) {
                             height * far.clamp(0.0, 1.0)
                         })
                 };
-                let place = mix(&drawn.positions) + normal * height;
+                let flat_place = mix(&drawn.positions);
+                let height = if height > 0.0 {
+                    height * clear(flat_place)
+                } else {
+                    height
+                };
+                let place = flat_place + normal * height;
                 drawn.positions.push(place.to_array());
                 drawn.normals.push(normal.to_array());
                 drawn.uvs.push(uv);
@@ -347,7 +426,7 @@ mod tests {
             .iter()
             .map(|p| [p[0], p[1], 0.0, 0.0])
             .collect();
-        puff(&piece, &mut drawn, &[]);
+        puff(&piece, &mut drawn, &[], &[]);
         assert_eq!(drawn.indices.len(), 2 * 16 * 3);
         let high = drawn.positions.iter().map(|p| p[2]).fold(0.0, f32::max);
         assert!(high > 0.004, "{high}");
@@ -404,7 +483,7 @@ mod tests {
     fn a_quilt_does_not_lift_a_vertex_of_the_edge() {
         let (piece, mut drawn) = grid();
         quilted(&mut drawn, 1);
-        puff(&piece, &mut drawn, &[]);
+        puff(&piece, &mut drawn, &[], &[]);
         for p in &drawn.positions {
             let on_edge = [p[0], p[1]]
                 .iter()
@@ -424,7 +503,7 @@ mod tests {
         drawn.normals.extend([[0.0, 0.6, 0.8]; 2]);
         drawn.indices = vec![0, 1, 2, 4, 5, 3];
         quilted(&mut drawn, 2);
-        puff(&piece, &mut drawn, &[]);
+        puff(&piece, &mut drawn, &[], &[]);
         for p in &drawn.positions {
             assert!((p[0] - p[1]).abs() > 1.0e-5 || p[2] == 0.0, "{p:?}");
         }
@@ -435,7 +514,7 @@ mod tests {
     fn a_quilt_lies_flat_under_a_trim() {
         let (piece, mut drawn) = grid();
         quilted(&mut drawn, 1);
-        puff(&piece, &mut drawn, &[[500.0, 500.0, 150.0]]);
+        puff(&piece, &mut drawn, &[[500.0, 500.0, 150.0]], &[]);
         let near = |p: &&[f32; 3]| (p[0] - 0.5).hypot(p[1] - 0.5) <= 0.15;
         assert!(drawn.positions.iter().filter(near).count() > 4);
         assert!(drawn.positions.iter().filter(near).all(|p| p[2] == 0.0));
@@ -448,7 +527,7 @@ mod tests {
         let (piece, mut drawn) = square([true; 4]);
         quilted(&mut drawn, 2);
         thicken(&piece, &mut drawn);
-        puff(&piece, &mut drawn, &[]);
+        puff(&piece, &mut drawn, &[], &[]);
         let cloth = 2 * 16 * 3;
         assert!(drawn.indices.len() > cloth);
         let at = |v: u32| Vec3::from(drawn.positions[v as usize]);
@@ -474,5 +553,68 @@ mod tests {
             let face = (at(t[1]) - at(t[0])).cross(at(t[2]) - at(t[0]));
             assert!(face.z > 0.0, "it faces the right side: {face}");
         }
+    }
+
+    /// A quilt stays flat under a pocket that lies on it, also a little beside it: the pocket
+    /// does not sink into the puff.
+    #[test]
+    fn a_quilt_lies_flat_under_a_piece_on_it() {
+        let (piece, mut drawn) = grid();
+        quilted(&mut drawn, 1);
+        // A square of 0.1 m, 2 mm over the middle.
+        let p = |x: f32, y: f32| Vec3::new(x, y, 0.002);
+        let cover = [
+            [p(0.45, 0.45), p(0.55, 0.45), p(0.55, 0.55)],
+            [p(0.45, 0.45), p(0.55, 0.55), p(0.45, 0.55)],
+        ];
+        puff(&piece, &mut drawn, &[], &cover);
+        let under = |p: &&[f32; 3]| (p[0] - 0.5).abs() <= 0.052 && (p[1] - 0.5).abs() <= 0.052;
+        assert!(drawn.positions.iter().filter(under).count() > 0);
+        assert!(drawn.positions.iter().filter(under).all(|p| p[2] == 0.0));
+        assert!(drawn.positions.iter().any(|p| p[2] > 0.004));
+    }
+
+    /// A flap sewn onto a line inside the front lies on the front, not the front on the flap.
+    #[test]
+    fn a_piece_sewn_onto_a_line_covers_the_piece_with_the_line() {
+        let square = |name: &str, id: u64, x: f64| {
+            let points: Vec<String> = [(x, 0.0), (x + 100.0, 0.0), (x + 100.0, 100.0), (x, 100.0)]
+                .iter()
+                .enumerate()
+                .map(|(i, (x, y))| {
+                    format!(r#""{}": {{ "x": {x:?}, "y": {y:?} }}"#, id + 1 + i as u64)
+                })
+                .collect();
+            let outline: Vec<String> = (1..5)
+                .map(|i| {
+                    format!(
+                        r#"{{ "start": {}, "curve": {{ "type": "line" }} }}"#,
+                        id + i
+                    )
+                })
+                .collect();
+            (format!(r#""id": {id}, "name": "{name}""#), points, outline)
+        };
+        let (front, mut points, outline) = square("Front", 1, 0.0);
+        points.push(r#""13": { "x": 20.0, "y": 50.0 }, "14": { "x": 60.0, "y": 50.0 }"#.into());
+        let (flap, flap_points, flap_outline) = square("Flap", 6, 200.0);
+        let file = format!(
+            r#"{{ "format": "toile", "version": 24, "nextId": 16, "project": {{ "name": "Sewn",
+            "pieces": [
+                {{ {front}, "points": {{ {} }}, "outline": [ {} ],
+                  "internalLines": [{{ "id": 12, "points": [13, 14], "curves": [{{ "type": "line" }}] }}] }},
+                {{ {flap}, "points": {{ {} }}, "outline": [ {} ] }}
+            ],
+            "seams": [{{ "id": 15, "number": 1, "a": {{ "piece": 6, "from": 9, "to": 10 }},
+                "b": {{ "piece": 1, "from": 13, "to": 14 }}, "reversed": false }}] }} }}"#,
+            points.join(","),
+            outline.join(","),
+            flap_points.join(","),
+            flap_outline.join(",")
+        );
+        let mut engine = Engine::new();
+        engine.load(file.as_bytes()).unwrap();
+        assert_eq!(covering(&engine, PieceId(1)), [PieceId(6)]);
+        assert_eq!(covering(&engine, PieceId(6)), []);
     }
 }

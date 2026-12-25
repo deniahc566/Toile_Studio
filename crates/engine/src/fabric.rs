@@ -1182,4 +1182,63 @@ mod tests {
             assert!(Engine::new().load(damaged.as_bytes()).is_err(), "{size}");
         }
     }
+
+    /// A version 24 file (v2 ticket 36): a quilted fabric with its own cells.
+    const VERSION_24: &str = r##"{
+  "format": "toile",
+  "version": 24,
+  "nextId": 7,
+  "project": {
+    "name": "Quilt",
+    "pieces": [
+      {
+        "id": 1,
+        "name": "Front",
+        "points": {
+          "2": { "x": 0.0, "y": 0.0 },
+          "3": { "x": 200.0, "y": 0.0 },
+          "4": { "x": 200.0, "y": 300.0 }
+        },
+        "outline": [
+          { "start": 2, "curve": { "type": "line" } },
+          { "start": 3, "curve": { "type": "line" } },
+          { "start": 4, "curve": { "type": "line" } }
+        ],
+        "fabric": 6
+      }
+    ],
+    "fabrics": [
+      {
+        "id": 6,
+        "name": "Quilted",
+        "preset": "quilted",
+        "color": "#35495e",
+        "properties": {
+          "stretchWarp": 4760.0,
+          "stretchWeft": 3127.0,
+          "shear": 168.6,
+          "bendWarp": 188.9,
+          "bendWeft": 188.9,
+          "density": 260.0,
+          "thickness": 8.0,
+          "friction": 0.35
+        },
+        "quilt": { "pattern": "squares", "size": 90.0 }
+      }
+    ]
+  }
+}"##;
+
+    #[test]
+    fn the_version_24_file_opens_with_its_quilt() {
+        let mut engine = Engine::new();
+        let snapshot = engine.load(VERSION_24.as_bytes()).unwrap();
+        assert_eq!(
+            fabrics(&snapshot)[0].quilt,
+            Some(Quilt {
+                pattern: QuiltPattern::Squares,
+                size: 90.0
+            })
+        );
+    }
 }

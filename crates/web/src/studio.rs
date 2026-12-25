@@ -14,7 +14,9 @@ use toile_sim::{ClothSetup, ClothState};
 use wasm_bindgen::prelude::*;
 
 use crate::drape_stills::{draped_pieces, drawn_pieces};
-use crate::hem::{puff, thicken};
+use glam::Vec3;
+
+use crate::hem::{covering, puff, thicken};
 use crate::mockup::{MockupRead, worn_of};
 use crate::trims::flat_spots;
 use crate::{Engine, ViewportCanvas};
@@ -76,7 +78,17 @@ impl ViewportCanvas {
                 let mut drawn = drawn_pieces(core, &pieces, &worn);
                 for (piece, drawn) in pieces.iter().zip(&mut drawn) {
                     thicken(piece, drawn);
-                    puff(piece, drawn, &flat_spots(core, piece.piece));
+                    let over = covering(core, piece.piece);
+                    let cover: Vec<[Vec3; 3]> = pieces
+                        .iter()
+                        .filter(|other| over.contains(&other.piece))
+                        .flat_map(|other| {
+                            other.indices.chunks_exact(3).map(|t| {
+                                [0, 1, 2].map(|k| Vec3::from(other.positions[t[k] as usize]))
+                            })
+                        })
+                        .collect();
+                    puff(piece, drawn, &flat_spots(core, piece.piece), &cover);
                 }
                 drop(drape);
                 self.show_drape(core, &pieces, &drawn);
