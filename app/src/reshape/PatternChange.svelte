@@ -11,9 +11,11 @@ the engine would make. Each place also has a number field. Apply is one command:
   import type { PatternView } from '../pattern/pattern-view.svelte.js';
   import type { ToolPointer } from '../pattern/tools.svelte.js';
 
+  import TraceForm from './TraceForm.svelte';
+
   let { editor, view }: { editor: Editor; view: PatternView } = $props();
 
-  type Open = { piece: PieceId } & ({ kind: 'dart'; dart: DartId } | { kind: 'slash' } | { kind: 'princess' });
+  type Open = { piece: PieceId } & ({ kind: 'dart'; dart: DartId } | { kind: 'slash' } | { kind: 'princess' } | { kind: 'trace' });
 
   let open = $state.raw<Open | null>(null);
   /** Where the dart or the princess seam goes: mm along the outline. Null: not chosen yet. */
@@ -42,6 +44,7 @@ the engine would make. Each place also has a number field. Apply is one command:
 
   const command = $derived.by((): Command | null => {
     if (!open) return null;
+    if (open.kind === 'trace') return null;
     const id = open.piece;
     // The places along the outline are on other points after an edit or an undo.
     void editor.pieces;
@@ -86,12 +89,13 @@ the engine would make. Each place also has a number field. Apply is one command:
   // Also after a change of the project (an undo): the command is made again.
   $effect(() => {
     void command;
-    frame ||= requestAnimationFrame(show);
+    // The trace form draws its own preview.
+    if (open?.kind !== 'trace') frame ||= requestAnimationFrame(show);
   });
   $effect(() => () => cancelAnimationFrame(frame));
 
   $effect(() => {
-    if (!open) return;
+    if (!open || open.kind === 'trace') return;
     const tools = view.tools;
     tools.picker = pick;
     tools.pickerGrabs = grabs;
@@ -103,7 +107,7 @@ the engine would make. Each place also has a number field. Apply is one command:
   });
 
   $effect(() => {
-    if (open && !editor.pieces.some((p) => p.id === open?.piece)) close();
+    if (open && open.kind !== 'trace' && !editor.pieces.some((p) => p.id === open?.piece)) close();
   });
 
   function grabs(p: ToolPointer): boolean {
@@ -157,7 +161,9 @@ the engine would make. Each place also has a number field. Apply is one command:
 <svelte:window {onkeydown} />
 
 {#if editor.canEdit}
-  {#if open}
+  {#if open?.kind === 'trace'}
+    <TraceForm {editor} {view} onclose={close} />
+  {:else if open}
     <InspectorSection title={t(`change.${open.kind}`)}>
       {#if open.kind === 'slash'}
         <p class="note">{t('change.slashHelp')}</p>
@@ -283,7 +289,7 @@ the engine would make. Each place also has a number field. Apply is one command:
         <Button onclick={close}>{t('common.cancel')}</Button>
       </div>
     </InspectorSection>
-  {:else if dart || piece}
+  {:else if dart || piece || editor.selectedSegments.length > 0}
     <InspectorSection title={t('change.title')}>
       <div class="actions">
         {#if dart}
@@ -293,7 +299,11 @@ the engine would make. Each place also has a number field. Apply is one command:
           <Button onclick={() => piece && start({ kind: 'slash', piece: piece.id })}>{t('change.slash')}</Button>
           <Button onclick={() => piece && start({ kind: 'princess', piece: piece.id })}>{t('change.princess')}</Button>
         {/if}
+        <Button onclick={() => start({ kind: 'trace', piece: piece?.id ?? editor.selectedPieces[0]?.id ?? 0 })}>{t('trace.title')}</Button>
       </div>
+      {#if piece?.tracedFrom}
+        <p class="note">{t('trace.from', { names: piece.tracedFrom.join(', ') })}</p>
+      {/if}
     </InspectorSection>
   {/if}
 {/if}

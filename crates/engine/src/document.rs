@@ -151,8 +151,9 @@
 //! `design/tests.rs`), 18 (v2 ticket 17: `trims` of the project and of a recipe, default none;
 //! its fixture test is in `trim/tests.rs`), 19 (v2 ticket 12: the colorways in the designs,
 //! a design's `body` and the document's `shown`; its fixture tests are in `collection/tests.rs`),
-//! 20 (v2 ticket 23: the `foldAngle` of an internal line, default 0), 21 (v2 ticket 24: `pressed`
-//! of a pleat, default false; its fixture test is in `darts.rs`).
+//! 20 (v2 ticket 23: the `foldAngle` of an internal line, default 0), 21 (v2 ticket 30: the
+//! `tracedFrom` of a piece, default none; its fixture test is in `trace/tests.rs`), 22 (v2 ticket
+//! 24: `pressed` of a pleat, default false; its fixture test is in `darts.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -172,7 +173,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 21;
+pub const FILE_VERSION: u32 = 22;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -215,7 +216,8 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 ///   ([`colorways_of_the_designs`]); a design's `body` and the document's `shown` (default:
 ///   none).
 /// - 19 → 20 (v2 ticket 23): an internal line's `foldAngle` (default: 0, flat).
-/// - 20 → 21 (v2 ticket 24): a pleat's `pressed` (default: false, only folded at the top).
+/// - 20 → 21 (v2 ticket 30): a piece's `tracedFrom` (default: not traced).
+/// - 21 → 22 (v2 ticket 24): a pleat's `pressed` (default: false, only folded at the top).
 const MIGRATIONS: &[Migration] = &[
     no_change,
     no_change,
@@ -235,6 +237,7 @@ const MIGRATIONS: &[Migration] = &[
     t_shirt_details,
     no_change,
     colorways_of_the_designs,
+    no_change,
     no_change,
     no_change,
 ];
@@ -1354,7 +1357,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 21,
+                "version": 22,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1386,7 +1389,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 21,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 22,"),
             "readable: {text}"
         );
     }

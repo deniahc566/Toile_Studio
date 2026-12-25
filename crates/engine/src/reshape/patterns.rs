@@ -37,9 +37,53 @@ pub struct Preview {
 }
 
 impl Engine {
+    /// The preview of a trace that is refused: the chosen edges and lines only.
+    pub fn preview_of_parts(&self, parts: &[crate::TracePart]) -> Preview {
+        Preview {
+            paths: Vec::new(),
+            old: Vec::new(),
+            lines: (self.project.as_ref()).map_or_else(Vec::new, |p| p.trace_lines(parts)),
+            smoothed: 0.0,
+            difference: 0.0,
+        }
+    }
+
+    /// The edge or inner line within `tolerance` mm of `at`, as a part of a trace.
+    pub fn trace_part_at(&self, at: Point, tolerance: f64) -> Option<crate::TracePart> {
+        let hit = self.segment_at(at, tolerance)?;
+        let piece = self.piece(hit.piece)?;
+        let line = piece.line_of_point(hit.segment).map(|l| l.id());
+        let part = crate::TracePart {
+            piece: hit.piece,
+            edge: line.is_none().then_some(hit.segment),
+            line,
+            offset: 0.0,
+        };
+        self.project.as_ref()?.canonical(part).ok()
+    }
+
     /// Tries `command` on a copy of the project (cheap: the pieces are shared).
     pub fn preview(&self, command: &Command) -> Result<Preview, CommandError> {
         let before = self.project.as_ref().ok_or(CommandError::NoProject)?;
+        if let Command::TracePiece {
+            parts,
+            width,
+            sew,
+            name,
+        } = command
+        {
+            // Drawn where it is traced, not where the new piece goes. The command is tried too:
+            // the preview refuses what Apply would.
+            let shape = before.trace_shape(parts, *width)?;
+            (before.clone()).add_traced(&shape, *sew, name, &mut self.ids.clone())?;
+            return Ok(Preview {
+                paths: shape.outline(),
+                old: Vec::new(),
+                lines: before.trace_lines(parts),
+                smoothed: 0.0,
+                difference: 0.0,
+            });
+        }
         let mut after = before.clone();
         after.apply(command.clone(), &mut self.ids.clone())?;
         let lines = match command {

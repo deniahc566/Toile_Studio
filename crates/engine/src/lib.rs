@@ -57,6 +57,7 @@ mod seam;
 mod snapshot;
 mod tech_pack;
 pub mod template;
+mod trace;
 mod trim;
 mod worn;
 
@@ -133,6 +134,7 @@ pub use tech_pack::{
     TechPackSide, TechPackTrim,
 };
 pub use toile_avatar::Measurements;
+pub use trace::TracePart;
 pub use trim::{
     BUTTON_COLOR, BUTTON_COUNT_RANGE, BUTTON_MARGIN_RANGE, BUTTON_OFFSET_RANGE, BUTTON_SIZE_RANGE,
     BUTTON_SPACING_RANGE, ButtonRow, INVISIBLE_ZIP_HALF_WIDTH, STITCH_DASH, STITCH_GAP,
@@ -1473,6 +1475,23 @@ mod tests {
             CommandError::PrincessNoDart,
             CommandError::PrincessDarts,
             CommandError::PrincessPlace,
+            CommandError::Trace("error.traceChoose"),
+            CommandError::Trace("error.traceNumbers"),
+            CommandError::Trace("error.traceTight"),
+            CommandError::Trace("error.traceNotSewn"),
+            CommandError::Trace("error.traceOverlaps"),
+            CommandError::Trace("error.traceEmpty"),
+            CommandError::Trace("error.traceCrosses"),
+            CommandError::Trace("error.traceAcrossFold"),
+            CommandError::Trace("error.traceTwoShapes"),
+            CommandError::Trace("error.traceNothingToSew"),
+            CommandError::Trace("error.traceNotFollowing"),
+            CommandError::Trace("error.traceRing"),
+            CommandError::Trace("error.traceTooWide"),
+            CommandError::Trace("error.roundCorner"),
+            CommandError::Trace("error.roundTooLarge"),
+            CommandError::TraceDoesNotLie(7.0),
+            CommandError::TraceLineShort { line: 1, gap: 12.0 },
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

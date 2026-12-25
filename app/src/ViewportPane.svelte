@@ -107,7 +107,9 @@ follows each change by itself, so the simple pane has no Simulate button either.
 
   // The selected pieces that are not on the avatar: the points show, so a tap can put them there.
   const unplaced = $derived(editor.selectedPieces.length > 0 && editor.selectedPieces.every((p) => !p.placement));
-  const pointsShown = $derived(showCanvas && editor.canEdit && (showPoints || unplaced));
+  // No invitation to place a traced piece that Toile left off the body (v2 ticket 30).
+  const leftOff = $derived(editor.selectedPieces.every((p) => p.tracedFrom));
+  const pointsShown = $derived(showCanvas && editor.canEdit && (showPoints || (unplaced && !leftOff)));
   /** The placement point of the selected piece: its name is placed first (ticket 62). */
   const selectedPoint = $derived(editor.selectedPieces.find((piece) => piece.placement)?.placement?.point ?? null);
 

@@ -568,7 +568,7 @@ impl Project {
         }
     }
 
-    fn add_seam(
+    pub(crate) fn add_seam(
         &mut self,
         a: EdgeSpan,
         b: EdgeSpan,

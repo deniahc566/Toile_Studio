@@ -15,11 +15,13 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
  * are not in the first load); then for cut, join, duplicate, rotate and mirror of v2 ticket 28
  * (3 008 577 bytes; nearly all of it the engine's .wasm); then for move a dart, slash and spread
  * and the princess seam of v2 ticket 29, merged with the DXF export of v2 ticket 31 (3 046 131
- * bytes; most of it the engine's .wasm); then for the box pleats of v2 ticket 24 (3 067 071
- * bytes: the folded start, the columns of the mesh and the drawn layers in the engine's .wasm,
- * their flats and their texts; the limit leaves about 15 000 for the work after it).
+ * bytes; most of it the engine's .wasm); then for trace a new piece and round a corner of v2
+ * ticket 30, merged with ticket 19 (3 092 251 bytes; nearly all of it the engine's .wasm); then for
+ * the box pleats of v2 ticket 24 (3 112 961 bytes: the folded start, the columns of the mesh and
+ * the drawn layers in the engine's .wasm, their flats and their texts). About 15 000 bytes are
+ * left for small changes.
  */
-const LIMIT = 3_082_000;
+const LIMIT = 3_128_000;
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const worker = readFileSync(`${dist}sw.js`, 'utf8');

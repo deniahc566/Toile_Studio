@@ -73,6 +73,7 @@ impl Piece {
             pleats: Vec::new(),
             layer: drafted.layer,
             print: None,
+            traced_from: Vec::new(),
         };
         piece.darts = drafted
             .darts

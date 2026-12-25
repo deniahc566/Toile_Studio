@@ -90,6 +90,8 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.transferDart",
     "undo.slashSpread",
     "undo.princessSeam",
+    "undo.tracePiece",
+    "undo.roundCorner",
     "undo.joinPieces",
     "undo.duplicatePiece",
     "undo.duplicatePieces",

@@ -208,6 +208,8 @@ impl Project {
             | Command::JoinSeam { .. }
             | Command::DuplicatePieces { .. }
             | Command::RotatePieces { .. }
+            | Command::TracePiece { .. }
+            | Command::RoundCorner { .. }
             | Command::MirrorPieces { .. }) => self.apply_reshape(reshape, ids),
             // The fold line (ticket 09): fold.rs.
             Command::SetFold { .. } | Command::ClearFold { .. } | Command::Unfold { .. } => {
@@ -382,6 +384,7 @@ fn piece_snapshot(piece: &Arc<Piece>, fabrics: &[crate::fabric::Fabric]) -> Piec
         darts: crate::darts::dart_snapshots(piece),
         pleats: crate::darts::pleat_snapshots(piece),
         print: piece.print(),
+        traced_from: piece.traced_from().to_vec(),
     }
 }
 

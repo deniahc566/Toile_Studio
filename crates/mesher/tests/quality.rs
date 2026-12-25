@@ -438,6 +438,40 @@ fn bad_outlines_give_errors() {
 }
 
 #[test]
+fn internal_lines_that_cross_are_split_where_they_cross() {
+    let line = |a: Point, b: Point| Path {
+        start: a,
+        segments: vec![Segment::Line { to: b }],
+        closed: false,
+    };
+    // Two diagonals; a line that goes a little past another one; a line that ends on another.
+    for lines in [
+        [
+            (p(30.0, 30.0), p(170.0, 70.0)),
+            (p(30.0, 70.0), p(170.0, 30.0)),
+        ],
+        [
+            (p(40.0, 50.0), p(160.0, 50.0)),
+            (p(100.0, 0.0), p(100.0, 51.0)),
+        ],
+        [
+            (p(40.0, 50.0), p(160.0, 50.0)),
+            (p(100.0, 0.0), p(100.0, 50.0)),
+        ],
+    ] {
+        let mut input = rectangle(200.0, 100.0, 20.0);
+        input.internal_lines = lines.iter().map(|&(a, b)| line(a, b)).collect();
+        let result = mesh(&input).unwrap();
+        check(&input, &result);
+        // The two lines have the point where they meet in common.
+        let [first, second] = &result.constraints[..] else {
+            panic!("two lines");
+        };
+        assert!(first.iter().any(|v| second.contains(v)), "{lines:?}");
+    }
+}
+
+#[test]
 fn bad_internal_lines_give_errors() {
     let mut outside = rectangle(200.0, 100.0, 20.0);
     outside.internal_lines.push(Path {
@@ -446,35 +480,6 @@ fn bad_internal_lines_give_errors() {
         closed: false,
     });
     assert_eq!(mesh(&outside), Err(MeshError::InternalLineCrosses));
-    let mut crossing = rectangle(200.0, 100.0, 20.0);
-    crossing.internal_lines = vec![
-        Path {
-            start: p(30.0, 30.0),
-            segments: vec![Segment::Line { to: p(170.0, 70.0) }],
-            closed: false,
-        },
-        Path {
-            start: p(30.0, 70.0),
-            segments: vec![Segment::Line { to: p(170.0, 30.0) }],
-            closed: false,
-        },
-    ];
-    assert_eq!(mesh(&crossing), Err(MeshError::InternalLineCrosses));
-    // A line through a point of another line.
-    let mut through = rectangle(200.0, 100.0, 20.0);
-    through.internal_lines = vec![
-        Path {
-            start: p(40.0, 50.0),
-            segments: vec![Segment::Line { to: p(160.0, 50.0) }],
-            closed: false,
-        },
-        Path {
-            start: p(100.0, 0.0),
-            segments: vec![Segment::Line { to: p(100.0, 90.0) }],
-            closed: false,
-        },
-    ];
-    assert_eq!(mesh(&through), Err(MeshError::InternalLineCrosses));
     // In a concave piece, a line across the notch leaves the piece.
     let mut notch = l_shape(20.0);
     notch.internal_lines.push(Path {

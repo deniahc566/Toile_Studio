@@ -1,6 +1,7 @@
 //! Plane geometry of the flats (v2 ticket 13), in cm, x to the right and y down.
 
 use crate::geometry::{Point, cubic_length};
+pub(crate) use crate::geometry::{add, scale, sub};
 
 /// A segment from `a` to `b`: a line, or a cubic Bézier curve with its two handles.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -12,18 +13,6 @@ pub(crate) struct Seg {
 
 pub(crate) fn pt(x: f64, y: f64) -> Point {
     Point::new(x, y)
-}
-
-pub(crate) fn add(a: Point, b: Point) -> Point {
-    pt(a.x + b.x, a.y + b.y)
-}
-
-pub(crate) fn sub(a: Point, b: Point) -> Point {
-    pt(a.x - b.x, a.y - b.y)
-}
-
-pub(crate) fn scale(a: Point, k: f64) -> Point {
-    pt(a.x * k, a.y * k)
 }
 
 pub(crate) fn lerp(a: Point, b: Point, t: f64) -> Point {
