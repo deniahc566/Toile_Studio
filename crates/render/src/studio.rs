@@ -77,10 +77,12 @@ const LIGHTS: [Light; 3] = [
     },
 ];
 
-/// The light that a surface facing the camera gets, as a share of its own color: the same in red,
-/// green and blue, so that a picture holds the color that was chosen. Each set-up's mood is in its
-/// sides (the key, the sky) and in its panels.
-const FRONT_LIGHT: f32 = 0.9;
+/// The light that a surface facing the camera gets when nothing is in its way, as a share of its
+/// own color: the same in red, green and blue, so that a picture holds the color that was chosen.
+/// Above 1, because a garment on a figure has something in its way (the arms, the head, its own
+/// folds): about 0.9 arrives at the chest. Each set-up's mood is in its sides (the key, the sky)
+/// and in its panels.
+const FRONT_LIGHT: f32 = 1.06;
 
 /// A direction [turn from the camera, height] with the camera toward +z.
 fn facing([turn, height]: [f32; 2]) -> Vec3 {

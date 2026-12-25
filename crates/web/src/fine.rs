@@ -57,7 +57,7 @@ impl ViewportCanvas {
         };
         let mut collar = {
             let core = engine.core.borrow();
-            Collar::new(&setup, |piece| core.worn(piece))
+            Collar::new(&setup, &core)
         };
         let mut state = state;
         if let Some(collar) = &mut collar {

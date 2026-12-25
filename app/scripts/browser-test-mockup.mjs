@@ -16,6 +16,8 @@ const REFERENCES = new URL('./references/', import.meta.url);
 const VIEWS = ['front', 'back', 'side'];
 /** The side of a reference picture, px. */
 const SMALL = 64;
+/** How far a front-lit color of a final picture may be from the chosen one, of 255. */
+const COLOR_WITHIN = 15;
 
 /** The color of the chest in 64 × 64 averages: the middle of the picture, a third from the top. */
 function chest(average) {
@@ -352,25 +354,43 @@ export async function mockupChecks(h) {
     // The finer cloth, stopped while it settles.
     await dialog.getByRole('button', { name: 'Make images' }).click();
     await dialog.getByText('Toile makes the cloth finer and lets it settle.').waitFor({ timeout: 120_000 });
-    await dialog.getByText(/^About \d+ (s|min) left$/).waitFor({ timeout: 300_000 });
+    // No time is given while the cloth settles: how long it takes is not known.
+    await dialog.getByText('Keep this page open until it is done.').waitFor();
+    assert.equal(await dialog.getByText(/^About \d+ (s|min) left$/).count(), 0);
     await shot(page, 'final-finer');
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     await dialog.getByRole('button', { name: 'Make images' }).waitFor({ timeout: 60_000 });
 
-    // Without it: the studio.
+    // Without it: the studio, on white (the default) and on the shaded white.
     await finer.click();
-    const start = Date.now();
-    await dialog.getByRole('button', { name: 'Make images' }).click();
-    await dialog.getByText('3 images are ready.').waitFor({ timeout: 900_000 });
-    console.log(`      3 final images of 1024 px in ${((Date.now() - start) / 1000).toFixed(1)} s (SwiftShader)`);
-    await axe(page, 'the final pictures');
-    for (const file of unzip(await downloaded(page, dialog, 'Download zip'))) {
-      if (screenshots) await writeFile(`${screenshots}/final-${file.name}`, file.bytes);
-      const found = await facts(page, file.bytes);
-      assert.deepEqual([found.width, found.height, found.corner[3]], [1024, 1024, 255]);
-      // The backdrop is darker in its corner than beside the head.
-      const beside = found.average[(8 * SMALL + 20) * 4];
-      assert.ok(found.corner[0] < beside - 6 && found.corner[0] > 180, `a shaded backdrop: ${found.corner[0]} in the corner, ${beside} beside the head`);
+    for (const background of ['White', 'Shaded white']) {
+      if (background !== 'White') {
+        await dialog.getByRole('button', { name: 'Change options' }).click();
+        await dialog.getByRole('radio', { name: background }).click();
+      }
+      const start = Date.now();
+      await dialog.getByRole('button', { name: 'Make images' }).click();
+      await dialog.getByText('3 images are ready.').waitFor({ timeout: 900_000 });
+      console.log(`      3 final images of 1024 px in ${((Date.now() - start) / 1000).toFixed(1)} s (SwiftShader)`);
+      await axe(page, 'the final pictures');
+      for (const file of unzip(await downloaded(page, dialog, 'Download zip'))) {
+        if (screenshots) await writeFile(`${screenshots}/final-${background === 'White' ? '' : 'shaded-'}${file.name}`, file.bytes);
+        const found = await facts(page, file.bytes);
+        assert.deepEqual([found.width, found.height, found.corner[3]], [1024, 1024, 255]);
+        const beside = found.average[(8 * SMALL + 20) * 4];
+        if (background === 'White') {
+          // Shops ask for a background of 255.
+          assert.deepEqual([...found.corner, beside], [255, 255, 255, 255, 255], 'a white background');
+        } else {
+          assert.ok(found.corner[0] < beside - 6 && found.corner[0] > 180, `a shaded backdrop: ${found.corner[0]} in the corner, ${beside} beside the head`);
+        }
+        if (background === 'White' && /Front/.test(file.name)) {
+          // The T-shirt's jersey is #a7adb5: the soft box shows the color that was chosen.
+          const seen = chest(found.average);
+          console.log(`      the chest is ${seen} for the chosen 167,173,181`);
+          assert.ok([167, 173, 181].every((c, i) => Math.abs(seen[i] - c) <= COLOR_WITHIN), `the color holds: ${seen}`);
+        }
+      }
     }
     await dialog.getByRole('button', { name: 'Close' }).first().click();
     await dialog.waitFor({ state: 'detached' });

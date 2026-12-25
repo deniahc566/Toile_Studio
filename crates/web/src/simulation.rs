@@ -751,7 +751,7 @@ impl ViewportCanvas {
         // A collar's hanging part is laid on the garment (v2 ticket 21).
         let mut collar = {
             let core = engine.core.borrow();
-            Collar::new(&setup, |piece| core.worn(piece))
+            Collar::new(&setup, &core)
         };
         let carried =
             carry.and_then(|(old, state)| carried_over(&old, &state, &setup, &moved, remade));
