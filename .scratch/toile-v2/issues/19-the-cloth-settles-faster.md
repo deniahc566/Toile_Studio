@@ -56,10 +56,10 @@ What stays: the measuring tool `crates/sim/tests/settle.rs`, now with the shirt 
 
 **Boxes not ticked:**
 - Box 1: short → long sleeves rests at 214 frames, not 120. Body length is sooner (94 → 66), the size is not (184 → 184). Skirt 282 → 276 and 214 → 212, dress 276 → 236. Seams under 1 mm and no vertex inside the body.
-- Box 2: the drape is the same (above) and the `lab`, `sew`, `drag`, `body`, `sized_bodies` and `skirts` tests have no limit changed; see the check list of the report for which were run.
+- Box 2: `lab`, `sew`, `sized_bodies` and `skirts` pass with no limit changed, and the drape is within the difference of two runs in 14 of 15 cases; the body length is 0.06 mm above it.
 - Box 6: the skirt M → L no longer stops while it moves (57 → 4 mm), but the silk satin bodice still creeps 37 mm after one start's rest.
 
-**Box 4.** The solver's kernels did not change; `measure_motion` does not feed back into the cloth.
+**Box 3 and 4.** A drag moves the cloth as before; the native `drag` tests pass. The three "drag the cloth" browser checks fail on the machine used here, with and without this change (the cloth is not found in the screenshot, or the drag is not taken): CI has to show them. GPU = CPU (difference 0) in the v2 04, 05 and 16 browser checks.
 
 **Box 5.** One more pass over the slots every 6 frames; not measured on a real GPU.
 
