@@ -177,6 +177,7 @@ impl ViewportCanvas {
     pub(crate) fn drop_drape(&mut self) {
         self.placed.invalidate();
         self.trim_key = None;
+        self.studio_shown = None;
     }
 }
 

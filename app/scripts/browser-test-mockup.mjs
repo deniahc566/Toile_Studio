@@ -339,6 +339,9 @@ export async function mockupChecks(h) {
     const view = () => page.locator(CANVAS_3D).screenshot();
     const before = await view();
     const builds = (await page.evaluate(() => window.__toileSimulation.info())).builds;
+    // A quarter of the samples (64): the color, the white and the shade are the same, a little
+    // grainier.
+    await page.evaluate(() => (window.__toileFinalSamples = 16));
 
     const dialog = await openExport(page, 'Export mockup images', 'Export mockup images');
     for (const [group, name] of [['Quality', 'Final'], ['Light', 'Soft box']]) {

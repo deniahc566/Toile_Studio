@@ -383,6 +383,17 @@ pub(crate) struct Targets {
     resolved: Option<(wgpu::Texture, wgpu::TextureView)>,
 }
 
+impl Targets {
+    /// Frees the textures at once.
+    pub(crate) fn destroy(self) {
+        self.color.texture().destroy();
+        self.depth.texture().destroy();
+        if let Some((texture, _)) = self.resolved {
+            texture.destroy();
+        }
+    }
+}
+
 /// The pipelines and buffers of one 3D viewport canvas.
 #[derive(Debug)]
 pub struct ViewportRenderer {
@@ -406,6 +417,8 @@ pub struct ViewportRenderer {
     /// The textures of the stills (v2 ticket 10, [`crate::still`]) while the view has its own,
     /// and what a frame draws (the view: everything; a still: less).
     pub(crate) still_targets: Option<Targets>,
+    /// The texture and the buffer of the last still (still.rs).
+    pub(crate) still_output: Option<(wgpu::Texture, wgpu::Buffer)>,
     pub(crate) scene: Scene,
     pub(crate) person: Option<PersonDraw>,
     avatar: Option<GpuMesh>,
@@ -583,6 +596,7 @@ impl ViewportRenderer {
             texture_version: 0,
             targets: None,
             still_targets: None,
+            still_output: None,
             scene: Scene::VIEW,
             person: None,
             avatar: None,

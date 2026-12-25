@@ -34,6 +34,9 @@ const SLOW = [
   ['v2 ticket 17: the frame time', 130],
   ['self-collision (ticket 46)', 125],
   ['v2 ticket 30: a neck facing', 122],
+  // Not measured on a CI runner: 1.3 times the time on a shared machine (2026-12-25).
+  ['Final pictures (v2 ticket 32)', 350],
+  ['v2 ticket 33: the T-shirt graded by hand', 175],
 ];
 /** The mean of the others. */
 const USUAL = 17;

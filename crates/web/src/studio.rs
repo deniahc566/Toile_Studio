@@ -30,6 +30,7 @@ impl ViewportCanvas {
     /// false without a cloth.
     #[wasm_bindgen(js_name = studioDrape, unchecked_return_type = "Promise<boolean>")]
     pub fn studio_drape(&mut self) -> Promise {
+        self.drop_drape();
         self.keep_cloth(self.studio.clone())
     }
 
@@ -58,23 +59,27 @@ impl ViewportCanvas {
             .studio_progress()
             .is_none_or(|(done, _)| done == 0)
         {
-            let worn = colorway.map(worn_of).unwrap_or_default();
-            // The avatar and the images first: the drape below replaces the view's pieces, until
-            // the picture is done (the view does not draw meanwhile).
-            self.update_scene();
-            let core = engine.core.borrow();
-            let core = core.sized();
-            let drape = self.studio.borrow();
-            let (setup, state) = drape
-                .as_ref()
-                .ok_or_else(|| JsError::new("No drape is kept."))?;
-            let pieces = draped_pieces(core, setup, state);
-            let mut drawn = drawn_pieces(core, &pieces, &worn);
-            for (piece, drawn) in pieces.iter().zip(&mut drawn) {
-                thicken(piece, drawn);
+            // The drape is made once for all the pictures of a colorway: only the camera moves.
+            if self.studio_shown.as_ref() != Some(&colorway) {
+                let worn = colorway.clone().map(worn_of).unwrap_or_default();
+                // The avatar and the images first: the drape below replaces the view's pieces,
+                // until the pictures end (the view does not draw meanwhile).
+                self.update_scene();
+                let core = engine.core.borrow();
+                let core = core.sized();
+                let drape = self.studio.borrow();
+                let (setup, state) = drape
+                    .as_ref()
+                    .ok_or_else(|| JsError::new("No drape is kept."))?;
+                let pieces = draped_pieces(core, setup, state);
+                let mut drawn = drawn_pieces(core, &pieces, &worn);
+                for (piece, drawn) in pieces.iter().zip(&mut drawn) {
+                    thicken(piece, drawn);
+                }
+                drop(drape);
+                self.show_drape(core, &pieces, &drawn);
+                self.studio_shown = Some(colorway);
             }
-            drop(drape);
-            self.show_drape(core, &pieces, &drawn);
             self.renderer
                 .studio_begin(&self.gpu.device, size, samples, light, gradient);
         }
@@ -117,9 +122,6 @@ impl ViewportCanvas {
         let buffer = if last { picture } else { mark };
         let mut read = self.read_after(encoder, buffer, size, last);
         read.done = done;
-        if last {
-            self.drop_drape();
-        }
         Ok(read)
     }
 }

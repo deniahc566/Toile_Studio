@@ -181,6 +181,25 @@ pub(crate) struct Studio {
     mark: wgpu::Buffer,
 }
 
+/// WebGPU frees nothing on drop: a picture's textures and buffers (about 150 MB at 2048 px) go at
+/// once, so that exports do not pile up.
+impl Drop for Studio {
+    fn drop(&mut self) {
+        for view in self
+            .maps
+            .iter()
+            .chain([&self.color, &self.depth, &self.sum])
+        {
+            view.texture().destroy();
+        }
+        self.out.destroy();
+        let frames = self.frames.iter().map(|(buffer, _)| buffer);
+        for buffer in frames.chain([&self.uniform, &self.share, &self.picture, &self.mark]) {
+            buffer.destroy();
+        }
+    }
+}
+
 /// What the passes are summed with and put on (studio_resolve.wgsl).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -663,7 +682,7 @@ impl Studio {
         if let Some((person, _)) = person {
             person.prepare(queue, camera);
         }
-        // Without its pipelines a ready person is not drawn, nor the mannequin under it.
+        // Without its pipelines a ready person is not drawn: the mannequin is.
         renderer.encode_trims(encoder);
         renderer.scene = still.studio_scene();
 

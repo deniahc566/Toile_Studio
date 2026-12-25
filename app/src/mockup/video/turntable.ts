@@ -1,8 +1,7 @@
 // Export › Video (v2 ticket 10): one turn around the draped garment, 6 s at 30 frames a second.
-import type { Progress } from '../images.js';
+import { prepareDrape, type Progress } from '../images.js';
 import { TURN_FPS, mockupFileName, turnYaws } from '../plan.js';
-import { Clock } from '../clock.js';
-import { MockupError, framingOf, keepDrape, paint, renderShot, waitForRest, type FinalLook, type MockupHost, type MockupShot } from '../render.js';
+import { MockupError, framingOf, paint, renderShot, waitForRest, type FinalLook, type MockupHost, type MockupShot } from '../render.js';
 import { encodeVideo, videoFormat } from './encode.js';
 
 export interface VideoChoice {
@@ -35,13 +34,8 @@ export async function makeVideo(
   const yaws = turnYaws();
   onprogress({ phase: 'working', done: 0, total: yaws.length });
   const framing = await framingOf(host, choice.avatar, yaws, signal);
-  let clock = new Clock();
   try {
-    if (choice.final) {
-      // No time for this part: how long the cloth takes to come to rest is not known.
-      if (!(await keepDrape(host, choice.final.fine, signal, (part) => onprogress({ phase: 'fine', part })))) onprogress({ phase: 'coarse' });
-      clock = new Clock();
-    }
+    const clock = await prepareDrape(host, choice.final, signal, onprogress);
     const blob = await encodeVideo(
       format,
       size,

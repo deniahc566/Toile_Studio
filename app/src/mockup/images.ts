@@ -45,6 +45,16 @@ export type Progress =
   /** `done` of `total` images or frames; `part` of the next one (0 to 1) and, once it is known, the seconds that the rest takes. */
   | { phase: 'working'; done: number; total: number; part?: number; secondsLeft?: number };
 
+/**
+ * Before the first picture: with final pictures, keeps the drape for them. Returns the clock of
+ * the time left, which starts here.
+ */
+export async function prepareDrape(host: MockupHost, final: FinalLook | null, signal: AbortSignal, onprogress: (progress: Progress) => void): Promise<Clock> {
+  // No time for this part: how long the cloth takes to come to rest is not known.
+  if (final && !(await keepDrape(host, final.fine, signal, (part) => onprogress({ phase: 'fine', part })))) onprogress({ phase: 'coarse' });
+  return new Clock();
+}
+
 /** `canvas` as a PNG file's bytes. */
 export function pngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new MockupError('mockup.failed'))), 'image/png'));
@@ -67,13 +77,8 @@ export async function makeImages(
   const images: MockupImage[] = [];
   onprogress({ phase: 'working', done: 0, total: plans.length });
   const framing = await framingOf(host, choice.avatar, VIEWS.map((view) => VIEW_YAWS[view]), signal);
-  let clock = new Clock();
   try {
-    if (choice.final) {
-      // No time for this part: how long the cloth takes to come to rest is not known.
-      if (!(await keepDrape(host, choice.final.fine, signal, (part) => onprogress({ phase: 'fine', part })))) onprogress({ phase: 'coarse' });
-      clock = new Clock();
-    }
+    const clock = await prepareDrape(host, choice.final, signal, onprogress);
     for (const { view, colorway } of plans) {
       const shot: MockupShot = {
         size: choice.size,
