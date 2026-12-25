@@ -72,6 +72,8 @@ use crate::collar::Collar;
 use crate::cpu_cloth::{CpuCloth, WorkerLink};
 use crate::drapes::{Drape, Made, nothing_kept, trimmed};
 use crate::garment::Spots;
+use crate::gpu::GpuShared;
+use crate::studio::StudioDrape;
 use crate::{Engine, ViewportCanvas, message_error, to_js};
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -342,6 +344,23 @@ impl Simulation {
     }
 }
 
+/// Reads `cloth` into `into`; resolves to true once it is there.
+pub(crate) fn keep_state(cloth: &Cloth, gpu: &GpuShared, into: StudioDrape) -> Promise {
+    let setup = trimmed(cloth.setup());
+    let cpu = matches!(cloth, Cloth::Cpu(_));
+    let read = cloth.read_state(gpu);
+    wasm_bindgen_futures::future_to_promise(async move {
+        let bytes = read
+            .await
+            .map_err(|e| JsError::new(&format!("Cannot read the cloth: {e}")))?;
+        let Some(state) = parse_drape(&setup, cpu, &bytes).filter(|s| s.is_finite()) else {
+            return Ok(JsValue::FALSE);
+        };
+        into.borrow_mut().replace((setup, state));
+        Ok(JsValue::TRUE)
+    })
+}
+
 /// The keys of the simulation's messages for the user (ticket 39: the app's catalogs have them).
 pub(crate) const MESSAGE_KEYS: &[&str] = &["simulation.notReady"];
 
@@ -349,17 +368,15 @@ impl ViewportCanvas {
     /// A cloth of `setup` on this canvas's solver: the GPU with WebGPU, the cloth worker without
     /// (ticket 41). It starts at the setup's first positions, still, or goes on from `state`
     /// (ticket 19); the GPU makes the normals of that shape.
-    fn new_cloth(
+    pub(crate) fn new_cloth(
         &mut self,
         setup: ClothSetup,
         state: Option<&ClothState>,
+        params: SimParams,
+        link: Option<Rc<WorkerLink>>,
     ) -> Result<Cloth, JsValue> {
-        let params = SimParams::INTERACTIVE;
         if self.gpu.cpu_solver() {
-            let link = self
-                .working_link()
-                .cloned()
-                .ok_or_else(|| message_error(&Message::new("simulation.notReady")))?;
+            let link = link.ok_or_else(|| message_error(&Message::new("simulation.notReady")))?;
             // The setup collides with the canvas's field, if it has one.
             if let BodyState::Ready(body, field) = &self.sim.body {
                 link.send_body(body, field);
@@ -376,6 +393,79 @@ impl ViewportCanvas {
             None => cloth.reset(device, &self.gpu.queue),
         }
         Ok(Cloth::Gpu(cloth))
+    }
+
+    /// The piece of `built` in the cloth, meshed by `mesh`; `None` if it has no place.
+    fn cloth_piece<'a>(
+        &self,
+        core: &'a toile_engine::Engine,
+        built: &Built,
+        mesh: &'a toile_mesher::Mesh,
+        generation: u64,
+    ) -> Option<ClothPiece<'a>> {
+        let piece = core.piece(built.piece)?;
+        let mut cloth = ClothPiece::placed_in(core, piece.id(), mesh, generation, &self.avatar)?;
+        cloth.fabric = Fabric::from(&built.fabric);
+        Some(cloth)
+    }
+
+    /// The cloth's setup of `pieces`, with the project's seams, folds and collision, and the
+    /// canvas's body; and the number of its seams.
+    fn setup_of(
+        &self,
+        core: &toile_engine::Engine,
+        mut pieces: Vec<ClothPiece<'_>>,
+    ) -> (ClothSetup, usize) {
+        let seams = cloth_seams(core, &pieces);
+        unpin_sewn(&mut pieces, &seams);
+        let folds = add_folds(core, &self.avatar, &mut pieces);
+        let mut setup = ClothSetup::folded(&pieces, &seams, &folds)
+            .with_cloth_collision(core.cloth_collision())
+            // A collar keeps its shape round the neck (v2 ticket 21).
+            .with_held(|piece| core.worn(piece).is_some());
+        if let BodyState::Ready(body, _) = &self.sim.body {
+            setup = setup.with_body(body.clone());
+        }
+        (setup, seams.len())
+    }
+
+    /// The cloth's pieces meshed again with `scale` times their edge length, going on from
+    /// `drape` (v2 ticket 32, `fine.rs`): the setup, the state to start from, and the collision
+    /// field for a cloth worker. The design, its meshes and its cloth do not change.
+    pub(crate) fn finer_cloth(
+        &self,
+        engine: &Engine,
+        drape: (&ClothSetup, &ClothState),
+        scale: f64,
+    ) -> Result<(ClothSetup, ClothState), String> {
+        let core = engine.core.borrow();
+        // The size on the avatar (v2 ticket 33).
+        let core = core.sized();
+        let inputs =
+            toile_mesher::mesh_inputs_scaled(core, &mut toile_mesher::SeamCounts::default(), scale);
+        let mut meshes = Vec::with_capacity(self.sim.built_from.len());
+        for built in &self.sim.built_from {
+            let (_, input) = inputs
+                .iter()
+                .find(|(id, _)| *id == built.piece)
+                .ok_or("A piece of the cloth is gone.")?;
+            meshes.push(toile_mesher::mesh(input).map_err(|e| e.to_string())?);
+        }
+        let pieces = self
+            .sim
+            .built_from
+            .iter()
+            .zip(&meshes)
+            .enumerate()
+            // A generation of no other mesh: the state is moved over by the pattern.
+            .filter_map(|(i, (built, mesh))| {
+                self.cloth_piece(core, built, mesh, u64::MAX - i as u64)
+            })
+            .collect();
+        let (setup, _) = self.setup_of(core, pieces);
+        let (mut state, _) = carry_state(drape.0, drape.1, &setup, &[]);
+        setup.put_back(&mut state);
+        Ok((setup, state))
     }
 
     /// The cloth worker of the canvas, if it has one that works (without WebGPU, ticket 41).
@@ -668,32 +758,18 @@ impl ViewportCanvas {
         let core = core.sized();
         let meshes = engine.meshes.borrow();
         let cache = &meshes.cache;
-        let mut pieces: Vec<ClothPiece<'_>> = built_from
+        let pieces: Vec<ClothPiece<'_>> = built_from
             .iter()
             .filter_map(|built| {
-                let piece = core.piece(built.piece)?;
                 let mesh = cache.current_mesh(built.piece)?;
-                let mut cloth =
-                    ClothPiece::placed_in(core, piece.id(), mesh, built.generation, &self.avatar)?;
-                cloth.fabric = Fabric::from(&built.fabric);
-                Some(cloth)
+                self.cloth_piece(core, built, mesh, built.generation)
             })
             .collect();
         debug_assert_eq!(pieces.len(), built_from.len());
-        let seams = cloth_seams(core, &pieces);
-        unpin_sewn(&mut pieces, &seams);
-        let folds = add_folds(core, &self.avatar, &mut pieces);
         // The project's cloth collision off (ticket 46): the cloth collides with the body only,
         // and its layers do not move it.
         let collision = core.cloth_collision();
-        let mut setup = ClothSetup::folded(&pieces, &seams, &folds)
-            .with_cloth_collision(collision)
-            // A collar keeps its shape round the neck (v2 ticket 21).
-            .with_held(|piece| core.worn(piece).is_some());
-        if let BodyState::Ready(body, _) = &self.sim.body {
-            setup = setup.with_body(body.clone());
-        }
-        drop(pieces);
+        let (setup, seams) = self.setup_of(core, pieces);
         drop(meshes);
 
         self.clear_cloth();
@@ -709,7 +785,7 @@ impl ViewportCanvas {
         // A collar's hanging part is laid on the garment (v2 ticket 21).
         let mut collar = {
             let core = engine.core.borrow();
-            Collar::new(&setup, |piece| core.sized().worn(piece))
+            Collar::new(&setup, core.sized())
         };
         let carried =
             carry.and_then(|(old, state)| carried_over(&old, &state, &setup, &moved, remade));
@@ -718,7 +794,7 @@ impl ViewportCanvas {
             triangles: setup.triangle_count(),
             colors: setup.colors.len(),
             pieces: setup.pieces.len(),
-            seams: seams.len(),
+            seams,
             meshing,
             failed,
             carried: None,
@@ -739,7 +815,9 @@ impl ViewportCanvas {
                     Some(core.arrangement_of(piece, &self.avatar)?.normal)
                 })
             };
-            let cloth = self.new_cloth(setup, carried.as_ref().map(|(state, _)| state))?;
+            let link = self.working_link().cloned();
+            let state = carried.as_ref().map(|(state, _)| state);
+            let cloth = self.new_cloth(setup, state, SimParams::INTERACTIVE, link)?;
             self.sim.spots = spots;
             info.carried = carried.map(|(_, carried)| carried.into());
             self.renderer
@@ -872,6 +950,14 @@ impl ViewportCanvas {
             drapes.borrow_mut().insert(design, drape);
             Ok(JsValue::TRUE)
         })
+    }
+
+    /// Reads the cloth as it is into `into`, for the final pictures (v2 ticket 32, `studio.rs`).
+    pub(crate) fn keep_cloth(&self, into: StudioDrape) -> Promise {
+        match &self.sim.cloth {
+            Some(cloth) => keep_state(cloth, &self.gpu, into),
+            None => Promise::resolve(&JsValue::FALSE),
+        }
     }
 
     /// Reads the cloth's state back from the GPU for a re-mesh (ticket 19): one copy, mapped

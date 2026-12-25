@@ -20,6 +20,7 @@ fn lift(@builtin(global_invocation_id) id: vec3<u32>) {
 pub(crate) struct Drawn {
     /// The drawn positions, as the solver's: the vertex buffer.
     pub(crate) positions: wgpu::Buffer,
+    lifts: wgpu::Buffer,
     pipeline: wgpu::ComputePipeline,
     group: wgpu::BindGroup,
     workgroups: u32,
@@ -72,9 +73,15 @@ impl Drawn {
         Drawn {
             workgroups: (positions.size() / 16).div_ceil(64) as u32,
             positions: drawn,
+            lifts,
             pipeline,
             group,
         }
+    }
+
+    /// The buffers of its own, for [`crate::gpu::GpuCloth::destroy`].
+    pub(crate) fn buffers(&self) -> [wgpu::Buffer; 2] {
+        [self.positions.clone(), self.lifts.clone()]
     }
 
     pub(crate) fn dispatch(&self, pass: &mut wgpu::ComputePass<'_>) {

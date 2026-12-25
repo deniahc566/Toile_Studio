@@ -50,6 +50,7 @@ impl Drape {
             + size_of_val(&*setup.pattern)
             + size_of_val(&*setup.triangles)
             + size_of_val(&*setup.springs)
+            + size_of_val(&*setup.lifts)
             + pieces
             + size_of_val(&*self.state.positions)
             + size_of_val(&*self.state.velocities)
@@ -67,6 +68,8 @@ pub(crate) fn trimmed(setup: &ClothSetup) -> ClothSetup {
         triangles: setup.triangles.clone(),
         springs: setup.springs.clone(),
         pieces: setup.pieces.clone(),
+        // Where the layers of pressed pleats are drawn (v2 ticket 24).
+        lifts: setup.lifts.clone(),
         // The fold lines, which the pictures draw with no normal (v2 ticket 23).
         hinges: setup
             .hinges

@@ -1269,6 +1269,17 @@ Export › Export mockup images and Export › Export 360° video, in the design
 - **The browser check** compares front, back and side with `app/scripts/references/` on WebGPU and WebGL2: `ONLY="v2 ticket 10"`; `UPDATE_REFERENCES=1` writes the references again after a change of the look, the avatar or the T-shirt.
 - Safari was not run; the avatar has no poses (see the ticket's Result).
 
+## Final pictures (v2, ticket 32)
+
+"Quality: Final" in the two export dialogs makes a picture slowly and well. The live view does not change: it draws with the same shaders and pipelines as before. Images are final by default, videos quick (a video is 180 pictures).
+
+- **Light** (`crates/render/src/studio.rs`, `studio.wgsl`): each picture is the mean of many samples of the view's own draws (64 for an image, 24 for a video frame). Each sample has one direction of a soft key light and one of the light from all around, each with a 2048 px shadow map, and the camera moved by a part of a pixel. The mean has soft shadows, darkening where cloth lies on cloth or on skin, the key light's shadow on the floor and smooth edges, with no effect of its own for any of them. Three set-ups: soft box, window, dramatic. Each is balanced so that a color facing the camera arrives as it was chosen (a unit test per set-up); the mood is in the sides. Under the feet a soft contact shade from a view of the figure from above. A shiny fabric mirrors the soft box: bright bands and darker troughs in its folds, with no light added where it faces the camera, so a light satin does not go white. The White background is 255 outside the shadow; "Shaded white" is darker toward the corners.
+- **While it works:** no timer per sample (the browser's promise, several samples per wait), the screen stays on where the browser can, and a finer cloth that fails leaves the pictures with the cloth as it is, with a note.
+- **Finer cloth** (`crates/web/src/fine.rs`, `app/src/mockup/fine.ts`): the pieces are meshed again with half their edge length (10 mm for 20 mm), carry the drape over, and settle in a cloth of their own for up to 3 s of its time. The design, its meshes and the view's cloth are not touched. Without WebGPU it runs in a cloth worker of its own.
+- **Edges** (`crates/web/src/hem.rs`): an edge that is not sewn gets a rounded lip 2.6 mm thick; at a seam each side gets a 1.7 mm strip that turns into it, which reads as the seam line.
+- **Draw** one sample: `ViewportRenderer::studio_begin`, `studio_step`; JavaScript: `studioDrape`, `renderFinal`, `startFine`, `stepFine`, `keepFine`, `dropFine`.
+- **The browser check:** `ONLY="v2 ticket 32"`. Screenshots and the measured numbers are in the ticket's Result.
+
 ## Trims: buttons, zippers and topstitch (v2, ticket 17)
 
 A **trim** (`crates/engine/src/trim.rs`) is a row of buttons, a zipper or topstitch on one or more edges of pieces. The solver does not see it and the simulation does not change: a closed zipper is a sewn seam, a buttoned front is sewn where it overlaps. Commands: `addTrim`, `setTrim`, `deleteTrims`, `setDesignTrim`, one undo step each. A trim does not detach a design, and a remake moves it to the new pieces with its values. `Engine::trim_list(design)` gives each trim with its size, count, length and color (for the tech pack).

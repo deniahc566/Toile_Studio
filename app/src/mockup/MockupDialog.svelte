@@ -10,7 +10,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   import Images from '@lucide/svelte/icons/images';
   import Share from '@lucide/svelte/icons/share';
   import Video from '@lucide/svelte/icons/video';
-  import { Button, Dialog, SegmentedControl } from '@toile/ui';
+  import { Button, Dialog, SegmentedControl, Toggle } from '@toile/ui';
   import { onDestroy, tick, untrack } from 'svelte';
   import type { EngineStore } from '../engine.svelte.js';
   import type { Engine } from '../generated/toile_web.js';
@@ -18,8 +18,8 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   import type { Simulation } from '../viewport/simulation.svelte.js';
   import type { ViewportView } from '../viewport/viewport-view.svelte.js';
   import { makeImages, type MockupImage, type Progress } from './images.js';
-  import { colorBytes, mockupFileName, type Background, type MockupView } from './plan.js';
-  import { MockupError, type MockupHost } from './render.js';
+  import { FINAL_SAMPLES, FINAL_VIDEO_SAMPLES, LIGHTS, colorBytes, mockupFileName, type Background, type LightSetup, type MockupView } from './plan.js';
+  import { MockupError, keepScreenOn, type MockupHost } from './render.js';
   import { canShare, downloadFiles, shareFiles } from './save.js';
   import { makeVideo } from './video/turntable.js';
 
@@ -27,7 +27,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
     open?: boolean;
     kind: 'images' | 'video';
     engine: EngineStore;
-    viewport: Pick<ViewportView, 'wasm' | 'imagesReady' | 'personSettled'>;
+    viewport: Pick<ViewportView, 'status' | 'wasm' | 'imagesReady' | 'personSettled'>;
     simulation: Simulation;
     /** The project's name (the files' name). */
     name: string;
@@ -39,9 +39,28 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   let imageSize = $state<'2048' | '1024'>('2048');
   let videoSize = $state<'1080' | '720'>('1080');
   let colorwayChoice = $state<'all' | 'one'>('all');
+  // Images are final (v2 ticket 32) unless the user asks for quick ones; a video, which is 180 pictures, the other way.
+  let imageQuality = $state<'final' | 'quick'>('final');
+  let videoQuality = $state<'final' | 'quick'>('quick');
+  const LIGHT_NAMES = { softbox: 'mockup.light.softbox', window: 'mockup.light.window', dramatic: 'mockup.light.dramatic' } as const;
+  let light = $state<LightSetup>('softbox');
+  let fineCloth = $state(true);
+  // The canvas is not reactive: its status is, and says when there is one.
+  const supported = $derived.by(() => {
+    void viewport.status;
+    return open && (viewport.wasm?.studioSupported ?? false);
+  });
+  const quality = $derived(!supported ? 'quick' : kind === 'images' ? imageQuality : videoQuality);
+
+  // The shaded background is one of a final picture.
+  const shown = $derived<Background>(
+    (kind === 'video' && background === 'transparent') || (quality === 'quick' && background === 'shaded') ? 'white' : background,
+  );
 
   let step = $state<'choose' | 'working' | 'done'>('choose');
-  let progress = $state<Progress>({ phase: 'waiting' });
+  /** The finer cloth could not be made for these pictures. */
+  let coarse = $state(false);
+  let progress = $state<Exclude<Progress, { phase: 'coarse' }>>({ phase: 'waiting' });
   let failure = $state<string | null>(null);
   let images = $state.raw<MockupImage[]>([]);
   let video = $state.raw<File | null>(null);
@@ -62,8 +81,15 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   const progressText = $derived(
     progress.phase === 'waiting'
       ? t('mockup.waiting')
+      : progress.phase === 'fine'
+        ? t('mockup.refining')
       : t(kind === 'images' ? 'mockup.progress' : 'video.progress', { done: Math.min(progress.total, progress.done + 1), total: progress.total }),
   );
+  const timeText = $derived.by(() => {
+    if (progress.phase !== 'working' || progress.secondsLeft === undefined) return '';
+    const seconds = progress.secondsLeft;
+    return seconds < 90 ? t('mockup.secondsLeft', { count: Math.max(5, Math.round(seconds / 5) * 5) }) : t('mockup.minutesLeft', { count: Math.round(seconds / 60) });
+  });
 
   const host: MockupHost = {
     canvas: () => viewport.wasm,
@@ -94,9 +120,9 @@ the work, so the files are not saved by themselves. This code loads when a menu 
   // Closed (Cancel, Escape, a click outside), or the other export: the work stops.
   $effect(() => {
     void kind;
-    const shown = open;
+    const visible = open;
     untrack(() => {
-      if (!shown || step !== 'working') reset();
+      if (!visible || step !== 'working') reset();
     });
   });
   onDestroy(() => {
@@ -106,7 +132,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
 
   function colorOf(choice: Background): [number, number, number] | null {
     if (choice === 'transparent') return null;
-    if (choice === 'white' || !probe) return [255, 255, 255];
+    if (choice === 'white' || choice === 'shaded' || !probe) return [255, 255, 255];
     return colorBytes(getComputedStyle(probe).backgroundColor);
   }
 
@@ -122,12 +148,26 @@ the work, so the files are not saved by themselves. This code loads when a menu 
     failure = null;
     const run = new AbortController();
     controller = run;
-    const color = colorOf(background);
+    const color = colorOf(shown);
+    const look =
+      quality === 'final'
+        ? {
+            light: LIGHTS.indexOf(light),
+            // The browser test takes fewer: in software each sample costs seconds.
+            samples: (globalThis as { __toileFinalSamples?: number }).__toileFinalSamples ?? (kind === 'images' ? FINAL_SAMPLES : FINAL_VIDEO_SAMPLES),
+            fine: fineCloth,
+            gradient: shown === 'shaded',
+          }
+        : null;
+    coarse = false;
+    const awake = keepScreenOn();
     step = 'working';
     progress = { phase: 'waiting' };
     await focusFooter();
     const onprogress = (next: Progress) => {
-      if (controller === run) progress = next;
+      if (controller !== run) return;
+      if (next.phase === 'coarse') coarse = true;
+      else progress = next;
     };
     try {
       if (kind === 'images') {
@@ -136,7 +176,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
           {
             project: name,
             colorways,
-            choice: { avatar: avatar === 'avatar', background: color, size: Number(imageSize), allColorways: colorwayChoice === 'all' },
+            choice: { avatar: avatar === 'avatar', background: color, size: Number(imageSize), allColorways: colorwayChoice === 'all', final: look },
             viewNames,
           },
           run.signal,
@@ -147,7 +187,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
         urls = made.map((image) => URL.createObjectURL(image.file));
       } else {
         if (!preview) throw new MockupError('mockup.failed');
-        const choice = { avatar: avatar === 'avatar', background: color ?? ([255, 255, 255] as [number, number, number]), size: Number(videoSize) };
+        const choice = { avatar: avatar === 'avatar', background: color ?? ([255, 255, 255] as [number, number, number]), size: Number(videoSize), final: look };
         const made = await makeVideo(host, choice, name, preview, run.signal, onprogress);
         run.signal.throwIfAborted();
         video = made;
@@ -161,6 +201,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
       failure = error instanceof MockupError ? t(error.key) : errorText(error, kind === 'images' ? 'mockup.failed' : 'video.failed');
       step = 'choose';
     } finally {
+      awake();
       if (controller === run) controller = null;
     }
   }
@@ -199,10 +240,11 @@ the work, so the files are not saved by themselves. This code loads when a menu 
             label={t('mockup.background')}
             items={[
               { value: 'white', label: t('mockup.white') },
+              ...(quality === 'final' ? [{ value: 'shaded', label: t('mockup.shaded') }] : []),
               { value: 'theme', label: t('mockup.theme') },
               ...(kind === 'images' ? [{ value: 'transparent', label: t('mockup.transparent') }] : []),
             ]}
-            value={kind === 'video' && background === 'transparent' ? 'white' : background}
+            value={shown}
             onchange={(value) => (background = value as Background)}
           />
         </div>
@@ -244,20 +286,55 @@ the work, so the files are not saved by themselves. This code loads when a menu 
             />
           </div>
         {/if}
+        {#if supported}
+          <div class="field">
+            <span class="label">{t('mockup.quality')}</span>
+            <SegmentedControl
+              label={t('mockup.quality')}
+              items={[
+                { value: 'final', label: t('mockup.final') },
+                { value: 'quick', label: t('mockup.quick') },
+              ]}
+              value={quality}
+              onchange={(value) => (kind === 'images' ? (imageQuality = value as 'final' | 'quick') : (videoQuality = value as 'final' | 'quick'))}
+            />
+          </div>
+          {#if quality === 'final'}
+            <Toggle label={t('mockup.fineCloth')} bind:checked={fineCloth} />
+            <div class="field">
+              <span class="label">{t('mockup.light')}</span>
+              <SegmentedControl
+                label={t('mockup.light')}
+                items={LIGHTS.map((value) => ({ value, label: t(LIGHT_NAMES[value]) }))}
+                value={light}
+                onchange={(value) => (light = value as LightSetup)}
+              />
+              <p class="hint">{kind === 'images' ? t('mockup.finalHint') : t('video.finalHint')}</p>
+            </div>
+          {/if}
+        {:else}
+          <p class="hint">{t('mockup.noFinal')}</p>
+        {/if}
         {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
       </form>
     {:else}
       {#if step === 'working'}
         <p class="status" role={progress.phase === 'waiting' ? 'status' : undefined}>{progressText}</p>
-        {#if progress.phase === 'working'}
-          <progress max={progress.total} value={progress.done} aria-label={progressText}></progress>
+        {#if progress.phase === 'fine'}
+          <progress max={1} value={progress.part} aria-label={progressText}></progress>
+        {:else if progress.phase === 'working'}
+          <progress max={progress.total} value={progress.done + (progress.part ?? 0)} aria-label={progressText}></progress>
         {:else}
           <progress aria-label={progressText}></progress>
         {/if}
+        {#if timeText}<p class="hint">{timeText}</p>{/if}
+        <p class="hint">{t('mockup.keepOpen')}</p>
+        {#if coarse}<p class="hint">{t('mockup.coarse')}</p>{/if}
       {:else}
         <p class="status" role="status">
           {kind === 'images' ? t('mockup.ready', { count: images.length }) : t('video.ready', { format: video?.type === 'video/mp4' ? 'MP4' : 'WebM' })}
         </p>
+        {#if coarse}<p class="hint">{t('mockup.coarse')}</p>{/if}
         {#if kind === 'images'}
           <ul class="images">
             {#each images as image, i (image.file.name + i)}
@@ -334,8 +411,13 @@ the work, so the files are not saved by themselves. This code loads when a menu 
     background: var(--surface-app);
   }
   .status,
-  .failure {
+  .failure,
+  .hint {
     margin: 0;
+  }
+  .hint {
+    font-size: var(--tl-label);
+    color: var(--ink-muted);
   }
   .failure {
     color: var(--status-danger);
