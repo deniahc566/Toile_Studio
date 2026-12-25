@@ -19,38 +19,47 @@
 ## Result (2026-12-25)
 
 **What was built.** "Quality: Final" in the two export dialogs (the default for images; videos stay quick).
-- A final picture is the mean of 64 samples (24 per video frame) of the view's own draws, each with one direction of a soft key light, one of the light from all around, a shadow map for each and the camera moved by a part of a pixel. So soft shadows, occlusion, the floor shadow and smooth edges come from one method. A backdrop with a soft gradient; light set-ups Soft box, Window, Dramatic; shiny fabrics mirror the room.
-- "Finer cloth" (on by default): the pieces meshed again at half their edge length (10 mm for 20 mm), the drape carried over, settled apart for at most 3 s of simulated time. The design and the view are not touched. It did not crumple: it adds folds on the chest and the sleeves; on long sleeves they are many.
-- Edges that are not sewn get a 2.6 mm lip; each side of a seam gets a 1.7 mm strip that reads as the seam line. Topstitch and buttons are the design's own trims; none are added.
+- A final picture is the mean of 64 samples (24 per video frame) of the view's own draws: soft key light and light from all around with shadow maps, the camera moved by part of a pixel. Soft box, Window and Dramatic are each balanced so that cloth facing the camera keeps its chosen color; the mood is in the sides. A soft contact shade lies under the feet.
+- Background "White" is 255 outside the shadow; "Shaded white" is the darker-cornered one.
+- "Finer cloth" (on by default): the pieces meshed again at 10 mm instead of 20 mm and settled apart, with the collar laid. If it fails, the pictures show the cloth as it is, with a note. Cancel works at every step.
+- Edges that are not sewn get a lip, seams get a strip that reads as the seam line.
+- The person: no corner under the knee any more (fixed in the mesh files, also in the view; the body the cloth meets is unchanged), a soft shade in the armhole, hair that casts hair-shaped shadows.
+- While it works there are no per-sample timers, the screen stays on where the browser can, and the dialog asks to keep the page open. One time estimate, none while the cloth settles.
+
+**Colors** (Soft box, a patch on the chest, out of 255): denim 1, khaki skirt 1, gray-blue T-shirt 8 darker, white shirt 15 darker, pink dress 17 darker. The shift is the same in red, green and blue, so the hue holds. Very light colors read darker because of the soft highlight limit and the figure's shade.
 
 **Measured** (SwiftShader, no GPU, 4 CPUs shared with other work, so times are high and uneven).
 
-| | time |
+| 3 images of 2048 px | time |
 |---|---|
-| Quick, 3 images (before and now) | 4 to 20 s |
-| WebGL2 (cloth on the CPU), Final, finer, 3 images 2048 px: T-shirt / shirt / skirt / dress | 99 / 184 / 93 / 135 s |
-| WebGPU, Final without finer cloth, T-shirt, 3 images 1024 px | 110 to 160 s |
-| WebGPU, Final, finer, shift dress, 3 images 2048 px | 1541 s |
-| WebGL2, Final video 1080 px, 180 frames | about 10 min by its own estimate, not run to the end |
+| Quick | 4 to 20 s |
+| WebGL2, Final, finer cloth, four garments | 103 to 166 s |
+| WebGPU, Final, finer cloth, T-shirt | 1255 s |
 
-SwiftShader runs compute shaders very slowly; a real GPU should take seconds for the images (assumed, not measured). The estimate in the dialog is from the rate so far; in the first seconds it can be 2 x too high.
+A Final video was not run to the end. A real GPU should be far faster (assumed, not measured).
 
-The first load grew by 23 413 bytes after gzip (3 014 014 before, 3 037 427 now); the limit is now 3 045 000.
+**Size.** 3 073 516 bytes after gzip, 27 385 more than the branch merged in (3 046 131). The limit is 3 088 000. Loading the final shaders on demand would not help: the service worker caches every file at the first load.
 
-**The live view** uses the same pipelines and draws as before; its shaders are the same code with the light in small functions. A screenshot of the view (WebGL2) is byte for byte the same before and after. The quick stills are within 0.12 of 255 of the ticket 10 references (WebGPU). Frame time was not timed.
+**The live view** draws with the same pipelines and the same light as before; only the leg's outline differs. Frame time was not timed.
 
-**How it looks**, before on the left (`pictures/32/`): [shirt](../pictures/32/shirt-front.jpg), [shirt near](../pictures/32/shirt-near.jpg), [shirt back](../pictures/32/shirt-back.jpg), [dress](../pictures/32/dress-front.jpg), [dress side](../pictures/32/dress-side.jpg), [skirt side](../pictures/32/skirt-side.jpg), [T-shirt](../pictures/32/tshirt-front.jpg), [window light](../pictures/32/tshirt-window.jpg), [dramatic light](../pictures/32/tshirt-dramatic.jpg), [silk satin, denim, cotton](../pictures/32/fabrics.jpg).
+**How it looks**, before on the left (`pictures/32/`):
+- Front: [T-shirt](../pictures/32/tshirt-front.jpg), [dress](../pictures/32/dress-front.jpg), [shirt](../pictures/32/shirt-front.jpg), [skirt](../pictures/32/skirt-front.jpg).
+- Side: [T-shirt](../pictures/32/tshirt-side.jpg), [dress](../pictures/32/dress-side.jpg), [shirt](../pictures/32/shirt-side.jpg), [skirt](../pictures/32/skirt-side.jpg).
+- Near: [T-shirt](../pictures/32/tshirt-near.jpg), [dress](../pictures/32/dress-near.jpg), [shirt](../pictures/32/shirt-near.jpg), [skirt](../pictures/32/skirt-near.jpg).
+- [Soft box, Window, Dramatic](../pictures/32/lights.jpg); [silk satin, denim, cotton](../pictures/32/fabrics.jpg); [one run on WebGPU](../pictures/32/tshirt-webgpu.jpg).
 
-**Better than the mockups before:** the figure stands in a room and not on a white sheet; the body and the garment have shape; folds, darts, seams, collar, cuffs and hems read; satin shines; edges are smooth.
+**Better than the mockups before:** whites are white, the floor shadow has direction, the body and garment have shape, and the collar, darts, seams, cuffs and hems read.
 
-**Still worse than Clo3D** (from general knowledge, not compared side by side): no light bounced from cloth to cloth or skin; fabric has thickness only at its edges; weave and knit detail near is weak; the person's face, skin and hands are still simple and look like a model, not a photo; one pose only; no depth of field.
+**Still worse than Clo3D** (from general knowledge, not compared side by side):
+- The shirt's collar: it now has two visible layers, but the gap at the stand and the flat points do not look like a pressed collar.
+- Seams are a thin line, without puckering or pressed allowances.
+- No light bounced from cloth to cloth or skin. Weave and knit near are weak. Satin washes out in its highlights.
+- The person's arms and ankles have a slightly uneven outline; face and hands look like a model, not a photo. One pose, no depth of field.
 
-**Assumed.** 10 mm is fine enough; 3 s of settling is enough (the fine cloth starts from a settled drape); the light values suit the user (chosen by eye).
+**Assumed.** 10 mm is fine enough; the light values suit the user (chosen by eye).
 
 **Not met.**
-- Not measured on the iPad or on any real GPU.
-- From the side, the inside of an armhole can show as a dark sliver beside the arm (shift dress).
-- A browser whose GPU cannot blend into 16-bit float textures gets a note and quick pictures only; this path was not run.
-- The WebGL2 final pictures were run by a local script, not by the browser check.
+- Not measured on the iPad or any real GPU.
+- A browser whose GPU cannot blend into 16-bit float textures gets quick pictures only; this path was not run.
+- A dark block behind the export dialog in WebGPU screenshots is there in the build before this ticket too; left as it is.
 - The Vietnamese words were not reviewed by a person.
-
