@@ -65,6 +65,7 @@ export async function reshapeChecks(h) {
 
     // Join them again from the seam.
     await page.getByTestId('seam-row').click();
+    await page.getByText('The join removes this seam and the notches on its two edges.').waitFor();
     await axe(page, 'a seam with Join');
     await inspectorButton(page, 'Join the two pieces').click();
     await waitForStatus(page, '1 piece');
@@ -131,9 +132,9 @@ export async function reshapeChecks(h) {
     await context.close();
   });
 
-  await check('v2 ticket 28: a yoke cut into the back of the T-shirt: the question to leave the template, one undo step, and the garment rests with the new seam closed', async () => {
+  await check('v2 ticket 28: a yoke drawn with taps from armhole to armhole of the T-shirt back on the fold: both halves previewed, the question to leave the template, one undo step, and the garment rests with the new seam closed', async () => {
     // Without WebGPU: WebGL2 draws the panes (a screenshot shows them) and the cloth is on the CPU.
-    const { context, page, problems } = await openPlain(undefined, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    const { context, page, problems } = await openPlain(undefined, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, hasTouch: true });
     await page.goto(url);
     await page.waitForFunction(() => !document.querySelector('[data-testid="splash"]') && document.querySelector('[data-template="tshirt"]')?.disabled === false, null, { timeout: 30_000 });
     await page.locator('[data-template="tshirt"]').click();
@@ -184,32 +185,44 @@ export async function reshapeChecks(h) {
     await rest();
     await looks('v2t28-before');
 
-    // The back: x 265 (the fold) to the armhole, at y 140.
+    // The back is stored as its half from the fold (x 265) to the armhole (x 471.5 at y 140); the
+    // advanced editor shows both halves. The student draws from armhole to armhole.
+    const left = [58.5, 140];
+    const right = [471.5, 140];
     await page.keyboard.press('Escape');
     await page.keyboard.press('Shift+1');
     await page.keyboard.press('c');
     await afterFrames(page);
-    // Zoom in about the middle of the back.
     let info = await canvasInfo(page);
-    for (let i = 0; i < 40 && info.scale < 1; i++) {
-      await page.mouse.move(...pageXY(info, [380, 140]));
+    for (let i = 0; i < 40 && info.scale < 0.8; i++) {
+      await page.mouse.move(...pageXY(info, [265, 140]));
       await page.keyboard.down('Control');
       await page.mouse.wheel(0, -40);
       await page.keyboard.up('Control');
       await afterFrames(page);
       info = await canvasInfo(page);
     }
-    // Pan until the fold line of the back is in the pane.
-    const dx = 160 - pageXY(info, [265, 140])[0];
-    await page.mouse.move(300, 300);
+    // Pan until the fold of the back is in the middle of the pane.
+    const pane = await page.locator('canvas[aria-label="2D pattern canvas"]').boundingBox();
+    const from = pageXY(info, [265, 140]);
+    const to = [pane.x + pane.width / 2, pane.y + pane.height / 2];
+    await page.mouse.move(...to);
     await page.mouse.down({ button: 'middle' });
-    await page.mouse.move(300 + dx, 300, { steps: 5 });
+    await page.mouse.move(to[0] + (to[0] - from[0]), to[1] + (to[1] - from[1]), { steps: 5 });
     await page.mouse.up({ button: 'middle' });
     await afterFrames(page);
     info = await canvasInfo(page);
-    console.log(`      the 2D view: ${info.scale.toFixed(2)} px a mm; fold at ${pageXY(info, [265, 140])}, armhole at ${pageXY(info, [471.5, 140])}`);
-    await page.mouse.click(...pageXY(info, [265, 140]));
-    await page.mouse.click(...pageXY(info, [471.5, 140]));
+    console.log(`      the 2D view: ${info.scale.toFixed(2)} px a mm; armholes at ${pageXY(info, left)} and ${pageXY(info, right)}`);
+    // Two halves that are not mirror images: the hint says what will be cut.
+    await page.touchscreen.tap(...pageXY(info, left));
+    await page.touchscreen.tap(...pageXY(info, [right[0], 190]));
+    await page.getByTestId('draw-hint').getByText(/two halves of the line differ/).waitFor();
+    await shot(page, 'v2t28-yoke-uneven');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('c');
+    await page.touchscreen.tap(...pageXY(info, left));
+    await page.touchscreen.tap(...pageXY(info, right));
+    assert.equal(await page.getByTestId('draw-hint').getByText(/differ|slant/).count(), 0);
     await shot(page, 'v2t28-yoke-draft');
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('alertdialog');
