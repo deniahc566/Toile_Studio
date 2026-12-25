@@ -179,8 +179,9 @@ export async function traceChecks(h) {
     await shot(page, 'v2t30-yoke');
     await rest(page);
     await looks(page, 'v2t30-yoke', 0.3);
-    // The trace and the yoke line go back: two inner lines that cross stop the 3D mesh of a piece.
-    await page.keyboard.press('ControlOrMeta+z');
+    // Held by two seams, the yoke is on the body too.
+    assert.ok((await vertices(page)) > 2100, `${await vertices(page)} vertices`);
+    // The trace goes back; its line stays, and the pocket line crosses it.
     await page.keyboard.press('ControlOrMeta+z');
     assert.equal(await page.evaluate(() => document.querySelector('canvas').dataset.tool), 'select');
     await page.keyboard.press('Escape');

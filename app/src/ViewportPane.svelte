@@ -183,6 +183,8 @@ follows each change by itself, so the simple pane has no Simulate button either.
     };
   });
 
+  // No invitation to place a traced piece that Toile left off the body (v2 ticket 30).
+  const leftOff = $derived(editor.selectedPieces.length > 0 && editor.selectedPieces.every((p) => p.tracedFrom && !p.placement));
   const pointsHint = $derived(
     t(editor.selected.length === 0 ? 'viewport.pointsHintSelect' : editor.selected.length > 1 ? 'viewport.pointsHintMany' : 'viewport.pointsHintOne'),
   );
@@ -279,7 +281,7 @@ follows each change by itself, so the simple pane has no Simulate button either.
       {#if fitMap}
         <FitMapLegend hasCloth={simulation?.hasCloth ?? false} />
       {/if}
-      {#if message || pointsShown}
+      {#if message || (pointsShown && !leftOff)}
         <p class="hint" data-testid="placement-hint">{message ?? pointsHint}</p>
       {/if}
     {/if}

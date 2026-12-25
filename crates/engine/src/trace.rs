@@ -52,6 +52,8 @@ const SHORT: f64 = 8.0;
 const LAY_TOLERANCE: f64 = 6.0;
 /// The smallest area of a traced piece, mm².
 const SMALL: f64 = 400.0;
+/// How far inside its source a traced piece is placed on the body, mm.
+const BEHIND: f64 = 4.0;
 /// The space between the source and the new piece, mm.
 const APART: f64 = 40.0;
 
@@ -1158,9 +1160,6 @@ impl Project {
         }
         piece.set_traced_from(names);
         self.trace_notches(&shape, &mut piece, ids)?;
-        // It has no place in 3D. It goes inside the garment, on its source: two layers in the same
-        // place do not lie well on the cloth (a sewn yoke of the A-line skirt came to rest with a
-        // seam 61 mm open), and a facing from two pieces would stand up past the body.
         let right = source.full_path().bounds().max.x + APART;
         let shift = sub(
             Point::new(right, source.full_path().bounds().min.y),
@@ -1184,7 +1183,38 @@ impl Project {
         }
         if sew {
             self.sew_to_sources(&shape, id, &starts, ids)?;
+            self.place_behind(&shape, id, &source)?;
         }
+        Ok(())
+    }
+
+    /// Puts the new piece on the body just inside its source, if it lies well there: from one
+    /// piece and sewn to it along two edges or more (a yoke, a pocket bag). Measured: a facing
+    /// sewn along one edge shows through the garment, and one from two pieces comes to rest
+    /// with a seam 96 mm open.
+    fn place_behind(
+        &mut self,
+        shape: &Shape,
+        id: PieceId,
+        source: &Piece,
+    ) -> Result<(), CommandError> {
+        let to_source = |s: &&crate::seam::Seam| (s.a.piece == id) != (s.b.piece == id);
+        if shape.sources.len() != 1 || self.seams.iter().filter(to_source).count() < 2 {
+            return Ok(());
+        }
+        let Some(mut place) = source.placement().cloned() else {
+            return Ok(());
+        };
+        place.offset = (place.offset - BEHIND).max(crate::placement::MIN_OFFSET_MM);
+        // Where it lies on the source: it is drawn aside on the pattern.
+        let traced = path_of(&shape.loop_, true).bounds().center();
+        let index = self.index_of(id)?;
+        let piece = std::sync::Arc::make_mut(&mut self.pieces[index]);
+        piece.set_placement(Some(place));
+        let now = piece.center();
+        let drawn = piece.path().bounds().center();
+        let was = add(traced, sub(now, drawn));
+        crate::reshape::keep_place(piece, source.center(), was);
         Ok(())
     }
 

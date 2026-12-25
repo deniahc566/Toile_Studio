@@ -187,6 +187,7 @@ fn a_waist_facing_of_the_skirt_closes_its_dart() {
     let id = trace(&mut engine, &[waist], 60.0, true).unwrap();
     let new = engine.piece(id).unwrap();
     assert!(new.darts().is_empty());
+    assert!(new.placement().is_none(), "one seam: not on the body");
     assert!(new.fold().is_some());
     // As long as the sewn waist: the dart is out of it.
     let seams = new_seams(&engine, id);
@@ -224,6 +225,8 @@ fn a_yoke_from_a_drawn_line_of_the_skirt() {
     assert_eq!(seams.len(), 2, "{seams:?}");
     assert_reopens(&engine);
     assert_sewn_point_to_point(&engine, id, true);
+    // Held by two seams: on the body, just inside its source.
+    assert!(engine.piece(id).unwrap().placement().is_some());
 }
 
 #[test]
@@ -506,6 +509,8 @@ fn a_pocket_bag_at_the_side_of_a_piece_on_the_fold_does_not_reach_the_fold() {
     assert!(new.fold().is_none() && b.width() < 110.0, "{b:?}");
     assert_reopens(&engine);
     assert_sewn_point_to_point(&engine, bag, false);
+    // Held by two seams: on the body, just inside its source.
+    assert!(engine.piece(bag).unwrap().placement().is_some());
 }
 
 #[test]
