@@ -164,11 +164,14 @@ export async function patternChangeChecks(h) {
     await press(page, SHOULDER, true);
     await page.getByText(/Chạm vai con/).scrollIntoViewIfNeeded();
     await axe(page, 'Vietnamese, princess seam');
+    // The whole of the preview, the side pieces below too.
+    await page.keyboard.press('Shift+1');
+    await zoomOn(page, [1000, 500], 0.3);
     await shot(page, 'v2t29-vi-princess');
     await apply(page, 'Áp dụng');
     await afterFrames(page);
     await page.keyboard.press('Shift+1');
-    await zoomOn(page, [930, 200], 0.6);
+    await zoomOn(page, [1000, 500], 0.3);
     await shot(page, 'v2t29-princess');
     await rest(page);
     await looks(page, 'v2t29-princess');
