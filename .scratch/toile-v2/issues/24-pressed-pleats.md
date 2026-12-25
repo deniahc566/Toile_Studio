@@ -14,3 +14,27 @@
 - [ ] Flats and the tech pack show the pleats (ticket 13 needs a flat for each offered detail).
 - [ ] CPU and GPU give the same cloth (0 m). A garment without this feature drapes bit for bit as before (`settle.rs`, the drape tests) and its frame costs no more.
 - [ ] README section and the Result: what was chosen, what was measured, how it looks (pictures from the front, the side and near), what is assumed, what is not met.
+
+## Result (2026-12-25)
+
+**Not offered.** Knife and box stay `"offered": false`. At the default (box, 2 per quarter, 3 cm deep, pressed 15 cm) the folds are straight and clean over the pressed length, but below it they fall as uneven rope-like folds with a saw-toothed shading along one edge. In S and XL the box skirt looks like M; L has a small dark hole in the front and XL a torn patch low at the back. The knife pleats are worse: below the press the back panels show torn-looking gaps. All rest.
+
+**What works: pressed to the hem.** Box pleats with `pleatPressed` set to the hem are straight from the waistband to the hem, with no patches, left and right alike, and rest in S, M, L and XL (`box-to-hem.jpg`, M in the app; S, L and XL seen only in a script's render). The only marks are small dips at the hem under some folds. It is one value in `details/pleats-box-skirt.json`. Whether to make it the default and offer box with it is open: 15 cm was the default asked for.
+
+**What was tried and is in the code** (only pressed pleats take it):
+- The fold starts in shape by geometry; contacts hold the layers over the pressed length; the fixed point of the start is in the middle, so left and right are alike.
+- The mesh runs in columns along the pleat lines, about 1 cm across. Straighter folds than the plain 2 cm mesh.
+- Below the press the crease fades out over 5 cm.
+- The grey patches were a layer, not the body: the turned-under layer of a box pleat came through the face over it between the held vertices, and its wrong side is drawn darker. Each vertex is now drawn 3 mm out for each layer under it (view, mockups, glTF; the solver is as it was). Crossings in the pressed zone of the box skirt: 131 before, 33 now. The target of 0 is not met; no patch shows in the pictures.
+- A crease that asks for no angle is drawn smooth.
+
+**Tried and dropped:** contacts below the press (jitter, not at rest), a softer or half-closed crease there, a 4 mm layer gap (twists the waistband), cloth collision (not at rest, about 7 times slower).
+
+**Measured** (box, M, poplin, CPU): 5 327 vertices (4 375 with the plain mesh), at rest at frame 257 (265 before), about 0.22 s a frame on a shared machine (the same as before). In the drape tests (twill): box at rest at frame 351, flattest pressed fold 152°; knife at frame 420, 165°.
+
+**The dark line at the centre back** is on the plain skirt too (the zip). Left as it is.
+
+**Not done:** the Pleat tool's pleats (no pressed length field); the pressed length as an option; texts; flats and tech pack; file version (the pleat's `pressed` is saved only when not 0, and nothing offered can set it: raise the version when it is offered); denim, a soft fabric and the men's chart; crossings 0.
+
+**Pictures** (the app's renderer, M): `box.jpg` (pressed 15 cm), `box-sizes.jpg` (S, L, XL, each front and back), `box-to-hem.jpg`, `knife.jpg`.
+

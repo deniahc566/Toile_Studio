@@ -564,7 +564,7 @@ More details, in the format of ticket 05. Each one says the templates it is draf
 
 **Pockets are in the pattern, not on the avatar.** Nothing can be sewn to the inside of a piece (a seam and a trim are spans of an outline), so the pocket piece has no placement. The detail marks its place with internal lines and notches on the garment piece, and `Engine::mark_stitches` draws them as topstitch in 3D and in the glTF file. The bag of an in-seam pocket shows only as the stitched mouth.
 
-**Pleats are not offered.** They rest with the seams closed, but the tops crumple in 3D: the fold lines have no fold angle (MVP ticket 52).
+**Pleats are not offered.** Since v2 ticket 24 they can be drafted pressed ("Pressed pleats"); what falls open below the press does not look right yet.
 
 The format has these additions: `"for"`, `"offered"`, `"marks"` and `"stitchMarks"` in a detail; `"splits"` in a detail; `"edges"`, `"edgeAllowances"` and `"pleats"` in a splice; `"pleats"` and `"meshEdge"` on a piece. The project file format did not change.
 
@@ -996,8 +996,18 @@ In Advanced, a line inside a piece has a **Fold angle** (0 to 180°; 0 is flat) 
 - **A flat fold** has layers. A straight line that goes across the whole piece starts folded by geometry, with room between the layers (4 mm for one layer on another, 2 mm where folds stack), and contacts between the two layers hold them, with the cloth collision off too (`src/piece_folds.rs`). A curved or partial line starts flat and the force folds it; it can cross through itself, and the inspector says that a flat fold lies best on a straight line across the piece.
 - **Drawing:** a vertex on a fold line has a normal for each side of it, so each side is lit by its own: one average over both lit the line with dark and bright nicks and drew a torn edge on a folded hem. Each corner of a triangle knows its side (`Triangle.v[3]`, from the pattern). The GPU's `vertex_normals` and the CPU cloth write the first normal in xyz and pack the second into w (`pack_normal`), and `viewport.wgsl` takes, in a triangle at the line, the one nearer the face's own. The glTF file and the drape pictures have a fold's vertices once for each side instead (`scene::split_normals`). A cloth without folds is drawn and exported as before.
 - **Measured** (10 mm mesh; strips of poplin, denim and silk satin, `tests/fold.rs`): at the line, 45°, 90° and 150° rest within 1.5°. The flap beyond the line also bends under its own weight (a 45° flap of poplin that hangs rests at 24°). Flat folds rest at 160–162°, the layers 2.4–6 mm apart. On a garment (`tests/pressed.rs`): a turned T-shirt hem 166°, pressed skirt pleats 166–168°.
-- **Not done:** pleat fold lines do not use this yet (ticket 24). Contacts hold only the layers of one piece, not of two pieces sewn together. Layers 2–4 mm apart are not the tight press of an iron. A knife fold opens into a slit where the skirt is tight at the hip, as cloth does: with 80 mm more round the hip the front pleat stays closed and another stays open, narrower. Where a side seam crosses a turned hem, the corner is pinched. A line that crosses another cannot be drawn (the mesher refuses it), so folds do not cross.
+- **Not done:** the pleats of the Pleat tool do not use this yet. Contacts hold only the layers of one piece, not of two pieces sewn together. Layers 2–4 mm apart are not the tight press of an iron. A knife fold opens into a slit where the skirt is tight at the hip, as cloth does: with 80 mm more round the hip the front pleat stays closed and another stays open, narrower. Where a side seam crosses a turned hem, the corner is pinched. A line that crosses another cannot be drawn (the mesher refuses it), so folds do not cross.
 - **Tests:** engine (`marks.rs`, `document.rs`, `fold.rs`, `pattern/tests.rs`), sim (`piece_folds.rs`, `tests/fold.rs`, `tests/pressed.rs`), app (`pattern-pdf.test.ts`), browser (`browser-test-folds.mjs`: the inspector, undo, the tags, axe, dark and Vietnamese, the GPU against the CPU reference 0 m, the CPU cloth, touch and Pencil).
+
+## Pressed pleats (v2, ticket 24; not offered)
+
+A pleat can be pressed for a length from its edge (`Pleat.pressed`, mm; 0: not pressed). Only the hidden skirt details set it (`pleatPressed`, 15 cm); nothing in the app does.
+
+- **Pattern:** the fold and inner fold lines of a pressed pleat go across the piece.
+- **Mesh:** columns along the pleat lines, about 1 cm across (`toile_mesher`, only for these lines).
+- **Drape:** the pieces start folded along the lines; over the pressed length the creases hold (0.7 N) and contacts keep the layers in order; below it the creases fade out over 5 cm and then only let the cloth be flat.
+- **Drawing:** the solver holds the layers only at vertices, so each vertex is drawn 3 mm farther out for each layer under it (`ClothSetup::lifts`; the GPU adds them in a kernel of its own, the CPU cloth and glTF on the CPU). Read-backs of the cloth stay the solver's.
+- **State:** straight and clean over the pressed length, and to the hem if pressed to the hem; below a shorter press the folds fall unevenly. Numbers: the Result in `.scratch/toile-v2/issues/24-pressed-pleats.md`.
 
 ## Export glTF (ticket 20)
 
