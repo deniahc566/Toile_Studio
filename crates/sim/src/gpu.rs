@@ -15,7 +15,7 @@
 //! | 6 | triangles | | STORAGE | | r | r | | | | r | |
 //! | 7 | hinges | | STORAGE | | r | r | | | | | |
 //! | 8 | normals `vec4` (w = 0) | 16 B | VERTEX, STORAGE | | | | | | | rw | |
-//! | 9 | motion (two `vec4`: a reading; the energy check's excess and slack) | | STORAGE, COPY_SRC, COPY_DST | | | | | rw | | | rw |
+//! | 9 | motion (three `vec4`: a reading; the energy check's excess and slack; the farthest from the marks) | | STORAGE, COPY_SRC, COPY_DST | | | | | rw | | | rw |
 //! | 10 | body (uniform: the field's grid, the floor, friction range) | | | ✓ | ✓ | | | | | | |
 //! | 11 | field (`r16float` 3D texture, `textureLoad`) | | TEXTURE_BINDING, COPY_DST | r | r | | | | | | |
 //! | 12 | contacts (distance, friction, stiffness) | 16 B | STORAGE | r | r | | | | | | |
@@ -24,9 +24,10 @@
 //! | 15 | collisions (ticket 46: each slot's contacts, the snapshot, the patches' bounds and candidates, the triangles' boxes) | 416 B | STORAGE | r | r | | rw | | | | |
 //! | 16 | drag (uniform, 2064 B: up to 64 held vertices; tickets 17 and 34) | | UNIFORM, COPY_DST | | ✓ | | ✓ | | | | |
 //! | 17 | shape (ticket 46: the broad phase's data that does not change) | | STORAGE | | | | | | | | |
+//! | 18 | marks (v2 ticket 19: the rest rule's two marks of each slot, `vec4`) | 32 B | STORAGE, COPY_DST | | | | | | | | rw |
 //!
 //! Storage buffers per stage: predict 5, solve 8, elements 6, update 4, limit 3, sew 2, normals 5,
-//! motion 3 (`solve` uses all of the default 8 since ticket 46; the drag of tickets 17 and 34 is a
+//! motion 5 (`solve` uses all of the default 8 since ticket 46; the drag of tickets 17 and 34 is a
 //! uniform). The cloth's contacts with itself (ticket 46, [`crate::collide`]) have four more entry
 //! points: `patch_bounds` (bindings 0, 2, 3, 6, 15, 17), `patch_pairs` (0, 15, 17), `find_contacts`
 //! (0, 2, 5, 6, 10, 11, 12, 15, 17: 6 storage buffers) and `snapshot` (0, 2, 15); `predict` and
@@ -49,7 +50,7 @@
 //! elements whose first corner it is), `limit_energy` (one workgroup: if the step gained energy,
 //! the velocities are scaled so that it did not; ticket 42), and `sew` if the cloth has seams (the stiffness of the open ones that close slowly
 //! rises: it is GPU state, so frames can be recorded many at a time); then `vertex_normals`.
-//! Every few frames also `measure_motion` and a copy of its 16 bytes into a mappable buffer,
+//! Every few frames also `measure_motion` and a copy of the motion buffer into a mappable buffer,
 //! mapped without waiting ([`GpuCloth::motion`] picks it up in a later frame; one read in
 //! flight). Nothing else comes back from the GPU in a frame.
 //!
@@ -77,7 +78,7 @@ use crate::body::{Body, CONTACT_RANGE, FRICTION_SPEED, HARD_SHARE};
 use crate::collide::{BOUNDS, CANDIDATES, Collision, LIST};
 use crate::drag::{Drag, MAX_POINTS};
 use crate::energy::energy_slack;
-use crate::params::{REST_TIME, SimParams, is_calm};
+use crate::params::{REST_TIME, STILL_REACH, STILL_TIME, SimParams, is_calm};
 use crate::remesh::ClothState;
 use crate::setup::{ClothSetup, Contact, Spring};
 use crate::sew::seam_ramp;
@@ -92,10 +93,11 @@ pub const MOTION_WORKGROUP: u32 = 256;
 pub const STORAGE_BUFFERS_PER_STAGE: u32 = 8;
 /// The most uniform buffers one entry point binds (`solve`: params, colour range, body, drag).
 pub const UNIFORM_BUFFERS_PER_STAGE: u32 = 4;
-/// The largest binding number (the broad phase's `shape`, ticket 46).
-const LAST_BINDING: u32 = SHAPE_BINDING;
-/// Workgroup memory of `limit_energy`, bytes (four sums; `measure_motion` uses three).
-const MOTION_WORKGROUP_BYTES: u32 = 4 * 4 * MOTION_WORKGROUP;
+/// The largest binding number (the marks of the rest rule, v2 ticket 19).
+const LAST_BINDING: u32 = MARKS_BINDING;
+/// Workgroup memory of `measure_motion`, bytes: three sums, a `vec2` of the farthest from the
+/// marks and two words of the marks to set (`limit_energy` uses four sums).
+const MOTION_WORKGROUP_BYTES: u32 = 5 * 4 * MOTION_WORKGROUP + 16;
 /// Frames between two motion readings (a reading takes one or two frames to come back).
 pub const MOTION_EVERY: u64 = 6;
 /// The binding of the drag uniform (ticket 17).
@@ -104,6 +106,8 @@ pub const DRAG_BINDING: u32 = 16;
 pub const COLLISIONS_BINDING: u32 = 15;
 /// The binding of the broad phase's data that does not change (ticket 46).
 pub const SHAPE_BINDING: u32 = 17;
+/// The binding of the rest rule's marks (v2 ticket 19: two `vec4` per slot).
+pub const MARKS_BINDING: u32 = 18;
 
 /// `Params` in the shader.
 #[repr(C)]
@@ -364,7 +368,7 @@ pub fn check_limits(limits: &wgpu::Limits) -> Result<(), LimitError> {
     )?;
     need(
         limits.max_bindings_per_bind_group > LAST_BINDING,
-        "it allows fewer than 18 bindings per bind group",
+        "it allows fewer than 19 bindings per bind group",
     )?;
     need(
         limits.max_compute_invocations_per_workgroup >= MOTION_WORKGROUP
@@ -575,7 +579,7 @@ fn binding_type(binding: u32) -> wgpu::BindingType {
             view_dimension: wgpu::TextureViewDimension::D3,
             multisampled: false,
         },
-        2 | 3 | 8 | 9 | 13 | 14 | COLLISIONS_BINDING => storage(false),
+        2 | 3 | 8 | 9 | 13 | 14 | COLLISIONS_BINDING | MARKS_BINDING => storage(false),
         DRAG_BINDING => wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
             has_dynamic_offset: false,
@@ -708,7 +712,7 @@ pub const UPDATE: [u32; 7] = [0, 2, 3, 5, 14, COLLISIONS_BINDING, DRAG_BINDING];
 pub const LIMIT: [u32; 4] = [0, 3, 4, 9];
 pub const SEW: [u32; 3] = [0, 2, 13];
 pub const NORMALS: [u32; 6] = [0, 2, 5, 6, 7, 8];
-pub const MOTION: [u32; 4] = [0, 3, 4, 9];
+pub const MOTION: [u32; 6] = [0, 2, 3, 4, 9, MARKS_BINDING];
 pub const PATCH_BOUNDS: [u32; 6] = [0, 2, 3, 6, COLLISIONS_BINDING, SHAPE_BINDING];
 pub const PATCH_PAIRS: [u32; 3] = [0, COLLISIONS_BINDING, SHAPE_BINDING];
 pub const FIND_CONTACTS: [u32; 9] = [0, 2, 5, 6, 10, 11, 12, COLLISIONS_BINDING, SHAPE_BINDING];
@@ -723,28 +727,50 @@ pub struct Motion {
     pub rms_speed: f32,
     /// The fastest vertex, m/s.
     pub max_speed: f32,
+    /// The farthest vertex from each mark of [`STILL_REACH`], m. The mark that it has left is set
+    /// again after the reading.
+    pub moved: [f32; 2],
 }
 
-/// Decides when the cloth is at rest from readings that come every few frames: calm (see
-/// [`is_calm`]) in every reading over [`REST_TIME`] of simulated time.
+/// Decides when the cloth is at rest from readings that come every few frames ([`STILL_REACH`]):
+/// no vertex farther than 4 mm from a mark over [`REST_TIME`] of simulated time; or calm (see
+/// [`is_calm`]) in every reading over that time and no vertex farther than 12 mm from a mark over
+/// 1 s.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RestWatch {
     calm_since: Option<u64>,
+    still_since: [Option<u64>; 2],
 }
 
 impl RestWatch {
     /// Takes a reading; returns true if the cloth is at rest.
     pub fn observe(&mut self, motion: &Motion, frame_time: f32) -> bool {
-        if !is_calm(motion.rms_speed, motion.max_speed) {
-            self.calm_since = None;
-            return false;
+        let held = |since: Option<u64>, time: f32| {
+            since.is_some_and(|since| (motion.frame - since) as f32 * frame_time >= time - 1.0e-4)
+        };
+        for ((since, &moved), reach) in self
+            .still_since
+            .iter_mut()
+            .zip(&motion.moved)
+            .zip(STILL_REACH)
+        {
+            if moved >= reach {
+                *since = Some(motion.frame);
+            } else {
+                since.get_or_insert(motion.frame);
+            }
         }
-        let since = *self.calm_since.get_or_insert(motion.frame);
-        (motion.frame - since) as f32 * frame_time >= REST_TIME - 1.0e-4
+        if is_calm(motion.rms_speed, motion.max_speed) {
+            self.calm_since.get_or_insert(motion.frame);
+        } else {
+            self.calm_since = None;
+        }
+        let [near, wide] = self.still_since;
+        held(near, STILL_TIME[0]) || held(self.calm_since, REST_TIME) && held(wide, STILL_TIME[1])
     }
 
     pub fn clear(&mut self) {
-        self.calm_since = None;
+        *self = Self::default();
     }
 }
 
@@ -869,6 +895,8 @@ pub struct GpuCloth {
     springs: wgpu::Buffer,
     motion: wgpu::Buffer,
     motion_read: wgpu::Buffer,
+    /// The rest rule's marks (v2 ticket 19): written by `measure_motion` and by a new state.
+    marks: wgpu::Buffer,
     /// The body's field (ticket 15; a stand-in without a body).
     body: Arc<BodyTexture>,
     predict: wgpu::BindGroup,
@@ -1058,6 +1086,11 @@ impl GpuCloth {
             bytemuck::cast_slice(&motion_start(&setup)),
             storage | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
         );
+        let marks = init(
+            "cloth marks",
+            bytemuck::cast_slice(&marks_start(&setup.positions)),
+            storage | wgpu::BufferUsages::COPY_DST,
+        );
         let contacts = init(
             "cloth contacts",
             bytemuck::cast_slice::<Contact, u8>(&setup.contacts),
@@ -1079,7 +1112,7 @@ impl GpuCloth {
         );
         let motion_read = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cloth motion read"),
-            size: 16,
+            size: MOTION_BYTES,
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1136,6 +1169,7 @@ impl GpuCloth {
                 COLLISIONS_BINDING => collisions.as_entire_binding(),
                 SHAPE_BINDING => shape.as_entire_binding(),
                 DRAG_BINDING => drag_buffer.as_entire_binding(),
+                MARKS_BINDING => marks.as_entire_binding(),
                 _ => motion.as_entire_binding(),
             }
         };
@@ -1180,6 +1214,7 @@ impl GpuCloth {
             springs,
             motion,
             motion_read,
+            marks,
             body,
             predict,
             solve,
@@ -1262,7 +1297,7 @@ impl GpuCloth {
             pass.set_bind_group(0, &self.motion_group, &[]);
             pass.dispatch_workgroups(1, 1, 1);
             drop(pass);
-            encoder.copy_buffer_to_buffer(&self.motion, 0, &self.motion_read, 0, 16);
+            encoder.copy_buffer_to_buffer(&self.motion, 0, &self.motion_read, 0, MOTION_BYTES);
         }
         self.busy.store(true, Ordering::Release);
         queue.submit([encoder.finish()]);
@@ -1374,10 +1409,11 @@ impl GpuCloth {
         let (frame, epoch) = (*frame, *epoch);
         self.reading = None;
         let bytes = bytes.ok()?;
-        if epoch != self.epoch || bytes.len() < 16 {
+        if epoch != self.epoch || bytes.len() < MOTION_BYTES as usize {
             return None;
         }
-        let [energy, mass, fastest, _]: [f32; 4] = bytemuck::pod_read_unaligned(&bytes[..16]);
+        let [[energy, mass, fastest, _], _, [near, wide, ..]]: [[f32; 4]; 3] =
+            bytemuck::pod_read_unaligned(&bytes[..MOTION_BYTES as usize]);
         Some(Motion {
             frame,
             rms_speed: if mass > 0.0 {
@@ -1386,6 +1422,7 @@ impl GpuCloth {
                 0.0
             },
             max_speed: fastest.max(0.0).sqrt(),
+            moved: [near.max(0.0).sqrt(), wide.max(0.0).sqrt()],
         })
     }
 
@@ -1444,6 +1481,11 @@ impl GpuCloth {
             &self.motion,
             16,
             bytemuck::cast_slice(&motion_start(&self.setup)[1]),
+        );
+        queue.write_buffer(
+            &self.marks,
+            0,
+            bytemuck::cast_slice(&marks_start(&state.positions)),
         );
         self.frames = 0;
         self.epoch += 1;
@@ -1574,8 +1616,26 @@ fn element_count(setup: &ClothSetup) -> usize {
 
 /// The motion buffer at the start: no reading, and the energy check (ticket 42) with no excess and
 /// the slack of the setup's masses ([`energy_slack`]).
-fn motion_start(setup: &ClothSetup) -> [[f32; 4]; 2] {
-    [[0.0; 4], [0.0, energy_slack(&setup.masses), 0.0, 0.0]]
+fn motion_start(setup: &ClothSetup) -> [[f32; 4]; 3] {
+    [
+        [0.0; 4],
+        [0.0, energy_slack(&setup.masses), 0.0, 0.0],
+        [0.0; 4],
+    ]
+}
+
+/// The size of the motion buffer.
+const MOTION_BYTES: u64 = std::mem::size_of::<[[f32; 4]; 3]>() as u64;
+
+/// The two marks of each slot at `positions`.
+fn marks_start(positions: &[glam::Vec3]) -> Vec<[f32; 4]> {
+    let mut marks = vec4_positions(positions)
+        .iter()
+        .flat_map(|&p| [p, p])
+        .collect::<Vec<_>>();
+    // An empty buffer cannot be bound.
+    marks.resize(marks.len().max(MIN_BUFFER_BYTES / 16), [0.0; 4]);
+    marks
 }
 
 /// Positions as the solver's buffer has them (and [`GpuCloth::read_positions`] gives them):
@@ -1796,6 +1856,8 @@ mod tests {
         assert_eq!(value("AREA_FLOOR"), crate::energy::AREA_FLOOR as f64);
         assert_eq!(value("ENERGY_SHARE"), crate::energy::ENERGY_SHARE as f64);
         assert_eq!(value("MOTION_WORKGROUP"), MOTION_WORKGROUP as f64);
+        assert_eq!(value("STILL_NEAR"), crate::STILL_REACH[0] as f64);
+        assert_eq!(value("STILL_WIDE"), crate::STILL_REACH[1] as f64);
         assert_eq!(value("FOLD_REACH"), crate::fold::REACH as f64);
         assert_eq!(value("FOLD_SLIDE"), crate::fold::SLIDE as f64);
         assert_eq!(value("FOLD_HOLD"), crate::fold::HOLD as f64);
@@ -1864,21 +1926,43 @@ mod tests {
         assert_eq!(uniform.seam[3], 1.0 / (crate::sew::SEAM_TOP_SPEED * h));
     }
 
-    #[test]
-    fn rest_needs_calm_readings_for_half_a_second() {
-        let mut watch = RestWatch::default();
-        let reading = |frame, speed| Motion {
+    fn reading(frame: u64, speed: f32, moved: f32) -> Motion {
+        Motion {
             frame,
             rms_speed: speed,
             max_speed: speed,
-        };
+            moved: [moved; 2],
+        }
+    }
+
+    #[test]
+    fn rest_is_half_a_second_within_4_mm_whatever_the_speed() {
+        let mut watch = RestWatch::default();
         let dt = 1.0 / 60.0;
-        assert!(!watch.observe(&reading(6, 0.1), dt));
-        assert!(!watch.observe(&reading(12, 0.001), dt));
-        assert!(!watch.observe(&reading(36, 0.001), dt));
-        assert!(watch.observe(&reading(42, 0.001), dt));
-        // A fast reading starts the wait again.
-        assert!(!watch.observe(&reading(48, 0.1), dt));
-        assert!(!watch.observe(&reading(54, 0.001), dt));
+        // Fast (a tremble), and near the mark.
+        assert!(!watch.observe(&reading(6, 0.1, 0.02), dt));
+        assert!(!watch.observe(&reading(12, 0.1, 0.001), dt));
+        assert!(!watch.observe(&reading(30, 0.1, 0.0039), dt));
+        assert!(watch.observe(&reading(36, 0.1, 0.0039), dt));
+        // Gone 4 mm: the wait starts again.
+        assert!(!watch.observe(&reading(42, 0.1, 0.004), dt));
+        assert!(!watch.observe(&reading(66, 0.1, 0.001), dt));
+        assert!(watch.observe(&reading(72, 0.1, 0.001), dt));
+    }
+
+    #[test]
+    fn calm_readings_do_not_stop_a_cloth_that_slides() {
+        let mut watch = RestWatch::default();
+        let dt = 1.0 / 60.0;
+        // Calm, but 6 mm from the near mark at each reading: not the wide one's 12 mm.
+        for frame in (6..66).step_by(6) {
+            assert!(!watch.observe(&reading(frame, 0.001, 0.006), dt), "{frame}");
+        }
+        assert!(watch.observe(&reading(66, 0.001, 0.006), dt));
+        // Calm, but 12 mm: never.
+        watch.clear();
+        for frame in (6..600).step_by(6) {
+            assert!(!watch.observe(&reading(frame, 0.001, 0.012), dt), "{frame}");
+        }
     }
 }

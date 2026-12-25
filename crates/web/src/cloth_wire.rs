@@ -63,13 +63,15 @@ pub(crate) struct FrameHead {
     /// The motion after the last frame, m/s (the mass-weighted RMS speed and the fastest vertex).
     pub(crate) rms_speed: f32,
     pub(crate) max_speed: f32,
+    /// The farthest vertex from the rest rule's marks, m ([`toile_sim::gpu::Motion`]).
+    pub(crate) moved: [f32; 2],
     /// The worker's time for one frame of the step, ms (the mean if the step had several; 0
     /// without a clock).
     pub(crate) ms: f32,
 }
 
 /// The bytes of a frame message before its positions: the tag and the head.
-pub(crate) const FRAME_START: usize = 4 + 8 + 8 + 3 * 4;
+pub(crate) const FRAME_START: usize = 4 + 8 + 8 + 5 * 4;
 
 /// The bytes of a position or a normal in a frame.
 const VECTOR: usize = std::mem::size_of::<[f32; 3]>();
@@ -354,6 +356,8 @@ pub(crate) fn encode_frame(
         .u64(head.frames)
         .f32(head.rms_speed)
         .f32(head.max_speed)
+        .f32(head.moved[0])
+        .f32(head.moved[1])
         .f32(head.ms)
         .items(positions)
         .items(normals);
@@ -372,6 +376,7 @@ pub(crate) fn read_frame_head(start: &[u8]) -> Option<FrameHead> {
         frames: r.u64().ok()?,
         rms_speed: r.f32().ok()?,
         max_speed: r.f32().ok()?,
+        moved: [r.f32().ok()?, r.f32().ok()?],
         ms: r.f32().ok()?,
     })
 }
@@ -714,6 +719,7 @@ pub(crate) mod tests {
             frames: 120,
             rms_speed: 0.25,
             max_speed: 1.5,
+            moved: [0.002, 0.008],
             ms: 21.5,
         };
         let positions = [[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]];
