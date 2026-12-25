@@ -29,14 +29,22 @@ pub struct Pick {
     y: f64,
     /// The distance along the outline of the piece to the place nearest to it, mm.
     at: f64,
+    /// How far the outline is from the pointer, CSS px.
+    distance: f64,
 }
 
 pub(crate) fn draw_preview(strokes: &mut Strokes, preview: &Preview) {
-    for [from, to] in &preview.lines {
-        strokes.line(*from, *to, StrokeStyle::InternalLine);
+    for path in &preview.old {
+        strokes.path(path, StrokeStyle::PreviewVeil);
     }
     for path in &preview.paths {
-        strokes.path(path, StrokeStyle::Draft);
+        strokes.fill(path, StrokeStyle::PreviewFill);
+    }
+    for path in &preview.paths {
+        strokes.path(path, StrokeStyle::PreviewOutline);
+    }
+    for line in preview.lines.chunks_exact(2) {
+        strokes.line(line[0], line[1], StrokeStyle::PreviewLine);
     }
 }
 
@@ -50,6 +58,10 @@ impl PatternCanvas {
         #[wasm_bindgen(unchecked_param_type = "Command | null")] command: JsValue,
     ) -> Result<JsValue, JsValue> {
         self.overlay_version += 1;
+        // The pieces are drawn without their selection under a preview.
+        if self.preview.is_some() == command.is_null() {
+            self.selection_version += 1;
+        }
         self.preview = None;
         if command.is_null() {
             return Ok(JsValue::NULL);
@@ -60,7 +72,14 @@ impl PatternCanvas {
             .engine
             .borrow()
             .preview(&command)
-            .map_err(|e| message_error(&e.message()))?;
+            .map_err(|e| message_error(&e.message()));
+        let preview = match preview {
+            Ok(preview) => preview,
+            Err(error) => {
+                self.selection_version += 1;
+                return Err(error);
+            }
+        };
         let info = PreviewInfo {
             smoothed: preview.smoothed,
             difference: preview.difference,
@@ -73,15 +92,17 @@ impl PatternCanvas {
     #[wasm_bindgen(unchecked_return_type = "PickedPlace | null")]
     pub fn pick(&self, piece: f64, x: f64, y: f64) -> Result<JsValue, JsError> {
         let at: Point = self.view.to_mm([x, y]);
-        let pick = self
-            .engine
-            .borrow()
-            .piece(PieceId(piece as u64))
-            .map(|p| Pick {
+        let mm_per_px = self.view.to_mm([x + 1.0, y]).distance(at);
+        let pick = self.engine.borrow().piece(PieceId(piece as u64)).map(|p| {
+            let along = p.outline_distance(at);
+            let near = p.nearest_outline_position(at, 1e-4);
+            Pick {
                 x: at.x,
                 y: at.y,
-                at: p.outline_distance(at),
-            });
+                at: along,
+                distance: near.map_or(f64::INFINITY, |n| n.2) / mm_per_px,
+            }
+        });
         to_js(&pick)
     }
 

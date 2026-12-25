@@ -4,11 +4,11 @@
 //! points; a seam or a trim that ends there keeps the point of the part that it is on
 //! ([`Renames`]).
 
-use super::cut::{path_samples, polygon_crosses_itself, samples};
+use super::cut::{crossing, distance_to_polyline, path_samples, polygon_crosses_itself, samples};
 use super::lines::inside_or_on;
-use super::{Curve, Motion, OutlineSegment, Piece, SegmentAt, VERTEX_SNAP};
+use super::{Curve, Motion, OutlineSegment, Piece, VERTEX_SNAP};
 use crate::error::CommandError;
-use crate::geometry::{Path, Point, Segment, distance_to_segment};
+use crate::geometry::{Path, Point, Segment};
 use crate::id::{DartId, IdSource, PieceId, PointId};
 
 /// The most cut lines of one slash and spread.
@@ -70,32 +70,35 @@ fn minus(a: Point, b: Point) -> Point {
     Point::new(a.x - b.x, a.y - b.y)
 }
 
+fn straight(from: Point, to: Point) -> Path {
+    Path {
+        start: from,
+        segments: vec![Segment::Line { to }],
+        closed: false,
+    }
+}
+
 fn toward(p: Point, q: Point, by: f64) -> Point {
     let d = p.distance(q);
     if d < 1e-9 { p } else { p.lerp(q, by / d) }
 }
 
 impl Piece {
-    /// The distance along the outline from its first point to the place nearest to `at`, mm.
+    /// The distance along the outline from its first point to the place nearest to `at`, mm. A
+    /// place on the mirrored half of a piece on the fold gives its real place.
     pub fn outline_distance(&self, at: Point) -> f64 {
+        let Some((nearest, fraction, _)) = self.nearest_outline_position(at, 1e-4) else {
+            return 0.0;
+        };
         let mut before = 0.0;
-        let mut best = (f64::INFINITY, 0.0);
-        for (_, from, segment) in self.segments() {
-            let (t, distance) = segment.nearest(from, at, 1e-4);
+        for (start, from, segment) in self.segments() {
             let length = segment.length(from);
-            if distance < best.0 {
-                let along = if t <= 0.0 {
-                    0.0
-                } else if t >= 1.0 {
-                    length
-                } else {
-                    segment.split(from, t).0.length(from)
-                };
-                best = (distance, before + along);
+            if start == nearest {
+                return before + fraction * length;
             }
             before += length;
         }
-        best.1
+        before
     }
 
     /// The place `distance` mm along the outline from its first point.
@@ -124,40 +127,25 @@ impl Piece {
         if !distance.is_finite() {
             return Err(CommandError::PositionNotValid);
         }
-        let total = self.path().length();
-        let mut rest = distance.rem_euclid(total.max(f64::EPSILON));
-        for i in 0..self.outline.len() {
-            let start = self.outline[i].start;
-            let (from, segment) = self.segment(start).expect("an outline segment");
-            let length = segment.length(from);
-            if rest > length && i + 1 < self.outline.len() {
-                rest -= length;
-                continue;
-            }
-            let end = self.outline[(i + 1) % self.outline.len()].start;
-            let run = self.runs().any(|(_, run)| run.contains(&start));
-            // A very short edge would leave a gap in its seam: a place beside a point is the
-            // point.
-            if rest.min(length - rest) <= CORNER_SNAP {
-                let id = if rest <= 0.5 * length { start } else { end };
-                if self.runs().any(|(_, run)| run.contains(&id)) {
-                    return Err(CommandError::CutDartOrPleat);
-                }
-                return Ok(id);
-            }
-            if run && self.runs().any(|(_, run)| run.contains(&end)) {
+        let at = self.point_along(distance);
+        // A very short edge would leave a gap in its seam: a place beside a point is the point.
+        let near = (self.outline.iter())
+            .map(|s| (s.start, self.points[&s.start].distance(at)))
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((id, d)) = near
+            && d <= CORNER_SNAP
+        {
+            if self.runs().any(|(_, run)| run.contains(&id)) {
                 return Err(CommandError::CutDartOrPleat);
-            }
-            let id = ids.point();
-            let t = segment.t_at_length(from, rest);
-            let folded = self.fold == Some(start);
-            self.insert_point(SegmentAt::Outline(i), t, id)?;
-            if folded {
-                return Err(CommandError::OnFoldSegment);
             }
             return Ok(id);
         }
-        Err(CommandError::PositionNotValid)
+        let mut fold = self.fold.into_iter().collect();
+        let id = self.cut_end(at, &mut fold, ids)?;
+        if fold.contains(&id) {
+            return Err(CommandError::OnFoldSegment);
+        }
+        Ok(id)
     }
 
     /// The outline point at the place nearest to `at`, for an end of a cut line.
@@ -166,17 +154,15 @@ impl Piece {
         at: Point,
         ids: &mut IdSource,
     ) -> Result<PointId, CommandError> {
-        let distance = self.outline_distance(at);
-        let on = self
-            .outline_point_at(distance, ids)
+        let near = self.nearest_outline_position(at, 1e-4);
+        if near.is_none_or(|n| n.2 > SNAP_END) {
+            return Err(CommandError::CutNotAcross);
+        }
+        self.outline_point_at(self.outline_distance(at), ids)
             .map_err(|error| match error {
                 CommandError::OnFoldSegment => CommandError::SlashFold,
                 other => other,
-            })?;
-        if self.points[&on].distance(at) > SNAP_END {
-            return Err(CommandError::CutNotAcross);
-        }
-        Ok(on)
+            })
     }
 
     /// The outline indices from the point `from` forward to the point `to`.
@@ -198,8 +184,7 @@ impl Piece {
 
     /// The segment that started at `old` in the piece `before` starts at `new` now: its width of
     /// allowance and its notches go with it.
-    fn carry_segment(&mut self, before: &Piece, old: PointId, new: PointId) {
-        let width = before.segment_allowance(old);
+    fn carry_segment(&mut self, width: f64, old: PointId, new: PointId) {
         if width != self.allowance.width() {
             self.set_segment_allowance(new, Some(width));
         }
@@ -217,8 +202,14 @@ impl Piece {
         }
     }
 
-    /// The inner lines and the grain that are in a part that moves go with it. A line that goes
-    /// out of its part refuses.
+    /// Where the grainline is drawn. The part of a piece with this place stays, so that the grain
+    /// of the piece does not turn (a piece on a fold: the fold, which is on the grain, stays).
+    fn grain_place(&self) -> Point {
+        (self.grainline.placement()).map_or_else(|| self.path().bounds().center(), |g| g.center)
+    }
+
+    /// The inner lines that are in a part that moves go with it. A line that goes out of its part
+    /// refuses. A grainline drawn in a part that moved (beside a fold) goes back to the middle.
     fn move_marks(&mut self, before: &Piece, opened: &Opened) -> Result<(), CommandError> {
         for line in &before.internal_lines {
             let points = line.points();
@@ -244,6 +235,7 @@ impl Piece {
                 }
             }
         }
+        self.keep_grain_within(&self.path());
         Ok(())
     }
 
@@ -273,7 +265,7 @@ impl Piece {
 
     /// Moves the dart `dart` to the outline point `to`: the part of the piece between them turns
     /// about the apex, the old dart closes and the new one opens at `to`, with the same angle.
-    /// The fold, or the larger part, stays. `share` below 1 moves that part of the angle: two
+    /// The fold, or the part with the grainline, stays. `share` below 1 moves that part of the angle: two
     /// darts, their apexes short of the pivot. Returns the new dart too.
     pub(crate) fn move_dart(
         &mut self,
@@ -287,7 +279,8 @@ impl Piece {
         }
         let dart = *self.dart(dart).ok_or(CommandError::DartNotFound(dart))?;
         let [s, a, e] = dart.points();
-        if self.runs().any(|(_, run)| run.contains(&to)) || self.fold == Some(to) {
+        let on_fold_end = self.fold_ends().is_some_and(|(a, b)| to == a || to == b);
+        if self.runs().any(|(_, run)| run.contains(&to)) || on_fold_end {
             return Err(CommandError::DartPlace);
         }
         let before = self.clone();
@@ -308,9 +301,13 @@ impl Piece {
                 .collect(),
             closed: true,
         };
+        let grain = before.grain_place();
+        let holds_grain = |arc: &[usize]| inside_or_on(&before.region(arc, Some(apex)), grain);
         let go_forward = !holds_fold(&forward)
             && (holds_fold(&back)
-                || area(&forward).signed_area().abs() <= area(&back).signed_area().abs());
+                || !holds_grain(&forward)
+                    && (holds_grain(&back)
+                        || area(&forward).signed_area().abs() <= area(&back).signed_area().abs()));
         let (arc, degrees) = if go_forward {
             (forward, angle)
         } else {
@@ -319,31 +316,20 @@ impl Piece {
         let motion = Motion::turn(degrees, apex, apex);
         let region = self.region(&arc, Some(apex));
         let copy = ids.point();
-        // The points of the moving part (its ends too), before the outline changes.
-        let n = self.outline.len();
-        let mut moving: Vec<PointId> = arc.iter().map(|&i| self.outline[i].start).collect();
+        // The points of the moving part and its end at the dart; `to` stays, with a copy.
+        let moving: Vec<PointId> = (arc.iter().skip(1))
+            .map(|&i| self.outline[i].start)
+            .chain([if go_forward { e } else { s }])
+            .collect();
         for &i in &arc {
             self.move_curve(i, motion);
         }
-        if go_forward {
-            moving.remove(0);
-            let e_to = motion.point(pe);
-            self.points.insert(e, e_to);
-            for p in moving {
-                let at = motion.point(self.points[&p]);
-                self.points.insert(p, at);
-            }
-            self.points.insert(copy, motion.point(self.points[&to]));
-        } else {
-            let to_at = self.points[&to];
-            for p in moving.into_iter().skip(1) {
-                let at = motion.point(self.points[&p]);
-                self.points.insert(p, at);
-            }
-            self.points.insert(s, motion.point(ps));
-            self.points.insert(copy, motion.point(to_at));
+        let to_at = motion.point(self.points[&to]);
+        for p in moving {
+            let at = motion.point(self.points[&p]);
+            self.points.insert(p, at);
         }
-        debug_assert_eq!(n, self.outline.len());
+        self.points.insert(copy, to_at);
 
         let mut opened = Opened {
             moved: vec![(region, motion)],
@@ -370,7 +356,7 @@ impl Piece {
                 if go_forward {
                     let at = self.segment_index(kept).expect("an outline point");
                     self.outline[at].curve = segment.curve;
-                    self.carry_segment(&before, gone, kept);
+                    self.carry_segment(before.segment_allowance(gone), gone, kept);
                 }
                 self.points.remove(&gone);
                 opened.renames.from.push((gone, kept));
@@ -396,13 +382,17 @@ impl Piece {
             self.outline[at].start = copy;
             self.outline.insert(at, legs(new_apex));
             self.outline.insert(at, legs(to));
-            self.carry_segment(&before, to, copy);
+            self.carry_segment(before.segment_allowance(to), to, copy);
             opened.renames.from.push((to, copy));
             [to, new_apex, copy]
         };
         let id = if whole {
             dart.id()
         } else {
+            let narrow = |a: PointId, b: PointId| self.points[&a].distance(self.points[&b]) < 1.0;
+            if narrow(s, e) || narrow(points[0], points[2]) {
+                return Err(CommandError::DartShare);
+            }
             // Each apex stops short of the pivot, on the middle line of its dart, so that the
             // two darts do not touch.
             for (apex_id, [first, last]) in [(a, [s, e]), (new_apex, [points[0], points[2]])] {
@@ -443,8 +433,7 @@ impl Piece {
         }
         let before = self.clone();
         let n = self.outline.len();
-        let middle = before.path().bounds().center();
-        let polygon = before.outline_polygon();
+        let grain = before.grain_place();
         // The lines that move each segment, as bits.
         let mut moves = vec![0u32; n];
         let mut motions = Vec::with_capacity(lines.len());
@@ -452,24 +441,16 @@ impl Piece {
         let mut moved = Vec::with_capacity(lines.len());
         for (k, &(h, o, amount)) in lines.iter().enumerate() {
             let (hinge, open) = (before.points[&h], before.points[&o]);
-            // The line goes through the piece, and crosses no other line.
-            let inside = |f: f64| {
-                let p = hinge.lerp(open, f);
-                inside_or_on(&polygon, p)
-                    && polygon.len() > 2
-                    && (0..polygon.len()).all(|i| {
-                        distance_to_segment(p, polygon[i], polygon[(i + 1) % polygon.len()]) > 0.05
-                    })
-            };
-            if h == o || !(1..20).all(|i| inside(f64::from(i) / 20.0)) {
+            if h == o {
                 return Err(CommandError::CutLeavesPiece);
             }
+            before.check_cut_line(&straight(hinge, open))?;
             let (one, other) = (before.arc(h, o), before.arc(o, h));
             let holds_fold = |arc: &[usize]| {
                 arc.iter()
                     .any(|&i| Some(before.outline[i].start) == before.fold)
             };
-            let holds_middle = |arc: &[usize]| inside_or_on(&before.region(arc, None), middle);
+            let holds_grain = |arc: &[usize]| inside_or_on(&before.region(arc, None), grain);
             let (arc, from_open) = if before.fold.is_some() {
                 if holds_fold(&one) && holds_fold(&other) {
                     return Err(CommandError::SlashFold);
@@ -479,7 +460,7 @@ impl Piece {
                 } else {
                     (one, false)
                 }
-            } else if holds_middle(&one) {
+            } else if holds_grain(&one) {
                 (other, true)
             } else {
                 (one, false)
@@ -516,10 +497,8 @@ impl Piece {
             for j in 0..i {
                 let at = |k: usize| (before.points[&lines[k].0], before.points[&lines[k].1]);
                 let ((a, b), (c, d)) = (at(i), at(j));
-                let side = |p: Point, q: Point, r: Point| {
-                    (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)
-                };
-                if side(a, b, c) * side(a, b, d) < -1e-6 && side(c, d, a) * side(c, d, b) < -1e-6 {
+                let within = |t: f64| t > 1e-6 && t < 1.0 - 1e-6;
+                if crossing(a, b, c, d).is_some_and(|(t, u)| within(t) && within(u)) {
                     return Err(CommandError::SlashLines);
                 }
             }
@@ -615,7 +594,7 @@ impl Piece {
         }
         // The segments whose start point is new now, and the widths of the gaps.
         for &(old, new) in &rekeys {
-            self.carry_segment(&before, old, new);
+            self.carry_segment(before.segment_allowance(old), old, new);
         }
         for &(after, bridge) in &bridges {
             let width = self.segment_allowance(after);
@@ -626,17 +605,28 @@ impl Piece {
         self.outline = outline;
         self.move_marks(&before, &opened)?;
         if smooth {
-            let sharp = self.path();
+            // Only the two segments at a joint change: measured there, not along the outline.
+            let n = self.outline.len();
+            let beside: Vec<[usize; 2]> = (joints.iter())
+                .filter_map(|&j| self.segment_index(j))
+                .map(|i| [(i + n - 1) % n, i])
+                .collect();
+            let trace = |piece: &Piece, pair: [usize; 2]| -> Vec<Point> {
+                pair.iter()
+                    .flat_map(|&i| {
+                        let (from, segment) = piece.segment_of(i);
+                        samples(from, segment).into_iter().map(|(_, p)| p)
+                    })
+                    .collect()
+            };
+            let sharp: Vec<Vec<Point>> = beside.iter().map(|&pair| trace(self, pair)).collect();
             self.smooth_at(&joints);
-            let to = path_samples(&self.path());
-            opened.smoothed = path_samples(&sharp)
-                .into_iter()
-                .map(|p| {
-                    to.windows(2)
-                        .map(|w| distance_to_segment(p, w[0], w[1]))
-                        .fold(f64::INFINITY, f64::min)
-                })
-                .fold(0.0, f64::max);
+            for (pair, sharp) in beside.into_iter().zip(sharp) {
+                let smooth = trace(self, pair);
+                for p in sharp {
+                    opened.smoothed = opened.smoothed.max(distance_to_polyline(p, &smooth));
+                }
+            }
         }
         self.prune_allowance();
         self.check_opened()?;
@@ -688,8 +678,14 @@ impl Piece {
 
     /// `count` even cut lines through the piece: up and down (or across it when `across`), each
     /// from the closed end (the top or the left; the other one when `flip`) to the open end.
-    /// A line that would meet a dart or a pleat is moved beside it.
-    pub fn even_lines(&self, count: u32, across: bool, flip: bool) -> Vec<[Point; 2]> {
+    /// A line that would meet a dart, a pleat or an edge is moved beside it; one with no place is
+    /// left out. Each line comes with its number, from 0.
+    pub(crate) fn even_lines(
+        &self,
+        count: u32,
+        across: bool,
+        flip: bool,
+    ) -> Vec<(usize, [Point; 2])> {
         let count = count.min(MAX_SLASHES as u32);
         let swap = |p: Point| if across { Point::new(p.y, p.x) } else { p };
         let polygon: Vec<Point> = self.outline_polygon().into_iter().map(swap).collect();
@@ -710,6 +706,7 @@ impl Piece {
             })
             .collect();
         let n = polygon.len();
+        let mut placed: Vec<f64> = Vec::new();
         (1..=count)
             .filter_map(|k| {
                 let even = low + (high - low) * f64::from(k) / f64::from(count + 1);
@@ -728,19 +725,23 @@ impl Piece {
                 };
                 // The even place, or the first one beside it that is clear of the darts and of
                 // the corners.
-                let ends = (0..40)
+                let (x, ends) = (0..40)
                     .map(|i| even + f64::from((i + 1) / 2) * if i % 2 == 0 { 3.0 } else { -3.0 })
                     .filter(|&x| taken.iter().all(|t| x < t[0] || x > t[1]))
-                    .filter_map(ends)
-                    .find(|ends| {
+                    .filter(|&x| placed.iter().all(|&o| (x - o).abs() >= BESIDE_A_DART))
+                    .filter_map(|x| Some((x, ends(x)?)))
+                    .find(|(_, ends)| {
                         let clear = |p: &Point| {
                             self.outline
                                 .iter()
                                 .all(|s| self.points[&s.start].distance(*p) >= BESIDE_A_DART)
                         };
                         ends.iter().all(clear)
+                            && self.check_cut_line(&straight(ends[0], ends[1])).is_ok()
                     })?;
-                Some(if flip { [ends[1], ends[0]] } else { ends })
+                placed.push(x);
+                let ends = if flip { [ends[1], ends[0]] } else { ends };
+                Some((k as usize - 1, ends))
             })
             .collect()
     }
@@ -769,8 +770,7 @@ impl Piece {
         }
         self.points.insert(tip, apex);
         self.points.insert(end, self.points[&at]);
-        let before = self.clone();
-        self.carry_segment(&before, at, end);
+        self.carry_segment(self.segment_allowance(at), at, end);
         let dart = super::Dart::new(ids.dart(), [at, tip, end]);
         self.darts.push(dart);
         Ok(dart)
@@ -791,22 +791,9 @@ impl Piece {
         piece.points.retain(|p, _| {
             own.contains(p) || (piece.internal_lines.iter()).any(|l| l.points().contains(p))
         });
-        piece.allowance.retain(|s| own.contains(&s));
-        piece.notches.retain(|n| own.contains(&n.segment()));
-        piece
-            .darts
-            .retain(|d| d.points().iter().all(|p| own.contains(p)));
-        piece
-            .pleats
-            .retain(|p| p.points().iter().all(|p| own.contains(p)));
+        piece.keep_only(&|p| own.contains(&p));
         piece.fold = self.fold.filter(|f| own.contains(f));
-        // A grainline drawn outside the part goes back to its middle.
-        if let Some(placement) = piece.grainline.placement()
-            && !piece.path().contains(placement.center, 0.1)
-        {
-            let angle = piece.grainline.angle();
-            piece.grainline.set(angle, None);
-        }
+        piece.keep_grain_within(&piece.path());
         piece
     }
 

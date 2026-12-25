@@ -172,7 +172,7 @@ pub(crate) fn path_samples(path: &Path) -> Vec<Point> {
 }
 
 /// Where the chord `a → b` meets `c → d`: the fraction of each, or `None`.
-fn crossing(a: Point, b: Point, c: Point, d: Point) -> Option<(f64, f64)> {
+pub(crate) fn crossing(a: Point, b: Point, c: Point, d: Point) -> Option<(f64, f64)> {
     let (r, s) = (
         Point::new(b.x - a.x, b.y - a.y),
         Point::new(d.x - c.x, d.y - c.y),
@@ -188,7 +188,7 @@ fn crossing(a: Point, b: Point, c: Point, d: Point) -> Option<(f64, f64)> {
     (inside(t) && inside(u)).then_some((t.clamp(0.0, 1.0), u.clamp(0.0, 1.0)))
 }
 
-fn distance_to_polyline(p: Point, line: &[Point]) -> f64 {
+pub(crate) fn distance_to_polyline(p: Point, line: &[Point]) -> f64 {
     line.windows(2)
         .map(|w| distance_to_segment(p, w[0], w[1]))
         .fold(f64::INFINITY, f64::min)
@@ -312,7 +312,7 @@ impl Piece {
     }
 
     /// The outline point at an end of the cut line, made if there is none near.
-    fn cut_end(
+    pub(crate) fn cut_end(
         &mut self,
         at: Point,
         fold: &mut BTreeSet<PointId>,
@@ -366,7 +366,7 @@ impl Piece {
     }
 
     /// The line stays inside the piece between its ends, and does not cross itself.
-    fn check_cut_line(&self, path: &Path) -> Result<(), CommandError> {
+    pub(crate) fn check_cut_line(&self, path: &Path) -> Result<(), CommandError> {
         let line = path_samples(path);
         let outline = path_samples(&self.path());
         let polygon = self.outline_polygon();
@@ -620,6 +620,27 @@ impl Chain {
     }
 }
 
+impl Piece {
+    /// Keeps the widths of allowance, the notches, the darts and the pleats that are on the
+    /// outline points that `own` takes: for a part of a piece.
+    pub(crate) fn keep_only(&mut self, own: &dyn Fn(PointId) -> bool) {
+        self.allowance.retain(own);
+        self.notches.retain(|n| own(n.segment()));
+        self.darts.retain(|d| d.points().iter().all(|&p| own(p)));
+        self.pleats.retain(|p| p.points().iter().all(|&p| own(p)));
+    }
+
+    /// A grainline drawn outside `path` goes back to the middle of the piece.
+    pub(crate) fn keep_grain_within(&mut self, path: &Path) {
+        if let Some(placement) = self.grainline.placement()
+            && !path.contains(placement.center, 0.1)
+        {
+            let angle = self.grainline.angle();
+            self.grainline.set(angle, None);
+        }
+    }
+}
+
 /// One side of a cut: its part of the outline, and the line.
 struct Side {
     /// The old outline segments of this side (by start point).
@@ -717,14 +738,11 @@ impl Side {
                 curve: curve_of(at, segment),
             });
         }
-        piece.allowance.retain(|s| self.own.contains(&s));
+        piece.keep_only(&|p| self.own.contains(&p));
         piece.allowance.rekey(|s| self.id(s));
-        piece.notches.retain(|n| self.own.contains(&n.segment()));
         for notch in &mut piece.notches {
             notch.put(self.id(notch.segment()), notch.fraction());
         }
-        piece.darts.retain(|d| self.own.contains(&d.start()));
-        piece.pleats.retain(|p| self.own.contains(&p.points()[0]));
         piece.fold = fold;
         piece.internal_lines = Vec::new();
         for chain in lines {
@@ -753,13 +771,7 @@ impl Side {
                 .internal_lines
                 .push(InternalLine::new(line_id, points, chain.curves).folding_as(&chain.line));
         }
-        // A grainline drawn outside the part goes back to its middle.
-        if let Some(placement) = piece.grainline.placement()
-            && !path.contains(placement.center, 0.1)
-        {
-            let angle = piece.grainline.angle();
-            piece.grainline.set(angle, None);
-        }
+        piece.keep_grain_within(path);
         // The middle of the line by its length.
         let lengths: Vec<f64> = line.iter().map(|&(at, s)| s.length(at)).collect();
         let mut rest = lengths.iter().sum::<f64>() / 2.0;

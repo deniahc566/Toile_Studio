@@ -126,7 +126,7 @@ struct StrokeOut {
     @location(4) @interpolate(flat) color: vec4<f32>,
     // Half the line width in device px, at least half a pixel.
     @location(5) @interpolate(flat) half_width: f32,
-    // 1 for a square marker, 2 for a round marker, 3 for an arrow head, 0 for a line.
+    // 1 for a square marker, 2 for a round marker, 3 for an arrow head, 4 for a fill, 0 for a line.
     @location(6) @interpolate(flat) marker: u32,
     // How far the line is moved (flag 16), device px.
     @location(7) @interpolate(flat) shift: vec2<f32>,
@@ -174,6 +174,16 @@ fn stroke_vs(@builtin(vertex_index) corner: u32, segment: SegmentIn) -> StrokeOu
     let along = select(-reach, length + reach, corner >= 2u);
     let across = select(-reach, reach, (corner & 1u) == 1u);
 
+    if (segment.flags & 64u) != 0u {
+        // A filled triangle (the fourth corner of the strip is the third again).
+        var corners = array<vec2<f32>, 4>(segment.start, segment.end, segment.before, segment.before);
+        var fill: StrokeOut;
+        fill.position = to_clip(to_pixels(corners[corner]));
+        fill.color = style.color;
+        fill.marker = 4u;
+        return fill;
+    }
+
     var out: StrokeOut;
     out.position = to_clip(start + shift + along_dir * along + across_dir * across);
     out.start = start;
@@ -214,6 +224,9 @@ fn arrow_coverage(p: vec2<f32>, start: vec2<f32>, end: vec2<f32>, half_width: f3
 @fragment
 fn stroke_fs(in: StrokeOut) -> @location(0) vec4<f32> {
     let p = in.position.xy;
+    if in.marker == 4u {
+        return in.color;
+    }
     if in.marker == 3u {
         let coverage = arrow_coverage(p, in.start, in.end, in.half_width);
         if coverage <= 0.0 {

@@ -139,6 +139,8 @@ pub enum CommandError {
     LineInTheWay,
     /// A new place for a dart that is on a dart, a pleat or the fold.
     DartPlace,
+    /// The part of a dart to move leaves a dart of less than 1 mm.
+    DartShare,
     /// Cut lines that cross, too many of them, or none.
     SlashLines,
     /// A cut line that ends on the fold of a folded piece.
@@ -256,6 +258,7 @@ pub const KEYS: &[&str] = &[
     "error.patternOverlaps",
     "error.lineInTheWay",
     "error.dartPlace",
+    "error.dartShare",
     "error.slashLines",
     "error.slashNumbers",
     "error.slashFold",
@@ -405,6 +408,7 @@ impl CommandError {
             Self::PatternOverlaps => Message::new("error.patternOverlaps"),
             Self::LineInTheWay => Message::new("error.lineInTheWay"),
             Self::DartPlace => Message::new("error.dartPlace"),
+            Self::DartShare => Message::new("error.dartShare"),
             Self::SlashLines => Message::new("error.slashLines"),
             Self::SlashNumbers => Message::new("error.slashNumbers"),
             Self::SlashFold => Message::new("error.slashFold"),

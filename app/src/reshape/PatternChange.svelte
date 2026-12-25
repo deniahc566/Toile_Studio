@@ -30,6 +30,8 @@ the engine would make. Each place also has a number field. Apply is one command:
   /** One amount for each line; empty: `amount` for all. */
   let each = $state<number[]>([]);
   let smooth = $state(true);
+  /** How near the outline a finger must be for its drag to move a place, CSS px. */
+  const GRAB = 24;
   /** The last press gave the end that a drag moves. */
   let dragged = 0;
 
@@ -41,39 +43,61 @@ the engine would make. Each place also has a number field. Apply is one command:
   const command = $derived.by((): Command | null => {
     if (!open) return null;
     const id = open.piece;
+    // The places along the outline are on other points after an edit or an undo.
+    void editor.pieces;
     if (open.kind === 'dart') {
       return at === null ? null : { type: 'moveDart', piece: id, dart: open.dart, at, share: share / 100 };
     }
-    if (open.kind === 'princess') return at === null ? null : { type: 'princessSeam', piece: id, at };
+    if (open.kind === 'princess') {
+      const name = editor.pieces.find((p) => p.id === id)?.name ?? '';
+      return at === null ? null : { type: 'princessSeam', piece: id, at, sideName: t('change.sideName', { name }) };
+    }
     if (lineCount === 0) return null;
-    const points: [Point, Point][] = [];
+    const points: Point[] = [];
     if (lines === 'drawn') {
       for (let i = 0; i < lineCount; i++) {
         const [from, to] = [view.pointAlong(id, ends[2 * i]), view.pointAlong(id, ends[2 * i + 1])];
-        if (from && to) points.push([from, to]);
+        if (from && to) points.push(from, to);
       }
     }
     const amounts = each.length ? Array.from({ length: lineCount }, (_, i) => each[i] ?? amount) : [amount];
     return { type: 'slashSpread', piece: id, lines: points, count, across, flip, amounts, parallel: spread === 'distance', smooth };
   });
 
-  /** The canvas draws the preview; also again after a change of the project (an undo). */
-  const preview = $derived.by((): { info: PreviewInfo | null; error: string | null } => {
-    void editor.pieces;
-    try {
-      return { info: view.preview(command), error: null };
-    } catch (error) {
-      return { info: null, error: errorText(error, 'change.failed') };
-    }
+  /** What the canvas draws: the last command that was sent to it. */
+  let preview = $state.raw<{ command: Command | null; info: PreviewInfo | null; error: string | null }>({
+    command: null,
+    info: null,
+    error: null,
   });
-  $effect(() => void preview);
+  let frame = 0;
+
+  /** One preview for each frame at most: a drag gives more places than the engine can follow. */
+  function show(): void {
+    frame = 0;
+    const next = command;
+    try {
+      preview = { command: next, info: view.preview(next), error: null };
+    } catch (error) {
+      preview = { command: next, info: null, error: errorText(error, 'change.failed') };
+    }
+  }
+
+  // Also after a change of the project (an undo): the command is made again.
+  $effect(() => {
+    void command;
+    frame ||= requestAnimationFrame(show);
+  });
+  $effect(() => () => cancelAnimationFrame(frame));
 
   $effect(() => {
     if (!open) return;
     const tools = view.tools;
     tools.picker = pick;
+    tools.pickerGrabs = grabs;
     return () => {
       tools.picker = null;
+      tools.pickerGrabs = null;
       view.preview(null);
     };
   });
@@ -81,6 +105,11 @@ the engine would make. Each place also has a number field. Apply is one command:
   $effect(() => {
     if (open && !editor.pieces.some((p) => p.id === open?.piece)) close();
   });
+
+  function grabs(p: ToolPointer): boolean {
+    if (!open || (open.kind === 'slash' && lines !== 'drawn')) return false;
+    return (view.pick(open.piece, p.x, p.y)?.distance ?? Infinity) <= GRAB;
+  }
 
   function pick(p: ToolPointer, drag: boolean): void {
     if (!open) return;

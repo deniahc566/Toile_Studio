@@ -509,11 +509,13 @@ export function patternPointerSink(
   longPress: (p: ToolPointer) => void,
   readOnly: () => boolean = () => false,
 ): PointerSink<ToolPointer> {
+  // What a drag of one finger edits with: the preview of a pattern change, else the Select tool.
+  const editor = () => (tools.picker ? tools.pickDrag : tools.selectTool);
   return {
     dragEdits: (p) => {
       if (readOnly()) return false;
       let edits = false;
-      guard(() => (edits = tools.selectTool?.dragEditsAt(p) ?? false));
+      guard(() => (edits = editor()?.dragEditsAt(p) ?? false));
       return edits;
     },
     down: (p, route) => {
@@ -521,7 +523,7 @@ export function patternPointerSink(
       // A read-only pattern: the pointer pans, no tool gets it.
       if (readOnly()) return navigation.pointerDown(p);
       if (route === 'edit') {
-        guard(() => tools.selectTool?.pointerDown(p));
+        guard(() => editor()?.pointerDown(p));
         return true;
       }
       if (navigation.pointerDown(p)) {
@@ -533,17 +535,17 @@ export function patternPointerSink(
       return taken;
     },
     move: (p, route) => {
-      if (route === 'edit') return guard(() => void tools.selectTool?.pointerMove(p));
+      if (route === 'edit') return guard(() => void editor()?.pointerMove(p));
       const panned = navigation.pointerMove(p);
       if (route === 'tools' && !readOnly()) guard(() => tools.pointerMove(p, panned || navigation.active));
     },
     up: (p, route) => {
-      if (route === 'edit') return guard(() => tools.selectTool?.pointerUp(p));
+      if (route === 'edit') return guard(() => editor()?.pointerUp(p));
       navigation.pointerUp(p);
       if (route === 'tools' && !readOnly()) guard(() => tools.pointerUp(p));
     },
     cancel: (p, route) => {
-      if (route === 'edit') return guard(() => tools.selectTool?.pointerCancel(p));
+      if (route === 'edit') return guard(() => editor()?.pointerCancel(p));
       navigation.pointerUp(p);
       if (route === 'tools') tools.pointerCancel(p);
     },

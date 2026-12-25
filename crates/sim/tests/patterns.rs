@@ -166,7 +166,11 @@ fn the_shift_dress_drapes_the_same_with_a_princess_seam() {
     let mut after = shift_dress();
     let (id, at) = shoulder(&after);
     after
-        .apply(Command::PrincessSeam { piece: id, at })
+        .apply(Command::PrincessSeam {
+            piece: id,
+            at,
+            side_name: None,
+        })
         .unwrap();
     let (first, _) = drape(&before, "shift dress");
     let (second, gap) = drape(&after, "princess seam");

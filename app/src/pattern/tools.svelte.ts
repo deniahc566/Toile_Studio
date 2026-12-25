@@ -154,8 +154,23 @@ export class Tools {
   onchange: () => void = () => {};
   /** A panel that asks for places on the pattern (v2 ticket 29): a press, a drag and a tap go to it, not to the tool. */
   picker: ((p: ToolPointer, drag: boolean) => void) | null = null;
+  /** Whether a drag of one finger from `p` goes to `picker`, not to the view. */
+  pickerGrabs: ((p: ToolPointer) => boolean) | null = null;
   /** The pointer whose drag goes to `picker`. */
   #picking: number | null = null;
+  /** `picker` as a tool for a drag that the pointer policy gives to the tools (also of a finger). */
+  readonly pickDrag = {
+    dragEditsAt: (p: ToolPointer): boolean => this.pickerGrabs?.(p) ?? false,
+    pointerDown: (p: ToolPointer): void => {
+      this.#picking = p.pointerId;
+      this.picker?.(p, false);
+    },
+    pointerMove: (p: ToolPointer): void => {
+      if (this.#picking === p.pointerId) this.picker?.(p, true);
+    },
+    pointerUp: (_p: ToolPointer): void => void (this.#picking = null),
+    pointerCancel: (_p: Pick<ToolPointer, 'pointerId'>): void => void (this.#picking = null),
+  };
   /** The Sew tool (ticket 10, sew-tool.svelte.ts), if the app can sew. */
   sew: SewTool | null = $state.raw(null);
   /** The draft of the active tool, or null for a tool without one (Select, Notch, Grainline). */

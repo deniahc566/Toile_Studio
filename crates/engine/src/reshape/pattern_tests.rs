@@ -199,7 +199,7 @@ fn slash(
 ) -> Command {
     Command::SlashSpread {
         piece,
-        lines: lines.to_vec(),
+        lines: lines.concat(),
         count: 0,
         across: false,
         flip: false,
@@ -375,7 +375,11 @@ fn princess(engine: &mut Engine, name: &str, to: Point) -> Result<(), CommandErr
     let id = piece(engine, name).id();
     let at = along(engine, id, to);
     engine
-        .apply(Command::PrincessSeam { piece: id, at })
+        .apply(Command::PrincessSeam {
+            piece: id,
+            at,
+            side_name: None,
+        })
         .map(|_| ())
 }
 
@@ -541,13 +545,21 @@ fn any_dart_move_slash_and_princess_seam_of_a_template_saves_and_opens() {
                         share: if i % 3 == 0 { 0.5 } else { 1.0 },
                     });
                 }
-                commands.push(Command::PrincessSeam { piece: id, at });
+                commands.push(Command::PrincessSeam {
+                    piece: id,
+                    at,
+                    side_name: None,
+                });
             }
             // The fronts have their shoulder and armhole near the start of the outline.
             if darts.len() == 2 {
                 for i in 0..2 * places {
                     let at = length * 0.3 * f64::from(i) / f64::from(2 * places);
-                    commands.push(Command::PrincessSeam { piece: id, at });
+                    commands.push(Command::PrincessSeam {
+                        piece: id,
+                        at,
+                        side_name: None,
+                    });
                 }
             }
             for &count in counts {
@@ -594,4 +606,386 @@ fn any_dart_move_slash_and_princess_seam_of_a_template_saves_and_opens() {
     }
     println!("done: {done:?}, refused: {refused:#?}");
     assert!(done["dart"] > 30 && done["slash"] > 100 && done["princess"] > 5);
+}
+
+// Faults that a review found.
+
+/// Where the point `q` of a piece is on the avatar, from its placement (not turned, not flipped).
+fn on_body(piece: &Piece, q: Point) -> Point {
+    let placement = piece.placement().expect("a placed piece");
+    assert!(placement.rotation == 0.0 && !placement.flip);
+    let center = piece.center();
+    Point::new(
+        placement.shift.x + q.x - center.x,
+        placement.shift.y - (q.y - center.y),
+    )
+}
+
+#[test]
+fn a_princess_seam_leaves_the_pieces_where_they_were_on_the_avatar() {
+    let mut engine = template("shift-dress");
+    let front = piece(&engine, "front").clone();
+    let point = |i: usize| front.point(front.outline()[i].start).unwrap();
+    // The last outline point is the neck at the center front: nothing moves it.
+    let fixed = point(front.outline().len() - 1);
+    let was = on_body(&front, fixed);
+    princess(&mut engine, "front", point(0).lerp(point(1), 0.5)).unwrap();
+    let now = on_body(piece(&engine, "front"), fixed);
+    assert!(was.distance(now) < 0.01, "{was:?} {now:?}");
+}
+
+#[test]
+fn a_princess_seam_keeps_the_avatar_place_when_the_dart_move_changes_the_middle() {
+    let mut engine = new_engine();
+    let id = rect(&mut engine, 200.0, 400.0);
+    dart_on(&mut engine, id, 1, 150.0, 30.0, 80.0);
+    dart_on(&mut engine, id, 5, 80.0, 30.0, 200.0);
+    engine
+        .apply(Command::PlacePieces {
+            pieces: vec![id],
+            point: Some("torso-front".into()),
+        })
+        .unwrap();
+    // The top left corner: it does not move.
+    let fixed = p(0.0, 0.0);
+    let was = on_body(engine.piece(id).unwrap(), fixed);
+    let at = along(&engine, id, p(100.0, 0.0));
+    engine
+        .apply(Command::PrincessSeam {
+            piece: id,
+            at,
+            side_name: None,
+        })
+        .unwrap();
+    let now = on_body(engine.piece(id).unwrap(), fixed);
+    assert!(was.distance(now) < 0.01, "{was:?} {now:?}");
+}
+
+fn dart_on(engine: &mut Engine, id: PieceId, edge: usize, position: f64, width: f64, length: f64) {
+    let segment = engine.piece(id).unwrap().outline()[edge].start;
+    engine
+        .apply(Command::AddDart {
+            segment,
+            position,
+            width,
+            length,
+            angle: 0.0,
+        })
+        .unwrap();
+}
+
+fn rect(engine: &mut Engine, width: f64, height: f64) -> PieceId {
+    add(
+        engine,
+        &[p(0.0, 0.0), p(width, 0.0), p(width, height), p(0.0, height)],
+    )
+}
+
+fn span(piece: PieceId, engine: &Engine, from: usize, to: usize) -> crate::seam::EdgeSpan {
+    let outline = engine.piece(piece).unwrap().outline();
+    crate::seam::EdgeSpan::new(piece, outline[from].start, outline[to].start)
+}
+
+#[test]
+fn a_princess_seam_keeps_a_seam_that_sews_the_piece_to_itself() {
+    let mut engine = new_engine();
+    let id = rect(&mut engine, 200.0, 400.0);
+    // The top edge is sewn to the left edge: a seam over the start of the princess seam gets a
+    // new point on the other edge of the same piece.
+    let a = span(id, &engine, 0, 1);
+    let b = span(id, &engine, 3, 0);
+    engine.apply(Command::AddSeam { a, b }).unwrap();
+    dart_on(&mut engine, id, 1, 150.0, 30.0, 80.0);
+    // The bottom edge, after the dart's three new segments.
+    dart_on(&mut engine, id, 5, 80.0, 30.0, 200.0);
+    let at = along(&engine, id, p(100.0, 0.0));
+    engine
+        .apply(Command::PrincessSeam {
+            piece: id,
+            at,
+            side_name: None,
+        })
+        .unwrap();
+    let snapshot = engine.snapshot();
+    let seams = &snapshot.project.as_ref().unwrap().seams;
+    // Two parts of the old seam and the new seam.
+    assert_eq!(seams.len(), 3, "{seams:?}");
+    assert_reopens(&engine);
+}
+
+#[test]
+fn a_tap_on_the_mirrored_half_is_the_same_place() {
+    let mut engine = template("shift-dress");
+    let front = piece(&engine, "front");
+    let [n, s] = [0, 1].map(|i| front.point(front.outline()[i].start).unwrap());
+    let shoulder = n.lerp(s, 0.5);
+    let (a, b) = front.fold_line().unwrap();
+    assert!((a.x - b.x).abs() < 1e-9, "the fold is upright");
+    let image = p(2.0 * a.x - shoulder.x, shoulder.y);
+    let (real, mirrored) = (
+        front.outline_distance(shoulder),
+        front.outline_distance(image),
+    );
+    assert!((real - mirrored).abs() < 0.01, "{real} {mirrored}");
+
+    // And for the ends of a cut line.
+    let id = piece(&engine, "skirtFront").id();
+    let skirt = piece(&engine, "skirtFront");
+    let (a, _) = skirt.fold_line().unwrap();
+    let ends = skirt.even_lines(1, false, false)[0].1;
+    let mirrored = ends.map(|q| p(2.0 * a.x - q.x, q.y));
+    let mut cut = |line: [Point; 2]| {
+        engine
+            .apply(slash(id, &[line], 8.0, false, true))
+            .map(|_| piece(&engine, "skirtFront").clone())
+            .inspect(|_| {
+                engine.apply(Command::Undo).unwrap();
+            })
+    };
+    let (real, mirrored) = (cut(ends).unwrap(), cut(mirrored).unwrap());
+    assert!((area(&real) - area(&mirrored)).abs() < 0.1);
+}
+
+#[test]
+fn a_cut_line_through_a_dart_is_refused() {
+    let mut engine = new_engine();
+    let id = rect(&mut engine, 200.0, 400.0);
+    // A dart of 10 mm: its mouth is between two places where the line could be tested.
+    dart_on(&mut engine, id, 1, 210.0, 10.0, 80.0);
+    let revision = engine.revision();
+    let err = engine
+        .apply(slash(
+            id,
+            &[[p(150.0, 0.0), p(150.0, 400.0)]],
+            8.0,
+            false,
+            true,
+        ))
+        .unwrap_err();
+    assert_eq!(err, CommandError::CutLeavesPiece);
+    assert_eq!(engine.revision(), revision);
+}
+
+fn set_grain(engine: &mut Engine, id: PieceId, center: Point) {
+    engine
+        .apply(Command::SetGrainline {
+            piece: id,
+            angle: 0.0,
+            placement: Some(crate::piece::GrainPlacement {
+                center,
+                length: 40.0,
+            }),
+        })
+        .unwrap();
+}
+
+#[test]
+fn the_part_with_the_grainline_stays_when_a_dart_moves_or_a_piece_is_spread() {
+    let mut engine = new_engine();
+    let id = rect(&mut engine, 200.0, 400.0);
+    dart_on(&mut engine, id, 1, 150.0, 30.0, 80.0);
+    // The grainline is in the small part, between the dart and the top edge.
+    set_grain(&mut engine, id, p(170.0, 60.0));
+    let dart = engine.piece(id).unwrap().darts()[0].id();
+    let corner = engine.piece(id).unwrap().outline()[1].start;
+    move_dart(&mut engine, id, dart, p(100.0, 0.0), 1.0);
+    let now = engine.piece(id).unwrap().point(corner).unwrap();
+    assert_eq!(now, p(200.0, 0.0), "the part with the grain stays");
+    engine.apply(Command::Undo).unwrap();
+
+    let mut engine = new_engine();
+    let id = rect(&mut engine, 200.0, 400.0);
+    set_grain(&mut engine, id, p(180.0, 200.0));
+    let corner = engine.piece(id).unwrap().outline()[1].start;
+    engine
+        .apply(slash(
+            id,
+            &[[p(150.0, 0.0), p(150.0, 400.0)]],
+            10.0,
+            false,
+            false,
+        ))
+        .unwrap();
+    let now = engine.piece(id).unwrap().point(corner).unwrap();
+    assert_eq!(now, p(200.0, 0.0), "the part with the grain stays");
+}
+
+#[test]
+fn each_even_line_is_a_line_of_its_own() {
+    let mut engine = new_engine();
+    let id = rect(&mut engine, 100.0, 300.0);
+    dart_on(&mut engine, id, 0, 50.0, 20.0, 80.0);
+    let lines = engine.piece(id).unwrap().even_lines(3, false, false);
+    for (i, (_, a)) in lines.iter().enumerate() {
+        for (_, b) in &lines[..i] {
+            assert!((a[0].x - b[0].x).abs() >= 10.0, "{lines:?}");
+        }
+    }
+    // One amount for each line, also when a line has no place.
+    engine
+        .apply(Command::SlashSpread {
+            piece: id,
+            lines: Vec::new(),
+            count: 3,
+            across: false,
+            flip: false,
+            amounts: vec![3.0, 4.0, 5.0],
+            parallel: false,
+            smooth: false,
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_part_of_a_dart_must_leave_a_dart() {
+    let (mut engine, id, dart) = darted();
+    let at = along(&engine, id, p(100.0, 400.0));
+    let revision = engine.revision();
+    for share in [0.99, 0.01] {
+        let result = engine.apply(Command::MoveDart {
+            piece: id,
+            dart,
+            at,
+            share,
+        });
+        assert_eq!(result.unwrap_err(), CommandError::DartShare, "{share}");
+    }
+    assert_eq!(engine.revision(), revision);
+}
+
+#[test]
+fn a_dart_moves_to_the_edge_between_two_darts_but_not_into_its_own_mouth() {
+    let (mut engine, id, dart) = darted();
+    // Two darts on the top edge and the one on the right side.
+    dart_on(&mut engine, id, 0, 40.0, 20.0, 60.0);
+    dart_on(&mut engine, id, 3, 50.0, 20.0, 60.0);
+    let [s, ..] = engine.piece(id).unwrap().dart(dart).unwrap().points();
+    let mouth = engine.piece(id).unwrap().point(s).unwrap();
+    let at = along(&engine, id, p(mouth.x, mouth.y - 3.0));
+    let result = engine.apply(Command::MoveDart {
+        piece: id,
+        dart,
+        at,
+        share: 1.0,
+    });
+    assert_eq!(result.unwrap_err(), CommandError::DartPlace);
+    // Between the two darts of the top edge (x 50 to 90).
+    move_dart(&mut engine, id, dart, p(70.0, 0.0), 1.0);
+    assert_reopens(&engine);
+}
+
+#[test]
+fn a_dart_moves_to_neither_end_of_the_fold() {
+    let mut engine = template("shift-dress");
+    let front = piece(&engine, "front");
+    let (id, dart) = (front.id(), front.darts()[0].id());
+    let (a, b) = front.fold_line().unwrap();
+    for end in [a, b] {
+        let at = along(&engine, id, end);
+        let result = engine.apply(Command::MoveDart {
+            piece: id,
+            dart,
+            at,
+            share: 1.0,
+        });
+        assert_eq!(result.map(|_| ()), Err(CommandError::DartPlace), "{end:?}");
+    }
+}
+
+#[test]
+fn darts_in_one_line_make_a_princess_seam() {
+    // The start away from the top dart, and on it.
+    for x in [30.0, 100.0] {
+        let mut engine = new_engine();
+        let id = rect(&mut engine, 200.0, 400.0);
+        dart_on(&mut engine, id, 0, 100.0, 30.0, 100.0);
+        // The bottom edge, after the dart's three new segments.
+        dart_on(&mut engine, id, 5, 100.0, 30.0, 150.0);
+        let at = along(&engine, id, p(x, 0.0));
+        engine
+            .apply(Command::PrincessSeam {
+                piece: id,
+                at,
+                side_name: None,
+            })
+            .unwrap_or_else(|e| panic!("{x}: {e:?}"));
+        assert_eq!(engine.pieces().count(), 2);
+        assert!(engine.pieces().all(|p| p.darts().is_empty()));
+        assert_reopens(&engine);
+    }
+}
+
+#[test]
+fn the_app_names_the_side_parts_of_a_princess_seam() {
+    let mut engine = template("shift-dress");
+    let id = piece(&engine, "front").id();
+    let at = 46.0;
+    engine
+        .apply(Command::PrincessSeam {
+            piece: id,
+            at,
+            side_name: Some("front, side".into()),
+        })
+        .unwrap();
+    piece(&engine, "front, side");
+    piece(&engine, "front, side 2");
+}
+
+#[test]
+fn the_new_parts_of_a_pattern_change_and_of_a_cut_lie_on_no_other_piece() {
+    let clear = |engine: &Engine, new: &[PieceId]| {
+        for &id in new {
+            let a = engine.piece(id).unwrap().full_path().bounds();
+            for other in engine.pieces().filter(|p| p.id() != id) {
+                let b = other.full_path().bounds();
+                assert!(
+                    a.max.x <= b.min.x
+                        || b.max.x <= a.min.x
+                        || a.max.y <= b.min.y
+                        || b.max.y <= a.min.y,
+                    "{} on {}",
+                    engine.piece(id).unwrap().name(),
+                    other.name()
+                );
+            }
+        }
+    };
+    let added = |engine: &mut Engine, command: Command| {
+        let before: Vec<PieceId> = engine.pieces().map(Piece::id).collect();
+        engine.apply(command).unwrap();
+        (engine.pieces().map(Piece::id))
+            .filter(|id| !before.contains(id))
+            .collect::<Vec<_>>()
+    };
+    let mut engine = template("shift-dress");
+    let id = piece(&engine, "front").id();
+    let new = added(
+        &mut engine,
+        Command::PrincessSeam {
+            piece: id,
+            at: 46.0,
+            side_name: None,
+        },
+    );
+    clear(&engine, &new);
+    // A cut of ticket 28: the new part would lie on a piece beside the one that is cut.
+    let mut engine = new_engine();
+    let id = rect(&mut engine, 200.0, 200.0);
+    add(
+        &mut engine,
+        &[
+            p(215.0, 0.0),
+            p(300.0, 0.0),
+            p(300.0, 200.0),
+            p(215.0, 200.0),
+        ],
+    );
+    let new = added(
+        &mut engine,
+        Command::CutPiece {
+            piece: id,
+            points: vec![p(120.0, 0.0), p(120.0, 200.0)],
+        },
+    );
+    clear(&engine, &new);
 }

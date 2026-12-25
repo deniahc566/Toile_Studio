@@ -1466,6 +1466,7 @@ mod tests {
             CommandError::PatternOverlaps,
             CommandError::LineInTheWay,
             CommandError::DartPlace,
+            CommandError::DartShare,
             CommandError::SlashLines,
             CommandError::SlashNumbers,
             CommandError::SlashFold,

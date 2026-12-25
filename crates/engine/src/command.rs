@@ -438,13 +438,13 @@ pub enum Command {
         at: f64,
         share: f64,
     },
-    /// Open a piece along straight cut lines, each from its closed end to its open end. No
-    /// lines: `count` even lines, up and down (or `across`), closed at the top or left (the
+    /// Open a piece along straight cut lines, each from its closed end to its open end (two
+    /// points of `lines` for each). No lines: `count` even lines, up and down (or `across`), closed at the top or left (the
     /// other end when `flip`). `amounts` (one for all, or one for each line) are degrees about
     /// the closed end, or mm at both ends when `parallel`.
     SlashSpread {
         piece: PieceId,
-        lines: Vec<[Point; 2]>,
+        lines: Vec<Point>,
         count: u32,
         across: bool,
         flip: bool,
@@ -454,7 +454,13 @@ pub enum Command {
     },
     /// Make the darts of a front piece into a princess seam that starts on the shoulder or the
     /// armhole, `at` mm along the outline.
-    PrincessSeam { piece: PieceId, at: f64 },
+    PrincessSeam {
+        piece: PieceId,
+        at: f64,
+        /// The name of the side part, in the language of the app; else "Front 2".
+        #[serde(default, rename = "sideName")]
+        side_name: Option<String>,
+    },
     /// As `CutPiece`, along an inner line that goes from edge to edge (with its curves).
     CutAlongLine { line: InternalLineId },
     /// Join the two pieces of a seam into one.

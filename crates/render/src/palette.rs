@@ -57,9 +57,18 @@ pub enum StrokeStyle {
     HighlightLine = 26,
     /// A point of that step: a full `selection-line` square of [`HIGHLIGHT_POINT_SIZE`].
     HighlightPoint = 27,
+    // The preview of a pattern change (v2 ticket 29).
+    /// A cut line: `selection-line`, thin.
+    PreviewLine = 28,
+    /// A new outline: `selection-line`, as wide as the outline.
+    PreviewOutline = 29,
+    /// The light fill of a new piece: `selection-line` at [`PREVIEW_FILL_OPACITY`].
+    PreviewFill = 30,
+    /// Over an outline as it is now, which makes it pale: the canvas background, wide.
+    PreviewVeil = 31,
     // Seams (ticket 10): one style per color pair `seam-1` … `seam-8`, from 32. Ticket 08 uses
     // 13 to 16, ticket 11 uses 17, ticket 07 uses 18 (19 to 21 kept for it), ticket 09 uses 22
-    // to 25, v2 ticket 14 uses 26 and 27; 28 to 31 are free for other tickets.
+    // to 25, v2 ticket 14 uses 26 and 27, v2 ticket 29 uses 28 to 31.
     /// A seam band: [`SEAM_BAND_WIDTH`] px at [`SEAM_BAND_OPACITY`], drawn inside the edge (flag
     /// `SHIFT`). See [`SEAM_BANDS`].
     SeamBand1 = 32,
@@ -122,6 +131,10 @@ pub const HIGHLIGHT_POINT_SIZE: f32 = 11.0;
 pub const DRAFT_OPACITY: f32 = 0.6;
 /// The opacity of the seam allowance's cutting line (design system: outline at 60 %).
 pub const ALLOWANCE_OPACITY: f32 = 0.6;
+/// The opacity of the fill of a new piece in the preview of a pattern change.
+pub const PREVIEW_FILL_OPACITY: f32 = 0.12;
+/// How much of an outline as it is now the preview covers.
+pub const PREVIEW_VEIL_OPACITY: f32 = 0.6;
 /// The diameter of a curve handle, in CSS px.
 pub const CURVE_HANDLE_SIZE: f32 = 7.0;
 
@@ -167,6 +180,14 @@ macro_rules! palette {
             [r, g, b, a * DRAFT_OPACITY],
             stroke::DETAIL,
         );
+        let [r, g, b, a] = $theme::SELECTION_LINE;
+        set(StrokeStyle::PreviewLine, [r, g, b, a], stroke::DETAIL);
+        set(StrokeStyle::PreviewOutline, [r, g, b, a], stroke::OUTLINE);
+        let fill = [r, g, b, a * PREVIEW_FILL_OPACITY];
+        set(StrokeStyle::PreviewFill, fill, 1.0);
+        let [r, g, b, a] = $theme::CANVAS_BG;
+        let veil = [r, g, b, a * PREVIEW_VEIL_OPACITY];
+        set(StrokeStyle::PreviewVeil, veil, stroke::SELECTION + 2.0);
         set(StrokeStyle::Handle, outline, HANDLE_SIZE);
         set(
             StrokeStyle::HandleFill,

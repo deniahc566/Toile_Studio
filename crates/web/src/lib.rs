@@ -160,7 +160,7 @@ export interface Point {
 /** What a pattern change would do (v2 ticket 29): smoothing's largest move and the largest difference a seam gets, mm. */
 export interface PreviewInfo { smoothed: number; difference: number }
 /** A tap on the pattern: the place, mm, and the distance along the piece's outline to the place nearest to it. */
-export interface PickedPlace { x: number; y: number; at: number }
+export interface PickedPlace { x: number; y: number; at: number; distance: number }
 
 export type Command =
   /** Open an empty project named `name` (the default name in the language of the user, ticket 39). */
@@ -212,9 +212,9 @@ export type Command =
   /** Move a dart (v2 ticket 29): it turns about its apex and opens at `at` mm along the outline from the first point. `share` below 1 leaves the rest in the old dart. */
   | { type: "moveDart"; piece: PieceId; dart: DartId; at: number; share: number }
   /** Cut a piece along lines and spread it (no lines: `count` even ones, `across` the grain, `flip` which end stays closed). `amounts`: one for all lines or one each, degrees, or mm when `parallel`. */
-  | { type: "slashSpread"; piece: PieceId; lines: [Point, Point][]; count: number; across: boolean; flip: boolean; amounts: number[]; parallel: boolean; smooth: boolean }
+  | { type: "slashSpread"; piece: PieceId; lines: Point[]; count: number; across: boolean; flip: boolean; amounts: number[]; parallel: boolean; smooth: boolean }
   /** The darts of a front become a princess seam from `at` mm along the outline (shoulder or armhole) through the bust point; the piece is cut in two. */
-  | { type: "princessSeam"; piece: PieceId; at: number }
+  | { type: "princessSeam"; piece: PieceId; at: number; sideName?: string | null }
   /** Join the two pieces of a seam into one: the edges fit within 1 mm. */
   | { type: "joinSeam"; seam: SeamId }
   /** Copies of the pieces with their marks, to the right of all pieces. */
