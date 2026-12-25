@@ -37,5 +37,5 @@
 
 **Not done:** the Pleat tool's pleats (no pressed length field); the pressed length as an option; texts; flats and tech pack; file version (the pleat's `pressed` is saved only when not 0, and nothing offered can set it: raise the version when it is offered); denim, a soft fabric and the men's chart; crossings 0.
 
-**Pictures** (the app's renderer, M): `box.jpg` (pressed 15 cm), `box-sizes.jpg` (S, L, XL, each front and back), `box-to-hem.jpg`, `knife.jpg`.
+**Pictures** (the app's renderer, M): `box.jpg` (pressed 15 cm), `box-sizes.jpg` (S, L, XL, each front and back), `box-to-hem.jpg`, `knife.jpg`. All but `box.jpg` were taken before the shade along fold lines was taken out, so their fold lines are a little darker.
 
