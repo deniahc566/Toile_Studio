@@ -39,6 +39,7 @@ mod image;
 mod interfacing;
 mod layer;
 pub mod line_draft;
+mod lining;
 mod mannequin;
 mod marks;
 pub mod measure;
@@ -94,6 +95,7 @@ pub use image::{
 };
 pub use interfacing::{Added, MAX_STRIP_WIDTH, MIN_STRIP_WIDTH, Strip, Weight};
 pub use layer::MAX_LAYER;
+pub use lining::{DEFAULT_SHORTER, LINING_FABRIC, LINING_SUFFIX, Lining, MAX_SHORTER, MIN_SHORTER};
 pub use mannequin::check_mannequin;
 pub use marks::{NotchHit, OutlineHit, RunHit};
 pub use measure::{
@@ -1454,6 +1456,8 @@ mod tests {
             CommandError::SeamOnDart,
             CommandError::LayerNotValid,
             CommandError::InterfacingWidthNotValid,
+            CommandError::LiningNotOffered,
+            CommandError::LiningNotValid,
             CommandError::DesignNotFound(DesignId(1)),
             CommandError::BodyNotFound("Lan".into()),
             CommandError::TemplateNotFound("coat".into()),

@@ -62,6 +62,8 @@ export interface DesignSnapshot {
   look: ColorwaySnapshot['pieces'];
   pieces: PieceId[];
   seams: SeamId[];
+  /** The lining (v2 ticket 27): absent if the design takes none. `shorter`: how much above the hem, mm; null: no lining. */
+  lining?: { shorter: number | null };
 }
 
 /** An attach point of a design (v2 ticket 05): where details go. The kind is "neckline" or "armhole" for the T-shirt. */

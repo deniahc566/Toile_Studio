@@ -180,6 +180,10 @@ pub enum CommandError {
     SizeNotFound(String),
     /// The design's pieces do not follow its recipe any more.
     DesignDetached,
+    /// The design has no piece that takes a lining.
+    LiningNotOffered,
+    /// The lining's hem is out of range.
+    LiningNotValid,
     /// The template has no such option, or does not take the value.
     DesignOptionNotValid(String),
     /// No built-in detail has this id, or the template cannot take it (v2 ticket 05).
@@ -251,6 +255,8 @@ pub const KEYS: &[&str] = &[
     "error.mannequinNotValid",
     "error.layerNotValid",
     "error.interfacingWidthNotValid",
+    "error.liningNotOffered",
+    "error.liningNotValid",
     "error.dartNotFound",
     "error.pleatNotFound",
     "error.notStraight",
@@ -476,6 +482,10 @@ impl CommandError {
                 Message::new("error.sizeNotFound").text("size", size.clone())
             }
             Self::DesignDetached => Message::new("error.designDetached"),
+            Self::LiningNotOffered => Message::new("error.liningNotOffered"),
+            Self::LiningNotValid => Message::new("error.liningNotValid")
+                .number("min", crate::lining::MIN_SHORTER)
+                .number("max", crate::lining::MAX_SHORTER),
             Self::DesignOptionNotValid(option) => {
                 Message::new("error.designOptionNotValid").text("option", option.clone())
             }

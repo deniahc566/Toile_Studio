@@ -453,6 +453,8 @@ pub struct PieceDef {
     pub interfacing: Option<crate::interfacing::Weight>,
     /// Interfaced strips: edge index, width (cm) and weight.
     pub strips: Vec<(usize, Quantity, crate::interfacing::Weight)>,
+    /// The piece takes a lining (v2 ticket 27): the edges it is sewn on, and its hem edge.
+    pub lining: Option<(Vec<usize>, Option<usize>)>,
     pub notches: Vec<NotchDef>,
     pub grain: f64,
     /// A library fabric (its key) for this piece; else the template's.
@@ -1001,6 +1003,28 @@ impl Builder<'_> {
                 strip_fields.no_other(&["edge", "width", "weight"])?;
                 strips.push((edge, width, of));
             }
+            let lining = match fields.optional("lining") {
+                None => None,
+                Some(value) => {
+                    let at_l = format!("{at}.lining");
+                    let lining = Fields::object(value, &at_l)?;
+                    let edge = |v: &Value| {
+                        v.as_str()
+                            .and_then(|name| edges.iter().position(|e| e.name == name))
+                            .ok_or_else(|| {
+                                invalid(&at_l, format!("{v} is not an edge of the piece"))
+                            })
+                    };
+                    let sewn = lining
+                        .optional_array("sewn")?
+                        .iter()
+                        .map(edge)
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let hem = lining.optional("hem").map(edge).transpose()?;
+                    lining.no_other(&["sewn", "hem"])?;
+                    Some((sewn, hem))
+                }
+            };
             let mut notches = Vec::new();
             for (n, notch) in fields.optional_array("notches")?.iter().enumerate() {
                 let at_n = format!("{at}.notches[{n}]");
@@ -1214,6 +1238,7 @@ impl Builder<'_> {
                 "edgeAllowances",
                 "interfacing",
                 "interfacedEdges",
+                "lining",
                 "notches",
                 "grain",
                 "fabric",
@@ -1237,6 +1262,7 @@ impl Builder<'_> {
                 edge_allowances,
                 interfacing,
                 strips,
+                lining,
                 notches,
                 grain,
                 fabric,

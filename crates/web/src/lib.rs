@@ -280,6 +280,8 @@ export type Command =
   | { type: "setDesignOption"; design: DesignId; option: string; value?: OptionValue | null; names?: Record<string, string> }
   /** Put a detail on an attach point of a design (v2 ticket 05; designDetails()): `detail` (an id) goes to `attach` (a kind: "neckline", "armhole") instead of the one there; null takes the detail off. The new detail has its options' defaults. The design's pieces and seams are made again; new pieces are named by `names` (a template key to a name in the language of the user). One undo step. */
   | { type: "setDesignDetail"; design: DesignId; attach: string; detail?: string | null; names?: Record<string, string> }
+  /** Give a design a lining `shorter` mm (0 to 200) above its hem, change it, or (null) take it away (v2 ticket 27). The new pieces are named by `names`, a new fabric by `fabricName`. One undo step. */
+  | { type: "setDesignLining"; design: DesignId; shorter?: number | null; names?: Record<string, string>; fabricName?: string }
   /** Set one option of the detail on an attach point of a design (value null: its default). One undo step. */
   | { type: "setDetailOption"; design: DesignId; attach: string; option: string; value?: OptionValue | null }
   /** The seam allowance of pieces, mm (ticket 07; 0 to 100, 0: none). One undo step. */

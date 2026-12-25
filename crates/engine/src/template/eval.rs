@@ -150,6 +150,10 @@ pub struct DraftedPiece {
     /// (v2 ticket 27).
     pub interfacing: Option<crate::interfacing::Weight>,
     pub strips: Vec<(usize, f64, crate::interfacing::Weight)>,
+    /// The piece takes a lining (v2 ticket 27).
+    pub lining: Option<crate::lining::DraftedLining>,
+    /// The key of the piece that this one is the lining of.
+    pub lines_piece: Option<String>,
     /// Notches: a segment's index and the fraction of its arc length.
     pub notches: Vec<(usize, f64)>,
     /// The grain angle, degrees (as `Command::SetGrainAngle`).
@@ -708,6 +712,18 @@ impl Template {
                 strips.push((index, width, *weight));
             }
         }
+        let lining = piece.lining.as_ref().map(|(sewn, hem)| {
+            let edge = |e: usize| &piece.edges[e];
+            crate::lining::DraftedLining {
+                sewn: sewn.iter().map(|&e| (edge(e).from, edge(e).to)).collect(),
+                hem: hem.map_or_else(Vec::new, |e| {
+                    let (from, to) = (edge(e).from, edge(e).to);
+                    let mut points = span(from, to, n);
+                    points.push(to);
+                    points
+                }),
+            }
+        });
         let mut notches = Vec::new();
         for (k, notch) in piece.notches.iter().enumerate() {
             let at_notch = format!("{at}.notches[{k}].at");
@@ -779,6 +795,8 @@ impl Template {
             segment_allowances,
             interfacing: piece.interfacing,
             strips,
+            lining,
+            lines_piece: None,
             notches,
             lines: Vec::new(),
             grain: piece.grain,
@@ -1465,6 +1483,13 @@ fn mirror_piece(piece: &mut DraftedPiece) {
         // so it flips; a box pleat reads the same both ways.
         pleat.points = pleat.points.iter().rev().map(|&i| image(i)).collect();
         pleat.reverse ^= pleat.kind == PleatKind::Knife;
+    }
+    if let Some(lining) = &mut piece.lining {
+        // Each edge and the hem run the other way round.
+        for edge in &mut lining.sewn {
+            *edge = (image(edge.1), image(edge.0));
+        }
+        lining.hem = lining.hem.iter().rev().map(|&i| image(i)).collect();
     }
     piece.grain = -piece.grain + 0.0;
     piece.mirror = true;

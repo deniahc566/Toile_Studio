@@ -137,6 +137,9 @@ pub struct Recipe {
     /// the template's `start`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub trims: BTreeMap<String, bool>,
+    /// The lining (v2 ticket 27, file version 24).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lining: Option<crate::lining::Lining>,
 }
 
 /// A detail on a design (v2 ticket 05): its id (`template::details`) and the options that differ
@@ -175,6 +178,13 @@ impl DesignSize {
     }
 }
 
+/// The lining of a design as the Design panel shows it (v2 ticket 27).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct LiningSnapshot {
+    /// The lining is this much shorter than the garment at the hem, mm; `None`: no lining.
+    pub shorter: Option<f64>,
+}
+
 /// The names of a new design's parts, in the language of the user (ticket 39: the app gives
 /// them from its catalogs). Wire format: `{ "design": "T-shirt", "fabric": "Cotton jersey",
 /// "pieces": { "front": "Front", … } }`. A piece without a name gets its template key.
@@ -207,6 +217,10 @@ pub struct DesignSnapshot {
     /// The trims that the template and the details declare (v2 ticket 17; empty for a detached
     /// design).
     pub trims: Vec<DesignTrimSnapshot>,
+    /// The lining (v2 ticket 27): `None` if the design takes none (no lining piece in its
+    /// template, or detached).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lining: Option<LiningSnapshot>,
     pub fabric: Option<FabricId>,
     /// True if a change of the recipe makes the pieces again; false: detached.
     pub live: bool,
@@ -407,6 +421,51 @@ impl Project {
                 self.make_design(index, &previous, Some(&option), ids)?;
                 Ok(Some("undo.changeDetailOption"))
             }
+            Command::SetDesignLining {
+                design,
+                shorter,
+                names,
+                fabric_name,
+            } => {
+                let index = self.live_design(design)?;
+                let recipe = self.designs[index].recipe.clone().expect("a live design");
+                if let Some(shorter) = shorter {
+                    let range = crate::lining::MIN_SHORTER..=crate::lining::MAX_SHORTER;
+                    if !range.contains(&shorter) {
+                        return Err(CommandError::LiningNotValid);
+                    }
+                    let measurements = recipe.size.measurements()?;
+                    let base = template(&recipe.template)
+                        .ok_or_else(|| CommandError::TemplateNotFound(recipe.template.clone()))?;
+                    let merged = merged_template(base, &recipe)?;
+                    let (drafted, _) =
+                        draft(&merged, &measurements, combined_options(&recipe), None)?;
+                    if drafted.pieces.iter().all(|p| p.lining.is_none()) {
+                        return Err(CommandError::LiningNotOffered);
+                    }
+                }
+                if recipe.lining.map(|l| l.shorter) == shorter {
+                    return Ok(None);
+                }
+                let fabric = match (shorter, recipe.lining.and_then(|l| l.fabric)) {
+                    (Some(_), None) => {
+                        Some(self.preset_fabric(crate::lining::LINING_FABRIC, &fabric_name, ids)?)
+                    }
+                    (_, fabric) => fabric,
+                };
+                let label = match (recipe.lining, shorter) {
+                    (None, _) => "undo.addLining",
+                    (_, None) => "undo.removeLining",
+                    _ => "undo.changeLining",
+                };
+                self.designs[index]
+                    .recipe
+                    .as_mut()
+                    .expect("a live design")
+                    .lining = shorter.map(|shorter| crate::lining::Lining { shorter, fabric });
+                self.make_design_named(index, &recipe, None, &names, ids)?;
+                Ok(Some(label))
+            }
             Command::SetDesignTrim { design, key, on } => {
                 let index = self.live_design(design)?;
                 self.set_design_trim(index, &key, on, ids)
@@ -440,32 +499,10 @@ impl Project {
         self.adopt_loose_pieces(ids);
         let name = self.free_design_name(&name);
         // The template's library fabric: the project's fabric of that preset, or a new one.
-        let fabric =
-            match &template.fabric {
-                None => None,
-                Some(key) => Some(
-                    match self.fabrics.iter().find(|f| {
-                        f.preset.as_deref() == Some(key.as_str()) && f.measurements.is_none()
-                    }) {
-                        Some(fabric) => fabric.id,
-                        None => {
-                            let preset = crate::fabric::preset(key)
-                                .ok_or_else(|| CommandError::PresetNotFound(key.clone()))?;
-                            let fabric = Fabric {
-                                id: ids.fabric(),
-                                name: self.free_fabric_name(&clean_name(&names.fabric)?),
-                                preset: Some(preset.key.to_owned()),
-                                color: preset.color.to_owned(),
-                                properties: preset.properties(),
-                                measurements: None,
-                            };
-                            let id = fabric.id;
-                            self.push_fabric(fabric, &[]);
-                            id
-                        }
-                    },
-                ),
-            };
+        let fabric = match &template.fabric {
+            None => None,
+            Some(key) => Some(self.preset_fabric(key, &names.fabric, ids)?),
+        };
         let design = Design {
             grading: None,
             id: ids.design(),
@@ -486,6 +523,7 @@ impl Project {
                     .collect(),
                 fabric,
                 trims: BTreeMap::new(),
+                lining: None,
             }),
             detached: false,
             body: None,
@@ -502,6 +540,35 @@ impl Project {
         let recipe = self.designs[index].recipe.clone().expect("a live design");
         self.make_design_named(index, &recipe, None, &names.pieces, ids)?;
         Ok("undo.addDesign")
+    }
+
+    /// The project's fabric of a library preset, or a new one named `name`.
+    fn preset_fabric(
+        &mut self,
+        key: &str,
+        name: &str,
+        ids: &mut IdSource,
+    ) -> Result<FabricId, CommandError> {
+        if let Some(fabric) = self
+            .fabrics
+            .iter()
+            .find(|f| f.preset.as_deref() == Some(key) && f.measurements.is_none())
+        {
+            return Ok(fabric.id);
+        }
+        let preset = crate::fabric::preset(key)
+            .ok_or_else(|| CommandError::PresetNotFound(key.to_owned()))?;
+        let fabric = Fabric {
+            id: ids.fabric(),
+            name: self.free_fabric_name(&clean_name(name)?),
+            preset: Some(preset.key.to_owned()),
+            color: preset.color.to_owned(),
+            properties: preset.properties(),
+            measurements: None,
+        };
+        let id = fabric.id;
+        self.push_fabric(fabric, &[]);
+        Ok(id)
     }
 
     /// Makes the pieces and seams of a live design from its recipe again (see the module
@@ -531,8 +598,11 @@ impl Project {
             .ok_or_else(|| CommandError::TemplateNotFound(recipe.template.clone()))?;
         let template = merged_template(base, &recipe)?;
         let measurements = recipe.size.measurements()?;
-        let (drafted, options) =
+        let (mut drafted, options) =
             draft(&template, &measurements, combined_options(&recipe), changed)?;
+        if let Some(lining) = recipe.lining {
+            crate::lining::add(&mut drafted, lining.shorter);
+        }
 
         // The old pieces and seams of the design, by key and by order.
         let design = &self.designs[index];
@@ -629,7 +699,10 @@ impl Project {
                     piece.set_print(old.print());
                     piece.keep_dart_ids(old);
                 }
-                None => piece.set_fabric(recipe.fabric),
+                None => piece.set_fabric(match &drafted_piece.lines_piece {
+                    Some(_) => recipe.lining.and_then(|l| l.fabric),
+                    None => recipe.fabric,
+                }),
             }
             pieces.push(piece);
             point_ids.push(points);
@@ -638,6 +711,16 @@ impl Project {
             let delta = Point::new(anchor.x - rect.min.x, anchor.y - rect.min.y);
             for piece in &mut pieces {
                 piece.translate(delta);
+            }
+        }
+        // A lining lies inside its piece (v2 ticket 27): the simulation finds it by these.
+        for (i, drafted_piece) in drafted.pieces.iter().enumerate() {
+            let source = drafted_piece.lines_piece.as_ref().and_then(|key| {
+                let at = drafted.pieces.iter().position(|p| &p.key == key)?;
+                Some(pieces[at].name().to_owned())
+            });
+            if let Some(source) = source {
+                pieces[i].set_lining_of(source);
             }
         }
         let new_ids: Vec<PieceId> = pieces.iter().map(Piece::id).collect();
@@ -789,10 +872,13 @@ impl Project {
             .iter()
             .map(|design| {
                 let recipe = design.recipe.as_ref();
-                let (options, attach, trims) = match (design.is_live(), recipe) {
+                let (options, attach, trims, takes_lining) = match (design.is_live(), recipe) {
                     (true, Some(recipe)) => resolved_options(recipe).unwrap_or_default(),
-                    _ => (Vec::new(), Vec::new(), Vec::new()),
+                    _ => (Vec::new(), Vec::new(), Vec::new(), false),
                 };
+                let lining = takes_lining.then(|| LiningSnapshot {
+                    shorter: recipe.and_then(|r| r.lining).map(|l| l.shorter),
+                });
                 let attach = attach
                     .into_iter()
                     .map(|mut point| {
@@ -819,6 +905,7 @@ impl Project {
                     options,
                     attach,
                     trims,
+                    lining,
                     fabric: recipe.and_then(|r| r.fabric),
                     live: design.is_live(),
                     shown: Some(design.id) == shown,
@@ -1278,7 +1365,11 @@ pub(crate) fn draft_recipe(
     let base = template(&recipe.template)
         .ok_or_else(|| CommandError::TemplateNotFound(recipe.template.clone()))?;
     let template = merged_template(base, recipe)?;
-    draft(&template, measurements, combined_options(recipe), None).map(|(drafted, _)| drafted)
+    let (mut drafted, _) = draft(&template, measurements, combined_options(recipe), None)?;
+    if let Some(lining) = recipe.lining {
+        crate::lining::add(&mut drafted, lining.shorter);
+    }
+    Ok(drafted)
 }
 
 /// Drafts the garment; an option other than `changed` whose value the recipe no longer takes
@@ -1318,6 +1409,7 @@ fn resolved_options(
     Vec<ResolvedOption>,
     Vec<AttachSnapshot>,
     Vec<DesignTrimSnapshot>,
+    bool,
 )> {
     let base = template(&recipe.template)?;
     let measurements = recipe.size.measurements().ok()?;
@@ -1365,7 +1457,8 @@ fn resolved_options(
             on: recipe.trims.get(&t.key).copied().unwrap_or(t.start),
         })
         .collect();
-    Some((own, attach, trims))
+    let lined = drafted.pieces.iter().any(|p| p.lining.is_some());
+    Some((own, attach, trims, lined))
 }
 
 fn template_failed(detail: &str) -> CommandError {

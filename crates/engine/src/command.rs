@@ -332,6 +332,19 @@ pub enum Command {
         value: Option<crate::template::OptionValue>,
     },
 
+    /// Give a design a lining `shorter` mm above its hem (v2 ticket 27), change it, or
+    /// (`shorter: None`) take it away. One undo step. `names`: the new pieces' names by key;
+    /// `fabric_name`: the name of a new lining fabric.
+    SetDesignLining {
+        design: crate::id::DesignId,
+        #[serde(default)]
+        shorter: Option<f64>,
+        #[serde(default)]
+        names: std::collections::BTreeMap<String, String>,
+        #[serde(default, rename = "fabricName")]
+        fabric_name: String,
+    },
+
     // Trims (v2 ticket 17). See `trim.rs`. A trim does not take a design off its template.
     /// Add a trim (buttons, a zip, topstitch) on edges of pieces (`color: None`: the color that
     /// goes with the fabric). One undo step.

@@ -95,6 +95,7 @@ fn combinations(base: &Template, size: &str) -> Vec<Case> {
                     details: details.iter().flatten().cloned().collect(),
                     fabric: None,
                     trims: BTreeMap::new(),
+                    lining: None,
                 },
                 size: size.into(),
             });

@@ -123,6 +123,7 @@ impl Project {
                 | Command::SetDesignSize { .. }
                 | Command::SetDesignOption { .. }
                 | Command::SetDesignDetail { .. }
+                | Command::SetDesignLining { .. }
                 | Command::SetDetailOption { .. }
                 | Command::SetDesignTrim { .. }
                 | Command::DuplicateDesign { .. }
@@ -166,6 +167,7 @@ impl Project {
             | Command::SetDesignSize { .. }
             | Command::SetDesignOption { .. }
             | Command::SetDesignDetail { .. }
+            | Command::SetDesignLining { .. }
             | Command::SetDetailOption { .. }
             | Command::SetDesignTrim { .. }) => self.apply_design(design, ids),
             // The collection (v2 ticket 12): collection.rs.

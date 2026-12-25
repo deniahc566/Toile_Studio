@@ -575,3 +575,5 @@ No Vietnamese source was checked: the user should review them.
 | interfacing | keo dựng | the ticket's word |
 | light, medium, firm (interfacing) | mỏng, vừa, cứng | plain words |
 | edge interfacing, strip | keo dựng dọc cạnh, dải keo dựng | plain words |
+| lining (the layer), lining fabric | lớp lót, vải lót | the ticket's word |
+| above the hem | cao hơn gấu | plain words |

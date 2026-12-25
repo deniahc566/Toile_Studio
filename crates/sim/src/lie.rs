@@ -298,7 +298,10 @@ pub fn lay(engine: &Engine, pieces: &mut [ClothPiece<'_>], seams: &[ClothSeam], 
                 && !(s.a.jumps.is_empty() && s.b.jumps.is_empty())
         })
     };
-    lies.retain(|lie| !jumps(lie.pieces));
+    // A lining (v2 ticket 27) has its piece's darts and pleats at its piece's places, so the
+    // pattern still says what lies where.
+    let lining = |i: usize| engine.piece(pieces[i].piece).is_some_and(|p| p.is_lining());
+    lies.retain(|lie| lining(lie.pieces.0) || !jumps(lie.pieces));
     for lie in lies {
         lay_on(pieces, &lie, folds);
     }
