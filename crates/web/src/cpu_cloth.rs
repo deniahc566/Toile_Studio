@@ -121,6 +121,7 @@ impl Inbox {
             frame: head.frames,
             rms_speed: head.rms_speed,
             max_speed: head.max_speed,
+            moved: head.moved,
         });
         self.frame = Some((head.frames, message));
         wake

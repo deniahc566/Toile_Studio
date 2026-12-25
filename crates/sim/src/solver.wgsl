@@ -5,7 +5,7 @@
 //
 // Every buffer is declared once here; each entry point's bind group layout (gpu.rs) has only the
 // bindings it uses. Storage buffers per entry point (WebGPU's default limit is 8 per stage):
-// predict 5, solve 8, element_energy 6, update 5, limit 3, sew 2, normals 4, motion 3; the cloth's
+// predict 5, solve 8, element_energy 6, update 5, limit 3, sew 2, normals 4, motion 5; the cloth's
 // contacts with itself (ticket 46): patch_bounds 5, patch_pairs 2, find_contacts 6, snapshot 2.
 // The body's field is a texture (ticket 15).
 
@@ -97,6 +97,8 @@ struct Spring {
 }
 
 // motion[0], one reading of the cloth's motion: x Σ m |v|², y Σ m, z max |v|², w the slot count.
+// motion[2] (v2 ticket 19, params.rs `Marks`): x and y the largest squared distance from the two
+// marks (m²).
 // motion[1], the energy check (ticket 42, `limit_energy`): x how far the cloth's energy is above
 // the lowest it has had (J), y the slack (energy.rs `energy_slack`, J).
 alias Motion = vec4<f32>;
@@ -1279,18 +1281,29 @@ fn vertex_normals(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Motion: Σ m |v|², Σ m and max |v|² in one workgroup (read back a few times a second to stop
-// the simulation at rest).
+// Motion: Σ m |v|², Σ m, max |v|² and the farthest from the rest rule's marks in one workgroup
+// (read back a few times a second to stop the simulation at rest).
 
 var<workgroup> energy_sum: array<f32, MOTION_WORKGROUP>;
 var<workgroup> mass_sum: array<f32, MOTION_WORKGROUP>;
 var<workgroup> fastest: array<f32, MOTION_WORKGROUP>;
+
+// The marks of the rest rule (v2 ticket 19, params.rs `STILL_REACH`): two per slot, the near and
+// the wide one.
+@group(0) @binding(18) var<storage, read_write> marks: array<vec4<f32>>;
+const STILL_NEAR: f32 = 0.004;
+const STILL_WIDE: f32 = 0.012;
+
+var<workgroup> farthest: array<vec2<f32>, MOTION_WORKGROUP>;
+// Which marks the cloth has left.
+var<workgroup> left_marks: vec2<u32>;
 
 @compute @workgroup_size(MOTION_WORKGROUP)
 fn measure_motion(@builtin(local_invocation_index) t: u32) {
     var e = 0.0;
     var m = 0.0;
     var f = 0.0;
+    var d = vec2<f32>(0.0);
     for (var i = t; i < params.count; i += MOTION_WORKGROUP) {
         let mass = vertices[i].x;
         let v = slots[i].velocity.xyz;
@@ -1298,7 +1311,12 @@ fn measure_motion(@builtin(local_invocation_index) t: u32) {
         e += mass * s;
         m += mass;
         f = max(f, s);
+        let x = positions[i].xyz;
+        let a = x - marks[2u * i].xyz;
+        let b = x - marks[2u * i + 1u].xyz;
+        d = max(d, vec2<f32>(dot(a, a), dot(b, b)));
     }
+    farthest[t] = d;
     energy_sum[t] = e;
     mass_sum[t] = m;
     fastest[t] = f;
@@ -1308,11 +1326,24 @@ fn measure_motion(@builtin(local_invocation_index) t: u32) {
             energy_sum[t] += energy_sum[t + stride];
             mass_sum[t] += mass_sum[t + stride];
             fastest[t] = max(fastest[t], fastest[t + stride]);
+            farthest[t] = max(farthest[t], farthest[t + stride]);
         }
         workgroupBarrier();
     }
     if t == 0u {
         motion[0] = vec4<f32>(energy_sum[0], mass_sum[0], fastest[0], f32(params.count));
+        motion[2] = vec4<f32>(farthest[0], 0.0, 0.0);
+        left_marks = vec2<u32>(farthest[0] >= vec2<f32>(STILL_NEAR * STILL_NEAR, STILL_WIDE * STILL_WIDE));
+    }
+    // A mark that is left is set again where the cloth is now.
+    let again = workgroupUniformLoad(&left_marks);
+    for (var i = t; i < params.count; i += MOTION_WORKGROUP) {
+        if again.x != 0u {
+            marks[2u * i] = positions[i];
+        }
+        if again.y != 0u {
+            marks[2u * i + 1u] = positions[i];
+        }
     }
 }
 

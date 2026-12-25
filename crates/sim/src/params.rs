@@ -47,6 +47,52 @@ pub const REST_MAX_SPEED: f32 = 0.015;
 /// Seconds of simulated time.
 pub const REST_TIME: f32 = 0.5;
 
+/// The rest rule also looks at how far the cloth goes, not only at how fast it is (v2 ticket 19):
+/// each rule keeps a mark, the positions at one reading, and sets it again when a vertex is this
+/// far from it (m). The time since the mark was set is how long the cloth has stayed this still.
+///
+/// A vertex that only trembles stays near its mark, however fast it is; a fold that slides leaves
+/// it, however slow. The cloth is at rest when no vertex has left the first mark's reach for its
+/// time, whatever the speeds; or when it has been calm ([`is_calm`]) for [`REST_TIME`] and has
+/// not left the second, wider reach for its longer time.
+pub const STILL_REACH: [f32; 2] = [0.004, 0.012];
+/// The time of each rule of [`STILL_REACH`], seconds of simulated time.
+pub const STILL_TIME: [f32; 2] = [REST_TIME, 1.0];
+
+/// The marks of [`STILL_REACH`] for positions on the CPU (the GPU keeps its own, `solver.wgsl`
+/// `measure_motion`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Marks {
+    at: [Vec<Vec3>; 2],
+}
+
+impl Marks {
+    /// Both marks at `x`.
+    pub fn new(x: &[Vec3]) -> Self {
+        Self {
+            at: [x.to_vec(), x.to_vec()],
+        }
+    }
+
+    /// How far the farthest vertex of `x` is from each mark, m. A mark that is left (its
+    /// [`STILL_REACH`] or farther) is set again at `x`.
+    pub fn measure(&mut self, x: &[Vec3]) -> [f32; 2] {
+        let mut moved = [0.0; 2];
+        for ((mark, far), reach) in self.at.iter_mut().zip(&mut moved).zip(STILL_REACH) {
+            *far = mark
+                .iter()
+                .zip(x)
+                .map(|(a, b)| a.distance_squared(*b))
+                .fold(0.0, f32::max)
+                .sqrt();
+            if *far >= reach {
+                mark.copy_from_slice(x);
+            }
+        }
+        moved
+    }
+}
+
 /// True if a cloth moving like this is at rest (one reading; the caller checks it over time).
 pub fn is_calm(rms_speed: f32, max_speed: f32) -> bool {
     rms_speed < REST_RMS_SPEED && max_speed < REST_MAX_SPEED
