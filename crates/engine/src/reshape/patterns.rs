@@ -15,12 +15,71 @@ use std::sync::Arc;
 
 use super::{CUT_GAP, keep_place};
 use crate::error::CommandError;
-use crate::geometry::Point;
+use crate::geometry::{Path, Point};
 use crate::id::{IdSource, PieceId, PointId, SeamId};
 use crate::piece::{Motion, Opened, Piece, Renames, rename};
 use crate::project::Project;
 use crate::seam::{EdgeSpan, Seam};
-use crate::{DartId, MirrorAxis};
+use crate::{Command, DartId, Engine, MirrorAxis};
+
+/// What a command of this module would make, for the app to draw before the person applies it.
+pub struct Preview {
+    /// The outline of each piece that changes or is new.
+    pub paths: Vec<Path>,
+    /// The cut lines of a slash and spread.
+    pub lines: Vec<[Point; 2]>,
+    /// The largest distance that smoothing moves the outline, mm.
+    pub smoothed: f64,
+    /// The largest difference of length that a seam gets between its two sides, mm.
+    pub difference: f64,
+}
+
+impl Engine {
+    /// Tries `command` on a copy of the project (cheap: the pieces are shared).
+    pub fn preview(&self, command: &Command) -> Result<Preview, CommandError> {
+        let before = self.project.as_ref().ok_or(CommandError::NoProject)?;
+        let mut after = before.clone();
+        after.apply(command.clone(), &mut self.ids.clone())?;
+        let lines = match command {
+            Command::SlashSpread {
+                piece,
+                lines,
+                count,
+                across,
+                flip,
+                ..
+            } if lines.is_empty() => self
+                .piece(*piece)
+                .map_or_else(Vec::new, |p| p.even_lines(*count, *across, *flip)),
+            Command::SlashSpread { lines, .. } => lines.clone(),
+            _ => Vec::new(),
+        };
+        let paths = (after.pieces.iter())
+            .filter(|p| !before.pieces.iter().any(|old| Arc::ptr_eq(old, p)))
+            .map(|p| p.full_path())
+            .collect();
+        let unlike = |project: &Project| {
+            (project.snapshot().seams.iter())
+                .map(|s| (s.id, s.difference))
+                .collect::<Vec<_>>()
+        };
+        let was = unlike(before);
+        let difference = unlike(&after)
+            .into_iter()
+            .filter(|(id, d)| {
+                was.iter()
+                    .all(|(old, before)| old != id || (d - before).abs() > 0.5)
+            })
+            .map(|(_, d)| d)
+            .fold(0.0, f64::max);
+        Ok(Preview {
+            paths,
+            lines,
+            smoothed: after.smoothed,
+            difference,
+        })
+    }
+}
 
 /// The darts of a princess seam aim at one place: no farther from either apex than this, mm.
 const APEXES_APART: f64 = 80.0;

@@ -118,7 +118,7 @@ pub use print::{
     ImageSnapshot, ImageUsage, LOGO_POSITION_RANGE, LOGO_WIDTH_RANGE, Logo, LogoSnapshot,
     OFFSET_RANGE, Print, PrintSnapshot, PrintValue, REPEAT_RANGE, turn_angle,
 };
-pub use reshape::MirrorAxis;
+pub use reshape::{MirrorAxis, Preview};
 pub use seam::{
     EdgeSpan, SEAM_COLORS, SEAM_TOLERANCE, Seam, SeamEase, SeamOrigin, SeamSideSnapshot,
     SeamSnapshot, SewnEdge, SewnSeam, SpanGeometry, TakenIn,

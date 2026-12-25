@@ -8,6 +8,10 @@
 import { isShortcutBlocked } from '@toile/ui';
 import {
   PatternCanvas,
+  type Command,
+  type PickedPlace,
+  type Point,
+  type PreviewInfo,
   type Engine,
   type Gpu,
   type FoldTag,
@@ -265,6 +269,26 @@ export class PatternView {
   setZoom(zoom: number): void {
     this.#canvas?.setZoom(zoom);
     this.#changed();
+  }
+
+  /** Draws what `command` would do (v2 ticket 29); null: nothing. Throws if the engine would refuse it. */
+  preview(command: Command | null): PreviewInfo | null {
+    if (!this.#canvas) return null;
+    try {
+      return this.#canvas.setPreview(command);
+    } finally {
+      this.#request();
+    }
+  }
+
+  /** The place on the pattern under the pointer, and on the outline of `piece`. */
+  pick(piece: PieceId, x: number, y: number): PickedPlace | null {
+    return this.#canvas?.pick(piece, x, y) ?? null;
+  }
+
+  /** The place `at` mm along the outline of `piece`. */
+  pointAlong(piece: PieceId, at: number): Point | null {
+    return this.#canvas?.pointAlong(piece, at) ?? null;
   }
 
   zoomToFit(): void {

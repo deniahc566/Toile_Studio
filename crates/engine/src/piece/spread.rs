@@ -98,6 +98,22 @@ impl Piece {
         best.1
     }
 
+    /// The place `distance` mm along the outline from its first point.
+    pub fn point_along(&self, distance: f64) -> Point {
+        let mut rest = distance.rem_euclid(self.path().length().max(f64::EPSILON));
+        let mut end = Point::new(0.0, 0.0);
+        for (_, from, segment) in self.segments() {
+            let length = segment.length(from);
+            if rest <= length {
+                let t = segment.t_at_length(from, rest);
+                return segment.split(from, t).0.end();
+            }
+            rest -= length;
+            end = segment.end();
+        }
+        end
+    }
+
     /// The outline point `distance` mm along the outline from its first point, made if there is
     /// none near. A place on a dart or a pleat is refused.
     pub(crate) fn outline_point_at(

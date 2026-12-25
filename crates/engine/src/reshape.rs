@@ -1542,5 +1542,6 @@ fn joined_spec(
 #[cfg(test)]
 mod pattern_tests;
 mod patterns;
+pub use patterns::Preview;
 #[cfg(test)]
 mod tests;

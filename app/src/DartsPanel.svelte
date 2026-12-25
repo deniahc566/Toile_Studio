@@ -35,7 +35,8 @@ the dart that it was typed for, also after a click on the canvas changed the sel
   }
 
   function dartValue(id: DartId, key: 'position' | 'width' | 'length' | 'angle'): number {
-    return editor.dart(id)?.[key] ?? 0;
+    // Without the noise of the floating point: "2e-14" is not a valid aria-valuenow.
+    return Math.round((editor.dart(id)?.[key] ?? 0) * 1e6) / 1e6;
   }
 
   function pleatValue(id: PleatId, key: 'position' | 'depth' | 'length'): number {
