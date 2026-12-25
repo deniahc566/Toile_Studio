@@ -99,7 +99,7 @@ export const vi: Record<MessageKey, string> = {
   'change.apply': 'Áp dụng',
   'change.failed': 'Không thể đổi rập theo cách này.',
   'error.patternOverlaps': 'Các phần của rập sẽ chồng lên nhau. Chọn chỗ khác hoặc số nhỏ hơn.',
-  'error.sewnLine': 'Thay đổi này làm hỏng đường may hoặc đường diễu trên đường nội vi. Hãy xoá chúng trước.',
+  'error.sewnLine': 'Thay đổi này làm hỏng đường may hoặc đường diễu trên đường nội vi. Xoá các đường đó trước.',
   'error.lineInTheWay': 'Có đường bên trong cắt ngang chỗ cắt. Dời hoặc xoá đường đó trước.',
   'error.dartPlace': 'Không thể đặt pen ở đó. Chọn chỗ cách xa các pen hơn.',
   'error.dartShare': 'Phần này chỉ để lại pen dưới 1 mm. Chuyển phần lớn hơn, hoặc cả pen.',

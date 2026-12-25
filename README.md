@@ -1383,9 +1383,11 @@ A seam side can be an edge or an **inner line** of a piece, or a part of either.
 
 The **chest pocket** (T-shirt, shirt) and the **patch pockets** (skirt, dress) are pieces of cloth sewn onto a line of the front along their sides and bottom. Their mouth is open. They take their own fabric, print and colorway, and the tech pack lists their seams.
 
-**Pieces that lie on each other.** A pocket stays on the outside of its garment, and a facing on the inside, also with cloth collision off. The pattern says which point lies on which: the turn and shift that bring the sewn points together. Each point of one piece gets a one-sided contact with the triangle of the other under it (both ways), known before the cloth moves, so no search runs in a frame. Contacts are made when a seam sews a piece onto an inner line, or when a traced piece is sewn to its source and placed at another distance. There are none when the two pieces have a dart or a pleat between them, or when the sewn points do not fit onto each other within 8 mm (a gathered or bent seam).
+**Pieces that lie on each other.** A pocket stays on the outside of its garment, and a facing on the inside, also with cloth collision off. The pattern says which point lies on which: the turn and shift that bring the sewn points together. Each point of one piece gets a one-sided contact with the triangle of the other under it (both ways), known before the cloth moves, so no search runs in a frame. Contacts are made when a seam sews a piece onto an inner line (that piece is outside), or when a traced piece is sewn to its source and placed nearer to the body (it is inside). There are none when the two pieces have a dart or a pleat between them, or when the sewn points do not fit onto each other within 8 mm (a gathered or bent seam).
 
 A traced piece from one source and sewn along one edge with no dart or pleat (a neck facing) is now put inside the garment, as a yoke and a pocket bag are.
+
+**The pattern tools and sizes.** In every size the line keeps the shape of the edge sewn onto it. Mirror, cut, join, princess seam, move dart, slash and spread, trace and round keep the seams and stitches on inner lines, or refuse with a reason; a join does not merge a line that carries a seam.
 
 Not there yet: a pocket flap, and a box pleat on a pocket (it waits for pressed pleats, ticket 24).
 
