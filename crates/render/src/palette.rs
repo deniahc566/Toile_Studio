@@ -180,13 +180,13 @@ macro_rules! palette {
             [r, g, b, a * DRAFT_OPACITY],
             stroke::DETAIL,
         );
-        let [r, g, b, a] = $theme::SELECTION_LINE;
-        set(StrokeStyle::PreviewLine, [r, g, b, a], stroke::DETAIL);
-        set(StrokeStyle::PreviewOutline, [r, g, b, a], stroke::OUTLINE);
-        let fill = [r, g, b, a * PREVIEW_FILL_OPACITY];
+        let accent = $theme::SELECTION_LINE;
+        set(StrokeStyle::PreviewLine, accent, stroke::DETAIL);
+        set(StrokeStyle::PreviewOutline, accent, stroke::OUTLINE);
+        let faded = |[r, g, b, a]: Rgba, by: f32| [r, g, b, a * by];
+        let fill = faded(accent, PREVIEW_FILL_OPACITY);
         set(StrokeStyle::PreviewFill, fill, 1.0);
-        let [r, g, b, a] = $theme::CANVAS_BG;
-        let veil = [r, g, b, a * PREVIEW_VEIL_OPACITY];
+        let veil = faded($theme::CANVAS_BG, PREVIEW_VEIL_OPACITY);
         set(StrokeStyle::PreviewVeil, veil, stroke::SELECTION + 2.0);
         set(StrokeStyle::Handle, outline, HANDLE_SIZE);
         set(
