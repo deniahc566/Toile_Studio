@@ -21,6 +21,11 @@ const MAX_SPREAD: f64 = 600.0;
 const APEX_SHORT: f64 = 15.0;
 /// A tapped end of a cut line this near the outline is on it, mm.
 const SNAP_END: f64 = 25.0;
+/// A place this near an outline point is that point, mm.
+const CORNER_SNAP: f64 = 6.0;
+/// An even line stays this far from a dart, a pleat or a corner, mm: a very short edge there would
+/// leave a gap in its seam.
+const BESIDE_A_DART: f64 = 12.0;
 
 /// The new IDs of the ends of seam and trim sides: a side from (or to) the point `.0` is from
 /// (or to) `.1` now.
@@ -115,8 +120,10 @@ impl Piece {
             }
             let end = self.outline[(i + 1) % self.outline.len()].start;
             let run = self.runs().any(|(_, run)| run.contains(&start));
-            if rest <= VERTEX_SNAP || rest >= length - VERTEX_SNAP {
-                let id = if rest <= VERTEX_SNAP { start } else { end };
+            // A very short edge would leave a gap in its seam: a place beside a point is the
+            // point.
+            if rest.min(length - rest) <= CORNER_SNAP {
+                let id = if rest <= 0.5 * length { start } else { end };
                 if self.runs().any(|(_, run)| run.contains(&id)) {
                     return Err(CommandError::CutDartOrPleat);
                 }
@@ -681,8 +688,8 @@ impl Piece {
             .map(|(_, run)| {
                 let xs = run.iter().map(|p| swap(self.points[p]).x);
                 [
-                    xs.clone().fold(f64::INFINITY, f64::min) - 3.0,
-                    xs.fold(f64::NEG_INFINITY, f64::max) + 3.0,
+                    xs.clone().fold(f64::INFINITY, f64::min) - BESIDE_A_DART,
+                    xs.fold(f64::NEG_INFINITY, f64::max) + BESIDE_A_DART,
                 ]
             })
             .collect();
@@ -690,21 +697,34 @@ impl Piece {
         (1..=count)
             .filter_map(|k| {
                 let even = low + (high - low) * f64::from(k) / f64::from(count + 1);
-                let x = (0..40)
-                    .map(|i| even + f64::from((i + 1) / 2) * if i % 2 == 0 { 3.0 } else { -3.0 })
-                    .find(|&x| taken.iter().all(|t| x < t[0] || x > t[1]))?;
                 // The lowest and the highest crossing of the outline.
-                let (mut top, mut bottom) = (f64::INFINITY, f64::NEG_INFINITY);
-                for i in 0..n {
-                    let (a, b) = (polygon[i], polygon[(i + 1) % n]);
-                    if (a.x > x) != (b.x > x) {
-                        let y = a.y + (x - a.x) / (b.x - a.x) * (b.y - a.y);
-                        top = top.min(y);
-                        bottom = bottom.max(y);
+                let ends = |x: f64| {
+                    let (mut top, mut bottom) = (f64::INFINITY, f64::NEG_INFINITY);
+                    for i in 0..n {
+                        let (a, b) = (polygon[i], polygon[(i + 1) % n]);
+                        if (a.x > x) != (b.x > x) {
+                            let y = a.y + (x - a.x) / (b.x - a.x) * (b.y - a.y);
+                            top = top.min(y);
+                            bottom = bottom.max(y);
+                        }
                     }
-                }
-                let ends = [swap(Point::new(x, top)), swap(Point::new(x, bottom))];
-                (top < bottom).then(|| if flip { [ends[1], ends[0]] } else { ends })
+                    (top < bottom).then(|| [swap(Point::new(x, top)), swap(Point::new(x, bottom))])
+                };
+                // The even place, or the first one beside it that is clear of the darts and of
+                // the corners.
+                let ends = (0..40)
+                    .map(|i| even + f64::from((i + 1) / 2) * if i % 2 == 0 { 3.0 } else { -3.0 })
+                    .filter(|&x| taken.iter().all(|t| x < t[0] || x > t[1]))
+                    .filter_map(ends)
+                    .find(|ends| {
+                        let clear = |p: &Point| {
+                            self.outline
+                                .iter()
+                                .all(|s| self.points[&s.start].distance(*p) >= BESIDE_A_DART)
+                        };
+                        ends.iter().all(clear)
+                    })?;
+                Some(if flip { [ends[1], ends[0]] } else { ends })
             })
             .collect()
     }
