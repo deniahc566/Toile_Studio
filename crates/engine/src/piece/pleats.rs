@@ -164,10 +164,19 @@ impl Pleat {
     pub fn knives(&self) -> Vec<([PointId; 4], bool)> {
         let p = &self.points;
         let four = |k: usize| [p[k], p[k + 1], p[k + 2], p[k + 3]];
-        match self.kind {
-            PleatKind::Knife => vec![(four(0), !self.reverse)],
-            PleatKind::Box => vec![(four(0), self.reverse), (four(3), !self.reverse)],
-        }
+        knife_starts(self.kind, self.reverse)
+            .into_iter()
+            .map(|(k, forward)| (four(k), forward))
+            .collect()
+    }
+}
+
+/// Each knife of a pleat: the place of its first of four points among the pleat's points, and
+/// the way it folds ([`Pleat::knives`]).
+pub(crate) fn knife_starts(kind: PleatKind, reverse: bool) -> Vec<(usize, bool)> {
+    match kind {
+        PleatKind::Knife => vec![(0, !reverse)],
+        PleatKind::Box => vec![(0, reverse), (3, !reverse)],
     }
 }
 

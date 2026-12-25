@@ -15,7 +15,7 @@ use super::{
 };
 use crate::geometry::Point;
 use crate::id::PieceId;
-use crate::piece::PleatKind;
+use crate::piece::knife_starts;
 use crate::template::{Drafted, DraftedPiece, DraftedPlace, StepValue, Template};
 use crate::trim::{STITCH_ROW_GAP, TrimLine, TrimSpec};
 
@@ -116,13 +116,7 @@ fn takes(piece: &DraftedPiece) -> Vec<Take> {
     let x = |i: usize| (piece.points[i].1.x - piece.origin.x).abs() * 0.1;
     let mut takes = Vec::new();
     for pleat in piece.pleats.iter().filter(|p| p.pressed) {
-        // Each knife of the pleat: where its four points start, and the way it folds
-        // (`Pleat::knives`).
-        let knives: &[(usize, bool)] = match pleat.kind {
-            PleatKind::Knife => &[(0, !pleat.reverse)],
-            PleatKind::Box => &[(0, pleat.reverse), (3, !pleat.reverse)],
-        };
-        for &(k, forward) in knives {
+        for (k, forward) in knife_starts(pleat.kind, pleat.reverse) {
             let (from, to) = if forward { (k + 1, k + 3) } else { (k, k + 2) };
             let (from, to) = (pleat.points[from], pleat.points[to]);
             takes.push(Take {
@@ -2085,7 +2079,6 @@ fn from_center(segs: &[Seg]) -> Vec<Seg> {
     }
 }
 
-/// The point of the outline nearest to `p`.
 /// The lowest place of the outline at `x`: where a pleat's fold ends, on the hem.
 fn lowest(segs: &[Seg], x: f64) -> Option<f64> {
     flatten(segs)
@@ -2095,6 +2088,7 @@ fn lowest(segs: &[Seg], x: f64) -> Option<f64> {
         .max_by(f64::total_cmp)
 }
 
+/// The point of the outline nearest to `p`.
 fn nearest(segs: &[Seg], p: Point) -> Point {
     let mut best = (f64::INFINITY, p);
     for seg in segs {
