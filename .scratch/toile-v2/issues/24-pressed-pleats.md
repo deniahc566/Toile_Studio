@@ -27,6 +27,7 @@
 - Below the press the crease fades out over 5 cm.
 - The grey patches were a layer, not the body: the turned-under layer of a box pleat came through the face over it between the held vertices, and its wrong side is drawn darker. Each vertex is now drawn 3 mm out for each layer under it (view, mockups, glTF; the solver is as it was). Crossings in the pressed zone of the box skirt: 131 before, 33 now. The target of 0 is not met; no patch shows in the pictures.
 - A crease that asks for no angle is drawn smooth.
+- A shade along the fold lines was tried and taken out: it beads along the T-shirt's crease of ticket 23, the mesh showing as small dark points beside the line. A shade for pleats alone is left for when they are offered.
 
 **Tried and dropped:** contacts below the press (jitter, not at rest), a softer or half-closed crease there, a 4 mm layer gap (twists the waistband), cloth collision (not at rest, about 7 times slower).
 

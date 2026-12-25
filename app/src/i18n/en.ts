@@ -1651,6 +1651,14 @@ export const en = {
   'designValue.frontPleatLine': 'Open front waist',
   'designValue.backPleatLine': 'Open back waist',
   'designValue.pleatLine': 'Fold line length',
+  'designValue.pleatEase': 'Ease over the hips',
+  'designValue.pleatPressed': 'Pressed length',
+  'designValue.pleatFirst': 'First pleat from the center',
+  'designValue.pleatPitch': 'From one pleat to the next',
+  'designValue.pleat1': 'Start of pleat 1',
+  'designValue.pleat2': 'Start of pleat 2',
+  'designValue.pleat3': 'Start of pleat 3',
+  'designValue.pleatEnd': 'End of the last pleat',
 } as const;
 
 export type MessageKey = keyof typeof en;

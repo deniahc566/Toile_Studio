@@ -1652,4 +1652,12 @@ export const vi: Record<MessageKey, string> = {
   'designValue.frontPleatLine': 'Eo thân trước, ly mở',
   'designValue.backPleatLine': 'Eo thân sau, ly mở',
   'designValue.pleatLine': 'Dài đường ly',
+  'designValue.pleatEase': 'Phần cử động qua hông',
+  'designValue.pleatPressed': 'Dài phần ủi ly',
+  'designValue.pleatFirst': 'Ly đầu cách đường giữa',
+  'designValue.pleatPitch': 'Khoảng cách giữa hai ly',
+  'designValue.pleat1': 'Điểm đầu ly 1',
+  'designValue.pleat2': 'Điểm đầu ly 2',
+  'designValue.pleat3': 'Điểm đầu ly 3',
+  'designValue.pleatEnd': 'Điểm cuối ly cuối cùng',
 };
