@@ -189,9 +189,11 @@ fn pin(boundary: &mut Vec<Point>, segment_starts: &mut [u32], pins: &[Point]) {
         fixed[start as usize] = true;
     }
     for &pin in pins {
-        let Some(nearest) = (0..boundary.len())
-            .min_by(|&a, &b| boundary[a].distance(pin).total_cmp(&boundary[b].distance(pin)))
-        else {
+        let Some(nearest) = (0..boundary.len()).min_by(|&a, &b| {
+            boundary[a]
+                .distance(pin)
+                .total_cmp(&boundary[b].distance(pin))
+        }) else {
             return;
         };
         if boundary[nearest].distance(pin) <= PIN_SNAP {
@@ -257,8 +259,14 @@ mod tests {
             (20.0, vec![Point::new(200.0, 100.0)]),
             // Two, 20 mm apart, where the vertices are 50 mm apart: the first takes the vertex
             // of 100, the second is nearer to it than to any other.
-            (50.0, vec![Point::new(90.0, 100.0), Point::new(108.0, 100.0)]),
-            (50.0, vec![Point::new(110.0, 100.0), Point::new(92.0, 100.0)]),
+            (
+                50.0,
+                vec![Point::new(90.0, 100.0), Point::new(108.0, 100.0)],
+            ),
+            (
+                50.0,
+                vec![Point::new(110.0, 100.0), Point::new(92.0, 100.0)],
+            ),
         ] {
             let mut input = MeshInput::new(outline.clone(), h);
             input.pins.clone_from(&pins);
@@ -273,7 +281,10 @@ mod tests {
                 .into_iter()
                 .map(|v| mesh.positions[v as usize].x)
                 .collect();
-            assert!(bottom.windows(2).all(|w| w[1] < w[0]), "{pins:?}: {bottom:?}");
+            assert!(
+                bottom.windows(2).all(|w| w[1] < w[0]),
+                "{pins:?}: {bottom:?}"
+            );
         }
     }
 

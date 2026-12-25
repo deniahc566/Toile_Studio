@@ -769,6 +769,7 @@ export const vi: Record<MessageKey, string> = {
   'pleat.depthLabel': 'Độ sâu ly',
   'pleat.length': 'Đường gấp',
   'pleat.lengthLabel': 'Độ dài đường gấp',
+  'pleat.pressed': 'Là đến gấu',
   'pleat.flip': 'Đảo chiều',
   'darts.title': 'Pen và ly',
   'darts.selected': 'Đã chọn {count} pen và ly.',

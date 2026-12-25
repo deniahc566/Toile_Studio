@@ -116,6 +116,8 @@ pub struct PleatSnapshot {
     pub depth: f64,
     /// The length of its fold lines as they are given (inside the piece they can be shorter).
     pub length: f64,
+    /// Its fold lines go to the hem, whatever `length` says (v2 ticket 24).
+    pub pressed: bool,
 }
 
 pub(crate) fn dart_snapshots(piece: &Piece) -> Vec<DartSnapshot> {
@@ -146,6 +148,7 @@ pub(crate) fn pleat_snapshots(piece: &Piece) -> Vec<PleatSnapshot> {
             position: size.position,
             depth: size.depth,
             length: pleat.length(),
+            pressed: pleat.pressed(),
         })
         .collect()
 }

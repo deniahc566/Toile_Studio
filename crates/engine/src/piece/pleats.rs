@@ -456,7 +456,8 @@ fn open_line(from: Point, to: Point) -> Path {
 
 /// The end of the line from `start` (on the outline) along the unit `direction` for `length` mm,
 /// or `margin` before the first edge of `polygon` that it reaches; `None` if that leaves less
-/// than [`LINE_MARGIN`].
+/// than [`LINE_MARGIN`]. With `length` [`f64::MAX`] the line goes to an edge: `None` if it
+/// reaches none.
 fn clip_into(
     polygon: &[Point],
     start: Point,
@@ -481,6 +482,25 @@ fn clip_into(
             reach = reach.min(s - margin);
         }
     }
-    (reach >= LINE_MARGIN)
+    (LINE_MARGIN..f64::MAX)
+        .contains(&reach)
         .then(|| Point::new(start.x + direction.x * reach, start.y + direction.y * reach))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// v2 ticket 24: a pressed fold goes to the outline; a ray that meets none of its edges has
+    /// no end, not one near 1e308 mm.
+    #[test]
+    fn a_line_without_a_length_ends_on_the_outline_or_not_at_all() {
+        let square =
+            [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)].map(|(x, y)| Point::new(x, y));
+        let down = Point::new(0.0, 1.0);
+        let end = clip_into(&square, Point::new(50.0, 0.0), down, f64::MAX, 0.0);
+        assert_eq!(end, Some(Point::new(50.0, 100.0)));
+        let away = clip_into(&square, Point::new(50.0, 100.0), down, f64::MAX, 0.0);
+        assert_eq!(away, None);
+    }
 }

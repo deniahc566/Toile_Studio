@@ -768,6 +768,7 @@ export const en = {
   'pleat.depthLabel': 'Pleat depth',
   'pleat.length': 'Fold lines',
   'pleat.lengthLabel': 'Fold line length',
+  'pleat.pressed': 'Pressed to the hem',
   'pleat.flip': 'Flip direction',
   'darts.title': 'Darts and pleats',
   'darts.selected': '{count} darts and pleats are selected.',
