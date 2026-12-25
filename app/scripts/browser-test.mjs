@@ -3,7 +3,7 @@
 // what a person does: start a new project from the menu and with the keyboard, then reads the status bar;
 // draw pieces with clicks and taps, select, rename, delete, undo and redo them; cancel and undo a draft without a keyboard (browser-test-draft.mjs); darts and pleats (browser-test-darts.mjs); Apple Pencil and touch
 // rules with synthetic PointerEvents (pen mode, palms, long press); autosave, reload, the Open project
-// dialog, export and open a .toile file, Export glTF (browser-test-export.mjs, with the Khronos validator); measure a fabric (browser-test-measure.mjs); My fabrics across projects (browser-test-myfabrics.mjs); install as an app (browser-test-pwa.mjs); without WebGPU: WebGL2 (browser-test-webgl2.mjs) and the cloth on the CPU (browser-test-cpu.mjs).
+// dialog, export and open a .toile file, Export glTF (browser-test-export.mjs, with the Khronos validator); the pattern DXF (browser-test-dxf.mjs); measure a fabric (browser-test-measure.mjs); My fabrics across projects (browser-test-myfabrics.mjs); install as an app (browser-test-pwa.mjs); without WebGPU: WebGL2 (browser-test-webgl2.mjs) and the cloth on the CPU (browser-test-cpu.mjs).
 // The 2D canvas checks read pixels from screenshots and compare them with the canvas tokens (CSS variables).
 // Playwright is not a dependency: the test uses the copy on the machine (require('playwright')).
 // SCREENSHOTS=<folder> saves a screenshot of each view. ONLY=<text> runs only the checks whose name has <text>.
@@ -1675,6 +1675,7 @@ try {
   await (await import('./browser-test-allowance.mjs')).allowanceChecks({ check, openDrawing, drawPiece, waitForStatus, canvasInfo, pageXY, grab, shot, axe, waitForSaved }); // ticket 07
   await (await import('./browser-test-export.mjs')).exportChecks({ check, openDrawing, drawPiece, waitForStatus, shot }); // ticket 20
   await (await import('./browser-test-pattern.mjs')).patternChecks({ check, openApp, url, waitForStatus, browser, shot }); // v2 ticket 09
+  await (await import('./browser-test-dxf.mjs')).dxfChecks({ check, openApp, url, waitForStatus, browser, axe, shot }); // v2 ticket 31
   await (await import('./browser-test-look.mjs')).lookChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, afterFrames, decodePng, shot, axe, waitForSaved, setField, undoLabel, canvasInfo, pageXY }); // v2 ticket 11
   await (await import('./browser-test-trims.mjs')).trimChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, afterFrames, decodePng, shot, axe, waitForSaved, canvasInfo, pageXY, browser, url }); // v2 ticket 17
   await (await import('./browser-test-fit.mjs')).fitMapChecks({ check, openDrawing, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 33

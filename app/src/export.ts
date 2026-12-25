@@ -58,7 +58,7 @@ export async function exportPdfFile(
   return giveFile(file, win);
 }
 
-async function giveFile(file: File, win: Window): Promise<ExportResult> {
+export async function giveFile(file: File, win: Window = window): Promise<ExportResult> {
   const nav = win.navigator;
   if (nav.maxTouchPoints > 0 && nav.canShare?.({ files: [file] })) {
     try {
