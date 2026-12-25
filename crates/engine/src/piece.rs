@@ -3,22 +3,29 @@
 
 mod allowance;
 mod copy;
+mod cut;
 mod darts;
 mod drafted;
 mod edit;
 mod fold;
 mod grain;
+mod join;
 mod lines;
+mod motion;
 mod notches;
 mod pleats;
 mod runs;
 
 pub use allowance::Allowance;
+pub use cut::FoldedCut;
+pub(crate) use cut::{VERTEX_SNAP, rename};
 pub use darts::{DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape, DartSize};
 pub use fold::{FullDart, FullLine, FullNotch, FullPleat, FullSegment, Mirror, PieceGeometry};
 pub use grain::{AUTOMATIC_LENGTH, GrainPlacement, Grainline, MIN_GRAIN_LENGTH, normalize_angle};
+pub use join::JOIN_TOLERANCE;
 pub(crate) use lines::SegmentAt;
 pub use lines::{InternalLine, ON_OUTLINE_TOLERANCE};
+pub(crate) use motion::Motion;
 pub use notches::{NOTCH_DEPTH, Notch};
 pub use pleats::{
     PLEAT_DEPTH, PLEAT_LENGTH, Pleat, PleatKind, PleatLine, PleatLineKind, PleatShape, PleatSize,
@@ -123,6 +130,19 @@ pub enum Curve {
     /// A cubic Bézier curve. The control points are offsets in mm: `ctrl1` from the start point
     /// and `ctrl2` from the end point, so a handle moves with its point (ticket 05).
     Cubic { ctrl1: Point, ctrl2: Point },
+}
+
+impl Curve {
+    /// The curve from its other end: the handles change places (each stays with its point).
+    pub(crate) fn reversed(self) -> Curve {
+        match self {
+            Curve::Line => Curve::Line,
+            Curve::Cubic { ctrl1, ctrl2 } => Curve::Cubic {
+                ctrl1: ctrl2,
+                ctrl2: ctrl1,
+            },
+        }
+    }
 }
 
 impl Piece {

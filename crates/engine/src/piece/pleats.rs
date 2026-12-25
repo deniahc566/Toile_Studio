@@ -119,6 +119,13 @@ impl Pleat {
         }
     }
 
+    /// The points in the other outline order (the piece is turned over). A knife pleat folds
+    /// the other way then.
+    pub(super) fn turn_over(&mut self, knife: bool) {
+        self.points.reverse();
+        self.reverse ^= knife;
+    }
+
     pub fn id(&self) -> PleatId {
         self.id
     }

@@ -62,6 +62,9 @@ pub(crate) struct Project {
     /// outside `project`.
     #[serde(skip)]
     pub(crate) shown: Option<crate::id::DesignId>,
+    /// The seams that the last command, a join, could not keep (v2 ticket 28).
+    #[serde(skip)]
+    pub(crate) lost_seams: usize,
 }
 
 impl Project {
@@ -82,6 +85,7 @@ impl Project {
             looks: Default::default(),
             trims: Vec::new(),
             shown: None,
+            lost_seams: 0,
         }
     }
 
@@ -190,6 +194,13 @@ impl Project {
             | Command::CancelGesture => {
                 unreachable!("the engine applies {command:?} itself")
             }
+            // Cut, join, duplicate, rotate and mirror (v2 ticket 28): reshape.rs.
+            reshape @ (Command::CutPiece { .. }
+            | Command::CutAlongLine { .. }
+            | Command::JoinSeam { .. }
+            | Command::DuplicatePieces { .. }
+            | Command::RotatePieces { .. }
+            | Command::MirrorPieces { .. }) => self.apply_reshape(reshape, ids),
             // The fold line (ticket 09): fold.rs.
             Command::SetFold { .. } | Command::ClearFold { .. } | Command::Unfold { .. } => {
                 self.apply_fold(command, ids)

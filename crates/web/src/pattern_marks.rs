@@ -33,6 +33,8 @@ export interface LineDraftSnapshot {
   piece: PieceId | null;
   /** True when linePutBack() can put back a point that lineBack() removed (Redo, ticket 43). */
   canPutBack: boolean;
+  /** The Cut tool on a piece on the fold: "uneven" if the two halves of the drawn line differ (the half with the first point is cut on both), "corner" if the line meets the fold at a slant. */
+  foldNote: "uneven" | "corner" | null;
 }
 
 /** What a click with the Internal line tool did: added a point, asks to finish (send lineCommand()), or nothing: the point or the line to it is outside the piece, the first click is not on a piece, or nothing to do. */
@@ -69,6 +71,7 @@ struct LineDraftSnapshot {
     finishing: bool,
     piece: Option<PieceId>,
     can_put_back: bool,
+    fold_note: Option<&'static str>,
 }
 
 /// The marks of one piece: its internal lines (the selected segments in the selection color), its
@@ -133,9 +136,22 @@ pub(crate) fn draw_marks(strokes: &mut Strokes, piece: &Piece, edit: &EditState)
 /// The internal line that the user draws now: the placed lines, the line to the pointer, and a
 /// handle on each point and at the pointer. The last point gets a large handle when a click there
 /// finishes the line.
-pub(crate) fn draw_line_draft(strokes: &mut Strokes, draft: &LineDraft) {
+pub(crate) fn draw_line_draft(strokes: &mut Strokes, draft: &LineDraft, engine: &Engine) {
+    // The Cut tool on a piece on the fold: the line as drawn is a sketch; what will be cut is on
+    // both halves.
+    let folded = draft.folded_cut(engine);
+    let style = if let Some((cut, image)) = &folded {
+        for line in [&cut.points, image] {
+            for pair in line.windows(2) {
+                strokes.line(pair[0], pair[1], StrokeStyle::InternalLine);
+            }
+        }
+        StrokeStyle::Draft
+    } else {
+        StrokeStyle::InternalLine
+    };
     if let Some(path) = draft.path() {
-        strokes.path(&path, StrokeStyle::InternalLine);
+        strokes.path(&path, style);
     }
     if let Some((from, to)) = draft.rubber_band()
         && from != to
@@ -233,12 +249,18 @@ impl PatternCanvas {
     #[wasm_bindgen(js_name = lineDraft, unchecked_return_type = "LineDraftSnapshot")]
     pub fn line_draft(&self) -> Result<JsValue, JsError> {
         let line = &self.marks.line;
+        let folded = line.folded_cut(&self.engine.borrow());
         to_js(&LineDraftSnapshot {
             point_count: line.points().len(),
             can_finish: line.can_finish(),
             finishing: line.finishing(),
             piece: line.piece(),
             can_put_back: line.can_put_back(self.engine.borrow().revision()),
+            fold_note: folded.and_then(|(cut, _)| match (cut.uneven, cut.corner) {
+                (true, _) => Some("uneven"),
+                (false, true) => Some("corner"),
+                (false, false) => None,
+            }),
         })
     }
 
@@ -246,8 +268,15 @@ impl PatternCanvas {
     /// pointer (on an outline point or the outline within `tolerance` CSS px, else on the grid
     /// when snap is on).
     #[wasm_bindgen(js_name = lineMove, unchecked_return_type = "LineDraftSnapshot")]
-    pub fn line_move(&mut self, x: f64, y: f64, tolerance: f64) -> Result<JsValue, JsError> {
+    pub fn line_move(
+        &mut self,
+        x: f64,
+        y: f64,
+        tolerance: f64,
+        cut: bool,
+    ) -> Result<JsValue, JsError> {
         let (at, tolerance, grid) = self.mark_input(x, y, tolerance);
+        self.marks.line.set_cut(cut);
         self.marks
             .line
             .hover(&self.engine.borrow(), at, tolerance, grid);
@@ -264,8 +293,9 @@ impl PatternCanvas {
 
     /// A click or a tap at (x, y) CSS px with the Internal line tool.
     #[wasm_bindgen(js_name = lineClick, unchecked_return_type = "LineClick")]
-    pub fn line_click(&mut self, x: f64, y: f64, tolerance: f64) -> String {
+    pub fn line_click(&mut self, x: f64, y: f64, tolerance: f64, cut: bool) -> String {
         let (at, tolerance, grid) = self.mark_input(x, y, tolerance);
+        self.marks.line.set_cut(cut);
         let result = self
             .marks
             .line

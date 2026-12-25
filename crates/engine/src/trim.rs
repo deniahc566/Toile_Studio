@@ -258,6 +258,21 @@ impl TrimLine {
         self.at.last().copied().unwrap_or(0.0)
     }
 
+    /// The distance from the top of the place of the line nearest to `p`, mm.
+    pub(crate) fn along(&self, p: Point) -> f64 {
+        let nearest = (1..self.points.len()).map(|i| {
+            let (a, b) = (self.points[i - 1], self.points[i]);
+            let (dx, dy) = (b.x - a.x, b.y - a.y);
+            let t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy).max(f64::EPSILON))
+                .clamp(0.0, 1.0);
+            let s = self.at[i - 1] + (self.at[i] - self.at[i - 1]) * t;
+            (a.lerp(b, t).distance(p), s)
+        });
+        nearest
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map_or(0.0, |n| n.1)
+    }
+
     /// At `s` mm from the top (clamped to the line): the position, the unit direction down the
     /// line, and the unit normal into the piece.
     pub fn sample(&self, s: f64) -> (Point, Point, Point) {

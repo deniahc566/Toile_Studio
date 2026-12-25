@@ -108,6 +108,30 @@ pub enum CommandError {
     DartValueNotValid(crate::darts::DartValue),
     /// A seam side only on the legs of a dart or the folds of a pleat: they are sewn already.
     SeamOnDart,
+    // Cut and join (v2 ticket 28, reshape.rs).
+    /// A cut line whose two ends are not on the edge of the piece.
+    CutNotAcross,
+    /// A cut line that leaves the piece or meets its edge between its ends.
+    CutLeavesPiece,
+    CutCrossesItself,
+    /// A cut line through a dart or a pleat.
+    CutDartOrPleat,
+    /// A cut that needs a point in a dart or a pleat of a piece sewn to this one.
+    CutSewnDart,
+    /// A cut along a line that folds the cloth.
+    CutFoldLine,
+    /// A cut of a piece on a fold that does not leave both parts on the fold.
+    CutFold,
+    /// A join of two edges of one piece.
+    JoinSamePiece,
+    /// A join that would not keep a fold: one piece on a fold, or two folds that are not one line.
+    JoinFold,
+    /// The two edges of a join differ by this many mm.
+    JoinDoesNotFit(f64),
+    /// The two pieces of a join would lie on each other.
+    JoinOverlap,
+    /// A join along an edge with a dart or a pleat.
+    JoinDart,
     // Designs (v2 ticket 01, design.rs).
     DesignNotFound(crate::id::DesignId),
     /// The project keeps no body of this name (v2 ticket 02, `body.rs`).
@@ -197,6 +221,18 @@ pub const KEYS: &[&str] = &[
     "error.onDartOrPleat",
     "error.dartValueNotValid",
     "error.seamOnDart",
+    "error.cutNotAcross",
+    "error.cutLeavesPiece",
+    "error.cutCrossesItself",
+    "error.cutDartOrPleat",
+    "error.cutSewnDart",
+    "error.cutFoldLine",
+    "error.cutFold",
+    "error.joinSamePiece",
+    "error.joinFold",
+    "error.joinDoesNotFit",
+    "error.joinOverlap",
+    "error.joinDart",
     "error.designNotFound",
     "error.bodyNotFound",
     "error.templateNotFound",
@@ -323,6 +359,20 @@ impl CommandError {
                     .text("unit", unit.to_owned())
             }
             Self::SeamOnDart => Message::new("error.seamOnDart"),
+            Self::CutNotAcross => Message::new("error.cutNotAcross"),
+            Self::CutLeavesPiece => Message::new("error.cutLeavesPiece"),
+            Self::CutCrossesItself => Message::new("error.cutCrossesItself"),
+            Self::CutDartOrPleat => Message::new("error.cutDartOrPleat"),
+            Self::CutSewnDart => Message::new("error.cutSewnDart"),
+            Self::CutFoldLine => Message::new("error.cutFoldLine"),
+            Self::CutFold => Message::new("error.cutFold"),
+            Self::JoinSamePiece => Message::new("error.joinSamePiece"),
+            Self::JoinFold => Message::new("error.joinFold"),
+            Self::JoinDoesNotFit(mm) => Message::new("error.joinDoesNotFit")
+                .number("difference", (mm * 10.0 - 1e-3).ceil() / 10.0)
+                .number("limit", crate::piece::JOIN_TOLERANCE),
+            Self::JoinOverlap => Message::new("error.joinOverlap"),
+            Self::JoinDart => Message::new("error.joinDart"),
             Self::DesignNotFound(design) => id("error.designNotFound", "design", design.0),
             Self::BodyNotFound(name) => {
                 Message::new("error.bodyNotFound").text("name", name.clone())

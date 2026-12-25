@@ -19,19 +19,16 @@
 //!
 //! **Undo and Redo** go to the design that the step changed (`history.rs`).
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
-
 use toile_avatar::Measurements;
 
 use crate::command::Command;
 use crate::design::{Design, DesignPiece, NEW_DESIGN_GAP, bounds};
 use crate::error::CommandError;
 use crate::geometry::Point;
+use crate::id::SeamId;
 use crate::id::{DesignId, IdSource, PieceId};
 use crate::piece::{Piece, clean_name};
 use crate::project::Project;
-use crate::seam::EdgeSpan;
 
 impl Project {
     /// The index of the design on screen, if the project has a design.
@@ -219,62 +216,16 @@ impl Project {
             (Some(all), Some(these)) => Point::new(all.max.x + NEW_DESIGN_GAP - these.min.x, 0.0),
             _ => Point::new(0.0, 0.0),
         };
-        let mut pieces = BTreeMap::new();
-        let mut points = BTreeMap::new();
-        let copies: Vec<Piece> = originals
-            .iter()
-            .map(|piece| {
-                let (mut copy, map) = piece.copy_with_new_ids(ids);
-                copy.translate(delta);
-                pieces.insert(piece.id(), copy.id());
-                points.extend(map);
-                copy
-            })
-            .collect();
-        self.pieces.extend(copies.into_iter().map(Arc::new));
-
+        let originals: Vec<PieceId> = originals.iter().map(|p| p.id()).collect();
+        let copies = self.copy_pieces(&originals, delta, ids);
+        let pieces = copies.pieces;
         let piece = |id: PieceId| pieces.get(&id).copied().unwrap_or(id);
-        let span = |span: EdgeSpan| EdgeSpan {
-            piece: piece(span.piece),
-            from: points.get(&span.from).copied().unwrap_or(span.from),
-            to: points.get(&span.to).copied().unwrap_or(span.to),
-            mirrored: span.mirrored,
-        };
-        let mut seams = Vec::new();
-        for id in &source.seams {
-            let Some(seam) = self.seams.iter().find(|s| s.id == *id) else {
-                continue;
-            };
-            let mut copy = seam.clone();
-            copy.id = ids.seam();
-            copy.number = self.next_seam_number();
-            copy.a = span(copy.a);
-            copy.b = span(copy.b);
-            seams.push(copy.id);
-            self.seams.push(copy);
-        }
-        let trims: Vec<_> = self
-            .trims
+        // The copy's seams, in the order of the design's list.
+        let seams: Vec<SeamId> = source
+            .seams
             .iter()
-            .filter(|t| !t.places.is_empty() && t.places.iter().all(|p| own(p.piece)))
-            .cloned()
+            .filter_map(|id| copies.seams.iter().find(|s| s.0 == *id).map(|s| s.1))
             .collect();
-        for mut trim in trims {
-            trim.id = ids.trim();
-            trim.places.iter_mut().for_each(|p| *p = span(*p));
-            self.trims.push(trim);
-        }
-        let logos: Vec<_> = self
-            .logos
-            .iter()
-            .filter(|l| own(l.piece))
-            .cloned()
-            .collect();
-        for mut logo in logos {
-            logo.id = ids.logo();
-            logo.piece = piece(logo.piece);
-            self.logos.push(logo);
-        }
 
         let mut copy = source.clone();
         copy.id = ids.design();

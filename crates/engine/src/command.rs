@@ -425,6 +425,24 @@ pub enum Command {
     /// Delete a design with its pieces, seams, trims, logos and colorways.
     DeleteDesign { design: DesignId },
 
+    // Cut, join, duplicate, rotate and mirror (v2 ticket 28). See `reshape.rs`.
+    /// Cut a piece in two along the straight lines through `points` (mm): the first and the last
+    /// on its edges. A new seam sews the two parts. One undo step.
+    CutPiece { piece: PieceId, points: Vec<Point> },
+    /// As `CutPiece`, along an inner line that goes from edge to edge (with its curves).
+    CutAlongLine { line: InternalLineId },
+    /// Join the two pieces of a seam into one.
+    JoinSeam { seam: SeamId },
+    /// Make copies of pieces beside the pattern, with their marks.
+    DuplicatePieces { pieces: Vec<PieceId> },
+    /// Turn pieces by `angle` degrees (clockwise on the screen), each about its middle.
+    RotatePieces { pieces: Vec<PieceId>, angle: f64 },
+    /// Turn pieces over: each becomes the opposite piece.
+    MirrorPieces {
+        pieces: Vec<PieceId>,
+        axis: crate::reshape::MirrorAxis,
+    },
+
     /// Start a gesture (a drag): the next edits change the project live, and
     /// `CommitGesture` makes them one undo step. An open gesture is committed first.
     BeginGesture,

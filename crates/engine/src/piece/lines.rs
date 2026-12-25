@@ -52,6 +52,15 @@ fn is_flat(angle: &f64) -> bool {
 }
 
 impl InternalLine {
+    pub(super) fn set_path(&mut self, points: Vec<PointId>, curves: Vec<Curve>) {
+        self.points = points;
+        self.curves = curves;
+    }
+
+    pub(super) fn curves_mut(&mut self) -> impl Iterator<Item = &mut Curve> {
+        self.curves.iter_mut()
+    }
+
     /// A new ID for a copy of the piece (`copy.rs`), with its new points.
     pub(super) fn renumber(&mut self, id: InternalLineId, point: impl Fn(PointId) -> PointId) {
         self.id = id;
@@ -211,6 +220,23 @@ impl Piece {
     /// True if the straight line from `a` to `b` is inside the outline or on it (its two ends too).
     pub fn chord_inside(&self, a: Point, b: Point) -> bool {
         chord_in_polygon(&self.outline_polygon(), a, b)
+    }
+
+    /// [`Piece::contains_or_on`] for the whole outline of a piece on the fold.
+    pub(crate) fn full_contains_or_on(&self, point: Point) -> bool {
+        point.is_finite() && inside_or_on(&self.full_polygon(), point)
+    }
+
+    /// [`Piece::chord_inside`] for the whole outline of a piece on the fold.
+    pub(crate) fn full_chord_inside(&self, a: Point, b: Point) -> bool {
+        chord_in_polygon(&self.full_polygon(), a, b)
+    }
+
+    fn full_polygon(&self) -> Vec<Point> {
+        let mut polygon = Vec::new();
+        self.full_path()
+            .flatten(INSIDE_FLATTEN, |point| polygon.push(point));
+        polygon
     }
 
     pub(crate) fn locate_segment(&self, start: PointId) -> Option<SegmentAt> {
@@ -492,7 +518,7 @@ pub(super) fn distance_to_polygon(polygon: &[Point], p: Point) -> f64 {
 pub(super) const POLYGON_FLATTEN: f64 = INSIDE_FLATTEN;
 
 /// Inside the closed polygon (even-odd) or within [`ON_OUTLINE_TOLERANCE`] of its edges.
-fn inside_or_on(polygon: &[Point], p: Point) -> bool {
+pub(super) fn inside_or_on(polygon: &[Point], p: Point) -> bool {
     let n = polygon.len();
     let mut inside = false;
     let mut nearest = f64::INFINITY;
