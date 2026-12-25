@@ -170,7 +170,7 @@ fn with_details(engine: &mut Engine, id: DesignId, details: &[(&str, &str)]) -> 
 }
 
 #[test]
-fn a_pocket_that_is_only_marked_is_stitched_on_and_in_no_seam() {
+fn a_patch_pocket_is_sewn_on_and_in_the_seam_list() {
     let mut engine = engine();
     let (id, _) = add(&mut engine, "shift-dress", chart("M"));
     let plain = engine.tech_pack(id).unwrap();
@@ -184,16 +184,17 @@ fn a_pocket_that_is_only_marked_is_stitched_on_and_in_no_seam() {
             ("pocket", "pocket-patch-dress"),
         ],
     );
-    assert_eq!(pack.stitched_on, ["patchPocket"]);
+    // v2 ticket 26: the pockets are sewn on, so they are in the seam list.
+    assert!(pack.stitched_on.is_empty());
     let pocket = pack.pieces.iter().find(|p| p.key == "patchPocket").unwrap();
     assert_eq!(pocket.cut, 2);
     assert!(
         pocket.edges.iter().any(|e| e.allowance == 35.0),
         "{pocket:?}"
     );
-    for seam in &pack.seams {
-        assert!(seam.a.piece != "patchPocket" && seam.b.piece != "patchPocket");
-    }
+    let sewn = |side: &TechPackSide| side.piece.starts_with("patchPocket");
+    let on = pack.seams.iter().filter(|s| sewn(&s.a) || sewn(&s.b)).count();
+    assert_eq!(on, 2, "{:?}", pack.seams);
     // The side seam stops at the slit, and the two hem ruffles are not sewn there.
     let edges: Vec<&str> = pack
         .seams

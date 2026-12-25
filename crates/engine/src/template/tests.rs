@@ -770,6 +770,12 @@ fn a_seam_ease_and_a_piece_shift_can_be_formulas() {
 /// The sewn length of one side of a seam, mm: the legs of a dart on the edge are not part of it.
 fn sewn_length(drafted: &Drafted, side: &DraftedSide) -> f64 {
     let piece = &drafted.pieces[side.piece];
+    if let Some(line) = side.line {
+        return piece.lines[line]
+            .windows(2)
+            .map(|w| w[0].distance(w[1]))
+            .sum();
+    }
     let n = piece.points.len();
     span(side.from, side.to, n)
         .into_iter()

@@ -753,12 +753,20 @@ fn side(
     let piece = &drafted.pieces[side.piece];
     // A named line inside the piece (v2 ticket 26).
     if let Some(line) = side.line {
+        // Its name is the named mark of the template piece (one per piece).
+        let edges = merged
+            .marks
+            .iter()
+            .filter(|m| merged.pieces[m.piece].key == piece.piece)
+            .find_map(|m| m.name.clone())
+            .into_iter()
+            .collect();
         let length = piece.lines.get(line).map_or(0.0, |points| {
             points.windows(2).map(|w| w[0].distance(w[1])).sum()
         });
         let of = TechPackSide {
             piece: pieces.name(&piece.key),
-            edges: Vec::new(),
+            edges,
         };
         return (of, length);
     }
@@ -775,6 +783,13 @@ fn side(
     let edges = piece_def(merged, piece)
         .map(|def| {
             let mut found = edge_segments(def, piece);
+            // One name for the whole side (the sides and bottom of a pocket) says it all.
+            let whole = |of: &[usize]| {
+                of.len() == segments.len() && of.iter().all(|s| segments.contains(s))
+            };
+            if let Some(&(name, _)) = found.iter().find(|(_, of)| whole(of)) {
+                return vec![name.to_owned()];
+            }
             found.retain(|(_, of)| of.iter().any(|s| segments.contains(s)));
             // With a slit, the whole side is also an edge: if the edges that lie in the seam
             // make it up, one that only partly lies in it is not named.
