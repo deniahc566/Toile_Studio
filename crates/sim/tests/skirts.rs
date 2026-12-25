@@ -16,7 +16,8 @@ use toile_engine::{Command, DesignNames, DesignSize, Engine};
 use toile_mesher::{mesh, mesh_inputs};
 use toile_sim::sew::seam_gaps;
 use toile_sim::{
-    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, cloth_seams, unpin_sewn,
+    Body, ClothPiece, ClothSetup, CpuSolver, Fabric, SimParams, cloth_seams, fold::Folds, lay,
+    unpin_sewn,
 };
 
 fn design(template: &str, size: DesignSize, options: &[(&str, OptionValue)]) -> Engine {
@@ -199,8 +200,11 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
     );
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
-    // As the app: an collar (the shirt's) is held where it starts.
-    let setup = ClothSetup::sewn(&pieces, &seams)
+    // As the app: a pocket lies on its piece, and a collar (the shirt's) is held where it
+    // starts.
+    let mut folds = Folds::default();
+    lay(engine, &mut pieces, &seams, &mut folds);
+    let setup = ClothSetup::folded(&pieces, &seams, &folds)
         .with_held(|piece| engine.worn(piece).is_some())
         .with_body(field);
     let mut solver = CpuSolver::new(setup, SimParams::default());
@@ -444,7 +448,7 @@ fn the_shift_dress_with_ruffle_sleeves_and_a_ruffle_neck_rests() {
 
 #[test]
 fn the_skirt_with_patch_pockets_rests() {
-    with_details("a-line-skirt", &[("pocket", "pocket-patch-skirt")], 6);
+    with_details("a-line-skirt", &[("pocket", "pocket-patch-skirt")], 8);
 }
 
 #[test]
@@ -461,12 +465,12 @@ fn the_skirt_with_in_seam_pockets_and_side_slits_rests() {
 
 #[test]
 fn the_t_shirt_with_a_patch_pocket_rests() {
-    with_details("t-shirt", &[("chestPocket", "pocket-chest-t-shirt")], 6);
+    with_details("t-shirt", &[("chestPocket", "pocket-chest-t-shirt")], 7);
 }
 
 #[test]
 fn the_shirt_with_a_patch_pocket_rests() {
-    with_details("shirt", &[("chestPocket", "pocket-chest-shirt")], 10);
+    with_details("shirt", &[("chestPocket", "pocket-chest-shirt")], 11);
 }
 
 #[test]
@@ -500,7 +504,7 @@ fn the_skirt_with_side_slits_a_ruffle_and_patch_pockets_rests() {
             ("hem", "ruffle-hem-skirt"),
             ("pocket", "pocket-patch-skirt"),
         ],
-        8,
+        10,
     );
 }
 
