@@ -828,3 +828,95 @@ fn a_piece_with_no_seam_to_another_piece_of_the_cloth_keeps_its_pins() {
     assert_eq!(seams.len(), 4);
     assert!(both.iter().all(|p| p.pins.is_empty()));
 }
+
+/// v2 ticket 27: the strips that cover the opening of each seam in the drawing of a lined garment.
+#[test]
+fn seam_covers_close_the_opening_of_a_seam_and_leave_the_cloth_alone() {
+    use toile_sim::lab::{piece, vertices};
+    let input = |dy: f64, edge: f64| {
+        let mut engine = toile_engine::Engine::new();
+        engine
+            .apply(toile_engine::Command::NewProject {
+                name: "Untitled".into(),
+            })
+            .unwrap();
+        let p = |x: f64, y: f64| toile_engine::geometry::Point::new(x, y + dy);
+        engine
+            .apply(toile_engine::Command::AddPiece {
+                points: vec![p(0.0, 0.0), p(100.0, 0.0), p(100.0, 50.0), p(0.0, 50.0)],
+                name: "Piece".into(),
+            })
+            .unwrap();
+        let mut input = toile_mesher::MeshInput::from_piece(engine.pieces().next().unwrap());
+        input.edge_length = edge;
+        toile_mesher::mesh(&input).unwrap()
+    };
+    // The bottom of the first is the top of the second; the second is meshed finer.
+    let meshes = [input(0.0, 20.0), input(50.0, 10.0)];
+    let pieces: Vec<ClothPiece> = meshes
+        .iter()
+        .map(|mesh| {
+            let positions = (mesh.positions.iter())
+                .map(|p| glam::Vec3::new(p.x as f32 * 1.0e-3, 1.0, p.y as f32 * 1.0e-3))
+                .collect();
+            let pins = vertices(mesh, |_| false);
+            piece(
+                mesh,
+                Fabric::COTTON,
+                (glam::DVec2::new(1.0, 0.0), glam::DVec2::new(0.0, 1.0)),
+                positions,
+                pins,
+            )
+        })
+        .collect();
+    let on_line = |mesh: &toile_mesher::Mesh| {
+        let mut list: Vec<u32> = (0..mesh.positions.len() as u32)
+            .filter(|&v| (mesh.positions[v as usize].y - 50.0).abs() < 1.0e-6)
+            .collect();
+        list.sort_by(|&a, &b| {
+            mesh.positions[a as usize]
+                .x
+                .total_cmp(&mesh.positions[b as usize].x)
+        });
+        list
+    };
+    let [a, b] = [on_line(&meshes[0]), on_line(&meshes[1])];
+    let edges = a.len() - 1 + b.len() - 1;
+    let seam = ClothSeam {
+        origin: toile_engine::SeamOrigin::Project(toile_engine::SeamId(1)),
+        a: toile_sim::SewnSide {
+            piece: 0,
+            vertices: a,
+            jumps: Vec::new(),
+        },
+        b: toile_sim::SewnSide {
+            piece: 1,
+            vertices: b,
+            jumps: Vec::new(),
+        },
+    };
+    let plain = ClothSetup::sewn(&pieces, std::slice::from_ref(&seam));
+    let drawn = plain.draw_indices();
+    let covered = plain.clone().with_seam_covers(|_| false);
+    let all = covered.draw_indices();
+    assert_eq!(all[..drawn.len()], drawn[..]);
+    assert_eq!(all.len(), drawn.len() + 3 * edges);
+    assert_eq!(covered.triangles, plain.triangles);
+    // Each cover goes along the border edge of one side against its triangle's direction, as a
+    // neighbour would: it faces the same way as the cloth.
+    let directed: std::collections::BTreeSet<(u32, u32)> = drawn
+        .chunks_exact(3)
+        .flat_map(|t| [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])])
+        .collect();
+    for t in all[drawn.len()..].chunks_exact(3) {
+        assert!(
+            [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
+                .iter()
+                .any(|&(u, v)| directed.contains(&(v, u))),
+            "{t:?}"
+        );
+    }
+    // Nothing for the seams of a lining to itself.
+    let lining = plain.clone().with_seam_covers(|_| true);
+    assert_eq!(lining.draw_indices(), drawn);
+}

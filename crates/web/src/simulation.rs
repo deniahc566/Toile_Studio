@@ -432,6 +432,11 @@ impl ViewportCanvas {
         if let BodyState::Ready(body, _) = &self.sim.body {
             setup = setup.with_body(body.clone());
         }
+        // A lining must not show through the seams (v2 ticket 27).
+        let lining = |id| core.piece(id).is_some_and(|piece| piece.is_lining());
+        if setup.pieces.iter().any(|piece| lining(piece.piece)) {
+            setup = setup.with_seam_covers(lining);
+        }
         (setup, seams.len())
     }
 
