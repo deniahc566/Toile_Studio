@@ -40,6 +40,8 @@ pub const SHIFT: u32 = 16;
 /// With [`MARKER`]: an arrow head at `start` that points toward `end`, as long as the style's
 /// width (a seam direction, ticket 10).
 pub const ARROW: u32 = 32;
+/// A filled triangle with the corners `start`, `end` and `before`: a part of a filled shape.
+pub const FILL: u32 = 64;
 
 /// One straight piece of a line, as the stroke shader reads it (vertex buffer, step mode
 /// instance). Positions are in mm.
@@ -79,6 +81,21 @@ impl<'a> Strokes<'a> {
 
     pub fn path(&mut self, path: &Path, style: StrokeStyle) {
         add_path(self.out, path, style, self.tolerance);
+    }
+
+    /// Fills a closed path that does not cross itself.
+    pub fn fill(&mut self, path: &Path, style: StrokeStyle) {
+        let f = |p: Point| [p.x as f32, p.y as f32];
+        for [a, b, c] in triangles(flatten_points(path, self.tolerance)) {
+            self.out.push(SegmentInstance {
+                start: f(a),
+                end: f(b),
+                before: f(c),
+                after: f(c),
+                style: style as u32,
+                flags: FILL,
+            });
+        }
     }
 
     /// One straight line, with free ends.
@@ -186,6 +203,51 @@ pub fn add_marker(out: &mut Vec<SegmentInstance>, at: Point, style: StrokeStyle)
 pub fn add_path(out: &mut Vec<SegmentInstance>, path: &Path, style: StrokeStyle, tolerance: f64) {
     let points = flatten_points(path, tolerance);
     add_polyline(out, &points, path.closed, style);
+}
+
+/// The triangles of a polygon that does not cross itself: ears are cut off one by one.
+fn triangles(mut polygon: Vec<Point>) -> Vec<[Point; 3]> {
+    let cross =
+        |a: Point, b: Point, c: Point| (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    let n = polygon.len();
+    let area: f64 = (0..n)
+        .map(|i| cross(Point::default(), polygon[i], polygon[(i + 1) % n]))
+        .sum();
+    if area < 0.0 {
+        polygon.reverse();
+    }
+    let mut out = Vec::with_capacity(n.saturating_sub(2));
+    let mut i = 0;
+    // `tried` corners in a row gave no ear: stop (a polygon that crosses itself).
+    let mut tried = 0;
+    while polygon.len() > 2 && tried < polygon.len() {
+        let n = polygon.len();
+        let [a, b, c] = [
+            polygon[(i + n - 1) % n],
+            polygon[i % n],
+            polygon[(i + 1) % n],
+        ];
+        let turn = cross(a, b, c);
+        let inside = |p: Point| {
+            p != a
+                && p != b
+                && p != c
+                && cross(a, b, p) >= 0.0
+                && cross(b, c, p) >= 0.0
+                && cross(c, a, p) >= 0.0
+        };
+        if turn.abs() < 1e-9 || turn > 0.0 && !polygon.iter().any(|&p| inside(p)) {
+            if turn > 1e-9 {
+                out.push([a, b, c]);
+            }
+            polygon.remove(i % n);
+            tried = 0;
+        } else {
+            i = (i + 1) % n;
+            tried += 1;
+        }
+    }
+    out
 }
 
 /// The polyline of a path, without points closer than `tolerance` to the point before (and

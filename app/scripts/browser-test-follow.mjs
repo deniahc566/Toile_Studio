@@ -68,8 +68,17 @@ export async function followChecks(h) {
     return { frames: at.frames, ms: Date.now() - start, vertices: at.vertices, carried: at.carried };
   }
 
-  /** At rest nothing runs: no animation frame, no step, no cloth worker message for `ms`. */
+  /**
+   * At rest nothing runs: no animation frame, no step, no cloth worker message for `ms`. The cloth
+   * worker may still have the last steps in hand when the app stops (two at most are out): they
+   * come back first, each within a few of the worker's frames.
+   */
   async function idle(page, ms = 3000) {
+    const count = () => page.evaluate(() => window.__count.messages);
+    const atRest = await count();
+    await page.waitForTimeout(Math.max(500, 4 * ((await info(page)).cpuFrameMs ?? 0)));
+    const late = (await count()) - atRest;
+    assert.ok(late <= 2, `${late} cloth worker messages after the rest`);
     const before = await page.evaluate(() => ({ ...window.__count, frames: window.__count.frames, steps: window.__toileSimulation.info().frames }));
     await page.waitForTimeout(ms);
     const after = await page.evaluate(() => ({ ...window.__count, steps: window.__toileSimulation.info().frames }));

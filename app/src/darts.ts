@@ -5,8 +5,8 @@
 import { t } from './i18n/i18n.svelte.js';
 import type { Command, Snapshot } from './generated/toile_web.js';
 
-/** The commands that remove darts and pleats on purpose (deleted.ts says so), or that change the project as a whole. */
-const QUIET = ['undo', 'redo', 'newProject', 'showDesign', 'deleteDesign', 'deleteDartsAndPleats'];
+/** The commands that remove darts and pleats on purpose (deleted.ts says so; a princess seam is made of them, v2 ticket 29), or that change the project as a whole. */
+const QUIET = ['undo', 'redo', 'newProject', 'showDesign', 'deleteDesign', 'deleteDartsAndPleats', 'princessSeam'];
 
 /** The message when an edit removed darts or pleats, or null if none was removed (or the command removes them on purpose). */
 export function removedDartsMessage(command: Command, before: Snapshot | null, after: Snapshot | null): string | null {
