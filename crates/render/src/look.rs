@@ -419,6 +419,9 @@ pub struct Surface {
     /// It has pressed pleats (v2 ticket 24): a still lights the slots between their layers, and
     /// draws no lip behind the layers that lie under.
     pub pressed: bool,
+    /// Lines on the pattern (mm) along which the cloth is shaded softly: where a pressed fold
+    /// lies on it (v2 ticket 24).
+    pub shades: Vec<Vec<[f32; 2]>>,
 }
 
 /// Topstitch of one color on a surface (v2 ticket 17): thread lines on the pattern (mm, the `z, w`
@@ -441,6 +444,7 @@ impl Default for Surface {
             logos: Vec::new(),
             stitches: Vec::new(),
             pressed: false,
+            shades: Vec::new(),
         }
     }
 }

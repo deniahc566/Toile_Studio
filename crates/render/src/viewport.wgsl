@@ -745,6 +745,14 @@ fn stitch_fs(in: ClothOut, @builtin(front_facing) front: bool) -> @location(0) v
             arc = stitch.arcs[i / 4u][i % 4u] + t * length(d);
         }
     }
+    // A gap below 0: not thread but a soft shade, gone half a width from the line.
+    if stitch.params.w < 0.0 {
+        let shade = stitch.color.a * (1.0 - smoothstep(0.0, half, nearest));
+        if shade <= 0.0 {
+            discard;
+        }
+        return vec4<f32>(0.0, 0.0, 0.0, shade);
+    }
     let line = clamp((width - nearest) / pixel + 0.5, 0.0, 1.0) * clamp(half / width, 0.45, 1.0);
     let period = stitch.params.z + stitch.params.w;
     let at = fract(arc / period) * period;
