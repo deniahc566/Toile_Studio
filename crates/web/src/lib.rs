@@ -198,6 +198,18 @@ export type Command =
   | { type: "clearFold"; piece: PieceId }
   /** A folded piece becomes a normal piece with the full outline; the mirrored half gets new IDs. */
   | { type: "unfold"; piece: PieceId }
+  /** Cut a piece in two along a line through the points, from an edge to another (v2 ticket 28): the larger part keeps the piece, the two are sewn with a new seam. */
+  | { type: "cutPiece"; piece: PieceId; points: Point[] }
+  /** Cut a piece along one of its internal lines, straight or curved. */
+  | { type: "cutAlongLine"; line: InternalLineId }
+  /** Join the two pieces of a seam into one: the edges fit within 1 mm. */
+  | { type: "joinSeam"; seam: SeamId }
+  /** Copies of the pieces with their marks, to the right of all pieces. */
+  | { type: "duplicatePieces"; pieces: PieceId[] }
+  /** Turn each piece about its middle, degrees clockwise on the screen; its grain turns with it. */
+  | { type: "rotatePieces"; pieces: PieceId[]; angle: number }
+  /** Mirror each piece about its middle: "horizontal" left to right, "vertical" top to bottom. */
+  | { type: "mirrorPieces"; pieces: PieceId[]; axis: "horizontal" | "vertical" }
   /** A dart on a straight outline segment (ticket 47): its middle `position` mm from the segment's start point, `width` mm between its legs, its apex `length` mm into the piece, turned `angle` degrees from square to the edge (positive toward the segment's end). One undo step. */
   | { type: "addDart"; segment: PointId; position: number; width: number; length: number; angle: number }
   /** New numbers for a dart (`position` from the start of its edge: the outline point before the dart). A drag along its edge sends it in a gesture. */

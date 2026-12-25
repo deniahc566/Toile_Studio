@@ -864,3 +864,72 @@ fn a_join_moves_the_smaller_piece_to_the_larger_one() {
         CommandError::JoinSamePiece
     );
 }
+
+#[test]
+fn a_logo_and_a_colorway_go_with_the_part_that_has_them() {
+    let mut engine = new_engine();
+    let id = add(
+        &mut engine,
+        &[p(0.0, 0.0), p(200.0, 0.0), p(200.0, 300.0), p(0.0, 300.0)],
+    );
+    engine
+        .apply(Command::AddImage {
+            name: "Badge".into(),
+            bytes: crate::ImageBytes::new(crate::image::tests::png(10, 10, 0)),
+            usage: Default::default(),
+            pieces: vec![],
+        })
+        .unwrap();
+    let image = engine.snapshot().project.unwrap().images[0].id;
+    engine
+        .apply(Command::AddLogo {
+            image,
+            pieces: vec![id],
+        })
+        .unwrap();
+    engine
+        .apply(Command::AddFabric {
+            preset: "denim".into(),
+            name: "Denim".into(),
+            pieces: vec![id],
+        })
+        .unwrap();
+    engine
+        .apply(Command::AddColorway {
+            name: "Second".into(),
+        })
+        .unwrap();
+    let logo = &engine.logos()[0];
+    engine
+        .apply(Command::SetLogo {
+            logo: logo.id,
+            x: 20.0,
+            y: 40.0,
+            width: 50.0,
+            angle: 0.0,
+        })
+        .unwrap();
+    // Where the logo's middle is on the pattern.
+    let middle = |engine: &Engine| {
+        let logo = &engine.logos()[0];
+        let bounds = engine.piece(logo.piece).unwrap().full_path().bounds();
+        (
+            logo.piece,
+            p(
+                (bounds.min.x + bounds.max.x) / 2.0 + logo.x,
+                bounds.min.y + logo.y,
+            ),
+        )
+    };
+    let before = middle(&engine).1;
+    cut(&mut engine, "Piece 1", vec![p(0.0, 100.0), p(200.0, 100.0)]);
+    let top = piece(&engine, "Piece 2");
+    assert_eq!(middle(&engine).0, top.id(), "the logo is in the top part");
+    assert_eq!(top.fabric(), piece(&engine, "Piece 1").fabric());
+    let looks = engine.snapshot().project.unwrap().colorways.len();
+    assert_eq!(looks, 2);
+    let seam = last_seam(&engine);
+    engine.apply(Command::JoinSeam { seam }).unwrap();
+    assert_eq!(middle(&engine).0, id);
+    assert!(middle(&engine).1.distance(before) < 0.01);
+}

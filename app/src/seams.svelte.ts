@@ -103,7 +103,9 @@ export class Seams implements SewHost {
 export function removedSeamsMessage(command: Command, before: Snapshot | null, after: Snapshot | null): string | null {
   if (['undo', 'redo', 'newProject', 'deleteSeams', 'addSeam', 'flipSeam', 'setDetailOption'].includes(command.type) || command.type.includes('Design')) return null;
   const now = new Set((after?.project?.seams ?? []).map((seam) => seam.id));
-  const removed = (before?.project?.seams ?? []).filter((seam) => !now.has(seam.id)).length;
+  // A join takes its own seam away (v2 ticket 28): only others are news.
+  const joined = command.type === 'joinSeam' ? command.seam : null;
+  const removed = (before?.project?.seams ?? []).filter((seam) => seam.id !== joined && !now.has(seam.id)).length;
   if (removed === 0) return null;
   return t('seams.removed', { count: removed });
 }

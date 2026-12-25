@@ -47,6 +47,7 @@ which asks first before a change takes a design off its template (ticket 15, Det
   import DetachDialog from './design/DetachDialog.svelte';
   import { Route, type Screen } from './route.svelte.js';
   import Studio from './studio/Studio.svelte';
+  import Scissors from '@lucide/svelte/icons/scissors';
   import EditMenu from './EditMenu.svelte';
   import FileMenu from './FileMenu.svelte';
   import SaveStatus from './SaveStatus.svelte';
@@ -148,6 +149,7 @@ which asks first before a change takes a design off its template (ticket 15, Det
     { id: 'draw', label: t('tool.draw'), icon: DrawIcon, shortcut: 'P' },
     { id: 'sew', label: t('tool.sew'), icon: SewIcon, shortcut: 'S' },
     { id: 'line', label: t('tool.line'), icon: InternalLineIcon, shortcut: 'I' },
+    { id: 'cut', label: t('tool.cut'), icon: Scissors, shortcut: 'C' },
     { id: 'notch', label: t('tool.notch'), icon: NotchIcon, shortcut: 'N' },
     { id: 'dart', label: t('tool.dart'), icon: DartIcon, shortcut: 'D' },
     { id: 'pleat', label: t('tool.pleat'), icon: PleatIcon, shortcut: 'K' },
@@ -556,7 +558,7 @@ which asks first before a change takes a design off its template (ticket 15, Det
         <PointPanel {editor} />
         <MarksPanel {editor} />
         <DartsPanel {editor} />
-        <SeamsPanel {seams} onselect={() => editor.clearSelection()} />
+        <SeamsPanel {seams} onjoin={(seam) => editor.joinSeam(seam)} onselect={() => editor.clearSelection()} />
         <FabricPanel {editor} {engine} {myFabrics} />
         <PrintPanel {editor} {engine} />
         <ColorwaysPanel {editor} {engine} />

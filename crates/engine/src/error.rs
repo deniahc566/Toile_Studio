@@ -365,7 +365,7 @@ impl CommandError {
             Self::JoinSamePiece => Message::new("error.joinSamePiece"),
             Self::JoinFold => Message::new("error.joinFold"),
             Self::JoinDoesNotFit(mm) => Message::new("error.joinDoesNotFit")
-                .number("difference", (mm * 10.0).ceil() / 10.0)
+                .number("difference", (mm * 10.0 - 1e-3).ceil() / 10.0)
                 .number("limit", crate::piece::JOIN_TOLERANCE),
             Self::JoinOverlap => Message::new("error.joinOverlap"),
             Self::JoinDart => Message::new("error.joinDart"),

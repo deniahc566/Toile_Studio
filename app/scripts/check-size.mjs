@@ -10,9 +10,10 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
  * change that is worth its bytes, and say in the ticket why. It was 2 787 238 bytes when it was set
  * (2 860 000, v2 ticket 20); raised for the tech pack and the details of v2 tickets 13 and 18
  * (2 877 935 bytes); then for the collars worn round the neck and the folds of v2 tickets 21 and 23
- * together (2 946 182 bytes; most of it the engine's .wasm).
+ * together (2 946 182 bytes; most of it the engine's .wasm); and for cut, join, duplicate, rotate
+ * and mirror of v2 ticket 28 (2 992 000 bytes; nearly all of it the engine's .wasm).
  */
-const LIMIT = 2_960_000;
+const LIMIT = 3_010_000;
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const worker = readFileSync(`${dist}sw.js`, 'utf8');

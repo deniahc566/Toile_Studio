@@ -16,6 +16,8 @@ export function markHint(tool: string, line: LineDraftSnapshot): string | null {
   switch (tool) {
     case 'line':
       return t(line.canFinish ? 'mark.lineFinish' : line.pointCount > 0 ? 'mark.lineMore' : 'mark.lineStart');
+    case 'cut':
+      return t(line.canFinish ? 'mark.cutFinish' : line.pointCount > 0 ? 'mark.cutMore' : 'mark.cutStart');
     case 'notch':
       return t('mark.notch');
     case 'grain':

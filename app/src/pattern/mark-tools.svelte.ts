@@ -17,10 +17,10 @@ import { sameFields } from './same.js';
 import { DOUBLE_CLICK_TIME } from './select-tool.js';
 import type { ToolPointer } from './tools.svelte.js';
 
-export type MarkToolId = 'line' | 'notch' | 'grain';
+export type MarkToolId = 'line' | 'cut' | 'notch' | 'grain';
 
 export function isMarkTool(tool: string): tool is MarkToolId {
-  return tool === 'line' || tool === 'notch' || tool === 'grain';
+  return tool === 'line' || tool === 'cut' || tool === 'notch' || tool === 'grain';
 }
 
 /** What the mark tools need from the Rust canvas (PatternCanvas). Positions are CSS px in the canvas. */
@@ -59,6 +59,8 @@ export const NO_LINE: LineDraftSnapshot = { pointCount: 0, canFinish: false, fin
 
 export const LINE_OUTSIDE: MessageKey = 'mark.lineOutside';
 export const LINE_NO_PIECE: MessageKey = 'mark.lineNoPiece';
+export const CUT_OUTSIDE: MessageKey = 'mark.cutOutside';
+export const CUT_NO_PIECE: MessageKey = 'mark.cutNoPiece';
 export const NOTCH_NOT_ON_OUTLINE: MessageKey = 'mark.notchNotOnOutline';
 export const GRAIN_NO_PIECE: MessageKey = 'mark.grainNoPiece';
 
@@ -101,11 +103,16 @@ export class MarkTools {
     this.#update();
   }
 
-  /** Adds the internal line (Enter, or a click on its last point). False if it is not possible now. */
-  finish(): boolean {
+  /**
+   * Adds the internal line, or (the Cut tool, v2 ticket 28) cuts the piece along it (Enter, or a
+   * click on its last point). False if it is not possible now.
+   */
+  finish(cut = false): boolean {
     const canvas = this.#canvas;
-    const command = canvas?.lineCommand();
-    if (!canvas || !command) return false;
+    const line = canvas?.lineCommand();
+    if (!canvas || !line) return false;
+    const command: Command =
+      cut && line.type === 'addInternalLine' ? { type: 'cutPiece', piece: line.piece, points: line.points } : line;
     const clear = () => {
       canvas.lineClear();
       this.#update();
@@ -167,7 +174,7 @@ export class MarkTools {
       }
       return true;
     }
-    if (tool !== 'line') return false;
+    if (tool !== 'line' && tool !== 'cut') return false;
     this.#setLine(canvas.lineMove(p.x, p.y, this.#tolerance(p.pointerType)));
     this.onchange();
     return true;
@@ -204,7 +211,7 @@ export class MarkTools {
       else this.#host.warn(NOTCH_NOT_ON_OUTLINE);
       return;
     }
-    if (tool !== 'line') return;
+    if (tool !== 'line' && tool !== 'cut') return;
     const finished = this.#finished;
     this.#finished = null;
     if (finished && this.#now() - finished.time <= DOUBLE_CLICK_TIME && Math.hypot(p.x - finished.x, p.y - finished.y) <= tolerance) {
@@ -212,11 +219,11 @@ export class MarkTools {
     }
     const result = canvas.lineClick(p.x, p.y, tolerance);
     if (result === 'finish') {
-      if (this.finish()) this.#finished = { time: this.#now(), x: p.x, y: p.y };
+      if (this.finish(tool === 'cut')) this.#finished = { time: this.#now(), x: p.x, y: p.y };
       return;
     }
-    if (result === 'outside') this.#host.warn(LINE_OUTSIDE);
-    else if (result === 'noPiece') this.#host.warn(LINE_NO_PIECE);
+    if (result === 'outside') this.#host.warn(tool === 'cut' ? CUT_OUTSIDE : LINE_OUTSIDE);
+    else if (result === 'noPiece') this.#host.warn(tool === 'cut' ? CUT_NO_PIECE : LINE_NO_PIECE);
     this.#update();
   }
 

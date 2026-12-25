@@ -481,3 +481,15 @@ No Vietnamese source was checked: the user should review them.
 | patch pocket; in-seam pocket; chest pocket | túi đắp; túi sườn; túi ngực | the trade words; no source checked |
 | pocket mouth; pocket bag | miệng túi; lót túi | the trade words; no source checked |
 | knife pleat; box pleat; pleat depth; fold line | xếp ly một chiều; ly hộp; sâu ly; đường ly | the trade words; no source checked |
+
+### Terms added for v2 ticket 28: cut and join pieces (2026-12-24)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| cut (a piece), cut line | cắt (chi tiết), đường cắt | the word of the glossary; "đường cắt" is also the cutting line of the seam allowance |
+| join (two pieces) | ghép | plain words |
+| rotate | xoay | plain words |
+| mirror left to right, top to bottom | lật đối xứng trái phải, trên dưới | plain words |
+| on the fold, to unfold | xếp đôi vải, mở xếp đôi | the words of the app |
