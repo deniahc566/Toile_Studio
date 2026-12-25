@@ -12,13 +12,13 @@ The user watches the garment move for that time after each tap. The goal is a cl
 
 **Blocked by:** 04
 
-**Status:** open: the first try was taken back (see Review)
+**Status:** open: the second try makes the rest rule better (see Result); 2 s is not reached
 
 - [ ] Short → long sleeves on the T-shirt: at rest in 120 frames or fewer (2 s at 60 frames a second), seams under 1 mm, no vertex inside the body; the size and the body length sooner than now. The numbers for the skirt and the dress too.
 - [ ] The final drape is the same as today within the difference between two runs of today (say how it was measured), and the fabric lab (`lab`), the sewn bodice (`sew`), the sized bodies and the skirts pass with no limit changed.
 - [x] The drag of the cloth (MVP tickets 17 and 34) feels as now: its tests pass; a damped settle does not slow a drag down.
 - [x] The CPU and the GPU solver stay the same operation by operation (difference 0 m in the browser check).
-- [x] The time of a frame does not grow by more than 5 %.
+- [ ] The time of a frame does not grow by more than 5 %.
 - [ ] The rest watch does not stop a cloth that still moves in a way that a person sees.
 
 ## Review (2026-12-22): merged, then taken back
@@ -27,35 +27,40 @@ The air drag of 4/s was merged and taken back the same day. CI showed what the n
 
 What stays: the measuring tool `crates/sim/tests/settle.rs`, now with the shirt and the sample bodice, and the list of what was tried. All boxes are open again except the ones that hold because nothing changed. The next idea to try first: a better first place for the pieces, because most of the time after a new template or detail is the fall and swing from the placement; then a rest rule on displacement over a window.
 
-## Result (of the change that was taken back)
+## Result
 
-**The change.** The app's cloth has an air drag of 4/s instead of 2/s (`SimParams::LIVE`), and 2/s while a drag holds it. No shader change, no file format change. README: "The cloth settles faster (v2, ticket 19)".
+**The change.** Only the rest rule (README, "How long the cloth takes to settle"): at rest when no vertex has gone 4 mm from a mark in 0.5 s, or when calm for 0.5 s and no vertex has gone 12 mm in 1 s. The solver, the air drag and the first place did not change.
 
-**Before and after** (native CPU reference, `crates/sim/tests/settle.rs`; frames, mean of three starts 0–0.1 mm apart; "looks" = no vertex more than 2 mm from its final place). Seam and body are after.
+**Numbers** (CPU reference, `settle.rs`, three starts per case, frames as mean / worst):
 
-| Case | Rest before → after | Looks before → after | Widest seam | Nearest to body |
-|---|---|---|---|---|
-| Short → long sleeves | 216 → 162 | 189 → 142 | 0.49 mm | 1.81 mm |
-| Body length 60 → 64 cm | 94 → 132 | 62 → 91 | 0.48 mm | 1.91 mm |
-| Size M → L | 184 → 166 | 170 → 132 | 0.49 mm | 1.88 mm |
-| T-shirt from the placement | 178 → 132 | 150 → 108 | 0.50 mm | 1.91 mm |
-| Skirt, zip | 282 → 282 | 267 → 251 | 0.50 mm | 1.97 mm |
-| Skirt, elastic | 214 → 170 | 191 → 135 | 0.55 mm | 1.81 mm |
-| Skirt, zip, M → L | 262 → 224 | 244 → 195 | 0.57 mm | 1.89 mm |
-| Dress | 276 → 222 | 242 → 176 | 0.73 mm | 2.02 mm |
-| Dress, M → L | 192 → 136 | 170 → 101 | 0.79 mm | 2.09 mm |
-| Mean | 211 → 181 | 187 → 148 | | |
+| Case | At rest, before → now (mean / worst) | Looks settled (mean / worst) | Farthest vertex in 3 s after the rest (worst) |
+|---|---|---|---|
+| T-shirt, short → long sleeves (from the placement) | 216 / 216 → 214 / 216 | 189 / 199 → 191 / 199 | 7.2 → 7.2 mm |
+| T-shirt, body length 60 → 64 cm (from the drape) | 94 / 96 → 66 / 66 | 62 / 67 → 58 / 60 | 3.8 → 4.3 mm |
+| T-shirt, size M → L (from the drape) | 184 / 192 → 184 / 192 | 170 / 180 → 170 / 180 | 6.3 → 6.3 mm |
+| T-shirt M from the placement | 178 / 186 → 176 / 186 | 150 / 162 → 154 / 162 | 5.3 → 5.3 mm |
+| Skirt, zip | 282 / 294 → 276 / 288 | 267 / 280 → 261 / 276 | 9.9 → 11.5 mm |
+| Skirt, elastic waist | 214 / 234 → 212 / 234 | 191 / 197 → 189 / 197 | 5.8 → 5.9 mm |
+| Skirt, zip, M → L (from the drape) | 262 / 348 → 214 / 228 | 244 / 329 → 202 / 214 | **57.4 → 3.8 mm** |
+| Shift dress | 276 / 300 → 236 / 246 | 242 / 263 → 225 / 239 | 5.6 → 5.6 mm |
+| Shift dress, M → L (from the drape) | 192 / 204 → 194 / 210 | 170 / 179 → 173 / 178 | 5.1 → 6.1 mm |
+| Shirt M with its collar | 970 / **2400** → 244 / 270 | 844 / 2058 → 235 / 252 | 7.7 → 7.8 mm |
+| Sample bodice | 346 / 420 → 326 / 402 | 313 / 398 → 307 / 388 | 4.3 → 4.9 mm |
+| Sample on fold lines | 304 / 354 → 240 / 264 | 273 / 311 → 225 / 253 | 9.8 → 9.8 mm |
+| Sample, silk satin | 310 / 348 → 266 / 318 | 274 / 297 → 255 / 296 | 32.4 → 37.0 mm |
+| Sample, denim | 244 / 252 → 226 / 246 | 217 / 232 → 206 / 217 | 4.9 → 6.6 mm |
+| Sample, jersey | 226 / 234 → 204 / 204 | 200 / 207 → 194 / 196 | 3.4 → 4.2 mm |
+| Mean of the cases / worst run | 287 / 2400 → 219 / 402 | 254 / 2058 → 203 / 388 | |
+
+**The same drape.** Positions of the new rule against the old one from the same start, compared with old against old from starts 0.05 and 0.1 mm apart (table in the README): below it in every case but the body length (0.15 against 0.09 mm on average). Pictures: `../pictures/19/` (front, side and back, old left, new right); no difference seen.
 
 **Boxes not ticked:**
-- Box 1: short → long sleeves rests at 162 frames, not 120. The size is a little sooner. The body length is not: 60 → 64 cm is slower (132 against 94); over five new lengths (56–72 cm) it is the same on average. Seams and body are as asked.
-- Box 2: the tests pass with no limit changed, but the drape is not shown to be within the difference of two runs. Mean distance from the 2/s drape: 2.9–7.5 mm; between two 2/s runs: 0.1–5.9 mm; the mean is larger in six of nine cases. The farthest vertex: 19–69 mm against 3–75 mm.
-- Box 6: the rest rule did not change. Run on for 3 s after the rest, the farthest vertex moves 5–11 mm (before 4–10 mm), but 42 mm on the skirt M → L (before 57 mm). So the rule stopped a visibly moving skirt before this ticket, and still does.
+- Box 1: short → long sleeves rests at 214 frames, not 120. Body length is sooner (94 → 66), the size is not (184 → 184). Skirt 282 → 276 and 214 → 212, dress 276 → 236. Seams under 1 mm and no vertex inside the body.
+- Box 2: the drape is the same (above) and the `lab`, `sew`, `drag`, `body`, `sized_bodies` and `skirts` tests have no limit changed; see the check list of the report for which were run.
+- Box 6: the skirt M → L no longer stops while it moves (57 → 4 mm), but the silk satin bodice still creeps 37 mm after one start's rest.
 
-**What the tests run.** `lab`, `sew`, `drag`, `body` and the other physics tests keep `SimParams::INTERACTIVE` (2/s, unchanged behaviour), so they say nothing about 4/s. `follow`, `sized_bodies` and `skirts` now run with the app's `LIVE` settings and pass with no limit changed. With 4/s in `INTERACTIVE`, two tests of `body.rs` failed: the slide down a slope (its formula has 2/s) and the piece on the arm (4 mm of creep after rest, limit 2 mm). The lab was not run at 4/s.
+**Box 4.** The solver's kernels did not change; `measure_motion` does not feed back into the cloth.
 
-**Why it stops here.** The seams close in about 40 frames. Then free parts swing, and gravity slowly slides a fold or a skirt (15–20 mm/s for up to 400 frames). More drag stops the swing sooner but slows the slide, so the worst cases get worse or the rest rule stops the slide on the way (another drape). The README lists what was tried: more drag (at once, late, for a time, by speed), less drag, kinetic damping, a longer step, long sleeves on the carried body drape. Next ideas, not tried: a better first place for the pieces, a rest rule on displacement over a window, a solver that converges the slow modes better within the frame's budget.
+**Box 5.** One more pass over the slots every 6 frames; not measured on a real GPU.
 
-**Box 3 and 4.** A drag uses 2/s as before; the native drag tests and the three "drag the cloth" browser checks pass. GPU against CPU: 0 m (cloth on the body, sample bodice, drag).
-
-**Box 5.** The shader is the same; the GPU writes one number when a drag starts or ends. The frame time was not measured on the loaded test machine.
-
+**Not done.** A better first place (tried: geometric closing of the seams; not better everywhere), carrying the drape over a detail change (the neckline would gain 56 to 100 frames, but opens the neck seam first and gives another drape: needs a decision), a solver that converges the slow modes better.

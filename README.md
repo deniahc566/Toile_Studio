@@ -1145,39 +1145,42 @@ at rest (RestWatch) ─▶ no animation frame is asked: no GPU step, no cloth wo
 
 ## How long the cloth takes to settle (v2, ticket 19)
 
-**Nothing in the solver changed.** An air drag of 4/s instead of 2/s was merged on 2026-12-22 and taken back the same day: it is sooner for the templates below, but not for the shirt and the sample bodice, and there the rest rule stops a garment that still moves.
+**The rest rule looks at how far the cloth goes, not only at how fast it is.** The solver and its damping did not change, so the cloth moves as before; it only stops at a better moment. The cloth is at rest when
 
-| Case, mean of three starts | At rest, 2/s | At rest, 4/s | Farthest vertex in 3 s after the rest, 2/s → 4/s |
+- no vertex has gone 4 mm from a mark in 0.5 s, whatever the speeds; or
+- it has been calm (RMS under 3 mm/s, every vertex under 15 mm/s) for 0.5 s, and no vertex has gone 12 mm from a second mark in 1 s.
+
+A mark is the positions at one reading; it is set again when a vertex leaves its reach (`params.rs` `STILL_REACH`, `Marks`). On the GPU `measure_motion` keeps the two marks (two `vec4` per slot, binding 18) and reports the farthest vertex from each; the cloth worker does the same with `CpuSolver::motion`. A trembling vertex stays near its mark, so it no longer keeps a still garment running (the shirt ran the full 2400 frames of one start). A fold that slides leaves its mark, so a calm reading in the middle of a slide no longer stops it (the skirt M → L).
+
+**Numbers** (CPU reference; `cargo test --release -p toile-sim --test settle -- --ignored --nocapture`, with `SETTLE_PERTURB=0,0.05,0.1`). Frames at 60 a second, three starts 0, 0.05 and 0.1 mm apart. "Looks settled": from that frame on no vertex is more than 2 mm from its place at rest. "Before" is the old rule, measured the same day.
+
+| Case | At rest, before → now (mean / worst) | Looks settled (mean / worst) | Farthest vertex in 3 s after the rest (worst) |
 |---|---|---|---|
-| Shirt M, from the placement | 248 | 230 | 6 → 20 mm |
-| Sample bodice, its own fabric | 346 (294–420) | 370 (354–378; 685 in the app) | 4 → 10 mm |
-| Sample bodice on fold lines | 304 | 316 | 6 → 3 mm |
-| Sample bodice, silk satin | 310 (276–348) | 396 (300–**570**) | 13 → 10 mm |
-| Sample bodice, denim | 244 | 216 | 4 → 8 mm |
-| Sample bodice, jersey | 226 | 210 | 3 → 6 mm |
+| T-shirt, short → long sleeves (from the placement) | 216 / 216 → 214 / 216 | 189 / 199 → 191 / 199 | 7.2 → 7.2 mm |
+| T-shirt, body length 60 → 64 cm (from the drape) | 94 / 96 → 66 / 66 | 62 / 67 → 58 / 60 | 3.8 → 4.3 mm |
+| T-shirt, size M → L (from the drape) | 184 / 192 → 184 / 192 | 170 / 180 → 170 / 180 | 6.3 → 6.3 mm |
+| T-shirt M from the placement | 178 / 186 → 176 / 186 | 150 / 162 → 154 / 162 | 5.3 → 5.3 mm |
+| Skirt, zip | 282 / 294 → 276 / 288 | 267 / 280 → 261 / 276 | 9.9 → 11.5 mm |
+| Skirt, elastic waist | 214 / 234 → 212 / 234 | 191 / 197 → 189 / 197 | 5.8 → 5.9 mm |
+| Skirt, zip, M → L (from the drape) | 262 / 348 → 214 / 228 | 244 / 329 → 202 / 214 | **57.4 → 3.8 mm** |
+| Shift dress | 276 / 300 → 236 / 246 | 242 / 263 → 225 / 239 | 5.6 → 5.6 mm |
+| Shift dress, M → L (from the drape) | 192 / 204 → 194 / 210 | 170 / 179 → 173 / 178 | 5.1 → 6.1 mm |
+| Shirt M with its collar | 970 / **2400** → 244 / 270 | 844 / 2058 → 235 / 252 | 7.7 → 7.8 mm |
+| Sample bodice | 346 / 420 → 326 / 402 | 313 / 398 → 307 / 388 | 4.3 → 4.9 mm |
+| Sample on fold lines | 304 / 354 → 240 / 264 | 273 / 311 → 225 / 253 | 9.8 → 9.8 mm |
+| Sample, silk satin | 310 / 348 → 266 / 318 | 274 / 297 → 255 / 296 | 32.4 → 37.0 mm |
+| Sample, denim | 244 / 252 → 226 / 246 | 217 / 232 → 206 / 217 | 4.9 → 6.6 mm |
+| Sample, jersey | 226 / 234 → 204 / 204 | 200 / 207 → 194 / 196 | 3.4 → 4.2 mm |
+| Mean of the cases / worst run | 287 / 2400 → 219 / 402 | 254 / 2058 → 203 / 388 | |
 
-A change to the damping or to the rest rule must be measured on these too, not only on the templates.
-
-**Numbers** (CPU reference; `cargo test --release -p toile-sim --test settle -- --ignored --nocapture`, `SETTLE_DAMPING=4` for the other drag). Mean of three starts 0, 0.05 and 0.1 mm apart. "Looks settled": from that frame on no vertex is more than 2 mm from its place at rest. Seam: the widest at rest. Body: the nearest vertex to the body's surface.
-
-| Case | At rest, 2/s | At rest, 4/s | Looks settled, 2/s → 4/s | Seam, mm | Body, mm |
-|---|---|---|---|---|---|
-| T-shirt, short → long sleeves (from the placement) | 216 | **162** | 189 → 142 | 0.49 | 1.81 |
-| T-shirt, body length 60 → 64 cm (from the drape) | 94 | **132** | 62 → 91 | 0.48 | 1.91 |
-| T-shirt, size M → L (from the drape) | 184 | **166** | 170 → 132 | 0.49 | 1.88 |
-| T-shirt M from the placement | 178 | **132** | 150 → 108 | 0.50 | 1.91 |
-| Skirt with a zip, from the placement | 282 | **282** | 267 → 251 | 0.50 | 1.97 |
-| Skirt with an elastic waist, from the placement | 214 | **170** | 191 → 135 | 0.55 | 1.81 |
-| Skirt with a zip, M → L (from the drape) | 262 | **224** | 244 → 195 | 0.57 | 1.89 |
-| Shift dress, from the placement | 276 | **222** | 242 → 176 | 0.73 | 2.02 |
-| Shift dress, M → L (from the drape) | 192 | **136** | 170 → 101 | 0.79 | 2.09 |
-| Mean | 211 | **181** | 187 → 148 | | |
-
-- **The body length is not sooner.** Other new lengths (one start, 2/s → 4/s): 56 cm 96 → 96, 62 cm 72 → 66, 68 cm 126 → 120, 72 cm 138 → 108. With 64 cm it is the same on average; 64 cm alone is slower. The frames depend much on the drape before the change.
-- **The drape.** The fabric lab passes at 4/s too (17 of 17, no limit changed). A settled garment is not one shape: friction holds it where it stopped. Two runs of the 2/s solver that start 0.1 mm apart rest 0.1 to 5.9 mm from each other on average (the farthest vertex 3 to 75 mm). The 4/s drape is 2.9 to 7.5 mm from the 2/s drape on average (the farthest vertex 19 to 69 mm). So it is the same kind of difference, but the mean is larger in six of the nine cases (long sleeves 7.5 against 5.9 mm, M → L 6.1 against 3.2 mm). For the changes from the drape, the two also start from different drapes.
-- **The rest rule** is not a proof of no motion: run on for 3 s from the rest, the farthest vertex moves 4 to 10 mm at 2/s (57 mm on the skirt M → L) and 5 to 11 mm at 4/s (42 mm on the skirt M → L). One physics case shows the price: the pinned piece on the arm of `tests/body.rs` moves 4 mm in 3 s after its rest at 4/s (its limit is 2 mm, and it is met at 2/s).
-- **Where the frames go.** Not into the fall: the seams close in about 40 frames. Then parts that touch nothing swing (the hem, the back at the waist), and last, gravity makes a fold or the whole skirt slide slowly (15 to 20 mm/s at the hem for up to 400 frames). Damping stops a swing sooner, but it makes a slide slower.
-- **Tried, not kept** (same tool, one to three starts):
+- **The drape** is the same: from the same start, the new rule's drape is 0.0 to 1.4 mm from the old one on average (3.8 mm on the skirt M → L, where the old rule stopped a moving skirt), against 0.8 to 9.7 mm between two runs of the old rule. One case is above its own two runs: the body length, 0.15 mm against 0.09 mm. No vertex is inside the body; every seam is under 1 mm.
+- **Still not 2 s.** Short → long sleeves rests at 214 frames, not 120. The motion itself is what takes the time.
+- **Still not proof of no motion.** The silk satin bodice creeps 37 mm in the 3 s after one start's rest (32 mm before), the zip skirt 11.5 mm.
+- **A better first place was tried and left out** (positions only, before the first frame: close the seams, restore the edge lengths, push out of the body, 100 to 400 passes, 50 to 330 ms in a native release build). The seams start 28 cm apart and are still 12 to 50 mm apart after it. The dress (246 → 174) and the zip skirt (294 → 174) rest sooner, the T-shirt later (178 → 192 to 264 frames), and the long sleeves came 0.7 mm from the body with a seam of 1.2 to 2.4 mm, or never rested.
+- **Carrying the drape over a new neckline** was measured, not shipped: the V neckline rests at 152 frames instead of 208 (T-shirt) and 212 instead of 312 (dress). The neck seam first opens by 50 mm, which the guard against carried drapes (`opens_seams`) refuses, and the drape is another one than from the placement. Long sleeves carried from short ones rested at 444 frames with a vertex 0.67 mm from the body.
+- **Tests.** `gpu.rs` (the two rules of `RestWatch`, the shader's reaches), `cloth_worker.rs` (the worker's marks are the reference's). The frame time of a real GPU is not measured; the added work is one more pass over the slots every 6 frames.
+- **The air drag of 4/s**, merged and taken back on 2026-12-22, was sooner for the templates but not for the shirt and the sample bodice, and there it let the rest rule stop a moving garment. A change to the damping or to the rest rule must be measured on these too.
+- **Also tried, not kept** (one to three starts, the first try):
   - More drag, at once or coming in after 30 to 60 frames (5 to 20/s): the mean falls to 140–160 frames for some values, but single cases take 280 to 540 frames, and at 10/s the rest rule stops the skirt while it still slides (its drape then differs by 8 mm on average, 100 mm at most).
   - More drag for a time only (from frame 30–40 until 70–130), then 2/s again: the swing comes back; 193 to 235 frames on average.
   - Less drag (1/s): 275 frames on average.
