@@ -470,3 +470,62 @@ fn a_side_on_an_inner_line_matches_the_edges_sewn_to_it() {
     // The vertices lie on the line of the host, corners kept.
     assert!(on_line.contains(&u[1]) && on_line.contains(&u[2]));
 }
+
+/// v2 ticket 26: a piece sewn onto an inner line of another one, sewn to it: the places of the
+/// line's side on the mesh.
+fn sewn_line(lines: &[&[(f64, f64)]], sewn: usize) -> Vec<Point> {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
+    let (host, _) = add_piece(
+        &mut engine,
+        &[(0.0, 0.0), (200.0, 0.0), (200.0, 300.0), (0.0, 300.0)],
+    );
+    for line in lines {
+        engine
+            .apply(Command::AddInternalLine {
+                piece: host,
+                points: line.iter().map(|&(x, y)| p(x, y)).collect(),
+            })
+            .unwrap();
+    }
+    let line = engine.piece(host).unwrap().internal_lines()[sewn]
+        .points()
+        .to_vec();
+    let (strip, at) = add_piece(
+        &mut engine,
+        &[(400.0, 0.0), (500.0, 0.0), (500.0, 20.0), (400.0, 20.0)],
+    );
+    engine
+        .apply(Command::AddSeam {
+            a: EdgeSpan::new(strip, at[0], at[1]),
+            b: EdgeSpan::new(host, line[0], line[line.len() - 1]),
+        })
+        .unwrap();
+    let meshes = meshes(&engine);
+    side(&engine, &meshes, &engine.seams()[0].b)
+}
+
+#[test]
+fn of_two_lines_from_one_point_the_sewn_one_is_meshed_and_sewn() {
+    let side = sewn_line(
+        &[
+            &[(50.0, 100.0), (150.0, 100.0)],
+            &[(50.0, 100.0), (50.0, 200.0)],
+        ],
+        1,
+    );
+    assert!(side.iter().all(|q| (q.x - 50.0).abs() < 1e-6), "{side:?}");
+}
+
+/// The mesher joins the end of a line that comes near the outline to a vertex there: the seam is
+/// still sewn.
+#[test]
+fn a_sewn_line_that_ends_near_the_outline_is_sewn() {
+    let side = sewn_line(&[&[(2.0, 100.0), (102.0, 100.0)]], 0);
+    assert!(side.len() > 3);
+    assert!(side[0].distance(p(2.0, 100.0)) < 5.0, "{:?}", side[0]);
+}

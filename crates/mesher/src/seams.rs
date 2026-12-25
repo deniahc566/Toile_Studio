@@ -41,7 +41,7 @@ use toile_engine::{
     SewnSeam, TakenIn,
 };
 
-use toile_engine::geometry::Point;
+use toile_engine::geometry::{Path, Point};
 
 use crate::sample::{MAX_SEGMENT_EDGES, auto_edge_count};
 use crate::{Mesh, MeshInput};
@@ -128,18 +128,13 @@ pub fn edge_segments(
 /// [`PieceGeometry::internal_lines`] (and the mesh's constraints), or `None` for a side on the
 /// outline. A line on the fold of a piece is its own image, so a mirrored side on it finds it too.
 fn line_of(geometry: &PieceGeometry, span: &EdgeSpan, edge: &SewnEdge) -> Option<usize> {
-    let &(start, from, _) = edge.runs.first()?.segments.first()?;
+    let &(start, ..) = edge.runs.first()?.segments.first()?;
     if geometry.segments.iter().any(|s| s.segment == start) {
         return None;
     }
     let has = |mirrored: bool| {
-        geometry.internal_lines.iter().position(|line| {
-            line.mirrored == mirrored
-                && line
-                    .path
-                    .segments_from()
-                    .any(|(at, _)| at.distance(from) < SAME)
-        })
+        (geometry.internal_lines.iter())
+            .position(|line| line.mirrored == mirrored && line.points.contains(&start))
     };
     has(span.mirrored).or_else(|| has(false))
 }
@@ -147,16 +142,29 @@ fn line_of(geometry: &PieceGeometry, span: &EdgeSpan, edge: &SewnEdge) -> Option
 /// Two positions of the pattern are one, mm.
 const SAME: f64 = 1e-6;
 
-/// The mesh vertices of a side along the inner line `line`, from its start to its end. `None` if
-/// the mesh has no vertex at an end (the line was cut short near the outline).
-fn line_vertices(mesh: &Mesh, line: usize, edge: &SewnEdge) -> Option<Vec<u32>> {
+/// The mesh vertices of a side along the inner line `line` (`path`), from its start to its end.
+/// The mesher joins a line's end near the outline to a vertex there, and leaves out other points
+/// that near: then the line's first or last vertex, or the one nearest to the point, stands for it.
+fn line_vertices(mesh: &Mesh, line: usize, path: &Path, edge: &SewnEdge) -> Option<Vec<u32>> {
     let list = mesh.constraints.get(line)?;
     let run = edge.runs.first()?;
     let &(_, start, _) = run.segments.first()?;
     let &(_, _, segment) = run.segments.last()?;
+    let distance = |v: u32, p: Point| mesh.positions[v as usize].distance(p);
     let at = |p: Point| {
-        list.iter()
-            .position(|&v| mesh.positions[v as usize].distance(p) < SAME)
+        if let Some(i) = list.iter().position(|&v| distance(v, p) < SAME) {
+            Some(i)
+        } else if p.distance(path.start) < SAME {
+            Some(0)
+        } else if path
+            .segments
+            .last()
+            .is_some_and(|s| p.distance(s.end()) < SAME)
+        {
+            list.len().checked_sub(1)
+        } else {
+            (0..list.len()).min_by(|&i, &k| distance(list[i], p).total_cmp(&distance(list[k], p)))
+        }
     };
     let (i, j) = (at(start)?, at(segment.end())?);
     (i < j).then(|| list[i..=j].to_vec())
@@ -184,7 +192,8 @@ pub fn side_runs(
     edge: &SewnEdge,
 ) -> Option<Vec<Vec<u32>>> {
     if let Some(line) = line_of(geometry, span, edge) {
-        return Some(vec![line_vertices(mesh, line, edge)?]);
+        let path = &geometry.internal_lines[line].path;
+        return Some(vec![line_vertices(mesh, line, path, edge)?]);
     }
     let mut runs = edge_segments(geometry, span, edge)?
         .iter()
@@ -386,25 +395,20 @@ type Fixed = BTreeMap<(PieceId, PointId), u32>;
 /// no seam sews one.
 fn line_edge_counts(piece: &Piece, fixed: &Fixed) -> Vec<Vec<Option<u32>>> {
     let id = piece.id();
+    let sewn = |start: &PointId| fixed.contains_key(&(id, *start));
+    if !(piece.internal_lines().iter()).any(|line| line.points().iter().any(sewn)) {
+        return Vec::new();
+    }
     let lines = piece.geometry().internal_lines;
-    let counts: Vec<Vec<Option<u32>>> = lines
+    lines
         .iter()
         .map(|full| {
-            piece
-                .internal_line(full.line)
-                .map_or_else(Vec::new, |line| {
-                    line.points()
-                        .iter()
-                        .take(line.curves().len())
-                        .map(|&start| fixed.get(&(id, start)).copied())
-                        .collect()
-                })
+            (full.points.iter())
+                .take(full.points.len().saturating_sub(1))
+                .map(|&start| fixed.get(&(id, start)).copied())
+                .collect()
         })
-        .collect();
-    match counts.iter().flatten().any(Option::is_some) {
-        true => counts,
-        false => Vec::new(),
-    }
+        .collect()
 }
 
 /// True if a seam can keep `last` edges where a fresh mesh would give it `fresh`.

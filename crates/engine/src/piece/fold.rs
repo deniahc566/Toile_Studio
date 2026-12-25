@@ -126,6 +126,8 @@ pub struct FullSegment {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FullLine {
     pub line: InternalLineId,
+    /// The real line's points (v2 ticket 26: a seam side on the line names them).
+    pub points: Vec<PointId>,
     pub mirrored: bool,
     /// Open, mm; an image goes in the same direction as its line.
     pub path: Path,
@@ -274,6 +276,9 @@ impl Piece {
             .into_iter()
             .map(|(line, path, mirrored)| FullLine {
                 line,
+                points: self
+                    .internal_line(line)
+                    .map_or_else(Vec::new, |l| l.points().to_vec()),
                 mirrored,
                 path,
             })
