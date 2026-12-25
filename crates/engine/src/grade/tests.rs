@@ -998,28 +998,33 @@ fn a_handle_square_to_the_fold_stays_so_in_every_size() {
 
 #[test]
 fn a_curve_made_a_line_forgets_the_corrections_of_its_handles() {
-    let (mut engine, id) = graded();
-    let right = start(&engine, id, 1);
-    engine
-        .apply(Command::InsertPoint {
-            segment: right,
-            t: 0.3,
-        })
-        .unwrap();
-    for kind in [crate::SegmentKind::Line, crate::SegmentKind::Cubic] {
-        engine
-            .apply(Command::ConvertSegment {
-                segment: right,
-                kind,
-            })
-            .unwrap();
+    // A template's own drafts give its curves corrections.
+    let mut engine = new_engine();
+    add_design(&mut engine, "t-shirt", "M");
+    engine.apply(Command::GradeByHand).unwrap();
+    let curves: Vec<PointId> = engine
+        .pieces()
+        .flat_map(|piece| piece.outline().to_vec())
+        .filter(|s| s.curve != crate::Curve::Line)
+        .map(|s| s.start)
+        .collect();
+    for &segment in &curves {
+        for kind in [crate::SegmentKind::Line, crate::SegmentKind::Cubic] {
+            engine
+                .apply(Command::ConvertSegment { segment, kind })
+                .unwrap();
+        }
     }
-    for size in 0..3 {
-        let (_, sized) = engine.nest().into_iter().find(|(s, _)| *s == size).unwrap();
-        let (from, segment) = sized.segment(right).unwrap();
-        let line = |t: f64| from.lerp(segment.end(), t);
-        let off = segment.point_at(from, 0.5).distance(line(0.5));
-        assert!(off < 1e-6, "size {size}: {off} mm from the line");
+    for (size, sized) in engine.nest() {
+        for &start in &curves {
+            let Some((from, segment)) = sized.segment(start) else {
+                continue;
+            };
+            let off = segment
+                .point_at(from, 0.5)
+                .distance(from.lerp(segment.end(), 0.5));
+            assert!(off < 1e-6, "size {size}: {off} mm from the line");
+        }
     }
 }
 
