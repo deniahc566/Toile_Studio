@@ -165,7 +165,13 @@ fn heights(engine: &Engine, solver: &CpuSolver, prefix: &str) -> Option<[f32; 3]
 /// Sews the design on the body of `body` and settles it: at rest with every seam closed (under
 /// 1 mm), no vertex inside the body, and the pieces named `band` at the waist line. It prints how
 /// far they slid from the start. (The pieces are named by their template keys.)
-fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str, band: &[&str]) {
+fn rests(
+    engine: &Engine,
+    body: Measurements,
+    pieces_wanted: usize,
+    label: &str,
+    band: &[&str],
+) -> f32 {
     let avatar = Avatar::new(body);
     let field = Arc::new(Body::of_shape(avatar.shape()));
     let meshes: Vec<_> = mesh_inputs(engine)
@@ -246,7 +252,14 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
         lowest * 1e3,
     );
     assert!(rest.is_some(), "{label}: not at rest");
-    assert!(gap < 1e-3, "{label}: a seam is {gap} m open");
+    // A knit cut narrower than the body pulls on its seams: their springs give a little more
+    // (v2 ticket 37).
+    let closed = if label.starts_with("leggings") {
+        2e-3
+    } else {
+        1e-3
+    };
+    assert!(gap < closed, "{label}: a seam is {gap} m open");
     assert!(nearest > 0.0, "{label}: a vertex is inside the body");
     // The waistband stays at the waist: its mean height within 4 cm of the waist line.
     for b in band {
@@ -257,6 +270,7 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
             (mean - waist) * 1e3
         );
     }
+    solver.x.iter().map(|p| p.y).fold(f32::MIN, f32::max)
 }
 
 fn skirt(size: &str, finish: &str) {
@@ -561,4 +575,66 @@ fn every_combination_of_offered_details_meshes() {
             &failed[..failed.len().min(10)]
         );
     }
+}
+
+/// v2 ticket 37: the leggings of the template, cut narrower than the body. At rest every seam is
+/// closed (no hole at the crotch), no vertex is inside the body, and the waist stays up.
+fn leggings(size: &str) {
+    let engine = design("leggings", chart(size), &[]);
+    let body = engine.mannequin();
+    let top = rests(&engine, body, 4, &format!("leggings {size}"), &[]);
+    let waist = Avatar::new(body).shape().line_y(Measurement::Waist) as f32;
+    assert!(
+        (top - waist).abs() < 0.04,
+        "leggings {size}: the top is {:.0} mm from the waist line",
+        (top - waist) * 1e3
+    );
+}
+
+#[test]
+fn the_leggings_s_lie_on_the_body() {
+    leggings("S");
+}
+
+#[test]
+fn the_leggings_m_lie_on_the_body() {
+    leggings("M");
+}
+
+#[test]
+fn the_leggings_l_lie_on_the_body() {
+    leggings("L");
+}
+
+#[test]
+fn the_leggings_xl_lie_on_the_body() {
+    leggings("XL");
+}
+
+#[test]
+fn made_to_measure_leggings_lie_on_the_body() {
+    let body = Measurements {
+        height: 170.0,
+        waist: 76.0,
+        hip: 104.0,
+        thigh: 59.0,
+        crotch_height: 77.0,
+        ..Measurements::default()
+    };
+    let engine = design("leggings", DesignSize::Body { measurements: body }, &[]);
+    let top = rests(
+        &engine,
+        engine.mannequin(),
+        4,
+        "leggings made to measure",
+        &[],
+    );
+    let waist = Avatar::new(engine.mannequin())
+        .shape()
+        .line_y(Measurement::Waist) as f32;
+    assert!(
+        (top - waist).abs() < 0.04,
+        "the top is {} m off",
+        top - waist
+    );
 }

@@ -40,7 +40,8 @@ use crate::fold::{self, Folds, LayerContact};
 use crate::place::top_corners;
 use crate::remesh::ClothState;
 use crate::sew::{
-    ClothSeam, SEAM_START, SewnSide, closed_positions, measure, pair_sides, seam_stiffness,
+    ClothSeam, SEAM_START, SEAM_STIFFNESS, SewnSide, closed_positions, measure, pair_sides,
+    seam_stiffness,
 };
 
 /// Without the cloth collision, how much farther from the body a vertex rests for each layer of
@@ -242,6 +243,10 @@ pub struct ClothPiece<'a> {
 /// An elastic's stiffness along its edge, N/m (on the Green strain): a soft knit elastic, about
 /// 200 N/m of width at 30 % stretch (assumed; no elastic was measured).
 pub const ELASTIC_STIFFNESS: f64 = 500.0;
+/// How much stiffer the seams of a knit with a stretch limit are.
+const KNIT_SEAM: f32 = 3.0;
+/// And the seams that cross an elastic, over the elastic's stiffness.
+const ELASTIC_SEAM: f32 = 20.0;
 /// How far from its edge the centroid of a triangle takes the elastic, mm: one row of a coarse
 /// mesh, a band about 20 mm wide on a fine one. A line has cloth on both sides.
 const ELASTIC_REACH_EDGE: f64 = 20.0;
@@ -880,13 +885,29 @@ impl Builder {
             return;
         };
         // Both pieces exist: their sides resolved.
-        let per_metre = seam_stiffness(&pieces[seam.a.piece].fabric, &pieces[seam.b.piece].fabric);
+        let [a_fabric, b_fabric] = [seam.a.piece, seam.b.piece].map(|p| pieces[p].fabric);
+        let mut per_metre = seam_stiffness(&a_fabric, &b_fabric);
+        // A knit that is cut narrower than the body pulls its seams all the way round (v2
+        // ticket 37): they hold it.
+        if a_fabric.stretch_limit > 0.0 || b_fabric.stretch_limit > 0.0 {
+            per_metre *= KNIT_SEAM;
+        }
         let springs = self.springs.len();
         for pair in pair_sides(&a, &b) {
             let [v0, v1, v2] = pair.vertices;
             if v0 == v1 || v0 == v2 {
                 continue;
             }
+            // A seam that crosses an elastic holds the elastic's pull too (v2 ticket 37).
+            let held = |piece: usize, v: u32| {
+                let [x, y] = self.pattern[v as usize];
+                elastic_at(&pieces[piece].elastic, Point::new(x.into(), y.into())).is_some()
+            };
+            let per_metre = if held(seam.a.piece, v0) || held(seam.b.piece, v1) {
+                per_metre.max(ELASTIC_SEAM * SEAM_STIFFNESS * ELASTIC_STIFFNESS as f32)
+            } else {
+                per_metre
+            };
             let full = per_metre * pair.length as f32;
             self.springs.push(Spring {
                 v: [v0, v1, v2, if pair.t == 0.0 { 2 } else { 3 }],

@@ -98,6 +98,7 @@ const BUILT_IN: &[(&str, &str)] = &[
         include_str!("../../templates/shift-dress.json"),
     ),
     ("shirt", include_str!("../../templates/shirt.json")),
+    ("leggings", include_str!("../../templates/leggings.json")),
 ];
 
 /// The built-in templates, parsed and checked once.

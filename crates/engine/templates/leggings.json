@@ -1,0 +1,73 @@
+{
+  "format": "toile-template",
+  "formatVersion": 1,
+  "id": "leggings",
+  "version": 1,
+  "fabric": "cotton-spandex-jersey",
+  "sources": {},
+  "measurements": ["height", "waist", "hip", "thigh", "crotchHeight"],
+  "options": [
+    {"name": "negativeEase", "min": 0, "max": 20, "default": 10}
+  ],
+  "values": [
+    {"name": "reduction", "value": "negativeEase / 100", "source": {"ref": "assumed", "note": "the share that the pattern is narrower than the body"}},
+    {"name": "waistQuarter", "value": "waist * (1 - reduction) / 4", "source": {"ref": "assumed", "note": "a quarter of the waist, narrower than the body"}},
+    {"name": "hipQuarter", "value": "hip * (1 - reduction) / 4", "source": {"ref": "assumed", "note": "a quarter of the hip, narrower than the body"}},
+    {"name": "thighHalf", "value": "thigh * (1 - reduction) / 2", "source": {"ref": "assumed", "note": "a leg panel at the top of the thigh: half of the thigh"}},
+    {"name": "crotchDepth", "value": "max(height * 0.222, hip / 5 + 3)", "source": {"ref": "assumed", "note": "from the waist line down to the crotch"}},
+    {"name": "hipDepth", "value": "height * 0.095", "source": {"ref": "assumed", "note": "from the waist line down to the hip line"}},
+    {"name": "frontExtension", "value": "hip / 20 - 1", "source": {"ref": "assumed", "note": "the front crotch extension"}},
+    {"name": "backExtension", "value": "hip / 12", "source": {"ref": "assumed", "note": "the back crotch extension"}},
+    {"name": "frontSideAtCrotch", "value": "thighHalf - 2 - frontExtension", "source": {"ref": "assumed", "note": "the front panel is 2 cm narrower than half of the thigh"}},
+    {"name": "backSideAtCrotch", "value": "thighHalf + 2 - backExtension", "source": {"ref": "assumed", "note": "the back panel is 2 cm wider than half of the thigh"}},
+    {"name": "midWidth", "value": "thigh * 0.7 * (1 - reduction) / 2", "source": {"ref": "assumed", "note": "a panel half way to the knee: the thigh is 70 % of its top there, as on the avatar"}},
+    {"name": "kneeWidth", "value": "thigh * 0.62 * (1 - reduction) / 2", "source": {"ref": "assumed", "note": "a panel at the knee: the knee's girth is 62 % of the thigh's, a little more than the avatar's knee"}},
+    {"name": "ankleWidth", "value": "thigh * 0.36 * (1 - reduction) / 2", "source": {"ref": "assumed", "note": "a panel at the ankle: the ankle's girth is 36 % of the thigh's"}},
+    {"name": "kneeDrop", "value": "crotchDepth + crotchHeight * 0.34", "source": {"ref": "assumed", "note": "from the waist down to the knee"}},
+    {"name": "ankleDrop", "value": "crotchDepth + crotchHeight * 0.77", "source": {"ref": "assumed", "note": "from the waist down to just above the ankle"}},
+    {"name": "midDrop", "value": "(crotchDepth + kneeDrop) / 2", "source": {"ref": "assumed", "note": "half way from the crotch to the knee"}},
+    {"name": "backRise", "value": 2, "source": {"ref": "assumed", "note": "the back waist is higher than the front, for the seat"}},
+    {"name": "frontDip", "value": 0.5, "source": {"ref": "assumed", "note": "the front waist a little lower at the center"}},
+    {"name": "frontCentre", "value": "(frontSideAtCrotch - frontExtension) / 2 - 2.5", "source": {"ref": "assumed", "note": "the middle of the front leg"}},
+    {"name": "backCentre", "value": "(backSideAtCrotch - backExtension) / 2 - 1.5", "source": {"ref": "assumed", "note": "the middle of the back leg"}},
+    {"name": "elasticRatio", "value": 0.9, "source": {"ref": "assumed", "note": "the elastic is 90 % of the waist edge, so that it grips"}}
+  ],
+  "points": [
+    {"name": "FC", "x": 0, "y": "frontDip", "source": {"ref": "assumed", "note": "the center of the waist"}},
+    {"name": "FW", "x": "waistQuarter", "y": 0, "source": {"ref": "assumed", "note": "the side at the waist"}},
+    {"name": "FH", "x": "hipQuarter", "y": "hipDepth", "source": {"ref": "assumed", "note": "the side at the hip line"}},
+    {"name": "FT", "x": "frontSideAtCrotch", "y": "crotchDepth", "source": {"ref": "assumed", "note": "the side at the crotch line"}},
+    {"name": "FM", "x": "frontCentre + midWidth / 2", "y": "midDrop", "source": {"ref": "assumed", "note": "the side half way to the knee"}},
+    {"name": "FK", "x": "frontCentre + kneeWidth / 2", "y": "kneeDrop", "source": {"ref": "assumed", "note": "the side at the knee"}},
+    {"name": "FA", "x": "frontCentre + ankleWidth / 2", "y": "ankleDrop", "source": {"ref": "assumed", "note": "the side at the ankle"}},
+    {"name": "FAi", "x": "frontCentre - ankleWidth / 2", "y": "ankleDrop", "source": {"ref": "assumed", "note": "the inseam at the ankle"}},
+    {"name": "FKi", "x": "frontCentre - kneeWidth / 2", "y": "kneeDrop", "source": {"ref": "assumed", "note": "the inseam at the knee"}},
+    {"name": "FMi", "x": "frontCentre - midWidth / 2", "y": "midDrop", "source": {"ref": "assumed", "note": "the inseam half way to the knee"}},
+    {"name": "FX", "x": "-frontExtension", "y": "crotchDepth", "source": {"ref": "assumed", "note": "the crotch point"}},
+    {"name": "FHc", "x": 0, "y": "hipDepth", "source": {"ref": "assumed", "note": "the center at the hip line: the crotch curve begins"}},
+    {"name": "BC", "x": 0, "y": "-backRise", "source": {"ref": "assumed", "note": "the center of the waist"}},
+    {"name": "BW", "x": "waistQuarter", "y": 0, "source": {"ref": "assumed", "note": "the side at the waist"}},
+    {"name": "BH", "x": "hipQuarter", "y": "hipDepth", "source": {"ref": "assumed", "note": "the side at the hip line"}},
+    {"name": "BT", "x": "backSideAtCrotch", "y": "crotchDepth", "source": {"ref": "assumed", "note": "the side at the crotch line"}},
+    {"name": "BM", "x": "backCentre + midWidth / 2", "y": "midDrop", "source": {"ref": "assumed", "note": "the side half way to the knee"}},
+    {"name": "BK", "x": "backCentre + kneeWidth / 2", "y": "kneeDrop", "source": {"ref": "assumed", "note": "the side at the knee"}},
+    {"name": "BA", "x": "backCentre + ankleWidth / 2", "y": "ankleDrop", "source": {"ref": "assumed", "note": "the side at the ankle"}},
+    {"name": "BAi", "x": "backCentre - ankleWidth / 2", "y": "ankleDrop", "source": {"ref": "assumed", "note": "the inseam at the ankle"}},
+    {"name": "BKi", "x": "backCentre - kneeWidth / 2", "y": "kneeDrop", "source": {"ref": "assumed", "note": "the inseam at the knee"}},
+    {"name": "BMi", "x": "backCentre - midWidth / 2", "y": "midDrop", "source": {"ref": "assumed", "note": "the inseam half way to the knee"}},
+    {"name": "BX", "x": "-backExtension", "y": "crotchDepth", "source": {"ref": "assumed", "note": "the crotch point"}},
+    {"name": "BHc", "x": 0, "y": "hipDepth", "source": {"ref": "assumed", "note": "the center at the hip line: the crotch curve begins"}}
+  ],
+  "pieces": [
+    {"key": "leggingsFront", "source": {"ref": "assumed", "note": "a leg panel, cut twice as a pair"}, "outline": ["FC", {"point": "FW", "curve": {"start": "angle(FH.x - (FW.x), FH.y - (FW.y)) - 6", "end": "angle(FH.x - (FW.x), FH.y - (FW.y)) + 6", "source": {"ref": "assumed", "note": "a smooth line through the points"}}}, "FH", "FT", "FM", "FK", "FA", "FAi", "FKi", "FMi", {"point": "FX", "curve": {"start": "angle(FHc.x - (FX.x), FHc.y - (FX.y)) + 30", "end": "angle(FHc.x - (FX.x), FHc.y - (FX.y)) - 28", "source": {"ref": "assumed", "note": "a smooth line through the points"}}}, "FHc"], "edges": {"waist": ["FC", "FW"], "side": ["FW", "FA"], "hem": ["FA", "FAi"], "inner": ["FAi", "FX"], "center": ["FX", "FC"]}, "allowance": 1, "edgeAllowances": {"hem": 2}, "elastic": {"waist": "elasticRatio"}, "copies": [{"key": "leggingsFrontLeft", "mirror": false, "placement": {"point": "hips-front", "shift": ["(hipQuarter + frontExtension) / 2 - 0.5", "hipDepth - (ankleDrop + (frontDip)) / 2"]}}, {"key": "leggingsFrontRight", "mirror": true, "placement": {"point": "hips-front", "shift": ["-((hipQuarter + frontExtension) / 2 - 0.5)", "hipDepth - (ankleDrop + (frontDip)) / 2"]}}]},
+    {"key": "leggingsBack", "source": {"ref": "assumed", "note": "a leg panel, cut twice as a pair"}, "outline": ["BC", {"point": "BW", "curve": {"start": "angle(BH.x - (BW.x), BH.y - (BW.y)) - 6", "end": "angle(BH.x - (BW.x), BH.y - (BW.y)) + 6", "source": {"ref": "assumed", "note": "a smooth line through the points"}}}, "BH", "BT", "BM", "BK", "BA", "BAi", "BKi", "BMi", {"point": "BX", "curve": {"start": "angle(BHc.x - (BX.x), BHc.y - (BX.y)) + 30", "end": "angle(BHc.x - (BX.x), BHc.y - (BX.y)) - 28", "source": {"ref": "assumed", "note": "a smooth line through the points"}}}, "BHc"], "edges": {"waist": ["BC", "BW"], "side": ["BW", "BA"], "hem": ["BA", "BAi"], "inner": ["BAi", "BX"], "center": ["BX", "BC"]}, "allowance": 1, "edgeAllowances": {"hem": 2}, "elastic": {"waist": "elasticRatio"}, "copies": [{"key": "leggingsBackLeft", "mirror": true, "placement": {"point": "hips-back", "shift": ["-((hipQuarter + backExtension) / 2 - 0.5)", "hipDepth - (ankleDrop + (-backRise)) / 2"]}}, {"key": "leggingsBackRight", "mirror": false, "placement": {"point": "hips-back", "shift": ["(hipQuarter + backExtension) / 2 - 0.5", "hipDepth - (ankleDrop + (-backRise)) / 2"]}}]}
+  ],
+  "seams": [
+    {"a": "leggingsFrontLeft.side", "b": "leggingsBackLeft.side"},
+    {"a": "leggingsFrontRight.side", "b": "leggingsBackRight.side"},
+    {"a": "leggingsFrontLeft.inner", "b": "leggingsBackLeft.inner"},
+    {"a": "leggingsFrontRight.inner", "b": "leggingsBackRight.inner"},
+    {"a": "leggingsFrontLeft.center", "b": "leggingsFrontRight.center"},
+    {"a": "leggingsBackLeft.center", "b": "leggingsBackRight.center"}
+  ]
+}

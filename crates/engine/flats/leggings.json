@@ -1,0 +1,23 @@
+{
+  "format": "toile-flat",
+  "formatVersion": 1,
+  "id": "leggings",
+  "front": [
+    {"type": "piece", "piece": "leggingsFrontLeft", "move": {"FX": [0, "crotchDepth"], "FM": ["frontCentre + midWidth / 2 + 3", "midDrop"], "FMi": ["frontCentre - midWidth / 2 + 3", "midDrop"], "FK": ["frontCentre + kneeWidth / 2 + 2", "kneeDrop"], "FKi": ["frontCentre - kneeWidth / 2 + 2", "kneeDrop"], "FA": ["frontCentre + ankleWidth / 2 + 2", "ankleDrop"], "FAi": ["frontCentre - ankleWidth / 2 + 2", "ankleDrop"]}},
+    {"type": "gather", "edge": "leggingsFrontLeft.waist", "offset": 0, "depth": 2, "ticks": true}
+  ],
+  "back": [
+    {"type": "piece", "piece": "leggingsBackRight", "move": {"BX": [0, "crotchDepth"], "BM": ["backCentre + midWidth / 2 + 3", "midDrop"], "BMi": ["backCentre - midWidth / 2 + 3", "midDrop"], "BK": ["backCentre + kneeWidth / 2 + 2", "kneeDrop"], "BKi": ["backCentre - kneeWidth / 2 + 2", "kneeDrop"], "BA": ["backCentre + ankleWidth / 2 + 2", "ankleDrop"], "BAi": ["backCentre - ankleWidth / 2 + 2", "ankleDrop"]}},
+    {"type": "gather", "edge": "leggingsBackRight.waist", "offset": 0, "depth": 2, "ticks": true}
+  ],
+  "shows": ["leggingsFrontRight", "leggingsBackLeft"],
+  "measures": [
+    {"name": "waistRelaxed", "view": "front", "kind": "edges", "edges": ["leggingsFrontLeft.waist"], "line": [["-waistQuarter", "-3"], ["waistQuarter", "-3"]]},
+    {"name": "hipWidth", "view": "front", "kind": "width", "at": "leggingsFrontLeft:FH"},
+    {"name": "hipDrop", "view": "front", "kind": "height", "from": "leggingsFrontLeft.waist.start", "to": "leggingsFrontLeft:FH", "shift": [-3, 0]},
+    {"name": "frontRise", "view": "front", "kind": "height", "from": "leggingsFrontLeft.waist.start", "to": "leggingsFrontLeft.center.start", "shift": [-6, 0]},
+    {"name": "sideLength", "view": "front", "kind": "height", "from": "leggingsFrontLeft.waist.start", "to": "leggingsFrontLeft.side.end", "shift": [4, 0]},
+    {"name": "thighWidth", "view": "front", "kind": "straight", "from": "leggingsFrontLeft.center.start", "to": "leggingsFrontLeft:FT", "line": [["0", "crotchDepth"], ["frontSideAtCrotch", "crotchDepth"]]},
+    {"name": "ankleOpening", "view": "front", "kind": "straight", "from": "leggingsFrontLeft.hem.end", "to": "leggingsFrontLeft.hem.start", "line": [["frontCentre - ankleWidth / 2 + 2", "ankleDrop + 3"], ["frontCentre + ankleWidth / 2 + 2", "ankleDrop + 3"]]}
+  ]
+}
