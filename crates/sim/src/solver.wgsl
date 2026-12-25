@@ -1233,7 +1233,7 @@ fn vertex_normals(@builtin(global_invocation_id) id: vec3<u32>) {
             let entry = adjacency[e];
             if (entry >> 30u) == KIND_HINGE && ((entry >> 28u) & 3u) < 2u {
                 let w = hinges[entry & ELEMENT_MASK].w;
-                if w.w < 0.0 && w.z == 0.0 && w.x != 0.0 {
+                if w.w < 0.0 && w.z == 0.0 {
                     crease = true;
                 }
             }

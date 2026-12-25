@@ -756,9 +756,7 @@ impl ClothSetup {
     pub fn crease_edges(&self) -> impl Iterator<Item = [u32; 2]> {
         self.hinges
             .iter()
-            // Not those that ask for no angle (below a pleat's pressed length, v2 ticket 24):
-            // the cloth is smooth there.
-            .filter(|h| crate::fold::is_crease(h) && h.w[0] != 0.0)
+            .filter(|h| crate::fold::is_crease(h))
             .map(|h| [h.v[0], h.v[1]])
     }
 
