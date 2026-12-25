@@ -1339,15 +1339,18 @@ On the shift dress (size M, cotton interlock, CPU drape) the drape with the bust
 Select a piece or an edge, then **Trace a new piece** in the inspector. Tap edges and inner lines to add or remove them (the list and its **Add a line from a list** field do the same with a keyboard). The canvas draws the piece that the engine would make. Apply is one undo step.
 
 - **Facing band**: a band of the given width beside the chosen edges, closed along the outline of the source.
-- **Chosen lines**: the outline that the lines make. Each line can move inward by a distance. Lines that cross are trimmed, and straight lines close the gaps. An inner line that stops a little short (8 mm) still meets the edge.
+- **Chosen lines**: the outline that the lines make. Each line can move inward by a distance. Lines that cross are trimmed, and straight lines close the gaps. An inner line that stops a little short (8 mm) still meets the edge; one that stops farther short is named with its gap when the trace fails.
 - A piece on the fold gives a piece on the fold when its outline reaches the fold.
 - Edges of two sewn pieces (a neck facing across the shoulder) are laid together along their seam first.
-- A dart or pleat of a chosen edge is closed, if the new piece reaches both sides of it.
+- A dart or pleat of a chosen edge is closed, if the new piece reaches both sides of it. The half with the fold or the grain stays; the other half turns.
 - **Sew to its source** adds seams to the source edges. The new piece keeps the grain, fabric and allowance of the first source and says what it was traced from. It does not follow later changes.
 - A result that is not one simple outline is refused with a reason. Nothing changes.
-- **Round the corner** (one selected outline point, **Corner radius**) makes a corner an arc. A sewn edge next to it gets shorter, and the seam list shows the difference.
+- **Round the corner** (one selected outline point, **Corner radius**) makes a corner an arc. Where a seam ends at the point, **Round the sewn corner too** (on by default) rounds the partner's corner with the same radius.
+- In a design that still follows its template, a trace that is not sewn joins the project but not the design, so a change of size or option does not take it away.
 
-A traced piece has no place in the 3D view. It goes inside the garment, on its source, and the cloth model does not hold two layers there well: a sewn yoke of the A-line skirt came to rest with a seam 61 mm open. You can still put it on a placement point by hand.
+**In the 3D view.** A traced piece gets a place 4 mm inside its source when it is sewn to one piece along two edges or more (a yoke, a pocket bag): measured, the seams rest under 1 mm and nothing shows through. A facing sewn along one edge alone shows through the garment there, and a facing from two pieces did not come to rest (one seam 96 mm open), so neither is placed; the panel says so, and the 3D view does not ask you to place them. **Place on avatar** still does it by hand.
+
+Inner lines that cross are split at their crossing by the mesher, so a piece with construction lines stays in the 3D view.
 
 Engine: `crates/engine/src/trace.rs`, `piece/round.rs`; commands `tracePiece` and `roundCorner`. The project file is version 21 (`tracedFrom`). Browser checks: `app/scripts/browser-test-trace.mjs`.
 

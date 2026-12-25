@@ -25,6 +25,9 @@ export async function traceChecks(h) {
     return opened;
   }
 
+  /** 1 if the selected piece has a place on the body. */
+  const onBody = (page) => page.getByRole('button', { name: 'Remove from avatar' }).count();
+
   async function zoomOn(page, at, scale = 0.9) {
     for (let i = 0; i < 60; i++) {
       await afterFrames(page);
@@ -124,6 +127,10 @@ export async function traceChecks(h) {
     await apply(page);
     assert.equal(await undoLabel(page), 'Undo trace a new piece');
     await page.getByText(/Traced from Front, Back/).waitFor();
+    // From two pieces, it is not put on the body, and the panel says so.
+    assert.equal(await onBody(page), 0);
+    await page.getByText(/Toile does not put this traced piece on the avatar/).waitFor();
+    assert.equal(await page.getByTestId('placement-hint').count(), 0);
     await page.keyboard.press('Shift+1');
     await shot(page, 'v2t30-facing');
     await rest(page);
@@ -180,7 +187,7 @@ export async function traceChecks(h) {
     await rest(page);
     await looks(page, 'v2t30-yoke', 0.3);
     // Held by two seams, the yoke is on the body too.
-    assert.ok((await vertices(page)) > 2100, `${await vertices(page)} vertices`);
+    assert.equal(await onBody(page), 1, 'the yoke has a place on the body');
     // The trace goes back; its line stays, and the pocket line crosses it.
     await page.keyboard.press('ControlOrMeta+z');
     assert.equal(await page.evaluate(() => document.querySelector('canvas').dataset.tool), 'select');
@@ -201,6 +208,7 @@ export async function traceChecks(h) {
     await rest(page);
     // The skirt front is still on the body.
     assert.ok((await vertices(page)) > 1900, `${await vertices(page)} vertices`);
+    assert.equal(await onBody(page), 1, 'the pocket bag has a place on the body');
     await looks(page, 'v2t30-pocket', 0.3);
     assert.deepEqual(problems.filter((p) => !p.startsWith('console warning')), []);
     await context.close();
