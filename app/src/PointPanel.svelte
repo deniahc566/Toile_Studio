@@ -11,7 +11,7 @@ the selection before the field loses the focus: the text must go to the point th
 <script lang="ts">
   import Plus from '@lucide/svelte/icons/plus';
   import Trash2 from '@lucide/svelte/icons/trash-2';
-  import { Button, InspectorSection, NumberField, Prop, SegmentedControl } from '@toile/ui';
+  import { Button, InspectorSection, NumberField, Prop, SegmentedControl, Toggle } from '@toile/ui';
   import type { Editor } from './editor.svelte.js';
   import SegmentAllowanceField from './allowance/SegmentAllowanceField.svelte';
   import FoldToggle from './fold/FoldToggle.svelte';
@@ -25,6 +25,11 @@ the selection before the field loses the focus: the text must go to the point th
   const point = $derived(points.length === 1 && segments.length === 0 ? points[0].id : null);
   const segment = $derived(segments.length === 1 && points.length === 0 ? segments[0].start : null);
   const count = $derived(points.length + segments.length);
+
+  /** Also round the corner that a seam sews to this one. */
+  let sewn = $state(true);
+  /** True if a seam ends at the point. */
+  const sewnAt = (id: PointId) => editor.seamEndsAt(id);
 
   /** The radius that rounds a corner, mm (v2 ticket 30). */
   let radius = $state(20);
@@ -96,9 +101,12 @@ the selection before the field loses the focus: the text must go to the point th
             <NumberField unit="mm" step={1} precision={1} min={1} max={1000} aria-label={t('point.radius')} bind:value={radius} />
           </Prop>
         {/if}
+        {#if editor.point(id)?.line === undefined && sewnAt(id)}
+          <Toggle label={t('point.roundSewn')} bind:checked={sewn} />
+        {/if}
         <div class="tl-section__actions">
           {#if editor.point(id)?.line === undefined}
-            <Button onclick={() => editor.roundCorner(id, radius)}>{t('point.round')}</Button>
+            <Button onclick={() => editor.roundCorner(id, radius, sewn)}>{t('point.round')}</Button>
           {/if}
           <Button variant="quiet-danger" icon={Trash2} onclick={() => editor.deletePoints()}>{t('undo.deletePoint')}</Button>
         </div>

@@ -176,15 +176,49 @@ impl Project {
                 self.trace_piece(&parts, width, sew, &name, ids)?;
                 Ok(Some("undo.tracePiece"))
             }
-            Command::RoundCorner { point, radius } => {
-                let index = (self.pieces.iter())
-                    .position(|p| p.segment_index(point).is_some())
-                    .ok_or(CommandError::PointNotFound(point))?;
-                Arc::make_mut(&mut self.pieces[index]).round_corner(point, radius, ids)?;
+            Command::RoundCorner {
+                point,
+                radius,
+                sewn,
+            } => {
+                let mut corners = vec![point];
+                if sewn {
+                    corners.extend(self.sewn_corners(point));
+                }
+                for point in corners {
+                    let index = (self.pieces.iter())
+                        .position(|p| p.segment_index(point).is_some())
+                        .ok_or(CommandError::PointNotFound(point))?;
+                    Arc::make_mut(&mut self.pieces[index]).round_corner(point, radius, ids)?;
+                }
                 Ok(Some("undo.roundCorner"))
             }
             other => unreachable!("not a command of pieces: {other:?}"),
         }
+    }
+
+    /// The outline points that a seam sews to `point`, the end of one of its sides.
+    fn sewn_corners(&self, point: PointId) -> Vec<PointId> {
+        let mut out = Vec::new();
+        for seam in &self.seams {
+            let b_start = seam.b_start();
+            let b_end = if b_start == seam.b.from {
+                seam.b.to
+            } else {
+                seam.b.from
+            };
+            for (from, to) in [
+                (seam.a.from, b_start),
+                (seam.a.to, b_end),
+                (b_start, seam.a.from),
+                (b_end, seam.a.to),
+            ] {
+                if from == point && to != point && !out.contains(&to) {
+                    out.push(to);
+                }
+            }
+        }
+        out
     }
 
     /// The piece of an inner line and the line as a path. A fold line is not cut along: a seam

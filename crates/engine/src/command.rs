@@ -472,8 +472,14 @@ pub enum Command {
         /// The name of the new piece, in the language of the app.
         name: String,
     },
-    /// Round the corner at an outline point with a radius, mm (v2 ticket 30).
-    RoundCorner { point: PointId, radius: f64 },
+    /// Round the corner at an outline point with a radius, mm (v2 ticket 30). With `sewn`, also
+    /// each corner that a seam sews to this one, so that the two edges stay equal.
+    RoundCorner {
+        point: PointId,
+        radius: f64,
+        #[serde(default)]
+        sewn: bool,
+    },
     /// Join the two pieces of a seam into one.
     JoinSeam { seam: SeamId },
     /// Make copies of pieces beside the pattern, with their marks.

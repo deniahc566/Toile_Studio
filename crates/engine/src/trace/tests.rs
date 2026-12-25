@@ -376,6 +376,7 @@ fn a_corner_is_rounded_with_a_radius_and_its_seams_stay() {
         .apply(Command::RoundCorner {
             point: corner,
             radius: 30.0,
+            sewn: false,
         })
         .unwrap();
     // The square corner less the quarter circle.
@@ -395,6 +396,7 @@ fn a_corner_is_rounded_with_a_radius_and_its_seams_stay() {
         .apply(Command::RoundCorner {
             point: corner,
             radius: 150.0,
+            sewn: false,
         })
         .unwrap_err();
     assert_eq!(error.message().key, "error.roundTooLarge");
@@ -448,6 +450,7 @@ fn guard_every_result_saves_and_opens() {
                 let command = Command::RoundCorner {
                     point,
                     radius: 15.0,
+                    sewn: true,
                 };
                 if engine.apply(command).is_ok() {
                     rounded += 1;
@@ -696,4 +699,27 @@ fn a_line_that_stops_short_is_named_with_its_gap() {
         panic!("{error:?}");
     };
     assert!(line == 1 && (8.0..20.0).contains(&gap), "{line} {gap}");
+}
+
+#[test]
+fn the_sewn_corner_is_rounded_too_and_the_seam_stays_equal() {
+    let mut engine = template("t-shirt");
+    // The bottom corner of the side seam, at the hem.
+    let corner = piece(&engine, "front").outline()[4].start;
+    engine
+        .apply(Command::RoundCorner {
+            point: corner,
+            radius: 30.0,
+            sewn: true,
+        })
+        .unwrap();
+    let seams = engine.snapshot().project.unwrap().seams;
+    for seam in seams {
+        assert!(
+            (seam.a.length - seam.b.length).abs() < 0.5 || seam.ease.is_some(),
+            "{seam:?}"
+        );
+    }
+    assert_reopens(&engine);
+    engine.apply(Command::Undo).unwrap();
 }

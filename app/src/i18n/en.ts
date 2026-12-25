@@ -131,6 +131,7 @@ export const en = {
   'trace.facingName': '{piece} facing',
   'trace.pieceName': '{piece} trace',
   'point.radius': 'Corner radius',
+  'point.roundSewn': 'Round the sewn corner too',
   'point.round': 'Round the corner',
   'error.traceChoose': 'Choose an edge or an inner line first.',
   'error.traceNumbers': 'Use a width from 0 to 1000 mm and a distance from -500 to 500 mm.',

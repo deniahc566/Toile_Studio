@@ -132,6 +132,7 @@ export const vi: Record<MessageKey, string> = {
   'trace.facingName': 'Nẹp {piece}',
   'trace.pieceName': 'Bản can {piece}',
   'point.radius': 'Bán kính góc',
+  'point.roundSewn': 'Bo tròn cả góc may cùng',
   'point.round': 'Bo tròn góc',
   'error.traceChoose': 'Chọn một cạnh hoặc đường nội vi trước.',
   'error.traceNumbers': 'Nhập bản rộng từ 0 đến 1000 mm và khoảng dời từ -500 đến 500 mm.',

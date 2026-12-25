@@ -391,9 +391,15 @@ export class Editor implements EditHost, MarkHost, DartHost {
     return this.#reshape(command, [], later);
   }
 
+  /** True if a seam starts or ends at this outline point. */
+  seamEndsAt(point: PointId): boolean {
+    const seams = this.#engine.snapshot?.project?.seams ?? [];
+    return seams.some((s) => [s.a.from, s.a.to, s.b.from, s.b.to].includes(point));
+  }
+
   /** Rounds the corner at an outline point (v2 ticket 30). False if the engine refused it. */
-  roundCorner(point: PointId, radius: number): boolean {
-    return this.#send({ type: 'roundCorner', point, radius }, () => {});
+  roundCorner(point: PointId, radius: number, sewn: boolean): boolean {
+    return this.#send({ type: 'roundCorner', point, radius, sewn }, () => {});
   }
 
   /** Cuts a piece along one of its internal lines. */

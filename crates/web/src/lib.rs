@@ -220,7 +220,7 @@ export type Command =
   /** A new piece from edges and inner lines (v2 ticket 30): their outline (`width` 0), or the band `width` mm beside them. `sew`: sew it to the edges it lies on. */
   | { type: "tracePiece"; parts: TracePart[]; width: number; sew: boolean; name: string }
   /** Round the corner at an outline point with a radius, mm. */
-  | { type: "roundCorner"; point: PointId; radius: number }
+  | { type: "roundCorner"; point: PointId; radius: number; sewn: boolean }
   /** Join the two pieces of a seam into one: the edges fit within 1 mm. */
   | { type: "joinSeam"; seam: SeamId }
   /** Copies of the pieces with their marks, to the right of all pieces. */
