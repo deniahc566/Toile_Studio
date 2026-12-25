@@ -6,11 +6,12 @@
 //! each vertex of the lower piece under the upper one a contact with the triangle over it: the
 //! one-sided layer contacts of [`crate::fold`], with no search while the cloth moves.
 //!
-//! A piece lies on another one when a seam sews it to a line inside that piece, or when it was
-//! traced from that piece, is sewn to it and is placed at another distance (a facing). The upper piece starts on the lower one, [`GAP`] from it.
+//! A piece lies on another one when a seam sews it to a line inside that piece (outside it), or
+//! when it was traced from that piece, is sewn to it and is placed nearer to the body (a facing,
+//! inside it). The upper piece starts on the lower one, [`GAP`] from it.
 
 use glam::{DVec2, Vec3};
-use toile_engine::{Engine, SeamOrigin};
+use toile_engine::{Engine, SeamOrigin, SewnSeam};
 
 use crate::fold::{Folds, LayerContact};
 use crate::setup::ClothPiece;
@@ -119,8 +120,14 @@ fn point(piece: &ClothPiece<'_>, t: [u32; 3], [wb, wc]: [f64; 2]) -> (Vec3, Vec3
     (q, (b - a).cross(c - a).normalize_or_zero())
 }
 
-/// The upper and lower pieces of the cloth that `seam` lays on each other, or `None`.
-fn laid(engine: &Engine, pieces: &[ClothPiece<'_>], seam: &ClothSeam) -> Option<(usize, usize)> {
+/// The upper and lower pieces of the cloth that `seam` lays on each other, and whether the upper
+/// one is outside the lower one; or `None`. `sewn` is [`Engine::sewn_seams`].
+fn laid(
+    engine: &Engine,
+    sewn: &[SewnSeam],
+    pieces: &[ClothPiece<'_>],
+    seam: &ClothSeam,
+) -> Option<(usize, usize, bool)> {
     let (SeamOrigin::Project(_) | SeamOrigin::Mirror(_)) = seam.origin else {
         return None;
     };
@@ -128,69 +135,158 @@ fn laid(engine: &Engine, pieces: &[ClothPiece<'_>], seam: &ClothSeam) -> Option<
     if a == b {
         return None;
     }
-    let sewn = engine.sewn_seams();
     let spans = sewn.iter().find(|s| s.origin == seam.origin)?;
-    let on_line = |span| {
+    let on_line = |index: usize, span| {
         engine
-            .piece(pieces[if span == spans.a { a } else { b }].piece)
-            .is_some_and(|p| p.is_on_line(&span))
+            .piece(pieces[index].piece)
+            .is_some_and(|p| p.is_on_line(span))
     };
-    let (line_a, line_b) = (on_line(spans.a), on_line(spans.b));
+    let (line_a, line_b) = (on_line(a, &spans.a), on_line(b, &spans.b));
+    // A piece sewn onto a line of another one is on the outside of it, wherever its own place on
+    // the avatar is.
     if line_a != line_b {
-        return Some(if line_a { (b, a) } else { (a, b) });
+        return Some(if line_a { (b, a, true) } else { (a, b, true) });
     }
     if line_a {
         return None;
     }
-    // Two outlines: a piece traced from the other (v2 ticket 30: a facing, a yoke laid on) and
-    // placed at another distance. Any other two pieces sewn along their outlines join edge to
-    // edge or face each other.
+    // Two outlines: a piece traced from the other (v2 ticket 30: a facing) and placed nearer to
+    // the body. Any other two pieces sewn along their outlines join edge to edge or face each
+    // other.
     // A traced piece keeps the names of its sources.
-    let traced = |upper: usize, lower: usize| {
-        let (Some(upper), Some(lower)) = (
+    let offset = |i: usize| {
+        let piece = engine.piece(pieces[i].piece)?;
+        Some(piece.placement()?.offset)
+    };
+    let facing = |upper: usize, lower: usize| {
+        let (Some(traced), Some(source)) = (
             engine.piece(pieces[upper].piece),
             engine.piece(pieces[lower].piece),
         ) else {
             return false;
         };
-        upper.traced_from().iter().any(|n| n == lower.name())
+        traced.traced_from().iter().any(|n| n == source.name())
+            && offset(upper).zip(offset(lower)).is_some_and(|(u, l)| u < l)
     };
-    let (upper, lower) = match (traced(a, b), traced(b, a)) {
-        (true, false) => (a, b),
-        (false, true) => (b, a),
-        _ => return None,
-    };
-    let offset = |i: usize| {
-        let piece = engine.piece(pieces[i].piece)?;
-        Some(piece.placement()?.offset)
-    };
-    (offset(upper)? != offset(lower)?).then_some((upper, lower))
+    match (facing(a, b), facing(b, a)) {
+        (true, false) => Some((a, b, false)),
+        (false, true) => Some((b, a, false)),
+        _ => None,
+    }
 }
 
-/// The upper and the lower piece, and their sewn vertices.
-type Lie = ((usize, usize), Vec<(u32, u32)>);
+/// A vertex of the upper piece's sewn side and where it is sewn on the lower piece: at `t`
+/// between two of its vertices.
+#[derive(Debug, Clone, Copy)]
+struct Sewn {
+    upper: u32,
+    lower: [u32; 2],
+    t: f64,
+}
+
+/// What is sewn of two pieces that lie on each other.
+struct Lie {
+    pieces: (usize, usize),
+    outside: bool,
+    /// The lower piece is flipped: its right side faces the body.
+    flipped: bool,
+    pairs: Vec<Sewn>,
+    /// The vertices of the lower piece on the seams.
+    lower: Vec<u32>,
+}
+
+/// The fraction of the side's length at each of its vertices.
+fn along(piece: &ClothPiece<'_>, side: &[u32]) -> Vec<f64> {
+    let mut out = vec![0.0];
+    for pair in side.windows(2) {
+        let step = pattern(piece, pair[0]).distance(pattern(piece, pair[1]));
+        out.push(out[out.len() - 1] + step);
+    }
+    let length = out[out.len() - 1].max(1.0e-9);
+    out.iter_mut().for_each(|s| *s /= length);
+    out
+}
+
+/// Each vertex of the upper side with its place on the lower side: the vertex beside it if both
+/// sides have the same number, else at the same fraction of the length (a line that crosses the
+/// seam's line, or ends near the outline, gives a side a point of its own).
+fn pairs(
+    pieces: &[ClothPiece<'_>],
+    (upper, of_upper): (usize, &[u32]),
+    (lower, of_lower): (usize, &[u32]),
+) -> Vec<Sewn> {
+    if of_upper.len() == of_lower.len() {
+        return of_upper
+            .iter()
+            .zip(of_lower)
+            .map(|(&upper, &l)| Sewn {
+                upper,
+                lower: [l, l],
+                t: 0.0,
+            })
+            .collect();
+    }
+    if of_lower.len() < 2 {
+        return Vec::new();
+    }
+    let (on_upper, on_lower) = (
+        along(&pieces[upper], of_upper),
+        along(&pieces[lower], of_lower),
+    );
+    of_upper
+        .iter()
+        .zip(on_upper)
+        .map(|(&upper, s)| {
+            let k = on_lower
+                .partition_point(|&l| l <= s)
+                .clamp(1, of_lower.len() - 1);
+            let (from, to) = (on_lower[k - 1], on_lower[k]);
+            Sewn {
+                upper,
+                lower: [of_lower[k - 1], of_lower[k]],
+                t: ((s - from) / (to - from).max(1.0e-9)).clamp(0.0, 1.0),
+            }
+        })
+        .collect()
+}
 
 /// Finds the pieces that lie on each other, puts the upper one on the lower one, and adds their
 /// contacts to `folds`. A garment without such a piece is not changed.
 pub fn lay(engine: &Engine, pieces: &mut [ClothPiece<'_>], seams: &[ClothSeam], folds: &mut Folds) {
-    // By (upper, lower): the sewn vertices, upper and lower.
+    let sewn = engine.sewn_seams();
     let mut lies: Vec<Lie> = Vec::new();
     for seam in seams {
-        let Some((upper, lower)) = laid(engine, pieces, seam) else {
+        let Some((upper, lower, outside)) = laid(engine, &sewn, pieces, seam) else {
             continue;
         };
-        if seam.a.vertices.len() != seam.b.vertices.len() {
-            continue;
-        }
         let (of_upper, of_lower) = match seam.a.piece == upper {
             true => (&seam.a, &seam.b),
             false => (&seam.b, &seam.a),
         };
-        let pairs = of_upper.vertices.iter().zip(&of_lower.vertices);
-        let pairs = pairs.map(|(&u, &l)| (u, l));
-        match lies.iter_mut().find(|l| l.0 == (upper, lower)) {
-            Some(lie) => lie.1.extend(pairs),
-            None => lies.push(((upper, lower), pairs.collect())),
+        let found = pairs(
+            pieces,
+            (upper, &of_upper.vertices),
+            (lower, &of_lower.vertices),
+        );
+        if found.is_empty() {
+            continue;
+        }
+        let on = of_lower.vertices.iter().copied();
+        match lies.iter_mut().find(|l| l.pieces == (upper, lower)) {
+            Some(lie) => {
+                lie.pairs.extend(found);
+                lie.lower.extend(on);
+            }
+            None => lies.push(Lie {
+                pieces: (upper, lower),
+                outside,
+                flipped: engine
+                    .piece(pieces[lower].piece)
+                    .and_then(|p| p.placement())
+                    .is_some_and(|p| p.flip),
+                pairs: found,
+                lower: on.collect(),
+            }),
         }
     }
     // Over a dart or a pleat the pattern does not say what lies where: no contacts for two
@@ -202,25 +298,14 @@ pub fn lay(engine: &Engine, pieces: &mut [ClothPiece<'_>], seams: &[ClothSeam], 
                 && !(s.a.jumps.is_empty() && s.b.jumps.is_empty())
         })
     };
-    lies.retain(|lie| !jumps(lie.0));
-    for ((upper, lower), sewn) in lies {
-        // Farther from the body than the lower piece, or as far: outside it.
-        let offset = |i: usize| {
-            let piece = engine.piece(pieces[i].piece);
-            piece.and_then(|p| p.placement()).map_or(0.0, |p| p.offset)
-        };
-        let outside = offset(upper) >= offset(lower);
-        lay_on(pieces, (upper, lower), &sewn, outside, folds);
+    lies.retain(|lie| !jumps(lie.pieces));
+    for lie in lies {
+        lay_on(pieces, &lie, folds);
     }
 }
 
-fn lay_on(
-    pieces: &mut [ClothPiece<'_>],
-    (upper, lower): (usize, usize),
-    sewn: &[(u32, u32)],
-    outside: bool,
-    folds: &mut Folds,
-) {
+fn lay_on(pieces: &mut [ClothPiece<'_>], lie: &Lie, folds: &mut Folds) {
+    let ((upper, lower), outside, sewn) = (lie.pieces, lie.outside, &lie.pairs);
     let (above, below) = (&pieces[upper], &pieces[lower]);
     if above.positions.len() != above.mesh.vertex_count()
         || below.positions.len() != below.mesh.vertex_count()
@@ -229,7 +314,10 @@ fn lay_on(
     }
     let pairs: Vec<(DVec2, DVec2)> = sewn
         .iter()
-        .map(|&(u, l)| (pattern(above, u), pattern(below, l)))
+        .map(|s| {
+            let [a, b] = s.lower.map(|v| pattern(below, v));
+            (pattern(above, s.upper), a.lerp(b, s.t))
+        })
         .collect();
     let Some((turn, left)) = Turn::fit(&pairs) else {
         return;
@@ -240,17 +328,7 @@ fn lay_on(
     let found: Vec<_> = (0..above.mesh.vertex_count() as u32)
         .map(|v| under(below, turn.apply(pattern(above, v))))
         .collect();
-    // The side the upper piece is placed on, along the lower one's triangles.
-    let placed: f32 = found
-        .iter()
-        .zip(&above.positions)
-        .filter_map(|(f, &p)| {
-            let (t, w, inside) = (*f)?;
-            let (q, n) = point(below, t, w);
-            inside.then(|| n.dot(p - q).clamp(-GAP, GAP))
-        })
-        .sum();
-    let side = if placed < 0.0 { -1.0 } else { 1.0 };
+    let side = if outside != lie.flipped { 1.0 } else { -1.0 };
     let gap_at = |p: DVec2| {
         let near = pairs
             .iter()
@@ -266,7 +344,7 @@ fn lay_on(
         };
         let v = v as u32;
         let (q, n) = point(below, triangle, weights);
-        if sewn.iter().any(|s| s.0 == v) {
+        if sewn.iter().any(|s| s.upper == v) {
             starts[v as usize] = q;
             continue;
         }
@@ -290,7 +368,7 @@ fn lay_on(
         }
     }
     for v in 0..below.mesh.vertex_count() as u32 {
-        if sewn.iter().any(|s| s.1 == v) {
+        if lie.lower.contains(&v) {
             continue;
         }
         let p = pattern(below, v);

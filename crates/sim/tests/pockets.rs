@@ -266,3 +266,135 @@ fn a_front_neck_facing_lies_inside_the_t_shirt() {
     assert!(out <= 1, "the facing shows through: {out}");
     assert!(apart.len() > 30);
 }
+
+/// The contacts between the pieces of the cloth, as at the start of a drape (no solver).
+fn contacts(engine: &Engine) -> Vec<(String, String, f32)> {
+    let avatar = Avatar::new(engine.mannequin());
+    let meshes: Vec<_> = mesh_inputs(engine)
+        .into_iter()
+        .map(|(id, input)| (id, mesh(&input).unwrap()))
+        .collect();
+    let mut pieces: Vec<ClothPiece<'_>> = meshes
+        .iter()
+        .filter_map(|(id, mesh)| ClothPiece::placed_in(engine, *id, mesh, 1, &avatar))
+        .collect();
+    let seams = cloth_seams(engine, &pieces);
+    let mut folds = Folds::default();
+    lay(engine, &mut pieces, &seams, &mut folds);
+    let name = |i: usize| engine.piece(pieces[i].piece).unwrap().name().to_lowercase();
+    folds
+        .between
+        .iter()
+        .map(|c| {
+            (
+                name(c.vertex_piece),
+                name(c.triangle_piece),
+                c.contact.offset,
+            )
+        })
+        .collect()
+}
+
+fn t_shirt_pocket() -> Engine {
+    design("t-shirt", "M", ("chestPocket", "pocket-chest-t-shirt"))
+}
+
+/// The offsets of the contacts of the pocket's points with the front.
+fn of_pocket(engine: &Engine) -> Vec<f32> {
+    contacts(engine)
+        .into_iter()
+        .filter(|c| c.0.contains("pocket"))
+        .map(|c| c.2)
+        .collect()
+}
+
+fn piece_named<'a>(engine: &'a Engine, part: &str) -> &'a toile_engine::Piece {
+    engine
+        .pieces()
+        .find(|p| p.name().to_lowercase().contains(part))
+        .unwrap()
+}
+
+/// A line across the pocket's line (a style line, a stitch line) puts a point on it: the two
+/// sides of the seam then have other counts, and the pocket keeps its contacts.
+#[test]
+fn a_line_that_crosses_the_pocket_line_keeps_the_contacts() {
+    let mut engine = t_shirt_pocket();
+    let plain = of_pocket(&engine).len();
+    let front = piece_named(&engine, "front");
+    let (id, line) = (front.id(), &front.internal_lines()[0]);
+    let at = |i: usize| front.point(line.points()[i]).unwrap();
+    // Across the first segment of the pocket line, in its middle.
+    let (a, b) = (at(0), at(1));
+    let middle = a.lerp(b, 0.43);
+    engine
+        .apply(Command::AddInternalLine {
+            piece: id,
+            points: vec![
+                toile_engine::geometry::Point::new(middle.x - 15.0, middle.y),
+                toile_engine::geometry::Point::new(middle.x + 15.0, middle.y),
+            ],
+        })
+        .unwrap();
+    assert!(plain > 0);
+    assert!(of_pocket(&engine).len() * 10 >= plain * 9);
+}
+
+/// The pocket is outside its front wherever its own place happens to be.
+#[test]
+fn a_pocket_placed_behind_its_front_still_lies_on_it() {
+    let mut engine = t_shirt_pocket();
+    let under = piece_named(&engine, "front").placement().unwrap().offset;
+    let pocket = piece_named(&engine, "pocket");
+    let (id, mut place) = (pocket.id(), pocket.placement().unwrap().clone());
+    place.offset = (under - 8.0).max(1.0);
+    engine
+        .apply(Command::SetPlacement {
+            piece: id,
+            placement: place,
+        })
+        .unwrap();
+    let offsets = of_pocket(&engine);
+    assert!(!offsets.is_empty() && offsets.iter().all(|&o| o > 0.0));
+}
+
+/// A traced piece placed outside its source, as a flap or a yoke set on by hand in an older
+/// project, drapes as it did before ticket 26; a renamed source keeps a facing's contacts.
+#[test]
+fn only_a_facing_placed_inside_gets_contacts_also_after_a_rename() {
+    let mut engine = design("t-shirt", "M", ("chestPocket", "pocket-chest-t-shirt"));
+    let front = engine.pieces().find(|p| p.name() == "front").unwrap();
+    let (front, segment) = (front.id(), front.outline()[6].start);
+    engine
+        .apply(Command::TracePiece {
+            parts: vec![TracePart {
+                piece: front,
+                edge: Some(segment),
+                line: None,
+                offset: 0.0,
+            }],
+            width: 50.0,
+            sew: true,
+            name: "facing".into(),
+        })
+        .unwrap();
+    let of_facing = |engine: &Engine| contacts(engine).iter().filter(|c| c.0 == "facing").count();
+    assert!(of_facing(&engine) > 0);
+    engine
+        .apply(Command::RenamePiece {
+            piece: front,
+            name: "bodice".into(),
+        })
+        .unwrap();
+    assert!(of_facing(&engine) > 0, "after the rename of its source");
+    let facing = piece_named(&engine, "facing");
+    let (id, mut place) = (facing.id(), facing.placement().unwrap().clone());
+    place.offset += 8.0;
+    engine
+        .apply(Command::SetPlacement {
+            piece: id,
+            placement: place,
+        })
+        .unwrap();
+    assert_eq!(of_facing(&engine), 0, "placed outside");
+}
