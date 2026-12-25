@@ -1,6 +1,7 @@
 //! Rigid moves and the mirror image of a piece (v2 ticket 28): every point, handle and mark of
 //! the piece goes with it.
 
+use super::cut::rename;
 use super::{Curve, GrainPlacement, OutlineSegment, Piece, PleatKind, normalize_angle};
 use crate::geometry::Point;
 
@@ -106,9 +107,10 @@ impl Piece {
         let old = std::mem::take(&mut self.outline);
         let n = old.len();
         // The new start of the old segment that started at `start`: its old end.
-        let ends: std::collections::BTreeMap<_, _> = (0..n)
+        let ends: Vec<_> = (0..n)
             .map(|i| (old[i].start, old[(i + 1) % n].start))
             .collect();
+        let end = |start| rename(&ends, start);
         let reversed = |curve: Curve| match curve.reversed() {
             Curve::Line => Curve::Line,
             Curve::Cubic { ctrl1, ctrl2 } => Curve::Cubic {
@@ -130,10 +132,10 @@ impl Piece {
                 }
             }
         }
-        self.fold = self.fold.map(|s| ends[&s]);
-        self.allowance.rekey(|s| ends[&s]);
+        self.fold = self.fold.map(end);
+        self.allowance.rekey(end);
         for notch in &mut self.notches {
-            notch.put(ends[&notch.segment()], 1.0 - notch.fraction());
+            notch.put(end(notch.segment()), 1.0 - notch.fraction());
         }
         for dart in &mut self.darts {
             dart.reverse_points();

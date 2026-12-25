@@ -27,7 +27,7 @@ use crate::command::Command;
 use crate::error::CommandError;
 use crate::geometry::{Path, Point};
 use crate::id::{IdSource, InternalLineId, PieceId, PointId, SeamId, TrimId};
-use crate::piece::{Motion, Piece, SegmentAt, VERTEX_SNAP};
+use crate::piece::{Motion, Piece, SegmentAt, VERTEX_SNAP, rename};
 use crate::placement::{MAX_SHIFT_MM, Placement, normalize_rotation};
 use crate::project::Project;
 use crate::seam::{EdgeSpan, Seam, SeamEase};
@@ -59,7 +59,7 @@ pub(crate) struct PieceSplit {
     pub(crate) kept: PieceId,
     pub(crate) new: PieceId,
     /// The old points at the ends of the line: their points in the new part.
-    pub(crate) renamed: BTreeMap<PointId, PointId>,
+    pub(crate) renamed: Vec<(PointId, PointId)>,
     /// The old outline segments (by start point) that are in the new part.
     pub(crate) moved: BTreeSet<PointId>,
     /// The two new edges, along the line.
@@ -180,7 +180,7 @@ impl Project {
         // The seams and trims of the piece that are on the new part now.
         let moved = |span: &mut EdgeSpan| {
             if span.piece == id && split.moved.contains(&span.from) {
-                let new_point = |p: PointId| split.renamed.get(&p).copied().unwrap_or(p);
+                let new_point = |p: PointId| rename(&split.renamed, p);
                 *span = EdgeSpan {
                     piece: new_id,
                     from: new_point(span.from),
@@ -643,10 +643,9 @@ impl Project {
             }
             !trim.places.is_empty()
         });
-        let renamed: BTreeMap<PointId, PointId> = joined.junctions.into();
         let to_piece = |span: &mut EdgeSpan| {
             if span.piece == b.piece {
-                let point = |p: PointId| renamed.get(&p).copied().unwrap_or(p);
+                let point = |p: PointId| rename(&joined.junctions, p);
                 span.piece = a.piece;
                 span.from = point(span.from);
                 span.to = point(span.to);
@@ -1484,13 +1483,18 @@ fn joined_spec(
                 // What is longer than its edge goes on.
                 covered.push((x.min(y), x.max(y) + (length - own.length()).max(0.0)));
             }
-            covered.sort_by(|a, b| a.0.total_cmp(&b.0));
+            // How far they go from the top without a gap (no sort: it would cost the app its
+            // size).
             let mut total = 0.0;
-            for (start, end) in covered {
-                if start > total + 0.1 {
-                    return None;
+            for _ in &covered {
+                for &(start, end) in &covered {
+                    if start <= total + 0.1 {
+                        total = f64::max(total, end);
+                    }
                 }
-                total = f64::max(total, end);
+            }
+            if covered.iter().any(|&(start, _)| start > total + 0.1) {
+                return None;
             }
             Some(TrimSpec::Zip {
                 length: total,

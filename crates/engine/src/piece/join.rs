@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::cut::{path_samples, polygon_crosses_itself};
+use super::cut::{path_samples, polygon_crosses_itself, rename};
 use super::darts::Dart;
 use super::lines::make_segment;
 use super::motion::Motion;
@@ -191,7 +191,7 @@ impl Piece {
             }
         }
         // A dart or a pleat that starts or ends at the seam has a point that is now the other's.
-        let renamed = |p: PointId| junctions.iter().find(|j| j.0 == p).map_or(p, |j| j.1);
+        let renamed = |p: PointId| rename(&junctions, p);
         joined.darts.extend(
             moved
                 .darts

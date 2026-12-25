@@ -145,6 +145,12 @@ impl Piece {
     }
 }
 
+/// The point that `old` is now, by a few pairs (a map type of its own would cost the app its
+/// size).
+pub(crate) fn rename(pairs: &[(PointId, PointId)], old: PointId) -> PointId {
+    pairs.iter().find(|p| p.0 == old).map_or(old, |p| p.1)
+}
+
 /// Points along a segment: parameter and position, about every 0.5 mm.
 pub(crate) fn samples(from: Point, segment: Segment) -> Vec<(f64, Point)> {
     let n = ((segment.length(from) / 0.5).ceil() as usize).clamp(8, 4000);
@@ -256,7 +262,7 @@ pub(crate) struct Split {
     /// The old outline segments (by start point) that are in the new piece.
     pub(crate) moved: BTreeSet<PointId>,
     /// The ends of the cut line in the new piece: the old point to the new one.
-    pub(crate) renamed: BTreeMap<PointId, PointId>,
+    pub(crate) renamed: Vec<(PointId, PointId)>,
     /// The new edge of each piece, in outline order: `from`, `to`.
     pub(crate) kept_edge: (PointId, PointId),
     pub(crate) new_edge: (PointId, PointId),
@@ -441,7 +447,7 @@ impl Piece {
             std::mem::swap(&mut kept_path, &mut other_path);
         }
         // The ends of the line are new points in the smaller part.
-        other.renamed = [(cut.p, ids.point()), (cut.q, ids.point())].into();
+        other.renamed = vec![(cut.p, ids.point()), (cut.q, ids.point())];
         let folds = |side: &Side| -> Vec<PointId> {
             side.own
                 .iter()
@@ -624,7 +630,7 @@ struct Side {
     /// The line is taken from its end to its start here.
     reversed: bool,
     /// The new IDs of the ends of the line on this side (empty on the side that keeps them).
-    renamed: BTreeMap<PointId, PointId>,
+    renamed: Vec<(PointId, PointId)>,
 }
 
 impl Side {
@@ -634,12 +640,12 @@ impl Side {
             arc,
             edge,
             reversed,
-            renamed: BTreeMap::new(),
+            renamed: Vec::new(),
         }
     }
 
     fn id(&self, old: PointId) -> PointId {
-        self.renamed.get(&old).copied().unwrap_or(old)
+        rename(&self.renamed, old)
     }
 
     /// The segments of the line as this side goes along them.

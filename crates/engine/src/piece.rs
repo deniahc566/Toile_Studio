@@ -18,7 +18,7 @@ mod runs;
 
 pub use allowance::Allowance;
 pub use cut::FoldedCut;
-pub(crate) use cut::VERTEX_SNAP;
+pub(crate) use cut::{VERTEX_SNAP, rename};
 pub use darts::{DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape, DartSize};
 pub use fold::{FullDart, FullLine, FullNotch, FullPleat, FullSegment, Mirror, PieceGeometry};
 pub use grain::{AUTOMATIC_LENGTH, GrainPlacement, Grainline, MIN_GRAIN_LENGTH, normalize_angle};
