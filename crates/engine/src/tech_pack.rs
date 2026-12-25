@@ -658,6 +658,15 @@ fn piece_list(
                 group.cut += dp.cut;
                 group.mirrored |= dp.mirror;
                 group.names.push(pieces.name(&dp.key));
+                // The second copy's own interfacing is on the list too.
+                if let Some(piece) = pieces.get(&dp.key) {
+                    group.interfacing = group.interfacing.max(piece.interfacing());
+                    for strip in crate::pattern::strips_of(piece) {
+                        if !group.strips.contains(&strip) {
+                            group.strips.push(strip);
+                        }
+                    }
+                }
             }
             None => list.push(TechPackPiece {
                 key: dp.piece.clone(),
@@ -726,7 +735,12 @@ fn edge_segments<'a>(def: &'a PieceDef, piece: &DraftedPiece) -> Vec<(&'a str, V
 }
 
 fn piece_def<'a>(merged: &'a Template, piece: &DraftedPiece) -> Option<&'a PieceDef> {
-    merged.pieces.iter().find(|p| p.key == piece.piece)
+    // A lining piece has its piece's edges.
+    let key = match piece.lines_piece {
+        Some(_) => piece.piece.strip_suffix(crate::lining::LINING_SUFFIX)?,
+        None => &piece.piece,
+    };
+    merged.pieces.iter().find(|p| p.key == key)
 }
 
 fn edges_of(merged: &Template, piece: &DraftedPiece) -> Vec<TechPackEdge> {

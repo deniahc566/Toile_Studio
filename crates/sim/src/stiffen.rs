@@ -12,20 +12,17 @@ const CUTS: usize = 4;
 /// The flatness of a strip's edge, mm.
 const FLATTEN: f64 = 0.5;
 
-const NONE: Added = Added {
-    bend: 0.0,
-    density: 0.0,
-    stretch: 0.0,
-    shear: 0.0,
-};
-
-/// The distance from `p` to the polyline.
+/// The distance from `p` to a strip's edge; a strip stops square at its two ends, as the
+/// pattern draws it: a point beyond an end is not in it.
 fn distance(p: DVec2, line: &[DVec2]) -> f64 {
+    let last = line.len().saturating_sub(2);
     line.windows(2)
-        .map(|w| {
+        .enumerate()
+        .filter_map(|(i, w)| {
             let along = w[1] - w[0];
-            let t = ((p - w[0]).dot(along) / along.length_squared().max(1.0e-12)).clamp(0.0, 1.0);
-            p.distance(w[0] + along * t)
+            let t = (p - w[0]).dot(along) / along.length_squared().max(1.0e-12);
+            let beyond = (i == 0 && t < 0.0) || (i == last && t > 1.0);
+            (!beyond).then(|| p.distance(w[0] + along * t.clamp(0.0, 1.0)))
         })
         .fold(f64::MAX, f64::min)
 }
@@ -33,12 +30,9 @@ fn distance(p: DVec2, line: &[DVec2]) -> f64 {
 /// What the interfacing of `piece` adds to each triangle of `mesh`, its mesh; empty if the piece
 /// has none.
 pub fn interfacing(piece: &Piece, mesh: &Mesh) -> Vec<Added> {
-    if !piece.interfacing_draped() {
-        return Vec::new();
-    }
-    let whole = piece.interfacing();
+    let whole = piece.interfacing().filter(|_| piece.interfacing_draped());
     let strips: Vec<(Vec<DVec2>, f64, Weight)> = piece
-        .strip_lines(FLATTEN)
+        .draped_strip_lines(FLATTEN)
         .into_iter()
         .map(|(line, width, weight)| {
             let line = line.iter().map(|p| DVec2::new(p.x, p.y)).collect();
@@ -83,7 +77,7 @@ pub fn interfacing(piece: &Piece, mesh: &Mesh) -> Vec<Added> {
                     counts[weight as usize] += 1;
                 }
             }
-            Weight::ALL.iter().fold(NONE, |sum, &weight| {
+            Weight::ALL.iter().fold(Added::NONE, |sum, &weight| {
                 let count = counts[weight as usize];
                 let share = if count == samples.len() {
                     1.0

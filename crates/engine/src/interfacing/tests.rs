@@ -60,7 +60,8 @@ fn a_piece_and_an_edge_get_an_interfacing_in_one_undo_step_each() {
             from: points[1],
             to: points[2],
             width: 30.0,
-            weight: Weight::Light
+            weight: Weight::Light,
+            not_draped: false,
         }]
     );
     let lines = engine.piece(id).unwrap().strip_lines(0.1);
@@ -363,4 +364,285 @@ fn a_version_26_file_opens() {
     assert_eq!(front.interfacing(), Some(Weight::Medium));
     assert_eq!(front.interfaced_edges().count(), 1);
     assert!(lining.is_lining() && lining.traced_from() == ["Front"]);
+}
+
+fn strip(engine: &mut Engine, segment: PointId, width: f64, weight: Option<Weight>) {
+    engine
+        .apply(Command::SetEdgeInterfacing {
+            segment,
+            width,
+            weight,
+        })
+        .unwrap();
+}
+
+/// The drawn edges of the strips of a piece, each as its points.
+fn edges(engine: &Engine, id: PieceId) -> Vec<Vec<(i64, i64)>> {
+    let mut out: Vec<Vec<_>> = engine
+        .piece(id)
+        .unwrap()
+        .strip_lines(0.1)
+        .into_iter()
+        .map(|(line, _, _)| {
+            line.iter()
+                .map(|p| (p.x.round() as i64, p.y.round() as i64))
+                .collect()
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn a_mirrored_piece_has_its_strip_on_the_opposite_edge() {
+    let (mut engine, id, points) = square();
+    strip(&mut engine, points[1], 20.0, Some(Weight::Light));
+    assert_eq!(edges(&engine, id), [[(100, 0), (100, 100)]]);
+    engine
+        .apply(Command::MirrorPieces {
+            pieces: vec![id],
+            axis: crate::reshape::MirrorAxis::Horizontal,
+        })
+        .unwrap();
+    assert_eq!(edges(&engine, id), [[(0, 100), (0, 0)]]);
+}
+
+#[test]
+fn a_join_keeps_the_other_strips_and_drops_those_of_the_seam() {
+    let (mut engine, a, points) = square();
+    engine
+        .apply(Command::AddPiece {
+            points: vec![
+                p(150.0, 0.0),
+                p(250.0, 0.0),
+                p(250.0, 100.0),
+                p(150.0, 100.0),
+            ],
+            name: "Other".into(),
+        })
+        .unwrap();
+    let other = engine.pieces().nth(1).unwrap();
+    let (b, theirs): (_, Vec<PointId>) = (
+        other.id(),
+        other.outline().iter().map(|s| s.start).collect(),
+    );
+    // One strip on each edge of the seam, one on another edge of each piece.
+    strip(&mut engine, points[1], 20.0, Some(Weight::Light));
+    strip(&mut engine, points[3], 20.0, Some(Weight::Medium));
+    strip(&mut engine, theirs[3], 20.0, Some(Weight::Light));
+    strip(&mut engine, theirs[1], 30.0, Some(Weight::Firm));
+    engine
+        .apply(Command::SetInterfacing {
+            pieces: vec![b],
+            weight: Some(Weight::Medium),
+        })
+        .unwrap();
+    engine
+        .apply(Command::AddSeam {
+            a: crate::seam::EdgeSpan {
+                piece: a,
+                from: points[1],
+                to: points[2],
+                mirrored: false,
+            },
+            b: crate::seam::EdgeSpan {
+                piece: b,
+                from: theirs[3],
+                to: theirs[0],
+                mirrored: false,
+            },
+        })
+        .unwrap();
+    let seam = engine.snapshot().project.unwrap().seams[0].id;
+    engine.apply(Command::JoinSeam { seam }).unwrap();
+    let joined = engine.pieces().next().unwrap().id();
+    // Mine on the left edge, the other's on its right edge, moved with it.
+    assert_eq!(
+        edges(&engine, joined),
+        [[(0, 100), (0, 0)], [(200, 0), (200, 100)]]
+    );
+    assert_eq!(
+        engine.piece(joined).unwrap().interfacing(),
+        Some(Weight::Medium)
+    );
+}
+
+#[test]
+fn a_cut_splits_a_strip_between_the_two_pieces() {
+    let (mut engine, id, points) = square();
+    strip(&mut engine, points[0], 20.0, Some(Weight::Light));
+    engine
+        .apply(Command::CutPiece {
+            piece: id,
+            points: vec![p(40.0, 0.0), p(40.0, 100.0)],
+        })
+        .unwrap();
+    let mut all: Vec<_> = engine
+        .pieces()
+        .map(|piece| edges(&engine, piece.id()))
+        .collect();
+    all.sort();
+    // One part has 40 mm of the top edge (it is moved aside), the other 60 mm.
+    let (left, right) = (vec![vec![(-40, 0), (0, 0)]], vec![vec![(40, 0), (100, 0)]]);
+    assert_eq!(all, [left, right]);
+}
+
+#[test]
+fn a_strip_is_changed_and_removed_from_any_edge_it_covers() {
+    let (mut engine, id, points) = square();
+    strip(&mut engine, points[0], 30.0, Some(Weight::Light));
+    engine
+        .apply(Command::InsertPoint {
+            segment: points[0],
+            t: 0.5,
+        })
+        .unwrap();
+    let added = engine.piece(id).unwrap().outline()[1].start;
+    strip(&mut engine, added, 40.0, Some(Weight::Firm));
+    let now = strips(&engine, id);
+    assert_eq!(
+        (now.len(), now[0].from, now[0].to),
+        (1, points[0], points[1])
+    );
+    assert_eq!((now[0].width, now[0].weight), (40.0, Weight::Firm));
+    strip(&mut engine, added, 40.0, None);
+    assert!(strips(&engine, id).is_empty());
+}
+
+fn design(template: &str, options: &[(&str, &str)]) -> (Engine, crate::DesignId) {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject {
+            name: "Untitled".into(),
+        })
+        .unwrap();
+    engine
+        .apply(Command::AddDesign {
+            template: template.into(),
+            size: DesignSize::Chart {
+                chart: "vn-women".into(),
+                size: "M".into(),
+            },
+            options: options
+                .iter()
+                .map(|&(name, value)| {
+                    (
+                        name.into(),
+                        crate::template::OptionValue::Choice(value.into()),
+                    )
+                })
+                .collect(),
+            names: DesignNames {
+                design: "Design".into(),
+                fabric: "Fabric".into(),
+                pieces: Default::default(),
+            },
+        })
+        .unwrap();
+    let id = engine.snapshot().project.unwrap().designs[0].id;
+    (engine, id)
+}
+
+fn named<'a>(engine: &'a Engine, name: &str) -> &'a Piece {
+    engine
+        .pieces()
+        .find(|p| p.name() == name)
+        .unwrap_or_else(|| panic!("{name}"))
+}
+
+#[test]
+fn a_change_of_one_strip_leaves_the_templates_others_out_of_the_3d_view() {
+    let (mut engine, _) = design("shirt", &[]);
+    let front = named(&engine, "frontLeft");
+    let hem = front
+        .outline()
+        .iter()
+        .map(|s| s.start)
+        .find(|&s| strips(&engine, front.id()).iter().all(|x| x.from != s))
+        .unwrap();
+    let placket = strips(&engine, front.id())[0];
+    assert!(!front.strip_draped(&placket));
+    strip(&mut engine, hem, 20.0, Some(Weight::Light));
+    let front = named(&engine, "frontLeft");
+    let now = strips(&engine, front.id());
+    assert_eq!(now.len(), 2);
+    for s in now {
+        assert_eq!(front.strip_draped(&s), s.from == hem, "{s:?}");
+    }
+    assert_eq!(front.draped_strip_lines(0.5).len(), 1);
+}
+
+#[test]
+fn the_users_interfacing_stays_when_a_design_change_adds_points() {
+    let (mut engine, id) = design("a-line-skirt", &[]);
+    let front = named(&engine, "skirtFront");
+    let count = front.outline().len();
+    let waist = front.outline()[0].start;
+    strip(&mut engine, waist, 25.0, Some(Weight::Firm));
+    let line = edges(&engine, named(&engine, "skirtFront").id());
+    engine
+        .apply(Command::SetDesignDetail {
+            design: id,
+            attach: "side".into(),
+            detail: Some("slit-side-skirt".into()),
+            names: Default::default(),
+        })
+        .unwrap();
+    let front = named(&engine, "skirtFront");
+    assert_ne!(front.outline().len(), count, "the slit adds points");
+    let now = strips(&engine, front.id());
+    assert_eq!(now.len(), 1, "{now:?}");
+    assert_eq!((now[0].width, now[0].weight), (25.0, Weight::Firm));
+    assert_eq!(edges(&engine, front.id()), line);
+}
+
+#[test]
+fn interfacing_on_the_second_copy_only_is_in_the_pattern_and_the_tech_pack() {
+    let (mut engine, id) = design("shirt", &[]);
+    let back = engine
+        .pieces()
+        .find(|p| p.name() == "cuffRight")
+        .unwrap()
+        .id();
+    engine
+        .apply(Command::SetInterfacing {
+            pieces: vec![back],
+            weight: Some(Weight::Firm),
+        })
+        .unwrap();
+    let pattern = engine.pattern(None).unwrap();
+    let cuff = pattern
+        .pieces
+        .iter()
+        .find(|p| p.key.as_deref() == Some("cuff"))
+        .unwrap();
+    assert_eq!(cuff.interfacing, Some(Weight::Firm));
+    let pack = engine.tech_pack(id).unwrap();
+    let cuff = pack.pieces.iter().find(|p| p.key == "cuff").unwrap();
+    assert_eq!(cuff.interfacing, Some(Weight::Firm));
+}
+
+#[test]
+fn the_inner_line_of_a_strip_stays_in_the_piece_at_a_sharp_corner() {
+    let (mut engine, _, _) = square();
+    engine
+        .apply(Command::AddPiece {
+            // A corner of 27 degrees at (200, 0).
+            points: vec![p(200.0, 0.0), p(400.0, 0.0), p(400.0, 100.0)],
+            name: "Point".into(),
+        })
+        .unwrap();
+    let piece = engine.pieces().nth(1).unwrap();
+    let (id, top) = (piece.id(), piece.outline()[0].start);
+    strip(&mut engine, top, 30.0, Some(Weight::Light));
+    let piece = engine.piece(id).unwrap();
+    let outline = piece.path();
+    let lines = piece.strip_inner_lines(0.1);
+    assert_eq!(lines.len(), 1);
+    for &point in &lines[0] {
+        assert!(
+            outline.contains(point, 0.1) || outline.distance_to(point, 0.1) < 0.2,
+            "{point:?}"
+        );
+    }
 }

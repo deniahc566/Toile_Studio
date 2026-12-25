@@ -131,3 +131,31 @@ fn a_strip_stiffens_the_cloth_within_its_width() {
     // The stiffened area is the strip's, whatever the mesh.
     assert!((area / (120.0 * 25.0) - 1.0).abs() < 0.08, "{area}");
 }
+
+#[test]
+fn a_strip_stops_where_its_edge_stops() {
+    let (mut engine, _) = engine(None, None);
+    let segment = engine.pieces().next().unwrap().outline()[0].start;
+    engine
+        .apply(Command::InsertPoint { segment, t: 0.5 })
+        .unwrap();
+    engine
+        .apply(Command::SetEdgeInterfacing {
+            segment,
+            width: 30.0,
+            weight: Some(Weight::Firm),
+        })
+        .unwrap();
+    let mut input = MeshInput::from_piece(engine.pieces().next().unwrap());
+    input.edge_length = 10.0;
+    let mesh = mesh(&input).unwrap();
+    let added = toile_sim::interfacing(engine.pieces().next().unwrap(), &mesh);
+    // The strip is along the top edge's first half: x 0 to 60, y 0 to 30.
+    for (triangle, added) in mesh.triangles.iter().zip(&added) {
+        let points = triangle.map(|i| mesh.positions[i as usize]);
+        if points.iter().all(|p| p.x >= 60.0) {
+            assert_eq!(added.bend, 0.0, "{points:?}");
+        }
+    }
+    assert!(added.iter().any(|a| a.bend > 0.0));
+}

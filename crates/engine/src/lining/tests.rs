@@ -153,3 +153,81 @@ fn a_garment_without_a_piece_for_it_takes_no_lining() {
     });
     assert!(refused.is_err());
 }
+
+#[test]
+fn a_deleted_lining_fabric_leaves_a_file_that_opens() {
+    let (mut engine, design) = dress("a-line-skirt", "M");
+    line(&mut engine, design, Some(30.0));
+    let fabric = engine
+        .snapshot()
+        .project
+        .unwrap()
+        .fabrics
+        .iter()
+        .find(|f| f.name == "Lining")
+        .unwrap()
+        .id;
+    engine.apply(Command::DeleteFabric { fabric }).unwrap();
+    for value in ["elastic", "zip"] {
+        engine
+            .apply(Command::SetDesignOption {
+                design,
+                option: "waistFinish".into(),
+                value: Some(crate::template::OptionValue::Choice(value.into())),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+    }
+    let bytes = engine.save().unwrap();
+    Engine::new().load(&bytes).unwrap();
+    // The new lining pieces have the lining's library fabric again.
+    let snapshot = engine.snapshot().project.unwrap();
+    let lining = engine
+        .pieces()
+        .find(|p| p.name() == "skirtFrontLining")
+        .unwrap();
+    let fabric = snapshot
+        .fabrics
+        .iter()
+        .find(|f| Some(f.id) == lining.fabric())
+        .expect("a fabric");
+    assert_eq!(fabric.preset.as_deref(), Some(crate::lining::LINING_FABRIC));
+}
+
+#[test]
+fn a_damaged_lining_in_a_file_is_refused() {
+    let (mut engine, design) = dress("a-line-skirt", "M");
+    line(&mut engine, design, Some(30.0));
+    let file: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
+    for (field, value) in [
+        ("shorter", -500.0),
+        ("shorter", 5000.0),
+        ("fabric", 999999.0),
+    ] {
+        let mut damaged = file.clone();
+        damaged["project"]["designs"][0]["recipe"]["lining"][field] = if field == "fabric" {
+            serde_json::json!(999999)
+        } else {
+            serde_json::json!(value)
+        };
+        let bytes = serde_json::to_vec(&damaged).unwrap();
+        assert!(Engine::new().load(&bytes).is_err(), "{field} {value}");
+    }
+}
+
+#[test]
+fn the_tech_pack_has_the_allowances_of_a_lining_piece() {
+    let (mut engine, design) = dress("a-line-skirt", "M");
+    line(&mut engine, design, Some(30.0));
+    let pack = engine.tech_pack(design).unwrap();
+    let of = |key: &str| {
+        pack.pieces
+            .iter()
+            .find(|p| p.key == key)
+            .unwrap()
+            .edges
+            .clone()
+    };
+    assert!(!of("skirtFront").is_empty());
+    assert_eq!(of("skirtFrontLining"), of("skirtFront"));
+}

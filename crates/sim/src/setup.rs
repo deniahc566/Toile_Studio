@@ -999,14 +999,7 @@ impl Builder {
         let frame_of_triangle = |t: usize| if mirrored[t] { &frame_m } else { &frame };
         // v2 ticket 27: what the interfacing adds to a triangle. Without one, zeros, and every
         // number below is as it was.
-        let added = |t: usize| {
-            piece.interfacing.get(t).copied().unwrap_or(Added {
-                bend: 0.0,
-                density: 0.0,
-                stretch: 0.0,
-                shear: 0.0,
-            })
-        };
+        let added = |t: usize| piece.interfacing.get(t).copied().unwrap_or(Added::NONE);
         // The fabric as it bends in a triangle.
         let bending = |t: usize| {
             let add = (added(t).bend * 1.0e-6) as f32;

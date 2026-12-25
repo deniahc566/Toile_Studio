@@ -32,6 +32,7 @@ use crate::offset::AllowanceError;
 use crate::piece::{Mirror, Piece};
 use crate::seam::EdgeSpan;
 use crate::template::Drafted;
+use crate::template::DraftedPiece;
 use crate::trim::{TrimSpec, edge_line};
 
 /// How far a flattened outline may be from the true curve, mm. As the cutting line's.
@@ -330,39 +331,60 @@ fn draft<'a>(
     let measurements = size.measurements().map_err(PatternError::Command)?;
     let drafted =
         crate::design::draft_recipe(recipe, &measurements).map_err(PatternError::Command)?;
-    let mut out: Vec<Group> = Vec::new();
-    for (index, dp) in drafted.pieces.iter().enumerate() {
-        match out.iter_mut().find(|g| g.template_piece == dp.piece) {
-            Some(group) => {
-                group.cut += dp.cut;
-                group.mirrored |= dp.mirror;
-                group.copies.push(dp.key.clone());
-            }
-            None => {
-                let (mut piece, _) = Piece::drafted(ids.piece(), dp.key.clone(), dp, ids)
-                    .map_err(PatternError::Command)?;
-                if let Some(own) = own(&dp.key) {
-                    piece.keep_interfacing(own);
-                }
-                let mut variant =
-                    variant_of(&piece, None).map_err(|error| PatternError::Cutting {
-                        piece: dp.key.clone(),
-                        error,
-                    })?;
-                variant.buttons = buttons_of(recipe, &drafted, index, &piece);
-                variant.anchor_at_origin();
-                out.push(Group {
-                    template_piece: dp.piece.clone(),
-                    copies: vec![dp.key.clone()],
-                    cut: dp.cut,
-                    mirrored: false,
-                    on_fold: piece.fold().is_some(),
-                    variant,
-                    interfacing: piece.interfacing(),
-                    strips: strips_of(&piece),
-                });
-            }
+    let mut of_copy = |dp: &DraftedPiece| -> Result<Piece, PatternError> {
+        let (mut piece, _) =
+            Piece::drafted(ids.piece(), dp.key.clone(), dp, ids).map_err(PatternError::Command)?;
+        if let Some(own) = own(&dp.key) {
+            piece.keep_interfacing(own);
         }
+        Ok(piece)
+    };
+    // Each template piece once, with the interfacing of all its copies: the drawing is one for
+    // the pair.
+    let mut firsts: Vec<(usize, Piece, Vec<String>, u32, bool)> = Vec::new();
+    for (index, dp) in drafted.pieces.iter().enumerate() {
+        let mut piece = of_copy(dp)?;
+        let same = firsts
+            .iter_mut()
+            .find(|(first, ..)| drafted.pieces[*first].piece == dp.piece);
+        let Some((first, group, copies, cut, mirrored)) = same else {
+            firsts.push((index, piece, vec![dp.key.clone()], dp.cut, false));
+            continue;
+        };
+        let first = &drafted.pieces[*first];
+        *cut += dp.cut;
+        *mirrored |= dp.mirror;
+        copies.push(dp.key.clone());
+        let turned = dp.mirror != first.mirror;
+        let to = |id| {
+            let name = &dp.points.get(piece.segment_index(id)?)?.0;
+            let at = first.points.iter().position(|(n, _)| n == name)?;
+            group.outline().get(at).map(|s| s.start)
+        };
+        let mut theirs = group.clone();
+        theirs.take_interfacing(&piece, to, turned);
+        std::mem::swap(&mut piece, &mut theirs);
+        group.add_interfacing(&piece);
+    }
+    let mut out: Vec<Group> = Vec::new();
+    for (index, piece, copies, cut, mirrored) in firsts {
+        let dp = &drafted.pieces[index];
+        let mut variant = variant_of(&piece, None).map_err(|error| PatternError::Cutting {
+            piece: dp.key.clone(),
+            error,
+        })?;
+        variant.buttons = buttons_of(recipe, &drafted, index, &piece);
+        variant.anchor_at_origin();
+        out.push(Group {
+            template_piece: dp.piece.clone(),
+            copies,
+            cut,
+            mirrored,
+            on_fold: piece.fold().is_some(),
+            variant,
+            interfacing: piece.interfacing(),
+            strips: strips_of(&piece),
+        });
     }
     Ok(out)
 }

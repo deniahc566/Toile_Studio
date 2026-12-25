@@ -22,7 +22,7 @@ use crate::command::Command;
 use crate::error::CommandError;
 use crate::geometry::{Path, Point};
 use crate::id::{PieceId, PointId};
-use crate::piece::Piece;
+use crate::piece::{Piece, crossing};
 use crate::project::Project;
 
 /// The widths of a strip, mm.
@@ -49,6 +49,15 @@ pub struct Added {
     /// N/m.
     pub stretch: f64,
     pub shear: f64,
+}
+
+impl Added {
+    pub const NONE: Added = Added {
+        bend: 0.0,
+        density: 0.0,
+        stretch: 0.0,
+        shear: 0.0,
+    };
 }
 
 impl Weight {
@@ -91,6 +100,9 @@ pub struct Strip {
     /// Into the piece, mm.
     pub width: f64,
     pub weight: Weight,
+    /// The template's strip that only the pattern has: the 3D view does not drape it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_draped: bool,
 }
 
 impl Piece {
@@ -142,9 +154,29 @@ impl Piece {
     /// The line of each interfaced strip along its edge, mm, with its width and weight; on a
     /// folded piece also its image on the mirrored half.
     pub fn strip_lines(&self, tolerance: f64) -> Vec<(Vec<Point>, f64, Weight)> {
+        self.lines_of(tolerance, |_| true)
+    }
+
+    /// The lines of the strips that the 3D view drapes.
+    pub fn draped_strip_lines(&self, tolerance: f64) -> Vec<(Vec<Point>, f64, Weight)> {
+        self.lines_of(tolerance, |s| self.strip_draped(s))
+    }
+
+    pub fn strip_draped(&self, strip: &Strip) -> bool {
+        !strip.not_draped
+    }
+
+    fn lines_of(
+        &self,
+        tolerance: f64,
+        take: impl Fn(&Strip) -> bool,
+    ) -> Vec<(Vec<Point>, f64, Weight)> {
         let mirror = self.image_mirror();
         let mut out = Vec::new();
         for (line, strip) in self.strip_edges(tolerance) {
+            if !take(&strip) {
+                continue;
+            }
             if let Some(mirror) = mirror {
                 let image = line.iter().map(|&p| mirror.point(p)).collect();
                 out.push((image, strip.width, strip.weight));
@@ -160,11 +192,13 @@ impl Piece {
         (self.strip_edges(tolerance))
             .into_iter()
             .map(|(line, strip)| moved_in(&line, strip.width))
+            .map(|line| clipped(line, &self.path()))
+            .filter(|line| line.len() > 1)
             .collect()
     }
 
-    /// False where the interfacing is the template's and only the pattern has it (the shirt's
-    /// placket and cuffs: in the 3D view it pushed the collars out of their place). The user's own
+    /// False where the interfacing of the whole piece is the template's and only the pattern has it
+    /// (the shirt's placket and cuffs: in the 3D view it pushed the collars out of their place). The user's own
     /// choice is always draped.
     pub fn interfacing_draped(&self) -> bool {
         !self.interfacing_not_draped
@@ -184,8 +218,80 @@ impl Piece {
                 to,
                 width,
                 weight,
+                not_draped: false,
             });
         }
+    }
+
+    /// What the interfacing is, by the places of the points in the outline: the same for two
+    /// drafts of one piece.
+    fn interfacing_by_place(&self) -> impl PartialEq + use<> {
+        let at = |id: PointId| self.segment_index(id);
+        let strips: Vec<_> = self
+            .interfaced_edges
+            .iter()
+            .map(|s| (at(s.from), at(s.to), s.width, s.weight, s.not_draped))
+            .collect();
+        (self.interfacing, self.interfacing_not_draped, strips)
+    }
+
+    /// Adds the interfacing of `other`, a piece with the same outline points: the stronger weight
+    /// of the whole piece, and the strips that this one does not have.
+    pub(crate) fn add_interfacing(&mut self, other: &Piece) {
+        self.interfacing = self.interfacing.max(other.interfacing);
+        for strip in &other.interfaced_edges {
+            if !self
+                .interfaced_edges
+                .iter()
+                .any(|s| (s.from, s.to) == (strip.from, strip.to))
+            {
+                self.interfaced_edges.push(*strip);
+            }
+        }
+    }
+
+    /// Takes over the interfacing of `old`; `to` gives this piece's point for a point of `old`
+    /// (a strip without one is gone). `turned`: this piece is `old` turned over.
+    pub(crate) fn take_interfacing(
+        &mut self,
+        old: &Piece,
+        to: impl Fn(PointId) -> Option<PointId>,
+        turned: bool,
+    ) {
+        self.interfacing = old.interfacing;
+        self.interfacing_not_draped = old.interfacing_not_draped;
+        self.interfaced_edges = old
+            .interfaced_edges
+            .iter()
+            .filter_map(|s| {
+                let (a, b) = (to(s.from)?, to(s.to)?);
+                let (from, to) = if turned { (b, a) } else { (a, b) };
+                Some(Strip { from, to, ..*s })
+            })
+            .collect();
+    }
+
+    /// A design made again: keeps what the user changed on `old`, the piece before. `drafted` is
+    /// what the template gave `old`; `names` and `new_names` are the template's names of the
+    /// outline points of `old` and of this piece. Without a change by the user, this piece keeps
+    /// what the template gives it now.
+    pub(crate) fn carry_interfacing(
+        &mut self,
+        old: &Piece,
+        names: &[(String, Point)],
+        new_names: &[(String, Point)],
+        drafted: &Piece,
+    ) {
+        if old.interfacing_by_place() == drafted.interfacing_by_place() {
+            return;
+        }
+        let new_ids: Vec<PointId> = self.outline().iter().map(|s| s.start).collect();
+        let to = |id| {
+            let name = &names.get(old.segment_index(id)?)?.0;
+            let at = new_names.iter().position(|(n, _)| n == name)?;
+            new_ids.get(at).copied()
+        };
+        self.take_interfacing(old, to, false);
     }
 
     /// The interfacing of `old`, the piece that a design made before at the same place of its
@@ -210,6 +316,35 @@ impl Piece {
             })
             .collect();
     }
+}
+
+/// The line with each end that lies outside the piece (at a sharp corner the square end of a
+/// strip does) brought back to where it crosses the outline; an end whose segment does not cross
+/// it is dropped.
+fn clipped(mut line: Vec<Point>, outline: &Path) -> Vec<Point> {
+    let edge = outline.polyline(0.5);
+    for _ in 0..2 {
+        let out = |p| !outline.contains(p, 0.1) && outline.distance_to(p, 0.1) > 0.2;
+        while line.len() > 1 && out(line[0]) {
+            let (a, b) = (line[0], line[1]);
+            let cross = (0..edge.len())
+                .filter_map(|i| crossing(a, b, edge[i], edge[(i + 1) % edge.len()]))
+                .map(|(t, _)| t)
+                .min_by(f64::total_cmp);
+            match cross {
+                // Just inside, so that the next look keeps it.
+                Some(t) if t < 1.0 => {
+                    line[0] = a.lerp(b, t);
+                    break;
+                }
+                _ => {
+                    line.remove(0);
+                }
+            }
+        }
+        line.reverse();
+    }
+    line
 }
 
 /// The polyline moved `by` mm to the inside of a clockwise outline (on the screen, y down).
@@ -267,25 +402,35 @@ impl Project {
         width: f64,
         weight: Option<Weight>,
     ) -> Result<Option<&'static str>, CommandError> {
-        let (index, to) = self
+        let (index, at) = self
             .pieces
             .iter()
             .enumerate()
-            .find_map(|(index, piece)| {
-                let at = piece.outline().iter().position(|s| s.start == segment)?;
-                let outline = piece.outline();
-                Some((index, outline[(at + 1) % outline.len()].start))
-            })
+            .find_map(|(index, piece)| Some((index, piece.segment_index(segment)?)))
             .ok_or(CommandError::SegmentNotFound(segment))?;
         if weight.is_some() && !(MIN_STRIP_WIDTH..=MAX_STRIP_WIDTH).contains(&width) {
             return Err(CommandError::InterfacingWidthNotValid);
         }
         let mut piece = Piece::clone(&self.pieces[index]);
-        piece.set_strip(segment, to, weight.map(|w| (width, w)));
+        // The strips over this segment: a point put into a strip's edge gives it two segments.
+        let over: Vec<(PointId, PointId)> = piece
+            .interfaced_edges()
+            .filter(|s| {
+                piece
+                    .span_indices(s.from, s.to)
+                    .is_some_and(|indices| indices.contains(&at))
+            })
+            .map(|s| (s.from, s.to))
+            .collect();
+        let next = piece.outline()[(at + 1) % piece.outline().len()].start;
+        let (from, to) = over.first().copied().unwrap_or((segment, next));
+        for &(from, to) in &over {
+            piece.set_strip(from, to, None);
+        }
+        piece.set_strip(from, to, weight.map(|w| (width, w)));
         if piece.interfaced_edges == self.pieces[index].interfaced_edges {
             return Ok(None);
         }
-        piece.interfacing_not_draped = false;
         self.pieces[index] = Arc::new(piece);
         Ok(Some("undo.changeInterfacing"))
     }

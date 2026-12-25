@@ -113,6 +113,9 @@ impl Piece {
                 Some((width, weight)),
             );
         }
+        for strip in &mut piece.interfaced_edges {
+            strip.not_draped = drafted.interfacing_not_draped;
+        }
         piece.set_allowance_width(drafted.allowance);
         for &(segment, width) in &drafted.segment_allowances {
             piece.set_segment_allowance(point_ids[segment], Some(width));

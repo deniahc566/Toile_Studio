@@ -178,6 +178,10 @@ impl DesignSize {
     }
 }
 
+/// The key in [`Command::SetDesignOption`]'s names for the name of a lining fabric that must be
+/// made again.
+const LINING_FABRIC_NAME: &str = "liningFabric";
+
 /// The lining of a design as the Design panel shows it (v2 ticket 27).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct LiningSnapshot {
@@ -627,7 +631,7 @@ impl Project {
         names: &BTreeMap<String, String>,
         ids: &mut IdSource,
     ) -> Result<(), CommandError> {
-        let recipe = self.designs[index].recipe.clone().expect("a live design");
+        let mut recipe = self.designs[index].recipe.clone().expect("a live design");
         let base = template(&recipe.template)
             .ok_or_else(|| CommandError::TemplateNotFound(recipe.template.clone()))?;
         let template = merged_template(base, &recipe)?;
@@ -636,6 +640,19 @@ impl Project {
             draft(&template, &measurements, combined_options(&recipe), changed)?;
         if let Some(lining) = recipe.lining {
             crate::lining::add(&mut drafted, lining.shorter);
+        }
+
+        // The lining's fabric was deleted: its new pieces take the library's one again.
+        let without = |p: &crate::template::DraftedPiece| p.lines_piece.is_some();
+        if recipe.lining.is_some_and(|l| l.fabric.is_none()) && drafted.pieces.iter().any(without) {
+            let name = names
+                .get(LINING_FABRIC_NAME)
+                .map_or("Lining", String::as_str);
+            let id = self.preset_fabric(crate::lining::LINING_FABRIC, name, ids)?;
+            if let Some(lining) = &mut recipe.lining {
+                lining.fabric = Some(id);
+            }
+            self.designs[index].recipe = Some(recipe.clone());
         }
 
         // The old pieces and seams of the design, by key and by order.
@@ -729,7 +746,24 @@ impl Project {
                     piece.set_fabric(old.fabric());
                     piece.set_mesh_edge_length(old.mesh_edge_length());
                     piece.set_layer(old.layer());
-                    piece.keep_interfacing(old);
+                    // What the template gave the old piece, to see what the user changed.
+                    let was = before.as_ref().and_then(|drafted| {
+                        let was = drafted.pieces.iter().find(|p| p.key == drafted_piece.key)?;
+                        let (given, _) = Piece::drafted(
+                            id,
+                            old.name().to_owned(),
+                            was,
+                            &mut IdSource::default(),
+                        )
+                        .ok()?;
+                        Some((was, given))
+                    });
+                    match was {
+                        Some((was, given)) if was.points.len() == old.outline().len() => {
+                            piece.carry_interfacing(old, &was.points, &drafted_piece.points, &given)
+                        }
+                        _ => piece.keep_interfacing(old),
+                    }
                     piece.set_print(old.print());
                     piece.keep_dart_ids(old);
                 }
@@ -883,6 +917,13 @@ impl Project {
                 .pieces
                 .retain(|dp| pieces.iter().any(|p| p.id() == dp.piece));
             design.seams.retain(|id| seams.iter().any(|s| s.id == *id));
+            if let Some(lining) = design.recipe.as_mut().and_then(|r| r.lining.as_mut())
+                && lining
+                    .fabric
+                    .is_some_and(|id| !fabrics.iter().any(|f| f.id == id))
+            {
+                lining.fabric = None;
+            }
             if let Some(recipe) = &mut design.recipe
                 && recipe
                     .fabric
@@ -1002,6 +1043,18 @@ impl Project {
                         "design {id}: no fabric {}",
                         recipe.fabric.unwrap().0
                     ));
+                }
+                if let Some(lining) = recipe.lining {
+                    let range = crate::lining::MIN_SHORTER..=crate::lining::MAX_SHORTER;
+                    if !range.contains(&lining.shorter) {
+                        return Err(format!("design {id}: the lining is not valid"));
+                    }
+                    if lining
+                        .fabric
+                        .is_some_and(|f| self.fabrics.iter().all(|x| x.id != f))
+                    {
+                        return Err(format!("design {id}: no fabric for the lining"));
+                    }
                 }
                 if recipe.size.measurements().is_err() {
                     return Err(format!("design {id}: the size is not valid"));
