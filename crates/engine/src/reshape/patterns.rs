@@ -331,7 +331,12 @@ impl Project {
         };
         self.add_to_designs(id, mirror.id);
         self.seams.push(mirror);
-        let copies = self.copy_pieces(&[new_id], Point::new(2.0 * aside.signum() * gap, 0.0), ids);
+        // Drawn beside the side part.
+        let beside = self
+            .piece(new_id)
+            .map_or(0.0, |p| p.path().bounds().width())
+            + gap;
+        let copies = self.copy_pieces(&[new_id], Point::new(aside.signum() * beside, 0.0), ids);
         let twin = copies.pieces[&new_id];
         let points = copies.points;
         // The princess seam's mirror still names the old piece for its side.
