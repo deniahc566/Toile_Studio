@@ -8,6 +8,10 @@
 import { isShortcutBlocked } from '@toile/ui';
 import {
   PatternCanvas,
+  type Command,
+  type PickedPlace,
+  type Point,
+  type PreviewInfo,
   type Engine,
   type Gpu,
   type FoldTag,
@@ -267,6 +271,26 @@ export class PatternView {
     this.#changed();
   }
 
+  /** Draws what `command` would do (v2 ticket 29); null: nothing. Throws if the engine would refuse it. */
+  preview(command: Command | null): PreviewInfo | null {
+    if (!this.#canvas) return null;
+    try {
+      return this.#canvas.setPreview(command);
+    } finally {
+      this.#request();
+    }
+  }
+
+  /** The place on the pattern under the pointer, and on the outline of `piece`. */
+  pick(piece: PieceId, x: number, y: number): PickedPlace | null {
+    return this.#canvas?.pick(piece, x, y) ?? null;
+  }
+
+  /** The place `at` mm along the outline of `piece`. */
+  pointAlong(piece: PieceId, at: number): Point | null {
+    return this.#canvas?.pointAlong(piece, at) ?? null;
+  }
+
   zoomToFit(): void {
     this.#canvas?.zoomToFit();
     this.#changed();
@@ -485,11 +509,13 @@ export function patternPointerSink(
   longPress: (p: ToolPointer) => void,
   readOnly: () => boolean = () => false,
 ): PointerSink<ToolPointer> {
+  // What a drag of one finger edits with: the preview of a pattern change, else the Select tool.
+  const editor = () => (tools.picker ? tools.pickDrag : tools.selectTool);
   return {
     dragEdits: (p) => {
       if (readOnly()) return false;
       let edits = false;
-      guard(() => (edits = tools.selectTool?.dragEditsAt(p) ?? false));
+      guard(() => (edits = editor()?.dragEditsAt(p) ?? false));
       return edits;
     },
     down: (p, route) => {
@@ -497,7 +523,7 @@ export function patternPointerSink(
       // A read-only pattern: the pointer pans, no tool gets it.
       if (readOnly()) return navigation.pointerDown(p);
       if (route === 'edit') {
-        guard(() => tools.selectTool?.pointerDown(p));
+        guard(() => editor()?.pointerDown(p));
         return true;
       }
       if (navigation.pointerDown(p)) {
@@ -509,17 +535,17 @@ export function patternPointerSink(
       return taken;
     },
     move: (p, route) => {
-      if (route === 'edit') return guard(() => void tools.selectTool?.pointerMove(p));
+      if (route === 'edit') return guard(() => void editor()?.pointerMove(p));
       const panned = navigation.pointerMove(p);
       if (route === 'tools' && !readOnly()) guard(() => tools.pointerMove(p, panned || navigation.active));
     },
     up: (p, route) => {
-      if (route === 'edit') return guard(() => tools.selectTool?.pointerUp(p));
+      if (route === 'edit') return guard(() => editor()?.pointerUp(p));
       navigation.pointerUp(p);
       if (route === 'tools' && !readOnly()) guard(() => tools.pointerUp(p));
     },
     cancel: (p, route) => {
-      if (route === 'edit') return guard(() => tools.selectTool?.pointerCancel(p));
+      if (route === 'edit') return guard(() => editor()?.pointerCancel(p));
       navigation.pointerUp(p);
       if (route === 'tools') tools.pointerCancel(p);
     },

@@ -381,6 +381,11 @@ export class Editor implements EditHost, MarkHost, DartHost {
     return this.#send(command, () => this.selectEdit([], [], [...also, ...made()]), later);
   }
 
+  /** A pattern change (v2 ticket 29): the pieces it makes are selected with `piece`. */
+  changePattern(command: Command, piece: PieceId, later?: () => void): boolean {
+    return this.#reshape(command, [piece], later);
+  }
+
   /** Cuts a piece along one of its internal lines. */
   cutAlongLine(line: InternalLineId): boolean {
     const piece = this.pieces.find((p) => p.internalLines?.some((l) => l.id === line));

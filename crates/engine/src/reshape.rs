@@ -129,6 +129,44 @@ impl Project {
             Command::DuplicatePieces { pieces } => self.duplicate_pieces(&pieces, ids),
             Command::RotatePieces { pieces, angle } => self.rotate_pieces(&pieces, angle),
             Command::MirrorPieces { pieces, axis } => self.mirror_pieces(&pieces, axis),
+            Command::MoveDart {
+                piece,
+                dart,
+                at,
+                share,
+            } => {
+                self.move_dart(piece, dart, at, share, ids)?;
+                Ok(Some("undo.transferDart"))
+            }
+            Command::SlashSpread {
+                piece,
+                mut lines,
+                count,
+                across,
+                flip,
+                mut amounts,
+                parallel,
+                smooth,
+            } => {
+                if lines.is_empty() {
+                    let even = self.pieces[self.index_of(piece)?].even_lines(count, across, flip);
+                    // With one amount for each line, a line with no place takes its amount.
+                    if amounts.len() == count as usize {
+                        amounts = even.iter().map(|&(i, _)| amounts[i]).collect();
+                    }
+                    lines = even.into_iter().flat_map(|(_, line)| line).collect();
+                }
+                self.slash_spread(piece, &lines, &amounts, parallel, smooth, ids)?;
+                Ok(Some("undo.slashSpread"))
+            }
+            Command::PrincessSeam {
+                piece,
+                at,
+                side_name,
+            } => {
+                self.princess_seam(piece, at, side_name.as_deref(), ids)?;
+                Ok(Some("undo.princessSeam"))
+            }
             other => unreachable!("not a command of pieces: {other:?}"),
         }
     }
@@ -213,13 +251,11 @@ impl Project {
         self.pieces[index] = Arc::new(kept);
         self.pieces.insert(index + 1, Arc::new(new));
         self.copy_looks(id, new_id);
-        for design in &mut self.designs {
-            if design.pieces.iter().any(|p| p.piece == id) {
-                design.pieces.push(crate::design::DesignPiece {
-                    piece: new_id,
-                    key: None,
-                });
-            }
+        for design in self.designs_of(id) {
+            design.pieces.push(crate::design::DesignPiece {
+                piece: new_id,
+                key: None,
+            });
         }
         // A file with a broken dart or pleat does not open again.
         self.check_changed_runs(&before)
@@ -268,6 +304,8 @@ impl Project {
         let part = Arc::make_mut(&mut self.pieces[new]);
         part.set_name(name);
         part.move_by(Motion::shift(aside));
+        let more = self.free_offset(split.new, aside);
+        Arc::make_mut(&mut self.pieces[new]).move_by(Motion::shift(more));
 
         let length: f64 = path
             .segments_from()
@@ -287,13 +325,73 @@ impl Project {
             reversed: false,
             ease: None,
         };
-        for design in &mut self.designs {
-            if design.pieces.iter().any(|p| p.piece == id) {
-                design.seams.push(seam.id);
-            }
+        for design in self.designs_of(id) {
+            design.seams.push(seam.id);
         }
         self.seams.push(seam);
         Ok(split)
+    }
+
+    /// The designs that the piece is in.
+    fn designs_of(&mut self, piece: PieceId) -> impl Iterator<Item = &mut crate::design::Design> {
+        (self.designs.iter_mut()).filter(move |d| d.pieces.iter().any(|p| p.piece == piece))
+    }
+
+    /// How much farther a new part goes, in the direction `toward` or down (the shorter way), to
+    /// lie on no other piece (nor its cutting line).
+    fn free_offset(&self, part: PieceId, toward: Point) -> Point {
+        let [a, b] = [toward, Point::new(0.0, 1.0)].map(|way| self.offset_along(part, way));
+        if a.x.hypot(a.y) <= b.x.hypot(b.y) {
+            a
+        } else {
+            b
+        }
+    }
+
+    fn offset_along(&self, part: PieceId, toward: Point) -> Point {
+        let Some(shape) = self.piece(part) else {
+            return Point::default();
+        };
+        let length = toward.x.hypot(toward.y);
+        if length <= 0.0 {
+            return Point::default();
+        }
+        let (dx, dy) = (toward.x / length, toward.y / length);
+        let bounds = shape.full_path().bounds();
+        let mut moved = 0.0;
+        // Each piece is passed at most one time: the part only goes on.
+        for _ in 0..self.pieces.len() {
+            let clear = self.pieces.iter().filter(|p| p.id() != part).find_map(|p| {
+                let other = p.full_path().bounds();
+                let gap = CUT_GAP + shape.allowance().width() + p.allowance().width();
+                let (x, y) = (bounds.min.x + dx * moved, bounds.min.y + dy * moved);
+                let (width, height) = (bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y);
+                let apart = x >= other.max.x + gap - 1e-6
+                    || x + width <= other.min.x - gap + 1e-6
+                    || y >= other.max.y + gap - 1e-6
+                    || y + height <= other.min.y - gap + 1e-6;
+                // The way out on each axis; the shorter one.
+                let out = |d: f64, forward: f64, back: f64| {
+                    if d > 1e-9 {
+                        forward / d
+                    } else if d < -1e-9 {
+                        back / d
+                    } else {
+                        f64::INFINITY
+                    }
+                };
+                (!apart).then(|| {
+                    let along_x = out(dx, other.max.x + gap - x, other.min.x - gap - x - width);
+                    let along_y = out(dy, other.max.y + gap - y, other.min.y - gap - y - height);
+                    along_x.min(along_y)
+                })
+            });
+            match clear {
+                Some(step) => moved += step,
+                None => break,
+            }
+        }
+        Point::new(dx * moved, dy * moved)
     }
 
     /// Splits each seam that has a side over an end of the cut line, both sides at the same
@@ -1012,6 +1110,8 @@ impl Project {
             points.extend(map);
             self.pieces.push(Arc::new(copy));
         }
+        copies.points = points;
+        let points = &copies.points;
         let copied = |span: &EdgeSpan| {
             Some(EdgeSpan {
                 piece: *copies.pieces.get(&span.piece)?,
@@ -1086,14 +1186,12 @@ impl Project {
             copy.set_name(name);
             copy.set_placement(None);
             self.copy_looks(old, new);
-            for design in &mut self.designs {
-                if design.pieces.iter().any(|p| p.piece == old) {
-                    design.pieces.push(crate::design::DesignPiece {
-                        piece: new,
-                        key: None,
-                    });
-                    design.detached |= design.recipe.is_some();
-                }
+            for design in self.designs_of(old) {
+                design.pieces.push(crate::design::DesignPiece {
+                    piece: new,
+                    key: None,
+                });
+                design.detached |= design.recipe.is_some();
             }
         }
         for (old, new) in copies.seams {
@@ -1233,6 +1331,8 @@ pub(crate) struct Copies {
     /// Each copied seam and its copy.
     pub(crate) seams: Vec<(SeamId, SeamId)>,
     pub(crate) trims: Vec<TrimId>,
+    /// Each copied point and its copy.
+    pub(crate) points: BTreeMap<PointId, PointId>,
 }
 
 struct MergedSeam {
@@ -1505,5 +1605,9 @@ fn joined_spec(
     }
 }
 
+#[cfg(test)]
+mod pattern_tests;
+mod patterns;
+pub use patterns::Preview;
 #[cfg(test)]
 mod tests;

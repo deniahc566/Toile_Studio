@@ -55,6 +55,7 @@ pub struct PatternCanvas {
     pub(crate) draft: Draft,
     /// Changes with `draft`, so the overlay layer is made again.
     pub(crate) overlay_version: u64,
+    pub(crate) preview: Option<toile_engine::Preview>,
     /// True if new points snap to the grid.
     pub(crate) snap: bool,
     /// The Select tool's state: the selected points and segments, the marquee and the drag (see
@@ -102,6 +103,7 @@ impl PatternCanvas {
             sew: Default::default(),
             marks: Default::default(),
             darts: Default::default(),
+            preview: None,
             meshes: engine.meshes.clone(),
             show_mesh: false,
         })
@@ -224,6 +226,7 @@ impl PatternCanvas {
         drop(meshes);
         let (selection, edit, sew, darts) = (&self.selection, &self.edit, &self.sew, &self.darts);
         let highlight = self.highlight.as_ref();
+        let previews = self.preview.is_some();
         let pattern_key = (engine.revision(), self.selection_version);
         let fold_dash = crate::pattern_fold::dash_unit(&self.view);
         self.renderer
@@ -244,12 +247,17 @@ impl PatternCanvas {
                         highlight.draw(strokes, &engine);
                     }
                     None => {
+                        // Under a preview no selection: its color is that of the new outlines.
+                        let none = Default::default();
+                        let selection = if previews { &[][..] } else { selection };
+                        let edit = if previews { &none } else { edit };
                         crate::pattern_edit::draw_pattern(strokes, &engine, selection, edit);
                         crate::pattern_sew::draw_seam_marks(strokes, &engine, sew);
                     }
                 }
             });
         let (draft, line) = (&self.draft, &self.marks.line);
+        let preview = &self.preview;
         let overlay_key = (self.overlay_version, engine.revision());
         self.renderer
             .update(device, queue, Layer::Overlay, overlay_key, |strokes| {
@@ -258,6 +266,9 @@ impl PatternCanvas {
                 crate::pattern_marks::draw_line_draft(strokes, line, &engine);
                 crate::pattern_darts::draw_dart_press(strokes, darts);
                 edit.draw_marquee(strokes);
+                if let Some(preview) = preview {
+                    crate::pattern_preview::draw_preview(strokes, preview);
+                }
             });
         drop(engine);
 
