@@ -712,6 +712,8 @@ impl Project {
                 // Side A runs from `from` to `to`; side B as the template says, turned with A.
                 reversed: seam.a.forward == seam.b.forward,
                 ease: seam.ease.map(|(min, max)| SeamEase { min, max }),
+                // The user's turn of the seam stays (v2 ticket 25).
+                fold: old.map_or(0.0, |s| s.fold),
             };
             seam_ids.push(seam.id);
             let (a, b) = (seam.a, seam.b);
@@ -784,7 +786,13 @@ impl Project {
                     }
                 });
                 let edited_seam = design.seams.iter().any(|id| {
-                    old_seams.iter().find(|s| s.id == *id) != seams.iter().find(|s| s.id == *id)
+                    // A seam's fold angle is kept by a remake (v2 ticket 25): no edit.
+                    let flat = |s: &Seam| Seam {
+                        fold: 0.0,
+                        ..s.clone()
+                    };
+                    old_seams.iter().find(|s| s.id == *id).map(flat)
+                        != seams.iter().find(|s| s.id == *id).map(flat)
                 });
                 let sewn = seams.iter().any(|s| {
                     old_seams.iter().all(|old| old.id != s.id)

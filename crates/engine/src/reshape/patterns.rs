@@ -456,6 +456,7 @@ impl Project {
             b,
             reversed: false,
             ease: None,
+            fold: 0.0,
         };
         self.designs_of(id).for_each(|d| d.seams.push(seam.id));
         self.seams.push(seam.clone());

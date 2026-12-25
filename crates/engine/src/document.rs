@@ -156,7 +156,7 @@
 //! 26: a seam side may be a span of an inner line, its two points; its fixture test is in
 //! `seam.rs`), 24 (v2 ticket 36: `quilt` of a quilted fabric; its fixture test is in
 //! `fabric.rs`), 25 (v2 ticket 24: `pressed` of a pleat, default false; its fixture test is in
-//! `darts.rs`).
+//! `darts.rs`), 26 (v2 ticket 25: `fold` of a seam, default 0).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -176,7 +176,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 25;
+pub const FILE_VERSION: u32 = 26;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -253,6 +253,8 @@ const MIGRATIONS: &[Migration] = &[
     // 23 → 24 (v2 ticket 36): a quilted fabric's `quilt`.
     no_change,
     // 24 → 25 (v2 ticket 24): pressed pleats.
+    no_change,
+    // 25 → 26 (v2 ticket 25): a seam's `fold`.
     no_change,
 ];
 const _: () = assert!(

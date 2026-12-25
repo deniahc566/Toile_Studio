@@ -172,6 +172,7 @@ pub const UNDO_LABELS: &[&str] = &[
     "undo.drawGrainline",
     "undo.edit",
     "undo.flipSeam",
+    "undo.setSeamFold",
     "undo.moveDart",
     "undo.moveHandle",
     "undo.moveNotch",

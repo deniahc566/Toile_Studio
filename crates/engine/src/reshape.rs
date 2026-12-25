@@ -401,6 +401,7 @@ impl Project {
             b: split.new_edge,
             reversed: false,
             ease: None,
+            fold: 0.0,
         };
         for design in self.designs_of(id) {
             design.seams.push(seam.id);
@@ -1170,6 +1171,7 @@ impl Project {
                 b,
                 reversed: s.reversed,
                 ease,
+                fold: 0.0,
             },
         })
     }

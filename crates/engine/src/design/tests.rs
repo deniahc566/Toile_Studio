@@ -2015,3 +2015,18 @@ fn a_turned_hem_makes_the_skirt_longer_and_folds_it_outward() {
         assert_eq!(fold_angles(&engine, key), [180.0], "{key}");
     }
 }
+
+/// v2 ticket 25: a fold angle on a design's seam does not take the design off its template, and
+/// its pieces made again keep it.
+#[test]
+fn a_design_keeps_the_fold_angle_of_a_seam() {
+    let (mut engine, id) = t_shirt();
+    let seam = engine.snapshot().project.unwrap().seams[0].id;
+    engine
+        .apply(Command::SetSeamFold { seam, angle: 30.0 })
+        .unwrap();
+    let snapshot = option(&mut engine, id, "length", OptionValue::Number(70.0));
+    assert!(!engine.project.as_ref().unwrap().designs[0].detached);
+    let seams = &snapshot.project.as_ref().unwrap().seams;
+    assert_eq!(seams.iter().find(|s| s.id == seam).unwrap().fold, 30.0);
+}
