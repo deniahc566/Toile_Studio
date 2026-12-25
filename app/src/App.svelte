@@ -88,6 +88,7 @@ which asks first before a change takes a design off its template (ticket 15, Det
   import { cameraCommandFor, cameraCommands, type CameraCommand } from './viewport/camera-commands.js';
   import { ViewportView } from './viewport/viewport-view.svelte.js';
   import { ViewSettings } from './viewport/view-settings.svelte.js';
+  import { appPersons } from './person/service.js';
   import { Simulation, isSimulateShortcut } from './viewport/simulation.svelte.js';
   import type { Engine } from './generated/toile_web.js';
 
@@ -128,7 +129,9 @@ which asks first before a change takes a design off its template (ticket 15, Det
   const patternView: PatternView = new PatternView(editor, input, seams);
   const canZoom = $derived(patternView.view !== null);
   /** The 3D camera: UI state, not commands. */
-  const viewportView = new ViewportView(loadSampleAvatar, loadBodyField, input, startAppClothWorker, loadAvatarModel);
+  const viewportView = new ViewportView(loadSampleAvatar, loadBodyField, input, startAppClothWorker, loadAvatarModel, appPersons);
+  /** A person or the mannequin in the 3D view (v2 ticket 22). */
+  $effect(() => viewportView.setPersonChoice(settings.personChoice));
   const canMoveCamera = $derived(viewportView.camera !== null);
   /** The cloth simulation in the 3D view (ticket 13): not part of the project. */
   const simulation = new Simulation(

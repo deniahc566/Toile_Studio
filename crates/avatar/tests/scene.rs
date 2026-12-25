@@ -89,6 +89,7 @@ fn a_scene_reads_back_with_its_meshes_materials_uvs_and_normals() {
             roughness: 0.9,
             texture: None,
             blend: false,
+            cutoff: None,
         },
         Material {
             name: "Avatar".into(),
@@ -97,6 +98,7 @@ fn a_scene_reads_back_with_its_meshes_materials_uvs_and_normals() {
             roughness: 1.0,
             texture: None,
             blend: false,
+            cutoff: None,
         },
     ];
     let bytes = write_scene(
@@ -160,6 +162,7 @@ fn a_scene_carries_its_images_and_textures() {
             repeat,
         }),
         blend,
+        cutoff: None,
     };
     let materials = [
         material("Print", 1, true, false),
@@ -213,4 +216,28 @@ fn a_scene_carries_its_images_and_textures() {
     let reader = primitive.reader(|_| Some(blob));
     let uvs: Vec<[f32; 2]> = reader.read_tex_coords(1).unwrap().into_f32().collect();
     assert_eq!(uvs[2], [3.0, 3.0]);
+}
+
+/// v2 ticket 22: hair is cut out of its texture, not blended (no sorting in a viewer).
+#[test]
+fn a_cut_out_material_is_a_mask() {
+    let material = Material {
+        name: "Hair".into(),
+        base_color: [1.0; 4],
+        double_sided: true,
+        roughness: 0.6,
+        texture: None,
+        blend: false,
+        cutoff: Some(0.5),
+    };
+    let info = AssetInfo {
+        generator: "test",
+        copyright: "",
+        name: "",
+    };
+    let bytes = write_scene(&[quad("Hair", 0, false)], &[material], &[], info);
+    let file = gltf::Gltf::from_slice(&bytes).unwrap();
+    let material = file.document.materials().next().unwrap();
+    assert_eq!(material.alpha_mode(), gltf::material::AlphaMode::Mask);
+    assert_eq!(material.alpha_cutoff(), Some(0.5));
 }

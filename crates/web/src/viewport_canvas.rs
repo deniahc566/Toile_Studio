@@ -102,6 +102,8 @@ pub struct ViewportCanvas {
     /// test hooks) and its arrangement points (the placed pieces, the markers, the cloth). The
     /// default mannequin until `setAvatar` gives another.
     pub(crate) avatar: Arc<toile_avatar::Avatar>,
+    /// The person that is drawn in place of the mannequin (v2 ticket 22, `person.rs`).
+    pub(crate) person: Option<toile_avatar::person_mesh::PersonMesh>,
 }
 
 #[wasm_bindgen]
@@ -132,6 +134,7 @@ impl ViewportCanvas {
             fit_source: None,
             trim_key: None,
             avatar: toile_avatar::Avatar::sample().clone(),
+            person: None,
         })
     }
 
@@ -167,6 +170,8 @@ impl ViewportCanvas {
             self.sim.forget_body();
         }
         self.avatar = avatar;
+        // It was fitted to the avatar before; the renderer drops it with the new mesh.
+        self.person = None;
         let bounds = mesh.bounds().expect("a mesh that reads has vertices");
         self.renderer.set_avatar(
             &self.gpu.device,

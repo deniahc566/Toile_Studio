@@ -110,12 +110,24 @@ const results = [];
  * The app starts in Vietnamese whatever the browser's language (v2, ticket 03), so an English
  * context also gets English as the saved choice of language (if the page has no choice). With
  * `firstStart: true` it does not: the app starts as on a new device.
+ *
+ * The 3D view shows the mannequin (v2 ticket 22): the checks compare pictures of it. With
+ * `person: true` the app starts as for a person who did not choose, with the person.
  */
 function pinLocale(target) {
   const newContext = target.newContext.bind(target);
-  target.newContext = async ({ firstStart = false, ...options } = {}) => {
+  target.newContext = async ({ firstStart = false, person = false, ...options } = {}) => {
     const settings = { locale: 'en-US', reducedMotion: 'reduce', ...options };
     const context = await newContext(settings);
+    if (!person) {
+      await context.addInitScript(() => {
+        try {
+          if (!localStorage.getItem('toile.view-settings')) localStorage.setItem('toile.view-settings', JSON.stringify({ model: 'mannequin' }));
+        } catch {
+          // No localStorage: the app shows the person.
+        }
+      });
+    }
     if (!firstStart && settings.locale.startsWith('en')) {
       await context.addInitScript(() => {
         try {
@@ -1668,6 +1680,7 @@ try {
   await (await import('./browser-test-fit.mjs')).fitMapChecks({ check, openDrawing, waitForStatus, afterFrames, decodePng, shot, axe }); // ticket 33
 
   // ---- Vietnamese (ticket 39) ----
+  await (await import('./browser-test-person.mjs')).personChecks({ check, openApp, openPlain, waitForStatus, waitForCanvasData, shot, axe }); // v2 ticket 22
   await (await import('./browser-test-i18n.mjs')).i18nChecks({ check, openApp, waitForStatus, url, axe, shot, canvasInfo, pageXY, afterFrames });
 
   // ---- The UI/UX pass for iPad (ticket 62): header, inspector, split, touch targets ----
