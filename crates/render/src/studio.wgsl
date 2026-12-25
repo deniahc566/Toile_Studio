@@ -63,7 +63,9 @@ fn key_visibility() -> f32 {
 // One sample of the light from all around: its mean over the passes is the irradiance.
 fn ambient(n: vec3<f32>) -> vec3<f32> {
     let d = studio.sky_dir.xyz;
-    return room(d) * (4.0 * max(dot(n, d), 0.0) * sky_seen);
+    // A little light comes round every corner (what the cloth and the skin throw back): the inside
+    // of a collar is dark, not black.
+    return room(d) * (4.0 * max(dot(n, d), 0.0) * mix(0.2, 1.0, sky_seen));
 }
 
 // What a shiny fabric mirrors of the room: the more, the more sheen and specular light it has.
