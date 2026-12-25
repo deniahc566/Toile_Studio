@@ -19,6 +19,65 @@ const INTO_SEAM: f32 = 1.6;
 /// How far the seam's strip lies above the cloth, m.
 const RAISED: f32 = 0.0002;
 
+/// How many parts each side of a quilt's triangle is cut into.
+const PARTS: u32 = 4;
+
+/// Lifts a quilted piece between its seams (v2 ticket 36): each triangle of the cloth is cut into
+/// smaller ones whose vertices stand out along the normal, so the outline and the shadows are
+/// quilted too. A piece's edges stay where they are. The normals stay the drape's: the puff's
+/// light is the shader's, as in the view. After [`thicken`].
+pub(crate) fn puff(piece: &Draped, drawn: &mut Drawn) {
+    let look = drawn.surface.look;
+    if look.puff() == 0.0 {
+        return;
+    }
+    let at = |i: usize| piece.indices[i] as usize;
+    let edges: HashSet<(usize, usize)> = (0..piece.indices.len())
+        .map(|i| (at(i), at(i - i % 3 + (i + 1) % 3)))
+        .collect();
+    let old: Vec<u32> = drawn.indices.drain(..piece.indices.len()).collect();
+    let mut new = Vec::with_capacity(old.len() * (PARTS * PARTS) as usize);
+    for (t, corners) in old.chunks_exact(3).enumerate() {
+        let corners = [0, 1, 2].map(|k| corners[k] as usize);
+        // Which side of the triangle (opposite corner k) is on the piece's edge.
+        let open = [0, 1, 2].map(|k| {
+            !edges.contains(&(at(t * 3 + (k + 2) % 3), at(t * 3 + (k + 1) % 3)))
+        });
+        let first = drawn.positions.len() as u32;
+        // Row i has PARTS - i + 1 vertices.
+        let row = |i: u32| first + i * (PARTS + 1) - i * i.saturating_sub(1) / 2;
+        for i in 0..=PARTS {
+            for j in 0..=PARTS - i {
+                let w = [PARTS - i - j, i, j].map(|w| w as f32 / PARTS as f32);
+                let mix = |list: &[[f32; 3]]| {
+                    (0..3).fold(Vec3::ZERO, |sum, k| {
+                        sum + Vec3::from(list[corners[k]]) * w[k]
+                    })
+                };
+                let normal = mix(&drawn.normals).normalize_or_zero();
+                let uv = [0, 1, 2, 3]
+                    .map(|c| (0..3).map(|k| drawn.uvs[corners[k]][c] * w[k]).sum::<f32>());
+                let edge = (0..3).any(|k| open[k] && w[k] == 0.0);
+                let height = if edge { 0.0 } else { look.puff_at(uv[0], uv[1]) };
+                let place = mix(&drawn.positions) + normal * height;
+                drawn.positions.push(place.to_array());
+                drawn.normals.push(normal.to_array());
+                drawn.uvs.push(uv);
+            }
+        }
+        for i in 0..PARTS {
+            for j in 0..PARTS - i {
+                new.extend([row(i) + j, row(i + 1) + j, row(i) + j + 1]);
+                if j + 1 < PARTS - i {
+                    new.extend([row(i + 1) + j, row(i + 1) + j + 1, row(i) + j + 1]);
+                }
+            }
+        }
+    }
+    new.append(&mut drawn.indices);
+    drawn.indices = new;
+}
+
 /// Adds the edges' thickness and the seams' lines to `drawn`, made from `piece`.
 pub(crate) fn thicken(piece: &Draped, drawn: &mut Drawn) {
     // The drawing has the fold lines' vertices twice: an edge of the mesh is between places.
@@ -29,6 +88,13 @@ pub(crate) fn thicken(piece: &Draped, drawn: &mut Drawn) {
             (at(i as u32), at(next as u32))
         })
         .collect();
+    // A thick material's edge is as thick as its fabric (v2 ticket 36).
+    let thick = if drawn.surface.thickness > 0.0 {
+        drawn.surface.thickness
+    } else {
+        THICK
+    };
+    let back = RETURN.max(3.0 * thick);
     // The edges of one triangle only, with the drawn vertices at their ends.
     let mut border: Vec<(u32, u32)> = Vec::new();
     for (t, corners) in piece.indices.chunks_exact(3).enumerate() {
@@ -75,9 +141,9 @@ pub(crate) fn thicken(piece: &Draped, drawn: &mut Drawn) {
                 // (place, normal) of each vertex of the row, from the edge inward.
                 let lip = [
                     (p, n + o * 0.35),
-                    (p + o * (0.55 * THICK) - n * (0.45 * THICK), o + n * 0.2),
-                    (p + o * (0.1 * THICK) - n * THICK, o * 0.4 - n),
-                    (p - o * RETURN - n * THICK, -n),
+                    (p + o * (0.55 * thick) - n * (0.45 * thick), o + n * 0.2),
+                    (p + o * (0.1 * thick) - n * thick, o * 0.4 - n),
+                    (p - o * back - n * thick, -n),
                 ];
                 // A narrow strip just above the cloth whose normal turns into the seam at the
                 // edge: a fine line of light and shade on each side, as wide as the strip.
@@ -173,5 +239,28 @@ mod tests {
         assert_eq!(drawn.normals[0], [0.0, 0.0, 1.0]);
         assert!(drawn.positions[..4].iter().all(|p| p[2] == 0.0));
         assert!(drawn.normals[4][0] < 0.0 || drawn.normals[4][1] < 0.0);
+    }
+
+    /// A quilt stands up inside its triangles and stays at the piece's edges.
+    #[test]
+    fn a_quilt_is_lifted_between_its_edges() {
+        let (piece, mut drawn) = square([false; 4]);
+        drawn.surface.look = toile_render::look::preset_look("quilted")
+            .unwrap()
+            .quilted(2, 1.0);
+        drawn.uvs = drawn.positions.iter().map(|p| [p[0], p[1], 0.0, 0.0]).collect();
+        puff(&piece, &mut drawn);
+        assert_eq!(drawn.indices.len(), 2 * 16 * 3);
+        let high = drawn.positions.iter().map(|p| p[2]).fold(0.0, f32::max);
+        assert!(high > 0.004, "{high}");
+        for p in &drawn.positions {
+            let on_edge = [p[0], p[1]].iter().any(|&v| !(1.0e-6..=1.0 - 1.0e-6).contains(&v));
+            assert!(!on_edge || p[2] == 0.0, "{p:?}");
+        }
+        // Each small triangle turns as its big one did.
+        for t in drawn.indices.chunks_exact(3) {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(drawn.positions[t[k] as usize]));
+            assert!((b - a).cross(c - a).z > 0.0);
+        }
     }
 }

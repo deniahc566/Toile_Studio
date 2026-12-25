@@ -34,6 +34,8 @@ pub(crate) struct Passes {
     pub(crate) mesh: wgpu::RenderPipeline,
     pub(crate) cloth: wgpu::RenderPipeline,
     pub(crate) logo: wgpu::RenderPipeline,
+    pub(crate) material: wgpu::RenderPipeline,
+    pub(crate) material_logo: wgpu::RenderPipeline,
     /// Topstitch (v2 ticket 17): over the cloth and its logos, blended like them.
     pub(crate) stitch: wgpu::RenderPipeline,
     /// The buttons and zippers (v2 ticket 17).
@@ -185,6 +187,28 @@ impl Passes {
             multiview_mask: None,
             cache: None,
         });
+        // The thick materials (v2 ticket 36): the same draws with their own fragment stages.
+        let material_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("viewport material cloth"),
+            layout: Some(&cloth_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("cloth_vs"),
+                compilation_options: Default::default(),
+                buffers: &cloth_buffers,
+            },
+            primitive,
+            depth_stencil: depth_stencil.clone(),
+            multisample,
+            fragment: config.shade.then_some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("material_fs"),
+                compilation_options: Default::default(),
+                targets: &targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let logo_targets = [Some(wgpu::ColorTargetState {
             format,
             blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
@@ -211,6 +235,33 @@ impl Passes {
             fragment: config.shade.then_some(wgpu::FragmentState {
                 module: shader,
                 entry_point: Some("logo_fs"),
+                compilation_options: Default::default(),
+                targets: &logo_targets,
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let material_logo_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("viewport material logo"),
+            layout: Some(&cloth_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: shader,
+                entry_point: Some("cloth_vs"),
+                compilation_options: Default::default(),
+                buffers: &cloth_buffers,
+            },
+            primitive,
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample,
+            fragment: config.shade.then_some(wgpu::FragmentState {
+                module: shader,
+                entry_point: Some("material_logo_fs"),
                 compilation_options: Default::default(),
                 targets: &logo_targets,
             }),
@@ -295,6 +346,8 @@ impl Passes {
             mesh: mesh_pipeline,
             cloth: cloth_pipeline,
             logo: logo_pipeline,
+            material: material_pipeline,
+            material_logo: material_logo_pipeline,
             stitch: stitch_pipeline,
             trim,
             fit: fit_pipeline,

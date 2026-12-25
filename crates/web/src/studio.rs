@@ -14,7 +14,7 @@ use toile_sim::{ClothSetup, ClothState};
 use wasm_bindgen::prelude::*;
 
 use crate::drape_stills::{draped_pieces, drawn_pieces};
-use crate::hem::thicken;
+use crate::hem::{puff, thicken};
 use crate::mockup::{MockupRead, worn_of};
 use crate::{Engine, ViewportCanvas};
 
@@ -72,6 +72,7 @@ impl ViewportCanvas {
             let mut drawn = drawn_pieces(core, &pieces, &worn);
             for (piece, drawn) in pieces.iter().zip(&mut drawn) {
                 thicken(piece, drawn);
+                puff(piece, drawn);
             }
             drop(drape);
             self.show_drape(core, &pieces, &drawn);

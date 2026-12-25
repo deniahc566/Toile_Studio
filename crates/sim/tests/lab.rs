@@ -1248,7 +1248,7 @@ const DRAPE_SEEDS: u64 = 5;
 /// `every_preset_drapes_at_5_mm_as_its_table_says` and `every_preset_on_a_mesh_twice_as_fine`
 /// measure it (they check this table within 3 points). Every row comes from
 /// `every_preset_drapes_at_5_mm_as_its_table_says`.
-const DRAPE_AT_5_MM: [(&str, f64); 30] = [
+const DRAPE_AT_5_MM: [(&str, f64); 33] = [
     ("silk-organza", 90.7),
     ("polyester-chiffon", 44.4),
     ("cotton-voile", 55.0),
@@ -1279,6 +1279,9 @@ const DRAPE_AT_5_MM: [(&str, f64); 30] = [
     ("velvet", 65.0),
     ("denim", 90.0),
     ("canvas", 94.9),
+    ("quilted", 96.6),
+    ("faux-leather", 91.0),
+    ("leather", 91.3),
 ];
 
 /// The DC of a preset at 5 mm, from [`DRAPE_AT_5_MM`] (%).

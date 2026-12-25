@@ -649,6 +649,9 @@ bodice_tests! {
     the_sample_bodice_sews_in_velvet => "velvet",
     the_sample_bodice_sews_in_denim => "denim",
     the_sample_bodice_sews_in_canvas => "canvas",
+    the_sample_bodice_sews_in_quilted => "quilted",
+    the_sample_bodice_sews_in_faux_leather => "faux-leather",
+    the_sample_bodice_sews_in_leather => "leather",
 }
 
 #[test]

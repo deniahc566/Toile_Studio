@@ -12,7 +12,7 @@
 use toile_avatar::scene::grain_uv;
 use toile_engine::geometry::Point;
 use toile_engine::{
-    DEFAULT_PRESET, Engine, FabricId, Mirror, Piece, PieceId, PrintId, STITCH_ROW_GAP, TrimSpec,
+    QuiltPattern,    DEFAULT_PRESET, Engine, FabricId, Mirror, Piece, PieceId, PrintId, STITCH_ROW_GAP, TrimSpec,
 };
 use toile_render::look::{
     FabricLook, Stitching, Surface, TextureMap, fabric_type_look, logo_map, preset_look, print_map,
@@ -92,6 +92,7 @@ pub(crate) fn piece_look(engine: &Engine, piece: &Piece) -> FabricLook {
 /// The look of a fabric of the project (`None`: the default preset's).
 fn fabric_look(engine: &Engine, id: Option<FabricId>) -> FabricLook {
     let fabric = id.and_then(|id| engine.fabrics().iter().find(|f| f.id == id));
+    let quilt = fabric.and_then(|f| f.quilting());
     let look = match fabric {
         Some(fabric) => fabric.preset.as_deref().and_then(preset_look).or_else(|| {
             let measurements = fabric.measurements.as_ref()?;
@@ -99,7 +100,28 @@ fn fabric_look(engine: &Engine, id: Option<FabricId>) -> FabricLook {
         }),
         None => preset_look(DEFAULT_PRESET),
     };
-    look.unwrap_or(FabricLook::DEFAULT)
+    let look = look.unwrap_or(FabricLook::DEFAULT);
+    match quilt {
+        Some(quilt) => {
+            let pattern = match quilt.pattern {
+                QuiltPattern::Diamonds => 1,
+                QuiltPattern::Squares => 2,
+                QuiltPattern::Channels => 3,
+            };
+            look.quilted(pattern, (quilt.size / 1000.0) as f32)
+        }
+        None => look,
+    }
+}
+
+/// How thick the cut edge of a thick material is, m (v2 ticket 36; 0 for another fabric: the
+/// turned edge of a final picture stays as it was, `hem.rs`).
+fn edge_thickness(engine: &Engine, id: Option<FabricId>, look: &FabricLook) -> f32 {
+    let fabric = id.and_then(|id| engine.fabrics().iter().find(|f| f.id == id));
+    match fabric {
+        Some(fabric) if look.is_material() => (fabric.properties.thickness / 1000.0) as f32,
+        _ => 0.0,
+    }
 }
 
 /// The print of a piece, as a texture map.
@@ -204,9 +226,11 @@ pub(crate) fn worn_surface(engine: &Engine, id: PieceId, worn: Option<&Worn>) ->
         return Surface::default();
     };
     let (fabric, print) = worn.map_or((piece.fabric(), piece.print()), |w| (w.fabric, w.print));
+    let look = fabric_look(engine, fabric);
     Surface {
         color: crate::fabric::color_of(engine, fabric),
-        look: fabric_look(engine, fabric),
+        look,
+        thickness: edge_thickness(engine, fabric, &look),
         print: print_of(engine, print),
         logos: piece_logos(engine, piece),
         stitches: piece_stitches(engine, id),

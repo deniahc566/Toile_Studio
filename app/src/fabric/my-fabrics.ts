@@ -14,6 +14,7 @@ export function myFabricFrom(fabric: FabricSnapshot, taken: MyFabric[], now: num
     properties: { ...fabric.properties },
     preset: fabric.preset,
     measurements: fabric.measurements ? structuredClone(fabric.measurements) : null,
+    ...(fabric.quilt ? { quilt: { ...fabric.quilt } } : {}),
     added: now,
   };
 }
@@ -60,6 +61,7 @@ export function addMyFabric(engine: EngineStore, fabric: MyFabric, pieces: Piece
   const ok =
     id !== null &&
     engine.dispatch({ type: 'editFabric', fabric: id, name: freeName(fabric.name, before.fabrics.map((f) => f.name)), color: fabric.color, properties: fabric.properties }) &&
+    (!fabric.quilt || engine.dispatch({ type: 'setFabricQuilt', fabric: id, quilt: fabric.quilt })) &&
     (pieces.length === 0 || engine.dispatch({ type: 'setPieceFabric', pieces, fabric: id }));
   if (!ok) {
     engine.dispatch({ type: 'cancelGesture' });
