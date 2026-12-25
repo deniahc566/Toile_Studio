@@ -214,7 +214,7 @@ fn a_t_shirt_design_is_its_pieces_seams_fabric_and_placements() {
         attach,
         [
             ("neckline", Some("neckline-round"), 7),
-            ("armhole", Some("sleeve-short"), 8),
+            ("armhole", Some("sleeve-short"), 9),
             ("chestPocket", None, 1)
         ]
     );
@@ -1946,4 +1946,72 @@ fn a_design_never_keeps_a_detail_that_does_not_fit() {
     assert!(opened.pieces().all(|p| p.pleats().is_empty()));
     let saved: serde_json::Value = serde_json::from_slice(&opened.save().unwrap()).unwrap();
     assert!(!saved.to_string().contains("pleats-box-skirt"));
+}
+
+/// The fold angles of the internal lines of the piece with this template name.
+fn fold_angles(engine: &Engine, key: &str) -> Vec<f64> {
+    let project = engine.snapshot().project.unwrap();
+    let design = engine.project.as_ref().unwrap().designs.first().unwrap();
+    let piece = design
+        .pieces
+        .iter()
+        .find(|p| p.key.as_deref() == Some(key))
+        .unwrap_or_else(|| panic!("no piece {key} in {}", project.pieces.len()));
+    let piece = engine.piece(piece.piece).unwrap();
+    piece
+        .internal_lines()
+        .iter()
+        .map(|l| l.fold_angle())
+        .collect()
+}
+
+/// v2 ticket 25: a turned hem is the piece made longer by the turn, with a flat fold toward the
+/// right side on the finished hem.
+#[test]
+fn a_turned_hem_makes_the_sleeve_longer_and_folds_it_outward() {
+    let (mut engine, id) = t_shirt();
+    let before = set_detail(&mut engine, id, "armhole", Some("sleeve-short"));
+    let short = piece_size(&before, "Left sleeve").1;
+    let turned = set_detail(&mut engine, id, "armhole", Some("sleeve-turned"));
+    let turn = detail_number(&turned, "armhole", "turnUp");
+    let long = piece_size(&turned, "Left sleeve").1;
+    assert!(
+        (long - short - turn * 10.0).abs() < 1.0e-6,
+        "{long} {short}"
+    );
+    for key in ["sleeveLeft", "sleeveRight"] {
+        assert_eq!(fold_angles(&engine, key), [180.0], "{key}");
+    }
+    // One undo step takes it away again.
+    let undone = engine.apply(Command::Undo).unwrap();
+    assert_eq!(piece_size(&undone, "Left sleeve").1, short);
+}
+
+#[test]
+fn a_turned_hem_makes_the_skirt_longer_and_folds_it_outward() {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject { name: "S".into() })
+        .unwrap();
+    engine
+        .apply(Command::AddDesign {
+            template: "a-line-skirt".into(),
+            size: size("M"),
+            options: BTreeMap::new(),
+            names: names(),
+        })
+        .unwrap();
+    let id = id_of(&engine);
+    let before = engine.snapshot();
+    let plain = piece_size(&before, "skirtFront").1;
+    let turned = set_detail(&mut engine, id, "hem", Some("hem-turned-skirt"));
+    let turn = detail_number(&turned, "hem", "turnUp");
+    let long = piece_size(&turned, "skirtFront").1;
+    assert!(
+        (long - plain - turn * 10.0).abs() < 1.0e-6,
+        "{long} {plain}"
+    );
+    for key in ["skirtFront", "skirtBackLeft", "skirtBackRight"] {
+        assert_eq!(fold_angles(&engine, key), [180.0], "{key}");
+    }
 }

@@ -1257,6 +1257,24 @@ impl Project {
     }
 }
 
+impl Engine {
+    /// True if a detail of its design turns a part of `piece` back (v2 ticket 25: a turned hem,
+    /// a lapel). Such a part lies on the piece itself, held by soft contacts (`toile_sim`).
+    pub fn turns_back(&self, piece: PieceId) -> bool {
+        let Some(project) = self.project.as_ref() else {
+            return false;
+        };
+        project.designs.iter().any(|design| {
+            let key = design.pieces.iter().find(|p| p.piece == piece);
+            let (Some(recipe), Some(key)) = (&design.recipe, key.and_then(|p| p.key.as_deref()))
+            else {
+                return false;
+            };
+            (recipe.details.iter()).any(|d| detail(&d.id).is_some_and(|d| d.turns(key)))
+        })
+    }
+}
+
 fn detail_def(id: &str) -> Option<&'static Detail> {
     detail(id)
 }

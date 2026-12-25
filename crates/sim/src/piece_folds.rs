@@ -173,6 +173,18 @@ pub fn add_piece_folds(
     }
 }
 
+/// The layers of a part that a detail turns back (v2 ticket 25: a turned hem, a lapel) are held
+/// by soft contacts, as a piece that lies on another one ([`crate::lie::STIFFNESS`]): at the
+/// whole stiffness a sleeve with a turned hem stayed caught under the arm, its seam 3 cm open.
+/// `turns`: the piece of index `index` has such a part ([`toile_engine::Engine::turns_back`]).
+pub fn soften_turned(folds: &mut Folds, turns: impl Fn(usize) -> bool) {
+    for (index, contact) in &mut folds.contacts {
+        if turns(*index) {
+            contact.strength *= crate::lie::STIFFNESS;
+        }
+    }
+}
+
 /// The ends of a path that is one straight line.
 fn ends_of_straight(path: &Path) -> Option<(DVec2, DVec2)> {
     let vector = |p: Point| DVec2::new(p.x, p.y);

@@ -1,0 +1,182 @@
+//! v2 ticket 25: turned edges, draped as the app drapes them. A turned hem lies outside the
+//! piece it is turned up on.
+//!
+//! With `TOILE_DUMP=<folder>` each case writes its cloth there. `-- --nocapture` prints numbers.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use toile_avatar::Avatar;
+use toile_engine::{Command, DesignNames, DesignSize, Engine};
+use toile_mesher::{mesh, mesh_inputs};
+use toile_sim::fold::{self, Folds};
+use toile_sim::sew::seam_gaps;
+use toile_sim::{
+    Body, ClothPiece, ClothSetup, CollarLeaf, CpuSolver, Fabric, SimParams, add_piece_folds,
+    cloth_seams, gpu::RestWatch, lay, soften_turned, unpin_sewn,
+};
+
+fn design(template: &str, size: &str, details: &[(&str, &str)]) -> Engine {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject { name: "T".into() })
+        .unwrap();
+    engine
+        .apply(Command::AddDesign {
+            template: template.into(),
+            size: DesignSize::Chart {
+                chart: "vn-women".into(),
+                size: size.into(),
+            },
+            options: BTreeMap::new(),
+            names: DesignNames {
+                design: "Design".into(),
+                fabric: "Fabric".into(),
+                pieces: BTreeMap::new(),
+            },
+        })
+        .unwrap();
+    let id = engine.snapshot().project.unwrap().designs[0].id;
+    for &(attach, detail) in details {
+        engine
+            .apply(Command::SetDesignDetail {
+                design: id,
+                attach: attach.into(),
+                detail: Some(detail.into()),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+    }
+    engine
+}
+
+/// The cloth of the design at rest, as `crates/web/src/simulation.rs` builds it.
+fn drape(engine: &Engine, name: &str) -> (CpuSolver, Option<usize>) {
+    let avatar = Avatar::new(engine.mannequin());
+    let body = Arc::new(Body::of_shape(avatar.shape()));
+    let meshes: Vec<_> = mesh_inputs(engine)
+        .into_iter()
+        .map(|(id, input)| (id, mesh(&input).unwrap()))
+        .collect();
+    let mut pieces: Vec<ClothPiece<'_>> = meshes
+        .iter()
+        .filter_map(|(id, mesh)| {
+            let mut piece = ClothPiece::placed_in(engine, *id, mesh, 1, &avatar)?;
+            piece.fabric = Fabric::from(&engine.piece_fabric(*id)?.0);
+            Some(piece)
+        })
+        .collect();
+    let seams = cloth_seams(engine, &pieces);
+    unpin_sewn(&mut pieces, &seams);
+    let mut folds = Folds::default();
+    for (index, cloth) in pieces.iter_mut().enumerate() {
+        if engine.worn(cloth.piece).is_none() {
+            add_piece_folds(
+                engine.piece(cloth.piece).unwrap(),
+                &avatar,
+                index,
+                cloth,
+                &mut folds,
+            );
+        }
+    }
+    soften_turned(&mut folds, |index| engine.turns_back(pieces[index].piece));
+    lay(engine, &mut pieces, &seams, &mut folds);
+    let setup = ClothSetup::folded(&pieces, &seams, &folds)
+        .with_held(|piece| engine.worn(piece).is_some())
+        .with_body(body);
+    let mut solver = CpuSolver::new(setup, SimParams::INTERACTIVE);
+    // The app's rest rule (v2 ticket 19): it looks at how far the cloth goes.
+    let mut watch = RestWatch::default();
+    let frame_time = solver.params().frame_time;
+    let rest = (1..=2500).find(|frame| {
+        solver.frame();
+        frame % 6 == 0 && watch.observe(&solver.motion(), frame_time)
+    });
+    if let Some(leaf) = CollarLeaf::new(solver.setup(), |piece| engine.worn(piece)) {
+        for (&slot, p) in leaf.slots().iter().zip(leaf.lay(&solver.x)) {
+            solver.x[slot as usize] = p;
+        }
+    }
+    if let Ok(folder) = std::env::var("TOILE_DUMP") {
+        let mut bytes = Vec::new();
+        bytes.extend((solver.x.len() as u32).to_le_bytes());
+        for p in &solver.x {
+            bytes.extend(p.to_array().iter().flat_map(|v| v.to_le_bytes()));
+        }
+        let indices = solver.setup().draw_indices();
+        bytes.extend((indices.len() as u32 / 3).to_le_bytes());
+        bytes.extend(indices.iter().flat_map(|v| v.to_le_bytes()));
+        std::fs::write(format!("{folder}/{name}.bin"), bytes).unwrap();
+    }
+    (solver, rest)
+}
+
+/// The seams closed, the folds at their angle and no layer through the other.
+fn check(engine: &Engine, name: &str, through_allowed: usize) {
+    let (solver, rest) = drape(engine, name);
+    let x = &solver.x;
+    let gap = seam_gaps(solver.setup(), x).fold(0.0, f32::max) * 1e3;
+    let angles: Vec<f32> = solver
+        .setup()
+        .hinges
+        .iter()
+        .filter(|h| fold::is_crease(h))
+        .map(|h| {
+            fold::fold_angle(h.v.map(|v| x[v as usize]))
+                .to_degrees()
+                .abs()
+        })
+        .collect();
+    let mean = angles.iter().sum::<f32>() / angles.len() as f32;
+    let (mut through, mut contacts) = (0, 0);
+    for h in &solver.setup().hinges {
+        if fold::is_fold(h) && !fold::is_crease(h) {
+            let [p, a, b, c] = h.v.map(|v| x[v as usize]);
+            let n = (b - a).cross(c - a).normalize_or_zero();
+            let q = a + (b - a) * h.w[0] + (c - a) * h.w[1];
+            contacts += 1;
+            through += usize::from(n.dot(p - q) * h.w[2].signum() < 0.0);
+        }
+    }
+    println!(
+        "{name}: {} vertices, rest {rest:?}, seam {gap:.2} mm, creases {mean:.0} deg, through {through} of {contacts}",
+        x.len()
+    );
+    assert!(rest.is_some(), "{name}: not at rest");
+    assert!(gap < 1.0, "{name}: a seam is {gap} mm open");
+    assert!(contacts > 0, "{name}: no layers");
+    assert!(mean > 150.0, "{name}: the fold opened to {mean}");
+    assert!(
+        through <= through_allowed,
+        "{name}: {through} of {contacts} through"
+    );
+}
+
+#[test]
+fn a_turned_sleeve_lies_on_the_t_shirt() {
+    let engine = design("t-shirt", "M", &[("armhole", "sleeve-turned")]);
+    check(&engine, "sleeve-t-shirt-m", 0);
+}
+
+#[test]
+fn a_turned_hem_lies_on_the_skirt() {
+    let engine = design("a-line-skirt", "M", &[("hem", "hem-turned-skirt")]);
+    check(&engine, "skirt-hem-m", 0);
+}
+
+/// The turned part at the sizes and on the garments where hard contacts left the sleeve caught
+/// under the arm.
+#[test]
+fn a_turned_sleeve_lies_at_other_sizes_and_on_other_garments() {
+    for (template, size) in [("t-shirt", "S"), ("shift-dress", "M")] {
+        let engine = design(template, size, &[("armhole", "sleeve-turned")]);
+        check(&engine, &format!("sleeve-{template}-{size}"), 0);
+    }
+}
+
+#[test]
+fn a_turned_hem_lies_on_the_skirt_at_xl() {
+    let engine = design("a-line-skirt", "XL", &[("hem", "hem-turned-skirt")]);
+    check(&engine, "skirt-hem-xl", 0);
+}

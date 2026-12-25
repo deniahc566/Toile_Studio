@@ -109,6 +109,14 @@ const BUILT_IN: &[(&str, &str)] = &[
         include_str!("../../details/sleeve-puff.json"),
     ),
     (
+        "sleeve-turned",
+        include_str!("../../details/sleeve-turned.json"),
+    ),
+    (
+        "hem-turned-skirt",
+        include_str!("../../details/hem-turned-skirt.json"),
+    ),
+    (
         "sleeve-cuff",
         include_str!("../../details/sleeve-cuff.json"),
     ),
@@ -472,6 +480,14 @@ impl Detail {
             );
         }
         keys
+    }
+
+    /// True if the detail draws a fold line with an angle inside the piece `key` (v2 ticket 25:
+    /// a turned hem, a lapel's roll line).
+    pub(crate) fn turns(&self, key: &str) -> bool {
+        self.list("marks").iter().any(|mark| {
+            mark.get("on").and_then(Value::as_str) == Some(key) && mark.get("fold").is_some()
+        })
     }
 
     /// The "worn" object of the cut piece `key` if it is worn round the neck (v2 ticket 21,

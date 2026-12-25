@@ -30,6 +30,8 @@ const WAVE: (f64, f64) = (3.2, 0.45);
 /// How far the two sides of a slit stand apart at the bottom, cm.
 const SLIT_GAP: f64 = 1.5;
 /// The angle of a sleeve from the vertical that a flat draws, degrees.
+/// How much wider than the sleeve its turned hem is drawn, each side, cm.
+const TURN_WIDER: f64 = 0.35;
 const SLEEVE_ANGLES: (f64, f64) = (22.0, 62.0);
 
 /// One path of a flat: `d` as SVG writes it (`M`, `L`, `C`, `Z`, absolute, cm).
@@ -210,6 +212,7 @@ struct SleeveGeometry {
     upper: f64,
     opening: f64,
     cuff: Option<(f64, f64, f64)>,
+    turn: Option<f64>,
     /// The height of its ruffle.
     ruffle: Option<f64>,
 }
@@ -614,12 +617,21 @@ impl View<'_> {
         // The pieces first: a band or a sleeve is drawn on the edges as the view places them.
         let mut pieces = Vec::new();
         for element in &elements {
-            if let Element::Piece { piece, moves, at } = element {
+            if let Element::Piece {
+                piece,
+                moves,
+                turned,
+                at,
+            } = element
+            {
                 let Some(index) = piece.all().iter().find_map(|k| self.drafted_index(k)) else {
                     continue;
                 };
+                let folds = &self.input.drafted.pieces[index].line_folds;
+                let turned = (folds.iter().any(|&f| f != 0.0)).then_some(turned);
                 let moves = moves
                     .iter()
+                    .chain(turned.into_iter().flatten())
                     .map(|(name, to)| Ok((name.clone(), self.at(to)?)))
                     .collect::<Result<BTreeMap<_, _>, String>>()?;
                 let shift = match at {
@@ -680,11 +692,20 @@ impl View<'_> {
                     piece,
                     armhole,
                     cuff,
+                    turn,
                     puff,
                     ruffle,
                 } => {
+                    let turn = turn.as_ref().map(|t| self.number(t)).transpose()?;
                     let puff = puff.as_ref().map(|p| self.number(p)).transpose()?;
-                    self.sleeve(piece, armhole, cuff.as_deref(), puff, ruffle.as_deref());
+                    self.sleeve(
+                        piece,
+                        armhole,
+                        cuff.as_deref(),
+                        turn,
+                        puff,
+                        ruffle.as_deref(),
+                    );
                 }
                 Element::Ruffle {
                     edge,
@@ -1245,6 +1266,7 @@ impl View<'_> {
         key: &str,
         armhole: &[Vec<String>],
         cuff: Option<&str>,
+        turn: Option<f64>,
         puff: Option<f64>,
         ruffle: Option<&str>,
     ) {
@@ -1277,8 +1299,10 @@ impl View<'_> {
         let top = cap.first().map_or(pt(0.0, 0.0), |s| s.a);
         let underarm = cap.last().map_or(pt(0.0, 0.0), |s| s.b);
         let hem_back = hem.first().map_or(pt(0.0, 0.0), |s| s.a);
-        let length = hem_back.y - top.y;
-        let under: f64 = under.iter().map(Seg::length).sum();
+        // A turned hem (v2 ticket 25): the pattern is longer than the sleeve by the turn.
+        let turned = turn.unwrap_or(0.0);
+        let length = hem_back.y - top.y - turned;
+        let under: f64 = under.iter().map(Seg::length).sum::<f64>() - turned;
         let hem_length: f64 = hem.iter().map(Seg::length).sum();
         let opening = hem_length / 2.0;
         let cuff = cuff.and_then(|cuff| {
@@ -1376,6 +1400,19 @@ impl View<'_> {
                     self.path(&side(&pleat), "detail", false);
                 }
             }
+            if let Some(height) = turn {
+                // The end turned up over the sleeve, a little wider than it.
+                let out = scale(normal, TURN_WIDER);
+                let back = scale(dir, -height);
+                let ring = [
+                    Seg::line(sub(a, out), sub(add(a, back), out)),
+                    Seg::line(sub(add(a, back), out), add(add(end, back), out)),
+                    Seg::line(add(add(end, back), out), add(end, out)),
+                    Seg::line(add(end, out), sub(a, out)),
+                ];
+                self.fill(&side(&ring), "paper");
+                self.path(&side(&ring), "outline", false);
+            }
             if puff > 0.0 {
                 // Gathers along the armhole and above the hem.
                 let ring = flatten(&hole);
@@ -1397,6 +1434,7 @@ impl View<'_> {
         if let Some(allowance) = hem_width
             && allowance > base + 1e-6
             && cuff.is_none()
+            && turn.is_none()
             && ruffle.is_none()
         {
             let rows: Vec<f64> = self
@@ -1463,6 +1501,7 @@ impl View<'_> {
             upper: underarm.x.abs(),
             opening,
             cuff: cuff.map(|c| (c.1, c.2, c.3)),
+            turn,
             ruffle: ruffle.map(|r| r.1),
         });
     }
@@ -2024,10 +2063,12 @@ impl View<'_> {
                         (sleeve.opening, add(sleeve.a, below), add(inner, below))
                     }
                     SleevePart::CuffHeight => {
-                        let Some((height, ..)) = sleeve.cuff else {
+                        // A turned hem goes up from the end, a cuff down from the sleeve.
+                        let up = sleeve.turn.map(|t| (t, -t));
+                        let Some((height, down)) = up.or(sleeve.cuff.map(|c| (c.0, c.0))) else {
                             return Ok(None);
                         };
-                        let end = add(sleeve.a, scale(sleeve.dir, height));
+                        let end = add(sleeve.a, scale(sleeve.dir, down));
                         (
                             height,
                             add(sleeve.a, scale(out, 2.2)),

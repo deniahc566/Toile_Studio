@@ -155,6 +155,8 @@ pub struct DraftedPiece {
     pub placement: Option<Placement>,
     /// Internal lines, as points (v2 ticket 18: where a pocket goes).
     pub lines: Vec<Vec<Point>>,
+    /// The fold angle of each of the lines, degrees (v2 ticket 25).
+    pub line_folds: Vec<f64>,
     /// Where the template's origin (x = 0, y = 0) is on this laid out piece, mm: a point minus
     /// this is the point in the template's frame (v2 ticket 08: how a handle's edge moves).
     pub origin: Point,
@@ -759,6 +761,7 @@ impl Template {
             segment_allowances,
             notches,
             lines: Vec::new(),
+            line_folds: Vec::new(),
             grain: piece.grain,
             fabric: piece.fabric.clone().or_else(|| self.fabric.clone()),
             placement: match placement {
@@ -811,6 +814,7 @@ impl Template {
                 MarkLine::Through(points) => {
                     let line = points.iter().map(|&p| flip(state.point(p))).collect();
                     piece.lines.push(line);
+                    piece.line_folds.push(mark.fold);
                 }
                 MarkLine::Edge {
                     edge,
@@ -866,6 +870,7 @@ impl Template {
                             })
                             .collect();
                         piece.lines.push(line);
+                        piece.line_folds.push(mark.fold);
                     }
                 }
             }

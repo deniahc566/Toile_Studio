@@ -352,6 +352,9 @@ pub struct MarkDef {
     /// The name by which a seam sews onto the line (v2 ticket 26): `"piece.name"`. Only a line
     /// through points can have one.
     pub name: Option<String>,
+    /// The fold angle of the line, degrees (v2 ticket 25, `"fold"`: a turned hem, a roll line);
+    /// 0 without one.
+    pub fold: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1436,7 +1439,7 @@ impl Builder<'_> {
                 if through.len() < 2 {
                     return Err(format_error(format!("{at}.through"), "two points or more"));
                 }
-                fields.no_other(&["on", "through", "name"])?;
+                fields.no_other(&["on", "through", "name", "fold"])?;
                 MarkLine::Through(through)
             } else {
                 let name = fields.string("edge")?;
@@ -1465,11 +1468,17 @@ impl Builder<'_> {
                 .optional("name")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
+            let fold = match fields.optional("fold") {
+                None => 0.0,
+                Some(v) => (v.as_f64().filter(|a| a.abs() <= 180.0))
+                    .ok_or_else(|| format_error(format!("{at}.fold"), "-180 to 180 degrees"))?,
+            };
             out.push(MarkDef {
                 piece,
                 copy,
                 line,
                 name,
+                fold,
             });
         }
         Ok(out)

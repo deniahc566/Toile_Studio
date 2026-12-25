@@ -82,9 +82,13 @@ impl Piece {
             .iter()
             .map(|dart| Dart::new(ids.dart(), dart.map(|i| point_ids[i])))
             .collect();
-        for line in &drafted.lines {
+        for (line, &fold) in drafted.lines.iter().zip(&drafted.line_folds) {
             let points: Vec<PointId> = line.iter().map(|_| ids.point()).collect();
-            piece.add_internal_line(ids.line(), line, &points)?;
+            let id = ids.line();
+            piece.add_internal_line(id, line, &points)?;
+            if fold != 0.0 {
+                piece.set_fold_angle(&[id].into(), fold)?;
+            }
         }
         piece.pleats = drafted
             .pleats

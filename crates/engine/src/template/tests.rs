@@ -593,7 +593,7 @@ fn every_built_in_detail_fits_the_t_shirt_and_only_where_it_attaches() {
     let t = template("t-shirt").unwrap();
     let fitting = offered(t);
     assert_eq!(fitting["neckline"].len(), 7);
-    assert_eq!(fitting["armhole"].len(), 8);
+    assert_eq!(fitting["armhole"].len(), 9);
     // All but the shirt collar, which needs a button front (v2 ticket 07).
     assert!(!t.offers(detail("collar-shirt").unwrap()));
     // And without the details of v2 ticket 18 that are for other templates (`EXTRAS`).
@@ -1126,7 +1126,7 @@ fn the_shift_dress_takes_every_neckline_and_sleeve_at_s_to_xl_and_at_the_ends() 
         details().iter().filter(fits).collect()
     };
     let (necklines, sleeves) = (ids("neckline"), ids("armhole"));
-    assert_eq!((necklines.len(), sleeves.len()), (7, 8));
+    assert_eq!((necklines.len(), sleeves.len()), (7, 9));
     for neckline in &necklines {
         for sleeve in &sleeves {
             let merged = dress.with_details(&[neckline, sleeve]).unwrap();
@@ -1407,7 +1407,8 @@ fn a_collar_is_as_long_as_the_neckline_and_is_cut_two_times() {
 }
 
 /// The details of v2 ticket 18 and the templates that offer each one. A new one is a line here.
-const EXTRAS: [(&str, &[&str]); 14] = [
+const EXTRAS: [(&str, &[&str]); 15] = [
+    ("hem-turned-skirt", &["a-line-skirt"]),
     ("slit-side-skirt", &["a-line-skirt"]),
     ("slit-side-dress", &["shift-dress"]),
     ("ruffle-hem-skirt", &["a-line-skirt"]),

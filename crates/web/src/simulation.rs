@@ -61,7 +61,7 @@ use toile_sim::gpu::{ClothPipelines, GpuCloth, Motion, RestWatch, vec3_positions
 use toile_sim::{
     Body, Carried, ClothPiece, ClothSetup, ClothState, CpuSolver, Fabric, Moved, SimParams,
     add_piece_folds, carry_state, cloth_seams, fold::Folds, opens_seams, sew::seam_gaps,
-    unpin_sewn,
+    soften_turned, unpin_sewn,
 };
 use wasm_bindgen::prelude::*;
 
@@ -246,6 +246,7 @@ fn add_folds(core: &toile_engine::Engine, avatar: &Avatar, pieces: &mut [ClothPi
             add_piece_folds(piece, avatar, index, cloth, &mut folds);
         }
     }
+    soften_turned(&mut folds, |index| core.turns_back(pieces[index].piece));
     folds
 }
 

@@ -61,6 +61,7 @@ pub(crate) const POINT_KEYS: &[&str] = &[
     "pom.upperSleeve",
     "pom.sleeveOpening",
     "pom.cuffHeight",
+    "pom.turnUp",
     "pom.cuffLength",
     "pom.bandWidth",
     "pom.collarHeight",

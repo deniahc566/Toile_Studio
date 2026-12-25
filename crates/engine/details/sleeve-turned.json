@@ -1,0 +1,41 @@
+{
+  "format": "toile-detail",
+  "formatVersion": 1,
+  "id": "sleeve-turned",
+  "version": 1,
+  "attach": "armhole",
+  "sources": {"xuongmaychipi": {"title": "Rập may áo thun nam nữ", "url": "https://xuongmaychipi.com/rap-may-ao-thun-nam-nu/", "reached": "2026-12-20: read in a web search summary; the page itself was not opened"}},
+  "options": [
+    {"name": "sleeveLength", "min": "bust / 10 + 6", "max": 30, "default": 18, "handle": {"edge": "sleeve.hem"}},
+    {"name": "turnUp", "min": 2, "max": 4, "default": 3, "step": 0.5, "handle": {"edge": "sleeve.hem"}}
+  ],
+  "values": [
+    {"name": "sleeveHemHalf", "value": "sleeveHalfWidth - 1.5", "source": {"ref": "assumed", "note": "a short sleeve narrows 1.5 cm at the hem"}},
+    {"name": "turnFlare", "value": "turnUp * 1.5 / (sleeveLength - capHeight)", "source": {"ref": "assumed", "note": "the turned-up part is the mirror image of the sleeve above the fold, so that it lies on it"}},
+    {"name": "turnEase", "value": 0.3, "source": {"ref": "assumed", "note": "cm on each side: the turned part goes round the sleeve, so it is a little wider"}}
+  ],
+  "points": [
+    {"name": "Wr", "x": "sleeveHemHalf", "y": "sleeveLength", "source": {"ref": "assumed", "note": "the hem, at the back underarm"}},
+    {"name": "Wl", "x": "-sleeveHemHalf", "y": "sleeveLength", "source": {"ref": "assumed", "note": "the hem, at the front underarm"}},
+    {"name": "Ur", "x": "sleeveHemHalf + turnFlare + turnEase", "y": "sleeveLength + turnUp", "source": {"ref": "assumed", "note": "the edge of the turned-up part, at the back underarm"}},
+    {"name": "Ul", "x": "-(sleeveHemHalf + turnFlare + turnEase)", "y": "sleeveLength + turnUp", "source": {"ref": "assumed", "note": "the edge of the turned-up part, at the front underarm"}}
+  ],
+  "pieces": [
+    {"key": "sleeve", "source": {"ref": "assumed", "note": "the short sleeve, longer by the turn: its end is folded up to the outside"}, "outline": [{"point": "T", "curve": {"start": 0, "end": 0, "source": {"ref": "assumed", "note": "flat at the top and at the underarm"}}}, "Er", "Wr", "Ur", "Ul", "Wl", {"point": "El", "curve": {"start": 0, "end": 0, "source": {"ref": "assumed", "note": "flat at the underarm and at the top"}}}], "edges": {"capBack": ["T", "Er"], "underarmBack": ["Er", "Ur"], "hem": ["Ur", "Ul"], "underarmFront": ["Ul", "El"], "capFront": ["El", "T"]}, "allowance": 1, "edgeAllowances": {"hem": 2}, "copies": [{"key": "sleeveLeft", "placement": {"point": "arm-left", "shift": [0, "-turnUp / 2"]}}, {"key": "sleeveRight", "mirror": true, "placement": {"point": "arm-right", "shift": [0, "-turnUp / 2"]}}]}
+  ],
+  "trims": [
+    {"key": "hemStitch", "kind": "topstitch", "on": ["sleeveLeft.hem", "sleeveRight.hem"], "offset": 1.7, "rows": 2, "source": {"ref": "assumed", "note": "as the hem of the body"}}
+  ],
+  "seams": [
+    {"a": "sleeveLeft.capBack", "b": {"edge": "back.armhole", "mirrored": true}, "ease": {"min": 0, "max": 0.75, "source": {"ref": "assumed", "note": "the cap is eased into the armhole: 0 to 7.5 mm a seam (0 to 15 mm a sleeve), as the ticket-01 method says"}}},
+    {"a": {"edge": "sleeveLeft.capFront", "reverse": true}, "b": "front.armhole", "ease": {"min": 0, "max": 0.75, "source": {"ref": "assumed", "note": "the cap is eased into the armhole: 0 to 7.5 mm a seam (0 to 15 mm a sleeve), as the ticket-01 method says"}}},
+    {"a": "sleeveRight.capBack", "b": "back.armhole", "ease": {"min": 0, "max": 0.75, "source": {"ref": "assumed", "note": "the cap is eased into the armhole: 0 to 7.5 mm a seam (0 to 15 mm a sleeve), as the ticket-01 method says"}}},
+    {"a": {"edge": "sleeveRight.capFront", "reverse": true}, "b": {"edge": "front.armhole", "mirrored": true}, "ease": {"min": 0, "max": 0.75, "source": {"ref": "assumed", "note": "the cap is eased into the armhole: 0 to 7.5 mm a seam (0 to 15 mm a sleeve), as the ticket-01 method says"}}},
+    {"a": "sleeveLeft.underarmBack", "b": {"edge": "sleeveLeft.underarmFront", "reverse": true}},
+    {"a": "sleeveRight.underarmBack", "b": {"edge": "sleeveRight.underarmFront", "reverse": true}}
+  ],
+  "marks": [
+    {"on": "sleeveLeft", "through": ["Wl", "Wr"], "fold": 180},
+    {"on": "sleeveRight", "through": ["Wl", "Wr"], "fold": 180}
+  ]
+}

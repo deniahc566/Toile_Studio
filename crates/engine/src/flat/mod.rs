@@ -98,6 +98,14 @@ pub(crate) const BUILT_IN: &[(&str, &str)] = &[
     ),
     ("sleeve-cap", include_str!("../../flats/sleeve-cap.json")),
     (
+        "sleeve-turned",
+        include_str!("../../flats/sleeve-turned.json"),
+    ),
+    (
+        "hem-turned-skirt",
+        include_str!("../../flats/hem-turned-skirt.json"),
+    ),
+    (
         "sleeve-short",
         include_str!("../../flats/sleeve-short.json"),
     ),
@@ -262,6 +270,9 @@ pub(crate) enum Element {
     Piece {
         piece: Names,
         moves: BTreeMap<String, At>,
+        /// Moves for a piece with a part turned back (v2 ticket 25): its hem is drawn where it is
+        /// folded, not where it is cut.
+        turned: BTreeMap<String, At>,
         at: Option<At>,
     },
     Inside {
@@ -283,6 +294,8 @@ pub(crate) enum Element {
         /// The armhole: chains of edges; the first chain whose pieces the garment has.
         armhole: Vec<Vec<String>>,
         cuff: Option<String>,
+        /// The height of the end of the sleeve that is turned back up (v2 ticket 25).
+        turn: Option<Num>,
         puff: Option<Num>,
         /// The cut ruffle at the end of the sleeve.
         ruffle: Option<String>,
