@@ -72,6 +72,8 @@ use crate::collar::Collar;
 use crate::cpu_cloth::{CpuCloth, WorkerLink};
 use crate::drapes::{Drape, Made, nothing_kept, trimmed};
 use crate::garment::Spots;
+use crate::gpu::GpuShared;
+use crate::studio::StudioDrape;
 use crate::{Engine, ViewportCanvas, message_error, to_js};
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -145,6 +147,8 @@ pub(crate) struct Simulation {
     last: Option<Motion>,
     /// The pieces of the cloth, with what it was built from.
     built_from: Vec<Built>,
+    /// The size that the cloth was built in ([`cloth_size`], v2 ticket 33).
+    size: Option<String>,
     /// The sewn seams between those pieces when it was built (`seams_between`: a seam, a dart or a
     /// pleat added, deleted or flipped builds the cloth again).
     sewn: Vec<SewnSeam>,
@@ -327,6 +331,23 @@ impl Simulation {
     }
 }
 
+/// Reads `cloth` into `into`; resolves to true once it is there.
+pub(crate) fn keep_state(cloth: &Cloth, gpu: &GpuShared, into: StudioDrape) -> Promise {
+    let setup = trimmed(cloth.setup());
+    let cpu = matches!(cloth, Cloth::Cpu(_));
+    let read = cloth.read_state(gpu);
+    wasm_bindgen_futures::future_to_promise(async move {
+        let bytes = read
+            .await
+            .map_err(|e| JsError::new(&format!("Cannot read the cloth: {e}")))?;
+        let Some(state) = parse_drape(&setup, cpu, &bytes).filter(|s| s.is_finite()) else {
+            return Ok(JsValue::FALSE);
+        };
+        into.borrow_mut().replace((setup, state));
+        Ok(JsValue::TRUE)
+    })
+}
+
 /// The keys of the simulation's messages for the user (ticket 39: the app's catalogs have them).
 pub(crate) const MESSAGE_KEYS: &[&str] = &["simulation.notReady"];
 
@@ -334,17 +355,15 @@ impl ViewportCanvas {
     /// A cloth of `setup` on this canvas's solver: the GPU with WebGPU, the cloth worker without
     /// (ticket 41). It starts at the setup's first positions, still, or goes on from `state`
     /// (ticket 19); the GPU makes the normals of that shape.
-    fn new_cloth(
+    pub(crate) fn new_cloth(
         &mut self,
         setup: ClothSetup,
         state: Option<&ClothState>,
+        params: SimParams,
+        link: Option<Rc<WorkerLink>>,
     ) -> Result<Cloth, JsValue> {
-        let params = SimParams::INTERACTIVE;
         if self.gpu.cpu_solver() {
-            let link = self
-                .working_link()
-                .cloned()
-                .ok_or_else(|| message_error(&Message::new("simulation.notReady")))?;
+            let link = link.ok_or_else(|| message_error(&Message::new("simulation.notReady")))?;
             // The setup collides with the canvas's field, if it has one.
             if let BodyState::Ready(body, field) = &self.sim.body {
                 link.send_body(body, field);
@@ -361,6 +380,81 @@ impl ViewportCanvas {
             None => cloth.reset(device, &self.gpu.queue),
         }
         Ok(Cloth::Gpu(cloth))
+    }
+
+    /// The piece of `built` in the cloth, meshed by `mesh`; `None` if it has no place.
+    fn cloth_piece<'a>(
+        &self,
+        core: &'a toile_engine::Engine,
+        built: &Built,
+        mesh: &'a toile_mesher::Mesh,
+        generation: u64,
+    ) -> Option<ClothPiece<'a>> {
+        let piece = core.piece(built.piece)?;
+        let mut cloth = ClothPiece::placed_in(core, piece.id(), mesh, generation, &self.avatar)?;
+        cloth.fabric = Fabric::from(&built.fabric);
+        Some(cloth)
+    }
+
+    /// The cloth's setup of `pieces`, with the project's seams, folds and collision, and the
+    /// canvas's body; and the number of its seams.
+    fn setup_of(
+        &self,
+        core: &toile_engine::Engine,
+        mut pieces: Vec<ClothPiece<'_>>,
+    ) -> (ClothSetup, usize) {
+        let seams = cloth_seams(core, &pieces);
+        unpin_sewn(&mut pieces, &seams);
+        let mut folds = add_folds(core, &self.avatar, &mut pieces);
+        // A pocket or a facing lies on the piece it is sewn to (v2 ticket 26).
+        toile_sim::lay(core, &mut pieces, &seams, &mut folds);
+        let mut setup = ClothSetup::folded(&pieces, &seams, &folds)
+            .with_cloth_collision(core.cloth_collision())
+            // A collar keeps its shape round the neck (v2 ticket 21).
+            .with_held(|piece| core.worn(piece).is_some());
+        if let BodyState::Ready(body, _) = &self.sim.body {
+            setup = setup.with_body(body.clone());
+        }
+        (setup, seams.len())
+    }
+
+    /// The cloth's pieces meshed again with `scale` times their edge length, going on from
+    /// `drape` (v2 ticket 32, `fine.rs`): the setup, the state to start from, and the collision
+    /// field for a cloth worker. The design, its meshes and its cloth do not change.
+    pub(crate) fn finer_cloth(
+        &self,
+        engine: &Engine,
+        drape: (&ClothSetup, &ClothState),
+        scale: f64,
+    ) -> Result<(ClothSetup, ClothState), String> {
+        let core = engine.core.borrow();
+        // The size on the avatar (v2 ticket 33).
+        let core = core.sized();
+        let inputs =
+            toile_mesher::mesh_inputs_scaled(core, &mut toile_mesher::SeamCounts::default(), scale);
+        let mut meshes = Vec::with_capacity(self.sim.built_from.len());
+        for built in &self.sim.built_from {
+            let (_, input) = inputs
+                .iter()
+                .find(|(id, _)| *id == built.piece)
+                .ok_or("A piece of the cloth is gone.")?;
+            meshes.push(toile_mesher::mesh(input).map_err(|e| e.to_string())?);
+        }
+        let pieces = self
+            .sim
+            .built_from
+            .iter()
+            .zip(&meshes)
+            .enumerate()
+            // A generation of no other mesh: the state is moved over by the pattern.
+            .filter_map(|(i, (built, mesh))| {
+                self.cloth_piece(core, built, mesh, u64::MAX - i as u64)
+            })
+            .collect();
+        let (setup, _) = self.setup_of(core, pieces);
+        let (mut state, _) = carry_state(drape.0, drape.1, &setup, &[]);
+        setup.put_back(&mut state);
+        Ok((setup, state))
     }
 
     /// The cloth worker of the canvas, if it has one that works (without WebGPU, ticket 41).
@@ -426,12 +520,21 @@ struct ClothMotion {
     cpu_frame_ms: Option<f64>,
 }
 
+/// The size of the garment where it is not the drawn pattern: a graded pattern in a size other
+/// than its base. A template, a pattern without sizes and one that just got them are the drawn
+/// pattern, so the cloth goes on.
+fn cloth_size(table: Option<(&[String], usize, usize)>) -> Option<String> {
+    let (names, base, shown) = table?;
+    (shown != base).then(|| names[shown].clone())
+}
+
 /// The placed pieces with a current mesh, and the counts of the other placed pieces (meshing,
 /// failed). Pieces without a placement are not simulated.
 fn current_pieces(engine: &Engine) -> (Vec<Built>, usize, usize) {
     let core = engine.core.borrow();
     let mut meshes = engine.meshes.borrow_mut();
     meshes.sync(&core);
+    let core = core.sized();
     let cache = &meshes.cache;
     let (mut list, mut meshing, mut failed) = (Vec::new(), 0, 0);
     for piece in core.pieces() {
@@ -611,6 +714,8 @@ impl ViewportCanvas {
             _ => None,
         };
         let shown = engine.core.borrow().shown_design();
+        // The size of the cloth that may be carried on.
+        let mut carried_size = self.sim.size.clone();
         let mut old_outlines = std::mem::take(&mut self.sim.outlines);
         // Without a cloth, in a project of several designs: the cloth goes on from the design's
         // last drape (v2 ticket 12), if it is the same garment on a body of the same kind.
@@ -623,49 +728,41 @@ impl ViewportCanvas {
         {
             carry = Some((drape.setup.clone(), drape.state.clone()));
             old_outlines.clone_from(&drape.outlines);
+            carried_size.clone_from(&drape.size);
         }
-        let new_outlines = outlines(&engine.core.borrow(), &built_from);
+        // Another size of a graded pattern (v2 ticket 33): from its placement. Carried over,
+        // the seams of a much larger or smaller size stay open.
+        let size = cloth_size(engine.core.borrow().size_table());
+        if carried_size != size {
+            carry = None;
+        }
+        let new_outlines = outlines(engine.core.borrow().sized(), &built_from);
         let moved = moved_pieces(&old_outlines, &new_outlines);
         let remade = new_outlines.iter().any(|(piece, points)| {
             let before = old_outlines.iter().find(|(p, _)| p == piece);
             before.is_some_and(|(_, old)| was_remade(old, points))
         });
         let core = engine.core.borrow();
+        let core = core.sized();
         let meshes = engine.meshes.borrow();
         let cache = &meshes.cache;
-        let mut pieces: Vec<ClothPiece<'_>> = built_from
+        let pieces: Vec<ClothPiece<'_>> = built_from
             .iter()
             .filter_map(|built| {
-                let piece = core.piece(built.piece)?;
                 let mesh = cache.current_mesh(built.piece)?;
-                let mut cloth =
-                    ClothPiece::placed_in(&core, piece.id(), mesh, built.generation, &self.avatar)?;
-                cloth.fabric = Fabric::from(&built.fabric);
-                Some(cloth)
+                self.cloth_piece(core, built, mesh, built.generation)
             })
             .collect();
         debug_assert_eq!(pieces.len(), built_from.len());
-        let seams = cloth_seams(&core, &pieces);
-        unpin_sewn(&mut pieces, &seams);
-        let mut folds = add_folds(&core, &self.avatar, &mut pieces);
-        // A pocket or a facing lies on the piece it is sewn to (v2 ticket 26).
-        toile_sim::lay(&core, &mut pieces, &seams, &mut folds);
         // The project's cloth collision off (ticket 46): the cloth collides with the body only,
         // and its layers do not move it.
         let collision = core.cloth_collision();
-        let mut setup = ClothSetup::folded(&pieces, &seams, &folds)
-            .with_cloth_collision(collision)
-            // A collar keeps its shape round the neck (v2 ticket 21).
-            .with_held(|piece| core.worn(piece).is_some());
-        if let BodyState::Ready(body, _) = &self.sim.body {
-            setup = setup.with_body(body.clone());
-        }
-        drop(pieces);
+        let (setup, seams) = self.setup_of(core, pieces);
         drop(meshes);
-        drop(core);
 
         self.clear_cloth();
         self.sim.built_from = built_from;
+        self.sim.size = size;
         self.sim.built_avatar = Some(self.avatar.measurements());
         self.sim.built_collision = collision;
         self.sim.sewn = sewn;
@@ -676,7 +773,7 @@ impl ViewportCanvas {
         // A collar's hanging part is laid on the garment (v2 ticket 21).
         let mut collar = {
             let core = engine.core.borrow();
-            Collar::new(&setup, |piece| core.worn(piece))
+            Collar::new(&setup, core.sized())
         };
         let carried =
             carry.and_then(|(old, state)| carried_over(&old, &state, &setup, &moved, remade));
@@ -685,7 +782,7 @@ impl ViewportCanvas {
             triangles: setup.triangle_count(),
             colors: setup.colors.len(),
             pieces: setup.pieces.len(),
-            seams: seams.len(),
+            seams,
             meshing,
             failed,
             carried: None,
@@ -695,17 +792,20 @@ impl ViewportCanvas {
             if let (Some(collar), Some((state, _))) = (&mut collar, &mut carried) {
                 collar.lay_on(&mut state.positions);
             }
-            let uvs = crate::look::cloth_uvs(&engine.core.borrow(), &setup);
+            let uvs = crate::look::cloth_uvs(engine.core.borrow().sized(), &setup);
             let spots = {
                 let core = engine.core.borrow();
+                let core = core.sized();
                 let positions = carried
                     .as_ref()
                     .map_or(&setup.positions, |(state, _)| &state.positions);
-                Spots::new(&core, &setup, positions, |piece| {
+                Spots::new(core, &setup, positions, |piece| {
                     Some(core.arrangement_of(piece, &self.avatar)?.normal)
                 })
             };
-            let cloth = self.new_cloth(setup, carried.as_ref().map(|(state, _)| state))?;
+            let link = self.working_link().cloned();
+            let state = carried.as_ref().map(|(state, _)| state);
+            let cloth = self.new_cloth(setup, state, SimParams::INTERACTIVE, link)?;
             self.sim.spots = spots;
             info.carried = carried.map(|(_, carried)| carried.into());
             self.renderer
@@ -733,7 +833,7 @@ impl ViewportCanvas {
         let same_collision = self.sim.cloth.is_none()
             || self.sim.built_collision == engine.core.borrow().cloth_collision();
         let core = engine.core.borrow();
-        let now = outlines(&core, &list);
+        let now = outlines(core.sized(), &list);
         let same_made = core.designs_made_of() == self.sim.made;
         drop(core);
         let remade = |piece: PieceId| {
@@ -809,6 +909,7 @@ impl ViewportCanvas {
         let read = cloth.read_state(&self.gpu);
         let outlines = self.sim.outlines.clone();
         let made = self.sim.made.clone();
+        let size = self.sim.size.clone();
         let settled = self.sim.settled();
         let drapes = engine.drapes.clone();
         // A project opened meanwhile has other designs.
@@ -830,12 +931,21 @@ impl ViewportCanvas {
                 state,
                 outlines,
                 made,
+                size,
                 body,
                 settled,
             };
             drapes.borrow_mut().insert(design, drape);
             Ok(JsValue::TRUE)
         })
+    }
+
+    /// Reads the cloth as it is into `into`, for the final pictures (v2 ticket 32, `studio.rs`).
+    pub(crate) fn keep_cloth(&self, into: StudioDrape) -> Promise {
+        match &self.sim.cloth {
+            Some(cloth) => keep_state(cloth, &self.gpu, into),
+            None => Promise::resolve(&JsValue::FALSE),
+        }
     }
 
     /// Reads the cloth's state back from the GPU for a re-mesh (ticket 19): one copy, mapped
@@ -1488,5 +1598,13 @@ mod tests {
             &[seam(5, span(1, 11, 12), span(3, 13, 14))]
         ));
         assert!(!same_seams_redrafted(&old, &[remade[0], remade[0]]));
+    }
+
+    #[test]
+    fn only_a_size_other_than_the_drawn_one_names_the_cloth() {
+        let names = ["S".to_owned(), "M".to_owned()];
+        assert_eq!(cloth_size(None), None);
+        assert_eq!(cloth_size(Some((&names, 1, 1))), None);
+        assert_eq!(cloth_size(Some((&names, 1, 0))), Some("S".into()));
     }
 }

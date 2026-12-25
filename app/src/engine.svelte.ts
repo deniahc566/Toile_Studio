@@ -47,6 +47,9 @@ export class EngineStore {
     apply: (command, quiet, confirmed) => this.#apply(command, quiet, confirmed),
   });
 
+  /** Changes when another project is open: what the UI keeps of a project is for one. */
+  opened = $state(0);
+
   /** The engine object, for the canvases (they read the project in Rust). Null unless ready. */
   get core(): EngineCore | null {
     return this.#core;
@@ -102,6 +105,7 @@ export class EngineStore {
       const before = this.snapshot;
       const off = confirmed ? this.#core.dispatchOffTemplate?.bind(this.#core) : undefined;
       this.snapshot = off ? off(command) : this.#core.dispatch(command);
+      if (command.type === 'newProject') this.opened++;
       // A delete can remove seams with their points or pieces: say so (seams.svelte.ts).
       const removed = removedSeamsMessage(command, before, this.snapshot, this.lostSeams());
       if (removed) toast(removed);
@@ -155,6 +159,7 @@ export class EngineStore {
     if (!this.#core) throw Object.assign(new Error('The engine is not ready.'), { key: 'engine.notReady' });
     try {
       this.snapshot = this.#core.load(bytes);
+      this.opened++;
       this.detach.clear();
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) this.crash(error);

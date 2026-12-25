@@ -20,7 +20,7 @@
 ## Result (2026-12-25)
 
 **Chosen.**
-- A seam side is the same `EdgeSpan` as before: its two points can be points of one inner line. No second kind of seam; old files read as they are. File version 22. A piece sewn onto a line runs from-to-from (the ends that are alike go together).
+- A seam side is the same `EdgeSpan` as before: its two points can be points of one inner line. No second kind of seam; old files read as they are. File version 23. A piece sewn onto a line runs from-to-from (the ends that are alike go together).
 - The mesher gives the line the same number of points as the other side.
 - Contacts between two pieces that lie on each other (`crates/sim/src/lie.rs`): a 2D rigid fit of the sewn points says which point lies on which triangle. One-sided, both ways, 2 mm gap, 0.1 of the body contact stiffness (at 1.0 and 0.3 the cloth chattered and never rested). No search in a frame; the existing `LayerContact` is used, so the solver and the shader are unchanged.
 - Chest and patch pockets are pieces sewn on and topstitched. The skirt and dress draft a left and a right pocket.

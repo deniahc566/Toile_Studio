@@ -215,6 +215,8 @@ impl Piece {
             .internal_lines
             .extend(moved.internal_lines.iter().cloned());
 
+        joined.join_steps(&moved, &junctions, &theirs_kept, theirs.to, mine.from);
+
         // The two must lie side by side, not on each other.
         let outline = path_samples(&joined.path());
         let area = |p: &Piece| p.path().signed_area().abs();
@@ -329,11 +331,17 @@ impl Piece {
 
     /// Makes one line of two inner lines that go on from each other at an end, if their two
     /// segments there are parts of one segment. True if it did.
-    pub(crate) fn rejoin_lines(&mut self, near: impl Fn(Point) -> bool) -> bool {
+    pub(crate) fn rejoin_lines(&mut self, keep: &[PointId], near: impl Fn(Point) -> bool) -> bool {
         let lines = self.internal_lines.len();
         for i in 0..lines {
             for j in 0..lines {
+                let kept = |l: usize| {
+                    let points = self.internal_lines[l].points();
+                    points.iter().any(|p| keep.contains(p))
+                };
                 if i == j
+                    || kept(i)
+                    || kept(j)
                     || self.internal_lines[i].fold_angle() != self.internal_lines[j].fold_angle()
                 {
                     continue;

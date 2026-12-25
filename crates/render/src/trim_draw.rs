@@ -57,13 +57,13 @@ struct Batch {
 
 #[derive(Debug)]
 pub(crate) struct TrimDraw {
-    pipeline: wgpu::RenderPipeline,
     shapes: Vec<GpuShape>,
     batches: Vec<Batch>,
 }
 
 impl TrimDraw {
-    pub(crate) fn new(
+    /// The pipeline of the trims (of one set of [`crate::passes::Passes`]).
+    pub(crate) fn pipeline(
         device: &wgpu::Device,
         shader: &wgpu::ShaderModule,
         layout: &wgpu::PipelineLayout,
@@ -71,7 +71,7 @@ impl TrimDraw {
         primitive: wgpu::PrimitiveState,
         depth_stencil: Option<wgpu::DepthStencilState>,
         multisample: wgpu::MultisampleState,
-    ) -> Self {
+    ) -> wgpu::RenderPipeline {
         let attributes: Vec<wgpu::VertexAttribute> = (0..14)
             .map(|location: u32| {
                 // Shape position and normal, three corners twice, six of the instance.
@@ -96,7 +96,7 @@ impl TrimDraw {
             })
         };
         let (vertex, instance) = (wgpu::VertexStepMode::Vertex, wgpu::VertexStepMode::Instance);
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("viewport trim"),
             layout: Some(layout),
             vertex: wgpu::VertexState {
@@ -114,7 +114,7 @@ impl TrimDraw {
             primitive,
             depth_stencil,
             multisample,
-            fragment: Some(wgpu::FragmentState {
+            fragment: (!targets.is_empty()).then_some(wgpu::FragmentState {
                 module: shader,
                 entry_point: Some("trim_fs"),
                 compilation_options: Default::default(),
@@ -122,7 +122,10 @@ impl TrimDraw {
             }),
             multiview_mask: None,
             cache: None,
-        });
+        })
+    }
+
+    pub(crate) fn new(device: &wgpu::Device) -> Self {
         let shapes = SHAPES
             .iter()
             .map(|shape| {
@@ -152,7 +155,6 @@ impl TrimDraw {
             })
             .collect();
         Self {
-            pipeline,
             shapes,
             batches: Vec::new(),
         }
@@ -261,12 +263,17 @@ impl TrimDraw {
     }
 
     /// Draws the trims (the frame's bind group is set). `drawn`: true if the source is drawn.
-    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, drawn: impl Fn(TrimSource) -> bool) {
+    pub(crate) fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipeline: &wgpu::RenderPipeline,
+        drawn: impl Fn(TrimSource) -> bool,
+    ) {
         for batch in &self.batches {
             if !drawn(batch.source) {
                 continue;
             }
-            pass.set_pipeline(&self.pipeline);
+            pass.set_pipeline(pipeline);
             for draw in &batch.draws {
                 let shape = &self.shapes[draw.shape];
                 pass.set_vertex_buffer(0, shape.positions.slice(..));

@@ -98,6 +98,8 @@ pub use measure::{
     FABRIC_TYPES, FabricMeasurements, FabricType, HangingTest, MeasuredValues, MeasurementError,
     MeasurementField,
 };
+mod grade;
+pub use grade::{GradingSnapshot, MAX_SIZES, OWN_SIZE, SizeEntry, SizeGap};
 pub use mesh_edge::{DEFAULT_MESH_EDGE_LENGTH, MAX_MESH_EDGE_LENGTH, MIN_MESH_EDGE_LENGTH};
 pub use message::Message;
 pub use offset::{AllowanceError, MITER_LIMIT};
@@ -161,6 +163,9 @@ pub struct Engine {
     generation: u64,
     /// The open gesture (a drag): its edits become one undo step. See `gesture.rs`.
     gesture: Option<gesture::Gesture>,
+    /// The engine with the pieces in the size on the avatar, if it is not their base size
+    /// (v2 ticket 33): [`Engine::sized`].
+    sized: Option<Box<Engine>>,
 }
 
 impl Engine {
@@ -208,11 +213,22 @@ impl Engine {
             edit => {
                 let project = self.project.as_mut().ok_or(CommandError::NoProject)?;
                 let before = project.clone();
+                let left = (project.has_live_designs() && !matches!(edit, Command::GradeByHand))
+                    .then(|| (edit.clone(), self.ids.clone()));
                 project.lost_seams = 0;
                 match project.apply(edit, &mut self.ids) {
                     Ok(Some(label)) => {
+                        // A design that the edit takes off its template takes its sizes with it.
+                        if let Some((edit, ids)) = left
+                            && let Err(error) = self.graded_before(&edit, &before, &ids)
+                        {
+                            self.project = Some(before);
+                            return Err(error);
+                        }
                         // A design that is gone is not on screen any more.
-                        project.shown = project.shown_id();
+                        if let Some(project) = &mut self.project {
+                            project.shown = project.shown_id();
+                        }
                         self.record(label, before);
                         true
                     }
@@ -226,6 +242,7 @@ impl Engine {
         };
         if changed {
             self.revision += 1;
+            self.resize();
         }
         Ok(self.snapshot())
     }
@@ -234,7 +251,8 @@ impl Engine {
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             revision: self.revision,
-            project: self.project.as_ref().map(Project::snapshot),
+            project: (self.project.as_ref())
+                .map(|p| p.snapshot(self.gesture.as_ref().map(|g| g.gaps.as_slice()))),
             undo: self.history.undo_label().map(str::to_owned),
             redo: self.history.redo_label().map(str::to_owned),
         }
@@ -1467,6 +1485,7 @@ mod tests {
             CommandError::JoinDart,
             CommandError::PatternOverlaps,
             CommandError::LineInTheWay,
+            CommandError::SewnLine,
             CommandError::DartPlace,
             CommandError::DartShare,
             CommandError::SlashLines,
@@ -1492,6 +1511,11 @@ mod tests {
             CommandError::Trace("error.roundTooLarge"),
             CommandError::TraceDoesNotLie(7.0),
             CommandError::TraceLineShort { line: 1, gap: 12.0 },
+            CommandError::Grade("error.gradeTemplate"),
+            CommandError::Grade("error.gradeNoSizes"),
+            CommandError::Grade("error.gradeSizes"),
+            CommandError::Grade("error.gradeName"),
+            CommandError::Grade("error.gradeLoose"),
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

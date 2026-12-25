@@ -355,7 +355,11 @@ mod tests {
 
     #[test]
     fn the_fit_uniform_matches_the_shader() {
-        let module = module(crate::viewport::SHADER);
+        let module = module(&format!(
+            "{}{}",
+            crate::viewport::SHADER,
+            crate::viewport::LIVE_LIGHT
+        ));
         let mut layouter = naga::proc::Layouter::default();
         layouter.update(module.to_ctx()).unwrap();
         let (handle, _) = module

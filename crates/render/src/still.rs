@@ -19,7 +19,7 @@ use crate::camera::{FOV_Y, OrbitCamera};
 use crate::viewport::{ViewportPalette, ViewportRenderer, ViewportTarget, fabric_color};
 
 /// How much darker the inside of the fabric is in a still (0 to 1).
-const INSIDE_SHADE: f32 = 0.42;
+pub(crate) const INSIDE_SHADE: f32 = 0.42;
 
 /// What a still shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +87,18 @@ impl Still {
         };
         (scene, palette)
     }
+
+    /// What one sample of a final picture draws: as a still, with the backdrop on any background.
+    pub(crate) fn studio_scene(&self) -> Scene {
+        Scene {
+            ground: self.background.is_some(),
+            avatar: self.avatar,
+            cloth: self.cloth,
+            full: true,
+            clear: wgpu::Color::TRANSPARENT,
+            inside: INSIDE_SHADE,
+        }
+    }
 }
 
 impl ViewportRenderer {
@@ -108,16 +120,30 @@ impl ViewportRenderer {
             height,
             depth_or_array_layers: 1,
         };
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("still"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: self.format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
+        // Kept from still to still: WebGPU frees a dropped one only when the browser gets to it,
+        // which on an iPad is too late for the frames of a video.
+        let kept = self.still_output.take();
+        let kept = kept.and_then(|(texture, buffer)| {
+            if texture.size() == size {
+                return Some((texture, buffer));
+            }
+            texture.destroy();
+            buffer.destroy();
+            None
+        });
+        let (texture, buffer) = kept.unwrap_or_else(|| {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("still"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            (texture, picture_buffer(device, [width, height]))
         });
         let view = texture.create_view(&Default::default());
         let (scene, palette) = still.scene(palette);
@@ -137,25 +163,8 @@ impl ViewportRenderer {
         self.fit_map = fit_map;
         std::mem::swap(&mut self.targets, &mut self.still_targets);
 
-        let row = padded_row(width);
-        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("still"),
-            size: u64::from(row) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        encoder.copy_texture_to_buffer(
-            texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: None,
-                },
-            },
-            size,
-        );
+        copy_picture(encoder, &texture, &buffer);
+        self.still_output = Some((texture, buffer.clone()));
         buffer
     }
 
@@ -166,8 +175,45 @@ impl ViewportRenderer {
 
     /// Frees the textures of the stills (after the last one of an export).
     pub fn end_stills(&mut self) {
-        self.still_targets = None;
+        if let Some(targets) = self.still_targets.take() {
+            targets.destroy();
+        }
+        if let Some((texture, buffer)) = self.still_output.take() {
+            texture.destroy();
+            buffer.destroy();
+        }
+        self.studio = None;
     }
+}
+
+/// A buffer for a picture of `size` to be read back from ([`copy_picture`]).
+pub(crate) fn picture_buffer(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("still"),
+        size: u64::from(padded_row(width)) * u64::from(height),
+        usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// Copies `texture` into its [`picture_buffer`], in padded rows.
+pub(crate) fn copy_picture(
+    encoder: &mut wgpu::CommandEncoder,
+    texture: &wgpu::Texture,
+    buffer: &wgpu::Buffer,
+) {
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(padded_row(texture.width())),
+                rows_per_image: None,
+            },
+        },
+        texture.size(),
+    );
 }
 
 /// The bytes of one row of `width` pixels in a buffer: a multiple of 256.

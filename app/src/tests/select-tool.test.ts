@@ -185,6 +185,20 @@ describe('Select tool: points and segments', () => {
     expect(host.selected).toEqual([]);
   });
 
+  it('on the nest, a click on a selected point is still a click on the point (v2 ticket 33)', () => {
+    const { tools, host, canvas } = setup();
+    // The handle of the size on the avatar is on the point 2 (zero step), and one beside it.
+    Object.assign(canvas, { nestHit: (x: number) => (x === 10 || x === 70 ? [2, 1] : undefined) });
+    host.selectEdit([2, 5], []);
+    click(tools, 10, { shiftKey: true });
+    expect(host.selectedPoints).toEqual([5]);
+    host.selectEdit([2, 5], []);
+    click(tools, 10);
+    expect(host.selectedPoints).toEqual([2]);
+    click(tools, 70);
+    expect(host.selectedPoints, 'a handle beside its point').toEqual([2]);
+  });
+
   it('a drag of a point moves the selection as one gesture', () => {
     const { tools, host, canvas } = setup();
     host.selectEdit([2, 5], []);

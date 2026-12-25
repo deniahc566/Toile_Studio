@@ -104,6 +104,13 @@ pub struct ViewportCanvas {
     pub(crate) avatar: Arc<toile_avatar::Avatar>,
     /// The person that is drawn in place of the mannequin (v2 ticket 22, `person.rs`).
     pub(crate) person: Option<toile_avatar::person_mesh::PersonMesh>,
+    /// The drape of the final pictures (v2 ticket 32, `studio.rs`).
+    pub(crate) studio: crate::studio::StudioDrape,
+    /// Set while the drape of the final pictures stands in place of the view's pieces, from the
+    /// first picture to `endMockups`: the colorway it is dressed in.
+    pub(crate) studio_shown: Option<Option<Vec<f64>>>,
+    /// The finer cloth that a final picture is made of while it settles (`fine.rs`).
+    pub(crate) fine: Option<Box<crate::fine::Fine>>,
 }
 
 #[wasm_bindgen]
@@ -135,6 +142,9 @@ impl ViewportCanvas {
             trim_key: None,
             avatar: toile_avatar::Avatar::sample().clone(),
             person: None,
+            studio: Default::default(),
+            studio_shown: None,
+            fine: None,
         })
     }
 
@@ -272,6 +282,10 @@ impl ViewportCanvas {
     pub fn render(&mut self) -> Result<bool, JsError> {
         if !self.camera.has_area() {
             return Ok(true);
+        }
+        // The pieces are those of the final pictures (studio.rs): the view draws after them.
+        if self.studio_shown.is_some() {
+            return Ok(false);
         }
         let Some(frame) = self.surface.frame(&self.gpu)? else {
             return Ok(false);

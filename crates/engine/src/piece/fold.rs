@@ -624,6 +624,7 @@ impl Piece {
         };
         let n = self.outline.len();
         let mut piece = self.clone();
+        piece.keep_steps_on_fold();
         piece.fold = None;
         // The image of each outline point but the fold ends: a new point.
         let mut images: BTreeMap<PointId, PointId> = BTreeMap::new();
@@ -647,6 +648,8 @@ impl Piece {
                 },
             };
             chain.push(OutlineSegment { start, curve });
+            piece.copy_step(end, start, &|v| mirror.vector(v));
+            piece.mirror_bend(segment.start, start, &|v| mirror.vector(v));
             // The image has the seam allowance of its segment (ticket 07).
             piece.copy_allowance(segment.start, start);
         }
@@ -685,6 +688,7 @@ impl Piece {
                     let point = ids.point();
                     piece.points.insert(point, mirror.point(self.points[real]));
                     images.insert(*real, point);
+                    piece.copy_step(*real, point, &|v| mirror.vector(v));
                     point
                 })
                 .collect();

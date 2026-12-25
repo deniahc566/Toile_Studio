@@ -199,11 +199,12 @@ impl ViewportCanvas {
         let shape = self.avatar.shape();
         let cm = |y: f64| shape.girth(y) * 100.0;
         let engine = self.engine.borrow();
+        let engine = engine.sized();
         let meshes = self.meshes.borrow();
         let placed = engine
             .pieces()
             .filter_map(|piece| {
-                let (positions, _) = self.placed_positions_of(&engine, piece, &meshes.cache)?;
+                let (positions, _) = self.placed_positions_of(engine, piece, &meshes.cache)?;
                 let middle = positions.iter().copied().sum::<glam::Vec3>() / positions.len() as f32;
                 Some(PlacedAt {
                     piece: piece.id(),

@@ -137,6 +137,8 @@ pub enum CommandError {
     PatternOverlaps,
     /// An inner line that the change would break.
     LineInTheWay,
+    /// A change that would break a seam or stitches on an inner line (v2 ticket 26).
+    SewnLine,
     /// A new place for a dart that is on a dart, a pleat or the fold.
     DartPlace,
     /// The part of a dart to move leaves a dart of less than 1 mm.
@@ -156,6 +158,8 @@ pub enum CommandError {
     PrincessPlace,
     /// A trace that gives no good piece (v2 ticket 30): the key of the reason.
     Trace(&'static str),
+    /// A size table or a step that cannot be (v2 ticket 33): the key of the reason.
+    Grade(&'static str),
     /// The sewn edges of two traced pieces differ by this much, mm.
     TraceDoesNotLie(f64),
     /// A trace that fails, with an inner line (its number on its piece) that ends this far from
@@ -267,6 +271,7 @@ pub const KEYS: &[&str] = &[
     "error.joinDart",
     "error.patternOverlaps",
     "error.lineInTheWay",
+    "error.sewnLine",
     "error.dartPlace",
     "error.dartShare",
     "error.slashLines",
@@ -291,6 +296,11 @@ pub const KEYS: &[&str] = &[
     "error.traceRing",
     "error.traceTooWide",
     "error.roundCorner",
+    "error.gradeTemplate",
+    "error.gradeNoSizes",
+    "error.gradeSizes",
+    "error.gradeName",
+    "error.gradeLoose",
     "error.roundTooLarge",
     "error.designNotFound",
     "error.bodyNotFound",
@@ -434,6 +444,7 @@ impl CommandError {
             Self::JoinDart => Message::new("error.joinDart"),
             Self::PatternOverlaps => Message::new("error.patternOverlaps"),
             Self::LineInTheWay => Message::new("error.lineInTheWay"),
+            Self::SewnLine => Message::new("error.sewnLine"),
             Self::DartPlace => Message::new("error.dartPlace"),
             Self::DartShare => Message::new("error.dartShare"),
             Self::SlashLines => Message::new("error.slashLines"),
@@ -442,7 +453,7 @@ impl CommandError {
             Self::PrincessNoDart => Message::new("error.princessNoDart"),
             Self::PrincessDarts => Message::new("error.princessDarts"),
             Self::PrincessPlace => Message::new("error.princessPlace"),
-            Self::Trace(key) => Message::new(key),
+            Self::Trace(key) | Self::Grade(key) => Message::new(key),
             Self::TraceDoesNotLie(mm) => Message::new("error.traceDoesNotLie")
                 .number("difference", (mm * 10.0).ceil() / 10.0),
             Self::TraceLineShort { line, gap } => Message::new("error.traceLineShort")

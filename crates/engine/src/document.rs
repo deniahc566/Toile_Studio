@@ -173,7 +173,7 @@ use crate::{Engine, Snapshot};
 /// The `format` field of every project file.
 pub const FILE_FORMAT: &str = "toile";
 /// The version of the project file that this engine writes. It opens this version and older ones.
-pub const FILE_VERSION: u32 = 22;
+pub const FILE_VERSION: u32 = 23;
 /// The largest project file that the engine opens, in bytes.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 /// The largest ID in a file: IDs are numbers in JavaScript too (`Number.MAX_SAFE_INTEGER`).
@@ -217,6 +217,8 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 ///   none).
 /// - 19 → 20 (v2 ticket 23): an internal line's `foldAngle` (default: 0, flat).
 /// - 20 → 21 (v2 ticket 30): a piece's `tracedFrom` (default: not traced).
+/// - 21 → 22 (v2 ticket 33): the size table `grading` of the project or a design, and a piece's
+///   `steps` (a place for each size) and `bends` (two for each size; default: none).
 const MIGRATIONS: &[Migration] = &[
     no_change,
     no_change,
@@ -238,7 +240,9 @@ const MIGRATIONS: &[Migration] = &[
     colorways_of_the_designs,
     no_change,
     no_change,
-    // 21 → 22 (v2 ticket 26): a seam side on an inner line has the form of any side.
+    // 21 → 22 (v2 ticket 33): sizes of a pattern.
+    no_change,
+    // 22 → 23 (v2 ticket 26): a seam side on an inner line has the form of any side.
     no_change,
 ];
 const _: () = assert!(
@@ -566,6 +570,7 @@ impl Engine {
         self.ids = IdSource::starting_at(next_id);
         self.revision += 1;
         self.generation += 1;
+        self.resize();
         Ok(self.snapshot())
     }
 }
@@ -652,6 +657,12 @@ fn check_project(project: &mut Project) -> Result<u64, String> {
     project.check_folds()?;
     project.check_fabrics()?;
     project.check_decorations()?;
+    for grading in (project.designs.iter().map(|d| &d.grading))
+        .chain([&project.grading])
+        .flatten()
+    {
+        grading.check()?;
+    }
     let trims = project.check_trims()?;
     crate::mannequin::check_loaded(&project.mannequin)?;
     project.check_bodies()?;
@@ -1357,7 +1368,7 @@ mod tests {
             file,
             json!({
                 "format": "toile",
-                "version": 22,
+                "version": 23,
                 "nextId": 5,
                 "project": {
                     "name": "Untitled",
@@ -1389,7 +1400,7 @@ mod tests {
         );
         let text = String::from_utf8(engine.save().unwrap()).unwrap();
         assert!(
-            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 22,"),
+            text.starts_with("{\n  \"format\": \"toile\",\n  \"version\": 23,"),
             "readable: {text}"
         );
     }
@@ -1559,7 +1570,7 @@ mod tests {
             .unwrap();
         let bytes = source.save().unwrap();
         let file: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(file["version"], json!(22));
+        assert_eq!(file["version"], json!(23));
         assert_eq!(
             file["project"]["pieces"][0]["internalLines"][0]["foldAngle"],
             json!(-135.5)

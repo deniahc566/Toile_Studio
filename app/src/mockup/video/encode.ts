@@ -2,6 +2,7 @@
 // device makes a smooth video, only later. MP4 with H.264 where the browser can encode it (Safari
 // 16.4+, Chrome with a H.264 encoder), else WebM with VP9 or VP8. MediaRecorder is not used: it
 // records in real time, so a slow device drops frames.
+import { turn } from '../render.js';
 import { muxMp4, type VideoSample } from './mp4.js';
 import { muxWebm } from './webm.js';
 
@@ -86,7 +87,7 @@ export async function encodeVideo(
       video.close();
       // Do not let frames pile up in the encoder.
       while (encoder.encodeQueueSize > 4) {
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        await turn(5);
         check();
       }
     }

@@ -94,6 +94,22 @@ impl Project {
         command: Command,
         ids: &mut IdSource,
     ) -> Result<Option<&'static str>, CommandError> {
+        // What is sewn onto an inner line stays, or the change is refused (v2 ticket 26).
+        let sewn = self.sewn_on_lines();
+        let mut lost = (Vec::new(), Vec::new());
+        let label = self.apply_shape(command, ids, &mut lost)?;
+        if label.is_some() {
+            self.check_sewn_lines(&sewn, (&lost.0, &lost.1))?;
+        }
+        Ok(label)
+    }
+
+    fn apply_shape(
+        &mut self,
+        command: Command,
+        ids: &mut IdSource,
+        lost: &mut (Vec<SeamId>, Vec<TrimId>),
+    ) -> Result<Option<&'static str>, CommandError> {
         match command {
             Command::CutPiece { piece, points } => {
                 if points.len() < 2 || points.iter().any(|p| !p.is_finite()) {
@@ -123,7 +139,9 @@ impl Project {
                 Ok(Some("undo.cutPiece"))
             }
             Command::JoinSeam { seam } => {
-                self.lost_seams = self.join_seam(seam)?.lost.seams.len();
+                let joined = self.join_seam(seam)?.lost;
+                self.lost_seams = joined.seams.len();
+                *lost = (joined.seams, joined.trims);
                 Ok(Some("undo.joinPieces"))
             }
             Command::DuplicatePieces { pieces } => self.duplicate_pieces(&pieces, ids),
@@ -200,10 +218,12 @@ impl Project {
     /// The outline points that a seam sews to `point`, the end of one of its sides.
     fn sewn_corners(&self, point: PointId) -> Vec<PointId> {
         let mut out = Vec::new();
-        let inner =
-            |s: &crate::seam::EdgeSpan| self.piece(s.piece).is_some_and(|p| p.is_on_line(s));
         // Not a seam along an inner line: its ends are no corners (v2 ticket 26).
-        for seam in self.seams.iter().filter(|s| !inner(&s.a) && !inner(&s.b)) {
+        for seam in self
+            .seams
+            .iter()
+            .filter(|s| !self.on_line(&s.a) && !self.on_line(&s.b))
+        {
             let b_start = seam.b_start();
             let b_end = if b_start == seam.b.from {
                 seam.b.to
@@ -561,7 +581,7 @@ impl Project {
         })
     }
 
-    fn sewn_length(&self, span: &EdgeSpan) -> f64 {
+    pub(crate) fn sewn_length(&self, span: &EdgeSpan) -> f64 {
         self.sewn_segments(span).iter().map(|s| s.1).sum()
     }
 
@@ -751,10 +771,7 @@ impl Project {
         }
         // Edges that run the same way have both pieces on the same side, as has a piece sewn
         // onto an inner line.
-        let inner = [&seam.a, &seam.b]
-            .iter()
-            .any(|s| self.piece(s.piece).is_some_and(|p| p.is_on_line(s)));
-        if seam.reversed || inner {
+        if seam.reversed || self.on_line(&seam.a) || self.on_line(&seam.b) {
             return Err(CommandError::JoinOverlap);
         }
         let area = |p: PieceId| {
@@ -868,7 +885,14 @@ impl Project {
             .span(a.from, a.to)
             .map(|s| s.path())
             .unwrap_or_else(|| first.path());
-        while piece.rejoin_lines(|p| seam_path.distance_to(p, 0.01) <= 0.1) {}
+        // Not a line that is sewn or stitched (v2 ticket 26): as one line it would lose the
+        // points that its seams end at, and could run the other way.
+        let sewn: Vec<PointId> = (self.seams.iter().flat_map(|s| [s.a, s.b]))
+            .chain(self.trims.iter().flat_map(|t| t.places.iter().copied()))
+            .filter(|s| s.piece == a.piece)
+            .flat_map(|s| [s.from, s.to])
+            .collect();
+        while piece.rejoin_lines(&sewn, |p| seam_path.distance_to(p, 0.01) <= 0.1) {}
         let index = self.index_of(a.piece)?;
         self.pieces[index] = Arc::new(piece);
         let index = self.index_of(b.piece)?;
@@ -1362,8 +1386,20 @@ impl Project {
                 self.put_logo(i, &piece, at);
             }
         }
+        // Not a side on an inner line (v2 ticket 26): the line's points keep their order.
+        let outline: Vec<bool> = (self.pieces.iter())
+            .flat_map(|p| p.internal_lines().iter().flat_map(|l| l.points()))
+            .fold(Vec::new(), |mut all, p| {
+                let at = p.0 as usize;
+                if all.len() <= at {
+                    all.resize(at + 1, false);
+                }
+                all[at] = true;
+                all
+            });
         let turned = |span: &mut EdgeSpan| {
-            let on = pieces.contains(&span.piece);
+            let line = outline.get(span.from.0 as usize).copied().unwrap_or(false);
+            let on = pieces.contains(&span.piece) && !line;
             if on {
                 std::mem::swap(&mut span.from, &mut span.to);
             }
@@ -1668,6 +1704,9 @@ fn joined_spec(
         TrimSpec::Topstitch { .. } => None,
     }
 }
+
+#[cfg(test)]
+mod line_tests;
 
 #[cfg(test)]
 mod pattern_tests;

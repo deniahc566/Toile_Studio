@@ -8,6 +8,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
 which asks first before a change takes a design off its template (ticket 15, DetachDialog).
 -->
 <script lang="ts">
+  import { scrubGesture } from './scrub-gesture.js';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import PanelRight from '@lucide/svelte/icons/panel-right';
   import Scan from '@lucide/svelte/icons/scan';
@@ -55,6 +56,7 @@ which asks first before a change takes a design off its template (ticket 15, Det
   import HistoryButtons from './HistoryButtons.svelte';
   import PatternPane from './PatternPane.svelte';
   import PatternChange from './reshape/PatternChange.svelte';
+  import GradingPanel from './grade/GradingPanel.svelte';
   import PenModeStatus from './PenModeStatus.svelte';
   import PiecesPanel from './PiecesPanel.svelte';
   import FabricPanel from './FabricPanel.svelte';
@@ -426,7 +428,7 @@ which asks first before a change takes a design off its template (ticket 15, Det
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onpointerdown={(event) => scrubGesture(engine, event)} />
 
 <ToileProvider theme={settings.theme} density={settings.density} locale={locale()}>
   {#if starting}<AppSplash />{/if}
@@ -560,10 +562,11 @@ which asks first before a change takes a design off its template (ticket 15, Det
         </InspectorSection>
         <PiecesPanel {editor} {myFabrics} />
         <PointPanel {editor} />
+        <GradingPanel {editor} {engine} view={patternView} />
         <MarksPanel {editor} />
         <DartsPanel {editor} />
         <PatternChange {editor} view={patternView} />
-        <SeamsPanel {seams} onjoin={(seam) => editor.joinSeam(seam)} onselect={() => editor.clearSelection()} />
+        <SeamsPanel {seams} sizes={project?.grading} onjoin={(seam) => editor.joinSeam(seam)} onselect={() => editor.clearSelection()} />
         <FabricPanel {editor} {engine} {myFabrics} />
         <PrintPanel {editor} {engine} />
         <ColorwaysPanel {editor} {engine} />

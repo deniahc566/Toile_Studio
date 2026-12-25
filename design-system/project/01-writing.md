@@ -410,6 +410,19 @@ No Vietnamese source was checked: the user should review them. "Mockup" stays "m
 | frame (of a video) | khung hình | the common word for video |
 | Share, Download, Download zip | Chia sẻ, Tải xuống, Tải tệp zip | the words of iOS and of browsers |
 
+### Terms added for v2 ticket 32: final pictures (2026-12-25)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| quality (of a picture); final, quick | chất lượng; hoàn thiện, nhanh | common words |
+| light (of a picture) | ánh sáng | common word |
+| soft box (a photo light) | đèn hộp | photographers' word (softbox); no source checked |
+| window (light from a window), dramatic | cửa sổ, tương phản | plain words |
+| finer cloth | vải mịn hơn | plain words for a finer mesh |
+| shaded white (a background) | trắng chuyển sắc | plain words for a gradient |
+
 ### Terms added for v2 ticket 12: the collection (2026-12-22)
 
 No Vietnamese source was checked: the user should review them. "Line sheet" stays "line sheet" (the word that brands and buyers use), as "mockup" does.
@@ -539,3 +552,16 @@ No Vietnamese source was checked: the user should review them.
 | pocket bag | lót túi | not used in the app yet |
 | corner radius, round the corner | bán kính góc, bo tròn góc | plain words |
 | sew to its source | may vào chi tiết gốc | plain words |
+
+### Terms added for v2 ticket 33: sizes for your own pattern (2026-12-25)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| grade, grading | nhảy mẫu | the word of the glossary; the ticket also says "nhảy cỡ" |
+| step (of a size) | bước nhảy | the trade's word |
+| size list, size table | bảng cỡ | plain words |
+| base size | cỡ gốc | plain words |
+| show all sizes (nest) | xem chồng các cỡ | plain words for the nest |
+| grade by hand | nhảy mẫu bằng tay | plain words |

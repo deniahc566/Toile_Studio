@@ -29,6 +29,7 @@ impl Piece {
             .iter_mut()
             .for_each(|s| s.start = point(s.start));
         copy.fold = copy.fold.map(point);
+        copy.rekey_steps(point);
         copy.allowance.rekey(point);
         for line in &mut copy.internal_lines {
             line.renumber(ids.line(), point);

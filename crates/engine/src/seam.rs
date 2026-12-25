@@ -54,7 +54,9 @@ use serde::{Deserialize, Serialize};
 use crate::command::Command;
 use crate::error::CommandError;
 use crate::geometry::{Path, Point, Segment};
+use crate::id::TrimId;
 use crate::id::{IdSource, PieceId, PointId, SeamId};
+use crate::piece::InternalLine;
 use crate::piece::Piece;
 use crate::project::Project;
 
@@ -343,13 +345,26 @@ impl Piece {
         Some((0..count).map(|i| (start + i) % n).collect())
     }
 
+    /// The inner line that has `point`, and the point's place in it.
+    pub(crate) fn index_in_line(&self, point: PointId) -> Option<(&InternalLine, usize)> {
+        let line = self.line_of_point(point)?;
+        let at = line.points().iter().position(|&p| p == point)?;
+        Some((line, at))
+    }
+
     /// Where the span from `from` to `to` is on an inner line (v2 ticket 26): the two points are
     /// of one line, `from` before `to`. The line's points between them, `from` and not `to`.
     fn line_span(&self, from: PointId, to: PointId) -> Option<&[PointId]> {
-        let points = self.line_of_point(from)?.points();
-        let at = |id| points.iter().position(|&p| p == id);
-        let (start, end) = (at(from)?, at(to)?);
-        (start < end).then(|| &points[start..end])
+        let (line, start) = self.index_in_line(from)?;
+        let (other, end) = self.index_in_line(to)?;
+        (line.id() == other.id() && start < end).then(|| &line.points()[start..end])
+    }
+
+    /// The points of the inner line from `from` to `to`, both ends too.
+    pub(crate) fn line_points(&self, from: PointId, to: PointId) -> Option<Vec<PointId>> {
+        let mut points = self.line_span(from, to)?.to_vec();
+        points.push(to);
+        Some(points)
     }
 
     /// True if a side on this piece is on an inner line, not on the outline.
@@ -650,13 +665,82 @@ impl Project {
         Ok("undo.sewEdges")
     }
 
+    /// True if the side is on an inner line of its piece (v2 ticket 26).
+    pub(crate) fn on_line(&self, span: &EdgeSpan) -> bool {
+        self.piece(span.piece)
+            .is_some_and(|piece| piece.is_on_line(span))
+    }
+
+    /// Of two sides of which exactly one is on an inner line: that one, then the edge sewn to it.
+    pub(crate) fn line_and_edge(&self, a: &EdgeSpan, b: &EdgeSpan) -> Option<(EdgeSpan, EdgeSpan)> {
+        match (self.on_line(a), self.on_line(b)) {
+            (true, false) => Some((*a, *b)),
+            (false, true) => Some((*b, *a)),
+            _ => None,
+        }
+    }
+
+    /// The length of each seam that has a side on an inner line, of that side, and the number of
+    /// places of trims on inner lines.
+    pub(crate) fn sewn_on_lines(&self) -> (Vec<(SeamId, f64)>, Vec<TrimId>) {
+        let seams = self
+            .seams
+            .iter()
+            .filter_map(|s| {
+                let line = [s.a, s.b].into_iter().find(|span| self.on_line(span))?;
+                Some((s.id, self.sewn_length(&line)))
+            })
+            .collect();
+        let trims = self
+            .trims
+            .iter()
+            .filter(|t| t.places.iter().any(|span| self.on_line(span)))
+            .map(|t| t.id)
+            .collect();
+        (seams, trims)
+    }
+
+    /// Refuses a change that would break what was sewn or stitched on an inner line `before`
+    /// it: a seam may be in parts, but not shorter. `lost` are the seams and trims that the
+    /// change takes away and tells the user about.
+    pub(crate) fn check_sewn_lines(
+        &self,
+        before: &(Vec<(SeamId, f64)>, Vec<TrimId>),
+        lost: (&[SeamId], &[TrimId]),
+    ) -> Result<(), CommandError> {
+        let (seams, trims) = before;
+        let mut total = 0.0;
+        for &(id, length) in seams.iter().filter(|(id, _)| !lost.0.contains(id)) {
+            let whole = self
+                .seams
+                .iter()
+                .find(|s| s.id == id)
+                .is_some_and(|s| self.seam_is_valid(s));
+            if !whole {
+                return Err(CommandError::SewnLine);
+            }
+            total += length;
+        }
+        let now: f64 = self.sewn_on_lines().0.iter().map(|s| s.1).sum();
+        let stitched = trims.iter().filter(|id| !lost.1.contains(id)).all(|&id| {
+            self.trims.iter().find(|t| t.id == id).is_some_and(|t| {
+                t.places.iter().all(|span| {
+                    self.piece(span.piece)
+                        .is_some_and(|p| p.span_segments(span.from, span.to).is_some())
+                })
+            })
+        });
+        match now > total - 0.1 && stitched {
+            true => Ok(()),
+            false => Err(CommandError::SewnLine),
+        }
+    }
+
     /// A side on an inner line runs along the line, whichever end was picked first.
     fn along_line(&self, span: EdgeSpan) -> EdgeSpan {
         let backward = self.piece(span.piece).is_some_and(|piece| {
-            piece.line_of_point(span.from).is_some_and(|line| {
-                let at = |id| line.points().iter().position(|&p| p == id);
-                matches!((at(span.from), at(span.to)), (Some(i), Some(j)) if i > j)
-            })
+            let at = |id| piece.index_in_line(id).map(|(_, i)| i);
+            matches!((at(span.from), at(span.to)), (Some(i), Some(j)) if i > j)
         });
         match backward {
             true => EdgeSpan {
@@ -671,14 +755,8 @@ impl Project {
     /// Where one side is on an inner line of a placed piece and the other piece is not placed:
     /// the other one goes on the avatar, just outside, where it is sewn (v2 ticket 26).
     pub(crate) fn place_over(&mut self, a: EdgeSpan, b: EdgeSpan) {
-        let on_line = |span: &EdgeSpan| {
-            self.piece(span.piece)
-                .is_some_and(|piece| piece.is_on_line(span))
-        };
-        let (line, edge) = match (on_line(&a), on_line(&b)) {
-            (false, true) => (b, a),
-            (true, false) => (a, b),
-            _ => return,
+        let Some((line, edge)) = self.line_and_edge(&a, &b) else {
+            return;
         };
         let (Some(host), Some(upper)) = (self.piece(line.piece), self.piece(edge.piece)) else {
             return;
@@ -2004,11 +2082,11 @@ mod tests {
         assert_eq!(copy.seams(), engine.seams());
     }
 
-    /// A version 22 file (v2 ticket 26): a rectangle sewn along its bottom to a line drawn in
+    /// A version 23 file (v2 ticket 26): a rectangle sewn along its bottom to a line drawn in
     /// another one.
-    const VERSION_22: &str = r#"{
+    const VERSION_23: &str = r#"{
   "format": "toile",
-  "version": 22,
+  "version": 23,
   "nextId": 16,
   "project": {
     "name": "Sewn onto a line",
@@ -2062,14 +2140,14 @@ mod tests {
 }"#;
 
     #[test]
-    fn the_version_22_file_opens_with_its_seam_on_a_line() {
+    fn the_version_23_file_opens_with_its_seam_on_a_line() {
         let mut engine = Engine::new();
-        let snapshot = engine.load(VERSION_22.as_bytes()).unwrap();
+        let snapshot = engine.load(VERSION_23.as_bytes()).unwrap();
         let seam = &seams(&snapshot)[0];
         assert_eq!((seam.a.length, seam.b.length), (40.0, 40.0));
         assert_eq!(seam.b.segments, [PointId(13)]);
         let saved: serde_json::Value = serde_json::from_slice(&engine.save().unwrap()).unwrap();
-        let file: serde_json::Value = serde_json::from_str(VERSION_22).unwrap();
+        let file: serde_json::Value = serde_json::from_str(VERSION_23).unwrap();
         assert_eq!(saved["project"]["seams"], file["project"]["seams"]);
     }
 }

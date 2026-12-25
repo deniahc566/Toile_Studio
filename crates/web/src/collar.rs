@@ -60,11 +60,8 @@ pub(crate) struct Collar {
 
 impl Collar {
     /// The collar of a cloth of `setup`, or `None` without one. `worn`: `Engine::worn`.
-    pub(crate) fn new(
-        setup: &ClothSetup,
-        worn: impl Fn(toile_engine::PieceId) -> Option<toile_engine::Worn>,
-    ) -> Option<Collar> {
-        let leaf = CollarLeaf::new(setup, worn)?;
+    pub(crate) fn new(setup: &ClothSetup, core: &toile_engine::Engine) -> Option<Collar> {
+        let leaf = CollarLeaf::new(setup, |piece| core.worn(piece))?;
         let first: Vec<Vec3> = leaf
             .slots()
             .iter()
