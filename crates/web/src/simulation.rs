@@ -72,6 +72,8 @@ use crate::collar::Collar;
 use crate::cpu_cloth::{CpuCloth, WorkerLink};
 use crate::drapes::{Drape, Made, nothing_kept, trimmed};
 use crate::garment::Spots;
+use crate::gpu::GpuShared;
+use crate::studio::StudioDrape;
 use crate::{Engine, ViewportCanvas, message_error, to_js};
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -325,6 +327,24 @@ impl Simulation {
         }
         Ok(self.pipelines.as_ref().expect("made above"))
     }
+}
+
+/// Reads `cloth` into `into`; resolves to true once it is there.
+pub(crate) fn keep_state(cloth: &Cloth, gpu: &GpuShared, into: StudioDrape) -> Promise {
+    let setup = trimmed(cloth.setup());
+    let cpu = matches!(cloth, Cloth::Cpu(_));
+    let read = cloth.read_state(gpu);
+    into.borrow_mut().take();
+    wasm_bindgen_futures::future_to_promise(async move {
+        let bytes = read
+            .await
+            .map_err(|e| JsError::new(&format!("Cannot read the cloth: {e}")))?;
+        let Some(state) = parse_drape(&setup, cpu, &bytes).filter(|s| s.is_finite()) else {
+            return Ok(JsValue::FALSE);
+        };
+        into.borrow_mut().replace((setup, state));
+        Ok(JsValue::TRUE)
+    })
 }
 
 /// The keys of the simulation's messages for the user (ticket 39: the app's catalogs have them).
@@ -834,6 +854,14 @@ impl ViewportCanvas {
             drapes.borrow_mut().insert(design, drape);
             Ok(JsValue::TRUE)
         })
+    }
+
+    /// Reads the cloth as it is into `into`, for the final pictures (v2 ticket 32, `studio.rs`).
+    pub(crate) fn keep_cloth(&self, into: StudioDrape) -> Promise {
+        match &self.sim.cloth {
+            Some(cloth) => keep_state(cloth, &self.gpu, into),
+            None => Promise::resolve(&JsValue::FALSE),
+        }
     }
 
     /// Reads the cloth's state back from the GPU for a re-mesh (ticket 19): one copy, mapped

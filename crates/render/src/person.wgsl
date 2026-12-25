@@ -74,10 +74,6 @@ fn person_vs(v: PersonIn) -> PersonOut {
 
 // ---- The studio of the person: a warm key, a cool fill, a rim from behind, a soft sky ----
 
-fn key_dir() -> vec3<f32> {
-    return normalize(person.back.xyz * 0.75 + person.up.xyz * 0.55 - person.right.xyz * 0.45);
-}
-
 fn fill_dir() -> vec3<f32> {
     return normalize(person.back.xyz * 0.55 + person.up.xyz * 0.05 + person.right.xyz * 0.85);
 }
@@ -86,13 +82,6 @@ fn rim_dir() -> vec3<f32> {
     return normalize(-person.back.xyz * 0.65 + person.up.xyz * 0.5 + person.right.xyz * 0.6);
 }
 
-// The skin's key stands more to the side and higher than the key of the rest: it shapes a face.
-fn skin_key() -> vec3<f32> {
-    return normalize(person.back.xyz * 0.55 + person.up.xyz * 0.55 - person.right.xyz * 0.66);
-}
-
-const KEY = vec3<f32>(0.80, 0.77, 0.74);
-const FILL = vec3<f32>(0.11, 0.125, 0.15);
 const RIM = vec3<f32>(0.55, 0.52, 0.50);
 const SKY = vec3<f32>(0.36, 0.36, 0.38);
 const FLOOR = vec3<f32>(0.14, 0.12, 0.11);
@@ -100,28 +89,6 @@ const FLOOR = vec3<f32>(0.14, 0.12, 0.11);
 const LAYER = vec3<f32>(0.53, 0.49, 0.45);
 // The skin texture's alpha at the edge of the base layer (scripts/make-person.py).
 const EDGE = 0.8765;
-
-fn hemisphere(n: vec3<f32>) -> vec3<f32> {
-    return mix(FLOOR, SKY, n.y * 0.5 + 0.5);
-}
-
-// Khronos PBR neutral: highlights roll off, colors stay.
-fn tone(c0: vec3<f32>) -> vec3<f32> {
-    let start = 0.76;
-    let desaturation = 0.15;
-    let x = min(c0.r, min(c0.g, c0.b));
-    let offset = select(0.04, x - 6.25 * x * x, x < 0.08);
-    var c = c0 - offset;
-    let peak = max(c.r, max(c.g, c.b));
-    if peak < start {
-        return c;
-    }
-    let d = 1.0 - start;
-    let new_peak = 1.0 - d * d / (peak + d - start);
-    c *= new_peak / peak;
-    let g = 1.0 - 1.0 / (desaturation * (peak - new_peak) + 1.0);
-    return mix(c, vec3<f32>(new_peak), g);
-}
 
 // Light that goes a little past the terminator, a color at a time.
 fn wrap3(ndl: f32, w: vec3<f32>) -> vec3<f32> {
@@ -167,19 +134,20 @@ fn facing_normal(normal: vec3<f32>, front: bool) -> vec3<f32> {
 
 fn skin_light(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, ao: f32, gloss: f32) -> vec3<f32> {
     let k = skin_key();
+    let kv = key_visibility();
     let f = fill_dir();
     let r = rim_dir();
     // Light goes farthest past the terminator in red: the look of light under the skin.
     let wrap = vec3<f32>(0.27, 0.2, 0.17);
     // Occlusion is warm: blood under the skin lights the creases.
     let occ = pow(vec3<f32>(ao), vec3<f32>(0.94, 1.0, 1.02));
-    let diffuse = KEY * wrap3(dot(n, k), wrap) * mix(vec3<f32>(1.0), occ, 0.55)
-        + FILL * wrap3(dot(n, f), wrap) * occ
+    let diffuse = key_color() * kv * wrap3(dot(n, k), wrap) * mix(vec3<f32>(1.0), occ, 0.55)
+        + fill_color() * wrap3(dot(n, f), wrap) * occ
         + hemisphere(n) * occ;
     var color = albedo * diffuse;
     let rough = mix(0.46, 0.26, gloss);
-    let spec = ggx(n, v, k, rough, 0.028) * KEY + ggx(n, v, f, rough, 0.028) * FILL
-        + ggx(n, v, k, 0.7, 0.028) * KEY * 0.5;
+    let spec = ggx(n, v, k, rough, 0.028) * key_color() * kv + ggx(n, v, f, rough, 0.028) * fill_color()
+        + ggx(n, v, k, 0.7, 0.028) * key_color() * kv * 0.5;
     color += spec * mix(1.0, 2.0, gloss) * ao;
     // A soft sheen at grazing angles, and the rim light.
     let facing = max(dot(n, v), 0.0);
@@ -194,8 +162,8 @@ fn layer_light(albedo: vec3<f32>, n: vec3<f32>, v: vec3<f32>, ao: f32) -> vec3<f
     let k = key_dir();
     let f = fill_dir();
     let r = rim_dir();
-    let diffuse = KEY * max((dot(n, k) + 0.15) / 1.15, 0.0) * mix(1.0, ao, 0.5)
-        + FILL * max((dot(n, f) + 0.15) / 1.15, 0.0) * ao + hemisphere(n) * ao;
+    let diffuse = key_color() * key_visibility() * max((dot(n, k) + 0.15) / 1.15, 0.0) * mix(1.0, ao, 0.5)
+        + fill_color() * max((dot(n, f) + 0.15) / 1.15, 0.0) * ao + hemisphere(n) * ao;
     let graze = 1.0 - max(dot(n, v), 0.0);
     return albedo * diffuse + graze * graze * graze * 0.06 * (SKY + RIM * max(dot(n, r), 0.0));
 }
@@ -208,6 +176,7 @@ fn skin_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) ve
     let skin = textureSample(image, image_sampler, in.uv);
     let v = normalize(frame.eye.xyz - in.world);
     let n = facing_normal(in.normal, front);
+    sample_light(in.world, n);
     let edge_w = max(fwidth(skin.a), 0.002);
     // Pores and fine folds: the texture's own light and dark as a height.
     let pore = bump(n, in.world, luminance(skin.rgb) * 0.0011);
@@ -229,15 +198,16 @@ fn eyes_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) ve
     let detail = textureSample(image, image_sampler, in.uv);
     let v = normalize(frame.eye.xyz - in.world);
     let n = facing_normal(in.normal, front);
+    sample_light(in.world, n);
     let k = key_dir();
     let shade = mix(0.35, 1.0, in.ao);
     var color = detail.rgb
-        * (KEY * max((dot(n, k) + 0.6) / 1.6, 0.0) * 0.55 + hemisphere(n) * 0.95 + FILL * 0.5)
+        * (key_color() * key_visibility() * max((dot(n, k) + 0.6) / 1.6, 0.0) * 0.55 + hemisphere(n) * 0.95 + fill_color() * 0.5)
         * shade;
     let h = normalize(k + v);
-    color += KEY * pow(max(dot(n, h), 0.0), 350.0) * 1.6 * mix(0.5, 1.0, in.ao);
+    color += key_color() * key_visibility() * pow(max(dot(n, h), 0.0), 350.0) * 1.6 * mix(0.5, 1.0, in.ao);
     let h2 = normalize(fill_dir() + v);
-    color += FILL * pow(max(dot(n, h2), 0.0), 120.0) * 0.5;
+    color += fill_color() * pow(max(dot(n, h2), 0.0), 120.0) * 0.5;
     color += SKY * 0.05 * pow(1.0 - max(dot(n, v), 0.0), 3.0);
     return vec4<f32>(tone(color), 1.0);
 }
@@ -247,7 +217,8 @@ fn eyes_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) ve
 fn card_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let detail = textureSample(image, image_sampler, in.uv);
     let n = facing_normal(in.normal, front);
-    let light = KEY * max((dot(n, key_dir()) + 0.5) / 1.5, 0.0) + hemisphere(n) * in.ao;
+    sample_light(in.world, n);
+    let light = key_color() * key_visibility() * max((dot(n, key_dir()) + 0.5) / 1.5, 0.0) + hemisphere(n) * in.ao;
     return vec4<f32>(tone(detail.rgb * light), detail.a);
 }
 
@@ -258,6 +229,7 @@ fn hair_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) ve
     let hair = textureSample(image, image_sampler, in.uv);
     let v = normalize(frame.eye.xyz - in.world);
     let n = facing_normal(in.normal, front);
+    sample_light(in.world, n);
     let strand = bump(n, in.world, luminance(hair.rgb) * 0.004);
     let t = normalize(in.tangent - n * dot(in.tangent, n));
     let albedo = hair.rgb;
@@ -265,16 +237,16 @@ fn hair_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) ve
     let k = key_dir();
     let f = fill_dir();
     let soft = clamp((dot(strand, k) + 0.6) / 1.6, 0.0, 1.0);
-    var color = albedo * (KEY * soft * mix(1.0, in.ao, 0.5) + hemisphere(n) * in.ao * 1.1
-        + FILL * clamp((dot(n, f) + 0.5) / 1.5, 0.0, 1.0) * in.ao);
+    var color = albedo * (key_color() * key_visibility() * soft * mix(1.0, in.ao, 0.5) + hemisphere(n) * in.ao * 1.1
+        + fill_color() * clamp((dot(n, f) + 0.5) / 1.5, 0.0, 1.0) * in.ao);
     let t1 = normalize(t + n * (shift - 0.06));
     let t2 = normalize(t + n * (shift + 0.12));
     for (var i = 0u; i < 2u; i++) {
         var l = k;
-        var strength = KEY;
+        var strength = key_color() * key_visibility();
         if i == 1u {
             l = f;
-            strength = FILL * 0.8;
+            strength = fill_color() * 0.8;
         }
         let h = normalize(l + v);
         let d1 = dot(t1, h);
@@ -286,7 +258,7 @@ fn hair_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) ve
     }
     let graze = 1.0 - max(dot(n, v), 0.0);
     color += RIM * graze * graze * max(dot(n, rim_dir()), 0.0) * (albedo + 0.02) * 1.5;
-    let alpha = clamp((hair.a - 0.5) * 1.25 + 0.5, 0.0, 1.0);
+    let alpha = cut(clamp((hair.a - 0.5) * 1.25 + 0.5, 0.0, 1.0));
     return vec4<f32>(tone(color), alpha);
 }
 
@@ -295,10 +267,11 @@ fn hair_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) ve
 fn shoes_fs(in: PersonOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let v = normalize(frame.eye.xyz - in.world);
     let n = facing_normal(in.normal, front);
+    sample_light(in.world, n);
     let albedo = surface.color.rgb;
-    let light = KEY * max((dot(n, key_dir()) + 0.2) / 1.2, 0.0) + hemisphere(n) * in.ao
-        + FILL * max(dot(n, fill_dir()), 0.0);
-    var color = albedo * light + ggx(n, v, key_dir(), 0.3, 0.04) * KEY
+    let light = key_color() * key_visibility() * max((dot(n, key_dir()) + 0.2) / 1.2, 0.0) + hemisphere(n) * in.ao
+        + fill_color() * max(dot(n, fill_dir()), 0.0);
+    var color = albedo * light + ggx(n, v, key_dir(), 0.3, 0.04) * key_color() * key_visibility()
         + ggx(n, v, rim_dir(), 0.35, 0.04) * RIM;
     color += pow(1.0 - max(dot(n, v), 0.0), 4.0) * SKY * 0.15;
     return vec4<f32>(tone(color), 1.0);

@@ -30,6 +30,9 @@ pub struct MockupRead {
     readback: Readback,
     size: [u32; 2],
     format: wgpu::TextureFormat,
+    /// False: a sample of a final picture that is not its last; the read only tells that the GPU
+    /// finished it, and gives no pixels.
+    pixels: bool,
 }
 
 #[wasm_bindgen]
@@ -42,7 +45,11 @@ impl MockupRead {
         self.gpu.queue.submit([]);
         match self.readback.take() {
             None => Ok(None),
-            Some(Ok(bytes)) => Ok(Some(still_pixels(&bytes, self.size, self.format))),
+            Some(Ok(bytes)) => Ok(Some(if self.pixels {
+                still_pixels(&bytes, self.size, self.format)
+            } else {
+                Vec::new()
+            })),
             Some(Err(e)) => Err(JsError::new(&format!("Cannot read the image: {e}"))),
         }
     }
@@ -122,6 +129,7 @@ impl ViewportCanvas {
     #[wasm_bindgen(js_name = endMockups)]
     pub fn end_mockups(&mut self) {
         self.renderer.end_stills();
+        self.studio.borrow_mut().take();
     }
 }
 
@@ -174,17 +182,30 @@ impl ViewportCanvas {
             &self.palette,
             still,
         );
+        self.read_after(encoder, &buffer, still.size, true)
+    }
+
+    /// Submits `encoder` and reads `buffer` back: the `pixels` of an image, or only a sign that
+    /// the GPU is done.
+    pub(crate) fn read_after(
+        &self,
+        encoder: wgpu::CommandEncoder,
+        buffer: &wgpu::Buffer,
+        size: [u32; 2],
+        pixels: bool,
+    ) -> MockupRead {
         let readback = Readback::after(
             &self.gpu.device,
             &self.gpu.queue,
             encoder,
-            &[(&buffer, buffer.size())],
+            &[(buffer, buffer.size())],
         );
         MockupRead {
             gpu: self.gpu.clone(),
             readback,
-            size: still.size,
+            size,
             format: self.renderer.format(),
+            pixels,
         }
     }
 }

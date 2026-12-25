@@ -104,6 +104,8 @@ pub struct ViewportCanvas {
     pub(crate) avatar: Arc<toile_avatar::Avatar>,
     /// The person that is drawn in place of the mannequin (v2 ticket 22, `person.rs`).
     pub(crate) person: Option<toile_avatar::person_mesh::PersonMesh>,
+    /// The drape of the final pictures (v2 ticket 32, `studio.rs`).
+    pub(crate) studio: crate::studio::StudioDrape,
 }
 
 #[wasm_bindgen]
@@ -135,6 +137,7 @@ impl ViewportCanvas {
             trim_key: None,
             avatar: toile_avatar::Avatar::sample().clone(),
             person: None,
+            studio: Default::default(),
         })
     }
 

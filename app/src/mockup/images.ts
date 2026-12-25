@@ -3,7 +3,8 @@
 import type { ColorwaySnapshot } from '../generated/toile_web.js';
 import { VIEWS, VIEW_YAWS, imagePlans, mockupFileName } from './plan.js';
 import type { MockupView } from './plan.js';
-import { MockupError, framingOf, paint, renderShot, waitForRest, type MockupHost, type MockupShot } from './render.js';
+import { MockupError, framingOf, keepDrape, paint, renderShot, waitForRest, type FinalLook, type MockupHost, type MockupShot } from './render.js';
+import { Clock } from './clock.js';
 
 export interface ImageChoice {
   /** With the avatar, or a ghost mannequin. */
@@ -14,6 +15,8 @@ export interface ImageChoice {
   size: number;
   /** Every colorway, or only the look of the view. */
   allColorways: boolean;
+  /** Final pictures (v2 ticket 32), or null: quick ones. */
+  final: FinalLook | null;
 }
 
 /** One PNG file of the set. */
@@ -33,7 +36,10 @@ export interface ImageRequest {
 }
 
 /** What the export does now. */
-export type Progress = { phase: 'waiting' } | { phase: 'working'; done: number; total: number };
+export type Progress =
+  | { phase: 'waiting' }
+  /** `done` of `total` images or frames; `part` of the next one (0 to 1) and, once it is known, the seconds that the rest takes. */
+  | { phase: 'working'; done: number; total: number; part?: number; secondsLeft?: number };
 
 /** `canvas` as a PNG file's bytes. */
 export function pngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
@@ -57,7 +63,9 @@ export async function makeImages(
   const images: MockupImage[] = [];
   onprogress({ phase: 'working', done: 0, total: plans.length });
   const framing = await framingOf(host, choice.avatar, VIEWS.map((view) => VIEW_YAWS[view]), signal);
+  const clock = new Clock();
   try {
+    if (choice.final) await keepDrape(host, signal);
     for (const { view, colorway } of plans) {
       const shot: MockupShot = {
         size: choice.size,
@@ -66,8 +74,12 @@ export async function makeImages(
         avatar: choice.avatar,
         background: choice.background,
         colorway: colorway && !colorway.active ? colorway : null,
+        final: choice.final,
       };
-      const pixels = await renderShot(host, shot, signal);
+      const pixels = await renderShot(host, shot, signal, (sample) => {
+        const part = sample / choice.final!.samples;
+        onprogress({ phase: 'working', done: images.length, total: plans.length, part, secondsLeft: clock.left((images.length + part) / plans.length) });
+      });
       const name = named ? ((colorway ?? active)?.name ?? null) : null;
       const file = mockupFileName(project, [name ?? '', viewNames[view]], 'png');
       images.push({ file: new File([await encode(pixels, choice.size)], file, { type: 'image/png' }), view, colorway: name });

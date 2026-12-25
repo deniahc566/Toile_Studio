@@ -36,6 +36,9 @@ function fakeCanvas() {
       return { poll: () => (++polls < 2 ? undefined : new Uint8Array(4)), free: () => freed.push(n) };
     },
     endMockups: () => ends.push(drawn.length),
+    studioSupported: false,
+    studioDrape: async () => true,
+    renderFinal: () => ({ poll: () => new Uint8Array(4), free: () => {} }),
   };
   return { canvas, drawn, freed, ends };
 }
@@ -107,7 +110,7 @@ describe('the wait for the cloth', () => {
 });
 
 describe('the images', () => {
-  const request = { project: 'Tee', colorways, choice: { avatar: false, background: null, size: 512, allColorways: true }, viewNames: { front: 'Front', back: 'Back', side: 'Side' } };
+  const request = { project: 'Tee', colorways, choice: { avatar: false, background: null, size: 512, allColorways: true, final: null }, viewNames: { front: 'Front', back: 'Back', side: 'Side' } };
   const encode = async () => new Blob(['png'], { type: 'image/png' });
 
   it('draws each view in each colorway, then frees the GPU memory', async () => {
@@ -143,7 +146,7 @@ describe('the images', () => {
     await expect(made).rejects.toHaveProperty('name', 'AbortError');
     expect(freed).toHaveLength(1);
     expect(ends).toHaveLength(1);
-    await expect(renderShot(host(canvas).value, { size: 1, yaw: 0, framing: new Float64Array(4), avatar: true, background: [1, 2, 3], colorway: null }, run.signal)).rejects.toHaveProperty('name', 'AbortError');
+    await expect(renderShot(host(canvas).value, { size: 1, yaw: 0, framing: new Float64Array(4), avatar: true, background: [1, 2, 3], colorway: null, final: null }, run.signal)).rejects.toHaveProperty('name', 'AbortError');
   });
 });
 

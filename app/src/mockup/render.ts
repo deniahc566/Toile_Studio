@@ -20,6 +20,16 @@ export interface MockupShot {
   background: [number, number, number] | null;
   /** The look of a colorway, or null: the look of the view. */
   colorway: ColorwaySnapshot | null;
+  /** A final picture (v2 ticket 32) in this light, or null: a quick one, as the view draws. */
+  final: FinalLook | null;
+}
+
+/** How a final picture is made (crates/web/src/studio.rs). */
+export interface FinalLook {
+  /** The light set-up (LIGHTS in plan.ts). */
+  light: number;
+  /** The samples whose mean is the picture. */
+  samples: number;
 }
 
 /** The part of the wasm ViewportCanvas that the export uses (crates/web/src/mockup.rs). */
@@ -36,6 +46,18 @@ export interface StillCanvas {
     colorway: Float64Array | null,
   ): { poll(): Uint8Array | undefined; free(): void };
   endMockups(): void;
+  readonly studioSupported: boolean;
+  studioDrape(): Promise<boolean>;
+  renderFinal(
+    engine: Engine,
+    size: number,
+    view: Float64Array,
+    avatar: boolean,
+    background: Uint8Array | null,
+    colorway: Float64Array | null,
+    light: number,
+    samples: number,
+  ): { poll(): Uint8Array | undefined; free(): void };
 }
 
 /** What the export needs from the app. */
@@ -91,17 +113,31 @@ export function wornList(colorway: ColorwaySnapshot | null): Float64Array | null
   return colorway && Float64Array.from(colorway.pieces.flatMap(({ piece, fabric, print }) => [piece, fabric ?? -1, print ?? -1]));
 }
 
-/** Draws one image: width × height × 4 bytes, RGBA with straight alpha. */
-export async function renderShot(host: MockupHost, shot: MockupShot, signal: AbortSignal): Promise<Uint8Array> {
-  const { size, framing, yaw, avatar, background, colorway } = shot;
-  const read = stillCanvas(host).renderMockup(
-    size,
-    Float64Array.of(...framing, yaw),
-    avatar,
-    background && Uint8Array.from(background),
-    wornList(colorway),
-  );
-  return readPixels(read, signal);
+/**
+ * Draws one image: width × height × 4 bytes, RGBA with straight alpha. A final picture takes its
+ * samples one after the other (`onsample` after each); `keepDrape` must have run.
+ */
+export async function renderShot(host: MockupHost, shot: MockupShot, signal: AbortSignal, onsample: (done: number) => void = () => {}): Promise<Uint8Array> {
+  const { size, framing, yaw, avatar, background, colorway, final } = shot;
+  const view = Float64Array.of(...framing, yaw);
+  const color = background && Uint8Array.from(background);
+  const worn = wornList(colorway);
+  if (!final) return readPixels(stillCanvas(host).renderMockup(size, view, avatar, color, worn), signal);
+  for (let sample = 0; ; sample++) {
+    const engine = host.engine();
+    if (!engine) throw new MockupError('mockup.noView');
+    const read = stillCanvas(host).renderFinal(engine, size, view, avatar, color, worn, final.light, final.samples);
+    const pixels = await readPixels(read, signal);
+    onsample(sample + 1);
+    if (pixels.length > 0) return pixels;
+  }
+}
+
+/** Keeps the drape as it is now for the final pictures. */
+export async function keepDrape(host: MockupHost, signal: AbortSignal): Promise<void> {
+  const kept = await stillCanvas(host).studioDrape();
+  signal.throwIfAborted();
+  if (!kept) throw new MockupError('mockup.failed');
 }
 
 /** The pixels of an image that the canvas draws, once the GPU gave them. */

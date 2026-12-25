@@ -10,6 +10,13 @@ export const VIEW_YAWS: Record<MockupView, number> = { front: 0, back: 180, side
 
 export type Background = 'white' | 'theme' | 'transparent';
 
+/** The light set-ups of a final picture, in the order of `toile_render::studio`. */
+export const LIGHTS = ['softbox', 'window', 'dramatic'] as const;
+export type LightSetup = (typeof LIGHTS)[number];
+/** The samples of a final image, and of a frame of a final video. */
+export const FINAL_SAMPLES = 64;
+export const FINAL_VIDEO_SAMPLES = 24;
+
 /** A turn: 6 s at 30 frames a second. */
 export const TURN_SECONDS = 6;
 export const TURN_FPS = 30;

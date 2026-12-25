@@ -242,11 +242,12 @@ fn facing_normal(normal: vec3<f32>, other: vec4<f32>, front: bool, world: vec3<f
 fn lit(albedo: vec3<f32>, params: vec4<f32>, n: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let to_eye = normalize(frame.eye.xyz - world);
     let light = frame.light.xyz;
-    let hemisphere = mix(frame.ground_light.rgb, frame.sky.rgb, n.y * 0.5 + 0.5);
+    sample_light(world, n);
+    let hemisphere = ambient(n);
     // A little wrap, so the shadow side is not flat.
-    let diffuse = max((dot(n, light) + 0.15) / 1.15, 0.0);
+    let diffuse = max((dot(n, light) + 0.15) / 1.15, 0.0) * key_visibility();
     let half_vector = normalize(light + to_eye);
-    let specular = pow(max(dot(n, half_vector), 0.0), params.z) * params.y;
+    let specular = pow(max(dot(n, half_vector), 0.0), params.z) * params.y * key_visibility();
     let rim = pow(1.0 - max(dot(n, to_eye), 0.0), 3.0) * params.x;
     return albedo * (hemisphere + frame.key.rgb * diffuse) + frame.key.rgb * specular + frame.sky.rgb * rim;
 }
@@ -517,10 +518,11 @@ fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
     // Light: the hemisphere, the key light, the specular light and the sheen along the threads.
     let to_eye = normalize(frame.eye.xyz - in.world);
     let light = frame.light.xyz;
-    let hemisphere = mix(frame.ground_light.rgb, frame.sky.rgb, n.y * 0.5 + 0.5);
-    let diffuse = max((dot(n, light) + 0.15) / 1.15, 0.0);
+    sample_light(in.world, n);
+    let hemisphere = ambient(n);
+    let diffuse = max((dot(n, light) + 0.15) / 1.15, 0.0) * key_visibility();
     let half_vector = normalize(light + to_eye);
-    let specular = pow(max(dot(n, half_vector), 0.0), max(cloth.shine.y, 1.0)) * cloth.shine.x;
+    let specular = pow(max(dot(n, half_vector), 0.0), max(cloth.shine.y, 1.0)) * cloth.shine.x * key_visibility();
     // Kajiya-Kay: light along a thread of direction t.
     let along_warp = dot(warp, half_vector);
     let along_weft = dot(weft, half_vector);
@@ -532,6 +534,7 @@ fn cloth_light(in: ClothOut, front: bool, image_color: vec4<f32>) -> vec3<f32> {
     let rim = pow(1.0 - facing, 3.0) * 0.12;
     let fuzz = pow(1.0 - facing, 2.0) * cloth.fibre.w;
     var color = albedo * (hemisphere + frame.key.rgb * diffuse) + frame.key.rgb * (specular + sheen * mix(vec3<f32>(1.0), albedo * 2.0, 0.5)) + frame.sky.rgb * rim + mix(albedo, vec3<f32>(1.0), 0.35) * fuzz * (hemisphere + frame.key.rgb * 0.5);
+    color += gloss_light(n, to_eye, albedo, cloth.shine);
     // Selection: the selection color at the silhouette, a light tint elsewhere.
     let edge = pow(1.0 - abs(dot(n0, to_eye)), 2.0);
     color = mix(color, cloth.highlight.rgb, cloth.highlight.a * (0.18 + 0.82 * edge));

@@ -19,7 +19,7 @@ use crate::camera::{FOV_Y, OrbitCamera};
 use crate::viewport::{ViewportPalette, ViewportRenderer, ViewportTarget, fabric_color};
 
 /// How much darker the inside of the fabric is in a still (0 to 1).
-const INSIDE_SHADE: f32 = 0.42;
+pub(crate) const INSIDE_SHADE: f32 = 0.42;
 
 /// What a still shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +86,20 @@ impl Still {
             inside: INSIDE_SHADE,
         };
         (scene, palette)
+    }
+}
+
+impl Still {
+    /// What one sample of a final picture draws: as a still, with the backdrop on any background.
+    pub(crate) fn studio_scene(&self) -> Scene {
+        Scene {
+            ground: self.background.is_some(),
+            avatar: self.avatar,
+            cloth: self.cloth,
+            full: true,
+            clear: wgpu::Color::TRANSPARENT,
+            inside: INSIDE_SHADE,
+        }
     }
 }
 
@@ -167,11 +181,12 @@ impl ViewportRenderer {
     /// Frees the textures of the stills (after the last one of an export).
     pub fn end_stills(&mut self) {
         self.still_targets = None;
+        self.studio = None;
     }
 }
 
 /// The bytes of one row of `width` pixels in a buffer: a multiple of 256.
-fn padded_row(width: u32) -> u32 {
+pub(crate) fn padded_row(width: u32) -> u32 {
     (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
 }
 

@@ -1,0 +1,80 @@
+// The studio of a final picture (studio.rs): the same surfaces as the 3D view, one sample of the
+// light at a time. Each pass has one direction of the key light (a soft box: a direction in a cone)
+// and one direction of the light from all around, each with its shadow map, and the camera moved by
+// a part of a pixel. The mean of the passes has soft shadows, darkening where cloth lies on cloth or
+// on skin, and smooth edges.
+
+struct Studio {
+    // World to the shadow maps of this pass's two directions.
+    key_proj: mat4x4<f32>,
+    sky_proj: mat4x4<f32>,
+    // The direction of this pass's light from around; w: unused.
+    sky_dir: vec4<f32>,
+    // The key light of this pass: the direction toward it, and its color.
+    key_dir: vec4<f32>,
+    key: vec4<f32>,
+    // The light around: the sky, the floor's light, a panel at one side and one behind (direction,
+    // strength).
+    sky: vec4<f32>,
+    floor: vec4<f32>,
+    fill: vec4<f32>,
+    rim: vec4<f32>,
+    // The backdrop's color (linear).
+    backdrop: vec4<f32>,
+    // x: the alpha under which hair is cut in this pass, y: depth bias, z: normal offset (m),
+    // w: 1 if there is a floor under the figure.
+    params: vec4<f32>,
+}
+
+@group(2) @binding(0) var<uniform> studio: Studio;
+@group(2) @binding(1) var key_map: texture_depth_2d;
+@group(2) @binding(2) var sky_map: texture_depth_2d;
+@group(2) @binding(3) var shadow_sampler: sampler_comparison;
+
+var<private> key_seen: f32 = 1.0;
+var<private> sky_seen: f32 = 1.0;
+
+// The light from the direction `d`: the room.
+fn room(d: vec3<f32>) -> vec3<f32> {
+    let base = mix(studio.floor.rgb, studio.sky.rgb, smoothstep(-0.35, 0.55, d.y));
+    let fill = pow(max(dot(d, studio.fill.xyz), 0.0), 6.0) * studio.fill.w;
+    let rim = pow(max(dot(d, studio.rim.xyz), 0.0), 12.0) * studio.rim.w;
+    return base + vec3<f32>(fill + rim);
+}
+
+fn seen_by(map: texture_depth_2d, proj: mat4x4<f32>, world: vec3<f32>) -> f32 {
+    let p = proj * vec4<f32>(world, 1.0);
+    let uv = p.xy * vec2<f32>(0.5, -0.5) + 0.5;
+    let seen = textureSampleCompareLevel(map, shadow_sampler, uv, p.z + studio.params.y);
+    let inside = all(uv > vec2<f32>(0.0)) && all(uv < vec2<f32>(1.0));
+    return select(1.0, seen, inside);
+}
+
+fn sample_light(world: vec3<f32>, n: vec3<f32>) {
+    let at = world + n * studio.params.z;
+    key_seen = seen_by(key_map, studio.key_proj, at);
+    sky_seen = seen_by(sky_map, studio.sky_proj, at);
+}
+
+fn key_visibility() -> f32 {
+    return key_seen;
+}
+
+// One sample of the light from all around: its mean over the passes is the irradiance.
+fn ambient(n: vec3<f32>) -> vec3<f32> {
+    let d = studio.sky_dir.xyz;
+    return room(d) * (4.0 * max(dot(n, d), 0.0) * sky_seen);
+}
+
+// What a shiny fabric mirrors of the room: the more, the more sheen and specular light it has.
+fn gloss_light(n: vec3<f32>, to_eye: vec3<f32>, albedo: vec3<f32>, shine: vec4<f32>) -> vec3<f32> {
+    let weight = clamp(shine.z * 0.9 + shine.x * 0.8 - 0.08, 0.0, 0.8);
+    if weight <= 0.0 {
+        return vec3<f32>(0.0);
+    }
+    let r = reflect(-to_eye, n);
+    let graze = pow(1.0 - max(dot(n, to_eye), 0.0), 2.0);
+    let box = pow(max(dot(r, studio.key_dir.xyz), 0.0), 5.0) * key_seen;
+    let light = studio.key.rgb * box + room(r) * (0.25 + 0.75 * graze) * sky_seen;
+    return light * mix(vec3<f32>(1.0), albedo * 2.5, 0.55) * weight * 0.45;
+}

@@ -1,0 +1,18 @@
+// The light of the 3D view (viewport.wgsl): a key light and a hemisphere, with no shadows. A final
+// picture draws the same code with studio.wgsl in place of this file.
+
+fn sample_light(world: vec3<f32>, n: vec3<f32>) {
+}
+
+fn key_visibility() -> f32 {
+    return 1.0;
+}
+
+fn ambient(n: vec3<f32>) -> vec3<f32> {
+    return mix(frame.ground_light.rgb, frame.sky.rgb, n.y * 0.5 + 0.5);
+}
+
+// What a shiny fabric mirrors of the studio around it.
+fn gloss_light(n: vec3<f32>, to_eye: vec3<f32>, albedo: vec3<f32>, shine: vec4<f32>) -> vec3<f32> {
+    return vec3<f32>(0.0);
+}

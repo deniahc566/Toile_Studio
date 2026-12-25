@@ -36,6 +36,7 @@ use crate::camera::{OrbitCamera, key_light};
 use crate::cpu_mesh::CpuMesh;
 use crate::fit_map::{FIT_SCALE, FitClothData, FitUniform, StrainCloth, StrainPipeline};
 use crate::look::{FabricLook, Surface, TextureMap};
+use crate::passes::{Config, Layouts, Passes};
 use crate::person::{PersonDraw, PersonSurface, Pixels};
 use crate::still::Scene;
 use crate::trim::{STITCH_SEGMENTS, stitch_chunks};
@@ -43,6 +44,8 @@ use crate::trim_draw::{TrimBatch, TrimDraw, TrimSource};
 
 /// The WGSL source of the 3D viewport.
 pub const SHADER: &str = include_str!(concat!(env!("OUT_DIR"), "/viewport.wgsl"));
+/// The view's light, after [`SHADER`] (a final picture has the studio's: studio.rs).
+pub const LIVE_LIGHT: &str = include_str!(concat!(env!("OUT_DIR"), "/viewport_live.wgsl"));
 /// Samples per pixel.
 pub const SAMPLE_COUNT: u32 = 4;
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -146,6 +149,18 @@ impl FrameUniform {
             key: palette.key,
             feet: [0.0; 4],
         }
+    }
+
+    /// The camera (or a light) of this frame: `m` in place of the camera's matrix.
+    pub(crate) fn set_view_projection(&mut self, m: glam::DMat4) {
+        self.view_proj = m.as_mat4().to_cols_array_2d();
+        self.inverse_view_proj = m.inverse().as_mat4().to_cols_array_2d();
+    }
+
+    /// The key light toward `dir` of color `key`, and how much darker the inside of the fabric is.
+    pub(crate) fn set_light(&mut self, dir: glam::Vec3, key: [f32; 3], inside: f32) {
+        self.light = dir.extend(inside).to_array();
+        self.key = [key[0], key[1], key[2], 1.0];
     }
 }
 
@@ -372,19 +387,14 @@ pub(crate) struct Targets {
 #[derive(Debug)]
 pub struct ViewportRenderer {
     pub(crate) format: wgpu::TextureFormat,
-    ground_pipeline: wgpu::RenderPipeline,
-    mesh_pipeline: wgpu::RenderPipeline,
-    cloth_pipeline: wgpu::RenderPipeline,
-    logo_pipeline: wgpu::RenderPipeline,
-    /// Topstitch (v2 ticket 17): over the cloth and its logos, blended like them.
-    stitch_pipeline: wgpu::RenderPipeline,
-    stitch_layout: wgpu::BindGroupLayout,
+    pub(crate) layouts: Layouts,
+    pub(crate) passes: Passes,
+    /// The final picture being made (studio.rs).
+    pub(crate) studio: Option<Box<crate::studio::Studio>>,
     /// The buttons and zippers (v2 ticket 17).
-    trims: TrimDraw,
+    pub(crate) trims: TrimDraw,
     frame: wgpu::Buffer,
     frame_bind_group: wgpu::BindGroup,
-    material_layout: wgpu::BindGroupLayout,
-    cloth_layout: wgpu::BindGroupLayout,
     /// The images (v2 ticket 11) by ID, a white pixel for a surface without one, the samplers
     /// of a print (repeat) and a logo (clamp), and a number that changes with the images.
     textures: std::collections::HashMap<u64, wgpu::TextureView>,
@@ -397,8 +407,7 @@ pub struct ViewportRenderer {
     /// and what a frame draws (the view: everything; a still: less).
     pub(crate) still_targets: Option<Targets>,
     pub(crate) scene: Scene,
-    frame_layout: wgpu::BindGroupLayout,
-    person: Option<PersonDraw>,
+    pub(crate) person: Option<PersonDraw>,
     avatar: Option<GpuMesh>,
     /// The placed pieces (ticket 14), drawn after the avatar: `pieces[..piece_count]` (the
     /// others wait to be used again).
@@ -414,7 +423,6 @@ pub struct ViewportRenderer {
     /// The fit map (ticket 33): on or off, its pipeline and uniform, the strain kernel, and the
     /// kernel's buffers for the cloth (made by [`Self::set_fit_cloth`], dropped with the cloth).
     pub(crate) fit_map: bool,
-    fit_pipeline: wgpu::RenderPipeline,
     fit_uniform: wgpu::Buffer,
     fit_bind_group: wgpu::BindGroup,
     /// The strain kernel: only with compute shaders (not on WebGL2).
@@ -431,7 +439,7 @@ impl ViewportRenderer {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("viewport"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(format!("{SHADER}{LIVE_LIGHT}").into()),
         });
         let uniform_entry = |size: usize| wgpu::BindGroupLayoutEntry {
             binding: 0,
@@ -466,16 +474,6 @@ impl ViewportRenderer {
             }],
         });
 
-        let ground_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("viewport ground"),
-            bind_group_layouts: &[Some(&frame_layout)],
-            immediate_size: 0,
-        });
-        let mesh_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("viewport mesh"),
-            bind_group_layouts: &[Some(&frame_layout), Some(&material_layout)],
-            immediate_size: 0,
-        });
         // The cloth's look (v2 ticket 11): its uniform, an image and its sampler.
         let cloth_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("viewport cloth"),
@@ -502,23 +500,12 @@ impl ViewportRenderer {
                 },
             ],
         });
-        let cloth_pipeline_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("viewport cloth"),
-                bind_group_layouts: &[Some(&frame_layout), Some(&cloth_layout)],
-                immediate_size: 0,
-            });
         let fit_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("viewport fit"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 1,
                 ..uniform_entry(std::mem::size_of::<FitUniform>())
             }],
-        });
-        let fit_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("viewport fit"),
-            bind_group_layouts: &[Some(&frame_layout), Some(&fit_layout)],
-            immediate_size: 0,
         });
         let fit_uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("viewport fit"),
@@ -534,161 +521,6 @@ impl ViewportRenderer {
                 resource: fit_uniform.as_entire_binding(),
             }],
         });
-        let targets = [Some(wgpu::ColorTargetState {
-            format,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        })];
-        let multisample = wgpu::MultisampleState {
-            count: SAMPLE_COUNT,
-            ..Default::default()
-        };
-
-        let ground_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("viewport ground"),
-            layout: Some(&ground_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("ground_vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            // Behind everything, and it does not write depth: meshes always draw over it.
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample,
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("ground_fs"),
-                compilation_options: Default::default(),
-                targets: &targets,
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-
-        let vec4_buffer = |location: u32| wgpu::VertexBufferLayout {
-            array_stride: 16,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: match location {
-                0 => &[wgpu::VertexAttribute {
-                    format: wgpu::VertexFormat::Float32x4,
-                    offset: 0,
-                    shader_location: 0,
-                }],
-                1 => &[wgpu::VertexAttribute {
-                    format: wgpu::VertexFormat::Float32x4,
-                    offset: 0,
-                    shader_location: 1,
-                }],
-                _ => &[wgpu::VertexAttribute {
-                    format: wgpu::VertexFormat::Float32x4,
-                    offset: 0,
-                    shader_location: 2,
-                }],
-            },
-        };
-        let primitive = wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            front_face: wgpu::FrontFace::Ccw,
-            // Two-sided (cloth); the shader flips the normal of back faces.
-            cull_mode: None,
-            ..Default::default()
-        };
-        let depth_stencil = Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::Greater),
-            stencil: Default::default(),
-            bias: Default::default(),
-        });
-        let mesh_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("viewport mesh"),
-            layout: Some(&mesh_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("mesh_vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(vec4_buffer(0)), Some(vec4_buffer(1))],
-            },
-            primitive,
-            depth_stencil: depth_stencil.clone(),
-            multisample,
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("mesh_fs"),
-                compilation_options: Default::default(),
-                targets: &targets,
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        // The cloth with its look, and its logos over it: the same vertices (and UVs), the same
-        // depth (an invariant position), blended (premultiplied alpha), no depth write.
-        let cloth_buffers = [
-            Some(vec4_buffer(0)),
-            Some(vec4_buffer(1)),
-            Some(vec4_buffer(2)),
-        ];
-        let cloth_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("viewport cloth"),
-            layout: Some(&cloth_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("cloth_vs"),
-                compilation_options: Default::default(),
-                buffers: &cloth_buffers,
-            },
-            primitive,
-            depth_stencil: depth_stencil.clone(),
-            multisample,
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("cloth_fs"),
-                compilation_options: Default::default(),
-                targets: &targets,
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let logo_targets = [Some(wgpu::ColorTargetState {
-            format,
-            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-            write_mask: wgpu::ColorWrites::ALL,
-        })];
-        let logo_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("viewport logo"),
-            layout: Some(&cloth_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("cloth_vs"),
-                compilation_options: Default::default(),
-                buffers: &cloth_buffers,
-            },
-            primitive,
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample,
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("logo_fs"),
-                compilation_options: Default::default(),
-                targets: &logo_targets,
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
         let stitch_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("viewport stitch"),
             entries: &[
@@ -702,39 +534,26 @@ impl ViewportRenderer {
                 },
             ],
         });
-        let stitch_pipeline_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("viewport stitch"),
-                bind_group_layouts: &[Some(&frame_layout), Some(&stitch_layout)],
-                immediate_size: 0,
-            });
-        let stitch_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("viewport stitch"),
-            layout: Some(&stitch_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("cloth_vs"),
-                compilation_options: Default::default(),
-                buffers: &cloth_buffers,
+        let layouts = Layouts {
+            frame: frame_layout,
+            material: material_layout,
+            cloth: cloth_layout,
+            stitch: stitch_layout,
+            fit: fit_layout,
+        };
+        let passes = Passes::new(
+            device,
+            &layouts,
+            Config {
+                shader: &shader,
+                format,
+                samples: SAMPLE_COUNT,
+                studio: None,
+                shade: true,
+                ground: "ground_fs",
             },
-            primitive,
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample,
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("stitch_fs"),
-                compilation_options: Default::default(),
-                targets: &logo_targets,
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
+        );
+        let trims = TrimDraw::new(device);
         let white = crate::texture::image_texture(device, queue, 1, 1, &[255; 4])
             .create_view(&Default::default());
         let sampler = |label: &str, mode: wgpu::AddressMode| {
@@ -749,69 +568,14 @@ impl ViewportRenderer {
                 ..Default::default()
             })
         };
-        // The fit map: the cloth's positions and normals, and its strain (one f32 per slot).
-        let strain_buffer = wgpu::VertexBufferLayout {
-            array_stride: 4,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &[wgpu::VertexAttribute {
-                format: wgpu::VertexFormat::Float32,
-                offset: 0,
-                shader_location: 2,
-            }],
-        };
-        let trim_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("viewport trim"),
-            bind_group_layouts: &[Some(&frame_layout)],
-            immediate_size: 0,
-        });
-        let trims = TrimDraw::new(
-            device,
-            &shader,
-            &trim_layout,
-            &targets,
-            primitive,
-            depth_stencil.clone(),
-            multisample,
-        );
-        let fit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("viewport fit"),
-            layout: Some(&fit_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("fit_vs"),
-                compilation_options: Default::default(),
-                buffers: &[
-                    Some(vec4_buffer(0)),
-                    Some(vec4_buffer(1)),
-                    Some(strain_buffer),
-                ],
-            },
-            primitive,
-            depth_stencil,
-            multisample,
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fit_fs"),
-                compilation_options: Default::default(),
-                targets: &targets,
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-
         Self {
             format,
-            ground_pipeline,
-            mesh_pipeline,
-            cloth_pipeline,
-            logo_pipeline,
-            stitch_pipeline,
-            stitch_layout,
+            layouts,
+            passes,
+            studio: None,
             trims,
             frame,
             frame_bind_group,
-            material_layout,
-            cloth_layout,
             textures: std::collections::HashMap::new(),
             white,
             repeat_sampler: sampler("print", wgpu::AddressMode::Repeat),
@@ -820,7 +584,6 @@ impl ViewportRenderer {
             targets: None,
             still_targets: None,
             scene: Scene::VIEW,
-            frame_layout,
             person: None,
             avatar: None,
             pieces: Vec::new(),
@@ -829,7 +592,6 @@ impl ViewportRenderer {
             cloth_parts: Vec::new(),
             cloth_part_list: (Vec::new(), 0),
             fit_map: false,
-            fit_pipeline,
             fit_uniform,
             fit_bind_group,
             strain: StrainPipeline::supported(&device.limits())
@@ -874,7 +636,7 @@ impl ViewportRenderer {
         self.person.get_or_insert_with(|| {
             PersonDraw::new(
                 device,
-                &self.frame_layout,
+                &self.layouts.frame,
                 self.format,
                 SAMPLE_COUNT,
                 DEPTH_FORMAT,
@@ -1036,7 +798,7 @@ impl ViewportRenderer {
         let stitch = uniform(bytemuck::bytes_of(stitch));
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
-            layout: &self.stitch_layout,
+            layout: &self.layouts.stitch,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -1065,7 +827,7 @@ impl ViewportRenderer {
         });
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
-            layout: &self.cloth_layout,
+            layout: &self.layouts.cloth,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -1252,7 +1014,7 @@ impl ViewportRenderer {
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),
-            layout: &self.material_layout,
+            layout: &self.layouts.material,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: buffer.as_entire_binding(),
@@ -1398,19 +1160,8 @@ impl ViewportRenderer {
                 bytemuck::bytes_of(&FitUniform::new(palette.map, &FIT_SCALE)),
             );
         }
-        // The anchors of the trims, from the positions of this frame.
-        let trim_source = |source: TrimSource| match source {
-            TrimSource::Cloth => self
-                .cloth
-                .as_ref()
-                .filter(|c| c.buffers.index_count > 0)
-                .map(|c| c.buffers.positions.clone()),
-            TrimSource::Piece(i) => self.pieces[..self.piece_count]
-                .get(i)
-                .map(|p| p.mesh.buffers().positions),
-        };
         if fit.is_none() {
-            self.trims.encode(encoder, trim_source);
+            self.encode_trims(encoder);
         }
         let targets = self.targets.as_ref().expect("made above");
         let resolve_target = match (target, &targets.resolved) {
@@ -1443,20 +1194,61 @@ impl ViewportRenderer {
             multiview_mask: None,
         });
         pass.set_bind_group(0, &self.frame_bind_group, &[]);
+        let person = person.map(|person| (person, person.pipelines()));
+        self.draw_scene(&mut pass, &self.passes, person, fit.as_ref());
+        drop(pass);
+        if let (ViewportTarget::Copy(target), Some((resolved, _))) = (target, &targets.resolved) {
+            let size = target.size();
+            encoder.copy_texture_to_texture(
+                resolved.as_image_copy(),
+                target.as_image_copy(),
+                wgpu::Extent3d {
+                    width: size.width.min(targets.size[0]),
+                    height: size.height.min(targets.size[1]),
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+    }
+
+    /// The anchors of the trims, from the positions of this frame.
+    pub(crate) fn encode_trims(&self, encoder: &mut wgpu::CommandEncoder) {
+        let trim_source = |source: TrimSource| match source {
+            TrimSource::Cloth => self
+                .cloth
+                .as_ref()
+                .filter(|c| c.buffers.index_count > 0)
+                .map(|c| c.buffers.positions.clone()),
+            TrimSource::Piece(i) => self.pieces[..self.piece_count]
+                .get(i)
+                .map(|p| p.mesh.buffers().positions),
+        };
+        self.trims.encode(encoder, trim_source);
+    }
+
+    /// The draws of one pass with `passes`, the frame's bind group set: the ground, the avatar,
+    /// the pieces, the cloth (or its fit map with `fit`), the trims.
+    pub(crate) fn draw_scene(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        passes: &Passes,
+        person: Option<(&PersonDraw, &crate::person::PersonPipelines)>,
+        fit: Option<&wgpu::Buffer>,
+    ) {
         if self.scene.ground {
-            pass.set_pipeline(&self.ground_pipeline);
+            pass.set_pipeline(&passes.ground);
             pass.draw(0..3, 0..1);
         }
         // The avatar: the person, or the mannequin until the person is there.
-        if let Some(person) = person {
-            person.draw(&mut pass, self.scene.full, false);
+        if let Some((person, pipelines)) = person {
+            person.draw(pass, pipelines, self.scene.full, false);
         }
         let avatar = self
             .avatar
             .as_ref()
             .filter(|_| self.scene.avatar && person.is_none());
         if let Some(avatar) = avatar.filter(|a| a.index_count > 0) {
-            pass.set_pipeline(&self.mesh_pipeline);
+            pass.set_pipeline(&passes.mesh);
             pass.set_vertex_buffer(0, avatar.positions.slice(..));
             pass.set_vertex_buffer(1, avatar.normals.slice(..));
             pass.set_index_buffer(avatar.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -1466,18 +1258,18 @@ impl ViewportRenderer {
         // A surface over a range of the bound indices: the cloth, then its logos.
         let draw_surface =
             |pass: &mut wgpu::RenderPass<'_>, draw: &SurfaceDraw, range: std::ops::Range<u32>| {
-                pass.set_pipeline(&self.cloth_pipeline);
+                pass.set_pipeline(&passes.cloth);
                 pass.set_bind_group(1, &draw.base, &[]);
                 pass.draw_indexed(range.clone(), 0, 0..1);
                 if !draw.logos.is_empty() {
-                    pass.set_pipeline(&self.logo_pipeline);
+                    pass.set_pipeline(&passes.logo);
                     for logo in &draw.logos {
                         pass.set_bind_group(1, logo, &[]);
                         pass.draw_indexed(range.clone(), 0, 0..1);
                     }
                 }
                 if !draw.stitches.is_empty() {
-                    pass.set_pipeline(&self.stitch_pipeline);
+                    pass.set_pipeline(&passes.stitch);
                     for stitch in &draw.stitches {
                         pass.set_bind_group(1, stitch, &[]);
                         pass.draw_indexed(range.clone(), 0, 0..1);
@@ -1494,7 +1286,7 @@ impl ViewportRenderer {
             pass.set_vertex_buffer(1, mesh.normals.slice(..));
             pass.set_vertex_buffer(2, piece.uvs.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            draw_surface(&mut pass, &piece.draw, 0..mesh.index_count);
+            draw_surface(pass, &piece.draw, 0..mesh.index_count);
         }
         // The cloth.
         let shown_cloth = self.cloth.as_ref().filter(|_| self.scene.cloth);
@@ -1503,48 +1295,35 @@ impl ViewportRenderer {
             pass.set_vertex_buffer(0, mesh.positions.slice(..));
             pass.set_vertex_buffer(1, mesh.normals.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            if let Some(strains) = &fit {
+            if let Some(strains) = fit {
                 // The whole cloth in the color of its strain (not its fabrics').
-                pass.set_pipeline(&self.fit_pipeline);
+                pass.set_pipeline(&passes.fit);
                 pass.set_bind_group(1, &self.fit_bind_group, &[]);
                 pass.set_vertex_buffer(2, strains.slice(..));
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             } else {
                 pass.set_vertex_buffer(2, cloth.uvs.slice(..));
                 if self.cloth_parts.is_empty() {
-                    draw_surface(&mut pass, &cloth.whole, 0..mesh.index_count);
+                    draw_surface(pass, &cloth.whole, 0..mesh.index_count);
                 }
                 for (range, draw) in &self.cloth_parts {
                     let range = range.start.min(mesh.index_count)..range.end.min(mesh.index_count);
                     if !range.is_empty() {
-                        draw_surface(&mut pass, draw, range);
+                        draw_surface(pass, draw, range);
                     }
                 }
             }
         }
         if fit.is_none() {
-            self.trims.draw(&mut pass, |source| match source {
+            self.trims.draw(pass, &passes.trim, |source| match source {
                 TrimSource::Cloth => shown_cloth.is_some(),
                 TrimSource::Piece(i) => i < self.piece_count,
             });
         }
         // The person's blended cards (brows, lashes) come last, over the skin; the depth test
         // hides them behind cloth.
-        if let Some(person) = person {
-            person.draw(&mut pass, self.scene.full, true);
-        }
-        drop(pass);
-        if let (ViewportTarget::Copy(target), Some((resolved, _))) = (target, &targets.resolved) {
-            let size = target.size();
-            encoder.copy_texture_to_texture(
-                resolved.as_image_copy(),
-                target.as_image_copy(),
-                wgpu::Extent3d {
-                    width: size.width.min(targets.size[0]),
-                    height: size.height.min(targets.size[1]),
-                    depth_or_array_layers: 1,
-                },
-            );
+        if let Some((person, pipelines)) = person {
+            person.draw(pass, pipelines, self.scene.full, true);
         }
     }
 }
@@ -1573,7 +1352,7 @@ mod tests {
     }
 
     fn module() -> naga::Module {
-        naga::front::wgsl::parse_str(SHADER).expect("the WGSL parses")
+        naga::front::wgsl::parse_str(&format!("{SHADER}{LIVE_LIGHT}")).expect("the WGSL parses")
     }
 
     #[test]

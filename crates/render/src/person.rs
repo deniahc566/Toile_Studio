@@ -9,9 +9,16 @@
 use wgpu::util::DeviceExt as _;
 
 use crate::camera::OrbitCamera;
+use crate::passes::Config;
 use crate::texture::image_texture;
 
+/// The surfaces of the person (person.wgsl), without their light: person_live.wgsl (the view) or
+/// the studio's (studio.rs) comes after it.
 pub(crate) const PERSON_SHADER: &str = include_str!(concat!(env!("OUT_DIR"), "/person.wgsl"));
+pub(crate) const PERSON_LIVE: &str = include_str!(concat!(env!("OUT_DIR"), "/person_live.wgsl"));
+
+/// Skin, eyes, cards, hair, shoes.
+pub(crate) type PersonPipelines = [wgpu::RenderPipeline; 5];
 
 /// What a surface of the person is made of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,10 +149,6 @@ impl PersonDraw {
         samples: u32,
         depth_format: wgpu::TextureFormat,
     ) -> Self {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("person"),
-            source: wgpu::ShaderSource::Wgsl(PERSON_SHADER.into()),
-        });
         let uniform_entry = |binding: u32, size: usize| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -179,86 +182,24 @@ impl PersonDraw {
                 },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("person"),
-            bind_group_layouts: &[Some(frame_layout), Some(&layout)],
-            immediate_size: 0,
+            source: wgpu::ShaderSource::Wgsl(format!("{PERSON_SHADER}{PERSON_LIVE}").into()),
         });
-        let attributes = wgpu::vertex_attr_array![
-            0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32, 4 => Float32x3
-        ];
-        // Cut by the samples, the color replaces what is behind, but the alpha (the share of the
-        // samples) must not: it would leave holes in the skin and the background behind the hair.
-        const CUT_BLEND: wgpu::BlendState = wgpu::BlendState {
-            color: wgpu::BlendComponent::REPLACE,
-            alpha: wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::One,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
+        let pipelines = Self::make_pipelines(
+            device,
+            &layout,
+            Config {
+                shader: &shader,
+                format,
+                samples,
+                studio: None,
+                shade: true,
+                ground: "",
             },
-        };
-        // One function for all five (a table): `blend`, over what is drawn, without a depth of
-        // its own; `cut`, by the samples.
-        const PIPELINES: [(&str, Option<wgpu::Face>, bool, bool); 5] = [
-            ("skin_fs", Some(wgpu::Face::Back), false, false),
-            ("eyes_fs", None, false, false),
-            ("card_fs", None, true, false),
-            ("hair_fs", None, false, true),
-            ("shoes_fs", None, false, false),
-        ];
-        let pipelines = PIPELINES.map(|(entry, cull, blend, cut)| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(entry),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("person_vs"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: std::mem::size_of::<PersonVertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &attributes,
-                    })],
-                },
-                primitive: wgpu::PrimitiveState {
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode: cull,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(!blend),
-                    depth_compare: Some(if blend {
-                        wgpu::CompareFunction::GreaterEqual
-                    } else {
-                        wgpu::CompareFunction::Greater
-                    }),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: wgpu::MultisampleState {
-                    count: samples,
-                    alpha_to_coverage_enabled: cut,
-                    ..Default::default()
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(entry),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend: if blend {
-                            Some(wgpu::BlendState::ALPHA_BLENDING)
-                        } else {
-                            cut.then_some(CUT_BLEND)
-                        },
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        });
+            frame_layout,
+            depth_format,
+        );
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("person"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -287,6 +228,108 @@ impl PersonDraw {
             feet: None,
             bindings: Vec::new(),
         }
+    }
+
+    /// The pipelines of one set of passes.
+    pub(crate) fn make_pipelines(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        config: Config<'_>,
+        frame_layout: &wgpu::BindGroupLayout,
+        depth_format: wgpu::TextureFormat,
+    ) -> PersonPipelines {
+        let mut groups = vec![Some(frame_layout), Some(layout)];
+        if let Some(studio) = config.studio {
+            groups.push(Some(studio));
+        }
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("person"),
+            bind_group_layouts: &groups,
+            immediate_size: 0,
+        });
+        let attributes = wgpu::vertex_attr_array![
+            0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32, 4 => Float32x3
+        ];
+        // Cut by the samples, the color replaces what is behind, but the alpha (the share of the
+        // samples) must not: it would leave holes in the skin and the background behind the hair.
+        const CUT_BLEND: wgpu::BlendState = wgpu::BlendState {
+            color: wgpu::BlendComponent::REPLACE,
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        // One function for all five (a table): `blend`, over what is drawn, without a depth of
+        // its own; `cut`, by the samples.
+        const PIPELINES: [(&str, Option<wgpu::Face>, bool, bool); 5] = [
+            ("skin_fs", Some(wgpu::Face::Back), false, false),
+            ("eyes_fs", None, false, false),
+            ("card_fs", None, true, false),
+            ("hair_fs", None, false, true),
+            ("shoes_fs", None, false, false),
+        ];
+        PIPELINES.map(|(entry, cull, blend, cut)| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: config.shader,
+                    entry_point: Some("person_vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<PersonVertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &attributes,
+                    })],
+                },
+                primitive: wgpu::PrimitiveState {
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode: cull,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: Some(!blend),
+                    depth_compare: Some(if blend {
+                        wgpu::CompareFunction::GreaterEqual
+                    } else {
+                        wgpu::CompareFunction::Greater
+                    }),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState {
+                    count: config.samples,
+                    alpha_to_coverage_enabled: cut && config.samples > 1,
+                    ..Default::default()
+                },
+                fragment: config.shade.then_some(wgpu::FragmentState {
+                    module: config.shader,
+                    entry_point: Some(entry),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: config.format,
+                        blend: if blend {
+                            Some(wgpu::BlendState::ALPHA_BLENDING)
+                        } else {
+                            (cut && config.samples > 1).then_some(CUT_BLEND)
+                        },
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        })
+    }
+
+    pub(crate) fn pipelines(&self) -> &PersonPipelines {
+        &self.pipelines
+    }
+
+    pub(crate) fn layout(&self) -> &wgpu::BindGroupLayout {
+        &self.layout
     }
 
     /// The textures of one kind of person.
@@ -414,7 +457,13 @@ impl PersonDraw {
     /// Draws the opaque surfaces and the hair (`blended` false), or the blended cards over all
     /// that is drawn (`blended` true). `full`: all triangles (a picture), not the live view's.
     /// The frame's bind group is at 0.
-    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, full: bool, blended: bool) {
+    pub(crate) fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        pipelines: &PersonPipelines,
+        full: bool,
+        blended: bool,
+    ) {
         for (surface, binding) in self.surfaces.iter().zip(&self.bindings) {
             let (pipeline, cards) = match surface.material {
                 PersonMaterial::Skin => (0, false),
@@ -430,7 +479,7 @@ impl PersonDraw {
                 Some((indices, count)) if !full => (indices, *count),
                 _ => (&surface.indices, surface.count),
             };
-            pass.set_pipeline(&self.pipelines[pipeline]);
+            pass.set_pipeline(&pipelines[pipeline]);
             pass.set_bind_group(1, binding, &[]);
             pass.set_vertex_buffer(0, surface.vertices.slice(..));
             pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -467,7 +516,8 @@ mod tests {
     ];
 
     fn module() -> (naga::Module, naga::valid::ModuleInfo) {
-        let module = naga::front::wgsl::parse_str(PERSON_SHADER).expect("the WGSL parses");
+        let module = naga::front::wgsl::parse_str(&format!("{PERSON_SHADER}{PERSON_LIVE}"))
+            .expect("the WGSL parses");
         let info = naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::empty(),
