@@ -281,7 +281,12 @@ impl Piece {
         let dart = *self.dart(id).ok_or(CommandError::DartNotFound(id))?;
         // Checked against the piece without this dart (its edge one straight line).
         let positions = self.fit_dart(&dart.points(), edge, &size)?;
-        Ok(self.move_close(&dart.points(), &positions))
+        let moved = self.move_close(&dart.points(), &positions);
+        // Its sizes follow the edge again, as those of a new dart (v2 ticket 33).
+        for point in dart.points().into_iter().filter(|_| moved) {
+            self.clear_step(point);
+        }
+        Ok(moved)
     }
 
     /// The positions of a dart's three points on `edge` (start, apex, end) if it fits on the edge

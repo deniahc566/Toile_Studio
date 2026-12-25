@@ -197,6 +197,7 @@ export const en = {
   'error.gradeNoSizes': 'This pattern has one size. Add sizes first.',
   'error.gradeSizes': 'Use 1 to 12 sizes.',
   'error.gradeName': 'Give each size its own name, of 12 characters or less.',
+  'error.gradeLoose': 'This piece is in no design, thus it has no sizes. Copy it into a design first.',
   'error.cutNotAcross': 'The cut line must start and end on the outline of the piece.',
   'error.cutLeavesPiece': 'The cut line must go through the inside of the piece from one edge to another.',
   'error.cutCrossesItself': 'The cut line must not cross itself.',

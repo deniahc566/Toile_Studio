@@ -13,6 +13,8 @@ import { exportSizes } from '../pattern-export.js';
 import SeamsPanel from '../SeamsPanel.svelte';
 import { Seams } from '../seams.svelte.js';
 import { openNodeEngine } from './wasm-node.js';
+import type { Engine } from '../generated/toile_web.js';
+import { scrubGesture } from '../scrub-gesture.js';
 
 const square = [
   { x: 0, y: 0 },
@@ -86,6 +88,53 @@ describe('the DXF of a graded pattern', () => {
   });
 });
 
+describe('the panel of the sizes, two points', () => {
+  it('a typed X keeps the Y of each point, and one scrub is one undo step', async () => {
+    const { engine, editor, user } = await setup();
+    engine.dispatch({ type: 'setSizes', sizes: ['S', 'M', 'L'].map((name) => ({ name })), base: 1 });
+    engine.dispatch({ type: 'setSteps', points: [3], y: 2 });
+    engine.dispatch({ type: 'setSteps', points: [4], y: 7 });
+    editor.selectEdit([3, 4], []);
+    flushSync();
+    await type(user, 'Step to each next size: X', '5');
+    const steps = () => [3, 4].map((id) => (engine.core as Engine).stepsOf(id)![2]);
+    expect(steps()).toEqual([{ x: 5, y: 2 }, { x: 5, y: 7 }]);
+
+    const listen = (event: Event) => scrubGesture(engine, event as PointerEvent);
+    window.addEventListener('pointerdown', listen);
+    const label = field('Step to each next size: X').closest('.tl-num')!.querySelector('label')!;
+    const pointer = (type: string, clientX: number) =>
+      label.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX }));
+    pointer('pointerdown', 100);
+    pointer('pointermove', 120);
+    flushSync();
+    pointer('pointermove', 160);
+    flushSync();
+    pointer('pointerup', 160);
+    window.removeEventListener('pointerdown', listen);
+    expect(steps()[0].x).toBeGreaterThan(5);
+    engine.dispatch({ type: 'undo' });
+    expect(steps()).toEqual([{ x: 5, y: 2 }, { x: 5, y: 7 }]);
+  });
+
+  it('forgets what was copied in another project', async () => {
+    const { engine, editor, user } = await setup();
+    const add = () => {
+      engine.dispatch({ type: 'setSizes', sizes: ['S', 'M'].map((name) => ({ name })), base: 0 });
+      editor.selectEdit([engine.snapshot!.project!.pieces[0].points[1].id], []);
+      flushSync();
+    };
+    add();
+    await user.click(button('Copy steps'));
+    flushSync();
+    expect((button('Paste steps') as HTMLButtonElement).disabled).toBe(false);
+    engine.dispatch({ type: 'newProject', name: 'Other' });
+    engine.dispatch({ type: 'addPiece', name: 'Piece', points: square });
+    add();
+    expect((button('Paste steps') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe('GradingPanel', () => {
   it('adds sizes, shows the nest and takes one step for each size', async () => {
     const { engine, editor, view, user } = await setup();
@@ -155,7 +204,7 @@ describe('the seam list (v2 ticket 33)', () => {
     engine.dispatch({ type: 'addSeam', a: side(left, 1), b: side(right, 3) });
     engine.dispatch({ type: 'setSizes', sizes: [{ name: 'S' }, { name: 'M' }, { name: 'L' }], base: 1 });
     // The bottom of the left piece's side goes down 4 mm each size.
-    engine.dispatch({ type: 'setSteps', points: [left.points[2].id], step: { x: 0, y: 4 } });
+    engine.dispatch({ type: 'setSteps', points: [left.points[2].id], x: 0, y: 4 });
     const seams = new Seams(() => engine);
     render(SeamsPanel, { props: { seams, sizes: engine.snapshot!.project!.grading } });
     expect(screen.getByTestId('seam-row').textContent).toContain('S Δ 4.0 mm +1');

@@ -5,12 +5,14 @@ import type { PieceId, Point, PointId } from '../generated/toile_web.js';
 export const gradingUi: {
   /** A drag on the nest changes only the size on the avatar. */
   oneSize: boolean;
+  /** The design, of which open project, that the point or the piece below was copied in. */
+  scope: string;
   /** The point or the piece whose steps "Paste" gives. */
   point: PointId | null;
   piece: PieceId | null;
   flipX: boolean;
   flipY: boolean;
-} = $state({ oneSize: false, point: null, piece: null, flipX: false, flipY: false });
+} = $state({ oneSize: false, scope: '', point: null, piece: null, flipX: false, flipY: false });
 
 /** Two steps are the same, to the precision of the fields. */
 const same = (a: Point, b: Point) => Math.abs(a.x - b.x) < 0.05 && Math.abs(a.y - b.y) < 0.05;

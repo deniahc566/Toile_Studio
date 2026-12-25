@@ -89,9 +89,9 @@ step.
     if (grading) setSizes([...entries(), { name: nextSizeName(names) }], grading.base);
   }
 
-  /** `row` null: the same step for each size. */
-  function setStep(row: number | null, x: number, y: number) {
-    engine.dispatch({ type: 'setSteps', points: points.map((p) => p.id), step: { x, y }, row });
+  /** `row` null: the same step for each size. Only the typed axis: each point keeps its other. */
+  function setStep(row: number | null, axis: { x: number } | { y: number }) {
+    engine.dispatch({ type: 'setSteps', points: points.map((p) => p.id), ...axis, row });
   }
 
   function paste() {
@@ -103,10 +103,18 @@ step.
     }
   }
 
+  /** Point and piece IDs of another project or design name other things here. */
+  const scope = $derived(`${engine.opened} ${shownDesign(project?.designs ?? [])?.id ?? ''}`);
+
+  function copy(source: { point: number } | { piece: number | null }) {
+    if (gradingUi.scope !== scope) Object.assign(gradingUi, { scope, point: null, piece: null });
+    Object.assign(gradingUi, source);
+  }
+
   const canPaste = $derived(
-    points.length > 0
+    gradingUi.scope === scope && (points.length > 0
       ? gradingUi.point !== null && editor.point(gradingUi.point) !== undefined
-      : piece !== null && gradingUi.piece !== null && editor.pieces.some((p) => p.id === gradingUi.piece),
+      : piece !== null && gradingUi.piece !== null && editor.pieces.some((p) => p.id === gradingUi.piece)),
   );
 </script>
 
@@ -122,7 +130,7 @@ step.
         aria-label={t('grade.stepX', { row: label })}
         unit="mm"
         step={0.1}
-        bind:value={() => value.x, (x) => setStep(all ? null : row, x, value.y)}
+        bind:value={() => value.x, (x) => setStep(all ? null : row, { x })}
       />
       <NumberField
         axis="warp"
@@ -130,7 +138,7 @@ step.
         aria-label={t('grade.stepY', { row: label })}
         unit="mm"
         step={0.1}
-        bind:value={() => value.y, (y) => setStep(all ? null : row, value.x, y)}
+        bind:value={() => value.y, (y) => setStep(all ? null : row, { y })}
       />
     </div>
   </div>
@@ -200,9 +208,9 @@ step.
         {#if points.length > 0 || piece !== null}
           <div class="actions">
             {#if points.length === 1}
-              <Button icon={Copy} onclick={() => (gradingUi.point = points[0].id)}>{t('grade.copy')}</Button>
+              <Button icon={Copy} onclick={() => copy({ point: points[0].id })}>{t('grade.copy')}</Button>
             {:else if points.length === 0}
-              <Button icon={Copy} onclick={() => (gradingUi.piece = piece)}>{t('grade.copyPiece')}</Button>
+              <Button icon={Copy} onclick={() => copy({ piece })}>{t('grade.copyPiece')}</Button>
             {/if}
             <Button icon={ClipboardPaste} disabled={!canPaste} onclick={paste}>
               {t(points.length > 0 ? 'grade.paste' : 'grade.pastePiece')}

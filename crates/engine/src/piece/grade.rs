@@ -143,20 +143,86 @@ impl Piece {
 
     /// Where the point moves in the size `size`, mm.
     pub(crate) fn step_of(&self, point: PointId, size: usize) -> Point {
-        let step = |p: &PointId| {
-            (self.steps.get(p))
-                .and_then(|s| s.get(size))
-                .copied()
-                .unwrap_or_default()
-        };
         let runs = self.run_points();
-        let raw = if !self.steps.contains_key(&point) && self.follows(point, &runs) {
-            let field = self.boundary_field(size, &runs);
-            mean_value(&field, self.points[&point])
-        } else {
-            step(&point)
+        let field = match !self.steps.contains_key(&point) && self.follows(point, &runs) {
+            true => self.boundary_field(size, &runs),
+            false => Vec::new(),
+        };
+        self.step_in(point, size, &runs, &field)
+    }
+
+    /// The point's own step in the size, if it has one.
+    fn own_in(&self, point: PointId, size: usize) -> Option<Point> {
+        let step = self.steps.get(&point)?;
+        Some(step.get(size).copied().unwrap_or_default())
+    }
+
+    /// [`Piece::step_of`] with the field of the size.
+    fn step_in(
+        &self,
+        point: PointId,
+        size: usize,
+        runs: &BTreeSet<PointId>,
+        field: &[(Point, Point)],
+    ) -> Point {
+        let raw = match self.own_in(point, size) {
+            Some(step) => step,
+            None if self.follows(point, runs) => self.follower_step(point, size, field),
+            None => Point::default(),
         };
         self.on_fold_only(point, raw)
+    }
+
+    /// The step of a point that follows the outline. The apex of a dart stays as far to the side
+    /// of the dart's middle line as it was, so that equal legs are equal in every size.
+    fn follower_step(&self, point: PointId, size: usize, field: &[(Point, Point)]) -> Point {
+        let at = self.points[&point];
+        let free = mean_value(field, at);
+        let Some([s, _, e]) = (self.darts.iter())
+            .map(|d| d.points())
+            .find(|d| d[1] == point)
+        else {
+            return free;
+        };
+        let moved = |p: PointId| {
+            let base = self.points[&p];
+            let step = (self.own_in(p, size)).unwrap_or_else(|| mean_value(field, base));
+            add(base, self.on_fold_only(p, step))
+        };
+        let (s0, e0) = (self.points[&s], self.points[&e]);
+        let (s1, e1) = (moved(s), moved(e));
+        let (Some(u0), Some(u1)) = (unit(sub(e0, s0)), unit(sub(e1, s1))) else {
+            return free;
+        };
+        let side = dot(sub(at, s0.lerp(e0, 0.5)), u0) * s1.distance(e1) / s0.distance(e0);
+        let apex = add(at, free);
+        let now = dot(sub(apex, s1.lerp(e1, 0.5)), u1);
+        sub(add(apex, scale(u1, side - now)), at)
+    }
+
+    /// The steps of a point of a new piece, whose edge from `to[0]` to `to[1]` lies where the edge
+    /// of `self` from `from[0]` to `from[1]` is (turned over first, with `mirrored`): the steps of
+    /// that place, turned with the edge.
+    pub(crate) fn steps_through(
+        &self,
+        from: [Point; 2],
+        to: [Point; 2],
+        mirrored: bool,
+        point: Point,
+    ) -> Vec<Point> {
+        let flip = |v: Point| if mirrored { Point::new(v.x, -v.y) } else { v };
+        let (Some(u), Some(v)) = (unit(flip(sub(from[1], from[0]))), unit(sub(to[1], to[0])))
+        else {
+            return Vec::new();
+        };
+        let place = add(from[0], flip(follow_chord(v, u, sub(point, to[0]))));
+        (self
+            .steps_at(&[place])
+            .pop()
+            .unwrap_or_default()
+            .into_iter())
+        .map(|step| follow_chord(u, v, flip(step)))
+        .collect()
     }
 
     /// A point on the fold moves only along it.
@@ -267,15 +333,7 @@ impl Piece {
         let runs = self.run_points();
         let field = self.boundary_field(size, &runs);
         for (&id, p) in &mut piece.points {
-            let step = if !self.steps.contains_key(&id) && self.follows(id, &runs) {
-                mean_value(&field, *p)
-            } else {
-                (self.steps.get(&id))
-                    .and_then(|s| s.get(size))
-                    .copied()
-                    .unwrap_or_default()
-            };
-            *p = add(*p, self.on_fold_only(id, step));
+            *p = add(*p, self.step_in(id, size, &runs, &field));
         }
         let n = self.outline.len();
         for i in 0..n {
@@ -291,6 +349,7 @@ impl Piece {
             }
         }
         self.keep_smooth(&mut piece);
+        self.keep_square(&mut piece);
         for (line, sized) in self.internal_lines.iter().zip(&mut piece.internal_lines) {
             let points = line.points();
             for (i, curve) in sized.curves_mut().enumerate() {
@@ -358,6 +417,44 @@ impl Piece {
             }
             if let (true, Curve::Cubic { ctrl1, .. }) = (b_handle, &mut sized.outline[i].curve) {
                 *ctrl1 = scale(way, length(b));
+            }
+        }
+    }
+
+    /// A handle that is square to the fold at its end stays so, so that the two halves of the
+    /// unfolded piece meet without a corner in every size.
+    fn keep_square(&self, sized: &mut Piece) {
+        let Some((a, b)) = self.fold_line() else {
+            return;
+        };
+        let Some(along) = unit(sub(b, a)) else {
+            return;
+        };
+        let square = |base: Point, sized: &mut Point| {
+            if unit(base).is_some_and(|u| dot(u, along).abs() < SMOOTH)
+                && let Some(across) = unit(sub(*sized, scale(along, dot(along, *sized))))
+            {
+                *sized = scale(across, sized.x.hypot(sized.y));
+            }
+        };
+        let n = self.outline.len();
+        for i in 0..n {
+            let on_fold = |p: PointId| cross(along, sub(self.points[&p], a)).abs() <= 0.05;
+            let (from, to) = (self.outline[i].start, self.outline[(i + 1) % n].start);
+            if let (
+                Curve::Cubic { ctrl1, ctrl2 },
+                Curve::Cubic {
+                    ctrl1: one,
+                    ctrl2: two,
+                },
+            ) = (self.outline[i].curve, &mut sized.outline[i].curve)
+            {
+                if on_fold(from) {
+                    square(ctrl1, one);
+                }
+                if on_fold(to) {
+                    square(ctrl2, two);
+                }
             }
         }
     }

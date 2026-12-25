@@ -297,6 +297,7 @@ pub const KEYS: &[&str] = &[
     "error.gradeNoSizes",
     "error.gradeSizes",
     "error.gradeName",
+    "error.gradeLoose",
     "error.roundTooLarge",
     "error.designNotFound",
     "error.bodyNotFound",

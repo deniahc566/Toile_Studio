@@ -498,11 +498,15 @@ pub enum Command {
     /// (the one that the pieces are drawn in). No sizes: no table. A size keeps its pattern when
     /// `from` says which size of the old table it was.
     SetSizes { sizes: Vec<SizeEntry>, base: usize },
-    /// The step of points, mm. `row` none: `step` for each size, counted from the base. `row` r:
-    /// from the size r to the next one; the sizes beyond it move with it.
+    /// The step of points, mm. `row` none: the same step for each size, counted from the base.
+    /// `row` r: from the size r to the next one; the sizes beyond it move with it. An axis that
+    /// is left out stays as each point has it.
     SetSteps {
         points: Vec<PointId>,
-        step: Point,
+        #[serde(default)]
+        x: Option<f64>,
+        #[serde(default)]
+        y: Option<f64>,
         #[serde(default)]
         row: Option<usize>,
     },

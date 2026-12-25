@@ -1513,6 +1513,7 @@ mod tests {
             CommandError::Grade("error.gradeNoSizes"),
             CommandError::Grade("error.gradeSizes"),
             CommandError::Grade("error.gradeName"),
+            CommandError::Grade("error.gradeLoose"),
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);

@@ -5,6 +5,12 @@ use toile_engine::geometry::Point;
 use toile_engine::{Engine, PointId};
 use toile_render::{StrokeStyle, Strokes};
 
+/// True if the canvas draws the nest in place of the cutting lines: asked for, and the pattern on
+/// screen has a size table.
+pub(crate) fn shows(engine: &Engine, asked: bool) -> bool {
+    asked && engine.size_table().is_some()
+}
+
 /// The other sizes thin, the size on the avatar in the selection color.
 pub(crate) fn draw_nest(strokes: &mut Strokes, engine: &Engine, selected: &[PointId]) {
     let Some((_, base, shown)) = engine.size_table() else {
@@ -71,6 +77,13 @@ mod tests {
     }
 
     #[test]
+    fn a_pattern_without_sizes_keeps_its_cutting_lines() {
+        let mut engine = Engine::default();
+        apply(&mut engine, Command::NewProject { name: "p".into() });
+        assert!(!shows(&engine, true));
+    }
+
+    #[test]
     fn the_current_size_is_grabbed_on_the_point_and_another_size_only_beside_it() {
         let mut engine = Engine::default();
         apply(&mut engine, Command::NewProject { name: "p".into() });
@@ -103,7 +116,8 @@ mod tests {
             &mut engine,
             Command::SetSteps {
                 points: vec![point],
-                step: Point::new(10.0, 0.0),
+                x: Some(10.0),
+                y: Some(0.0),
                 row: None,
             },
         );

@@ -198,6 +198,7 @@ export const vi: Record<MessageKey, string> = {
   'error.gradeNoSizes': 'Rập này chỉ có một cỡ. Thêm cỡ trước.',
   'error.gradeSizes': 'Dùng từ 1 đến 12 cỡ.',
   'error.gradeName': 'Đặt cho mỗi cỡ một tên riêng, tối đa 12 ký tự.',
+  'error.gradeLoose': 'Chi tiết này không thuộc thiết kế nào nên không có cỡ.',
   'error.cutNotAcross': 'Đường cắt phải bắt đầu và kết thúc trên đường bao của chi tiết.',
   'error.cutLeavesPiece': 'Đường cắt phải đi bên trong chi tiết, từ cạnh này sang cạnh khác.',
   'error.cutCrossesItself': 'Đường cắt đang tự giao nhau. Vẽ lại đường cắt.',

@@ -81,11 +81,16 @@ pub struct SizeGap {
 }
 
 impl Project {
-    /// The size table of the garment of a piece.
+    /// The size table of the garment of a piece. A piece of no design is of the only design's
+    /// garment; beside two designs or more it is in both and has no sizes.
     pub(crate) fn grading_of(&self, piece: PieceId) -> Option<&Grading> {
         match (self.designs.iter()).find(|d| d.pieces.iter().any(|p| p.piece == piece)) {
             Some(design) => design.grading.as_ref(),
-            None => self.grading.as_ref(),
+            None => match self.designs.as_slice() {
+                [] => self.grading.as_ref(),
+                [design] => design.grading.as_ref(),
+                _ => None,
+            },
         }
     }
 
@@ -104,10 +109,17 @@ impl Project {
         }
     }
 
-    /// The pieces of the garment on screen.
+    /// True if the size table of the garment on screen is that of the piece.
+    fn has_garment_table(&self, piece: PieceId) -> bool {
+        self.designs.len() < 2
+            || (self.shown_index())
+                .is_some_and(|i| self.designs[i].pieces.iter().any(|p| p.piece == piece))
+    }
+
+    /// The pieces that the size table of the garment on screen is for.
     fn garment(&self) -> Vec<usize> {
         (0..self.pieces.len())
-            .filter(|&i| self.is_shown(self.pieces[i].id()))
+            .filter(|&i| self.has_garment_table(self.pieces[i].id()))
             .collect()
     }
 
@@ -200,22 +212,29 @@ impl Project {
                 self.set_sizes(&sizes, base)?;
                 "undo.setSizes"
             }
-            Command::SetSteps { points, step, row } => {
+            Command::SetSteps { points, x, y, row } => {
                 let grading = self.graded()?.clone();
-                if !step.is_finite() || row.is_some_and(|r| r + 1 >= grading.sizes.len()) {
+                let finite = |v: Option<f64>| v.is_none_or(f64::is_finite);
+                if !finite(x) || !finite(y) || row.is_some_and(|r| r + 1 >= grading.sizes.len()) {
                     return Err(CommandError::PointNotValid);
                 }
                 for point in points {
                     self.change_step(point, |steps| match row {
                         None => {
                             for (i, s) in steps.iter_mut().enumerate() {
-                                *s = scale(step, i as f64 - grading.base as f64);
+                                let k = i as f64 - grading.base as f64;
+                                s.x = x.map_or(s.x, |x| x * k);
+                                s.y = y.map_or(s.y, |y| y * k);
                             }
                         }
                         // The step from the size `row` to the next one: the sizes beyond it
                         // (away from the base) move with it.
                         Some(row) => {
-                            let delta = sub(step, sub(steps[row + 1], steps[row]));
+                            let now = sub(steps[row + 1], steps[row]);
+                            let delta = Point::new(
+                                x.map_or(0.0, |x| x - now.x),
+                                y.map_or(0.0, |y| y - now.y),
+                            );
                             for (i, s) in steps.iter_mut().enumerate() {
                                 if row >= grading.base && i > row {
                                     *s = add(*s, delta);
@@ -305,9 +324,18 @@ impl Project {
     }
 
     fn piece_of_point(&self, point: PointId) -> Result<usize, CommandError> {
-        (self.garment().into_iter())
-            .find(|&i| self.pieces[i].point(point).is_some())
-            .ok_or(CommandError::PointNotFound(point))
+        let index = (self.pieces.iter())
+            .position(|p| p.point(point).is_some() && self.is_shown(p.id()))
+            .ok_or(CommandError::PointNotFound(point))?;
+        self.sizable(index)
+    }
+
+    /// The piece at `index`, if the size table on screen can grade it.
+    fn sizable(&self, index: usize) -> Result<usize, CommandError> {
+        match self.has_garment_table(self.pieces[index].id()) {
+            true => Ok(index),
+            false => Err(CommandError::Grade("error.gradeLoose")),
+        }
     }
 
     /// Changes the steps of one point (from where it is now: a follower gets its own).
@@ -342,8 +370,8 @@ impl Project {
         flip_y: bool,
     ) -> Result<(), CommandError> {
         let n = self.graded()?.sizes.len();
-        let source = Arc::clone(&self.pieces[self.index_of(from)?]);
-        let target = Arc::clone(&self.pieces[self.index_of(to)?]);
+        let source = Arc::clone(&self.pieces[self.sizable(self.index_of(from)?)?]);
+        let target = Arc::clone(&self.pieces[self.sizable(self.index_of(to)?)?]);
         let places = |piece: &Piece, flip_x: bool, flip_y: bool| -> Vec<(PointId, Point)> {
             let b = piece.path().bounds();
             let size = |v: f64| v.max(1e-9);

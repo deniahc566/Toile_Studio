@@ -1145,8 +1145,8 @@ impl Project {
         }
         piece.set_traced_from(names);
         self.trace_notches(shape, &mut piece, ids)?;
-        // In the sizes of its source (v2 ticket 33), before it is drawn aside.
-        piece.take_steps_of(&source);
+        // In the sizes of its sources (v2 ticket 33), before it is drawn aside.
+        self.trace_steps(shape, &mut piece)?;
         let right = source.full_path().bounds().max.x + APART;
         let shift = sub(
             Point::new(right, source.full_path().bounds().min.y),
@@ -1234,6 +1234,45 @@ impl Project {
                     piece.add_notch(ids.notch(), start, before / arc.length())?;
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// The steps of the sizes of the new outline: each point's from the piece that the outline
+    /// there was traced from, turned (and turned over) as that piece was laid.
+    fn trace_steps(&self, shape: &Shape, piece: &mut Piece) -> Result<(), CommandError> {
+        let mut sources = Vec::new();
+        for &source in &shape.sources {
+            sources.push(std::sync::Arc::clone(&self.pieces[self.index_of(source)?]));
+        }
+        let n = sources.iter().map(|s| s.size_count()).max().unwrap_or(0);
+        if n == 0 {
+            return Ok(());
+        }
+        let starts: Vec<PointId> = piece.outline().iter().map(|s| s.start).collect();
+        let count = shape.loop_.len();
+        for (i, &start) in starts.iter().enumerate() {
+            // The arc from the point, else the arc to it.
+            let here = &shape.loop_[i];
+            let before = &shape.loop_[(i + count - 1) % count];
+            let at = here.from;
+            let found = [here, before].into_iter().find_map(|arc| {
+                let tag = arc.tag?;
+                let source = &sources[tag.piece];
+                let (from, segment) = source.segment(tag.src).or_else(|| {
+                    source.internal_lines().iter().find_map(|line| {
+                        let k = line.points().iter().position(|&p| p == tag.src)?;
+                        source.line_path(line).segments_from().nth(k)
+                    })
+                })?;
+                let ends = [tag.t0, tag.t1].map(|t| segment.point_at(from, t));
+                Some((tag.piece, ends, [arc.from, arc.to()]))
+            });
+            let mut steps = found.map_or_else(Vec::new, |(k, from, to)| {
+                sources[k].steps_through(from, to, shape.mirrored[k], at)
+            });
+            steps.resize(n, Point::default());
+            piece.set_step(start, steps);
         }
         Ok(())
     }

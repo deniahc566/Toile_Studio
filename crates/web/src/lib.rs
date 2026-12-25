@@ -323,7 +323,7 @@ export type Command =
   /** The sizes of the pattern on screen, smallest first, and the one the pieces are drawn in (v2 ticket 33). `from`: the place of the size in the table before, for its steps. */
   | { type: "setSizes"; sizes: { name: string; from?: number | null }[]; base: number }
   /** The step of points, mm. Without `row`: `step` for each size, counted from the base. With `row` r: from size r to size r + 1. */
-  | { type: "setSteps"; points: PointId[]; step: Point; row?: number | null }
+  | { type: "setSteps"; points: PointId[]; x?: number | null; y?: number | null; row?: number | null }
   /** Drag points in the size `size`. `all`: each size moves with it, by equal steps. */
   | { type: "moveSizePoints"; points: PointId[]; size: number; delta: Point; all: boolean }
   | { type: "copySteps"; from: PointId; to: PointId[]; flipX: boolean; flipY: boolean }

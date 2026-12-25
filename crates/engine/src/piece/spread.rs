@@ -292,6 +292,15 @@ impl Piece {
         if self.runs().any(|(_, run)| run.contains(&to)) || on_fold_end {
             return Err(CommandError::DartPlace);
         }
+        // A dart that follows the outline gets its steps before it leaves its edge (v2 ticket
+        // 33), and so does the new place before it is an end of a dart.
+        for p in [s, a, e, to] {
+            let n = self.size_count();
+            if n > 0 && self.own_step(p).is_none() {
+                let steps = (0..n).map(|size| self.step_of(p, size)).collect();
+                self.set_step(p, steps);
+            }
+        }
         let before = self.clone();
         let apex = self.points[&a];
         let (ps, pe) = (self.points[&s], self.points[&e]);
@@ -409,7 +418,10 @@ impl Piece {
             ids.dart()
         };
         self.darts.push(super::Dart::new(id, points));
+        // Not the turn of the base size on the steps: each size turns by its own angle below.
+        let kept = (self.steps.clone(), self.bends.clone());
         self.move_marks(&before, &opened)?;
+        (self.steps, self.bends) = kept;
         if before.size_count() > 0 {
             // In each size the part turns by that size's own dart angle about its own apex, so
             // the old dart closes and the seams fit in every size (v2 ticket 33).

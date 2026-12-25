@@ -250,7 +250,8 @@ impl PatternCanvas {
         let (selection, edit, sew, darts) = (&self.selection, &self.edit, &self.sew, &self.darts);
         let highlight = self.highlight.as_ref();
         let previews = self.preview.is_some();
-        let nest = self.show_nest && highlight.is_none() && !previews;
+        let nest =
+            crate::pattern_nest::shows(&engine, self.show_nest) && highlight.is_none() && !previews;
         let pattern_key = (engine.revision(), self.selection_version);
         let fold_dash = crate::pattern_fold::dash_unit(&self.view);
         self.renderer

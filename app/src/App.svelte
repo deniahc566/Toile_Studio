@@ -8,6 +8,7 @@ Everything on screen comes from the engine snapshot; every change goes through e
 which asks first before a change takes a design off its template (ticket 15, DetachDialog).
 -->
 <script lang="ts">
+  import { scrubGesture } from './scrub-gesture.js';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import PanelRight from '@lucide/svelte/icons/panel-right';
   import Scan from '@lucide/svelte/icons/scan';
@@ -427,7 +428,7 @@ which asks first before a change takes a design off its template (ticket 15, Det
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onpointerdown={(event) => scrubGesture(engine, event)} />
 
 <ToileProvider theme={settings.theme} density={settings.density} locale={locale()}>
   {#if starting}<AppSplash />{/if}

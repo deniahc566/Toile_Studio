@@ -75,7 +75,7 @@ impl Engine {
         let (Some(gesture), Some(project)) = (self.gesture.take(), &mut self.project) else {
             return false;
         };
-        if same(project, &gesture.base) {
+        if same(project, &gesture.base) && project.designs == gesture.base.designs {
             return false;
         }
         *project = gesture.base;
@@ -100,15 +100,20 @@ impl Engine {
 
 /// True if two projects have the same content. Unchanged pieces are the same `Arc`.
 fn same(a: &Project, b: &Project) -> bool {
+    // True if the edits took the design of the piece off its template.
+    let detached = |piece| {
+        (a.designs.iter())
+            .filter(|d| d.pieces.iter().any(|p| p.piece == piece))
+            .any(|d| (b.designs.iter()).any(|old| old.id == d.id && old.detached != d.detached))
+    };
     a.name == b.name
         && a.seams == b.seams
         && a.fabrics == b.fabrics
         && a.pieces.len() == b.pieces.len()
-        && a.pieces
-            .iter()
-            .zip(&b.pieces)
+        && a.pieces.iter().zip(&b.pieces).all(|(x, y)| {
             // The sizes that a drag took from a template do not count.
-            .all(|(x, y)| Arc::ptr_eq(x, y) || x == y || x.same_but_new_sizes(y))
+            Arc::ptr_eq(x, y) || x == y || detached(x.id()) && x.same_but_new_sizes(y)
+        })
         && a.same_decorations(b)
 }
 

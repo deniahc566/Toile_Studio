@@ -171,7 +171,10 @@ export class SelectTool {
     this.cancel();
     // A handle of the nest is over what the pattern has there.
     const size = (!area && canvas.nestHit?.(p.x, p.y, this.#tolerance(p.pointerType))) || null;
-    const hit = size ? null : (canvas.editHit(p.x, p.y, this.#tolerance(p.pointerType)) ?? null);
+    const under = canvas.editHit(p.x, p.y, this.#tolerance(p.pointerType)) ?? null;
+    const hit = size ? null : under;
+    // A click on a handle that lies on its own point is a click on the point.
+    const clicked = size && under?.kind === 'point' && under.point === size[0] ? under : hit;
     if (!area && hit?.kind === 'segment' && this.#isDoubleClick(p, hit.segment)) {
       this.#lastClick = null;
       this.#host.insertPoint(hit.segment, hit.t);
@@ -189,7 +192,7 @@ export class SelectTool {
       additive,
       area,
       mode: 'press',
-      onClick: area || size ? null : this.#selectOnPress(hit, p),
+      onClick: area || (size && !clicked) ? null : this.#selectOnPress(clicked, p),
     };
   }
 

@@ -57,7 +57,8 @@ fn step(engine: &mut Engine, points: &[PointId], x: f64, y: f64) {
     engine
         .apply(Command::SetSteps {
             points: points.to_vec(),
-            step: p(x, y),
+            x: Some(x),
+            y: Some(y),
             row: None,
         })
         .unwrap();
@@ -182,7 +183,8 @@ fn one_step_between_two_sizes_moves_the_sizes_beyond_it() {
     engine
         .apply(Command::SetSteps {
             points: vec![c],
-            step: p(30.0, 20.0),
+            x: Some(30.0),
+            y: Some(20.0),
             row: Some(1),
         })
         .unwrap();
@@ -701,5 +703,340 @@ fn a_dart_move_and_a_slash_of_a_graded_dress_keep_every_size() {
             );
         }
         engine.apply(Command::Undo).unwrap();
+    }
+}
+
+#[test]
+fn the_first_drag_of_a_nest_point_is_an_undo_step_and_esc_takes_it_back() {
+    let mut engine = new_engine();
+    let id = add(
+        &mut engine,
+        &[p(0.0, 0.0), p(100.0, 0.0), p(100.0, 100.0), p(0.0, 100.0)],
+    );
+    table(&mut engine, &["S", "M", "L"], 1);
+    let c = start(&engine, id, 2);
+    let drag = |engine: &mut Engine| {
+        engine.apply(Command::BeginGesture).unwrap();
+        engine
+            .apply(Command::MoveSizePoints {
+                points: vec![c],
+                size: 2,
+                delta: p(5.0, 0.0),
+                all: true,
+            })
+            .unwrap();
+    };
+    drag(&mut engine);
+    let snapshot = engine.apply(Command::CancelGesture).unwrap();
+    assert_eq!(engine.steps_of(c).unwrap()[2], p(0.0, 0.0), "Esc");
+    assert_eq!(snapshot.undo.as_deref(), Some("undo.setSizes"));
+    drag(&mut engine);
+    let snapshot = engine.apply(Command::CommitGesture).unwrap();
+    assert_eq!(snapshot.undo.as_deref(), Some("undo.gradePoints"));
+    engine.apply(Command::Undo).unwrap();
+    assert_eq!(engine.steps_of(c).unwrap()[2], p(0.0, 0.0));
+}
+
+fn reopens(engine: &Engine) -> Engine {
+    let bytes = engine.save().unwrap();
+    let mut again = Engine::new();
+    again.load(&bytes).unwrap();
+    again
+}
+
+#[test]
+fn a_piece_drawn_beside_the_only_design_is_graded_by_its_table() {
+    let mut engine = new_engine();
+    add_design(&mut engine, "t-shirt", "M");
+    engine.apply(Command::GradeByHand).unwrap();
+    let id = add(
+        &mut engine,
+        &[p(0.0, 900.0), p(100.0, 900.0), p(100.0, 1000.0)],
+    );
+    let b = start(&engine, id, 1);
+    step(&mut engine, &[b], 4.0, 0.0);
+    assert_eq!(corner(&engine, id, 3, b), p(108.0, 900.0));
+    assert_eq!(engine.steps_of(b).unwrap().len(), 4);
+    let now = all_sizes(&engine);
+    same_sizes(&reopens(&engine), &now, id, 0.001);
+}
+
+#[test]
+fn a_piece_of_no_design_beside_two_designs_has_no_sizes_and_the_file_opens() {
+    let mut engine = new_engine();
+    let first = add_design(&mut engine, "t-shirt", "M");
+    engine.apply(Command::GradeByHand).unwrap();
+    let second = add_design(&mut engine, "t-shirt", "M");
+    engine.apply(Command::GradeByHand).unwrap();
+    table(&mut engine, &["S", "M", "L"], 1);
+    // A trace that is not sewn on a design on its template is in no design.
+    add_design(&mut engine, "a-line-skirt", "M");
+    let source = engine.pieces().last().unwrap().clone();
+    let before = engine.pieces().count();
+    engine
+        .apply(Command::TracePiece {
+            parts: vec![TracePart {
+                piece: source.id(),
+                edge: Some(source.outline()[0].start),
+                line: None,
+                offset: 0.0,
+            }],
+            width: 40.0,
+            sew: false,
+            name: "Band".into(),
+        })
+        .unwrap();
+    assert_eq!(engine.pieces().count(), before + 1);
+    let loose = engine.pieces().last().unwrap().clone();
+    for (design, k) in [(first, 0), (second, 1)] {
+        engine.apply(Command::ShowDesign { design }).unwrap();
+        let point = loose.outline()[k].start;
+        assert_eq!(
+            engine.apply(Command::SetSteps {
+                points: vec![point],
+                    x: Some(2.0),
+                y: Some(0.0),
+                row: None,
+            }),
+            Err(CommandError::Grade("error.gradeLoose"))
+        );
+    }
+    reopens(&engine);
+}
+
+/// The graded piece with a dart on its bottom edge, which grows more to the left than to the right.
+fn darted() -> (Engine, PieceId) {
+    let (mut engine, id) = graded();
+    let [c, d] = [2, 3].map(|k| start(&engine, id, k));
+    step(&mut engine, &[d], -40.0, 20.0);
+    engine
+        .apply(Command::AddDart {
+            segment: c,
+            position: 60.0,
+            width: 30.0,
+            length: 80.0,
+            angle: 0.0,
+        })
+        .unwrap();
+    (engine, id)
+}
+
+fn legs(engine: &Engine, id: PieceId, size: usize) -> Vec<(f64, f64)> {
+    let darts = piece(engine, id).darts().to_vec();
+    darts
+        .iter()
+        .map(|dart| {
+            let [s, a, e] = dart.points().map(|q| corner(engine, id, size, q));
+            (a.distance(s), a.distance(e))
+        })
+        .collect()
+}
+
+#[track_caller]
+fn equal_legs(engine: &Engine, id: PieceId) {
+    for size in 0..3 {
+        for (one, other) in legs(engine, id, size) {
+            assert!((one - other).abs() < 0.05, "size {size}: {one} {other}");
+        }
+    }
+}
+
+#[test]
+fn a_dart_added_by_hand_and_then_changed_has_equal_legs_in_every_size() {
+    let (mut engine, id) = darted();
+    equal_legs(&engine, id);
+    let dart = piece(&engine, id).darts()[0].id();
+    engine
+        .apply(Command::SetDart {
+            dart,
+            position: 120.0,
+            width: 20.0,
+            length: 90.0,
+            angle: 0.0,
+        })
+        .unwrap();
+    equal_legs(&engine, id);
+}
+
+#[test]
+fn a_dart_added_by_hand_and_moved_leaves_no_notch_in_any_size() {
+    for share in [1.0, 0.5] {
+        let (mut engine, id) = darted();
+        let [a, b, c] = piece(&engine, id).darts()[0].points();
+        let apex: Vec<Point> = (0..3).map(|s| corner(&engine, id, s, b)).collect();
+        let ends: Vec<Point> = [a, c]
+            .iter()
+            .map(|&q| piece(&engine, id).point(q).unwrap())
+            .collect();
+        engine
+            .apply(Command::MoveDart {
+                piece: id,
+                dart: piece(&engine, id).darts()[0].id(),
+                at: 100.0,
+                share,
+            })
+            .unwrap();
+        let now = piece(&engine, id);
+        equal_legs(&engine, id);
+        for size in 0..3 {
+            // The bottom edge is at this height in the size.
+            let bottom = 300.0 + 20.0 * (size as f64 - 1.0);
+            for (k, &q) in [a, c].iter().enumerate() {
+                // An end that stayed on the bottom edge is on it in every size.
+                if now.point(q) == Some(ends[k]) {
+                    let at = corner(&engine, id, size, q);
+                    assert!((at.y - bottom).abs() < 0.05, "{share} {size}: {at:?}");
+                }
+            }
+            if share < 1.0 {
+                for dart in now.darts() {
+                    let tip = corner(&engine, id, size, dart.points()[1]);
+                    let d = tip.distance(apex[size]);
+                    assert!(d < 25.5, "{size}: apex {d} mm from the pivot");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_band_traced_over_two_pieces_grows_by_the_steps_of_both() {
+    let mut engine = new_engine();
+    let square = |x: f64| {
+        [
+            p(x, 0.0),
+            p(x + 200.0, 0.0),
+            p(x + 200.0, 300.0),
+            p(x, 300.0),
+        ]
+    };
+    let left = add(&mut engine, &square(0.0));
+    let right = add(&mut engine, &square(400.0));
+    let side = |engine: &Engine, id, k: usize| {
+        crate::EdgeSpan::new(id, start(engine, id, k), start(engine, id, (k + 1) % 4))
+    };
+    let (a, b) = (side(&engine, left, 1), side(&engine, right, 3));
+    engine.apply(Command::AddSeam { a, b }).unwrap();
+    table(&mut engine, &["S", "M", "L"], 1);
+    let outer = [
+        start(&engine, left, 0),
+        start(&engine, left, 3),
+        start(&engine, right, 1),
+        start(&engine, right, 2),
+    ];
+    step(&mut engine, &outer[..2], -10.0, 0.0);
+    step(&mut engine, &outer[2..], 6.0, 0.0);
+    let top = |id| TracePart {
+        piece: id,
+        edge: Some(start(&engine, id, 0)),
+        line: None,
+        offset: 0.0,
+    };
+    let parts = vec![top(left), top(right)];
+    engine
+        .apply(Command::TracePiece {
+            parts,
+            width: 50.0,
+            sew: false,
+            name: "Facing".into(),
+        })
+        .unwrap();
+    let new = engine.pieces().last().unwrap().id();
+    let width = |size| outlines(&engine, size)[&new].bounds().width();
+    assert!((width(1) - 400.0).abs() < 0.1, "{}", width(1));
+    for size in [0, 2] {
+        let want = 400.0 + 16.0 * (size as f64 - 1.0);
+        assert!(
+            (width(size) - want).abs() < 0.1,
+            "size {size}: {}",
+            width(size)
+        );
+    }
+}
+
+#[test]
+fn a_handle_square_to_the_fold_stays_so_in_every_size() {
+    let mut engine = new_engine();
+    let id = add(
+        &mut engine,
+        &[p(0.0, 60.0), p(100.0, 0.0), p(100.0, 300.0), p(0.0, 300.0)],
+    );
+    let neck = start(&engine, id, 0);
+    engine
+        .apply(Command::ConvertSegment {
+            segment: neck,
+            kind: crate::SegmentKind::Cubic,
+        })
+        .unwrap();
+    engine
+        .apply(Command::MoveHandle {
+            segment: neck,
+            handle: crate::HandleEnd::Start,
+            position: p(60.0, 60.0),
+        })
+        .unwrap();
+    engine
+        .apply(Command::SetFold {
+            segment: start(&engine, id, 3),
+        })
+        .unwrap();
+    table(&mut engine, &["S", "M", "L"], 1);
+    let shoulder = start(&engine, id, 1);
+    step(&mut engine, &[shoulder], 8.0, -12.0);
+    for size in 0..3 {
+        let path = &outlines(&engine, size)[&id];
+        let crate::geometry::Segment::Cubic { ctrl1, .. } = path.segments[0] else {
+            panic!("a curve");
+        };
+        assert!(
+            (ctrl1.y - path.start.y).abs() < 1e-6,
+            "size {size}: {ctrl1:?} from {:?}",
+            path.start
+        );
+    }
+}
+
+#[test]
+fn a_curve_made_a_line_forgets_the_corrections_of_its_handles() {
+    let (mut engine, id) = graded();
+    let right = start(&engine, id, 1);
+    engine
+        .apply(Command::InsertPoint {
+            segment: right,
+            t: 0.3,
+        })
+        .unwrap();
+    for kind in [crate::SegmentKind::Line, crate::SegmentKind::Cubic] {
+        engine
+            .apply(Command::ConvertSegment {
+                segment: right,
+                kind,
+            })
+            .unwrap();
+    }
+    for size in 0..3 {
+        let (_, sized) = engine.nest().into_iter().find(|(s, _)| *s == size).unwrap();
+        let (from, segment) = sized.segment(right).unwrap();
+        let line = |t: f64| from.lerp(segment.end(), t);
+        let off = segment.point_at(from, 0.5).distance(line(0.5));
+        assert!(off < 1e-6, "size {size}: {off} mm from the line");
+    }
+}
+
+#[test]
+fn a_typed_x_for_several_points_keeps_each_points_y() {
+    let (mut engine, id) = graded();
+    let [b, c] = [1, 2].map(|k| start(&engine, id, k));
+    for row in [None, Some(1)] {
+        engine
+            .apply(Command::SetSteps {
+                points: vec![b, c],
+                x: Some(6.0),
+                y: None,
+                row,
+            })
+            .unwrap();
+        assert_eq!(engine.steps_of(b).unwrap()[2], p(6.0, 0.0));
+        assert_eq!(engine.steps_of(c).unwrap()[2], p(6.0, 20.0));
     }
 }
