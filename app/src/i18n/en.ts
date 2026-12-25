@@ -492,7 +492,7 @@ export const en = {
   'mark.grain': 'Drag on a piece to draw its grainline.',
 
   'sew.hintLast': 'Click or tap the last point of side {side}. Select Cancel (Esc) to stop.',
-  'sew.hintA': 'Click or tap an edge or an inner line for side A, or click two points of one.',
+  'sew.hintA': 'Click or tap an edge or line for side A, or click two of its points.',
   'sew.hintB': 'Side A: {count} {count|edge|edges}{length}. Click or tap an edge for side B, or the next edge to add it to side A. Select Cancel (Esc) to stop.',
 
   'mark.lineOutside': 'An internal line must stay inside its piece. Click inside the outline or on it.',

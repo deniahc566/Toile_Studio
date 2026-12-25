@@ -493,7 +493,7 @@ export const vi: Record<MessageKey, string> = {
   'mark.grain': 'Kéo trên chi tiết để vẽ canh sợi.',
 
   'sew.hintLast': 'Nhấp hoặc chạm điểm cuối của bên {side}. Chọn Huỷ (Esc) để dừng.',
-  'sew.hintA': 'Nhấp hoặc chạm một cạnh hoặc đường nội vi cho bên A, hoặc nhấp hai điểm trên đó.',
+  'sew.hintA': 'Nhấp hoặc chạm một cạnh hoặc đường cho bên A, hoặc nhấp hai điểm của nó.',
   'sew.hintB': 'Bên A: {count} cạnh{length}. Nhấp hoặc chạm một cạnh cho bên B, hoặc cạnh kế tiếp để thêm vào bên A. Chọn Huỷ (Esc) để dừng.',
 
   'mark.lineOutside': 'Đường nội vi phải nằm trong chi tiết. Nhấp trong đường bao hoặc trên đường bao.',

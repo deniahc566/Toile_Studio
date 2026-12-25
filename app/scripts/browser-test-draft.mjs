@@ -176,14 +176,14 @@ export async function draftChecks(h) {
     await page.getByRole('menuitem', { name: /^Undo edge/ }).tap();
     await page.getByRole('menu').waitFor({ state: 'detached' });
     assert.equal(await overlay(page).count(), 0);
-    assert.match(await hint(page, 'sew-hint'), /^Click or tap an edge for side A/);
+    assert.match(await hint(page, 'sew-hint'), /^Click or tap an edge or line for side A/);
     assert.match(await page.getByRole('contentinfo').innerText(), /2 pieces/);
     await page.getByRole('button', { name: 'Redo', exact: true }).tap();
     await overlay(page).waitFor();
     await shot(page, 'draft-touch-sew');
     await button(page, 'Cancel').tap();
     assert.equal(await overlay(page).count(), 0);
-    assert.match(await hint(page, 'sew-hint'), /^Click or tap an edge for side A/);
+    assert.match(await hint(page, 'sew-hint'), /^Click or tap an edge or line for side A/);
     assert.equal(await page.getByTestId('seam-tag').count(), 0, 'no seam');
 
     await page.getByRole('radio', { name: 'Internal line' }).tap();
