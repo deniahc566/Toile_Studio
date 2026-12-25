@@ -838,7 +838,7 @@ export const vi: Record<MessageKey, string> = {
   'allowance.title': 'Đường chừa may',
   'elastic.title': 'Chun',
   'elastic.label': 'Chun, tỉ lệ so với chiều dài cạnh',
-  'elastic.cut': 'Cắt chun dài {length} mm.',
+  'elastic.cut': 'Cắt chun dài {length} mm cho mỗi mảnh.',
   'elastic.none': 'Chưa có chun. Dưới 100 %, chun ngắn hơn cạnh và làm cạnh dúm lại.',
   'allowance.segmentLabel': 'Đường chừa may của đoạn',
   'allowance.own': 'Giá trị riêng của đoạn này.',

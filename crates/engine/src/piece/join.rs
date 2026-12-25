@@ -303,7 +303,9 @@ impl Piece {
         {
             return false;
         }
-        if self.segment_allowance(u) != self.segment_allowance(v) {
+        if self.segment_allowance(u) != self.segment_allowance(v)
+            || self.allowance().elastic(u) != self.allowance().elastic(v)
+        {
             return false;
         }
         let length = |piece: &Piece, s: PointId| {

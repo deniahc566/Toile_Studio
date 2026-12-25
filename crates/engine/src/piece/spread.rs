@@ -182,9 +182,18 @@ impl Piece {
         out
     }
 
+    /// The allowance's width and the elastic of the segment that starts at `start`.
+    fn held(&self, start: PointId) -> (f64, Option<f64>) {
+        (
+            self.segment_allowance(start),
+            self.allowance().elastic(start),
+        )
+    }
+
     /// The segment that started at `old` in the piece `before` starts at `new` now: its width of
     /// allowance and its notches go with it.
-    fn carry_segment(&mut self, width: f64, elastic: Option<f64>, old: PointId, new: PointId) {
+    fn carry_segment(&mut self, held: (f64, Option<f64>), old: PointId, new: PointId) {
+        let (width, elastic) = held;
         self.set_segment_elastic(new, elastic);
         if width != self.allowance.width() {
             self.set_segment_allowance(new, Some(width));
@@ -372,12 +381,7 @@ impl Piece {
                 if go_forward {
                     let at = self.segment_index(kept).expect("an outline point");
                     self.outline[at].curve = segment.curve;
-                    self.carry_segment(
-                        before.segment_allowance(gone),
-                        before.allowance().elastic(gone),
-                        gone,
-                        kept,
-                    );
+                    self.carry_segment(before.held(gone), gone, kept);
                 }
                 self.points.remove(&gone);
                 opened.renames.from.push((gone, kept));
@@ -403,12 +407,9 @@ impl Piece {
             self.outline[at].start = copy;
             self.outline.insert(at, legs(new_apex));
             self.outline.insert(at, legs(to));
-            self.carry_segment(
-                before.segment_allowance(to),
-                before.allowance().elastic(to),
-                to,
-                copy,
-            );
+            self.carry_segment(before.held(to), to, copy);
+            // `to` starts a leg of the new dart now.
+            self.set_segment_elastic(to, None);
             opened.renames.from.push((to, copy));
             [to, new_apex, copy]
         };
@@ -709,12 +710,7 @@ impl Piece {
         }
         // The segments whose start point is new now, and the widths of the gaps.
         for &(old, new) in &rekeys {
-            self.carry_segment(
-                before.segment_allowance(old),
-                before.allowance().elastic(old),
-                old,
-                new,
-            );
+            self.carry_segment(before.held(old), old, new);
         }
         for &(after, bridge) in &bridges {
             let width = self.segment_allowance(after);
@@ -892,12 +888,8 @@ impl Piece {
         self.points.insert(tip, apex);
         self.points.insert(end, self.points[&at]);
         self.copy_step(at, end, &|v| v);
-        self.carry_segment(
-            self.segment_allowance(at),
-            self.allowance().elastic(at),
-            at,
-            end,
-        );
+        self.carry_segment(self.held(at), at, end);
+        self.set_segment_elastic(at, None);
         let dart = super::Dart::new(ids.dart(), [at, tip, end]);
         self.darts.push(dart);
         Ok(dart)

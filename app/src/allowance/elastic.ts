@@ -10,7 +10,7 @@ export interface ElasticInfo {
   target: ElasticTarget;
   /** The elastic's length as a share of the edge's; 1: no elastic. */
   ratio: number;
-  /** The length of the edge (of the whole line), mm. */
+  /** With an elastic: the length of the edge on the full piece, mm (on a fold: both halves). */
   length: number;
 }
 
@@ -25,6 +25,6 @@ export function elasticOf(editor: Editor, segment: PointId): ElasticInfo | null 
   return {
     target: line ? { lines: [line.id] } : { segments: [segment] },
     ratio: own?.ratio ?? 1,
-    length: line?.length ?? info.length,
+    length: own?.length ?? line?.length ?? info.length,
   };
 }

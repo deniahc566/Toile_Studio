@@ -18,7 +18,7 @@ use crate::command::Command;
 use crate::error::CommandError;
 use crate::geometry::{Path, Point};
 use crate::id::{InternalLineId, PointId};
-use crate::piece::Piece;
+use crate::piece::{Piece, PieceGeometry};
 use crate::project::Project;
 
 /// The smallest and largest ratio of an elastic's length to its edge's.
@@ -38,7 +38,7 @@ pub struct ElasticSnapshot {
     pub line: Option<InternalLineId>,
     /// The elastic's length as a share of the edge's.
     pub ratio: f64,
-    /// The length of the edge on the drawn piece, mm.
+    /// The length of the edge on the full piece, mm (a piece on a fold: both halves).
     pub length: f64,
 }
 
@@ -68,7 +68,14 @@ const BAND_TOLERANCE: f64 = 0.2;
 impl Piece {
     /// The elastics of the full piece, in the pattern plane.
     pub fn elastic_bands(&self) -> Vec<ElasticBand> {
-        let geometry = self.geometry();
+        self.keyed_bands(&self.geometry())
+            .into_iter()
+            .map(|(_, band)| band)
+            .collect()
+    }
+
+    /// The bands of `geometry`, each with the edge or line it is on.
+    fn keyed_bands(&self, geometry: &PieceGeometry) -> Vec<(ElasticKey, ElasticBand)> {
         let flat = |path: &Path| {
             let mut points = Vec::new();
             path.flatten(BAND_TOLERANCE, |p| points.push(p));
@@ -85,23 +92,28 @@ impl Piece {
                     segments: vec![segment],
                     closed: false,
                 };
-                Some(ElasticBand {
+                let band = ElasticBand {
                     path: flat(&path),
                     ratio,
                     edge: true,
-                })
+                };
+                Some(((Some(full.segment), None), band))
             });
         let lines = geometry.internal_lines.iter().filter_map(|full| {
             let ratio = self.internal_line(full.line)?.elastic()?;
-            Some(ElasticBand {
+            let band = ElasticBand {
                 path: flat(&full.path),
                 ratio,
                 edge: false,
-            })
+            };
+            Some(((None, Some(full.line)), band))
         });
         edges.chain(lines).collect()
     }
 }
+
+/// An outline segment (by its start point) or an internal line.
+type ElasticKey = (Option<PointId>, Option<InternalLineId>);
 
 /// One edge or line of the drawn piece with an elastic.
 pub(crate) struct ElasticRun {
@@ -122,26 +134,8 @@ impl Piece {
         {
             return Vec::new();
         }
-        let geometry = self.geometry();
-        // The full piece's bands come in the order of its segments and lines.
-        let bands = self.elastic_bands();
-        let keys = geometry
-            .segments
-            .iter()
-            .filter(|full| self.allowance().elastic(full.segment).is_some())
-            .map(|full| (Some(full.segment), None))
-            .chain(
-                geometry
-                    .internal_lines
-                    .iter()
-                    .filter(|full| {
-                        self.internal_line(full.line)
-                            .is_some_and(|l| l.elastic().is_some())
-                    })
-                    .map(|full| (None, Some(full.line))),
-            );
         let mut runs: Vec<ElasticRun> = Vec::new();
-        for ((segment, line), band) in keys.zip(bands) {
+        for ((segment, line), band) in self.keyed_bands(&self.geometry()) {
             match runs
                 .iter_mut()
                 .find(|r| r.segment == segment && r.line == line)
@@ -166,18 +160,11 @@ pub(crate) fn elastic_snapshots(piece: &Piece) -> Vec<ElasticSnapshot> {
     piece
         .elastic_runs()
         .into_iter()
-        .map(|run| {
-            let drawn = ElasticBand {
-                path: run.drawn,
-                ratio: run.ratio,
-                edge: run.segment.is_some(),
-            };
-            ElasticSnapshot {
-                segment: run.segment,
-                line: run.line,
-                ratio: run.ratio,
-                length: drawn.length(),
-            }
+        .map(|run| ElasticSnapshot {
+            segment: run.segment,
+            line: run.line,
+            ratio: run.ratio,
+            length: run.length,
         })
         .collect()
 }
@@ -368,10 +355,105 @@ mod tests {
                 .all(|b| b.edge && (b.length() - 200.0).abs() < 1.0e-6)
         );
         assert_eq!(elastics(&mut engine).len(), 1);
+        // The elastic to cut spans both halves.
+        assert!((elastics(&mut engine)[0].length - 400.0).abs() < 1.0e-6);
         // The fold is inside the cloth: no elastic on it.
         assert_eq!(
             engine.apply(set(&[points[3]], &[], Some(0.9))),
             Err(CommandError::ElasticOnFold)
         );
+    }
+
+    /// No leg of a dart has an elastic: it is sewn shut, not held.
+    fn legs_are_free(engine: &Engine) {
+        for piece in &engine.project.as_ref().unwrap().pieces {
+            for dart in piece.darts() {
+                let [first, apex, _] = dart.points();
+                for leg in [first, apex] {
+                    assert_eq!(piece.allowance().elastic(leg), None, "leg at {leg:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_dart_on_an_elastic_edge_leaves_the_elastic_off_its_legs() {
+        let (mut engine, points, _) = engine();
+        engine.apply(set(&[points[0]], &[], Some(0.8))).unwrap();
+        engine
+            .apply(Command::AddDart {
+                segment: points[0],
+                position: 100.0,
+                width: 30.0,
+                length: 80.0,
+                angle: 0.0,
+            })
+            .unwrap();
+        legs_are_free(&engine);
+        assert_eq!(elastics(&mut engine).len(), 2);
+        // Deleted: the edge is one again, with its elastic. Undo brings the dart back.
+        let dart = engine.project.as_ref().unwrap().pieces[0].darts()[0].id();
+        engine
+            .apply(Command::DeleteDartsAndPleats {
+                darts: vec![dart],
+                pleats: Vec::new(),
+            })
+            .unwrap();
+        assert_eq!(elastics(&mut engine).len(), 1);
+        engine.apply(Command::Undo).unwrap();
+        // Moved to another edge that has an elastic: the old edge keeps it, the new legs have none.
+        engine.apply(set(&[points[2]], &[], Some(0.9))).unwrap();
+        let piece = &engine.project.as_ref().unwrap().pieces[0];
+        let (id, dart) = (piece.id(), piece.darts()[0].id());
+        engine
+            .apply(Command::MoveDart {
+                piece: id,
+                dart,
+                at: 0.6,
+                share: 1.0,
+            })
+            .unwrap();
+        legs_are_free(&engine);
+        assert!(!elastics(&mut engine).is_empty());
+    }
+
+    #[test]
+    fn the_flat_dart_of_a_princess_seam_keeps_the_elastic_on_the_edge_alone() {
+        let (mut engine, points, _) = engine();
+        engine.apply(set(&[points[0]], &[], Some(0.8))).unwrap();
+        let mut ids = engine.ids.clone();
+        let project = engine.project.as_mut().unwrap();
+        let piece = Arc::make_mut(&mut project.pieces[0]);
+        piece
+            .flat_dart(points[0], p(100.0, 100.0), &mut ids)
+            .unwrap();
+        legs_are_free(&engine);
+        assert_eq!(project_elastics(&engine), 1);
+    }
+
+    fn project_elastics(engine: &Engine) -> usize {
+        engine.project.as_ref().unwrap().pieces[0]
+            .allowance()
+            .elastics()
+            .count()
+    }
+
+    #[test]
+    fn two_parts_of_an_edge_with_other_elastics_do_not_become_one() {
+        let (mut engine, points, _) = engine();
+        engine.apply(set(&[points[0]], &[], Some(0.7))).unwrap();
+        engine
+            .apply(Command::InsertPoint {
+                segment: points[0],
+                t: 0.5,
+            })
+            .unwrap();
+        let project = engine.project.as_mut().unwrap();
+        let piece = Arc::make_mut(&mut project.pieces[0]);
+        let middle = piece.outline()[1].start;
+        let mut same = piece.clone();
+        assert!(same.unsplit(middle, None));
+        piece.set_segment_elastic(middle, Some(0.9));
+        assert!(!piece.unsplit(middle, None));
     }
 }

@@ -837,7 +837,7 @@ export const en = {
   'allowance.title': 'Seam allowance',
   'elastic.title': 'Elastic',
   'elastic.label': 'Elastic, share of the edge length',
-  'elastic.cut': 'Cut the elastic {length} mm long.',
+  'elastic.cut': 'Cut the elastic {length} mm long for each piece.',
   'elastic.none': 'No elastic. Below 100 %, the elastic is shorter than the edge and gathers it.',
   'allowance.segmentLabel': 'Segment seam allowance',
   'allowance.own': 'This segment\'s own value.',
