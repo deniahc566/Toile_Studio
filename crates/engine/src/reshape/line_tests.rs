@@ -289,3 +289,43 @@ fn a_join_keeps_a_seam_onto_a_line_whose_halves_become_one() {
         );
     }
 }
+
+#[test]
+fn a_moved_dart_and_a_slash_beside_a_sewn_line_keep_its_seam() {
+    let (mut engine, id) = front();
+    let segment = start(&engine, id, 1);
+    engine
+        .apply(Command::AddDart {
+            segment,
+            position: 150.0,
+            width: 30.0,
+            length: 80.0,
+            angle: 0.0,
+        })
+        .unwrap();
+    pocket(&mut engine, id, 30.0, 250.0);
+    let dart = engine.piece(id).unwrap().darts()[0].id();
+    let at = engine.piece(id).unwrap().outline_distance(p(100.0, 0.0));
+    engine
+        .apply(Command::MoveDart {
+            piece: id,
+            dart,
+            at,
+            share: 1.0,
+        })
+        .unwrap();
+    whole(&engine);
+    engine
+        .apply(Command::SlashSpread {
+            piece: id,
+            lines: vec![p(170.0, 400.0), p(170.0, 0.0)],
+            count: 0,
+            across: false,
+            flip: false,
+            amounts: vec![20.0],
+            parallel: true,
+            smooth: false,
+        })
+        .unwrap();
+    whole(&engine);
+}
