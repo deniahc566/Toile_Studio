@@ -1040,11 +1040,12 @@ In Advanced, a line inside a piece has a **Fold angle** (0 to 180°; 0 is flat) 
 The A-line skirt takes **box pleats** from the Details list: 2 a quarter, pressed from the waist seam to the hem. The depth is the one option (2 to 3 cm). The list has them for a waist with a zip only, and not together with patch pockets (the cloth did not come to rest) or a hem ruffle (torn under the folds); side slits and inseam pockets go with them.
 
 - **Pattern:** a pleat has its fold lines and a `pressed` flag (file version 25). The fold and inner fold lines go across the piece to the hem.
-- **Mesh:** columns along these lines, about 1 cm across (`toile_mesher`, only for these lines).
+- **Mesh:** columns along these lines, one mesh edge across (`toile_mesher`, only for these lines).
 - **Drape:** the pieces start folded along the lines; the creases hold (0.7 N) and contacts keep the layers in order.
-- **Drawing:** the solver holds the layers only at vertices, so each vertex is drawn 3 mm farther out for each layer under it (`ClothSetup::lifts`; the GPU adds them in a kernel of its own, the CPU cloth and glTF on the CPU). On the outline a layer that ends within 5 mm counts, so the turned-under layer does not show at the hem. Read-backs of the cloth stay the solver's.
+- **Drawing:** the solver holds the layers only at vertices, so each vertex is drawn 3 mm farther out for each layer under it (`ClothSetup::lifts`; the GPU adds them in a kernel of its own, the CPU cloth and glTF on the CPU). On the outline a layer that ends within 5 mm counts, so the turned-under layer does not show at the hem. A lift turns with its vertex, so a skirt dragged round keeps its layers outward. Read-backs of the cloth stay the solver's.
+- **Depth at a fold:** the 3D view has no shadow maps, so a soft dark band (7 mm to each side, darker on dark cloth) runs down the pattern where each visible fold lands on the layer beneath (`Surface::shades`, one more draw by the topstitch shader). Final pictures have their shadow maps instead; there, cloth with pressed pleats also gets the light that the cloth beside it throws back, or the slots between the layers come out black. Their hem lip is left off the layers that lie under.
 - **Flats and tech pack:** the pleats are closed (the skirt is drawn as wide as it is sewn) and each fold is a line from the waist to the hem.
-- **Fabrics:** poplin, khaki twill, denim and polyester crepe rest clean in S to XL. **Silk satin does not hold:** the waistband folds down at the front under the weight of the pleats (the plain satin skirt is fine).
+- **Fabrics:** poplin, khaki twill, denim and polyester crepe rest clean in S to XL. **Silk satin and cotton jersey do not hold:** the waistband folds down under the weight of the pleats (the plain skirts are fine). The list says so at the choice.
 - **Not offered:** knife pleats (a slit and a dent at the center front); depths under 2 cm (slits at the sides).
 - **The Pleat tool** in Advanced is as it was: its pleats are folded at the top only. A pressed pleat's lines must cross their whole piece, which a pleat on any edge of any piece does not promise.
 
