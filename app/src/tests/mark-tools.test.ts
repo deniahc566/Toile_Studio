@@ -127,6 +127,9 @@ class FakeHost implements ToolHost, MarkHost {
     if (this.accept) this.marks.push(command);
     return this.accept;
   }
+  cut(command: Command) {
+    return this.addMark(command);
+  }
   liveEdit(command: Command) {
     this.edits.push(command.type === 'setGrainline' ? `grain ${command.placement?.length}` : command.type);
     return true;

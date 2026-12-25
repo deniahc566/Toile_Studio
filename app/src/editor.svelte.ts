@@ -466,9 +466,13 @@ export class Editor implements EditHost, MarkHost, DartHost {
 
   // ---- Internal lines, notches and grainline (ticket 08) ----
 
-  /** Sends addInternalLine or addNotch (one undo step) and selects the piece; cutPiece selects both parts. False if the engine refused it. */
+  /** The Cut tool's cutPiece (v2 ticket 28): selects both parts. False if the engine refused it. */
+  cut(command: Command, later?: () => void): boolean {
+    return command.type === 'cutPiece' && this.#reshape(command, [command.piece], later);
+  }
+
+  /** Sends addInternalLine or addNotch (one undo step) and selects the piece. False if the engine refused it. */
   addMark(command: Command, later?: () => void): boolean {
-    if (command.type === 'cutPiece') return this.#reshape(command, [command.piece], later);
     const select = () => {
       const piece =
         command.type === 'addInternalLine' ? command.piece : command.type === 'addNotch' ? this.segment(command.segment)?.piece : undefined;

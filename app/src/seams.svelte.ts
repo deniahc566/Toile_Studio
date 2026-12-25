@@ -100,12 +100,11 @@ export class Seams implements SewHost {
  * designs too: another design on screen has other seams, and a template makes its own seams again
  * (a T-shirt without sleeves).
  */
-export function removedSeamsMessage(command: Command, before: Snapshot | null, after: Snapshot | null): string | null {
+export function removedSeamsMessage(command: Command, before: Snapshot | null, after: Snapshot | null, lost = 0): string | null {
   if (['undo', 'redo', 'newProject', 'deleteSeams', 'addSeam', 'flipSeam', 'setDetailOption'].includes(command.type) || command.type.includes('Design')) return null;
   const now = new Set((after?.project?.seams ?? []).map((seam) => seam.id));
-  // A join takes its own seam away (v2 ticket 28): only others are news.
-  const joined = command.type === 'joinSeam' ? command.seam : null;
-  const removed = (before?.project?.seams ?? []).filter((seam) => seam.id !== joined && !now.has(seam.id)).length;
+  // A join makes seams one again, so only the engine knows which of those that went are lost.
+  const removed = command.type === 'joinSeam' ? lost : (before?.project?.seams ?? []).filter((seam) => !now.has(seam.id)).length;
   if (removed === 0) return null;
   return t('seams.removed', { count: removed });
 }

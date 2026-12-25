@@ -30,6 +30,7 @@ export interface EngineCore {
   detaches?(command: Command): boolean;
   /** dispatch for a command that the user said yes to: the design leaves its template in the same undo step. */
   dispatchOffTemplate?(command: Command): Snapshot;
+  lostSeams?(): number;
 }
 
 export type EngineStatus = 'loading' | 'ready' | 'failed';
@@ -80,6 +81,11 @@ export class EngineStore {
     return this.detach.send(command, true);
   }
 
+  /** How many seams the last command, a join, could not keep (v2 ticket 28). */
+  lostSeams(): number {
+    return this.#core?.lostSeams?.() ?? 0;
+  }
+
   #detaches(command: Command): boolean {
     try {
       return this.#core?.detaches?.(command) ?? false;
@@ -97,7 +103,7 @@ export class EngineStore {
       const off = confirmed ? this.#core.dispatchOffTemplate?.bind(this.#core) : undefined;
       this.snapshot = off ? off(command) : this.#core.dispatch(command);
       // A delete can remove seams with their points or pieces: say so (seams.svelte.ts).
-      const removed = removedSeamsMessage(command, before, this.snapshot);
+      const removed = removedSeamsMessage(command, before, this.snapshot, this.lostSeams());
       if (removed) toast(removed);
       const fold = removedFoldsMessage(command, before, this.snapshot);
       if (fold) toast(fold);

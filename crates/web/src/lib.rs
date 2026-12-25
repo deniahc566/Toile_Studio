@@ -706,6 +706,12 @@ impl Engine {
 
 #[wasm_bindgen]
 impl Engine {
+    /// How many seams the last command, a join, could not keep (v2 ticket 28).
+    #[wasm_bindgen(js_name = lostSeams)]
+    pub fn lost_seams(&self) -> usize {
+        self.core.borrow().lost_seams()
+    }
+
     /// The file of an image of the project (v2 ticket 11), as it is (PNG or JPEG), or `undefined`.
     #[wasm_bindgen(js_name = imageBytes)]
     pub fn image_bytes(&self, id: f64) -> Option<Vec<u8>> {

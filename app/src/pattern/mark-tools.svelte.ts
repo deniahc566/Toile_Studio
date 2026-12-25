@@ -49,6 +49,8 @@ export interface MarkHost {
    * why) or if it waits for an answer (v2 ticket 15): `later` runs when it is added after a yes.
    */
   addMark(command: Command, later?: () => void): boolean;
+  /** Sends the Cut tool's cutPiece (v2 ticket 28); as addMark. */
+  cut(command: Command, later?: () => void): boolean;
   /** Sends one command of a drag: the engine changes now, and a refused command shows no message. */
   liveEdit(command: Command): boolean;
   /** Says why a click did nothing (a key of the catalogs). */
@@ -117,7 +119,7 @@ export class MarkTools {
       canvas.lineClear();
       this.#update();
     };
-    const added = this.#host.addMark(command, clear);
+    const added = command.type === 'cutPiece' ? this.#host.cut(command, clear) : this.#host.addMark(command, clear);
     if (added) canvas.lineClear();
     this.#update();
     return added;
