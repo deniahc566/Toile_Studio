@@ -533,3 +533,56 @@ fn two_segments_of_one_darted_edge_are_one_edge() {
     let sum = |id| lengths(&engine, id).iter().sum::<f64>();
     assert!((sum(one) - sum(both)).abs() < 0.1);
 }
+
+/// A 200 × 300 rectangle with a dart near the left end of its top edge.
+fn darted_rectangle() -> (Engine, [PointId; 4]) {
+    let mut engine = new_engine();
+    let corners = [p(0.0, 0.0), p(200.0, 0.0), p(200.0, 300.0), p(0.0, 300.0)];
+    let id = add(&mut engine, &corners);
+    let at: Vec<PointId> = (engine.piece(id).unwrap().outline().iter())
+        .map(|s| s.start)
+        .collect();
+    engine
+        .apply(Command::AddDart {
+            segment: at[0],
+            position: 50.0,
+            width: 30.0,
+            length: 90.0,
+            angle: 0.0,
+        })
+        .unwrap();
+    (engine, [at[0], at[1], at[2], at[3]])
+}
+
+/// The segments of the piece that are square to the grain's lengthwise direction, or along it.
+fn upright(engine: &Engine, id: PieceId) -> usize {
+    (engine.piece(id).unwrap().segments())
+        .filter(|(_, from, s)| (s.end().x - from.x).abs() < 0.01 && s.length(*from) > 50.0)
+        .count()
+}
+
+#[test]
+fn a_closed_dart_turns_the_half_without_the_fold_or_the_grain() {
+    let (mut engine, at) = darted_rectangle();
+    let name = |engine: &Engine| engine.pieces().next().unwrap().name().to_owned();
+    let source = name(&engine);
+    // No fold: the wide half has the grain and stays; the narrow one turns.
+    let part = |engine: &Engine, id: PointId| TracePart {
+        piece: piece(engine, &source).id(),
+        edge: Some(id),
+        line: None,
+        offset: 0.0,
+    };
+    let parts = [part(&engine, at[0]), part(&engine, at[1])];
+    let band = trace(&mut engine, &parts[..1], 60.0, false).unwrap();
+    assert!(upright(&engine, band) >= 1, "{:?}", engine.piece(band).unwrap().path());
+    let both = trace(&mut engine, &parts, 0.0, false).unwrap();
+    assert!(upright(&engine, both) >= 1, "{:?}", engine.piece(both).unwrap().path());
+    // The fold on the side that the run ends on.
+    engine.apply(Command::SetFold { segment: at[1] }).unwrap();
+    let top = part(&engine, at[0]);
+    let folded = trace(&mut engine, &[top], 60.0, false).unwrap();
+    let new = engine.piece(folded).unwrap();
+    let (from, fold) = new.segment(new.fold().expect("on the fold")).unwrap();
+    assert!((fold.end().x - from.x).abs() < 0.01, "{:?}", new.path());
+}

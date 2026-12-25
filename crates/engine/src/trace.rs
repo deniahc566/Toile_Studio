@@ -580,6 +580,25 @@ impl Sheet {
         };
         let middle = a.lerp(b, 0.5);
         let apex = dart.then(|| end(run[1])).flatten();
+        // The half with the fold stays where it is, or else the half with the grain: the other
+        // one turns, so the grain of the new piece stays right.
+        let keep = (piece.fold())
+            .and_then(|fold| {
+                let arc = self.outline.iter().find(|a| a.tag.is_some_and(|t| t.src == fold))?;
+                Some(arc.at(0.5))
+            })
+            .unwrap_or_else(|| {
+                (piece.grainline().placement()).map_or_else(|| piece.center(), |g| g.center)
+            });
+        let across = match apex {
+            Some(apex) => sub(apex, middle),
+            None => Point::new(a.y - b.y, b.x - a.x),
+        };
+        let (a, b) = if cross(across, sub(keep, middle)) * cross(across, sub(b, middle)) > 0.0 {
+            (b, a)
+        } else {
+            (a, b)
+        };
         let inside: Vec<PointId> = run[..run.len() - 1].to_vec();
         self.outline
             .retain(|arc| arc.tag.is_none_or(|t| !inside.contains(&t.src)));
@@ -609,10 +628,12 @@ impl Sheet {
                 let at = |i: i32| f64::from(i) / 32.0;
                 for i in 0..32 {
                     let (mut lo, mut hi) = (at(i), at(i + 1));
-                    if beyond(arc.at(lo)) * beyond(arc.at(hi)) < 0.0 {
+                    // A crossing at a sample itself (beyond: 0 there) counts too.
+                    let turned = |t: f64| beyond(arc.at(t)) > 0.0;
+                    if turned(lo) != turned(hi) {
                         for _ in 0..30 {
                             let mid = 0.5 * (lo + hi);
-                            if beyond(arc.at(lo)) * beyond(arc.at(mid)) <= 0.0 {
+                            if turned(lo) != turned(mid) {
                                 hi = mid;
                             } else {
                                 lo = mid;
