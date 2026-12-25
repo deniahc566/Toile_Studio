@@ -755,21 +755,25 @@ impl Project {
     /// Where one side is on an inner line of a placed piece and the other piece is not placed:
     /// the other one goes on the avatar, just outside, where it is sewn (v2 ticket 26).
     pub(crate) fn place_over(&mut self, a: EdgeSpan, b: EdgeSpan) {
-        let Some((line, edge)) = self.line_and_edge(&a, &b) else {
+        let Some((id, piece)) = self.placed_over(a, b) else {
             return;
         };
-        let (Some(host), Some(upper)) = (self.piece(line.piece), self.piece(edge.piece)) else {
-            return;
-        };
-        if upper.placement().is_some() || host.id() == upper.id() {
-            return;
+        if self.piece(id).is_some_and(|p| p.placement().is_none())
+            && let Some(index) = self.position(|p| p.id() == id)
+        {
+            self.pieces[index] = std::sync::Arc::new(piece);
         }
-        let Some(mut place) = host.placement().cloned() else {
-            return;
-        };
-        let (Some(there), Some(here)) = (host.edge(&line), upper.edge(&edge)) else {
-            return;
-        };
+    }
+
+    /// The piece that the seam lays on another one, as [`Project::place_over`] places it.
+    pub(crate) fn placed_over(&self, a: EdgeSpan, b: EdgeSpan) -> Option<(PieceId, Piece)> {
+        let (line, edge) = self.line_and_edge(&a, &b)?;
+        let (host, upper) = (self.piece(line.piece)?, self.piece(edge.piece)?);
+        if host.id() == upper.id() {
+            return None;
+        }
+        let mut place = host.placement()?.clone();
+        let (there, here) = (host.edge(&line)?, upper.edge(&edge)?);
         place.offset += crate::placement::OVER_MM;
         // Where the middle of the upper piece lies on the host.
         let shift = |p: Point, q: Point| Point::new(p.x - q.x, p.y - q.y);
@@ -779,12 +783,10 @@ impl Project {
         );
         let center = host.center();
         let at = Point::new(upper.center().x + moved.x, upper.center().y + moved.y);
-        let id = upper.id();
-        if let Some(index) = self.position(|p| p.id() == id) {
-            let piece = std::sync::Arc::make_mut(&mut self.pieces[index]);
-            piece.set_placement(Some(place));
-            crate::reshape::keep_place(piece, center, at);
-        }
+        let mut piece = upper.clone();
+        piece.set_placement(Some(place));
+        crate::reshape::keep_place(&mut piece, center, at);
+        Some((upper.id(), piece))
     }
 
     /// The piece of a span and the outline indices of its segments (the real segments, also for

@@ -1142,3 +1142,47 @@ fn a_drawn_pocket_line_keeps_the_shape_of_the_pocket_in_every_size() {
     assert!((width(2) - 90.0).abs() < 1e-6, "{}", width(2));
     assert!((width(0) - 70.0).abs() < 1e-6, "{}", width(0));
 }
+
+/// v2 ticket 26: the place that the seam gave a pocket follows the template at another size.
+#[test]
+fn a_pocket_is_placed_anew_at_another_size() {
+    let pocket = |engine: &Engine| {
+        let piece = engine
+            .pieces()
+            .find(|p| p.name().to_lowercase().contains("pocket"))
+            .unwrap();
+        piece.placement().unwrap().clone()
+    };
+    let with_pocket = |size: &str| {
+        let mut engine = new_engine();
+        let design = add_design(&mut engine, "a-line-skirt", size);
+        engine
+            .apply(Command::SetDesignDetail {
+                design,
+                attach: "pocket".into(),
+                detail: Some("pocket-patch-skirt".into()),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+        (engine, design)
+    };
+    let (mut engine, design) = with_pocket("S");
+    let small = pocket(&engine);
+    engine
+        .apply(Command::SetDesignSize {
+            design,
+            size: DesignSize::Chart {
+                chart: "vn-women".into(),
+                size: "XL".into(),
+            },
+        })
+        .unwrap();
+    let (fresh, _) = with_pocket("XL");
+    assert_ne!(pocket(&fresh).shift, small.shift);
+    let now = pocket(&engine);
+    assert!(
+        now.shift.distance(pocket(&fresh).shift) < 1e-6,
+        "{now:?} {:?}",
+        pocket(&fresh)
+    );
+}

@@ -583,6 +583,17 @@ impl Project {
             .flat_map(|drafted| &drafted.pieces)
             .map(|p| (p.key.clone(), p.placement.clone()))
             .collect();
+        // A piece that lies on another one (v2 ticket 26) and is where its seam put it was not
+        // moved by the user either.
+        let laid: Vec<PieceId> = (self.seams.iter())
+            .filter(|s| old_seam_ids.contains(&s.id))
+            .filter_map(|s| self.placed_over(s.a, s.b))
+            .filter(|(id, put)| {
+                let now = self.piece(*id).and_then(|p| p.placement());
+                same_placement(put.placement(), now)
+            })
+            .map(|(id, _)| id)
+            .collect();
         // The user's trims on the old pieces, by the template names of their points (the new
         // pieces have new point IDs).
         let named = self.named_places(&old_pieces, before.as_ref());
@@ -604,9 +615,10 @@ impl Project {
                 .map_err(|_| template_failed(&format!("pieces.{}", drafted_piece.piece)))?;
             match old {
                 Some(old) => {
-                    let untouched = defaults
-                        .get(&drafted_piece.key)
-                        .is_some_and(|d| same_placement(d.as_ref(), old.placement()));
+                    let untouched = laid.contains(&old.id())
+                        || defaults
+                            .get(&drafted_piece.key)
+                            .is_some_and(|d| same_placement(d.as_ref(), old.placement()));
                     if !untouched {
                         piece.set_placement(old.placement().cloned());
                     }
