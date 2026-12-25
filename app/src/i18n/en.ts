@@ -136,6 +136,7 @@ export const en = {
   'error.traceNumbers': 'Use a width from 0 to 1000 mm and a distance from -500 to 500 mm.',
   'error.traceTight': 'The line turns more tightly than this distance. Use a smaller distance.',
   'error.traceNotSewn': 'These pieces are not sewn together. Sew them first, or trace them one at a time.',
+  'error.traceLineShort': 'Inner line {line} stops {gap} mm short of the edge. Draw it longer.',
   'error.traceDoesNotLie': 'The sewn edges differ by {difference} mm, so the pieces cannot lie together. Trace them one at a time.',
   'error.traceOverlaps': 'The two pieces lie on each other along their seam. Trace them one at a time.',
   'error.traceEmpty': 'These lines enclose no area. Choose one more line.',

@@ -137,6 +137,7 @@ export const vi: Record<MessageKey, string> = {
   'error.traceNumbers': 'Nhập bản rộng từ 0 đến 1000 mm và khoảng dời từ -500 đến 500 mm.',
   'error.traceTight': 'Đường này cong gắt hơn khoảng cách đã nhập. Giảm khoảng cách.',
   'error.traceNotSewn': 'Các chi tiết này chưa may với nhau. May trước, hoặc can từng chi tiết.',
+  'error.traceLineShort': 'Đường nội vi {line} còn cách cạnh {gap} mm. Vẽ đường dài thêm.',
   'error.traceDoesNotLie': 'Hai cạnh may lệch nhau {difference} mm nên không ghép sát. Can từng chi tiết.',
   'error.traceOverlaps': 'Hai chi tiết nằm chồng lên nhau theo đường may. Can từng chi tiết.',
   'error.traceEmpty': 'Các đường này không khép thành hình. Chọn thêm một đường.',

@@ -584,7 +584,10 @@ impl Sheet {
         // one turns, so the grain of the new piece stays right.
         let keep = (piece.fold())
             .and_then(|fold| {
-                let arc = self.outline.iter().find(|a| a.tag.is_some_and(|t| t.src == fold))?;
+                let arc = self
+                    .outline
+                    .iter()
+                    .find(|a| a.tag.is_some_and(|t| t.src == fold))?;
                 Some(arc.at(0.5))
             })
             .unwrap_or_else(|| {
@@ -899,7 +902,8 @@ impl Project {
         let parts = once.as_slice();
         // A dart or pleat of a chosen edge that the new piece does not reach stays open in the
         // second go: closing it would only turn the piece away from its grain.
-        let (mut sheets, mut loop_) = self.outline_of(parts, width, &[])?;
+        let named = |error: CommandError| self.short_line(parts).unwrap_or(error);
+        let (mut sheets, mut loop_) = self.outline_of(parts, width, &[]).map_err(named)?;
         let unreached = self.unreached(&sheets, &loop_)?;
         if !unreached.is_empty() {
             (sheets, loop_) = self.outline_of(parts, width, &unreached)?;
@@ -910,8 +914,25 @@ impl Project {
             sources: sheets.iter().map(|s| s.piece).collect(),
             mirrored: sheets.iter().map(|s| s.mirrored).collect(),
         };
-        self.settle_shape(&mut shape, &sheets[0])?;
+        self.settle_shape(&mut shape, &sheets[0]).map_err(named)?;
         Ok(shape)
+    }
+
+    /// The likely reason of a failed trace: a chosen inner line that does not reach the edge.
+    fn short_line(&self, parts: &[TracePart]) -> Option<CommandError> {
+        parts.iter().find_map(|part| {
+            let piece = self.piece(part.piece)?;
+            let id = part.line.filter(|_| part.offset == 0.0)?;
+            let at = piece.internal_lines().iter().position(|l| l.id() == id)?;
+            let path = piece.line_path(&piece.internal_lines()[at]);
+            let outline = piece.path();
+            [path.start, path.segments.last()?.end()]
+                .into_iter()
+                .map(|end| outline.distance_to(end, 0.1))
+                .filter(|gap| (SHORT + TOUCH..100.0).contains(gap))
+                .min_by(f64::total_cmp)
+                .map(|gap| CommandError::TraceLineShort { line: at + 1, gap })
+        })
     }
 
     /// The part with its edge named by the edge's first segment.

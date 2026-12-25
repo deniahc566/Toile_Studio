@@ -575,9 +575,17 @@ fn a_closed_dart_turns_the_half_without_the_fold_or_the_grain() {
     };
     let parts = [part(&engine, at[0]), part(&engine, at[1])];
     let band = trace(&mut engine, &parts[..1], 60.0, false).unwrap();
-    assert!(upright(&engine, band) >= 1, "{:?}", engine.piece(band).unwrap().path());
+    assert!(
+        upright(&engine, band) >= 1,
+        "{:?}",
+        engine.piece(band).unwrap().path()
+    );
     let both = trace(&mut engine, &parts, 0.0, false).unwrap();
-    assert!(upright(&engine, both) >= 1, "{:?}", engine.piece(both).unwrap().path());
+    assert!(
+        upright(&engine, both) >= 1,
+        "{:?}",
+        engine.piece(both).unwrap().path()
+    );
     // The fold on the side that the run ends on.
     engine.apply(Command::SetFold { segment: at[1] }).unwrap();
     let top = part(&engine, at[0]);
@@ -594,7 +602,10 @@ fn no_point_is_made_in_a_dart_leg_of_a_source() {
     let (mut ids, project) = (engine.ids.clone(), engine.project.as_mut().unwrap());
     // Half way down the first leg: a file with a point there does not open again.
     let result = project.points_at(id, (at[0], 0.5), (at[1], 0.0), &mut ids);
-    assert!(result.is_ok(), "the top edge beside the dart takes a point: {result:?}");
+    assert!(
+        result.is_ok(),
+        "the top edge beside the dart takes a point: {result:?}"
+    );
     let leg = project.piece(id).unwrap().darts()[0].start();
     let result = project.points_at(id, (leg, 0.5), (at[1], 0.0), &mut ids);
     assert!(result.is_err(), "{result:?}");
@@ -658,4 +669,31 @@ fn a_moved_line_stops_at_the_first_line_that_it_meets() {
         (b.width() - 110.0).abs() < 0.1 && (b.height() - 70.0).abs() < 0.1,
         "{b:?}"
     );
+}
+
+#[test]
+fn a_line_that_stops_short_is_named_with_its_gap() {
+    let mut engine = template("a-line-skirt");
+    let id = piece(&engine, "skirtFront").id();
+    let points = vec![
+        p(425.0, 5.0),
+        p(425.0, 140.0),
+        p(465.0, 180.0),
+        p(515.0, 182.0),
+    ];
+    engine
+        .apply(Command::AddInternalLine { piece: id, points })
+        .unwrap();
+    let line = TracePart {
+        piece: id,
+        edge: None,
+        line: Some(engine.piece(id).unwrap().internal_lines()[0].id()),
+        offset: 0.0,
+    };
+    let parts = [line, nth(&engine, "skirtFront", 0)];
+    let error = trace(&mut engine, &parts, 0.0, false).unwrap_err();
+    let CommandError::TraceLineShort { line, gap } = error else {
+        panic!("{error:?}");
+    };
+    assert!(line == 1 && (8.0..20.0).contains(&gap), "{line} {gap}");
 }

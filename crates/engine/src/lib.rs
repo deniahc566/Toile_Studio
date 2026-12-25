@@ -1491,6 +1491,7 @@ mod tests {
             CommandError::Trace("error.roundCorner"),
             CommandError::Trace("error.roundTooLarge"),
             CommandError::TraceDoesNotLie(7.0),
+            CommandError::TraceLineShort { line: 1, gap: 12.0 },
         ];
         // Each error key once, and the measurement error with its own keys.
         assert_eq!(errors.len(), error::KEYS.len() + 1);
