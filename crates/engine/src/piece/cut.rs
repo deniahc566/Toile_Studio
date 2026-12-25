@@ -22,6 +22,129 @@ const ON_EDGE: f64 = super::ON_OUTLINE_TOLERANCE;
 /// An inner line this near the cut line lies along it, mm.
 const ALONG: f64 = 0.1;
 
+/// Two halves of a line drawn over a fold that are no farther apart than this are one symmetric
+/// line, mm.
+const SAME_HALVES: f64 = 5.0;
+/// A cut that meets the fold within this angle of square is made square, so that the unfolded
+/// piece has no corner, degrees.
+const SQUARE_SNAP: f64 = 10.0;
+/// Within this angle of square the fold shows no corner, degrees.
+const NO_CORNER: f64 = 0.5;
+
+/// What a line drawn on a piece on the fold cuts ([`Piece::folded_cut`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FoldedCut {
+    /// The line on the piece's own half. The fold gives the other half its image.
+    pub points: Vec<Point>,
+    /// The line crosses the fold and its two halves are not mirror images: the half with the
+    /// first point is cut on both sides.
+    pub uneven: bool,
+    /// The line meets the fold at a slant: the unfolded piece has a corner there.
+    pub corner: bool,
+}
+
+impl Piece {
+    /// The line `drawn` anywhere on a piece on the fold, as the cut of its own half: a point on
+    /// the mirrored half counts as its image, and a line over the fold ends on the fold. A piece
+    /// without a fold keeps the line as it is.
+    pub fn folded_cut(&self, drawn: &[Point]) -> FoldedCut {
+        let mut cut = FoldedCut {
+            points: drawn.to_vec(),
+            uneven: false,
+            corner: false,
+        };
+        // Positive on the mirrored half.
+        let Some(mirror) = self.image_mirror() else {
+            return cut;
+        };
+        let class = |p: Point| {
+            let side = mirror.side(p);
+            if side.abs() <= VERTEX_SNAP {
+                0
+            } else if side > 0.0 {
+                1
+            } else {
+                -1
+            }
+        };
+        let foot = |p: Point| p.lerp(mirror.point(p), 0.5);
+        let Some(first_side) = drawn.iter().map(|&p| class(p)).find(|&c| c != 0) else {
+            return cut;
+        };
+
+        // The line up to where it goes over the fold, and the rest.
+        let mut first: Vec<Point> = Vec::new();
+        let mut rest: Vec<Point> = Vec::new();
+        let mut left_fold = false;
+        for (i, &point) in drawn.iter().enumerate() {
+            let side = class(point);
+            if side == -first_side {
+                // It crosses between two clicks.
+                let from = drawn[i - 1];
+                let (a, b) = (mirror.side(from).abs(), mirror.side(point).abs());
+                let at = foot(from.lerp(point, a / (a + b)));
+                first.push(at);
+                rest.push(at);
+                rest.extend_from_slice(&drawn[i..]);
+                break;
+            }
+            if side == 0 && left_fold && drawn[i..].iter().any(|&p| class(p) == -first_side) {
+                let at = foot(point);
+                first.push(at);
+                rest.push(at);
+                rest.extend_from_slice(&drawn[i + 1..]);
+                break;
+            }
+            left_fold |= side != 0;
+            first.push(point);
+        }
+
+        let image =
+            |line: &[Point]| -> Vec<Point> { line.iter().map(|&p| mirror.point(p)).collect() };
+        if !rest.is_empty() {
+            let other = image(&rest);
+            let apart = |a: &[Point], b: &[Point]| {
+                a.iter().any(|&p| distance_to_polyline(p, b) > SAME_HALVES)
+            };
+            cut.uneven = apart(&first, &other) || apart(&other, &first);
+        }
+        // The own half of a symmetric line; else the half with the first point.
+        cut.points = if first_side < 0 {
+            first
+        } else if rest.is_empty() || cut.uneven {
+            image(&first)
+        } else {
+            rest.reverse();
+            rest
+        };
+
+        let n = cut.points.len();
+        if n < 2 {
+            return cut;
+        }
+        for (end, next) in [(0, 1), (n - 1, n - 2)] {
+            let (at, from) = (cut.points[end], cut.points[next]);
+            if class(at) != 0 || class(from) == 0 {
+                continue;
+            }
+            let square = foot(from);
+            let along = square.distance(foot(at));
+            let slant = along.atan2(mirror.side(from).abs()).to_degrees();
+            if slant <= SQUARE_SNAP {
+                cut.points[end] = square;
+            } else {
+                cut.points[end] = foot(at);
+                cut.corner |= slant > NO_CORNER;
+            }
+        }
+        // A click right beside the place on the fold is that place.
+        if cut.points.len() > 2 && cut.points[n - 1].distance(cut.points[n - 2]) < VERTEX_SNAP {
+            cut.points.remove(n - 2);
+        }
+        cut
+    }
+}
+
 /// Points along a segment: parameter and position, about every 0.5 mm.
 pub(crate) fn samples(from: Point, segment: Segment) -> Vec<(f64, Point)> {
     let n = ((segment.length(from) / 0.5).ceil() as usize).clamp(8, 4000);

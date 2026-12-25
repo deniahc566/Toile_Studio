@@ -17,6 +17,7 @@ mod pleats;
 mod runs;
 
 pub use allowance::Allowance;
+pub use cut::FoldedCut;
 pub(crate) use cut::VERTEX_SNAP;
 pub use darts::{DART_ANGLE, DART_LENGTH, DART_WIDTH, Dart, DartShape, DartSize};
 pub use fold::{FullDart, FullLine, FullNotch, FullPleat, FullSegment, Mirror, PieceGeometry};

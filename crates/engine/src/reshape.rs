@@ -68,6 +68,13 @@ impl Project {
                 if points.len() < 2 || points.iter().any(|p| !p.is_finite()) {
                     return Err(CommandError::CutNotAcross);
                 }
+                // On a piece on the fold the line may be drawn over both halves.
+                let points = self.pieces[self.index_of(piece)?]
+                    .folded_cut(&points)
+                    .points;
+                if points.len() < 2 {
+                    return Err(CommandError::CutNotAcross);
+                }
                 let path = Path {
                     start: points[0],
                     segments: points[1..]

@@ -222,6 +222,23 @@ impl Piece {
         chord_in_polygon(&self.outline_polygon(), a, b)
     }
 
+    /// [`Piece::contains_or_on`] for the whole outline of a piece on the fold.
+    pub(crate) fn full_contains_or_on(&self, point: Point) -> bool {
+        point.is_finite() && inside_or_on(&self.full_polygon(), point)
+    }
+
+    /// [`Piece::chord_inside`] for the whole outline of a piece on the fold.
+    pub(crate) fn full_chord_inside(&self, a: Point, b: Point) -> bool {
+        chord_in_polygon(&self.full_polygon(), a, b)
+    }
+
+    fn full_polygon(&self) -> Vec<Point> {
+        let mut polygon = Vec::new();
+        self.full_path()
+            .flatten(INSIDE_FLATTEN, |point| polygon.push(point));
+        polygon
+    }
+
     pub(crate) fn locate_segment(&self, start: PointId) -> Option<SegmentAt> {
         if let Some(index) = self.segment_index(start) {
             return Some(SegmentAt::Outline(index));

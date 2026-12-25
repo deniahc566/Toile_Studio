@@ -933,3 +933,85 @@ fn a_logo_and_a_colorway_go_with_the_part_that_has_them() {
     assert_eq!(middle(&engine).0, id);
     assert!(middle(&engine).1.distance(before) < 0.01);
 }
+
+/// A 200 × 300 mm piece drawn as its right half: the left side (x = 0) is the fold.
+fn folded_rectangle() -> (Engine, PieceId) {
+    let mut engine = new_engine();
+    let id = add(
+        &mut engine,
+        &[p(0.0, 0.0), p(100.0, 0.0), p(100.0, 300.0), p(0.0, 300.0)],
+    );
+    let fold = engine.piece(id).unwrap().outline()[3].start;
+    engine.apply(Command::SetFold { segment: fold }).unwrap();
+    (engine, id)
+}
+
+#[test]
+fn a_line_drawn_over_a_fold_cuts_the_own_half_and_ends_square_on_the_fold() {
+    let cut = |drawn: &[Point]| -> Engine {
+        let (mut engine, id) = folded_rectangle();
+        engine
+            .apply(Command::CutPiece {
+                piece: id,
+                points: drawn.to_vec(),
+            })
+            .unwrap_or_else(|e| panic!("{drawn:?}: {e:?}"));
+        engine
+    };
+    let outlines = |engine: &Engine| -> Vec<(String, Vec<(i64, i64)>)> {
+        engine
+            .pieces()
+            .map(|piece| {
+                let points = piece.outline().iter().map(|s| {
+                    let at = piece.point(s.start).unwrap();
+                    ((at.x * 100.0).round() as i64, (at.y * 100.0).round() as i64)
+                });
+                (piece.name().to_owned(), points.collect())
+            })
+            .collect()
+    };
+    let expected = outlines(&cut(&[p(0.0, 50.0), p(100.0, 50.0)]));
+    let same = |drawn: &[Point]| {
+        let mut got = outlines(&cut(drawn));
+        let mut want = expected.clone();
+        for (_, points) in got.iter_mut().chain(&mut want) {
+            points.sort_unstable();
+        }
+        assert_eq!(got, want, "{drawn:?}");
+    };
+    // Armhole to armhole, from either side.
+    same(&[p(100.0, 50.0), p(-100.0, 50.0)]);
+    same(&[p(-100.0, 50.0), p(100.0, 50.0)]);
+    // Clicks on the mirrored half count as their images.
+    same(&[p(-100.0, 50.0), p(0.0, 50.0)]);
+    same(&[p(0.0, 50.0), p(-100.0, 50.0)]);
+    // A few mm apart: the own half, and square to the fold.
+    same(&[p(100.0, 50.0), p(-100.0, 53.0)]);
+    same(&[p(-100.0, 53.0), p(100.0, 50.0)]);
+    // Within 10 degrees of square: snapped.
+    same(&[p(100.0, 50.0), p(0.0, 60.0)]);
+}
+
+#[test]
+fn a_folded_cut_says_when_the_halves_differ_or_leave_a_corner() {
+    let (engine, id) = folded_rectangle();
+    let piece = engine.piece(id).unwrap();
+
+    let uneven = piece.folded_cut(&[p(-100.0, 50.0), p(100.0, 120.0)]);
+    assert!(uneven.uneven && uneven.corner);
+    // The half with the first point, on the own side.
+    assert!(uneven.points[0].distance(p(100.0, 50.0)) < 1e-6);
+    assert!(uneven.points[1].distance(p(0.0, 85.0)) < 1e-6);
+
+    let steep = piece.folded_cut(&[p(100.0, 50.0), p(0.0, 90.0)]);
+    assert!(!steep.uneven && steep.corner);
+    assert_eq!(steep.points[1], p(0.0, 90.0));
+
+    let square = piece.folded_cut(&[p(100.0, 50.0), p(0.0, 60.0)]);
+    assert!(!square.uneven && !square.corner);
+    assert!(square.points[1].distance(p(0.0, 50.0)) < 1e-6);
+
+    // The image of the cut: what the other half of the cloth gets.
+    let image = piece.mirror().unwrap().point(square.points[0]);
+    assert!(image.distance(p(-100.0, 50.0)) < 1e-6);
+}

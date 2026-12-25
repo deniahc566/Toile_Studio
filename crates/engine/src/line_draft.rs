@@ -19,7 +19,7 @@ use crate::Engine;
 use crate::command::Command;
 use crate::geometry::{Path, Point, Segment};
 use crate::id::PieceId;
-use crate::piece::MIN_SEGMENT_LENGTH;
+use crate::piece::{FoldedCut, MIN_SEGMENT_LENGTH, Piece};
 use crate::redo::RedoStack;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -34,6 +34,9 @@ pub struct LineDraft {
     finishing: bool,
     /// The points that `remove_last` removed, for `put_back`.
     removed: RedoStack<Point>,
+    /// The line is for the Cut tool: on a piece on the fold it may be drawn over both halves
+    /// ([`Piece::folded_cut`]).
+    cut: bool,
 }
 
 /// What a click did to the line draft.
@@ -76,6 +79,30 @@ impl LineDraft {
         self.points.len() >= 2
     }
 
+    /// Says which tool draws: the Cut tool (true) or the Internal line tool.
+    pub fn set_cut(&mut self, cut: bool) {
+        self.cut = cut;
+    }
+
+    /// The Cut tool on a piece on the fold: what the line, with the pointer, cuts on the piece's
+    /// own half, and the image of it on the other half.
+    pub fn folded_cut(&self, engine: &Engine) -> Option<(FoldedCut, Vec<Point>)> {
+        let piece = engine.piece(self.piece().filter(|_| self.cut)?)?;
+        let mirror = piece.mirror()?;
+        let mut points = self.points.clone();
+        points.extend(self.cursor.filter(|_| !self.finishing).filter(|&c| {
+            points
+                .last()
+                .is_some_and(|l| l.distance(c) > MIN_SEGMENT_LENGTH)
+        }));
+        if points.len() < 2 {
+            return None;
+        }
+        let cut = piece.folded_cut(&points);
+        let image = cut.points.iter().map(|&p| mirror.point(p)).collect();
+        Some((cut, image))
+    }
+
     /// Moves the cursor to the pointer at `at` (mm). `tolerance` (mm) is the hit tolerance: the
     /// distance to the last point that finishes the line, and to the outline that a point snaps
     /// to. `grid` is the snap step (mm), if snap is on.
@@ -95,7 +122,7 @@ impl LineDraft {
         self.finishing = false;
         let piece = self.piece().or_else(|| engine.piece_at(at, tolerance));
         self.cursor = Some(match piece {
-            Some(piece) => place(engine, piece, at, tolerance, grid),
+            Some(piece) => self.place(engine, piece, at, tolerance, grid),
             None => grid.map_or(at, |step| at.snap_to_grid(step)),
         });
     }
@@ -137,8 +164,12 @@ impl LineDraft {
         {
             return LineClick::Ignored;
         }
+        // A cut may be drawn over the whole of a piece on the fold.
+        let whole = self.cut && piece.fold().is_some();
         let inside = match self.points.last() {
+            Some(&last) if whole => piece.full_chord_inside(last, point),
             Some(&last) => piece.chord_inside(last, point),
+            None if whole => piece.full_contains_or_on(point),
             None => piece.contains_or_on(point),
         };
         if !inside {
@@ -215,8 +246,40 @@ impl LineDraft {
     }
 }
 
+impl LineDraft {
+    /// [`place`]; for a cut, a pointer on the mirrored half of a piece on the fold is placed as
+    /// its image on the own half is, and taken back.
+    fn place(
+        &self,
+        engine: &Engine,
+        id: PieceId,
+        at: Point,
+        tolerance: f64,
+        grid: Option<f64>,
+    ) -> Point {
+        let mirror = engine
+            .piece(id)
+            .filter(|_| self.cut)
+            .and_then(Piece::image_mirror)
+            .filter(|m| m.side(at) > 0.0);
+        match mirror {
+            Some(mirror) => {
+                mirror.point(place(engine, id, mirror.point(at), tolerance, grid, true))
+            }
+            None => place(engine, id, at, tolerance, grid, self.cut),
+        }
+    }
+}
+
 /// Where a point at `at` goes in `piece`: an outline point, the outline, the grid, or `at`.
-fn place(engine: &Engine, piece: PieceId, at: Point, tolerance: f64, grid: Option<f64>) -> Point {
+fn place(
+    engine: &Engine,
+    piece: PieceId,
+    at: Point,
+    tolerance: f64,
+    grid: Option<f64>,
+    cut: bool,
+) -> Point {
     let Some(piece) = engine.piece(piece) else {
         return at;
     };
@@ -230,9 +293,22 @@ fn place(engine: &Engine, piece: PieceId, at: Point, tolerance: f64, grid: Optio
         return corner;
     }
     let flatten = (tolerance * 0.25).clamp(1e-3, 0.5);
-    if let Some((segment, fraction, distance)) = piece.nearest_outline_position(at, flatten)
+    let outline =
+        piece
+            .nearest_outline_position(at, flatten)
+            .and_then(|(segment, fraction, distance)| {
+                Some((piece.outline_position(segment, fraction)?.0, distance))
+            });
+    // The fold is no place for a line inside the piece, but a cut ends on it.
+    let fold = piece.fold_line().filter(|_| cut).map(|(a, b)| {
+        let (t, distance) = Segment::Line { to: b }.nearest(a, at, flatten);
+        (a.lerp(b, t), distance)
+    });
+    if let Some((on, distance)) = [outline, fold]
+        .into_iter()
+        .flatten()
+        .min_by(|a, b| a.1.total_cmp(&b.1))
         && distance <= tolerance
-        && let Some((on, _)) = piece.outline_position(segment, fraction)
     {
         return on;
     }
@@ -268,6 +344,53 @@ mod tests {
             })
             .unwrap();
         engine
+    }
+
+    #[test]
+    fn a_cut_line_is_drawn_over_both_halves_of_a_piece_on_the_fold() {
+        let mut engine = engine();
+        let piece = engine.pieces().next().unwrap().id();
+        let fold = engine.piece(piece).unwrap().outline()[3].start;
+        engine.apply(Command::SetFold { segment: fold }).unwrap();
+        // The Internal line tool keeps to the drawn half.
+        let mut draft = LineDraft::default();
+        assert_eq!(
+            draft.click(&engine, p(100.0, 40.0), 1.0, None),
+            LineClick::Added
+        );
+        assert_eq!(
+            draft.click(&engine, p(-50.0, 40.0), 1.0, None),
+            LineClick::Outside
+        );
+        assert_eq!(draft.folded_cut(&engine), None);
+
+        let mut draft = LineDraft::default();
+        draft.set_cut(true);
+        assert_eq!(
+            draft.click(&engine, p(-99.6, 40.0), 1.0, None),
+            LineClick::Added
+        );
+        assert_eq!(
+            draft.points(),
+            [p(-100.0, 40.0)],
+            "snapped to the mirrored outline"
+        );
+        // A click right beside the fold is on it.
+        draft.hover(&engine, p(0.7, 40.0), 1.0, None);
+        assert_eq!(draft.cursor(), Some(p(0.0, 40.0)), "snapped to the fold");
+        draft.hover(&engine, p(100.3, 40.0), 1.0, None);
+        let (cut, image) = draft.folded_cut(&engine).unwrap();
+        assert_eq!(cut.points, [p(100.0, 40.0), p(0.0, 40.0)]);
+        assert_eq!(image, [p(-100.0, 40.0), p(0.0, 40.0)]);
+        assert_eq!(
+            draft.click(&engine, p(100.3, 40.0), 1.0, None),
+            LineClick::Added
+        );
+        let Some(Command::AddInternalLine { points, .. }) = draft.command() else {
+            panic!("no line");
+        };
+        engine.apply(Command::CutPiece { piece, points }).unwrap();
+        assert_eq!(engine.pieces().count(), 2);
     }
 
     #[test]
