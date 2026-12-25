@@ -179,6 +179,7 @@ impl Project {
             | Command::SetPieceFabric { .. }
             | Command::EditFabric { .. }
             | Command::DeleteFabric { .. }
+            | Command::SetFabricQuilt { .. }
             | Command::AddMeasuredFabric { .. }) => self.apply_fabric(fabric, ids),
             // Images, prints and logos (v2 ticket 11): print.rs.
             decoration @ (Command::AddImage { .. }

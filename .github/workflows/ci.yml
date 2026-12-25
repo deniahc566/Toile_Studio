@@ -104,16 +104,16 @@ jobs:
       - run: cargo test -p toile-sim --test ${{ matrix.test }}
 
   browser:
-    name: Browser test (Chromium, software WebGPU, part ${{ matrix.part }} of 4)
+    name: Browser test (Chromium, software WebGPU, part ${{ matrix.part }} of 6)
     needs: check
     runs-on: ubuntu-24.04
-    # The checks run one after the other and drape cloth in software: over two hours on one slow machine.
-    # Four parts of about the same time (browser-test-parts.mjs); together they run every check.
+    # The checks run one after the other and drape cloth in software: over four hours on one slow machine.
+    # Six parts of about the same time (browser-test-parts.mjs); together they run every check.
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -142,7 +142,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends libvulkan1
       - name: Browser test
         env:
-          SHARD: ${{ matrix.part }}/4
+          SHARD: ${{ matrix.part }}/6
         run: NODE_PATH="$(npm root -g)" node app/scripts/browser-test.mjs
       # Pictures that a failed pixel comparison saved (browser-test-webgl2.mjs).
       - uses: actions/upload-artifact@v4

@@ -27,6 +27,7 @@
 - **Not with patch pockets** (5 386 vertices, not at rest after 1 500 frames, a seam 3.3 mm open) **or a hem ruffle** (the folds tear the drape above the ruffle). Each takes the other out of the list.
 - **With side slits** a slit can stand a little open near the hem and show the inside of the skirt.
 - **The Pleat tool is as it was** (folded at the top only). A pressed pleat's fold lines must cross their whole piece; a pleat on any edge of any piece without the added cloth does not promise that.
+- **Thick fabrics (ticket 36):** leather and quilted cloth hold the pleats (looked at in the 3D view and in final pictures, M). A pleated quilt has no puffed outline in final pictures: a puffed layer under would come through the one above; the puff's light and its seams stay. Faux leather and wool coating were not tried with pleats.
 - **How it reads:** clear on poplin and khaki; denim and dark crepe show each fold as a thin dark line, quieter than on light cloth.
 - **A small notch** can show on one fold near the center back, a few cm above the hem, where a fold line kinks.
 - **The waistband's corners** stick out a little at the side seams of the pleated skirt.
@@ -50,6 +51,6 @@
 
 **Pictures:** `box.jpg` (final pictures, person, WebGL2; rows poplin, khaki, denim: front, back, near), `live.jpg` (the 3D view, khaki: front and turned), `flats.jpg` (the plain and the pleated flat). S, XL and crepe were looked at and are not kept here.
 
-**The first-load limit:** the first load is 3 207 227 bytes after gzip (3 181 805 with ticket 26 before this ticket), most of the difference in the engine's `.wasm`. `LIMIT` in `app/scripts/check-size.mjs` is 3 222 000: the size and about 15 000 more.
+**The first-load limit:** with main up to ticket 36 the first load is 3 223 658 bytes after gzip (3 197 106 before this ticket), most of the difference in the engine's `.wasm`. `LIMIT` in `app/scripts/check-size.mjs` is 3 239 000: the size and about 15 000 more.
 
 **Checks** (on the branch with main and tickets 26 and 32): `cargo fmt --check` and clippy (workspace, all targets, `-D warnings`) clean; `cargo test --release` of engine, mesher, web and render 701 passed; `toile-sim` `fold`, `pressed` and `skirts` pass; `npm run check` 0 errors; `npm test` 618 of 619 on a loaded machine (one `Drafting` test ran past 5 s; its file passes alone, 10 of 10); build, `check:size`; browser checks "Box pleats" and "v2 ticket 32" pass. GPU against CPU on the pleated M skirt: 0 vertices differ at frames 5, 40 and 60. Run before the merges of this round: the whole `toile-sim` suite (all passed but the combination test, which led to `notWith`; `yoke` run on its own) before ticket 30; after ticket 30, `settle.rs` numbers, 15 garments, the same bytes as main. The frame time was not timed again (the 3D view draws a pleated piece once more for its shade), so the CPU/GPU box above stays unticked.

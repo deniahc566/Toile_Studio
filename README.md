@@ -1045,7 +1045,7 @@ The A-line skirt takes **box pleats** from the Details list: 2 a quarter, presse
 - **Drawing:** the solver holds the layers only at vertices, so each vertex is drawn 3 mm farther out for each layer under it (`ClothSetup::lifts`; the GPU adds them in a kernel of its own, the CPU cloth and glTF on the CPU). On the outline a layer that ends within 5 mm counts, so the turned-under layer does not show at the hem. A lift turns with its vertex, so a skirt dragged round keeps its layers outward. Read-backs of the cloth stay the solver's.
 - **Depth at a fold:** the 3D view has no shadow maps, so a soft dark band (7 mm to each side, darker on dark cloth) runs down the pattern where each visible fold lands on the layer beneath (`Surface::shades`, one more draw by the topstitch shader). Final pictures have their shadow maps instead; there, cloth with pressed pleats also gets the light that the cloth beside it throws back, or the slots between the layers come out black. Their hem lip is left off the layers that lie under.
 - **Flats and tech pack:** the pleats are closed (the skirt is drawn as wide as it is sewn) and each fold is a line from the waist to the hem.
-- **Fabrics:** poplin, khaki twill, denim and polyester crepe rest clean in S to XL. **Silk satin and cotton jersey do not hold:** the waistband folds down under the weight of the pleats (the plain skirts are fine). The list says so at the choice.
+- **Fabrics:** poplin, khaki twill, denim and polyester crepe rest clean in S to XL. **Silk satin and cotton jersey do not hold:** the waistband folds down under the weight of the pleats (the plain skirts are fine). The list says so at the choice. Leather and quilted cloth hold them; a pressed quilt has no puffed outline in final pictures (a puffed layer under would come through the one above).
 - **Not offered:** knife pleats (a slit and a dent at the center front); depths under 2 cm (slits at the sides).
 - **The Pleat tool** in Advanced is as it was: its pleats are folded at the top only. A pressed pleat's lines must cross their whole piece, which a pleat on any edge of any piece does not promise.
 
@@ -1406,6 +1406,27 @@ A traced piece from one source and sewn along one edge with no dart or pleat (a 
 Not there yet: a pocket flap, and a box pleat on a pocket (it waits for pressed pleats, ticket 24).
 
 Engine: `crates/engine/src/seam.rs` (sides on lines), `crates/mesher/src/seams.rs`, `crates/sim/src/lie.rs` (contacts). The project file is version 23. Browser checks: `app/scripts/browser-test-pockets.mjs`.
+
+## Leather and thick fabrics (v2, ticket 36)
+
+The fabric library has Leather, Faux leather and Quilted under "Leather and quilted cloth", and Wool coating looks as a coating. The solver is as it was: these fabrics are presets with their own weight, bending and thickness, so the cloth stands off the body by half its thickness plus the skin offset, and a seam of two layers by the sum.
+
+| Preset | g/m² | mm | Bending length, mm | Drape at 5 / 20 mm | What a source gives |
+|---|---|---|---|---|---|
+| Leather | 450 | 0.9 | 34 | 92.5 / 87.6 % | sheep garment leather 0.64 to 0.96 mm, drape 47 to 70 % |
+| Faux leather | 420 | 1.0 | 34 / 32 | 91.0 / 85.5 % | PU coated 0.68 to 1.28 mm, 288 to 547 g/m² |
+| Wool coating (unchanged) | 450 | 2.5 | 30 / 27 | 83.0 % | weight 350 to 450 g/m² |
+| Quilted | 260 | 8 | 42 | 96.6 / 94.9 % | wadding 60 to 150 g/m² |
+
+Only search excerpts of the sources could be read. Everything a source does not give is assumed (the preset's "Source of the values" says which). The leather drapes much stiffer than the study's soft sheep leathers, on purpose: few, round folds as in a jacket.
+
+The look is procedural (`crates/render/src/material.wgsl`), with no image files, in fragment stages and pipelines of its own: a frame of any other fabric runs the same shader code as before.
+- Leather: pebbled grain of 2 mm, wrinkles, uneven color, a broad highlight from a mirrored room of soft panels, darker in creases and fold hollows.
+- Faux leather: a finer even grain and a sharper highlight.
+- Wool coating: two-tone fibres and a light edge where the cloth turns away.
+- Quilted: puffed cells with stitched seams and gathers. The Fabric panel has "Quilt pattern" (Diamonds, Squares, Channels) and "Cell size" (20 to 200 mm); one undo step (`setFabricQuilt`, project file version 24).
+
+Final pictures also turn a cut edge as thick as the fabric (`hem.rs`), and a quilt's triangles are cut into 16 and lifted between the seams, so the outline and the shadows are quilted. The live view has the puff in its light only, and no thickness at the cut edge: both need geometry that the solver's buffers do not have.
 
 ## Input rules (Apple Pencil, touch, mouse)
 

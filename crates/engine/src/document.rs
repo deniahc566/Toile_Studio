@@ -151,12 +151,12 @@
 //! `design/tests.rs`), 18 (v2 ticket 17: `trims` of the project and of a recipe, default none;
 //! its fixture test is in `trim/tests.rs`), 19 (v2 ticket 12: the colorways in the designs,
 //! a design's `body` and the document's `shown`; its fixture tests are in `collection/tests.rs`),
-//! 20 (v2 ticket 23: the `foldAngle` of an internal line, default 0), 21 (v2 ticket 30: the
-//! `tracedFrom` of a piece, default none; its fixture test is in `trace/tests.rs`), 22 (v2 ticket
-//! 33: the size table and the steps of the points, default none; its tests are in
-//! `grade/tests.rs`), 23 (v2 ticket 26: a seam side may be a span of an inner line, its two
-//! points; its fixture test is in `seam.rs`), 24 (v2 ticket 36, which lands before this one),
-//! 25 (v2 ticket 24: `pressed` of a pleat, default false; its fixture test is in `darts.rs`).
+//! 20 (v2 ticket 23: `foldAngle` of an internal line), 21 (v2 ticket 30: `tracedFrom` of a
+//! piece), 22 (v2 ticket 33: the size tables, and a piece's `steps` and `bends`), 23 (v2 ticket
+//! 26: a seam side may be a span of an inner line, its two points; its fixture test is in
+//! `seam.rs`), 24 (v2 ticket 36: `quilt` of a quilted fabric; its fixture test is in
+//! `fabric.rs`), 25 (v2 ticket 24: `pressed` of a pleat, default false; its fixture test is in
+//! `darts.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -222,7 +222,9 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 /// - 20 → 21 (v2 ticket 30): a piece's `tracedFrom` (default: not traced).
 /// - 21 → 22 (v2 ticket 33): the size table `grading` of the project or a design, and a piece's
 ///   `steps` (a place for each size) and `bends` (two for each size; default: none).
-/// - 22 → 23 (v2 ticket 24): a pleat's `pressed` (default: false, only folded at the top).
+/// - 22 → 23 (v2 ticket 26): a seam side on an inner line has the form of any side.
+/// - 23 → 24 (v2 ticket 36): a quilted fabric's `quilt` (default: none).
+/// - 24 → 25 (v2 ticket 24): a pleat's `pressed` (default: false, only folded at the top).
 const MIGRATIONS: &[Migration] = &[
     no_change,
     no_change,
@@ -248,7 +250,7 @@ const MIGRATIONS: &[Migration] = &[
     no_change,
     // 22 → 23 (v2 ticket 26): a seam side on an inner line has the form of any side.
     no_change,
-    // 23 → 24 (v2 ticket 36).
+    // 23 → 24 (v2 ticket 36): a quilted fabric's `quilt`.
     no_change,
     // 24 → 25 (v2 ticket 24): pressed pleats.
     no_change,

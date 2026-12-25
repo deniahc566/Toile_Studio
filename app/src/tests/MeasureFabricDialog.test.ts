@@ -90,7 +90,7 @@ describe('measure helpers (ticket 26)', () => {
       ['stretchWeftLength', true],
       ['biasLength', true],
     ]);
-    expect(fabricTypes().map((t) => t.key)).toEqual(['light-woven', 'medium-woven', 'knit', 'suiting', 'heavy-woven']);
+    expect(fabricTypes().map((t) => t.key)).toEqual(['light-woven', 'medium-woven', 'knit', 'suiting', 'heavy-woven', 'leather']);
     // A fabric whose values the user changed after the measurement.
     const properties = { density: 185, bendWarp: values.bendWarp!, bendWeft: values.bendWeft!, stretchWarp: values.stretchWarp!, stretchWeft: values.stretchWeft!, shear: values.shear!, thickness: 0.25, friction: 0.3 };
     expect(changedSinceMeasured(properties, values)).toBe(false);

@@ -21,13 +21,14 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
  * nest view and the Sizes panel; 3 137 464 bytes, about 30 000 of them the engine's .wasm); then
  * for the final pictures of v2 ticket 32 (about 26 000 bytes more; most of it their draws and the
  * finer cloth in the engine's .wasm: the service worker keeps every file, so loading a part later
-  * does not help); then for sewing onto a line inside a piece and the pockets as cloth (v2 ticket
-  * 26: 3 181 805 bytes) and the box pleats of v2 ticket 24 (about 27 000: the folded start, the
- * columns of the mesh and the drawn layers in the engine's .wasm, their flats, their texts and
- * the shade along a pressed fold; 3 207 227 bytes together).
+ * does not help); then for sewing onto a line inside a piece and the pockets as cloth (v2 ticket
+ * 26: 3 181 805 bytes; nearly all of it the engine's .wasm); then for leather and thick fabrics
+ * (v2 ticket 36: 3 197 106 bytes; their shader stages, presets and texts); then for the box pleats
+ * of v2 ticket 24 (about 27 000: the folded start, the columns of the mesh and the drawn layers in
+ * the engine's .wasm, their flats, their texts and the shade along a pressed fold; 3 223 658 bytes together).
  * About 15 000 bytes are left for small changes.
  */
-const LIMIT = 3_222_000;
+const LIMIT = 3_239_000;
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const worker = readFileSync(`${dist}sw.js`, 'utf8');

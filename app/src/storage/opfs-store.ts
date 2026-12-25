@@ -241,7 +241,7 @@ const PROPERTIES = ['stretchWarp', 'stretchWeft', 'shear', 'bendWarp', 'bendWeft
 /** A fabric with the right shape (the engine checks the ranges when it goes into a project), or null. */
 export function checkFabric(value: unknown): MyFabric | null {
   if (!isObject(value) || !isObject(value.properties)) return null;
-  const { id, name, color, properties, preset, measurements, added } = value;
+  const { id, name, color, properties, preset, measurements, quilt, added } = value;
   if (typeof id !== 'string' || !FABRIC_ID.test(id)) return null;
   if (typeof name !== 'string' || !name.trim() || name.length > NAME_LENGTH) return null;
   if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/.test(color)) return null;
@@ -256,6 +256,8 @@ export function checkFabric(value: unknown): MyFabric | null {
     properties: Object.fromEntries(PROPERTIES.map((key) => [key, properties[key]])) as unknown as MyFabric['properties'],
     preset,
     measurements: measurements as MyFabric['measurements'],
+    // The engine checks the pattern and the size.
+    ...(isObject(quilt) ? { quilt: quilt as unknown as MyFabric['quilt'] } : {}),
     added,
   };
 }

@@ -10,7 +10,7 @@ const RECT = [[-150, -200], [150, -200], [150, 200], [-150, 200]];
 const CANVAS = 'canvas[aria-label="3D view canvas"]';
 
 export async function fabricChecks(h) {
-  const { check, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, warm, blue } = h;
+  const { check, openPlain, openDrawing, drawPiece, waitForStatus, afterFrames, decodePng, shot, axe, waitForSaved, warm, blue } = h;
 
   /** A new project with the 3D view ready (device pixel ratio 1: SwiftShader is faster). */
   async function open3d() {
@@ -375,11 +375,11 @@ export async function fabricChecks(h) {
     await search.waitFor();
     await page.waitForFunction(() => document.activeElement?.matches('input[type="search"]'), null, { timeout: 5_000 });
     const text = (await list.innerText()).replace(/\s+/g, ' ');
-    const headings = ['Light wovens', 'Medium wovens', 'Knits', 'Suiting and wool', 'Heavy wovens'];
+    const headings = ['Light wovens', 'Medium wovens', 'Knits', 'Suiting and wool', 'Heavy wovens', 'Leather and quilted cloth'];
     const at = headings.map((f) => text.indexOf(f));
     assert.ok(at.every((i, n) => i >= 0 && (n === 0 || i > at[n - 1])), `the headings in order: ${text}`);
     const presets = await list.getByRole('option').count();
-    assert.ok(presets >= 30, `${presets} presets`);
+    assert.ok(presets >= 33, `${presets} presets`);
     await axe(page, 'the Add fabric picker with its search field');
     await shot(page, 'library-search');
 
@@ -407,6 +407,74 @@ export async function fabricChecks(h) {
     const gaps = await page.evaluate(() => window.__toileSimulation.seams());
     console.log(`      Cotton fleece: at rest after ${((Date.now() - started) / 1000).toFixed(1)} s, seam gap ${(gaps.maxGap * 1000).toFixed(2)} mm`);
     assert.ok(gaps.maxGap < 1.5e-3, `a seam is ${gaps.maxGap} m open`);
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  await check('Fabric (v2 ticket 36): a quilted fabric has a pattern and a cell size that the 3D view shows; undo; leather; axe', async () => {
+    // In WebGL2: a screenshot does not hold the WebGPU canvas on every machine without a GPU.
+    const { context, page, problems } = await openPlain(undefined, { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, hasTouch: true });
+    await page.getByRole('button', { name: 'New project' }).first().click();
+    await page.waitForFunction((sel) => document.querySelector(sel)?.dataset.avatar === 'ready', CANVAS, { timeout: 60_000 });
+    await openSample(page);
+    await waitForPlaced(page, 2);
+    await page.getByRole('treeitem', { name: /Front/ }).first().click();
+    await page.getByRole('treeitem', { name: /Back/ }).first().click({ modifiers: ['Shift'] });
+    const pattern = page.getByRole('combobox', { name: 'Quilt pattern' });
+    await addFabric(page, 'Leather');
+    assert.equal(await pattern.count(), 0, 'no quilting for a leather');
+    await addFabric(page, 'Quilted');
+    assert.match(await pattern.innerText(), /Diamonds/);
+    const size = page.getByRole('spinbutton', { name: 'Cell size' });
+    assert.equal(await size.inputValue(), '60');
+    /** The canvas's pixels, as one number for each. */
+    const look = async () => {
+      const pic = await picture(page);
+      const pixels = [];
+      for (let y = 2; y < pic.box.height * 0.75; y += 2) {
+        for (let x = 2; x < pic.box.width - 2; x += 2) pixels.push(pic.at(x, y).slice(0, 3).join());
+      }
+      return pixels;
+    };
+    const changed = (a, b) => a.filter((pixel, i) => pixel !== b[i]).length;
+    const diamonds = await look();
+    await pattern.click();
+    await page.getByRole('option', { name: 'Channels' }).click();
+    const channels = await look();
+    assert.ok(changed(diamonds, channels) > 500, `the view shows the channels: ${changed(diamonds, channels)} px`);
+    assert.equal(await undoLabel(page), 'Undo change quilt');
+    await size.fill('120');
+    await size.press('Enter');
+    assert.ok(changed(channels, await look()) > 500, 'the view shows the larger cells');
+    await page.keyboard.press('Control+z');
+    await page.waitForFunction(() => document.querySelector('[aria-label="Cell size"]')?.value === '60');
+    // By keyboard: the controls keep the focus after each change.
+    const focused = (locator) => locator.evaluate((element) => element === document.activeElement);
+    await pattern.focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('option', { name: 'Channels' }).waitFor();
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    await page.getByRole('option', { name: 'Diamonds' }).waitFor({ state: 'detached' });
+    assert.doesNotMatch(await pattern.innerText(), /Channels/);
+    assert.ok(await focused(pattern), 'the pattern keeps the focus');
+    await size.focus();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('100');
+    await page.keyboard.press('Enter');
+    assert.equal(await size.inputValue(), '100');
+    assert.ok(await focused(size), 'the cell size keeps the focus');
+    // By touch.
+    await pattern.tap();
+    await page.getByRole('option', { name: 'Diamonds' }).tap();
+    await page.getByRole('option', { name: 'Diamonds' }).waitFor({ state: 'detached' });
+    assert.match(await pattern.innerText(), /Diamonds/);
+    await size.tap();
+    await size.fill('70');
+    await size.press('Enter');
+    assert.equal(await size.inputValue(), '70');
+    await axe(page, 'the Fabric panel of a quilted fabric');
+    await shot(page, 'quilted');
     assert.deepEqual(problems, []);
     await context.close();
   });

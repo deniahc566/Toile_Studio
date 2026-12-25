@@ -90,9 +90,22 @@ pub const HEAVY_WOVEN: FabricType = FabricType {
     preset: "denim",
 };
 
+/// Leather, faux leather and padded cloth (v2 ticket 36).
+pub const LEATHER: FabricType = FabricType {
+    key: "leather",
+    preset: "leather",
+};
+
 /// The fabric types, in UI order (lightest first). The library groups its presets by these too
 /// (ticket 45, [`FabricPreset::family`]).
-pub const FABRIC_TYPES: &[FabricType] = &[LIGHT_WOVEN, MEDIUM_WOVEN, KNIT, SUITING, HEAVY_WOVEN];
+pub const FABRIC_TYPES: &[FabricType] = &[
+    LIGHT_WOVEN,
+    MEDIUM_WOVEN,
+    KNIT,
+    SUITING,
+    HEAVY_WOVEN,
+    LEATHER,
+];
 
 /// The fabric type with this key.
 pub fn fabric_type(key: &str) -> Option<&'static FabricType> {
