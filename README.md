@@ -564,7 +564,7 @@ More details, in the format of ticket 05. Each one says the templates it is draf
 
 **Pockets are in the pattern, not on the avatar.** Nothing can be sewn to the inside of a piece (a seam and a trim are spans of an outline), so the pocket piece has no placement. The detail marks its place with internal lines and notches on the garment piece, and `Engine::mark_stitches` draws them as topstitch in 3D and in the glTF file. The bag of an in-seam pocket shows only as the stitched mouth.
 
-The format has these additions: `"for"`, `"offered"`, `"onlyWith"` (the choices a detail needs; with another it is not in the list), `"marks"` and `"stitchMarks"` in a detail; `"splits"` in a detail; `"edges"`, `"edgeAllowances"` and `"pleats"` in a splice; `"pleats"` and `"meshEdge"` on a piece. The project file format did not change.
+The format has these additions: `"for"`, `"offered"`, `"onlyWith"` (the choices a detail needs; with another it is not in the list), `"notWith"` (details of other places that do not go with it; each takes the other out of the list), `"marks"` and `"stitchMarks"` in a detail; `"splits"` in a detail; `"edges"`, `"edgeAllowances"` and `"pleats"` in a splice; `"pleats"` and `"meshEdge"` on a piece. The project file format did not change.
 
 Sources and assumed values: the Result in `.scratch/toile-v2/issues/18-pockets-ruffles-pleats-slits.md`. Native tests: `template/tests.rs` and `crates/sim/tests/skirts.rs`. Browser: `ONLY="v2 ticket 18"`.
 
@@ -1037,7 +1037,7 @@ In Advanced, a line inside a piece has a **Fold angle** (0 to 180°; 0 is flat) 
 
 ## Pressed pleats (v2, ticket 24)
 
-The A-line skirt takes **box pleats** from the Details list: 2 a quarter, pressed from the waist seam to the hem. The depth is the one option (2 to 3 cm). The list has them for a waist with a zip only.
+The A-line skirt takes **box pleats** from the Details list: 2 a quarter, pressed from the waist seam to the hem. The depth is the one option (2 to 3 cm). The list has them for a waist with a zip only, and not together with patch pockets (the cloth did not come to rest) or a hem ruffle (torn under the folds); side slits and inseam pockets go with them.
 
 - **Pattern:** a pleat has its fold lines and a `pressed` flag (file version 22). The fold and inner fold lines go across the piece to the hem.
 - **Mesh:** columns along these lines, about 1 cm across (`toile_mesher`, only for these lines).

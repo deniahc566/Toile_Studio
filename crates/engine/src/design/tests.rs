@@ -1806,8 +1806,8 @@ fn box_pleats_are_offered_for_a_waist_with_a_zip_only() {
     assert_eq!(waist(&elastic), ["pleats-box-skirt"]);
 }
 
-/// v2 ticket 24: the marks of a patch pocket cross the folds of the pleats, and the cloth cannot
-/// be made with both; a hem ruffle under the pleats drapes torn. Box pleats and each of the two
+/// v2 ticket 24: with a patch pocket sewn over the pleats the cloth does not come to rest; a hem
+/// ruffle under the pleats drapes torn. Box pleats and each of the two
 /// take each other out of the list.
 #[test]
 fn box_pleats_are_not_offered_with_patch_pockets_or_a_hem_ruffle() {

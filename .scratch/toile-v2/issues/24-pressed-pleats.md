@@ -17,13 +17,15 @@
 
 ## Result (2026-12-25)
 
-**Box pleats pressed to the hem are offered** on the A-line skirt: 2 a quarter, 2 to 3 cm deep, for a waist with a zip. The decision to press to the hem replaces "pressed for a length, then falling open": pressed 15 cm did not look right (the cloth below fell as uneven rope-like folds) and was removed with its code.
+**Box pleats pressed to the hem are offered** on the A-line skirt: 2 a quarter, 2 to 3 cm deep, for a waist with a zip, with or without side slits and inseam pockets. The decision to press to the hem replaces "pressed for a length, then falling open": pressed 15 cm did not look right (the cloth below fell as uneven rope-like folds) and was removed with its code.
 
 **Not met**
 - **Knife pleats stay hidden.** Pressed to the hem they still leave a thin slit and a dent at the center front.
 - **The number of pleats is not an option:** a detail file cannot repeat a splice.
 - **Depths under 2 cm are not offered:** 1 and 1.5 cm gave long dark slits at the sides and holes at the hem.
 - **Silk satin does not hold:** the waistband folds down at the front under the weight of the pleats. The plain satin skirt is fine.
+- **Not with patch pockets** (5 386 vertices, not at rest after 1 500 frames, a seam 3.3 mm open) **or a hem ruffle** (the folds tear the drape above the ruffle). Each takes the other out of the list.
+- **With side slits** a slit can stand a little open near the hem and show the inside of the skirt.
 - **The Pleat tool is as it was** (folded at the top only). A pressed pleat's fold lines must cross their whole piece; a pleat on any edge of any piece without the added cloth does not promise that.
 - **How it reads:** the folds are thin lines. Clear on a light fabric, faint on denim and crepe in dark colors. There is no shade along them (it beaded the T-shirt's crease of ticket 23).
 - **A small notch** can show on one fold near the center back, a few cm above the hem, where a fold line kinks.
@@ -31,8 +33,9 @@
 
 **What was changed**
 - The grey notches at the hem were the turned-under layer showing: the layers end a little apart at the hem, so a vertex on the outline had no contact and was not drawn under. It now counts a layer that ends within 5 mm.
-- `pressed` of a pleat is a flag (file version 21; older files open the same). Ticket 30 also takes 21: renumber at the merge.
+- `pressed` of a pleat is a flag (file version 22, after ticket 30's 21; older files open the same).
 - `onlyWith` in a detail file: the list has the box pleats only with a zip (an elastic waist takes none).
+- `notWith` in a detail file: the two details above.
 - The flats close the pressed pleats (waist and hem as sewn, the same values as the pattern of the closed skirt) and draw each fold.
 - The new rest rule of ticket 19 is in: the pleated skirts rest with it.
 
@@ -40,6 +43,6 @@
 
 **Pictures** (the app's renderer): `box.jpg` (poplin M: front, side, back, near), `box-fabrics.jpg` (rows: khaki twill, denim, crepe), `box-sizes.jpg` (rows: S, XL), `satin.jpg`. `flats.jpg`: the plain and the pleated flat.
 
-**The first-load limit:** the first load is 3 067 071 bytes after gzip, about 21 KB more than main (3 046 131), most of it the engine's `.wasm`. `LIMIT` in `app/scripts/check-size.mjs` is 3 082 000: the size and about 15 000 more.
+**The first-load limit:** the first load is 3 112 961 bytes after gzip, about 21 KB more than main (3 092 251), most of it the engine's `.wasm`. `LIMIT` in `app/scripts/check-size.mjs` is 3 128 000: the size and about 15 000 more.
 
-CHECKSTEXT
+**Checks** (after the merge of main with ticket 30): `cargo fmt --check` and clippy (workspace, all targets, `-D warnings`) clean; `cargo test --release` of engine, mesher, web and render 642 passed; of sim, every test file passed before that merge except the combination test (patch pockets did not mesh with the pleats then, which led to `notWith`), and after it the pleat and combination tests of `skirts` pass; `settle.rs` numbers: 15 garments, the same bytes as main; GPU against CPU on the pleated M skirt (before that merge) 0 vertices differ at frames 5 and 40; `npm run check` 0 errors, `npm test` 606 passed, build, `check:size`; browser checks "Box pleats" and "Skirt template (v2 ticket 06) in Vietnamese" pass. The frame time was not timed again. The CPU/GPU box above stays unticked for that reason.
