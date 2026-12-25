@@ -55,6 +55,8 @@ pub(crate) fn draped_pieces(
         .iter()
         .flat_map(|s| s.slots().iter().copied())
         .collect();
+    // As the view draws it (v2 ticket 24).
+    let drawn = setup.drawn(&state.positions);
     setup
         .pieces
         .iter()
@@ -67,11 +69,7 @@ pub(crate) fn draped_pieces(
                 positions: slots
                     .slots
                     .iter()
-                    .map(|&s| {
-                        // As the view draws it (v2 ticket 24).
-                        let lift = setup.lifts.get(s as usize).copied().unwrap_or_default();
-                        (state.positions[s as usize] + lift).to_array()
-                    })
+                    .map(|&s| drawn[s as usize].to_array())
                     .collect(),
                 indices: setup.triangles[range]
                     .iter()

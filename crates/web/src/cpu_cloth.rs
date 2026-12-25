@@ -526,17 +526,8 @@ impl CpuCloth {
                 .map(|(slot, [a, b])| (slot, [a.x, a.y, a.z, toile_sim::pack_normal(b)]))
                 .collect();
             // As drawn (v2 ticket 24).
-            let lifted: Vec<Vec3> = self
-                .positions
-                .iter()
-                .zip(&self.setup.lifts)
-                .map(|(&p, &lift)| p + lift)
-                .collect();
-            let drawn = if lifted.is_empty() {
-                &self.positions
-            } else {
-                &lifted
-            };
+            let lifted = (!self.setup.lifts.is_empty()).then(|| self.setup.drawn(&self.positions));
+            let drawn = lifted.as_deref().unwrap_or(&self.positions);
             self.mesh.set_vertices_with(
                 queue,
                 bytemuck::cast_slice(drawn),

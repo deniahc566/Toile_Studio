@@ -1231,7 +1231,7 @@ impl GpuCloth {
 
         let drawn = (!setup.lifts.is_empty()).then(|| {
             let lift = pipelines.lift_pipeline(device);
-            Drawn::new(device, lift, &positions, &setup.lifts)
+            Drawn::new(device, lift, &positions, &setup)
         });
 
         let mut made = made.into_inner();
