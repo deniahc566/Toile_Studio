@@ -151,8 +151,13 @@ the work, so the files are not saved by themselves. This code loads when a menu 
     const color = colorOf(shown);
     const look =
       quality === 'final'
-        ? { light: LIGHTS.indexOf(light), // The browser test takes fewer: in software each sample costs seconds.
-        samples: (globalThis as { __toileFinalSamples?: number }).__toileFinalSamples ?? (kind === 'images' ? FINAL_SAMPLES : FINAL_VIDEO_SAMPLES), fine: fineCloth, gradient: shown === 'shaded' }
+        ? {
+            light: LIGHTS.indexOf(light),
+            // The browser test takes fewer: in software each sample costs seconds.
+            samples: (globalThis as { __toileFinalSamples?: number }).__toileFinalSamples ?? (kind === 'images' ? FINAL_SAMPLES : FINAL_VIDEO_SAMPLES),
+            fine: fineCloth,
+            gradient: shown === 'shaded',
+          }
         : null;
     coarse = false;
     const awake = keepScreenOn();

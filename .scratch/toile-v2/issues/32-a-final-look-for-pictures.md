@@ -40,7 +40,7 @@
 
 A Final video was not run to the end. A real GPU should be far faster (assumed, not measured).
 
-**Size.** 3 118 388 bytes after gzip, 26 137 more than the branch with ticket 30 (3 092 251). The limit is 3 133 000. Loading the final shaders on demand would not help: the service worker caches every file at the first load.
+**Size.** 3 166 051 bytes after gzip with ticket 33 merged, about 29 000 more than `main` (3 137 464). The limit is 3 179 000. Loading the final shaders on demand would not help: the service worker caches every file at the first load.
 
 **The live view** draws with the same pipelines and the same light as before; only the leg's outline differs. Frame time was not timed.
 
