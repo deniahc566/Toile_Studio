@@ -28,9 +28,12 @@ const LONGEST_CLOTH_WORK = 50;
  * work is held to LONGEST_CLOTH_WORK above (each frame callback and each worker message; a solver
  * on the main thread would fail there). The rest of a task is the browser's own drawing of the
  * WebGL2 canvas (SwiftShader, on the CPU): 50–160 ms at 2× in headless Chromium, in CI too (155 ms
- * on 7231108), so the limit is 250 ms.
+ * on 7231108), so the limit is 250 ms. That drawing takes longer on a slow machine, in step with
+ * the cloth worker's own frame: in 11 runs of CI the task was 2.0 to 2.6 times the worker's frame of
+ * the T-shirt (131 ms at 50 ms, 260 ms at 113.5 ms). So a slower machine gets 3 times its frame.
  */
 const LONGEST_TASK = 250;
+const longestTask = (workerFrameMs) => Math.max(LONGEST_TASK, 3 * workerFrameMs);
 
 /** Run in the page before the app: times animation frame callbacks and the cloth worker's messages. */
 function timeClothWork() {
@@ -127,11 +130,12 @@ export async function cpuClothChecks(h) {
   const responsive = (work) =>
     `main thread: longest frame callback ${work.frame.toFixed(1)} ms (at frame ${work.at}), longest of ${work.messages} cloth worker messages ${work.message.toFixed(1)} ms, ` +
     `longest task ${work.longest.toFixed(0)} ms (${work.count} over 50 ms)`;
-  function assertResponsive(work) {
+  function assertResponsive(work, workerFrameMs) {
     assert.ok(work.messages > 30, `${work.messages} messages of the cloth worker`);
     assert.ok(work.frame < LONGEST_CLOTH_WORK, `a frame callback took ${work.frame.toFixed(0)} ms`);
     assert.ok(work.message < LONGEST_CLOTH_WORK, `a cloth worker message took ${work.message.toFixed(0)} ms`);
-    assert.ok(work.longest < LONGEST_TASK, `a task blocked the main thread for ${work.longest.toFixed(0)} ms`);
+    const limit = longestTask(workerFrameMs);
+    assert.ok(work.longest < limit, `a task blocked the main thread for ${work.longest.toFixed(0)} ms (limit ${limit.toFixed(0)} ms)`);
   }
 
 
@@ -172,7 +176,7 @@ export async function cpuClothChecks(h) {
     assert.ok(rest.maxGap < 1e-3, `a seam is ${mm(rest.maxGap)} open`);
     assert.ok(against.touching >= 10, `${against.touching} vertices touch the body`);
     assert.ok(against.body > 0, `a vertex is ${mm(-against.body)} inside the body`);
-    assertResponsive(work);
+    assertResponsive(work, running.cpuFrameMs);
     // The worker runs the CPU reference's code on the same data: equal.
     assert.ok(result.maxMove > 0.02, `the cloth moved ${result.maxMove} m`);
     assert.equal(result.maxDifference, 0, `max difference ${result.maxDifference} m`);
@@ -331,7 +335,7 @@ export async function cpuClothChecks(h) {
       `      ${info.vertices} vertices: the worker's frame ${info.cpuFrameMs.toFixed(1)} ms while it draws (frames 11–40), ${benchmark.toFixed(1)} ms alone (benchmark, 60 frames); ` +
         `${info.frameMs} ms between shown frames; ${responsive(work)}; ${slow ? 'slow: a larger edge is proposed' : 'not slow: no proposal'}`,
     );
-    assertResponsive(work);
+    assertResponsive(work, info.cpuFrameMs);
     if (!slow) {
       assert.equal(await message.count(), 0, 'no proposal');
     } else {
