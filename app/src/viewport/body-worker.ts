@@ -4,9 +4,11 @@
 //   grid, about a second of work), of the default mannequin or of a shape;
 // - "avatar": the mannequin of the project's measurements (ticket 44): its shape and placement
 //   points (avatarShape), sent at once, then its mesh as a .glb file (avatarMesh), each with its
-//   time.
+//   time;
+// - "person": a person fitted to the avatar (v2 ticket 22), with the person's own module.
 // Started by body-field.ts; it gets the compiled module from the page, so the .wasm file is not
 // downloaded again. Its script is engine-worker.ts.
+import { runFit } from '../person/fit.js';
 import { avatarMesh, avatarShape, bodyField, initSync } from '../generated/toile_web.js';
 import type { BodyRequest, BodyResponse } from './body-field.js';
 
@@ -20,6 +22,11 @@ export function serveAvatar() {
   scope.onmessage = (event) => {
     const request = event.data;
     try {
+      if (request.type === 'person') {
+        const fitted = runFit(request.module, request.body, request.hair, request.shape);
+        scope.postMessage({ type: 'person', fitted }, [fitted.buffer]);
+        return;
+      }
       initSync({ module: request.module });
       if (request.type === 'field') {
         const start = performance.now();

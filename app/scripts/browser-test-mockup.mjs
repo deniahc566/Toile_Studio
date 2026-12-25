@@ -25,7 +25,7 @@ function chest(average) {
 }
 
 /** The files of a zip with stored entries (app/src/mockup/zip.ts). */
-function unzip(bytes) {
+export function unzip(bytes) {
   const files = [];
   for (let at = 0; bytes.readUInt32LE(at) === 0x04034b50; ) {
     assert.equal(bytes.readUInt16LE(at + 8), 0, 'stored');

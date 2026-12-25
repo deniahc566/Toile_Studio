@@ -34,11 +34,14 @@ use std::collections::HashMap;
 
 use js_sys::{Promise, Uint8Array};
 use toile_avatar::glb::AssetInfo;
+use toile_avatar::person::Material as PersonPart;
+use toile_avatar::person_mesh::PersonMesh;
 use toile_avatar::scene::{
     Material, SceneImage, SceneMesh, TextureRef, split_normals, srgb_to_linear, write_scene,
 };
 use toile_engine::fabric::color_bytes;
 use toile_engine::{DEFAULT_PRESET, Mirror, PieceId, preset};
+use toile_render::PersonVertex;
 use toile_render::TrimSource;
 use toile_render::look::{FabricLook, Stitching, TextureMap};
 use toile_render::trim::TrimRun;
@@ -97,7 +100,9 @@ enum Source {
 impl ViewportCanvas {
     /// The draped garment as a `.glb` file (see `export.rs`): the cloth's current positions, or
     /// the placed pieces if there is no cloth; with `avatar` (the bytes of the avatar's `.glb`),
-    /// the avatar too. `default_fabric` names the material of a piece without a fabric (the
+    /// the avatar too. With `person` (the files of its skin, its eyes-brows-lashes and its hair,
+    /// each a PNG or a JPEG) and a person on the canvas, the person is in the file in place of
+    /// the mannequin. `default_fabric` names the material of a piece without a fabric (the
     /// default preset's name in the language of the user, ticket 39). Rejects with an `Error` if
     /// no piece is placed and there is no avatar.
     #[wasm_bindgen(js_name = exportGlb, unchecked_return_type = "Promise<Uint8Array>")]
@@ -105,10 +110,15 @@ impl ViewportCanvas {
         &self,
         avatar: Option<Vec<u8>>,
         default_fabric: String,
+        person: Option<PersonFiles>,
     ) -> Result<Promise, JsError> {
         let avatar = avatar
             .map(|bytes| toile_avatar::glb::read(&bytes).map_err(|e| JsError::new(&e.to_string())))
             .transpose()?;
+        let person = avatar
+            .is_some()
+            .then(|| self.person.clone().zip(person))
+            .flatten();
         let parts = self.export_parts(&default_fabric);
         let images = self.export_images(&parts);
         if parts.is_empty() && avatar.is_none() {
@@ -132,6 +142,10 @@ impl ViewportCanvas {
                         .collect()
                 }
                 None => Vec::new(),
+            };
+            let avatar = match person {
+                Some((fitted, files)) => Some(Avatar::Person(fitted, files)),
+                None => avatar.map(Avatar::Mannequin),
             };
             let glb = build_glb(parts, images, &cloth, avatar, palette_avatar)
                 .map_err(|message| JsError::new(&message))?;
@@ -403,12 +417,98 @@ fn logo_mesh(
     (vertices, out)
 }
 
+/// The image files of a person's textures, for a glTF file: the skin with the base layer as it
+/// looks (a JPEG; the app makes it in the chosen tone), the eyes-brows-lashes and the hair (PNG).
+#[wasm_bindgen]
+pub struct PersonFiles {
+    skin: Vec<u8>,
+    detail: Vec<u8>,
+    hair: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl PersonFiles {
+    #[wasm_bindgen(constructor)]
+    pub fn new(skin: Vec<u8>, detail: Vec<u8>, hair: Vec<u8>) -> PersonFiles {
+        PersonFiles { skin, detail, hair }
+    }
+}
+
+/// What stands in the file as the avatar.
+enum Avatar {
+    Mannequin(toile_avatar::Mesh),
+    Person(PersonMesh, PersonFiles),
+}
+
+/// The person's surfaces, each a mesh named "Avatar …", with all its triangles.
+fn add_person(
+    meshes: &mut Vec<SceneMesh>,
+    materials: &mut Vec<Material>,
+    images: &mut Vec<SceneImage>,
+    fitted: PersonMesh,
+    files: PersonFiles,
+) {
+    let first = images.len();
+    for (name, mime, bytes) in [
+        ("Person skin", "image/jpeg", files.skin),
+        ("Person details", "image/png", files.detail),
+        ("Person hair", "image/png", files.hair),
+    ] {
+        images.push(SceneImage {
+            name: name.into(),
+            mime,
+            bytes,
+        });
+    }
+    let texture = |image: usize| {
+        Some(TextureRef {
+            image: first + image,
+            tex_coord: 0,
+            repeat: false,
+        })
+    };
+    for surface in fitted.surfaces {
+        let (name, image, roughness, double_sided) = match surface.material {
+            PersonPart::Skin => ("Avatar skin", Some(0), 0.55, false),
+            PersonPart::Eyes => ("Avatar eyes", Some(1), 0.2, false),
+            PersonPart::Brows => ("Avatar brows", Some(1), 0.8, true),
+            PersonPart::Lashes => ("Avatar lashes", Some(1), 0.8, true),
+            PersonPart::Hair => ("Avatar hair", Some(2), 0.6, true),
+            PersonPart::Shoes => ("Avatar shoes", None, 0.35, true),
+        };
+        let [r, g, b] = surface.color.map(|c| srgb_to_linear(f32::from(c) / 255.0));
+        materials.push(Material {
+            name: name.into(),
+            base_color: if image.is_some() {
+                [1.0; 4]
+            } else {
+                [r, g, b, 1.0]
+            },
+            double_sided,
+            roughness,
+            texture: image.and_then(texture),
+            blend: matches!(surface.material, PersonPart::Brows | PersonPart::Lashes),
+            cutoff: (surface.material == PersonPart::Hair).then_some(0.5),
+        });
+        let vertices: &[PersonVertex] = bytemuck::cast_slice(&surface.vertices);
+        meshes.push(SceneMesh {
+            name: name.into(),
+            positions: vertices.iter().map(|v| v.position).collect(),
+            normals: vertices.iter().map(|v| v.normal).collect(),
+            uvs: image.map(|_| vertices.iter().map(|v| [v.uv[0], 1.0 - v.uv[1]]).collect()),
+            uvs1: None,
+            indices: surface.indices,
+            material: materials.len() - 1,
+        });
+    }
+}
+
 /// Builds the file from the parts and the cloth's positions (empty without a cloth).
 fn build_glb(
     parts: Vec<Part>,
     images: Vec<(u64, SceneImage)>,
     cloth: &[[f32; 3]],
-    avatar: Option<toile_avatar::Mesh>,
+    avatar: Option<Avatar>,
     avatar_color: [f32; 4],
 ) -> Result<Vec<u8>, String> {
     let mut meshes = Vec::new();
@@ -455,6 +555,7 @@ fn build_glb(
                 repeat: true,
             }),
             blend: false,
+            cutoff: None,
         });
         let piece_material = materials.len() - 1;
         // A vertex on a fold line is written once for each side, with its normal (v2 ticket 23);
@@ -486,6 +587,7 @@ fn build_glb(
                     repeat: false,
                 }),
                 blend: true,
+                cutoff: None,
             });
             logos.push(SceneMesh {
                 name: format!("{} logo {}", part.name, n + 1),
@@ -522,6 +624,15 @@ fn build_glb(
         meshes.append(&mut logos);
         meshes.append(&mut trims);
     }
+    let mut images: Vec<SceneImage> = images.into_iter().map(|(_, image)| image).collect();
+    let avatar = match avatar {
+        Some(Avatar::Person(fitted, files)) => {
+            add_person(&mut meshes, &mut materials, &mut images, fitted, files);
+            None
+        }
+        Some(Avatar::Mannequin(mesh)) => Some(mesh),
+        None => None,
+    };
     if let Some(avatar) = avatar {
         materials.push(Material {
             name: "Avatar".into(),
@@ -530,6 +641,7 @@ fn build_glb(
             roughness: 1.0,
             texture: None,
             blend: false,
+            cutoff: None,
         });
         meshes.push(SceneMesh {
             name: "Avatar".into(),
@@ -541,7 +653,6 @@ fn build_glb(
             material: materials.len() - 1,
         });
     }
-    let images: Vec<SceneImage> = images.into_iter().map(|(_, image)| image).collect();
     Ok(write_scene(
         &meshes,
         &materials,

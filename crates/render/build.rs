@@ -4,7 +4,12 @@
 
 fn main() {
     let out = std::env::var("OUT_DIR").expect("cargo gives OUT_DIR");
-    for name in ["pattern.wgsl", "fit_map.wgsl", "viewport.wgsl"] {
+    for name in [
+        "pattern.wgsl",
+        "fit_map.wgsl",
+        "viewport.wgsl",
+        "person.wgsl",
+    ] {
         println!("cargo::rerun-if-changed=src/{name}");
         let source = std::fs::read_to_string(format!("src/{name}")).expect(name);
         let bare: String = source

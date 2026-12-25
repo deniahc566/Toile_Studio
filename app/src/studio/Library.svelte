@@ -22,6 +22,8 @@ them.
   import type { Editor } from '../editor.svelte.js';
   import type { EngineStore } from '../engine.svelte.js';
   import type { Mannequin } from '../generated/toile_web.js';
+  import type { ViewSettings } from '../viewport/view-settings.svelte.js';
+  import type { PersonStatus } from '../viewport/viewport-view.svelte.js';
   import type { TemplateCard } from '../home/templates.js';
   import { t, type MessageKey } from '../i18n/i18n.svelte.js';
   import AvatarTab from './library/AvatarTab.svelte';
@@ -45,8 +47,11 @@ them.
     /** The body of the avatar that the 3D view shows and what it measures (the Model tab; v2 ticket 02). */
     shownBody?: Mannequin | null;
     measuredBody?: Mannequin | null;
+    /** The view settings (the Model tab: a person or the mannequin; v2 ticket 22) and whether the person shows. */
+    settings: ViewSettings;
+    person?: PersonStatus;
   }
-  let { tab = $bindable(''), engine, editor, onTemplate, detailDrag, shownBody = null, measuredBody = null }: Props = $props();
+  let { tab = $bindable(''), engine, editor, onTemplate, detailDrag, shownBody = null, measuredBody = null, settings, person = 'off' }: Props = $props();
   const uid = $props.id();
 
   const TABS: { id: LibraryTab; label: MessageKey; icon: Tool['icon'] }[] = [
@@ -87,7 +92,7 @@ them.
         {:else if tab === 'prints'}
           <PrintsTab {editor} {engine} />
         {:else if tab === 'avatar'}
-          <AvatarTab {engine} shown={shownBody} measured={measuredBody} />
+          <AvatarTab {engine} shown={shownBody} measured={measuredBody} {settings} {person} />
         {:else}
           <UploadsTab {engine} />
         {/if}

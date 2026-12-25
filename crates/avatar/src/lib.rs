@@ -16,6 +16,9 @@
 //!   `assets/mannequin.glb`, the file that the app loads.
 //! - [`Avatar`] (`model.rs`): a shape and its arrangement points, and their bytes (a worker of the
 //!   app makes an avatar of other measurements).
+//! - [`lod`]: a lighter copy of a mesh, for the live view.
+//! - [`person`]: a human body that is drawn in place of the mannequin, fitted to a [`Shape`]
+//!   (v2 ticket 22).
 //!
 //! No web or GPU code: the app gives the `.glb` bytes, the renderer gets a [`Mesh`].
 
@@ -24,8 +27,11 @@ pub mod body;
 pub mod glb;
 pub mod grid;
 pub mod json;
+pub mod lod;
 pub mod mannequin;
 pub mod model;
+pub mod person;
+pub mod person_mesh;
 pub mod scene;
 
 pub use body::{BodyKind, Measurement, MeasurementSet, Measurements, OutOfRange};

@@ -1,7 +1,8 @@
 // The avatar worker's jobs (tickets 15 and 44), each in a new worker (body-worker.ts) with the
 // engine module:
 // - the avatar's collision field, the signed distance field that the cloth collides with;
-// - the avatar of the project's measurements: its shape and placement points, and its mesh.
+// - the avatar of the project's measurements: its shape and placement points, and its mesh;
+// - a person fitted to the avatar (v2 ticket 22), with the person's own module.
 // ViewportView gives them to each 3D canvas (ViewportCanvas.setAvatar, setBody).
 import type { Mannequin } from '../generated/toile_web.js';
 import { wasmModule } from '../wasm-engine.js';
@@ -11,7 +12,9 @@ export type BodyRequest =
   /** The collision field of the avatar of `shape` (the bytes of avatarShape or defaultAvatarShape). */
   | { type: 'field'; module: WebAssembly.Module; shape: Uint8Array }
   /** The avatar of these measurements (ticket 44). */
-  | { type: 'avatar'; module: WebAssembly.Module; mannequin: Mannequin };
+  | { type: 'avatar'; module: WebAssembly.Module; mannequin: Mannequin }
+  /** The person of these files fitted to `shape` (v2 ticket 22); `module`: the person's fit (crates/person-web). */
+  | { type: 'person'; module: WebAssembly.Module; body: Uint8Array; hair: Uint8Array; shape: Uint8Array };
 
 export type BodyResponse =
   /** The field's bytes (transferred) and the time to make them, ms. */
@@ -20,6 +23,8 @@ export type BodyResponse =
   | { type: 'shape'; shape: Uint8Array; ms: number }
   /** Then its mesh (.glb, transferred) and the time to make it, ms. */
   | { type: 'mesh'; glb: Uint8Array; ms: number }
+  /** The fitted person (transferred), for ViewportCanvas.setPerson. */
+  | { type: 'person'; fitted: Uint8Array }
   | { type: 'error'; error: string };
 
 /** An avatar (ticket 44): the arguments of ViewportCanvas.setAvatar, its mesh and its shape and points. */
@@ -89,7 +94,7 @@ export function makeBodyField(module: () => Promise<WebAssembly.Module>, shape: 
 }
 
 /** A promise and its two ends (Promise.withResolvers is newer than Safari 17.5). */
-function deferred<T>() {
+export function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: Error) => void;
   const promise = new Promise<T>((yes, no) => {
@@ -134,4 +139,20 @@ export function loadBodyField(shape: Uint8Array): Promise<BodyField> {
 /** The avatar of `mannequin`, made with the page's engine module. */
 export function loadAvatarModel(mannequin: Mannequin): AvatarJob {
   return makeAvatarModel(wasmModule, mannequin);
+}
+
+/** The person of `body` and `hair` fitted to the avatar of `shape` (v2 ticket 22). */
+export function fitPersonModel(module: WebAssembly.Module, body: Uint8Array, hair: Uint8Array, shape: Uint8Array): Promise<Uint8Array> {
+  return new Promise((resolve, reject) =>
+    startJob(
+      () => Promise.resolve(module),
+      (compiled) => ({ type: 'person', module: compiled, body, hair, shape }),
+      (message) => {
+        if (message.type !== 'person') return false;
+        resolve(message.fitted);
+        return true;
+      },
+      reject,
+    ),
+  );
 }

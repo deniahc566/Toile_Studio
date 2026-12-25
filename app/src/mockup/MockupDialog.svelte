@@ -27,7 +27,7 @@ the work, so the files are not saved by themselves. This code loads when a menu 
     open?: boolean;
     kind: 'images' | 'video';
     engine: EngineStore;
-    viewport: Pick<ViewportView, 'wasm' | 'imagesReady'>;
+    viewport: Pick<ViewportView, 'wasm' | 'imagesReady' | 'personSettled'>;
     simulation: Simulation;
     /** The project's name (the files' name). */
     name: string;
@@ -69,7 +69,8 @@ the work, so the files are not saved by themselves. This code loads when a menu 
     canvas: () => viewport.wasm,
     // The wasm engine (the canvas reads its pieces), as the simulation gets it.
     engine: () => (engine.status === 'ready' && engine.core && 'meshJobs' in engine.core ? (engine.core as unknown as Engine) : null),
-    imagesReady: () => viewport.imagesReady,
+    // With the person too, when the view shows one (v2 ticket 22): the images show what the view shows.
+    imagesReady: () => viewport.imagesReady && viewport.personSettled,
     get simulation() {
       return simulation;
     },
