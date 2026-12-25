@@ -137,12 +137,12 @@ pub(crate) fn add(drafted: &mut Drafted, shorter: f64) {
     let own = drafted.pieces.len();
     // The index of each lined piece's lining.
     let mut of: Vec<Option<usize>> = vec![None; own];
-    for i in 0..own {
+    for (i, at) in of.iter_mut().enumerate() {
         if drafted.pieces[i].lining.is_none() {
             continue;
         }
         let lining = lining_of(&drafted.pieces[i], shorter);
-        of[i] = Some(drafted.pieces.len());
+        *at = Some(drafted.pieces.len());
         drafted.pieces.push(lining);
     }
     let lined = |side: &DraftedSide| {

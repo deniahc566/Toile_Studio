@@ -1401,16 +1401,18 @@ pub(crate) fn draft(
     }
 }
 
-/// The options of a recipe as the Design panel shows them: the template's, and for each attach
-/// point its detail's options and the details that fit.
-fn resolved_options(
-    recipe: &Recipe,
-) -> Option<(
+/// What the Design panel shows of a recipe: the template's options, the attach points, the
+/// trims, and whether it takes a lining.
+type Resolved = (
     Vec<ResolvedOption>,
     Vec<AttachSnapshot>,
     Vec<DesignTrimSnapshot>,
     bool,
-)> {
+);
+
+/// The options of a recipe as the Design panel shows them: the template's, and for each attach
+/// point its detail's options and the details that fit.
+fn resolved_options(recipe: &Recipe) -> Option<Resolved> {
     let base = template(&recipe.template)?;
     let measurements = recipe.size.measurements().ok()?;
     let merged = merged_template(base, recipe).ok()?;

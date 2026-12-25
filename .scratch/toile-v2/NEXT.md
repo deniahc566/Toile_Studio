@@ -23,7 +23,7 @@ Pictures are on each branch in `.scratch/toile-v2/pictures/`.
 6. **32** (a final look for pictures) is done, except the measurement on an iPad (the user); **33** (sizes for your own pattern) is done (file version 22; its Result says what is not met: no tech pack for a graded pattern, Pencil not tried), then the hard ones: **34** (one garment over another), **35** (a jacket), **36** (leather), **37** (stretch and underwear).
 
 **26 is done on `claude/ticket-v2-26`** (file version 23; renumber at merge with 24). What the next tickets can reuse:
-- **27 (lining, interfacing):** trace the piece, sew it to its source and give it another `offset` (less: inside): `lie::lay` adds the contacts when the source's name is in the piece's `tracedFrom` (a rename follows) and the piece has the smaller offset. Only one-edge or edge-and-line links exist now; a lining sewn all round should work but was not tried.
+- **27 (lining, interfacing)** is done on its branch: its Result says what is not met. A new lined template piece needs `"lining"` in the template; look at it in the app at S, M and XL (the native drape is not the app's).
 - **25 (turned edges, lapels):** a seam side can be a span of an inner line (`seam.rs`); `lie.rs` has `Between` (vertex, triangle, one-sided `LayerContact`) added through `Folds::between` and `lifted`. Any map of "this point lies on that triangle" can feed it.
 - **34 (one garment over another):** two garments share no pattern position, so it needs its own map (the rigid fit does not apply); the contacts themselves can be reused.
 - Ticket 24's `LayerContact` adds `strength` and changes `solver.wgsl`: expect merge conflicts with `lie.rs` where it builds `LayerContact`.

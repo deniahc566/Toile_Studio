@@ -74,6 +74,7 @@ impl Piece {
             layer: drafted.layer,
             print: None,
             traced_from: Vec::new(),
+            interfacing_not_draped: drafted.interfacing_not_draped,
             lining: false,
             interfacing: drafted.interfacing,
             interfaced_edges: Vec::new(),

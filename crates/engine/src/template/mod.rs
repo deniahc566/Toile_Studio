@@ -453,6 +453,8 @@ pub struct PieceDef {
     pub interfacing: Option<crate::interfacing::Weight>,
     /// Interfaced strips: edge index, width (cm) and weight.
     pub strips: Vec<(usize, Quantity, crate::interfacing::Weight)>,
+    /// `"interfacingNotDraped": true`: the pattern has the interfacing, the 3D view does not.
+    pub interfacing_not_draped: bool,
     /// The piece takes a lining (v2 ticket 27): the edges it is sewn on, and its hem edge.
     pub lining: Option<(Vec<usize>, Option<usize>)>,
     pub notches: Vec<NotchDef>,
@@ -1003,6 +1005,12 @@ impl Builder<'_> {
                 strip_fields.no_other(&["edge", "width", "weight"])?;
                 strips.push((edge, width, of));
             }
+            let interfacing_not_draped = match fields.optional("interfacingNotDraped") {
+                None => false,
+                Some(v) => v.as_bool().ok_or_else(|| {
+                    format_error(format!("{at}.interfacingNotDraped"), "true or false")
+                })?,
+            };
             let lining = match fields.optional("lining") {
                 None => None,
                 Some(value) => {
@@ -1238,6 +1246,7 @@ impl Builder<'_> {
                 "edgeAllowances",
                 "interfacing",
                 "interfacedEdges",
+                "interfacingNotDraped",
                 "lining",
                 "notches",
                 "grain",
@@ -1262,6 +1271,7 @@ impl Builder<'_> {
                 edge_allowances,
                 interfacing,
                 strips,
+                interfacing_not_draped,
                 lining,
                 notches,
                 grain,

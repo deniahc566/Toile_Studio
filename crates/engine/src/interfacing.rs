@@ -163,6 +163,13 @@ impl Piece {
             .collect()
     }
 
+    /// False where the interfacing is the template's and only the pattern has it (the shirt's
+    /// placket and cuffs: in the 3D view it pushed the collars out of their place). The user's own
+    /// choice is always draped.
+    pub fn interfacing_draped(&self) -> bool {
+        !self.interfacing_not_draped
+    }
+
     pub(crate) fn set_interfacing(&mut self, weight: Option<Weight>) {
         self.interfacing = weight;
     }
@@ -186,6 +193,7 @@ impl Piece {
     /// two outlines differ, the new piece keeps what the template gave it.
     pub(crate) fn keep_interfacing(&mut self, old: &Piece) {
         self.interfacing = old.interfacing;
+        self.interfacing_not_draped = old.interfacing_not_draped;
         if self.outline().len() != old.outline().len() {
             return;
         }
@@ -243,7 +251,9 @@ impl Project {
         let mut changed = false;
         for index in indices {
             if self.pieces[index].interfacing() != weight {
-                Arc::make_mut(&mut self.pieces[index]).set_interfacing(weight);
+                let piece = Arc::make_mut(&mut self.pieces[index]);
+                piece.set_interfacing(weight);
+                piece.interfacing_not_draped = false;
                 changed = true;
             }
         }
@@ -275,6 +285,7 @@ impl Project {
         if piece.interfaced_edges == self.pieces[index].interfaced_edges {
             return Ok(None);
         }
+        piece.interfacing_not_draped = false;
         self.pieces[index] = Arc::new(piece);
         Ok(Some("undo.changeInterfacing"))
     }

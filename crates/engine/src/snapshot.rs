@@ -100,6 +100,9 @@ pub struct PieceSnapshot {
     pub interfacing: Option<crate::interfacing::Weight>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub interfaced_edges: Vec<crate::interfacing::Strip>,
+    /// The interfacing is the template's and the 3D view does not show it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub interfacing_not_draped: bool,
     /// The darts and the pleats (ticket 47), in the order they were added.
     pub darts: Vec<crate::darts::DartSnapshot>,
     pub pleats: Vec<crate::darts::PleatSnapshot>,

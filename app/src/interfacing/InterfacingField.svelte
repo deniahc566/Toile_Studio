@@ -15,6 +15,10 @@ along that outline edge of `pieces[0]`, with its width (mm). Each change is one 
   const strip = $derived(segment === undefined ? null : stripAt(pieces[0], segment));
   /** Undefined: the pieces differ. */
   const value = $derived(segment === undefined ? common(pieces, (p) => p.interfacing ?? NONE) : (strip?.weight ?? NONE));
+  /** The template's interfacing that the 3D view does not drape. */
+  const patternOnly = $derived(
+    pieces.some((p) => p.interfacingNotDraped && (segment === undefined ? p.interfacing : strip)),
+  );
 
   function choose(chosen: string) {
     if (segment === undefined) {
@@ -44,3 +48,13 @@ along that outline edge of `pieces[0]`, with its width (mm). Each change is one 
     />
   </Prop>
 {/if}
+{#if patternOnly}
+  <p class="hint">{t('interfacing.patternOnly')}</p>
+{/if}
+
+<style>
+  .hint {
+    margin: 0;
+    color: var(--ink-muted);
+  }
+</style>

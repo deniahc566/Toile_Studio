@@ -185,6 +185,10 @@ fn the_shirt_names_its_placket_stand_and_cuffs_and_a_change_of_size_keeps_the_us
         .map(|p| p.interfacing())
         .collect();
     assert_eq!(cuffs, [Some(Weight::Medium); 2]);
+    // The 3D view drapes the stand's only: the placket's and the cuffs' are in the pattern.
+    assert!(find(&engine, "standCollar").interfacing_draped());
+    assert!(!find(&engine, "frontLeft").interfacing_draped());
+    assert!(!find(&engine, "cuffLeft").interfacing_draped());
 
     let front = find(&engine, "frontLeft");
     engine
@@ -201,6 +205,11 @@ fn the_shirt_names_its_placket_stand_and_cuffs_and_a_change_of_size_keeps_the_us
         })
         .unwrap();
     let after = find(&engine, "frontLeft");
+    assert!(
+        after.interfacing_draped(),
+        "the user's own choice is draped"
+    );
+    assert!(!find(&engine, "frontRight").interfacing_draped());
     assert_eq!(after.interfacing(), Some(Weight::Firm));
     assert_eq!(after.strip_lines(0.5).len(), 1);
 }

@@ -33,6 +33,9 @@ fn distance(p: DVec2, line: &[DVec2]) -> f64 {
 /// What the interfacing of `piece` adds to each triangle of `mesh`, its mesh; empty if the piece
 /// has none.
 pub fn interfacing(piece: &Piece, mesh: &Mesh) -> Vec<Added> {
+    if !piece.interfacing_draped() {
+        return Vec::new();
+    }
     let whole = piece.interfacing();
     let strips: Vec<(Vec<DVec2>, f64, Weight)> = piece
         .strip_lines(FLATTEN)

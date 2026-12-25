@@ -843,6 +843,7 @@ export const vi: Record<MessageKey, string> = {
   'interfacing.medium': 'Vừa',
   'interfacing.firm': 'Cứng',
   'interfacing.differ': 'Khác nhau',
+  'interfacing.patternOnly': 'Rập có ghi lớp keo dựng này. Hình 3D không thể hiện nó.',
   'error.interfacingWidthNotValid': 'Bề rộng không hợp lệ. Gõ bề rộng từ {min} đến {max} mm.',
   'undo.changeInterfacing': 'Đổi keo dựng',
   'pdf.weight.light': 'mỏng',

@@ -583,6 +583,8 @@ export interface PieceSnapshot {
   /** The interfacing of the whole piece (v2 ticket 27), and strips along its edges. */
   interfacing?: Weight;
   interfacedEdges?: InterfacedEdge[];
+  /** The interfacing is the template's, and the 3D view does not show it. */
+  interfacingNotDraped?: boolean;
   /** Its print (v2 ticket 11), or null. */
   print: PrintId | null;
   /** The pieces that this one was traced from (v2 ticket 30); it does not follow them. */

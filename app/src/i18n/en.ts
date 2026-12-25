@@ -842,6 +842,7 @@ export const en = {
   'interfacing.medium': 'Medium',
   'interfacing.firm': 'Firm',
   'interfacing.differ': 'Different',
+  'interfacing.patternOnly': 'The pattern lists this interfacing. The 3D view does not show it.',
   'error.interfacingWidthNotValid': 'The width is not valid. Type a width from {min} to {max} mm.',
   'undo.changeInterfacing': 'Change interfacing',
   'pdf.weight.light': 'light',

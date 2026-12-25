@@ -120,6 +120,10 @@ pub struct Piece {
     /// not follow them. Files of versions 1 to 20 do not have it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     traced_from: Vec<String>,
+    /// The interfacing comes from the template, and the 3D view does not drape it: the pattern
+    /// and the tech pack list it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) interfacing_not_draped: bool,
     /// The piece is the lining of the one it names in `traced_from` (v2 ticket 27).
     #[serde(default, skip_serializing_if = "crate::seam::is_false")]
     lining: bool,
@@ -207,6 +211,7 @@ impl Piece {
             layer: 0,
             print: None,
             traced_from: Vec::new(),
+            interfacing_not_draped: false,
             lining: false,
             interfacing: None,
             interfaced_edges: Vec::new(),
@@ -249,6 +254,7 @@ impl Piece {
             layer: 0,
             print: None,
             traced_from: Vec::new(),
+            interfacing_not_draped: false,
             lining: false,
             interfacing: None,
             interfaced_edges: Vec::new(),

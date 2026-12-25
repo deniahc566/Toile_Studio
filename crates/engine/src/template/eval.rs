@@ -150,6 +150,8 @@ pub struct DraftedPiece {
     /// (v2 ticket 27).
     pub interfacing: Option<crate::interfacing::Weight>,
     pub strips: Vec<(usize, f64, crate::interfacing::Weight)>,
+    /// The pattern has the interfacing, the 3D view does not drape it.
+    pub interfacing_not_draped: bool,
     /// The piece takes a lining (v2 ticket 27).
     pub lining: Option<crate::lining::DraftedLining>,
     /// The key of the piece that this one is the lining of.
@@ -794,6 +796,7 @@ impl Template {
             allowance: piece.allowance * 10.0,
             segment_allowances,
             interfacing: piece.interfacing,
+            interfacing_not_draped: piece.interfacing_not_draped,
             strips,
             lining,
             lines_piece: None,
