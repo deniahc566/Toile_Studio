@@ -10,7 +10,7 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
   import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
   import Combine from '@lucide/svelte/icons/combine';
   import Trash2 from '@lucide/svelte/icons/trash-2';
-  import { Badge, Button, InspectorSection, Prop } from '@toile/ui';
+  import { Badge, Button, InspectorSection, NumberField, Prop } from '@toile/ui';
   import { formatLength } from './format.js';
   import type { ProjectSnapshot, SeamId, SeamSideSnapshot, SeamSnapshot } from './generated/toile_web.js';
   import type { Seams } from './seams.svelte.js';
@@ -30,6 +30,19 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
   const sizeName = (index: number) => sizes?.sizes[index] ?? '';
 
   const seam = $derived(seams.selectedSeams.length === 1 ? seams.selectedSeams[0] : null);
+
+  /** The side a flat seam turns to when it gets an angle (v2 ticket 25): inside, as a facing. */
+  let flatSide = $state(-1);
+  const turnSide = $derived(!seam || seam.fold === 0 ? flatSide : Math.sign(seam.fold));
+  const SIDES = [
+    { label: 'seam.turnInside', sign: -1 },
+    { label: 'seam.turnOutside', sign: 1 },
+  ] as const;
+
+  function turnToward(sign: number) {
+    flatSide = sign;
+    if (seam && seam.fold !== 0) seams.setFold(seam.id, sign * Math.abs(seam.fold));
+  }
 
   let focusId: SeamId | null = $state(null);
   const tabId = $derived(
@@ -207,6 +220,26 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
           {/if}
         </p>
       {/if}
+      {#if seam.a.piece !== seam.b.piece}
+        {@const turned = seam}
+        <Prop label={t('seam.turn')}>
+          <NumberField
+            unit="°"
+            step={5}
+            precision={1}
+            min={0}
+            max={180}
+            aria-label={t('seam.turn')}
+            bind:value={() => Math.abs(turned.fold), (angle) => seams.setFold(turned.id, turnSide * angle)}
+          />
+        </Prop>
+        <p class="note" id="seam-turn-side">{t('seam.turnSide')}</p>
+        <div class="sides" role="group" aria-labelledby="seam-turn-side">
+          {#each SIDES as option (option.sign)}
+            <Button pressed={turnSide === option.sign} onclick={() => turnToward(option.sign)}>{t(option.label)}</Button>
+          {/each}
+        </div>
+      {/if}
       <div class="tl-section__actions">
         <Button icon={ArrowRightLeft} onclick={() => seams.flip(seam.id)}>{t('seam.flip')}</Button>
         {#if onjoin && seam.a.piece !== seam.b.piece}
@@ -283,6 +316,10 @@ one, arrows move, Delete or Backspace deletes the selected seams, Esc clears the
   .note,
   .problem {
     margin: 0;
+  }
+  .sides {
+    display: flex;
+    gap: var(--space-2);
   }
   .note {
     margin: 0;

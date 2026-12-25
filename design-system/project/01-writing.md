@@ -47,7 +47,7 @@ Industry terms are technical nouns in STE. Use these spellings and meanings only
 | pleat | A fold of fabric held at the top |
 | fold line | A line where the fabric folds; a piece can be mirrored on it |
 | internal line | A line inside a piece (for darts, folds, placement) |
-| fold angle | How far the fabric folds at an internal line: 0° is flat, 180° is folded flat |
+| fold angle | How far the fabric folds at an internal line or a seam (a facing turned in): 0° is flat, 180° is folded flat |
 | right side, wrong side | The face of the fabric that shows on the garment, and the face inside |
 | grainline | The direction of the warp on a piece |
 | warp, weft, bias | Lengthwise yarns, crosswise yarns, 45 degrees between them |

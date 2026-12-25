@@ -85,6 +85,17 @@ export const NOTES_EN: Readonly<Record<string, string>> = {
 };
 
 export const NOTES_VI: Readonly<Record<string, string>> = {
+  'how much narrower the cut edge of a turned hem is than the finished hem': 'mép cắt của gấu lật hẹp hơn gấu thành phẩm bao nhiêu',
+  'the cloth under the finished hem that a turned hem folds up': 'phần vải dưới gấu thành phẩm để gấu lật gấp lên',
+  'the turned-up part is the mirror image of the sleeve above the fold, so that it lies on it': 'phần lật lên là ảnh đối xứng của tay áo phía trên đường gấp, để nằm áp lên tay áo',
+  'cm on each side: the turned part goes round the sleeve, so it is a little wider': 'cm mỗi bên: phần lật ôm ngoài tay áo nên rộng hơn một chút',
+  'the edge of the turned-up part, at the back underarm': 'mép phần lật lên, ở bụng tay phía sau',
+  'the edge of the turned-up part, at the front underarm': 'mép phần lật lên, ở bụng tay phía trước',
+  'the short sleeve, longer by the turn: its end is folded up to the outside': 'tay ngắn, dài thêm bằng bản lật: cửa tay gấp lên mặt ngoài',
+  'the skirt is cut longer by the turn': 'chân váy cắt dài thêm bằng bản lật',
+  'the turned-up part is the mirror image of the side above the fold, 3 mm wider so that it goes round the skirt': 'phần lật lên là ảnh đối xứng của đường sườn phía trên đường gấp, rộng thêm 3 mm để ôm ngoài chân váy',
+  'the fold, on the finished hem': 'đường gấp, ở gấu thành phẩm',
+  'the side at the finished hem: the fold': 'đường sườn ở gấu thành phẩm: chỗ gấp',
   'A, the top of the sleeve': 'A, đỉnh tay áo',
   // The trims (v2 ticket 17).
   'a button row on the center front, as a Henley shirt has': 'hàng cúc giữa thân trước, như áo Henley',
