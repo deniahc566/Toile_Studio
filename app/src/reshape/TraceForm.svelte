@@ -143,11 +143,11 @@ that the engine would make. Apply is one command: one undo step.
     </Prop>
   {/if}
   <ul class="parts" aria-label={t('trace.chosen')}>
-    {#each parts as part, i (key(part))}
+    {#each chosen as part (key(part))}
       {@const name = label(part)}
       <li>
         <span>{name}</span>
-        <IconButton icon={X} label={t('trace.remove', { name })} onclick={() => parts.splice(i, 1)} />
+        <IconButton icon={X} label={t('trace.remove', { name })} onclick={() => parts.splice(parts.indexOf(part), 1)} />
       </li>
       {#if shape === 'closed'}
         <li>
