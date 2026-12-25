@@ -12,6 +12,7 @@
 // Sew tool's side A has points, Undo removes the last one (the draft source of the constructor:
 // the 2D tools' active draft) and Redo puts it back while nothing else changed; else they undo
 // and redo commands.
+import type { ElasticTarget } from './allowance/elastic.js';
 import { engineText, t, type MessageKey } from './i18n/i18n.svelte.js';
 import { lowerFirst } from './format.js';
 import { presetName } from './fabric/fabric.js';
@@ -629,6 +630,11 @@ export class Editor implements EditHost, MarkHost, DartHost {
   /** Gives outline segments a seam allowance of their own, mm, or (null) their piece's again. One undo step. */
   setSegmentAllowance(segments: PointId[], width: number | null): boolean {
     return segments.length > 0 && this.#engine.dispatch({ type: 'setSegmentAllowance', segments, width });
+  }
+
+  /** Puts an elastic on an edge or a line (v2 ticket 37), cut to `ratio` of its length (1: none). One undo step. */
+  setElastic(target: ElasticTarget, ratio: number): boolean {
+    return this.#engine.dispatch({ type: 'setElastic', ...target, ratio });
   }
 
   /** What the Delete key deletes: the selected darts and pleats, notches or points, the internal lines of the selected segments, else the selected pieces. */

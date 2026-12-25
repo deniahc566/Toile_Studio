@@ -26,6 +26,7 @@ mod design;
 mod document;
 pub mod draft;
 mod edit;
+mod elastic;
 mod error;
 pub mod fabric;
 mod flat;
@@ -75,6 +76,7 @@ pub use design::{
 pub use design::{DesignHandle, DesignPlace};
 pub use document::{FILE_FORMAT, FILE_VERSION, LoadError, MAX_FILE_BYTES};
 pub use edit::{HandleEnd, SegmentKind};
+pub use elastic::{ELASTIC_RANGE, ElasticBand, ElasticSnapshot};
 pub use error::{CommandError, MAX_NAME_LENGTH};
 pub use fabric::{
     BendingFrom, DEFAULT_PRESET, Fabric, FabricPreset, FabricProperties, FabricSnapshot, PRESETS,

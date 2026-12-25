@@ -146,6 +146,8 @@ pub struct DraftedPiece {
     /// The seam allowance of the piece, mm, and of single segments (by index).
     pub allowance: f64,
     pub segment_allowances: Vec<(usize, f64)>,
+    /// Outline segments with an elastic (v2 ticket 37): the segment and its ratio.
+    pub segment_elastics: Vec<(usize, f64)>,
     /// Notches: a segment's index and the fraction of its arc length.
     pub notches: Vec<(usize, f64)>,
     /// The grain angle, degrees (as `Command::SetGrainAngle`).
@@ -686,6 +688,25 @@ impl Template {
                 segment_allowances.push((index, width * 10.0));
             }
         }
+        let mut segment_elastics = Vec::new();
+        for (edge, ratio) in &piece.edge_elastics {
+            let edge = &piece.edges[*edge];
+            let at_ratio = format!("{at}.elastic.{}", edge.name);
+            let ratio = state.eval(ratio, &at_ratio)?;
+            if !(crate::elastic::ELASTIC_RANGE.0..=1.0).contains(&ratio) {
+                return Err(error(
+                    at_ratio,
+                    TemplateErrorKind::Invalid(format!(
+                        "an elastic is from 0.6 to 1 of its edge (it is {ratio:.2})"
+                    )),
+                ));
+            }
+            if ratio < 1.0 {
+                for index in span(edge.from, edge.to, n) {
+                    segment_elastics.push((index, ratio));
+                }
+            }
+        }
         let mut notches = Vec::new();
         for (k, notch) in piece.notches.iter().enumerate() {
             let at_notch = format!("{at}.notches[{k}].at");
@@ -755,6 +776,7 @@ impl Template {
             pleats,
             allowance: piece.allowance * 10.0,
             segment_allowances,
+            segment_elastics,
             notches,
             lines: Vec::new(),
             grain: piece.grain,
@@ -1352,6 +1374,12 @@ fn split_at(piece: &mut DraftedPiece, side: DraftedSide, distance: f64) -> (usiz
     if let Some(&(_, width)) = piece.segment_allowances.iter().find(|(s, _)| *s == segment) {
         piece.segment_allowances.push((q, width));
     }
+    for (s, _) in &mut piece.segment_elastics {
+        shift(s);
+    }
+    if let Some(&(_, ratio)) = piece.segment_elastics.iter().find(|(s, _)| *s == segment) {
+        piece.segment_elastics.push((q, ratio));
+    }
     for (s, f) in &mut piece.notches {
         if *s > segment {
             *s += 1;
@@ -1419,6 +1447,9 @@ fn mirror_piece(piece: &mut DraftedPiece) {
     piece.curves = curves;
     piece.fold = piece.fold.map(|f| n - 1 - f);
     for (segment, _) in &mut piece.segment_allowances {
+        *segment = n - 1 - *segment;
+    }
+    for (segment, _) in &mut piece.segment_elastics {
         *segment = n - 1 - *segment;
     }
     for (segment, fraction) in &mut piece.notches {

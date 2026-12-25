@@ -449,6 +449,9 @@ pub struct PieceDef {
     /// Edge index and seam allowance, cm (a number or a formula: a band's free edge folds back
     /// its width).
     pub edge_allowances: Vec<(usize, Quantity)>,
+    /// Edge index and the elastic along it (v2 ticket 37): its length as a share of the edge's,
+    /// 0.6 to 1 (1: none).
+    pub edge_elastics: Vec<(usize, Quantity)>,
     pub notches: Vec<NotchDef>,
     pub grain: f64,
     /// A library fabric (its key) for this piece; else the template's.
@@ -976,6 +979,19 @@ impl Builder<'_> {
                     edge_allowances.push((edge, self.quantity(width, &at_a)?));
                 }
             }
+            let mut edge_elastics = Vec::new();
+            if let Some(map) = fields.optional("elastic") {
+                let map = map
+                    .as_object()
+                    .ok_or_else(|| format_error(format!("{at}.elastic"), "an object"))?;
+                for (name, ratio) in map {
+                    let at_a = format!("{at}.elastic.{name}");
+                    let edge = edges.iter().position(|e| &e.name == name).ok_or_else(|| {
+                        invalid(&at_a, format!("'{name}' is not an edge of the piece"))
+                    })?;
+                    edge_elastics.push((edge, self.quantity(ratio, &at_a)?));
+                }
+            }
             let mut notches = Vec::new();
             for (n, notch) in fields.optional_array("notches")?.iter().enumerate() {
                 let at_n = format!("{at}.notches[{n}]");
@@ -1187,6 +1203,7 @@ impl Builder<'_> {
                 "fold",
                 "allowance",
                 "edgeAllowances",
+                "elastic",
                 "notches",
                 "grain",
                 "fabric",
@@ -1208,6 +1225,7 @@ impl Builder<'_> {
                 fold,
                 allowance,
                 edge_allowances,
+                edge_elastics,
                 notches,
                 grain,
                 fabric,

@@ -223,6 +223,17 @@ pub enum Command {
         #[serde(default)]
         width: Option<f64>,
     },
+    /// v2 ticket 37: an elastic on outline segments (by their start points) and internal lines,
+    /// cut to `ratio` (0.6 to 1) of each edge's length; `ratio: None` (or 1) takes it off. One
+    /// undo step. See `elastic.rs`.
+    SetElastic {
+        #[serde(default)]
+        segments: Vec<PointId>,
+        #[serde(default)]
+        lines: Vec<InternalLineId>,
+        #[serde(default)]
+        ratio: Option<f64>,
+    },
     // Fabrics (ticket 18). See `fabric.rs`.
     /// Add a fabric to the project: a copy of the library preset `preset` (its key), named
     /// `name` (the preset's name in the language of the user, ticket 39; "name 2" if a fabric has

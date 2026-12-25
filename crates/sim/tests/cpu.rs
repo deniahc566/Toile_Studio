@@ -2,8 +2,8 @@
 //! symmetric, and the warp/weft stiffness matters; the setup's colouring and bending.
 
 use glam::{DVec2, Vec3};
-use toile_engine::PieceId;
 use toile_engine::geometry::{Point, Segment};
+use toile_engine::{ElasticBand, PieceId};
 use toile_mesher::{Mesh, MeshInput, mesh};
 use toile_sim::color::is_valid_coloring;
 use toile_sim::energy::hinge_energy;
@@ -49,6 +49,7 @@ fn hanging(mesh: &Mesh, fabric: Fabric) -> ClothPiece<'_> {
         pins,
         gravity_start: None,
         layer: 0,
+        elastic: Vec::new(),
     }
 }
 
@@ -407,4 +408,46 @@ fn a_free_piece_falls_with_gravity_face_on_and_edge_on() {
         );
         assert!(max_stretch(&solver) < 0.01);
     }
+}
+
+#[test]
+fn an_elastic_gathers_the_edge_it_is_on() {
+    // v2 ticket 37: a hanging jersey square with an elastic of 70 % on its hem. Its rest shape
+    // along that edge is the elastic's length, and the elastic (500 N/m) is stiffer than the
+    // jersey (123 N/m along the weft): the hem comes in toward 140 mm, the top stays.
+    let mesh = rectangle(0.0, 200.0, 200.0, 10.0);
+    let jersey = Fabric::preset("cotton-spandex-jersey").unwrap();
+    let hem = |ratio: Option<f64>| {
+        let mut piece = hanging(&mesh, jersey);
+        piece.elastic = ratio
+            .map(|ratio| ElasticBand {
+                path: vec![Point::new(0.0, 200.0), Point::new(200.0, 200.0)],
+                ratio,
+                edge: true,
+            })
+            .into_iter()
+            .collect();
+        let setup = ClothSetup::build(&[piece]);
+        let slots = setup.pieces[0].slots.clone();
+        let solver = run(setup, SimParams::default(), 240);
+        // The hem's length along its vertices (it may wave).
+        let mut hem: Vec<usize> = (0..mesh.vertex_count())
+            .filter(|&v| mesh.positions[v].y > 199.999)
+            .collect();
+        hem.sort_by(|&a, &b| mesh.positions[a].x.total_cmp(&mesh.positions[b].x));
+        let x = solver.state().positions;
+        let at = |v: usize| x[slots[v] as usize];
+        let length: f32 = hem.windows(2).map(|w| at(w[0]).distance(at(w[1]))).sum();
+        let chord = at(hem[0]).distance(at(*hem.last().unwrap()));
+        println!("chord {:.1} mm", chord * 1e3);
+        length
+    };
+    let (free, held) = (hem(None), hem(Some(0.7)));
+    println!(
+        "hem {:.1} mm, with the elastic {:.1} mm",
+        free * 1e3,
+        held * 1e3
+    );
+    assert!(free > 0.18, "{free}");
+    assert!(held > 0.135 && held < 0.16, "{held} of {free}");
 }

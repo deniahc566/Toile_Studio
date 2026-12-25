@@ -95,6 +95,9 @@ pub struct PatternVariant {
     pub lines: Vec<Vec<f64>>,
     /// The internal lines with a fold angle (v2 ticket 23).
     pub folds: Vec<PatternFold>,
+    /// The elastics of its edges and lines (v2 ticket 37).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub elastics: Vec<PatternElastic>,
     /// The places of the buttons (and of their buttonholes on the other side of the opening):
     /// `[x, y, diameter]`, of the buttons that the design has on (v2 ticket 07).
     pub buttons: Vec<[f64; 3]>,
@@ -107,6 +110,17 @@ pub struct PatternFold {
     pub points: Vec<f64>,
     /// Degrees from -180 to 180, positive toward the right side; not 0.
     pub angle: f64,
+}
+
+/// An edge or a line of the drawn piece with an elastic (v2 ticket 37).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PatternElastic {
+    /// The edge or line, `[x0, y0, x1, y1, …]`.
+    pub points: Vec<f64>,
+    /// The elastic's length as a share of the edge's.
+    pub ratio: f64,
+    /// The elastic to cut for it on one cut piece, mm: both halves of a piece on a fold.
+    pub length: f64,
 }
 
 /// Why there is no pattern.
@@ -449,6 +463,15 @@ fn variant_of(piece: &Piece, size: Option<String>) -> Result<PatternVariant, All
         grain,
         lines,
         folds,
+        elastics: piece
+            .elastic_runs()
+            .into_iter()
+            .map(|run| PatternElastic {
+                points: run.drawn.iter().flat_map(|p| [p.x, p.y]).collect(),
+                ratio: run.ratio,
+                length: run.length * run.ratio,
+            })
+            .collect(),
         buttons: Vec::new(),
     })
 }
@@ -500,6 +523,9 @@ impl PatternVariant {
         }
         for fold in &mut self.folds {
             shift(&mut fold.points);
+        }
+        for elastic in &mut self.elastics {
+            shift(&mut elastic.points);
         }
     }
 }

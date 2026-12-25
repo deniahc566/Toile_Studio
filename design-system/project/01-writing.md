@@ -577,3 +577,15 @@ Common trade words; no Vietnamese source was checked: the user should review the
 | quilt pattern, cell size | đường trần, cỡ ô | plain words |
 | diamonds, squares, channels | ô trám, ô vuông, sọc ngang | plain words |
 | the library's heading: Leather and quilted cloth | Da, vải trần bông | plain words |
+
+### Terms added for v2 ticket 37: stretch garments (2026-12-25)
+
+No Vietnamese source was checked: the user should review them.
+
+| English | Tiếng Việt | Source |
+|---|---|---|
+| elastic (the band) | chun | the sewing word (North); "thun" is the stretch cloth |
+| stretch limit (where a knit gets stiffer) | giới hạn co giãn | plain words |
+| swim knit (nylon–elastane) | thun đồ bơi | shop words; no source checked |
+| leggings | quần legging | the English word as shops use it |
+| briefs | quần lót | common word |

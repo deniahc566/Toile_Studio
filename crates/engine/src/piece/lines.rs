@@ -45,6 +45,10 @@ pub struct InternalLine {
     /// angle and toward its wrong side for a negative one; 0 is flat (v2 ticket 23).
     #[serde(default, skip_serializing_if = "is_flat")]
     fold_angle: f64,
+    /// An elastic along the line (v2 ticket 37, `elastic.rs`): its length as a share of the
+    /// line's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    elastic: Option<f64>,
 }
 
 fn is_flat(angle: &f64) -> bool {
@@ -74,18 +78,24 @@ impl InternalLine {
             points,
             curves,
             fold_angle: 0.0,
+            elastic: None,
         }
     }
 
     /// The line with the fold angle of `other` (the images of an unfolded piece's lines).
     pub(super) fn folding_as(mut self, other: &InternalLine) -> Self {
         self.fold_angle = other.fold_angle;
+        self.elastic = other.elastic;
         self
     }
 
     /// The fold angle, degrees ([`InternalLine`]).
     pub fn fold_angle(&self) -> f64 {
         self.fold_angle
+    }
+
+    pub fn elastic(&self) -> Option<f64> {
+        self.elastic
     }
 
     pub fn id(&self) -> InternalLineId {
@@ -138,6 +148,13 @@ impl Piece {
 
     pub fn internal_line(&self, id: InternalLineId) -> Option<&InternalLine> {
         self.internal_lines.iter().find(|line| line.id == id)
+    }
+
+    /// Puts an elastic on the internal line `id`, or (`None`) takes it off. Returns true if
+    /// something changed.
+    pub(crate) fn set_line_elastic(&mut self, id: InternalLineId, ratio: Option<f64>) -> bool {
+        let line = self.internal_lines.iter_mut().find(|l| l.id == id);
+        line.is_some_and(|line| std::mem::replace(&mut line.elastic, ratio) != ratio)
     }
 
     /// The fold angle of the internal line `id` ([`InternalLine::fold_angle`]); 0 (no fold) for
@@ -315,6 +332,7 @@ impl Piece {
             points: ids.to_vec(),
             curves: vec![Curve::Line; ids.len() - 1],
             fold_angle: 0.0,
+            elastic: None,
         });
         Ok(())
     }
@@ -402,6 +420,12 @@ impl Piece {
         }
         let polygon = self.outline_polygon();
         for line in &self.internal_lines {
+            if line
+                .elastic
+                .is_some_and(|r| !crate::elastic::is_valid_ratio(r))
+            {
+                return Err(CommandError::ElasticNotValid);
+            }
             if !valid_fold_angle(line.fold_angle) {
                 return Err(CommandError::AngleNotValid);
             }

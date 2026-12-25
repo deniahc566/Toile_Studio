@@ -85,6 +85,24 @@ function labelFold(c: Content, job: Job, points: ArrayLike<number>, angle: numbe
   c.text(job.font, foldWords(job, angle), middle.x + dx + upX * 1.2, middle.y + dy + upY * 1.2, 3, { angle: turn, align: 'center' });
 }
 
+/** An elastic's line: long dashes and dots (v2 ticket 37). */
+const ELASTIC_DASH = [4, 1, 0.5, 1];
+
+/** "Elastic 85 %: cut 58.2 cm" beside the middle of the edge, under it (a fold's words are over). */
+function labelElastic(c: Content, job: Job, piece: PatternPiece, i: number, dx: number, dy: number): void {
+  const elastic = piece.variants[0].elastics![i];
+  const lengths = piece.variants.map((variant) => {
+    const cm = job.number((variant.elastics?.[i]?.length ?? 0) / 10, 1);
+    return piece.variants.length > 1 ? `${variant.size} ${cm}` : cm;
+  });
+  const text = job.tr('pdf.elastic', { percent: job.number(elastic.ratio * 100, 0), lengths: lengths.join(' · ') });
+  const middle = halfWay(elastic.points);
+  let turn = middle.angle;
+  if (turn > 90 || turn <= -90) turn += turn > 0 ? -180 : 180;
+  const [upX, upY] = [Math.sin((turn * Math.PI) / 180), -Math.cos((turn * Math.PI) / 180)];
+  c.text(job.font, text, middle.x + dx - upX * 4, middle.y + dy - upY * 4, 3, { angle: turn, align: 'center' });
+}
+
 /** True if the point is on the line through the fold segment (to 0.02 mm). */
 function onLine(fold: readonly number[], x: number, y: number): boolean {
   const [x0, y0, x1, y1] = fold;
@@ -231,6 +249,12 @@ export function drawPiece(c: Content, job: Job, piece: PatternPiece, dx: number,
       // The words once, on the smallest size.
       if (index === 0) labelFold(c, job, fold.points, fold.angle, dx, dy);
     }
+    (variant.elastics ?? []).forEach((elastic, i) => {
+      c.style(FOLD_ANGLE_WIDTH, 0.3, ELASTIC_DASH);
+      c.polyline(elastic.points, false, dx, dy);
+      // The words once, on the smallest size, with the length for each size.
+      if (index === 0) labelElastic(c, job, piece, i, dx, dy);
+    });
     c.style(0.35, 0, []);
     for (const [x, y, nx, ny, length] of variant.notches) {
       // (nx, ny) points into the piece: a positive length goes out of it to the cutting line, a

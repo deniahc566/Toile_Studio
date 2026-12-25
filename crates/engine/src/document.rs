@@ -155,8 +155,9 @@
 //! piece), 22 (v2 ticket 33: the size tables, and a piece's `steps` and `bends`), 23 (v2 ticket
 //! 26: a seam side may be a span of an inner line, its two points; its fixture test is in
 //! `seam.rs`), 24 (v2 ticket 36: `quilt` of a quilted fabric; its fixture test is in
-//! `fabric.rs`), 25 (v2 ticket 37: `stretchLimit` of a fabric; its fixture test is in
-//! `fabric.rs`).
+//! `fabric.rs`), 25 (v2 ticket 37: `stretchLimit` of a fabric, its fixture test is in
+//! `fabric.rs`; the `elastic` of outline segments and internal lines, its test is in
+//! `elastic.rs`).
 //!
 //! Later, the bytes can also be compressed: `load` can look at the first bytes (`{` is JSON).
 
@@ -224,7 +225,8 @@ pub type Migration = fn(&mut Map<String, Value>) -> Result<(), String>;
 ///   `steps` (a place for each size) and `bends` (two for each size; default: none).
 /// - 22 → 23 (v2 ticket 26): a seam side on an inner line has the form of any side.
 /// - 23 → 24 (v2 ticket 36): a quilted fabric's `quilt` (default: none).
-/// - 24 → 25 (v2 ticket 37): a fabric's `stretchLimit` (default: 0, none).
+/// - 24 → 25 (v2 ticket 37): a fabric's `stretchLimit` (default: 0, none), and the `elastic` of
+///   an allowance and of an internal line (default: none).
 const MIGRATIONS: &[Migration] = &[
     no_change,
     no_change,

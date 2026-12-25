@@ -147,7 +147,7 @@ impl Piece {
         let removed: BTreeSet<PointId> =
             a.segments.iter().chain(&b.segments).map(|s| s.0).collect();
         // Allowances: a segment of the other piece keeps its width.
-        let widths: Vec<(PointId, f64)> = arc(
+        let widths: Vec<(PointId, f64, Option<f64>)> = arc(
             &moved,
             index(&moved, theirs.to),
             index(&moved, theirs.from),
@@ -155,7 +155,10 @@ impl Piece {
         )
         .iter()
         .zip(&theirs_kept)
-        .map(|(old, new)| (new.start, moved.segment_allowance(old.start)))
+        .map(|(old, new)| {
+            let width = moved.segment_allowance(old.start);
+            (new.start, width, moved.allowance().elastic(old.start))
+        })
         .collect();
         joined.outline = mine_kept.clone();
         joined.outline.extend(theirs_kept.iter().copied());
@@ -181,7 +184,8 @@ impl Piece {
 
         let kept_mine: BTreeSet<PointId> = mine_kept.iter().map(|s| s.start).collect();
         joined.allowance.retain(|s| kept_mine.contains(&s));
-        for (start, width) in widths {
+        for (start, width, elastic) in widths {
+            joined.set_segment_elastic(start, elastic);
             if width != self.allowance.width() {
                 joined.set_segment_allowance(start, Some(width));
             }
@@ -343,6 +347,7 @@ impl Piece {
                     || kept(i)
                     || kept(j)
                     || self.internal_lines[i].fold_angle() != self.internal_lines[j].fold_angle()
+                    || self.internal_lines[i].elastic() != self.internal_lines[j].elastic()
                 {
                     continue;
                 }

@@ -118,6 +118,18 @@ export interface TechPackSeam {
   closure: boolean;
 }
 
+/** The elastic of an edge of a piece to cut (v2 ticket 37). */
+export interface TechPackElastic {
+  /** The names of the pieces cut from that template piece. */
+  names: string[];
+  /** The template edge's name. */
+  edge: string;
+  /** The elastic's length as a share of the edge's. */
+  ratio: number;
+  /** The elastic for all the cut pieces at each column, mm. */
+  lengths: (number | null)[];
+}
+
 /** What techPack gives. */
 export interface TechPack {
   name: string;
@@ -137,6 +149,8 @@ export interface TechPack {
   colorways: TechPackColorway[];
   trims: TechPackTrim[];
   seams: TechPackSeam[];
+  /** The elastics to cut (v2 ticket 37). */
+  elastics: TechPackElastic[];
   /** The pockets that are in no seam: stitched on along their marked lines. */
   stitchedOn: string[];
   /** The bags of in-seam pockets: in no seam, sewn into the side seam. */
