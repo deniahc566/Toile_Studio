@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use crate::design::{DesignNames, DesignSize};
 use crate::edit::SegmentKind;
 use crate::geometry::Point;
-use crate::id::{PieceId, PointId};
+use crate::id::{PieceId, PointId, SeamId};
 use crate::piece::Piece;
 use crate::seam::EdgeSpan;
 use crate::trim::{ButtonRow, TrimSpec};
@@ -1418,4 +1418,126 @@ fn a_cut_at_the_end_of_the_dart_that_a_seam_begins_with_is_refused() {
     });
     assert_eq!(refused.unwrap_err(), CommandError::CutDartOrPleat);
     assert_reopens(&engine);
+}
+
+/// The parts of the straight line through `a` along `d` that are inside the piece's outline: a
+/// cut from edge to edge each.
+fn chords(piece: &Piece, a: Point, d: Point) -> Vec<[Point; 2]> {
+    let mut outline = Vec::new();
+    piece.path().flatten(0.005, |at| outline.push(at));
+    let side = |q: Point| d.x * (q.y - a.y) - d.y * (q.x - a.x);
+    let mut at: Vec<f64> = (0..outline.len())
+        .filter_map(|i| {
+            let (p0, p1) = (outline[i], outline[(i + 1) % outline.len()]);
+            let (s0, s1) = (side(p0), side(p1));
+            ((s0 > 0.0) != (s1 > 0.0)).then(|| {
+                let x = p0.lerp(p1, s0 / (s0 - s1));
+                (x.x - a.x) * d.x + (x.y - a.y) * d.y
+            })
+        })
+        .collect();
+    at.sort_by(f64::total_cmp);
+    let point = |t: f64| p(a.x + d.x * t, a.y + d.y * t);
+    at.chunks_exact(2)
+        .filter(|w| w[1] - w[0] > 5.0)
+        .map(|w| [point(w[0]), point(w[1])])
+        .collect()
+}
+
+/// The designs of the guard: every built-in template, and those with pleats and another waist.
+fn guarded_designs() -> Vec<(String, Engine)> {
+    let mut out: Vec<(String, Engine)> = crate::template::templates()
+        .iter()
+        .map(|t| (t.id.clone(), template(&t.id)))
+        .collect();
+    for pleats in ["pleats-knife-skirt", "pleats-box-skirt"] {
+        let mut engine = template("a-line-skirt");
+        let design = engine.project.as_ref().unwrap().designs[0].id;
+        engine
+            .apply(Command::SetDesignDetail {
+                design,
+                attach: "waist".into(),
+                detail: Some(pleats.into()),
+                names: BTreeMap::new(),
+            })
+            .unwrap();
+        assert!(engine.pieces().any(|p| !p.pleats().is_empty()), "{pleats}");
+        out.push((pleats.into(), engine));
+    }
+    let mut engine = template("a-line-skirt");
+    let design = engine.project.as_ref().unwrap().designs[0].id;
+    engine
+        .apply(Command::SetDesignOption {
+            design,
+            option: "waistFinish".into(),
+            value: Some(crate::template::OptionValue::Choice("elastic".into())),
+            names: BTreeMap::new(),
+        })
+        .unwrap();
+    out.push(("elastic".into(), engine));
+    out
+}
+
+/// The guard: cuts every piece of the designs on a grid of lines (a coarse one in a debug build,
+/// which is slow), joins the two parts again, and each time the file opens to the same project.
+#[test]
+fn any_cut_and_join_of_a_template_piece_saves_and_opens() {
+    let (mut cuts, mut joins, mut refused) = (0, 0, BTreeMap::new());
+    let grid: &[f64] = if cfg!(debug_assertions) {
+        &[0.2, 0.5, 0.9]
+    } else {
+        &[0.02, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.98]
+    };
+    for (name, mut engine) in guarded_designs() {
+        let pieces: Vec<PieceId> = engine.pieces().map(Piece::id).collect();
+        for id in pieces {
+            let bounds = engine.piece(id).unwrap().path().bounds();
+            let at = |x: f64, y: f64| {
+                p(
+                    bounds.min.x + x * (bounds.max.x - bounds.min.x),
+                    bounds.min.y + y * (bounds.max.y - bounds.min.y),
+                )
+            };
+            let mut lines = Vec::new();
+            for &k in grid {
+                lines.push((at(0.0, k), p(1.0, 0.0)));
+                lines.push((at(k, 0.0), p(0.0, 1.0)));
+                lines.push((at(k, 0.5), p(0.6, 0.8)));
+                lines.push((at(0.5, k), p(0.8, -0.6)));
+            }
+            for (a, d) in lines {
+                let found = chords(engine.piece(id).unwrap(), a, d);
+                for points in found {
+                    let cut = Command::CutPiece {
+                        piece: id,
+                        points: points.to_vec(),
+                    };
+                    let before: Vec<SeamId> = engine.seams().iter().map(|s| s.id).collect();
+                    if let Err(error) = engine.apply(cut.clone()) {
+                        *refused.entry(format!("{error:?}")).or_insert(0) += 1;
+                        continue;
+                    }
+                    cuts += 1;
+                    // Seen when a later step fails.
+                    println!("{name} {cut:?}");
+                    assert_reopens(&engine);
+                    let new = last_seam(&engine);
+                    assert!(!before.contains(&new));
+                    match engine.apply(Command::JoinSeam { seam: new }) {
+                        Ok(_) => {
+                            joins += 1;
+                            assert_reopens(&engine);
+                            engine.apply(Command::Undo).unwrap();
+                        }
+                        Err(error) => {
+                            *refused.entry(format!("join {error:?}")).or_insert(0) += 1;
+                        }
+                    }
+                    engine.apply(Command::Undo).unwrap();
+                }
+            }
+        }
+    }
+    println!("{cuts} cuts, {joins} joins, refused: {refused:#?}");
+    assert!(cuts > 200 && joins > 200);
 }
