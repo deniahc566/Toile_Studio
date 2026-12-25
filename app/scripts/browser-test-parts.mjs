@@ -18,7 +18,7 @@ const SLOW = [
   ['Details (v2 ticket 05): a boat neck', 500],
   ['Dress template (v2 ticket 06): the shift', 480],
   ['v2 ticket 17: buttons and zippers', 430], // two: WebGPU and WebGL2
-  ['Shirt template (v2 ticket 07): the shirt card', 420],
+  ['Shirt template (v2 ticket 07): the shirt card', 770],
   ['Fabric (ticket 30): the sample bodice', 320],
   ['Export mockup images and 360° video (v2 ticket 10), WebGPU', 300],
   ['New from template > T-shirt', 240],
@@ -44,6 +44,9 @@ const SLOW = [
   ['edit a point of the sample bodice while it simulates', 165],
   ['v2 ticket 28: a yoke drawn with taps', 160],
   ['The cloth follows each change (v2 ticket 04), without WebGPU', 122],
+  ['The cloth follows each change (v2 ticket 04), WebGPU', 180],
+  ['Selection on the garment (v2 ticket 08)', 145],
+  ['v2 ticket 29: move the bust dart to the shoulder', 345],
 ];
 /** The mean of the others. */
 const USUAL = 17;
