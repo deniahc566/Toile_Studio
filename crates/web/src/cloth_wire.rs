@@ -49,6 +49,8 @@ pub(crate) enum Request {
     ReadState { id: u32 },
     /// Send the positions as `vec4<f32>` per slot (the GPU's layout: `readClothPositions`).
     ReadPositions { id: u32 },
+    /// Put pinned slots at other places (`CpuSolver::move_slots`: a collar, v2 ticket 21).
+    Move(Vec<(u32, Vec3)>),
 }
 
 /// What a frame says before its positions and normals.
@@ -95,6 +97,7 @@ const READ_STATE: u32 = 8;
 const READ_POSITIONS: u32 = 9;
 const FRAME: u32 = 10;
 const READ: u32 = 11;
+const MOVE: u32 = 12;
 
 #[derive(Default)]
 struct Writer(Vec<u8>);
@@ -204,6 +207,7 @@ impl Request {
             Request::Step { epoch, frames } => encode_step(*epoch, *frames).to_vec(),
             Request::ReadState { id } => encode_id(READ_STATE, *id),
             Request::ReadPositions { id } => encode_id(READ_POSITIONS, *id),
+            Request::Move(moves) => encode_moves(moves),
         }
     }
 
@@ -244,6 +248,14 @@ impl Request {
             },
             READ_STATE => Request::ReadState { id: r.u32()? },
             READ_POSITIONS => Request::ReadPositions { id: r.u32()? },
+            MOVE => {
+                let n = r.u32()?;
+                let mut moves = Vec::new();
+                for _ in 0..n {
+                    moves.push((r.u32()?, Vec3::new(r.f32()?, r.f32()?, r.f32()?)));
+                }
+                Request::Move(moves)
+            }
             tag => return Err(WireError(format!("unknown request {tag}"))),
         };
         r.end()?;
@@ -303,6 +315,16 @@ pub(crate) fn encode_drag(drag: Option<&Drag>) -> Vec<u8> {
         None => {
             w.u32(0);
         }
+    }
+    w.0
+}
+
+/// A move message ([`Request::Move`]).
+pub(crate) fn encode_moves(moves: &[(u32, Vec3)]) -> Vec<u8> {
+    let mut w = Writer::tag(MOVE);
+    w.u32(moves.len() as u32);
+    for &(slot, p) in moves {
+        w.u32(slot).f32(p.x).f32(p.y).f32(p.z);
     }
     w.0
 }
@@ -663,6 +685,7 @@ pub(crate) mod tests {
             },
             Request::ReadState { id: 2 },
             Request::ReadPositions { id: 3 },
+            Request::Move(vec![(7, Vec3::new(0.1, 1.4, -0.05)), (2, Vec3::ZERO)]),
         ];
         for request in requests {
             assert_eq!(Request::decode(&request.encode()), Ok(request.clone()));

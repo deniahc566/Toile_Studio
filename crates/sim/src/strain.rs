@@ -44,13 +44,19 @@ pub fn triangle_weight(t: &Triangle) -> f32 {
 }
 
 /// The triangles of each slot, as the GPU kernel reads them: `slot_count + 1` offsets into this
-/// array, then the triangle indices (each slot's triangles in its adjacency order).
+/// array, then the triangle indices (each slot's triangles in its adjacency order). A held slot
+/// (v2 ticket 21: a collar, laid by geometry) has none, so its strain is 0: its cloth is not
+/// stretched by anything that the map could say.
 pub fn triangle_adjacency(setup: &ClothSetup) -> Vec<u32> {
+    let held = setup.held_slots();
     let count = setup.vertex_count();
     let mut lists: Vec<u32> = Vec::new();
     let mut offsets = Vec::with_capacity(count + 1);
-    for slot in 0..count {
+    for (slot, &held) in held.iter().enumerate() {
         offsets.push(lists.len() as u32);
+        if held {
+            continue;
+        }
         lists.extend(setup.entries(slot).iter().filter_map(|&entry| {
             let (kind, _, element) = split_entry(entry);
             (kind == KIND_TRIANGLE).then_some(element)

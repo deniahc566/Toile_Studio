@@ -25,6 +25,9 @@ struct Frame {
     sky: vec4<f32>,
     ground_light: vec4<f32>,
     key: vec4<f32>,
+    // A person on the ground (v2 ticket 22): x, y: where the left foot is on the floor (x, z; the
+    // right one mirrors it). z: 1, else 0.
+    feet: vec4<f32>,
 }
 
 struct Material {
@@ -155,7 +158,14 @@ fn ground_fs(in: GroundOut) -> @location(0) vec4<f32> {
     // The grid ends softly 4 to 6 m from the origin; a soft contact shadow under the avatar.
     let radius = length(floor);
     let extent = 1.0 - smoothstep(4.0, 6.0, radius);
-    let shadow = 0.22 * (1.0 - smoothstep(0.08, 0.5, radius));
+    var shadow = 0.22 * (1.0 - smoothstep(0.08, 0.5, radius));
+    if frame.feet.z > 0.5 {
+        // A person's feet: a soft contact shadow under each.
+        let left = (floor - frame.feet.xy) / vec2<f32>(0.085, 0.16);
+        let right = (floor - frame.feet.xy * vec2<f32>(-1.0, 1.0)) / vec2<f32>(0.085, 0.16);
+        let feet = max(exp(-dot(left, left) * 1.3), exp(-dot(right, right) * 1.3));
+        shadow = min(shadow * 0.8 + 0.5 * feet, 0.7);
+    }
     if hits {
         color = color * (1.0 - shadow);
         color = mix(color, frame.grid.rgb, minor * extent);

@@ -1467,6 +1467,34 @@ impl GpuCloth {
         queue.submit([encoder.finish()]);
     }
 
+    /// Puts pinned slots at other places, from the next step on, and makes the normals again: the
+    /// hanging part of a collar, laid on the garment (v2 ticket 21, [`crate::CollarLeaf`]). A slot
+    /// that is not pinned stays.
+    pub fn move_slots(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        moves: &[(u32, glam::Vec3)],
+    ) {
+        let mut moves: Vec<(u32, [f32; 4])> = moves
+            .iter()
+            .filter(|&&(slot, _)| self.setup.pinned.get(slot as usize) == Some(&true))
+            .map(|&(slot, p)| (slot, [p.x, p.y, p.z, 1.0]))
+            .collect();
+        moves.sort_unstable_by_key(|&(slot, _)| slot);
+        // One write for each run of slots side by side.
+        for run in moves.chunk_by(|a, b| a.0 + 1 == b.0) {
+            let at: Vec<[f32; 4]> = run.iter().map(|&(_, p)| p).collect();
+            let offset = u64::from(run[0].0) * 16;
+            queue.write_buffer(&self.positions, offset, bytemuck::cast_slice(&at));
+        }
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("cloth moves"),
+        });
+        self.encode(&mut encoder, 0);
+        queue.submit([encoder.finish()]);
+    }
+
     /// Reads the cloth's state back (ticket 19): the positions, the slots (velocities) and the
     /// springs, in one copy and one map. [`GpuCloth::parse_state`] makes a [`ClothState`] of the
     /// bytes. Once per re-mesh, never in each frame.

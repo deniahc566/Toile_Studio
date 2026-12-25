@@ -277,7 +277,7 @@ editor shows the same project.
   </header>
 
   <div class="body">
-    <Library bind:tab={libraryTab} {engine} {editor} {onTemplate} {detailDrag} shownBody={viewportView.mannequin} measuredBody={viewportView.measured} />
+    <Library bind:tab={libraryTab} {engine} {editor} {onTemplate} {detailDrag} shownBody={viewportView.mannequin} measuredBody={viewportView.measured} {settings} person={viewportView.person} />
     <main class="work">
       {#if subject && !collection}
         <ContextToolbar {subject} ondeselect={() => editor.clearSelection()}>

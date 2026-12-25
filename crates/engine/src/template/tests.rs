@@ -592,8 +592,7 @@ fn a_neckline_changes_the_front_and_the_back_pieces() {
 fn every_built_in_detail_fits_the_t_shirt_and_only_where_it_attaches() {
     let t = template("t-shirt").unwrap();
     let fitting = offered(t);
-    // Without the Peter Pan collar, which is not in the list yet (v2 ticket 21).
-    assert_eq!(fitting["neckline"].len(), 6);
+    assert_eq!(fitting["neckline"].len(), 7);
     assert_eq!(fitting["armhole"].len(), 8);
     // All but the shirt collar, which needs a button front (v2 ticket 07).
     assert!(!t.offers(detail("collar-shirt").unwrap()));
@@ -1333,11 +1332,12 @@ fn each_collar_is_offered_where_it_fits() {
     }
     let skirt = template("a-line-skirt").unwrap();
     assert!(all.iter().all(|c| !skirt.offers(detail(c).unwrap())));
-    // The Details list has only the one that looks right on the avatar (v2 ticket 21).
-    for (id, _) in COLLARS {
+    // The Details list has each collar that goes on the template (v2 ticket 21).
+    for (id, fitting) in COLLARS {
         let listed = offered(template(id).unwrap())["neckline"].clone();
-        let collars: Vec<_> = listed.into_iter().filter(|d| all.contains(d)).collect();
-        assert_eq!(collars, ["collar-mandarin"], "{id}");
+        let mut collars: Vec<_> = listed.into_iter().filter(|d| all.contains(d)).collect();
+        collars.sort_by_key(|d| all.iter().position(|a| a == d));
+        assert_eq!(collars, fitting, "{id}");
     }
 }
 
@@ -1387,7 +1387,9 @@ fn a_collar_is_as_long_as_the_neckline_and_is_cut_two_times() {
     for key in ["standCollar", "collarLeaf"] {
         assert_eq!(points_of(&drafted, key).cut, 2, "{key}");
     }
-    assert_eq!(points_of(&drafted, "collarLeaf").layer, 1);
+    // The stand is over the shirt, the leaf over the stand (v2 ticket 21).
+    assert_eq!(points_of(&drafted, "standCollar").layer, 1);
+    assert_eq!(points_of(&drafted, "collarLeaf").layer, 2);
     let button = drafted
         .trims
         .iter()

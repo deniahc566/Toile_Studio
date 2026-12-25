@@ -34,7 +34,7 @@ load when the item asks for it). On iPad a file goes to the share sheet, else to
     /** The name of the design's project (the files' name). */
     name: string | null;
     /** The 3D view, which makes the 3D model, the images and the video; and whether a piece is on the avatar to export. */
-    viewport: Pick<ViewportView, 'exportGlb' | 'wasm' | 'imagesReady'>;
+    viewport: Pick<ViewportView, 'exportGlb' | 'wasm' | 'imagesReady' | 'personSettled'>;
     /** The cloth: the images wait until it is at rest (ticket 10). */
     simulation: Simulation;
     canExportModel: boolean;

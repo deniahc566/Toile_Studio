@@ -30,6 +30,35 @@ const hemFile = () =>
     dispatch({ type: 'addInternalLine', piece, points: [{ x: -149.9, y: 100 }, { x: 149.9, y: 100 }] });
   });
 
+/**
+ * The shirt M with a line across its lower back, 60 mm over the lowest place of the tail, folded
+ * flat toward the wrong side (v2 tickets 21 and 23 in one garment). `hem` gets the line's place.
+ */
+const shirtFile = (hem) =>
+  projectFile((dispatch) => {
+    const names = { design: 'Shirt', fabric: 'Fabric', pieces: {} };
+    const made = dispatch({ type: 'addDesign', template: 'shirt', size: { type: 'chart', chart: 'vn-women', size: 'M' }, names });
+    const piece = made.project.pieces.find((p) => p.name === 'backLower');
+    // The piece is on a fold: its points are the drawn half, from the fold line at the centre back.
+    const xs = piece.points.map((p) => p.x);
+    const centre = Math.min(...xs);
+    const right = Math.max(...xs);
+    const bottom = Math.max(...piece.points.map((p) => p.y));
+    // The lowest outline point is the tail's, at the centre back.
+    Object.assign(hem, { x: centre, y: bottom - 60 });
+    let snapshot = null;
+    // To just inside the side edge, so that the line and its mirror go across the whole back.
+    for (let inset = 0.5; inset < 80 && !snapshot; inset += 0.5) {
+      try {
+        snapshot = dispatch({ type: 'addInternalLine', piece: piece.id, points: [{ x: centre, y: hem.y }, { x: right - inset, y: hem.y }] });
+      } catch {
+        // Outside the outline: the next place.
+      }
+    }
+    const line = snapshot.project.pieces.find((p) => p.id === piece.id).internalLines.at(-1);
+    dispatch({ type: 'setFoldAngle', lines: [line.id], angle: -180 });
+  });
+
 export async function foldAngleChecks(h) {
   const { check, openDrawing, openPlain, tapWith, waitForStatus, afterFrames, canvasInfo, pageXY, shot, axe, undoLabel, waitForCanvasData } = h;
 
@@ -143,6 +172,65 @@ export async function foldAngleChecks(h) {
     assert.equal(json.accessors[json.meshes[0].primitives[0].attributes.POSITION].count, low.slots + low.onFold);
     const report = await validator.validateBytes(glb);
     assert.equal(report.issues.numErrors + report.issues.numWarnings, 0, JSON.stringify(report.issues.messages));
+    assert.deepEqual(problems, []);
+    await context.close();
+  });
+
+  /** The tail is up: at the middle of the back its edge lies higher than the fold. */
+  async function hemIsUp(page, hem) {
+    const { fold, edge } = await page.evaluate(async (hem) => {
+      const { positions, pattern } = await window.__toileSimulation.slots();
+      let fold = [0, 0];
+      let edge = [-Infinity, 0];
+      for (let i = 0; i < positions.length / 3; i++) {
+        const [x, y] = [pattern[3 * i], pattern[3 * i + 1]];
+        // No other piece of the pattern is within 15 mm of the centre back.
+        if (Math.abs(x - hem.x) > 15) continue;
+        if (Math.abs(y - hem.y) < 1e-3) fold = [fold[0] + positions[3 * i + 1], fold[1] + 1];
+        if (y > edge[0]) edge = [y, positions[3 * i + 1]];
+      }
+      return { fold: fold[0] / fold[1], edge: edge[1] };
+    }, hem);
+    console.log(`      at the middle of the back: the fold ${fold.toFixed(3)} m up, the edge of the tail ${edge.toFixed(3)} m`);
+    assert.ok(edge - fold > 0.04, 'the hem is up');
+  }
+
+  await check('fold angle (v2 tickets 21 and 23): a shirt with its held collar and its tail turned under matches the CPU reference (0 m); without WebGPU it rests with the collar laid and the hem up', async () => {
+    const hem = {};
+    const file = await shirtFile(hem);
+    const size = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 };
+    async function simulate({ context, page, problems }) {
+      await openProjectFile(page, file, 'shirt-hem.toile');
+      await waitForStatus(page, '10 pieces');
+      await waitForCanvasData(page, 'placed', '10', 60_000);
+      await page.getByRole('button', { name: 'Simulate', exact: true }).click();
+      await waitForCanvasData(page, 'simulation', 'running');
+      return { context, page, problems };
+    }
+
+    // WebGPU: the first 40 frames only. In software this shirt takes 20 minutes to rest.
+    const opened = await openDrawing(size);
+    await waitForCanvasData(opened.page, 'avatar', 'ready', 15_000);
+    const gpu = await simulate(opened);
+    const result = await gpu.page.evaluate(() => window.__toileSimulation.compare(40));
+    console.log(`      GPU vs CPU: ${result.vertices} vertices, ${result.frames} frames: max difference ${result.maxDifference} m, max move ${(result.maxMove * 1000).toFixed(1)} mm`);
+    assert.equal(result.maxDifference, 0, `max difference ${result.maxDifference} m`);
+    assert.ok(result.maxMove > 0.02, `the cloth moved ${result.maxMove} m`);
+    assert.deepEqual(gpu.problems, []);
+    await gpu.context.close();
+
+    const { context, page, problems } = await simulate(await openPlain(null, size));
+    await waitForCanvasData(page, 'simulation', 'rest', 900_000);
+    const seams = await page.evaluate(() => window.__toileSimulation.seams());
+    const collar = await page.evaluate(() => window.__toileSimulation.collar());
+    console.log(`      seam gap ${(seams.maxGap * 1000).toFixed(2)} mm, the collar ${(collar * 1000).toFixed(2)} mm from its place`);
+    assert.ok(seams.maxGap < 1e-3, `a seam is ${seams.maxGap} m open`);
+    assert.ok(collar >= 0 && collar < 0.001, `the collar is not laid: ${collar} m`);
+    await hemIsUp(page, hem);
+    await page.locator(CANVAS_3D).focus();
+    await page.keyboard.press('1');
+    await afterFrames(page);
+    await shot(page, 'fold-shirt-cpu-front');
     assert.deepEqual(problems, []);
     await context.close();
   });

@@ -11,8 +11,16 @@ import { addDesign, shownDesign } from '../design/design.js';
 import { EngineStore } from '../engine.svelte.js';
 import { chartBody, designTemplates, sizeCharts, type Mannequin } from '../generated/toile_web.js';
 import { openNodeEngine } from './wasm-node.js';
+import { ViewSettings } from '../viewport/view-settings.svelte.js';
+import type { PersonStatus } from '../viewport/viewport-view.svelte.js';
 
-async function setup({ withDesign = false, shown = null as Mannequin | null, measured = null as Mannequin | null } = {}) {
+async function setup({
+  withDesign = false,
+  shown = null as Mannequin | null,
+  measured = null as Mannequin | null,
+  settings = new ViewSettings(null),
+  person = 'off' as PersonStatus,
+} = {}) {
   const engine = new EngineStore();
   await engine.load(async () => openNodeEngine());
   engine.dispatch({ type: 'newProject', name: 'Untitled' });
@@ -21,7 +29,7 @@ async function setup({ withDesign = false, shown = null as Mannequin | null, mea
     const chart = sizeCharts().find((c) => c.id === 'vn-women')!;
     expect(engine.dispatch(addDesign(template, chart, 'Cotton jersey'))).toBe(true);
   }
-  const view = render(AvatarTab, { props: { engine, shown, measured } });
+  const view = render(AvatarTab, { props: { engine, shown, measured, settings, person } });
   return { engine, view, user: userEvent.setup() };
 }
 
@@ -156,5 +164,36 @@ describe('AvatarTab (v2 ticket 02)', () => {
     await user.click(screen.getByRole('button', { name: 'Reset measurements' }));
     expect(body(engine).kind).toBe('male');
     expect(body(engine).height).toBe(175);
+  });
+
+  // v2 ticket 22: view settings, not part of the project.
+  it('shows a person or the mannequin, the skin tone and a woman\'s hair; no undo step', async () => {
+    const settings = new ViewSettings(null);
+    const { engine, user } = await setup({ settings });
+    const before = engine.snapshot!.undo;
+    const show = screen.getByRole('group', { name: 'Show as' });
+    expect((within(show).getByRole('radio', { name: 'Person' }) as HTMLElement).getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByRole('button', { name: 'Tan' }));
+    await user.click(screen.getByRole('radio', { name: 'Ponytail' }));
+    expect(settings.personChoice).toEqual({ model: 'person', tone: 'tan', hair: 'ponytail' });
+    expect(engine.snapshot!.undo).toBe(before);
+    await user.click(screen.getByRole('radio', { name: 'Male' }));
+    expect(screen.queryByRole('radio', { name: 'Ponytail' })).toBeNull();
+    await user.click(screen.getByRole('radio', { name: 'Mannequin' }));
+    expect(screen.queryByRole('button', { name: 'Tan' })).toBeNull();
+    expect(settings.model).toBe('mannequin');
+    // Undo takes back the body's change, not what the view shows.
+    engine.dispatch({ type: 'undo' });
+    expect(settings.model).toBe('mannequin');
+  });
+
+  it('says when the person loads or could not load', async () => {
+    await setup({ person: 'loading' });
+    expect(screen.getByRole('status').textContent).toContain('The person is on the way');
+  });
+
+  it('says that the person did not load', async () => {
+    await setup({ person: 'failed' });
+    expect(screen.getByRole('status').textContent).toContain('did not load');
   });
 });

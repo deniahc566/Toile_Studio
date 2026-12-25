@@ -22,6 +22,7 @@ const SLOW = [
   ['Fabric (ticket 30): the sample bodice', 320],
   ['Export mockup images and 360° video (v2 ticket 10), WebGPU', 300],
   ['New from template > T-shirt', 240],
+  ['fold angle (v2 tickets 21 and 23)', 220],
   ['The folded bodice (ticket 36)', 200],
   ['Male body (v2 ticket 16)', 175],
   ['File > Open sample, Simulate', 175],

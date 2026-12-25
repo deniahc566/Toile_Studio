@@ -357,6 +357,7 @@ Some words come from the notes of the template files; their sources were read in
 | mandarin collar | cổ trụ | common shop word; no source checked |
 | Peter Pan collar | cổ lá sen | hoc247.net, vietjack.com ("bâu lá sen"), search summaries; "cổ" is the northern word for "bâu" |
 | topstitch (a seam that shows on the face) | diễu | ticket 17's term |
+| topstitched collar (v2 ticket 21) | diễu lá cổ | "diễu" (ticket 17) and "lá cổ" above; no source checked |
 
 ### Terms added for v2 ticket 15: leaving the template (2026-12-22)
 

@@ -197,7 +197,7 @@ fn a_t_shirt_design_is_its_pieces_seams_fabric_and_placements() {
     assert_eq!(
         attach,
         [
-            ("neckline", Some("neckline-round"), 6),
+            ("neckline", Some("neckline-round"), 7),
             ("armhole", Some("sleeve-short"), 8),
             ("chestPocket", None, 1)
         ]

@@ -17,7 +17,7 @@ name says what it is. A rendered 3D picture of each template comes with the mock
     <path class="stitch" d="M27.2 122.5 L92.8 122.5 M8.6 51.6 L19 55.8 M111.4 51.6 L101 55.8" />
   {:else if kind === 'shirt'}
     <path class="outline" d="M47 14 L73 14 L96 24 L114 108 L103 111 L93 62 L93 122 Q76 131 60 130 Q44 131 27 122 L27 62 L17 111 L6 108 L24 24 Z" />
-    <path class="seam" d="M47 14 Q60 20 73 14 M42 17 Q60 32 78 17 M56 25 L56 130 M64 25 L64 130 M24 24 Q31 42 27 62 M96 24 Q89 42 93 62 M9 99 L19 102 M111 99 L101 102" />
+    <path class="seam" d="M47 14 L60 27 L73 14 M47 14 L44 27 L60 27 L76 27 L73 14 M56 27 L56 130 M64 27 L64 130 M24 24 Q31 42 27 62 M96 24 Q89 42 93 62 M9 99 L19 102 M111 99 L101 102" />
     {#each [38, 54, 70, 86, 102, 118] as y (y)}<circle class="seam" cx="60" cy={y} r="1.5" />{/each}
   {:else if kind === 'skirt'}
     <path class="outline" d="M42 22 L78 22 L79 31 Q86 44 88 56 L98 122 L22 122 L32 56 Q34 44 41 31 Z" />

@@ -186,7 +186,7 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
     let mut pieces: Vec<ClothPiece<'_>> = meshes
         .iter()
         .filter_map(|(id, mesh)| {
-            let piece = ClothPiece::placed(engine.piece(*id)?, mesh, 1, &avatar)?;
+            let piece = ClothPiece::placed_in(engine, *id, mesh, 1, &avatar)?;
             Some(ClothPiece {
                 fabric: preset(*id),
                 ..piece
@@ -200,13 +200,16 @@ fn rests(engine: &Engine, body: Measurements, pieces_wanted: usize, label: &str,
     );
     let seams = cloth_seams(engine, &pieces);
     unpin_sewn(&mut pieces, &seams);
-    // As the app: the folds of the pressed pleats (v2 ticket 24), none for the other garments.
+    // As the app: the folds of the pressed pleats (v2 ticket 24), and a collar (the shirt's) is
+    // held where it starts.
     let mut folds = fold::Folds::default();
     for (index, cloth) in pieces.iter_mut().enumerate() {
         let piece = engine.piece(cloth.piece).unwrap();
         add_piece_folds(piece, &avatar, index, cloth, &mut folds);
     }
-    let setup = ClothSetup::folded(&pieces, &seams, &folds).with_body(field);
+    let setup = ClothSetup::folded(&pieces, &seams, &folds)
+        .with_held(|piece| engine.worn(piece).is_some())
+        .with_body(field);
     let mut solver = CpuSolver::new(setup, SimParams::default());
     let shape = avatar.shape();
     let waist = shape.line_y(Measurement::Waist) as f32;
@@ -495,7 +498,7 @@ fn the_t_shirt_with_a_patch_pocket_rests() {
 
 #[test]
 fn the_shirt_with_a_patch_pocket_rests() {
-    with_details("shirt", &[("chestPocket", "pocket-chest-shirt")], 9);
+    with_details("shirt", &[("chestPocket", "pocket-chest-shirt")], 10);
 }
 
 #[test]

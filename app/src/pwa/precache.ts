@@ -3,10 +3,17 @@
 import { BUILD_GLOBAL, SW_FILE, VERSION_META, type BuildInfo } from './build-info.js';
 
 /**
+ * Where the person's files go (vite.config.ts): not in the app shell, the app loads them after the
+ * first picture and keeps them itself (v2 ticket 22, src/person/load.ts).
+ */
+export const PERSON_DIR = 'assets/person/';
+
+/**
  * The app shell from the files of dist/ (paths with "/"): everything except the service worker,
  * source maps, hidden files, the host's configuration files (`_headers`, `_redirects`: Cloudflare
- * Pages and Netlify read them and do not serve them) and the .woff fonts (each has a .woff2 twin,
- * which every browser that runs Toile uses). Sorted, so the same build gives the same list.
+ * Pages and Netlify read them and do not serve them), the .woff fonts (each has a .woff2 twin,
+ * which every browser that runs Toile uses) and the person's files (PERSON_DIR). Sorted, so the
+ * same build gives the same list.
  */
 /** Files at the top of dist/ that the host reads as its configuration and does not serve. */
 const HOST_FILES = new Set(['_headers', '_redirects']);
@@ -17,7 +24,7 @@ export function precacheList(files: readonly string[]): string[] {
     .filter((file) => {
       const name = file.split('/').at(-1) ?? file;
       if (file === SW_FILE || name.startsWith('.') || name.endsWith('.map')) return false;
-      if (HOST_FILES.has(file)) return false;
+      if (HOST_FILES.has(file) || file.startsWith(PERSON_DIR)) return false;
       if (name.endsWith('.woff') && woff2.has(fontStem(file))) return false;
       return true;
     })

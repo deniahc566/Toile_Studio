@@ -18,8 +18,8 @@ export interface Pixels {
 }
 
 /** Decodes an image file to its pixels, at most TEXTURE_SIDE px on its longer side. */
-export async function decodeImage(bytes: Uint8Array, format: 'png' | 'jpeg'): Promise<Pixels> {
-  const blob = new Blob([bytes as BlobPart], { type: format === 'png' ? 'image/png' : 'image/jpeg' });
+export async function decodeImage(bytes: Uint8Array, format: 'png' | 'jpeg' | 'webp'): Promise<Pixels> {
+  const blob = new Blob([bytes as BlobPart], { type: `image/${format}` });
   const full = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
   const { width, height } = fitSide(full.width, full.height, TEXTURE_SIDE);
   try {

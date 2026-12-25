@@ -42,6 +42,14 @@ describe('precacheList', () => {
     expect(precacheList(['_headers', '_redirects', 'index.html', 'icons/_headers'])).toEqual(['icons/_headers', 'index.html']);
   });
 
+  // v2 ticket 22: the person loads after the first picture, and the app keeps it itself.
+  it('leaves out the files of the person', () => {
+    expect(precacheList(['index.html', 'assets/person/female-AAAAAAAA.person', 'assets/person/toile_person_web-BBBBBBBB.wasm', 'assets/index-CCCCCCCC.js'])).toEqual([
+      'assets/index-CCCCCCCC.js',
+      'index.html',
+    ]);
+  });
+
   it('keeps a .woff font that has no .woff2 twin', () => {
     expect(precacheList(['assets/a-latin-400-AAAAAAAA.woff', 'assets/b-latin-400-BBBBBBBB.woff2'])).toEqual([
       'assets/a-latin-400-AAAAAAAA.woff',

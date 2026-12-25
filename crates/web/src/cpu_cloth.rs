@@ -328,6 +328,9 @@ pub(crate) struct CpuCloth {
     strained: bool,
     /// The fit map's strains (made at the first call of [`Self::new_strains`]).
     fit: Option<SlotStrains>,
+    /// Where the page last put pinned slots ([`Self::move_slots`]): a frame that the worker made
+    /// before it had them does not put them back.
+    moved: Vec<(u32, Vec3)>,
 }
 
 impl CpuCloth {
@@ -377,6 +380,7 @@ impl CpuCloth {
             unwritten,
             strained: true,
             fit: None,
+            moved: Vec::new(),
         };
         cloth.write(&gpu.queue);
         cloth
@@ -470,10 +474,36 @@ impl CpuCloth {
         self.normals.resize(n, [0.0; 3]);
         positions.copy_to(bytemuck::cast_slice_mut(&mut self.positions));
         normals.copy_to(bytemuck::cast_slice_mut(&mut self.normals));
+        self.keep_moved();
         self.frames = frames;
         self.unwritten = true;
         self.strained = true;
         true
+    }
+
+    /// Puts pinned slots at other places, here and in the worker (`CpuSolver::move_slots`).
+    pub(crate) fn move_slots(&mut self, moves: &[(u32, Vec3)]) {
+        self.link.post(&Request::Move(moves.to_vec()));
+        self.moved = moves.to_vec();
+        self.keep_moved();
+        self.unwritten = true;
+        self.strained = true;
+    }
+
+    /// The moved slots where the page put them, and the normals of that shape.
+    fn keep_moved(&mut self) {
+        let mut other = false;
+        for &(slot, p) in &self.moved {
+            if let Some(at) = self.positions.get_mut(slot as usize)
+                && at.distance_squared(p) > 1e-10
+            {
+                *at = p;
+                other = true;
+            }
+        }
+        if other {
+            self.normals = smooth_normals(bytemuck::cast_slice(&self.positions), &self.indices);
+        }
     }
 
     /// Gives `each` the motion readings that came back since the last call, in order.
@@ -532,6 +562,7 @@ impl CpuCloth {
 
     /// Back to the first positions, at rest (a drag stays).
     pub(crate) fn reset(&mut self) {
+        self.moved.clear();
         self.link.next_epoch();
         self.link.post(&Request::Reset);
         self.show(self.setup.positions.clone());

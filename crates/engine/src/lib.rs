@@ -57,6 +57,7 @@ mod snapshot;
 mod tech_pack;
 pub mod template;
 mod trim;
+mod worn;
 
 pub use allowance::{
     AllowanceSnapshot, CuttingLine, DEFAULT_ALLOWANCE, EXPORT_TOLERANCE, MAX_ALLOWANCE,
@@ -135,6 +136,7 @@ pub use trim::{
     STITCH_OFFSET_RANGE, STITCH_ROW_GAP, STITCH_WIDTH, Trim, TrimItem, TrimLine, TrimSnapshot,
     TrimSpec, TrimValue, ZIP_HALF_WIDTH, ZIP_LENGTH_RANGE,
 };
+pub use worn::{CollarKind, Worn};
 
 use geometry::Point;
 use history::History;

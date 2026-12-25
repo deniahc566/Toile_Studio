@@ -44,13 +44,13 @@ jobs:
           cache: npm
       - run: npm ci
       # npm run test:rust, without the slow cloth tests (toile-sim's tests/lab.rs, sew.rs,
-      # pressed.rs and fold.rs): the sim-slow job runs them beside this one.
+      # pressed.rs, fold.rs and shirts.rs): the sim-slow job runs them beside this one.
       - name: Rust format, lint and tests (not the slow cloth tests)
         run: |
           cargo fmt --check
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace --exclude toile-sim
-          cargo test -p toile-sim --lib $(for f in crates/sim/tests/*.rs; do t=$(basename "$f" .rs); case " lab sew pressed fold " in *" $t "*) ;; *) echo "--test $t" ;; esac; done)
+          cargo test -p toile-sim --lib $(for f in crates/sim/tests/*.rs; do t=$(basename "$f" .rs); case " lab sew pressed fold shirts " in *" $t "*) ;; *) echo "--test $t" ;; esac; done)
           cargo test -p toile-sim --doc
       - run: npm run check:ui
       - name: App type check, unit tests and production build
@@ -84,14 +84,15 @@ jobs:
 
   # The slow cloth tests, beside the check job (not on the way to the browser test): the fabric
   # lab (every library fabric's cantilever, stretch, bias and drapes), the sample bodice sewn in
-  # every fabric, pressed folds on garments and creased strips, one runner each.
+  # every fabric, pressed folds on garments, creased strips and the shirts with their collars, one
+  # runner each.
   sim-slow:
     name: Cloth tests (${{ matrix.test }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        test: [lab, sew, pressed, fold]
+        test: [lab, sew, pressed, fold, shirts]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master

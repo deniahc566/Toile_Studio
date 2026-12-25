@@ -259,6 +259,7 @@ follows each change by itself, so the simple pane has no Simulate button either.
         data-avatar={view.avatar}
         data-mannequin={view.mannequin ? mannequinKey(view.mannequin) : undefined}
         data-body={view.body}
+        data-person={view.person}
         data-simulation={simulation?.state}
         data-dragging={view.dragging ?? undefined}
         data-yaw={round(view.camera?.yaw, 3)}

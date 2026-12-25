@@ -1,0 +1,12 @@
+[package]
+name = "toile-person-web"
+description = "The fit of the person to a body (v2 ticket 22) as its own small wasm module: the app loads it with the person's files, after the first picture."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+toile-avatar.workspace = true
