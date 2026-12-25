@@ -6,6 +6,7 @@
   "attach": "waist",
   "for": ["a-line-skirt"],
   "onlyWith": {"waistFinish": "zip"},
+  "notWith": ["pocket-patch-skirt", "ruffle-hem-skirt"],
   "sources": {},
   "offered": false,
   "options": [

@@ -1303,16 +1303,32 @@ fn resolved_options(
             let names = applied
                 .and_then(|d| detail_def(&d.id))
                 .map_or(&[][..], |def| def.option_names.as_slice());
+            // The details on the other attach points.
+            let others: Vec<&Detail> = recipe
+                .details
+                .iter()
+                .filter_map(|d| detail_def(&d.id))
+                .filter(|def| def.attach != point.kind)
+                .collect();
+            let fits = |id: &str| {
+                detail_def(id).is_some_and(|def| {
+                    chosen(&own, &def.only_with)
+                        && !others.iter().any(|other| {
+                            def.not_with.contains(&other.id) || other.not_with.contains(&def.id)
+                        })
+                })
+            };
             AttachSnapshot {
                 kind: point.kind.clone(),
                 detail: applied.map(|d| d.id.clone()),
                 start: point.start.clone(),
-                // Without the details that need another choice of an option.
+                // Without the details that do not go with the design's choices and other
+                // details. The one that is on the design stays, so it can be taken off.
                 offered: offered
                     .get(&point.kind)
                     .into_iter()
                     .flatten()
-                    .filter(|id| detail_def(id).is_some_and(|d| chosen(&own, &d.only_with)))
+                    .filter(|id| applied.is_some_and(|a| a.id == **id) || fits(id))
                     .map(|id| (*id).to_owned())
                     .collect(),
                 options: rest

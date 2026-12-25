@@ -536,7 +536,8 @@ fn the_skirt_with_side_slits_a_ruffle_and_patch_pockets_rests() {
 }
 
 /// Every combination of details that the Details tab offers together (one per place, or none) on
-/// each template, S and XL: the design takes them and each piece meshes. No drape.
+/// each template, S and XL: the design takes them and each piece meshes. No drape. A detail that
+/// is not in the list with one that is already chosen (v2 ticket 24, `notWith`) is left out.
 #[test]
 fn every_combination_of_offered_details_meshes() {
     for template in ["t-shirt", "a-line-skirt", "shift-dress", "shirt"] {
@@ -561,6 +562,13 @@ fn every_combination_of_offered_details_meshes() {
                     let Some(detail) = choice.checked_sub(1).map(|i| &place.offered[i]) else {
                         continue;
                     };
+                    let now = engine.snapshot().project.unwrap().designs.remove(0).attach;
+                    if now
+                        .iter()
+                        .any(|a| a.kind == place.kind && !a.offered.contains(detail))
+                    {
+                        continue;
+                    }
                     let set = engine.apply(Command::SetDesignDetail {
                         design: id,
                         attach: place.kind.clone(),

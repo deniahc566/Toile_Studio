@@ -47,6 +47,9 @@
 //!   detail with only `open` is not offered for a closed one.
 //! - `onlyWith` (v2 ticket 24): the choices that the detail needs, `{"waistFinish": "zip"}`. With
 //!   another choice it is not in the list.
+//! - `notWith` (v2 ticket 24): details of other attach points that do not go together with this
+//!   one, `["pocket-patch-skirt"]`: with one of them on the design it is not in the list, and the
+//!   other way round.
 //! - `measurements`, `options`, `values`, `points`, `pieces`, `seams`, `trims`, `sources`: added
 //!   to the template's, as the template file writes them. A name that the template has is an error (a
 //!   detail names its own things with its own words: `neckDepth`, not `depth`).
@@ -213,6 +216,9 @@ pub struct Detail {
     /// `"onlyWith"` (v2 ticket 24): the choices of the design's options that the detail needs; it
     /// is not in the list with another (the pleats and an elastic waist).
     pub only_with: Vec<(String, String)>,
+    /// `"notWith"` (v2 ticket 24): details of other attach points that do not go together with
+    /// this one; with one of them on the design it is not in the list, and the other way round.
+    pub not_with: Vec<String>,
     json: Map<String, Value>,
 }
 
@@ -251,6 +257,7 @@ const FIELDS: &[&str] = &[
     "closed",
     "offered",
     "onlyWith",
+    "notWith",
     "for",
     "marks",
     "stitchMarks",
@@ -379,6 +386,7 @@ impl Detail {
             piece_keys,
             offered: root_offered(value)?,
             only_with: root_only_with(value)?,
+            not_with: root_not_with(value)?,
             json: value.as_object().cloned().unwrap_or_default(),
         })
     }
@@ -831,6 +839,20 @@ fn root_only_with(value: &Value) -> Result<Vec<(String, String)>, TemplateError>
                 .collect()
         })
         .ok_or_else(|| format_error("onlyWith", "option names with a choice each"))
+}
+
+/// `"notWith"` of a detail file: ids of details.
+fn root_not_with(value: &Value) -> Result<Vec<String>, TemplateError> {
+    let Some(list) = value.get("notWith") else {
+        return Ok(Vec::new());
+    };
+    list.as_array()
+        .and_then(|list| {
+            list.iter()
+                .map(|id| Some(id.as_str()?.to_owned()))
+                .collect()
+        })
+        .ok_or_else(|| format_error("notWith", "a list of detail ids"))
 }
 
 /// `"offered"` of a detail file: true without it.

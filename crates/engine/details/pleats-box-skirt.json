@@ -6,6 +6,7 @@
   "attach": "waist",
   "for": ["a-line-skirt"],
   "onlyWith": {"waistFinish": "zip"},
+  "notWith": ["pocket-patch-skirt", "ruffle-hem-skirt"],
   "sources": {},
   "options": [
     {"name": "pleatDepth", "min": 2, "max": "max(2, min(3, (waistQuarter - dartWidth) / 4.6))", "default": "max(2, min(3, (waistQuarter - dartWidth) / 4.6))", "step": 0.5}

@@ -71,6 +71,22 @@ fn option(engine: &mut Engine, design: DesignId, name: &str, value: OptionValue)
         .unwrap()
 }
 
+fn set_detail(
+    engine: &mut Engine,
+    design: DesignId,
+    attach: &str,
+    detail: Option<&str>,
+) -> Snapshot {
+    engine
+        .apply(Command::SetDesignDetail {
+            design,
+            attach: attach.into(),
+            detail: detail.map(Into::into),
+            names: BTreeMap::new(),
+        })
+        .unwrap()
+}
+
 fn choice(text: &str) -> OptionValue {
     OptionValue::Choice(text.into())
 }
@@ -1783,4 +1799,50 @@ fn box_pleats_are_offered_for_a_waist_with_a_zip_only() {
     assert_eq!(waist(&snapshot), ["pleats-box-skirt"]);
     let elastic = option(&mut engine, id, "waistFinish", choice("elastic"));
     assert_eq!(waist(&elastic), Vec::<String>::new());
+    // A design that has them keeps them in the list, so they can be taken off.
+    option(&mut engine, id, "waistFinish", choice("zip"));
+    set_detail(&mut engine, id, "waist", Some("pleats-box-skirt"));
+    let elastic = option(&mut engine, id, "waistFinish", choice("elastic"));
+    assert_eq!(waist(&elastic), ["pleats-box-skirt"]);
+}
+
+/// v2 ticket 24: the marks of a patch pocket cross the folds of the pleats, and the cloth cannot
+/// be made with both; a hem ruffle under the pleats drapes torn. Box pleats and each of the two
+/// take each other out of the list.
+#[test]
+fn box_pleats_are_not_offered_with_patch_pockets_or_a_hem_ruffle() {
+    let mut engine = Engine::new();
+    engine
+        .apply(Command::NewProject { name: "P".into() })
+        .unwrap();
+    let snapshot = engine
+        .apply(Command::AddDesign {
+            template: "a-line-skirt".into(),
+            size: size("M"),
+            options: BTreeMap::new(),
+            names: names(),
+        })
+        .unwrap();
+    let id = design(&snapshot).id;
+    let offered = |snapshot: &Snapshot, kind: &str| {
+        design(snapshot)
+            .attach
+            .iter()
+            .find(|a| a.kind == kind)
+            .map(|a| a.offered.clone())
+            .unwrap()
+    };
+    let has = |list: Vec<String>, id: &str| list.iter().any(|d| d == id);
+    let pleated = set_detail(&mut engine, id, "waist", Some("pleats-box-skirt"));
+    assert!(!has(offered(&pleated, "pocket"), "pocket-patch-skirt"));
+    assert!(has(offered(&pleated, "pocket"), "pocket-inseam-skirt"));
+    assert!(!has(offered(&pleated, "hem"), "ruffle-hem-skirt"));
+    let none = set_detail(&mut engine, id, "waist", None);
+    assert!(has(offered(&none, "hem"), "ruffle-hem-skirt"));
+    let ruffled = set_detail(&mut engine, id, "hem", Some("ruffle-hem-skirt"));
+    assert_eq!(offered(&ruffled, "waist"), Vec::<String>::new());
+    set_detail(&mut engine, id, "hem", None);
+    let pockets = set_detail(&mut engine, id, "pocket", Some("pocket-patch-skirt"));
+    assert_eq!(offered(&pockets, "waist"), Vec::<String>::new());
+    assert!(has(offered(&pockets, "pocket"), "pocket-patch-skirt"));
 }
