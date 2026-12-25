@@ -2,6 +2,7 @@
 // pockets are cloth sewn onto a line of the front, they lie on it (GPU as the CPU reference), and
 // a traced neck facing lies inside the T-shirt.
 import assert from 'node:assert/strict';
+import { CHECKER } from './browser-test-look.mjs';
 import { addFabric, showInspector } from './browser-test-window.mjs';
 
 const CANVAS_3D = 'canvas[data-simulation]';
@@ -136,6 +137,18 @@ export async function pocketChecks(h) {
     await looks(page, 'v2t26-tshirt-denim', 0.3, 0.55);
     await shot(page, 'v2t26-tshirt-pattern');
     await axe(page, 'T-shirt pattern with a sewn pocket');
+    // Its own fabric and print: only the pocket changes (the check of the look is by eye).
+    await page.getByRole('treeitem', { name: /^Chest pocket/ }).click();
+    await showInspector(page);
+    let { builds } = await info(page);
+    await addFabric(page, 'Linen');
+    await page.waitForFunction((n) => window.__toileSimulation.info().builds > n, builds, { timeout: 120_000 });
+    const chooser = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Upload print', exact: true }).click();
+    await (await chooser).setFiles({ name: 'checker.png', mimeType: 'image/png', buffer: CHECKER() });
+    await page.getByRole('button', { name: 'Upload print', exact: true }).waitFor();
+    await rest(page, 'T-shirt XL, the pocket with a print');
+    await looks(page, 'v2t26-tshirt-print', 0.3, 0.55);
     // Last: the comparison puts the cloth back at its start.
     await gpuAgainstCpu(page, 'T-shirt XL');
     assert.deepEqual(problems.filter((p) => !p.startsWith('console warning')), []);
